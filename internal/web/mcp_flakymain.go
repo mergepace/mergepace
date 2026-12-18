@@ -80,7 +80,7 @@ func (s *Server) reportFlakyMainTool() mcp.Tool {
 // reportFlakyMain acts on agent's report that main's failure is the flaky
 // test, under its fix-main claim leaseID in repo.
 func (s *Server) reportFlakyMain(ctx context.Context, repo, agent, leaseID, test string) (any, error) {
-	missing := &mcp.UserError{Msg: "No active fix-main claim with that ID in this repository. It may have expired; ask for your next task again."}
+	missing := &mcp.UserError{Msg: msgNoFixMainClaim}
 	if s.Router == nil {
 		return nil, missing
 	}
@@ -95,12 +95,43 @@ func (s *Server) reportFlakyMain(ctx context.Context, repo, agent, leaseID, test
 		return nil, missing
 	}
 	s.mcpCalledIn(ctx, repo, agent)
+	ans, err := s.flakyMainReported(ctx, repo, l, test)
+	var refused *flakyMainRefusal
+	if errors.As(err, &refused) {
+		return nil, &mcp.UserError{Msg: refused.msg}
+	}
+	if err != nil {
+		return nil, routeFail(err)
+	}
+	return ans, nil
+}
+
+// msgNoFixMainClaim refuses a flaky-main report without the caller's own
+// fix-main claim in the repository: the same words whatever the reason, so
+// no other claim ID can be probed.
+const msgNoFixMainClaim = "No active fix-main claim with that ID in this repository. It may have expired; ask for your next task again."
+
+// flakyMainRefusal is why a flaky-main report changed nothing, in words
+// for the run; unread when main's runs couldn't be read (try again).
+type flakyMainRefusal struct {
+	msg    string
+	unread bool
+}
+
+func (e *flakyMainRefusal) Error() string { return e.msg }
+
+// flakyMainReported does what a report that main's failure is the flaky
+// test asks, for the caller's own fix-main claim l in repo: both the
+// connector (reportFlakyMain) and the API (apiFlakyMain) check whose claim
+// it is first, each in its own way, then come here. The error is a
+// *flakyMainRefusal, or the claims' store's when the claim can't be ended.
+func (s *Server) flakyMainReported(ctx context.Context, repo string, l lease.Lease, test string) (flakyMainAnswer, error) {
 	head, err := s.Router.MainFailingHead(ctx, repo)
 	if err != nil {
-		return nil, &mcp.UserError{Msg: "Mergepace couldn't read main's failing runs just now, so nothing was changed. Try again in a minute, or give your claim back (release_claim) with why."}
+		return flakyMainAnswer{}, &flakyMainRefusal{unread: true, msg: "Mergepace couldn't read main's failing runs just now, so nothing was changed. Try again in a minute, or give your claim back (release_claim) with why."}
 	}
 	if head == "" {
-		return nil, &mcp.UserError{Msg: "Main isn't failing on one commit right now (it may be green again, or fail on more than one commit), so nothing was changed. Look at the newest runs on main; if it is green, give your claim back (release_claim) and stop."}
+		return flakyMainAnswer{}, &flakyMainRefusal{msg: "Main isn't failing on one commit right now (it may be green again, or fail on more than one commit), so nothing was changed. Look at the newest runs on main; if it is green, give your claim back (release_claim) and stop."}
 	}
 	res, rerr := s.Router.RerunMainReportedFlaky(ctx, repo, head, func() bool { return s.firstEventOnce(repo, flakyMainKey(head)) })
 	if rerr != nil {
@@ -114,7 +145,7 @@ func (s *Server) reportFlakyMain(ctx context.Context, repo, agent, leaseID, test
 	filed := s.writeFlakyMainTask(ctx, repo, head, test)
 	s.Router.NoteGiveBackWhy(repo, l.Task, "flaky on main: "+test)
 	if err := s.Router.Leases.Release(l.ID); err != nil && !errors.Is(err, lease.ErrNotFound) {
-		return nil, routeFail(err)
+		return flakyMainAnswer{}, err
 	}
 	s.afterRelease(repo)
 	return flakyMainAnswer{Status: "released", Rerun: flakyAnswerOf(res).Rerun, Task: filed, Message: flakyMainMessage(res, filed)}, nil

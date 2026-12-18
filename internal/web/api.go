@@ -40,7 +40,9 @@ var apiMethods = map[string]string{
 	// An agent reports the checks it ran on a pull request's head (#154).
 	"/api/v1/checks": http.MethodPost,
 	"/api/v1/usage":  http.MethodPost,
-	"/api/v1/export": http.MethodGet,
+	// A fix-main builder reports main's failure is flaky (api_flakymain.go, #35).
+	"/api/v1/flaky-main": http.MethodPost,
+	"/api/v1/export":     http.MethodGet,
 	// The stats of one repository and period (stats.go).
 	"/api/v1/stats": http.MethodGet,
 	// A repository's alerts, for a daily summary (alerts.go).
@@ -98,6 +100,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 		"/api/v1/repos/{owner}/{name}/team-report": s.apiTeamReport,
 		"/api/v1/repos/{owner}/{name}/proposals":   s.apiPropose,
 		"/api/v1/security-findings":                s.apiSecurityFinding,
+		"/api/v1/flaky-main":                       s.apiFlakyMain,
 	}
 	for path, h := range handlers {
 		method, ok := apiMethods[path]
@@ -327,6 +330,9 @@ type apiRequest struct {
 	EndedFast bool `json:"ended_fast"`
 	// Checks are for checks only: the checks an agent ran on Head (#154).
 	Checks []checkReport `json:"checks"`
+	// Test is for flaky-main only: the flaky test's name, kept as data
+	// (#35, as report_flaky_main's).
+	Test string `json:"test"`
 	// Principles are for approve only: the reviewer's answer to each
 	// principle it checked (#3723), as approve_pr's (#4555).
 	Principles []approvals.Answer `json:"principles"`

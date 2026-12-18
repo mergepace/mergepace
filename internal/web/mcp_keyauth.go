@@ -256,6 +256,8 @@ func (s *Server) mcpKeyTools(r *http.Request) []mcp.Tool {
 			}
 			return s.keyCall(ctx, http.MethodGet, target, nil, map[string]string{"start_id": id}, s.apiStartInfo)
 		},
+		// The claim names the repository; one sent must match it (#35).
+		"report_flaky_main": postNoRepo("/api/v1/flaky-main", s.apiFlakyMain),
 	}
 	var out []mcp.Tool
 	for _, t := range s.mcpToolList(r) {

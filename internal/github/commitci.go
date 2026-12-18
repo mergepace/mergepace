@@ -426,8 +426,15 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 				if app != anyApp && statusFromApp(statusBy[check], app, appIDs) {
 					continue
 				}
-				pending = true // not on the head yet, or not green
 				seen = true
+				// Its run was stopped (cancelled, stale or waiting for
+				// approval): that is the answer, "stopped", which the
+				// board reports. Pending would say nothing for days
+				// (#7). It still isn't green, so nothing merges.
+				if stoppedFrom[check] != nil && (app == anyApp || stoppedFrom[check][app]) {
+					continue
+				}
+				pending = true // not on the head yet, or not green
 				if app != anyApp {
 					in := appInfo[app]
 					waits = append(waits, PinnedWait{Check: check, AppID: app, App: in.App, AppName: in.AppName})
