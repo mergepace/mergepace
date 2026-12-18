@@ -235,16 +235,7 @@ func plannerFromForm(r *http.Request) (p plannerChoice, problem string) {
 		}
 	}
 	if vs, ok := r.PostForm["planner_follow_up_tasks"]; ok {
-		on, readable := false, true
-		for _, v := range vs {
-			switch v {
-			case "no":
-			case "yes":
-				on = true
-			default:
-				readable = false
-			}
-		}
+		on, readable := yesNo(vs)
 		if readable {
 			p.followUps, p.hasFollowUps = on, true
 		} else {
@@ -252,16 +243,7 @@ func plannerFromForm(r *http.Request) (p plannerChoice, problem string) {
 		}
 	}
 	if r.PostForm.Has("rerun_failed_on_main") {
-		on, readable := false, true
-		for _, v := range r.PostForm["rerun_failed_on_main"] {
-			switch v {
-			case "no":
-			case "yes":
-				on = true
-			default:
-				readable = false
-			}
-		}
+		on, readable := yesNo(r.PostForm["rerun_failed_on_main"])
 		if readable {
 			p.rerunFailedOnMain, p.hasRerunFailedOnMain = on, true
 		} else {
@@ -269,16 +251,7 @@ func plannerFromForm(r *http.Request) (p plannerChoice, problem string) {
 		}
 	}
 	if r.PostForm.Has("folders_first") {
-		on, readable := false, true
-		for _, v := range r.PostForm["folders_first"] {
-			switch v {
-			case "no":
-			case "yes":
-				on = true
-			default:
-				readable = false
-			}
-		}
+		on, readable := yesNo(r.PostForm["folders_first"])
 		if readable {
 			p.foldersFirst, p.hasFoldersFirst = on, true
 		} else {
@@ -691,4 +664,20 @@ func reviewChangesShown(kind string) []mergerule.Change {
 		return mergerule.ReviewChanges(mergerule.Policy{}, on)
 	}
 	return nil
+}
+
+// yesNo reads a tick-box's posted values: "yes" ticks it, "no" clears it,
+// and anything else is unreadable.
+func yesNo(vs []string) (on, readable bool) {
+	readable = true
+	for _, v := range vs {
+		switch v {
+		case "no":
+		case "yes":
+			on = true
+		default:
+			readable = false
+		}
+	}
+	return on, readable
 }
