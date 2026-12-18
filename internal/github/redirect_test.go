@@ -12,7 +12,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
@@ -24,17 +26,17 @@ import (
 const tries = 1 + integration.DefaultRetries
 
 // sharedFake is a fake GitHub that answers each request with h (given
-// the request's number, from 1) and counts them; its client retries after
-// a millisecond and logs to the returned buffer.
+// the request's number, from 1), in-process, and counts them; its client
+// logs to the returned buffer. With no listener, a test using it can run in
+// a synctest bubble, where its retries wait on fake time.
 func sharedFake(t *testing.T, h func(w http.ResponseWriter, r *http.Request, n int32)) (c *Client, n *atomic.Int32, log *syncBuffer) {
 	t.Helper()
 	n = new(atomic.Int32)
-	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h(w, r, n.Add(1))
-	}))
 	log = &syncBuffer{}
-	c = &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv), retryWait: time.Millisecond,
-		Log: slog.New(slog.NewTextHandler(log, nil))}
+	c = &Client{BaseURL: "https://github.invalid", Log: slog.New(slog.NewTextHandler(log, nil)),
+		HTTP: inProcessClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h(w, r, n.Add(1))
+		}))}
 	return c, n, log
 }
 
@@ -248,52 +250,59 @@ func TestRedirects(t *testing.T) {
 
 // The token never reaches an error or a log line: not when GitHub can't
 // be reached, not on a refused call, not on a limit.
+//
+// It runs in a synctest bubble, so the retries wait on fake time.
 func TestTokenInNoErrorOrLog(t *testing.T) {
 	t.Parallel()
-	const token = "ghs_n0tsh0wn"
-	c, _, log := sharedFake(t, func(w http.ResponseWriter, r *http.Request, n int32) {
-		switch r.URL.Path {
-		case "/repos/acme/limited":
-			w.Header().Set("X-RateLimit-Remaining", "0")
-			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
-			http.Error(w, `{"message":"API rate limit exceeded"}`, http.StatusForbidden)
-		default:
-			http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
-		}
-	})
-	c.RepoToken = func(context.Context, string, string) (string, error) { return token, nil }
-	var errs []error
-	_, err := c.GetRepo(context.Background(), "acme", "app")
-	errs = append(errs, err)
-	_, err = c.GetRepo(context.Background(), "acme", "limited")
-	errs = append(errs, err)
-	_, err = c.GetRepo(context.Background(), "acme", "limited")
-	errs = append(errs, err)
-	l, lerr := net.Listen("tcp", "127.0.0.1:0")
-	if lerr != nil {
-		t.Fatal(lerr)
-	}
-	gone := "https://" + l.Addr().String()
-	l.Close() // nothing listens there now
-	down := &Client{BaseURL: gone, Token: token, HTTP: c.HTTP, Log: c.Log, retryWait: time.Millisecond}
-	_, err = down.GetRepo(context.Background(), "acme", "app")
-	if err == nil {
-		t.Fatal("GitHub can't be reached: no error")
-	}
-	errs = append(errs, err)
-	for i, err := range errs {
+	synctest.Test(t, func(t *testing.T) {
+		const token = "ghs_n0tsh0wn"
+		c, _, log := sharedFake(t, func(w http.ResponseWriter, r *http.Request, n int32) {
+			switch r.URL.Path {
+			case "/repos/acme/limited":
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+				http.Error(w, `{"message":"API rate limit exceeded"}`, http.StatusForbidden)
+			default:
+				http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
+			}
+		})
+		c.RepoToken = func(context.Context, string, string) (string, error) { return token, nil }
+		var errs []error
+		_, err := c.GetRepo(context.Background(), "acme", "app")
+		errs = append(errs, err)
+		_, err = c.GetRepo(context.Background(), "acme", "limited")
+		errs = append(errs, err)
+		_, err = c.GetRepo(context.Background(), "acme", "limited")
+		errs = append(errs, err)
+		// GitHub can't be reached: every try is refused, as by a closed port.
+		var tries atomic.Int32
+		refused := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			tries.Add(1)
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+		})
+		down := &Client{BaseURL: "https://github.invalid", Token: token, HTTP: &http.Client{Transport: refused}, Log: c.Log}
+		_, err = down.GetRepo(context.Background(), "acme", "app")
 		if err == nil {
-			t.Fatalf("call %d: no error", i)
+			t.Fatal("GitHub can't be reached: no error")
 		}
-		for e := err; e != nil; e = errors.Unwrap(e) {
-			if strings.Contains(e.Error(), token) {
-				t.Fatalf("call %d: the error shows the token: %q", i, e.Error())
+		if tries.Load() < 2 {
+			t.Fatalf("GitHub can't be reached: %d tries, want it tried again", tries.Load())
+		}
+		errs = append(errs, err)
+		for i, err := range errs {
+			if err == nil {
+				t.Fatalf("call %d: no error", i)
+			}
+			for e := err; e != nil; e = errors.Unwrap(e) {
+				if strings.Contains(e.Error(), token) {
+					t.Fatalf("call %d: the error shows the token: %q", i, e.Error())
+				}
 			}
 		}
-	}
-	if strings.Contains(log.String(), token) {
-		t.Fatalf("the log shows the token: %s", log.String())
-	}
+		if strings.Contains(log.String(), token) {
+			t.Fatalf("the log shows the token: %s", log.String())
+		}
+	})
 }
 
 // Every call goes through the shared client: a BaseURL that isn't

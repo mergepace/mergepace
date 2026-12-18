@@ -5,4 +5,4 @@ package testclockcheck
 // the freed room can't be taken by a new real-time test later. Raising it lets
 // more tests run on real time, a rule change a person approves: that is why
 // it sits in a file of its own, one a repository's risky files can name.
-const maxAllowed = 48
+const maxAllowed = 29

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -425,44 +426,44 @@ func TestCIStartsAndLostAdminOnBackend(t *testing.T) {
 // cancelled at the next read, other copies' keys included, and a key made
 // on another copy is held here, so the claims can tell who made it.
 func TestKeepFreshAppliesRemovedLaunchers(t *testing.T) {
-	s, _ := NewSigner(key)
-	now := time.Now()
-	be, a, b := twoCopies(t, now)
-	r := Repo{Name: "acme/app", Host: "github.com", ID: "42"}
-	_, c, err := s.MakeCIStart(r, "l-1", "s-1", RoleBuilder, "", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Add(c, now); err != nil {
-		t.Fatal(err)
-	}
-	be.setFail(errors.New("down"))
-	if _, err := b.CancelCIStarts("l-1", "launcher removed", now); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("CancelCIStarts with the database down: %v, want ErrUnavailable", err)
-	}
-	be.setFail(nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		b.KeepFresh(ctx, 2*time.Millisecond, func() time.Time { return now }, nil)
-	}()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		got, ok := b.Held(c.Nonce)
-		if ok && !got.Cancelled.IsZero() {
-			break
+	t.Parallel()
+	// In a synctest bubble: KeepFresh's timer runs on fake time, and
+	// synctest.Wait returns once its refresh is done.
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := NewSigner(key)
+		now := time.Now()
+		be, a, b := twoCopies(t, now)
+		r := Repo{Name: "acme/app", Host: "github.com", ID: "42"}
+		_, c, err := s.MakeCIStart(r, "l-1", "s-1", RoleBuilder, "", now)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if time.Now().After(deadline) {
+		if err := a.Add(c, now); err != nil {
+			t.Fatal(err)
+		}
+		be.setFail(errors.New("down"))
+		if _, err := b.CancelCIStarts("l-1", "launcher removed", now); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("CancelCIStarts with the database down: %v, want ErrUnavailable", err)
+		}
+		be.setFail(nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		const every = 2 * time.Millisecond
+		go func() {
+			defer close(done)
+			b.KeepFresh(ctx, every, func() time.Time { return now }, nil)
+		}()
+		time.Sleep(3 * every / 2) // KeepFresh's first refresh is due by then
+		synctest.Wait()
+		if got, ok := b.Held(c.Nonce); !ok || got.Cancelled.IsZero() {
 			t.Fatalf("A's CI start key on B after KeepFresh: %+v %v; want held and cancelled", got, ok)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	cancel()
-	<-done
-	if list, _ := b.Unsaved(now); len(list) != 1 {
-		t.Fatalf("the cancel isn't kept to be saved: %+v", list)
-	}
+		cancel()
+		<-done
+		if list, _ := b.Unsaved(now); len(list) != 1 {
+			t.Fatalf("the cancel isn't kept to be saved: %+v", list)
+		}
+	})
 }
 
 // RefreshCount counts the keys whose repository IDs it changed, once.
@@ -810,70 +811,73 @@ func TestQueuedCancelWriteRetried(t *testing.T) {
 // still to write, and the next Refresh writes them.
 func TestQueuedCancelWritesStopAtLimit(t *testing.T) {
 	t.Parallel()
-
-	s, _ := NewSigner(key)
-	now := time.Now()
-	be := newFakeBackend()
-	other := &Registry{}
-	if err := other.UseBackend(context.Background(), be, now); err != nil {
-		t.Fatal(err)
-	}
-	const n = 10
-	var toks, nonces []string
-	r := &Registry{writeLimit: 30 * time.Millisecond}
-	r.WaitForSaved()
-	be.mu.Lock()
-	be.onRead = func() {
-		// Saved by another copy while r's first read runs, then cancelled
-		// on r: the read doesn't have them.
-		for i := range n {
-			tok, c, _ := s.Make("acme/app", "octo", now.Add(time.Duration(i)*time.Second))
-			if err := other.Add(c, now); err != nil {
-				t.Error(err)
-			}
-			toks, nonces = append(toks, tok), append(nonces, c.Nonce)
+	// In a synctest bubble: the writes' 10ms each and the 30ms limit pass
+	// on fake time.
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := NewSigner(key)
+		now := time.Now()
+		be := newFakeBackend()
+		other := &Registry{}
+		if err := other.UseBackend(context.Background(), be, now); err != nil {
+			t.Fatal(err)
 		}
-		saveAll(t, be, other, now)
-		for _, nonce := range nonces {
-			r.CancelBy(nonce, "sign-in refused", 7, now)
+		const n = 10
+		var toks, nonces []string
+		r := &Registry{writeLimit: 30 * time.Millisecond}
+		r.WaitForSaved()
+		be.mu.Lock()
+		be.onRead = func() {
+			// Saved by another copy while r's first read runs, then cancelled
+			// on r: the read doesn't have them.
+			for i := range n {
+				tok, c, _ := s.Make("acme/app", "octo", now.Add(time.Duration(i)*time.Second))
+				if err := other.Add(c, now); err != nil {
+					t.Error(err)
+				}
+				toks, nonces = append(toks, tok), append(nonces, c.Nonce)
+			}
+			saveAll(t, be, other, now)
+			for _, nonce := range nonces {
+				r.CancelBy(nonce, "sign-in refused", 7, now)
+			}
+			be.mu.Lock()
+			be.cancelDelay = 10 * time.Millisecond // 10 writes take 100 ms, over the 30 ms limit
+			be.mu.Unlock()
+		}
+		be.mu.Unlock()
+		if err := r.UseBackend(context.Background(), be, now); err != nil {
+			t.Fatal(err)
 		}
 		be.mu.Lock()
-		be.cancelDelay = 10 * time.Millisecond // 10 writes take 100 ms, over the 30 ms limit
+		calls := be.cancels
+		be.cancelDelay = 0
 		be.mu.Unlock()
-	}
-	be.mu.Unlock()
-	if err := r.UseBackend(context.Background(), be, now); err != nil {
-		t.Fatal(err)
-	}
-	be.mu.Lock()
-	calls := be.cancels
-	be.cancelDelay = 0
-	be.mu.Unlock()
-	r.mu.Lock()
-	left := len(r.cancelQueue)
-	for nonce, q := range r.cancelQueue {
-		if !q.write {
-			t.Errorf("cancel %s left by the time limit isn't marked to write", nonce)
+		r.mu.Lock()
+		left := len(r.cancelQueue)
+		for nonce, q := range r.cancelQueue {
+			if !q.write {
+				t.Errorf("cancel %s left by the time limit isn't marked to write", nonce)
+			}
 		}
-	}
-	r.writeLimit = 0
-	r.mu.Unlock()
-	if calls >= n || left == 0 {
-		t.Fatalf("%d writes, %d left queued: the writes didn't stop at the limit", calls, left)
-	}
+		r.writeLimit = 0
+		r.mu.Unlock()
+		if calls >= n || left == 0 {
+			t.Fatalf("%d writes, %d left queued: the writes didn't stop at the limit", calls, left)
+		}
 
-	// The next Refresh writes the rest.
-	if err := r.Refresh(context.Background(), now.Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	for i, tok := range toks {
-		if _, err := other.Check(s, tok, now); !errors.Is(err, ErrCancelled) {
-			t.Fatalf("key %d on the other copy after Refresh = %v, want ErrCancelled", i, err)
+		// The next Refresh writes the rest.
+		if err := r.Refresh(context.Background(), now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if len(r.cancelQueue) != 0 {
-		t.Fatalf("queue left: %v", r.cancelQueue)
-	}
+		for i, tok := range toks {
+			if _, err := other.Check(s, tok, now); !errors.Is(err, ErrCancelled) {
+				t.Fatalf("key %d on the other copy after Refresh = %v, want ErrCancelled", i, err)
+			}
+		}
+		if len(r.cancelQueue) != 0 {
+			t.Fatalf("queue left: %v", r.cancelQueue)
+		}
+	})
 }
 
 // #1943: Refresh gives the queued cancel writes only part of its caller's
@@ -881,51 +885,54 @@ func TestQueuedCancelWritesStopAtLimit(t *testing.T) {
 // key whose cancel wasn't written is still refused here.
 func TestQueuedCancelWritesLeaveTimeToRead(t *testing.T) {
 	t.Parallel()
-
-	s, _ := NewSigner(key)
-	now := time.Now()
-	be := newFakeBackend()
-	other := &Registry{}
-	if err := other.UseBackend(context.Background(), be, now); err != nil {
-		t.Fatal(err)
-	}
-	var tok, nonce string
-	r := &Registry{}
-	r.WaitForSaved()
-	be.mu.Lock()
-	be.onRead = func() {
-		// Saved by another copy while r's first read runs, then cancelled
-		// on r; then the database stops answering cancels.
-		var c Claims
-		tok, c, _ = s.Make("acme/app", "octo", now)
-		if err := other.Add(c, now); err != nil {
-			t.Error(err)
+	// In a synctest bubble: the slow write and the 200ms wait pass on fake
+	// time.
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := NewSigner(key)
+		now := time.Now()
+		be := newFakeBackend()
+		other := &Registry{}
+		if err := other.UseBackend(context.Background(), be, now); err != nil {
+			t.Fatal(err)
 		}
-		nonce = c.Nonce
-		saveAll(t, be, other, now)
-		r.CancelBy(nonce, "sign-in refused", 7, now)
+		var tok, nonce string
+		r := &Registry{}
+		r.WaitForSaved()
 		be.mu.Lock()
-		be.cancelFail = errors.New("database down")
+		be.onRead = func() {
+			// Saved by another copy while r's first read runs, then cancelled
+			// on r; then the database stops answering cancels.
+			var c Claims
+			tok, c, _ = s.Make("acme/app", "octo", now)
+			if err := other.Add(c, now); err != nil {
+				t.Error(err)
+			}
+			nonce = c.Nonce
+			saveAll(t, be, other, now)
+			r.CancelBy(nonce, "sign-in refused", 7, now)
+			be.mu.Lock()
+			be.cancelFail = errors.New("database down")
+			be.mu.Unlock()
+		}
 		be.mu.Unlock()
-	}
-	be.mu.Unlock()
-	if err := r.UseBackend(context.Background(), be, now); err != nil {
-		t.Fatal(err)
-	}
-	// Each cancel write now takes until its time runs out.
-	be.mu.Lock()
-	be.cancelFail = nil
-	be.cancelDelay = time.Hour
-	be.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	if err := r.Refresh(ctx, now.Add(time.Minute)); err != nil {
-		t.Fatalf("Refresh after a slow cancel write = %v, want the read to have had time", err)
-	}
-	// The read got the key, and with it the cancel not written.
-	if _, err := r.Check(s, tok, now); !errors.Is(err, ErrCancelled) {
-		t.Fatalf("a key with a queued cancel = %v, want ErrCancelled", err)
-	}
+		if err := r.UseBackend(context.Background(), be, now); err != nil {
+			t.Fatal(err)
+		}
+		// Each cancel write now takes until its time runs out.
+		be.mu.Lock()
+		be.cancelFail = nil
+		be.cancelDelay = time.Hour
+		be.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		if err := r.Refresh(ctx, now.Add(time.Minute)); err != nil {
+			t.Fatalf("Refresh after a slow cancel write = %v, want the read to have had time", err)
+		}
+		// The read got the key, and with it the cancel not written.
+		if _, err := r.Check(s, tok, now); !errors.Is(err, ErrCancelled) {
+			t.Fatalf("a key with a queued cancel = %v, want ErrCancelled", err)
+		}
+	})
 }
 
 // #1943: cancels refused because the queue is full are logged once per

@@ -536,59 +536,46 @@ func TestAppCallsFreeTheirPlace(t *testing.T) {
 
 // The App's calls with an installation token are capped in flight, sharing
 // the installation's places: one over the cap waits for a place.
+// Runs in a synctest bubble with an in-process fake: synctest.Wait returns
+// once every call is either at the fake or waiting for a place, so the count
+// at the fake is exact, however busy the runner.
 func TestAppCallsCappedAtOnce(t *testing.T) {
-	atOnce := int(github.WriteHoldShare * github.SecondaryAtOnce)
-	arrived := make(chan struct{}, atOnce+1)
-	unblock := make(chan struct{})
-	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		arrived <- struct{}{}
-		<-unblock
-		fmt.Fprint(w, `{"repositories":[]}`)
-	}))
-	t.Cleanup(srv.Close)
-	tr := githubtest.HTTP(srv).Transport.(*http.Transport).Clone() // trusts srv
-	tr.MaxIdleConnsPerHost = atOnce + 1
-	t.Cleanup(tr.CloseIdleConnections)
-	now := time.Now()
-	a := New(7, testKey, srv.URL)
-	a.HTTP = &http.Client{Transport: tr}
-	a.Limits = &github.Client{Now: func() time.Time { return now },
-		RepoToken: func(context.Context, string, string) (string, error) { return "ghs_1", nil }}
-	defer func() {
-		select {
-		case <-unblock:
-		default:
-			close(unblock)
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		atOnce := int(github.WriteHoldShare * github.SecondaryAtOnce)
+		arrived := make(chan struct{}, atOnce+1)
+		unblock := make(chan struct{})
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			arrived <- struct{}{}
+			<-unblock
+			fmt.Fprint(w, `{"repositories":[]}`)
+		})
+		now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+		a := New(7, testKey, "https://github.invalid")
+		a.HTTP = &http.Client{Transport: handlerTransport{h}}
+		a.Limits = &github.Client{Now: func() time.Time { return now },
+			RepoToken: func(context.Context, string, string) (string, error) { return "ghs_1", nil }}
+		done := make(chan error, atOnce+1)
+		for range atOnce + 1 {
+			go func() {
+				var out any
+				done <- a.getAs(context.Background(), "acme", "ghs_1", "/installation/repositories", &out)
+			}()
 		}
-	}()
-	done := make(chan error, atOnce+1)
-	for range atOnce + 1 {
-		go func() {
-			var out any
-			done <- a.getAs(context.Background(), "acme", "ghs_1", "/installation/repositories", &out)
-		}()
-	}
-	for range atOnce {
-		select {
-		case <-arrived:
-		case <-time.After(10 * time.Second):
-			t.Fatal("a request never reached the server")
+		synctest.Wait()
+		if n := len(arrived); n != atOnce {
+			t.Fatalf("%d requests in flight at once, want %d", n, atOnce)
 		}
-	}
-	select {
-	case <-arrived:
-		t.Fatalf("%d requests in flight at once, want at most %d", atOnce+1, atOnce)
-	case <-time.After(100 * time.Millisecond):
-	}
-	if _, held := a.Limits.NewWorkHeldUntil("acme", "app"); !held {
-		t.Error("new work isn't held while the App's calls wait for a place")
-	}
-	close(unblock)
-	for range atOnce + 1 {
-		if err := <-done; err != nil {
-			t.Fatal(err)
+		if _, held := a.Limits.NewWorkHeldUntil("acme", "app"); !held {
+			t.Error("new work isn't held while the App's calls wait for a place")
 		}
-	}
+		close(unblock)
+		for range atOnce + 1 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }
 
 // repoTokenServer is installation 42 on every acme repository. It records

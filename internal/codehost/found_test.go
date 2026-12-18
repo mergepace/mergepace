@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/match"
@@ -612,60 +613,61 @@ func (s *hangStore) UpdateFound(ctx context.Context, _ string, _ func(Found, boo
 // Either way the saved entries are unknown: CantLoad, never complete.
 func TestFoundBusy(t *testing.T) {
 	t.Parallel()
+	// In a synctest bubble: synctest.Wait returns once the other read waits,
+	// and the 50ms waits pass on fake time.
+	synctest.Test(t, func(t *testing.T) {
+		short := func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 50*time.Millisecond)
+		}
 
-	short := func() (context.Context, context.CancelFunc) {
-		return context.WithTimeout(context.Background(), 50*time.Millisecond)
-	}
-
-	// Another read holds the turn, reading the tree from the code host.
-	now := t0
-	c := withStore(&memStore{}, &now)
-	h := fileHost{&treeHost{head: "c1", paths: []string{"go.mod"}, slow: make(chan struct{})}}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		c.Found(context.Background(), h, "acme/app", "", time.Time{})
-	}()
-	for {
+		// Another read holds the turn, reading the tree from the code host.
+		now := t0
+		c := withStore(&memStore{}, &now)
+		h := fileHost{&treeHost{head: "c1", paths: []string{"go.mod"}, slow: make(chan struct{})}}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			c.Found(context.Background(), h, "acme/app", "", time.Time{})
+		}()
+		synctest.Wait()
 		e := c.get("acme/app")
 		e.mu.Lock()
 		head := e.head
 		e.mu.Unlock()
-		if head != "" {
-			break // the other read is past the head, waiting on the tree
+		if head == "" {
+			t.Fatal("the other read isn't past the head, waiting on the tree")
 		}
-		time.Sleep(time.Millisecond)
-	}
-	ctx, cancel := short()
-	got := c.Found(ctx, h, "acme/app", "", time.Time{})
-	cancel()
-	if !got.CantLoad || !got.Busy || got.Complete {
-		t.Errorf("busy reading the code host: %+v", got)
-	}
-	close(h.slow)
-	<-done
-	if got := c.Found(context.Background(), h, "acme/app", "", time.Time{}); got.CantLoad || got.Busy {
-		t.Errorf("after the other read: %+v", got)
-	}
+		ctx, cancel := short()
+		got := c.Found(ctx, h, "acme/app", "", time.Time{})
+		cancel()
+		if !got.CantLoad || !got.Busy || got.Complete {
+			t.Errorf("busy reading the code host: %+v", got)
+		}
+		close(h.slow)
+		<-done
+		if got := c.Found(context.Background(), h, "acme/app", "", time.Time{}); got.CantLoad || got.Busy {
+			t.Errorf("after the other read: %+v", got)
+		}
 
-	// Another read holds the turn, hung in the database.
-	db := &hangStore{entered: make(chan struct{}), release: make(chan struct{})}
-	c = &Trees{Now: func() time.Time { return now }, Saved: func() FoundStore { return db }}
-	h = fileHost{&treeHost{head: "c1", paths: []string{"go.mod"}}}
-	done = make(chan struct{})
-	go func() {
-		defer close(done)
-		c.Found(context.Background(), h, "acme/app", "", time.Time{})
-	}()
-	<-db.entered
-	ctx, cancel = short()
-	got = c.Found(ctx, h, "acme/app", "", time.Time{})
-	cancel()
-	if !got.CantLoad || got.Busy || got.Complete {
-		t.Errorf("database hung: %+v", got)
-	}
-	close(db.release)
-	<-done
+		// Another read holds the turn, hung in the database.
+		db := &hangStore{entered: make(chan struct{}), release: make(chan struct{})}
+		c = &Trees{Now: func() time.Time { return now }, Saved: func() FoundStore { return db }}
+		h = fileHost{&treeHost{head: "c1", paths: []string{"go.mod"}}}
+		done = make(chan struct{})
+		go func() {
+			defer close(done)
+			c.Found(context.Background(), h, "acme/app", "", time.Time{})
+		}()
+		<-db.entered
+		ctx, cancel = short()
+		got = c.Found(ctx, h, "acme/app", "", time.Time{})
+		cancel()
+		if !got.CantLoad || got.Busy || got.Complete {
+			t.Errorf("database hung: %+v", got)
+		}
+		close(db.release)
+		<-done
+	})
 }
 
 // ctxStore is a memStore whose calls, while hang is set, wait for their

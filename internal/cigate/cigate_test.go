@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -26,12 +27,14 @@ func (f fakeHead) RunsForCommit(context.Context, string, string, int64, string) 
 	return f.runs, f.runsErr
 }
 
+// TestDecide runs in a synctest bubble: the 2-minute settle passes on fake
+// time, and each decision is made exactly 2 minutes after it was asked for.
 func TestDecide(t *testing.T) {
-	var slept time.Duration
-	orig := Sleep
-	Sleep = func(_ context.Context, d time.Duration) error { slept = d; return nil }
-	defer func() { Sleep = orig }()
+	t.Parallel()
+	synctest.Test(t, testDecide)
+}
 
+func testDecide(t *testing.T) {
 	in := Input{Repo: "acme/app", Branch: "claude/x", SHA: "aaaaaaa1", Settle: 2 * time.Minute, WorkflowID: 42}
 	cases := []struct {
 		name string
@@ -46,6 +49,7 @@ func TestDecide(t *testing.T) {
 		{"API trouble", fakeHead{err: errors.New("timeout")}, true},
 	}
 	for _, c := range cases {
+		start := time.Now()
 		d, err := Decide(context.Background(), c.src, in)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -53,9 +57,9 @@ func TestDecide(t *testing.T) {
 		if d.Run != c.run || d.Reason == "" {
 			t.Errorf("%s: got run=%v (%s), want %v", c.name, d.Run, d.Reason, c.run)
 		}
-	}
-	if slept != 2*time.Minute {
-		t.Errorf("settled for %v, want 2m", slept)
+		if slept := time.Since(start); slept != 2*time.Minute {
+			t.Errorf("%s: settled for %v, want 2m", c.name, slept)
+		}
 	}
 	if _, err := Decide(context.Background(), fakeHead{}, Input{Repo: "acme/app"}); err == nil {
 		t.Error("missing branch and SHA should be an error")
@@ -63,9 +67,7 @@ func TestDecide(t *testing.T) {
 }
 
 func TestDecideOutsideActionsTrustsTheNewerCommit(t *testing.T) {
-	orig := Sleep
-	Sleep = func(context.Context, time.Duration) error { return nil }
-	defer func() { Sleep = orig }()
+	t.Parallel()
 	// No workflow ID (another CI system): a newer head is enough.
 	d, err := Decide(context.Background(), fakeHead{head: "bbbbbbb2"}, Input{Repo: "acme/app", Branch: "x", SHA: "aaaaaaa1"})
 	if err != nil || d.Run {
@@ -74,9 +76,7 @@ func TestDecideOutsideActionsTrustsTheNewerCommit(t *testing.T) {
 }
 
 func TestDecideReasonForUnreadableBranch(t *testing.T) {
-	orig := Sleep
-	Sleep = func(context.Context, time.Duration) error { return nil }
-	defer func() { Sleep = orig }()
+	t.Parallel()
 	in := Input{Repo: "acme/app", Branch: "claude/x", SHA: "aaaaaaa1"}
 	for _, c := range []struct {
 		name string
