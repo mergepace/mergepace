@@ -3,6 +3,7 @@ package setupcheck
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -106,7 +107,9 @@ func TestUninstallDropsTheResult(t *testing.T) {
 }
 
 func TestRefreshChecksNowOneAtATime(t *testing.T) {
-	h := &fakeHost{repos: []string{"acme/a"}, hold: make(chan struct{})}
+	t.Parallel()
+	started, release := make(chan struct{}, 3), make(chan struct{})
+	h := &fakeHost{repos: []string{"acme/a"}, onRead: func(string) { started <- struct{}{}; <-release }}
 	r := &Runner{Host: h, Settings: fakeSettings{}, Now: func() time.Time { return runAt }}
 	var wg sync.WaitGroup
 	errs := make(chan error, 3)
@@ -121,8 +124,11 @@ func TestRefreshChecksNowOneAtATime(t *testing.T) {
 			errs <- err
 		}()
 	}
-	time.Sleep(50 * time.Millisecond)
-	close(h.hold)
+	<-started // one read is under way; the other two ask for the same repository
+	for range 100 {
+		runtime.Gosched() // let them reach its lock (they finish after it either way)
+	}
+	close(release)
 	wg.Wait()
 	close(errs)
 	for err := range errs {

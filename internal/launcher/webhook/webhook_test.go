@@ -19,9 +19,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/pipetest"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/integration/sign"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -46,20 +48,40 @@ type got struct {
 	n      int
 }
 
-// setup starts a TLS server answering with h, and a Kind that reaches it
-// as https://example.com:<port>/hook (its certificate's name): the
-// loopback address is allowed only through safehttp's test-only option.
-func setup(t *testing.T, h http.HandlerFunc) (*Kind, launcher.Launcher, *got) {
-	t.Helper()
-	g := &got{}
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// record answers with h after noting what the request held.
+func (g *got) record(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		g.mu.Lock()
 		g.body, g.header = b, r.Header.Clone()
 		g.n++
 		g.mu.Unlock()
 		h(w, r)
-	}))
+	}
+}
+
+// setupPipe is setup with no network: the server answers over an in-memory
+// pipe, so the test can run in a synctest bubble (create it inside) and its
+// time limits use fake time.
+func setupPipe(t *testing.T, h http.HandlerFunc) (*Kind, launcher.Launcher, *got) {
+	t.Helper()
+	g := &got{}
+	srv := pipetest.New(t, g.record(h))
+	k := &Kind{
+		HTTP: &safehttp.Client{ConfiguredHost: true, Transport: srv.Transport()},
+		Now:  func() time.Time { return fixedNow },
+	}
+	l := launcher.Launcher{ID: "l-1", Repo: "acme/app", Kind: Name, Role: launcher.RoleBuilder, URL: "https://example.com/hook"}
+	return k, l, g
+}
+
+// setup starts a TLS server answering with h, and a Kind that reaches it
+// as https://example.com:<port>/hook (its certificate's name): the
+// loopback address is allowed only through safehttp's test-only option.
+func setup(t *testing.T, h http.HandlerFunc) (*Kind, launcher.Launcher, *got) {
+	t.Helper()
+	g := &got{}
+	srv := httptest.NewTLSServer(g.record(h))
 	t.Cleanup(srv.Close)
 	u, _ := url.Parse(srv.URL)
 	ap := netip.MustParseAddrPort(u.Host)
@@ -419,36 +441,42 @@ func TestLongAnswerBodyIsSentPromptly(t *testing.T) {
 }
 
 func TestTimeoutIsPending(t *testing.T) {
-	release := make(chan struct{})
-	k, l, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-			// Abort so the client can never get a clean answer.
-			panic(http.ErrAbortHandler)
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		k, l, _ := setupPipe(t, func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				// Abort so the client can never get a clean answer.
+				panic(http.ErrAbortHandler)
+			}
+		})
+		defer close(release)
+		k.HTTP.Timeout = 300 * time.Millisecond
+		out, err := k.Start(context.Background(), l, secret, request())
+		if out.Result != launcher.ResultPending || err == nil || !strings.Contains(out.Detail, "may have started") {
+			t.Fatalf("got %+v %v, want pending", out, err)
 		}
 	})
-	defer close(release)
-	k.HTTP.Timeout = 300 * time.Millisecond
-	out, err := k.Start(context.Background(), l, secret, request())
-	if out.Result != launcher.ResultPending || err == nil || !strings.Contains(out.Detail, "may have started") {
-		t.Fatalf("got %+v %v, want pending", out, err)
-	}
 }
 
 // The time in Detail is the one that ran out: the caller's deadline when it
 // is shorter than the client's limit, written in words.
 func TestTimeoutNamesTheCallersShorterDeadline(t *testing.T) {
-	k, l, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
-		panic(http.ErrAbortHandler) // never a clean answer after the client gives up
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		k, l, _ := setupPipe(t, func(w http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+			panic(http.ErrAbortHandler) // never a clean answer after the client gives up
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+		defer cancel()
+		out, err := k.Start(ctx, l, secret, request())
+		if out.Result != launcher.ResultPending || err == nil || !strings.Contains(out.Detail, "didn't answer within 1 second;") {
+			t.Fatalf("got %+v %v, want pending within 1 second", out, err)
+		}
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-	defer cancel()
-	out, err := k.Start(ctx, l, secret, request())
-	if out.Result != launcher.ResultPending || err == nil || !strings.Contains(out.Detail, "didn't answer within 1 second;") {
-		t.Fatalf("got %+v %v, want pending within 1 second", out, err)
-	}
 }
 
 // A refused connection is failed: nothing was sent, so starting again is
@@ -478,31 +506,34 @@ func TestRefusedConnectionIsFailed(t *testing.T) {
 // A caller that gives up after the webhook received the request gets
 // pending: the agent may have started.
 func TestCancelledAfterSendingIsPending(t *testing.T) {
-	arrived := make(chan struct{})
-	var once sync.Once
-	k, l, g := setup(t, func(w http.ResponseWriter, r *http.Request) {
-		once.Do(func() { close(arrived) })
-		<-r.Context().Done()
-		panic(http.ErrAbortHandler) // never a clean answer after the client gives up
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		arrived := make(chan struct{})
+		var once sync.Once
+		k, l, g := setupPipe(t, func(w http.ResponseWriter, r *http.Request) {
+			once.Do(func() { close(arrived) })
+			<-r.Context().Done()
+			panic(http.ErrAbortHandler) // never a clean answer after the client gives up
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			<-arrived
+			// The webhook has the whole body: once every goroutine is
+			// blocked the client has noted that it finished writing; give up.
+			synctest.Wait()
+			cancel()
+		}()
+		out, err := k.Start(ctx, l, secret, request())
+		if out.Result != launcher.ResultPending || err == nil || !strings.Contains(out.Detail, "may have started") {
+			t.Fatalf("got %+v %v, want pending", out, err)
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.n != 1 {
+			t.Fatalf("the server got %d requests, want 1", g.n)
+		}
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() {
-		<-arrived
-		// The webhook has the whole body; give the client a moment to
-		// note that it finished writing, then give up.
-		time.Sleep(100 * time.Millisecond)
-		cancel()
-	}()
-	out, err := k.Start(ctx, l, secret, request())
-	if out.Result != launcher.ResultPending || err == nil || !strings.Contains(out.Detail, "may have started") {
-		t.Fatalf("got %+v %v, want pending", out, err)
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.n != 1 {
-		t.Fatalf("the server got %d requests, want 1", g.n)
-	}
 }
 
 func TestInWords(t *testing.T) {

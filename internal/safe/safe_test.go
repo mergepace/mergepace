@@ -108,11 +108,7 @@ func TestGoRecovers(t *testing.T) {
 		defer close(done)
 		panic("x")
 	})
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("timeout")
-	}
+	<-done // the test's own deadline is the safety net
 }
 
 func TestJobsCountsPerName(t *testing.T) {

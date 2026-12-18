@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 )
@@ -194,49 +195,51 @@ func TestFakeSettings(t *testing.T) {
 }
 
 func TestFakeHold(t *testing.T) {
-	f := &Fake{}
-	f.Hold()
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := &Fake{}
+		f.Hold()
 
-	// Timeout: the context ends while held.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	o, err := f.Start(ctx, Launcher{}, "", Request{StartID: "s-1"})
-	if !errors.Is(err, context.DeadlineExceeded) || o.Result != ResultPending {
-		t.Fatalf("held start that timed out: %+v, %v", o, err)
-	}
-
-	// Release: a waiting start answers.
-	done := make(chan Outcome, 1)
-	go func() {
-		o, _ := f.Start(context.Background(), Launcher{}, "", Request{StartID: "s-2"})
-		done <- o
-	}()
-	for deadline := time.Now().Add(5 * time.Second); len(f.Calls()) < 2; {
-		if time.Now().After(deadline) {
-			t.Fatal("second start never arrived")
+		// Timeout: the context ends while held.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		o, err := f.Start(ctx, Launcher{}, "", Request{StartID: "s-1"})
+		if !errors.Is(err, context.DeadlineExceeded) || o.Result != ResultPending {
+			t.Fatalf("held start that timed out: %+v, %v", o, err)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	select {
-	case o := <-done:
-		t.Fatalf("answered while held: %+v", o)
-	case <-time.After(20 * time.Millisecond):
-	}
-	f.Release()
-	select {
-	case o := <-done:
-		if o.Result != ResultSent {
-			t.Fatalf("after release: %+v", o)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("still held after Release")
-	}
 
-	// No longer held.
-	if o, err := f.Start(context.Background(), Launcher{}, "", Request{StartID: "s-3"}); err != nil || o.Result != ResultSent {
-		t.Fatalf("after release, new start: %+v, %v", o, err)
-	}
-	f.Release() // releasing twice is fine
+		// Release: a waiting start answers.
+		done := make(chan Outcome, 1)
+		go func() {
+			o, _ := f.Start(context.Background(), Launcher{}, "", Request{StartID: "s-2"})
+			done <- o
+		}()
+		synctest.Wait() // the second start is now held
+		if n := len(f.Calls()); n != 2 {
+			t.Fatalf("%d starts arrived, want 2", n)
+		}
+		select {
+		case o := <-done:
+			t.Fatalf("answered while held: %+v", o)
+		default:
+		}
+		f.Release()
+		synctest.Wait()
+		select {
+		case o := <-done:
+			if o.Result != ResultSent {
+				t.Fatalf("after release: %+v", o)
+			}
+		default:
+			t.Fatal("still held after Release")
+		}
+
+		// No longer held.
+		if o, err := f.Start(context.Background(), Launcher{}, "", Request{StartID: "s-3"}); err != nil || o.Result != ResultSent {
+			t.Fatalf("after release, new start: %+v, %v", o, err)
+		}
+		f.Release() // releasing twice is fine
+	})
 }
 
 func TestValidTargetFile(t *testing.T) {

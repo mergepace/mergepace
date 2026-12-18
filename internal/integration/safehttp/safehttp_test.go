@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -247,42 +248,44 @@ func TestNextAnswerWhenTheFirstWontConnect(t *testing.T) {
 // uses only its share of the time limit, so the next address is still
 // tried and reached.
 func TestNextAnswerWhenTheFirstNeverAnswers(t *testing.T) {
-	srv, c, port := testServer(t, func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, "ok")
-	})
-	ap := netip.MustParseAddrPort(strings.TrimPrefix(srv.URL, "https://"))
-	silent := netip.MustParseAddr("127.0.0.2")
-	c.AllowAddr = func(a netip.Addr) bool { return a == ap.Addr() || a == silent }
-	c.Resolver = &fakeResolver{answers: [][]netip.Addr{{silent, ap.Addr()}}}
-	c.Timeout = 2 * time.Second
-	var waited atomic.Int64
-	var dialer net.Dialer
-	c.dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if strings.HasPrefix(address, silent.String()+":") {
-			start := time.Now()
-			<-ctx.Done() // never answers
-			waited.Store(int64(time.Since(start)))
-			return nil, ctx.Err()
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c, base, l := pipeServer(t, func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, "ok")
+		})
+		loop := netip.MustParseAddr("127.0.0.1")
+		silent := netip.MustParseAddr("127.0.0.2")
+		c.AllowAddr = func(a netip.Addr) bool { return a == loop || a == silent }
+		c.Resolver = &fakeResolver{answers: [][]netip.Addr{{silent, loop}}}
+		c.Timeout = 2 * time.Second
+		var waited atomic.Int64
+		c.dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if strings.HasPrefix(address, silent.String()+":") {
+				start := time.Now()
+				<-ctx.Done() // never answers
+				waited.Store(int64(time.Since(start)))
+				return nil, ctx.Err()
+			}
+			return l.DialContext(ctx, network, address)
 		}
-		return dialer.DialContext(ctx, network, address)
-	}
-	start := time.Now()
-	resp, err := post(t, c, "https://example.com:"+port+"/hook")
-	if err != nil {
-		t.Fatalf("err = %v, want the second address reached", err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 || string(body) != "ok" {
-		t.Fatalf("answer %d %q", resp.StatusCode, body)
-	}
-	// Two addresses and 2 seconds: the silent one gets about 1 second.
-	if w := time.Duration(waited.Load()); w < 500*time.Millisecond || w > 1500*time.Millisecond {
-		t.Fatalf("the silent address took %v, want about half the time limit", w)
-	}
-	if d := time.Since(start); d > 1900*time.Millisecond {
-		t.Fatalf("the call took %v, want well under the 2 second limit", d)
-	}
+		start := time.Now()
+		resp, err := post(t, c, base+"/hook")
+		if err != nil {
+			t.Fatalf("err = %v, want the second address reached", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || string(body) != "ok" {
+			t.Fatalf("answer %d %q", resp.StatusCode, body)
+		}
+		// Two addresses and 2 seconds: the silent one gets about 1 second.
+		if w := time.Duration(waited.Load()); w < 500*time.Millisecond || w > 1500*time.Millisecond {
+			t.Fatalf("the silent address took %v, want about half the time limit", w)
+		}
+		if d := time.Since(start); d > 1900*time.Millisecond {
+			t.Fatalf("the call took %v, want well under the 2 second limit", d)
+		}
+	})
 }
 
 // One address's share is at most 3 seconds while others are left, and the
@@ -366,32 +369,35 @@ func TestOnlyHTTPS(t *testing.T) {
 }
 
 func TestTimeoutAfterSending(t *testing.T) {
-	release := make(chan struct{})
-	var got atomic.Int32
-	srv, c, _ := testServer(t, func(w http.ResponseWriter, r *http.Request) {
-		io.ReadAll(r.Body)
-		got.Add(1)
-		select {
-		case <-release:
-		case <-r.Context().Done():
-			// Abort so the client can never get a clean answer.
-			panic(http.ErrAbortHandler)
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var got atomic.Int32
+		c, base, _ := pipeServer(t, func(w http.ResponseWriter, r *http.Request) {
+			io.ReadAll(r.Body)
+			got.Add(1)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				// Abort so the client can never get a clean answer.
+				panic(http.ErrAbortHandler)
+			}
+		})
+		defer close(release)
+		c.Timeout = 2 * time.Second
+		start := time.Now()
+		_, err := post(t, c, base+"/hook")
+		var e *Error
+		if !errors.As(err, &e) || !e.Sent || !e.Timeout {
+			t.Fatalf("err = %#v, want a timeout after sending", err)
+		}
+		if d := time.Since(start); d != 2*time.Second { // fake time: exactly the limit
+			t.Fatalf("the call took %v, want the 2 second time limit", d)
+		}
+		if got.Load() != 1 {
+			t.Fatal("the server didn't get the request")
 		}
 	})
-	defer close(release)
-	c.Timeout = 2 * time.Second
-	start := time.Now()
-	_, err := post(t, c, srv.URL+"/hook")
-	var e *Error
-	if !errors.As(err, &e) || !e.Sent || !e.Timeout {
-		t.Fatalf("err = %#v, want a timeout after sending", err)
-	}
-	if time.Since(start) > 5*time.Second {
-		t.Fatal("the time limit wasn't kept")
-	}
-	if got.Load() != 1 {
-		t.Fatal("the server didn't get the request")
-	}
 }
 
 func TestNothingSentWhenTheConnectionFails(t *testing.T) {
@@ -609,68 +615,74 @@ func TestConfiguredHostKeepsTheOtherRules(t *testing.T) {
 }
 
 func TestSlowBodyIsCutAtTheTimeLimit(t *testing.T) {
-	srv, c, _ := testServer(t, func(w http.ResponseWriter, r *http.Request) {
-		io.ReadAll(r.Body)
-		w.WriteHeader(http.StatusOK)
-		for {
-			if _, err := io.WriteString(w, "x"); err != nil {
-				// The body must never end cleanly: a normal return would
-				// write the closing chunk, which the client could read as
-				// a clean end.
-				panic(http.ErrAbortHandler)
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c, base, _ := pipeServer(t, func(w http.ResponseWriter, r *http.Request) {
+			io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusOK)
+			for {
+				if _, err := io.WriteString(w, "x"); err != nil {
+					// The body must never end cleanly: a normal return would
+					// write the closing chunk, which the client could read as
+					// a clean end.
+					panic(http.ErrAbortHandler)
+				}
+				w.(http.Flusher).Flush()
+				select {
+				case <-r.Context().Done():
+					panic(http.ErrAbortHandler)
+				case <-time.After(20 * time.Millisecond):
+				}
 			}
-			w.(http.Flusher).Flush()
-			select {
-			case <-r.Context().Done():
-				panic(http.ErrAbortHandler)
-			case <-time.After(20 * time.Millisecond):
-			}
+		})
+		c.Timeout = 2 * time.Second
+		start := time.Now()
+		resp, err := post(t, c, base+"/hook")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		_, err = io.ReadAll(resp.Body)
+		if err == nil {
+			t.Fatal("reading a body that never ends returned no error")
+		}
+		if d := time.Since(start); d != 2*time.Second { // fake time: exactly the limit
+			t.Fatalf("the body was read for %s; want the 2 second time limit", d)
 		}
 	})
-	c.Timeout = 2 * time.Second
-	start := time.Now()
-	resp, err := post(t, c, srv.URL+"/hook")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	_, err = io.ReadAll(resp.Body)
-	if err == nil {
-		t.Fatal("reading a body that never ends returned no error")
-	}
-	if d := time.Since(start); d > 10*time.Second {
-		t.Fatalf("the body was read for %s; the time limit wasn't kept", d)
-	}
 }
 
 // The error chain never holds net/http's *url.Error, whose message has the
 // full URL and its query.
 func TestErrorNeverHoldsTheURL(t *testing.T) {
-	release := make(chan struct{})
-	srv, c, _ := testServer(t, func(w http.ResponseWriter, r *http.Request) {
-		io.ReadAll(r.Body)
-		select {
-		case <-release:
-		case <-r.Context().Done():
-			// Abort so the client can never get a clean answer.
-			panic(http.ErrAbortHandler)
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		c, base, _ := pipeServer(t, func(w http.ResponseWriter, r *http.Request) {
+			io.ReadAll(r.Body)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				// Abort so the client can never get a clean answer.
+				panic(http.ErrAbortHandler)
+			}
+		})
+		defer close(release)
+		c.Timeout = 200 * time.Millisecond
+		_, err := post(t, c, base+"/hook?token=s3cret")
+		if err == nil {
+			t.Fatal("want an error")
+		}
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			t.Fatalf("the error chain holds a *url.Error: %v", ue)
+		}
+		for e := err; e != nil; e = errors.Unwrap(e) {
+			if strings.Contains(e.Error(), "s3cret") || strings.Contains(e.Error(), "/hook") {
+				t.Fatalf("an error in the chain shows the URL: %q", e.Error())
+			}
 		}
 	})
-	defer close(release)
-	c.Timeout = 200 * time.Millisecond
-	_, err := post(t, c, srv.URL+"/hook?token=s3cret")
-	if err == nil {
-		t.Fatal("want an error")
-	}
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		t.Fatalf("the error chain holds a *url.Error: %v", ue)
-	}
-	for e := err; e != nil; e = errors.Unwrap(e) {
-		if strings.Contains(e.Error(), "s3cret") || strings.Contains(e.Error(), "/hook") {
-			t.Fatalf("an error in the chain shows the URL: %q", e.Error())
-		}
-	}
 }
 
 // A redirect's status and Location are on the error (never in its

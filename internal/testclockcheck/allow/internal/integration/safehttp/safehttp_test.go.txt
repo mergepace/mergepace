@@ -1,4 +1,0 @@
-internal/integration/safehttp	TestTimeoutAfterSending	existing test that waits on real time: to move onto a fake clock or an event wait (#6035)
-internal/integration/safehttp	TestErrorNeverHoldsTheURL	existing hit of the wider guard (#6507): to move onto a fake clock, an event wait or a t.Cleanup restore (#6035)
-internal/integration/safehttp	TestNextAnswerWhenTheFirstNeverAnswers	existing hit of the wider guard (#6507): to move onto a fake clock, an event wait or a t.Cleanup restore (#6035)
-internal/integration/safehttp	TestSlowBodyIsCutAtTheTimeLimit	existing hit of the wider guard (#6507): to move onto a fake clock, an event wait or a t.Cleanup restore (#6035)
