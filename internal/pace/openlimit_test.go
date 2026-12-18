@@ -50,3 +50,14 @@ func TestOpenLimitQuietWeekFastCI(t *testing.T) {
 		t.Fatalf("slow: limit %d, want 4", o.Limit)
 	}
 }
+
+func TestOpenLimitCappedEstimateNeverBelowAverage(t *testing.T) {
+	t.Parallel()
+	// 336 merges in 7 days is 2 an hour, so the average allows 4. The fast
+	// median (15 minutes) would allow 8, but the unknown-pace cap is 3: the
+	// capped estimate must not drop below what the measured average allows.
+	o := OpenLimitOf(Signals{Merges: 336, MergeHours: 0.25}, Limits{Max: 1})
+	if o.Limit != 4 {
+		t.Fatalf("capped estimate below the average: limit %d, want 4", o.Limit)
+	}
+}

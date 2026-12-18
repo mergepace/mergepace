@@ -114,6 +114,9 @@ type Server struct {
 	// keeps no status issues and Setup leaves the row out.
 	RepoFiles    route.RepoFiles
 	StatusIssues route.StatusIssueWriter
+	// MadeTasks keeps the tasks made with the Report's "Make one task"
+	// (report_maketask.go, #34); nil: the page says it needs the database.
+	MadeTasks MadeTaskStore
 	// repoFilesVendor are the vendor instruction files the Add them task
 	// points at AGENTS.md (set once at start by SetupRepoFiles).
 	repoFilesVendor []string
@@ -1022,23 +1025,24 @@ func (s *Server) templateFuncs() template.FuncMap {
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
 var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "clilogin": nil, "docs": nil, "support": nil,
-	"notifications": nil,
-	"account":       nil,
-	"removed":       nil,
-	"stopusing":     nil,
-	"decisions":     nil,
-	"security":      nil,
-	"undomerge":     nil,
-	"why":           nil,
-	"tasks":         nil,
-	"admin":         nil,
-	"rules":         {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
-	"digest":        nil,
-	"loaded":        nil,
-	"customize":     nil,
-	"changemerge":   nil,
-	"invite":        nil,
-	"levels":        {"templates/people.html", "templates/integration_fields.html"}}
+	"notifications":   nil,
+	"account":         nil,
+	"removed":         nil,
+	"stopusing":       nil,
+	"decisions":       nil,
+	"security":        nil,
+	"undomerge":       nil,
+	"report_maketask": nil,
+	"why":             nil,
+	"tasks":           nil,
+	"admin":           nil,
+	"rules":           {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
+	"digest":          nil,
+	"loaded":          nil,
+	"customize":       nil,
+	"changemerge":     nil,
+	"invite":          nil,
+	"levels":          {"templates/people.html", "templates/integration_fields.html"}}
 
 // pageTemplates returns a page's templates, parsing them the first time the page is
 // shown: parsing all of them for every Server cost about a megabyte each,
@@ -1177,6 +1181,9 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /r/{owner}/{name}/report/part", s.ui(s.reportPart))
 	mux.Handle("GET /r/{owner}/{name}/report/activity", s.ui(s.reportActivity))
 	mux.Handle("POST /r/{owner}/{name}/report/undo", s.settingsUI(s.undoSuggestion))
+	mux.Handle("GET /r/{owner}/{name}/report/make-task", s.ui(s.reportMakeTask))
+	mux.Handle("POST /r/{owner}/{name}/report/make-task", s.settingsUI(s.reportMakeTaskPost))
+	mux.Handle("POST /r/{owner}/{name}/report/make-task/undo", s.settingsUI(s.reportMakeTaskUndo))
 	mux.Handle("GET /r/{owner}/{name}/report.json", s.ui(s.reportJSON))
 	s.levelPagesRoutes(mux) // the organization's page (levelpages.go)
 	mux.Handle("GET /r/{owner}/{name}/rules", s.ui(s.rulesPageQuick))
@@ -1902,6 +1909,8 @@ type pageData struct {
 	Security *securityView
 	// Undo is the Undo this merge page (undomerge.go).
 	Undo *undoView
+	// MakeTask is the Report's "Make one task" confirm page (report_maketask.go).
+	MakeTask *makeTaskView
 	// Why is a "why" page (why.go).
 	Why *whyView
 	// KeyNotices: worker keys made by device code for this person, shown

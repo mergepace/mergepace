@@ -386,6 +386,7 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	facts, saved := s.reportFactsFor(r, repo)
 	rd.Body = s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), false, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
 	rd.Body.Saved = saved
+	s.withMakeTask(r, repo, rd.Body.Stats)
 	if rd.Body.Stats != nil && r.URL.Query().Get("undone") == "1" {
 		rd.Body.Stats.Undone = msgUndone
 	}
@@ -405,6 +406,7 @@ func (s *Server) reportBodyPart(w http.ResponseWriter, r *http.Request, repo str
 	facts, saved := s.reportFactsFor(r, repo)
 	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
 	b.Saved = saved
+	s.withMakeTask(r, repo, b.Stats)
 	b.Part = true
 	s.render(w, "report", "reportbody", b)
 }
@@ -475,6 +477,9 @@ type reportStatsView struct {
 	// Undone says an Undo just went through.
 	Applied []reportApplied
 	Undone  string
+	// Made are the tasks made with "Make one task" in the last 7 days
+	// that weren't undone, each with Undo (report_maketask.go, #34).
+	Made []reportMade
 	// inWindow are the suggestions Applied stands for (suggestShown).
 	inWindow map[int]bool
 	// MoreOpen and NotHereOpen: a tile links to a suggestion folded there,
@@ -682,6 +687,9 @@ type reportSuggestion struct {
 	orgSuggestion
 	Why  string
 	Done bool // Mergepace already does it
+	// MakeTask is where rule 26's "Make one task" opens its confirm page,
+	// for a viewer with write access (report_maketask.go); "" otherwise.
+	MakeTask string
 }
 
 // reportApplied is one change Mergepace made, shown with Undo for 7 days:

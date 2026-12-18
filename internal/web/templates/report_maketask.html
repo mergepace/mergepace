@@ -1,0 +1,29 @@
+{{/* report_maketask is the Report's "Make one task" confirm page (#34): the draft task, the old tasks ticked, and one button. Nothing is saved before "Make the task"; "Back" changes nothing. */}}
+{{define "content"}}{{template "maketaskblock" .}}{{end}}
+
+{{define "maketaskblock"}}{{with .MakeTask}}
+<section class="card" id="make-task" aria-labelledby="make-task-title">
+  <h2 id="make-task-title">Make one task</h2>
+  {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  {{if .Gone}}
+  <p>{{.Gone}}</p>
+  <p class="actions"><a class="button" href="{{.Back}}">Back to the Report</a></p>
+  {{else}}
+  <p>Mergepace makes this task and closes the ones it joins. Nothing changes until you press <strong>Make the task</strong>, and you can undo it for 7 days.</p>
+  <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#make-task" hx-swap="outerHTML" hx-sync="this:drop">
+    <input type="hidden" name="folder" value="{{.Folder}}">
+    <input type="hidden" name="kind" value="{{.Kind}}">
+    <h3>{{.Title}}</h3>
+    <p class="hint">{{if .AsIssue}}It opens as a GitHub issue with the label {{.Label}}, where the old tasks are.{{else}}It goes on Mergepace's own task list.{{if .OwnOff}} This repository doesn't hand out tasks from that list yet: turn it on in Rules, under where tasks come from.{{end}}{{end}}</p>
+    <details class="working-details"><summary>Paths ({{len .Paths}})</summary>{{range .Paths}}<span class="path">{{.}}</span>{{end}}</details>
+    {{with .DoneWhen}}<details><summary>Done when ({{len .}})</summary><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
+    <fieldset>
+      <legend>Tasks it joins: each is closed as joined into the new one</legend>
+      {{range .Olds}}<p><label><input type="checkbox" name="task" value="{{.Ref}}"{{if .Ticked}} checked{{end}}> <a class="pill" href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{.Ref}}</a> {{.Title}}</label></p>{{end}}
+    </fieldset>
+    {{with .Why}}<p class="hint">{{.}}</p>{{end}}
+    <p class="actions">{{if .May}}<button type="submit" class="primary">Make the task</button> {{end}}<a class="button" href="{{.Back}}">Back</a></p>
+  </form>
+  {{end}}
+</section>
+{{end}}{{end}}

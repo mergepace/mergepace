@@ -615,6 +615,12 @@ func useDatabase(app *web.Server, keeper *persister) {
 		// database, so every server copy and a restart hand the held task
 		// to its start and to no one else (#5876).
 		app.Router.StartHolds = startHoldsDB{keeper.conn.Load}
+		// Tasks a person joined into one with the Report's "Make one task"
+		// are kept in the database: those Mergepace couldn't close are set
+		// aside on every server copy and after a restart (#34).
+		made := followingDB(keeper.conn.Load, errNoDB)
+		app.Router.Joined = made
+		app.MadeTasks = made
 		if app.Router.Leases != nil {
 			app.Router.Leases.GaveBack = app.Router.NoteGiveBack
 		}

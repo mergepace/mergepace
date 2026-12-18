@@ -236,7 +236,17 @@ func (w IssueWriter) EditIssue(ctx context.Context, owner, name string, number i
 // CloseIssue closes issue or pull request number (GitHub keeps both
 // under issues), leaving its body as it is.
 func (w IssueWriter) CloseIssue(ctx context.Context, owner, name string, number int) error {
-	return w.C.send(ctx, http.MethodPatch, fmt.Sprintf("%s/issues/%d", repoPath(owner, name), number), map[string]string{"state": "closed"}, nil)
+	return w.setState(ctx, owner, name, number, "closed")
+}
+
+// ReopenIssue opens issue number again, leaving its body as it is.
+func (w IssueWriter) ReopenIssue(ctx context.Context, owner, name string, number int) error {
+	return w.setState(ctx, owner, name, number, "open")
+}
+
+// setState sets issue number's state, leaving its body as it is.
+func (w IssueWriter) setState(ctx context.Context, owner, name string, number int, state string) error {
+	return w.C.send(ctx, http.MethodPatch, fmt.Sprintf("%s/issues/%d", repoPath(owner, name), number), map[string]string{"state": state}, nil)
 }
 
 func (w IssueWriter) author(ctx context.Context) string {

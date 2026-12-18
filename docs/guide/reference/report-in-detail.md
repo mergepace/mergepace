@@ -62,13 +62,28 @@ away. It shows, in this order:
   request limit that stays full while tasks are ready. Two more look at
   work that costs more than it should: five or more open tasks that are
   the same mechanical change (file splits, moves or renames) in one
-  folder (the advice is shown as text; Mergepace doesn't make the task for
-  you yet), and 20 or more agent starts in a day that found no
+  folder, and 20 or more agent starts in a day that found no
   task, named by what the start was for and why it found nothing. Both come
   from what Mergepace already saved (the open tasks from the Report's last
   read of the queue, the starts from its saved events), so the Report never
   waits for GitHub to show them. Each
-  names its numbers and one page to change them. Every other
+  names its numbers and one page to change them.
+- **Make one task**: on the suggestion about many tasks that are the same
+  mechanical change, people with write access get **Make one task**. It
+  opens a page with the new task as Mergepace would write it (a title,
+  the old tasks' Paths joined, their Done when lines) and the old tasks,
+  each ticked: untick any you want to keep. Nothing changes until you
+  press **Make the task**; **Back** changes nothing. The new task goes
+  where the old ones are: a GitHub issue with your task label when they
+  are issues and Mergepace can write issues on this server, otherwise a
+  task on Mergepace's own list (the page says which, and says so if this
+  repository doesn't hand out tasks from that list yet). The old tasks
+  close as "Joined into" the new one: own tasks at once, issues with a
+  comment. Any Mergepace can't close is set aside, so no agent gets it,
+  and **Needs you** lists them: "Close these 5 issues on GitHub: they're
+  joined into #81." The Report then shows "Made #81 from 5 tasks" with
+  **Undo** for 7 days: Undo closes the new task and opens the old ones
+  again (issues get a comment). Every other
   link only opens the page where you can make the change. It says
   "Nothing to change right now" when there is nothing you can change here
   (Mergepace checks again every 15 minutes), and "Not enough yet" until the

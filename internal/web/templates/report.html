@@ -216,6 +216,10 @@ ones this server can't open a page for fold apart (#2929). */}}
     {{with .Numbers}}<p class="hint">{{.}}</p>{{end}}
     {{if .CanUndo}}<p>{{template "ui-action" .UndoAction}}</p>{{else}}<p class="hint">Only the repository's admins can undo this.</p>{{end}}
   </li>{{end}}</ol>{{end}}
+  {{with .Made}}<ol class="rows" id="made">{{range .}}<li>
+    <p><strong><a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{.Text}}</a></strong></p>
+    {{if .CanUndo}}<p>{{template "ui-action" .UndoAction}}</p>{{else}}<p class="hint">Only people with write access can undo this.</p>{{end}}
+  </li>{{end}}</ol>{{end}}
   {{with .Nothing}}<p>{{.}}</p>{{end}}
   {{with .TooFew}}<p>{{.}}</p>{{end}}
   {{with .Suggestions}}<ol class="rows">{{range .}}{{template "report-suggestion" .}}{{end}}</ol>{{end}}
@@ -239,6 +243,7 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{with .Numbers}}<p class="hint">{{.}}</p>{{end}}
   {{with .Why}}<details><summary>Why this?</summary><p>{{.}}</p></details>{{end}}
   {{if .Href}}<p><a class="button" href="{{.Href}}"{{if .External}} rel="noopener noreferrer"{{end}}>{{.Link}}</a></p>{{end}}
+  {{with .MakeTask}}<p><a class="button" href="{{.}}">Make one task</a></p>{{end}}
 </li>{{end}}
 
 {{/* tile-fix is the line under a Numbers tile's number: a link to the suggestion that fixes it, or "On track" (#4195). Nothing when the suggestions weren't worked out. */}}

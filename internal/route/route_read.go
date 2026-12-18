@@ -109,6 +109,11 @@ func (r *Router) readTaskLists(ctx context.Context, repo string, fresh bool) (ta
 	// One someone has on the git host (assigned, or labelled for another
 	// agent) counts as taken (UI design, new work item 6).
 	tasks, held = splitHeld(tasks)
+	// Tasks a person joined into a new one that Mergepace couldn't close
+	// are set aside (joined.go, #34).
+	if tasks, held, err = r.withoutJoined(ctx, repo, tasks, held); err != nil {
+		return nil, nil, true, err
+	}
 	// Paths a person kept for a task with no Paths line route it (#4123).
 	r.withKept(ctx, repo, tasks, held)
 	r.markQuarantined(ctx, repo, tasks)
