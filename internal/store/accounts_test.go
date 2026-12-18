@@ -738,16 +738,18 @@ func TestGitHubUserLockKeyUsesWholeID(t *testing.T) {
 	if int32(small) != int32(big) {
 		t.Fatal("test IDs must collide when cut to 32 bits")
 	}
-	if gitHubUserLockKey(small) == gitHubUserLockKey(big) {
+	if gitHubUserLockKey(oauthCodeLock, small) == gitHubUserLockKey(oauthCodeLock, big) {
 		t.Fatalf("IDs %d and %d share a lock key", small, big)
 	}
 	seen := map[int64]int64{}
 	for _, id := range []int64{1, 2, 1 << 31, 1<<31 + 1, 1 << 32, 1<<32 + 1, 1<<53 - 1, 1<<62 + 7} {
-		k := gitHubUserLockKey(id)
-		if prev, ok := seen[k]; ok {
-			t.Fatalf("IDs %d and %d share key %d", prev, id, k)
+		for _, kind := range []int32{oauthCodeLock, oauthGrantLock} {
+			k := gitHubUserLockKey(kind, id)
+			if prev, ok := seen[k]; ok {
+				t.Fatalf("IDs %d and %d share key %d (kind %x)", prev, id, k, kind)
+			}
+			seen[k] = id
 		}
-		seen[k] = id
 	}
 }
 
@@ -764,7 +766,7 @@ func TestAccountGitHubUsersKeepsLargeIDs(t *testing.T) {
 		if !slices.Equal(got, []int64{big}) {
 			t.Fatalf("keys = %v, want [%d]", got, big)
 		}
-		return lockGitHubUser(ctx, tx, big)
+		return lockGitHubUser(ctx, tx, oauthGrantLock, big)
 	})
 	if err != nil {
 		t.Fatal(err)

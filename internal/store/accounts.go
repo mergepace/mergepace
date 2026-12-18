@@ -163,7 +163,7 @@ func (db *DB) SaveSignIn(ctx context.Context, s auth.SavedSession, perAccount in
 	var account, identity int64
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		if !companyOnly {
-			if err := lockGitHubUser(ctx, tx, s.User.ID); err != nil {
+			if err := lockGitHubUser(ctx, tx, oauthCodeLock, s.User.ID); err != nil {
 				return err
 			}
 		}
@@ -310,7 +310,7 @@ func (db *DB) EndIdentitySignIns(ctx context.Context, accountID int64, id auth.I
 			return err
 		}
 		for _, u := range users {
-			if err := lockGitHubUser(ctx, tx, u); err != nil {
+			if err := lockGitHubUser(ctx, tx, oauthCodeLock, u); err != nil {
 				return err
 			}
 		}
@@ -337,8 +337,8 @@ func (db *DB) EndIdentitySignIns(ctx context.Context, accountID int64, id auth.I
 }
 
 // accountGitHubUsers is the GitHub user IDs (the lock keys, as SpendCode
-// and SaveSignIn take them through lockGitHubUser) of the GitHub users of account accountID, with userID's, each
-// once and in order, so two transactions taking several never wait on
+// and SaveSignIn take them through lockGitHubUser) of the GitHub users of
+// account accountID, with userID's, each once and in order, so two transactions taking several never wait on
 // each other in a circle.
 func accountGitHubUsers(ctx context.Context, tx pgx.Tx, accountID, userID int64) ([]int64, error) {
 	keys := []int64{userID}
@@ -526,17 +526,20 @@ func (db *DB) AccountSignOutMark(ctx context.Context, account int64) (string, er
 	return signOutMark(account, so), nil
 }
 
-// gitHubUserLockKey is the advisory lock key of a GitHub user's code lock:
-// the whole 64-bit ID, never cut to 32 bits. Multiplying by an odd constant
-// is a one-to-one map on 64 bits, so two IDs never share a key, and the xor
-// with oauthCodeLock keeps it apart from other one-key locks.
-func gitHubUserLockKey(userID int64) int64 {
-	return int64(uint64(userID)*0x9e3779b97f4a7c15 ^ uint64(uint32(oauthCodeLock)))
+// gitHubUserLockKey is the advisory lock key of a GitHub user's lock of the
+// given kind (oauthCodeLock or oauthGrantLock): the whole 64-bit ID, never
+// cut to 32 bits. Multiplying by an odd constant is a one-to-one map on 64
+// bits, so two IDs never share a key under one kind. The xor with the kind
+// only shifts the key, so the two kinds differ for one user; a clash with
+// another one-key lock stays possible and only makes a transaction wait.
+func gitHubUserLockKey(kind int32, userID int64) int64 {
+	return int64(uint64(userID)*0x9e3779b97f4a7c15 ^ uint64(uint32(kind)))
 }
 
-// lockGitHubUser takes, in tx, the person's code lock (SpendCode,
-// SaveSignIn, EndAccountSignIns and the first sign-in's lockIdentity).
-func lockGitHubUser(ctx context.Context, tx pgx.Tx, userID int64) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1::bigint)`, gitHubUserLockKey(userID))
+// lockGitHubUser takes, in tx, the person's lock of the given kind:
+// oauthCodeLock for the code lock (SpendCode, SaveSignIn, EndAccountSignIns
+// and the first sign-in's lockIdentity), oauthGrantLock for addGrant.
+func lockGitHubUser(ctx context.Context, tx pgx.Tx, kind int32, userID int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1::bigint)`, gitHubUserLockKey(kind, userID))
 	return err
 }
