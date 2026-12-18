@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
@@ -133,125 +134,124 @@ func TestWritesStayBounded(t *testing.T) {
 // (GitHub's secondary limit of about 100 at once): a further call waits
 // for a free place, until its context ends, and new work waits while calls
 // had to wait (#573).
+//
+// It runs in a synctest bubble with an in-process fake: synctest.Wait returns
+// once every call is at the fake or waiting for a place, and the 50ms wait
+// passes on fake time.
 func TestRequestsAtOnceCapped(t *testing.T) {
-	clk := &clock{time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)}
-	var inFlight, most atomic.Int32
-	arrived := make(chan struct{}, maxAtOnce+10)
-	unblock := make(chan struct{})
-	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := inFlight.Add(1)
-		defer inFlight.Add(-1)
-		for {
-			m := most.Load()
-			if n <= m || most.CompareAndSwap(m, n) {
-				break
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		clk := &clock{time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)}
+		var inFlight, most atomic.Int32
+		arrived := make(chan struct{}, maxAtOnce+10)
+		unblock := make(chan struct{})
+		c := &Client{BaseURL: "https://github.invalid", Now: clk.now, Log: quiet,
+			HTTP: inProcessClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := inFlight.Add(1)
+				defer inFlight.Add(-1)
+				for {
+					m := most.Load()
+					if n <= m || most.CompareAndSwap(m, n) {
+						break
+					}
+				}
+				arrived <- struct{}{}
+				<-unblock
+				w.Write([]byte(`{}`))
+			})),
+			RepoToken: func(context.Context, string, string) (string, error) { return "t", nil }}
+		defer func() {
+			select {
+			case <-unblock:
+			default:
+				close(unblock) // a failed test never leaves requests hanging
+			}
+		}()
+
+		done := make(chan error, maxAtOnce+1)
+		for range maxAtOnce {
+			go func() { _, err := c.GetRepo(context.Background(), "acme", "app"); done <- err }()
+		}
+		synctest.Wait()
+		if n := len(arrived); n != maxAtOnce {
+			t.Fatalf("%d requests reached the server, want %d", n, maxAtOnce)
+		}
+		if _, held := c.NewWorkHeldUntil("acme", "app"); held {
+			t.Fatal("new work held before any call had to wait")
+		}
+
+		// One more waits; when its context ends it is never sent.
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		_, err := c.GetRepo(ctx, "acme", "app")
+		cancel()
+		if err == nil {
+			t.Fatal("a call over the cap was answered while every place was taken")
+		}
+		if n := len(arrived); n != maxAtOnce {
+			t.Fatalf("%d requests reached the server, want %d (the call over the cap was sent)", n, maxAtOnce)
+		}
+		until, held := c.NewWorkHeldUntil("acme", "app")
+		if !held || !until.Equal(clk.t.Add(fullHold)) {
+			t.Fatalf("after a call waited: held %v until %v, want until %v", held, until, clk.t.Add(fullHold))
+		}
+		// Another installation has places of its own.
+		go func() { _, err := c.GetRepo(context.Background(), "other", "app"); done <- err }()
+		synctest.Wait()
+		if n := len(arrived); n != maxAtOnce+1 {
+			t.Fatalf("%d requests reached the server, want %d (another installation's call waited)", n, maxAtOnce+1)
+		}
+
+		// Another call waits for a place and is sent once one frees up.
+		late := make(chan error, 1)
+		go func() { _, err := c.GetRepo(context.Background(), "acme", "app"); late <- err }()
+		close(unblock)
+		for range maxAtOnce + 1 {
+			if err := <-done; err != nil {
+				t.Fatal(err)
 			}
 		}
-		arrived <- struct{}{}
-		<-unblock
-		w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-	tr := githubtest.HTTP(srv).Transport.(*http.Transport)
-	tr.MaxIdleConnsPerHost = maxAtOnce + 10
-	defer tr.CloseIdleConnections()
-	c := &Client{BaseURL: srv.URL, HTTP: &http.Client{Transport: tr}, Now: clk.now, Log: quiet,
-		RepoToken: func(context.Context, string, string) (string, error) { return "t", nil }}
-	defer func() {
-		select {
-		case <-unblock:
-		default:
-			close(unblock) // a failed test never leaves requests hanging
-		}
-	}()
-	arrive := func() {
-		t.Helper()
-		select {
-		case <-arrived:
-		case <-time.After(10 * time.Second):
-			t.Fatal("a request never reached the server")
-		}
-	}
-
-	done := make(chan error, maxAtOnce+1)
-	for range maxAtOnce {
-		go func() { _, err := c.GetRepo(context.Background(), "acme", "app"); done <- err }()
-	}
-	for range maxAtOnce {
-		arrive()
-	}
-	if _, held := c.NewWorkHeldUntil("acme", "app"); held {
-		t.Fatal("new work held before any call had to wait")
-	}
-
-	// One more waits; when its context ends it is never sent.
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	_, err := c.GetRepo(ctx, "acme", "app")
-	cancel()
-	if err == nil {
-		t.Fatal("a call over the cap was answered while every place was taken")
-	}
-	until, held := c.NewWorkHeldUntil("acme", "app")
-	if !held || !until.Equal(clk.t.Add(fullHold)) {
-		t.Fatalf("after a call waited: held %v until %v, want until %v", held, until, clk.t.Add(fullHold))
-	}
-	// Another installation has places of its own.
-	go func() { _, err := c.GetRepo(context.Background(), "other", "app"); done <- err }()
-	arrive()
-
-	// Another call waits for a place and is sent once one frees up.
-	late := make(chan error, 1)
-	go func() { _, err := c.GetRepo(context.Background(), "acme", "app"); late <- err }()
-	close(unblock)
-	for range maxAtOnce + 1 {
-		if err := <-done; err != nil {
+		if err := <-late; err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := <-late; err != nil {
-		t.Fatal(err)
-	}
-	if got := int(most.Load()); got > maxAtOnce+1 { // acme's cap plus other's one call
-		t.Fatalf("%d requests in flight at once, want at most %d", got, maxAtOnce+1)
-	}
+		if got := int(most.Load()); got > maxAtOnce+1 { // acme's cap plus other's one call
+			t.Fatalf("%d requests in flight at once, want at most %d", got, maxAtOnce+1)
+		}
 
-	// The hold ends fullHold after calls last waited.
-	clk.t = until
-	if _, held := c.NewWorkHeldUntil("acme", "app"); held {
-		t.Fatal("still held after fullHold")
-	}
+		// The hold ends fullHold after calls last waited.
+		clk.t = until
+		if _, held := c.NewWorkHeldUntil("acme", "app"); held {
+			t.Fatal("still held after fullHold")
+		}
+	})
 }
 
 // A write over the cap waits for a place like a read: it is never sent
 // while every place is taken, new work is held, and it is sent once a
-// place frees up.
+// place frees up. In a synctest bubble, so the 20ms wait is on fake time.
 func TestWritesAtOnceCapped(t *testing.T) {
-	clk := &clock{time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)}
-	var sent atomic.Int32
-	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sent.Add(1)
-		w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv), Now: clk.now, Log: quiet,
-		RepoToken: func(context.Context, string, string) (string, error) { return "t", nil }}
-	free := fillPlaces(t, c, "/repos/acme/app")
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	err := c.MergePull(ctx, "acme", "app", 1, "abc", "merge")
-	cancel()
-	if !errors.Is(err, context.DeadlineExceeded) || sent.Load() != 0 {
-		t.Fatalf("a write over the cap: got %v with %d sent, want it to give up unsent", err, sent.Load())
-	}
-	if n := len(c.st.keys["installation:acme"].writes); n != 0 {
-		t.Fatalf("%d writes counted against the secondary limits, want 0", n)
-	}
-	if until, held := c.NewWorkHeldUntil("acme", "app"); !held || !until.Equal(clk.t.Add(fullHold)) {
-		t.Fatalf("held %v until %v, want until %v", held, until, clk.t.Add(fullHold))
-	}
-	free()
-	if err := c.MergePull(context.Background(), "acme", "app", 1, "abc", "merge"); err != nil || sent.Load() != 1 {
-		t.Fatalf("with a free place: got %v with %d sent", err, sent.Load())
-	}
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		clk := &clock{time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)}
+		var sent atomic.Int32
+		c := countingClient(clk, &sent)
+		free := fillPlaces(t, c, "/repos/acme/app")
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		err := c.MergePull(ctx, "acme", "app", 1, "abc", "merge")
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || sent.Load() != 0 {
+			t.Fatalf("a write over the cap: got %v with %d sent, want it to give up unsent", err, sent.Load())
+		}
+		if n := len(c.st.keys["installation:acme"].writes); n != 0 {
+			t.Fatalf("%d writes counted against the secondary limits, want 0", n)
+		}
+		if until, held := c.NewWorkHeldUntil("acme", "app"); !held || !until.Equal(clk.t.Add(fullHold)) {
+			t.Fatalf("held %v until %v, want until %v", held, until, clk.t.Add(fullHold))
+		}
+		free()
+		if err := c.MergePull(context.Background(), "acme", "app", 1, "abc", "merge"); err != nil || sent.Load() != 1 {
+			t.Fatalf("with a free place: got %v with %d sent", err, sent.Load())
+		}
+	})
 }
 
 // roundTripFunc is an http.RoundTripper.

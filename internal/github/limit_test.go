@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
@@ -473,40 +474,39 @@ func fillPlaces(t *testing.T, c *Client, path string) (free func()) {
 // A call that gives up waiting for a place in flight is never sent, so it
 // isn't counted among the hour's calls; a call that was sent still is.
 func TestCallGivenUpWaitingIsNotCounted(t *testing.T) {
-	clk := &clock{time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)}
-	var sent atomic.Int32
-	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sent.Add(1)
-		w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv), Now: clk.now, Log: quiet,
-		RepoToken: func(context.Context, string, string) (string, error) { return "t", nil }}
-	ctx := integration.WithCaller(context.Background(), "sweep")
-	if _, err := c.GetRepo(ctx, "acme", "app"); err != nil {
-		t.Fatal(err)
-	}
-	free := fillPlaces(t, c, "/repos/acme/app")
-	defer free()
-	for _, call := range []func(context.Context) error{
-		func(ctx context.Context) error { _, err := c.GetRepo(ctx, "acme", "app"); return err },
-		func(ctx context.Context) error { return c.MergePull(ctx, "acme", "app", 1, "abc", "merge") },
-	} {
-		wctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
-		err := call(wctx)
-		cancel()
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("a call over the cap: got %v, want it to give up waiting", err)
+	t.Parallel()
+	// In a synctest bubble with an in-process fake: the 20ms waits below
+	// pass on fake time, once every goroutine is blocked.
+	synctest.Test(t, func(t *testing.T) {
+		clk := &clock{time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)}
+		var sent atomic.Int32
+		c := countingClient(clk, &sent)
+		ctx := integration.WithCaller(context.Background(), "sweep")
+		if _, err := c.GetRepo(ctx, "acme", "app"); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if n := sent.Load(); n != 1 {
-		t.Fatalf("%d requests sent, want 1", n)
-	}
-	for _, u := range c.Usage() {
-		if u.Installation == "acme" && u.Calls["sweep"] != 1 {
-			t.Fatalf("calls counted: %v, want sweep=1 (the calls given up aren't)", u.Calls)
+		free := fillPlaces(t, c, "/repos/acme/app")
+		defer free()
+		for _, call := range []func(context.Context) error{
+			func(ctx context.Context) error { _, err := c.GetRepo(ctx, "acme", "app"); return err },
+			func(ctx context.Context) error { return c.MergePull(ctx, "acme", "app", 1, "abc", "merge") },
+		} {
+			wctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+			err := call(wctx)
+			cancel()
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("a call over the cap: got %v, want it to give up waiting", err)
+			}
 		}
-	}
+		if n := sent.Load(); n != 1 {
+			t.Fatalf("%d requests sent, want 1", n)
+		}
+		for _, u := range c.Usage() {
+			if u.Installation == "acme" && u.Calls["sweep"] != 1 {
+				t.Fatalf("calls counted: %v, want sweep=1 (the calls given up aren't)", u.Calls)
+			}
+		}
+	})
 }
 
 // #1381: a call whose token can't be had (also one cancelled while waiting

@@ -223,7 +223,7 @@ func lockIdentity(ctx context.Context, tx pgx.Tx, id auth.Identity) error {
 		if u == 0 {
 			return errors.New("store: a GitHub identity's subject is its user ID")
 		}
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, oauthCodeLock, int32(u)); err != nil {
+		if err := lockGitHubUser(ctx, tx, oauthCodeLock, u); err != nil {
 			return err
 		}
 	}

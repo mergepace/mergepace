@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -247,25 +248,28 @@ func TestTreesKnownBranchNotAskedAgain(t *testing.T) {
 // Several callers at once read the code host once.
 func TestTreesOneReadAtATime(t *testing.T) {
 	t.Parallel()
-
-	c, _ := clocked()
-	h := &treeHost{head: "c1", paths: []string{"a/x.go"}, slow: make(chan struct{})}
-	var wg sync.WaitGroup
-	for i := 0; i < 5; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if _, ok := c.Tree(context.Background(), h, "acme/app", "", time.Time{}); !ok {
-				t.Error("not read")
-			}
-		}()
-	}
-	time.Sleep(20 * time.Millisecond)
-	close(h.slow)
-	wg.Wait()
-	if _, _, tr := h.counts(); tr != 1 {
-		t.Fatalf("%d tree reads, want 1", tr)
-	}
+	// In a synctest bubble: synctest.Wait returns once all 5 callers wait,
+	// on the read or on its answer.
+	synctest.Test(t, func(t *testing.T) {
+		c, _ := clocked()
+		h := &treeHost{head: "c1", paths: []string{"a/x.go"}, slow: make(chan struct{})}
+		var wg sync.WaitGroup
+		for i := 0; i < 5; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, ok := c.Tree(context.Background(), h, "acme/app", "", time.Time{}); !ok {
+					t.Error("not read")
+				}
+			}()
+		}
+		synctest.Wait() // all 5 wait: one in the read, the others for it
+		close(h.slow)
+		wg.Wait()
+		if _, _, tr := h.counts(); tr != 1 {
+			t.Fatalf("%d tree reads, want 1", tr)
+		}
+	})
 }
 
 // At most MaxTreeRepos repositories are kept, the one used longest ago

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -415,4 +416,134 @@ func appliedID(t *testing.T, db SuggestApplyStore, rule string) int64 {
 	}
 	t.Fatalf("no saved change for %s in %+v", rule, rows)
 	return 0
+}
+
+// foldersOff is rule 21's auto suggestion, as it is given where
+// routing.folders_first is off.
+var foldersOff = stats.Suggestion{ID: stats.SuggestFolderQueue, Kind: stats.KindAuto,
+	Numbers: []stats.Number{{Label: "Times waited", Value: "12"}, {Label: "Usual wait", Value: "52 min"}}}
+
+// foldersFirstSaved is routing.folders_first at the repository's own level
+// (set false: none set, the level above's applies).
+func foldersFirstSaved(fl *fakeLevels) (on, set bool) {
+	fl.mu.Lock()
+	defer fl.mu.Unlock()
+	if fl.repo == nil {
+		return false, false
+	}
+	e := fl.repo.Level.Settings[levels.FoldersFirst]
+	on, _ = e.Value.(bool)
+	return on, e.IsSet()
+}
+
+// Rule 21 turns routing.folders_first back on where it was switched off,
+// as Mergepace, once it held on two ticks, with the numbers in What
+// happened; Undo puts it back off as the person, drops the change, and the
+// rule isn't applied there again for 30 days (it shows as ask).
+func TestSuggestionFoldersFirstAppliedAndUndone(t *testing.T) {
+	t.Parallel()
+	x := newApplySite(t)
+	x.hl.now = x.app.Now
+	x.fl.set(&x.fl.repo, levelsRepo, levels.FoldersFirst, levels.Entry{Value: false})
+	w := x.worker(foldersOff)
+	x.refresh(t, w, 0)
+	if on, _ := foldersFirstSaved(x.fl); on {
+		t.Fatal("turned on after one tick")
+	}
+	x.refresh(t, w, stats.ApplyHeldFor)
+	if on, set := foldersFirstSaved(x.fl); !on || !set {
+		t.Fatalf("after two ticks: on %v, set %v", on, set)
+	}
+	saves := x.fl.savesMade()
+	if last := saves[len(saves)-1]; !last.who.IsServer() || last.changes[0].Setting != levels.FoldersFirst {
+		t.Fatalf("saves %+v, want Mergepace's last", saves)
+	}
+	evs := kindEvents(x.app, events.SettingChanged)
+	if len(evs) != 1 || evs[0].Agent != "Mergepace (suggestion folder_queue)" {
+		t.Fatalf("setting_changed %+v", evs)
+	}
+	if looser, change := events.ParseSettingChanged(evs[0].Detail); looser || !strings.Contains(change, "off → on; because Times waited: 12, Usual wait: 52 min") {
+		t.Errorf("looser %v, %q", looser, change)
+	}
+	rows, _ := x.applied.SuggestionsApplied(context.Background(), "acme/app")
+	if len(rows) != 1 || !rows[0].Changed || rows[0].Target != "on" || rows[0].Setting != stats.TargetFoldersFirst ||
+		!rows[0].UndoUntil.Equal(rows[0].AppliedAt.Add(7*24*time.Hour)) {
+		t.Fatalf("saved rows: %+v", rows)
+	}
+	if got := appliedText(rows[0]); !strings.HasPrefix(got, "Mergepace turned on “Folders with nothing open first” because ") {
+		t.Errorf("line: %q", got)
+	}
+
+	// The Report offers Undo for 7 days.
+	if body, _ := x.changeShown(t, x.now.Add(stats.ApplyHeldFor), true, foldersOff); !strings.Contains(body, ">Undo</button>") {
+		t.Errorf("no Undo offered:\n%s", body)
+	}
+	code, loc, body := undoSuggestionPost(t, x.site.URL, rows[0].ID)
+	if code != http.StatusSeeOther || loc != "/r/acme/app/report?days=14&undone=1#change" {
+		t.Fatalf("undo: %d %q\n%s", code, loc, body)
+	}
+	if on, set := foldersFirstSaved(x.fl); on || !set {
+		t.Fatalf("after undo: on %v, set %v, want off as it was", on, set)
+	}
+	saves = x.fl.savesMade()
+	if last := saves[len(saves)-1]; last.who.IsServer() {
+		t.Fatalf("undo saved %+v, want the person's", last)
+	}
+	if rows, _ := x.applied.SuggestionsApplied(context.Background(), "acme/app"); len(rows) != 0 {
+		t.Fatalf("rows after undo %+v", rows)
+	}
+	// Not applied again: the undo pauses the rule here for 30 days.
+	claims := x.applied.claims
+	x.refresh(t, w, 2*stats.ApplyHeldFor, 3*stats.ApplyHeldFor)
+	if on, _ := foldersFirstSaved(x.fl); on || x.applied.claims != claims {
+		t.Fatalf("applied again after undo: on %v, %d claims (was %d)", on, x.applied.claims, claims)
+	}
+	if _, a := x.changeShown(t, x.now, true, foldersOff); a.Suggestions[0].Kind != string(stats.KindAsk) {
+		t.Errorf("after undo: kind %q, want ask", a.Suggestions[0].Kind)
+	}
+	if code, _, body := undoSuggestionPost(t, x.site.URL, rows[0].ID); code != http.StatusConflict || !strings.Contains(body, msgUndoGone) {
+		t.Errorf("undo twice: %d\n%s", code, body)
+	}
+}
+
+// heldBackPreps are the setups that keep a rule from changing setting: a
+// lock above, a change by hand in the last 30 days, suggestions.apply ask,
+// and levels that can't be read. locked is the value the level above holds.
+func heldBackPreps(setting levels.Setting, locked any) map[string]func(x *applySite) {
+	return map[string]func(x *applySite){
+		"locked above": func(x *applySite) {
+			x.fl.set(&x.fl.org, levelsOrg, setting, levels.Entry{Value: locked, Lock: levels.Locked})
+		},
+		"stricter above": func(x *applySite) {
+			x.fl.set(&x.fl.org, levelsOrg, setting, levels.Entry{Value: locked, Lock: levels.Stricter})
+		},
+		"by hand": func(x *applySite) {
+			x.hl.hist = []store.HistoryEntry{{By: store.Who{ID: "7", Login: "octo"}, At: x.now.Add(-29 * 24 * time.Hour)}}
+		},
+		"ask": func(x *applySite) {
+			x.fl.set(&x.fl.repo, levelsRepo, levels.SuggestionsApply, levels.Entry{Value: config.SuggestionsAsk})
+		},
+		"levels unreadable": func(x *applySite) { x.fl.setFail(true) },
+	}
+}
+
+// A lock above, a change by hand in the last 30 days, or suggestions.apply
+// ask keep rule 21 from turning routing.folders_first on; it is never
+// switched on over them (fail closed).
+func TestSuggestionFoldersFirstHeldBack(t *testing.T) {
+	t.Parallel()
+	for name, prep := range heldBackPreps(levels.FoldersFirst, false) {
+		x := newApplySite(t)
+		if name != "locked above" && name != "stricter above" {
+			x.fl.set(&x.fl.repo, levelsRepo, levels.FoldersFirst, levels.Entry{Value: false})
+		}
+		prep(x)
+		x.refresh(t, x.worker(foldersOff), 0, stats.ApplyHeldFor, 2*stats.ApplyHeldFor)
+		if on, _ := foldersFirstSaved(x.fl); on || x.applied.claims != 0 {
+			t.Errorf("%s: on %v, %d claims, want none", name, on, x.applied.claims)
+		}
+		if evs := kindEvents(x.app, events.SettingChanged); len(evs) != 0 {
+			t.Errorf("%s: setting_changed %+v", name, evs)
+		}
+	}
 }

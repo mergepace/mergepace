@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -51,17 +52,19 @@ func (c *fakeClock) add(d time.Duration) {
 // failed or unknown read never counts as "not required".
 func TestUpToDateReadsOnceInTenMinutes(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testUpToDateReadsOnceInTenMinutes)
+}
+
+func testUpToDateReadsOnceInTenMinutes(t *testing.T) {
 	clock := &fakeClock{t: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)}
 	u := &UpToDate{Now: clock.now}
 	var mu sync.Mutex
 	calls := 0
-	done := make(chan struct{}, 10)
 	answer := func(required, known bool, err error) UpToDateRead {
 		return func(context.Context, string) (bool, bool, error) {
 			mu.Lock()
 			calls++
 			mu.Unlock()
-			done <- struct{}{}
 			return required, known, err
 		}
 	}
@@ -69,8 +72,10 @@ func TestUpToDateReadsOnceInTenMinutes(t *testing.T) {
 		t.Fatalf("before any read: %v, want NotRead", got)
 	}
 	u.Ensure("a/b", answer(false, true, nil))
-	<-done
-	waitFor(t, func() bool { return u.Known("a/b") == setupcheck.No })
+	synctest.Wait()
+	if u.Known("a/b") != setupcheck.No {
+		t.Fatal("the background read never finished")
+	}
 	u.Ensure("a/b", answer(true, true, nil)) // too soon: no read
 	clock.add(9 * time.Minute)
 	u.Ensure("A/B", answer(true, true, nil)) // same repository, still too soon
@@ -81,14 +86,15 @@ func TestUpToDateReadsOnceInTenMinutes(t *testing.T) {
 	mu.Unlock()
 	clock.add(2 * time.Minute)
 	u.Ensure("a/b", answer(true, true, nil))
-	<-done
-	waitFor(t, func() bool { return u.Known("a/b") == setupcheck.Yes })
+	synctest.Wait()
+	if u.Known("a/b") != setupcheck.Yes {
+		t.Fatal("the background read never finished")
+	}
 
 	// A failing read keeps the last answer for an hour, then it is unread.
 	clock.add(11 * time.Minute)
 	u.Ensure("a/b", answer(false, false, errors.New("refused")))
-	<-done
-	waitFor(t, func() bool { u.mu.Lock(); defer u.mu.Unlock(); a, _ := u.kept.Get("a/b"); return !a.reading })
+	synctest.Wait()
 	if got := u.Known("a/b"); got != setupcheck.Yes {
 		t.Errorf("after a failed read: %v, want the last answer (Yes)", got)
 	}
@@ -98,22 +104,8 @@ func TestUpToDateReadsOnceInTenMinutes(t *testing.T) {
 	}
 	// A repository never answered stays NotRead, not No.
 	u.Ensure("c/d", answer(false, false, nil))
-	<-done
-	waitFor(t, func() bool { u.mu.Lock(); defer u.mu.Unlock(); a, _ := u.kept.Get("c/d"); return !a.reading })
+	synctest.Wait()
 	if got := u.Known("c/d"); got != setupcheck.NotRead {
 		t.Errorf("a read that couldn't tell: %v, want NotRead", got)
 	}
-}
-
-// waitFor polls (no wall-clock assertion) until cond holds; the background
-// read finishes right after it signals.
-func waitFor(t *testing.T, cond func() bool) {
-	t.Helper()
-	for i := 0; i < 1000000; i++ {
-		if cond() {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("the background read never finished")
 }

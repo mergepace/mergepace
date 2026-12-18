@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 )
@@ -54,6 +55,39 @@ func TestCommitCIPassedTwinOutweighsCancelled(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// #7: a pull request whose only CI run was cancelled is stopped when the
+// base branch requires that check, not pending: pending shows nothing on the
+// board, so it sat for days. A required check that is not on the head at
+// all, or has a cancelled run from another app than the one it is pinned
+// to, stays pending (fail closed).
+func TestCommitCIForRequiredCheckCancelled(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)
+	cancelled := cancelledCI(now.Add(-15 * time.Minute).Format(time.RFC3339))
+	for _, tc := range []struct {
+		name string
+		h    ciForHost
+		want string
+	}{
+		{"required by name", ciForHost{runs: cancelled, rules: requires("ci")}, ChecksStopped},
+		{"required, pinned to its app", ciForHost{runs: cancelled, rules: pinned("ci", 2)}, ChecksStopped},
+		{"required, pinned to another app", ciForHost{runs: cancelled, rules: pinned("ci", 9)}, ChecksPending},
+		{"another required check is missing", ciForHost{runs: cancelled, rules: requires("ci", "lint")}, ChecksPending},
+		{"required check was never run", ciForHost{runs: cancelled, rules: requires("lint")}, ChecksPending},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tc.h.client(t, now).CommitCIFor(context.Background(), "o", "r", "abc", "ci-0", 1, "main", nil, nil)
+			if err != nil || got.State != tc.want {
+				t.Fatalf("got %+v, %v; want %s", got, err, tc.want)
+			}
+			if tc.want == ChecksStopped && !got.StoppedSince.Equal(now.Add(-15*time.Minute)) {
+				t.Fatalf("StoppedSince = %v, want the cancel's end", got.StoppedSince)
 			}
 		})
 	}

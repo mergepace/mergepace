@@ -90,9 +90,13 @@ func checkIndex(t *testing.T, s *Server) {
 	}
 }
 
-func TestSignInsAtTheCapStayFast(t *testing.T) {
+// TestSignInsAtTheCapDropTheOldest: sign-ins at the cap keep the count at the
+// cap by dropping the oldest grants.
+func TestSignInsAtTheCapDropTheOldest(t *testing.T) {
+	t.Parallel()
 	s := New("https://m.example", []byte("0123456789abcdef0123456789abcdef"))
-	now := time.Now()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
 	for i := 0; i < maxGrants; i++ {
 		put(s, randomID(), &grant{user: int64(i % 1000), created: now.Add(time.Duration(i) * time.Millisecond), exp: now.Add(GrantTTL)})
 	}

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
@@ -216,34 +217,42 @@ func TestRepoIDsSetMovesARename(t *testing.T) {
 }
 
 func TestRepoIDsOneFetchForManyCallers(t *testing.T) {
-	release := make(chan struct{})
-	var calls atomic.Int32
-	r := &RepoIDs{Fetch: func(context.Context, string, string) (string, error) {
-		calls.Add(1)
-		<-release
-		return "9", nil
-	}}
-	var wg sync.WaitGroup
-	errs := make(chan error, 20)
-	for range 20 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if id, err := r.Current(context.Background(), "acme/app"); err != nil || id != "9" {
-				errs <- errors.New("wrong answer")
-			}
-		}()
-	}
-	time.Sleep(20 * time.Millisecond)
-	close(release)
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Fatal(err)
-	}
-	if calls.Load() > 2 { // callers arriving after the first answer may read again only if it expired
-		t.Fatalf("%d fetches for one name, want 1", calls.Load())
-	}
+	t.Parallel()
+	// In a synctest bubble: synctest.Wait returns once all 20 callers are
+	// waiting, on the fetch or on its answer.
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var calls atomic.Int32
+		r := &RepoIDs{Fetch: func(context.Context, string, string) (string, error) {
+			calls.Add(1)
+			<-release
+			return "9", nil
+		}}
+		var wg sync.WaitGroup
+		errs := make(chan error, 20)
+		for range 20 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if id, err := r.Current(context.Background(), "acme/app"); err != nil || id != "9" {
+					errs <- errors.New("wrong answer")
+				}
+			}()
+		}
+		synctest.Wait()
+		if n := calls.Load(); n != 1 {
+			t.Fatalf("%d fetches for one name while 20 callers wait, want 1", n)
+		}
+		close(release)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatal(err)
+		}
+		if n := calls.Load(); n != 1 {
+			t.Fatalf("%d fetches for one name, want 1", n)
+		}
+	})
 }
 
 func TestRepoIDsBounded(t *testing.T) {
@@ -793,61 +802,61 @@ func TestRepoIDsSyncDrops(t *testing.T) {
 // for DropSyncedFor again once the notices stop (#3510).
 func TestRepoIDsListening(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
-	var mu sync.Mutex
-	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
-	f := &fakeIDs{ids: map[string]string{"acme/app": "1"}}
-	shared := &fakeDrops{}
-	r := &RepoIDs{Fetch: f.fetch, Now: clock, Shared: shared}
-	ctx := context.Background()
-	if _, err := r.Current(ctx, "acme/app"); err != nil {
-		t.Fatal(err)
-	}
-	advance(UnsharedTTL + time.Second)
-	if err := r.SyncDrops(ctx); err != nil {
-		t.Fatal(err)
-	}
-	// Past DropSyncedFor but within DropSyncedForListening of the read.
-	advance(DropSyncedFor + time.Second)
-	if _, err := r.Cached("acme/app"); !errors.Is(err, ErrIDUnknown) {
-		t.Fatalf("not listening, read %s ago: %v, want ErrIDUnknown", DropSyncedFor+time.Second, err)
-	}
-	r.Listening(true)
-	if id, err := r.Cached("acme/app"); err != nil || id != "1" {
-		t.Fatalf("listening: %q, %v; want 1", id, err)
-	}
-	advance(DropSyncedForListening)
-	if _, err := r.Cached("acme/app"); !errors.Is(err, ErrIDUnknown) {
-		t.Fatalf("listening, read too long ago: %v, want ErrIDUnknown", err)
-	}
-
-	// RunDrops: reads at start, then on Wake (not on the short timer).
-	run, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() { r.RunDrops(run, nil); close(done) }()
-	waitReads := func(n int) {
-		t.Helper()
-		for i := 0; i < 5000; i++ {
-			shared.mu.Lock()
-			got := shared.reads
-			shared.mu.Unlock()
-			if got >= n {
-				return
-			}
-			time.Sleep(time.Millisecond)
+	// In a synctest bubble: synctest.Wait returns once RunDrops waits again,
+	// and the fake clock doesn't move, so no timer fires.
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+		var mu sync.Mutex
+		clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+		advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+		f := &fakeIDs{ids: map[string]string{"acme/app": "1"}}
+		shared := &fakeDrops{}
+		r := &RepoIDs{Fetch: f.fetch, Now: clock, Shared: shared}
+		ctx := context.Background()
+		if _, err := r.Current(ctx, "acme/app"); err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("no read number %d", n)
-	}
-	waitReads(1)
-	shared.mu.Lock()
-	base := shared.reads
-	shared.mu.Unlock()
-	if err := shared.AddRepoIDDrops(ctx, []RepoIDDrop{{Name: "acme/app", At: clock()}}); err != nil {
-		t.Fatal(err)
-	}
-	r.Wake()
-	waitReads(base + 1)
-	cancel()
-	<-done
+		advance(UnsharedTTL + time.Second)
+		if err := r.SyncDrops(ctx); err != nil {
+			t.Fatal(err)
+		}
+		// Past DropSyncedFor but within DropSyncedForListening of the read.
+		advance(DropSyncedFor + time.Second)
+		if _, err := r.Cached("acme/app"); !errors.Is(err, ErrIDUnknown) {
+			t.Fatalf("not listening, read %s ago: %v, want ErrIDUnknown", DropSyncedFor+time.Second, err)
+		}
+		r.Listening(true)
+		if id, err := r.Cached("acme/app"); err != nil || id != "1" {
+			t.Fatalf("listening: %q, %v; want 1", id, err)
+		}
+		advance(DropSyncedForListening)
+		if _, err := r.Cached("acme/app"); !errors.Is(err, ErrIDUnknown) {
+			t.Fatalf("listening, read too long ago: %v, want ErrIDUnknown", err)
+		}
+
+		// RunDrops: reads at start, then on Wake (not on the short timer).
+		reads := func() int {
+			shared.mu.Lock()
+			defer shared.mu.Unlock()
+			return shared.reads
+		}
+		run, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { r.RunDrops(run, nil); close(done) }()
+		synctest.Wait()
+		base := reads()
+		if base < 1 {
+			t.Fatal("RunDrops didn't read at start")
+		}
+		if err := shared.AddRepoIDDrops(ctx, []RepoIDDrop{{Name: "acme/app", At: clock()}}); err != nil {
+			t.Fatal(err)
+		}
+		r.Wake()
+		synctest.Wait()
+		if got := reads(); got != base+1 {
+			t.Fatalf("%d reads after a Wake, want %d", got, base+1)
+		}
+		cancel()
+		<-done
+	})
 }

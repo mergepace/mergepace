@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
@@ -176,34 +177,37 @@ func TestEarlyFailuresErrorIsKept(t *testing.T) {
 
 // #873: callers asking about one head at once share one read.
 func TestEarlyFailuresOneReadAtOnce(t *testing.T) {
-	var calls atomic.Int32
-	release := make(chan struct{})
-	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		<-release
-		fmt.Fprint(w, `{"workflow_runs":[]}`)
-	}))
-	defer srv.Close()
-	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
-	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if _, _, err := c.EarlyFailures(context.Background(), "shared", "one", "abc"); err != nil {
-				t.Error(err)
-			}
-		}()
-	}
-	for calls.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(20 * time.Millisecond) // let the others reach the wait
-	close(release)
-	wg.Wait()
-	if n := calls.Load(); n != 1 {
-		t.Fatalf("%d reads for 8 callers at once, want 1", n)
-	}
+	t.Parallel()
+	// In a synctest bubble with an in-process fake: synctest.Wait returns
+	// once all 8 callers are waiting, on the read or on its answer.
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		release := make(chan struct{})
+		c := &Client{BaseURL: "https://github.invalid", HTTP: inProcessClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			<-release
+			fmt.Fprint(w, `{"workflow_runs":[]}`)
+		}))}
+		var wg sync.WaitGroup
+		for i := 0; i < 8; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, _, err := c.EarlyFailures(context.Background(), "shared", "one", "abc"); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		synctest.Wait()
+		if n := calls.Load(); n != 1 {
+			t.Fatalf("%d reads while 8 callers wait, want 1", n)
+		}
+		close(release)
+		wg.Wait()
+		if n := calls.Load(); n != 1 {
+			t.Fatalf("%d reads for 8 callers at once, want 1", n)
+		}
+	})
 }
 
 // #910: HeadRuns' runs are Active when any of the head's newest runs is
@@ -339,54 +343,59 @@ func TestEarlyFailDropsOldest(t *testing.T) {
 // A waiter whose read fails while an old answer is kept gets that answer, not
 // the error, and the failure is kept for the next caller.
 func TestEarlyFailuresWaiterReadFailsKeepsOldAnswer(t *testing.T) {
-	var down atomic.Bool
-	started, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case down.Load():
-			once.Do(func() { close(started) })
-			<-release
-			http.Error(w, "boom", http.StatusBadGateway)
-		case strings.HasSuffix(r.URL.Path, "/actions/runs"):
-			fmt.Fprint(w, `{"workflow_runs":[{"id":3,"status":"completed","conclusion":"failure","created_at":"2026-11-06T09:00:00Z"}]}`)
-		case strings.HasSuffix(r.URL.Path, "/runs/3/jobs"):
-			fmt.Fprint(w, `{"jobs":[{"conclusion":"failure","steps":[]}]}`)
-		default:
-			http.NotFound(w, r)
+	t.Parallel()
+	// In a synctest bubble with an in-process fake: synctest.Wait returns
+	// once the waiter waits for the reader's answer, and retries wait on fake
+	// time.
+	synctest.Test(t, func(t *testing.T) {
+		var down atomic.Bool
+		started, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case down.Load():
+				once.Do(func() { close(started) })
+				<-release
+				http.Error(w, "boom", http.StatusBadGateway)
+			case strings.HasSuffix(r.URL.Path, "/actions/runs"):
+				fmt.Fprint(w, `{"workflow_runs":[{"id":3,"status":"completed","conclusion":"failure","created_at":"2026-11-06T09:00:00Z"}]}`)
+			case strings.HasSuffix(r.URL.Path, "/runs/3/jobs"):
+				fmt.Fprint(w, `{"jobs":[{"conclusion":"failure","steps":[]}]}`)
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+		var mu sync.Mutex
+		c := &Client{BaseURL: "https://github.invalid", HTTP: inProcessClient(h)}
+		c.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+		if n, _, err := c.EarlyFailures(context.Background(), "waiter", "one", "abc"); err != nil || n != 1 {
+			t.Fatalf("first: n=%d err=%v", n, err)
 		}
-	}))
-	defer srv.Close()
-	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
-	var mu sync.Mutex
-	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
-	c.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	if n, _, err := c.EarlyFailures(context.Background(), "waiter", "one", "abc"); err != nil || n != 1 {
-		t.Fatalf("first: n=%d err=%v", n, err)
-	}
-	mu.Lock()
-	now = now.Add(2 * earlyCacheTTL) // old, but under earlyOldMax
-	mu.Unlock()
-	down.Store(true)
-	type res struct {
-		n   int
-		err error
-	}
-	out := make(chan res, 2)
-	ask := func() {
-		n, _, err := c.EarlyFailures(context.Background(), "waiter", "one", "abc")
-		out <- res{n, err}
-	}
-	go ask() // the reader
-	<-started
-	go ask() // a waiter for that read
-	time.Sleep(50 * time.Millisecond)
-	close(release)
-	for i := 0; i < 2; i++ {
-		if r := <-out; r.err != nil || r.n != 1 {
-			t.Fatalf("caller %d: n=%d err=%v, want the old answer", i, r.n, r.err)
+		mu.Lock()
+		now = now.Add(2 * earlyCacheTTL) // old, but under earlyOldMax
+		mu.Unlock()
+		down.Store(true)
+		type res struct {
+			n   int
+			err error
 		}
-	}
+		out := make(chan res, 2)
+		ask := func() {
+			n, _, err := c.EarlyFailures(context.Background(), "waiter", "one", "abc")
+			out <- res{n, err}
+		}
+		go ask() // the reader
+		<-started
+		go ask() // a waiter for that read
+		synctest.Wait()
+		close(release)
+		for i := 0; i < 2; i++ {
+			if r := <-out; r.err != nil || r.n != 1 {
+				t.Fatalf("caller %d: n=%d err=%v, want the old answer", i, r.n, r.err)
+			}
+		}
+	})
 }
 
 // An old answer stops standing in for failed reads after earlyOldMax.

@@ -75,6 +75,12 @@ type FlowInput struct {
 	FolderWaits   Wait
 	Folders       map[string]int
 	OpenPerFolder map[string]int
+	// FoldersFirstRead is true when routing.folders_first in force was
+	// read; FoldersFirstOff is then true when it is off. Not read (the
+	// zero value) leaves rule 21 as an ask: a person decides (fail
+	// closed).
+	FoldersFirstRead bool
+	FoldersFirstOff  bool
 
 	// Rule 22 (also reads TrainOn and TrainForming). WaitedTogether is how
 	// many times 2 or more approved pull requests waited at once;
@@ -199,16 +205,29 @@ func folderQueue(in SuggestInput) (Suggestion, bool) {
 			nums = append(nums, Number{"Open pull requests in it", strconv.Itoa(open)})
 		}
 	}
-	return Suggestion{
-		ID: SuggestFolderQueue,
-		Sentence: fmt.Sprintf("%d pull requests waited %s on average behind another one in the same folder, mostly %s: "+
-			"Mergepace merges one pull request per folder per test run. Keep fewer tasks open per folder.",
-			f.FolderWaits.Times, Duration(avg), most),
+	sg := Suggestion{
+		ID:           SuggestFolderQueue,
 		Numbers:      nums,
 		Why:          "Shown when 5 or more times an approved or tested pull request waited behind another one in the same folder, 20 min or more on average.",
 		Anchor:       AnchorPace,
 		TimeInvolved: f.FolderWaits.Total,
-	}, true
+	}
+	waited := fmt.Sprintf("%d pull requests waited %s on average behind another one in the same folder, mostly %s",
+		f.FolderWaits.Times, Duration(avg), most)
+	switch {
+	case f.FoldersFirstRead && f.FoldersFirstOff:
+		// Mergepace turns it back on, with a notice and Undo (apply.go).
+		sg.Kind = KindAuto
+		sg.Sentence = waited + ": tasks aren't handed out in free folders first here. Mergepace turns that back on."
+	case f.FoldersFirstRead:
+		sg.Kind = KindDone
+		sg.Sentence = "Mergepace already hands out tasks in free folders first. " + waited +
+			": Mergepace merges one pull request per folder per test run. Keep fewer tasks open per folder."
+	default:
+		sg.Kind = KindAsk
+		sg.Sentence = waited + ": Mergepace merges one pull request per folder per test run. Keep fewer tasks open per folder."
+	}
+	return sg, true
 }
 
 // Rule 24: 10 or more merges, and 80% or more of them got their own test
