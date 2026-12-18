@@ -11,7 +11,7 @@ import (
 func TestByPerson(t *testing.T) {
 	t.Parallel()
 	was := []string{
-		"launcher_added", "launcher_removed", "launcher_paused", "launcher_resumed", "launcher_tier_changed", "launcher_roles_changed", "launcher_runs_as_changed", "launcher_runs_as_seen", "launcher_secret_replaced",
+		"launcher_added", "launcher_removed", "launcher_paused", "launcher_resumed", "launcher_tier_changed", "launcher_roles_changed", "launcher_runs_as_changed", "launcher_runs_as_seen", "launcher_secret_replaced", "launcher_rebound",
 		"launch_budget_changed", "launch_paused", "launch_resumed", "worker_key_made", "worker_key_twice",
 		"paused_everything", "resumed_everything", "pause_until_changed", "agent_paused", "agent_resumed", "agent_accepted",
 		"mode_changed", "agent_merged_in_hand_out", "token_cancelled_all", "usage_report_ignored", "ci_fixed",

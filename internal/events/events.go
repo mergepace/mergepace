@@ -428,6 +428,12 @@ const (
 	LaunchResumed       = "launch_resumed"        // starts for the repository resumed
 )
 
+// LauncherRebound: an admin pressed "Use for this repository" on a launcher
+// saved for an earlier repository of the same name (#56): it now belongs to
+// the repository at that name. Detail names the launcher, then ", with a new
+// token" when one was given: never the token.
+const LauncherRebound = "launcher_rebound"
+
 // "Pause everything" (#724): one switch that stops merging, starting
 // agents and handing out work in a repository. Agent is who; Detail as
 // each says. Kept longer (keptLonger), for the audit log (trust design,
@@ -1046,7 +1052,7 @@ var auditKinds = map[string]bool{
 	WorkerKeyMade: true, TokenCancelled: true, TokenCancelledAll: true,
 	LauncherAdded: true, LauncherRemoved: true, LauncherPaused: true,
 	LauncherResumed: true, LauncherTierChanged: true, LauncherRolesChanged: true,
-	LauncherRunsAsChanged: true, LauncherSecretReplaced: true,
+	LauncherRunsAsChanged: true, LauncherSecretReplaced: true, LauncherRebound: true,
 	UsageReportIgnored: true,
 	AwayStarted:        true, AwayEnded: true, AgentForgotten: true, MergeResumed: true, CheckRequired: true,
 	// The changes to a repository's own task list (tasks design, "Secret").

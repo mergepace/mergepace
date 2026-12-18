@@ -15,20 +15,7 @@ func TestSetLauncherRunsAs(t *testing.T) {
 
 	db := testDB(t)
 	ctx := context.Background()
-	read := func(id string) launcher.Launcher {
-		t.Helper()
-		ls, err := db.RepoLaunchers(ctx, "acme/app")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, l := range ls {
-			if l.ID == id {
-				return l
-			}
-		}
-		t.Fatalf("launcher %s not found", id)
-		return launcher.Launcher{}
-	}
+	read := launcherReader(t, db, "acme/app")
 	a := testLauncher(t, "l-aaaaaaaaaaaa", "acme/app")
 	a.Role, a.CreatedBy = launcher.RoleReviewer, ""
 	b := testLauncher(t, "l-bbbbbbbbbbbb", "acme/app")
@@ -85,20 +72,7 @@ func TestSetLauncherAdderID(t *testing.T) {
 
 	db := testDB(t)
 	ctx := context.Background()
-	read := func(id string) launcher.Launcher {
-		t.Helper()
-		ls, err := db.RepoLaunchers(ctx, "acme/app")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, l := range ls {
-			if l.ID == id {
-				return l
-			}
-		}
-		t.Fatalf("launcher %s not found", id)
-		return launcher.Launcher{}
-	}
+	read := launcherReader(t, db, "acme/app")
 	same := testLauncher(t, "l-same0000000", "acme/app") // made by octo, runs as octo
 	same.RunsAs = "Octo"
 	other := testLauncher(t, "l-other000000", "acme/app") // made by octo, runs as bot
@@ -164,20 +138,7 @@ func TestChangeLauncher(t *testing.T) {
 
 	db := testDB(t)
 	ctx := context.Background()
-	read := func(id string) launcher.Launcher {
-		t.Helper()
-		ls, err := db.RepoLaunchers(ctx, "acme/app")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, l := range ls {
-			if l.ID == id {
-				return l
-			}
-		}
-		t.Fatalf("launcher %s not found", id)
-		return launcher.Launcher{}
-	}
+	read := launcherReader(t, db, "acme/app")
 	a := testLauncher(t, "l-aaaaaaaaaaaa", "acme/app")
 	a.Kind, a.Role, a.Roles, a.RunsAs, a.RunsAsID, a.CreatedByID = "claudecode", launcher.RoleBuilder, []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}, "octo", 7, 7
 	if err := db.SaveLauncher(ctx, a); err != nil {

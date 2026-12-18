@@ -311,6 +311,9 @@ func eventTextAt(e events.Event, now time.Time) string {
 	case events.LauncherSecretReplaced:
 		a, rest := launcherWords(e.Detail)
 		return who + " replaced the token of " + a + rest
+	case events.LauncherRebound:
+		a, rest := launcherWords(e.Detail)
+		return who + " moved " + a + " from the replaced repository to this one" + rest
 	case events.LauncherRunsAsSeen:
 		return who + " looked at the launcher accounts that were set to run as them"
 	case events.LaunchBudgetChanged:
@@ -507,7 +510,7 @@ func eventHover(e events.Event) string {
 			parts = append(parts, "Taken over from: "+from)
 		}
 	case events.LauncherAdded, events.LauncherRemoved, events.LauncherPaused, events.LauncherResumed, events.LauncherTested,
-		events.LauncherBroken, events.LauncherFixed, events.LauncherTierChanged, events.LauncherRolesChanged, events.LauncherRunsAsChanged, events.LauncherSecretReplaced:
+		events.LauncherBroken, events.LauncherFixed, events.LauncherTierChanged, events.LauncherRolesChanged, events.LauncherRunsAsChanged, events.LauncherSecretReplaced, events.LauncherRebound:
 		if e.Launcher != "" {
 			parts = append(parts, "Launcher: "+e.Launcher)
 		}

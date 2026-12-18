@@ -243,6 +243,8 @@ func TestAuditKinds(t *testing.T) {
 		AwayStarted, AwayEnded, AgentForgotten, MergeResumed, CheckRequired,
 		// A pin moved by a push (#5298).
 		ReferenceMoved,
+		// A launcher of a replaced repository moved to this one (#56).
+		LauncherRebound,
 		// Accept on a held task's page (#5320).
 		TaskAccepted,
 	}

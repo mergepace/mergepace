@@ -351,6 +351,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 		}
 		out = append(out, as)
 	}
+	s.replacedRows(repo, all, out) // #56
 	return out
 }
 

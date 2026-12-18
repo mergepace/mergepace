@@ -651,6 +651,33 @@ tied to the account its adder's login names the first time it's checked.
 Launchers nobody signed in added (with the server-wide access key, or a
 worker that waited) keep working as before.
 
+## When the repository was replaced
+
+A launcher belongs to the repository it was added for, by the code host's
+own number for that repository, not only its name. If that repository is
+deleted and a new one takes the same name, the old launchers start nothing
+for the new one: the Today page says the replaced repository's launchers
+aren't used, `repo_status`'s `held` says "Builder is from the replaced
+repository, so it starts nothing", and a reviewer run started before gets
+no approval key (`approval_key_missing` says why).
+
+- **On the Team page:** the launcher's row says **From the replaced
+  repository** and offers one button to the repository's admins, **Use for
+  this repository**. It opens a short confirm step: it says what happens,
+  and, for a kind where you paste the token, has a field for a new one
+  (leave it empty to keep the token it has). Pressing **Use for this
+  repository** there moves the launcher to the repository at that name
+  now, with its roles, task size and account as they are, and it starts
+  agents on Mergepace's next run. Its reviewer runs' approvals count again.
+  The event log gets "octo moved a builder launcher from the replaced
+  repository to this one" (", with a new token" when you gave one; never
+  the token). People without admin access see "Ask an admin of acme/app to
+  press Use for this repository." instead of the button.
+- Mergepace never does this on its own, and only moves a launcher of the
+  same name: one for another repository is never offered. While Mergepace
+  can't read the repository's number from the code host, nothing moves and
+  the page says to try again in a minute.
+
 ## Broken launchers
 
 After 3 starts in a row (sent, or with no answer) that are more than 10

@@ -823,6 +823,7 @@ const (
 	keyMissingNoRunsAs        = "its launcher has no runs_as account"
 	keyMissingNoRepoID        = "its launcher doesn't know its repository on the code host"
 	keyMissingNoReviewer      = "its launcher doesn't start reviewers"
+	keyMissingReplaced        = "its launcher is from the replaced repository: an admin presses Use for this repository on its row on the Team page"
 	keyMissingGitHubLimit     = "GitHub's API limit"
 	keyMissingAccountUnread   = "its launcher's runs_as account couldn't be read"
 	keyMissingAccountDisputed = "its launcher's runs_as login belongs to another account now"
@@ -871,6 +872,11 @@ func (s *Server) reviewerApprovalKey(ctx context.Context, st launcher.Start) (ke
 	}
 	if !found {
 		return "", keyMissingLauncherGone, nil
+	}
+	// A launcher saved for an earlier repository of the same name (#56):
+	// a key bound to that repository would be refused on every approval.
+	if host, id := s.CurrentRepoID(ctx, st.Repo); launcherReplaced(l, st.Repo, host, id) {
+		return "", keyMissingReplaced, nil
 	}
 	if !s.givesApprovalKey(l) {
 		return "", s.whyNoApprovalKey(l), nil

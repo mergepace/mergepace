@@ -577,6 +577,7 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 	if r.AddersGone != nil {
 		gone = r.AddersGone(ctx, repo, launchers)
 	}
+	gone = r.replacedLaunchers(ctx, repo, launchers, gone) // #56
 	if r.TryBroken != nil {
 		r.TryBroken(ctx, repo, withoutGone(launchers, gone), poolStarts)
 	}
