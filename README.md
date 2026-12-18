@@ -99,7 +99,7 @@ signs in once with `mergepace login` and runs agents with `mergepace work`
 - **Compared with merge queues and agent orchestrators:** Mergepace decides
   who works on what and when work may merge; an orchestrator runs the
   agents, a merge queue tests and merges. They fit together
-  ([comparison](site/compare.html)).
+  ([comparison](https://mergepace.com/compare)).
 
 ## Contributing
 
