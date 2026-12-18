@@ -169,6 +169,9 @@ func (s *Server) agentPauseRoutes(mux *http.ServeMux) {
 	// row's Change fold, and its Save.
 	mux.Handle("GET /r/{owner}/{name}/agents/launcher-change", s.ui(s.launcherChangeForm))
 	mux.Handle("POST /r/{owner}/{name}/agents/launcher-change", s.ui(s.launcherChangePage))
+	// "Use for this repository" on a launcher from the replaced repository
+	// (#56, launchers_rebind.go): its confirm step and its Save.
+	s.rebindRoutes(mux)
 	// The Agents page's parts (#3173): "Your agents" while a test runs,
 	// and "What this repository needs" once a slow read finishes.
 	mux.Handle("GET /r/{owner}/{name}/agents/list", s.ui(s.agentsListPart))
