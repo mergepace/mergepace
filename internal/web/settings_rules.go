@@ -75,12 +75,13 @@ func handoutVersion(st settings.Settings, base config.Config) string {
 		Train                                  bool
 		TrainSize                              int
 		FoldersFirst                           bool
+		RerunFailedOnMain                      bool
 	}{c.Tasks.Label, c.Tasks.UrgentLabel, c.Tasks.StrongLabel, c.Tasks.LightLabel, c.Tasks.QuestionLabel,
 		list(c.Tasks.Focus), c.Pace.MinAgents, c.Leases.TTLMinutes, c.Pace.TargetMergeHours,
 		strings.ToLower(strings.TrimSpace(c.DocsTasks)), c.ConflictsOn(), c.BranchUpdatesOn(), list(c.Docs.Paths), list(c.Docs.Watch),
 		strings.ToLower(strings.TrimSpace(c.ReleaseNotes)), strings.TrimSpace(c.ReleaseNotesPath), st.Instructions,
 		c.PlannerLevel(), c.PlannerDailyStarts(), c.Tasks.PlanLabel, c.PlannerFollowUpTasks,
-		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.FoldersFirstOn()})
+		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.FoldersFirstOn(), c.CI.RerunFailedOnMain})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])
 }
@@ -137,6 +138,10 @@ type plannerChoice struct {
 	// before the box's "yes", so a box left empty still says no (#6680).
 	foldersFirst    bool
 	hasFoldersFirst bool
+	// rerunFailedOnMain is ci.rerun_failed_on_main, sent as foldersFirst is
+	// (#29).
+	rerunFailedOnMain    bool
+	hasRerunFailedOnMain bool
 }
 
 // plannerFromForm reads the planner fields of a post, or says, in words,
@@ -246,6 +251,23 @@ func plannerFromForm(r *http.Request) (p plannerChoice, problem string) {
 			problem = "Tick or clear “File follow-ups as tasks”, then save."
 		}
 	}
+	if r.PostForm.Has("rerun_failed_on_main") {
+		on, readable := false, true
+		for _, v := range r.PostForm["rerun_failed_on_main"] {
+			switch v {
+			case "no":
+			case "yes":
+				on = true
+			default:
+				readable = false
+			}
+		}
+		if readable {
+			p.rerunFailedOnMain, p.hasRerunFailedOnMain = on, true
+		} else {
+			problem = "Tick or clear “Run main's failed jobs again once”, then save."
+		}
+	}
 	if r.PostForm.Has("folders_first") {
 		on, readable := false, true
 		for _, v := range r.PostForm["folders_first"] {
@@ -311,6 +333,9 @@ func (p plannerChoice) apply(st *settings.Settings, base config.Config) {
 	// Likewise: a box equal to what is in force keeps what is saved.
 	if p.hasFoldersFirst && p.foldersFirst != c.FoldersFirstOn() {
 		st.FoldersFirst = &p.foldersFirst
+	}
+	if p.hasRerunFailedOnMain && p.rerunFailedOnMain != c.CI.RerunFailedOnMain {
+		st.RerunFailedOnMain = &p.rerunFailedOnMain
 	}
 }
 
@@ -446,6 +471,7 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request, repo string, in
 			looser = append(looser, settings.IdeasLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.TrainLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.FoldersFirstLooser(cur.Apply(base), withHandout.Apply(base))...)
+			looser = append(looser, settings.RerunFailedOnMainLooser(cur.Apply(base), withHandout.Apply(base))...)
 			next = withHandout
 		}
 		if !rulesChanged && !handoutChanged && !renamed {

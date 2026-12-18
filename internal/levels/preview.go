@@ -288,6 +288,8 @@ func noun(s Setting) string {
 		return "one pull request at a time"
 	case FoldersFirst:
 		return "folders with nothing open first"
+	case RerunFailedOnMain:
+		return "run main's failed jobs again once"
 	case SuggestionsApply:
 		return "apply suggestions"
 	case Reviewers:
@@ -452,7 +454,7 @@ func valueText(s Setting, v any) string {
 			}
 			return "not paused"
 		}
-		if s == FreshBase || s == FoldersFirst || s == ApprovalCarriesOver || s == AutoRevert {
+		if s == FreshBase || s == FoldersFirst || s == ApprovalCarriesOver || s == AutoRevert || s == RerunFailedOnMain {
 			if x {
 				return "on"
 			}
@@ -545,7 +547,7 @@ func rank(s Setting, v any) (r int, ok bool) {
 			return 1, true // paused, or waiting for a fresh base, is stricter
 		}
 		return 0, true
-	case ApprovalCarriesOver, AutoRevert:
+	case ApprovalCarriesOver, AutoRevert, RerunFailedOnMain:
 		if v.(bool) {
 			return 0, true // an approval carrying over, or a revert Mergepace opens by itself, is looser
 		}
@@ -1062,7 +1064,7 @@ func capLooser(s Setting, b, a Resolved) ([]string, bool) {
 func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
-		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, ApprovalCarriesOver, AutoRevert, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit:
+		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit:
 		return true
 	}
 	return false

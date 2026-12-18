@@ -185,7 +185,12 @@ func (s *Server) formFor(r *http.Request, repo string) *settingsForm {
 	moving, _ := s.levelsMoving(r.Context(), repo)
 	given := !moving && s.levelsGivenUp(r.Context(), repo)
 	canEdit := s.canEdit(r.Context(), r, repo)
-	return &settingsForm{Settings: st, Custom: custom, CanEdit: canEdit, Kept: s.SettingsKept, Loading: !s.settingsReady(),
+	_, notAllowed := s.rerunRow(r.Context(), repo) // saved facts only: no read of the code host
+	grant := ""
+	if notAllowed {
+		grant = "/r/" + repo + "/setup" // its row holds the link that grants it
+	}
+	return &settingsForm{RerunNotAllowed: notAllowed, RerunGrantURL: grant, Settings: st, Custom: custom, CanEdit: canEdit, Kept: s.SettingsKept, Loading: !s.settingsReady(),
 		Moving: moving || given, GivenUp: given, Problem: strings.TrimSpace(problem), Version: version, OneAtATime: s.oneAtATimeViewFor(r.Context(), repo, canEdit), First: s.firstViewFor(repo, canEdit)}
 }
 
@@ -206,6 +211,8 @@ func (s *Server) showPlannerInForce(st *settings.Settings, own settings.Settings
 	st.Train, st.TrainSize = levels.TrainInForce(c)
 	on := c.FoldersFirstOn()
 	st.FoldersFirst = &on
+	rerun := c.CI.RerunFailedOnMain
+	st.RerunFailedOnMain = &rerun
 	if l := strings.TrimSpace(st.PlanLabel); l != "" && config.BadQuestionLabel(l) {
 		st.PlanLabel = c.Tasks.PlanLabel
 	}

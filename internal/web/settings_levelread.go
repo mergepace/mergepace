@@ -802,6 +802,7 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.ApprovalCarriesOver: c.Merge.CarryOn(),
 		levels.AutoRevert:          c.Merge.AutoRevertOn(),
 		levels.FoldersFirst:        c.FoldersFirstOn(),
+		levels.RerunFailedOnMain:   c.CI.RerunFailedOnMain,
 		levels.Planner:             c.PlannerLevel(),
 		levels.Improver:            c.ImproverLevel(),
 		levels.QA:                  c.QALevel(),
@@ -969,6 +970,13 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 		on, ok := r.Value.(bool)
 		on = on || !ok
 		cfg.Routing.FoldersFirst = &on
+	}
+	if r := eff.Get(levels.RerunFailedOnMain); r.Set {
+		// Resolve refuses a value it can't use; one that isn't a yes or
+		// no anyway counts as off (fail closed): the re-run writes to the
+		// repository's CI.
+		on, ok := r.Value.(bool)
+		cfg.CI.RerunFailedOnMain = on && ok
 	}
 	for k, field := range map[levels.Setting]**bool{levels.ApprovalCarriesOver: &cfg.Merge.ApprovalCarriesOver, levels.AutoRevert: &cfg.Merge.AutoRevert} {
 		if r := eff.Get(k); r.Set {

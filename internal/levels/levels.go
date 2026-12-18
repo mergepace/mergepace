@@ -221,6 +221,11 @@ const (
 	// first"; #6680): on, the default, is stricter; a value Mergepace can't
 	// read is refused, never taken as off.
 	FoldersFirst Setting = "routing.folders_first"
+	// RerunFailedOnMain is ci.rerun_failed_on_main ("Run main's failed
+	// jobs again once"; #29): off, the default, is stricter (the re-run
+	// writes to the repository's CI); a value Mergepace can't read is
+	// refused, never taken as on.
+	RerunFailedOnMain Setting = "ci.rerun_failed_on_main"
 	// SuggestionsApply is suggestions.apply ("Apply suggestions"; stats
 	// design, "Suggestions that act"): auto (Mergepace applies the
 	// suggestions that are never looser, with a notice and Undo) or ask (a
@@ -659,6 +664,13 @@ var defs = append([]Def{
 		// true or false is refused: dropping it could leave it off.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) || v.(bool) }},
+	{Setting: RerunFailedOnMain, Name: "Run main's failed jobs again once", Today: "ci.rerun_failed_on_main in the server's .mergepace.yml",
+		allowed:     "true or false",
+		StricterWay: "off: lower levels can only turn it off", zero: false,
+		// Not set is off (config.Config.CI.RerunFailedOnMain). A value that
+		// isn't true or false is refused: dropping it could leave it on.
+		refuse:  true,
+		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }},
 	{Setting: SuggestionsApply, Name: "Apply suggestions", Today: "suggestions.apply in the server's .mergepace.yml", zero: "",
 		allowed: "auto or ask",
 		ok:      func(v any) bool { return slices.Contains(config.SuggestionsLevels, v.(string)) },
