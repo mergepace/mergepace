@@ -97,6 +97,17 @@ func (a suggestApplier) Suggestions(ctx context.Context, repo string, now time.T
 	return ans.suggested, nil
 }
 
+// byHandRead is byHandAt for repo, logging a failed read; ok is false then
+// (a person decides).
+func (a suggestApplier) byHandRead(ctx context.Context, c *levelCall, repo string, setting levels.Setting) (time.Time, bool) {
+	at, err := byHandAt(ctx, c, setting)
+	if err != nil {
+		a.s.Log.Warn("suggestions: couldn't read who changed a setting", "repo", repo, "err", err)
+		return time.Time{}, false
+	}
+	return at, true
+}
+
 // Facts reads what stats.Decide needs about repo's level and the setting t
 // changes, fresh. Anything that can't be read gives the zero value (a
 // person decides).
@@ -114,9 +125,8 @@ func (a suggestApplier) Facts(ctx context.Context, repo string, _ stats.Suggesti
 	switch t.Setting {
 	case stats.TargetOneAtATime:
 		f.LockedAbove = a.s.lockedAbove(c, levels.OneAtATime)
-		at, err := byHandAt(ctx, c, levels.OneAtATime)
-		if err != nil {
-			a.s.Log.Warn("suggestions: couldn't read who changed a setting", "repo", repo, "err", err)
+		at, ok := a.byHandRead(ctx, c, repo, levels.OneAtATime)
+		if !ok {
 			return stats.ApplyFacts{}
 		}
 		f.SetByHand = at
@@ -126,6 +136,13 @@ func (a suggestApplier) Facts(ctx context.Context, repo string, _ stats.Suggesti
 		at, err := a.firstByHand(ctx, db, repo, now)
 		if err != nil {
 			a.s.Log.Warn("suggestions: couldn't read who changed a setting", "repo", repo, "err", err)
+			return stats.ApplyFacts{}
+		}
+		f.SetByHand = at
+	case stats.TargetFoldersFirst:
+		f.LockedAbove = a.s.lockedAbove(c, levels.FoldersFirst)
+		at, ok := a.byHandRead(ctx, c, repo, levels.FoldersFirst)
+		if !ok {
 			return stats.ApplyFacts{}
 		}
 		f.SetByHand = at
@@ -281,7 +298,7 @@ func (a suggestApplier) Apply(ctx context.Context, repo string, sg stats.Suggest
 	// The database keeps microseconds: the notice sent now and one sent
 	// later from the saved row have the same time, so the same key.
 	now = now.UTC().Truncate(time.Microsecond)
-	key := store.SuggestionKey{Rule: sg.ID, Target: t.Path + t.Ref}
+	key := store.SuggestionKey{Rule: sg.ID, Target: t.Key()}
 	c, ok, err := db.ClaimSuggestion(ctx, repo, key, t.Setting, now)
 	if err != nil || !ok {
 		return false, err
@@ -296,6 +313,8 @@ func (a suggestApplier) Apply(ctx context.Context, repo string, sg stats.Suggest
 		before, after, changed, err = a.addOneAtATime(ctx, repo, t.Path, name, because, n)
 	case stats.TargetFirst:
 		before, after, changed, err = a.addFirst(ctx, db, repo, t.Ref, name, because, n, now)
+	case stats.TargetFoldersFirst:
+		before, after, changed, err = a.turnOnFoldersFirst(ctx, repo, name, because, n)
 	default:
 		err = errors.New("this suggestion changes no setting Mergepace knows")
 	}
@@ -341,44 +360,79 @@ func (a suggestApplier) addOneAtATime(ctx context.Context, repo, path, name stri
 	if !ok {
 		return nil, nil, false, errors.New(note)
 	}
-	d, _ := levels.Lookup(levels.OneAtATime)
+	return s.applyLevelSetting(ctx, repo, name, because, n, c, levels.OneAtATime,
+		func() bool { inForce, _ := res.Value.([]string); return slices.Contains(inForce, path) },
+		func() (any, error) {
+			kept, err := s.oneAtATimeKept(c, res)
+			if err != nil {
+				return nil, err
+			}
+			return append(oneAtATimeOwn(c, res, kept), path), nil
+		})
+}
+
+// turnOnFoldersFirst turns routing.folders_first on at repo's level as the
+// Rules page's box does, as Mergepace: read fresh, refused under a lock
+// above. before and after are the level's own value (nil: none set);
+// changed is false when it is on in force already. n notes the change
+// before it is saved; an earlier copy's noted change found saved is
+// finished as is.
+func (a suggestApplier) turnOnFoldersFirst(ctx context.Context, repo, name string, because settingMove, n *suggestNote) (before, after any, changed bool, err error) {
+	s := a.s
+	c, eff, note, ok := s.repoLevelRead(ctx, repo)
+	if !ok {
+		return nil, nil, false, errors.New(note)
+	}
+	return s.applyLevelSetting(ctx, repo, name, because, n, c, levels.FoldersFirst,
+		func() bool { on, _ := eff.Get(levels.FoldersFirst).Value.(bool); return on },
+		func() (any, error) { return true, nil })
+}
+
+// applyLevelSetting saves one setting's new value at repo's level as
+// Mergepace, for the suggestions that change a level's own value: before
+// and after are that value (nil: none set), changed is false when
+// inForce says the change is in force already. next works out the value to
+// save. It is refused under a lock above or when anything would get
+// looser. n notes the change before it is saved; an earlier copy's noted
+// change found saved is finished as is.
+func (s *Server) applyLevelSetting(ctx context.Context, repo, name string, because settingMove, n *suggestNote, c *levelCall, setting levels.Setting, inForce func() bool, next func() (any, error)) (before, after any, changed bool, err error) {
+	d, _ := levels.Lookup(setting)
 	if e := c.own.Level.Settings[d.Setting]; e.IsSet() {
 		before = e.Value
 	}
 	if n != nil && n.prior.Noted {
 		// A history that can't be read counts as a person's save (fail closed).
-		if last, lerr := lastSavedByServer(ctx, c, levels.OneAtATime); lerr == nil {
+		if last, lerr := lastSavedByServer(ctx, c, setting); lerr == nil {
 			if b, af, ok := n.found(before, last); ok {
 				return b, af, true, nil
 			}
 		}
 	}
-	if s.lockedAbove(c, levels.OneAtATime) {
+	if s.lockedAbove(c, setting) {
 		return nil, nil, false, errors.New("a level above locks it")
 	}
-	if inForce, _ := res.Value.([]string); slices.Contains(inForce, path) {
+	if inForce() {
 		return before, before, false, nil
 	}
-	kept, err := s.oneAtATimeKept(c, res)
+	value, err := next()
 	if err != nil {
 		return nil, nil, false, err
 	}
-	next := append(oneAtATimeOwn(c, res, kept), path)
-	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: next, Version: c.own.Version(d.Setting)})
+	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: value, Version: c.own.Version(d.Setting)})
 	if p != nil {
 		return nil, nil, false, errors.New(p.detail)
 	}
 	if len(ck.allLooser()) > 0 {
 		return nil, nil, false, errors.New("the change would let more through: " + strings.Join(ck.allLooser(), " "))
 	}
-	if err := n.note(before, next); err != nil {
+	if err := n.note(before, value); err != nil {
 		return nil, nil, false, err
 	}
 	if p, _ := s.commitLevelChangeAs(ctx, asServer, name, c, d, ck, because); p != nil {
 		return nil, nil, false, errors.New(p.detail)
 	}
 	s.afterSettings(repo)
-	return before, next, true, nil
+	return before, value, true, nil
 }
 
 // addFirst hands ref out first at repo for config.MaxFirstDays as the fold
@@ -488,15 +542,25 @@ func (a suggestApplier) notifyPending(ctx context.Context, repo string, now time
 // What an applied change says, for the notice, the digest and the status
 // issue (stats design, "Suggestions that act", kind 2).
 
-// suggestDid is what Mergepace did for t, in plain words after "Mergepace".
-func suggestDid(t stats.AutoTarget) string {
+// suggestWords is what Mergepace did for t, in plain words after
+// "Mergepace", and what that does once made.
+func suggestWords(t stats.AutoTarget) (did, does string) {
 	switch t.Setting {
 	case stats.TargetOneAtATime:
-		return "added " + t.Path + " to “One pull request at a time”"
+		return "added " + t.Path + " to “One pull request at a time”", "only one pull request at a time changes " + t.Path + "."
 	case stats.TargetFirst:
-		return "handed out " + t.Ref + " first for " + strconv.Itoa(config.MaxFirstDays) + " days"
+		d := strconv.Itoa(config.MaxFirstDays)
+		return "handed out " + t.Ref + " first for " + d + " days", "it handed out " + t.Ref + " first for " + d + " days."
+	case stats.TargetFoldersFirst:
+		return "turned on “Folders with nothing open first”", "tasks in folders with nothing open are handed out first."
 	}
-	return ""
+	return "", ""
+}
+
+// suggestDid is what Mergepace did for t, in plain words after "Mergepace".
+func suggestDid(t stats.AutoTarget) string {
+	did, _ := suggestWords(t)
+	return did
 }
 
 // suggestNumbers is the numbers behind sg, after "because": its labelled
@@ -518,9 +582,11 @@ func suggestNumbers(sg stats.Suggestion) string {
 // targetOf is the change a saved row made, as stats.Target makes it.
 func targetOf(r store.SuggestionApplied) stats.AutoTarget {
 	t := stats.AutoTarget{Setting: r.Setting}
-	if r.Setting == stats.TargetOneAtATime {
+	switch r.Setting {
+	case stats.TargetOneAtATime:
 		t.Path = r.Target
-	} else {
+	case stats.TargetFoldersFirst: // no file or task
+	default:
 		t.Ref = r.Target
 	}
 	return t
@@ -716,7 +782,7 @@ func (s *Server) shownAt(ctx context.Context, repo string, a *statsAnswer, now t
 			continue
 		}
 		j := slices.IndexFunc(rows, func(r store.SuggestionApplied) bool {
-			return r.Rule == sg.ID && strings.EqualFold(r.Target, t.Path+t.Ref)
+			return r.Rule == sg.ID && strings.EqualFold(r.Target, t.Key())
 		})
 		switch {
 		case j >= 0 && rows[j].Changed && rows[j].UndoUntil.After(now):
@@ -738,13 +804,8 @@ func (s *Server) shownAt(ctx context.Context, repo string, a *statsAnswer, now t
 
 // suggestDoes is what t's change does once made, in plain words.
 func suggestDoes(t stats.AutoTarget) string {
-	switch t.Setting {
-	case stats.TargetOneAtATime:
-		return "only one pull request at a time changes " + t.Path + "."
-	case stats.TargetFirst:
-		return "it handed out " + t.Ref + " first for " + strconv.Itoa(config.MaxFirstDays) + " days."
-	}
-	return ""
+	_, does := suggestWords(t)
+	return does
 }
 
 // undoSuggestion is the Report's Undo (POST, a form field id: the saved
@@ -802,6 +863,8 @@ func (s *Server) undoSuggestion(w http.ResponseWriter, r *http.Request) {
 		code, problem = s.undoOneAtATime(ctx, r, repo, row)
 	case stats.TargetFirst:
 		code, problem = s.undoFirst(ctx, r, repo, row, now)
+	case stats.TargetFoldersFirst:
+		code, problem = s.undoFoldersFirst(ctx, r, repo, row)
 	default:
 		code, problem = http.StatusConflict, msgUndoGone
 	}
@@ -850,33 +913,18 @@ func (s *Server) undoOneAtATime(ctx context.Context, r *http.Request, repo strin
 	if at, ok := kept[path]; ok {
 		return http.StatusConflict, "Nothing was undone: " + heldPlace(at) + " keeps " + path + " on the list, so it can't be removed here."
 	}
-	change := store.Change{Setting: d.Setting, Version: c.own.Version(d.Setting)}
-	var own any
-	if e := c.own.Level.Settings[d.Setting]; e.IsSet() {
-		own = e.Value
-	}
-	var before []string
-	switch {
-	case sameNoted(row.After, own) && row.Before == nil:
-		change.Op = store.UseParent // the level set none before
-	case sameNoted(row.After, own) && json.Unmarshal(row.Before, &before) == nil && !slices.Contains(before, path):
-		change.Op, change.Value = store.SetValue, before
-	default:
-		next := slices.DeleteFunc(oneAtATimeOwn(c, res, kept), func(p string) bool { return p == path })
-		if next == nil {
-			next = []string{}
-		}
-		change.Op, change.Value = store.SetValue, next
-	}
-	ck, p := s.checkLevelChange(ctx, c, d, change)
-	if p != nil {
-		return p.code, "Nothing was undone: " + p.detail
-	}
-	if p, _ := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
-		return p.code, "Nothing was undone: " + p.detail
-	}
-	s.afterSettings(repo)
-	return 0, ""
+	return s.undoLevelSetting(ctx, r, repo, c, d, row,
+		func(raw json.RawMessage) (any, bool) {
+			var before []string
+			return before, json.Unmarshal(raw, &before) == nil && !slices.Contains(before, path)
+		},
+		func() any {
+			next := slices.DeleteFunc(oneAtATimeOwn(c, res, kept), func(p string) bool { return p == path })
+			if next == nil {
+				next = []string{}
+			}
+			return next
+		})
 }
 
 // undoFirst stops handing row's task out first at repo as the person on
@@ -912,6 +960,69 @@ func (s *Server) undoFirst(ctx context.Context, r *http.Request, repo string, ro
 		}
 		s.Log.Warn("suggestions: couldn't undo a change", "repo", repo, "err", err)
 		return http.StatusServiceUnavailable, msgUndoFailed
+	}
+	s.afterSettings(repo)
+	return 0, ""
+}
+
+// undoFoldersFirst turns routing.folders_first back as row's change found
+// it, as the person on r: the value the level had before Mergepace's change
+// (or none, so the level above's value applies again) when it is still as
+// Mergepace left it, else off at this level, which is what the person
+// undoing the change asks for. A level above that keeps it on can't be
+// turned off here. code and problem say why nothing was undone ("" when it
+// was, or nothing needed undoing).
+func (s *Server) undoFoldersFirst(ctx context.Context, r *http.Request, repo string, row store.SuggestionApplied) (code int, problem string) {
+	if !s.settingsReady() {
+		return http.StatusServiceUnavailable, "Nothing was undone: saved settings are still loading. Try again in a minute."
+	}
+	c, eff, note, ok := s.repoLevelRead(ctx, repo)
+	if !ok {
+		return http.StatusServiceUnavailable, "Nothing was undone. " + note
+	}
+	d, _ := levels.Lookup(levels.FoldersFirst)
+	if on, _ := eff.Get(levels.FoldersFirst).Value.(bool); !on {
+		return 0, "" // off already
+	}
+	return s.undoLevelSetting(ctx, r, repo, c, d, row,
+		func(raw json.RawMessage) (any, bool) {
+			var before bool
+			return before, json.Unmarshal(raw, &before) == nil
+		},
+		func() any { return false })
+}
+
+// undoLevelSetting puts one setting back at repo's level as the person on
+// r, for the suggestions that changed a level's own value: when the level
+// is still as Mergepace left it (row.After), the value it had before (none:
+// the level above applies again; restore reads it from row.Before, false
+// when it can't be used), else fallback's value. code and problem say why
+// nothing was undone ("" when it was).
+func (s *Server) undoLevelSetting(ctx context.Context, r *http.Request, repo string, c *levelCall, d levels.Def, row store.SuggestionApplied, restore func(json.RawMessage) (any, bool), fallback func() any) (code int, problem string) {
+	change := store.Change{Setting: d.Setting, Version: c.own.Version(d.Setting)}
+	var own any
+	if e := c.own.Level.Settings[d.Setting]; e.IsSet() {
+		own = e.Value
+	}
+	untouched := sameNoted(row.After, own)
+	before, restorable := any(nil), false
+	if untouched && row.Before != nil {
+		before, restorable = restore(row.Before)
+	}
+	switch {
+	case untouched && row.Before == nil:
+		change.Op = store.UseParent // the level set none before
+	case restorable:
+		change.Op, change.Value = store.SetValue, before
+	default:
+		change.Op, change.Value = store.SetValue, fallback()
+	}
+	ck, p := s.checkLevelChange(ctx, c, d, change)
+	if p != nil {
+		return p.code, "Nothing was undone: " + p.detail
+	}
+	if p, _ := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
+		return p.code, "Nothing was undone: " + p.detail
 	}
 	s.afterSettings(repo)
 	return 0, ""

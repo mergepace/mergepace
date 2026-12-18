@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -502,7 +503,7 @@ func TestTwoSchedulersNeverRunAPairTwice(t *testing.T) {
 			t.Errorf("%s ran on two copies at once", repo)
 		}
 		mu.Unlock()
-		time.Sleep(time.Millisecond) // let the other copy try to take it
+		runtime.Gosched() // let the other copy try to take it
 		mu.Lock()
 		active[repo]--
 		mu.Unlock()

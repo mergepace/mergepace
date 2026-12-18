@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -200,22 +201,32 @@ func (c *fakeClock) round(i int) []time.Duration {
 	return append([]time.Duration(nil), c.waits[c.marks[i]:c.marks[i+1]]...)
 }
 
-// runFor runs r for rounds rounds on c, and fails if Run doesn't stop.
-func runFor(t *testing.T, r *Runner, h *fakeHost, c *fakeClock, rounds int) {
+// startFor starts r running for rounds rounds on c, and returns what waits
+// for Run to stop (and fails if it doesn't).
+func startFor(t *testing.T, r *Runner, h *fakeHost, c *fakeClock, rounds int) (wait func()) {
 	t.Helper()
 	noStart(r)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	c.stopAfter, c.cancel = rounds, cancel
 	r.Now, r.After = c.Now, c.After
 	h.onRepos = c.listed
 	done := make(chan struct{})
 	go func() { r.Run(ctx); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("Run didn't stop")
+	return func() {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Run didn't stop")
+		}
 	}
+}
+
+// runFor runs r for rounds rounds on c, and fails if Run doesn't stop.
+func runFor(t *testing.T, r *Runner, h *fakeHost, c *fakeClock, rounds int) {
+	t.Helper()
+	startFor(t, r, h, c, rounds)()
 }
 
 // logBuffer collects log lines from any goroutine.
@@ -265,15 +276,13 @@ func (h *fakeHost) readCount() int {
 	return len(h.reads)
 }
 
-// waitUntil polls cond for up to 5 seconds.
+// waitUntil lets every goroutine in the test's synctest bubble settle, then
+// checks cond: what it waits for has happened by then, or never will.
 func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(time.Millisecond)
+	synctest.Wait()
+	if !cond() {
+		t.Fatalf("never happened: %s", what)
 	}
 }
 

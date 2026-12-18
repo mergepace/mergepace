@@ -27,14 +27,16 @@ const (
 const (
 	TargetOneAtATime = "routing.one_at_a_time" // rule 9: add the file
 	TargetFirst      = "routing.first"         // rule 10: hand the blocker out first
+	// TargetFoldersFirst is rule 21: turn tasks in free folders first back on.
+	TargetFoldersFirst = "routing.folders_first"
 )
 
 // AutoTarget is the change an auto suggestion makes: the setting and what
-// it adds there. Neither change is ever looser: a longer
-// routing.one_at_a_time list or one more task handed out first only holds
-// work or reorders it.
+// it adds there. No change is ever looser: a longer routing.one_at_a_time
+// list, one more task handed out first, or routing.folders_first turned on
+// only holds work or reorders it.
 type AutoTarget struct {
-	Setting string // TargetOneAtATime or TargetFirst
+	Setting string // TargetOneAtATime, TargetFirst or TargetFoldersFirst
 	// Path is the file added to routing.one_at_a_time (TargetOneAtATime).
 	Path string
 	// Ref is the task handed out first (TargetFirst), as routing.first keeps
@@ -42,9 +44,18 @@ type AutoTarget struct {
 	Ref string
 }
 
+// Key is what tells this change from another of the same rule: its file or
+// task, and "on" for routing.folders_first, which has neither.
+func (t AutoTarget) Key() string {
+	if t.Setting == TargetFoldersFirst {
+		return "on"
+	}
+	return t.Path + t.Ref
+}
+
 // Target is the change s makes when it is applied; ok is false when s
-// isn't one of the two auto rows (rule 9 for a file that isn't generated,
-// rule 10 for a task), or its file or task can't be read: then a person
+// isn't one of the three auto rows (rule 9 for a file that isn't generated,
+// rule 10 for a task, rule 21), or its file or task can't be read: then a person
 // decides (fail closed).
 func Target(s Suggestion) (AutoTarget, bool) {
 	if s.Kind != KindAuto {
@@ -68,6 +79,8 @@ func Target(s Suggestion) (AutoTarget, bool) {
 			return AutoTarget{}, false
 		}
 		return AutoTarget{Setting: TargetFirst, Ref: ref}, true
+	case SuggestFolderQueue:
+		return AutoTarget{Setting: TargetFoldersFirst}, true
 	}
 	return AutoTarget{}, false
 }
@@ -120,7 +133,7 @@ const (
 // facts are about, and why. seen are the times of the ticks in a row on
 // which s's condition held, oldest first, ending with this tick (a tick on
 // which it didn't hold starts the list again). It applies only when s is
-// one of the two auto rows (Target), the facts were read, suggestions.apply
+// one of the auto rows (Target), the facts were read, suggestions.apply
 // in force is auto, the setting isn't locked above, no admin set it by hand
 // at this level and the same rule wasn't undone there in the last
 // ApplyQuietFor, and the condition held on the last two ticks, at least

@@ -104,24 +104,11 @@ func TestSuggestionsAppliedOnceAcrossCopies(t *testing.T) {
 // applies nothing and the next tick tries again (#4933).
 func TestSuggestionsAppliedHeldBack(t *testing.T) {
 	t.Parallel()
-	for name, prep := range map[string]func(x *applySite){
-		"locked above": func(x *applySite) {
-			x.fl.set(&x.fl.org, levelsOrg, levels.OneAtATime, levels.Entry{Value: []string{"go.sum"}, Lock: levels.Locked})
-		},
-		"stricter above": func(x *applySite) {
-			x.fl.set(&x.fl.org, levelsOrg, levels.OneAtATime, levels.Entry{Value: []string{"go.sum"}, Lock: levels.Stricter})
-		},
-		"by hand": func(x *applySite) {
-			x.hl.hist = []store.HistoryEntry{{By: store.Who{ID: "7", Login: "octo"}, At: x.now.Add(-29 * 24 * time.Hour)}}
-		},
-		"ask": func(x *applySite) {
-			x.fl.set(&x.fl.repo, levelsRepo, levels.SuggestionsApply, levels.Entry{Value: config.SuggestionsAsk})
-		},
-		"ask from the organization": func(x *applySite) {
-			x.fl.set(&x.fl.org, levelsOrg, levels.SuggestionsApply, levels.Entry{Value: config.SuggestionsAsk})
-		},
-		"levels unreadable": func(x *applySite) { x.fl.setFail(true) },
-	} {
+	preps := heldBackPreps(levels.OneAtATime, []string{"go.sum"})
+	preps["ask from the organization"] = func(x *applySite) {
+		x.fl.set(&x.fl.org, levelsOrg, levels.SuggestionsApply, levels.Entry{Value: config.SuggestionsAsk})
+	}
+	for name, prep := range preps {
 		x := newApplySite(t)
 		prep(x)
 		x.refresh(t, x.worker(clashOnServer), 0, stats.ApplyHeldFor, 2*stats.ApplyHeldFor)

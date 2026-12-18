@@ -29,6 +29,21 @@ func autoTask(t *testing.T, ref string, pull bool) Suggestion {
 	return s
 }
 
+// autoFolders is rule 21's suggestion where routing.folders_first is off,
+// as folderQueue makes it.
+func autoFolders(t *testing.T) Suggestion {
+	t.Helper()
+	in := flowWith(func(f *FlowInput) {
+		f.FolderWaits = Wait{Times: 12, Total: 12 * 52 * time.Minute, Longest: 3 * time.Hour}
+		f.FoldersFirstRead, f.FoldersFirstOff = true, true
+	})
+	s, ok := folderQueue(in)
+	if !ok || s.Kind != KindAuto {
+		t.Fatalf("folderQueue off: %+v, %v", s, ok)
+	}
+	return s
+}
+
 func TestDecide(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
@@ -41,7 +56,7 @@ func TestDecide(t *testing.T) {
 		return g
 	}
 	twice := []time.Time{ago(15 * time.Minute), now}
-	file, task := autoFile(t, "api/openapi.yaml"), autoTask(t, "#44", false)
+	file, task, folders := autoFile(t, "api/openapi.yaml"), autoTask(t, "#44", false), autoFolders(t)
 
 	for _, tc := range []struct {
 		name  string
@@ -56,6 +71,12 @@ func TestDecide(t *testing.T) {
 		{"two ticks under 15 minutes apart", file, []time.Time{ago(14*time.Minute + 59*time.Second), now}, good, false, WhyNotHeldTwice},
 		{"two ticks 15 minutes apart", file, twice, good, true, WhyApplied},
 		{"two ticks 15 minutes apart, rule 10", task, twice, good, true, WhyApplied},
+		{"two ticks 15 minutes apart, rule 21", folders, twice, good, true, WhyApplied},
+		{"rule 21, one tick", folders, []time.Time{now}, good, false, WhyNotHeldTwice},
+		{"rule 21, locked above", folders, twice, with(func(f *ApplyFacts) { f.LockedAbove = true }), false, WhyLocked},
+		{"rule 21, set by hand 29 days ago", folders, twice, with(func(f *ApplyFacts) { f.SetByHand = ago(29 * day) }), false, WhySetByHand},
+		{"rule 21, undone 29 days ago: paused 30 days", folders, twice, with(func(f *ApplyFacts) { f.Undone = ago(29 * day) }), false, WhyUndone},
+		{"rule 21, undone 31 days ago", folders, twice, with(func(f *ApplyFacts) { f.Undone = ago(31 * day) }), true, WhyApplied},
 		{"three ticks, the last two too close", file, []time.Time{ago(time.Hour), ago(5 * time.Minute), now}, good, false, WhyNotHeldTwice},
 		{"three ticks, the last two 15 minutes apart", file, []time.Time{ago(time.Hour), ago(15 * time.Minute), now}, good, true, WhyApplied},
 		{"the last tick after now", file, []time.Time{now, now.Add(time.Hour)}, good, false, WhyNotHeldTwice},
@@ -96,7 +117,15 @@ func TestTarget(t *testing.T) {
 	if got, ok := Target(autoTask(t, "LIN-482", false)); !ok || got.Ref != "LIN-482" {
 		t.Errorf("rule 10, another tracker: %+v, %v", got, ok)
 	}
+	if got, ok := Target(autoFolders(t)); !ok || got != (AutoTarget{Setting: TargetFoldersFirst}) || got.Key() != "on" {
+		t.Errorf("rule 21: %+v, %v", got, ok)
+	}
 	for name, s := range map[string]Suggestion{
+		"rule 21 where it is on or unread": func() Suggestion {
+			s := autoFolders(t)
+			s.Kind = KindDone
+			return s
+		}(),
 		"file with a space": autoFile(t, "my file.go"),
 		"file from the top": autoFile(t, "/etc/passwd"),
 		"no file":           {ID: SuggestFileClash, Kind: KindAuto},

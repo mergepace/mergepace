@@ -1,4 +1,0 @@
-internal/listcache	TestOneFetchAtATime	existing test that waits on real time: to move onto a fake clock or an event wait (#6035)
-internal/listcache	TestResetDropsAnswerInFlight	existing test that waits on real time: to move onto a fake clock or an event wait (#6035)
-internal/listcache	TestSlowFetchDoesntHoldTheRequest	existing test that waits on real time: to move onto a fake clock or an event wait (#6035)
-internal/listcache	TestFailuresAreRemembered	existing hit of the wider guard (#6507): to move onto a fake clock, an event wait or a t.Cleanup restore (#6035)

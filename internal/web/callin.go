@@ -300,11 +300,14 @@ func (s *Server) noteCallInHeld(repo, agent, login string, accountID int64, hold
 	// stops can't leave a call-in behind with no worker to save it.
 	c.mu.Lock()
 	sent := false
+	// Counted before the send: a worker that takes the call-in at once
+	// calls Done, which must never run before this Add.
+	c.inflight.Add(1)
 	select {
 	case c.queue <- callIn{repo: repo, startID: id, at: now, login: login, id: accountID, holder: holder, mark: mark}:
 		sent = true
-		c.inflight.Add(1)
 	default:
+		c.inflight.Done()
 	}
 	start := sent && c.workers < callInWorkers
 	if start {

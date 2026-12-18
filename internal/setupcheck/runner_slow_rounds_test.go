@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -95,6 +96,12 @@ func TestParallelChecksShareTheRound(t *testing.T) {
 // test releases them, so the clock only moves between them.
 func twoSlotRound(t *testing.T, each time.Duration) (needed time.Duration, ok bool) {
 	t.Helper()
+	synctest.Test(t, func(t *testing.T) { needed, ok = twoSlotRoundIn(t, each) })
+	return needed, ok
+}
+
+func twoSlotRoundIn(t *testing.T, each time.Duration) (needed time.Duration, ok bool) {
+	t.Helper()
 	repos := []string{"acme/a", "acme/b", "acme/c", "acme/d"}
 	gates := map[string]chan struct{}{}
 	for _, repo := range repos {
@@ -136,10 +143,11 @@ func twoSlotRound(t *testing.T, each time.Duration) (needed time.Duration, ok bo
 	close(gates["acme/c"])
 	close(gates["acme/d"])
 
+	synctest.Wait()
 	select {
 	case got := <-res:
 		return got.needed, got.ok
-	case <-time.After(5 * time.Second):
+	default:
 		t.Fatal("runRound didn't return")
 		return 0, false
 	}

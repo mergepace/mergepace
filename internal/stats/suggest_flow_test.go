@@ -227,3 +227,32 @@ func TestFlowRulesTrainIdleAndRunnerWait(t *testing.T) {
 		}
 	}
 }
+
+// Rule 21 follows routing.folders_first: off turns it back on (auto), on
+// shows done with the per-folder ask, and not read stays an ask.
+func TestFolderQueueKinds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		read, off bool
+		kind      Kind
+		action    Action
+		has       string
+	}{
+		{"off", true, true, KindAuto, ActionOpen, "Mergepace turns that back on"},
+		{"on", true, false, KindDone, ActionNone, "Mergepace already hands out tasks in free folders first. 12 pull requests waited 52 min"},
+		{"not read", false, true, KindAsk, ActionOpen, "fewer tasks open per folder"},
+	} {
+		in := flowWith(func(f *FlowInput) {
+			f.FolderWaits = Wait{Times: 12, Total: 12 * 52 * time.Minute, Longest: 3 * time.Hour}
+			f.FoldersFirstRead, f.FoldersFirstOff = tc.read, tc.off
+		})
+		s, ok := folderQueue(in)
+		if !ok || s.Kind != tc.kind || s.Action() != tc.action || !strings.Contains(s.Sentence, tc.has) {
+			t.Errorf("%s: %+v (%v), want %s, %q, %q", tc.name, s, ok, tc.kind, tc.action, tc.has)
+		}
+		if tc.kind == KindDone && !strings.Contains(s.Sentence, "Keep fewer tasks open per folder") {
+			t.Errorf("%s: done lost the per-folder ask: %q", tc.name, s.Sentence)
+		}
+	}
+}
