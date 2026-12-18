@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -283,6 +284,13 @@ func TestMakeTaskConfirmPage(t *testing.T) {
 	}
 	if !regexp.MustCompile(`<p><label><input type="checkbox" name="task" value="#50"[^>]*> <a class="pill" href="[^"]*"[^>]*>#50</a> [^<]*</label></p>`).MatchString(body) {
 		t.Error("a ticked task is not on its own line with its ref kept whole")
+	}
+	// The markup alone doesn't keep the ref whole on a phone: the shared
+	// rule in app.css does (the label is a flex row there and .pill wraps).
+	if css, err := os.ReadFile("static/app.css"); err != nil {
+		t.Fatal(err)
+	} else if !regexp.MustCompile(`(?m)^label > \.pill \{[^}]*flex: none;[^}]*white-space: nowrap;[^}]*\}`).Match(css) {
+		t.Error("app.css lacks the shared rule that keeps a ref chip in a tick label from shrinking or breaking")
 	}
 	if len(made.saved()) != 0 || len(iw.wrote()) != 0 || len(own.tasks()) != 0 {
 		t.Fatal("something was saved before Make the task")
