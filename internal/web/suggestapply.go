@@ -97,6 +97,17 @@ func (a suggestApplier) Suggestions(ctx context.Context, repo string, now time.T
 	return ans.suggested, nil
 }
 
+// byHandRead is byHandAt for repo, logging a failed read; ok is false then
+// (a person decides).
+func (a suggestApplier) byHandRead(ctx context.Context, c *levelCall, repo string, setting levels.Setting) (time.Time, bool) {
+	at, err := byHandAt(ctx, c, setting)
+	if err != nil {
+		a.s.Log.Warn("suggestions: couldn't read who changed a setting", "repo", repo, "err", err)
+		return time.Time{}, false
+	}
+	return at, true
+}
+
 // Facts reads what stats.Decide needs about repo's level and the setting t
 // changes, fresh. Anything that can't be read gives the zero value (a
 // person decides).
@@ -114,9 +125,8 @@ func (a suggestApplier) Facts(ctx context.Context, repo string, _ stats.Suggesti
 	switch t.Setting {
 	case stats.TargetOneAtATime:
 		f.LockedAbove = a.s.lockedAbove(c, levels.OneAtATime)
-		at, err := byHandAt(ctx, c, levels.OneAtATime)
-		if err != nil {
-			a.s.Log.Warn("suggestions: couldn't read who changed a setting", "repo", repo, "err", err)
+		at, ok := a.byHandRead(ctx, c, repo, levels.OneAtATime)
+		if !ok {
 			return stats.ApplyFacts{}
 		}
 		f.SetByHand = at
@@ -131,9 +141,8 @@ func (a suggestApplier) Facts(ctx context.Context, repo string, _ stats.Suggesti
 		f.SetByHand = at
 	case stats.TargetFoldersFirst:
 		f.LockedAbove = a.s.lockedAbove(c, levels.FoldersFirst)
-		at, err := byHandAt(ctx, c, levels.FoldersFirst)
-		if err != nil {
-			a.s.Log.Warn("suggestions: couldn't read who changed a setting", "repo", repo, "err", err)
+		at, ok := a.byHandRead(ctx, c, repo, levels.FoldersFirst)
+		if !ok {
 			return stats.ApplyFacts{}
 		}
 		f.SetByHand = at
@@ -545,17 +554,25 @@ func (a suggestApplier) notifyPending(ctx context.Context, repo string, now time
 // What an applied change says, for the notice, the digest and the status
 // issue (stats design, "Suggestions that act", kind 2).
 
-// suggestDid is what Mergepace did for t, in plain words after "Mergepace".
-func suggestDid(t stats.AutoTarget) string {
+// suggestWords is what Mergepace did for t, in plain words after
+// "Mergepace", and what that does once made.
+func suggestWords(t stats.AutoTarget) (did, does string) {
 	switch t.Setting {
 	case stats.TargetOneAtATime:
-		return "added " + t.Path + " to “One pull request at a time”"
+		return "added " + t.Path + " to “One pull request at a time”", "only one pull request at a time changes " + t.Path + "."
 	case stats.TargetFirst:
-		return "handed out " + t.Ref + " first for " + strconv.Itoa(config.MaxFirstDays) + " days"
+		d := strconv.Itoa(config.MaxFirstDays)
+		return "handed out " + t.Ref + " first for " + d + " days", "it handed out " + t.Ref + " first for " + d + " days."
 	case stats.TargetFoldersFirst:
-		return "turned on “Folders with nothing open first”"
+		return "turned on “Folders with nothing open first”", "tasks in folders with nothing open are handed out first."
 	}
-	return ""
+	return "", ""
+}
+
+// suggestDid is what Mergepace did for t, in plain words after "Mergepace".
+func suggestDid(t stats.AutoTarget) string {
+	did, _ := suggestWords(t)
+	return did
 }
 
 // suggestNumbers is the numbers behind sg, after "because": its labelled
@@ -799,15 +816,8 @@ func (s *Server) shownAt(ctx context.Context, repo string, a *statsAnswer, now t
 
 // suggestDoes is what t's change does once made, in plain words.
 func suggestDoes(t stats.AutoTarget) string {
-	switch t.Setting {
-	case stats.TargetOneAtATime:
-		return "only one pull request at a time changes " + t.Path + "."
-	case stats.TargetFirst:
-		return "it handed out " + t.Ref + " first for " + strconv.Itoa(config.MaxFirstDays) + " days."
-	case stats.TargetFoldersFirst:
-		return "tasks in folders with nothing open are handed out first."
-	}
-	return ""
+	_, does := suggestWords(t)
+	return does
 }
 
 // undoSuggestion is the Report's Undo (POST, a form field id: the saved

@@ -506,17 +506,16 @@ func TestSuggestionFoldersFirstAppliedAndUndone(t *testing.T) {
 	}
 }
 
-// A lock above, a change by hand in the last 30 days, or suggestions.apply
-// ask keep rule 21 from turning routing.folders_first on; it is never
-// switched on over them (fail closed).
-func TestSuggestionFoldersFirstHeldBack(t *testing.T) {
-	t.Parallel()
-	for name, prep := range map[string]func(x *applySite){
+// heldBackPreps are the setups that keep a rule from changing setting: a
+// lock above, a change by hand in the last 30 days, suggestions.apply ask,
+// and levels that can't be read. locked is the value the level above holds.
+func heldBackPreps(setting levels.Setting, locked any) map[string]func(x *applySite) {
+	return map[string]func(x *applySite){
 		"locked above": func(x *applySite) {
-			x.fl.set(&x.fl.org, levelsOrg, levels.FoldersFirst, levels.Entry{Value: false, Lock: levels.Locked})
+			x.fl.set(&x.fl.org, levelsOrg, setting, levels.Entry{Value: locked, Lock: levels.Locked})
 		},
 		"stricter above": func(x *applySite) {
-			x.fl.set(&x.fl.org, levelsOrg, levels.FoldersFirst, levels.Entry{Value: false, Lock: levels.Stricter})
+			x.fl.set(&x.fl.org, levelsOrg, setting, levels.Entry{Value: locked, Lock: levels.Stricter})
 		},
 		"by hand": func(x *applySite) {
 			x.hl.hist = []store.HistoryEntry{{By: store.Who{ID: "7", Login: "octo"}, At: x.now.Add(-29 * 24 * time.Hour)}}
@@ -525,7 +524,15 @@ func TestSuggestionFoldersFirstHeldBack(t *testing.T) {
 			x.fl.set(&x.fl.repo, levelsRepo, levels.SuggestionsApply, levels.Entry{Value: config.SuggestionsAsk})
 		},
 		"levels unreadable": func(x *applySite) { x.fl.setFail(true) },
-	} {
+	}
+}
+
+// A lock above, a change by hand in the last 30 days, or suggestions.apply
+// ask keep rule 21 from turning routing.folders_first on; it is never
+// switched on over them (fail closed).
+func TestSuggestionFoldersFirstHeldBack(t *testing.T) {
+	t.Parallel()
+	for name, prep := range heldBackPreps(levels.FoldersFirst, false) {
 		x := newApplySite(t)
 		if name != "locked above" && name != "stricter above" {
 			x.fl.set(&x.fl.repo, levelsRepo, levels.FoldersFirst, levels.Entry{Value: false})
