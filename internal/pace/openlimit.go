@@ -22,6 +22,9 @@ const (
 	// UnknownOpenFactor times "Most agents at once" is the limit until the
 	// merges an hour are known (fewer than MinMerges in MergeWindow).
 	UnknownOpenFactor = 3
+	// MinLandHours is the shortest median time to merge the capacity
+	// estimate trusts, so one very fast week doesn't open the limit wide.
+	MinLandHours = 0.25
 )
 
 // OpenLimit says how many agent pull requests may be open, and whether
@@ -78,7 +81,8 @@ func (o OpenLimit) Hold() string {
 
 // OpenLimitOf works out the limit from the signals: the merge ceiling's
 // merges an hour when it is known, else the merges of the last
-// MergeWindow divided by its hours (at least MinMerges of them), else
+// MergeWindow divided by its hours (at least MinMerges of them), or, when
+// faster, what the median time to merge allows (MergeHours), else
 // UnknownOpenFactor times l.Max.
 func OpenLimitOf(s Signals, l Limits) OpenLimit {
 	o := OpenLimit{Open: s.OpenPulls}
@@ -87,6 +91,21 @@ func OpenLimitOf(s Signals, l Limits) OpenLimit {
 		o.PerHour = s.Merge.PerHour
 	case s.Merges >= MinMerges:
 		o.PerHour = float64(s.Merges) / MergeWindow.Hours()
+		// The week's average counts nights and idle hours: it says how busy
+		// the repository was, not how fast it can land. When the median time
+		// to merge is known, pull requests can land at least that fast, one
+		// after another, so a quiet week doesn't keep the limit low.
+		if s.MergeHours > 0 {
+			capacity := 1 / max(s.MergeHours, MinLandHours)
+			if capacity > o.PerHour {
+				o.PerHour = capacity
+				// Never wider than the unknown-pace limit: the estimate is a
+				// guess, the measured average is not.
+				o.Limit = min(int(math.Floor(capacity*LandHours)), max(MinOpenLimit, UnknownOpenFactor*max(1, l.Max)))
+				o.Limit = max(o.Limit, MinOpenLimit, int(math.Floor(float64(s.Merges)/MergeWindow.Hours()*LandHours)))
+				return o
+			}
+		}
 	}
 	if o.PerHour <= 0 {
 		o.Limit = max(MinOpenLimit, UnknownOpenFactor*max(1, l.Max))
