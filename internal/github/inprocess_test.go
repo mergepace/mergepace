@@ -1,8 +1,10 @@
 package github
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 )
 
 // inProcess is an http.RoundTripper that answers from a handler in the test's
@@ -27,4 +29,15 @@ func (ip inProcess) RoundTrip(r *http.Request) (*http.Response, error) {
 // inProcessClient is an http.Client whose calls h answers in-process.
 func inProcessClient(h http.Handler) *http.Client {
 	return &http.Client{Transport: inProcess{h}}
+}
+
+// countingClient is a Client on clk whose calls an in-process fake answers
+// with {}, counting each call that reaches it in sent.
+func countingClient(clk *clock, sent *atomic.Int32) *Client {
+	return &Client{BaseURL: "https://github.invalid", Now: clk.now, Log: quiet,
+		HTTP: inProcessClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sent.Add(1)
+			w.Write([]byte(`{}`))
+		})),
+		RepoToken: func(context.Context, string, string) (string, error) { return "t", nil }}
 }

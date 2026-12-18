@@ -233,12 +233,7 @@ func TestWritesAtOnceCapped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		clk := &clock{time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)}
 		var sent atomic.Int32
-		c := &Client{BaseURL: "https://github.invalid", Now: clk.now, Log: quiet,
-			HTTP: inProcessClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				sent.Add(1)
-				w.Write([]byte(`{}`))
-			})),
-			RepoToken: func(context.Context, string, string) (string, error) { return "t", nil }}
+		c := countingClient(clk, &sent)
 		free := fillPlaces(t, c, "/repos/acme/app")
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 		err := c.MergePull(ctx, "acme", "app", 1, "abc", "merge")
