@@ -727,6 +727,10 @@ type liveData struct {
 	// don't cover yet (needsperson.go, #5656), for every viewer, with Add
 	// them and Not these for admins; nil when none waits.
 	RiskyNew *riskyNewNeed
+	// Joined are the Needs you items about tasks joined into a new one
+	// that Mergepace couldn't close (needsperson_joined.go, #34), for
+	// every viewer, newest first; nil when none waits.
+	Joined []joinedNeed
 	// Triage are the triage notes that wait for a person (triageneeds.go,
 	// #5833), read from the database for each viewer, with Add the task
 	// label and Dismiss for those who may; nil when none waits.
@@ -1222,6 +1226,10 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 	if n := s.riskyNewNeedFor(ctx, r, d.Repo); n != nil {
 		d.RiskyNew = n
 		d.Waiting++
+	}
+	if n := s.joinedNeedsFor(ctx, r, d.Repo); len(n) > 0 {
+		d.Joined = n
+		d.Waiting += len(n)
 	}
 	if n := s.triageNeedFor(ctx, r, d.Repo); n != nil {
 		d.Triage = n

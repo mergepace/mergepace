@@ -365,4 +365,14 @@ func TestCloseIssue(t *testing.T) {
 	if len(got) != 2 || got[0] != `PATCH /repos/o/r/issues/12 {"state":"closed"}` {
 		t.Errorf("sent %q", got)
 	}
+	// ReopenIssue opens it again, body left as it is (#34's Undo).
+	if err := w.ReopenIssue(context.Background(), "o", "r", 12); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.ReopenIssue(context.Background(), "o", "r", 9); err == nil {
+		t.Error("a refused reopen wasn't an error")
+	}
+	if len(got) != 4 || got[2] != `PATCH /repos/o/r/issues/12 {"state":"open"}` {
+		t.Errorf("reopen sent %q", got)
+	}
 }

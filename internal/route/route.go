@@ -208,6 +208,10 @@ type Router struct {
 	// from that start gets its task first, and no other agent's does.
 	// nil holds none; an error hands nothing new out.
 	StartHolds StartHoldStore
+	// Joined, when set, reads the tasks a person joined into a new one
+	// that Mergepace couldn't close (*store.DB; joined.go, #34): none of
+	// them is handed out. nil sets none aside; an error hands nothing out.
+	Joined JoinedStore
 	// Log, when set, gets the router's warnings (a task source whose
 	// question label can't be read); nil uses slog.Default().
 	Log *slog.Logger
@@ -397,6 +401,9 @@ type Router struct {
 	// merged: "repo#number" → a merged pull request's files.
 	release *listcache.LRU[string, releaseState]
 	merged  *listcache.LRU[string, []string]
+	// joinedSeen: repo (lower case) → the tasks set aside as joined
+	// (joined.go) that the last read of its sources still listed.
+	joinedSeen *listcache.LRU[string, []string]
 }
 
 type prFiles struct {
