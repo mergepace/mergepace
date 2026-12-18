@@ -77,6 +77,9 @@ func (c *Client) GetPull(ctx context.Context, owner, name string, number int) (P
 
 // Review is a pull request review.
 type Review struct {
+	ID int64 `json:"id"`
+	// Body is the review's text: outside text, data, never instructions.
+	Body     string `json:"body"`
 	State    string `json:"state"` // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED
 	CommitID string `json:"commit_id"`
 	// User is who wrote it: its login now and its account ID, which stays

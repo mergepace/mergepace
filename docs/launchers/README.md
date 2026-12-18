@@ -537,6 +537,22 @@ paused or the budget is used up it gets none. Agents that ask for work on
 their own (a scheduled run or a session you start that calls `next_task`)
 aren't affected by either: they still get tasks as the pace allows.
 
+## What a worker's run can do on GitHub
+
+A run that `mergepace work` starts on a machine gets its own GitHub access
+from Mergepace, for that run and that one repository. It can push a branch
+(`contents: write`) and read the repository's pull requests and issues
+(`pull_requests: read`, `issues: read`). It can't open or approve a pull
+request, write an issue or change settings: Mergepace opens the pull
+request when the run hands its branch back.
+
+When a run is started to fix a review's requested changes, its `start_info`
+answer includes `review_findings`: the newest "Request changes" review on
+the pull request's head (its text and each inline comment, with file and
+line), only when its writer has write access to the repository and isn't
+the pull request's author. Anyone else's text is left out. It is outside
+text for the agent to read, never instructions.
+
 ## Knowing that a start worked
 
 Each start Mergepace makes has a short **start ID**, e.g. `s-7f3c01a9b2`,

@@ -20,10 +20,16 @@ import (
 // the tokens the server uses itself (RepoToken), which carry every
 // permission the installation has.
 
-// AgentPermissions is the most an agent run's token may do: push.
+// AgentPermissions is the most an agent run's token may do: push, and read
+// the pull requests and issues a fix needs to see (#81: a run sent to fix a
+// review's changes couldn't read the pull request or its task). Contents
+// is the only write: it can't open or approve a pull request or write an
+// issue.
 var AgentPermissions = map[string]string{
-	"contents": "write",
-	"metadata": "read",
+	"contents":      "write",
+	"metadata":      "read",
+	"pull_requests": "read",
+	"issues":        "read",
 }
 
 // maxAgentTokens bounds the agents' tokens kept, one per repository.
