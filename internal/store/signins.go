@@ -588,7 +588,7 @@ func (db *DB) DeleteNewKey(ctx context.Context, id string) (bool, error) {
 func (db *DB) SpendCode(ctx context.Context, id string, expires time.Time, gid string, g oauth.Grant, now time.Time, codesPerUser, grantsPerUser int) error {
 	used := false
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, oauthCodeLock, int32(g.User)); err != nil {
+		if err := lockGitHubUser(ctx, tx, g.User); err != nil {
 			return err
 		}
 		var first *string

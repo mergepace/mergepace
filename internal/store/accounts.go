@@ -163,7 +163,7 @@ func (db *DB) SaveSignIn(ctx context.Context, s auth.SavedSession, perAccount in
 	var account, identity int64
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		if !companyOnly {
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, oauthCodeLock, int32(s.User.ID)); err != nil {
+			if err := lockGitHubUser(ctx, tx, s.User.ID); err != nil {
 				return err
 			}
 		}
@@ -310,7 +310,7 @@ func (db *DB) EndIdentitySignIns(ctx context.Context, accountID int64, id auth.I
 			return err
 		}
 		for _, u := range users {
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, oauthCodeLock, u); err != nil {
+			if err := lockGitHubUser(ctx, tx, u); err != nil {
 				return err
 			}
 		}
@@ -336,12 +336,12 @@ func (db *DB) EndIdentitySignIns(ctx context.Context, accountID int64, id auth.I
 	return out, err
 }
 
-// accountGitHubUsers is the lock keys (as SpendCode and SaveSignIn take
-// them) of the GitHub users of account accountID, with userID's, each
+// accountGitHubUsers is the GitHub user IDs (the lock keys, as SpendCode
+// and SaveSignIn take them through lockGitHubUser) of the GitHub users of account accountID, with userID's, each
 // once and in order, so two transactions taking several never wait on
 // each other in a circle.
-func accountGitHubUsers(ctx context.Context, tx pgx.Tx, accountID, userID int64) ([]int32, error) {
-	keys := []int32{int32(userID)}
+func accountGitHubUsers(ctx context.Context, tx pgx.Tx, accountID, userID int64) ([]int64, error) {
+	keys := []int64{userID}
 	if accountID != 0 {
 		rows, err := tx.Query(ctx, `SELECT subject FROM identities WHERE account_id = $1 AND provider_config = $2`, accountID, auth.ProviderGitHub)
 		if err != nil {
@@ -353,7 +353,7 @@ func accountGitHubUsers(ctx context.Context, tx pgx.Tx, accountID, userID int64)
 		}
 		for _, sub := range subjects {
 			if u, err := strconv.ParseInt(sub, 10, 64); err == nil {
-				keys = append(keys, int32(u))
+				keys = append(keys, u)
 			}
 		}
 	}
@@ -524,4 +524,19 @@ func (db *DB) AccountSignOutMark(ctx context.Context, account int64) (string, er
 		return "", err
 	}
 	return signOutMark(account, so), nil
+}
+
+// gitHubUserLockKey is the advisory lock key of a GitHub user's code lock:
+// the whole 64-bit ID, never cut to 32 bits. Multiplying by an odd constant
+// is a one-to-one map on 64 bits, so two IDs never share a key, and the xor
+// with oauthCodeLock keeps it apart from other one-key locks.
+func gitHubUserLockKey(userID int64) int64 {
+	return int64(uint64(userID)*0x9e3779b97f4a7c15 ^ uint64(uint32(oauthCodeLock)))
+}
+
+// lockGitHubUser takes, in tx, the person's code lock (SpendCode,
+// SaveSignIn, EndAccountSignIns and the first sign-in's lockIdentity).
+func lockGitHubUser(ctx context.Context, tx pgx.Tx, userID int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1::bigint)`, gitHubUserLockKey(userID))
+	return err
 }
