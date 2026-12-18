@@ -142,6 +142,11 @@ type plannerChoice struct {
 	// (#29).
 	rerunFailedOnMain    bool
 	hasRerunFailedOnMain bool
+	// rerunShown is the value the page showed (the value in force across
+	// the levels). Only a box that differs from it is saved, so an unchanged
+	// save never pins a repository that follows a level above.
+	rerunShown    bool
+	hasRerunShown bool
 }
 
 // plannerFromForm reads the planner fields of a post, or says, in words,
@@ -242,6 +247,11 @@ func plannerFromForm(r *http.Request) (p plannerChoice, problem string) {
 			problem = "Tick or clear “File follow-ups as tasks”, then save."
 		}
 	}
+	if r.PostForm.Has("rerun_failed_on_main_shown") {
+		if on, readable := yesNo(r.PostForm["rerun_failed_on_main_shown"]); readable {
+			p.rerunShown, p.hasRerunShown = on, true
+		}
+	}
 	if r.PostForm.Has("rerun_failed_on_main") {
 		on, readable := yesNo(r.PostForm["rerun_failed_on_main"])
 		if readable {
@@ -307,7 +317,12 @@ func (p plannerChoice) apply(st *settings.Settings, base config.Config) {
 	if p.hasFoldersFirst && p.foldersFirst != c.FoldersFirstOn() {
 		st.FoldersFirst = &p.foldersFirst
 	}
-	if p.hasRerunFailedOnMain && p.rerunFailedOnMain != c.CI.RerunFailedOnMain {
+	// In force on the page: what it showed, else the repository's own value.
+	rerunNow := c.CI.RerunFailedOnMain
+	if p.hasRerunShown {
+		rerunNow = p.rerunShown
+	}
+	if p.hasRerunFailedOnMain && p.rerunFailedOnMain != rerunNow {
 		st.RerunFailedOnMain = &p.rerunFailedOnMain
 	}
 }
