@@ -71,7 +71,10 @@ func Copy(repo Ref, st settings.Settings, base config.Config) (Level, error) {
 		}
 		v, ok := own[d.Setting]
 		sv, sok := server[d.Setting]
-		always := d.Setting == Merge && st.Merge != nil
+		// A repository's own re-run choice is kept even when it equals the
+		// server's: an organization above may turn it on, and the
+		// repository's own off must then hold.
+		always := d.Setting == Merge && st.Merge != nil || d.Setting == RerunFailedOnMain && st.RerunFailedOnMain != nil
 		if !always && sameValue(v, ok, sv, sok) {
 			continue
 		}

@@ -442,7 +442,11 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request, repo string, in
 		withHandout := next
 		applyHandout(&withHandout, st)
 		planner.apply(&withHandout, base)
-		if handoutChanged = handoutVersion(withHandout, base) != handoutVersion(*cur, base); handoutChanged {
+		// A box changed from what the page showed is a change of its own,
+		// even when the repository's flattened value stays the same (an
+		// organization's on, turned off here).
+		rerunPicked := withHandout.RerunFailedOnMain != nil && (cur.RerunFailedOnMain == nil || *cur.RerunFailedOnMain != *withHandout.RerunFailedOnMain)
+		if handoutChanged = rerunPicked || handoutVersion(withHandout, base) != handoutVersion(*cur, base); handoutChanged {
 			// Checked with what this form doesn't show as it is now.
 			st.MaxAgents, st.DailyStarts, st.MergepaceMerges = cur.MaxAgents, cur.DailyStarts, cur.MergepaceMerges
 			looser = append(looser, s.questionLooser(*cur, withHandout)...)
