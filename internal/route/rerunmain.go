@@ -65,7 +65,8 @@ func rerunKey(repo string, runID int64) string {
 
 // rerunOn reports whether repo turned ci.rerun_failed_on_main on: in its
 // settings as the router reads them (the server's file), or, through
-// RerunOn, in its own .mergepace.yml. Settings that can't be read count as
+// RerunOn, in its own .mergepace.yml (unless a lock or a stricter off above
+// holds it off). Settings that can't be read count as
 // off (fail closed: the re-run writes to the repository's CI).
 func (r *Router) rerunOn(ctx context.Context, repo string) bool {
 	cfg, err := r.cfg(repo)
@@ -74,6 +75,9 @@ func (r *Router) rerunOn(ctx context.Context, repo string) bool {
 	}
 	if cfg.CI.RerunFailedOnMain {
 		return true
+	}
+	if cfg.CI.RerunFailedOnMainHeldOff {
+		return false // a lock above holds it off, whatever the file says
 	}
 	return r.RerunOn != nil && r.RerunOn(ctx, repo)
 }

@@ -876,6 +876,10 @@ type Resolved struct {
 	From Ref `json:"from"`
 	// LockedBy is the highest level that locks the setting, if any.
 	LockedBy *Ref `json:"locked_by,omitempty"`
+	// FromLock is Stricter when From locks the setting "only stricter" (a
+	// full lock is LockedBy), so it holds its own value against looser ones
+	// below it; "" otherwise.
+	FromLock Lock `json:"from_lock,omitempty"`
 	// Floors are the values of every "stricter" level above From, top first.
 	Floors []Held `json:"floors,omitempty"`
 	// Kept are the values set below LockedBy: kept, but they don't apply
@@ -1071,6 +1075,9 @@ func resolve(d Def, top []*Level) (Resolved, place, error) {
 	from := nearest(ls[:inForce+1])
 	if from >= 0 {
 		r.Set, r.Value, r.From = true, layered(d, ls[:from+1]), ls[from].ref
+		if ls[from].lock == Stricter {
+			r.FromLock = Stricter
+		}
 	}
 	if from >= 0 && from < inForce {
 		for _, a := range ls[from+1 : inForce] {

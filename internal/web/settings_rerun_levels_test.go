@@ -58,3 +58,45 @@ func TestRerunFailedOnMainFromLevels(t *testing.T) {
 		t.Error("a stricter off above did not hold")
 	}
 }
+
+// A lock, or a stricter off, above holds the re-run off for the router even
+// when the repository's own .mergepace.yml says on (RerunFailedOnMainHeldOff).
+func TestRerunFailedOnMainHeldOffAbove(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	held := func(entry levels.Entry, project bool) bool {
+		t.Helper()
+		ref := levelsOrg
+		if project {
+			ref = levelsProject
+		}
+		lvl := &levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{levels.RerunFailedOnMain: entry}}
+		chain := levels.Chain{Org: lvl, Repo: &levels.Level{Ref: levelsRepo}}
+		if project {
+			chain = levels.Chain{Project: lvl, Repo: &levels.Level{Ref: levelsRepo}}
+		}
+		eff, err := levels.Resolve(chain, serverLevelOf(cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := effectiveConfig(cfg, eff)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.CI.RerunFailedOnMainHeldOff
+	}
+	for _, project := range []bool{false, true} {
+		if !held(levels.Entry{Value: false, Lock: levels.Locked}, project) {
+			t.Errorf("project %v: locked off not held", project)
+		}
+		if !held(levels.Entry{Value: false, Lock: levels.Stricter}, project) {
+			t.Errorf("project %v: stricter off not held", project)
+		}
+		if held(levels.Entry{Value: true, Lock: levels.Stricter}, project) {
+			t.Errorf("project %v: stricter on holds it off", project)
+		}
+		if held(levels.Entry{Value: false}, project) {
+			t.Errorf("project %v: an open off holds it off: the file may still turn it on", project)
+		}
+	}
+}

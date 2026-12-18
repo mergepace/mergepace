@@ -311,7 +311,7 @@ func TestFloorChangesTheValueOfALockWithoutItsOwnValue(t *testing.T) {
 	}
 	got := resolveOK(t, c, srv).Get(Agents)
 	// The organization is From, so its own "stricter" lock isn't a floor.
-	want := Resolved{Setting: Agents, Set: true, Value: AgentRange{2, 4}, From: orgRef, LockedBy: refPtr(projectRef),
+	want := Resolved{Setting: Agents, Set: true, Value: AgentRange{2, 4}, From: orgRef, FromLock: Stricter, LockedBy: refPtr(projectRef),
 		Floors: []Held{{Level: serverRef, Value: AgentRange{1, 4}}},
 		Kept:   []Held{{Level: repoRef, Value: AgentRange{1, 1}}}}
 	if !reflect.DeepEqual(got, want) {

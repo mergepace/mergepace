@@ -185,12 +185,14 @@ func (s *Server) formFor(r *http.Request, repo string) *settingsForm {
 	moving, _ := s.levelsMoving(r.Context(), repo)
 	given := !moving && s.levelsGivenUp(r.Context(), repo)
 	canEdit := s.canEdit(r.Context(), r, repo)
-	_, notAllowed := s.rerunRow(r.Context(), repo) // saved facts only: no read of the code host
+	src := s.rerunSourceFor(r.Context(), repo) // saved facts only: no read of the code host
+	notAllowed := s.rerunNotAllowed(repo, src.On)
+	st.RerunFailedOnMain = &src.On
 	grant := ""
 	if notAllowed {
 		grant = "/r/" + repo + "/setup" // its row holds the link that grants it
 	}
-	return &settingsForm{RerunNotAllowed: notAllowed, RerunGrantURL: grant, Settings: st, Custom: custom, CanEdit: canEdit, Kept: s.SettingsKept, Loading: !s.settingsReady(),
+	return &settingsForm{RerunSource: src, RerunNotAllowed: notAllowed, RerunGrantURL: grant, Settings: st, Custom: custom, CanEdit: canEdit, Kept: s.SettingsKept, Loading: !s.settingsReady(),
 		Moving: moving || given, GivenUp: given, Problem: strings.TrimSpace(problem), Version: version, OneAtATime: s.oneAtATimeViewFor(r.Context(), repo, canEdit), First: s.firstViewFor(repo, canEdit)}
 }
 

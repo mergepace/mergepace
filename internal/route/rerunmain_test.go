@@ -369,3 +369,19 @@ func TestRerunOtherFailureTellsNothing(t *testing.T) {
 		t.Fatalf("off: told %+v", offNotes())
 	}
 }
+
+// A lock or a stricter off above holds the re-run off, whatever the
+// repository's own file says (#29).
+func TestRerunHeldOffIgnoresTheRepositorysFile(t *testing.T) {
+	t.Parallel()
+	r, f, _ := rerunRouter(t, false)
+	r.Config.CI.RerunFailedOnMainHeldOff = true
+	r.RerunOn = func(context.Context, string) bool { return true }
+	noteMain(t, r, failedMain()[0])
+	if n := f.count(); n != 0 {
+		t.Fatalf("held off above, file says on: %d re-run calls, want none", n)
+	}
+	if r.RerunOnFor(context.Background(), "acme/app") {
+		t.Error("RerunOnFor says on while a lock holds it off")
+	}
+}

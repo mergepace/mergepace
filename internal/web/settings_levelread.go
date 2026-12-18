@@ -978,6 +978,7 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 		on, ok := r.Value.(bool)
 		cfg.CI.RerunFailedOnMain = on && ok
 	}
+	cfg.CI.RerunFailedOnMainHeldOff = !cfg.CI.RerunFailedOnMain && heldOff(eff.Get(levels.RerunFailedOnMain))
 	for k, field := range map[levels.Setting]**bool{levels.ApprovalCarriesOver: &cfg.Merge.ApprovalCarriesOver, levels.AutoRevert: &cfg.Merge.AutoRevert} {
 		if r := eff.Get(k); r.Set {
 			// Off by default (approval carry-over, auto-revert): Resolve
@@ -1065,4 +1066,20 @@ func (s *Server) withServerAgents(cfg config.Config) config.Config {
 	d := serverDetection(s.Config).Add(levels.Detection{BranchPrefixes: cfg.Agents.BranchPrefixes, Authors: cfg.Agents.Authors})
 	cfg.Agents.BranchPrefixes, cfg.Agents.Authors = d.BranchPrefixes, d.Authors
 	return cfg
+}
+
+// heldOff reports whether a level holds a yes-or-no setting off, so the
+// repository's own file can't turn it on: a lock on it, or a "stricter"
+// level (the one the value is from, or one above) whose value is not a yes (fail closed: a value that isn't a
+// yes counts as holding it off).
+func heldOff(r levels.Resolved) bool {
+	if r.LockedBy != nil || r.FromLock == levels.Stricter {
+		return true
+	}
+	for _, f := range r.Floors {
+		if on, ok := f.Value.(bool); !ok || !on {
+			return true
+		}
+	}
+	return false
 }

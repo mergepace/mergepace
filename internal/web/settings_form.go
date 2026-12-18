@@ -106,7 +106,9 @@ type settingsForm struct {
 	// main's failed jobs and the setting is on: the row says the setting
 	// waits, with RerunGrantURL, where the permission is granted (#29).
 	RerunNotAllowed bool
-	RerunGrantURL   string
+	// RerunSource is the value in force and where it comes from (#29).
+	RerunSource   rerunSource
+	RerunGrantURL string
 	// OneAtATime is "One pull request at a time" (routing.one_at_a_time).
 	OneAtATime *oneAtATimeView
 	// First is "Handed out first" (routing.first).
