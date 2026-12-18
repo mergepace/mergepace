@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1113,4 +1114,27 @@ func TestSharedTestCallInClearsBroken(t *testing.T) {
 	if err := app.launcherHealth(context.Background(), "acme/app", "s-1111111111"); err != nil || fake.saved["l-1"].Broken == "" {
 		t.Fatalf("a non-Test call-in cleared it: %v", err)
 	}
+}
+
+// A worker that takes a call-in at once must never finish it before it is
+// counted (a negative WaitGroup counter panicked the whole test binary),
+// and a call-in dropped on a full queue must not stay counted.
+func TestCallInCountedBeforeWorkerTakesIt(t *testing.T) {
+	t.Parallel()
+
+	app, _, _ := launcherServer(t)
+	for i := range 300 {
+		app.noteCallIn("acme/app", "builder-s-"+strings.Repeat("a", 4)+strconv.Itoa(100000+i))
+	}
+	app.Launch.callIns.inflight.Wait()
+}
+
+func TestDroppedCallInIsNotCounted(t *testing.T) {
+	t.Parallel()
+
+	app, _, _ := launcherServer(t)
+	c := &app.Launch.callIns
+	c.once.Do(func() { c.queue = make(chan callIn) }) // no room, no workers
+	app.noteCallIn("acme/app", "builder-s-zzzz999999")
+	c.inflight.Wait() // a dropped call-in is no longer counted
 }
