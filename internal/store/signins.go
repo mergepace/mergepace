@@ -588,7 +588,7 @@ func (db *DB) DeleteNewKey(ctx context.Context, id string) (bool, error) {
 func (db *DB) SpendCode(ctx context.Context, id string, expires time.Time, gid string, g oauth.Grant, now time.Time, codesPerUser, grantsPerUser int) error {
 	used := false
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, oauthCodeLock, int32(g.User)); err != nil {
+		if err := lockGitHubUser(ctx, tx, oauthCodeLock, g.User); err != nil {
 			return err
 		}
 		var first *string
@@ -673,7 +673,7 @@ func (db *DB) SpendCode(ctx context.Context, id string, expires time.Time, gid s
 // identity (both 0 when unknown), then keeps only the perUser newest of
 // its person.
 func addGrant(ctx context.Context, tx pgx.Tx, id string, g oauth.Grant, account, identity int64, perUser int) error {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, oauthGrantLock, int32(g.User)); err != nil {
+	if err := lockGitHubUser(ctx, tx, oauthGrantLock, g.User); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO oauth_grants (id, user_id, gen, created, expires, last, last_at, ended, account_id, identity_id, app)

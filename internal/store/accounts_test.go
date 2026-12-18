@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/oauth"
@@ -725,5 +726,49 @@ func TestSaveSignInKeepsCompanySignIn(t *testing.T) {
 	var rows int
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM session_signins WHERE session_hash = 's1'`).Scan(&rows); err != nil || rows != 2 {
 		t.Fatalf("session_signins rows %d %v; want GitHub's and the company's", rows, err)
+	}
+}
+
+// A GitHub user ID above 2^31 gets its own lock key: IDs that used to wrap
+// to the same 32 bits no longer share one (#69).
+func TestGitHubUserLockKeyUsesWholeID(t *testing.T) {
+	t.Parallel()
+	small := int64(1234)
+	big := small + 1<<32
+	if int32(small) != int32(big) {
+		t.Fatal("test IDs must collide when cut to 32 bits")
+	}
+	if gitHubUserLockKey(oauthCodeLock, small) == gitHubUserLockKey(oauthCodeLock, big) {
+		t.Fatalf("IDs %d and %d share a lock key", small, big)
+	}
+	seen := map[int64]int64{}
+	for _, id := range []int64{1, 2, 1 << 31, 1<<31 + 1, 1 << 32, 1<<32 + 1, 1<<53 - 1, 1<<62 + 7} {
+		for _, kind := range []int32{oauthCodeLock, oauthGrantLock} {
+			k := gitHubUserLockKey(kind, id)
+			if prev, ok := seen[k]; ok {
+				t.Fatalf("IDs %d and %d share key %d (kind %x)", prev, id, k, kind)
+			}
+			seen[k] = id
+		}
+	}
+}
+
+// accountGitHubUsers keeps whole IDs, each once and in order.
+func TestAccountGitHubUsersKeepsLargeIDs(t *testing.T) {
+	t.Parallel()
+	db, ctx := testDB(t), context.Background()
+	big := int64(1<<32 + 5)
+	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		got, err := accountGitHubUsers(ctx, tx, 0, big)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(got, []int64{big}) {
+			t.Fatalf("keys = %v, want [%d]", got, big)
+		}
+		return lockGitHubUser(ctx, tx, oauthGrantLock, big)
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
