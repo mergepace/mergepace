@@ -454,6 +454,15 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   <p class="actions"><button type="submit" name="confirm" value="{{.Confirm}}" class="primary">Use it</button> <button type="submit" formmethod="get" formaction="/r/{{.Repo}}/agents/launcher-change" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.ID}}" hx-target="#change-body-{{.ID}}" hx-swap="innerHTML">Keep it as it is</button></p>
 </div>{{end}}{{end}}
 
+{{/* "Use for this repository"'s confirm step (launchers_rebind.go, #56): what it does, a new token when its kind takes one, and the button; or what to fix. */}}
+{{define "rebindform"}}{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}{{if .Name}}<form method="post" action="/r/{{.Repo}}/agents/launcher-rebind" hx-post="/r/{{.Repo}}/agents/launcher-rebind" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop" class="conn-form">
+  <p>Use {{.Name}} for {{.Repo}}? It starts agents here again, with its roles and account as they are, and its reviewers' approvals count here.</p>
+  {{if .TokenLabel}}<p><label for="rebind-token-{{.ID}}">{{.TokenLabel}}</label> <input id="rebind-token-{{.ID}}" name="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="rebind-token-hint-{{.ID}}"></p>
+  <p class="hint" id="rebind-token-hint-{{.ID}}">Saved sealed and never shown again. Paste a new one only if you made a new one; leave it empty to keep it.</p>{{end}}
+  <input type="hidden" name="launcher" value="{{.ID}}"><input type="hidden" name="confirm" value="use-here">
+  <p class="actions"><button type="submit" class="primary">Use for this repository<span class="sr-only"> {{.Name}}</span></button></p>
+</form>{{end}}{{end}}
+
 {{define "agentslot"}}<div class="agent-slot">{{template "agentrow" .}}</div>{{end}}
 
 {{/* What a removed launcher's place shows over htmx (agents.go launcherRemovePage): what happened, where the row was. */}}
@@ -475,7 +484,11 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       <input type="hidden" name="launcher" value="{{$.Name}}">
       <button type="submit" aria-label="{{if .PausedHere}}Resume{{else}}Pause{{end}} here {{$.ConnName}}">{{if .PausedHere}}Resume here{{else}}Pause here{{end}}</button>
     </form>{{end}}{{end}}
-    {{if .SetUpAgain}}{{with .SetUpAgainAsk}}<span class="hint">{{.}}</span>{{else}}<a class="button primary" href="{{.SetUpAgain}}" aria-label="Set up again {{.ConnName}}">Set up again</a>{{end}}
+    {{if .Replaced}}{{if .CanAdmin}}<details class="conn-change" id="rebind-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-rebind?launcher={{.Name}}" hx-trigger="toggle once" hx-target="find .conn-body" hx-swap="innerHTML">
+      <summary class="button primary">Use for this repository<span class="sr-only"> {{.ConnName}}</span></summary>
+      <div class="conn-body" id="rebind-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
+    </details>{{else}}<span class="hint">Ask an admin of {{.Repo}} to press Use for this repository.</span>{{end}}
+    {{else if .SetUpAgain}}{{with .SetUpAgainAsk}}<span class="hint">{{.}}</span>{{else}}<a class="button primary" href="{{.SetUpAgain}}" aria-label="Set up again {{.ConnName}}">Set up again</a>{{end}}
     {{else if .CanTest}}<form method="post" action="/r/{{.Repo}}/agents/test" hx-post="/r/{{.Repo}}/agents/test" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
       <input type="hidden" name="launcher" value="{{.Name}}">
       <button type="submit" aria-label="Test {{.ConnName}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can test a connection"{{else if .Testing}} disabled title="A test is running: its row updates when the test run calls back"{{end}}>{{if .Testing}}Testing…{{else}}Test{{end}}</button>

@@ -316,7 +316,7 @@ func (r agentRow) KeyGone() bool {
 // colour only backs them up.
 func statusClass(status string) string {
 	switch {
-	case status == statusKeyCancelled || status == statusKeyEnded || status == statusStopped || status == statusTestFailed || status == statusNoCallBack || status == statusFailing:
+	case status == statusKeyCancelled || status == statusKeyEnded || status == statusStopped || status == statusReplaced || status == statusTestFailed || status == statusNoCallBack || status == statusFailing:
 		return "bad"
 	case status == statusLimited:
 		return "warn"

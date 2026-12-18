@@ -549,8 +549,10 @@ type checkingStore struct {
 	// saved gets each start saved (web.Server.HoldStartTask); nil: none.
 	saved func(ctx context.Context, s launcher.Start)
 	// repoID reads a repository's code host and ID (web.Server.CurrentRepoID,
-	// kept a few minutes), only for a repository whose organization has
-	// something set at a level; nil reads none (fail closed there).
+	// kept a while): for a repository whose organization has something set
+	// at a level, and for the dispatcher's check of launchers saved for a
+	// replaced repository (RepoIDOf, #56); nil reads none (fail closed at
+	// a level; no launcher counts as replaced).
 	repoID func(ctx context.Context, repo string) (host, id string)
 	// leads says whether this server copy leads repo (web.Server.LeadsRepo,
 	// #3953): the dispatcher runs a repository only on its leader, with
@@ -610,6 +612,7 @@ type levelLaunchers interface {
 var (
 	_ levelLaunchers            = launcherDB{}
 	_ dispatch.LevelStore       = checkingStore{}
+	_ dispatch.RepoIDReader     = checkingStore{}
 	_ dispatch.LauncherLocker   = checkingStore{}
 	_ dispatch.SharedLimitStore = checkingStore{}
 	_ dispatch.LauncherLocker   = launcherDB{}
@@ -632,6 +635,15 @@ func (c checkingStore) LaunchersInForce(ctx context.Context, repo string) ([]lau
 	}
 	r.Host, r.RepoID = c.repoID(ctx, repo)
 	return ll.LaunchersInForce(ctx, r)
+}
+
+// RepoIDOf is repo's current code host and ID (dispatch.RepoIDReader),
+// both "" without a way to read them or while they can't be read.
+func (c checkingStore) RepoIDOf(ctx context.Context, repo string) (host, id string) {
+	if c.repoID == nil {
+		return "", ""
+	}
+	return c.repoID(ctx, repo)
 }
 
 // SharedStarts is the recent starts, in every repository, of launchers at

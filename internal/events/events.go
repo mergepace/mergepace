@@ -418,6 +418,12 @@ const (
 	// LauncherSecretReplaced: a person gave a launcher a new token on the
 	// Team page (#3932). Detail names the launcher only: never the token.
 	LauncherSecretReplaced = "launcher_secret_replaced"
+	// LauncherRebound: an admin pressed "Use for this repository" on a
+	// launcher saved for an earlier repository of the same name (#56): it
+	// now belongs to the repository at that name. Detail names the
+	// launcher, then ", with a new token" when one was given: never the
+	// token.
+	LauncherRebound = "launcher_rebound"
 	// LauncherRunsAsSeen: an admin opened the Today › Needs you item about
 	// launcher runs_as changes that make approvals count (#3661). Agent is
 	// the admin's login; it ends the item for every admin for the changes
@@ -1046,7 +1052,7 @@ var auditKinds = map[string]bool{
 	WorkerKeyMade: true, TokenCancelled: true, TokenCancelledAll: true,
 	LauncherAdded: true, LauncherRemoved: true, LauncherPaused: true,
 	LauncherResumed: true, LauncherTierChanged: true, LauncherRolesChanged: true,
-	LauncherRunsAsChanged: true, LauncherSecretReplaced: true,
+	LauncherRunsAsChanged: true, LauncherSecretReplaced: true, LauncherRebound: true,
 	UsageReportIgnored: true,
 	AwayStarted:        true, AwayEnded: true, AgentForgotten: true, MergeResumed: true, CheckRequired: true,
 	// The changes to a repository's own task list (tasks design, "Secret").
