@@ -729,11 +729,13 @@ organization already has. See [Hosting](../../hosting.md) for what counts.
 | `org_limits.calls_per_minute` | whole number, 1 to 1,000,000 | `1500` | API and connector calls a minute across the organization's keys and people. Each key's and person's own 120 still applies on top. See [Hosting](../../hosting.md). |
 | `org_limits.new_orgs_per_day` | whole number, 1 to 1,000,000 | `10` on the hosted server, no cap otherwise | Organizations that may start using the server in one UTC day. Past it, a new organization is told "The beta is full today, try tomorrow." Organizations already in are never refused by it. For the whole server: not allowed under `orgs`. See [Hosting](../../hosting.md). |
 | `org_limits.orgs_per_account` | whole number, 1 to 1,000,000 | `5` on the hosted server, no cap otherwise | Organizations one person may make. Past it, their next one is refused with "You have made 5 organizations, the most this server allows each person. Delete one you no longer use, or ask whoever runs this server for more." For the whole server: not allowed under `orgs`. See [Hosting](../../hosting.md). |
+| `org_limits.merges_per_month` | whole number, 1 to 1,000,000 | no cap | Agent pull requests each organization may merge in one calendar month (UTC). At it, the organization's new work waits until the month ends; reviews, fixes and merges of what is already open go on. Stuck now says "fabrikam merged the 200 agent pull requests this server allows each organization a month: new work waits until 1 Jan 00:00 UTC (reviews, fixes and merges go on), or ask whoever runs this server for more." Each merge counts once, saved as it happens, so a restart starts from the saved count. |
 | `org_limits.orgs.<source>.repositories` | whole number, 1 to 1,000,000 | the one above | One organization's own cap, higher or lower. `<source>` is its name. |
 | `org_limits.orgs.<source>.keys` | whole number, 1 to 1,000,000 | the one above | As above, for keys. |
 | `org_limits.orgs.<source>.launchers` | whole number, 1 to 1,000,000 | the one above | As above, for launchers. |
 | `org_limits.orgs.<source>.waiting_slots` | whole number, 1 to 1,000,000 | the one above | As above, for waiting worker slots. |
 | `org_limits.orgs.<source>.calls_per_minute` | whole number, 1 to 1,000,000 | the one above | As above, for calls a minute. |
+| `org_limits.orgs.<source>.merges_per_month` | whole number, 1 to 1,000,000, or `unlimited` | the one above | As above, for merges a month. `unlimited`: this organization has no monthly merge cap. |
 
 A misspelt name, a 0 or a value outside 1 to 1,000,000 stops the server at
 start, saying what to fix.
@@ -741,8 +743,10 @@ start, saying what to fix.
 ```yaml
 org_limits:
   keys: 300
+  merges_per_month: 200
   orgs:
     fabrikam: {repositories: 2000}
+    contoso: {merges_per_month: unlimited}
 ```
 
 ## Alerts

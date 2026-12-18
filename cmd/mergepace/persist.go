@@ -31,6 +31,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 )
@@ -1047,6 +1048,7 @@ func (p *persister) writeEventsLocked(ctx context.Context) {
 	p.eventFails = 0
 	p.dropClosedBranchTries(ctx, es)
 	p.dropDoneMergeQueued(ctx, es)
+	p.countOrgMerges(ctx, es)
 	p.eventsWritten(marks[len(marks)-1])
 }
 
@@ -1064,6 +1066,22 @@ func (p *persister) dropClosedBranchTries(ctx context.Context, es []events.Event
 	for repo, prs := range closed {
 		if err := p.db.DropBranchTries(ctx, repo, prs); err != nil {
 			p.log.Warn("database: couldn't forget the branch update tries of closed pull requests", "repo", repo, "err", err)
+		}
+	}
+}
+
+// countOrgMerges adds each merged agent pull request es says merged to its
+// organization's month (#90; the monthly merge cap), once its event is
+// saved. A merge not marked a person's counts as an agent's, as for the
+// merge brake (stats.PersonPR: fail closed). The same merge saved again
+// counts once; one that fails is logged and not counted.
+func (p *persister) countOrgMerges(ctx context.Context, es []events.Event) {
+	for _, e := range es {
+		if e.Kind != events.PRMerged || e.Repo == "" || e.PR <= 0 || stats.PersonPR(e) {
+			continue
+		}
+		if err := p.db.AddOrgMerge(ctx, e.Repo, e.PR, e.At); err != nil {
+			p.log.Warn("database: couldn't count a merged agent pull request in its organization's month", "repo", e.Repo, "err", err)
 		}
 	}
 }
@@ -1128,6 +1146,7 @@ func (p *persister) splitEventsLocked(ctx context.Context, es []events.Event, ma
 	}
 	p.dropClosedBranchTries(ctx, es[:done])
 	p.dropDoneMergeQueued(ctx, es[:done])
+	p.countOrgMerges(ctx, es[:done])
 	p.eventsWritten(marks[done-1])
 }
 

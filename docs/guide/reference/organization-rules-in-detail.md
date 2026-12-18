@@ -158,6 +158,8 @@ Each limit has the same marker as a rule (**Set here**, **From this server**, **
 
 Only the organization's admins get **Change**; everyone else sees each limit as a sentence. Budget amounts count as usage, so they show only to people who may see usage (people with write access, or anyone who can see a private repository): everyone else reads "Usage is shown to people with write access." on the budget, and in **Recent changes here**.
 
+On a server many organizations share, whoever runs it may also cap how many agent pull requests each organization merges in a calendar month (UTC), in the server's own file (`org_limits.merges_per_month`, see [the settings file](settings-file.md#org_limits)). It isn't on this page: the organization can't change it. At the cap, no agent is started for new work until the month ends, and Stuck now says so with when it ends; reviews, fixes and merges of open pull requests go on. To go on sooner, ask whoever runs the server for more.
+
 ## Try the rules on one repository
 
 **Try it**, under the rules, shows the rules as they apply to one repository.

@@ -603,6 +603,7 @@ func TestStatsStarts(t *testing.T) {
 var orgKeepsRepoTable = map[string]string{
 	"level_pending":     "bookkeeping of the one-time move of settings to levels: a repository's name and a stricter setting still waiting, removed once its level has it",
 	"levels_copy_tries": "bookkeeping of the one-time move of settings to levels: a repository's name and its tries, kept apart from the settings people edit",
+	"org_month_merges":  "the monthly merge cap's count (#90): deleting an organization's data mustn't start its month again; rows go after two months",
 }
 
 // Every table with a repo column is deleted with an organization's data or

@@ -58,7 +58,8 @@ func resumeFix(p string) string {
 // dispatch.HeldReviewStands, dispatch.HeldReviewNotCounted, dispatch.HeldNoChanges,
 // dispatch.HeldSendBackRounds, dispatch.HeldReviewRounds,
 // dispatch.HoldPaused, dispatch.HeldNeedsPerson,
-// dispatch.HoldMainBroken, dispatch.HeldWaitsForMain, dispatch.HeldPersonPushes).
+// dispatch.HoldMainBroken, dispatch.HeldWaitsForMain, dispatch.HeldPersonPushes,
+// dispatch.HoldOrgMergeCap).
 const (
 	heldNoLauncher       = "no_launcher"
 	heldCINotStarted     = "ci_not_started"
@@ -101,6 +102,7 @@ const (
 	heldNeedsPerson      = "needs_person"
 	heldWaitsForMain     = "waits_for_main"
 	heldPersonPushes     = "person_pushes"
+	heldOrgMergeCap      = "org_merge_cap"
 )
 
 // filesHeldBy is what holds the files in a files_held reason's why
@@ -386,6 +388,11 @@ func heldFix(h HeldReason, now time.Time) string {
 		return "Wait until the usage budget has room: Mergepace starts the work by itself then. To start sooner, an admin raises the usage budget on the Team page."
 	case heldUsagePace:
 		return "Nothing to do: Mergepace spreads new work over the period so a budget lasts; it starts this work by itself soon."
+	case heldOrgMergeCap:
+		if h.Until.After(now) {
+			return "Wait for the new month at " + wording.ResetAt(h.Until, now) + ": Mergepace starts new work again by itself then. To start sooner, ask whoever runs this server for more."
+		}
+		return "Nothing to do: Mergepace starts new work again by itself once it can count this month's merges. If this stays, ask whoever runs this server."
 	case heldCodeHostLimit:
 		if h.Until.After(now) {
 			return "Wait for the reset at " + wording.ResetAt(h.Until, now) + ": Mergepace starts agents again by itself then."

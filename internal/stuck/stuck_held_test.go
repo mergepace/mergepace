@@ -556,3 +556,20 @@ func TestFindNoAgentWhileMergeLimitHolds(t *testing.T) {
 		t.Errorf("no no_agent item without the limit: %+v", got)
 	}
 }
+
+// #90: an organization at its monthly merge cap is told when the new month
+// starts new work again, and who can raise the cap; with no end known (the
+// count couldn't be read), that it starts again by itself.
+func TestFindHeldOrgMergeCapFix(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	for until, fix := range map[time.Time]string{
+		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC): "Wait for the new month at 1 Jan 00:00 UTC: Mergepace starts new work again by itself then. To start sooner, ask whoever runs this server for more.",
+		{}: "Nothing to do: Mergepace starts new work again by itself once it can count this month's merges. If this stays, ask whoever runs this server.",
+	} {
+		got := Find(Facts{Now: now, Repo: "acme/app", Held: []HeldReason{{Why: "held", Since: now.Add(-time.Hour), Code: string(dispatch.HoldOrgMergeCap), Until: until}}})
+		if len(got) != 1 || got[0].Fix != fix {
+			t.Errorf("until %v: %+v, want the fix %q", until, got, fix)
+		}
+	}
+}

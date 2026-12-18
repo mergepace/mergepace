@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/pace"
 	"github.com/mergepace/mergepace/internal/wording"
 )
@@ -932,6 +933,9 @@ type StartFacts struct {
 	// for new work starts until then, while fixing, reviewing and merging
 	// go on.
 	CodeHostLow time.Time
+	// OrgCap, when set, holds new work for the organization's monthly
+	// merge cap on a shared server (#90; orgcap.go).
+	OrgCap orglimits.MonthHold
 	// Starts are the repository's recent starts. The caller passes at least
 	// the starts since LastMerge and those for pull requests still open.
 	Starts []Start
@@ -1122,6 +1126,10 @@ const (
 	HoldPlanLimit   HoldCode = "plan_limit"   // a plan window is at its limit
 	HoldUsageBudget HoldCode = "usage_budget" // the start doesn't fit a usage budget
 	HoldUsagePace   HoldCode = "usage_pace"   // new work doesn't fit the spread line
+	// HoldOrgMergeCap: the organization merged as many agent pull
+	// requests this month as the server allows it (#90): no new work
+	// until the month ends; finishing work goes on.
+	HoldOrgMergeCap HoldCode = "org_merge_cap"
 )
 
 // HeldBudgetNear is the code of the notice that BudgetNearShare or more of
@@ -1268,7 +1276,7 @@ const (
 var HoldCodes = []HoldCode{
 	HoldBudget, HoldHourlyLimit, HoldPaused, HoldWatchOnly, HoldMainBroken, HoldNoLauncher,
 	HoldCINotStarted, HoldCodeHostLimit, HoldReviewParallel,
-	HoldQuietHours, HoldPlanLimit, HoldUsageBudget, HoldUsagePace,
+	HoldQuietHours, HoldPlanLimit, HoldUsageBudget, HoldUsagePace, HoldOrgMergeCap,
 	HeldBudgetNear, HeldMostAgents, HeldRunnerWait, HeldMergeLimit,
 	HeldFixMainStalled, HeldFixMainRefused, HeldOpenQuestion, HeldSilentFixer,
 	HeldChangesNotFixed, HeldChangesAnswered, HeldStartApproved, HeldApprovedNoLine,

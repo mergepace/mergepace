@@ -33,6 +33,11 @@ const (
 	// may make (docs/design/orgs, "On a shared server"). Like
 	// NewOrgsPerDay it isn't per organization.
 	OrgsPerAccount Kind = "orgs_per_account"
+	// MergesPerMonth is the cap on agent pull requests one organization
+	// merges in a calendar month (UTC) before its new work waits (#90).
+	// It has no default (unset: no cap), so it isn't in Kinds or
+	// Defaults; read it with Limits.MergesPerMonth, not Cap.
+	MergesPerMonth Kind = "merges_per_month"
 )
 
 // HostedNewOrgsPerDay is the cap on new organizations a day on the hosted
@@ -69,6 +74,9 @@ type Limits struct {
 	// perAccount is the most organizations one person may make; 0 is no
 	// cap.
 	perAccount int
+	// mergesFree are the organizations (lower case) the server file
+	// uncaps from MergesPerMonth (`merges_per_month: unlimited`).
+	mergesFree map[string]bool
 }
 
 // Default is the defaults alone.
@@ -80,6 +88,12 @@ func Default() Limits { return Limits{} }
 func From(c config.OrgLimits) Limits {
 	l := Limits{all: caps(c.Caps())}
 	for name, oc := range c.Orgs {
+		if oc.MergesUnlimited {
+			if l.mergesFree == nil {
+				l.mergesFree = map[string]bool{}
+			}
+			l.mergesFree[strings.ToLower(name)] = true
+		}
 		if m := caps(oc); len(m) > 0 {
 			if l.orgs == nil {
 				l.orgs = map[string]map[Kind]int{}
@@ -130,7 +144,7 @@ func (l Limits) WithOrgsPerAccount(n int) Limits {
 func caps(c config.OrgCaps) map[Kind]int {
 	m := map[Kind]int{}
 	for k, v := range map[Kind]*int{Repositories: c.Repositories, Keys: c.Keys, Launchers: c.Launchers,
-		WaitingSlots: c.WaitingSlots, CallsPerMinute: c.CallsPerMinute} {
+		WaitingSlots: c.WaitingSlots, CallsPerMinute: c.CallsPerMinute, MergesPerMonth: c.MergesPerMonth} {
 		if v != nil {
 			m[k] = *v
 		}

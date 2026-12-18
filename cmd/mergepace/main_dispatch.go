@@ -141,6 +141,12 @@ func newDispatcher(app *web.Server, db dispatchDB, log *slog.Logger) *dispatchKi
 		// across restarts and server copies (#1457).
 		k.runner.KeepHolds = l.KeepHolds
 	}
+	if m, ok := db.(orgMergeReader); ok {
+		// The monthly merge cap per organization on a shared server
+		// (#90): the server file's caps, the saved counts, and no plan
+		// provider (none is registered in this repository, #91).
+		k.runner.OrgCap = dispatch.OrgCapOf(store.OrgLimits, m.OrgMonthMerges, nil)
+	}
 	if l, ok := db.(codeHostLimitReader); ok {
 		// Run passes the start of the window it reads the recent starts
 		// for, so both cover the same starts.
@@ -228,6 +234,26 @@ func (l launcherDB) CodeHostLimits(ctx context.Context, repo string, since time.
 		return nil, err
 	}
 	return db.CodeHostLimits(ctx, repo, since)
+}
+
+// orgMergeReader reads an organization's merged agent pull requests in a
+// month, as saved (#90).
+type orgMergeReader interface {
+	OrgMonthMerges(ctx context.Context, org string, month time.Time) (int, error)
+}
+
+// launcherDB feeds the monthly merge cap; the check keeps newDispatcher's
+// type assertion matching, so a changed signature can't turn the cap off.
+var _ orgMergeReader = launcherDB{}
+
+// OrgMonthMerges is the saved count of org's merged agent pull requests in
+// month (store.DB.OrgMonthMerges).
+func (l launcherDB) OrgMonthMerges(ctx context.Context, org string, month time.Time) (int, error) {
+	db, err := l.db()
+	if err != nil {
+		return 0, err
+	}
+	return db.OrgMonthMerges(ctx, org, month)
 }
 
 // launcherDB must stay a web.CodeHostKeys: the waiting workers find it by

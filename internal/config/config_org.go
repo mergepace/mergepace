@@ -27,13 +27,19 @@ type OrgLimits struct {
 	// (docs/design/orgs, "On a shared server"; server-wide, so not
 	// allowed under orgs). Unset: 5 on the hosted server, no cap
 	// otherwise.
-	OrgsPerAccount *int               `yaml:"orgs_per_account"`
+	OrgsPerAccount *int `yaml:"orgs_per_account"`
+	// MergesPerMonth is the most agent pull requests each organization
+	// may merge in one calendar month (UTC) before its new work waits
+	// (#90). Unset: no cap. An organization's own value under orgs wins,
+	// and there `unlimited` uncaps it.
+	MergesPerMonth *int               `yaml:"merges_per_month"`
 	Orgs           map[string]OrgCaps `yaml:"orgs"`
 }
 
 // Caps are the caps l sets for every organization.
 func (l OrgLimits) Caps() OrgCaps {
-	return OrgCaps{Repositories: l.Repositories, Keys: l.Keys, Launchers: l.Launchers, WaitingSlots: l.WaitingSlots, CallsPerMinute: l.CallsPerMinute}
+	return OrgCaps{Repositories: l.Repositories, Keys: l.Keys, Launchers: l.Launchers, WaitingSlots: l.WaitingSlots, CallsPerMinute: l.CallsPerMinute,
+		MergesPerMonth: l.MergesPerMonth}
 }
 
 // OrgCaps are one set of organization caps; nil is not set.
@@ -43,7 +49,19 @@ type OrgCaps struct {
 	Launchers      *int `yaml:"launchers"`
 	WaitingSlots   *int `yaml:"waiting_slots"`
 	CallsPerMinute *int `yaml:"calls_per_minute"`
+	// MergesPerMonth is the organization's own cap on merged agent pull
+	// requests a month; MergesUnlimited is true when the file says
+	// `unlimited` instead (only under orgs): no cap for it.
+	MergesPerMonth  *int `yaml:"merges_per_month"`
+	MergesUnlimited bool `yaml:"-"`
 }
+
+// mergesKey is the monthly merge cap's key, and mergesUnlimited the word
+// that uncaps one organization.
+const (
+	mergesKey       = "merges_per_month"
+	mergesUnlimited = "unlimited"
+)
 
 // orgCapNames are OrgCaps' keys, in file order.
 var orgCapNames = []string{"repositories", "keys", "launchers", "waiting_slots", "calls_per_minute"}
@@ -51,14 +69,18 @@ var orgCapNames = []string{"repositories", "keys", "launchers", "waiting_slots",
 // UnmarshalYAML reads org_limits: only its caps and orgs, and each cap a
 // whole number (yaml would otherwise take 1.5 as 1).
 func (l *OrgLimits) UnmarshalYAML(n *yaml.Node) error {
-	if err := checkCaps(n, "org_limits", "orgs", "new_orgs_per_day", "orgs_per_account"); err != nil {
+	if err := checkCaps(n, "org_limits", "orgs", "new_orgs_per_day", "orgs_per_account", mergesKey); err != nil {
 		return err
 	}
 	var caps OrgCaps
 	if err := decodeCaps(n, &caps); err != nil {
 		return err
 	}
+	if caps.MergesUnlimited {
+		return fmt.Errorf("line %d: org_limits.%s can't be %s: leave it out for no cap, or write %s under one organization in orgs", mergesLine(n), mergesKey, mergesUnlimited, mergesUnlimited)
+	}
 	l.Repositories, l.Keys, l.Launchers, l.WaitingSlots, l.CallsPerMinute = caps.Repositories, caps.Keys, caps.Launchers, caps.WaitingSlots, caps.CallsPerMinute
+	l.MergesPerMonth = caps.MergesPerMonth
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		var dst **int
 		switch key := n.Content[i].Value; key {
@@ -86,7 +108,7 @@ func (l *OrgLimits) UnmarshalYAML(n *yaml.Node) error {
 		l.Orgs = make(map[string]OrgCaps, len(orgs.Content)/2)
 		for j := 0; j+1 < len(orgs.Content); j += 2 {
 			name, v := orgs.Content[j].Value, orgs.Content[j+1]
-			if err := checkCaps(v, "org_limits.orgs."+name); err != nil {
+			if err := checkCaps(v, "org_limits.orgs."+name, mergesKey); err != nil {
 				return err
 			}
 			var c OrgCaps
@@ -105,7 +127,7 @@ func (l *OrgLimits) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML reads one organization's caps under org_limits.orgs, as
 // OrgLimits does.
 func (c *OrgCaps) UnmarshalYAML(n *yaml.Node) error {
-	if err := checkCaps(n, "org_limits.orgs"); err != nil {
+	if err := checkCaps(n, "org_limits.orgs", mergesKey); err != nil {
 		return err
 	}
 	return decodeCaps(n, c)
@@ -113,7 +135,8 @@ func (c *OrgCaps) UnmarshalYAML(n *yaml.Node) error {
 
 // checkCaps refuses, in n, a key that isn't a cap (or one of others, which
 // the caller reads itself; "orgs" isn't checked, the others must be whole
-// numbers) and a cap that isn't a whole number, saying where.
+// numbers, but for mergesKey, which may also be mergesUnlimited) and a cap
+// that isn't a whole number, saying where.
 func checkCaps(n *yaml.Node, where string, others ...string) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: %s must be a list of caps, e.g. keys: 300", n.Line, where)
@@ -127,7 +150,13 @@ func checkCaps(n *yaml.Node, where string, others ...string) error {
 			names := append(slices.Clone(orgCapNames), others...)
 			return fmt.Errorf("line %d: field %s not found in %s: use %s", k.Line, k.Value, where, strings.Join(names, ", "))
 		}
+		if k.Value == mergesKey && v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str" && v.Value == mergesUnlimited {
+			continue // decodeCaps reads it; the top level refuses it
+		}
 		if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!int" {
+			if k.Value == mergesKey && where != "org_limits" {
+				return fmt.Errorf("line %d: %s.%s must be a whole number from 1 to 1,000,000, or %s, not %q", v.Line, where, k.Value, mergesUnlimited, v.Value)
+			}
 			return fmt.Errorf("line %d: %s.%s must be a whole number from 1 to 1,000,000, not %q", v.Line, where, k.Value, v.Value)
 		}
 	}
@@ -149,6 +178,12 @@ func decodeCaps(n *yaml.Node, c *OrgCaps) error {
 			dst = &c.WaitingSlots
 		case "calls_per_minute":
 			dst = &c.CallsPerMinute
+		case mergesKey:
+			if n.Content[i+1].Value == mergesUnlimited && n.Content[i+1].ShortTag() == "!!str" {
+				c.MergesPerMonth, c.MergesUnlimited = nil, true
+				continue
+			}
+			dst = &c.MergesPerMonth
 		default:
 			continue
 		}
@@ -161,6 +196,16 @@ func decodeCaps(n *yaml.Node, c *OrgCaps) error {
 	return nil
 }
 
+// mergesLine is the line of n's mergesKey value (n checked by checkCaps).
+func mergesLine(n *yaml.Node) int {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == mergesKey {
+			return n.Content[i+1].Line
+		}
+	}
+	return n.Line
+}
+
 // MaxOrgLimit is the largest value an organization cap may have; the
 // smallest is 1 (there is no "no limit" value).
 const MaxOrgLimit = 1_000_000
@@ -171,7 +216,8 @@ func (c OrgCaps) validate(where string) error {
 	for _, f := range []struct {
 		name string
 		v    *int
-	}{{"repositories", c.Repositories}, {"keys", c.Keys}, {"launchers", c.Launchers}, {"waiting_slots", c.WaitingSlots}, {"calls_per_minute", c.CallsPerMinute}} {
+	}{{"repositories", c.Repositories}, {"keys", c.Keys}, {"launchers", c.Launchers}, {"waiting_slots", c.WaitingSlots}, {"calls_per_minute", c.CallsPerMinute},
+		{mergesKey, c.MergesPerMonth}} {
 		if f.v != nil && (*f.v < 1 || *f.v > MaxOrgLimit) {
 			return fmt.Errorf("%s.%s is %d: give a whole number from 1 to 1,000,000, or leave it out for the default", where, f.name, *f.v)
 		}

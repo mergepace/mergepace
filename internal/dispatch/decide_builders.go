@@ -23,6 +23,9 @@ func (d *decider) newWork() {
 		d.holdCode(HoldCodeHostLimit, Hold{Why: fmt.Sprintf("The code host's API budget is low until %s.", resetAt(f.CodeHostLow, f.Now)), Role: RoleBuilder, Resets: f.CodeHostLow})
 		return
 	}
+	if d.orgCapHeld() {
+		return
+	}
 	if f.CIHold != "" {
 		d.holdCode(HoldCINotStarted, Hold{Why: f.CIHold, Role: RoleBuilder})
 		return

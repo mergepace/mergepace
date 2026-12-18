@@ -242,6 +242,11 @@ type Runner struct {
 	// starts until then, while fixing, reviewing and merging go on. nil
 	// means never. It must not call the code host.
 	CodeHostLow func(repo string) (until time.Time, held bool)
+	// OrgCap says whether repo's organization is at its monthly merge cap
+	// on a shared server (#90): no builder for new work starts until the
+	// month ends, while fixing, reviewing and merging go on. It is asked
+	// only while a task is free; nil means no cap.
+	OrgCap OrgCapFunc
 	// CodeHostLimits lists repo's starts whose runs reported the code
 	// host's API limit (usage end code_host_limit), by start ID, each with
 	// until when its launcher waits (usage.Report.CodeHostLimitUntil). The
@@ -687,6 +692,7 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 			CodeHostHeld:      p.codeHostHeld(now),
 			CodeHostHeldTiers: p.codeHostHeldTiers(now),
 			CodeHostLow:       low,
+			OrgCap:            r.orgCap(ctx, repo, facts, now),
 			Starts:            decided,
 			OpenPRs:           r.openPRs(ctx, repo, decided),
 			Usage:             u.factsOrZero(),
