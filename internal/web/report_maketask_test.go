@@ -48,13 +48,7 @@ func (b *madeBook) SaveMadeTask(_ context.Context, m store.MadeTask) (int64, err
 func (b *madeBook) MadeTasksSince(_ context.Context, _ string, since time.Time) ([]store.MadeTask, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var out []store.MadeTask
-	for _, m := range b.rows {
-		if !m.MadeAt.Before(since) {
-			out = append(out, m)
-		}
-	}
-	return out, nil
+	return slices.DeleteFunc(slices.Clone(b.rows), func(m store.MadeTask) bool { return m.MadeAt.Before(since) }), nil
 }
 
 func (b *madeBook) MadeTasksSetAside(context.Context, string) ([]store.MadeTask, error) {

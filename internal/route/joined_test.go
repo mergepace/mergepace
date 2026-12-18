@@ -5,9 +5,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
-
-	"github.com/mergepace/mergepace/internal/github"
 )
 
 // joinedFake is a JoinedStore with a fixed answer.
@@ -20,17 +17,10 @@ func (j joinedFake) MadeTaskSetAside(context.Context, string) (map[string]string
 	return j.aside, j.err
 }
 
-// joinedRouter is a router with two free tasks, #40 first, and j.
+// joinedRouter is a router with two free tasks, #50 first (editedFake), and j.
 func joinedRouter(t *testing.T, j JoinedStore) *Router {
 	t.Helper()
-	f := &fake{
-		issues: []github.Issue{
-			{Number: 40, Title: "Rename a", Body: "Paths: a/x.go", CreatedAt: now.Add(-2 * time.Minute)},
-			{Number: 41, Title: "Rename b", Body: "Paths: b/x.go", CreatedAt: now.Add(-time.Minute)},
-		},
-		recent: []github.PullRequest{merged(1), merged(1.5), merged(2)},
-	}
-	r := newRouter(t, f)
+	r := newRouter(t, editedFake())
 	r.Joined = j
 	return r
 }
@@ -40,20 +30,20 @@ func joinedRouter(t *testing.T, j JoinedStore) *Router {
 // both go out as before.
 func TestJoinedSetAside(t *testing.T) {
 	t.Parallel()
-	r := joinedRouter(t, joinedFake{aside: map[string]string{"#40": "mp-aaaaaa"}})
+	r := joinedRouter(t, joinedFake{aside: map[string]string{"#50": "mp-aaaaaa"}})
 	if _, ok := r.JoinedStillListed("acme/app"); ok {
 		t.Fatal("still listed known before any read")
 	}
 	res := next(t, r, "builder-1")
-	if res.Status != Assigned || res.Task == nil || res.Task.Ref != "#41" {
-		t.Fatalf("got %+v, want #41: #40 is joined", res)
+	if res.Status != Assigned || res.Task == nil || res.Task.Ref != "#51" {
+		t.Fatalf("got %+v, want #51: #50 is joined", res)
 	}
-	if refs, ok := r.JoinedStillListed("Acme/App"); !ok || !slices.Equal(refs, []string{"#40"}) {
-		t.Fatalf("still listed = %v, %v; want #40", refs, ok)
+	if refs, ok := r.JoinedStillListed("Acme/App"); !ok || !slices.Equal(refs, []string{"#50"}) {
+		t.Fatalf("still listed = %v, %v; want #50", refs, ok)
 	}
 	// What the read kept is there for a page, the joined task left out.
-	if c := r.CachedTasks("acme/app"); len(c) != 1 || c[0].Ref != "#41" || c[0].BodyText() != "Paths: b/x.go" {
-		t.Fatalf("cached = %+v, want #41 only, with its body", c)
+	if c := r.CachedTasks("acme/app"); len(c) != 1 || c[0].Ref != "#51" || c[0].BodyText() != "Paths: b/**" {
+		t.Fatalf("cached = %+v, want #51 only, with its body", c)
 	}
 	if got := (Task{Body: "made", checkText: "read"}).BodyText(); got != "made" {
 		t.Errorf("BodyText of a task Mergepace wrote = %q", got)
@@ -62,8 +52,8 @@ func TestJoinedSetAside(t *testing.T) {
 		t.Fatalf("another repository's cached = %+v", c)
 	}
 	res = next(t, joinedRouter(t, joinedFake{}), "builder-1")
-	if res.Task == nil || res.Task.Ref != "#40" {
-		t.Fatalf("none joined: got %+v, want #40", res)
+	if res.Task == nil || res.Task.Ref != "#50" {
+		t.Fatalf("none joined: got %+v, want #50", res)
 	}
 }
 
