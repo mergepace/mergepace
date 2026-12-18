@@ -108,7 +108,7 @@ func TestLongRetryAfterIsReturned(t *testing.T) {
 func TestErrorsHoldNoSecrets(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		const secret = "s3cr3t-value-9f"
+		const secret = "s3cr3t-9f"
 		c, base := fake(t, func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 			fmt.Fprintf(w, "boom %s %s", r.URL.RawQuery, r.Header.Get("Authorization"))
@@ -121,10 +121,8 @@ func TestErrorsHoldNoSecrets(t *testing.T) {
 		// A transport error too.
 		block := make(chan struct{})
 		defer close(block)
-		// The time limit covers the connection and its TLS handshake too, and
-		// each call makes its own connection, so it is long enough for a busy
-		// -race runner to finish the handshake: the call must then be sent and
-		// wait for an answer that never comes.
+		// The time limit covers the connection too: the call is sent and waits
+		// for an answer that never comes.
 		c2, base2 := fake(t, func(w http.ResponseWriter, r *http.Request) { <-block })
 		c2.HTTP.Timeout = 2 * time.Second
 		c2.Retries = -1
@@ -633,7 +631,7 @@ func TestRedirectAndOnRetry(t *testing.T) {
 func TestBodyReadFailureIsAnError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		const secret = "s3cr3t-value-9f"
+		const secret = "s3cr3t-9f"
 		c, base := fake(t, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", "100")
 			w.WriteHeader(http.StatusOK)
