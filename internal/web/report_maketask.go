@@ -305,6 +305,9 @@ func (s *Server) renderMakeTask(w http.ResponseWriter, r *http.Request, repo str
 	}
 	v.Error = problem
 	d := s.page(r, pageData{Title: "Make one task in " + repo, Repo: repo, Tab: tabReport, MakeTask: v})
+	if s.renderHX(w, r, "report_maketask", "maketaskblock", d) {
+		return
+	}
 	if code != http.StatusOK {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
@@ -426,7 +429,7 @@ func (s *Server) reportMakeTaskPost(w http.ResponseWriter, r *http.Request) {
 	if s.Router != nil {
 		s.Router.Invalidate(repo)
 	}
-	http.Redirect(w, r, repoPath(repo)+"/report?made=1#made", http.StatusSeeOther)
+	goTo(w, r, repoPath(repo)+"/report?made=1#made")
 }
 
 // joinOlds closes or sets aside each of olds for m, and says what was done

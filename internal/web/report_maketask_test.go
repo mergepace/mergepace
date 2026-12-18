@@ -439,6 +439,32 @@ func TestMakeTaskSetAside(t *testing.T) {
 	}
 }
 
+// #34: an htmx press goes to the Report with HX-Redirect, and a refusal
+// is drawn in the page's block.
+func TestMakeTaskHX(t *testing.T) {
+	t.Parallel()
+	srv, _, c, _, _, _ := makeTaskSite(t, "write", true)
+	press := func(form url.Values) (*http.Response, string) {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/report/make-task", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", srv.URL)
+		req.Header.Set("HX-Request", "true")
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, html.UnescapeString(string(b))
+	}
+	if resp, body := press(makeTaskForm("#50")); resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="make-task"`) || !strings.Contains(body, msgMakeTaskTooFew) || strings.Contains(body, "<html") {
+		t.Fatalf("refused press: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := press(makeTaskForm(renameRefs...)); resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "/r/acme/app/report?made=1#made" {
+		t.Fatalf("press: %d %q", resp.StatusCode, resp.Header.Get("HX-Redirect"))
+	}
+}
+
 // #34: a press with fewer than two ticked changes nothing.
 func TestMakeTaskTooFew(t *testing.T) {
 	t.Parallel()
