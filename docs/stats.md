@@ -44,10 +44,11 @@ What each number means is in the design: [Sums and averages](design/stats/README
 
 ## Suggestions Mergepace makes for you
 
-Two suggestions are changes that are never looser and cost nothing, so Mergepace can make them itself, with a notice and Undo (design: [Suggestions that act](design/stats/README.md#suggestions-that-act-amendment-2026-11-07)):
+Three suggestions are changes that are never looser and cost nothing, so Mergepace can make them itself, with a notice and Undo (design: [Suggestions that act](design/stats/README.md#suggestions-that-act-amendment-2026-11-07)):
 
 - a file many pull requests changed at once (not a generated file or a lock file such as `go.sum`) is added to `routing.one_at_a_time`, so tasks that change it are handed out one at a time;
-- a task 3 or more tasks waited on is handed out first, for 7 days or until it is done. When they waited on a pull request instead, a person gets it reviewed and merged: a pull request is never handed out.
+- a task 3 or more tasks waited on is handed out first, for 7 days or until it is done. When they waited on a pull request instead, a person gets it reviewed and merged: a pull request is never handed out;
+- pull requests kept waiting behind another one in the same folder (rule 21) while "Folders with nothing open first" (`routing.folders_first`) is off: Mergepace turns it back on. Where it is already on, the suggestion shows as `done` ("Mergepace already hands out tasks in free folders first") and still says to keep fewer tasks open per folder, which a person decides. Undo turns it off again at that repository, and Mergepace won't turn it on there again for 30 days.
 
 Mergepace makes one only when all of these hold; where one doesn't, the suggestion shows as `ask`, like every other suggestion (`kind` in the Stats API for one repository, and the Report):
 
@@ -59,7 +60,7 @@ Mergepace makes one only when all of these hold; where one doesn't, the suggesti
 
 Until it is made, a suggestion Mergepace will make shows as `auto`. Once made, the Report shows it at the top of **What to change** (`#applied`) as "Mergepace did this on [day]: [what it did]." with the numbers behind it and **Undo**, for 7 days; after that the suggestion, while it still holds, shows as `done` ("Mergepace does this: …"). The notice, the digest and the status issue link there while Undo is offered.
 
-**Undo** is for anyone who may change the repository's settings (the same check as on Rules); anyone else is told that only the repository's admins can. It puts the setting back as it was before Mergepace's change: the list as it was when nothing else changed it since, otherwise the list without that file (a file a level above keeps can't be taken off here), or the task's earlier end, or off the list. It is saved as that person's change in What happened, and because it is a change by hand, Mergepace doesn't make a change to that setting there again for 30 days. After the 7 days there is no Undo: change the setting on Rules like any other.
+**Undo** is for anyone who may change the repository's settings (the same check as on Rules); anyone else is told that only the repository's admins can. It puts the setting back as it was before Mergepace's change: the list as it was when nothing else changed it since, otherwise the list without that file (a file a level above keeps can't be taken off here), or the task's earlier end, or off the list; for "Folders with nothing open first", back to what it was (off, or following the level above). It is saved as that person's change in What happened, and because it is a change by hand, Mergepace doesn't make a change to that setting there again for 30 days. After the 7 days there is no Undo: change the setting on Rules like any other.
 
 `suggestions.apply` can be set in the server's file ([settings file](guide/reference/settings-file.md#suggestions)) and, by admins, for each organization, project and repository with the settings API. It can be locked, but not set to "only stricter": neither value is looser.
 
