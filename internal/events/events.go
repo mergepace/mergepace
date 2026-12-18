@@ -418,12 +418,6 @@ const (
 	// LauncherSecretReplaced: a person gave a launcher a new token on the
 	// Team page (#3932). Detail names the launcher only: never the token.
 	LauncherSecretReplaced = "launcher_secret_replaced"
-	// LauncherRebound: an admin pressed "Use for this repository" on a
-	// launcher saved for an earlier repository of the same name (#56): it
-	// now belongs to the repository at that name. Detail names the
-	// launcher, then ", with a new token" when one was given: never the
-	// token.
-	LauncherRebound = "launcher_rebound"
 	// LauncherRunsAsSeen: an admin opened the Today › Needs you item about
 	// launcher runs_as changes that make approvals count (#3661). Agent is
 	// the admin's login; it ends the item for every admin for the changes
@@ -433,6 +427,12 @@ const (
 	LaunchPaused        = "launch_paused"         // all starts for the repository paused
 	LaunchResumed       = "launch_resumed"        // starts for the repository resumed
 )
+
+// LauncherRebound: an admin pressed "Use for this repository" on a launcher
+// saved for an earlier repository of the same name (#56): it now belongs to
+// the repository at that name. Detail names the launcher, then ", with a new
+// token" when one was given: never the token.
+const LauncherRebound = "launcher_rebound"
 
 // "Pause everything" (#724): one switch that stops merging, starting
 // agents and handing out work in a repository. Agent is who; Detail as

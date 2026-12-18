@@ -18,20 +18,7 @@ func TestRebindLauncher(t *testing.T) {
 
 	db := testDB(t)
 	ctx := context.Background()
-	read := func(id string) launcher.Launcher {
-		t.Helper()
-		ls, err := db.RepoLaunchers(ctx, "acme/app")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, l := range ls {
-			if l.ID == id {
-				return l
-			}
-		}
-		t.Fatalf("launcher %s not found", id)
-		return launcher.Launcher{}
-	}
+	read := launcherReader(t, db, "acme/app")
 	a := testLauncher(t, "l-aaaaaaaaaaaa", "acme/app")
 	a.Host, a.RepoID = "github.com", "41"
 	if err := db.SaveLauncher(ctx, a); err != nil {

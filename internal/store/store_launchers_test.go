@@ -379,20 +379,7 @@ func TestSetLauncherRunsAsID(t *testing.T) {
 
 	db := testDB(t)
 	ctx := context.Background()
-	read := func(id string) launcher.Launcher {
-		t.Helper()
-		ls, err := db.RepoLaunchers(ctx, "acme/app")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, l := range ls {
-			if l.ID == id {
-				return l
-			}
-		}
-		t.Fatalf("launcher %s not found", id)
-		return launcher.Launcher{}
-	}
+	read := launcherReader(t, db, "acme/app")
 	a := testLauncher(t, "l-aaaaaaaaaaaa", "acme/app")
 	a.RunsAs = "octo"
 	if err := db.SaveLauncher(ctx, a); err != nil {
@@ -486,5 +473,25 @@ func TestAddLauncherChecked(t *testing.T) {
 	}
 	if got, _ := db.RepoLaunchers(ctx, "acme/app"); len(got) != 1 || got[0].ID == old.ID {
 		t.Fatalf("launchers after the race: %+v", got)
+	}
+}
+
+// launcherReader returns a function that reads one of repo's saved
+// launchers by ID, failing the test when it is missing.
+func launcherReader(t *testing.T, db *DB, repo string) func(id string) launcher.Launcher {
+	t.Helper()
+	return func(id string) launcher.Launcher {
+		t.Helper()
+		ls, err := db.RepoLaunchers(context.Background(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range ls {
+			if l.ID == id {
+				return l
+			}
+		}
+		t.Fatalf("launcher %s not found", id)
+		return launcher.Launcher{}
 	}
 }
