@@ -65,6 +65,7 @@ func server() Level {
 		RepoFiles:           set(map[string]string{"agents": "recommended", "readme": "recommended"}),
 		OneAtATime:          set([]string(nil)),
 		FoldersFirst:        set(true),
+		RerunFailedOnMain:   set(false),
 		SuggestionsApply:    set(config.SuggestionsAuto),
 		BranchName:          set(config.DefaultBranchName),
 		BranchTypes:         set(map[string]string(nil)),
@@ -310,7 +311,7 @@ func TestFloorChangesTheValueOfALockWithoutItsOwnValue(t *testing.T) {
 	}
 	got := resolveOK(t, c, srv).Get(Agents)
 	// The organization is From, so its own "stricter" lock isn't a floor.
-	want := Resolved{Setting: Agents, Set: true, Value: AgentRange{2, 4}, From: orgRef, LockedBy: refPtr(projectRef),
+	want := Resolved{Setting: Agents, Set: true, Value: AgentRange{2, 4}, From: orgRef, FromLock: Stricter, LockedBy: refPtr(projectRef),
 		Floors: []Held{{Level: serverRef, Value: AgentRange{1, 4}}},
 		Kept:   []Held{{Level: repoRef, Value: AgentRange{1, 1}}}}
 	if !reflect.DeepEqual(got, want) {
@@ -490,5 +491,32 @@ func TestFoldersFirstLevels(t *testing.T) {
 	}
 	if _, err := Resolve(Chain{Repo: level(repoRef, one(FoldersFirst, set("off")))}, server()); err == nil {
 		t.Error("unreadable value: resolved, want refused")
+	}
+}
+
+func TestRerunFailedOnMainLevels(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		c    Chain
+		want any
+	}{
+		{"off unless a level turns it on", Chain{}, false},
+		{"organization turns it on", Chain{Org: level(orgRef, one(RerunFailedOnMain, set(true)))}, true},
+		{"repository turns it on", Chain{Repo: level(repoRef, one(RerunFailedOnMain, set(true)))}, true},
+		{"repository turns it off again", Chain{Org: level(orgRef, one(RerunFailedOnMain, set(true))),
+			Repo: level(repoRef, one(RerunFailedOnMain, set(false)))}, false},
+		{"stricter floor that is off keeps it off", Chain{Org: level(orgRef, one(RerunFailedOnMain, setLock(false, Stricter))),
+			Repo: level(repoRef, one(RerunFailedOnMain, set(true)))}, false},
+		{"locked on stays on", Chain{Org: level(orgRef, one(RerunFailedOnMain, setLock(true, Locked))),
+			Repo: level(repoRef, one(RerunFailedOnMain, set(false)))}, true},
+	} {
+		if got := resolveOK(t, tc.c, server()).Get(RerunFailedOnMain).Value; got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// A value that isn't true or false is refused, never read as on or off.
+	if _, err := Resolve(Chain{Repo: level(repoRef, one(RerunFailedOnMain, set("on")))}, server()); err == nil {
+		t.Error("a text value was accepted")
 	}
 }

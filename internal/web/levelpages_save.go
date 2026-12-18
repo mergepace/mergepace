@@ -197,7 +197,7 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 			return nil, levelPickText
 		}
 		return raw, ""
-	case levels.FreshBase, levels.ApprovalCarriesOver, levels.AutoRevert:
+	case levels.FreshBase, levels.ApprovalCarriesOver, levels.AutoRevert, levels.RerunFailedOnMain:
 		if !slices.ContainsFunc(freshBaseChoices, func(ch choice) bool { return ch.Value == raw }) {
 			return nil, levelPickText
 		}

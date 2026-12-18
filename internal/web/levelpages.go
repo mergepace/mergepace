@@ -99,6 +99,7 @@ var orgRuleSettings = []struct {
 	{"safety", levels.FreshBase},
 	{"safety", levels.ApprovalCarriesOver},
 	{"safety", levels.AutoRevert},
+	{"ci", levels.RerunFailedOnMain},
 	{"safety", levels.Reviewers},
 	{"risky", levels.RiskyFiles},
 	{"train", levels.Train},

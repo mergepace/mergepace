@@ -802,6 +802,7 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.ApprovalCarriesOver: c.Merge.CarryOn(),
 		levels.AutoRevert:          c.Merge.AutoRevertOn(),
 		levels.FoldersFirst:        c.FoldersFirstOn(),
+		levels.RerunFailedOnMain:   c.CI.RerunFailedOnMain,
 		levels.Planner:             c.PlannerLevel(),
 		levels.Improver:            c.ImproverLevel(),
 		levels.QA:                  c.QALevel(),
@@ -970,6 +971,14 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 		on = on || !ok
 		cfg.Routing.FoldersFirst = &on
 	}
+	if r := eff.Get(levels.RerunFailedOnMain); r.Set {
+		// Resolve refuses a value it can't use; one that isn't a yes or
+		// no anyway counts as off (fail closed): the re-run writes to the
+		// repository's CI.
+		on, ok := r.Value.(bool)
+		cfg.CI.RerunFailedOnMain = on && ok
+	}
+	cfg.CI.RerunFailedOnMainHeldOff = !cfg.CI.RerunFailedOnMain && heldOff(eff.Get(levels.RerunFailedOnMain))
 	for k, field := range map[levels.Setting]**bool{levels.ApprovalCarriesOver: &cfg.Merge.ApprovalCarriesOver, levels.AutoRevert: &cfg.Merge.AutoRevert} {
 		if r := eff.Get(k); r.Set {
 			// Off by default (approval carry-over, auto-revert): Resolve
@@ -1057,4 +1066,20 @@ func (s *Server) withServerAgents(cfg config.Config) config.Config {
 	d := serverDetection(s.Config).Add(levels.Detection{BranchPrefixes: cfg.Agents.BranchPrefixes, Authors: cfg.Agents.Authors})
 	cfg.Agents.BranchPrefixes, cfg.Agents.Authors = d.BranchPrefixes, d.Authors
 	return cfg
+}
+
+// heldOff reports whether a level holds a yes-or-no setting off, so the
+// repository's own file can't turn it on: a lock on it, or a "stricter"
+// level (the one the value is from, or one above) whose value is not a yes (fail closed: a value that isn't a
+// yes counts as holding it off).
+func heldOff(r levels.Resolved) bool {
+	if r.LockedBy != nil || r.FromLock == levels.Stricter {
+		return true
+	}
+	for _, f := range r.Floors {
+		if on, ok := f.Value.(bool); !ok || !on {
+			return true
+		}
+	}
+	return false
 }

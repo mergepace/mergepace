@@ -71,7 +71,10 @@ func Copy(repo Ref, st settings.Settings, base config.Config) (Level, error) {
 		}
 		v, ok := own[d.Setting]
 		sv, sok := server[d.Setting]
-		always := d.Setting == Merge && st.Merge != nil
+		// A repository's own re-run choice is kept even when it equals the
+		// server's: an organization above may turn it on, and the
+		// repository's own off must then hold.
+		always := d.Setting == Merge && st.Merge != nil || d.Setting == RerunFailedOnMain && st.RerunFailedOnMain != nil
 		if !always && sameValue(v, ok, sv, sok) {
 			continue
 		}
@@ -101,7 +104,7 @@ func Copy(repo Ref, st settings.Settings, base config.Config) (Level, error) {
 // (#5892), the trusted CI statuses (#5914), and the most open tasks and
 // waiting workers (#6042). Starting agents paused isn't one: the saved row stays the
 // repository's own switch (Overlay).
-var Later = []Setting{StartBudget, ReviewParallel, Train, TrainSize, TrustedStatuses, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, FoldersFirst}
+var Later = []Setting{StartBudget, ReviewParallel, Train, TrainSize, TrustedStatuses, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, FoldersFirst, RerunFailedOnMain}
 
 // CopyLater is Copy for the settings in Later alone, for a repository whose
 // saved settings were moved to levels before those settings joined them
@@ -166,6 +169,7 @@ func values(c config.Config, st *settings.Settings) map[Setting]any {
 		MaxWaiting:          settings.DefaultMaxWaiting,
 		MaxOpenPerFolder:    c.OpenPerFolder(),
 		FoldersFirst:        c.FoldersFirstOn(),
+		RerunFailedOnMain:   c.CI.RerunFailedOnMain,
 		StartsPaused:        false,
 	}
 	v[Train], v[TrainSize] = TrainInForce(c)
@@ -189,6 +193,9 @@ func values(c config.Config, st *settings.Settings) map[Setting]any {
 		}
 		if st.FoldersFirst != nil {
 			v[FoldersFirst] = *st.FoldersFirst
+		}
+		if st.RerunFailedOnMain != nil {
+			v[RerunFailedOnMain] = *st.RerunFailedOnMain
 		}
 		v[StartsPaused] = st.StartsPaused
 	}
@@ -400,6 +407,10 @@ func Overlay(st settings.Settings, lvl Level, base config.Config) settings.Setti
 	if v, ok := val2[bool](val(FoldersFirst)); ok {
 		st.FoldersFirst = &v
 	}
+	st.RerunFailedOnMain = nil // the server's
+	if v, ok := val2[bool](val(RerunFailedOnMain)); ok {
+		st.RerunFailedOnMain = &v
+	}
 	st.Instructions = str(Instructions)
 	st.AgentBranchName, st.AgentBranchTypes = str(BranchName), nil
 	if v, ok := val2[map[string]string](val(BranchTypes)); ok {
@@ -503,6 +514,7 @@ func KeepHeld(edited, kept settings.Settings) settings.Settings {
 	edited.MaxOpenTasks, edited.MaxWaiting = kept.MaxOpenTasks, kept.MaxWaiting
 	edited.MaxOpenPerFolder = kept.MaxOpenPerFolder
 	edited.FoldersFirst = kept.FoldersFirst
+	edited.RerunFailedOnMain = kept.RerunFailedOnMain
 	edited.Instructions = kept.Instructions
 	edited.AgentBranchName, edited.AgentBranchTypes = kept.AgentBranchName, kept.AgentBranchTypes
 	edited.Mode = kept.Mode

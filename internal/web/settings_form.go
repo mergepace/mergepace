@@ -102,6 +102,13 @@ type settingsForm struct {
 	// AgentRules is Rules › Rules for agents (rulesagents.go); nil until
 	// renderRules fills it.
 	AgentRules *agentRulesView
+	// RerunNotAllowed is true while the code host last refused to re-run
+	// main's failed jobs and the setting is on: the row says the setting
+	// waits, with RerunGrantURL, where the permission is granted (#29).
+	RerunNotAllowed bool
+	// RerunSource is the value in force and where it comes from (#29).
+	RerunSource   rerunSource
+	RerunGrantURL string
 	// OneAtATime is "One pull request at a time" (routing.one_at_a_time).
 	OneAtATime *oneAtATimeView
 	// First is "Handed out first" (routing.first).
@@ -458,6 +465,12 @@ func (c *labelCaches) get(s *Server, repo string) *listcache.Cache {
 	e := &labelEntry{key: k, lc: &listcache.Cache{TTL: labelsTTL, FailTTL: labelsFailTTL, Timeout: 10 * time.Second, Now: s.Now}}
 	c.byKey[k] = c.order.PushFront(e)
 	return e.lc
+}
+
+// RerunFailedOnMainOn is the box "Run main's failed jobs again once": off
+// unless the settings in force say on (#29).
+func (f *settingsForm) RerunFailedOnMainOn() bool {
+	return f.Settings.RerunFailedOnMain != nil && *f.Settings.RerunFailedOnMain
 }
 
 // FoldersFirstOn is the box "Hand out tasks in folders with nothing open

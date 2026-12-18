@@ -231,12 +231,16 @@ type Settings struct {
 	// FoldersFirst is routing.folders_first for this repository: nil keeps
 	// the server's (on unless its file says off), true or false replaces
 	// it (#6680). On is stricter.
-	FoldersFirst     *bool    `json:"folders_first,omitempty"`
-	TrainSize        int      `json:"train_size,omitempty"`
-	DocsPaths        []string `json:"docs_paths,omitempty"`
-	DocsWatch        []string `json:"docs_watch,omitempty"`
-	ReleaseNotes     string   `json:"release_notes,omitempty"`
-	ReleaseNotesPath string   `json:"release_notes_path,omitempty"`
+	FoldersFirst *bool `json:"folders_first,omitempty"`
+	// RerunFailedOnMain is ci.rerun_failed_on_main for this repository: nil
+	// keeps the server's (off unless its file says on), true or false
+	// replaces it (#29). Off is stricter.
+	RerunFailedOnMain *bool    `json:"rerun_failed_on_main,omitempty"`
+	TrainSize         int      `json:"train_size,omitempty"`
+	DocsPaths         []string `json:"docs_paths,omitempty"`
+	DocsWatch         []string `json:"docs_watch,omitempty"`
+	ReleaseNotes      string   `json:"release_notes,omitempty"`
+	ReleaseNotesPath  string   `json:"release_notes_path,omitempty"`
 	// Planner and PlannerDaily are the planner setting and the most
 	// planner starts a day (config.Config of the same names; launch
 	// design, "The planner role"), put over the server's. Empty and 0 keep
@@ -492,6 +496,9 @@ func (st Settings) Apply(base config.Config) config.Config {
 	}
 	if st.FoldersFirst != nil {
 		c.Routing.FoldersFirst = st.FoldersFirst
+	}
+	if st.RerunFailedOnMain != nil {
+		c.CI.RerunFailedOnMain = *st.RerunFailedOnMain
 	}
 	// The server's lock: keeps the train as it allows (#5914).
 	c.Train = base.LockedTrain(c.Train)

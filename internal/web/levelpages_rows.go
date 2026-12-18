@@ -36,6 +36,7 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 		{ID: "tests-pass", Title: "When tests pass"},
 		{ID: "safety", Title: "Merge safety"},
 		{ID: "risky", Title: "Risky files", Hint: "Files whose changes need more than other changes, as the merge rules say."},
+		{ID: "ci", Title: "CI", Hint: "Runs on main that Mergepace may start again."},
 		{ID: "train", Title: "Merge train", Hint: "Where the code host has no merge queue, Mergepace tests ready pull requests together and merges them one run later."},
 	}
 	for _, x := range orgRuleSettings {
@@ -157,7 +158,7 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 		for _, ch := range stopChoices {
 			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
 		}
-	case levels.FreshBase, levels.ApprovalCarriesOver, levels.AutoRevert:
+	case levels.FreshBase, levels.ApprovalCarriesOver, levels.AutoRevert, levels.RerunFailedOnMain:
 		cur, ok := res.Value.(bool)
 		if d.Setting == levels.FreshBase {
 			cur = cur || !ok // not set is on (mergerule.Policy.FreshBaseOn)
@@ -240,6 +241,8 @@ func orgRowTitle(s levels.Setting) (title, hint string) {
 		return "Undo the merge by itself", "On: when main's tests fail on a merge Mergepace made, Mergepace opens a pull request that reverts it, within a minute. Off by default: it writes to the repository."
 	case levels.Train:
 		return "Merge train", "Automatic: while the code host has no merge queue and two or more pull requests are ready, they are tested together. Off: each merges on its own."
+	case levels.RerunFailedOnMain:
+		return "Run main's failed jobs again once", "On: when a run on main fails, Mergepace runs its failed jobs again once before it calls main broken. Off by default: it starts runs in the repository's tests and needs the GitHub App's Actions: Read and write permission."
 	case levels.TrainSize:
 		return "Most pull requests in a train", "A bigger train saves more CI runs, and a red one takes longer to sort out."
 	case levels.Reviewers:
@@ -306,7 +309,7 @@ func levelValueText(s levels.Setting, v any) (string, []string) {
 			return "Off", nil
 		}
 		return "On", nil // not set is on
-	case levels.ApprovalCarriesOver, levels.AutoRevert:
+	case levels.ApprovalCarriesOver, levels.AutoRevert, levels.RerunFailedOnMain:
 		if on, ok := v.(bool); ok && on {
 			return "On", nil
 		}

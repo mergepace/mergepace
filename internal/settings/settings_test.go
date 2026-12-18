@@ -528,3 +528,22 @@ func TestOpenTasksAndWaitingMax(t *testing.T) {
 		}
 	}
 }
+
+func TestRerunFailedOnMainApply(t *testing.T) {
+	t.Parallel()
+	on, off := true, false
+	base := config.Default()
+	if (Settings{}).Apply(base).CI.RerunFailedOnMain {
+		t.Error("not set must stay off")
+	}
+	if !(Settings{RerunFailedOnMain: &on}).Apply(base).CI.RerunFailedOnMain {
+		t.Error("the repository's yes was lost")
+	}
+	base.CI.RerunFailedOnMain = true
+	if !(Settings{}).Apply(base).CI.RerunFailedOnMain {
+		t.Error("the server's yes was lost")
+	}
+	if (Settings{RerunFailedOnMain: &off}).Apply(base).CI.RerunFailedOnMain {
+		t.Error("the repository's no was lost")
+	}
+}

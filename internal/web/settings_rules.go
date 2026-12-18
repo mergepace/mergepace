@@ -75,12 +75,13 @@ func handoutVersion(st settings.Settings, base config.Config) string {
 		Train                                  bool
 		TrainSize                              int
 		FoldersFirst                           bool
+		RerunFailedOnMain                      bool
 	}{c.Tasks.Label, c.Tasks.UrgentLabel, c.Tasks.StrongLabel, c.Tasks.LightLabel, c.Tasks.QuestionLabel,
 		list(c.Tasks.Focus), c.Pace.MinAgents, c.Leases.TTLMinutes, c.Pace.TargetMergeHours,
 		strings.ToLower(strings.TrimSpace(c.DocsTasks)), c.ConflictsOn(), c.BranchUpdatesOn(), list(c.Docs.Paths), list(c.Docs.Watch),
 		strings.ToLower(strings.TrimSpace(c.ReleaseNotes)), strings.TrimSpace(c.ReleaseNotesPath), st.Instructions,
 		c.PlannerLevel(), c.PlannerDailyStarts(), c.Tasks.PlanLabel, c.PlannerFollowUpTasks,
-		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.FoldersFirstOn()})
+		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.FoldersFirstOn(), c.CI.RerunFailedOnMain})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])
 }
@@ -137,6 +138,15 @@ type plannerChoice struct {
 	// before the box's "yes", so a box left empty still says no (#6680).
 	foldersFirst    bool
 	hasFoldersFirst bool
+	// rerunFailedOnMain is ci.rerun_failed_on_main, sent as foldersFirst is
+	// (#29).
+	rerunFailedOnMain    bool
+	hasRerunFailedOnMain bool
+	// rerunShown is the value the page showed (the value in force across
+	// the levels). Only a box that differs from it is saved, so an unchanged
+	// save never pins a repository that follows a level above.
+	rerunShown    bool
+	hasRerunShown bool
 }
 
 // plannerFromForm reads the planner fields of a post, or says, in words,
@@ -230,33 +240,28 @@ func plannerFromForm(r *http.Request) (p plannerChoice, problem string) {
 		}
 	}
 	if vs, ok := r.PostForm["planner_follow_up_tasks"]; ok {
-		on, readable := false, true
-		for _, v := range vs {
-			switch v {
-			case "no":
-			case "yes":
-				on = true
-			default:
-				readable = false
-			}
-		}
+		on, readable := yesNo(vs)
 		if readable {
 			p.followUps, p.hasFollowUps = on, true
 		} else {
 			problem = "Tick or clear “File follow-ups as tasks”, then save."
 		}
 	}
-	if r.PostForm.Has("folders_first") {
-		on, readable := false, true
-		for _, v := range r.PostForm["folders_first"] {
-			switch v {
-			case "no":
-			case "yes":
-				on = true
-			default:
-				readable = false
-			}
+	if r.PostForm.Has("rerun_failed_on_main_shown") {
+		if on, readable := yesNo(r.PostForm["rerun_failed_on_main_shown"]); readable {
+			p.rerunShown, p.hasRerunShown = on, true
 		}
+	}
+	if r.PostForm.Has("rerun_failed_on_main") {
+		on, readable := yesNo(r.PostForm["rerun_failed_on_main"])
+		if readable {
+			p.rerunFailedOnMain, p.hasRerunFailedOnMain = on, true
+		} else {
+			problem = "Tick or clear “Run main's failed jobs again once”, then save."
+		}
+	}
+	if r.PostForm.Has("folders_first") {
+		on, readable := yesNo(r.PostForm["folders_first"])
 		if readable {
 			p.foldersFirst, p.hasFoldersFirst = on, true
 		} else {
@@ -311,6 +316,14 @@ func (p plannerChoice) apply(st *settings.Settings, base config.Config) {
 	// Likewise: a box equal to what is in force keeps what is saved.
 	if p.hasFoldersFirst && p.foldersFirst != c.FoldersFirstOn() {
 		st.FoldersFirst = &p.foldersFirst
+	}
+	// In force on the page: what it showed, else the repository's own value.
+	rerunNow := c.CI.RerunFailedOnMain
+	if p.hasRerunShown {
+		rerunNow = p.rerunShown
+	}
+	if p.hasRerunFailedOnMain && p.rerunFailedOnMain != rerunNow {
+		st.RerunFailedOnMain = &p.rerunFailedOnMain
 	}
 }
 
@@ -429,7 +442,11 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request, repo string, in
 		withHandout := next
 		applyHandout(&withHandout, st)
 		planner.apply(&withHandout, base)
-		if handoutChanged = handoutVersion(withHandout, base) != handoutVersion(*cur, base); handoutChanged {
+		// A box changed from what the page showed is a change of its own,
+		// even when the repository's flattened value stays the same (an
+		// organization's on, turned off here).
+		rerunPicked := withHandout.RerunFailedOnMain != nil && (cur.RerunFailedOnMain == nil || *cur.RerunFailedOnMain != *withHandout.RerunFailedOnMain)
+		if handoutChanged = rerunPicked || handoutVersion(withHandout, base) != handoutVersion(*cur, base); handoutChanged {
 			// Checked with what this form doesn't show as it is now.
 			st.MaxAgents, st.DailyStarts, st.MergepaceMerges = cur.MaxAgents, cur.DailyStarts, cur.MergepaceMerges
 			looser = append(looser, s.questionLooser(*cur, withHandout)...)
@@ -446,6 +463,7 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request, repo string, in
 			looser = append(looser, settings.IdeasLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.TrainLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.FoldersFirstLooser(cur.Apply(base), withHandout.Apply(base))...)
+			looser = append(looser, settings.RerunFailedOnMainLooser(cur.Apply(base), withHandout.Apply(base))...)
 			next = withHandout
 		}
 		if !rulesChanged && !handoutChanged && !renamed {
@@ -665,4 +683,20 @@ func reviewChangesShown(kind string) []mergerule.Change {
 		return mergerule.ReviewChanges(mergerule.Policy{}, on)
 	}
 	return nil
+}
+
+// yesNo reads a tick-box's posted values: "yes" ticks it, "no" clears it,
+// and anything else is unreadable.
+func yesNo(vs []string) (on, readable bool) {
+	readable = true
+	for _, v := range vs {
+		switch v {
+		case "no":
+		case "yes":
+			on = true
+		default:
+			readable = false
+		}
+	}
+	return on, readable
 }

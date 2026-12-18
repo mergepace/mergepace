@@ -64,6 +64,18 @@
     <p class="hint">Pull requests in one folder queue behind each other for merging, so work goes first where nothing waits. Off: tasks keep their plain order, and pull requests may queue in one folder.{{if not .CanEdit}} Only the repository's admins can change this.{{end}}</p>
   </fieldset>
 </details>
+  <details class="more-item" id="more-rerun-main"{{if .MoreOpen}} open{{end}}>
+  <summary><strong>Run main's failed jobs again once</strong> <span class="hint">{{if .RerunFailedOnMainOn}}On{{else}}Off{{end}}</span></summary>
+  <fieldset {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}} id="rerun-failed-on-main">
+    <legend>Run main's failed jobs again once</legend>
+    {{if .RerunSource.FromFile}}<label class="inline"><input type="checkbox" checked disabled> Run main's failed jobs again once before calling main broken</label>
+    {{else}}<input type="hidden" name="rerun_failed_on_main_shown" value="{{if .RerunSource.On}}yes{{else}}no{{end}}" form="rules-form">
+    <input type="hidden" name="rerun_failed_on_main" value="no" form="rules-form">
+    <label class="inline"><input type="checkbox" name="rerun_failed_on_main" value="yes"{{if .RerunFailedOnMainOn}} checked{{end}} form="rules-form"> Run main's failed jobs again once before calling main broken</label>{{end}}
+    <p class="hint" id="rerun-main-source"><strong>{{.RerunSource.Text}}</strong> A test that fails once and passes on a second try doesn't stop your team. If the second try fails too, main counts as broken and an agent is sent to fix it. Off by default: it starts runs in your repository's tests.{{if .RerunSource.FromFile}} To turn it off, remove <code>ci.rerun_failed_on_main</code> from that file.{{end}}{{if not .CanEdit}} Only the repository's admins can change this.{{end}}</p>
+    {{if .RerunNotAllowed}}<p class="hint"><strong>It waits for a permission.</strong> GitHub said no the last time Mergepace tried: the GitHub App needs <strong>Actions: Read and write</strong>. Nothing is run again until you grant it{{with .RerunGrantURL}}: <a href="{{.}}">see how to grant it</a>{{end}}.</p>{{end}}
+  </fieldset>
+</details>
   {{with .First}}{{template "first-tasks" .}}{{end}}
   <details class="more-item" id="more-instructions"{{if .MoreOpen}} open{{end}}>
   <summary><strong>Instructions for agents</strong> <span class="hint">{{.MoreValue "more-instructions"}}</span></summary>

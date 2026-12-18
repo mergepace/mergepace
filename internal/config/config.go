@@ -111,6 +111,10 @@ type Config struct {
 		// repository's settings read it) or in the repository's own
 		// .mergepace.yml on its default branch (RepoRerunFailedOnMain).
 		RerunFailedOnMain bool `yaml:"rerun_failed_on_main"`
+		// RerunFailedOnMainHeldOff is set from the levels (never read from
+		// a file): a lock or a stricter off above holds RerunFailedOnMain
+		// off, so the repository's own .mergepace.yml can't turn it on.
+		RerunFailedOnMainHeldOff bool `yaml:"-"`
 		// RerunStoppedOnPulls lets Mergepace re-run once a pull request's
 		// workflow run that was cancelled or failed to start on the newest
 		// commit (docs/design/launch/README.md, "Re-run a pull request's
