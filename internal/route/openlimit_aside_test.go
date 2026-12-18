@@ -1,10 +1,12 @@
 package route
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/github"
 )
 
@@ -64,5 +66,27 @@ func TestOpenLimitHoldNamesWaiting(t *testing.T) {
 	res := next(t, r, "builder-1")
 	if res.Status != Wait || res.Why != PaceReached || !strings.Contains(res.Reason, "3 more wait for a person and don't count: #100, #101, #102") {
 		t.Fatalf("next_task %+v, want a hold naming #100, #101, #102", res)
+	}
+}
+
+// #5: a pull request held because only a person may push its asked changes
+// (HeldPersonPushes, a CI file agents never edit) takes no slot of the open
+// limit: of 2 open with the limit 2, new work still starts, and the pull
+// request stays listed as open.
+func TestOpenLimitPersonPushesTakesNoSlot(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r, _ := ceilingRouter(t, &upToDateFake{fake: openLimitFake(2), known: true}, thirtyMerges())
+	r.Config.Pace.MinAgents, r.Config.Pace.MaxAgents = 1, 10
+	r.HeldReasons = func(string) []dispatch.HeldReason {
+		return []dispatch.HeldReason{{Why: "x", Code: dispatch.HeldPersonPushes, PR: 101}}
+	}
+	res, err := r.Next(ctx, "acme/app", "builder-1")
+	if err != nil || res.Status != Assigned {
+		t.Fatalf("got %+v, %v, want new work handed out", res, err)
+	}
+	st, err := r.Status(ctx, "acme/app")
+	if err != nil || len(st.InFlight) != 2 {
+		t.Fatalf("status %+v, %v: want both pull requests still listed", st, err)
 	}
 }

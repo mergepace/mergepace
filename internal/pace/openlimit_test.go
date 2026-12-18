@@ -26,3 +26,27 @@ func TestOpenLimitWithWaiting(t *testing.T) {
 		t.Fatalf("no waiting, hold names them: %q", h)
 	}
 }
+
+func TestOpenLimitQuietWeekFastCI(t *testing.T) {
+	t.Parallel()
+	// 207 merges in 7 days (1.23 an hour) but pull requests merge in 15
+	// minutes: the limit follows what can land, not the quiet average.
+	s := Signals{Merges: 207, MergeHours: 0.25, OpenPulls: 2}
+	o := OpenLimitOf(s, Limits{Max: 3})
+	if o.Limit != 8 || o.Reached() {
+		t.Fatalf("fast CI, quiet week: %+v, want limit 8, not reached", o)
+	}
+	// Unknown median time: the old average still decides.
+	if o := OpenLimitOf(Signals{Merges: 207}, Limits{Max: 3}); o.Limit != 2 {
+		t.Fatalf("no median: limit %d, want 2", o.Limit)
+	}
+	// Very fast median is trusted only down to MinLandHours, and never past
+	// the unknown-pace limit.
+	if o := OpenLimitOf(Signals{Merges: 30, MergeHours: 0.01}, Limits{Max: 1}); o.Limit != 3 {
+		t.Fatalf("capped: limit %d, want 3", o.Limit)
+	}
+	// Slow merges: the average wins, never lower than before.
+	if o := OpenLimitOf(Signals{Merges: 336, MergeHours: 5}, Limits{Max: 3}); o.Limit != 4 {
+		t.Fatalf("slow: limit %d, want 4", o.Limit)
+	}
+}
