@@ -57,7 +57,7 @@ Instructions for coding agents (and people) changing this repository.
 
 ## Designs
 
-The merged designs in `docs/design/<area>/README.md` (ui, launch, tasks, stats, projects, usage) are the spec. Before building an issue, read the design sections it names (and the mockup in `docs/design/ui/mockups/` for a screen) and follow them: names, wording, limits and states. If the issue and the design disagree, or the design leaves something open, ask on the issue instead of guessing. Design freeze (2026-10-31): no new designs, and builders don't write or change designs; a design change goes through the planner on the issue. New ideas go to the "Later" list in the Roadmap (issue #28).
+The merged designs in `docs/design/<area>/README.md` (simple, ui, launch, tasks, stats, projects, usage) are the spec; `docs/design/simple/README.md` (2026-12-18) wins where it differs from an older one. Before building an issue, read the design sections it names (and the mockup in `docs/design/ui/mockups/` for a screen) and follow them: names, wording, limits and states. If the issue and the design disagree, or the design leaves something open, ask on the issue instead of guessing. Design freeze (2026-10-31): no new designs, and builders don't write or change designs; a design change goes through the planner on the issue. New ideas go to the "Later" list in the Roadmap (issue #3).
 
 ## Practice
 
@@ -103,7 +103,8 @@ Mergepace gives each run its role's instructions (`start_info`); this section ad
 - GitHub: `gh api` REST only (GraphQL is blocked). Open pull requests with `gh api repos/<repo>/pulls -f base=main -f head=<branch> -f title=… -F body=@file`; paginate with `&page=N`.
 - Nobody watches your run (owner, 2026-11-24). Never end by asking a question or waiting for a reply: finish, or give the task back with a comment on the issue saying why.
 - Never write a person's name in what you post. A question only a person can answer starts "Owner?" and gets the label `needs-answer`. Cite a decision as "(owner, <date>)".
-- Never edit `.github/**`, `AGENTS.md`, `CLAUDE.md`, `.mergepace.yml` or `docs/design/**`. One exception: the task for #6556 may create `.github/workflows/stress.yml` (owner, 2026-12-17); the owner reviews that pull request.
+- Never edit `.github/**`, `AGENTS.md`, `CLAUDE.md`, `.mergepace.yml` or `docs/design/**`.
+- This repository is public (owner, 2026-12-18): everything you post or commit is public. Never write a person's name, an email address, another repository's or a customer's name, hosting or account details (cloud project IDs, service addresses, runner or machine names), costs or prices, or links to private chats or sessions. Say "the owner", "another repository", "the hosted service". Billing, plans and pricing are not worked on in this repository.
 
 ### Builders
 
@@ -115,7 +116,7 @@ Mergepace gives each run its role's instructions (`start_info`); this section ad
 
 ### Planner
 
-- Order: Roadmap #28 "Now, in order" and its latest order comment. "Bug: security:" issues first (narrow Paths, `agent-strong`, chained with `After:` on shared files), then the order on #28. All open work is labelled `launch`; newly accepted ideas get `later` unless the owner says otherwise. Only `launch` issues get the task label.
+- Order: the Roadmap, issue #3: "Now, in order", then "Next". "Bug: security:" issues first (narrow Paths, `agent-strong`, chained with `After:` on shared files). Labels `now` and `next` mark the two lists; only those issues get the task label. Accepted ideas become a line in the Roadmap's "Later" list unless the owner moves them to Next.
 - One `Paths:` line per issue: Mergepace reads every line starting `Paths:` and the last wins. Record changes as "Scope added: `<file>` (why)", never as another `Paths:` line.
 - Write every `Paths:` line so its builder needs nothing outside it: each file's test file; for a new store method, setting, event or start field the wiring files (`cmd/mergepace/persist.go`, `cmd/mergepace/main.go`, the `internal/store/*.go` file and a new `internal/store/migrations/*.sql`); for a page, API route or MCP tool its route registration (`internal/web/server.go`, `internal/web/api.go`, `internal/web/mcp.go`), template and reference doc (`docs/guide/reference/agent-tools-and-api.md`); for a role-text change `internal/prompts/prompts_test.go` and `docs/prompts.md`; the user docs and `docs/guide/whats-new/????-??-??-<issue>-*.md` (never the `*-<issue>-*` form: those overlap and one claim blocks every task, #2644). Prefer `internal/<pkg>/**` when no other free task overlaps it.
 - Keep shared files out of Paths unless the task must change them (#5877): name a new file instead. Split a task that needs three or more of them, or chain it with `After:`. Use `start_info`'s `data.held_files` to write tasks away from files open pull requests hold.
