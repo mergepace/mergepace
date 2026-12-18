@@ -1,3 +1,7 @@
+# Template: copy this file to .github/workflows/deploy.yml in your own copy
+# of Mergepace to deploy it to Cloud Run on every green main (docs/hosting.md,
+# "5b. Deploy automatically"). It doesn't run from here.
+#
 # Deploys main to Google Cloud Run after the ci workflow's test job passes on
 # it.
 #

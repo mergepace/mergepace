@@ -277,7 +277,7 @@ To set the service up by hand instead, see
 The service starts as a placeholder: the first deploy from
 [5b](#5b-deploy-automatically) puts Mergepace on it, or deploy once by hand
 with the commands in its "Build and push the image" and "Deploy to Cloud Run"
-steps (`.github/workflows/deploy.yml`).
+steps (`deploy/cloudrun/github-deploy.yml`).
 
 **Point your domain at it:**
 
@@ -310,7 +310,8 @@ fall back to the old owner rule until they expire (see
 
 ## 5b. Deploy automatically
 
-`.github/workflows/deploy.yml` deploys `main` to Cloud Run after the `ci`
+The workflow template `deploy/cloudrun/github-deploy.yml` (copy it to
+`.github/workflows/deploy.yml` in your copy) deploys `main` to Cloud Run after the `ci`
 workflow's six test jobs on `main` (`test (web-1)` to `test (web-4)`,
 `test (sim)`, `test (rest)`) pass on it. It deploys only the newest commit on `main`, one
 deploy at a time, and comments on the merged pull request it deploys. It
@@ -360,10 +361,8 @@ there, set the repository variable `DEPLOY_MIN_GAP_MINUTES` (for example
 then; the next deploy run after the gap (another merge's, or the scheduled
 run at :07 and :37) ships the newest `main`. The deploy never waits on its
 runner, so a self-hosted runner that also runs `main`'s tests isn't held up.
-GitHub doesn't always start scheduled runs, and on a self-hosted runner the
-job-started hook must let `schedule` through for the deploy workflow
-([self-hosted runners](self-hosted-runners.md), step 4), or the last merge
-of a quiet spell waits for the next one. Changed secrets are picked up by a
+GitHub doesn't always start scheduled runs, so the last merge of a quiet
+spell can wait for the next one. Changed secrets are picked up by a
 new revision, not by a deploy: see "Changing a setting" under
 [Good to know](#good-to-know).
 To turn it on:
@@ -382,10 +381,12 @@ Before you start:
 - Don't allow a tag named `main` (a tag ruleset can block it), so a tag
   can never pass for the branch.
 
-1. On GitHub: **Settings → Environments → New environment** `production`.
+1. Copy `deploy/cloudrun/github-deploy.yml` to `.github/workflows/deploy.yml`
+   and commit it to `main`.
+2. On GitHub: **Settings → Environments → New environment** `production`.
    Under **Deployment branches and tags**, pick **Selected branches and
    tags** and add the branch (not tag) `main`.
-2. **Settings → Secrets and variables → Actions → Variables**: add the three
+3. **Settings → Secrets and variables → Actions → Variables**: add the three
    repository variables step 5 printed: `CLOUD_RUN_SERVICE`,
    `GCP_WIF_PROVIDER` and `GCP_DEPLOY_SA`. Optional: `CLOUD_RUN_REGION`
    (default `us-central1`) and `CLOUD_RUN_MAX_INSTANCES` (default 3).

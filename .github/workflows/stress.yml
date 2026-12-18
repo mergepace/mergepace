@@ -4,7 +4,7 @@ name: stress
 # Each night one part of the tests runs 10 times under -race, in a shuffled
 # order, on 2 CPUs, in under an hour; the part rotates by date, so every part
 # is stressed once every 7 nights (owner, 2026-12-18: all parts at once took
-# about 2.5 hours). The parts cover main's CI's tests: internal/web in four,
+# about 2.5 hours). It runs on GitHub's runners (owner, 2026-12-18). The parts cover main's CI's tests: internal/web in four,
 # internal/sim in two (sim at count 10 needs about 75 minutes), the rest. A go test time-out is never a flaky test: it
 # leaves a warning and the job passes, so nothing is re-run or filed. A test
 # that fails here and then passes a normal run is flaky: Mergepace sees the
@@ -35,11 +35,7 @@ name: stress
 
 on:
   schedule:
-    # 03:17 in Toronto, off-hours on the runner server. Cron is in UTC, so
-    # both are listed and the `when` step keeps the one that is 03:17 there
-    # today: 07:17 UTC in summer (EDT), 08:17 UTC in winter (EST).
-    - cron: '17 7 * * *'
-    - cron: '17 8 * * *'
+    - cron: '17 8 * * *' # nightly, 03:17 in Toronto in winter (04:17 in summer)
   workflow_dispatch:
     inputs:
       count:
@@ -64,7 +60,7 @@ concurrency:
 jobs:
   when:
     if: ${{ !inputs.rerun_of }}
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
       run: ${{ steps.when.outputs.run }}
@@ -72,8 +68,6 @@ jobs:
     steps:
       - id: when
         env:
-          EVENT: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
           PART: ${{ inputs.part }}
         run: |
           all='["web-1","web-2","web-3","web-4","sim-1","sim-2","rest"]'
@@ -88,15 +82,7 @@ jobs:
           esac
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
           echo "Parts: $parts"
-          run=true
-          if [ "$EVENT" = schedule ]; then
-            # The UTC hour of 03:17 in Toronto today (7 or 8): only that cron runs.
-            want=$(date -u -d "TZ=\"America/Toronto\" $(TZ=America/Toronto date +%F) 03:17" +%-H)
-            got=$(echo "$CRON" | awk '{print $2}')
-            [ "$got" = "$want" ] || run=false
-            echo "Schedule '$CRON': 03:17 in Toronto is $want:17 UTC today, so run=$run."
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
   stress:
     # The seed is in the name: it is what the filed task shows (see the top).
@@ -104,14 +90,12 @@ jobs:
     needs: when
     if: needs.when.outputs.run == 'true'
     # internal/web in four, internal/sim in two, the rest: one a night unless
-    # the part input says otherwise. At most two at once (#6508, option 4), so
-    # the server isn't so busy that load alone makes tests fail.
+    # the part input says otherwise.
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         part: ${{ fromJSON(needs.when.outputs.parts) }}
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     # Every part fits an hour at count 10: a web part about 50 min, a sim part
     # about 37 min (go test: 55 min).
     timeout-minutes: 60
@@ -122,39 +106,24 @@ jobs:
       SIM_PARTS: '2'
       GOMAXPROCS: '2'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      # As in ci.yml: each self-hosted runner keeps its own Go build cache (#6456).
-      - name: Own Go build cache per runner
-        if: vars.CI_RUNS_ON == ''
-        run: |
-          echo "GOCACHE=$HOME/.cache/go-build-${RUNNER_NAME//[^A-Za-z0-9_-]/-}" >> "$GITHUB_ENV"
-          bash scripts/trim-go-cache.sh "$HOME/.cache/go-build-${RUNNER_NAME//[^A-Za-z0-9_-]/-}" 30 || echo "Go cache trim failed; the job goes on"
-      # As ci.yml's pull request test database: a Postgres per runner, with
-      # Postgres's waits for the disk off (#6004). Its name and port come from
-      # the runner's name, so runners sharing a Docker host don't collide.
+      # A throwaway Postgres with its waits for the disk off (#6004).
       - name: Test database
-        env:
-          FRESH_VM: ${{ vars.CI_RUNS_ON != '' }}
         run: |
-          name="mergepace-stress-pg-${RUNNER_NAME//[^A-Za-z0-9]/-}"
-          if [ "$FRESH_VM" = true ]; then port=55432
-          else port=$((56000 + $(printf %s "$RUNNER_NAME" | cksum | cut -d' ' -f1) % 1000)); fi
-          docker rm -f "$name" >/dev/null 2>&1 || true
-          docker run -d --name "$name" -e POSTGRES_PASSWORD=test -p "127.0.0.1:$port:5432" postgres:17 \
+          docker run -d --name pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17 \
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
           for i in $(seq 60); do
-            docker exec "$name" pg_isready -U postgres -h localhost >/dev/null 2>&1 && break
-            [ "$i" = 60 ] && { docker logs "$name"; echo "Postgres didn't start in 60 s."; exit 1; }
+            docker exec pg pg_isready -U postgres -h localhost >/dev/null 2>&1 && break
+            [ "$i" = 60 ] && { docker logs pg; echo "Postgres didn't start in 60 s."; exit 1; }
             sleep 1
           done
-          echo "PG_CONTAINER=$name" >> "$GITHUB_ENV"
-          echo "MERGEPACE_TEST_DATABASE_URL=postgresql://postgres:test@localhost:$port/postgres?sslmode=disable" >> "$GITHUB_ENV"
+          echo "MERGEPACE_TEST_DATABASE_URL=postgresql://postgres:test@localhost:55432/postgres?sslmode=disable" >> "$GITHUB_ENV"
       - name: Pick this part's tests
         run: |
           run=.
@@ -274,7 +243,7 @@ jobs:
           exit 1
       - name: Upload the failures
         if: failure() && github.run_attempt == 1
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: stress-failures-${{ matrix.part }}
           path: stress-out/
@@ -294,10 +263,6 @@ jobs:
             exit 1
           fi
 
-      - name: Remove test database
-        if: always() && env.PG_CONTAINER != ''
-        run: docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
-
   # A run can't re-run itself while it runs, so a failed stress run starts
   # this workflow again with rerun_of; that run re-runs this one's failed
   # jobs once it has finished (the job below). Only on the first attempt, so
@@ -307,7 +272,7 @@ jobs:
     if: always() && needs.stress.result == 'failure' && github.run_attempt == 1 && !inputs.rerun_of
     permissions:
       actions: write # start this workflow again
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - env:
@@ -326,7 +291,7 @@ jobs:
     if: ${{ inputs.rerun_of }}
     permissions:
       actions: write # re-run the failed jobs of the run it names
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - env:
