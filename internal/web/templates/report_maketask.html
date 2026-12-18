@@ -15,11 +15,11 @@
     <input type="hidden" name="kind" value="{{.Kind}}">
     <h3>{{.Title}}</h3>
     <p class="hint">{{if .AsIssue}}It opens as a GitHub issue with the label {{.Label}}, where the old tasks are.{{else}}It goes on Mergepace's own task list.{{if .OwnOff}} This repository doesn't hand out tasks from that list yet: turn it on in Rules, under where tasks come from.{{end}}{{end}}</p>
-    <details><summary>Paths ({{len .Paths}})</summary>{{range .Paths}}<span class="path">{{.}}</span>{{end}}</details>
+    <details class="working-details"><summary>Paths ({{len .Paths}})</summary>{{range .Paths}}<span class="path">{{.}}</span>{{end}}</details>
     {{with .DoneWhen}}<details><summary>Done when ({{len .}})</summary><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
     <fieldset>
       <legend>Tasks it joins: each is closed as joined into the new one</legend>
-      {{range .Olds}}<label><input type="checkbox" name="task" value="{{.Ref}}"{{if .Ticked}} checked{{end}}> <a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{.Ref}}</a> {{.Title}}</label>{{end}}
+      {{range .Olds}}<p><label><input type="checkbox" name="task" value="{{.Ref}}"{{if .Ticked}} checked{{end}}> <a class="pill" href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{.Ref}}</a> {{.Title}}</label></p>{{end}}
     </fieldset>
     {{with .Why}}<p class="hint">{{.}}</p>{{end}}
     <p class="actions">{{if .May}}<button type="submit" class="primary">Make the task</button> {{end}}<a class="button" href="{{.Back}}">Back</a></p>

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -274,6 +275,14 @@ func TestMakeTaskConfirmPage(t *testing.T) {
 	}
 	if strings.Contains(body, `value="#55"`) {
 		t.Error("the task outside the group is listed")
+	}
+	// The review of #76: each path on its own line in the shared fold, and
+	// each ticked task on its own line with a ref that doesn't break.
+	if !strings.Contains(body, `<details class="working-details"><summary>Paths (5)</summary><span class="path">internal/web/a.go</span>`) {
+		t.Error("the paths are not in the shared working-details fold")
+	}
+	if !regexp.MustCompile(`<p><label><input type="checkbox" name="task" value="#50"[^>]*> <a class="pill" href="[^"]*"[^>]*>#50</a> [^<]*</label></p>`).MatchString(body) {
+		t.Error("a ticked task is not on its own line with its ref kept whole")
 	}
 	if len(made.saved()) != 0 || len(iw.wrote()) != 0 || len(own.tasks()) != 0 {
 		t.Fatal("something was saved before Make the task")
