@@ -37,7 +37,10 @@ func (d *decider) newWork() {
 			Reason: HeldRunnerWait, Role: RoleBuilder})
 		return
 	}
-	tier := ParseTier(string(f.FreeTaskTier))
+	if d.newWorkPaceReached() {
+		return
+	}
+	tier := d.newWorkTier()
 	// The watchdog's builder (WatchdogStart) isn't held for the builders
 	// started before it: none of them is working.
 	watchdog := f.WatchdogStart
@@ -118,7 +121,7 @@ func (d *decider) newWork() {
 	d.start(StartRequest{
 		Role:   RoleBuilder,
 		Rule:   RuleNewWork,
-		Tier:   ParseTier(string(f.FreeTaskTier)),
+		Tier:   tier,
 		Reason: reason,
 	})
 }
