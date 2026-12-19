@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,9 +29,14 @@ import (
 //   - recheck_merge: a green, approved pull request not merged
 //     (queueCheck).
 //
-// pause_connection, run_again and start_fixer have facts (recoveryTargets)
-// but are not run yet; end_claim gets no targets. An action with no target
-// is never offered: the helper can't pick what the case doesn't list.
+//   - pause_connection: only pauses (a person resumes), the Agents page's
+//     own setLauncherPausedBy;
+//   - run_again: the Run again button's rerunOtherApps;
+//   - start_fixer: an ask the dispatcher's next run honours
+//     (askRecoveryFix), using one of the head's remaining tries.
+//
+// end_claim gets no targets. An action with no target is never offered:
+// the helper can't pick what the case doesn't list.
 
 // RecoveryActions is the saved state the actions need (store.DB).
 type RecoveryActions interface {
@@ -183,6 +190,9 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 	if !still(c) {
 		return "didn't " + c.String() + ": it no longer applies", false
 	}
+	if !s.recoveryTargetHolds(ctx, repo, c, refs) {
+		return "didn't " + c.String() + ": it no longer applies", false
+	}
 	ok, err := db.TryRecoveryAction(ctx, repo, facts.Key(c), perDay, s.Now())
 	if err != nil {
 		return "didn't " + c.String() + ": its try couldn't be saved", false
@@ -220,8 +230,108 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 			return "tried to bring " + c.Target + " up to date; it was refused or done already", false
 		}
 		return "brought " + c.Target + " up to date with its base branch", true
+	case recovery.PauseConnection:
+		l, found := s.recoveryLauncher(ctx, repo, refs.conns[c.Target])
+		if !found {
+			return "didn't " + c.String() + ": it no longer applies", false
+		}
+		if err := s.setLauncherPausedBy(ctx, l, true, recoveryWho); err != nil {
+			return "tried to pause " + c.Target + ": it couldn't be saved", false
+		}
+		return "paused " + c.Target, true
+	case recovery.RunAgain:
+		pr, ok := prOf(c.Target)
+		if !ok {
+			return "didn't " + c.String() + ": not a pull request", false
+		}
+		_, _, err := s.rerunOtherApps(ctx, repo, pr)
+		switch {
+		case err == nil, errors.Is(err, errRunAgainRecent):
+			return "asked the other app's check on " + c.Target + " to run again", true
+		case errors.Is(err, errRunAgainNotPending), errors.Is(err, errRunAgainNone):
+			return "didn't " + c.String() + ": it no longer applies", false
+		}
+		return "tried to run the check on " + c.Target + " again: the code host didn't take it", false
+	case recovery.StartFixer:
+		pr, ok := prOf(c.Target)
+		if !ok || refs.heads[c.Target] == "" {
+			return "didn't " + c.String() + ": its head isn't known", false
+		}
+		s.askRecoveryFix(repo, pr, refs.heads[c.Target])
+		return "asked for one more fixer on " + c.Target, true
 	}
 	return "didn't " + c.String() + ": that action isn't on here", false
+}
+
+// recoveryLauncher is repo's launcher id, from saved data only (no code
+// host read).
+func (s *Server) recoveryLauncher(ctx context.Context, repo, id string) (launcher.Launcher, bool) {
+	if id == "" || s.Launch.Store == nil {
+		return launcher.Launcher{}, false
+	}
+	ls, err := s.launchersOf(ctx, repo, false)
+	if err != nil {
+		return launcher.Launcher{}, false
+	}
+	i := slices.IndexFunc(ls, func(l launcher.Launcher) bool { return l.ID == id })
+	if i < 0 {
+		return launcher.Launcher{}, false
+	}
+	return ls[i], true
+}
+
+// recoveryTargetHolds re-reads what the action's target stands on, just
+// before its try is saved: the connection still isn't paused, the other
+// app's check is still pending at the same head.
+func (s *Server) recoveryTargetHolds(ctx context.Context, repo string, c recovery.Candidate, refs recoveryRefs) bool {
+	switch c.Action {
+	case recovery.PauseConnection:
+		l, found := s.recoveryLauncher(ctx, repo, refs.conns[c.Target])
+		return found && !l.Paused
+	case recovery.RunAgain:
+		pr, ok := prOf(c.Target)
+		if !ok {
+			return false
+		}
+		head, _, pending := s.otherAppPendingMark(repo, pr)
+		return pending && head == refs.heads[c.Target]
+	}
+	return true
+}
+
+// askRecoveryFix keeps an ask for one more fixer on pull request pr at
+// head, for the dispatcher's next run to read (takeRecoveryFixes). It is
+// held in memory, not saved, because it is for one run only: if it is lost
+// (a restart before that run), the check that made it is saved as tried, and
+// the stuck pull request is shown to a person as before. It is bounded like
+// the other recovery memory.
+func (s *Server) askRecoveryFix(repo string, pr int, head string) {
+	m := s.recoveryMemory()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := strings.ToLower(repo)
+	asks, _ := m.fixes.Get(key)
+	asks = maps.Clone(asks)
+	if asks == nil {
+		asks = map[int]string{}
+	}
+	asks[pr] = head
+	m.fixes.Put(key, asks)
+}
+
+// takeRecoveryFixes returns repo's fixer asks (pull request -> head) and
+// forgets them: each is read by one dispatcher run.
+func (s *Server) takeRecoveryFixes(repo string) map[int]string {
+	m := s.recoveryMemory()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := strings.ToLower(repo)
+	asks, ok := m.fixes.Get(key)
+	if !ok {
+		return nil
+	}
+	m.fixes.Delete(key)
+	return asks
 }
 
 // prOf reads "PR #12".
@@ -246,16 +356,18 @@ func (s *Server) recoveryStillFn(repo string, findings []watchdog.Finding) func(
 				}
 			}
 			return false
-		case recovery.RecheckMerge, recovery.UpdateBranch:
+		case recovery.RecheckMerge, recovery.UpdateBranch, recovery.StartFixer:
 			want := watchdog.ApprovedNotMerged
-			if c.Action == recovery.UpdateBranch {
+			if c.Action != recovery.RecheckMerge {
 				want = watchdog.FailingNoFixer
 			}
 			for _, x := range findings {
-				if x.Invariant == want && fmt.Sprintf("PR #%d", x.PR) == c.Target {
+				if x.Invariant == want && fmt.Sprintf("PR #%d", x.PR) == c.Target && (c.Action != recovery.StartFixer || x.Head != "") {
 					return true
 				}
 			}
+		case recovery.PauseConnection, recovery.RunAgain:
+			return true // re-read at the target (recoveryTargetHolds)
 		}
 		return false
 	}

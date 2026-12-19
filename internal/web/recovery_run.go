@@ -86,6 +86,9 @@ type recoveryMem struct {
 	mu      sync.Mutex
 	told    *listcache.LRU[string, recoveryTold]
 	running map[string]bool
+	// fixes are the fixer asks not yet read by a dispatcher run, by
+	// repository (recovery_fix.go).
+	fixes *listcache.LRU[string, map[int]string]
 }
 
 type recoveryTold struct {
@@ -101,6 +104,7 @@ func (s *Server) recoveryMemory() *recoveryMem {
 		s.recoveryMem = &recoveryMem{
 			told:    listcache.NewLRU[string, recoveryTold](recoveryRepos, recoveryRepos, func(string) string { return "" }),
 			running: map[string]bool{},
+			fixes:   listcache.NewLRU[string, map[int]string](recoveryRepos, recoveryRepos, func(string) string { return "" }),
 		}
 	}
 	return s.recoveryMem
@@ -129,10 +133,12 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	if s.Recovery.Store == nil || s.Router == nil {
 		return
 	}
+	asked := s.takeRecoveryFixes(repo)
 	cfg, err := s.Router.ConfigOf(repo)
 	if err != nil || cfg.RecoveryMode() == string(recovery.ModeOff) {
 		return // unreadable settings leave recovery alone: the rules still run
 	}
+	f.RecoveryFix = asked // for the dispatcher's decision right after this
 	now := s.Now()
 	facts := recoveryFacts(*f, findings, now)
 	var held []dispatch.HeldReason

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -9,8 +10,10 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -361,5 +364,140 @@ func TestRecoveryRefsForReadsLaunchersFromSavedData(t *testing.T) {
 	}
 	if len(st.forceCalls) != 1 || st.forceCalls[0].RepoID != "" || st.forceCalls[0].Host != "" {
 		t.Fatalf("asked for the repository's ID: %+v", st.forceCalls)
+	}
+}
+
+// threeActionServer is a server with one connection, a source that can ask
+// for a check to run again, and the other-app check of PR #9 pending at h9.
+func threeActionServer(t *testing.T, now time.Time, paused bool) (*Server, *fakeActionStore, *fakeLaunchers, *fakeSuites, recoveryRefs) {
+	t.Helper()
+	s := &Server{Log: slog.New(slog.DiscardHandler)}
+	s.Now = func() time.Time { return now }
+	db := &fakeActionStore{}
+	s.Recovery.Store = db
+	ls := &fakeLaunchers{saved: map[string]launcher.Launcher{"a-1": {ID: "a-1", Repo: "acme/app", Kind: "webhook", Paused: paused}}}
+	s.Launch.Store = ls
+	su := &fakeSuites{suites: []github.PendingSuite{{ID: 31, App: "cf-pages", AppName: "Cloudflare Pages"}}}
+	s.Router = &route.Router{Src: su}
+	s.noteCI("acme/app", 9, "h9", cleanupMark{kind: otherAppPending, app: "Cloudflare Pages", since: now.Add(-time.Hour), read: now})
+	refs := recoveryRefs{
+		heads: map[string]string{"PR #9": "h9", "PR #5": "abc"},
+		conns: map[string]string{"connection 1": "a-1"},
+	}
+	return s, db, ls, su, refs
+}
+
+func actTry(t *testing.T, s *Server, db *fakeActionStore, c recovery.Candidate, refs recoveryRefs, findings []watchdog.Finding) (string, bool) {
+	t.Helper()
+	facts := recovery.Facts{Now: s.Now()}
+	return s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, refs, s.recoveryStillFn("acme/app", findings))
+}
+
+func TestRecoveryPausesTheConnection(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, ls, _, refs := threeActionServer(t, now, false)
+	c := recovery.Candidate{Action: recovery.PauseConnection, Target: "connection 1"}
+	did, ok := actTry(t, s, db, c, refs, nil)
+	if !ok || did != "paused connection 1" {
+		t.Fatalf("%q %v", did, ok)
+	}
+	if !ls.saved["a-1"].Paused || len(db.tried) != 1 {
+		t.Fatalf("paused %v, tries %v", ls.saved["a-1"].Paused, db.tried)
+	}
+}
+
+func TestRecoveryRunsTheCheckAgain(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, _, su, refs := threeActionServer(t, now, false)
+	c := recovery.Candidate{Action: recovery.RunAgain, Target: "PR #9"}
+	did, ok := actTry(t, s, db, c, refs, nil)
+	if !ok || did != "asked the other app's check on PR #9 to run again" {
+		t.Fatalf("%q %v", did, ok)
+	}
+	if got := su.askedIDs(); len(got) != 1 || got[0] != 31 {
+		t.Fatalf("asked %v", got)
+	}
+	// The same try is saved: a second check doesn't ask again.
+	if did, ok = actTry(t, s, db, c, refs, nil); ok || len(su.askedIDs()) != 1 {
+		t.Fatalf("asked twice: %q %v %v", did, ok, su.askedIDs())
+	}
+}
+
+func TestRecoveryAsksForAFixer(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, _, _, refs := threeActionServer(t, now, false)
+	findings := []watchdog.Finding{{Invariant: watchdog.FailingNoFixer, PR: 5, Head: "abc", NeedsYou: "x"}}
+	c := recovery.Candidate{Action: recovery.StartFixer, Target: "PR #5"}
+	did, ok := actTry(t, s, db, c, refs, findings)
+	if !ok || did != "asked for one more fixer on PR #5" {
+		t.Fatalf("%q %v", did, ok)
+	}
+	if got := s.takeRecoveryFixes("acme/app"); len(got) != 1 || got[5] != "abc" {
+		t.Fatalf("asks %v", got)
+	}
+	if got := s.takeRecoveryFixes("acme/app"); len(got) != 0 {
+		t.Fatalf("read twice: %v", got)
+	}
+	// The next dispatcher run reads it once, through recoveryNote's hand-off.
+	s.askRecoveryFix("Acme/App", 5, "abc")
+	if got := s.takeRecoveryFixes("acme/app"); got[5] != "abc" {
+		t.Fatalf("repository case matters: %v", got)
+	}
+}
+
+func TestRecoveryActionNoLongerApplies(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		c        recovery.Candidate
+		paused   bool
+		finished bool // the other app's check finished
+		findings []watchdog.Finding
+	}{
+		"already paused":     {c: recovery.Candidate{Action: recovery.PauseConnection, Target: "connection 1"}, paused: true},
+		"check finished":     {c: recovery.Candidate{Action: recovery.RunAgain, Target: "PR #9"}, finished: true},
+		"finding gone":       {c: recovery.Candidate{Action: recovery.StartFixer, Target: "PR #5"}},
+		"finding lost head":  {c: recovery.Candidate{Action: recovery.StartFixer, Target: "PR #5"}, findings: []watchdog.Finding{{Invariant: watchdog.FailingNoFixer, PR: 5}}},
+		"other head pending": {c: recovery.Candidate{Action: recovery.RunAgain, Target: "PR #9"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, db, ls, su, refs := threeActionServer(t, now, tc.paused)
+			if tc.finished {
+				s.noteCI("acme/app", 9, "h9", cleanupMark{kind: needsNothing})
+			}
+			if name == "other head pending" {
+				refs.heads["PR #9"] = "h8"
+			}
+			did, ok := actTry(t, s, db, tc.c, refs, tc.findings)
+			if ok || !strings.Contains(did, "no longer applies") && !strings.Contains(did, "head isn't known") {
+				t.Fatalf("%q %v", did, ok)
+			}
+			if len(db.tried) != 0 || len(su.askedIDs()) != 0 || len(s.takeRecoveryFixes("acme/app")) != 0 || ls.saved["a-1"].Paused != tc.paused {
+				t.Fatalf("something ran: tries %v asked %v", db.tried, su.askedIDs())
+			}
+		})
+	}
+}
+
+// The next dispatcher run reads a fixer ask once, into its facts.
+func TestRecoveryNoteHandsTheFixerAskToTheNextRun(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, _, _, _, _ := threeActionServer(t, now, false)
+	s.Router = &route.Router{Src: &fakeSuites{}, Config: config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix)}}}
+	s.askRecoveryFix("acme/app", 5, "abc")
+	f := &dispatch.RepoFacts{}
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	if f.RecoveryFix[5] != "abc" {
+		t.Fatalf("not handed over: %v", f.RecoveryFix)
+	}
+	f = &dispatch.RepoFacts{}
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	if len(f.RecoveryFix) != 0 {
+		t.Fatalf("read twice: %v", f.RecoveryFix)
 	}
 }
