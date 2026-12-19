@@ -352,6 +352,16 @@ func noun(s Setting) string {
 		return "plan limit"
 	case UseLeftover:
 		return "use what's left before the reset"
+	case RecoveryMode:
+		return "when work gets stuck"
+	case RecoveryHelper:
+		return "who works out stuck work"
+	case RecoveryAfter:
+		return "recover after"
+	case RecoveryActions:
+		return "most recovery actions a day"
+	case RecoveryChecks:
+		return "most recovery checks a month"
 	}
 	return strings.ToLower(string(s))
 }
@@ -534,6 +544,10 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(config.QALevels, v.(string)), true
 	case Security:
 		return -slices.Index(config.SecurityLevels, v.(string)), true
+	case RecoveryMode:
+		return -slices.Index(config.RecoveryModes, v.(string)), true
+	case RecoveryActions, RecoveryChecks:
+		return -v.(int), true // fewer is stricter
 	case Triage:
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
@@ -1064,7 +1078,8 @@ func capLooser(s Setting, b, a Resolved) ([]string, bool) {
 func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
-		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit:
+		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
+		RecoveryMode, RecoveryActions, RecoveryChecks:
 		return true
 	}
 	return false

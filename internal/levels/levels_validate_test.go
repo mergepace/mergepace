@@ -48,7 +48,8 @@ func TestWrongTypeCountsAsNotSet(t *testing.T) {
 func TestDefs(t *testing.T) {
 	want := []Setting{Label, Agents, ReviewParallel, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, AimHours, ClaimMinutes, Instructions, Merge, RiskyFiles, RiskyFoundOff, Reviewers, AgentDetection, Mode, MaxPerHour, StopAfterBreak, FreshBase, ApprovalCarriesOver, AutoRevert, Train, TrainSize, TrustedStatuses, PRChecklist, Planner, PlannerSkipLimit, Improver, QA, QAURL, Security, Triage, Ideas, StartBudget, StartsPaused, RepoFiles, OneAtATime, FoldersFirst, RerunFailedOnMain, SuggestionsApply, BranchName, BranchTypes,
 		UsageBudgets, RunMinutes, RunUsage, RunReviews, RunTasks, ReviewRounds, QuietHours, BiggestTask, PlanLimit, UseLeftover,
-		AgentRules, References}
+		AgentRules, References,
+		RecoveryMode, RecoveryHelper, RecoveryAfter, RecoveryActions, RecoveryChecks}
 	var got []Setting
 	for _, d := range Defs() {
 		got = append(got, d.Setting)
@@ -64,7 +65,8 @@ func TestDefs(t *testing.T) {
 	}
 	stricter := map[Setting]bool{Agents: true, Merge: true, RiskyFiles: true, RiskyFoundOff: true, Reviewers: true, AgentDetection: true, Mode: true, MaxPerHour: true, StopAfterBreak: true, FreshBase: true, ApprovalCarriesOver: true, AutoRevert: true, Train: true, TrustedStatuses: true, Planner: true, PlannerSkipLimit: true, Improver: true, QA: true, Security: true, Triage: true, Ideas: true,
 		ReviewParallel: true, MaxOpenTasks: true, MaxWaiting: true, MaxOpenPerFolder: true, StartBudget: true, StartsPaused: true, RepoFiles: true, OneAtATime: true, FoldersFirst: true, RerunFailedOnMain: true,
-		UsageBudgets: true, RunMinutes: true, RunUsage: true, RunReviews: true, RunTasks: true, ReviewRounds: true, QuietHours: true, BiggestTask: true, PlanLimit: true, UseLeftover: true}
+		UsageBudgets: true, RunMinutes: true, RunUsage: true, RunReviews: true, RunTasks: true, ReviewRounds: true, QuietHours: true, BiggestTask: true, PlanLimit: true, UseLeftover: true,
+		RecoveryMode: true, RecoveryActions: true, RecoveryChecks: true}
 	for _, d := range Defs() {
 		if d.CanBeStricter() != stricter[d.Setting] {
 			t.Errorf("%s: CanBeStricter = %v", d.Setting, d.CanBeStricter())

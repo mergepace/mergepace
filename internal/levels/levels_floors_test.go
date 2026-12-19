@@ -170,6 +170,12 @@ func TestStricterWithoutDirection(t *testing.T) {
 		if d.Setting == StartsPaused {
 			l.Settings[d.Setting] = setLock(false, Stricter)
 		}
+		if d.Setting == RecoveryMode {
+			l.Settings[d.Setting] = setLock(config.RecoveryTell, Stricter)
+		}
+		if d.Setting == RecoveryActions || d.Setting == RecoveryChecks {
+			l.Settings[d.Setting] = setLock(1, Stricter)
+		}
 		if v, ok := usageSample[d.Setting]; ok {
 			l.Settings[d.Setting] = setLock(v, Stricter)
 		}

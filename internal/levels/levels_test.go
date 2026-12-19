@@ -71,6 +71,11 @@ func server() Level {
 		BranchTypes:         set(map[string]string(nil)),
 		AgentRules:          set(agentrules.Starter()),
 		References:          set([]agentrules.Reference(nil)),
+		RecoveryMode:        set(config.RecoveryTell),
+		RecoveryHelper:      set(config.RecoveryRules),
+		RecoveryAfter:       set(config.DefaultRecoveryAfter),
+		RecoveryActions:     set(config.DefaultRecoveryActionsADay),
+		RecoveryChecks:      set(config.DefaultRecoveryChecksAMonth),
 	}}
 	for s, v := range usageSample {
 		l.Settings[s] = set(v)
