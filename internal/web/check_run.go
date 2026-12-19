@@ -285,6 +285,10 @@ func rateLimited(ge *github.Error) bool {
 	return strings.Contains(b, "rate limit") || strings.Contains(b, "abuse") || strings.Contains(b, "secondary")
 }
 
+// ciDidNotFinish is the merge check's title for CI where a job was cancelled
+// or timed out and nothing failed a test (#84).
+const ciDidNotFinish = "CI didn't finish: re-run once"
+
 // checkRun turns a decision into the check GitHub shows.
 func (s *Server) checkRun(ans mergeAnswer) github.CheckRun {
 	return s.checkRunHeld(ans, s.checkHeld(ans))
@@ -312,6 +316,10 @@ func (s *Server) checkRunHeld(ans mergeAnswer, held bool) github.CheckRun {
 		// for its cause, so it isn't taken for a second failure (#910).
 		run.Status, run.Conclusion = "completed", "failure"
 		run.Output.Title = "CI failed: fix it or run it again"
+		if s.cleanupHead(ans.Repo, ans.PR, ans.Head) == notFinished {
+			// A job was cancelled or timed out: nothing failed a test (#84).
+			run.Output.Title = ciDidNotFinish
+		}
 	case ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI && ans.CI == github.ChecksNone:
 		run.Status = "in_progress"
 		run.Output.Title = "Waiting: no CI checks on this commit yet"

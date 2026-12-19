@@ -255,12 +255,7 @@ func TestRepoFactsCIFailingCleanupOnly(t *testing.T) {
 		if got := h.app.cleanupHead("acme/app", 1, "h1"); (got == cleanupStep) == c.start {
 			t.Fatalf("%s: remembered as %q", c.name, got)
 		}
-		var p stuck.PR
-		for _, sp := range h.app.stuckPRs(context.Background(), "acme/app", route.Status{InFlight: []route.InFlight{{Source: "PR #1", PR: 1}}}, nil) {
-			if sp.Number == 1 {
-				p = sp
-			}
-		}
+		p := stuckPR(h)
 		wantURL := ""
 		if !c.start {
 			wantURL = "https://github.com/acme/app/pull/1/checks"
@@ -299,26 +294,13 @@ func TestRepoFactsCIFailingNoRunner(t *testing.T) {
 		{"a step ran", `{"total_count":1,"jobs":[{"status":"completed","conclusion":"failure","steps":[{"name":"Run go test","status":"completed","conclusion":"failure"}]}]}`, true},
 		{"not readable", `{"total_count":2,"jobs":[{"status":"completed","conclusion":"failure"}]}`, true},
 	} {
-		h := newDispatchHost(t)
-		h.people = true
-		h.set(func() {
-			h.pulls = []string{agentPull(1, "h1", -time.Hour)}
-			h.bodies[1] = "Closes #11"
-			h.extra["/repos/acme/app/commits/h1/check-runs"] = checks
-			h.extra["runs/h1"] = runs
-			h.extra["/repos/acme/app/actions/runs/5/attempts/1/jobs"] = c.jobs
-		})
+		h := failingHeadHost(t, checks, runs, c.jobs)
 		h.app.keepAnswer(answer(1, "h1", github.ChecksFailing, mergerule.ReviewerAgent, false))
 		f := h.facts(t)
 		if got := len(f.CIFailing) == 1; got != c.start {
 			t.Fatalf("%s: CI failing %+v, want a fixer: %v", c.name, f.CIFailing, c.start)
 		}
-		var p stuck.PR
-		for _, sp := range h.app.stuckPRs(context.Background(), "acme/app", route.Status{InFlight: []route.InFlight{{Source: "PR #1", PR: 1}}}, nil) {
-			if sp.Number == 1 {
-				p = sp
-			}
-		}
+		p := stuckPR(h)
 		if p.NoRunner == c.start {
 			t.Fatalf("%s: Stuck sees no runner %v, want %v", c.name, p.NoRunner, !c.start)
 		}

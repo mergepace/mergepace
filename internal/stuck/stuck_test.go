@@ -540,3 +540,23 @@ func TestFindWaitsForMain(t *testing.T) {
 		t.Errorf("without the hold: items %+v, want failing_not_fixed", got)
 	}
 }
+
+// #84: CI that didn't finish shows as ci_stopped about the CI, not the
+// tests, and says Mergepace runs it again once only while that is true.
+func TestNotFinishedItem(t *testing.T) {
+	p := PR{Number: 8, HeadPushed: at(3 * time.Hour), TestsSince: at(45 * time.Minute), Tests: TestsFailing, NotFinished: true}
+	f := Facts{Now: now, Events: recent, LastAsked: at(tick), MainTests: TestsPassing, MainTestsSince: at(10 * time.Hour), RerunStoppedOn: true, PRs: []PR{p}}
+	got := Find(f)
+	if len(got) != 1 || got[0].Kind != CIStopped || !strings.Contains(got[0].Why, "no test failed") || !strings.Contains(got[0].Why, "Mergepace runs it again once.") {
+		t.Fatalf("first: %+v", got)
+	}
+	f.PRs[0].RerunDone = true // re-run already, and it didn't finish again
+	got = Find(f)
+	if len(got) != 1 || got[0].Kind != CIStopped || !strings.HasSuffix(got[0].Why, "Run it again.") {
+		t.Fatalf("second: %+v", got)
+	}
+	f.PRs[0].NotFinished = false
+	if got := Find(f); len(got) != 1 || got[0].Kind != FailingNotFixed {
+		t.Fatalf("a real failure: %+v, want failing_not_fixed", got)
+	}
+}

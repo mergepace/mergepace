@@ -251,6 +251,18 @@ type headCIFor struct {
 	headKnown bool
 }
 
+// notFinished is what a head's failing CI needs when it didn't finish (a
+// job was cancelled or timed out and only a summary job failed after it,
+// #84): a re-run, not a fix. Like cleanupStep and noRunner it is a kind of
+// cleanupMark.
+const notFinished = "not_finished"
+
+// didNotFinishReader is a git host that can tell CI that only didn't
+// finish (github.Client.DidNotFinish).
+type didNotFinishReader interface {
+	DidNotFinish(ctx context.Context, owner, name string, ci github.CI, runs github.ActionsRuns) (bool, error)
+}
+
 // ciStillFailing reads head's CI again (HeadRuns reads the same
 // actions/runs list as github.Client.EarlyFailures, which keeps its own
 // per-head cache, so one run of the dispatcher may read that list twice;
@@ -300,6 +312,15 @@ func ciStillFailing(ctx context.Context, reader ciReader, owner, name string, pr
 	}
 	if runs.Active() {
 		return false, need, nil
+	}
+	// CI that didn't finish (a job cancelled or timed out, then a summary
+	// job failing because of it) tested nothing to fix (#84). A read that
+	// fails counts as a failure, as before.
+	if dr, ok := reader.(didNotFinishReader); ok {
+		if stopped, err := dr.DidNotFinish(ctx, owner, name, ci, runs); err == nil && stopped {
+			need.kind = notFinished
+			return false, need, nil
+		}
 	}
 	// CI that failed only in a clean-up step (a full runner disk when the
 	// cache is saved) has no code to fix: a builder would only re-run it
