@@ -76,12 +76,11 @@
 <script>{{timeScript}}</script>
 </body>
 </html>
-{{/* bell is the header's link to Notifications with the count of open items; bellswap is the same link for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the header in place of the old one (#3106). */}}
 {{/* bell is the app bar's "N need you" pill: the one Needs-you set across the person's repositories (bellFor). At 0 it is hidden but keeps its place, so a live update (bellswap) can show it; notifications stay in the account menu. */}}
-{{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" .}}{{end}}{{end}}
-{{define "needs-pill"}}{{if .Open}}<a id="bell" class="needs-pill" href="/notifications" aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you: open the list">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}}<a id="bell" class="needs-pill" href="/notifications" hidden></a>{{end}}{{end}}
-{{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill-oob" .}}</template>{{end}}{{end}}
-{{define "needs-pill-oob"}}{{if .Open}}<a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you: open the list">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}}<a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" hidden></a>{{end}}{{end}}
+{{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" (dict "Open" .Open "OOB" false)}}{{end}}{{end}}
+{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you: open the list">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
+{{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the bar in place of the old one (#3106). */}}
+{{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 {{define "repolist"}}{{if .Repos}}<datalist id="my-repos">{{range .Repos}}<option value="{{.}}">{{end}}</datalist>{{end}}{{end}}
 {{/* error is a page's Error; a single sign-on refusal links to GitHub (#378). */}}
 {{define "error"}}{{if .SSO}}Your organization requires single sign-on. {{if .SSOURL}}<a href="{{.SSOURL}}" rel="noopener noreferrer">Authorize on GitHub</a>{{else}}Authorize on GitHub{{end}}, then reload.{{else}}{{.Error}}{{with troubleshooting .Error}} <a href="{{.}}">What to do</a>{{end}}{{end}}{{end}}

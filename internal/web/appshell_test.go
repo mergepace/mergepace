@@ -55,10 +55,17 @@ func TestAppBarStyles(t *testing.T) {
 		t.Fatal(err)
 	}
 	css := string(b)
+	if strings.Contains(css, ".appbar :focus-visible") {
+		t.Error("the bar's focus colour must not reach its menus or the phone tab bar (go-bright on white is 2.3:1)")
+	}
 	for _, want := range []string{
 		`.appbar { background: var(--pine); color: var(--on-pine);`,
 		`.appbar nav[aria-label="Repository"] a[aria-current="page"] { background: var(--paper); color: var(--pine);`,
 		`@media (max-width: 599px) { .appbar > nav[aria-label="Repository"] { position: fixed; bottom: 0;`,
+		// Menus that open from the bar keep the page's colours and focus ring.
+		`.appbar .menu { color: var(--fg); }`,
+		`.appbar > :focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }`,
+		`.needs-pill { display: inline-flex; align-items: center; min-height: 44px;`,
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("app.css lacks %q", want)
