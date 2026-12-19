@@ -105,7 +105,7 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 		return
 	}
 	cfg, err := s.Router.ConfigOf(repo)
-	if err != nil || cfg.RecoveryMode() == config.RecoveryOff {
+	if err != nil || cfg.RecoveryMode() == string(recovery.ModeOff) {
 		return // unreadable settings leave recovery alone: the rules still run
 	}
 	now := s.Now()
@@ -178,7 +178,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	helper, conn := cfg.RecoveryHelper()
 	asker := s.recoveryAsker(helper)
 	if asker == nil {
-		helper, conn = config.RecoveryRules, ""
+		helper, conn = string(recovery.HelperRules), ""
 	}
 	key := recovery.StuckKey(facts)
 	id, opened, err := db.OpenRecoveryCheck(ctx, repo, key, helper, conn, now.Add(after), now)
@@ -223,9 +223,9 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 // server has no asker for).
 func (s *Server) recoveryAsker(helper string) RecoveryAsker {
 	switch helper {
-	case config.RecoveryHosted:
+	case string(recovery.HelperHosted):
 		return s.Recovery.Hosted
-	case config.RecoveryModel:
+	case string(recovery.HelperModel):
 		return s.Recovery.Models
 	}
 	return nil

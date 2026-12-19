@@ -3,6 +3,14 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/recovery"
+)
+
+const (
+	tell, fix, off         = string(recovery.ModeTell), string(recovery.ModeFix), string(recovery.ModeOff)
+	rules, model, hosted   = string(recovery.HelperRules), string(recovery.HelperModel), string(recovery.HelperHosted)
+	defActions, maxActions = recovery.DefaultActionsADay, recovery.MaxActionsADay
 )
 
 // #153: recovery's settings read with safe fallbacks: an unreadable mode
@@ -15,11 +23,11 @@ func TestRecoverySettingsInForce(t *testing.T) {
 		mode, helper, conn   string
 		after, actions, chks int
 	}{
-		{Recovery{}, RecoveryTell, RecoveryRules, "", DefaultRecoveryAfter, DefaultRecoveryActionsADay, DefaultRecoveryChecksAMonth},
-		{Recovery{Mode: " FIX ", Helper: "model", Connection: "c-1", AfterMinutes: 5, ActionsADay: 99, ChecksAMonth: 7}, RecoveryFix, RecoveryModel, "c-1", MinRecoveryAfter, MaxRecoveryActionsADay, 7},
-		{Recovery{Mode: "yes", Helper: "magic"}, RecoveryTell, RecoveryRules, "", DefaultRecoveryAfter, DefaultRecoveryActionsADay, DefaultRecoveryChecksAMonth},
-		{Recovery{Mode: "off", Helper: "agent"}, RecoveryOff, RecoveryRules, "", DefaultRecoveryAfter, DefaultRecoveryActionsADay, DefaultRecoveryChecksAMonth},
-		{Recovery{Helper: "hosted", Connection: "ignored", AfterMinutes: 2000}, RecoveryTell, RecoveryHosted, "", MaxRecoveryAfter, DefaultRecoveryActionsADay, DefaultRecoveryChecksAMonth},
+		{Recovery{}, tell, rules, "", DefaultRecoveryAfter, defActions, DefaultRecoveryChecksAMonth},
+		{Recovery{Mode: " FIX ", Helper: "model", Connection: "c-1", AfterMinutes: 5, ActionsADay: 99, ChecksAMonth: 7}, fix, model, "c-1", MinRecoveryAfter, maxActions, 7},
+		{Recovery{Mode: "yes", Helper: "magic"}, tell, rules, "", DefaultRecoveryAfter, defActions, DefaultRecoveryChecksAMonth},
+		{Recovery{Mode: "off", Helper: "agent"}, off, rules, "", DefaultRecoveryAfter, defActions, DefaultRecoveryChecksAMonth},
+		{Recovery{Helper: "hosted", Connection: "ignored", AfterMinutes: 2000}, tell, hosted, "", MaxRecoveryAfter, defActions, DefaultRecoveryChecksAMonth},
 	} {
 		c := Config{Recovery: tc.r}
 		h, conn := c.RecoveryHelper()

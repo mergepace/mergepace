@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -490,7 +491,10 @@ func Default() Config {
 	c.ImproverDaily = DefaultImproverDaily
 	c.QA = QAOff
 	c.Security = SecurityOff
-	c.Recovery.Mode, c.Recovery.Helper = RecoveryTell, RecoveryRules
+	// The helper defaults to rules everywhere for now: the design's
+	// hosted default (hosted server only) waits for the hosted helper hook
+	// (recovery design, build order 8).
+	c.Recovery.Mode, c.Recovery.Helper = string(recovery.ModeTell), string(recovery.HelperRules)
 	c.Triage = TriageOff
 	c.TriageDaily = DefaultTriageDaily
 	c.Ideas = IdeasAsk

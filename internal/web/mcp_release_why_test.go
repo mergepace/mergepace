@@ -139,3 +139,19 @@ func TestGivenBackWhysShown(t *testing.T) {
 		t.Fatalf("read: %q; unread: %q", rows2[0].Why, rows3[0].Why)
 	}
 }
+
+// release_claim's description tells the builder to push first (#63).
+func TestReleaseClaimDescriptionSaysPushFirst(t *testing.T) {
+	t.Parallel()
+	_, app := connectorApp(t, "write")
+	for _, tool := range app.mcpTools(httptest.NewRequest("POST", "/mcp", nil)) {
+		if tool.Name != "release_claim" {
+			continue
+		}
+		if !strings.Contains(tool.Description, "Never give a claim back while work is unpushed") {
+			t.Errorf("release_claim description lacks the push-first reminder: %q", tool.Description)
+		}
+		return
+	}
+	t.Fatal("no release_claim tool")
+}
