@@ -35,7 +35,7 @@ func exampleParts() *devParts {
 	stopped.Steps[0].When, stopped.Steps[3].When, stopped.Steps[4].When = "Mon 09:12", "passed in 6 min", "waiting 3 h"
 	answer := &ui.Action{Label: "Answer it", Href: "#", Primary: true}
 	return &devParts{
-		Head:   ui.PageHead{Title: "Parts", Line: "Every part pages are built from, in light and dark. Pages use only these."},
+		Head:   ui.PageHead{Title: "Parts", Line: "What every page is built from, in light and dark. Pages use only these."},
 		Answer: &ui.Status{Title: "2 things need you", Text: "Everything else runs: tests pass on main, 1 agent is working.", Tone: ui.ToneWarn, Action: &ui.Action{Label: "Pause everything", Href: "#"}},
 		Needs: []ui.Row{
 			{Title: "An agent has a question for you on #10", Line: "It stopped 3 h ago.", Action: answer},
@@ -80,4 +80,6 @@ func (s *Server) devPartsPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "devparts", "layout.html", s.page(r, pageData{Title: "Parts", Parts: exampleParts()}))
 }
 
+
+// stateWord is ui.StateWord for the templates (server.go has no ui import).
 var stateWord = ui.StateWord
