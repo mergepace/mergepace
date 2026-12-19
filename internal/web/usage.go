@@ -970,6 +970,8 @@ func stopSentence(reason, task string) string {
 		why = "The pull request for " + task + " was merged, so this work is done."
 	case lease.EndPRClosed:
 		why = "The pull request for " + task + " was closed without merging, so this work is no longer needed."
+	case lease.EndStalled:
+		why = "The claim on " + task + " was given back because this run stopped calling Mergepace for a while."
 	case lease.EndTakenOver:
 		why = "Another session took over " + task + ", so this run's work on it is no longer needed."
 	default: // lease.EndTaskClosed
