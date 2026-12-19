@@ -548,6 +548,14 @@ type startInfoAnswer struct {
 	// don't count. Both left out otherwise.
 	ApprovalKeyMissing  string `json:"approval_key_missing,omitempty"`
 	AccountClaimedTasks bool   `json:"account_claimed_tasks,omitempty"`
+	// RecoveryCase is a recovery start's case: Mergepace's own facts about
+	// what is stuck, nothing from outside (#171). Left out for the other
+	// roles.
+	RecoveryCase string `json:"recovery_case,omitempty"`
+	// RecoveryKey is a recovery start's recovery key, given once in the
+	// first answer through the connector, like ApprovalKey: only it can
+	// answer (recovery_answer's key). Empty for every other answer.
+	RecoveryKey string `json:"recovery_key,omitempty"`
 	// Data is facts for the run, marked as data, not instructions: an
 	// improver start's team report (teamreport.go). Left out for the
 	// other roles.
@@ -696,6 +704,9 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		text = prompts.Security(st.Repo)
 	case launcher.RoleTriage:
 		text = prompts.Triage(st.Repo)
+	case launcher.RoleRecovery:
+		// The recovery text and the case only (recoveryStartInfo), once
+		// the start is bound below.
 	default:
 		return startInfoAnswer{}, &startInfoErr{http.StatusConflict, "This start's role has no instructions on this server. Stop."}
 	}
@@ -744,6 +755,9 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	}
 	if prompts.IsTaskRef(st.ReviewID) {
 		why.ReviewID = st.ReviewID
+	}
+	if st.Role == launcher.RoleRecovery {
+		return s.recoveryStartInfo(ctx, st, startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier}, login)
 	}
 	if why.PR > 0 {
 		why.PRTasks = s.reviewTasks(ctx, st) // reviewer starts only: a builder's needs no git host read

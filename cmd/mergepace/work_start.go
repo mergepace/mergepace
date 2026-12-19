@@ -147,6 +147,10 @@ func (w *workCmd) runStart(ctx context.Context, repo, token, startID string, prs
 	return w.runStartWhy(ctx, repo, token, startID, tier, startWhy{prs: prs})
 }
 
+// recoveryRole is the role and rule of a recovery start (launcher's
+// RoleRecovery): a run that works out why work is stuck and answers once.
+const recoveryRole = "recovery"
+
 // startInfoAnswer is the part of GET /api/v1/starts/{start_id} (start_info)
 // the worker reads.
 type startInfoAnswer struct {
@@ -279,6 +283,15 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		// A launcher test: asking start_info was all it needed.
 		fmt.Fprint(w.out, testStartLine(sk.StartID, repo))
 		return nil
+	}
+	if msg.Rule == recoveryRole || w.key.Role == recoveryRole {
+		// A recovery start (#171): its key only reads the case and
+		// answers, and its text comes only from the server's start_info.
+		if roleText == "" {
+			fmt.Fprintf(w.out, "Start %s on %s is a recovery run, and start_info didn't answer: it ends without running the agent.\n", sk.StartID, repo)
+			return nil
+		}
+		return w.runOne(ctx, repo, agent, sk.Token, sk.StartID, tier, roleText+"\n\n"+prompts.StartMessage(msg), "", "")
 	}
 	if roleText == "" {
 		switch w.key.Role {

@@ -484,7 +484,7 @@ func (s *Server) apiWorkWait(w http.ResponseWriter, r *http.Request) {
 		// and the sweep offers them again to another worker.
 		// Nor does a key held for the code host's API limit (#573): its
 		// run would hit the limit again at once.
-		if me.ready() && !h.hostWaits(me.key.Nonce, now) && len(give) < slots && !seen[k.st.ID] && !holding[strings.ToLower(k.st.Repo)] && serves(me, k.st.Repo, string(k.st.Role), k.st.Tier) {
+		if me.ready() && !h.hostWaits(me.key.Nonce, now) && len(give) < slots && !seen[k.st.ID] && !holding[strings.ToLower(k.st.Repo)] && serves(me, k.st.Repo, string(k.st.Role), k.st.Tier, k.st.LauncherID) {
 			seen[k.st.ID] = true
 			give = append(give, k)
 		}
@@ -784,9 +784,17 @@ func (s *Server) apiWorkAck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, why+" This start is off: don't run it. Wait for the next one.")
 		return
 	}
-	tok, sc, err := s.Tokens.MakeStartTier(c, st.Repo, st.ID, st.Tier, now)
-	if err == nil {
-		err = s.Issued.Add(sc, now)
+	var tok string
+	var sc agenttoken.Claims
+	if st.Role == launcher.RoleRecovery {
+		// Never the worker's own role key: a recovery start's key allows
+		// only start_info and recovery_answer (#171).
+		tok, sc, err = s.recoveryStartKey(r.Context(), recoveryWorkerRepo(c, st.Repo), st)
+	} else {
+		tok, sc, err = s.Tokens.MakeStartTier(c, st.Repo, st.ID, st.Tier, now)
+		if err == nil {
+			err = s.Issued.Add(sc, now)
+		}
 	}
 	if err != nil {
 		s.Log.Warn("making a confirmed start's key", "repo", st.Repo, "start", st.ID, "err", err)
