@@ -865,6 +865,9 @@ func (d *decider) ciFailing(which prs) {
 		if reran && !rr.going {
 			triesLeft = d.fixTriesLeftSince(RuleCIFailing, c.PR, c.Head, CIFailingTries, rr.at)
 		}
+		// A fixer recovery asked for uses one of the head's remaining tries.
+		asked := !triesLeft && d.recoveryFixLeft(c)
+		triesLeft = triesLeft || asked
 		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || d.emptyPR(c.PR, c.Task) || !triesLeft || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) || d.holdRefusedFix(RuleCIFailing, c.PR, c.Head, c.Task) {
 			continue
 		}
@@ -881,6 +884,9 @@ func (d *decider) ciFailing(which prs) {
 		}
 		if reran {
 			req.Reason += FlakyRerunFailedNote
+		}
+		if asked {
+			req.Reason += RecoveryFixMark
 		}
 		d.start(req)
 		return
