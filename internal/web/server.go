@@ -379,6 +379,9 @@ type Server struct {
 	Connectables *integration.Registry[integration.Connectable]
 	// Plans is the plan provider on a shared server (#91); zero is none.
 	Plans Plans
+	// OrgCapState reads organizations' standing against the monthly merge
+	// cap for All repositories (orgcap_lines.go); nil shows no line.
+	OrgCapState OrgCapState
 	// Connections keeps the connections; nil uses the launcher store when
 	// it keeps them too, as the server's does. Their secrets are sealed
 	// with Launch.Sealer.
@@ -1340,6 +1343,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// Signed by GitHub, so not behind the web password.
 	mux.HandleFunc("POST /webhooks/github", s.webhook)
 	mux.HandleFunc("POST /hooks/plans/{kind}", s.plansHook)
+	mux.Handle("GET /plans/{org}/upgrade", s.ui(s.planUpgrade))
 	// Called by the host's scheduler with MERGEPACE_TICK_SECRET, so not
 	// behind sign-in either (tick.go).
 	mux.HandleFunc("POST "+TickPath, s.tick)

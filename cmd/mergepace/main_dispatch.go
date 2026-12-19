@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/integration/plans"
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 )
@@ -155,6 +156,9 @@ func newDispatcher(app *web.Server, db dispatchDB, log *slog.Logger) *dispatchKi
 			return app.Plans.Store.PlanOf(ctx, org)
 		}
 		k.runner.OrgCap = dispatch.OrgCapOf(store.OrgLimits, m.OrgMonthMerges, m.GraceStart, plan)
+		app.OrgCapState = func(ctx context.Context, org string, now time.Time) orglimits.CapState {
+			return store.OrgLimits().StateOf(ctx, org, now, m.OrgMonthMerges, m.GraceStart, plan)
+		}
 	}
 	if l, ok := db.(codeHostLimitReader); ok {
 		// Run passes the start of the window it reads the recent starts
