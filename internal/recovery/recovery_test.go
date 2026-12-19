@@ -28,6 +28,7 @@ func facts() Facts {
 		Behind:      []string{"PR #13"},
 		RunAgainOn:  []string{"PR #14"},
 		Conds:       map[string]string{"PR #12": "abc", "PR #13": "def", "connection 1": "0"},
+		FixerLeft:   map[string]bool{"main": true, "PR #12": true},
 	}
 }
 
@@ -288,6 +289,7 @@ func TestDecideRulesOnly(t *testing.T) {
 	// With two actions for it, it tells.
 	f = facts()
 	f.Items = []Item{{Kind: "failing_not_fixed", Ref: "PR #13", Since: now.Add(-time.Hour)}}
+	f.FixerLeft["PR #13"] = true
 	if d := Decide(ModeFix, HelperRules, BuildCase(f), Checked{}); d.Act {
 		t.Fatalf("acted with two choices: %+v", d)
 	}
@@ -357,5 +359,21 @@ func TestStuckKeyIgnoresOrderAndOutsideText(t *testing.T) {
 	d := Facts{Items: []Item{{Kind: "held", Ref: "#4"}}, Findings: []Finding{{Invariant: "idle_team"}}}
 	if StuckKey(c) == StuckKey(d) {
 		t.Fatal("a tried finding didn't change the key")
+	}
+}
+
+// start_fixer is offered only for a head with a fixer try left (design,
+// "The safe list"): it uses a try, it never adds one.
+func TestStartFixerNeedsATryLeft(t *testing.T) {
+	t.Parallel()
+	f := facts()
+	f.FixerLeft = map[string]bool{"PR #12": true}
+	got := actionList(SafeActions(f))
+	if strings.Contains(got, "start_fixer main") || !strings.Contains(got, "start_fixer PR #12") {
+		t.Fatalf("got %s", got)
+	}
+	f.FixerLeft = nil
+	if got := actionList(SafeActions(f)); strings.Contains(got, "start_fixer") {
+		t.Fatalf("no tries left: %s", got)
 	}
 }
