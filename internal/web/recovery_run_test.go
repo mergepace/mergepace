@@ -116,11 +116,11 @@ func TestRecoveryTellsTheHelpersCause(t *testing.T) {
 	if c.Open() || c.Decision != "tell" || c.Action != string(recovery.AskPerson) || c.Helper != string(recovery.HelperHosted) {
 		t.Fatalf("saved check: %+v", c)
 	}
-	line := s.recoveryHeldLine("acme/app", recovery.StuckKey(facts), now)
-	if line != "Stuck: The builder ends at once; its sign-in may have expired. (suggested by the test model)" {
+	line := s.recoveryHeldLine("acme/app", recovery.StuckKey(facts), now, recovery.DefaultRecoverAfter)
+	if line != `Stuck: "The builder ends at once; its sign-in may have expired." (suggested by the test model).` {
 		t.Fatalf("held line %q", line)
 	}
-	if s.recoveryHeldLine("acme/app", "other stuck things", now) != "" {
+	if s.recoveryHeldLine("acme/app", "other stuck things", now, recovery.DefaultRecoverAfter) != "" {
 		t.Fatal("cause told for other stuck things")
 	}
 	// The same stuck things later: no new check.
@@ -169,7 +169,7 @@ func TestRecoveryHelperFailureTellsWithRules(t *testing.T) {
 			if c.Open() || c.Action != string(recovery.AskPerson) {
 				t.Fatalf("saved check: %+v", c)
 			}
-			if s.recoveryHeldLine("acme/app", recovery.StuckKey(facts), now) != "" {
+			if s.recoveryHeldLine("acme/app", recovery.StuckKey(facts), now, recovery.DefaultRecoverAfter) != "" {
 				t.Fatal("a cause was told from a failed or refused answer")
 			}
 		})

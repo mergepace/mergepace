@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,8 +26,10 @@ import (
 // saves how it ended, and shows the cause as a Needs-you line through the
 // dispatcher's held lines (recoveryHeldLine) until the stuck things change.
 //
-// The safe actions come in the next part: until then a decision to act is
-// told instead, so Fix mode tells, and nothing is done for anyone.
+// In Fix mode a sure answer runs its safe action (recovery_actions.go,
+// #163); the held line then says what Mergepace did, apart from the
+// helper's quoted cause, and, once Recover after passes with the same
+// things still stuck, that they are still stuck after it.
 //
 // Events first: it runs only from the dispatcher's own runs (claims,
 // merges, CI results, starts, and its backstop at the repository's pace),
@@ -83,8 +86,13 @@ type recoveryMem struct {
 }
 
 type recoveryTold struct {
-	key, line string
-	at        time.Time
+	key string
+	// cause is the helper's words and helper its name; did is what
+	// Mergepace did at this check, tried what it had done before for the
+	// things still stuck. Each is told in its own part (recoveryLine).
+	cause, helper, did string
+	tried              []string
+	at                 time.Time
 }
 
 func (s *Server) recoveryMemory() *recoveryMem {
@@ -120,7 +128,7 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	}
 	heads := recoveryTargets(&facts, held, findings)
 	key := recovery.StuckKey(facts)
-	if line := s.recoveryHeldLine(repo, key, now); line != "" {
+	if line := s.recoveryHeldLine(repo, key, now, time.Duration(cfg.RecoveryAfterMinutes())*time.Minute); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
 	}
 	m := s.recoveryMemory()
@@ -150,9 +158,10 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	s.goBackground("recovery check", func() { run(context.WithoutCancel(ctx)) })
 }
 
-// recoveryHeldLine is the cause last told for repo while the same things
-// (key) are stuck, within recoveryCauseFor; "" otherwise.
-func (s *Server) recoveryHeldLine(repo, key string, now time.Time) string {
+// recoveryHeldLine is the line last told for repo while the same things
+// (key) are stuck, within recoveryCauseFor, as it reads at now with
+// Recover after set to after (recoveryLine); "" otherwise.
+func (s *Server) recoveryHeldLine(repo, key string, now time.Time, after time.Duration) string {
 	if key == "" {
 		return ""
 	}
@@ -160,13 +169,34 @@ func (s *Server) recoveryHeldLine(repo, key string, now time.Time) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if t, ok := m.told.Get(strings.ToLower(repo)); ok && t.key == key && now.Sub(t.at) < recoveryCauseFor {
-		return t.line
+		return recoveryLine(t, now, after)
 	}
 	return ""
 }
 
+// recoveryLine is the held line of t at now: the helper's cause, quoted
+// and labelled as its suggestion (never read as a fact), then, as its own
+// part, what Mergepace did. Once Recover after has passed with the same
+// things still stuck, it says they are still stuck after it; a check that
+// did nothing new names what was tried before.
+func recoveryLine(t recoveryTold, now time.Time, after time.Duration) string {
+	var parts []string
+	if t.cause != "" {
+		parts = append(parts, "Stuck: \""+t.cause+"\" (suggested by "+t.helper+").")
+	}
+	switch {
+	case t.did != "" && now.Sub(t.at) >= recovery.ClampRecoverAfter(after):
+		parts = append(parts, "Still stuck after Mergepace "+t.did+".")
+	case t.did != "":
+		parts = append(parts, "Mergepace did: "+t.did+".")
+	case len(t.tried) > 0:
+		parts = append(parts, "Still stuck; Mergepace already "+strings.Join(t.tried, ", ")+".")
+	}
+	return strings.Join(parts, " ")
+}
+
 // recoveryCheck runs one check for repo when one is due.
-func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts, heads map[string]string, findings []watchdog.Finding) error {
+func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts, targets map[string]string, findings []watchdog.Finding) error {
 	db := s.Recovery.Store
 	after := time.Duration(cfg.RecoveryAfterMinutes()) * time.Minute
 	last, found, err := db.LastRecoveryCheck(ctx, repo)
@@ -206,6 +236,13 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		today, cerr := acts.RecoveryActionsToday(ctx, repo, now)
 		if terr != nil || cerr != nil {
 			facts.SetAside, facts.Behind, facts.RunAgainOn, facts.FixerLeft = nil, nil, nil, nil
+		} else if conns := s.recoveryConnections(ctx, &facts, repo, now); conns != nil {
+			if targets == nil {
+				targets = map[string]string{}
+			}
+			for k, v := range conns {
+				targets[k] = v
+			}
 		}
 		facts.Tried, facts.ActionsToday = tried, today
 	} else {
@@ -225,26 +262,28 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		raw, ans = s.recoveryAsk(ctx, db, asker, repo, conn, cfg, c)
 	}
 	d := recovery.Decide(recovery.ParseMode(cfg.RecoveryMode()), recovery.Helper(helper), c, ans)
-	decision, result := "none", ""
+	decision, result, done := "none", "", ""
 	switch {
 	case d.Act && acts != nil:
-		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, heads, s.recoveryStillFn(repo, findings))
+		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, targets, s.recoveryStillFn(ctx, repo, findings, targets))
 		decision, result = "tell", did
 		if ok {
-			decision = "act"
+			decision, done = "act", did
 			s.Log.Info("recovery: safe action run", "repo", repo, "action", string(d.Do.Action), "target", d.Do.Target)
-			ans.Cause = recoveryDidLine(ans.Cause, did)
 		}
 	case d.Act:
 		decision, result = "tell", "would "+d.Do.String()+"; no database, so it was told"
 	case d.Tell:
 		decision = "tell"
 	}
-	if decision != "none" && ans.Cause != "" {
-		line := fmt.Sprintf("Stuck: %s (suggested by %s)", ans.Cause, name)
+	told := recoveryTold{key: key, cause: ans.Cause, helper: name, did: done, at: now}
+	if done == "" {
+		told.tried = recoveryTriedWords(facts, targets)
+	}
+	if decision != "none" && (told.cause != "" || told.did != "" || len(told.tried) > 0) {
 		m := s.recoveryMemory()
 		m.mu.Lock()
-		m.told.Put(strings.ToLower(repo), recoveryTold{key: key, line: line, at: now})
+		m.told.Put(strings.ToLower(repo), told)
 		m.mu.Unlock()
 	}
 	err = db.CloseRecoveryCheck(ctx, id, store.RecoveryEnd{Answer: raw, Action: string(ans.Action), Target: ans.Target,
@@ -309,12 +348,63 @@ func recoveryFacts(f dispatch.RepoFacts, findings []watchdog.Finding, now time.T
 	return out
 }
 
-// recoveryDidLine is the held line's cause with what Mergepace did added.
-func recoveryDidLine(cause, did string) string {
-	if cause == "" {
-		return "Mergepace " + did
+// recoveryTriedWords names, in plain words, the actions saved as tried
+// (facts.Tried) on things still stuck: a target among the stuck items,
+// the findings, or this check's targets. Sorted, at most recoveryTriedMax.
+func recoveryTriedWords(facts recovery.Facts, targets map[string]string) []string {
+	stuck := map[string]bool{}
+	for _, it := range facts.Items {
+		stuck[it.Ref] = true
 	}
-	return cause + "; Mergepace " + did
+	for _, x := range facts.Findings {
+		stuck[x.Ref] = true
+	}
+	for _, t := range facts.SetAside {
+		stuck[t] = true
+	}
+	for t := range targets {
+		stuck[t] = true
+	}
+	var out []string
+	for k := range facts.Tried {
+		parts := strings.SplitN(k, "|", 3)
+		if len(parts) < 2 || parts[1] == "" || !stuck[parts[1]] {
+			continue
+		}
+		if w := recoveryActionWords(recovery.Action(parts[0]), parts[1]); w != "" {
+			out = append(out, w)
+		}
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if len(out) > recoveryTriedMax {
+		out = out[:recoveryTriedMax]
+	}
+	return out
+}
+
+// recoveryTriedMax caps the tried actions a held line names.
+const recoveryTriedMax = 3
+
+// recoveryActionWords is safe action a on target in plain words, as done.
+func recoveryActionWords(a recovery.Action, target string) string {
+	switch a {
+	case recovery.HandOutAgain:
+		return "handed " + target + " out again"
+	case recovery.PauseConnection:
+		return "paused " + target
+	case recovery.UpdateBranch:
+		return "brought " + target + " up to date"
+	case recovery.RunAgain:
+		return "ran " + target + "'s checks again"
+	case recovery.EndClaim:
+		return "ended the claim on " + target
+	case recovery.StartFixer:
+		return "started a fixer for " + target
+	case recovery.RecheckMerge:
+		return "checked the merge of " + target + " again"
+	}
+	return ""
 }
 
 // recoveryAbandonAfter is how long a check by helper may stay open before
