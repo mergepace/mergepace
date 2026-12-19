@@ -60,6 +60,14 @@ var LockSettings = []struct {
 	// repository). merge.train_size has no stricter direction (#5914).
 	{"merge.train", true},
 	{"merge.train_size", false},
+	// recovery.mode: off is stricter, then tell, then fix (fix acts);
+	// recovery.helper and recovery.after_minutes have no stricter
+	// direction; fewer actions a day or checks a month is stricter.
+	{"recovery.mode", true},
+	{"recovery.helper", false},
+	{"recovery.after_minutes", false},
+	{"recovery.actions_a_day", true},
+	{"recovery.checks_a_month", true},
 }
 
 // lockNames are the keys lock: takes, as the refusal of an unknown one

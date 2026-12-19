@@ -279,6 +279,33 @@ can lock them, or, for `qa` and `security`, allow only values closer to
 with `https://`, stops the server at start and says what to change; the API
 refuses the same with what to do next.
 
+### recovery
+
+What Mergepace does when work gets stuck. Mergepace first
+tries its own rules; after **Recover after**, it works out the cause and
+tells you, or does one safe action and then tells you.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `recovery.mode` | text | `tell` | `off` (rules only), `tell` (a Needs-you item and a message with the cause and one button; nothing is done for you) or `fix` (one safe action, then a message). Choosing `fix` asks "Looser:" first. Any value Mergepace can't read counts as `tell`, never `fix`. |
+| `recovery.helper` | text | `rules` | Who works out the cause: `rules` (the rules' own words), `hosted` (the hosted service's model, where it offers one), `model` (your own model key) or `agent` (your own agent). Any value Mergepace can't read counts as `rules`. |
+| `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use. Without one, `rules` is used. |
+| `recovery.after_minutes` | whole number | `30` | How long work is stuck before recovery looks at it: from 10 to 1440. |
+| `recovery.actions_a_day` | whole number | `10` | The most actions recovery takes a day in one repository: from 1 to 50. |
+| `recovery.checks_a_month` | whole number | `300` | The most times a month recovery asks one model connection: from 1 to 100000. Past it, the rules' own words are used. |
+
+```yaml
+recovery:
+  mode: fix
+  helper: model
+  connection: c-1a2b3c
+```
+
+Each can be set per organization, project or repository through the levels
+API; `lock:` can lock any of them, and `recovery.mode`,
+`recovery.actions_a_day` and `recovery.checks_a_month` can also be locked to
+stricter values only (closer to `off`, or fewer).
+
 ### triage and triage_daily
 
 One more agent Mergepace can start: the **triage agent**. When someone
@@ -486,8 +513,8 @@ open. Read [the merge rules](../../merge-rules.md) for what stricter means.
 |---|---|---|---|
 | `lock.merge.mode` | `open`, `locked` or `stricter` | `stricter` | Under `lock:`, the merge rules. `stricter` keeps the server's minimum: repositories' rules may only be stricter than it. `open` turns the minimum off. `locked` makes every repository use the server's own rules. |
 | `lock.merge.floor` | rules, `default`, `agent_checks` and `needs_no_tests` (not `queue`) | the minimum | Only with `stricter`: the server's minimum, the same rules as `merge.rules`. Leave it out to keep the default minimum: failing tests block every merge. Its `needs_no_tests` caps every repository's: a repository can use only those folders, or fewer. |
-| `lock.<setting>.mode` | `open` or `locked` | `open` | Under each setting's name, such as `label`, `sources`, `aim_hours`, `claim_minutes`, `instructions`, `launchers`, `agent_rules`, `references`, `suggestions.apply` and `merge.train_size`: `locked` stops repositories from changing it. |
-| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `ci.rerun_failed_on_main`, `ci.trusted_statuses` and `merge.train`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first`, only turn it on; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `merge.train`, only turn it `off`). |
+| `lock.<setting>.mode` | `open` or `locked` | `open` | Under each setting's name, such as `label`, `sources`, `aim_hours`, `claim_minutes`, `instructions`, `launchers`, `agent_rules`, `references`, `suggestions.apply`, `merge.train_size`, `recovery.helper` and `recovery.after_minutes`: `locked` stops repositories from changing it. |
+| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `merge.train`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first`, only turn it on; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `merge.train`, only turn it `off`; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
 
 A setting name that Mergepace doesn't know is refused, and it lists the names
 it does know.

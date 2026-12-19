@@ -340,6 +340,9 @@ type Config struct {
 	// SecurityRiskyMerges. A value Mergepace can't read counts as
 	// SecurityOff (SecurityLevel).
 	Security string `yaml:"security"`
+	// Recovery is when and how Mergepace unsticks stuck work
+	// (docs/design/recovery/README.md; config_recovery.go).
+	Recovery Recovery `yaml:"recovery"`
 	// Triage says whether Mergepace may start the triage role when
 	// someone without write access opens an issue (launch design,
 	// "Triage"): TriageOff (the default) or TriageOn. A value Mergepace
@@ -487,6 +490,7 @@ func Default() Config {
 	c.ImproverDaily = DefaultImproverDaily
 	c.QA = QAOff
 	c.Security = SecurityOff
+	c.Recovery.Mode, c.Recovery.Helper = RecoveryTell, RecoveryRules
 	c.Triage = TriageOff
 	c.TriageDaily = DefaultTriageDaily
 	c.Ideas = IdeasAsk
@@ -662,6 +666,9 @@ func (c Config) Validate() error {
 	}
 	if !KnownSecurity(c.Security) {
 		return fmt.Errorf("security must be one of %s, not %q", strings.Join(SecurityLevels, ", "), c.Security)
+	}
+	if err := RecoveryError(c.Recovery); err != nil {
+		return err
 	}
 	if !KnownTriage(c.Triage) {
 		return fmt.Errorf("triage must be one of %s, not %q", strings.Join(TriageLevels, ", "), c.Triage)

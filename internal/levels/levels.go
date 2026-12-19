@@ -565,14 +565,9 @@ var defs = append([]Def{
 			a, _ := above.(prchecks.Settings)
 			return a.Over(v.(prchecks.Settings))
 		}},
-	{Setting: Planner, Name: "Planner agent", Today: "Settings.Planner",
-		allowed:     "off, questions, questions_and_plans or all",
-		StricterWay: "off, then questions, then questions and plans, then all: lower levels can only move towards off", zero: "",
-		ok: func(v any) bool { return slices.Contains(config.PlannerLevels, v.(string)) },
-		// A value Mergepace can't read counts as off, the strictest (as
-		// config.Config.PlannerLevel reads it), never as not set.
-		fix:     func(v any) any { return config.CleanPlanner(v.(string)) },
-		combine: func(floor, v any) any { return lowerRank(config.PlannerLevels, floor.(string), v.(string)) }},
+	// A value Mergepace can't read counts as off, the strictest (as
+	// config.Config.PlannerLevel reads it), never as not set.
+	rankedDef(Planner, "Planner agent", "Settings.Planner", "off, questions, questions_and_plans or all", "off, then questions, then questions and plans, then all: lower levels can only move towards off", config.PlannerLevels, config.CleanPlanner),
 	{Setting: PlannerSkipLimit, Name: "Planner skip limit", Today: "Settings.PlannerSkipLimit",
 		StricterWay: "fewer skips: lower levels can only lower it, and can't turn it off while a level above has it on", zero: 0,
 		allowed: fmt.Sprintf("a whole number of skips in 24 hours from %d (off) to %d", config.MinPlannerSkipLimit, config.MaxPlannerSkipLimit),
@@ -584,50 +579,25 @@ var defs = append([]Def{
 		fix:        func(any) any { return config.DefaultPlannerSkipLimit },
 		combine:    func(floor, v any) any { return lowerSkipLimit(floor.(int), v.(int)) },
 		unsetFloor: config.DefaultPlannerSkipLimit},
-	{Setting: Improver, Name: "Improver agent", Today: "Settings.Improver",
-		allowed:     "off, daily or every_6h",
-		StricterWay: "off, then once a day, then every 6 hours: lower levels can only move towards off", zero: "",
-		ok: func(v any) bool { return slices.Contains(config.ImproverLevels, v.(string)) },
-		// A value Mergepace can't read counts as off, the strictest (as
-		// config.Config.ImproverLevel reads it), never as not set.
-		fix:     func(v any) any { return config.CleanImprover(v.(string)) },
-		combine: func(floor, v any) any { return lowerRank(config.ImproverLevels, floor.(string), v.(string)) }},
-	{Setting: QA, Name: "QA tester", Today: "qa in the server's .mergepace.yml",
-		allowed:     "off, after_deploy or daily",
-		StricterWay: "off, then after a deploy, then once a day: lower levels can only move towards off", zero: "",
-		ok: func(v any) bool { return slices.Contains(config.QALevels, v.(string)) },
-		// A value Mergepace can't read counts as off, the strictest (as
-		// config.Config.QALevel reads it), never as not set.
-		fix:     func(v any) any { return config.CleanQA(v.(string)) },
-		combine: func(floor, v any) any { return lowerRank(config.QALevels, floor.(string), v.(string)) }},
+	// A value Mergepace can't read counts as off, the strictest (as
+	// config.Config.ImproverLevel reads it), never as not set.
+	rankedDef(Improver, "Improver agent", "Settings.Improver", "off, daily or every_6h", "off, then once a day, then every 6 hours: lower levels can only move towards off", config.ImproverLevels, config.CleanImprover),
+	// A value Mergepace can't read counts as off, the strictest (as
+	// config.Config.QALevel reads it), never as not set.
+	rankedDef(QA, "QA tester", "qa in the server's .mergepace.yml", "off, after_deploy or daily", "off, then after a deploy, then once a day: lower levels can only move towards off", config.QALevels, config.CleanQA),
 	{Setting: QAURL, Name: "QA tester's app address", Today: "qa_url in the server's .mergepace.yml", zero: "",
 		allowed: "an https:// address, or empty for the address of your deploys",
 		ok:      func(v any) bool { return config.QAURLError(v.(string)) == nil },
 		why:     func(v any) error { return config.QAURLError(v.(string)) }},
-	{Setting: Security, Name: "Security reviewer", Today: "security in the server's .mergepace.yml",
-		allowed:     "off, weekly or risky_merges",
-		StricterWay: "off, then once a week, then after risky merges: lower levels can only move towards off", zero: "",
-		ok: func(v any) bool { return slices.Contains(config.SecurityLevels, v.(string)) },
-		// A value Mergepace can't read counts as off, the strictest (as
-		// config.Config.SecurityLevel reads it), never as not set.
-		fix:     func(v any) any { return config.CleanSecurity(v.(string)) },
-		combine: func(floor, v any) any { return lowerRank(config.SecurityLevels, floor.(string), v.(string)) }},
-	{Setting: Triage, Name: "Triage agent", Today: "triage in the server's .mergepace.yml",
-		allowed:     "off or on",
-		StricterWay: "off, then on: lower levels can only turn it off", zero: "",
-		ok: func(v any) bool { return slices.Contains(config.TriageLevels, v.(string)) },
-		// A value Mergepace can't read counts as off, the strictest (as
-		// config.Config.TriageLevel reads it), never as not set.
-		fix:     func(v any) any { return config.CleanTriage(v.(string)) },
-		combine: func(floor, v any) any { return lowerRank(config.TriageLevels, floor.(string), v.(string)) }},
-	{Setting: Ideas, Name: "Improvement ideas", Today: "Settings.Ideas",
-		allowed:     "ask or decide",
-		StricterWay: "ask, then decide: lower levels can only move towards ask", zero: "",
-		ok: func(v any) bool { return slices.Contains(config.IdeasLevels, v.(string)) },
-		// A value Mergepace can't read counts as ask, the strictest (as
-		// config.Config.IdeasLevel reads it), never as not set.
-		fix:     func(v any) any { return config.CleanIdeas(v.(string)) },
-		combine: func(floor, v any) any { return lowerRank(config.IdeasLevels, floor.(string), v.(string)) }},
+	// A value Mergepace can't read counts as off, the strictest (as
+	// config.Config.SecurityLevel reads it), never as not set.
+	rankedDef(Security, "Security reviewer", "security in the server's .mergepace.yml", "off, weekly or risky_merges", "off, then once a week, then after risky merges: lower levels can only move towards off", config.SecurityLevels, config.CleanSecurity),
+	// A value Mergepace can't read counts as off, the strictest (as
+	// config.Config.TriageLevel reads it), never as not set.
+	rankedDef(Triage, "Triage agent", "triage in the server's .mergepace.yml", "off or on", "off, then on: lower levels can only turn it off", config.TriageLevels, config.CleanTriage),
+	// A value Mergepace can't read counts as ask, the strictest (as
+	// config.Config.IdeasLevel reads it), never as not set.
+	rankedDef(Ideas, "Improvement ideas", "Settings.Ideas", "ask or decide", "ask, then decide: lower levels can only move towards ask", config.IdeasLevels, config.CleanIdeas),
 	{Setting: StartBudget, Name: "Agent starts a day", Today: "Settings.DailyStarts (pace.daily_starts)",
 		StricterWay: "lower: lower levels can only lower it", zero: 0,
 		allowed: "a whole number from 1 to " + wording.Thousands(settings.MaxDailyStarts),
@@ -685,7 +655,7 @@ var defs = append([]Def{
 		ok:      func(v any) bool { return config.BranchTypesError(v.(map[string]string)) == nil },
 		why:     func(v any) error { return config.BranchTypesError(v.(map[string]string)) },
 		fix:     func(v any) any { return config.CleanBranchTypes(v.(map[string]string)) }},
-}, append(usageDefs, rulesDefs...)...)
+}, append(usageDefs, append(rulesDefs, recoveryDefs...)...)...)
 
 // trainLevels are merge.train's values, the strictest first.
 var trainLevels = []string{config.TrainOff, config.TrainAuto}

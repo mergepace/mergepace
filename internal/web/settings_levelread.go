@@ -813,9 +813,15 @@ func serverLevelOf(c config.Config) levels.Level {
 		// suggestions.apply: auto unless the file says ask (or something
 		// Mergepace can't read, which counts as ask).
 		levels.SuggestionsApply: c.SuggestionsApply(),
-		levels.Merge:            merge,
-		levels.ReviewParallel:   settings.DefaultReviewParallel, // the server's file has no Reviewers at once
-		levels.StartsPaused:     false,
+		// Recovery (docs/design/recovery): the file's values in force.
+		levels.RecoveryMode:    c.RecoveryMode(),
+		levels.RecoveryHelper:  levels.HelperValue(c.RecoveryHelper()),
+		levels.RecoveryAfter:   c.RecoveryAfterMinutes(),
+		levels.RecoveryActions: c.RecoveryActionsADay(),
+		levels.RecoveryChecks:  c.RecoveryChecksAMonth(),
+		levels.Merge:           merge,
+		levels.ReviewParallel:  settings.DefaultReviewParallel, // the server's file has no Reviewers at once
+		levels.StartsPaused:    false,
 	}
 	v[levels.Train], v[levels.TrainSize] = levels.TrainInForce(c)
 	v[levels.TrustedStatuses] = levels.TrustedStatusesInForce(c) // none trusted unless the file lists some
@@ -922,6 +928,20 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 	}
 	if v, ok := str(levels.Security); ok {
 		cfg.Security = v
+	}
+	if v, ok := str(levels.RecoveryMode); ok {
+		cfg.Recovery.Mode = v
+	}
+	if v, ok := str(levels.RecoveryHelper); ok {
+		cfg.Recovery.Helper, cfg.Recovery.Connection = levels.SplitHelper(v)
+	}
+	for set, to := range map[levels.Setting]*int{levels.RecoveryAfter: &cfg.Recovery.AfterMinutes,
+		levels.RecoveryActions: &cfg.Recovery.ActionsADay, levels.RecoveryChecks: &cfg.Recovery.ChecksAMonth} {
+		if r := eff.Get(set); r.Set {
+			if n, ok := r.Value.(int); ok {
+				*to = n
+			}
+		}
 	}
 	if v, ok := str(levels.Triage); ok {
 		cfg.Triage = v
