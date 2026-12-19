@@ -149,11 +149,18 @@ func (b Bars) Zero() bool {
 
 // Text is the chart in words: "Merged per day: Mon 5, Tue 10".
 func (b Bars) Text() string {
-	parts := make([]string, 0, len(b.Items))
-	for _, it := range b.Items {
-		parts = append(parts, it.Label+" "+num(it.Value))
+	return valuesText(b.Label, b.Items, func(it Bar) (string, float64) { return it.Label, it.Value })
+}
+
+// valuesText is a chart in words: "<label>: A 5, B 10", one label and value
+// per item.
+func valuesText[T any](label string, items []T, each func(T) (string, float64)) string {
+	parts := make([]string, 0, len(items))
+	for _, it := range items {
+		l, v := each(it)
+		parts = append(parts, l+" "+num(v))
 	}
-	return b.Label + ": " + strings.Join(parts, ", ")
+	return label + ": " + strings.Join(parts, ", ")
 }
 
 // Spark is a small line of values over time, as on a repository card.
@@ -294,11 +301,7 @@ func (s Stack) Segments() []SegmentRect {
 
 // Text is the stacked bar in words.
 func (s Stack) Text() string {
-	parts := make([]string, 0, len(s.Items))
-	for _, it := range s.Items {
-		parts = append(parts, it.Label+" "+num(it.Value))
-	}
-	return s.Label + ": " + strings.Join(parts, ", ")
+	return valuesText(s.Label, s.Items, func(it Segment) (string, float64) { return it.Label, it.Value })
 }
 
 // StripRow is one row of a strip: one day, a cell per hour.
