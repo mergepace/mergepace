@@ -68,6 +68,11 @@ const (
 	// wait for its answer before it counts as abandoned: the recovery
 	// start's key lasts 30 minutes.
 	recoveryAgentAbandon = 35 * time.Minute
+	// recoveryToldReread is how long a saved "nothing told" is trusted on
+	// this copy before it reads again (another copy may tell meanwhile).
+	recoveryToldReread = 5 * time.Minute
+	// recoveryToldReadTimeout bounds that read in the dispatcher's run.
+	recoveryToldReadTimeout = 2 * time.Second
 	// recoveryCauseFor is how long a told cause stays as a held line when
 	// the stuck things haven't changed.
 	recoveryCauseFor = 24 * time.Hour
@@ -84,7 +89,8 @@ type recoveryMem struct {
 
 type recoveryTold struct {
 	key, line string
-	at        time.Time
+	at        time.Time // when it was told
+	read      time.Time // when this copy last read it
 }
 
 func (s *Server) recoveryMemory() *recoveryMem {
@@ -120,7 +126,7 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	}
 	heads := recoveryTargets(&facts, held, findings)
 	key := recovery.StuckKey(facts)
-	if line := s.recoveryHeldLine(repo, key, now); line != "" {
+	if line := s.recoveryHeldLine(ctx, repo, key, now); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
 	}
 	m := s.recoveryMemory()
@@ -152,17 +158,65 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 
 // recoveryHeldLine is the cause last told for repo while the same things
 // (key) are stuck, within recoveryCauseFor; "" otherwise.
-func (s *Server) recoveryHeldLine(repo, key string, now time.Time) string {
+func (s *Server) recoveryHeldLine(ctx context.Context, repo, key string, now time.Time) string {
 	if key == "" {
 		return ""
 	}
 	m := s.recoveryMemory()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if t, ok := m.told.Get(strings.ToLower(repo)); ok && t.key == key && now.Sub(t.at) < recoveryCauseFor {
+	t, ok := m.told.Get(strings.ToLower(repo))
+	m.mu.Unlock()
+	if ok && t.key == key && (t.line != "" || now.Sub(t.read) < recoveryToldReread) {
+		if now.Sub(t.at) < recoveryCauseFor {
+			return t.line
+		}
+		return ""
+	}
+	// Not known here (a restart, or another copy told it): read the saved
+	// line once, and remember the answer, a "none" included, for a while.
+	t = recoveryTold{key: key, read: now}
+	if s.Recovery.Store != nil {
+		rctx, cancel := context.WithTimeout(ctx, recoveryToldReadTimeout)
+		last, found, err := s.Recovery.Store.LastRecoveryCheck(rctx, repo)
+		cancel()
+		if err != nil {
+			return "" // try again on the next run
+		}
+		if found && !last.Open() && last.StuckKey == key && last.Told != "" {
+			t.line, t.at = last.Told, last.Closed
+		}
+	}
+	s.recoveryRemember(repo, t)
+	if t.line != "" && now.Sub(t.at) < recoveryCauseFor {
 		return t.line
 	}
 	return ""
+}
+
+// recoveryRemember keeps t as repo's told line on this copy.
+func (s *Server) recoveryRemember(repo string, t recoveryTold) {
+	if t.read.IsZero() {
+		t.read = t.at
+	}
+	m := s.recoveryMemory()
+	m.mu.Lock()
+	m.told.Put(strings.ToLower(repo), t)
+	m.mu.Unlock()
+}
+
+// recoveryToldLine is what people see: the helper's cause, quoted and
+// labelled as its suggestion (the design's "The answer"), and apart from
+// it what Mergepace did, when it acted ("Telling people"). Templates escape
+// it; no link is made from it.
+func recoveryToldLine(helper, cause, did string) string {
+	line := "Stuck."
+	if cause != "" {
+		line += fmt.Sprintf(" Suggested by %s: %q", helper, cause)
+	}
+	if did != "" {
+		line += " Mergepace did: " + did + "."
+	}
+	return line
 }
 
 // recoveryCheck runs one check for repo when one is due.
@@ -225,7 +279,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		raw, ans = s.recoveryAsk(ctx, db, asker, repo, conn, cfg, c)
 	}
 	d := recovery.Decide(recovery.ParseMode(cfg.RecoveryMode()), recovery.Helper(helper), c, ans)
-	decision, result := "none", ""
+	decision, result, done := "none", "", ""
 	switch {
 	case d.Act && acts != nil:
 		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, heads, s.recoveryStillFn(repo, findings))
@@ -233,22 +287,20 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		if ok {
 			decision = "act"
 			s.Log.Info("recovery: safe action run", "repo", repo, "action", string(d.Do.Action), "target", d.Do.Target)
-			ans.Cause = recoveryDidLine(ans.Cause, did)
+			done = did
 		}
 	case d.Act:
 		decision, result = "tell", "would "+d.Do.String()+"; no database, so it was told"
 	case d.Tell:
 		decision = "tell"
 	}
-	if decision != "none" && ans.Cause != "" {
-		line := fmt.Sprintf("Stuck: %s (suggested by %s)", ans.Cause, name)
-		m := s.recoveryMemory()
-		m.mu.Lock()
-		m.told.Put(strings.ToLower(repo), recoveryTold{key: key, line: line, at: now})
-		m.mu.Unlock()
+	line := ""
+	if decision != "none" && (ans.Cause != "" || done != "") {
+		line = recoveryToldLine(name, ans.Cause, done)
+		s.recoveryRemember(repo, recoveryTold{key: key, line: line, at: now})
 	}
 	err = db.CloseRecoveryCheck(ctx, id, store.RecoveryEnd{Answer: raw, Action: string(ans.Action), Target: ans.Target,
-		Sure: string(ans.Sure), Decision: decision, Result: result}, s.Now())
+		Sure: string(ans.Sure), Decision: decision, Result: result, Told: line}, s.Now())
 	if errors.Is(err, store.ErrRecoveryNotOpen) {
 		return nil
 	}
@@ -277,7 +329,21 @@ func (s *Server) recoveryAsk(ctx context.Context, db RecoveryStore, asker Recove
 	if countKey == "" {
 		countKey = "hosted:" + strings.ToLower(ownerOf(repo))
 	}
-	ok, err := db.CountModelCheck(ctx, countKey, cfg.RecoveryChecksAMonth(), s.Now())
+	perMonth := cfg.RecoveryChecksAMonth()
+	if conn == "" {
+		// The hosted model: the host's number, which no setting can raise
+		// (an organization may set fewer). None given: no checks.
+		host := 0
+		if h, ok := asker.(interface{ ChecksAMonth() int }); ok {
+			host = h.ChecksAMonth()
+		}
+		perMonth = min(perMonth, host)
+	}
+	ok := false
+	var err error
+	if perMonth > 0 {
+		ok, err = db.CountModelCheck(ctx, countKey, perMonth, s.Now())
+	}
 	if err != nil || !ok {
 		person.Refused = "the month's checks are used up"
 		return "", person
@@ -307,14 +373,6 @@ func recoveryFacts(f dispatch.RepoFacts, findings []watchdog.Finding, now time.T
 		out.Findings = append(out.Findings, recovery.Finding{Invariant: string(x.Invariant), Ref: ref, Since: x.Since, Tried: x.NeedsYou != ""})
 	}
 	return out
-}
-
-// recoveryDidLine is the held line's cause with what Mergepace did added.
-func recoveryDidLine(cause, did string) string {
-	if cause == "" {
-		return "Mergepace " + did
-	}
-	return cause + "; Mergepace " + did
 }
 
 // recoveryAbandonAfter is how long a check by helper may stay open before

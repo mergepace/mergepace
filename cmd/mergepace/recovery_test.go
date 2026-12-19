@@ -19,9 +19,12 @@ func TestRecoveryFromEnv(t *testing.T) {
 		env  map[string]string
 		on   bool
 		says string
+		per  int
 	}{
 		"nothing set": {env: map[string]string{}},
-		"anthropic":   {env: map[string]string{EnvRecoveryModelKind: "anthropic", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value"}, on: true},
+		"anthropic":   {env: map[string]string{EnvRecoveryModelKind: "anthropic", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value", EnvRecoveryModelPerMonth: "300"}, on: true, per: 300},
+		"no monthly number": {env: map[string]string{EnvRecoveryModelKind: "anthropic", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value"}, on: true,
+			says: EnvRecoveryModelPerMonth},
 		"compatible needs an address": {env: map[string]string{EnvRecoveryModelKind: "openai_compatible", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value"},
 			says: "no address"},
 		"unknown kind": {env: map[string]string{EnvRecoveryModelKind: "magic", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value"}, says: EnvRecoveryModelKind},
@@ -39,6 +42,9 @@ func TestRecoveryFromEnv(t *testing.T) {
 			}
 			if tc.on && r.Hosted.(*web.ServerModel).Name("") != "the hosted model" {
 				t.Fatal("name")
+			}
+			if tc.on && r.Hosted.(*web.ServerModel).ChecksAMonth() != tc.per {
+				t.Fatalf("checks a month %d, want %d", r.Hosted.(*web.ServerModel).ChecksAMonth(), tc.per)
 			}
 			if tc.says != "" && !strings.Contains(logs.String(), tc.says) {
 				t.Fatalf("log %q lacks %q", logs.String(), tc.says)

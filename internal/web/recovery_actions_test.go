@@ -88,8 +88,8 @@ func TestRecoveryFixRunsTheActionOnce(t *testing.T) {
 	if db.today != 1 || len(db.tried) != 1 {
 		t.Fatalf("tries %v, today %d", db.tried, db.today)
 	}
-	line := s.recoveryHeldLine("acme/app", recovery.StuckKey(facts), now)
-	if !strings.Contains(line, "Mergepace checked the merge of PR #4 again") {
+	line := s.recoveryHeldLine(context.Background(), "acme/app", recovery.StuckKey(facts), now)
+	if line != `Stuck. Suggested by the test model: "The merge check missed its last event." Mergepace did: checked the merge of PR #4 again.` {
 		t.Fatalf("held line %q", line)
 	}
 	// A later check for the same things: the action is tried already, so

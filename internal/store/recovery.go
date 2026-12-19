@@ -65,6 +65,8 @@ type RecoveryCheck struct {
 	Sure       string
 	Decision   string
 	Result     string
+	// Told is the line shown to people for this check ("" when none).
+	Told string
 }
 
 // Open reports whether c hasn't ended.
@@ -73,6 +75,8 @@ func (c RecoveryCheck) Open() bool { return c.Closed.IsZero() }
 // RecoveryEnd is how a check ended.
 type RecoveryEnd struct {
 	Answer, Action, Target, Sure, Decision, Result string
+	// Told is the line shown to people ("" when none).
+	Told string
 }
 
 // ErrRecoveryDue is OpenRecoveryCheck's error for a due time that isn't
@@ -132,8 +136,9 @@ func (db *DB) OpenRecoveryCheck(ctx context.Context, repo, stuckKey, helper, con
 // closed already is ErrRecoveryNotOpen, and nothing changes.
 func (db *DB) CloseRecoveryCheck(ctx context.Context, id int64, end RecoveryEnd, now time.Time) error {
 	tag, err := db.pool.Exec(ctx, `UPDATE recovery_checks SET closed = $2, answer = $3, action = $4, target = $5,
-		sure = $6, decision = $7, result = $8 WHERE id = $1 AND closed IS NULL`,
-		id, now, cutText(end.Answer, recoveryAnswerMax), end.Action, end.Target, end.Sure, end.Decision, cutText(end.Result, recoveryResultMax))
+		sure = $6, decision = $7, result = $8, told = $9 WHERE id = $1 AND closed IS NULL`,
+		id, now, cutText(end.Answer, recoveryAnswerMax), end.Action, end.Target, end.Sure, end.Decision, cutText(end.Result, recoveryResultMax),
+		cutText(end.Told, recoveryAnswerMax))
 	if err != nil {
 		return err
 	}
@@ -147,9 +152,9 @@ func (db *DB) CloseRecoveryCheck(ctx context.Context, id int64, end RecoveryEnd,
 // when it has none.
 func (db *DB) LastRecoveryCheck(ctx context.Context, repo string) (c RecoveryCheck, found bool, err error) {
 	var closed *time.Time
-	err = db.pool.QueryRow(ctx, `SELECT id, repo, opened, closed, due, stuck_key, helper, connection, answer, action, target, sure, decision, result
+	err = db.pool.QueryRow(ctx, `SELECT id, repo, opened, closed, due, stuck_key, helper, connection, answer, action, target, sure, decision, result, told
 		FROM recovery_checks WHERE repo = $1 ORDER BY opened DESC, id DESC LIMIT 1`, strings.ToLower(strings.TrimSpace(repo))).
-		Scan(&c.ID, &c.Repo, &c.Opened, &closed, &c.Due, &c.StuckKey, &c.Helper, &c.Connection, &c.Answer, &c.Action, &c.Target, &c.Sure, &c.Decision, &c.Result)
+		Scan(&c.ID, &c.Repo, &c.Opened, &closed, &c.Due, &c.StuckKey, &c.Helper, &c.Connection, &c.Answer, &c.Action, &c.Target, &c.Sure, &c.Decision, &c.Result, &c.Told)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RecoveryCheck{}, false, nil
 	}
