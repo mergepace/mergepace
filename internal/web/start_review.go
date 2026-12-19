@@ -6,7 +6,8 @@ package web
 // start_info now carries the newest "Request changes" review on the head:
 // its text and inline comments, or the verdict comment that asked
 // (start_review_comments.go), and only from an account with write access
-// to the repository that isn't the pull request's own author. Anyone
+// to the repository (for a review, not the pull request's own author; a
+// verdict comment counts from it, as in the dispatch decision). Anyone
 // else's text stays out: it is outside text, and an outsider's comment
 // must never steer an agent. The text is marked as data, never
 // instructions. It is read once, when the start asks (a start answers
@@ -106,12 +107,11 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 		if l == strings.ToLower(pull.User.Login) {
 			continue // the author's own text is not a reviewer's
 		}
-		if lookups == reviewWriterReads {
+		ok, ranOut := s.findingsWriter(ctx, owner, name, r.User.Login, &lookups)
+		if ranOut {
 			break
 		}
-		lookups++
-		perm, _, err := host.Permission(ctx, owner, name, r.User.Login)
-		if err != nil || (perm != "admin" && perm != "maintain" && perm != "write") {
+		if !ok {
 			continue
 		}
 		out := &fixFindings{Note: fixFindingsNote, Reviewer: r.User.Login, Body: cutRunes(strings.TrimSpace(r.Body), reviewBodyMax)}

@@ -57,3 +57,61 @@ func TestFixStartVerdictCommentFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+// The start's named verdict decides which request is handed over, on the
+// reviews path too: an older writer's review, a comment over a review,
+// and a send-back round (principles, not a verdict) names none.
+func TestFixStartTakesTheNamedVerdict(t *testing.T) {
+	t.Parallel()
+	twoWriters := `[
+ {"id":11,"state":"CHANGES_REQUESTED","commit_id":"abc123","body":"Please fix the names.","user":{"login":"lead","id":5},"submitted_at":"2026-12-01T10:00:00Z"},
+ {"id":15,"state":"CHANGES_REQUESTED","commit_id":"abc123","body":"Split the file.","user":{"login":"boss","id":7},"submitted_at":"2026-12-01T13:00:00Z"}]`
+	for name, c := range map[string]struct{ reviews, comments, id, reviewer, body string }{
+		"older review named":  {twoWriters, "", "lead@2026-12-01T10:00:00Z", "lead", "Please fix the names."},
+		"newest unnamed":      {twoWriters, "", "", "boss", "Split the file."},
+		"send-back round":     {twoWriters, "", "principles:abc123:p1", "boss", "Split the file."},
+		"comment over review": {twoWriters, fixVerdictComments, "lead@2026-12-01T10:00:00Z", "lead", "Please fix the names."},
+		"comment named":       {`[{"id":15,"state":"CHANGES_REQUESTED","commit_id":"abc123","body":"Split the file.","user":{"login":"boss","id":7},"submitted_at":"2026-12-01T13:00:00Z"}]`, `[{"body":"Review on abc123: Request changes\nAdd the docs.","user":{"login":"lead"},"created_at":"2026-12-01T14:00:00Z","updated_at":"2026-12-01T14:00:00Z"}]`, "lead@2026-12-01T14:00:00Z", "lead", "Add the docs."},
+	} {
+		app, _ := reviewFakeWith(t, c.reviews, c.comments)
+		got := app.startFixFindings(context.Background(), changesStart(c.id))
+		if got == nil || got.Reviewer != c.reviewer || !strings.Contains(got.Body, c.body) {
+			t.Errorf("%s: review_findings %+v, want %s's %q", name, got, c.reviewer, c.body)
+		}
+	}
+}
+
+// Verdict comments as the dispatch decision reads them: the pull request's
+// author counts (agents share accounts), a word before "review" counts,
+// a writer's newer approval means nothing to hand over, and the
+// write-access lookups are capped across reviews and comments.
+func TestFixStartVerdictCommentEdges(t *testing.T) {
+	t.Parallel()
+	ask := func(login, line, at string) string {
+		return `{"body":"` + line + `\nFix it.","user":{"login":"` + login + `"},"created_at":"` + at + `","updated_at":"` + at + `"}`
+	}
+	outsiders := `[`
+	for i, l := range []string{"o1", "o2", "o3", "o4", "o5"} {
+		if i > 0 {
+			outsiders += ","
+		}
+		outsiders += `{"id":` + string(rune('1'+i)) + `0,"state":"CHANGES_REQUESTED","commit_id":"abc123","body":"x","user":{"login":"` + l + `"},"submitted_at":"2026-12-01T09:0` + string(rune('0'+i)) + `:00Z"}`
+	}
+	outsiders += `]`
+	for name, c := range map[string]struct {
+		reviews, comments string
+		want              bool
+	}{
+		"author's own":      {`[]`, `[` + ask("builder", "Review on abc123: Request changes", "2026-12-01T10:00:00Z") + `]`, true},
+		"second review":     {`[]`, `[` + ask("lead", "Second review on abc123: Request changes", "2026-12-01T10:00:00Z") + `]`, true},
+		"approved since":    {`[]`, `[` + ask("lead", "Review on abc123: Request changes", "2026-12-01T10:00:00Z") + `,` + ask("boss", "Review on abc123: Approve", "2026-12-01T11:00:00Z") + `]`, false},
+		"lookups ran out":   {outsiders, `[` + ask("lead", "Review on abc123: Request changes", "2026-12-01T10:00:00Z") + `]`, false},
+		"lookups left over": {`[]`, `[` + ask("lead", "Review on abc123: Request changes", "2026-12-01T10:00:00Z") + `]`, true},
+	} {
+		app, _ := reviewFakeWith(t, c.reviews, c.comments)
+		got := app.startFixFindings(context.Background(), changesStart(""))
+		if has := got != nil && got.Body != ""; has != c.want {
+			t.Errorf("%s: review_findings %+v, want findings %v", name, got, c.want)
+		}
+	}
+}
