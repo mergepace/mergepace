@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/mergepace/mergepace/internal/integration/plans"
@@ -14,6 +15,10 @@ import (
 func plansWebhook(p plans.Provider, apply func(context.Context, plans.Change) (bool, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := p.Verify(r)
+		if errors.Is(err, plans.ErrIgnored) {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		if err != nil {
 			http.Error(w, "This event couldn't be verified, so nothing changed.", http.StatusBadRequest)
 			return

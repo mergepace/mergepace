@@ -111,3 +111,16 @@ func TestOrgCapLinesOnPage(t *testing.T) {
 		t.Fatalf("page Needs you %+v; want the cap item", d.NeedsYou)
 	}
 }
+
+// Upgrade passes the plan the person picked to the provider.
+func TestPlanUpgradePassesPrice(t *testing.T) {
+	t.Parallel()
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/plans/acme/upgrade?price=team_yearly", nil)
+	r.SetPathValue("org", "acme")
+	s.planUpgrade(w, r)
+	if got := w.Header().Get("Location"); got != "https://plans.example/checkout?org=acme&price=team_yearly" {
+		t.Fatalf("to %q", got)
+	}
+}

@@ -66,3 +66,22 @@ func TestPlansHookOffWithoutProvider(t *testing.T) {
 		t.Fatalf("no provider: status %d, want 404", w.Code)
 	}
 }
+
+type ignoringProvider struct{ *planstest.Fake }
+
+func (ignoringProvider) Verify(*http.Request) (plans.Change, error) {
+	return plans.Change{}, plans.ErrIgnored
+}
+
+// A verified event that changes no plan is answered 200, so the provider
+// doesn't send it again, and saves nothing.
+func TestPlansWebhookIgnored(t *testing.T) {
+	t.Parallel()
+	a := &planApplies{}
+	h := plansWebhook(ignoringProvider{planstest.NewFake("whsec")}, a.apply)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/hooks/plans/fake", strings.NewReader("{}")))
+	if w.Code != http.StatusOK || len(a.got) != 0 {
+		t.Fatalf("ignored event: status %d, saved %d; want 200 and nothing", w.Code, len(a.got))
+	}
+}

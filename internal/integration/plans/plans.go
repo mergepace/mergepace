@@ -10,6 +10,7 @@ package plans
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -54,9 +55,14 @@ type Provider interface {
 	Portal(ctx context.Context, org string) (string, error)
 	// Verify checks r's signature and reads the plan change it carries.
 	// An unsigned, badly signed or unknown event is an error: it changes
-	// nothing.
+	// nothing. A verified event that changes no plan is ErrIgnored.
 	Verify(r *http.Request) (Change, error)
 }
+
+// ErrIgnored is Verify's answer for a verified event that changes no plan
+// (one the provider sends for other reasons): it is acknowledged and
+// nothing changes.
+var ErrIgnored = errors.New("plans: a verified event that changes no plan")
 
 // Registry holds the plan providers by name.
 var Registry integration.Registry[Provider]

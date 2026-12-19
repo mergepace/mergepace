@@ -63,7 +63,7 @@ func (s *Server) upgradeLink(org string) string {
 }
 
 // planUpgrade is GET /plans/{org}/upgrade: it sends the person to the plan
-// provider's checkout for org, read only on this press (never while a page
+// provider's checkout for org (?price= the plan picked), read only on this press (never while a page
 // draws). 404 without a provider.
 func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	org := strings.TrimSpace(r.PathValue("org"))
@@ -71,7 +71,10 @@ func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	to, err := s.Plans.Provider.Checkout(r.Context(), org, "")
+	// The plan picked (the provider's own key; "" for its default). The
+	// provider refuses one it doesn't know.
+	price := strings.TrimSpace(r.URL.Query().Get("price"))
+	to, err := s.Plans.Provider.Checkout(r.Context(), org, price)
 	if err != nil || !strings.HasPrefix(to, "https://") {
 		http.Error(w, "The plan page couldn't be opened just now. Try again in a minute.", http.StatusBadGateway)
 		return
