@@ -32,7 +32,7 @@ import (
 // (several, comma-separated), and the old one is claim_released with Detail
 // "takeover" rather than a plain give-back.
 func (s *Server) ClaimEvent(kind string, l lease.Lease) {
-	k := map[string]string{"granted": events.ClaimGranted, "released": events.ClaimReleased, "taken_over": events.ClaimReleased, route.SilentStartKind: events.ClaimReleased, route.RunEndedKind: events.ClaimReleased, "done": events.ClaimDone, "expired": events.ClaimExpired}[kind]
+	k := map[string]string{"granted": events.ClaimGranted, "released": events.ClaimReleased, "taken_over": events.ClaimReleased, route.SilentStartKind: events.ClaimReleased, route.RunEndedKind: events.ClaimReleased, lease.StalledKind: events.ClaimReleased, "done": events.ClaimDone, "expired": events.ClaimExpired}[kind]
 	at := s.Now()
 	var detail string
 	if kind == "expired" {
@@ -49,6 +49,8 @@ func (s *Server) ClaimEvent(kind string, l lease.Lease) {
 		detail = route.SilentStartKind
 	case kind == route.RunEndedKind:
 		detail = route.RunEndedKind
+	case kind == lease.StalledKind:
+		detail = route.StalledReason
 	case kind == "released" && s.Router != nil:
 		// The agent's own words with release_claim (#82), noted just
 		// before the claim ended: shown on the "gave back" line.
