@@ -558,6 +558,10 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			if kind := s.cleanupHead(repo, fl.PR, ans.Head); kind != needsNothing {
 				p.CleanupOnly = kind == cleanupStep
 				p.NoRunner = kind == noRunner
+				if p.NotFinished = kind == notFinished; p.NotFinished {
+					// Re-run once already (saved; unreadable counts as done)?
+					p.RerunDone = s.stoppedRerunDone(ctx, repo, ans.Head)
+				}
 				p.OtherApp = s.otherAppHead(repo, fl.PR, ans.Head)
 				p.ChecksURL = pullURL(s.webBase(), repo, fl.PR) + "/checks"
 			}

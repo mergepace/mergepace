@@ -53,5 +53,13 @@ func (s *Server) headSetupOnly(ctx context.Context, owner, name, head string) (b
 	if runs.Active() {
 		return false, nil
 	}
-	return so.SetupOnly(ctx, owner, name, ci, runs)
+	if only, err := so.SetupOnly(ctx, owner, name, ci, runs); err != nil || only {
+		return only, err
+	}
+	// A run that didn't finish (a job cancelled or timed out, then a
+	// summary job failed, #84) is asked to run again the same way.
+	if dr, ok := s.Router.Src.(didNotFinishReader); ok {
+		return dr.DidNotFinish(ctx, owner, name, ci, runs)
+	}
+	return false, nil
 }

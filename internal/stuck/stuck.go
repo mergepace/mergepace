@@ -338,6 +338,13 @@ type PR struct {
 	// started for it (#1339). Read only when Tests is TestsFailing: it
 	// shows as ci_stopped, with NoRunnerFix.
 	NoRunner bool
+	// NotFinished: the head's CI didn't finish (a job was cancelled or hit
+	// its time limit and only a summary job failed after it; the client's
+	// DidNotFinish, #84), so no builder is started for it. Read only when
+	// Tests is TestsFailing: it shows as ci_stopped, about the CI and not
+	// the tests, with RerunDone saying whether Mergepace already ran it
+	// again.
+	NotFinished bool
 	// OtherApp names the apps (e.g. "Cloudflare Pages") whose checks are
 	// all that failed on the head: none is the code host's own CI or a required
 	// check (the client's OtherAppsOnly), so no builder is started for it
@@ -816,6 +823,17 @@ func Find(f Facts) []Item {
 				fmt.Sprintf("CI didn't run on %s: no job got a runner %s ago, so nothing was tested and no builder is started for it.", ref, ago(since)), fix) {
 				out[len(out)-1].NoRunner = true
 			}
+		case p.Tests == TestsFailing && !p.FixerOn && p.NotFinished:
+			// A job was cancelled or timed out: nothing failed a test and
+			// there is no code to fix, so no builder comes (#84).
+			since := latest(p.TestsSince, p.HeadPushed)
+			promised := rerunPromised(f.RerunStoppedOn, p.RerunDone, since, f.Now)
+			fix := stoppedFix(f.Host, promised, f.RerunStoppedOn)
+			if p.ChecksURL != "" {
+				fix += checksLink + p.ChecksURL
+			}
+			add(CIStopped, ref, since, CIStoppedAfter,
+				fmt.Sprintf("CI couldn't finish on %s: a job was cancelled or ran out of time %s ago, so no test failed and no builder is started for it. %s", ref, ago(since), stoppedNext(promised)), fix)
 		case p.Tests == TestsFailing && !p.FixerOn && p.OtherApp != "":
 			// Not the repository's own CI and not required: a builder
 			// can't fix it, so none comes; a person must look.
