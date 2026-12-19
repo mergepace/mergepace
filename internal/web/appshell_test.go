@@ -64,7 +64,7 @@ func TestAppBarStyles(t *testing.T) {
 		`@media (max-width: 599px) { .appbar > nav[aria-label="Repository"] { position: fixed; bottom: 0;`,
 		// Menus that open from the bar keep the page's colours and focus ring.
 		`.appbar .menu { color: var(--fg); }`,
-		`.appbar > :focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }`,
+		`.appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }`,
 		`.needs-pill { display: inline-flex; align-items: center; min-height: 44px;`,
 	} {
 		if !strings.Contains(css, want) {
