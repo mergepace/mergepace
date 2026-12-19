@@ -1,5 +1,7 @@
 # Simple by default (design, 2026-12-18)
 
+> Amended by docs/design/recovery/README.md (2026-12-19): Rules gets one more normal-view question, "When work gets stuck" (Tell me · Fix what's safe, then tell me · Off), and its Advanced holds who works it out and the limits. Where they differ, that file wins.
+
 Owner request (2026-12-18, after a full test of the site and app): "review all the features we have and their options: can we simplify them or the process to set them up? Same for agents: all the app needs to be idiot proof." Decided the same day: the proposal below goes in as a design, then issues (all `launch`); one routine by default, with tiers kept only where they save tokens; with one repository, the organization page hides Rules and How much.
 
 > This design amends docs/design/ui ("Layout (amendment, 2026-11-20)"), docs/design/launch (agent setup and tiers), docs/design/orgs (organization tabs) and docs/design/usage (suggestions). Where they disagree with this file, this file wins. Nothing here loosens a rule: every default below is today's default, and every looser change still asks "Looser:" first.
