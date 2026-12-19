@@ -29,7 +29,7 @@ func TestTokensHaveWebsitePalette(t *testing.T) {
 	}
 	for k, v := range want {
 		if !strings.EqualFold(tok[k], v) {
-			t.Errorf("tokens.css %s = %q, want %s", k, tok[k], v)
+			t.Errorf("palette.css %s = %q, want %s", k, tok[k], v)
 		}
 	}
 }
@@ -91,6 +91,55 @@ func TestTokenFontFilesExist(t *testing.T) {
 		}
 		if _, err := fs.Stat(static, name); err != nil {
 			t.Errorf("font %s is not in static/: %v", name, err)
+		}
+	}
+}
+
+// templateColour finds a fixed colour in a template: a hex, rgb() or hsl()
+// value in an inline SVG's fill, stroke or stop-color, or in a style value.
+var templateColour = regexp.MustCompile(`(?i)(?:fill|stroke|stop-color|color|background(?:-color)?)\s*[=:]\s*["']?\s*(?:#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\()`)
+
+// Templates set no colours of their own: every colour comes from
+// palette.css and tokens.css, so light and dark stay one set.
+func TestTemplatesHaveNoColourLiterals(t *testing.T) {
+	t.Parallel()
+	names, err := fs.Glob(templateFS, "templates/*.html")
+	if err != nil || len(names) == 0 {
+		t.Fatalf("no templates: %v", err)
+	}
+	for _, n := range names {
+		b, err := fs.ReadFile(templateFS, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range templateColour.FindAllString(string(b), -1) {
+			t.Errorf("%s sets a fixed colour %q: use a class whose colour comes from tokens.css", n, m)
+		}
+	}
+}
+
+// The check itself catches each kind and leaves links and ids alone.
+func TestTemplateColourCheck(t *testing.T) {
+	t.Parallel()
+	sample := `<rect fill="#1f6f5c"/><path stroke='#FFF'/><stop stop-color="rgb(1,2,3)"/><p data-x="color: hsl(0 0% 0%)">` +
+		`<a href="#add">x</a><svg><use href="#face"/></svg><rect fill="currentColor"/>`
+	if got := templateColour.FindAllString(sample, -1); len(got) != 4 {
+		t.Errorf("found %q, want the 4 colours and not the links", got)
+	}
+}
+
+// Headings and big numbers use the display face (docs/design/app, "Look").
+func TestHeadingsUseDisplayType(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := cssComment.ReplaceAllString(string(b), "")
+	for _, sel := range []string{"h1, h2, h3", ".ui-row-side strong"} {
+		re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(sel) + `\s*\{[^}]*font-family:\s*var\(--display\)`)
+		if !re.MatchString(css) {
+			t.Errorf("app.css: %q should set font-family: var(--display)", sel)
 		}
 	}
 }
