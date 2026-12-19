@@ -28,7 +28,7 @@ Anti-goals: a page that needs the docs to be understood; colour as the only sign
 
 ## Getting around
 
-- App bar (pine): logo, repository switcher (opens the organization home), tabs **Today · Work · Team · Rules**, Help, Settings, a "N need you" pill (opens Needs you; hidden at 0), avatar.
+- App bar (pine): logo, repository switcher (opens the workspace home), tabs **Today · Work · Team · Rules**, Help, Settings, a "N need you" pill (opens Needs you; hidden at 0), avatar.
 - Report opens from Today ("Full report"). Task pages open from Work cards and Needs-you items.
 - Phone (< 600 px): tabs move to a bottom bar; app bar keeps logo, switcher and the pill.
 - Old routes redirect: `/r/{o}/{n}` → Today; `/tasks`, `/changes`, `/history`, `/pr/{n}`, `/task/{id}` → Work or the task page; `/agents`, `/usage` → Team; `/decisions`, `/security`, `/rules/*`, `/settings/merge` → Rules; `/digest`, `/account`, `/notifications`, `/stop` → Settings.
@@ -44,7 +44,7 @@ Each screen's mockup holds the exact wording.
 - **Team** (`Team.dc.html`): agents right now (cards with state); **Add an agent** as four pictured choices (chat app, scheduled routine, computer or server, CI), each leading to one line to copy and a live "connected" check; **How many at once** stepper with a lane picture and a plain hint; **When do they work** as a 24-hour bar per day group; **How much may agents use** as a budget bar; **People** with invites; Advanced fold: access keys, cancel all, only known agents, daily starts.
 - **Rules** (`Rules.dc.html`): one choice Careful / Balanced / Fast; a picture of the gates each change passes (tests → reviewer → up to date with main → one at a time → main) that follows the choice; **What agents should know**: decisions, "Confirm as a decision?" for `Decision:` comments, house rules for agents; **When work gets stuck** (the recovery design's question); Customize fold: per-folder rules, required checks, security findings, loaded rules file, undo the last change.
 - **Report** (`Report.dc.html`): one-sentence summary; suggestion cards (Apply opens the setting, Skip); merged per day against last week; where a change spends its time; was main green (day × hour strip, with a link to make one task); what each agent did. Week / Month.
-- **Organization home** (`Org.dc.html`): one card per repository with its answer sentence, state edge and a sparkline; projects; organization settings fold (rules for every repository, how much, people, linked organizations, rename, delete).
+- **Workspace** (`Workspace.dc.html`, replaces `Org.dc.html`): see `docs/design/workspace/README.md` (2026-12-19), which decides what the workspace pages hold: tabs Home · Rules · Team · People; Home has the answer card, Needs you across the workspace, projects with their repository cards, This week; project pages are Home narrowed to a project and hold no settings.
 - **Settings** (`Settings.dc.html`): Notifications (needs-you alerts, daily digest, going away), Account, Plan (cloud only), Repository (export, stop using), Server (self-hosted admins only), Help (docs, report a problem).
 - **Going away** (`Away.dc.html`): a dialog with the date and two choices; the rules and budgets never loosen.
 
@@ -71,7 +71,7 @@ A page that needs something not in this list gets a new part first (its own issu
 
 ## Words
 
-`docs/design/simple`'s "Never on screen" list still holds (claim, Paths, head, launcher, set-aside, host client, start ID, starter rules, fresh base, train, tier). Also: "folder" not "path", "pull request" not "PR" in sentences (chips may show `#168`), "tests" not "CI", "agent" not "worker" except on the computer-or-server choice. Engineer words may appear only inside a "For engineers" fold.
+`docs/design/simple`'s "Never on screen" list still holds (claim, Paths, head, launcher, set-aside, host client, start ID, starter rules, fresh base, train, tier), plus organization (except in a connected source's name), level, inherited, override and linked (`docs/design/workspace`). Also: "folder" not "path", "pull request" not "PR" in sentences (chips may show `#168`), "tests" not "CI", "agent" not "worker" except on the computer-or-server choice. Engineer words may appear only inside a "For engineers" fold.
 
 ## Accessibility
 
@@ -84,13 +84,13 @@ Server-rendered with htmx. The junction, the Work board and Needs you subscribe 
 ## Keeping later work on this design
 
 1. Every issue that changes something a person sees has three lines: `Design: docs/design/app/README.md`, `Home: <tab › section>` (from the table below or "Where a new thing goes"), `Parts: <parts used>`. The planner doesn't mark it agent-ready without them.
-2. **Where a new thing goes**: something that needs a person → a Needs-you item (and the task page); a choice → a question on Rules or Team, with a picture if it has steps; detail → a fold; about one task → the task page; numbers → Report (headline numbers also on Today); account or notification → Settings; per-organization → organization home.
+2. **Where a new thing goes**: something that needs a person → a Needs-you item (and the task page); a choice → a question on Rules or Team, with a picture if it has steps; detail → a fold; about one task → the task page; numbers → Report (headline numbers also on Today); account or notification → Settings; per-workspace → the workspace's pages (`docs/design/workspace`).
 3. Checks in `internal/web` tests: templates have no `style=` attributes and no colour literals outside `palette.css` and `tokens.css`; every `<svg>` has `aria-label` or `aria-hidden`; rendered pages contain no "Never on screen" word outside a "For engineers" fold; every page has the app bar, one `h1` and at most one filled button; browser tests run each page in light and dark at 390 and 1280 px with an accessibility scan.
 4. Reviews treat a page that differs from its mockup, or a one-off part, as blocking.
 
 ## Every feature has a home
 
-The full table is `mockups/Features.dc.html` (19 Dec: checked against all templates and routes in `internal/web`). Summary: status, pause, away, main broken, security, notifications → Today; tasks, why a task waits, hand out again, answer a question, follow, undo a merge, history → Work and the task page; connect agents, workers, keys, known agents only, agents at once, hours, budget, people → Team; levels, merge rules, required checks, agent rules, decisions, stuck work, loaded rules, undo → Rules; suggestions, make one task → Report; repositories, projects, linked organizations, organization settings → organization home; account, digest, notifications, plan, stop using, server admin, help, report a problem → Settings.
+The full table is `mockups/Features.dc.html` (19 Dec: checked against all templates and routes in `internal/web`). Summary: status, pause, away, main broken, security, notifications → Today; tasks, why a task waits, hand out again, answer a question, follow, undo a merge, history → Work and the task page; connect agents, workers, keys, known agents only, agents at once, hours, budget, people → Team; levels, merge rules, required checks, agent rules, decisions, stuck work, loaded rules, undo → Rules; suggestions, make one task → Report; repositories, projects, connected sources, workspace defaults, people → the workspace's pages; account, digest, notifications, plan, stop using, server admin, help, report a problem → Settings.
 
 ## Left to the builder
 
