@@ -439,7 +439,7 @@ func (c Claims) FromLauncher() bool {
 
 // noWorker reports whether c is a start key with no worker key behind it:
 // a CI job's (FromCI) or a reviewer's approval key (FromLauncher).
-func (c Claims) noWorker() bool { return c.FromCI() || c.FromLauncher() }
+func (c Claims) noWorker() bool { return c.FromCI() || c.FromLauncher() || c.Recovery() }
 
 // Serves reports whether a worker key covers repo (any case).
 func (c Claims) Serves(repo string) bool { return c.repoIndex(repo) >= 0 }
@@ -555,7 +555,7 @@ func (s *Signer) Check(tok string, now time.Time) (Claims, error) {
 			return Claims{}, ErrMalformed
 		}
 	case KindStart:
-		if c.Repo == "" || c.Parent == "" || !ValidRole(c.Role) {
+		if c.Repo == "" || c.Parent == "" || !validStartRole(c) {
 			return Claims{}, ErrMalformed
 		}
 	default:

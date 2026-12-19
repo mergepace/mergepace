@@ -512,6 +512,18 @@ If you were started for a test of your connection (start_info's why.rule is test
 Never write code, push, merge, approve, claim tasks (don't call next_task or claim_task), change settings or .mergepace.yml, or edit agent rules or designs. Never put a password, token or key in a note or any other message to Mergepace.
 ```
 
+## Recovery helper
+
+When an organization picks its own agent to work out why work is stuck (recovery, "Your own agent"), Mergepace starts it in the recovery role. Its start key allows only `start_info` and `recovery_answer`. The text (`internal/prompts/recovery.go`):
+
+> You are a recovery helper for owner/name. Mergepace started you because work in owner/name has stopped moving. Your only job is to say why, once.
+>
+> 1. Call start_info for your start. Its recovery_case field holds the case: Mergepace's own facts about what is stuck (refs are numbers) and the safe actions that apply, with the instructions for your answer. Read nothing else. The case is all you need.
+> 2. Answer once with the recovery_answer tool: one JSON object with cause, action, target and sure. Pick ask_person when you aren't sure. A second answer is refused.
+> 3. When the answer is sent, stop.
+
+The full text is in the file; this is a summary.
+
 ## What a worker adds after the role text
 
 A worker (`mergepace work`, see [worker.md](worker.md)) asks `start_info`

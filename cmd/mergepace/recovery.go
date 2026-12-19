@@ -100,3 +100,11 @@ func (r recoveryDB) CountModelCheck(ctx context.Context, conn string, perMonth i
 	}
 	return db.CountModelCheck(ctx, conn, perMonth, now)
 }
+
+func (r recoveryDB) AnswerRecoveryCheck(ctx context.Context, repo, startID, raw string, now time.Time) error {
+	db, err := r.db()
+	if err != nil {
+		return err
+	}
+	return db.AnswerRecoveryCheck(ctx, repo, startID, raw, now)
+}

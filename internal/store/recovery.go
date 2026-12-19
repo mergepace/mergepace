@@ -65,6 +65,12 @@ type RecoveryCheck struct {
 	Sure       string
 	Decision   string
 	Result     string
+	// StartID and Case are the agent helper's recovery start and the case
+	// it was given (SetRecoveryStart); Answered is when its answer came,
+	// zero until then (AnswerRecoveryCheck).
+	StartID  string
+	Case     string
+	Answered time.Time
 }
 
 // Open reports whether c hasn't ended.
@@ -146,10 +152,12 @@ func (db *DB) CloseRecoveryCheck(ctx context.Context, id int64, end RecoveryEnd,
 // LastRecoveryCheck is repo's newest check, open or not; found is false
 // when it has none.
 func (db *DB) LastRecoveryCheck(ctx context.Context, repo string) (c RecoveryCheck, found bool, err error) {
-	var closed *time.Time
-	err = db.pool.QueryRow(ctx, `SELECT id, repo, opened, closed, due, stuck_key, helper, connection, answer, action, target, sure, decision, result
+	var closed, answered *time.Time
+	err = db.pool.QueryRow(ctx, `SELECT id, repo, opened, closed, due, stuck_key, helper, connection, answer, action, target, sure, decision, result,
+		start_id, case_text, answered
 		FROM recovery_checks WHERE repo = $1 ORDER BY opened DESC, id DESC LIMIT 1`, strings.ToLower(strings.TrimSpace(repo))).
-		Scan(&c.ID, &c.Repo, &c.Opened, &closed, &c.Due, &c.StuckKey, &c.Helper, &c.Connection, &c.Answer, &c.Action, &c.Target, &c.Sure, &c.Decision, &c.Result)
+		Scan(&c.ID, &c.Repo, &c.Opened, &closed, &c.Due, &c.StuckKey, &c.Helper, &c.Connection, &c.Answer, &c.Action, &c.Target, &c.Sure, &c.Decision, &c.Result,
+			&c.StartID, &c.Case, &answered)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RecoveryCheck{}, false, nil
 	}
@@ -158,6 +166,9 @@ func (db *DB) LastRecoveryCheck(ctx context.Context, repo string) (c RecoveryChe
 	}
 	if closed != nil {
 		c.Closed = *closed
+	}
+	if answered != nil {
+		c.Answered = *answered
 	}
 	return c, true, nil
 }

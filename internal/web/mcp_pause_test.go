@@ -188,9 +188,19 @@ func TestConnectorWriteToolsNeedAFreshAnswer(t *testing.T) {
 		"report_checks":     `{"repo":"acme/app","agent":"b2","pr":42,"head":"0123456789abcdef0123456789abcdef01234567","checks":[{"name":"vet","result":"passed"}]}`,
 	}
 
+	// Tools only a run's own start key may call: a person's call is
+	// refused before anything, with or without an outage.
+	keyOnly := map[string]bool{"recovery_answer": true}
+
 	set("outage")
 	for _, tool := range app.mcpTools(nil) {
 		if reads[tool.Name] {
+			continue
+		}
+		if keyOnly[tool.Name] {
+			if _, err := tool.Call(ctx, json.RawMessage(`{"answer":{"action":"ask_person"}}`)); userErr(err) != msgRecoveryOnly {
+				t.Errorf("%s from a person: %v, want %q", tool.Name, err, msgRecoveryOnly)
+			}
 			continue
 		}
 		args, ok := writes[tool.Name]
