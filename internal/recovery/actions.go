@@ -47,6 +47,9 @@ func SafeActions(f Facts) []Candidate {
 		if target == "" {
 			return
 		}
+		if a == StartFixer && !f.FixerLeft[target] {
+			return // no fixer try left on that head: a model never adds one
+		}
 		c := Candidate{Action: a, Target: target, For: cmpOr(cleanRef(forRef), target)}
 		k := string(a) + "|" + target
 		if seen[k] || f.Tried[f.Key(c)] {

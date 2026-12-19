@@ -106,7 +106,7 @@ func TestRecoveryTellsTheHelpersCause(t *testing.T) {
 	findings := []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour), NeedsYou: "Needs you: ready tasks wait and no agent works"}}
 	facts := recoveryFacts(dispatch.RepoFacts{PaceTarget: 3, DailyStarts: 24}, findings, now)
 
-	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts); err != nil {
+	if err := s.recoveryCheckFor(context.Background(), "acme/app", cfg, facts); err != nil {
 		t.Fatal(err)
 	}
 	if len(asker.asked) != 1 || !strings.Contains(asker.asked[0], "ready tasks wait and no agent works") || strings.Contains(asker.asked[0], "Needs you:") {
@@ -117,7 +117,7 @@ func TestRecoveryTellsTheHelpersCause(t *testing.T) {
 		t.Fatalf("saved check: %+v", c)
 	}
 	line := s.recoveryHeldLine("acme/app", recovery.StuckKey(facts), now)
-	if line != "Stuck: The builder ends at once; its sign-in may have expired. (worked out by the test model)" {
+	if line != "Stuck: The builder ends at once; its sign-in may have expired. (suggested by the test model)" {
 		t.Fatalf("held line %q", line)
 	}
 	if s.recoveryHeldLine("acme/app", "other stuck things", now) != "" {
@@ -126,12 +126,12 @@ func TestRecoveryTellsTheHelpersCause(t *testing.T) {
 	// The same stuck things later: no new check.
 	now = now.Add(2 * time.Hour)
 	facts.Now = now
-	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts); err != nil || len(asker.asked) != 1 {
+	if err := s.recoveryCheckFor(context.Background(), "acme/app", cfg, facts); err != nil || len(asker.asked) != 1 {
 		t.Fatalf("checked again for the same stuck things: %v, %d asks", err, len(asker.asked))
 	}
 }
 
-// Fix mode tells until the safe actions are built: nothing is done.
+// Fix mode with no saved tries (no database) tells: nothing is done.
 func TestRecoveryFixTellsForNow(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
@@ -139,7 +139,7 @@ func TestRecoveryFixTellsForNow(t *testing.T) {
 	s, db := recoveryServer(t, &now, asker)
 	cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
 	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}}
-	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, recoveryFacts(dispatch.RepoFacts{}, findings, now)); err != nil {
+	if err := s.recoveryCheckFor(context.Background(), "acme/app", cfg, recoveryFacts(dispatch.RepoFacts{}, findings, now)); err != nil {
 		t.Fatal(err)
 	}
 	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
@@ -162,7 +162,7 @@ func TestRecoveryHelperFailureTellsWithRules(t *testing.T) {
 			cfg := config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted)}}
 			findings := []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour), NeedsYou: "x"}}
 			facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-			if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts); err != nil {
+			if err := s.recoveryCheckFor(context.Background(), "acme/app", cfg, facts); err != nil {
 				t.Fatal(err)
 			}
 			c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
@@ -178,7 +178,7 @@ func TestRecoveryHelperFailureTellsWithRules(t *testing.T) {
 	db.counts = map[string]int{"hosted:acme": 1}
 	cfg := config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted), ChecksAMonth: 1}}
 	findings := []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour), NeedsYou: "x"}}
-	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, recoveryFacts(dispatch.RepoFacts{}, findings, now)); err != nil {
+	if err := s.recoveryCheckFor(context.Background(), "acme/app", cfg, recoveryFacts(dispatch.RepoFacts{}, findings, now)); err != nil {
 		t.Fatal(err)
 	}
 	if a := s.Recovery.Hosted.(*fakeAsker); len(a.asked) != 0 {
@@ -197,7 +197,7 @@ func TestRecoveryAsksOnlyWhenDueAndOffered(t *testing.T) {
 
 	s, db := recoveryServer(t, &now, asker)
 	for _, cfg := range []config.Config{{}, {Recovery: config.Recovery{Helper: string(recovery.HelperModel), Connection: "c-1"}}, {Recovery: config.Recovery{Helper: string(recovery.HelperAgent), Connection: "l-1"}}} {
-		if err := s.recoveryCheck(context.Background(), "acme/"+cfg.Recovery.Helper+"x", cfg, recoveryFacts(dispatch.RepoFacts{}, tried, now)); err != nil {
+		if err := s.recoveryCheckFor(context.Background(), "acme/"+cfg.Recovery.Helper+"x", cfg, recoveryFacts(dispatch.RepoFacts{}, tried, now)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -205,13 +205,42 @@ func TestRecoveryAsksOnlyWhenDueAndOffered(t *testing.T) {
 		t.Fatalf("asked with no offered helper: %d", len(asker.asked))
 	}
 	cfg := config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted)}}
-	if err := s.recoveryCheck(context.Background(), "acme/quiet", cfg, recoveryFacts(dispatch.RepoFacts{}, untried, now)); err != nil || len(asker.asked) != 0 {
+	if err := s.recoveryCheckFor(context.Background(), "acme/quiet", cfg, recoveryFacts(dispatch.RepoFacts{}, untried, now)); err != nil || len(asker.asked) != 0 {
 		t.Fatalf("asked with nothing due: %v", err)
 	}
 	if _, _, err := db.OpenRecoveryCheck(context.Background(), "acme/busy", "k", "rules", "", now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.recoveryCheck(context.Background(), "acme/busy", cfg, recoveryFacts(dispatch.RepoFacts{}, tried, now)); err != nil || len(asker.asked) != 0 {
+	if err := s.recoveryCheckFor(context.Background(), "acme/busy", cfg, recoveryFacts(dispatch.RepoFacts{}, tried, now)); err != nil || len(asker.asked) != 0 {
 		t.Fatalf("asked while another check was open: %v", err)
+	}
+}
+
+// A check left open by a copy that stopped is closed once it is older than
+// the helper could take, so recovery doesn't stop for the repository.
+func TestRecoveryClosesAnAbandonedCheck(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	asker := &fakeAsker{answer: `{"cause":"x","action":"ask_person","sure":"low"}`}
+	s, db := recoveryServer(t, &now, asker)
+	cfg := config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted)}}
+	if _, _, err := db.OpenRecoveryCheck(context.Background(), "acme/app", "old", "hosted", "", now.Add(-59*time.Minute), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	findings := []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour), NeedsYou: "x"}}
+	if err := s.recoveryCheckFor(context.Background(), "acme/app", cfg, recoveryFacts(dispatch.RepoFacts{}, findings, now)); err != nil {
+		t.Fatal(err)
+	}
+	if db.checks[0].Open() || !strings.HasPrefix(db.checks[0].Result, "abandoned") {
+		t.Fatalf("old check: %+v", db.checks[0])
+	}
+	if len(asker.asked) != 1 {
+		t.Fatalf("asked %d times, want 1 after the abandoned check closed", len(asker.asked))
+	}
+	// A check still within its time is left alone.
+	s2, db2 := recoveryServer(t, &now, asker)
+	db2.OpenRecoveryCheck(context.Background(), "acme/app", "old", "hosted", "", now.Add(time.Minute), now.Add(-10*time.Second))
+	if err := s2.recoveryCheckFor(context.Background(), "acme/app", cfg, recoveryFacts(dispatch.RepoFacts{}, findings, now)); err != nil || !db2.checks[0].Open() {
+		t.Fatalf("closed a running check: %v %+v", err, db2.checks[0])
 	}
 }

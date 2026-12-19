@@ -64,6 +64,10 @@ const (
 	// recoveryRepos bounds the repositories whose last cause is kept in
 	// memory for the held line.
 	recoveryRepos = 5000
+	// recoveryAgentAbandon is how long an agent helper's open check may
+	// wait for its answer before it counts as abandoned: the recovery
+	// start's key lasts 30 minutes.
+	recoveryAgentAbandon = 35 * time.Minute
 	// recoveryCauseFor is how long a told cause stays as a held line when
 	// the stuck things haven't changed.
 	recoveryCauseFor = 24 * time.Hour
@@ -110,6 +114,11 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	}
 	now := s.Now()
 	facts := recoveryFacts(*f, findings, now)
+	var held []dispatch.HeldReason
+	if s.Launch.Held != nil {
+		held = s.Launch.Held(repo)
+	}
+	heads := recoveryTargets(&facts, held, findings)
 	key := recovery.StuckKey(facts)
 	if line := s.recoveryHeldLine(repo, key, now); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
@@ -130,7 +139,7 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 		}()
 		ctx, cancel := context.WithTimeout(ctx, recoveryTimeout)
 		defer cancel()
-		if err := s.recoveryCheck(ctx, repo, cfg, facts); err != nil && ctx.Err() == nil {
+		if err := s.recoveryCheck(ctx, repo, cfg, facts, heads, findings); err != nil && ctx.Err() == nil {
 			s.Log.Warn("recovery: the check couldn't finish; the next run tries again", "repo", repo, "err", err)
 		}
 	}
@@ -157,18 +166,26 @@ func (s *Server) recoveryHeldLine(repo, key string, now time.Time) string {
 }
 
 // recoveryCheck runs one check for repo when one is due.
-func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts) error {
+func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts, heads map[string]string, findings []watchdog.Finding) error {
 	db := s.Recovery.Store
 	after := time.Duration(cfg.RecoveryAfterMinutes()) * time.Minute
 	last, found, err := db.LastRecoveryCheck(ctx, repo)
 	if err != nil {
 		return err
 	}
+	now := facts.Now
+	if found && last.Open() && now.Sub(last.Opened) > recoveryAbandonAfter(last.Helper) {
+		// The copy that opened it stopped before closing it (a deploy, a
+		// crash): close it, or no check would ever open here again.
+		if err := db.CloseRecoveryCheck(ctx, last.ID, store.RecoveryEnd{Decision: "none", Result: "abandoned: the server stopped during the check"}, now); err != nil && !errors.Is(err, store.ErrRecoveryNotOpen) {
+			return err
+		}
+		last.Closed = now
+	}
 	l := recovery.Last{}
 	if found {
 		l = recovery.Last{Open: last.Open(), Opened: last.Opened, Key: last.StuckKey}
 	}
-	now := facts.Now
 	if due, _ := recovery.Due(facts, l, after); !due {
 		return nil
 	}
@@ -179,6 +196,20 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	asker := s.recoveryAsker(helper)
 	if asker == nil {
 		helper, conn = string(recovery.HelperRules), ""
+	}
+	acts, _ := db.(RecoveryActions)
+	facts.ActionsADay = cfg.RecoveryActionsADay()
+	if acts != nil {
+		// Saved tries and the day's count decide what is still offered;
+		// unreadable, nothing is offered but ask_person.
+		tried, terr := acts.RecoveryTried(ctx, repo, now)
+		today, cerr := acts.RecoveryActionsToday(ctx, repo, now)
+		if terr != nil || cerr != nil {
+			facts.SetAside, facts.Behind, facts.RunAgainOn, facts.FixerLeft = nil, nil, nil, nil
+		}
+		facts.Tried, facts.ActionsToday = tried, today
+	} else {
+		facts.SetAside, facts.Behind, facts.RunAgainOn, facts.FixerLeft = nil, nil, nil, nil
 	}
 	key := recovery.StuckKey(facts)
 	id, opened, err := db.OpenRecoveryCheck(ctx, repo, key, helper, conn, now.Add(after), now)
@@ -196,15 +227,21 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	d := recovery.Decide(recovery.ParseMode(cfg.RecoveryMode()), recovery.Helper(helper), c, ans)
 	decision, result := "none", ""
 	switch {
+	case d.Act && acts != nil:
+		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, heads, s.recoveryStillFn(repo, findings))
+		decision, result = "tell", did
+		if ok {
+			decision = "act"
+			s.Log.Info("recovery: safe action run", "repo", repo, "action", string(d.Do.Action), "target", d.Do.Target)
+			ans.Cause = recoveryDidLine(ans.Cause, did)
+		}
 	case d.Act:
-		// The safe actions come in the next part (#138): until then,
-		// tell instead.
-		decision, result = "tell", "would "+d.Do.String()+"; actions aren't on yet, so it was told"
+		decision, result = "tell", "would "+d.Do.String()+"; no database, so it was told"
 	case d.Tell:
 		decision = "tell"
 	}
-	if decision == "tell" && ans.Cause != "" {
-		line := fmt.Sprintf("Stuck: %s (worked out by %s)", ans.Cause, name)
+	if decision != "none" && ans.Cause != "" {
+		line := fmt.Sprintf("Stuck: %s (suggested by %s)", ans.Cause, name)
 		m := s.recoveryMemory()
 		m.mu.Lock()
 		m.told.Put(strings.ToLower(repo), recoveryTold{key: key, line: line, at: now})
@@ -270,4 +307,21 @@ func recoveryFacts(f dispatch.RepoFacts, findings []watchdog.Finding, now time.T
 		out.Findings = append(out.Findings, recovery.Finding{Invariant: string(x.Invariant), Ref: ref, Since: x.Since, Tried: x.NeedsYou != ""})
 	}
 	return out
+}
+
+// recoveryDidLine is the held line's cause with what Mergepace did added.
+func recoveryDidLine(cause, did string) string {
+	if cause == "" {
+		return "Mergepace " + did
+	}
+	return cause + "; Mergepace " + did
+}
+
+// recoveryAbandonAfter is how long a check by helper may stay open before
+// it counts as abandoned: a little over the longest it can take.
+func recoveryAbandonAfter(helper string) time.Duration {
+	if helper == string(recovery.HelperAgent) {
+		return recoveryAgentAbandon
+	}
+	return 2 * recoveryTimeout
 }
