@@ -93,10 +93,30 @@ func (r recoveryDB) LastRecoveryCheck(ctx context.Context, repo string) (store.R
 	return db.LastRecoveryCheck(ctx, repo)
 }
 
+// recoveryCall runs f on the database once it is connected.
+func recoveryCall[T any](r recoveryDB, f func(*store.DB) (T, error)) (T, error) {
+	return onDB(r.db, f)
+}
+
 func (r recoveryDB) CountModelCheck(ctx context.Context, conn string, perMonth int, now time.Time) (bool, error) {
-	db, err := r.db()
-	if err != nil {
-		return false, err
-	}
-	return db.CountModelCheck(ctx, conn, perMonth, now)
+	return recoveryCall(r, func(db *store.DB) (bool, error) { return db.CountModelCheck(ctx, conn, perMonth, now) })
+}
+
+func (r recoveryDB) RecoveryTried(ctx context.Context, repo string, now time.Time) (map[string]bool, error) {
+	return recoveryCall(r, func(db *store.DB) (map[string]bool, error) { return db.RecoveryTried(ctx, repo, now) })
+}
+
+func (r recoveryDB) RecoveryActionsToday(ctx context.Context, repo string, now time.Time) (int, error) {
+	return recoveryCall(r, func(db *store.DB) (int, error) { return db.RecoveryActionsToday(ctx, repo, now) })
+}
+
+func (r recoveryDB) TryRecoveryAction(ctx context.Context, repo, key string, perDay int, now time.Time) (bool, error) {
+	return recoveryCall(r, func(db *store.DB) (bool, error) { return db.TryRecoveryAction(ctx, repo, key, perDay, now) })
+}
+
+func (r recoveryDB) AnswerRecoveryCheck(ctx context.Context, repo, startID, raw string, now time.Time) error {
+	_, err := recoveryCall(r, func(db *store.DB) (struct{}, error) {
+		return struct{}{}, db.AnswerRecoveryCheck(ctx, repo, startID, raw, now)
+	})
+	return err
 }
