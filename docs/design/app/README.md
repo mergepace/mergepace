@@ -21,8 +21,8 @@ Anti-goals: a page that needs the docs to be understood; colour as the only sign
 
 ## Look
 
-- **Tokens** are the website's: pine `#10241E`, paper `#F2F4F3`, panel `#E3E9E6`, line `#CBD3CF`, go `#1F6F5C`, go-bright `#3FBF8F`, hold `#D9961A`, stop `#B8432F`, muted `#4A5E57`, body `#33463F`. Type: Barlow (text), Barlow Semi Condensed (headings, numbers), JetBrains Mono (only for commands and pull request chips). They live in one file in this repository, `internal/web/static/tokens.css`; the app and the website both import it.
-- **Light by default; dark follows the system** (`prefers-color-scheme`). Dark values are defined next to light ones in `tokens.css`. The junction and the app bar are pine in both.
+- **Tokens** are the website's: pine `#10241E`, paper `#F2F4F3`, panel `#E3E9E6`, line `#CBD3CF`, go `#1F6F5C`, go-bright `#3FBF8F`, hold `#D9961A`, stop `#B8432F`, muted `#4A5E57`, body `#33463F`. Type: Barlow (text), Barlow Semi Condensed (headings, numbers), JetBrains Mono (only for commands and pull request chips). The palette and fonts live in `internal/web/static/palette.css` (light only, no app-only values), which the website copies at build time; the app's own tokens (backgrounds, text, states, light and dark) are in `internal/web/static/tokens.css`, built from it.
+- **Light by default; dark follows the system** (`prefers-color-scheme`). Dark values are defined next to light ones in `tokens.css`; `palette.css` never changes with the theme, so the website is unaffected. The junction and the app bar are pine in both.
 - **Signal colours mean state only**: green moving or done, amber waiting, red needs you, grey not started. Buttons and links use go green as the brand action colour. Every state also has a word or a shape (tick, `!` square, hollow circle).
 - **Motion**: the junction animates gently (chips slide along lanes, a merge slides into main). Under `prefers-reduced-motion` nothing moves; state still updates in place.
 
@@ -50,7 +50,7 @@ Each screen's mockup holds the exact wording.
 
 ## Shared parts (build once, use everywhere)
 
-Every page is made only of these. Each is a template partial in `internal/web/templates/parts/` with its CSS in `internal/web/static/app.css` under "Parts", using only `tokens.css` variables. A gallery page (`/dev/parts`, admins and local runs only) shows every part in light and dark, with its states.
+Every page is made only of these. Each is a template partial in `internal/web/templates/parts/` with its CSS in `internal/web/static/app.css` under "Parts", using only `palette.css` and `tokens.css` variables. A gallery page (`/dev/parts`, admins and local runs only) shows every part in light and dark, with its states.
 
 | Part | Used for |
 | --- | --- |
@@ -85,7 +85,7 @@ Server-rendered with htmx. The junction, the Work board and Needs you subscribe 
 
 1. Every issue that changes something a person sees has three lines: `Design: docs/design/app/README.md`, `Home: <tab › section>` (from the table below or "Where a new thing goes"), `Parts: <parts used>`. The planner doesn't mark it agent-ready without them.
 2. **Where a new thing goes**: something that needs a person → a Needs-you item (and the task page); a choice → a question on Rules or Team, with a picture if it has steps; detail → a fold; about one task → the task page; numbers → Report (headline numbers also on Today); account or notification → Settings; per-organization → organization home.
-3. Checks in `internal/web` tests: templates have no `style=` attributes and no colour literals outside `tokens.css`; every `<svg>` has `aria-label` or `aria-hidden`; rendered pages contain no "Never on screen" word outside a "For engineers" fold; every page has the app bar, one `h1` and at most one filled button; browser tests run each page in light and dark at 390 and 1280 px with an accessibility scan.
+3. Checks in `internal/web` tests: templates have no `style=` attributes and no colour literals outside `palette.css` and `tokens.css`; every `<svg>` has `aria-label` or `aria-hidden`; rendered pages contain no "Never on screen" word outside a "For engineers" fold; every page has the app bar, one `h1` and at most one filled button; browser tests run each page in light and dark at 390 and 1280 px with an accessibility scan.
 4. Reviews treat a page that differs from its mockup, or a one-off part, as blocking.
 
 ## Every feature has a home
