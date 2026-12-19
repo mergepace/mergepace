@@ -100,3 +100,27 @@ func (r recoveryDB) CountModelCheck(ctx context.Context, conn string, perMonth i
 	}
 	return db.CountModelCheck(ctx, conn, perMonth, now)
 }
+
+func (r recoveryDB) RecoveryTried(ctx context.Context, repo string, now time.Time) (map[string]bool, error) {
+	db, err := r.db()
+	if err != nil {
+		return nil, err
+	}
+	return db.RecoveryTried(ctx, repo, now)
+}
+
+func (r recoveryDB) RecoveryActionsToday(ctx context.Context, repo string, now time.Time) (int, error) {
+	db, err := r.db()
+	if err != nil {
+		return 0, err
+	}
+	return db.RecoveryActionsToday(ctx, repo, now)
+}
+
+func (r recoveryDB) TryRecoveryAction(ctx context.Context, repo, key string, perDay int, now time.Time) (bool, error) {
+	db, err := r.db()
+	if err != nil {
+		return false, err
+	}
+	return db.TryRecoveryAction(ctx, repo, key, perDay, now)
+}
