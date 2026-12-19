@@ -37,9 +37,6 @@ func (d *decider) newWork() {
 			Reason: HeldRunnerWait, Role: RoleBuilder})
 		return
 	}
-	if d.newWorkPaceReached() {
-		return
-	}
 	tier := d.newWorkTier()
 	// The watchdog's builder (WatchdogStart) isn't held for the builders
 	// started before it: none of them is working.
@@ -75,6 +72,11 @@ func (d *decider) newWork() {
 			return
 		}
 		d.holdReason(HeldWaiting, 0, "", fmt.Sprintf("Enough agents are working or starting (%d, target %d): no new builder is started.", working, f.PaceTarget))
+		return
+	}
+	// After the holds above, so their more specific reasons (most agents,
+	// merging is the limit) are the ones people see.
+	if d.newWorkPaceReached() {
 		return
 	}
 	if f.OpenLimit.Reached() {
