@@ -76,3 +76,78 @@ func TestPartsUsePlainWords(t *testing.T) {
 		}
 	}
 }
+
+// designPages are the pages the page checks open, in a test server with one
+// repository (acme/app).
+var designPages = []string{"/", "/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/rules", "/r/acme/app/report", "/r/acme/app/tasks", "/r/acme/app/agents", "/r/acme/app/setup", "/r/acme/app/decisions", "/r/acme/app/security", "/notifications", "/settings", "/dev/parts"}
+
+// knownWords are "Never on screen" words pages still show today, page by
+// page. Each page's own App issue removes its line; this list only shrinks:
+// a word listed here that the page no longer shows fails the test, so the
+// line is removed in the same pull request.
+var knownWords = map[string][]string{
+	"/r/acme/app/rules": {"claim", "Paths", "fresh base"},
+}
+
+var (
+	engineerFold = regexp.MustCompile(`(?s)<details\b[^>]*>\s*<summary[^>]*>\s*For engineers.*?</details>`)
+	pageMarkup   = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<[^>]*>`)
+	filledButton = regexp.MustCompile(`<(?:button|a)\b[^>]*class="[^"]*\bprimary\b`)
+)
+
+// shownWords is the "Never on screen" words a page shows, outside a "For
+// engineers" fold.
+func shownWords(page string) []string {
+	text := pageMarkup.ReplaceAllString(engineerFold.ReplaceAllString(page, ""), " ")
+	var out []string
+	for _, w := range neverOnScreen {
+		if regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(w) + `s?\b`).MatchString(text) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// Every page: one h1, at most one filled button, and plain words outside the
+// "For engineers" fold (docs/design/app, "Keeping later work on this
+// design", item 3).
+func TestPagesFollowTheDesign(t *testing.T) {
+	t.Parallel()
+	srv := appServer(t, "mergepace-x")
+	for _, p := range designPages {
+		code, body := get(t, srv.Client(), srv.URL+p)
+		if code != 200 {
+			t.Errorf("%s: %d", p, code)
+			continue
+		}
+		if n := strings.Count(body, "<h1"); n != 1 {
+			t.Errorf("%s has %d h1, want 1", p, n)
+		}
+		if n := len(filledButton.FindAllString(body, -1)); n > 1 {
+			t.Errorf("%s has %d filled buttons, want at most 1", p, n)
+		}
+		known := map[string]bool{}
+		for _, w := range knownWords[p] {
+			known[w] = true
+		}
+		for _, w := range shownWords(body) {
+			if !known[w] {
+				t.Errorf("%s shows %q, a word the design keeps off screen (or inside a \"For engineers\" fold)", p, w)
+			}
+			delete(known, w)
+		}
+		for w := range known {
+			t.Errorf("%s no longer shows %q: remove it from knownWords", p, w)
+		}
+	}
+}
+
+// The words check skips the "For engineers" fold and markup, and finds the
+// words in text.
+func TestShownWordsCheck(t *testing.T) {
+	t.Parallel()
+	page := `<p class="claim-x">Mergepace hands out tasks.</p><details class="ui-fold"><summary>For engineers: files</summary>Paths: internal/x</details><p>The launcher started.</p>`
+	if got := strings.Join(shownWords(page), ","); got != "launcher" {
+		t.Errorf("shownWords = %q, want launcher only", got)
+	}
+}
