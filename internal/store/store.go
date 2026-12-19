@@ -776,10 +776,11 @@ func (db *DB) KeptLongerEvents(ctx context.Context, perRepo, limit int, now time
 			SELECT *, row_number() OVER (
 				PARTITION BY lower(repo), CASE WHEN kind = ANY($5) THEN kind ELSE '' END
 				ORDER BY at DESC, id DESC) AS n
-			FROM events WHERE kind = ANY($4) AND (at > $3 OR kind = $6 AND at > $7 OR kind = $8)) e
+			FROM events WHERE kind = ANY($4) AND (at > $3 OR kind = $6 AND at > $7 OR kind = $8 OR kind = $9 AND at > $10)) e
 		WHERE n <= $1 ORDER BY kind = ANY($5) DESC, at DESC, id DESC LIMIT $2) k
 		ORDER BY at DESC, id DESC`, perRepo, limit, now.Add(-24*time.Hour), events.KeptLongerKinds(), ownCapKinds,
-		events.TaskClosed, now.Add(-events.KeepClosedFor), events.ServerVersionChanged)
+		events.TaskClosed, now.Add(-events.KeepClosedFor), events.ServerVersionChanged,
+		events.HandoffPROpened, now.Add(-events.KeepHandoffFor))
 	if err != nil {
 		return nil, err
 	}
@@ -823,9 +824,10 @@ func (r *EventRows) KeptLonger(ctx context.Context, repo string, now time.Time) 
 		SELECT *, row_number() OVER (
 			PARTITION BY CASE WHEN kind = ANY($4) THEN kind ELSE '' END
 			ORDER BY at DESC, id DESC) AS n
-		FROM events WHERE lower(repo) = lower($1) AND kind = ANY($3) AND (at > $2 OR kind = $5 AND at > $6 OR kind = $8)) e
+		FROM events WHERE lower(repo) = lower($1) AND kind = ANY($3) AND (at > $2 OR kind = $5 AND at > $6 OR kind = $8 OR kind = $9 AND at > $10)) e
 		WHERE n <= $7 ORDER BY at DESC, id DESC`, repo, now.Add(-24*time.Hour), events.KeptLongerKinds(), ownCapKinds,
-		events.TaskClosed, now.Add(-events.KeepClosedFor), events.KeepLongerMost+events.KeepCIHoldMost, events.ServerVersionChanged)
+		events.TaskClosed, now.Add(-events.KeepClosedFor), events.KeepLongerMost+events.KeepCIHoldMost, events.ServerVersionChanged,
+		events.HandoffPROpened, now.Add(-events.KeepHandoffFor))
 	if err != nil {
 		return nil, err
 	}
@@ -834,9 +836,10 @@ func (r *EventRows) KeptLonger(ctx context.Context, repo string, now time.Time) 
 
 // ownCapKinds are the kinds among events.KeptLongerKinds each capped on
 // its own in KeptLongerEvents: the CI hold's (the events package's own
-// ciHoldKinds) and task_closed, which the log keeps apart from the
-// others too.
-var ownCapKinds = []string{events.CIHoldStarted, events.CIHoldEnded, events.CIHoldCleared, events.CIFixed, events.TaskClosed, events.ServerVersionChanged}
+// ciHoldKinds), task_closed and a hand-off's pull request opened (kept for
+// events.KeepHandoffFor, #220), which the log keeps apart from the others
+// too.
+var ownCapKinds = []string{events.CIHoldStarted, events.CIHoldEnded, events.CIHoldCleared, events.CIFixed, events.TaskClosed, events.ServerVersionChanged, events.HandoffPROpened}
 
 // ---- Approvals -----------------------------------------------------------
 

@@ -176,6 +176,7 @@ type savedRepo struct {
 	OwnerID       int64  `json:"owner_id,omitempty"`
 	OwnerType     string `json:"owner_type,omitempty"`
 	Private       bool   `json:"private,omitempty"`
+	Visibility    string `json:"visibility,omitempty"`
 }
 
 type savedLabel struct {
@@ -227,7 +228,7 @@ func toSavedRepo(r *github.Repo) *savedRepo {
 		return nil
 	}
 	return &savedRepo{ID: r.ID, FullName: r.FullName, DefaultBranch: r.DefaultBranch,
-		OwnerLogin: r.Owner.Login, OwnerID: r.Owner.ID, OwnerType: r.Owner.Type, Private: r.Private}
+		OwnerLogin: r.Owner.Login, OwnerID: r.Owner.ID, OwnerType: r.Owner.Type, Private: r.Private, Visibility: r.Visibility}
 }
 
 func (s *savedRepo) repo() *github.Repo {
@@ -235,7 +236,7 @@ func (s *savedRepo) repo() *github.Repo {
 		return nil
 	}
 	return &github.Repo{ID: s.ID, FullName: s.FullName, DefaultBranch: s.DefaultBranch,
-		Owner: github.RepoOwner{Login: s.OwnerLogin, ID: s.OwnerID, Type: s.OwnerType}, Private: s.Private}
+		Owner: github.RepoOwner{Login: s.OwnerLogin, ID: s.OwnerID, Type: s.OwnerType}, Private: s.Private, Visibility: s.Visibility}
 }
 
 func toSavedPull(p github.PullRequest) savedPull {

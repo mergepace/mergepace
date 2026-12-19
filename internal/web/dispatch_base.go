@@ -80,6 +80,15 @@ func (s *Server) releaseSilentStarts(ctx context.Context, repo string, evs []eve
 			}
 		}
 	}
+	// Claims of runs that stopped calling in (#62) go first: they need no
+	// read of the git host.
+	stalled, serr := s.Router.ReleaseStalled(repo)
+	if serr != nil {
+		s.Log.Warn("dispatch: couldn't check for claims whose run stopped calling in; trying next time", "repo", repo, "err", serr)
+	}
+	for _, l := range stalled {
+		s.Log.Info("dispatch: gave back a claim: "+route.StalledReason, "repo", repo, "task", l.Task, "agent", l.Agent)
+	}
 	gone, err := s.Router.ReleaseSilentStarts(ctx, repo, func(pr int) time.Time { return pushed[pr] })
 	if err != nil {
 		s.Log.Warn("dispatch: couldn't check the claims of silent starts; trying next time", "repo", repo, "err", err)
@@ -87,7 +96,7 @@ func (s *Server) releaseSilentStarts(ctx context.Context, repo string, evs []eve
 	for _, l := range gone {
 		s.Log.Info("dispatch: released the claim of a silent start: its pull request was pushed and its run stopped calling Mergepace", "repo", repo, "task", l.Task, "agent", l.Agent)
 	}
-	return len(gone) > 0
+	return len(gone) > 0 || len(stalled) > 0
 }
 
 // ciHold is why CI not starting holds new work in repo (Stuck now's

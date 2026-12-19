@@ -1,0 +1,50 @@
+package web
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// The parts gallery (docs/design/app, "Shared parts") draws every part, so
+// builders and reviewers compare a page with one place.
+func TestDevPartsShowsEveryPart(t *testing.T) {
+	t.Parallel()
+	w := newWebTest(t) // no sign-in: the person at the screen runs the server
+	code, body := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts")
+	if code != http.StatusOK {
+		t.Fatalf("GET /dev/parts = %d", code)
+	}
+	has(t, body,
+		`class="mp-head"`, `class="mp-steps"`, `class="mp-timeline"`, `class="mp-column"`, `class="mp-card`,
+		`class="mp-bars"`, `class="mp-spark"`, `class="mp-range"`,
+		`class="status-card`, `class="ui-rows"`, `class="choices"`, `class="ui-fold"`, `class="ui-saved"`,
+		`role="img" aria-label="Merged per day: Sun 18`, `Merged per day, a quiet week: nothing yet.`,
+		`class="mp-stack"`, `class="mp-strip"`, `class="bar"`, `class="mp-dialog"`, `class="mp-section"`, `class="stepper"`,
+		`No merges yet: nothing yet.`)
+	// Every state has a shape and a word, not colour alone (design, "Look").
+	for _, part := range []string{`class="mp-event `, `class="mp-card `, `class="mp-step `} {
+		for _, chunk := range strings.Split(body, part)[1:] {
+			end := strings.Index(chunk, "</li>")
+			if strings.HasPrefix(part, `class="mp-card`) {
+				end = strings.Index(chunk, "</a>")
+			}
+			if end < 0 || !strings.Contains(chunk[:end], `class="mp-mark `) || !strings.Contains(chunk[:end], `class="sr-only"`) {
+				t.Errorf("%s… has no shape mark or no word for screen readers", part)
+				break
+			}
+		}
+	}
+	if c := strings.Count(body, "<h1"); c != 1 {
+		t.Errorf("the gallery has %d h1, want 1", c)
+	}
+}
+
+// Only server admins see the gallery; on the hosted server nobody else does.
+func TestDevPartsHiddenFromOthers(t *testing.T) {
+	t.Parallel()
+	w := newWebTest(t, withServer(func(s *Server) { s.Hosted = true }))
+	if code, _ := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts"); code != http.StatusNotFound {
+		t.Errorf("hosted, not an admin: GET /dev/parts = %d, want 404", code)
+	}
+}

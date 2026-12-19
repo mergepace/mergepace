@@ -540,15 +540,15 @@ func TestFindNoAgentWhileMergeLimitHolds(t *testing.T) {
 	}
 }
 
-// #90: an organization at its monthly merge cap is told when the new month
-// starts new work again, and who can raise the cap; with no end known (the
-// count couldn't be read), that it starts again by itself.
+// #90, #91: an organization past its cap's grace is told that merges go
+// on, when the full pace comes back, and how to get it sooner; with no end
+// known (the count couldn't be read), that it comes back by itself.
 func TestFindHeldOrgMergeCapFix(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	checkHeldFixByUntil(t, now, map[time.Time]string{
-		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC): "Wait for the new month at 1 Jan 00:00 UTC: Mergepace starts new work again by itself then. To start sooner, ask whoever runs this server for more.",
-		{}: "Nothing to do: Mergepace starts new work again by itself once it can count this month's merges. If this stays, ask whoever runs this server.",
+		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC): "Nothing to do: merges, reviews and fixes go on, and new work starts at the Low pace until the new month at 1 Jan 00:00 UTC. For the full pace sooner, change the organization's plan or ask whoever runs this server.",
+		{}: "Nothing to do: merges, reviews and fixes go on, and new work starts again by itself once Mergepace can count this month's merges. If this stays, ask whoever runs this server.",
 	}, dispatch.HoldOrgMergeCap)
 }
 

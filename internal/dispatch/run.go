@@ -655,6 +655,10 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 		}
 		known = mergeStarts(starts, old)
 	}
+	orgCap := r.orgCap(ctx, repo, now)
+	if orgCap.Slowed {
+		slowFacts(&facts)
+	}
 	budget := facts.DailyStarts
 	if budget <= 0 {
 		budget = DefaultBudget
@@ -692,7 +696,7 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 			CodeHostHeld:      p.codeHostHeld(now),
 			CodeHostHeldTiers: p.codeHostHeldTiers(now),
 			CodeHostLow:       low,
-			OrgCap:            r.orgCap(ctx, repo, facts, now),
+			OrgCap:            orgCap,
 			Starts:            decided,
 			OpenPRs:           r.openPRs(ctx, repo, decided),
 			Usage:             u.factsOrZero(),

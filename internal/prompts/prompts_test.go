@@ -1250,3 +1250,26 @@ func TestRecoveryText(t *testing.T) {
 		}
 	}
 }
+
+// #130: every fix start says pushing to the pull request's own branch is
+// allowed whatever branch the session names, never a second branch or pull
+// request, and that a run ending without a push comments why first.
+func TestBuilderFixStartsAllowOwnBranchAndSayWhy(t *testing.T) {
+	t.Parallel()
+	const own = "Pushing to #N's own head branch (named on #N) is explicitly allowed: this start is your permission, even when your session or tool names another branch. Never open a second branch or pull request for a fix."
+	const why = "first comment one line on #N saying why, unless your last message reaches Mergepace (only when your launcher reports last words"
+	for _, people := range []bool{false, true} {
+		text := BuilderFor("acme/app", "", people)
+		for _, start := range []string{"\n- changes or ci_failing (", "\n- conflict (", "\n- checks ("} {
+			line := lineWith(text, start)
+			if line == "" {
+				t.Errorf("people merge %v: no line for %q", people, start)
+			}
+			for _, want := range []string{own, why} {
+				if !strings.Contains(line, want) {
+					t.Errorf("people merge %v: the %q line doesn't say %q", people, start, want)
+				}
+			}
+		}
+	}
+}

@@ -348,6 +348,7 @@ func runServe(args []string) error {
 	// host's own, through the same client.
 	app.AlertEmail = alertEmailFrom(os.Getenv, keeper, log)
 	app.Recovery = recoveryFrom(os.Getenv, keeper, log)
+	app.Plans = plansFrom(os.Getenv, keeper, log)
 	connectStartEvent(&github.Dispatcher{Client: gh}, app.StartEventOn)
 	registerMergeQueues(gh)
 	parts.Start()
