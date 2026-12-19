@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Going away</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 1440px; height: 760px; box-sizing: border-box; background: rgba(16,36,30,0.55); display: grid; place-items: center; font-family: Barlow, system-ui, sans-serif; color: #10241E; font-size: 17px; line-height: 1.5">
+<div role="dialog" aria-labelledby="away-h" style="width: 560px; background: #fff; border-radius: 14px; padding: 28px; display: grid; gap: 16px">
+<h1 id="away-h" style="font: 700 34px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">Going away?</h1>
+<p style="margin: 0; color: #33463F">Only urgent alerts reach you. Nothing gets looser: rules and budgets stay as they are.</p>
+<label style="display: grid; gap: 4px; font-weight: 600">I'm away until<input type="date" value="2027-01-04" style="font: inherit; padding: 10px 12px; border: 1px solid #CBD3CF; border-radius: 6px"></label>
+<fieldset style="border: 0; padding: 0; margin: 0; display: grid; gap: 8px"><legend style="font-weight: 600; margin-bottom: 6px">While I'm away</legend>
+<label style="display: flex; gap: 10px; align-items: center"><input type="checkbox" checked> Keep agents working on what's already Up next</label>
+<label style="display: flex; gap: 10px; align-items: center"><input type="checkbox" checked> Send me a summary when I'm back</label>
+</fieldset>
+<div style="display: flex; gap: 10px; justify-content: flex-end"><a href="Main.dc.html" style="font-weight: 600; padding: 11px 18px; color: #1F6F5C">Cancel</a><a href="Main.dc.html" style="font-weight: 600; padding: 11px 18px; border-radius: 6px; background: #1F6F5C; color: #fff; text-decoration: none">Start away mode</a></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

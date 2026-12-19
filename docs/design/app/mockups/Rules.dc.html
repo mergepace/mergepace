@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rules</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#F2F4F3}a{color:#1F6F5C}</style>
+</helmet>
+<div style="font-family: Barlow, system-ui, sans-serif; color: #10241E; background: #F2F4F3; font-size: 17px; line-height: 1.5">
+<dc-import name="AppBar" current="Rules" hint-size="100%,60px"></dc-import>
+<main style="max-width: 1100px; margin: 0 auto; padding: 32px 28px 64px; display: grid; gap: 24px">
+<div><h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">Rules</h1><p style="margin: 4px 0 0; color: #4A5E57">One question: how careful should Mergepace be before a change joins main?</p></div>
+
+<div role="radiogroup" aria-label="How careful" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px">
+<sc-for list="{{ levels }}" as="l" hint-placeholder-count="3">
+<button type="button" role="radio" aria-checked="{{ l.on }}" onClick="{{ l.pick }}" style="font: inherit; text-align: left; background: #fff; border: {{ l.border }}; border-radius: 12px; padding: 20px">
+<p style="margin: 0; font: 700 26px 'Barlow Semi Condensed', sans-serif">{{ l.name }}</p>
+<p style="margin: 4px 0 0; color: #4A5E57">{{ l.text }}</p>
+</button>
+</sc-for>
+</div>
+
+<section aria-label="What happens" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 14px">What happens to each change with "{{ chosen }}"</h2>
+<div style="display: flex; align-items: stretch; gap: 0; flex-wrap: wrap">
+<sc-for list="{{ gates }}" as="g" hint-placeholder-count="4">
+<div style="flex: 1 1 180px; display: flex; align-items: center; gap: 0">
+<div style="flex: 1; border: 2px solid {{ g.c }}; background: {{ g.bg }}; border-radius: 10px; padding: 14px; min-height: 92px">
+<p style="margin: 0; font-weight: 700">{{ g.title }}</p><p style="margin: 2px 0 0; font-size: 14px; color: #33463F">{{ g.text }}</p>
+</div>
+<svg width="28" height="20" viewBox="0 0 28 20" aria-hidden="true"><path d="M2 10h20M16 4l6 6-6 6" fill="none" stroke="#9AAAA3" stroke-width="2.5"></path></svg>
+</div>
+</sc-for>
+<div style="flex: 0 0 110px; display: grid; place-items: center; background: #10241E; color: #7FE0C0; border-radius: 10px; font: 700 22px 'Barlow Semi Condensed', sans-serif">main</div>
+</div>
+</section>
+
+<section aria-label="What agents should know" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 4px">What agents should know</h2>
+<p style="margin: 0 0 14px; color: #4A5E57">Agents read these before every task, so they don't ask the same question twice.</p>
+<div style="display: grid; gap: 10px">
+<div style="border-left: 0; background: #F2F4F3; border-radius: 8px; padding: 12px 14px"><p style="margin: 0; font-weight: 600">Decision · 18 Dec</p><p style="margin: 2px 0 0">Prices are shown in US dollars only, with tax added at checkout.</p></div>
+<div style="background: #FBF1DC; border-radius: 8px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap"><p style="margin: 0; flex: 1 1 360px"><b>Confirm as a decision?</b> A comment on #88 starts with “Decision:”: “Old invite links expire after 7 days.”</p><button type="button" style="font: inherit; font-weight: 600; padding: 9px 14px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Confirm</button><button type="button" style="font: inherit; font-weight: 600; padding: 9px 14px; border-radius: 6px; border: 0; background: none; color: #1F6F5C">Dismiss</button></div>
+</div>
+<div style="display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap"><button type="button" style="font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 6px; border: 1.5px solid #10241E; background: none">Record a decision</button><button type="button" style="font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 6px; border: 0; background: none; color: #1F6F5C">Edit house rules for agents</button></div>
+</section>
+<section aria-label="Stuck work" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 4px">When work gets stuck</h2>
+<p style="margin: 0 0 14px; color: #4A5E57">A task is stuck when nothing moved for a while. What should happen first?</p>
+<div style="display: grid; gap: 8px">
+<label style="display: flex; gap: 12px; align-items: center"><input type="radio" name="stuck" checked> Try once more with a fresh agent, then ask me</label>
+<label style="display: flex; gap: 12px; align-items: center"><input type="radio" name="stuck"> Ask me right away</label>
+</div>
+</section>
+
+<details style="background: #E3E9E6; border-radius: 10px; padding: 14px 20px"><summary style="cursor: pointer; font-weight: 600">Customize: per-folder rules, required checks, security, loaded rules</summary><p style="margin: 10px 0 0; color: #33463F">For teams that want different rules for some folders, such as billing or legal. Also here: security findings, the rules file Mergepace loaded, and Undo for the last change. Your choices are saved in the repository's rules file.</p></details>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1250}}'>
+class Component extends DCLogic {
+state = { level: 'Balanced' };
+renderVals() {
+const cur = this.state.level;
+const defs = [
+{ name: 'Careful', text: 'A reviewer reads every change. One agent per folder.' },
+{ name: 'Balanced', text: 'Risky changes get a reviewer. Agents share the repo.' },
+{ name: 'Fast', text: 'Green tests are enough. Best for side projects.' }
+];
+const review = cur === 'Careful' ? 'Always' : cur === 'Balanced' ? 'Only for risky changes' : 'Skipped';
+return {
+chosen: cur,
+levels: defs.map((d) => ({ ...d, on: d.name === cur ? 'true' : 'false', border: d.name === cur ? '2px solid #1F6F5C' : '1px solid #CBD3CF', pick: () => this.setState({ level: d.name }) })),
+gates: [
+{ title: 'Tests pass', text: 'Every GitHub check is green.', c: '#1F6F5C', bg: '#EEF6F2' },
+{ title: 'Reviewer reads it', text: review, c: cur === 'Fast' ? '#CBD3CF' : '#1F6F5C', bg: cur === 'Fast' ? '#F2F4F3' : '#EEF6F2' },
+{ title: 'Up to date with main', text: 'Re-tested on the newest main.', c: '#1F6F5C', bg: '#EEF6F2' },
+{ title: 'One at a time', text: 'Merges wait in line, so main stays green.', c: '#1F6F5C', bg: '#EEF6F2' }
+] };
+}
+}
+</script>
+</body>
+</html>
