@@ -74,3 +74,24 @@ func TestOrgMonthMerges(t *testing.T) {
 		t.Fatalf("other in December after acme's March: %d, want 1", n)
 	}
 }
+
+// One grace a month: the first ask starts it, later asks read the same
+// start, and the next month starts its own.
+func TestGraceOnce(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	first := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+	got, err := db.GraceStart(ctx, "Acme", jan, first)
+	if err != nil || !got.Equal(first) {
+		t.Fatalf("first ask: %v, %v; want %v", got, err, first)
+	}
+	if got, err := db.GraceStart(ctx, "acme", jan, first.Add(72*time.Hour)); err != nil || !got.Equal(first) {
+		t.Fatalf("second ask: %v, %v; want the first start %v", got, err, first)
+	}
+	feb := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	if got, err := db.GraceStart(ctx, "acme", feb, feb.Add(time.Hour)); err != nil || !got.Equal(feb.Add(time.Hour)) {
+		t.Fatalf("next month: %v, %v", got, err)
+	}
+}

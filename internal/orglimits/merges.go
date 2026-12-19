@@ -2,7 +2,6 @@ package orglimits
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -55,68 +54,89 @@ func MonthEnd(t time.Time) time.Time {
 	return MonthOf(t).AddDate(0, 1, 0)
 }
 
-// Uncapped says whether something other than the server file, a plan
-// provider (#91), uncaps org from the monthly merge cap. nil is none
-// registered: only the server file decides. An error counts as not
-// uncapped (fail closed).
-type Uncapped func(ctx context.Context, org string) (bool, error)
+// GraceDays is how long an organization keeps its full pace after it
+// reaches its monthly cap: then it runs at the Low pace until the month
+// ends or its plan changes. Merges never stop.
+const GraceDays = 7
+
+// PlanSource reads org's saved plan (false: none saved). nil is no plan
+// provider: only the server file decides.
+type PlanSource func(ctx context.Context, org string) (plans.Plan, bool, error)
+
+// GraceStart is when org's grace in the month that starts at month began,
+// starting (and saving) it at now when none is saved: one grace a month.
+type GraceStart func(ctx context.Context, org string, month, now time.Time) (time.Time, error)
 
 // MonthMerges reads how many agent pull requests org (any case) merged in
 // the month that starts at month, as saved.
 type MonthMerges func(ctx context.Context, org string, month time.Time) (int, error)
 
-// MonthHold is new work held for the monthly merge cap: the sentence, and
-// when the hold ends by itself (the month's end; zero when the count
-// couldn't be read).
-type MonthHold struct {
-	Why   string
-	Until time.Time
+// CapState is where an organization stands against its monthly cap.
+type CapState struct {
+	Org       string
+	Used, Cap int
+	// Near is 80% of the cap or more.
+	Near bool
+	// GraceUntil is when the full pace ends, once the cap is reached
+	// (zero under it).
+	GraceUntil time.Time
+	// MonthEnd is when the count starts again.
+	MonthEnd time.Time
+	// Slowed is the Low pace: after the grace, or when the count can't be
+	// read (fail closed, never a stop).
+	Slowed bool
+	// Unread is true when the count or the grace couldn't be read.
+	Unread bool
 }
 
-// MonthHeld says whether repo's organization is held at now by its monthly
-// merge cap under l: it has a cap, isn't uncapped (uncapped may be nil),
-// and merged that many agent pull requests or more this month (count). A
-// count that can't be read holds it (fail closed), and says so. With no
-// cap, nothing is read.
-func (l Limits) MonthHeld(ctx context.Context, repo string, now time.Time, count MonthMerges, uncapped Uncapped) (MonthHold, bool) {
-	org := OrgOf(repo)
-	limit := l.MergesPerMonth(org)
-	if org == "" || limit <= 0 {
-		return MonthHold{}, false
+// Capped says whether s has a cap at all.
+func (s CapState) Capped() bool { return s.Cap > 0 }
+
+// StateOf is org's standing at now: its cap from the server file and its
+// saved plan (plan may be nil; a plan that can't be read leaves the server
+// file's cap, fail closed), its merges this month (count) and its grace
+// (grace starts one the first time the cap is reached). With no cap,
+// nothing is read and the zero CapState is returned.
+func (l Limits) StateOf(ctx context.Context, org string, now time.Time, count MonthMerges, grace GraceStart, plan PlanSource) CapState {
+	if org == "" || l.mergesFree[strings.ToLower(org)] {
+		return CapState{}
 	}
-	if uncapped != nil {
-		if free, err := uncapped(ctx, org); err == nil && free {
-			return MonthHold{}, false
+	var p plans.Plan
+	has := false
+	if plan != nil {
+		if got, ok, err := plan(ctx, org); err == nil {
+			p, has = got, ok
 		}
 	}
+	limit := l.CapOf(org, p, has)
+	if limit <= 0 {
+		return CapState{}
+	}
+	month := MonthOf(now)
+	s := CapState{Org: org, Cap: limit, MonthEnd: MonthEnd(now)}
 	if count == nil {
-		return MonthHold{Why: unreadWhy(org)}, true
+		s.Unread, s.Slowed = true, true
+		return s
 	}
-	n, err := count(ctx, org, MonthOf(now))
+	n, err := count(ctx, org, month)
 	if err != nil {
-		return MonthHold{Why: unreadWhy(org)}, true
+		s.Unread, s.Slowed = true, true
+		return s
 	}
+	s.Used, s.Near = n, AtLeast80(n, limit)
 	if n < limit {
-		return MonthHold{}, false
+		return s
 	}
-	end := MonthEnd(now)
-	return MonthHold{Why: MonthFullText(org, limit, end), Until: end}, true
-}
-
-// MonthFullText is the hold's sentence for org at its cap of limit merged
-// agent pull requests a month, which ends at end. It names the cap, not
-// the count, so it stays the same while open work still merges.
-func MonthFullText(org string, limit int, end time.Time) string {
-	what := "agent pull requests"
-	if limit == 1 {
-		what = "agent pull request"
+	if grace == nil {
+		s.Unread, s.Slowed = true, true
+		return s
 	}
-	return fmt.Sprintf("%s merged the %s %s this server allows each organization a month: new work waits until %s (reviews, fixes and merges go on), or ask whoever runs this server for more.",
-		org, Thousands(limit), what, end.UTC().Format("2 Jan 15:04 UTC"))
-}
-
-// unreadWhy is the hold's sentence when org's merges this month can't be
-// read.
-func unreadWhy(org string) string {
-	return fmt.Sprintf("Mergepace couldn't read how many agent pull requests %s merged this month, so no new work starts; it tries again at the next run.", org)
+	start, err := grace(ctx, org, month, now)
+	if err != nil {
+		s.Unread, s.Slowed = true, true
+		return s
+	}
+	s.GraceUntil = start.AddDate(0, 0, GraceDays)
+	s.Slowed = !now.Before(s.GraceUntil)
+	return s
 }

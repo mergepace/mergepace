@@ -51,8 +51,8 @@ func TestDispatcherWiresOrgCap(t *testing.T) {
 	if k == nil || k.runner.OrgCap == nil {
 		t.Fatal("with the database: the monthly merge cap isn't wired")
 	}
-	if h, held := k.runner.OrgCap(context.Background(), "acme/app", time.Now()); held {
-		t.Fatalf("no cap set: held %+v", h)
+	if s := k.runner.OrgCap(context.Background(), "acme/app", time.Now()); s.Capped() || s.Slowed {
+		t.Fatalf("no cap set: %+v", s)
 	}
 }
 

@@ -49,3 +49,24 @@ func (db *DB) OrgMonthMerges(ctx context.Context, org string, month time.Time) (
 		strings.ToLower(strings.TrimSpace(org)), orglimits.MonthOf(month)).Scan(&n)
 	return n, err
 }
+
+// graceSQL starts org's grace for month at $3 unless one is saved, forgets
+// its graces before the last month ($4), and reads the saved start.
+const graceSQL = `WITH ins AS (
+		INSERT INTO org_cap_grace (org, month, started_at) VALUES ($1, $2, $3)
+		ON CONFLICT DO NOTHING RETURNING started_at
+	), old AS (
+		DELETE FROM org_cap_grace WHERE org = $1 AND month < $4 RETURNING 1
+	)
+	SELECT started_at FROM ins
+	UNION ALL SELECT started_at FROM org_cap_grace WHERE org = $1 AND month = $2
+	LIMIT 1`
+
+// GraceStart is when org's grace in month (orglimits.MonthOf) began,
+// starting it at now when none is saved (orglimits.GraceStart).
+func (db *DB) GraceStart(ctx context.Context, org string, month, now time.Time) (time.Time, error) {
+	m := orglimits.MonthOf(month)
+	var at time.Time
+	err := db.pool.QueryRow(ctx, graceSQL, strings.ToLower(strings.TrimSpace(org)), m, now.UTC(), m.AddDate(0, -1, 0)).Scan(&at)
+	return at.UTC(), err
+}
