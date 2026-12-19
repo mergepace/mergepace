@@ -11,17 +11,17 @@ import (
 
 // applyPlanSQL saves event $1 and, only when it is new and not older than
 // the organization's saved plan, sets the plan ($2 org, $3 name, $4 cap,
-// $5 credit, $6 at, $7 ref). A change that ends a plan ($8) applies only
+// $5 hosted checks, $6 at, $7 ref). A change that ends a plan ($8) applies only
 // when it ends the plan in force (same ref, or none saved). It returns a
 // row when the event was new.
 const applyPlanSQL = `WITH ev AS (
 		INSERT INTO plan_events (id, org, at) VALUES ($1, $2, $6)
 		ON CONFLICT DO NOTHING RETURNING 1
 	), up AS (
-		INSERT INTO org_plans (org, name, merges_per_month, credit_cents, changed_at, ref)
+		INSERT INTO org_plans (org, name, merges_per_month, hosted_checks, changed_at, ref)
 		SELECT $2, $3, $4, $5, $6, $7 FROM ev
 		ON CONFLICT (org) DO UPDATE SET name = EXCLUDED.name, merges_per_month = EXCLUDED.merges_per_month,
-			credit_cents = EXCLUDED.credit_cents, changed_at = EXCLUDED.changed_at, ref = EXCLUDED.ref
+			hosted_checks = EXCLUDED.hosted_checks, changed_at = EXCLUDED.changed_at, ref = EXCLUDED.ref
 		WHERE org_plans.changed_at <= EXCLUDED.changed_at
 			AND (NOT $8 OR org_plans.ref = '' OR org_plans.ref = EXCLUDED.ref)
 		RETURNING 1
@@ -38,15 +38,15 @@ func (db *DB) ApplyPlanChange(ctx context.Context, c plans.Change) (bool, error)
 	}
 	var n int
 	err := db.pool.QueryRow(ctx, applyPlanSQL, c.EventID, org, c.Plan.Name,
-		max(c.Plan.MergesPerMonth, 0), max(c.Plan.CreditCents, 0), c.At.UTC(), c.Ref, c.Ends).Scan(&n)
+		max(c.Plan.MergesPerMonth, 0), max(c.Plan.HostedChecks, 0), c.At.UTC(), c.Ref, c.Ends).Scan(&n)
 	return n > 0, err
 }
 
 // PlanOf is org's saved plan (any case); false when none is saved.
 func (db *DB) PlanOf(ctx context.Context, org string) (plans.Plan, bool, error) {
 	var p plans.Plan
-	err := db.pool.QueryRow(ctx, `SELECT name, merges_per_month, credit_cents FROM org_plans WHERE org = $1`,
-		strings.ToLower(strings.TrimSpace(org))).Scan(&p.Name, &p.MergesPerMonth, &p.CreditCents)
+	err := db.pool.QueryRow(ctx, `SELECT name, merges_per_month, hosted_checks FROM org_plans WHERE org = $1`,
+		strings.ToLower(strings.TrimSpace(org))).Scan(&p.Name, &p.MergesPerMonth, &p.HostedChecks)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return plans.Plan{}, false, nil
 	}

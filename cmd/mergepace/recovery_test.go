@@ -49,39 +49,3 @@ func TestRecoveryFromEnv(t *testing.T) {
 		})
 	}
 }
-
-// The hosted model's use is counted only with both prices set as whole
-// cents; a bad value is said plainly and nothing is counted.
-func TestRecoveryModelPrices(t *testing.T) {
-	t.Parallel()
-	base := map[string]string{EnvRecoveryModelKind: "anthropic", EnvRecoveryModelName: "m", EnvRecoveryModelKey: "sk-secret-value"}
-	with := func(in, out string) map[string]string {
-		m := map[string]string{EnvRecoveryModelCentsIn: in, EnvRecoveryModelCentsOut: out}
-		for k, v := range base {
-			m[k] = v
-		}
-		return m
-	}
-	for name, tc := range map[string]struct {
-		env     map[string]string
-		metered bool
-		says    string
-	}{
-		"unset":  {env: base},
-		"both":   {env: with("300", "1500"), metered: true},
-		"broken": {env: with("3.5", "1500"), says: EnvRecoveryModelCentsIn},
-	} {
-		var logs bytes.Buffer
-		r := recoveryFrom(func(k string) string { return tc.env[k] }, &persister{}, slog.New(slog.NewTextHandler(&logs, nil)))
-		m := r.Hosted.(*web.ServerModel)
-		if got := m.Spend != nil && m.InPerMTok == 300; got != tc.metered {
-			t.Errorf("%s: metered %v, want %v", name, got, tc.metered)
-		}
-		if tc.says != "" && !strings.Contains(logs.String(), tc.says) {
-			t.Errorf("%s: log %q lacks %q", name, logs.String(), tc.says)
-		}
-		if strings.Contains(logs.String(), "sk-secret-value") {
-			t.Errorf("%s: the key was logged", name)
-		}
-	}
-}

@@ -27,9 +27,10 @@ type Plan struct {
 	// MergesPerMonth is the cap on merged agent pull requests a calendar
 	// month (UTC); 0 is no cap.
 	MergesPerMonth int `json:"merges_per_month"`
-	// CreditCents is the hosted model use the plan includes each month,
-	// in cents; 0 is none (the organization's own key or rules only).
-	CreditCents int `json:"credit_cents"`
+	// HostedChecks is how many checks with the hosted service's own model
+	// the plan includes each month; 0 is none (the organization's own key
+	// or the rules only).
+	HostedChecks int `json:"hosted_checks"`
 }
 
 // Capped says whether p caps merged agent pull requests.
@@ -55,9 +56,9 @@ type Change struct {
 type Provider interface {
 	Name() string
 	Spec() integration.Spec
-	// Checkout is the address where a person starts paying for price
-	// (the adapter's own price key) for org.
-	Checkout(ctx context.Context, org, price string) (string, error)
+	// Checkout is the address where a person starts or changes org's plan
+	// (plan: the adapter's own plan key; "" for its default).
+	Checkout(ctx context.Context, org, plan string) (string, error)
 	// Portal is the address where org's paying person manages the plan.
 	Portal(ctx context.Context, org string) (string, error)
 	// Verify checks r's signature and reads the plan change it carries.

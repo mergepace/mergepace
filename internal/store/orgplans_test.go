@@ -22,7 +22,7 @@ func TestApplyPlanChangeReplay(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
 	at := time.Date(2027, 1, 5, 10, 0, 0, 0, time.UTC)
-	c := plans.Change{EventID: "evt_1", Org: "Acme", Plan: plans.Plan{Name: "Pro", MergesPerMonth: 3000, CreditCents: 500}, At: at}
+	c := plans.Change{EventID: "evt_1", Org: "Acme", Plan: plans.Plan{Name: "Pro", MergesPerMonth: 3000, HostedChecks: 1000}, At: at}
 	applied, err := db.ApplyPlanChange(ctx, c)
 	if err != nil || !applied {
 		t.Fatalf("first apply = %v, %v; want true, nil", applied, err)
@@ -33,7 +33,7 @@ func TestApplyPlanChangeReplay(t *testing.T) {
 		t.Fatalf("replayed apply = %v, %v; want false, nil", applied, err)
 	}
 	p, ok, err := db.PlanOf(ctx, "acme")
-	if err != nil || !ok || p.Name != "Pro" || p.MergesPerMonth != 3000 || p.CreditCents != 500 {
+	if err != nil || !ok || p.Name != "Pro" || p.MergesPerMonth != 3000 || p.HostedChecks != 1000 {
 		t.Fatalf("PlanOf = %+v, %v, %v; want the first change's Pro plan", p, ok, err)
 	}
 }

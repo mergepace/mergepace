@@ -36,7 +36,6 @@ var Allowed = []Entry{
 	{"cmd/mergepace/work_agentuser.go", "agentRunDir", "CLI command running in its own process: it reads the real clock, and nothing injects one"},
 	{"internal/dispatch/run_pace.go", "Runner.Loop", "the loop is paced by a real ticker (time.NewTicker), so its minute starts on the same wall clock"},
 	{"internal/dispatch/run.go", "Runner.now", "the default clock: the field a test sets to a fake one decides what it returns"},
-	{"internal/web/recovery_hosted.go", "ServerModel.now", "the default clock: the field a test sets to a fake one decides what it returns"},
 	{"internal/route/builtin.go", "Builtin.now", "the default clock: the field a test sets to a fake one decides what it returns"},
 	{"internal/route/*_issues.go", "WriterCache.now", "the default clock: the field a test sets to a fake one decides what it returns"},
 	{"internal/route/route.go", "Router.now", "the default clock: the field a test sets to a fake one decides what it returns"},

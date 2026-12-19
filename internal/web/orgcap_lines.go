@@ -85,7 +85,7 @@ func (s *Server) mayPayFor(r *http.Request, repo string) bool {
 	return err == nil && yes
 }
 
-// planUpgrade is GET /plans/upgrade?repo=owner/name[&price=]: for an admin
+// planUpgrade is GET /plans/upgrade?repo=owner/name[&plan=]: for an admin
 // of repo's owner, it sends them to the plan provider (its checkout, or its
 // portal when the organization already pays), read only on this press,
 // never while a page draws. 404 without a provider, 403 for anyone else.
@@ -102,8 +102,8 @@ func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	// The plan picked (the provider's own key; "" for its default). The
 	// provider refuses one it doesn't know.
-	price := strings.TrimSpace(r.URL.Query().Get("price"))
-	to, err := s.Plans.Provider.Checkout(r.Context(), org, price)
+	plan := strings.TrimSpace(r.URL.Query().Get("plan"))
+	to, err := s.Plans.Provider.Checkout(r.Context(), org, plan)
 	if err != nil || !strings.HasPrefix(to, "https://") {
 		http.Error(w, "The plan page couldn't be opened just now. Try again in a minute.", http.StatusBadGateway)
 		return

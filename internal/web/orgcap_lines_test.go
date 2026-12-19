@@ -81,7 +81,7 @@ func TestPlanUpgradeRedirects(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo=acme/app", nil)
 	s.planUpgrade(w, r)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://plans.example/checkout?org=acme&price=" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://plans.example/checkout?org=acme&plan=" {
 		t.Fatalf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 }
@@ -111,13 +111,13 @@ func TestOrgCapLinesOnPage(t *testing.T) {
 }
 
 // Upgrade passes the plan the person picked to the provider.
-func TestPlanUpgradePassesPrice(t *testing.T) {
+func TestPlanUpgradePassesPlan(t *testing.T) {
 	t.Parallel()
 	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}, planAdmin: yesAdmin}
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo=acme/app&price=team_yearly", nil)
+	r := httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo=acme/app&plan=team_yearly", nil)
 	s.planUpgrade(w, r)
-	if got := w.Header().Get("Location"); got != "https://plans.example/checkout?org=acme&price=team_yearly" {
+	if got := w.Header().Get("Location"); got != "https://plans.example/checkout?org=acme&plan=team_yearly" {
 		t.Fatalf("to %q", got)
 	}
 }

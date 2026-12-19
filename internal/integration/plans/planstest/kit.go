@@ -35,7 +35,7 @@ func Run(t *testing.T, p Signer) {
 	if p.Spec().Area != plans.AreaPlans || p.Spec().Name != p.Name() {
 		t.Errorf("Spec area %q name %q; want %q and %q", p.Spec().Area, p.Spec().Name, plans.AreaPlans, p.Name())
 	}
-	want := plans.Change{EventID: "evt_kit", Org: "acme", Plan: plans.Plan{Name: "Pro", MergesPerMonth: 3000, CreditCents: 500}, At: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)}
+	want := plans.Change{EventID: "evt_kit", Org: "acme", Plan: plans.Plan{Name: "Pro", MergesPerMonth: 3000, HostedChecks: 1000}, At: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)}
 	got, err := p.Verify(p.SignedRequest(want))
 	if err != nil || got.EventID != want.EventID || got.Org != want.Org || got.Plan != want.Plan || !got.At.Equal(want.At) {
 		t.Errorf("Verify(signed) = %+v, %v; want %+v", got, err, want)
@@ -69,8 +69,8 @@ func (f *Fake) Spec() integration.Spec {
 }
 
 // Checkout is a fixed test address.
-func (f *Fake) Checkout(_ context.Context, org, price string) (string, error) {
-	return "https://plans.example/checkout?org=" + org + "&price=" + price, nil
+func (f *Fake) Checkout(_ context.Context, org, plan string) (string, error) {
+	return "https://plans.example/checkout?org=" + org + "&plan=" + plan, nil
 }
 
 // Portal is a fixed test address.
