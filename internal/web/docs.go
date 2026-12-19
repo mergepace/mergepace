@@ -119,6 +119,7 @@ var howToGroup = map[string]string{
 	"how-to/people":                        groupTeam,
 	"how-to/set-rules-for-an-organization": groupTeam,
 	"how-to/rotate-keys":                   groupTeam,
+	"how-to/plan-providers":                groupTeam,
 	"how-to/someone-leaves":                groupLeaving,
 	"how-to/stop-using":                    groupLeaving,
 	"how-to/uninstall":                     groupLeaving,

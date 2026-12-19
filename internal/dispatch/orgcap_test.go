@@ -129,7 +129,9 @@ func TestOrgCapOf(t *testing.T) {
 	limit := 2
 	limits := func() orglimits.Limits { return orglimits.From(config.OrgLimits{MergesPerMonth: &limit}) }
 	count := func(context.Context, string, time.Time) (int, error) { return 2, nil }
-	grace := func(_ context.Context, _ string, _, at time.Time) (time.Time, error) { return at.AddDate(0, 0, -8), nil }
+	grace := func(_ context.Context, _ string, _, at time.Time) (time.Time, error) {
+		return at.AddDate(0, 0, -8), nil
+	}
 	f := OrgCapOf(limits, count, grace, nil)
 	if s := f(context.Background(), "acme/app", now); !s.Slowed || s.Org != "acme" {
 		t.Fatalf("at the cap, grace over: %+v", s)

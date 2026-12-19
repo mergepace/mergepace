@@ -2,8 +2,8 @@ package web
 
 import (
 	"log/slog"
-	"time"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
