@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -326,5 +327,32 @@ func TestRecoveryToldLineSurvivesARestart(t *testing.T) {
 	}
 	if got := fresh.recoveryHeldLine(context.Background(), "acme/app", recovery.StuckKey(facts), now.Add(25*time.Hour)); got != "" {
 		t.Fatalf("told after a day: %q", got)
+	}
+}
+
+// An unreadable setting must not consume a fixer ask: the next run still
+// reads it. With recovery off the ask is dropped.
+func TestRecoveryNoteKeepsTheFixerAskWhenSettingsFail(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, _, _, _, _ := threeActionServer(t, now, false)
+	fail := true
+	s.Router = &route.Router{Src: &fakeSuites{}, ConfigFor: func(string) (config.Config, error) {
+		if fail {
+			return config.Config{}, errors.New("settings unavailable")
+		}
+		return config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix)}}, nil
+	}}
+	s.askRecoveryFix("acme/app", 5, "abc")
+	f := &dispatch.RepoFacts{}
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	if len(f.RecoveryFix) != 0 {
+		t.Fatalf("handed over on a settings error: %v", f.RecoveryFix)
+	}
+	fail = false
+	f = &dispatch.RepoFacts{}
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	if f.RecoveryFix[5] != "abc" {
+		t.Fatalf("the ask was lost: %v", f.RecoveryFix)
 	}
 }

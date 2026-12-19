@@ -501,3 +501,68 @@ func TestRecoveryNoteHandsTheFixerAskToTheNextRun(t *testing.T) {
 		t.Fatalf("read twice: %v", f.RecoveryFix)
 	}
 }
+
+// After a safe action is saved as tried, a later check for the same stuck
+// things names what was tried in the told line and runs nothing again.
+func TestRecoveryTellsWhatWasTried(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	asker := &fakeAsker{answer: `{"cause":"The merge check missed its last event.","action":"recheck_merge","target":"PR #4","sure":"high"}`}
+	s, db := actionServer(t, &now, asker)
+	cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
+	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}}
+	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
+	heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
+	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
+	if c.Decision != "act" || strings.Contains(c.Told, "Already tried") {
+		t.Fatalf("first check: %+v", c)
+	}
+	now = now.Add(3 * time.Hour)
+	db.checks = nil
+	facts.Now = now
+	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ = db.LastRecoveryCheck(context.Background(), "acme/app")
+	if c.Decision != "tell" || !strings.HasSuffix(c.Told, " Already tried: recheck_merge PR #4.") || !strings.HasPrefix(c.Told, "Stuck.") {
+		t.Fatalf("second check: %+v", c)
+	}
+	if db.today != 1 || len(db.tried) != 1 {
+		t.Fatalf("ran again: tries %v, today %d", db.tried, db.today)
+	}
+}
+
+// A check with already-tried items never acts, even on a sure answer for
+// another safe action, and an untried stuck thing alone lists nothing.
+func TestRecoveryAlreadyTriedNeverActs(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}, {Invariant: watchdog.ApprovedNotMerged, PR: 6, Since: now.Add(-time.Hour), NeedsYou: "x"}}
+	asker := &fakeAsker{answer: `{"cause":"x","action":"recheck_merge","target":"PR #6","sure":"high"}`}
+	s, db := actionServer(t, &now, asker)
+	cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
+	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
+	heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
+	if got := recoveryAlreadyTried(facts); len(got) != 0 {
+		t.Fatalf("nothing tried yet: %v", got)
+	}
+	probe := recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #4", For: "PR #4"}
+	db.tried = map[string]bool{facts.Key(probe): true}
+	if got := recoveryAlreadyTried(facts); len(got) != 0 {
+		t.Fatalf("tried is read from the store, not from facts here: %v", got)
+	}
+	facts.Tried = db.tried
+	if got := recoveryAlreadyTried(facts); len(got) != 1 || got[0].String() != "recheck_merge PR #4" {
+		t.Fatalf("already tried: %v", got)
+	}
+	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
+	if c.Decision != "tell" || !strings.Contains(c.Told, "Already tried: recheck_merge PR #4.") || db.today != 0 {
+		t.Fatalf("acted or not told: %+v today %d", c, db.today)
+	}
+}

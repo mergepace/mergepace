@@ -87,7 +87,7 @@ type recoveryMem struct {
 	told    *listcache.LRU[string, recoveryTold]
 	running map[string]bool
 	// fixes are the fixer asks not yet read by a dispatcher run, by
-	// repository (recovery_fix.go).
+	// repository (recovery_actions.go).
 	fixes *listcache.LRU[string, map[int]string]
 }
 
@@ -133,10 +133,13 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	if s.Recovery.Store == nil || s.Router == nil {
 		return
 	}
-	asked := s.takeRecoveryFixes(repo)
 	cfg, err := s.Router.ConfigOf(repo)
-	if err != nil || cfg.RecoveryMode() == string(recovery.ModeOff) {
-		return // unreadable settings leave recovery alone: the rules still run
+	if err != nil {
+		return // unreadable settings leave recovery alone, and the ask kept: the rules still run
+	}
+	asked := s.takeRecoveryFixes(repo) // read once, so only after the settings are
+	if cfg.RecoveryMode() == string(recovery.ModeOff) {
+		return
 	}
 	f.RecoveryFix = asked // for the dispatcher's decision right after this
 	now := s.Now()
@@ -229,7 +232,7 @@ func (s *Server) recoveryRemember(repo string, t recoveryTold) {
 // labelled as its suggestion (the design's "The answer"), and apart from
 // it what Mergepace did, when it acted ("Telling people"). Templates escape
 // it; no link is made from it.
-func recoveryToldLine(helper, cause, did string) string {
+func recoveryToldLine(helper, cause, did string, tried []recovery.Candidate) string {
 	line := "Stuck."
 	if cause != "" {
 		line += fmt.Sprintf(" Suggested by %s: %q", helper, cause)
@@ -237,7 +240,32 @@ func recoveryToldLine(helper, cause, did string) string {
 	if did != "" {
 		line += " Mergepace did: " + did + "."
 	}
+	if len(tried) > 0 {
+		names := make([]string, len(tried))
+		for i, c := range tried {
+			names[i] = c.String()
+		}
+		line += " Already tried: " + strings.Join(names, ", ") + "."
+	}
 	return line
+}
+
+// recoveryAlreadyTried is the safe actions that apply to the stuck things
+// but were tried before: SafeActions with nothing tried and the day's cap
+// ignored, kept when f.Tried has them. ask_person is never one.
+func recoveryAlreadyTried(f recovery.Facts) []recovery.Candidate {
+	if len(f.Tried) == 0 {
+		return nil
+	}
+	g := f
+	g.Tried, g.ActionsToday = nil, 0
+	var out []recovery.Candidate
+	for _, c := range recovery.SafeActions(g) {
+		if c.Action != recovery.AskPerson && f.Tried[f.Key(c)] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // recoveryCheck runs one check for repo when one is due.
@@ -286,6 +314,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	} else {
 		facts.SetAside, facts.Behind, facts.RunAgainOn, facts.FixerLeft = nil, nil, nil, nil
 	}
+	tried := recoveryAlreadyTried(facts)
 	key := recovery.StuckKey(facts)
 	id, opened, err := db.OpenRecoveryCheck(ctx, repo, key, helper, conn, now.Add(after), now)
 	if err != nil || !opened {
@@ -302,6 +331,9 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	d := recovery.Decide(recovery.ParseMode(cfg.RecoveryMode()), recovery.Helper(helper), c, ans)
 	decision, result, done := "none", "", ""
 	switch {
+	case d.Act && len(tried) > 0:
+		// Things Mergepace already acted on are back: say so, run nothing.
+		decision, result = "tell", "already tried; told, nothing run again"
 	case d.Act && acts != nil:
 		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, refs, s.recoveryStillFn(repo, findings))
 		decision, result = "tell", did
@@ -316,8 +348,8 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		decision = "tell"
 	}
 	line := ""
-	if decision != "none" && (ans.Cause != "" || done != "") {
-		line = recoveryToldLine(name, ans.Cause, done)
+	if decision != "none" && (ans.Cause != "" || done != "" || len(tried) > 0) {
+		line = recoveryToldLine(name, ans.Cause, done, tried)
 		s.recoveryRemember(repo, recoveryTold{key: key, line: line, at: now})
 	}
 	err = db.CloseRecoveryCheck(ctx, id, store.RecoveryEnd{Answer: raw, Action: string(ans.Action), Target: ans.Target,
