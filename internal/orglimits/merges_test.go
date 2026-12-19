@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/integration/plans"
 )
 
 // monthCount is a saved count of merges per lower-case organization and
@@ -120,5 +121,26 @@ func TestMonthOf(t *testing.T) {
 	}
 	if got := MonthFullText("acme", 1, time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)); !strings.Contains(got, "the 1 agent pull request this server") {
 		t.Errorf("one: %q", got)
+	}
+}
+
+func TestMergesPerMonthFromPlan(t *testing.T) {
+	t.Parallel()
+	n := 300
+	l := From(config.OrgLimits{MergesPerMonth: &n, Orgs: map[string]config.OrgCaps{"home": {MergesUnlimited: true}}})
+	for _, c := range []struct {
+		org  string
+		plan plans.Plan
+		has  bool
+		want int
+	}{
+		{"acme", plans.Plan{}, false, 300},
+		{"acme", plans.Plan{Name: "Pro", MergesPerMonth: 3000}, true, 3000},
+		{"acme", plans.Plan{Name: "Team"}, true, 0},
+		{"home", plans.Plan{Name: "Free", MergesPerMonth: 300}, true, 0},
+	} {
+		if got := l.CapOf(c.org, c.plan, c.has); got != c.want {
+			t.Errorf("CapOf(%s, %+v, %v) = %d, want %d", c.org, c.plan, c.has, got, c.want)
+		}
 	}
 }

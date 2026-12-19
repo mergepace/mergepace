@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/integration/plans"
 )
 
 // The monthly merge cap (#90): on a shared server, whoever runs it may cap
@@ -26,6 +28,19 @@ func (l Limits) MergesPerMonth(org string) int {
 		return v
 	}
 	return l.all[MergesPerMonth]
+}
+
+// CapOf is org's cap on merged agent pull requests a month when it is on
+// plan (has false: no saved plan): the server file's `unlimited` always
+// wins (0); else a saved plan's cap (0 is none); else MergesPerMonth.
+func (l Limits) CapOf(org string, plan plans.Plan, has bool) int {
+	if l.mergesFree[strings.ToLower(org)] {
+		return 0
+	}
+	if has {
+		return max(plan.MergesPerMonth, 0)
+	}
+	return l.MergesPerMonth(org)
 }
 
 // MonthOf is the start of t's calendar month, UTC: the month a merge at t

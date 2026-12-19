@@ -1,0 +1,62 @@
+// Package plans is the area of integrations that sell plans on a shared
+// server: a plan provider takes a person to its checkout and portal, and
+// turns its signed webhooks into the plan an organization is on. The
+// public code ships no provider and no prices; with none registered and
+// named in the server's settings, nothing about plans appears and the
+// server file's org_limits alone decide (docs/guide/how-to/plan-providers.md).
+//
+// Nothing outside an adapter names a vendor.
+package plans
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/integration"
+)
+
+// AreaPlans is the plan providers' area.
+const AreaPlans integration.Area = "plans"
+
+// Plan is what an organization's plan allows.
+type Plan struct {
+	// Name is what pages show, e.g. "Pro".
+	Name string `json:"name"`
+	// MergesPerMonth is the cap on merged agent pull requests a calendar
+	// month (UTC); 0 is no cap.
+	MergesPerMonth int `json:"merges_per_month"`
+	// CreditCents is the hosted model use the plan includes each month,
+	// in cents; 0 is none (the organization's own key or rules only).
+	CreditCents int `json:"credit_cents"`
+}
+
+// Capped says whether p caps merged agent pull requests.
+func (p Plan) Capped() bool { return p.MergesPerMonth > 0 }
+
+// Change is one verified webhook event: organization Org is on Plan from
+// At. EventID is the provider's own event ID, so a replay changes nothing.
+type Change struct {
+	EventID string
+	Org     string
+	Plan    Plan
+	At      time.Time
+}
+
+// Provider is one adapter.
+type Provider interface {
+	Name() string
+	Spec() integration.Spec
+	// Checkout is the address where a person starts paying for price
+	// (the adapter's own price key) for org.
+	Checkout(ctx context.Context, org, price string) (string, error)
+	// Portal is the address where org's paying person manages the plan.
+	Portal(ctx context.Context, org string) (string, error)
+	// Verify checks r's signature and reads the plan change it carries.
+	// An unsigned, badly signed or unknown event is an error: it changes
+	// nothing.
+	Verify(r *http.Request) (Change, error)
+}
+
+// Registry holds the plan providers by name.
+var Registry integration.Registry[Provider]
