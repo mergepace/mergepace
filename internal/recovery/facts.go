@@ -41,6 +41,10 @@ type Facts struct {
 	RunAgainOn []string // pull requests with a cancelled or flaky check: run_again
 	// EndClaimOn: ending a dead claim is available (#120 shipped).
 	EndClaimOn bool
+	// FixerLeft are the targets ("main", "PR #12") whose head still
+	// has a fixer try left: start_fixer uses one of those tries and never
+	// adds one, so it is offered only for these.
+	FixerLeft map[string]bool
 
 	// Conds names the condition each target is in now (a head commit, a
 	// claim ID, a connection's pause count), so an action is tried once
