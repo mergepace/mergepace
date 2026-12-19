@@ -115,9 +115,8 @@ func (r recoveryDB) TryRecoveryAction(ctx context.Context, repo, key string, per
 }
 
 func (r recoveryDB) AnswerRecoveryCheck(ctx context.Context, repo, startID, raw string, now time.Time) error {
-	db, err := r.db()
-	if err != nil {
-		return err
-	}
-	return db.AnswerRecoveryCheck(ctx, repo, startID, raw, now)
+	_, err := recoveryCall(r, func(db *store.DB) (struct{}, error) {
+		return struct{}{}, db.AnswerRecoveryCheck(ctx, repo, startID, raw, now)
+	})
+	return err
 }
