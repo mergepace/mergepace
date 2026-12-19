@@ -264,7 +264,9 @@ repository whose `.mergepace.yml` has `launch.start_event: true`, and only
 on the one workflow file a launcher names. The only other Actions write
 call: `POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`,
 once per run, only for a run of the default branch's newest commit, and only
-when `.mergepace.yml` has `ci.rerun_failed_on_main: true`. The same call,
+when `.mergepace.yml` has `ci.rerun_failed_on_main: true` or the Rules
+setting **Run main's failed jobs again once** is on (and no lock above holds
+it off). The same call,
 once per run, is also made for a cancelled or never-started run of an open
 pull request's newest commit, only when `.mergepace.yml` has
 `ci.rerun_stopped_on_pulls: true`, and once per commit for the failed runs

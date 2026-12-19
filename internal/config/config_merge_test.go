@@ -296,6 +296,46 @@ func TestTrainLock(t *testing.T) {
 	}
 }
 
+// lock: takes ci.rerun_failed_on_main (off is stricter), and
+// LockedRerunFailedOnMain keeps a repository's own value to what it allows
+// (#98): open keeps it, stricter lets it only turn off, locked is the
+// server's, and a mode Mergepace can't read counts as off and held off.
+func TestRerunFailedOnMainLock(t *testing.T) {
+	t.Parallel()
+	c, err := parse(Default(), "x.yml", []byte("ci:\n  rerun_failed_on_main: false\nlock:\n  ci.rerun_failed_on_main: {mode: locked}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Lock.Mode("ci.rerun_failed_on_main") != LockLocked {
+		t.Fatalf("mode %q, want locked", c.Lock.Mode("ci.rerun_failed_on_main"))
+	}
+	serverOn := func(mode string, on bool) Config {
+		s := Default()
+		s.CI.RerunFailedOnMain = on
+		s.Lock.Modes = map[string]string{"ci.rerun_failed_on_main": mode}
+		return s
+	}
+	for _, tc := range []struct {
+		name                string
+		server              Config
+		own, want, wantHeld bool
+	}{
+		{"open, own on", Default(), true, true, false},
+		{"open, own off", serverOn(LockOpen, true), false, false, false},
+		{"locked off, own on", c, true, false, true},
+		{"locked on, own off", serverOn(LockLocked, true), false, true, false},
+		{"stricter on, own on", serverOn(LockStricter, true), true, true, false},
+		{"stricter on, own off", serverOn(LockStricter, true), false, false, true},
+		{"stricter off, own on", serverOn(LockStricter, false), true, false, true},
+		{"unreadable mode, server on, own on", serverOn("sometimes", true), true, false, true},
+	} {
+		on, held := tc.server.LockedRerunFailedOnMain(tc.own)
+		if on != tc.want || held != tc.wantHeld {
+			t.Errorf("%s: on %v held off %v, want %v and %v", tc.name, on, held, tc.want, tc.wantHeld)
+		}
+	}
+}
+
 // NarrowTrustedStatuses keeps only the pairs the floor lists, never adding
 // one; a floor with an account ID keeps only the pair with that ID.
 func TestNarrowTrustedStatuses(t *testing.T) {

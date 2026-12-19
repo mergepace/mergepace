@@ -43,9 +43,9 @@ account. Mergepace reads which repositories you can see and changes nothing.
 
 ## 3. Check setup
 
-- **Turn tasks on**: press the button. It opens a ready-made
-  `.mergepace.yml` change on GitHub. Commit it on the default branch, and
-  Mergepace creates the `agent-ready` label itself.
+- **Where's the work?** (step 2 of Setup): press **Open the pull request**.
+  It opens a ready-made `.mergepace.yml` change as a pull request on
+  GitHub. Merge it, and Mergepace creates the `agent-ready` label itself.
 - **Tests**: Mergepace merges nothing until tests run on pull requests. If
   Setup says no tests were seen, add your CI.
 - **Require it**: makes Mergepace's check required before a merge. Leave
@@ -60,7 +60,9 @@ account. Mergepace reads which repositories you can see and changes nothing.
   people who can change settings.
 
 A new repository starts on **Normal**: 8 agents at once, 2 reviewers, 24
-agent starts a day. Change it any time on **Team › How much agents may do**.
+agent starts a day, until you pick a team in part 5. **Small team** (the
+recommended pick) sets **Low**: 2 agents at once, 1 reviewer, 10 starts a
+day. Change it any time on **Team › How much agents may do**.
 
 ## 4. Set merge rules
 
@@ -73,13 +75,18 @@ confirmation that lists what changes.
 
 As an admin of the repository:
 
-1. On **Setup**, press **Pick who works here**, then **Pick** on the answer
-   Mergepace suggests, then **Save**.
-2. Press **Add an agent**.
-3. Paste the one line it shows as the prompt of a Claude Code scheduled
-   task, and add the task's API trigger ([the steps](how-to/claude-code.md)).
-4. Paste the trigger's **Fire URL** and **Token** under the line, then
-   press **Save**.
+1. On **Setup**, step 3 (**Add an agent**), press **Set up my team**. It
+   opens **Team › Who works here** with **Just me**, **Small team**,
+   **Full team** and **Custom**. Pick one (**Small team** is
+   recommended), then press **Save**.
+2. Press **Add an agent**. Its first step is the **Mergepace connector**:
+   add it on claude.ai once, from the address the page shows. The page says
+   "Not added yet: add it first" until it is.
+3. Make one routine on claude.ai: press **Copy the prompt**, paste it in a
+   new routine, set the trigger to **API** and press **Generate token**.
+   One routine starts every role ([the steps](how-to/claude-code.md)).
+4. Paste the trigger's **Fire URL** and **Token** into the two fields, then
+   press **Save and test**.
 5. Wait for **Connected**. If it says what to fix, fix it and save again.
 
 Not using Claude Code? Use the **Webhook** form
@@ -108,9 +115,10 @@ More in [How to write a good task](how-to/write-a-good-task.md).
 
 ## 7. Watch it go through
 
-A new repository starts in **Watch only**: no agent starts. On the last
-Setup step, press **Let agents take tasks now**. People still merge until
-you choose more on **Rules**.
+The mode a new repository starts in is set by whoever runs Mergepace (the
+server's default): on some servers it is **Watch only** (no agent starts
+until you allow it on the last Setup step), on others **Agents take tasks
+and merge**. See which one under **Rules › What Mergepace does**.
 
 Then open **Today**. Your task moves through:
 
