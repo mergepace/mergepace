@@ -133,10 +133,11 @@ func (w *watchdogState) watch(repo string) *repoWatch {
 func (s *Server) watchdogRun(ctx context.Context, repo string, f *dispatch.RepoFacts, pulls []watchdogPull, queue route.Queue) {
 	now := s.Now()
 	s.holdForMain(repo, f)
-	wf := s.watchdogFacts(ctx, repo, *f, pulls, queueClash(queue), now)
+	starts, startsOK := s.watchdogStarts(ctx, repo)
+	wf := s.watchdogFacts(ctx, repo, *f, starts, startsOK, pulls, queueClash(queue), now)
 	findings := watchdog.Check(wf, now)
 	recheck, endStop, update := s.watchdogHeal(repo, f, findings, now)
-	s.recoveryNote(ctx, repo, f, findings) // after the rules: recovery (docs/design/recovery)
+	s.recoveryNote(ctx, repo, f, findings, pulls, starts) // after the rules: recovery (docs/design/recovery)
 	if line := s.slotStallLine(repo, pulls); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
 	}
@@ -277,9 +278,9 @@ func (r *repoWatch) triedSince(inv watchdog.Invariant, pr int, since time.Time) 
 // facts f, its agent pull requests pulls, the saved starts and the merge
 // stop. Nothing is read from the code host. When the starts can't be read,
 // no ready task is counted, so no builder is asked for (fail closed).
-func (s *Server) watchdogFacts(ctx context.Context, repo string, f dispatch.RepoFacts, pulls []watchdogPull, clash *watchdog.Skip, now time.Time) watchdog.Facts {
+func (s *Server) watchdogFacts(ctx context.Context, repo string, f dispatch.RepoFacts, starts []launcher.Start, startsOK bool, pulls []watchdogPull, clash *watchdog.Skip, now time.Time) watchdog.Facts {
 	var wf watchdog.Facts
-	if starts, ok := s.watchdogStarts(ctx, repo); ok {
+	if startsOK {
 		wf.ReadyTasks = max(f.FreeTasks, 0)
 		if f.FreeTask {
 			wf.ReadyTasks = max(wf.ReadyTasks, 1)

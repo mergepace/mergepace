@@ -669,7 +669,12 @@ func TestPhoneTapTargetsAndWrap(t *testing.T) {
 func TestThemeContrast(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile("static/app.css")
+	// The colours live in palette.css (shared with the website) and tokens.css.
+	pal, err := os.ReadFile("static/palette.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("static/tokens.css")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +682,7 @@ func TestThemeContrast(t *testing.T) {
 	block := func(start string) map[string]string {
 		i := strings.Index(css, start)
 		if i < 0 {
-			t.Fatalf("app.css has no %q", start)
+			t.Fatalf("tokens.css has no %q", start)
 		}
 		j := strings.Index(css[i:], "}")
 		vars := map[string]string{}
@@ -688,6 +693,11 @@ func TestThemeContrast(t *testing.T) {
 	}
 	light := block(":root {")
 	dark := block("@media (prefers-color-scheme: dark) {")
+	for _, m := range regexp.MustCompile(`--([a-z-]+): (#[0-9a-fA-F]{6})`).FindAllStringSubmatch(string(pal), -1) {
+		if _, ok := light[m[1]]; !ok {
+			light[m[1]] = m[2]
+		}
+	}
 	lum := func(hex string) float64 {
 		var c [3]float64
 		for k := range c {

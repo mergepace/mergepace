@@ -128,6 +128,8 @@
 {{/* The head every page shares (sign-in and worker pages too): no page is kept in the browser's storage for Back (one may show a key once), the icon, the styles and the scripts. The page writes its own <title> first. */}}
 {{define "headcommon"}}<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
 <link rel="icon" href="{{static "favicon.svg"}}" type="image/svg+xml">
+<link rel="stylesheet" href="{{static "palette.css"}}">
+<link rel="stylesheet" href="{{static "tokens.css"}}">
 <link rel="stylesheet" href="{{static "app.css"}}">
 <script src="{{static "htmx.min.js"}}" defer></script>
 <script src="{{static "app.js"}}" defer></script>{{end}}

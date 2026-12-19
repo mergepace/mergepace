@@ -75,7 +75,7 @@ func TestStatusColoursUseTheTheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range hexStatusRules(string(css)) {
-		t.Errorf("app.css sets a hex colour outside :root: %s (use var(--bad), var(--warn), var(--ok) and their -bg)", r)
+		t.Errorf("app.css sets a hex colour: %s (use var(--bad), var(--warn), var(--ok) and their -bg, from tokens.css)", r)
 	}
 
 	// The check itself: it catches a hex colour on each kind of rule, also

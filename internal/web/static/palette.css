@@ -1,0 +1,19 @@
+/* The palette and type shared by the app and mergepace.com (docs/design/app,
+   "Look"). The website copies this file as it is; keep it to the palette, the
+   fonts and nothing the app alone needs (that goes in tokens.css). */
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url(fonts/barlow-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap; src: url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: swap; src: url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2"); }
+
+:root {
+  /* The palette, as on mergepace.com. Signal colours mean state only. */
+  --pine: #10241E; --paper: #F2F4F3; --panel: #E3E9E6; --line: #CBD3CF;
+  --go: #1F6F5C; --go-bright: #3FBF8F; --hold: #D9961A; --stop: #B8432F;
+  --muted: #4A5E57; --body: #33463F; --on-pine: #E4ECE8; --on-pine-muted: #8FA9A0;
+  --display: "Barlow Semi Condensed", system-ui, sans-serif;
+  --text: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}

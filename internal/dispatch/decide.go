@@ -171,6 +171,11 @@ type RepoFacts struct {
 	Repo string
 	// MainRed is true while the main branch is broken.
 	MainRed bool
+	// RecoveryFix maps a pull request to the head recovery asked a fixer
+	// for, for one dispatcher run. Rule ci_failing then starts one builder
+	// for that head if it has a try left in all (MaxFixTriesPerHead), even
+	// when the round for this base is used up; every other hold applies.
+	RecoveryFix map[int]string
 	// FixMainLauncher is the ID of the launcher that started the agent the
 	// fix-main task is kept for (the one whose merge broke main) while that
 	// agent isn't running; "" otherwise. The fixer is started through it
