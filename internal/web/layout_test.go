@@ -340,7 +340,7 @@ func TestTabsAndHeaderWithoutReloads(t *testing.T) {
 	c, _ := signIn(t, site, "good")
 	_, body := get(t, c, site.URL+"/r/acme/app/today")
 	has(t, body,
-		`<header class="top" hx-boost="true">`,
+		`<header class="top appbar" hx-boost="true">`,
 		`<li role="none"><form method="post" action="/logout">`,
 		`<nav aria-label="Repository">`,
 		`</nav>`,
