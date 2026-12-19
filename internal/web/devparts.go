@@ -1,0 +1,83 @@
+package web
+
+import (
+	"net/http"
+
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+// devParts is the parts gallery's data: every part the app design lists
+// (docs/design/app, "Shared parts"), in its usual states, so builders and
+// reviewers compare a page with one place. The numbers are examples.
+type devParts struct {
+	Head     ui.PageHead
+	Answer   *ui.Status
+	Needs    []ui.Row
+	Steps    ui.StepTrack
+	Stopped  ui.StepTrack
+	Timeline ui.Timeline
+	Columns  []ui.Column
+	Choices  *ui.Choices
+	Bars     ui.Bars
+	Empty    ui.Bars
+	Spark    ui.Spark
+	Hours    ui.RangeBar
+	Budget   ui.RangeBar
+	Saved    *ui.Saved
+}
+
+func exampleParts() *devParts {
+	steps := []string{"Up next", "Working", "Pull request", "Tests", "Review", "Merged"}
+	stepsDone := ui.NewStepTrack(steps, 3, false)
+	stepsDone.Label = "Where the task is"
+	stopped := ui.NewStepTrack(steps, 4, true)
+	stopped.Label = "Where the task is, stopped"
+	stopped.Steps[0].When, stopped.Steps[3].When, stopped.Steps[4].When = "Mon 09:12", "passed in 6 min", "waiting 3 h"
+	answer := &ui.Action{Label: "Answer it", Href: "#", Primary: true}
+	return &devParts{
+		Head:   ui.PageHead{Title: "Parts", Line: "Every part pages are built from, in light and dark. Pages use only these."},
+		Answer: &ui.Status{Title: "2 things need you", Text: "Everything else runs: tests pass on main, 1 agent is working.", Tone: ui.ToneWarn, Action: &ui.Action{Label: "Pause everything", Href: "#"}},
+		Needs: []ui.Row{
+			{Title: "An agent has a question for you on #10", Line: "It stopped 3 h ago.", Action: answer},
+			{Title: "Tests fail on main", Line: "Since 14:02, after #168 merged.", Action: &ui.Action{Label: "Make one task to fix it", Href: "#"}},
+		},
+		Steps:   stepsDone,
+		Stopped: stopped,
+		Timeline: ui.Timeline{Events: []ui.Event{
+			{When: "Mon 09:12", What: "Added to Up next", Why: "From issue #42.", State: ui.StateNext},
+			{When: "Mon 09:14", What: "An agent started", Why: "It took the organizations folder, so no one else changes it at the same time.", State: ui.StateNow},
+			{When: "Mon 09:46", What: "Tests passed", Why: "Every check is green.", State: ui.StateDone},
+			{When: "Mon 10:01", What: "Stopped to ask you", Why: "Mergepace never guesses on product choices.", State: ui.StateStop},
+		}},
+		Columns: []ui.Column{
+			{Name: "Up next", Count: 22, Help: "Ready for the next free agent.", Cards: []ui.TaskCard{{Title: "Faster sign-in page", Note: "Starts when web pages are free", Href: "#", State: ui.StateNext}}, More: &ui.Action{Label: "19 more", Href: "#"}},
+			{Name: "Pull request", Count: 2, Help: "Opened, waiting for tests.", Cards: []ui.TaskCard{{Title: "Weekly report email", Note: "#168 · tests running 4 min", Href: "#", State: ui.StateHold}}},
+			{Name: "Review", Count: 1, Help: "A reviewer reads it.", Cards: []ui.TaskCard{{Title: "Owner-less organizations", Note: "#10 · has a question for you", Href: "#", State: ui.StateStop}}},
+			{Name: "Merged today", Count: 31, Help: "Done.", Cards: []ui.TaskCard{{Title: "Pricing page", Note: "#15 · 2 h ago", Href: "#", State: ui.StateDone}}},
+		},
+		Choices: &ui.Choices{Name: "level", Label: "How careful", Items: []ui.Choice{
+			{Value: "careful", Title: "Careful", Line: "A reviewer reads every change."},
+			{Value: "balanced", Title: "Balanced", Line: "Risky changes get a reviewer.", On: true},
+			{Value: "fast", Title: "Fast", Line: "Green tests are enough."},
+		}},
+		Bars:   ui.Bars{Label: "Merged per day", Items: []ui.Bar{{Label: "Sun", Value: 18}, {Label: "Mon", Value: 26}, {Label: "Tue", Value: 32}, {Label: "Wed", Value: 24}, {Label: "Thu", Value: 36}, {Label: "Fri", Value: 22}, {Label: "Sat", Value: 6, Muted: true}}},
+		Empty:  ui.Bars{Label: "Merged per day, a quiet week", Items: []ui.Bar{{Label: "Mon"}, {Label: "Tue"}, {Label: "Wed"}}},
+		Spark:  ui.Spark{Label: "Merged per day this week: rising", Values: []float64{18, 26, 32, 24, 36, 22, 6}},
+		Hours:  ui.RangeBar{Label: "Mon–Fri", From: 8, To: 22, Max: 24, Text: "08:00 to 22:00"},
+		Budget: ui.RangeBar{Label: "This week", From: 0, To: 3.1, Max: 5, Text: "3.1M of 5M used"},
+		Saved:  &ui.Saved{What: "agents at once 3 → 4", Undo: &ui.Action{Label: "Undo", Href: "#"}},
+	}
+}
+
+// devPartsPage shows the parts gallery to server admins; everyone else gets
+// a 404, as if it weren't there.
+func (s *Server) devPartsPage(w http.ResponseWriter, r *http.Request) {
+	if !s.serverAdmin(r) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, "devparts", "layout.html", s.page(r, pageData{Title: "Parts", Parts: exampleParts()}))
+}
+
+var stateWord = ui.StateWord
