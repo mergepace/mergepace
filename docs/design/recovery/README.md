@@ -6,7 +6,7 @@ Owner request (2026-12-19): "I keep intervening manually daily to fix blocked or
 
 ## Problem
 
-- **The ways out depend on what is stuck.** On 12–13 Dec both of our repositories stopped for about 7 hours overnight. Each cause was simple once a person looked: a worker whose agent failed at once and gave every task back, flaky tests keeping main red, a fix blocked by a file another pull request held, a branch red only because it was behind. The hourly watch that should have caught it is an agent too, and it was blocked with the rest.
+- **The ways out depend on what is stuck.** On 12–13 Dec this repository and another one stopped for about 7 hours overnight. Each cause was simple once a person looked: a worker whose agent failed at once and gave every task back, flaky tests keeping main red, a fix blocked by a file another pull request held, a branch red only because it was behind. The hourly watch that should have caught it is an agent too, and it was blocked with the rest.
 - **The rules already catch most of it.** `internal/stuck` names what is stuck and why; `internal/watchdog` tries one self-heal per stall. When the self-heal doesn't help, the finding becomes a Needs-you line and waits. Nothing works out *which* of the many known causes it is when the facts don't match one rule exactly, and nothing tells anyone outside the app except one server-wide alert address (`MERGEPACE_ALERT_EMAIL`).
 - **So a person does it.** Most days the owner reads Today, works out the cause and presses the same few buttons: Hand it out again, pause a connection, Update branch, Run again. Every user with more than one agent will do the same.
 
@@ -42,7 +42,7 @@ Set per organization, overridable per project and repository through `internal/l
 ### Who works it out (the helper)
 
 - **Rules only**: no model. The message is the stuck item's own Why and Fix. In Fix mode it does the safe action only when exactly one applies to the oldest stuck thing; otherwise it tells. Always available; the default on a server with no helper.
-- **The hosted service's model** (hosted server only): a model the hosted service picks and pays for, counted against the organization's monthly checks. The default for new organizations on the hosted server. A self-hosted server never offers it.
+- **The hosted service's model** (hosted server only): a model the hosted service picks and pays for, counted against the organization's monthly checks. The default for new organizations on the hosted server. A self-hosted server never offers it. So on the hosted server recovery is on by default (Tell me, the hosted model), and Rules always shows the helper in use in the normal view ("Worked out by: the hosted model · Change"), so nobody's case goes to a model provider without it being visible. On a self-hosted server a model is used only once an admin picks one (owner, 2026-12-19: "for everyone").
 - **Your own model key**: a **model connection** (see "Your own keys") at the organization level. Mergepace calls it directly.
 - **Your own agent**: an existing agent connection. Mergepace starts it in the new **recovery** role with the case as its task; the agent answers with the MCP tool `recovery_answer`. No key is stored for this. A recovery start's access key allows only `start_info` and `recovery_answer`: it can't claim, push, review or merge, so the agent can't do more than a model key could.
 
@@ -78,9 +78,11 @@ Each is something a person with write access can already do with a button, runs 
 | `update_branch` | Merges the base into a pull request red only from a stale base | once per head |
 | `run_again` | Runs a cancelled or flaky check again | once per head |
 | `end_claim` | Ends a claim whose run stopped calling in past its quiet time (uses the give-back of #120 once it ships; until then not offered) | once per claim |
-| `start_fixer` | Starts one fixer outside the per-head try counts | once per head per day |
+| `start_fixer` | Starts one fixer, only while the head still has a fixer try left (it uses one of those tries; it never adds one) | once per head per day |
 | `recheck_merge` | Checks a pull request's merge again | once per head |
 | `ask_person` | Tells, does nothing | always |
+
+Fix mode, chosen by an admin behind "Looser:", is the opt-in AGENTS.md ("Read-only by default") asks for: `update_branch` and `run_again` write to the repository only in Fix mode.
 
 Never, whatever the helper answers or the mode: merge, approve, close, comment, push, edit a task or issue, change a setting, rule, limit, lock or permission, resume a paused connection, end a merge stop, delete anything.
 
@@ -91,6 +93,19 @@ After an action, recovery waits for the item to clear (the next dispatcher run o
 - **One Needs-you item** (simple design, rule 3), in the shared set: one sentence (cause), "What Mergepace did" when it acted, one primary button (the fix, or Undo for `pause_connection`), and "Why" with the case and the helper's answer.
 - **A message** to the organization's admins who chose it, through the notifier area: one per stuck thing, once (saved keys, as the alert emails do), folded when several arrive within 10 minutes. Until per-person choices ship (Notifiers part 2 and 3), the server's alert address gets them.
 - They are a new notification kind, `recovery`, which away mode (`notify.Away`) keeps: a stuck team is urgent.
+
+## Other uses of the helper (owner, 2026-12-19)
+
+The same helper, the same connection, the same monthly checks and the same rule: only Mergepace's own facts go in, and what comes back is a **suggestion a person applies**, never applied by Mergepace itself, whatever `suggestions.apply` says. Each use is one switch under Rules › Advanced › "What the helper may do" (all on where a helper is set; Rules only does none of them).
+
+| Use | What it reads | What it gives | Where it shows |
+|---|---|---|---|
+| **Token report** | Usage rollups (tokens per merged pull request by tier and role, runs that did nothing, tasks given back, review rounds), weekly | Up to 3 suggestions, each a setting change or a role-text change with the numbers behind it | Report › Usage, and one Needs-you item: Apply / Skip |
+| **Task files** | A task's number, its labels, the files that changed together in the last merged pull requests near the files it names | A suggested file list for the task | The task's row on Today: Use these files / Skip (the planner may also accept it, as with `add_files`) |
+| **Approver summary** | The pull request's number, changed file paths and line counts, which checks ran and passed, its merge rule and risk, review rounds | Five short lines for the person who must approve | The pull request's page and its Needs-you item |
+| **Prompt suggestions** | Each role's text as Mergepace sends it, the repository's rules for agents (written by its admins), and per role: give-backs by reason kind, review rounds, runs that ended with no work, stuck kinds | A suggested edit to one role's text or one rule for agents, with the numbers that led to it | Rules › Rules for agents: Apply / Skip. A suggestion that would make a rule looser shows "Looser:" first; only admins apply |
+
+Not for: reviews, security findings, anything that needs code, issue or pull request text, or logs. Those stay full agent runs (the reviewer and security roles), which already run on the organization's own agent connection.
 
 ## Your own keys
 
@@ -147,3 +162,7 @@ Any agent the hosted service runs on its own machines for an organization (a hos
 8. **Hosted helper hook**: the plan provider gives the hosted model connection and the monthly number; self-hosted servers never offer it. After 2, 4.
 9. **Docs**: Help "When work gets stuck", the model connection pages, What's new. Last.
 10. **Hosted workers use the organization's own agent key** (Next, with hosted worker connections).
+11. **Token report** suggestions. After 4, 6.
+12. **Task files** suggestions. After 4.
+13. **Approver summary**. After 4, 6.
+14. **Prompt suggestions** for role text and rules for agents. After 4, 11.
