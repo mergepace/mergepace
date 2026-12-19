@@ -72,7 +72,7 @@ func TestRepositoryTabs(t *testing.T) {
 
 	site, _ := settingsSite(t)
 	c := noFollow()
-	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Team", "/r/acme/app/team"}, {"Rules", "/r/acme/app/rules"}, {"Setup", "/r/acme/app/setup"}}
+	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Work", "/r/acme/app/tasks"}, {"Team", "/r/acme/app/team"}, {"Rules", "/r/acme/app/rules"}, {"Setup", "/r/acme/app/setup"}}
 	for _, tc := range []struct{ path, current, h1 string }{
 		{"/r/acme/app/today", "Today", "Today"},
 		{"/r/acme/app/rules", "Rules", "Rules"},
