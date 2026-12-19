@@ -122,7 +122,7 @@ func (s *Server) instructions(repo string, res route.Result) string {
 	if err != nil { // replaced: the defaults, for the router's claim too
 		note = replacedNote(err)
 	}
-	renew := renewText(claimMinutes(*res.Lease, st.ClaimMinutes))
+	renew := quietRenewText(claimMinutes(*res.Lease, st.ClaimMinutes), s.quietMinutes(repo))
 	branch, typ := s.taskBranch(ctx, repo, res, s.namingAt(ctx, repo, rid))
 	if res.Own != nil {
 		return note + st.InstructionsForOwnPullBranch(res.Task.Ref, res.Own.Number, res.Own.Branch, branch, typ) + " " + renew
@@ -238,8 +238,35 @@ func (s *Server) handoutRefusal(ctx context.Context, repo string) error {
 	return nil
 }
 
+// quietRenewText is renewText for a repository that gives a claim back
+// after quiet minutes without a call from its run (#62): when that is
+// shorter than the claim, the agent is told to renew at least every half
+// of it, so a working run keeps its claim.
+func quietRenewText(minutes, quiet int) string {
+	if quiet > 0 && quiet < minutes {
+		return fmt.Sprintf("Your claim lasts %d minutes, but is given back after %d minutes without a call from you: renew it at least every %d minutes while you work.", minutes, quiet, max(quiet/2, 5))
+	}
+	return renewText(minutes)
+}
+
 // renewText tells an agent when to renew.
 func renewText(minutes int) string {
 	every := max(minutes/2, 5)
 	return fmt.Sprintf("Your claim lasts %d minutes: renew it about every %d minutes while you work.", minutes, every)
+}
+
+// quietMinutes is how long a claim in repo may go without a call from its
+// run before it is given back (config.Config.QuietAfter, as the router's
+// sweep reads it, route.Router.ReleaseStalled), or 0 for the claim's full
+// length, also when the settings can't be read: then the sweep gives
+// nothing back either.
+func (s *Server) quietMinutes(repo string) int {
+	if s.Router == nil {
+		return 0
+	}
+	cfg, err := s.Router.ConfigOf(repo)
+	if err != nil {
+		return 0
+	}
+	return int(cfg.QuietAfter() / time.Minute)
 }
