@@ -96,3 +96,13 @@ decision to open it on its repository. See [Decisions](../decisions.md).
 
 If the Mergepace GitHub App is removed from a code account, only that account
 is unlinked. The organization keeps its other code, projects and connections.
+
+## On a shared server with a monthly cap
+
+Some shared servers cap how many agent pull requests each organization
+merges a month. From 80% of the cap, All repositories shows a line such as
+"240 of 300 merged agent pull requests this month · resets 1 Feb" and an
+item under Needs you. At the cap, the organization keeps its full pace for
+7 more days, then new work starts at the Low pace (2 agents at once) until
+the month ends or the plan changes. Merges, reviews and fixes never stop.
+Merges into public repositories don't count.

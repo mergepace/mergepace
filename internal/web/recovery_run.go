@@ -401,19 +401,23 @@ func (s *Server) recoveryAsker(helper string) RecoveryAsker {
 // checks the answer. Anything that fails is ask_person.
 func (s *Server) recoveryAsk(ctx context.Context, db RecoveryStore, asker RecoveryAsker, repo, conn string, cfg config.Config, c recovery.Case) (string, recovery.Checked) {
 	person := recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow}
-	countKey := conn
-	if countKey == "" {
-		countKey = "hosted:" + strings.ToLower(ownerOf(repo))
-	}
-	perMonth := cfg.RecoveryChecksAMonth()
+	countKey, perMonth := conn, cfg.RecoveryChecksAMonth()
 	if conn == "" {
+		countKey = "hosted:" + strings.ToLower(ownerOf(repo))
 		// The hosted model: the host's number, which no setting can raise
 		// (an organization may set fewer). None given: no checks.
 		host := 0
 		if h, ok := asker.(interface{ ChecksAMonth() int }); ok {
 			host = h.ChecksAMonth()
 		}
-		perMonth = min(perMonth, host)
+		// With a plan provider, the organization's plan gives the number
+		// instead (#91; docs/design/orgs, "Monthly merge cap and plans").
+		n, why := s.hostedChecksAMonth(ctx, repo, min(perMonth, host))
+		if n <= 0 && why != "" {
+			person.Refused = why
+			return "", person
+		}
+		perMonth = n
 	}
 	ok := false
 	var err error

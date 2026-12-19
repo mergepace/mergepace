@@ -447,6 +447,9 @@ type orgReads struct {
 	stats  orgStats
 	each   map[string]orgRepoStats
 	limits map[string][]string
+	// capNeeds are the organizations' monthly merge cap items
+	// (orgCapLines).
+	capNeeds []orgNeed
 	// looser is the person's unconfirmed "Looser:" changes (withLooser).
 	looser []noteRow
 }
@@ -455,16 +458,16 @@ type orgReads struct {
 func (s *Server) orgReadsFor(ctx context.Context, repos []string) orgReads {
 	var x orgReads
 	x.stats, x.each = s.orgStatsFor(ctx, repos)
-	seen := map[string]bool{}
+	repoOf := map[string]string{}
 	var orgs []string
 	for _, r := range repos {
-		if o, _, _ := strings.Cut(r, "/"); !seen[o] {
-			seen[o] = true
+		if o, _, _ := strings.Cut(r, "/"); repoOf[o] == "" {
+			repoOf[o] = r
 			orgs = append(orgs, o)
 		}
 	}
 	sort.Strings(orgs)
-	x.limits = s.orgLimitLines(ctx, orgs)
+	x.limits, x.capNeeds = s.orgCapLines(ctx, orgs, repoOf, s.orgLimitLines(ctx, orgs))
 	return x
 }
 
@@ -497,7 +500,7 @@ func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData 
 	}
 	sort.Strings(d.owners)
 	byOrg := map[string][]orgRow{}
-	var needs []orgNeed
+	needs := append([]orgNeed(nil), x.capNeeds...)
 	young := s.young(s.Now())
 	reading := s.orgReading(repos)
 	for i, repo := range repos {

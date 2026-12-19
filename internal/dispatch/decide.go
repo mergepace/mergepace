@@ -947,9 +947,10 @@ type StartFacts struct {
 	// for new work starts until then, while fixing, reviewing and merging
 	// go on.
 	CodeHostLow time.Time
-	// OrgCap, when set, holds new work for the organization's monthly
-	// merge cap on a shared server (#90; orgcap.go).
-	OrgCap orglimits.MonthHold
+	// OrgCap is where the organization stands against its monthly merge
+	// cap on a shared server (#90, #91; orgcap.go): slowed, its new work
+	// starts at the Low pace.
+	OrgCap orglimits.CapState
 	// Starts are the repository's recent starts. The caller passes at least
 	// the starts since LastMerge and those for pull requests still open.
 	Starts []Start
@@ -1140,9 +1141,9 @@ const (
 	HoldPlanLimit   HoldCode = "plan_limit"   // a plan window is at its limit
 	HoldUsageBudget HoldCode = "usage_budget" // the start doesn't fit a usage budget
 	HoldUsagePace   HoldCode = "usage_pace"   // new work doesn't fit the spread line
-	// HoldOrgMergeCap: the organization merged as many agent pull
-	// requests this month as the server allows it (#90): no new work
-	// until the month ends; finishing work goes on.
+	// HoldOrgMergeCap: the organization is past its monthly merge cap's
+	// grace (#90, #91) and Low's agents are working: new work waits for
+	// one to finish; merges, reviews and fixes go on.
 	HoldOrgMergeCap HoldCode = "org_merge_cap"
 )
 
