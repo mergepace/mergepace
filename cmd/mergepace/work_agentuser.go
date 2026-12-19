@@ -232,8 +232,10 @@ func runnerKeyEnv(a agentpkg.Adapter, au *agentUsers, differs bool, getenv func(
 
 // agentRunArgv is the command one start runs as the worker's agent user:
 // the runner makes the start's folder in the agent user's own cache folder
-// (a clone when --clone is set) and runs argv there.
-func (w *workCmd) agentRunArgv(repo, startID string, argv []string, pr *prRequest) []string {
+// (a clone when --clone is set) and runs argv there. role is the run's
+// (a recovery start's is recovery on any worker, #171): only a builder run
+// asks for git access.
+func (w *workCmd) agentRunArgv(role, repo, startID string, argv []string, pr *prRequest) []string {
 	args := []string{"agent-run", "--start", startID, "--repo", repo}
 	if w.clone != "" {
 		args = append(args, "--clone", w.clone)
@@ -241,7 +243,7 @@ func (w *workCmd) agentRunArgv(repo, startID string, argv []string, pr *prReques
 	if pr != nil {
 		args = append(args, "--open-pr", pr.command, "--task", pr.task, "--title", pr.title)
 	}
-	if w.key.Role == "builder" && w.key.Token != "" {
+	if role == "builder" && w.key.Token != "" {
 		args = append(args, "--git") // the runner asks Mergepace for the run's git access (#6510)
 	}
 	if w.keyEnv != "" {

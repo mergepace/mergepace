@@ -504,7 +504,7 @@ func (h *workHub) hostHeldFor(repo, role, tier string, now time.Time) (time.Time
 	var first time.Time
 	note := func(w *waiter) {
 		// As pickLocked, but for the code host's hold.
-		if w.free() <= 0 || !w.ready() || !serves(w, repo, role, tier) || h.skipped(w.key.Nonce, now) || h.held[w.key.Nonce] {
+		if w.free() <= 0 || !w.ready() || !serves(w, repo, role, tier, "") || h.skipped(w.key.Nonce, now) || h.held[w.key.Nonce] {
 			return
 		}
 		if until, held := h.hostUntil(w.key.Nonce, now); held && (first.IsZero() || until.Before(first)) {
@@ -525,10 +525,10 @@ func (h *workHub) hostHeldFor(repo, role, tier string, now time.Time) (time.Time
 // pickLocked is a waiting worker serving repo, role and tier with a free
 // slot that may get an offer now, or nil (h.mu held). An open wait comes
 // before a lingering one, which gets the offer only at its next wait.
-func (h *workHub) pickLocked(repo, role, tier string, now time.Time) *waiter {
+func (h *workHub) pickLocked(repo, role, tier, launcherID string, now time.Time) *waiter {
 	var later *waiter
 	for _, w := range h.perRepo[strings.ToLower(repo)] {
-		if w.free() <= 0 || !w.ready() || !serves(w, repo, role, tier) || h.skipped(w.key.Nonce, now) || h.held[w.key.Nonce] || h.hostWaits(w.key.Nonce, now) {
+		if w.free() <= 0 || !w.ready() || !serves(w, repo, role, tier, launcherID) || h.skipped(w.key.Nonce, now) || h.held[w.key.Nonce] || h.hostWaits(w.key.Nonce, now) {
 			continue
 		}
 		if !w.ended {
@@ -610,7 +610,14 @@ func (workerKind) CheckURL(string) error {
 func (workerKind) PastedSecret() bool { return false }
 func (workerKind) HourlyLimit() int   { return 0 }
 
-func serves(w *waiter, repo, role, tier string) bool {
+// serves reports whether waiting worker w serves a start in repo, role
+// and tier through launcher launcherID. A recovery start (#171) goes to a
+// worker of any role, but only through the worker launcher it was made
+// through (its connection: that worker's role and tier on repo).
+func serves(w *waiter, repo, role, tier, launcherID string) bool {
+	if role == string(launcher.RoleRecovery) {
+		return launcherID != "" && w.tiers[tier] && w.repos[strings.ToLower(repo)] && workerRowID(repo, w.key.Role, tier) == launcherID
+	}
 	return w.key.Role == role && w.tiers[tier] && w.repos[strings.ToLower(repo)]
 }
 
@@ -620,7 +627,7 @@ func (k workerKind) Available(repo string, role launcher.Role, tier string) bool
 	h := &k.s.hub
 	h.mu.Lock()
 	h.init()
-	here := h.pickLocked(repo, string(role), tier, k.s.Now()) != nil
+	here := h.pickLocked(repo, string(role), tier, "", k.s.Now()) != nil
 	h.mu.Unlock()
 	return here || k.s.waitsElsewhere(context.Background(), repo, string(role), tier)
 }
@@ -654,10 +661,16 @@ func (k workerKind) Start(ctx context.Context, l launcher.Launcher, _ string, re
 	tier := launcher.TierOf(l)
 	h.mu.Lock()
 	h.init()
-	anyone := h.pickLocked(req.Repo, string(req.Role), tier, s.Now()) != nil
+	anyone := h.pickLocked(req.Repo, string(req.Role), tier, l.ID, s.Now()) != nil
 	h.mu.Unlock()
 	if !anyone {
-		anyone = s.waitsElsewhere(ctx, req.Repo, string(req.Role), tier)
+		// Another copy's workers: a recovery start goes to a worker of
+		// the launcher's own role.
+		role := req.Role
+		if role == launcher.RoleRecovery {
+			role = l.Role
+		}
+		anyone = s.waitsElsewhere(ctx, req.Repo, string(role), tier)
 	}
 	if !anyone {
 		return launcher.Outcome{Result: launcher.ResultFailed, Detail: "No worker serving it was waiting."}, nil
@@ -743,7 +756,7 @@ func (s *Server) offerStart(ctx context.Context, ws WorkerStarts, st launcher.St
 		h.mu.Unlock()
 		return true
 	}
-	w := h.pickLocked(st.Repo, string(st.Role), st.Tier, s.Now())
+	w := h.pickLocked(st.Repo, string(st.Role), st.Tier, st.LauncherID, s.Now())
 	if w == nil {
 		h.mu.Unlock()
 		return false

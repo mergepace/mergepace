@@ -784,3 +784,28 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .mp-dialog h2 { margin: 0; }
 .mp-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
 .devparts > h2 { font-family: var(--display); margin: var(--sp-6) 0 var(--sp-3); }
+
+/* App bar (docs/design/app, "Getting around"): pine in both themes, the
+   tabs Today · Work · Team · Rules, the "N need you" pill; on phones the
+   tabs sit in a bar at the bottom. Menus that open from it keep the page's
+   own colours. */
+.appbar { background: var(--pine); color: var(--on-pine); border-bottom: 0; }
+.appbar .brand, .appbar .crumbs a, .appbar > .help-link { color: var(--on-pine); }
+.appbar .brand { font-family: var(--display); font-size: var(--fs-lg); }
+.appbar .crumbs li + li::before, .appbar .crumbs + .menu-wrap::before { color: var(--on-pine-muted); }
+.appbar .menu-button { background: transparent; color: var(--on-pine); border-color: var(--on-pine-muted); }
+.appbar .account-button { background: var(--on-pine); color: var(--pine); border-color: var(--on-pine); }
+.appbar .menu-button[aria-expanded="true"] { border-color: var(--go-bright); background: color-mix(in srgb, var(--go-bright) 18%, var(--pine)); }
+.appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }
+.appbar .menu { color: var(--fg); }
+.appbar nav[aria-label="Repository"] a { color: var(--on-pine); font-weight: 600; }
+.appbar nav[aria-label="Repository"] a:hover { background: color-mix(in srgb, var(--on-pine) 14%, var(--pine)); }
+.appbar nav[aria-label="Repository"] a[aria-current="page"] { background: var(--paper); color: var(--pine); }
+.needs-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--sp-3); border-radius: var(--r-round); background: var(--hold); color: var(--pine); font-weight: 700; text-decoration: none; }
+.needs-pill[hidden] { display: none; }
+.needs-pill:hover { filter: brightness(1.06); }
+@media (max-width: 599px) { .appbar > nav[aria-label="Repository"] { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; order: 5; justify-content: space-around; background: var(--card); border-top: 1px solid var(--line); padding: var(--sp-1) var(--sp-2); }
+  .appbar > nav[aria-label="Repository"] a { color: var(--fg); flex: 1 1 0; justify-content: center; }
+  .appbar > nav[aria-label="Repository"] a[aria-current="page"] { background: var(--neutral-bg); color: var(--accent); }
+  .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--accent); }
+  body:has(.appbar > nav[aria-label="Repository"]) { padding-bottom: calc(var(--sp-6) * 2); } }

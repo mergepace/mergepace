@@ -520,6 +520,7 @@ func (w *workCmd) takeOffer(ctx context.Context, st *startOffer) (*offer, error)
 		Reason string `json:"reason"`
 		Task   string `json:"task"`
 		Rule   string `json:"rule"`
+		Role   string `json:"role"`
 	}
 	if _, err := w.call(ctx, "/api/v1/work/ack", w.key.Token, map[string]string{"start_id": got.Start.StartID}, &ack); err != nil {
 		w.slots.release()
@@ -532,6 +533,11 @@ func (w *workCmd) takeOffer(ctx context.Context, st *startOffer) (*offer, error)
 	// rule: why the start was made, so the start goes the right way even
 	// when start_info can't be asked; start_info still gives the role text.
 	why := startWhy{rule: ack.Rule, prs: prs, reason: ack.Reason, task: ack.Task, lookup: true}
+	if ack.Role == recoveryRole {
+		// A recovery start (#171) on a worker of any role: never run as
+		// that role's work, even when start_info can't be asked.
+		why.rule = recoveryRole
+	}
 	if ack.PR == got.Start.PR {
 		why.prTasks = got.Start.PRTasks
 	}

@@ -540,9 +540,9 @@ func TestAccountMessagesCount(t *testing.T) {
 		says string
 		bell string
 	}{
-		{nil, "Nothing needs you", `aria-label="Notifications">🔔</a>`},
-		{[]string{"a"}, "Nothing needs you", `aria-label="Notifications">🔔</a>`},
-		{[]string{"b", "c", "d"}, "Nothing needs you", `aria-label="Notifications">🔔</a>`},
+		{nil, "Nothing needs you", `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`},
+		{[]string{"a"}, "Nothing needs you", `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`},
+		{[]string{"b", "c", "d"}, "Nothing needs you", `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`},
 	} {
 		add(tc.add...)
 		_, page := get(t, c, srv.URL+"/account")
