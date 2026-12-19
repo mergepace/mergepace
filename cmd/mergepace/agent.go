@@ -266,7 +266,7 @@ func runClaim(args []string) (int, error) {
 func releaseHandBack(fs *flag.FlagSet) map[string]*string {
 	return map[string]*string{
 		"pushed_branch": fs.String("pushed-branch", "", "the branch you pushed when you couldn't open the pull request: Mergepace keeps it with the task (and opens the pull request with handoff.open_pull_request on)"),
-		"why":           fs.String("why", "", "with --pushed-branch: one line saying why"),
+		"why":           fs.String("why", "", "one line saying why you give the task back (shown on the activity log and Stuck)"),
 		"question":      fs.String("question", "", "a question you can't ask on the task yourself (one line): Mergepace asks it on the task's issue"),
 		"after":         fs.String("after", "", "the task this one waits for, as #N, when you can't add the After: line yourself"),
 	}

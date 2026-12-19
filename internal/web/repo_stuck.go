@@ -49,6 +49,12 @@ func (s *Server) ClaimEvent(kind string, l lease.Lease) {
 		detail = route.SilentStartKind
 	case kind == route.RunEndedKind:
 		detail = route.RunEndedKind
+	case kind == "released" && s.Router != nil:
+		// The agent's own words with release_claim (#82), noted just
+		// before the claim ended: shown on the "gave back" line.
+		if why := s.Router.PeekGiveBackWhy(l.Repo, l.Task); why != "" {
+			detail = route.GiveBackWhyPrefix + why
+		}
 	}
 	if kind == "granted" && s.Router != nil {
 		// A fix-main claim records the branch Mergepace named for it, so the

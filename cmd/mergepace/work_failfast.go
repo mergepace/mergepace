@@ -253,9 +253,13 @@ func (w *workCmd) fastEnded(ctx context.Context, token string, ran time.Duration
 // releaseFast gives the claim back as one from an agent that ended at once:
 // the server doesn't count it toward setting the task aside. A refusal is
 // no problem: the claim then ends with the start.
-func (w *workCmd) releaseFast(token string) {
+func (w *workCmd) releaseFast(token, why string) {
 	if !w.fastEnd || w.fastLease == "" {
 		return
 	}
-	w.call(context.Background(), "/api/v1/release", token, map[string]any{"lease_id": w.fastLease, "ended_fast": true}, nil)
+	body := map[string]any{"lease_id": w.fastLease, "ended_fast": true}
+	if why != "" {
+		body["why"] = why // the agent's last words (#82)
+	}
+	w.call(context.Background(), "/api/v1/release", token, body, nil)
 }

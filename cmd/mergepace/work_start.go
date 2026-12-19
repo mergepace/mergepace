@@ -16,11 +16,13 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/prompts"
+	"github.com/mergepace/mergepace/internal/route"
 	mpusage "github.com/mergepace/mergepace/internal/usage"
 )
 
@@ -381,7 +383,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		if !stopped.Load() {
 			// An agent that ended at once gives its claim back as such, so
 			// the task isn't counted against (#6509).
-			w.releaseFast(sk.Token)
+			w.releaseFast(sk.Token, words.giveBackWhy())
 		}
 		if released || stopped.Load() || endsStart {
 			// Stopping a run gave its claims back already, and ending the
@@ -390,7 +392,11 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		}
 		// A run past its limit gives its task back here (below), so the
 		// task goes back to the queue now rather than when its claim ends.
-		code, rerr := w.call(context.Background(), "/api/v1/release", sk.Token, map[string]string{"lease_id": res.Lease.ID}, nil)
+		rel := map[string]string{"lease_id": res.Lease.ID}
+		if why := words.giveBackWhy(); why != "" {
+			rel["why"] = why
+		}
+		code, rerr := w.call(context.Background(), "/api/v1/release", sk.Token, rel, nil)
 		// 404: the agent gave it back already. Any other refusal, 401
 		// included (the start key was stopped), leaves the claim held
 		// until it expires, so it is reported.
@@ -450,6 +456,18 @@ func (e *endWords) body(token string) map[string]any {
 		b["check_silent"], b["last_words"] = true, e.last
 	}
 	return b
+}
+
+// giveBackWhy is the agent's last words (one line already, cleaned by
+// launcher.LastWords) as release's why (#82), cut to the server's limit in
+// bytes (route.MaxGiveBackWhy) on a character boundary. "" for none.
+func (e *endWords) giveBackWhy() string {
+	why := strings.TrimSpace(e.last)
+	for len(why) > route.MaxGiveBackWhy {
+		_, n := utf8.DecodeLastRuneInString(why)
+		why = strings.TrimSpace(why[:len(why)-n])
+	}
+	return why
 }
 
 // checksSilentEnd reports whether a builder start of rule ends with its
@@ -586,7 +604,9 @@ func (w *workCmd) runOne(ctx context.Context, repo, agent, token, startID, tier,
 	if err != nil {
 		end = "error"
 	}
-	if ew, _ := ctx.Value(endWordsKey{}).(*endWords); ew != nil && ew.check {
+	if ew, _ := ctx.Value(endWordsKey{}).(*endWords); ew != nil {
+		// Kept for every run: the end sends it for a fix run (check), and a
+		// give-back without a pull request says it as its why (#82).
 		last, _ := agentWhy(tail.String())
 		ew.last = launcher.LastWords(last, token, w.key.Token)
 	}

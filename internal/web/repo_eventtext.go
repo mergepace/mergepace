@@ -92,6 +92,9 @@ func eventTextAt(e events.Event, now time.Time) string {
 		if e.Detail == route.SilentStartKind {
 			return who + "'s claim on " + task + " was given back: its run stopped calling Mergepace after pushing its pull request"
 		}
+		if why, ok := strings.CutPrefix(e.Detail, route.GiveBackWhyPrefix); ok {
+			return who + " gave back " + task + ": " + why
+		}
 		return who + " gave back " + task
 	case events.ClaimPathsAdded:
 		// The files the agent added to its claim (add_files, #2749): the
