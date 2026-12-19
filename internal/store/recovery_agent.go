@@ -21,11 +21,11 @@ const recoveryCaseMax = 32000
 // open for that start, or already has its answer.
 var ErrRecoveryAnswered = errors.New("this recovery check isn't waiting for an answer from this start")
 
-// SetRecoveryStart records on open check id the recovery start made for it
-// and the case it was given. A closed check is ErrRecoveryNotOpen.
-func (db *DB) SetRecoveryStart(ctx context.Context, id int64, startID, caseText string) error {
-	tag, err := db.pool.Exec(ctx, `UPDATE recovery_checks SET start_id = $2, case_text = $3 WHERE id = $1 AND closed IS NULL`,
-		id, strings.TrimSpace(startID), cutText(caseText, recoveryCaseMax))
+// SaveRecoveryCase keeps caseText as the case open check id is given to
+// work out. A closed check is ErrRecoveryNotOpen.
+func (db *DB) SaveRecoveryCase(ctx context.Context, id int64, caseText string) error {
+	tag, err := db.pool.Exec(ctx, `UPDATE recovery_checks SET case_text = $2 WHERE id = $1 AND closed IS NULL`,
+		id, cutText(caseText, recoveryCaseMax))
 	if err != nil {
 		return err
 	}
@@ -33,6 +33,35 @@ func (db *DB) SetRecoveryStart(ctx context.Context, id int64, startID, caseText 
 		return ErrRecoveryNotOpen
 	}
 	return nil
+}
+
+// LinkRecoveryStart records recovery start startID as the one that works
+// out repo's open check id, and returns the check (with its case). It
+// holds only for an open check of repo whose helper is the agent and that
+// has no start yet or this same one; anything else (closed, another
+// repository's, another helper's, another start's) is ErrRecoveryNotOpen
+// and nothing changes.
+func (db *DB) LinkRecoveryStart(ctx context.Context, repo string, id int64, startID string) (c RecoveryCheck, err error) {
+	startID = strings.TrimSpace(startID)
+	if startID == "" {
+		return RecoveryCheck{}, ErrRecoveryNotOpen
+	}
+	var answered *time.Time
+	err = db.pool.QueryRow(ctx, `UPDATE recovery_checks SET start_id = $3
+		WHERE id = $1 AND repo = $2 AND closed IS NULL AND helper = 'agent' AND (start_id = '' OR start_id = $3)
+		RETURNING id, repo, opened, due, stuck_key, helper, connection, start_id, case_text, answered`,
+		id, strings.ToLower(strings.TrimSpace(repo)), startID).
+		Scan(&c.ID, &c.Repo, &c.Opened, &c.Due, &c.StuckKey, &c.Helper, &c.Connection, &c.StartID, &c.Case, &answered)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RecoveryCheck{}, ErrRecoveryNotOpen
+	}
+	if err != nil {
+		return RecoveryCheck{}, err
+	}
+	if answered != nil {
+		c.Answered = *answered
+	}
+	return c, nil
 }
 
 // RecoveryCheckForStart is repo's open check that recovery start startID
