@@ -203,7 +203,7 @@ The connector's instructions tell agents to read the rules before they start a t
 
 When a reviewer approves, Mergepace records the `rules_version` it worked out for that reviewer on the approval. A later change to the rules does not undo an approval already given.
 
-Mergepace never judges code against the rules itself: it makes no AI calls. Reviewer agents check pull requests against them, and your merge rules decide who must approve.
+Mergepace never judges code against the rules itself. Reviewer agents check pull requests against them, and your merge rules decide who must approve.
 
 ## Using the same text in your agents' own settings
 

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Team</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#F2F4F3}a{color:#1F6F5C}</style>
+</helmet>
+<div style="font-family: Barlow, system-ui, sans-serif; color: #10241E; background: #F2F4F3; font-size: 17px; line-height: 1.5">
+<dc-import name="AppBar" current="Team" hint-size="100%,60px"></dc-import>
+<main style="max-width: 1100px; margin: 0 auto; padding: 32px 28px 64px; display: grid; gap: 24px">
+<div><h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">Team</h1><p style="margin: 4px 0 0; color: #4A5E57">Who works here, how many at once, when, and how much they may use.</p></div>
+
+<section aria-label="Agents right now" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 14px">Your agents right now</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px">
+<sc-for list="{{ agents }}" as="a" hint-placeholder-count="5">
+<div style="border: 1px solid #CBD3CF; border-radius: 10px; padding: 14px; display: flex; gap: 12px; align-items: center">
+<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="{{ a.bg }}"></rect><circle cx="20" cy="17" r="7" fill="none" stroke="{{ a.fg }}" stroke-width="3"></circle><path d="M9 33c3-6 19-6 22 0" fill="none" stroke="{{ a.fg }}" stroke-width="3"></path></svg>
+<div><p style="margin: 0; font-weight: 600">{{ a.name }}</p><p style="margin: 0; font-size: 14px; color: #4A5E57">{{ a.state }}</p></div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section aria-label="Add an agent" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 4px">Add an agent</h2>
+<p style="margin: 0 0 14px; color: #4A5E57">Pick where it runs. Each choice shows one line to copy and a check that it connected.</p>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<button type="button" style="font: inherit; text-align: left; background: #F2F4F3; border: 1px solid #CBD3CF; border-radius: 10px; padding: 14px"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="6" width="28" height="20" rx="4" fill="none" stroke="#1F6F5C" stroke-width="2.5"></rect><path d="M10 30l4-4h10" fill="none" stroke="#1F6F5C" stroke-width="2.5"></path></svg><br><b>A chat app</b><br><span style="font-size: 14px; color: #4A5E57">Claude or another app that takes connectors.</span></button>
+<button type="button" style="font: inherit; text-align: left; background: #F2F4F3; border: 1px solid #CBD3CF; border-radius: 10px; padding: 14px"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="13" fill="none" stroke="#1F6F5C" stroke-width="2.5"></circle><path d="M17 9v8l6 4" fill="none" stroke="#1F6F5C" stroke-width="2.5"></path></svg><br><b>A scheduled routine</b><br><span style="font-size: 14px; color: #4A5E57">Claude Code in the cloud; started when there is work.</span></button>
+<button type="button" style="font: inherit; text-align: left; background: #F2F4F3; border: 1px solid #CBD3CF; border-radius: 10px; padding: 14px"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="4" y="5" width="26" height="9" rx="2" fill="none" stroke="#1F6F5C" stroke-width="2.5"></rect><rect x="4" y="20" width="26" height="9" rx="2" fill="none" stroke="#1F6F5C" stroke-width="2.5"></rect></svg><br><b>A computer or server</b><br><span style="font-size: 14px; color: #4A5E57">A worker that keeps running and takes tasks.</span></button>
+<button type="button" style="font: inherit; text-align: left; background: #F2F4F3; border: 1px solid #CBD3CF; border-radius: 10px; padding: 14px"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M6 17h6l3-7 4 14 3-7h6" fill="none" stroke="#1F6F5C" stroke-width="2.5"></path></svg><br><b>Your CI</b><br><span style="font-size: 14px; color: #4A5E57">A workflow file starts the agent on each event.</span></button>
+</div>
+</section>
+<section aria-label="How many" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 4px">How many agents at once?</h2>
+<p style="margin: 0 0 16px; color: #4A5E57">More agents finish more work, until they start waiting on each other's folders.</p>
+<div style="display: flex; align-items: center; gap: 20px; flex-wrap: wrap">
+<button type="button" aria-label="Fewer" onClick="{{ minus }}" style="width: 48px; height: 48px; border-radius: 99px; border: 1.5px solid #10241E; background: none; font: 700 26px Barlow, sans-serif">−</button>
+<p style="margin: 0; font: 700 56px/1 'Barlow Semi Condensed', sans-serif; min-width: 60px; text-align: center">{{ n }}</p>
+<button type="button" aria-label="More" onClick="{{ plus }}" style="width: 48px; height: 48px; border-radius: 99px; border: 1.5px solid #10241E; background: none; font: 700 26px Barlow, sans-serif">+</button>
+<div style="display: flex; gap: 6px; align-items: flex-end; height: 60px; margin-left: 12px" aria-hidden="true">
+<sc-for list="{{ lanes }}" as="l" hint-placeholder-count="6"><span style="width: 22px; height: {{ l.h }}px; border-radius: 4px; background: {{ l.c }}"></span></sc-for>
+</div>
+<p style="margin: 0; flex: 1 1 260px; color: #33463F">{{ hint }}</p>
+</div>
+</section>
+
+<section aria-label="When" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 4px">When do they work?</h2>
+<p style="margin: 0 0 16px; color: #4A5E57">Agents start new tasks only in the green hours. Work already started always finishes.</p>
+<svg viewBox="0 0 1000 150" role="img" aria-label="Weekdays 8 to 22 and weekends 10 to 18 are working hours." style="width: 100%; height: auto">
+<g font-family="Barlow, sans-serif" font-size="14" fill="#4A5E57"><text x="0" y="34">Mon–Fri</text><text x="0" y="84">Sat–Sun</text><text x="90" y="140">0h</text><text x="310" y="140">6h</text><text x="530" y="140">12h</text><text x="750" y="140">18h</text><text x="955" y="140">24h</text></g>
+<rect x="90" y="16" width="890" height="28" rx="4" fill="#E3E9E6"></rect><rect x="386" y="16" width="519" height="28" rx="4" fill="#1F6F5C"></rect>
+<rect x="90" y="66" width="890" height="28" rx="4" fill="#E3E9E6"></rect><rect x="461" y="66" width="296" height="28" rx="4" fill="#1F6F5C"></rect>
+<path d="M90 110 H980" stroke="#CBD3CF"></path>
+</svg>
+<button type="button" style="font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 6px; border: 1.5px solid #10241E; background: none; margin-top: 8px">Change hours</button>
+</section>
+
+<section aria-label="Usage budget" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 4px">How much may agents use?</h2>
+<p style="margin: 0 0 14px; color: #4A5E57">When the week's budget runs out, agents finish what they started and wait for next week.</p>
+<svg viewBox="0 0 1000 60" role="img" aria-label="Used 3.1 million of 5 million tokens this week, 62 percent." style="width: 100%; height: auto"><rect x="0" y="10" width="1000" height="26" rx="6" fill="#E3E9E6"></rect><rect x="0" y="10" width="620" height="26" rx="6" fill="#1F6F5C"></rect><text x="0" y="56" font-family="Barlow, sans-serif" font-size="15" fill="#33463F">3.1M used of 5M this week</text></svg>
+<div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px"><button type="button" style="font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 6px; border: 1.5px solid #10241E; background: none">Change budget</button><button type="button" style="font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 6px; border: 0; background: none; color: #1F6F5C">No budget</button></div>
+</section>
+<section aria-label="People" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 4px">People</h2>
+<p style="margin: 0 0 14px; color: #4A5E57">Who gets alerts and can answer agents' questions. Everyone with GitHub write access can already sign in.</p>
+<div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+<span style="background: #E3E9E6; border-radius: 99px; padding: 6px 14px">You · owner</span><span style="background: #E3E9E6; border-radius: 99px; padding: 6px 14px">1 invite waiting</span>
+<button type="button" style="font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff; margin-left: auto">Invite someone</button>
+</div>
+</section>
+<details style="background: #E3E9E6; border-radius: 10px; padding: 14px 20px"><summary style="cursor: pointer; font-weight: 600">Advanced: access keys, known agents only, daily starts</summary><p style="margin: 10px 0 0; color: #33463F">Most teams never change these. Access keys: 3 active · Cancel all keys · Only agents you added may take work · Starts per day: up to 1,000</p></details>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+state = { n: 3 };
+renderVals() {
+const n = this.state.n;
+const hints = ['', 'One at a time: slow, never in each other\u2019s way.', 'Good for a small repo.', 'Recommended for this repo: about 24 changes a day.', 'Some will wait on shared folders.', 'Many will wait; expect little gain.', 'Most will wait. Consider splitting the work.'];
+return {
+n, hint: hints[n],
+minus: () => this.setState({ n: Math.max(1, n - 1) }),
+plus: () => this.setState({ n: Math.min(6, n + 1) }),
+lanes: [1, 2, 3, 4, 5, 6].map((i) => ({ h: 16 + i * 7, c: i <= n ? (i > 3 ? '#D9961A' : '#1F6F5C') : '#E3E9E6' })),
+agents: [
+{ name: 'Builder 1', state: 'Working on a task · 12 min', bg: '#DCEFE7', fg: '#1F6F5C' },
+{ name: 'Reviewer', state: 'Reading #164', bg: '#DCEFE7', fg: '#1F6F5C' },
+{ name: 'Builder 2', state: 'Waiting for a folder', bg: '#FBF1DC', fg: '#8A5A0B' },
+{ name: 'Builder 3', state: 'Resting · outside hours', bg: '#E3E9E6', fg: '#4A5E57' },
+{ name: 'Builder 4', state: 'Not seen for 2 days', bg: '#E3E9E6', fg: '#4A5E57' }
+] };
+}
+}
+</script>
+</body>
+</html>

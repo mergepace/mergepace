@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#F2F4F3}a{color:#1F6F5C}</style>
+</helmet>
+<div style="font-family: Barlow, system-ui, sans-serif; color: #10241E; background: #F2F4F3; font-size: 17px; line-height: 1.5; min-height: 760px">
+<header style="display: flex; align-items: center; gap: 12px; padding: 14px 28px; background: #10241E; color: #fff; font: 700 22px 'Barlow Semi Condensed', sans-serif"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1F6F5C"></rect><path d="M7 9h7M7 16h11M7 23h15" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"></path></svg>Mergepace<span style="margin-left: auto; font: 500 15px Barlow, sans-serif; color: #B9CCC4">Step {{ stepNo }} of 4</span></header>
+<main style="max-width: 1040px; margin: 0 auto; padding: 40px 28px 56px">
+<ol aria-label="Setup steps" style="list-style: none; padding: 0; margin: 0 0 32px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ steps }}" as="s" hint-placeholder-count="4">
+<li style="border-top: 5px solid {{ s.bar }}; padding-top: 8px; font-weight: 600; color: {{ s.fg }}">{{ s.label }}</li>
+</sc-for>
+</ol>
+
+<sc-if value="{{ s1 }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; gap: 40px; align-items: center; flex-wrap: wrap">
+<div style="flex: 1 1 380px">
+<h1 style="font: 700 46px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0 0 12px">Pick the repository your agents work in</h1>
+<p style="margin: 0 0 20px; color: #33463F">Mergepace hands each agent one task at a time and lands their pull requests one by one, so main stays green.</p>
+<div style="display: grid; gap: 8px; margin-bottom: 20px">
+<label style="display: flex; gap: 12px; align-items: center; background: #fff; border: 2px solid #1F6F5C; border-radius: 8px; padding: 12px 14px"><input type="radio" name="repo" checked> <span><b>mergepace / mergepace</b><br><span style="font-size: 14px; color: #4A5E57">Go · 42 open issues</span></span></label>
+<label style="display: flex; gap: 12px; align-items: center; background: #fff; border: 1px solid #CBD3CF; border-radius: 8px; padding: 12px 14px"><input type="radio" name="repo"> <span><b>mergepace / mergepace-cloud</b><br><span style="font-size: 14px; color: #4A5E57">Private · 12 open issues</span></span></label>
+</div>
+<button type="button" onClick="{{ next }}" style="font: inherit; font-weight: 600; padding: 12px 22px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Use this repository</button>
+</div>
+<svg viewBox="0 0 420 300" role="img" aria-label="Issues flow in from GitHub, agents work on them in lanes, and pull requests join main one at a time." style="flex: 1 1 360px; max-width: 460px">
+<rect width="420" height="300" rx="16" fill="#10241E"></rect>
+<g fill="#E3E9E6"><rect x="28" y="60" width="70" height="26" rx="5"></rect><rect x="28" y="110" width="70" height="26" rx="5"></rect><rect x="28" y="160" width="70" height="26" rx="5"></rect><rect x="28" y="210" width="70" height="26" rx="5"></rect></g>
+<text x="28" y="44" fill="#8FA9A0" font-family="Barlow Semi Condensed, sans-serif" font-size="15">Your issues</text>
+<g fill="none" stroke="#3FBF8F" stroke-width="3"><path d="M100 73 C160 73 160 100 210 100 H290 C330 100 330 150 370 150"></path><path d="M100 173 C160 173 160 200 210 200 H290 C330 200 330 150 370 150"></path></g>
+<g fill="none" stroke="#2E4A40" stroke-width="3"><path d="M100 123 H180"></path><path d="M100 223 H180"></path></g>
+<circle cx="250" cy="100" r="12" fill="#3FBF8F"></circle><circle cx="250" cy="200" r="12" fill="#D9961A"></circle>
+<text x="222" y="80" fill="#8FA9A0" font-family="Barlow Semi Condensed, sans-serif" font-size="15">Agents</text>
+<path d="M370 150 H410" stroke="#3FBF8F" stroke-width="6"></path><text x="352" y="134" fill="#7FE0C0" font-family="Barlow Semi Condensed, sans-serif" font-size="15">main</text>
+</svg>
+</div>
+</sc-if>
+
+<sc-if value="{{ s2 }}" hint-placeholder-val="{{ false }}">
+<h1 style="font: 700 46px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0 0 12px">Connect your first agent</h1>
+<p style="margin: 0 0 20px; color: #33463F; max-width: 640px">Any agent that can run a command works: Claude Code, Codex, a script. Paste this where it starts; it asks Mergepace for the next task each time.</p>
+<div style="background: #10241E; color: #E4ECE8; border-radius: 10px; padding: 18px 20px; font: 15px/1.7 'JetBrains Mono', monospace; max-width: 720px">mergepace next --repo mergepace/mergepace<br><span style="color: #8FA9A0">waiting for your agent to connect…</span></div>
+<div style="display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap"><button type="button" onClick="{{ next }}" style="font: inherit; font-weight: 600; padding: 12px 22px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">My agent is running</button><a href="https://mergepace.com/docs/getting-started/" style="padding: 12px 4px; font-weight: 600">Step-by-step guide</a></div>
+</sc-if>
+
+<sc-if value="{{ s3 }}" hint-placeholder-val="{{ false }}">
+<h1 style="font: 700 46px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0 0 12px">How careful should it be?</h1>
+<p style="margin: 0 0 20px; color: #33463F">You can change this any time in Rules.</p>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; max-width: 900px">
+<button type="button" onClick="{{ next }}" style="font: inherit; text-align: left; background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 18px"><b style="font-size: 19px">Careful</b><br><span style="color: #4A5E57">One agent per folder, a reviewer reads every change.</span></button>
+<button type="button" onClick="{{ next }}" style="font: inherit; text-align: left; background: #fff; border: 2px solid #1F6F5C; border-radius: 10px; padding: 18px"><b style="font-size: 19px">Balanced</b> <span style="font-size: 13px; color: #1F6F5C; font-weight: 700">Recommended</span><br><span style="color: #4A5E57">Agents share the repo, risky changes get a review.</span></button>
+<button type="button" onClick="{{ next }}" style="font: inherit; text-align: left; background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 18px"><b style="font-size: 19px">Fast</b><br><span style="color: #4A5E57">Green tests are enough to merge.</span></button>
+</div>
+</sc-if>
+
+<sc-if value="{{ s4 }}" hint-placeholder-val="{{ false }}">
+<h1 style="font: 700 46px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0 0 8px">You're set. Here's your app in four cards</h1>
+<p style="margin: 0 0 22px; color: #33463F">Your first task is already Up next.</p>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px">
+<sc-for list="{{ tour }}" as="t" hint-placeholder-count="4">
+<div style="background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 18px"><div style="height: 70px; border-radius: 8px; background: #10241E; display: grid; place-items: center; color: #7FE0C0; font: 700 22px 'Barlow Semi Condensed', sans-serif; margin-bottom: 12px">{{ t.tab }}</div><p style="margin: 0; color: #33463F">{{ t.text }}</p></div>
+</sc-for>
+</div>
+<a href="Main.dc.html" style="display: inline-block; margin-top: 22px; font-weight: 600; padding: 12px 22px; border-radius: 6px; background: #1F6F5C; color: #fff; text-decoration: none">Go to Today</a>
+</sc-if>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":760}}'>
+class Component extends DCLogic {
+state = { step: 1 };
+renderVals() {
+const n = this.state.step;
+const labels = ['Repository', 'First agent', 'How careful', 'Tour'];
+return {
+stepNo: n, s1: n === 1, s2: n === 2, s3: n === 3, s4: n === 4,
+next: () => this.setState({ step: Math.min(4, n + 1) }),
+steps: labels.map((label, i) => ({ label, bar: i < n ? '#1F6F5C' : '#CBD3CF', fg: i < n ? '#10241E' : '#4A5E57' })),
+tour: [
+{ tab: 'Today', text: 'One answer: is everything fine, or what needs you.' },
+{ tab: 'Work', text: 'Every task from idea to merged, as a board.' },
+{ tab: 'Team', text: 'How many agents run, and when.' },
+{ tab: 'Rules', text: 'How careful to be before merging.' }
+] };
+}
+}
+</script>
+</body>
+</html>
