@@ -121,7 +121,13 @@ func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recove
 			in.launchers = ls
 		}
 	}
-	return recoveryTargets(facts, in, func(pr int) bool { _, _, ok := s.otherAppPendingMark(repo, pr); return ok })
+	return recoveryTargets(facts, in, func(pr int) bool {
+		if s.rerunner() == nil {
+			return false
+		}
+		_, _, ok := s.otherAppPendingMark(repo, pr)
+		return ok
+	})
 }
 
 // recoveryNote is called from the dispatcher's run (watchdogRun) with what

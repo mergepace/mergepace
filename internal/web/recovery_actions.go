@@ -79,6 +79,9 @@ func startEnd(st launcher.Start, now time.Time) recovery.End {
 		if st.Ended.Sub(st.At) < agentFailFast {
 			return recovery.EndFast
 		}
+		if st.CalledIn.IsZero() {
+			return recovery.EndNoCallIn // ran, ended, never called in
+		}
 		return recovery.EndDone
 	case st.CalledIn.IsZero() && now.Sub(st.At) > recoveryCallInGrace:
 		return recovery.EndNoCallIn
@@ -166,6 +169,7 @@ func recoveryTargets(facts *recovery.Facts, in recoveryInputs, pending func(pr i
 		}
 		facts.Connections = append(facts.Connections, recovery.Connection{Num: num, Kind: kindToken(l.Kind), Paused: l.Paused, LastEnds: ends})
 		refs.conns["connection "+strconv.Itoa(num)] = l.ID
+		setCond("connection "+strconv.Itoa(num), l.ID) // the try follows the launcher, not its number
 	}
 	return refs
 }
@@ -235,8 +239,12 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 		if !found {
 			return "didn't " + c.String() + ": it no longer applies", false
 		}
-		if err := s.setLauncherPausedBy(ctx, l, true, recoveryWho); err != nil {
+		done, err := s.setLauncherPausedFound(ctx, l, true, recoveryWho)
+		if err != nil {
 			return "tried to pause " + c.Target + ": it couldn't be saved", false
+		}
+		if !done {
+			return "didn't pause " + c.Target + ": that connection is gone", false
 		}
 		return "paused " + c.Target, true
 	case recovery.RunAgain:
@@ -246,8 +254,10 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 		}
 		_, _, err := s.rerunOtherApps(ctx, repo, pr)
 		switch {
-		case err == nil, errors.Is(err, errRunAgainRecent):
+		case err == nil:
 			return "asked the other app's check on " + c.Target + " to run again", true
+		case errors.Is(err, errRunAgainRecent):
+			return "the other app's check on " + c.Target + " was asked to run again a moment ago", true
 		case errors.Is(err, errRunAgainNotPending), errors.Is(err, errRunAgainNone):
 			return "didn't " + c.String() + ": it no longer applies", false
 		}

@@ -7,7 +7,8 @@ import (
 )
 
 // recoveryFixFacts is a pull request whose CI fails at head "ccc", with n
-// builders already tried for that head since the base last moved.
+// builders already tried for that head (the base hasn't moved: LastMerge
+// is zero, so every try counts).
 func recoveryFixFacts(n int) Facts {
 	f := base()
 	f.CIFailing = []CIFailure{{PR: 10, Head: "ccc", Task: "#4"}}
@@ -41,6 +42,19 @@ func TestRecoveryFixUsesARemainingTry(t *testing.T) {
 	}
 	if !strings.Contains(got[0].Reason, RecoveryFixMark) {
 		t.Fatalf("reason %q lacks %q", got[0].Reason, RecoveryFixMark)
+	}
+}
+
+// Three claimed tries leave one of the four: the ask starts a fixer.
+func TestRecoveryFixAtThreeTriesStarts(t *testing.T) {
+	t.Parallel()
+	f := recoveryFixFacts(MaxFixTriesPerHead - 1)
+	if got := ciFailingStarts(f); len(got) != 0 {
+		t.Fatalf("without the ask got %d starts", len(got))
+	}
+	f.RecoveryFix = map[int]string{10: "ccc"}
+	if got := ciFailingStarts(f); len(got) != 1 {
+		t.Fatalf("3 tries and the ask got %d starts, want 1", len(got))
 	}
 }
 

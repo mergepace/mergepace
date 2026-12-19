@@ -163,8 +163,7 @@ func TestRecoveryActChecksTheTargetStillApplies(t *testing.T) {
 
 // Targets come only from saved facts: tasks the dispatcher holds for
 // rounds or a person, failing pull requests with no fixer whose self-heal
-// was tried (with their head). Nothing names a fixer try, so start_fixer
-// is never offered.
+// was tried (with their head), and a fixer try left on each such head.
 func TestRecoveryTargetsFromSavedFacts(t *testing.T) {
 	t.Parallel()
 	held := []dispatch.HeldReason{
@@ -184,10 +183,9 @@ func TestRecoveryTargetsFromSavedFacts(t *testing.T) {
 	if len(facts.Behind) != 1 || facts.Behind[0] != "PR #5" || refs.heads["PR #5"] != "abc" || facts.Conds["PR #5"] != "abc" {
 		t.Fatalf("behind %v heads %v", facts.Behind, refs.heads)
 	}
-	for _, c := range recovery.SafeActions(facts) {
-		if c.Action == recovery.StartFixer {
-			t.Fatalf("start_fixer offered: %v", c)
-		}
+	// With no starts saved, the head of PR #5 has a fixer try left.
+	if !facts.FixerLeft["PR #5"] || facts.FixerLeft["PR #6"] {
+		t.Fatalf("fixer left %v", facts.FixerLeft)
 	}
 }
 
@@ -199,13 +197,14 @@ func TestStartEnd(t *testing.T) {
 		now  time.Time
 		want recovery.End
 	}{
-		"failed":             {launcher.Start{At: at, Result: launcher.ResultFailed}, at.Add(time.Minute), recovery.EndRefused},
-		"limited":            {launcher.Start{At: at, Result: launcher.ResultLimited}, at.Add(time.Minute), recovery.EndRefused},
-		"no call-in at 9m":   {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(9 * time.Minute), recovery.EndRunning},
-		"no call-in at 11m":  {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(11 * time.Minute), recovery.EndNoCallIn},
-		"called in, running": {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndRunning},
-		"ended in 90s":       {launcher.Start{At: at, Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndFast},
-		"ended in 10m":       {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndDone},
+		"failed":                   {launcher.Start{At: at, Result: launcher.ResultFailed}, at.Add(time.Minute), recovery.EndRefused},
+		"limited":                  {launcher.Start{At: at, Result: launcher.ResultLimited}, at.Add(time.Minute), recovery.EndRefused},
+		"no call-in at 9m":         {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(9 * time.Minute), recovery.EndRunning},
+		"no call-in at 11m":        {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(11 * time.Minute), recovery.EndNoCallIn},
+		"called in, running":       {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndRunning},
+		"ended in 90s":             {launcher.Start{At: at, Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndFast},
+		"ended in 10m, no call-in": {launcher.Start{At: at, Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndNoCallIn},
+		"ended in 10m":             {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndDone},
 	} {
 		if got := startEnd(tc.st, tc.now); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
@@ -441,7 +440,7 @@ func TestRecoveryAsksForAFixer(t *testing.T) {
 	if got := s.takeRecoveryFixes("acme/app"); len(got) != 0 {
 		t.Fatalf("read twice: %v", got)
 	}
-	// The next dispatcher run reads it once, through recoveryNote's hand-off.
+	// A second ask for the same repository (any case) replaces, not adds.
 	s.askRecoveryFix("Acme/App", 5, "abc")
 	if got := s.takeRecoveryFixes("acme/app"); got[5] != "abc" {
 		t.Fatalf("repository case matters: %v", got)
@@ -565,7 +564,7 @@ func TestRecoveryActsForAnotherStuckThing(t *testing.T) {
 			if c.Decision != tc.decision || db.today != tc.today || len(db.tried) != 1+tc.today {
 				t.Fatalf("%+v today %d tries %v", c, db.today, db.tried)
 			}
-			if !strings.Contains(c.Told, "Already tried: recheck_merge PR #4.") || strings.Contains(c.Told, "PR #6.") && strings.Contains(c.Told, "Already tried: recheck_merge PR #6") {
+			if !strings.Contains(c.Told, "Already tried: recheck_merge PR #4.") || strings.Contains(c.Told, "recheck_merge PR #6") {
 				t.Fatalf("line %q", c.Told)
 			}
 		})
@@ -594,4 +593,94 @@ func twoApprovedNotMerged(now time.Time) []watchdog.Finding {
 		return watchdog.Finding{Invariant: watchdog.ApprovedNotMerged, PR: pr, Since: now.Add(-time.Hour), NeedsYou: "x"}
 	}
 	return []watchdog.Finding{f(4), f(6)}
+}
+
+// A connection's try follows its launcher, not its number: a launcher added
+// ahead of it renumbers it, and the resumed one isn't paused again.
+func TestRecoveryConnectionTryFollowsTheLauncher(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	at := now.Add(-time.Hour)
+	starts := func(ids ...string) []launcher.Start {
+		var out []launcher.Start
+		for _, id := range ids {
+			out = append(out, fastStart(id, at), fastStart(id, at.Add(-time.Minute)), fastStart(id, at.Add(-2*time.Minute)))
+		}
+		return out
+	}
+	before := recovery.Facts{Now: now}
+	recoveryTargets(&before, recoveryInputs{starts: starts("b-2"), launchers: []launcher.Launcher{{ID: "b-2", Kind: "webhook"}}, now: now}, nil)
+	paused := recovery.Candidate{Action: recovery.PauseConnection, Target: "connection 1"}
+	if !safeOffered(before, recovery.PauseConnection, "connection 1") {
+		t.Fatal("not offered at first")
+	}
+	tried := map[string]bool{before.Key(paused): true} // b-2 was paused, then resumed by a person
+
+	after := recovery.Facts{Now: now, Tried: tried}
+	ls := []launcher.Launcher{{ID: "a-1", Kind: "webhook"}, {ID: "b-2", Kind: "webhook"}}
+	recoveryTargets(&after, recoveryInputs{starts: starts("a-1", "b-2"), launchers: ls, now: now}, nil)
+	if safeOffered(after, recovery.PauseConnection, "connection 2") {
+		t.Fatal("the resumed launcher (now connection 2) is offered again")
+	}
+	if !safeOffered(after, recovery.PauseConnection, "connection 1") {
+		t.Fatal("the other launcher (now connection 1) was refused by the old try")
+	}
+}
+
+// The check is only offered when this server can ask for a check to run
+// again.
+func TestRecoveryRefsForNeedsARerunner(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	for name, canRerun := range map[string]bool{"can rerun": true, "cannot rerun": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, _, _, _, _ := threeActionServer(t, now, false)
+			if !canRerun {
+				s.Router = &route.Router{}
+			}
+			facts := recovery.Facts{Now: now}
+			pulls := []watchdogPull{{pr: 9, head: "h9"}}
+			s.recoveryRefsFor(context.Background(), "acme/app", &facts, nil, nil, pulls, nil, now)
+			if got := len(facts.RunAgainOn) == 1; got != canRerun {
+				t.Fatalf("run again on %v, can rerun %v", facts.RunAgainOn, canRerun)
+			}
+		})
+	}
+}
+
+// A guard hit says so, and doesn't claim recovery asked.
+func TestRecoveryRunAgainGuardHit(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, _, su, refs := threeActionServer(t, now, false)
+	if _, _, err := s.rerunOtherApps(context.Background(), "acme/app", 9); err != nil {
+		t.Fatal(err)
+	}
+	c := recovery.Candidate{Action: recovery.RunAgain, Target: "PR #9"}
+	did, _ := actTry(t, s, db, c, refs, nil)
+	if did != "the other app's check on PR #9 was asked to run again a moment ago" || len(su.askedIDs()) != 1 {
+		t.Fatalf("%q asked %v", did, su.askedIDs())
+	}
+}
+
+// A connection removed after the check but before the pause is reported
+// gone, not paused.
+func TestRecoveryPauseOfARemovedConnection(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, ls, _, refs := threeActionServer(t, now, false)
+	s.Launch.Store = &removedAfterRead{fakeLaunchers: ls}
+	c := recovery.Candidate{Action: recovery.PauseConnection, Target: "connection 1"}
+	did, ok := actTry(t, s, db, c, refs, nil)
+	if ok || did != "didn't pause connection 1: that connection is gone" {
+		t.Fatalf("%q %v", did, ok)
+	}
+}
+
+// removedAfterRead is launchers whose pause finds the launcher gone.
+type removedAfterRead struct{ *fakeLaunchers }
+
+func (r *removedAfterRead) SetLauncherPaused(context.Context, string, string, bool) (bool, error) {
+	return false, nil
 }
