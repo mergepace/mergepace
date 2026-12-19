@@ -160,17 +160,8 @@ func (s *Server) recoveryConnectorKey(ctx context.Context, st launcher.Start) (k
 	if strings.TrimSpace(l.RunsAs) == "" {
 		return "", keyMissingNoRunsAs, nil
 	}
-	switch acct := s.launcherAccount(ctx, l); {
-	case acct == runsAsUnread && s.gitHubHeld(st.Repo):
-		return "", keyMissingGitHubLimit, nil
-	case acct == runsAsUnread:
-		return "", keyMissingAccountUnread, nil
-	case acct == runsAsDisputed:
-		return "", keyMissingAccountDisputed, nil
-	case acct <= 0:
-		return "", keyMissingAccountGone, nil
-	case acct != u.ID:
-		return "", keyMissingOtherAccount, nil
+	if why := s.notRunsAs(ctx, l, st.Repo, u.ID); why != "" {
+		return "", why, nil
 	}
 	now := s.Now()
 	ok, err := once.UseCIToken(ctx, recoveryKeyOnceID(st), st.Repo, st.ID, now.Add(agenttoken.RecoveryLifetime), now)
