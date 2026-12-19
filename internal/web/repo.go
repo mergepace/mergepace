@@ -2103,7 +2103,7 @@ func (s *Server) agentsListData(r *http.Request, d *pageData) {
 			d.AgentsErr = keysUnreadText
 		}
 		d.AgentRows = append(d.AgentRows, agentRow{Name: a.Name, Status: a.Status, Class: statusClass(a.Status), Detail: a.Detail, Paused: a.Paused, Runs: a.Runs, Also: a.Also, StillRuns: a.StillRuns, Slot: slotText(a.Role, a.Tier), IsLauncher: a.IsLauncher,
-			CanTest: a.IsLauncher && a.Inherited == nil, SetUpAgain: a.SetUpAgain, StopStart: a.RunStart, LastSeen: a.LastSeen, Label: launcherLabel(a), Same: a.Same,
+			CanTest: a.IsLauncher && a.Inherited == nil, SetUpAgain: a.SetUpAgain, StopStart: a.RunStart, MoreStarts: a.MoreStarts, LastSeen: a.LastSeen, Label: launcherLabel(a), Same: a.Same,
 			Older: agentOlder(a, s.Now()), Connector: a.Connector, RanAs: a.RanAs, Where: agentWhere(a)})
 		if a.Status == statusTesting {
 			d.AgentsTesting = true

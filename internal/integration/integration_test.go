@@ -215,3 +215,16 @@ func TestSpecIdentityArea(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The model area is known, and a Spec in it is sound (docs/design/recovery).
+func TestSpecModelArea(t *testing.T) {
+	t.Parallel()
+	if AreaModel != "model" {
+		t.Fatalf("AreaModel = %q, want model", AreaModel)
+	}
+	s := Spec{Name: "chat", Title: "A chat model", Area: AreaModel, Docs: "docs/guide/reference/model-connections.md",
+		Secrets: []SecretSpec{{Key: "key", Label: "Key"}}}
+	if err := s.Check(); err != nil {
+		t.Fatal(err)
+	}
+}

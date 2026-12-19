@@ -21,6 +21,7 @@ const (
 	AreaAgent      Area = "agent"       // the coding agent a worker runs
 	AreaDocSource  Area = "doc_source"  // where documents agents may read come from
 	AreaIdentity   Area = "identity"    // signs people in
+	AreaModel      Area = "model"       // a language model recovery asks (docs/design/recovery)
 )
 
 // OptionKind is how an option is typed in.

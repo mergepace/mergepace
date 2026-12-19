@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -411,7 +412,7 @@ func (s *Server) stopRunPage(w http.ResponseWriter, r *http.Request) {
 	// The row the run is on, found before the stop takes the run off it.
 	name := ""
 	if isHX(r) {
-		if sl, ok := s.agentSlotData(r, repo, func(a agentRow) bool { return a.StopStart == startID }); ok {
+		if sl, ok := s.agentSlotData(r, repo, func(a agentRow) bool { return a.StopStart == startID || slices.Contains(a.MoreStarts, startID) }); ok {
 			name = sl.Row.Name
 		}
 	}

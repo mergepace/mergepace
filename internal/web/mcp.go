@@ -252,6 +252,10 @@ func (s *Server) pickRepo(ctx context.Context, given, agent string, write bool) 
 const mcpRulesLine = "Answers that hand out a task (next_task, claim_task) and can_merge and approve_pr carry rules: the rules for agents " +
 	"in force for the repository. Read them before you start a task and before you approve a pull request, and follow them."
 
+// ReleaseClaimPushFirst is the reminder at the end of release_claim's
+// description: unpushed work is lost when the claim goes back (#63).
+const ReleaseClaimPushFirst = "Push your work first: if a push is refused, try it alone once more, and if it is still refused keep the claim and say on the pull request or task that the change is ready but not pushed. Never give a claim back while work is unpushed."
+
 const releaseRule = "When you've opened or updated a pull request for this task, call release_claim: " +
 	"the open pull request keeps its files busy. Also call it if you stop without one."
 
@@ -785,7 +789,8 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 			Description: "Give a claim back once you've opened or updated a pull request for its task (the open pull request keeps its files busy), or when you stop without one. " +
 				"If you pushed the work but couldn't open the pull request, send pushed_branch: the files stay held and the next builder finishes that branch. " +
 				"For a docs task (" + route.DocsRefPrefix + "…) whose docs need no change, send reason " + route.NoDocsNeeded + " and a one-line why: Mergepace closes the task. " +
-				"Giving a task back without a pull request, send a one-line why too: Mergepace saves it and shows it where a person decides about the task.",
+				"Giving a task back without a pull request, send a one-line why too: Mergepace saves it and shows it where a person decides about the task. " +
+				ReleaseClaimPushFirst,
 			InputSchema: obj(map[string]any{"lease_id": leaseProp,
 				"reason": map[string]any{"type": "string", "enum": []string{route.NoDocsNeeded}, "description": "Only for a docs task whose docs need no change: Mergepace closes the task."},
 				"why":    map[string]any{"type": "string", "maxLength": route.MaxCloseWhy, "description": "One line saying why. Send it whenever you give a task back without a pull request: it is saved with the give-back and shown to the person who decides whether to hand the task out again. Also with a reason or a pushed_branch."},
