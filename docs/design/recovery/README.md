@@ -49,7 +49,7 @@ Set per organization, overridable per project and repository through `internal/l
 ### The case (what the helper sees)
 
 Built only from Mergepace's own facts and words, never from outside text:
-- the stuck items and watchdog findings for the repository (kind, ref, since, Why, Fix);
+- the stuck items and watchdog findings for the repository: kind (in fixed words), ref and since. Their Why and Fix go to people, not to the helper, because they can quote test and account names;
 - for each thing named: its holds and their reasons, tries used per head, the last starts for it (role, connection kind and number, how each ended, how long), claims and when each last called in;
 - the repository's state: main green or red since when, merge stop, pace and limits in use, connections (by kind and number, never their names) and whether each is paused or silent, starts today against the day's budget;
 - the **safe actions** that apply, each with its target (`hand_out_again #42`, `update_branch PR #12`), and nothing else.
