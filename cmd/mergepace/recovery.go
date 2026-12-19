@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,10 @@ const (
 	EnvRecoveryModelName  = "MERGEPACE_RECOVERY_MODEL"      // the model's name
 	EnvRecoveryModelKey   = "MERGEPACE_RECOVERY_MODEL_KEY"  // the API key
 	EnvRecoveryModelTitle = "MERGEPACE_RECOVERY_MODEL_TITLE"
+	// EnvRecoveryModelPerMonth is the most checks a month each organization
+	// gets from it: the host's number, which no setting can raise. Unset or
+	// not a whole number above 0: no checks (the rules' own words).
+	EnvRecoveryModelPerMonth = "MERGEPACE_RECOVERY_MODEL_PER_MONTH"
 )
 
 // errRecoveryNoDatabase: recovery's state needs the database.
@@ -55,7 +60,12 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 		log.Warn("recovery: the server's model is off: " + err.Error())
 		return r
 	}
-	r.Hosted = &web.ServerModel{Model: m, Config: cfg, Title: strings.TrimSpace(getenv(EnvRecoveryModelTitle))}
+	per, err := strconv.Atoi(strings.TrimSpace(getenv(EnvRecoveryModelPerMonth)))
+	if err != nil || per <= 0 {
+		log.Warn("recovery: the server's model gets no checks: set " + EnvRecoveryModelPerMonth + " to the most checks a month each organization may use, and restart Mergepace.")
+		per = 0
+	}
+	r.Hosted = &web.ServerModel{Model: m, Config: cfg, Title: strings.TrimSpace(getenv(EnvRecoveryModelTitle)), PerMonth: per}
 	return r
 }
 
@@ -93,10 +103,23 @@ func (r recoveryDB) LastRecoveryCheck(ctx context.Context, repo string) (store.R
 	return db.LastRecoveryCheck(ctx, repo)
 }
 
+// recoveryCall runs f on the database once it is connected.
+func recoveryCall[T any](r recoveryDB, f func(*store.DB) (T, error)) (T, error) {
+	return onDB(r.db, f)
+}
+
 func (r recoveryDB) CountModelCheck(ctx context.Context, conn string, perMonth int, now time.Time) (bool, error) {
-	db, err := r.db()
-	if err != nil {
-		return false, err
-	}
-	return db.CountModelCheck(ctx, conn, perMonth, now)
+	return recoveryCall(r, func(db *store.DB) (bool, error) { return db.CountModelCheck(ctx, conn, perMonth, now) })
+}
+
+func (r recoveryDB) RecoveryTried(ctx context.Context, repo string, now time.Time) (map[string]bool, error) {
+	return recoveryCall(r, func(db *store.DB) (map[string]bool, error) { return db.RecoveryTried(ctx, repo, now) })
+}
+
+func (r recoveryDB) RecoveryActionsToday(ctx context.Context, repo string, now time.Time) (int, error) {
+	return recoveryCall(r, func(db *store.DB) (int, error) { return db.RecoveryActionsToday(ctx, repo, now) })
+}
+
+func (r recoveryDB) TryRecoveryAction(ctx context.Context, repo, key string, perDay int, now time.Time) (bool, error) {
+	return recoveryCall(r, func(db *store.DB) (bool, error) { return db.TryRecoveryAction(ctx, repo, key, perDay, now) })
 }

@@ -50,7 +50,7 @@ Each screen's mockup holds the exact wording.
 
 ## Shared parts (build once, use everywhere)
 
-Every page is made only of these. Each is a template partial in `internal/web/templates/parts/` with its CSS in `internal/web/static/app.css` under "Parts", using only `palette.css` and `tokens.css` variables. A gallery page (`/dev/parts`, admins and local runs only) shows every part in light and dark, with its states.
+Every page is made only of these. Each is a template in `internal/web/templates/parts.html` (the older ones are the shared components in `layout.html`), with its data type in `internal/web/ui` and its CSS in `internal/web/static/app.css` under "Parts" or "Shared components": one component system, not two (owner, 2026-12-19), using only `palette.css` and `tokens.css` variables. A gallery page (`/dev/parts`, admins and local runs only) shows every part in light and dark, with its states.
 
 | Part | Used for |
 | --- | --- |

@@ -92,14 +92,18 @@ func contrastFailures(mode string, tok map[string]string) []string {
 
 func TestContrastPageColours(t *testing.T) {
 	t.Parallel()
-	b, err := os.ReadFile("static/app.css")
+	pal, err := os.ReadFile("static/palette.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	css := string(b)
+	b, err := os.ReadFile("static/tokens.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(pal) + string(b)
 	i := strings.Index(css, "@media (prefers-color-scheme: dark)")
 	if i < 0 {
-		t.Fatal("no dark colour block in app.css")
+		t.Fatal("no dark colour block in tokens.css")
 	}
 	light := cssTokens(css[:i])
 	dark := cssTokens(css[i:])

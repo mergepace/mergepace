@@ -15,7 +15,14 @@ type ServerModel struct {
 	Config model.Config
 	// Title is what people see it called; "the hosted model" when empty.
 	Title string
+	// PerMonth is the most checks a month each organization gets from the
+	// host's model, set by the host (the plan), never by an organization's
+	// settings. 0: none, so the rules' own words are used.
+	PerMonth int
 }
+
+// ChecksAMonth is the host's monthly number (recoveryAsk).
+func (m *ServerModel) ChecksAMonth() int { return m.PerMonth }
 
 // Ask asks the server's model; repo and connection don't change the call.
 func (m *ServerModel) Ask(ctx context.Context, _, _, system, user string) (string, error) {
