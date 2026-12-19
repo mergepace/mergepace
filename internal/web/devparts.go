@@ -80,6 +80,5 @@ func (s *Server) devPartsPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "devparts", "layout.html", s.page(r, pageData{Title: "Parts", Parts: exampleParts()}))
 }
 
-
 // stateWord is ui.StateWord for the templates (server.go has no ui import).
 var stateWord = ui.StateWord
