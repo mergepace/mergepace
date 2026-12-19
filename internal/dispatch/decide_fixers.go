@@ -1027,7 +1027,7 @@ func checksStart(c ChecksMissing, repo string) StartRequest {
 		PR:     c.PR,
 		Head:   c.Head,
 		Tier:   ParseTier(string(c.Tier)),
-		Reason: fmt.Sprintf("Mergepace started you: pull request #%d in %s is approved and its tests pass, and it waits only for the agent checks on its latest commit. Run the checks on that commit and report them (report_checks).", c.PR, repo),
+		Reason: fmt.Sprintf("Mergepace started you: pull request #%d in %s is approved and its tests pass, and it waits only for the agent checks on its latest commit. Run the checks on that commit and report them (report_checks, or with the CLI: mergepace report-checks --repo %s --pr %d --head %s --check \"<name>=<passed|failed|skipped>\", one --check each).", c.PR, repo, repo, c.PR, c.Head),
 	}
 }
 

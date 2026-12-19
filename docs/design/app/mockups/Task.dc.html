@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A task's flow</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#F2F4F3}a{color:#1F6F5C}a:hover{color:#10241E}</style>
+</helmet>
+<div style="font-family: Barlow, system-ui, sans-serif; color: #10241E; background: #F2F4F3; font-size: 17px; line-height: 1.5">
+<dc-import name="AppBar" current="Work" hint-size="100%,60px"></dc-import>
+<main style="max-width: 1100px; margin: 0 auto; padding: 24px 28px 64px; display: grid; gap: 22px">
+<a href="Work.dc.html" style="font-weight: 600">Back to Work</a>
+<div style="display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap">
+<div style="flex: 1 1 520px">
+<p style="margin: 0; color: #4A5E57">Task · Pull request #10</p>
+<h1 style="font: 700 40px/1.08 'Barlow Semi Condensed', sans-serif; margin: 2px 0 6px">Handle organizations that have no owner</h1>
+<p style="margin: 0; color: #33463F">The agent wrote the change and opened a pull request. Before it goes on, it needs one answer from you.</p>
+</div>
+<div style="display: flex; gap: 10px; align-items: center"><span style="background: #F7E0DA; color: #7A2A1C; font-weight: 700; padding: 6px 12px; border-radius: 99px">Needs you</span><button type="button" onClick="{{ toggleFollow }}" style="font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 6px; border: 1.5px solid #10241E; background: none">{{ followLabel }}</button></div>
+</div>
+
+<section aria-label="Where it is" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 22px 24px">
+<svg viewBox="0 0 1000 120" role="img" aria-label="Steps: Up next done, Working done, Pull request done, Tests passed, Review stopped with a question, Merged not yet." style="width: 100%; height: auto; display: block">
+<path d="M60 50 H580" stroke="#1F6F5C" stroke-width="6"></path>
+<path d="M580 50 H940" stroke="#CBD3CF" stroke-width="6" stroke-dasharray="10 8"></path>
+<g fill="#1F6F5C"><circle cx="60" cy="50" r="16"></circle><circle cx="232" cy="50" r="16"></circle><circle cx="404" cy="50" r="16"></circle><circle cx="576" cy="50" r="16"></circle></g>
+<g fill="none" stroke="#fff" stroke-width="3.5"><path d="M52 50l6 6 10-12M224 50l6 6 10-12M396 50l6 6 10-12M568 50l6 6 10-12"></path></g>
+<rect x="732" y="34" width="32" height="32" rx="6" fill="#B8432F"></rect><path d="M748 42v9M748 56v1" stroke="#fff" stroke-width="3.5" stroke-linecap="round"></path>
+<circle cx="920" cy="50" r="16" fill="#fff" stroke="#9AAAA3" stroke-width="3"></circle>
+<g font-family="Barlow Semi Condensed, sans-serif" font-size="19" font-weight="600" fill="#10241E" text-anchor="middle"><text x="60" y="98">Up next</text><text x="232" y="98">Working</text><text x="404" y="98">Pull request</text><text x="576" y="98">Tests</text><text x="748" y="98" fill="#9A3020">Review</text><text x="920" y="98" fill="#4A5E57">Merged</text></g>
+<g font-family="Barlow, sans-serif" font-size="14" fill="#4A5E57" text-anchor="middle"><text x="60" y="116">Mon 09:12</text><text x="232" y="116">took 26 min</text><text x="404" y="116">Mon 09:40</text><text x="576" y="116">passed in 6 min</text><text x="748" y="116">waiting 3 h</text></g>
+</svg>
+</section>
+
+<section aria-label="What to do" style="background: #FBF1DC; border: 1px solid #E9C77E; border-radius: 12px; padding: 22px 24px; display: grid; gap: 12px">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0">The agent asks</h2>
+<p style="margin: 0; font-size: 19px">"Some old organizations have no owner left. Should they move to the person who used them most, or stay frozen until someone claims them?"</p>
+<div style="display: flex; gap: 10px; flex-wrap: wrap">
+<button type="button" onClick="{{ pickA }}" style="font: inherit; font-weight: 600; padding: 11px 18px; border-radius: 6px; border: 1.5px solid #10241E; background: {{ bgA }}; color: {{ fgA }}">Move to the most active person</button>
+<button type="button" onClick="{{ pickB }}" style="font: inherit; font-weight: 600; padding: 11px 18px; border-radius: 6px; border: 1.5px solid #10241E; background: {{ bgB }}; color: {{ fgB }}">Freeze until claimed</button>
+<button type="button" style="font: inherit; font-weight: 600; padding: 11px 18px; border-radius: 6px; border: 0; background: none; color: #1F6F5C">Write my own answer</button>
+</div>
+<sc-if value="{{ picked }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-weight: 600; color: #1F6F5C">Sent. The agent picks it up within a minute and the task moves on.</p></sc-if>
+</section>
+
+<section aria-label="Story" style="display: grid; gap: 0">
+<h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0 0 12px">What happened</h2>
+<sc-for list="{{ events }}" as="e" hint-placeholder-count="6">
+<div style="display: grid; grid-template-columns: 90px 28px 1fr; gap: 12px; align-items: start">
+<p style="margin: 0; color: #4A5E57; font-size: 15px; text-align: right">{{ e.time }}</p>
+<div style="display: flex; flex-direction: column; align-items: center; height: 100%"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 99px; margin-top: 5px; background: {{ e.dot }}"></span><span aria-hidden="true" style="flex: 1; width: 2px; background: #CBD3CF; min-height: 26px"></span></div>
+<div style="padding-bottom: 16px"><p style="margin: 0; font-weight: 600">{{ e.what }}</p><p style="margin: 0; color: #4A5E57; font-size: 15px">{{ e.why }}</p></div>
+</div>
+</sc-for>
+</section>
+
+<p style="margin: 0; color: #4A5E57; font-size: 15px">Once merged, this page offers <b>Undo this merge</b>: Mergepace opens a pull request that takes the change back out.</p>
+<details style="background: #E3E9E6; border-radius: 10px; padding: 14px 20px">
+<summary style="cursor: pointer; font-weight: 600">For engineers: files, checks and the raw log</summary>
+<div style="font: 14px/1.6 'JetBrains Mono', monospace; color: #33463F; margin-top: 10px">Files: internal/orgs/owner.go, internal/orgs/owner_test.go · Folder held: internal/orgs · Checks: go test ./... passed, lint passed · Branch: agent/owner-less-orgs · <a href="https://github.com/mergepace/mergepace/pull/10">Open on GitHub</a></div>
+</details>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+state = { pick: null, follow: false };
+renderVals() {
+const p = this.state.pick;
+const on = (k) => p === k;
+return {
+picked: p !== null,
+followLabel: this.state.follow ? 'Following' : 'Follow', toggleFollow: () => this.setState({ follow: !this.state.follow }),
+pickA: () => this.setState({ pick: 'a' }), pickB: () => this.setState({ pick: 'b' }),
+bgA: on('a') ? '#10241E' : 'transparent', fgA: on('a') ? '#fff' : '#10241E',
+bgB: on('b') ? '#10241E' : 'transparent', fgB: on('b') ? '#fff' : '#10241E',
+events: [
+{ time: 'Mon 09:12', what: 'Added to Up next', why: 'You added it from GitHub issue #42.', dot: '#9AAAA3' },
+{ time: 'Mon 09:14', what: 'An agent started', why: 'It took the organizations folder so no one else changes it at the same time.', dot: '#1F6F5C' },
+{ time: 'Mon 09:40', what: 'Pull request #10 opened', why: '2 files changed, tests added.', dot: '#1F6F5C' },
+{ time: 'Mon 09:46', what: 'Tests passed', why: 'Every check on GitHub is green.', dot: '#1F6F5C' },
+{ time: 'Mon 09:58', what: 'Reviewer found an open question', why: 'The issue did not say what happens to organizations with no owner.', dot: '#D9961A' },
+{ time: 'Mon 10:01', what: 'Stopped to ask you', why: 'Mergepace never guesses on product choices. Everything else keeps moving.', dot: '#B8432F' }
+] };
+}
+}
+</script>
+</body>
+</html>
