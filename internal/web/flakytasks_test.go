@@ -7,6 +7,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // #67: Stuck's flaky-test items take their linked task from the router's
@@ -31,4 +32,23 @@ func TestStuckFlakyTestNeedsNoTaskRead(t *testing.T) {
 		}
 	}
 	t.Fatalf("no flaky item in %+v", items)
+}
+
+// #67: a flaky-test item's task link reaches its row, and only a web address
+// does (task links are outside text).
+func TestStuckLinesFlakyTestLink(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ link, want string }{
+		{"https://example.com/issues/12", "https://example.com/issues/12"},
+		{"http://example.com/issues/12", "http://example.com/issues/12"},
+		{"javascript:alert(1)", ""},
+		{"", ""},
+	} {
+		items := []stuck.Item{{Kind: stuck.FlakyTest, Ref: "TestRace", Link: tc.link}}
+		got := stuckLines("", "acme/app", items)
+		if len(got) != 1 || got[0].URL != tc.want {
+			t.Errorf("link %q: row = %+v, want URL %q", tc.link, got, tc.want)
+		}
+	}
 }

@@ -3,6 +3,7 @@ package stuck
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // FlakyTask is an open task for agents that may be about a flaky test: its
@@ -64,10 +65,9 @@ func wordChar(s string, i int, forward bool) bool {
 	var r rune
 	switch {
 	case forward && i < len(s):
-		r = []rune(s[i:])[0]
+		r, _ = utf8.DecodeRuneInString(s[i:])
 	case !forward && i >= 0:
-		rs := []rune(s[:i+1])
-		r = rs[len(rs)-1]
+		r, _ = utf8.DecodeLastRuneInString(s[:i+1])
 	default:
 		return false
 	}
