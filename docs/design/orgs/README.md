@@ -74,6 +74,15 @@ The launch design's limits per organization, the per-organization sealing keys (
 - **Sealing keys** are per organization ID; every secret of its connections and launchers is sealed with its key.
 - **Deleting an organization** (its Owner, a fresh sign-in, typing its name) deletes its projects, settings, history it owns, connections and key, and unlinks its code accounts. **Removing the App from a code account** (or a GitLab connection lost) unlinks that account only: its repositories stop being served and leave their projects, and the organization keeps everything else. Both write an audit entry and are listed on the organization's page for 30 days ("GitHub organization mergepace was unlinked on <date>: the app was removed").
 
+### Monthly merge cap and plans (amendment, owner, 2026-12-19)
+
+This amends the monthly merge cap (#90) and the plan provider plug-in point (#91). Prices and plan numbers stay in the hosted service's own repository; this repository only reads the numbers a plan gives.
+- **What counts:** a merged agent pull request counts once in its organization's calendar month (UTC). People's pull requests, closed ones, and any merged into a repository the code host says is **public** never count. No visibility (or private, or internal) counts.
+- **At the cap nothing stops at once:** the organization keeps its full pace for **7 days** from the first run that sees the cap reached (one grace a month, saved, so restarts and server copies keep it). After that its repositories run at the **Low** preset (2 agents at once, 10 starts a day, 1 reviewer, or their own values when smaller) until the month ends or its plan changes. Merges, reviews and fixes always go on.
+- **Fail closed:** a monthly count that can't be read holds new work (finishing work goes on), as #90 did; a plan that can't be read is the same, and starts no grace.
+- **Plans:** a plan provider adapter (outside this repository) sets an organization's plan: its merged pull requests a month (0: no cap) and its checks with the hosted service's own model a month. Without a provider, or for an organization the server file makes `unlimited`, the server file and `recovery.checks_a_month` decide, as before. A plan's checks replace `recovery.checks_a_month` for the hosted model and may be higher: both are the host's limits on its own model, not an organization's setting, so no "Looser:" step applies. A change that ends a plan applies only to the plan in force.
+- **Seen before it bites:** from 80% of the cap, All repositories shows "N of CAP merged agent pull requests this month · resets <date>" and a Needs-you item; with a provider, **Upgrade** for an admin of the owner, read fresh, which opens the provider's page.
+
 ## Screens
 
 ### Getting around (fixes the 28 Nov report)
