@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 )
@@ -93,5 +95,44 @@ func TestGraceOnce(t *testing.T) {
 	feb := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
 	if got, err := db.GraceStart(ctx, "acme", feb, feb.Add(time.Hour)); err != nil || !got.Equal(feb.Add(time.Hour)) {
 		t.Fatalf("next month: %v, %v", got, err)
+	}
+}
+
+// Runs that ask at once all read the same start, none an error.
+func TestGraceStartAtOnce(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	for round := range 5 {
+		org := fmt.Sprintf("acme%d", round)
+		var wg sync.WaitGroup
+		errs := make(chan error, 8)
+		got := make(chan time.Time, 8)
+		for i := range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				at, err := db.GraceStart(ctx, org, jan, jan.Add(time.Duration(i)*time.Minute))
+				errs <- err
+				got <- at
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		close(got)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("%s: %v", org, err)
+			}
+		}
+		var first time.Time
+		for at := range got {
+			if first.IsZero() {
+				first = at
+			} else if !at.Equal(first) {
+				t.Fatalf("%s: starts %v and %v; want one", org, first, at)
+			}
+		}
 	}
 }

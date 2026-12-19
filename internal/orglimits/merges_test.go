@@ -147,12 +147,6 @@ func TestStatePlan(t *testing.T) {
 	if s := capped3.StateOf(context.Background(), "acme", capNow, count.read, (&graces{}).start, pro); s.Cap != 3000 || s.Near || s.Slowed {
 		t.Fatalf("Pro at 500: %+v", s)
 	}
-	broken := func(context.Context, string) (plans.Plan, bool, error) {
-		return plans.Plan{}, true, errors.New("away")
-	}
-	if s := capped3.StateOf(context.Background(), "acme", capNow, count.read, (&graces{}).start, broken); s.Cap != 300 {
-		t.Fatalf("plan unread: cap %d; want the server file's 300 (fail closed)", s.Cap)
-	}
 	// A downgrade while over the new cap starts the grace at once.
 	free := func(context.Context, string) (plans.Plan, bool, error) {
 		return plans.Plan{Name: "Free", MergesPerMonth: 300}, true, nil
@@ -180,5 +174,26 @@ func TestMergesPerMonthFromPlan(t *testing.T) {
 		if got := l.CapOf(c.org, c.plan, c.has); got != c.want {
 			t.Errorf("CapOf(%s, %+v, %v) = %d, want %d", c.org, c.plan, c.has, got, c.want)
 		}
+	}
+}
+
+// A plan that can't be read slows the org like an unread count, and
+// starts no grace (a Team org mustn't use up its month's grace on a read
+// error).
+func TestStatePlanUnreadStartsNoGrace(t *testing.T) {
+	t.Parallel()
+	count := &monthCount{n: map[string]int{"acme 2027-01": 5000}}
+	g := &graces{}
+	broken := func(context.Context, string) (plans.Plan, bool, error) { return plans.Plan{}, false, errors.New("away") }
+	s := capped3.StateOf(context.Background(), "acme", capNow, count.read, g.start, broken)
+	if !s.Unread || !s.Slowed || g.asked != 0 {
+		t.Fatalf("plan unread: %+v, grace asked %d; want unread, slowed, no grace started", s, g.asked)
+	}
+}
+
+func TestUnlimited(t *testing.T) {
+	t.Parallel()
+	if !capped3.Unlimited("HOME") || capped3.Unlimited("acme") {
+		t.Fatal("Unlimited: want home only")
 	}
 }

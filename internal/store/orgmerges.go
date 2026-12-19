@@ -50,17 +50,16 @@ func (db *DB) OrgMonthMerges(ctx context.Context, org string, month time.Time) (
 	return n, err
 }
 
-// graceSQL starts org's grace for month at $3 unless one is saved, forgets
-// its graces before the last month ($4), and reads the saved start.
-const graceSQL = `WITH ins AS (
-		INSERT INTO org_cap_grace (org, month, started_at) VALUES ($1, $2, $3)
-		ON CONFLICT DO NOTHING RETURNING started_at
-	), old AS (
+// graceSQL starts org's grace for month at $3 unless one is saved, and
+// reads the saved start: the no-op update makes a run that loses a race
+// read the winner's row rather than nothing. It forgets the org's graces
+// before the last month ($4).
+const graceSQL = `WITH old AS (
 		DELETE FROM org_cap_grace WHERE org = $1 AND month < $4 RETURNING 1
 	)
-	SELECT started_at FROM ins
-	UNION ALL SELECT started_at FROM org_cap_grace WHERE org = $1 AND month = $2
-	LIMIT 1`
+	INSERT INTO org_cap_grace (org, month, started_at) VALUES ($1, $2, $3)
+	ON CONFLICT (org, month) DO UPDATE SET started_at = org_cap_grace.started_at
+	RETURNING started_at`
 
 // GraceStart is when org's grace in month (orglimits.MonthOf) began,
 // starting it at now when none is saved (orglimits.GraceStart).

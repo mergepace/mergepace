@@ -29,6 +29,10 @@ func (l Limits) MergesPerMonth(org string) int {
 	return l.all[MergesPerMonth]
 }
 
+// Unlimited says whether the server file uncaps org (`unlimited`): no cap
+// and no limit on anything a plan includes.
+func (l Limits) Unlimited(org string) bool { return l.mergesFree[strings.ToLower(org)] }
+
 // CapOf is org's cap on merged agent pull requests a month when it is on
 // plan (has false: no saved plan): the server file's `unlimited` always
 // wins (0); else a saved plan's cap (0 is none); else MergesPerMonth.
@@ -102,13 +106,16 @@ func (l Limits) StateOf(ctx context.Context, org string, now time.Time, count Mo
 		return CapState{}
 	}
 	var p plans.Plan
-	has := false
+	has, planErr := false, error(nil)
 	if plan != nil {
-		if got, ok, err := plan(ctx, org); err == nil {
-			p, has = got, ok
-		}
+		p, has, planErr = plan(ctx, org)
 	}
-	limit := l.CapOf(org, p, has)
+	limit := l.CapOf(org, p, has && planErr == nil)
+	if planErr != nil {
+		// Unread like a count that can't be read: the Low pace, no grace
+		// started (it would use up the month's grace of a plan with no cap).
+		return CapState{Org: org, Cap: max(limit, 1), MonthEnd: MonthEnd(now), Unread: true, Slowed: true}
+	}
 	if limit <= 0 {
 		return CapState{}
 	}

@@ -42,6 +42,13 @@ type Change struct {
 	Org     string
 	Plan    Plan
 	At      time.Time
+	// Ref is the provider's own reference for what the plan comes from
+	// (a subscription); "" when it has none.
+	Ref string
+	// Ends says this change ends Ref (cancelled, unpaid): it applies only
+	// when Ref is the plan in force, so ending an old subscription after
+	// moving to another changes nothing.
+	Ends bool
 }
 
 // Provider is one adapter.

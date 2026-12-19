@@ -5,6 +5,7 @@
 --   org               lower-case code account owner
 --   merges_per_month  the plan's cap on merged agent pull requests; 0 none
 --   credit_cents      hosted model use included a month, in cents
+--   ref               the provider's reference for the plan (a subscription)
 CREATE TABLE IF NOT EXISTS plan_events (
     id  text        PRIMARY KEY,
     org text        NOT NULL,
@@ -15,5 +16,6 @@ CREATE TABLE IF NOT EXISTS org_plans (
     name             text        NOT NULL,
     merges_per_month integer     NOT NULL,
     credit_cents     integer     NOT NULL,
+    ref              text        NOT NULL DEFAULT '',
     changed_at       timestamptz NOT NULL
 );

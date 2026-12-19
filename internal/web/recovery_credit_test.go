@@ -2,6 +2,9 @@ package web
 
 import (
 	"context"
+
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"testing"
 	"time"
 
@@ -91,5 +94,17 @@ func TestHostedAskAddsSpend(t *testing.T) {
 	}
 	if log.cents["acme"] != 2100 {
 		t.Fatalf("spend %v; want 2100 cents for acme", log.cents)
+	}
+}
+
+// An organization the server file makes unlimited keeps the hosted model
+// with no plan saved.
+func TestUnlimitedOrgKeepsHostedModel(t *testing.T) {
+	t.Parallel()
+	s, _ := creditServer(plans.Plan{}, false, 100000)
+	l := orglimits.From(config.OrgLimits{Orgs: map[string]config.OrgCaps{"acme": {MergesUnlimited: true}}})
+	s.limits().caps = &l
+	if ok, why := s.hostedCreditLeft(context.Background(), "acme/app"); !ok {
+		t.Fatalf("unlimited org: %v %q; want the hosted model", ok, why)
 	}
 }

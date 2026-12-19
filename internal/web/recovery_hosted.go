@@ -80,6 +80,9 @@ func (s *Server) hostedCreditLeft(ctx context.Context, repo string) (bool, strin
 		return true, ""
 	}
 	org := strings.ToLower(ownerOf(repo))
+	if s.orgCaps().Unlimited(org) {
+		return true, "" // the server file's unlimited: no plan, no limit
+	}
 	p, has, err := s.Plans.Store.PlanOf(ctx, org)
 	if err != nil || !has || p.CreditCents <= 0 {
 		return false, creditUsedUp

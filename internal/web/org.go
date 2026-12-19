@@ -458,16 +458,16 @@ type orgReads struct {
 func (s *Server) orgReadsFor(ctx context.Context, repos []string) orgReads {
 	var x orgReads
 	x.stats, x.each = s.orgStatsFor(ctx, repos)
-	seen := map[string]bool{}
+	repoOf := map[string]string{}
 	var orgs []string
 	for _, r := range repos {
-		if o, _, _ := strings.Cut(r, "/"); !seen[o] {
-			seen[o] = true
+		if o, _, _ := strings.Cut(r, "/"); repoOf[o] == "" {
+			repoOf[o] = r
 			orgs = append(orgs, o)
 		}
 	}
 	sort.Strings(orgs)
-	x.limits, x.capNeeds = s.orgCapLines(ctx, orgs, s.orgLimitLines(ctx, orgs))
+	x.limits, x.capNeeds = s.orgCapLines(ctx, orgs, repoOf, s.orgLimitLines(ctx, orgs))
 	return x
 }
 
