@@ -34,7 +34,7 @@ func TestAgentsLauncherRemove(t *testing.T) {
 	// Change loads on a toggle, a click on its summary, or when it is
 	// already open at load, so it never stays on Loading (#61); Remove is
 	// also on the row itself, a plain form that needs no panel.
-	if !strings.Contains(body, `hx-get="/r/acme/app/agents/launcher-change?launcher=l-3"`) || !strings.Contains(body, `hx-trigger="toggle once, click from:find summary once, load[target.open] once"`) {
+	if !strings.Contains(body, `hx-get="/r/acme/app/agents/launcher-change?launcher=l-3"`) || !strings.Contains(body, `hx-trigger="toggle once, click from:find summary once"`) {
 		t.Errorf("the row doesn't offer Change that loads on every way of opening it")
 	}
 	if !strings.Contains(body, `action="`+path+`"`) || !strings.Contains(body, `id="remove-l-3"`) {

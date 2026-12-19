@@ -484,7 +484,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       <input type="hidden" name="launcher" value="{{$.Name}}">
       <button type="submit" aria-label="{{if .PausedHere}}Resume{{else}}Pause{{end}} here {{$.ConnName}}">{{if .PausedHere}}Resume here{{else}}Pause here{{end}}</button>
     </form>{{end}}{{end}}
-    {{if .Replaced}}{{if .CanAdmin}}<details class="conn-change" id="rebind-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-rebind?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once, load[target.open] once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
+    {{if .Replaced}}{{if .CanAdmin}}<details class="conn-change" id="rebind-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-rebind?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
       <summary class="button primary">Use for this repository<span class="sr-only"> {{.ConnName}}</span></summary>
       <div class="conn-body" id="rebind-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
     </details>{{else}}<span class="hint">Ask an admin of {{.Repo}} to press Use for this repository.</span>{{end}}
@@ -510,7 +510,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
           <button type="submit" class="danger">Remove<span class="sr-only"> {{.ConnName}}</span></button>
         </form>
       </details>{{end}}
-      {{if .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once, load[target.open] once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
+      {{if .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
         <summary class="button">Change<span class="sr-only"> {{.ConnName}}</span></summary>
         <div class="conn-body" id="change-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
       </details>{{end}}
@@ -550,7 +550,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       <input type="hidden" name="launcher" value="{{.Name}}">
       <button type="submit" aria-label="Test {{.ConnName}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can test a connection"{{else if .Testing}} disabled title="A test is running: its row updates when the test run calls back"{{end}}>{{if .Testing}}Testing…{{else}}Test{{end}}</button>
     </form>{{end}}
-    {{if and .IsLauncher .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once, load[target.open] once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
+    {{if and .IsLauncher .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
       <summary class="button">Change<span class="sr-only"> {{.ConnName}}</span></summary>
       <div class="conn-body" id="change-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
     </details>{{end}}
