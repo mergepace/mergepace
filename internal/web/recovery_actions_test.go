@@ -540,7 +540,7 @@ func TestRecoveryTellsWhatWasTried(t *testing.T) {
 func TestRecoveryActsForAnotherStuckThing(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}, {Invariant: watchdog.ApprovedNotMerged, PR: 6, Since: now.Add(-time.Hour), NeedsYou: "x"}}
+	findings := twoApprovedNotMerged(now)
 	for name, tc := range map[string]struct {
 		target   string
 		decision string
@@ -576,7 +576,7 @@ func TestRecoveryActsForAnotherStuckThing(t *testing.T) {
 func TestRecoveryAlreadyTriedListsOnlyTried(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}, {Invariant: watchdog.ApprovedNotMerged, PR: 6, Since: now.Add(-time.Hour), NeedsYou: "x"}}
+	findings := twoApprovedNotMerged(now)
 	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
 	if got := recoveryAlreadyTried(facts); len(got) != 0 {
 		t.Fatalf("nothing tried yet: %v", got)
@@ -585,4 +585,13 @@ func TestRecoveryAlreadyTriedListsOnlyTried(t *testing.T) {
 	if got := recoveryAlreadyTried(facts); len(got) != 1 || got[0].String() != "recheck_merge PR #4" {
 		t.Fatalf("already tried: %v", got)
 	}
+}
+
+// twoApprovedNotMerged is findings for pull requests 4 and 6, approved
+// and not merged for an hour.
+func twoApprovedNotMerged(now time.Time) []watchdog.Finding {
+	f := func(pr int) watchdog.Finding {
+		return watchdog.Finding{Invariant: watchdog.ApprovedNotMerged, PR: pr, Since: now.Add(-time.Hour), NeedsYou: "x"}
+	}
+	return []watchdog.Finding{f(4), f(6)}
 }
