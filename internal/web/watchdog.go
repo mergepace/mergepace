@@ -134,7 +134,9 @@ func (s *Server) watchdogRun(ctx context.Context, repo string, f *dispatch.RepoF
 	now := s.Now()
 	s.holdForMain(repo, f)
 	wf := s.watchdogFacts(ctx, repo, *f, pulls, queueClash(queue), now)
-	recheck, endStop, update := s.watchdogHeal(repo, f, watchdog.Check(wf, now), now)
+	findings := watchdog.Check(wf, now)
+	recheck, endStop, update := s.watchdogHeal(repo, f, findings, now)
+	s.recoveryNote(ctx, repo, f, findings) // after the rules: recovery (docs/design/recovery)
 	if line := s.slotStallLine(repo, pulls); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
 	}

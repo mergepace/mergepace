@@ -347,6 +347,7 @@ func runServe(args []string) error {
 	// a row for (merge.queue) and the merge path will add to: the git
 	// host's own, through the same client.
 	app.AlertEmail = alertEmailFrom(os.Getenv, keeper, log)
+	app.Recovery = recoveryFrom(os.Getenv, keeper, log)
 	connectStartEvent(&github.Dispatcher{Client: gh}, app.StartEventOn)
 	registerMergeQueues(gh)
 	parts.Start()
