@@ -142,7 +142,8 @@ func (db *DB) MadeTasksSince(ctx context.Context, repo string, since time.Time) 
 }
 
 // MadeTasksSetAside lists repo's made tasks that still set an old task
-// aside (not undone), newest first (at most 200).
+// aside (not undone), newest first (at most 200), for showing them; what
+// the router hands out reads MadeTaskSetAside, which has no such cap.
 func (db *DB) MadeTasksSetAside(ctx context.Context, repo string) ([]MadeTask, error) {
 	return db.madeTasks(ctx, `SELECT `+madeTaskColumns+` FROM made_tasks
 		WHERE repo = $1 AND undone_at IS NULL AND olds @> '[{"how": "set_aside"}]'
@@ -167,20 +168,36 @@ func (db *DB) madeTasks(ctx context.Context, sql string, args ...any) ([]MadeTas
 }
 
 // MadeTaskSetAside is, for each old task repo's made tasks still set
-// aside, the ref of the task it was joined into (route.Joined). The router
-// hands none of them out.
+// aside, the ref of the task it was joined into (route.Joined); when one
+// was set aside by several, the newest made task wins. The router hands
+// none of them out.
+//
+// It reads every row that still sets a task aside, with no cap on rows
+// (#95): a cap would drop the oldest rows, and their tasks would be handed
+// out again with no notice, a rule loosened silently. Rows that set
+// nothing aside are pruned (SaveMadeTask), and the read keeps one line
+// per old task, so its size is the repository's tasks set aside: at most
+// MadeTaskOldsMax for each press of "Make the task".
 func (db *DB) MadeTaskSetAside(ctx context.Context, repo string) (map[string]string, error) {
-	list, err := db.MadeTasksSetAside(ctx, repo)
+	rows, err := db.pool.Query(ctx, `SELECT DISTINCT ON (o->>'ref') o->>'ref', m.ref
+		FROM made_tasks m, jsonb_array_elements(m.olds) o
+		WHERE m.repo = $1 AND m.undone_at IS NULL AND m.olds @> '[{"how": "set_aside"}]'
+			AND o->>'how' = 'set_aside'
+		ORDER BY o->>'ref', m.made_at DESC, m.id DESC`, strings.ToLower(repo))
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	out := map[string]string{}
-	for i := len(list) - 1; i >= 0; i-- { // the newest wins
-		for _, o := range list[i].Olds {
-			if o.How == MadeSetAside {
-				out[o.Ref] = list[i].Ref
-			}
+	for rows.Next() {
+		var old, into string
+		if err := rows.Scan(&old, &into); err != nil {
+			return nil, err
 		}
+		out[old] = into
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
