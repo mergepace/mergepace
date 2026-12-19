@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,7 +17,6 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
-	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 const (
@@ -47,27 +45,14 @@ func TestRepoFactsCIDidNotFinish(t *testing.T) {
 		{"a job failed", failedRunJobs, true},
 		{"not readable", `{"total_count":5,"jobs":[]}`, true},
 	} {
-		h := newDispatchHost(t)
-		h.people = true
-		h.set(func() {
-			h.pulls = []string{agentPull(1, "h1", -time.Hour)}
-			h.bodies[1] = "Closes #11"
-			h.extra["/repos/acme/app/commits/h1/check-runs"] = checks
-			h.extra["runs/h1"] = runs
-			h.extra["/repos/acme/app/actions/runs/5/attempts/1/jobs"] = c.jobs
-		})
+		h := failingHeadHost(t, checks, runs, c.jobs)
 		ans := answer(1, "h1", github.ChecksFailing, mergerule.ReviewerAgent, false)
 		h.app.keepAnswer(ans)
 		f := h.facts(t)
 		if got := len(f.CIFailing) == 1; got != c.start {
 			t.Fatalf("%s: CI failing %+v, want a fixer: %v", c.name, f.CIFailing, c.start)
 		}
-		var p stuck.PR
-		for _, sp := range h.app.stuckPRs(context.Background(), "acme/app", route.Status{InFlight: []route.InFlight{{Source: "PR #1", PR: 1}}}, nil) {
-			if sp.Number == 1 {
-				p = sp
-			}
-		}
+		p := stuckPR(h)
 		if p.NotFinished == c.start {
 			t.Fatalf("%s: Stuck sees CI that didn't finish %v, want %v", c.name, p.NotFinished, !c.start)
 		}
@@ -140,13 +125,7 @@ func TestWebhookDidNotFinishRunRerunOnce(t *testing.T) {
 			body := `{"action":"completed","repository":{"full_name":"acme/app","default_branch":"main"},"workflow_run":{"id":9,` +
 				`"name":"ci","head_branch":"fix","event":"pull_request","head_sha":"aaaa11110000","conclusion":"failure",` +
 				`"run_attempt":1,"pull_requests":[{"number":12}]}}`
-			for i := 0; i < 2; i++ { // the second is a redelivery
-				if code := deliver(t, srv.URL, "workflow_run", body, sign("s3cret", body)); code != http.StatusNoContent {
-					t.Fatalf("delivery: %d", code)
-				}
-				app.mainFollowing().Wait()
-				settleBackground(t, app)
-			}
+			deliverTwice(t, app, srv.URL, "workflow_run", body) // the second is a redelivery
 			if got := reruns.Load(); got != c.want {
 				t.Errorf("%d re-runs, want %d", got, c.want)
 			}

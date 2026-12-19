@@ -99,13 +99,7 @@ func TestWebhookSetupFailedPullRunRerunOnce(t *testing.T) {
 			body := `{"action":"completed","repository":{"full_name":"acme/app","default_branch":"main"},"workflow_run":{"id":9,` +
 				`"name":"ci","head_branch":"fix","event":"pull_request","head_sha":"aaaa11110000","conclusion":"failure",` +
 				`"run_attempt":` + c.attempt + `,"pull_requests":[{"number":12}]}}`
-			for i := 0; i < 2; i++ { // the second is a redelivery
-				if code := deliver(t, srv.URL, "workflow_run", body, sign("s3cret", body)); code != http.StatusNoContent {
-					t.Fatalf("delivery: %d", code)
-				}
-				app.mainFollowing().Wait()
-				settleBackground(t, app)
-			}
+			deliverTwice(t, app, srv.URL, "workflow_run", body) // the second is a redelivery
 			if got := reruns.Load(); got != c.want {
 				t.Errorf("%d re-runs, want %d", got, c.want)
 			}
