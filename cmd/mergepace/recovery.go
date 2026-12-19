@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,10 @@ const (
 	EnvRecoveryModelName  = "MERGEPACE_RECOVERY_MODEL"      // the model's name
 	EnvRecoveryModelKey   = "MERGEPACE_RECOVERY_MODEL_KEY"  // the API key
 	EnvRecoveryModelTitle = "MERGEPACE_RECOVERY_MODEL_TITLE"
+	// EnvRecoveryModelPerMonth is the most checks a month each organization
+	// gets from it: the host's number, which no setting can raise. Unset or
+	// not a whole number above 0: no checks (the rules' own words).
+	EnvRecoveryModelPerMonth = "MERGEPACE_RECOVERY_MODEL_PER_MONTH"
 )
 
 // errRecoveryNoDatabase: recovery's state needs the database.
@@ -55,7 +60,12 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 		log.Warn("recovery: the server's model is off: " + err.Error())
 		return r
 	}
-	r.Hosted = &web.ServerModel{Model: m, Config: cfg, Title: strings.TrimSpace(getenv(EnvRecoveryModelTitle))}
+	per, err := strconv.Atoi(strings.TrimSpace(getenv(EnvRecoveryModelPerMonth)))
+	if err != nil || per <= 0 {
+		log.Warn("recovery: the server's model gets no checks: set " + EnvRecoveryModelPerMonth + " to the most checks a month each organization may use, and restart Mergepace.")
+		per = 0
+	}
+	r.Hosted = &web.ServerModel{Model: m, Config: cfg, Title: strings.TrimSpace(getenv(EnvRecoveryModelTitle)), PerMonth: per}
 	return r
 }
 
