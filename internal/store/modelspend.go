@@ -24,8 +24,7 @@ func (db *DB) AddModelSpend(ctx context.Context, org string, at time.Time, cents
 
 // ModelSpend is org's hosted model use in cents in the month of at.
 func (db *DB) ModelSpend(ctx context.Context, org string, at time.Time) (int64, error) {
-	var n int64
-	err := db.pool.QueryRow(ctx, `SELECT COALESCE((SELECT cents FROM org_model_spend WHERE org = $1 AND month = $2), 0)`,
-		strings.ToLower(strings.TrimSpace(org)), orglimits.MonthOf(at)).Scan(&n)
-	return n, err
+	n, err := db.queryInt(ctx, `SELECT COALESCE((SELECT cents FROM org_model_spend WHERE org = $1 AND month = $2), 0)`,
+		strings.ToLower(strings.TrimSpace(org)), orglimits.MonthOf(at))
+	return int64(n), err
 }

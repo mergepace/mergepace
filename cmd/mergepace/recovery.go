@@ -117,17 +117,10 @@ func (r recoveryDB) CountModelCheck(ctx context.Context, conn string, perMonth i
 }
 
 func (r recoveryDB) AddModelSpend(ctx context.Context, org string, at time.Time, cents int64) error {
-	db, err := r.db()
-	if err != nil {
-		return err
-	}
-	return db.AddModelSpend(ctx, org, at, cents)
+	_, err := onDB(r.db, func(db *store.DB) (struct{}, error) { return struct{}{}, db.AddModelSpend(ctx, org, at, cents) })
+	return err
 }
 
 func (r recoveryDB) ModelSpend(ctx context.Context, org string, at time.Time) (int64, error) {
-	db, err := r.db()
-	if err != nil {
-		return 0, err
-	}
-	return db.ModelSpend(ctx, org, at)
+	return onDB(r.db, func(db *store.DB) (int64, error) { return db.ModelSpend(ctx, org, at) })
 }

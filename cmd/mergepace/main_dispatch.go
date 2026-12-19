@@ -272,11 +272,7 @@ func (l launcherDB) OrgMonthMerges(ctx context.Context, org string, month time.T
 
 // GraceStart is when org's grace began this month, starting it at now.
 func (l launcherDB) GraceStart(ctx context.Context, org string, month, now time.Time) (time.Time, error) {
-	db, err := l.db()
-	if err != nil {
-		return time.Time{}, err
-	}
-	return db.GraceStart(ctx, org, month, now)
+	return onDB(l.db, func(db *store.DB) (time.Time, error) { return db.GraceStart(ctx, org, month, now) })
 }
 
 // launcherDB must stay a web.CodeHostKeys: the waiting workers find it by
