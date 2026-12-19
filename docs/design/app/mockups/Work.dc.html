@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Work</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#F2F4F3}a{color:#1F6F5C}a:hover{color:#10241E}</style>
+</helmet>
+<div style="font-family: Barlow, system-ui, sans-serif; color: #10241E; background: #F2F4F3; font-size: 16px; line-height: 1.45">
+<dc-import name="AppBar" current="Work" hint-size="100%,60px"></dc-import>
+<main style="max-width: 1360px; margin: 0 auto; padding: 28px 28px 56px">
+<div style="display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 18px">
+<div style="flex: 1 1 400px"><h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">Work</h1><p style="margin: 4px 0 0; color: #4A5E57">Every task, left to right, from idea to merged. Click a card to see its whole story.</p></div>
+<div role="group" aria-label="Show" style="display: flex; border: 1px solid #CBD3CF; border-radius: 6px; overflow: hidden; background: #fff">
+<button type="button" aria-pressed="true" style="font: inherit; font-weight: 600; padding: 9px 14px; border: 0; background: #10241E; color: #fff">All</button>
+<button type="button" aria-pressed="false" style="font: inherit; padding: 9px 14px; border: 0; background: none">Needs you</button>
+<button type="button" aria-pressed="false" style="font: inherit; padding: 9px 14px; border: 0; background: none">Mine</button>
+</div>
+<button type="button" style="font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Add a task</button>
+</div>
+
+<div style="overflow-x: auto">
+<div style="display: grid; grid-template-columns: repeat(6, minmax(200px, 1fr)); gap: 14px; min-width: 1240px">
+<sc-for list="{{ cols }}" as="c" hint-placeholder-count="6">
+<section aria-label="{{ c.name }}" style="background: #E3E9E6; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px"><h2 style="font: 700 19px 'Barlow Semi Condensed', sans-serif; margin: 0">{{ c.name }}</h2><span style="margin-left: auto; font-weight: 600; color: #4A5E57">{{ c.count }}</span></div>
+<p style="margin: 0; font-size: 13px; color: #4A5E57">{{ c.help }}</p>
+<sc-for list="{{ c.cards }}" as="k" hint-placeholder-count="3">
+<a href="Task.dc.html" style="display: block; text-decoration: none; color: #10241E; background: #fff; border: 1px solid #CBD3CF; border-top: 4px solid {{ k.edge }}; border-radius: 8px; padding: 10px 12px">
+<p style="margin: 0; font-weight: 600; font-size: 15px">{{ k.title }}</p>
+<p style="margin: 4px 0 0; font-size: 13px; color: #4A5E57">{{ k.note }}</p>
+</a>
+</sc-for>
+<sc-if value="{{ c.more }}" hint-placeholder-val="{{ true }}"><button type="button" style="font: inherit; font-size: 14px; border: 0; background: none; color: #1F6F5C; text-align: left; padding: 4px 2px">{{ c.more }}</button></sc-if>
+</section>
+</sc-for>
+</div>
+</div>
+<p style="margin: 16px 0 0; font-size: 14px; color: #4A5E57">Colour on a card's top edge is its state: green moving, amber waiting, red needs you, grey not started. Each card's ⋯ menu: Edit, Move up, Hand out again, Remove.</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":700}}'>
+class Component extends DCLogic {
+renderVals() {
+const G = '#1F6F5C', A = '#D9961A', R = '#B8432F', N = '#9AAAA3';
+return { cols: [
+{ name: 'Up next', count: 22, dot: N, help: 'Ready for the next free agent, most important first.', more: '19 more',
+cards: [{ title: 'Show the plan on the pricing page', note: 'Starts when web pages are free', edge: N }, { title: 'Faster sign-in page', note: 'Starts when web pages are free', edge: N }, { title: 'Clean up old test data', note: 'Next in line', edge: N }] },
+{ name: 'Working', count: 1, dot: G, help: 'An agent is writing the change.',
+cards: [{ title: 'Explain stuck work in plain words', note: 'Agent · 12 min · web pages', edge: G }] },
+{ name: 'Pull request', count: 2, dot: A, help: 'Opened on GitHub, waiting for tests.',
+cards: [{ title: 'Weekly report email', note: '#168 · tests running 4 min', edge: A }, { title: 'Repo picker search', note: '#172 · tests running 2 min', edge: A }] },
+{ name: 'Review', count: 2, dot: R, help: 'A reviewer reads it; changes may be asked.',
+cards: [{ title: 'Owner-less organizations', note: '#10 · has a question for you', edge: R }, { title: 'Billing page copy', note: '#103 · changes asked 3 h ago', edge: R }] },
+{ name: 'Merging', count: 1, dot: G, help: 'Joins main once main is green.',
+cards: [{ title: 'Dark mode for docs', note: '#164 · next to merge', edge: G }] },
+{ name: 'Merged today', count: 31, dot: G, help: 'Done. Each one is on main.', more: 'See this week',
+cards: [{ title: 'Pricing page', note: '#15 · 2 h ago', edge: G }, { title: 'Docs words fix', note: '#181 · 2 h ago', edge: G }] }
+] };
+}
+}
+</script>
+</body>
+</html>
