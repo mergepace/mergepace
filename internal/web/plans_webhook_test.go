@@ -85,3 +85,18 @@ func TestPlansWebhookIgnored(t *testing.T) {
 		t.Fatalf("ignored event: status %d, saved %d; want 200 and nothing", w.Code, len(a.got))
 	}
 }
+
+// An oversized body is refused before any adapter reads it, and nothing is
+// saved.
+func TestPlansWebhookBodyLimit(t *testing.T) {
+	t.Parallel()
+	a := &planApplies{}
+	f := planstest.NewFake("whsec")
+	h := plansWebhook(f, a.apply)
+	r := f.SignedRequest(plans.Change{EventID: "big", Org: strings.Repeat("a", maxPlanEventBytes+1), Plan: plans.Plan{Name: "Pro"}})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code < 400 || w.Code >= 500 || len(a.got) != 0 {
+		t.Fatalf("oversized body: status %d, saved %d; want a 4xx and nothing saved", w.Code, len(a.got))
+	}
+}

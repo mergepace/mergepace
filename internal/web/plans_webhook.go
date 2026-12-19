@@ -8,12 +8,21 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/plans"
 )
 
+// maxPlanEventBytes is the largest plan event read: the body is cut here
+// before any adapter reads it.
+const maxPlanEventBytes = 1 << 16
+
 // plansWebhook is POST /hooks/plans/{kind} for provider p (#91): it
 // verifies the event first, then saves and applies it with apply. An
 // unverified or unknown event is refused with 400 and changes nothing; a
 // replay answers 200 (the provider stops retrying) and changes nothing.
 func plansWebhook(p plans.Provider, apply func(context.Context, plans.Change) (bool, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > maxPlanEventBytes {
+			http.Error(w, "This event is too large, so nothing changed.", http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxPlanEventBytes)
 		c, err := p.Verify(r)
 		if errors.Is(err, plans.ErrIgnored) {
 			w.WriteHeader(http.StatusOK)

@@ -392,7 +392,7 @@ func heldFix(h HeldReason, now time.Time) string {
 		if h.Until.After(now) {
 			return "Nothing to do: merges, reviews and fixes go on, and new work starts at the Low pace until the new month at " + wording.ResetAt(h.Until, now) + ". For the full pace sooner, change the organization's plan or ask whoever runs this server."
 		}
-		return "Nothing to do: merges, reviews and fixes go on, and the full pace comes back by itself once Mergepace can count this month's merges. If this stays, ask whoever runs this server."
+		return "Nothing to do: merges, reviews and fixes go on, and new work starts again by itself once Mergepace can count this month's merges. If this stays, ask whoever runs this server."
 	case heldCodeHostLimit:
 		if h.Until.After(now) {
 			return "Wait for the reset at " + wording.ResetAt(h.Until, now) + ": Mergepace starts agents again by itself then."

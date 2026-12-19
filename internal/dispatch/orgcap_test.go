@@ -143,16 +143,16 @@ func TestOrgCapOf(t *testing.T) {
 	var _ settings.UsagePreset = slowedSize()
 }
 
-// A count that can't be read slows new work with no end, so Stuck says the
-// full pace comes back by itself.
+// A count that can't be read holds all new work (fail closed), with no
+// end, so Stuck says it starts again by itself; finishing work goes on.
 func TestSlowedUnreadNoEnd(t *testing.T) {
 	t.Parallel()
 	f := base()
 	f.FreeTask = true
-	f.ActiveAgents = 2
+	f.ActiveAgents = 0
 	f.OrgCap = orglimits.CapState{Org: "acme", Cap: 300, Slowed: true, Unread: true, MonthEnd: time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)}
 	h := capHold(Decide(f))
-	if h == nil || !h.Resets.IsZero() || h.Why != "Slower for now: Mergepace couldn't read how many agent pull requests acme merged this month. Merges, reviews and fixes go on; new work starts 2 at a time." {
+	if h == nil || !h.Resets.IsZero() || h.Why != "No new work for now: Mergepace couldn't read how many agent pull requests acme merged this month. Merges, reviews and fixes go on; new work starts again once it can." {
 		t.Fatalf("unread: %+v", h)
 	}
 }

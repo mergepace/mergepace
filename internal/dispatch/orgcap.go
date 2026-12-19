@@ -64,13 +64,15 @@ func slowFacts(f *RepoFacts) {
 	f.ReviewParallel = lowOf(f.ReviewParallel, low.Reviewers)
 }
 
-// orgCapHeld holds the builder for new work when the organization runs
-// at the Low pace and Low's agents are already working, and reports
-// whether it did.
+// orgCapHeld holds the builder for new work when the organization's count
+// can't be read, or when it runs at the Low pace and Low's agents are
+// already working, and reports whether it did.
 func (d *decider) orgCapHeld() bool {
 	c := d.f.OrgCap
 	low := slowedSize().MaxAgents
-	if !c.Slowed || d.buildersWorking() < low {
+	// A count that can't be read holds all new work (fail closed); past
+	// the grace, new work waits once Low's agents are working.
+	if !c.Unread && (!c.Slowed || d.buildersWorking() < low) {
 		return false
 	}
 	resets := c.MonthEnd
@@ -85,7 +87,7 @@ func (d *decider) orgCapHeld() bool {
 // stays the same while open work still merges.
 func slowedWhy(c orglimits.CapState, low int) string {
 	if c.Unread {
-		return fmt.Sprintf("Slower for now: Mergepace couldn't read how many agent pull requests %s merged this month. Merges, reviews and fixes go on; new work starts %d at a time.", c.Org, low)
+		return fmt.Sprintf("No new work for now: Mergepace couldn't read how many agent pull requests %s merged this month. Merges, reviews and fixes go on; new work starts again once it can.", c.Org)
 	}
 	return fmt.Sprintf("Slower until %s: %s's merged agent pull requests this month are over its %s. Merges, reviews and fixes go on; new work starts %d at a time.",
 		c.MonthEnd.UTC().Format("2 Jan"), c.Org, orglimits.Thousands(c.Cap), low)

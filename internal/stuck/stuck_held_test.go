@@ -548,7 +548,7 @@ func TestFindHeldOrgMergeCapFix(t *testing.T) {
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	checkHeldFixByUntil(t, now, map[time.Time]string{
 		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC): "Nothing to do: merges, reviews and fixes go on, and new work starts at the Low pace until the new month at 1 Jan 00:00 UTC. For the full pace sooner, change the organization's plan or ask whoever runs this server.",
-		{}: "Nothing to do: merges, reviews and fixes go on, and the full pace comes back by itself once Mergepace can count this month's merges. If this stays, ask whoever runs this server.",
+		{}: "Nothing to do: merges, reviews and fixes go on, and new work starts again by itself once Mergepace can count this month's merges. If this stays, ask whoever runs this server.",
 	}, dispatch.HoldOrgMergeCap)
 }
 
