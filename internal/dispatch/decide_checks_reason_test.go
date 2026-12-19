@@ -10,7 +10,7 @@ import (
 func TestChecksStartNamesTheCommand(t *testing.T) {
 	t.Parallel()
 	got := checksStart(ChecksMissing{PR: 7, Head: "abc123"}, "acme/app").Reason
-	for _, want := range []string{"(report_checks", `mergepace report-checks --pr 7 --check "<name>=passed"`} {
+	for _, want := range []string{"(report_checks", `mergepace report-checks --repo acme/app --pr 7 --head abc123 --check "<name>=<passed|failed|skipped>"`} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("reason %q, want it to contain %q", got, want)
 		}
