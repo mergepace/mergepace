@@ -38,7 +38,7 @@ func TestAgentsLauncherRemove(t *testing.T) {
 		t.Errorf("the row doesn't offer Change that loads on every way of opening it")
 	}
 	// Remove arrives when the row's More fold opens, not with the page (#61).
-	if strings.Contains(body, `action="`+path+`"`) || !strings.Contains(body, `hx-get="/r/acme/app/agents/launcher-more?launcher=l-3" hx-trigger="toggle from:closest details once"`) {
+	if strings.Contains(body, `action="`+path+`"`) || !strings.Contains(body, `hx-get="/r/acme/app/agents/launcher-more?launcher=l-3" hx-trigger="toggle from:closest details once, click from:closest details once" hx-sync="this:drop"`) {
 		t.Errorf("the row doesn't load its Remove when More is opened")
 	}
 	if code, part := getHX(t, browser, site.URL+"/r/acme/app/agents/launcher-more?launcher=l-3"); code != http.StatusOK || !strings.Contains(part, `action="`+path+`"`) || !strings.Contains(part, `id="remove-l-3"`) {
