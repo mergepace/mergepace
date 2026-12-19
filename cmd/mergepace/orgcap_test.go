@@ -51,7 +51,25 @@ func TestDispatcherWiresOrgCap(t *testing.T) {
 	if k == nil || k.runner.OrgCap == nil {
 		t.Fatal("with the database: the monthly merge cap isn't wired")
 	}
-	if h, held := k.runner.OrgCap(context.Background(), "acme/app", time.Now()); held {
-		t.Fatalf("no cap set: held %+v", h)
+	if s := k.runner.OrgCap(context.Background(), "acme/app", time.Now()); s.Capped() || s.Slowed {
+		t.Fatalf("no cap set: %+v", s)
+	}
+}
+
+// Merges into public repositories never count toward the monthly cap,
+// saved again or not; a merge with no visibility counts (fail closed).
+func TestCountOrgMergesSkipsPublic(t *testing.T) {
+	t.Parallel()
+	p, _, _ := newPersister(t, freshDB(t))
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Second)
+	es := []events.Event{
+		{At: at, Repo: "acme/app", Kind: events.PRMerged, PR: 1, Detail: "agent feat/1", RepoPublic: true},
+		{At: at, Repo: "acme/app", Kind: events.PRMerged, PR: 2, Detail: "agent feat/2"},
+	}
+	p.countOrgMerges(ctx, es)
+	p.countOrgMerges(ctx, es[:1])
+	if n, err := p.db.OrgMonthMerges(ctx, "acme", at); err != nil || n != 1 {
+		t.Fatalf("one public and one private merge: %d, %v; want 1", n, err)
 	}
 }
