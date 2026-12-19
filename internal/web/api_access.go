@@ -196,6 +196,11 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 				writeErr(w, http.StatusForbidden, msgApprovalKeyConnectorOnly)
 				return
 			}
+			// A recovery start's key reads its start and answers, nothing
+			// else (#139).
+			if !recoveryKeyAllows(w, r, c) {
+				return
+			}
 			// Counted before the handler reads anything from GitHub for
 			// it (Check above may have read the repository's ID).
 			if ok, wait := s.limits().calls.allow(apiKeyID(got), s.Now()); !ok {

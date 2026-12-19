@@ -705,3 +705,82 @@ fieldset:has(> .pick-list) { min-width: 0; }
   label > input[type="checkbox"], label > input[type="radio"] { flex: none; width: 24px; height: 24px; margin: 0; }
   .brake-control, .brake-control label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 }
+
+/* Parts (docs/design/app, "Shared parts"): page head, step track, timeline,
+   board column and task card, charts. Templates in parts.html; data in
+   internal/web/ui/parts.go. States colour through --state-*; each also has a
+   shape or a word. */
+.mp-head { display: flex; align-items: flex-end; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-5); }
+.mp-head-text { flex: 1 1 320px; min-width: 0; }
+.mp-head h1 { font-family: var(--display); font-weight: 700; font-size: var(--fs-2xl); line-height: 1.05; margin: 0; }
+.mp-head p { margin: var(--sp-1) 0 0; color: var(--muted); }
+.mp-steps { list-style: none; margin: 0 0 var(--sp-5); padding: var(--sp-4); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); overflow-x: auto; }
+.mp-step { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; min-width: 80px; }
+.mp-step + .mp-step::before { content: ""; position: absolute; top: 13px; right: 50%; width: 100%; border-top: 4px solid var(--state-go); z-index: 0; }
+.mp-step.now + .mp-step::before, .mp-step.stop + .mp-step::before, .mp-step.next + .mp-step::before, .mp-step.hold + .mp-step::before { border-top: 4px dashed var(--line); }
+/* The state mark: a shape per state, so colour is never the only sign:
+   done a filled circle with a tick, now a ring with a dot, hold a diamond,
+   stop a square with "!", next a hollow circle. */
+.mp-mark { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-round); border: 2px solid var(--state-idle); background: var(--card); color: var(--card); font-weight: 700; font-size: var(--fs-xs); line-height: 1; }
+.mp-mark.done { background: var(--state-go); border-color: var(--state-go); }
+.mp-mark.done::after { content: "✓"; }
+.mp-mark.now { border-color: var(--state-go); box-shadow: inset 0 0 0 2px var(--card), inset 0 0 0 8px var(--state-go); }
+.mp-mark.hold { border-color: var(--state-hold); background: var(--state-hold); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.mp-mark.stop { border-radius: var(--r-sm); background: var(--state-stop); border-color: var(--state-stop); }
+.mp-mark.stop::after { content: "!"; }
+.mp-step .mp-mark { position: relative; z-index: 1; width: 28px; height: 28px; border-width: 3px; font-size: var(--fs-sm); }
+.mp-step .mp-mark.now { box-shadow: inset 0 0 0 5px var(--card), inset 0 0 0 14px var(--state-go); }
+.mp-step-label { font-family: var(--display); font-weight: 600; font-size: var(--fs-md); }
+.mp-step.stop .mp-step-label { color: var(--bad); }
+.mp-step-when { font-size: var(--fs-sm); color: var(--muted); }
+.mp-timeline { list-style: none; margin: 0 0 var(--sp-5); padding: 0; }
+.mp-event { display: grid; grid-template-columns: 6.5rem 16px minmax(0, 1fr); align-items: start; gap: var(--sp-3); padding-bottom: var(--sp-4); position: relative; }
+.mp-event-when { text-align: right; color: var(--muted); font-size: var(--fs-sm); }
+.mp-event-text { display: flex; flex-direction: column; }
+.mp-event-text span { color: var(--muted); font-size: var(--fs-sm); }
+.mp-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-2); }
+.mp-column { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.mp-column h2 { font-family: var(--display); font-size: var(--fs-lg); margin: 0; display: flex; justify-content: space-between; }
+.mp-count { color: var(--muted); font-family: var(--text); font-size: var(--fs-md); }
+.mp-column .hint { margin: 0; font-size: var(--fs-xs); }
+.mp-card { position: relative; display: flex; flex-direction: column; text-decoration: none; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--state-idle); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
+.mp-card:hover { border-color: var(--ctl); }
+.mp-card > span:not(.mp-card-title) { font-size: var(--fs-sm); color: var(--muted); }
+.mp-card-title { display: flex; align-items: center; gap: var(--sp-2); }
+.mp-card.done, .mp-card.now { border-top-color: var(--state-go); }
+.mp-card.hold { border-top-color: var(--state-hold); }
+.mp-card.stop { border-top-color: var(--state-stop); }
+.mp-bars { margin: 0 0 var(--sp-4); max-width: 520px; }
+.mp-bars svg { max-width: 100%; height: auto; display: block; }
+.mp-bars .hint { margin: 0; }
+.mp-bars rect { fill: var(--state-go); }
+.mp-bars rect.muted { fill: var(--state-idle); }
+.mp-bars line { stroke: var(--line); }
+.mp-bars text { fill: var(--muted); font-size: var(--fs-xs); text-anchor: middle; font-family: var(--text); }
+.mp-spark { width: 100%; max-width: 280px; height: 40px; display: block; }
+.mp-spark polyline { fill: none; stroke: var(--state-go); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.mp-range { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; margin-bottom: var(--sp-2); }
+.mp-range svg { width: 100%; height: 22px; display: block; }
+.mp-range .track { fill: var(--neutral-bg); }
+.mp-range .span { fill: var(--state-go); }
+.mp-range-label { color: var(--muted); font-size: var(--fs-sm); }
+.mp-stack { margin: 0 0 var(--sp-4); max-width: 520px; }
+.mp-stack svg { width: 100%; height: 28px; display: block; border-radius: var(--r-sm); }
+.mp-stack rect, .mp-swatch { fill: var(--state-idle); background: var(--state-idle); }
+.mp-stack rect.done, .mp-swatch.done { fill: var(--state-go); background: var(--state-go); }
+.mp-stack rect.now, .mp-swatch.now { fill: var(--good-bg); background: var(--good-bg); }
+.mp-stack rect.hold, .mp-swatch.hold { fill: var(--state-hold); background: var(--state-hold); }
+.mp-stack rect.stop, .mp-swatch.stop { fill: var(--state-stop); background: var(--state-stop); }
+.mp-legend { list-style: none; padding: 0; margin: var(--sp-2) 0 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
+.mp-swatch { display: inline-block; width: 12px; height: 12px; margin-right: var(--sp-1); border: 1px solid var(--line); }
+.mp-strip { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2); margin: 0 0 var(--sp-4); max-width: 520px; }
+.mp-strip-rows { display: grid; font-size: var(--fs-xs); color: var(--muted); line-height: 1.17; }
+.mp-strip svg { width: 100%; height: auto; display: block; }
+.mp-strip rect { fill: var(--state-go); }
+.mp-strip rect.broken { fill: var(--state-stop); }
+.mp-section { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-5); margin-bottom: var(--sp-4); }
+.mp-section h2 { margin: 0 0 var(--sp-1); }
+.mp-dialog { position: static; display: grid; gap: var(--sp-3); max-width: 520px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-5); margin: 0 0 var(--sp-4); }
+.mp-dialog h2 { margin: 0; }
+.mp-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
+.devparts > h2 { font-family: var(--display); margin: var(--sp-6) 0 var(--sp-3); }
