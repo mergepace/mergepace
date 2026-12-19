@@ -53,7 +53,11 @@ outside a bubble:
 - **Real network listeners**: an `httptest.Server` (and `githubtest.NewServer`).
   When the code takes an `http.Client`, give it a `RoundTripper` that calls
   the fake handler in-process instead (`handlerTransport` in
-  `internal/ghapp/ghapp_test.go`), and the test can go in a bubble.
+  `internal/ghapp/ghapp_test.go`), and the test can go in a bubble. For calls
+  to outside services made through `internal/integration`, use
+  `internal/integration/pipetest`: a TLS server answered over in-memory pipes
+  that you make inside the bubble (see `fake` in
+  `internal/integration/client_test.go`).
 - **The test database** (`internal/testdb`), and so most of `internal/web`'s
   page and API tests.
 - Subprocesses and files watched for changes.

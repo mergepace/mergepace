@@ -577,6 +577,7 @@ func (w *workCmd) runOne(ctx context.Context, repo, agent, token, startID, tier,
 			return err
 		}
 		defer os.RemoveAll(dir)
+		writeRunName(dir, agent, startID)
 		pf, err := writePromptFile(dir, prompt)
 		if err != nil {
 			return err
@@ -678,4 +679,20 @@ func runAgent(ctx context.Context, argv []string, env []string, stdin string, ou
 	// Without a bound, a subprocess that inherited the output pipe keeps Wait blocked after the agent is killed.
 	cmd.WaitDelay = 10 * time.Second
 	return cmd.Run()
+}
+
+// writeRunName saves the run's agent name and start ID in the start's clone
+// (.git/mergepace-agent, never committed), where the usage hook reads them
+// (#83). The worker writes it, not the agent: Claude Code refuses to write
+// under .git. No clone, no file: the hook then sends no name, as before.
+func writeRunName(dir, agent, startID string) {
+	gd := filepath.Join(dir, ".git")
+	if st, err := os.Stat(gd); err != nil || !st.IsDir() || agent == "" {
+		return
+	}
+	text := "agent=" + cleanName(agent) + "\n"
+	if startID != "" {
+		text += "start_id=" + cleanName(startID) + "\n"
+	}
+	_ = os.WriteFile(filepath.Join(gd, "mergepace-agent"), []byte(text), 0o600)
 }

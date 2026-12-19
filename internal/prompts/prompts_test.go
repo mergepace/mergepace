@@ -35,7 +35,7 @@ func TestBothTexts(t *testing.T) {
 			"read only the sections your task or pull request names, not all of them",
 			"Start from the files your task names (its Paths) or the pull request changes",
 			"Never push to the default branch",
-			".git/mergepace-agent", "agent=", "start_id=", // the usage reporter reads this file
+			"you write no file for them", // #83: the run gives usage its name; no file under .git
 			// Read Mergepace's state before the code host's API, and report
 			// a code host limit so Mergepace holds starts until it resets (#573).
 			"can_merge", "repo_status", "before you call the code host's API",
@@ -44,6 +44,9 @@ func TestBothTexts(t *testing.T) {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s text doesn't say %q:\n%s", name, want, text)
 			}
+		}
+		if strings.Contains(text, ".git/") {
+			t.Errorf("%s text asks the agent to write under .git/ (#83):\n%s", name, text)
 		}
 		if strings.Contains(text, "and the documents they point to") {
 			t.Errorf("%s text still has every document the rules point to read (#3017):\n%s", name, text)

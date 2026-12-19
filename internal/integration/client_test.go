@@ -657,8 +657,7 @@ func TestBodyReadFailureIsAnError(t *testing.T) {
 			<-block
 		})
 		c2.Retries = -1
-		// Long enough that a busy runner still connects and reads the headers
-		// before the limit hits.
+		// On fake time the limit hits only once the call is blocked on the body.
 		c2.HTTP.Timeout = 3 * time.Second
 		resp, err = c2.Do(context.Background(), Request{URL: base2 + "/items?token=" + secret})
 		if err == nil || resp != nil || !errors.As(err, &e) || !e.Timeout || !e.Sent || strings.Contains(err.Error(), secret) {
