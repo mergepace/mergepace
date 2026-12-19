@@ -41,7 +41,7 @@ Set per organization, overridable per project and repository through `internal/l
 
 ### Who works it out (the helper)
 
-- **Rules only**: no model. The message is the stuck item's own Why and Fix. Always available; the default on a server with no helper.
+- **Rules only**: no model. The message is the stuck item's own Why and Fix. In Fix mode it does the safe action only when exactly one applies to the oldest stuck thing; otherwise it tells. Always available; the default on a server with no helper.
 - **The hosted service's model** (hosted server only): a model the hosted service picks and pays for, counted against the organization's monthly checks. The default for new organizations on the hosted server. A self-hosted server never offers it.
 - **Your own model key**: a **model connection** (see "Your own keys") at the organization level. Mergepace calls it directly.
 - **Your own agent**: an existing agent connection. Mergepace starts it in the new **recovery** role with the case as its task; the agent answers with the MCP tool `recovery_answer`. No key is stored for this. A recovery start's access key allows only `start_info` and `recovery_answer`: it can't claim, push, review or merge, so the agent can't do more than a model key could.
