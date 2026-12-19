@@ -1,0 +1,33 @@
+{{define "content"}}<div class="devparts">
+{{template "mp-head" .Parts.Head}}
+<h2>Answer card</h2>
+{{template "statuscard" .Parts.Answer}}
+<h2>Needs-you items</h2>
+{{template "rows" .Parts.Needs}}
+<h2>Step track</h2>
+{{template "mp-steps" .Parts.Steps}}
+{{template "mp-steps" .Parts.Stopped}}
+<h2>Timeline</h2>
+{{template "mp-timeline" .Parts.Timeline}}
+<h2>Board column and task cards</h2>
+<div class="mp-board">{{range .Parts.Columns}}{{template "mp-column" .}}{{end}}</div>
+<h2>Section card, stepper and dialog</h2>
+{{template "mp-section" .Parts.Section}}
+{{template "stepper" .Parts.Stepper}}
+{{template "mp-dialog" .Parts.Dialog}}
+<h2>Choice cards</h2>
+{{template "choices" .Parts.Choices}}
+<h2>Charts</h2>
+{{template "mp-bars" .Parts.Bars}}
+{{template "mp-bars" .Parts.Empty}}
+{{template "mp-spark" .Parts.Spark}}
+{{template "mp-spark" .Parts.NoSpark}}
+{{template "mp-stack" .Parts.Stack}}
+{{template "mp-strip" .Parts.Strip}}
+{{template "table" .Parts.RowBars}}
+{{template "mp-range" .Parts.Hours}}
+{{template "mp-range" .Parts.Budget}}
+<h2>Fold, saved with undo</h2>
+<details class="ui-fold"><summary>For engineers: files, checks and the raw log</summary><p>Details go here.</p></details>
+{{template "saved" .Parts.Saved}}
+</div>{{end}}
