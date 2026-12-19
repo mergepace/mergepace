@@ -82,6 +82,9 @@ type proposalRow struct {
 	// sets (an instruction block's or an issue's body), shown folded under
 	// TextLabel.
 	What, Text, TextLabel string
+	// Apply is the label of the button that applies it ("Apply", or "Turn
+	// on" for a setting that is switched on).
+	Apply string
 	// Looser: the change makes a rule looser (Apply asks first).
 	Looser bool
 	// Split is set for a split's item; What and Text are then unused.
@@ -169,6 +172,7 @@ func (s *Server) proposalsNeedFor(ctx context.Context, r *http.Request, d *liveD
 	if s.Proposals == nil || s.Proposals.Store == nil {
 		return nil
 	}
+	s.offerFlakyRerun(ctx, repo)
 	list, err := s.Proposals.New(ctx, strings.ToLower(repo))
 	if err != nil {
 		s.Log.Warn("proposals: reading the new proposals for Needs you", "repo", repo, "err", err)
@@ -229,12 +233,15 @@ func (s *Server) proposalsNeedFor(ctx context.Context, r *http.Request, d *liveD
 
 // proposalRowOf is p as Needs you shows it.
 func proposalRowOf(p proposals.Proposal) proposalRow {
-	row := proposalRow{ID: p.ID, Title: p.Title, Why: p.Why, Looser: p.Looser}
+	row := proposalRow{ID: p.ID, Title: p.Title, Why: p.Why, Looser: p.Looser, Apply: "Apply"}
 	c := p.Change
 	switch c.Kind {
 	case proposals.KindSetting:
 		d, _ := levels.Lookup(c.Setting)
 		row.What = "Set " + settingName(d) + " to " + settingWords(d, c.Value) + "."
+		if on, ok := c.Value.(bool); ok && on && d.Setting != "" {
+			row.Apply = "Turn on"
+		}
 		if p.Looser {
 			row.What += " This makes a rule looser: you'll see what before it's saved."
 		}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -531,5 +532,37 @@ func TestFiledSplitFreesItsSlot(t *testing.T) {
 	}
 	if _, ok, err := k.Filed(ctx, "acme/app", ids[0]); err != nil || ok {
 		t.Fatalf("Filed twice: %v %v", ok, err)
+	}
+}
+
+// Flaky reds are the closed red episodes of the last 7 days that no merge
+// or revert ended; two of them make the offer, one doesn't.
+func TestFlakyMainRedsAndInput(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	ep := func(redAgo, greenAgo time.Duration, merged bool) []events.Event {
+		out := []events.Event{{At: now.Add(-redAgo), Repo: "acme/app", Kind: events.MainRed, Detail: "abc"}}
+		if merged {
+			out = append(out, events.Event{At: now.Add(-redAgo + time.Minute), Repo: "acme/app", Kind: events.PRMerged, PR: 4})
+		}
+		return append(out, events.Event{At: now.Add(-greenAgo), Repo: "acme/app", Kind: events.MainGreen, Detail: "abc"})
+	}
+	var evs []events.Event
+	evs = append(evs, ep(50*time.Hour, 49*time.Hour, false)...)
+	evs = append(evs, ep(30*time.Hour, 29*time.Hour, true)...) // fixed by a merge
+	evs = append(evs, ep(9*24*time.Hour, 9*24*time.Hour-time.Hour, false)...)
+	evs = append(evs, events.Event{At: now.Add(-2 * time.Hour), Repo: "acme/app", Kind: events.MainRed, Detail: "abc"}) // still red
+	if n := FlakyMainReds(evs, now); n != 1 {
+		t.Fatalf("counted %d, want 1", n)
+	}
+	if _, ok := FlakyMainInput("acme/app", 1); ok {
+		t.Fatal("one flaky red made an offer")
+	}
+	in, ok := FlakyMainInput("acme/app", 3)
+	if !ok || in.Change.Setting != levels.RerunFailedOnMain || in.Change.Value != true || !strings.HasPrefix(in.Title, "Main failed 3 times on tests that passed again. Re-run once") {
+		t.Fatalf("offer %+v", in)
+	}
+	if err := Check(in); err != nil {
+		t.Fatal(err)
 	}
 }
