@@ -105,4 +105,12 @@ merges a month. From 80% of the cap, All repositories shows a line such as
 item under Needs you. At the cap, the organization keeps its full pace for
 7 more days, then new work starts at the Low pace (2 agents at once) until
 the month ends or the plan changes. Merges, reviews and fixes never stop.
+A plan with a different cap starts a fresh 7 days, so an organization that
+upgrades after using its 7 days gets them again at the new cap. If
+Mergepace can't read the organization's plan or its count, All
+repositories says so and new work waits until it can.
+
+On a server that sells plans, the organization's **How much** tab shows its
+plan with **Upgrade** (pick any plan and billing period), or **Manage plan**
+once it pays. Only the organization's admins can use them.
 Merges into public repositories don't count.

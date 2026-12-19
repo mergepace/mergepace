@@ -292,7 +292,7 @@ tells you, or does one safe action and then tells you.
 | `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use. Without one, `rules` is used. |
 | `recovery.after_minutes` | whole number | `30` | How long work is stuck before recovery looks at it: from 10 to 1440. |
 | `recovery.actions_a_day` | whole number | `10` | The most actions recovery takes a day in one repository: from 1 to 50. |
-| `recovery.checks_a_month` | whole number | `300` | The most times a month recovery asks one model connection: from 1 to 100000. Past it, the rules' own words are used. |
+| `recovery.checks_a_month` | whole number | `300` | The most times a month recovery asks one model connection: from 1 to 100000. Past it, the rules' own words are used. On a server that sells plans, the hosted model's number comes from the organization's plan; a lower number set here still holds. |
 
 ```yaml
 recovery:

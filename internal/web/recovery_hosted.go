@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/config"
+
 	"github.com/mergepace/mergepace/internal/model"
 )
 
@@ -40,8 +42,18 @@ func (m *ServerModel) Name(string) string {
 }
 
 // noHostedChecks is why the hosted model isn't asked when the plan has no
-// checks left.
-const noHostedChecks = "this organization's plan has no hosted model checks left this month; add your own model key on Rules to keep a model helping"
+// checks (a used-up month says so where the checks are counted).
+const noHostedChecks = "this organization's plan doesn't include hosted model checks; add your own model key on Rules to have a model help"
+
+// planChecks is a plan's checks a month (n), or fewer when the
+// organization set a lower number itself (recovery.checks_a_month): a
+// plan never raises an organization's own setting.
+func planChecks(n int, cfg config.Config) int {
+	if cfg.Recovery.ChecksAMonth > 0 {
+		return min(n, cfg.RecoveryChecksAMonth())
+	}
+	return n
+}
 
 // hostedChecksAMonth is how many checks a month repo's organization may
 // make with the hosted model (#91): the server's setting (def) without a

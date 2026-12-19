@@ -31,6 +31,9 @@ type Plan struct {
 	// the plan includes each month; 0 is none (the organization's own key
 	// or the rules only).
 	HostedChecks int `json:"hosted_checks"`
+	// Paid says the organization pays for this plan: its admins change or
+	// cancel it at the provider's portal, never at a second checkout.
+	Paid bool `json:"paid"`
 }
 
 // Capped says whether p caps merged agent pull requests.
@@ -65,6 +68,18 @@ type Provider interface {
 	// An unsigned, badly signed or unknown event is an error: it changes
 	// nothing. A verified event that changes no plan is ErrIgnored.
 	Verify(r *http.Request) (Change, error)
+}
+
+// Choice is one plan a person can pick at the provider's checkout: Key is
+// the provider's own plan key (Checkout's plan), Label what the page shows.
+type Choice struct {
+	Key, Label string
+}
+
+// Chooser is a Provider that lists its plans, so the app offers each of
+// them (every plan and billing period) instead of only the default.
+type Chooser interface {
+	Choices() []Choice
 }
 
 // ErrIgnored is Verify's answer for a verified event that changes no plan

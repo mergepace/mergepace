@@ -417,7 +417,7 @@ func (s *Server) recoveryAsk(ctx context.Context, db RecoveryStore, asker Recove
 			person.Refused = why
 			return "", person
 		}
-		perMonth = n
+		perMonth = planChecks(n, cfg)
 	}
 	ok := false
 	var err error

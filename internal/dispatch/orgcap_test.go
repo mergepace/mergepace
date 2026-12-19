@@ -152,7 +152,7 @@ func TestSlowedUnreadNoEnd(t *testing.T) {
 	f.ActiveAgents = 0
 	f.OrgCap = orglimits.CapState{Org: "acme", Cap: 300, Slowed: true, Unread: true, MonthEnd: time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)}
 	h := capHold(Decide(f))
-	if h == nil || !h.Resets.IsZero() || h.Why != "No new work for now: Mergepace couldn't read how many agent pull requests acme merged this month. Merges, reviews and fixes go on; new work starts again once it can." {
+	if h == nil || !h.Resets.IsZero() || h.Why != "No new work for now: Mergepace couldn't read acme's plan or how many agent pull requests it merged this month. Merges, reviews and fixes go on; new work starts again once it can." {
 		t.Fatalf("unread: %+v", h)
 	}
 }
