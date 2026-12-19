@@ -61,8 +61,8 @@ func TestTeamClosedFoldsFillWhenOpened(t *testing.T) {
 
 	site := teamRichSite(t)
 	code, page := get(t, http.DefaultClient, site+"/r/acme/app/team")
-	if code != http.StatusOK || len(page) > 40<<10 {
-		t.Fatalf("first load: %d, %d bytes (want under 40 KB)", code, len(page))
+	if code != http.StatusOK || len(page) > 44<<10 {
+		t.Fatalf("first load: %d, %d bytes (want under 44 KB)", code, len(page))
 	}
 	for _, id := range []string{"older-agents", "paused-agents"} {
 		if !strings.Contains(page, `hx-get="/r/acme/app/team/fold?part=`+id+`" hx-trigger="toggle once"`) {

@@ -502,14 +502,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         <input type="hidden" name="launcher" value="{{.Name}}">
         <button type="submit" aria-label="{{if .Paused}}Resume{{else}}Pause{{end}} {{.Name}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can {{if .Paused}}resume{{else}}pause{{end}} a connection"{{end}}>{{if .Paused}}Resume{{else}}Pause{{end}}</button>
       </form>{{end}}
-      {{if .CanAdmin}}<details class="ask-first" id="remove-{{.Name}}">
-        <summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.ConnName}}</span></span><span class="ask-back">Keep it<span class="sr-only">: {{.ConnName}}</span></span></summary>
-        <form method="post" action="/r/{{.Repo}}/agents/launcher-remove" hx-post="/r/{{.Repo}}/agents/launcher-remove" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
-          <p>Remove {{.ConnName}}? Mergepace stops starting agents through it. If removing it lets more through, Mergepace removes nothing and says what: open Change to confirm.</p>
-          <input type="hidden" name="launcher" value="{{.Name}}">
-          <button type="submit" class="danger">Remove<span class="sr-only"> {{.ConnName}}</span></button>
-        </form>
-      </details>{{end}}
+      {{if .CanAdmin}}<details class="ask-first" id="remove-{{.Name}}"><summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.ConnName}}</span></span><span class="ask-back">Keep it</span></summary><form method="post" action="/r/{{.Repo}}/agents/launcher-remove" hx-boost="true" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop"><button name="launcher" value="{{.Name}}" class="danger">Remove</button></form></details>{{end}}
       {{if .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
         <summary class="button">Change<span class="sr-only"> {{.ConnName}}</span></summary>
         <div class="conn-body" id="change-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
