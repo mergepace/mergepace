@@ -288,7 +288,13 @@ func (l launcherDB) FastEndedWorkerKeys(ctx context.Context, since time.Time) (m
 // closed) while there is none. New launcherDB reads use it instead of
 // repeating the check.
 func viaDB[T any](l launcherDB, read func(*store.DB) (T, error)) (T, error) {
-	db, err := l.db()
+	return onDB(l.db, read)
+}
+
+// onDB runs read on the database get returns, or returns get's error (fail
+// closed) while there is none.
+func onDB[T any](get func() (*store.DB, error), read func(*store.DB) (T, error)) (T, error) {
+	db, err := get()
 	if err != nil {
 		var zero T
 		return zero, err

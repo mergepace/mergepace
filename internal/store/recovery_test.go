@@ -46,7 +46,7 @@ func TestRecoveryChecks(t *testing.T) {
 	}
 
 	long := strings.Repeat("é", recoveryAnswerMax)
-	end := RecoveryEnd{Answer: long, Action: "start_fixer", Target: "main", Sure: "high", Decision: "act", Result: "started a fixer"}
+	end := RecoveryEnd{Answer: long, Action: "start_fixer", Target: "main", Sure: "high", Decision: "act", Result: "started a fixer", Told: `Suggested by x: "y"`}
 	if err := db.CloseRecoveryCheck(ctx, id, end, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestRecoveryChecks(t *testing.T) {
 		t.Fatalf("closed twice: %v", err)
 	}
 	last, _, err = db.LastRecoveryCheck(ctx, "acme/app")
-	if err != nil || last.Open() || !last.Closed.Equal(now.Add(time.Minute)) || !last.Due.Equal(now.Add(30*time.Minute)) || last.Action != "start_fixer" || last.Decision != "act" {
+	if err != nil || last.Open() || !last.Closed.Equal(now.Add(time.Minute)) || !last.Due.Equal(now.Add(30*time.Minute)) || last.Action != "start_fixer" || last.Decision != "act" || last.Told != `Suggested by x: "y"` {
 		t.Fatalf("last closed: %+v err=%v", last, err)
 	}
 	if len(last.Answer) > recoveryAnswerMax || !strings.HasPrefix(last.Answer, "éé") || strings.ContainsRune(last.Answer, '\uFFFD') {
