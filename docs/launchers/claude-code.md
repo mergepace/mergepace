@@ -68,6 +68,23 @@ person merges them: after 30 minutes the board lists the pull request as
 stuck ("could be merged … and still isn't"), with the commit to merge in
 `can_merge`'s answer.
 
+## When the run can't push
+
+Mergepace tells every run to run its checks, commit and push as separate
+commands, and never to chain `git push` with another command (`&&`, `;`).
+A push that is chained with other commands can be stopped for the whole
+line, with nothing pushed and no clear reason.
+
+If a push is refused, the run tries the push alone once more. If it is
+still refused, the run keeps its claim and says on the pull request (or on
+the task) that the change is ready but not pushed. It never gives a claim
+back while work is unpushed, so the files stay held and the next run can
+finish the job.
+
+Tip: a scheduled task can notify you after every run, which is one message
+for each start. Turn the task's per-run notifications off on claude.ai
+(open the task and press **Edit**), or you get one for every run.
+
 ## What Mergepace sends
 
 ```
