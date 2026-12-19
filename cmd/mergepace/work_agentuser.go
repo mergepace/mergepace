@@ -304,6 +304,7 @@ func runAgentRun(args []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
+	writeRunName(dir, os.Getenv("MERGEPACE_AGENT"), *start)
 	key, prompt, err := readAgentRunInput(os.Stdin, *keyEnv != "")
 	if err != nil {
 		return err

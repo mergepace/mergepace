@@ -207,3 +207,26 @@ func TestLastWordsCleaned(t *testing.T) {
 		}
 	}
 }
+
+// #83: the worker, not the agent, writes the run's name where the usage hook
+// reads it, and only into a clone.
+func TestWriteRunName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRunName(dir, "builder-a-s-7f3c01a9b2", "s-7f3c01a9b2")
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		t.Fatal("wrote under .git in a folder that is no clone")
+	}
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeRunName(dir, "builder-a-s-7f3c01a9b2", "s-7f3c01a9b2\nagent=evil")
+	got, err := os.ReadFile(filepath.Join(dir, ".git", "mergepace-agent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "agent=builder-a-s-7f3c01a9b2\nstart_id=s-7f3c01a9b2-agent-evil\n"
+	if string(got) != want {
+		t.Errorf("file = %q, want %q", got, want)
+	}
+}
