@@ -39,38 +39,48 @@ type CaseLine struct {
 // kindWords are the fixed words for each stuck kind and watchdog
 // invariant. A kind not listed reads "stuck (<kind>)" when it is a plain
 // token.
-var kindWords = map[string]string{
-	"review_waiting":       "waits for a review",
-	"review_not_started":   "no reviewer started",
-	"changes_not_fixed":    "requested changes not made",
-	"changes_unchecked":    "a change request couldn't be checked",
-	"failing_not_fixed":    "tests fail and nobody fixes them",
-	"approved_not_merged":  "approved but not merged",
-	"merge_failed":         "merge failed",
-	"start_blocked":        "agents can't be started",
-	"merge_conflict":       "has a merge conflict",
-	"claim_quiet":          "the agent holding the task went quiet",
-	"no_agent":             "work waits and no agent works",
-	"waiting_done":         "waits for something already done",
-	"main_red":             "tests fail on main",
-	"no_merges":            "nothing merged for a long time",
-	"held":                 "new work is held back",
-	"ci_not_started":       "CI doesn't start",
-	"ci_stopped":           "CI stopped before finishing",
-	"flaky_test":           "a test fails at random",
-	"review_not_counted":   "a review doesn't count",
-	"no_changes":           "a fix pushed nothing",
-	"send_back_rounds":     "sent back many times",
-	"pull_blocks_tasks":    "blocks other tasks",
-	"checks_missing":       "required checks are missing",
-	"behind_main":          "behind main",
-	"handoff_pending":      "a hand-off is waiting",
-	"idle_team":            "ready tasks wait and no agent works",
-	"unnamed_hold":         "starts are held with no reason",
-	"merge_stop_stale":     "merges stay stopped after main turned green",
-	"starts_found_nothing": "starts find no task",
-	"failing_no_fixer":     "tests fail and no fixer is coming",
-}
+var kindWords = func() map[string]string {
+	m := map[string]string{}
+	for _, l := range strings.Split(strings.TrimSpace(kindTable), "\n") {
+		k, v, _ := strings.Cut(l, "|")
+		m[k] = v
+	}
+	return m
+}()
+
+// kindTable is one "kind|words" line per stuck kind.
+const kindTable = `
+review_waiting|waits for a review
+review_not_started|no reviewer started
+changes_not_fixed|requested changes not made
+changes_unchecked|a change request couldn't be checked
+failing_not_fixed|tests fail and nobody fixes them
+approved_not_merged|approved but not merged
+merge_failed|merge failed
+start_blocked|agents can't be started
+merge_conflict|has a merge conflict
+claim_quiet|the agent holding the task went quiet
+no_agent|work waits and no agent works
+waiting_done|waits for something already done
+main_red|tests fail on main
+no_merges|nothing merged for a long time
+held|new work is held back
+ci_not_started|CI doesn't start
+ci_stopped|CI stopped before finishing
+flaky_test|a test fails at random
+review_not_counted|a review doesn't count
+no_changes|a fix pushed nothing
+send_back_rounds|sent back many times
+pull_blocks_tasks|blocks other tasks
+checks_missing|required checks are missing
+behind_main|behind main
+handoff_pending|a hand-off is waiting
+idle_team|ready tasks wait and no agent works
+unnamed_hold|starts are held with no reason
+merge_stop_stale|merges stay stopped after main turned green
+starts_found_nothing|starts find no task
+failing_no_fixer|tests fail and no fixer is coming
+`
 
 func kindText(k string) string {
 	if w, ok := kindWords[k]; ok {
