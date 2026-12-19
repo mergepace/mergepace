@@ -97,7 +97,7 @@ func (s *Server) recheckCIWaits() {
 		if ev, ok := q.events[k]; ok && ev.After(at) {
 			at = ev // an event since: quiet from then
 		}
-		if d := now.Sub(at); d >= 0 && d >= l.quietFor(now) {
+		if d := now.Sub(at); d >= 0 && d >= q.ciWaitQuietLocked(k, l, now) {
 			jobs = append(jobs, checkJob{repo: l.repo, pr: l.pr, at: now})
 		}
 	}
@@ -106,6 +106,34 @@ func (s *Server) recheckCIWaits() {
 		s.forgetPR(j.repo, j.pr)
 		s.put(j, true) // not an event; a sooner job queued meanwhile keeps its time
 	}
+}
+
+// noteCIDone notes that CI said it finished on repo's pull request pr (a
+// completed check run, suite or workflow run), for ciWaitQuietLocked.
+func (s *Server) noteCIDone(repo string, pr int) {
+	q := s.queue()
+	now := s.Now()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.ciDone == nil {
+		q.ciDone = listcache.NewLRU[string, time.Time](checkQueued, checkQueued, ownerOf)
+	}
+	q.ciDone.Put(checkKey(repo, pr), now)
+}
+
+// ciWaitQuietLocked is how long l, the last check of key, may stand with no
+// event before recheckCIWaits decides it again: l.quietFor, or
+// ciDoneRecheck while it still waits for CI within ciWaitRecheck of CI
+// saying it finished (#4). Called with q.mu held.
+func (q *checkQueue) ciWaitQuietLocked(key string, l postedCheck, now time.Time) time.Duration {
+	quiet := l.quietFor(now)
+	if l.ciSince.IsZero() || q.ciDone == nil {
+		return quiet
+	}
+	if done, ok := q.ciDone.Get(key); ok && !done.After(now) && now.Sub(done) < ciWaitRecheck {
+		return min(quiet, ciDoneRecheck)
+	}
+	return quiet
 }
 
 // SweepOpenPulls re-checks the open agent pull requests read from the
