@@ -381,8 +381,17 @@ type RepoFacts struct {
 	// planner start counts, as before (fail closed).
 	PlannerSeen       []time.Time
 	PlannerSeenUnread bool
-	Questions         []PlannerQuestion
-	QuestionsUnread   bool
+	// PlannerChanges are the times something a planner could plan from
+	// changed (a pull request merged or reopened, a task added, changed,
+	// removed or done, an issue closed), from saved events over the last
+	// BudgetWindow. After a runway run that wrote no task, the next waits for
+	// one later than that run's end (runwayWaitsForChange).
+	// PlannerChangesUnread is true when they couldn't be read: then that
+	// next run waits (fail closed).
+	PlannerChanges       []time.Time
+	PlannerChangesUnread bool
+	Questions            []PlannerQuestion
+	QuestionsUnread      bool
 	// Plans lists the issues whose plan label was last added by an account
 	// with write access, with when it was added (refs and times only);
 	// PlansUnread is true when they couldn't all be read: then no plan

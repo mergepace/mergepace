@@ -205,6 +205,7 @@ func (d *decider) runway() {
 		daily = config.DefaultPlannerDaily
 	}
 	used := 0
+	var lastRunway Start
 	for _, s := range f.Starts {
 		if s.Role != RolePlanner {
 			continue
@@ -215,9 +216,15 @@ func (d *decider) runway() {
 		if s.Rule == RuleRunway && f.Now.Sub(s.At) < RunwayEvery {
 			return
 		}
+		if s.Rule == RuleRunway && s.At.After(lastRunway.At) {
+			lastRunway = s
+		}
 		if d.pending(s) || (calledIn(s) && d.running(s)) {
 			return
 		}
+	}
+	if d.runwayWaitsForChange(lastRunway) {
+		return
 	}
 	if used >= daily {
 		d.holdReason(HeldDailyLimit, 0, "", fmt.Sprintf("%d planner runs today wrote no task (the most a day is %d): the planner for the low free tasks waits.", used, daily))

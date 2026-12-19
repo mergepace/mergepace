@@ -35,6 +35,7 @@ func TestDecideRunway(t *testing.T) {
 		}},
 		{name: "a runway start 61 minutes ago allows another", edit: func(f *Facts) {
 			f.Starts = []Start{{ID: "s-r", Role: RolePlanner, Rule: RuleRunway, At: ago(61 * time.Minute), Ended: true}}
+			f.PlannerChanges = []time.Time{ago(10 * time.Minute)}
 		}, start: true},
 		{name: "a running planner of another rule waits", edit: func(f *Facts) {
 			f.Starts = []Start{{ID: "s-run", Role: RolePlanner, Rule: RulePlan, Task: "#9", At: ago(5 * time.Minute)}}
