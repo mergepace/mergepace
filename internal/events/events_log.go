@@ -884,7 +884,7 @@ const longerSlack = 50
 // back (#2234). It returns list itself when nothing is cut.
 func trimLonger(list []Event, now time.Time) []Event {
 	keep := make([]bool, len(list))
-	kept, holds, closed, fixes := 0, 0, 0, 0
+	kept, holds, closed, fixes, handoffs := 0, 0, 0, 0, 0
 	newestHold := map[string]bool{}
 	newestFix := map[string]bool{}
 	deployKept := false
@@ -914,6 +914,13 @@ func trimLonger(list []Event, now time.Time) []Event {
 			}
 			continue
 		}
+		if e.Kind == HandoffPROpened {
+			if handoffs < KeepHandoffMost && now.Sub(e.At) < KeepHandoffFor {
+				keep[i] = true
+				handoffs++
+			}
+			continue
+		}
 		if ciHoldKinds[e.Kind] {
 			first := !newestHold[e.Kind]
 			newestHold[e.Kind] = true
@@ -928,12 +935,12 @@ func trimLonger(list []Event, now time.Time) []Event {
 			kept++
 		}
 	}
-	if kept+holds+closed+fixes == len(list) {
+	if kept+holds+closed+fixes+handoffs == len(list) {
 		return list
 	}
 	// Room for the events until the next trim (rememberLonger), so they
 	// are appended without copying the list again.
-	out := make([]Event, 0, kept+holds+closed+fixes+longerSlack)
+	out := make([]Event, 0, kept+holds+closed+fixes+handoffs+longerSlack)
 	for i, e := range list {
 		if keep[i] {
 			out = append(out, e)

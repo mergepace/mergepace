@@ -264,10 +264,11 @@ const (
 	// is never dropped while it can still matter.
 	KeepLongerFor = 3 * time.Hour
 	// KeepLongerMost bounds the kinds kept longer per repository, young
-	// or not. The CI hold's events, task_closed events and launcher fixes
-	// are kept apart from it, so a repository's kept-longer list
-	// (Log.KeptLonger) can hold up to KeepLongerMost + KeepCIHoldMost +
-	// KeepClosedMost + KeepLauncherFixesMost events.
+	// or not. The CI hold's events, task_closed events, hand-offs' pull
+	// requests opened and launcher fixes are kept apart from it, so a
+	// repository's kept-longer list (Log.KeptLonger) can hold up to
+	// KeepLongerMost + KeepCIHoldMost + KeepClosedMost + KeepHandoffMost +
+	// KeepLauncherFixesMost events.
 	KeepLongerMost = 1000
 	// KeepCIHoldFor is how long the CI hold's events (ciHoldKinds) stay:
 	// as long as a hold lasts (stuck.CIHoldFor). They are rare; at most
@@ -281,6 +282,15 @@ const (
 	// repository.
 	KeepClosedFor  = 25 * time.Hour
 	KeepClosedMost = 200
+	// KeepHandoffFor is how long a hand-off's pull request opened event
+	// (HandoffPROpened) stays, apart from the other kinds kept longer: as
+	// long as the pull request can be open. Without it a builder may not
+	// own Mergepace's own pull request (handoffAppPull), so a busy
+	// repository's older hand-offs got no builder for requested changes,
+	// failing tests or missing checks (#220). At most KeepHandoffMost per
+	// repository.
+	KeepHandoffFor  = 30 * 24 * time.Hour
+	KeepHandoffMost = 500
 	// KeepLauncherFixesMost bounds the launchers per repository whose
 	// newest fix (launcherFixKinds) is kept however old, apart from
 	// KeepLongerMost: as many as a repository can have launchers.
