@@ -561,6 +561,11 @@ type startInfoAnswer struct {
 	// marked as outside text, or a note that there are none. Left out for
 	// every other start.
 	FailingLogs *failingLogs `json:"failing_logs,omitempty"`
+	// ReviewFindings is, for a builder started to fix requested changes,
+	// the newest requested-changes review on the head: its text and inline
+	// comments, from an account with write access only (start_review.go,
+	// #81), marked as outside text. Left out for every other start.
+	ReviewFindings *fixFindings `json:"review_findings,omitempty"`
 	// TakeNewWork is a builder start's answer to "then take new work": false
 	// when no free task fits its tier or the open pull request limit is
 	// reached (#6453), with NoNewWorkWhy saying which. Left out for the
@@ -780,6 +785,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	}
 	ans.Data = s.startDataFor(ctx, st)
 	ans.FailingLogs = s.startFailingLogs(ctx, st)
+	ans.ReviewFindings = s.startFixFindings(ctx, st)
 	ans.Decisions = s.startDecisions(ctx, st.Repo)
 	return ans, nil
 }

@@ -56,9 +56,9 @@ func agentTokenSetup(t *testing.T, perms string) (*App, *agentTokenServer, *time
 	return a, s, &now
 }
 
-// The agent's token is for that one repository and can only push: never
-// pull requests, issues, administration or workflows, whatever the
-// installation has.
+// The agent's token is for that one repository and can push and read pull
+// requests and issues (#81): never write them, and never administration or
+// workflows, whatever the installation has.
 func TestAgentTokenIsNarrowed(t *testing.T) {
 	t.Parallel()
 	a, s, _ := agentTokenSetup(t, `{"contents":"write","pull_requests":"write","issues":"read","administration":"write","workflows":"write","metadata":"read"}`)
@@ -70,7 +70,7 @@ func TestAgentTokenIsNarrowed(t *testing.T) {
 		t.Fatalf("token %q, expires %v", tok, exp)
 	}
 	got := fmt.Sprint(s.bodies[0])
-	want := "map[permissions:map[contents:write metadata:read] repositories:[a]]"
+	want := "map[permissions:map[contents:write issues:read metadata:read pull_requests:read] repositories:[a]]"
 	if got != want {
 		t.Fatalf("token request %s, want %s", got, want)
 	}
@@ -139,5 +139,21 @@ func TestAgentTokenNeedsContentsWrite(t *testing.T) {
 	}
 	if s.minted != 0 {
 		t.Fatalf("%d tokens minted", s.minted)
+	}
+}
+
+// An installation that can't read pull requests or issues still gets a
+// token for what it has: a permission it lacks is left out, never asked
+// for, and never raised to write.
+func TestAgentTokenLeavesOutWhatTheInstallationLacks(t *testing.T) {
+	t.Parallel()
+	a, s, _ := agentTokenSetup(t, `{"contents":"write","metadata":"read"}`)
+	if _, _, err := a.AgentToken(context.Background(), "acme", "a"); err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(s.bodies[0])
+	want := "map[permissions:map[contents:write metadata:read] repositories:[a]]"
+	if got != want {
+		t.Fatalf("token request %s, want %s", got, want)
 	}
 }
