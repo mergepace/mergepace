@@ -20,6 +20,13 @@ import (
 // outsider asking for changes later with an instruction, and a plain comment.
 func reviewFake(t *testing.T, reviews string) (*Server, func() []string) {
 	t.Helper()
+	return reviewFakeWith(t, reviews, "")
+}
+
+// reviewFakeWith is reviewFake that also serves the pull request's
+// comments (oldest first), when comments isn't empty.
+func reviewFakeWith(t *testing.T, reviews, comments string) (*Server, func() []string) {
+	t.Helper()
 	var mu sync.Mutex
 	var asked []string
 	routes := githubtest.Routes{
@@ -33,6 +40,14 @@ func reviewFake(t *testing.T, reviews string) (*Server, func() []string) {
 		mu.Lock()
 		asked = append(asked, r.URL.Path)
 		mu.Unlock()
+		if comments != "" && strings.HasSuffix(r.URL.Path, "/issues/4/comments") {
+			body := `[]`
+			if r.URL.Query().Get("page") == "1" {
+				body = comments
+			}
+			io.WriteString(w, body)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/pulls/4/reviews") {
 			body := `[]`
 			if r.URL.Query().Get("page") == "1" {
