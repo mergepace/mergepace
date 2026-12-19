@@ -136,9 +136,16 @@ func (s *Server) fillPauseKey(st settings.Settings, repo, agent, key string) {
 // saving only that field (SetLauncherPaused), and records it as the
 // launcher API does. A resumed launcher asks the dispatcher to run.
 func (s *Server) setLauncherPausedBy(ctx context.Context, l launcher.Launcher, paused bool, who string) error {
+	_, err := s.setLauncherPausedFound(ctx, l, paused, who)
+	return err
+}
+
+// setLauncherPausedFound is setLauncherPausedBy that also says whether the
+// connection was still there (false: it was removed, nothing changed).
+func (s *Server) setLauncherPausedFound(ctx context.Context, l launcher.Launcher, paused bool, who string) (bool, error) {
 	found, err := s.Launch.Store.SetLauncherPaused(ctx, l.Repo, l.ID, paused)
 	if err != nil || !found {
-		return err
+		return false, err
 	}
 	kind := events.LauncherResumed
 	if paused {
@@ -150,7 +157,7 @@ func (s *Server) setLauncherPausedBy(ctx context.Context, l launcher.Launcher, p
 		s.forgetSameAccount(l.Repo) // a resume can clear a reviewer hold
 		s.Launch.kick(l.Repo)
 	}
-	return nil
+	return true, nil
 }
 
 // agentPauseRoutes adds the Agents page's Pause and Resume.

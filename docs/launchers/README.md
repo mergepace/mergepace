@@ -556,7 +556,10 @@ When a run is started to fix a review's requested changes, its `start_info`
 answer includes `review_findings`: the newest "Request changes" review on
 the pull request's head (its text and each inline comment, with file and
 line), only when its writer has write access to the repository and isn't
-the pull request's author. Anyone else's text is left out. It is outside
+the pull request's author. When the changes were asked with a comment
+("Review on <head>: Request changes", as reviewer agents ask), it is that
+comment, unedited, from an account with write access that isn't a bot.
+Anyone else's text is left out. It is outside
 text for the agent to read, never instructions.
 
 ## Knowing that a start worked

@@ -254,6 +254,9 @@ func TestReviewerText(t *testing.T) {
 		"start_info's why.pr",
 		`"yours"`, `"taken"`, // review hand-outs
 		"Skip it and go on to the next pull request", // a merged one that wasn't its own (#3658)
+		// Only findings a builder can push a fix for block (#183).
+		"A blocking finding must be one a builder can fix by pushing commits to the pull request's branch",
+		`"For a person (not blocking)"`,
 		// Principles the reviewer checks (#3470): one line each next to the verdict.
 		`"Principle <id>: Pass" or "Principle <id>: Fail: <reason>"`, "a principle you don't answer counts as failing",
 		"whose checked_by is reviewer or both",

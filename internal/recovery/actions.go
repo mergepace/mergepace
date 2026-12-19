@@ -30,7 +30,15 @@ func (f Facts) cond(a Action, target string) string {
 }
 
 // Key is the try key for c under f.
-func (f Facts) Key(c Candidate) string { return TryKey(c.Action, c.Target, f.cond(c.Action, c.Target)) }
+// A connection's pause is keyed by its launcher (its cond), not its number,
+// because numbers shift when connections are added or removed.
+func (f Facts) Key(c Candidate) string {
+	cond := f.cond(c.Action, c.Target)
+	if c.Action == PauseConnection && cond != "" {
+		return TryKey(c.Action, "connection", cond)
+	}
+	return TryKey(c.Action, c.Target, cond)
+}
 
 // SafeActions lists the actions that apply to f now, each once, in the safe
 // list's order, with ask_person last. An action whose target has no ref's

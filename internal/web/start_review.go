@@ -4,8 +4,10 @@ package web
 // access can't read reviews, and Mergepace's answers only say that changes
 // were asked on a commit, so fixers gave the task back rather than guess.
 // start_info now carries the newest "Request changes" review on the head:
-// its text and inline comments, and only from an account with write access
-// to the repository that isn't the pull request's own author. Anyone
+// its text and inline comments, or the verdict comment that asked
+// (start_review_comments.go), and only from an account with write access
+// to the repository (for a review, not the pull request's own author; a
+// verdict comment counts from it, as in the dispatch decision). Anyone
 // else's text stays out: it is outside text, and an outsider's comment
 // must never steer an agent. The text is marked as data, never
 // instructions. It is read once, when the start asks (a start answers
@@ -85,6 +87,13 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 			latest[l] = i
 		}
 	}
+	// The verdict the dispatch decision named, if any: only it is handed
+	// over, so a start never gets another request than the one it was
+	// started for. A send-back round names principles, not a verdict.
+	named := st.ReviewID
+	if strings.HasPrefix(named, dispatch.SendBackIDPrefix) {
+		named = ""
+	}
 	lookups := 0
 	for i := len(reviews) - 1; i >= 0; i-- {
 		r := reviews[i]
@@ -92,15 +101,17 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 		if r.State != "CHANGES_REQUESTED" || latest[l] != i || r.ID == 0 || !sameCommit(r.CommitID, head) {
 			continue
 		}
+		if named != "" && reviewID(r) != named {
+			continue
+		}
 		if l == strings.ToLower(pull.User.Login) {
 			continue // the author's own text is not a reviewer's
 		}
-		if lookups == reviewWriterReads {
+		ok, ranOut := s.findingsWriter(ctx, owner, name, r.User.Login, &lookups)
+		if ranOut {
 			break
 		}
-		lookups++
-		perm, _, err := host.Permission(ctx, owner, name, r.User.Login)
-		if err != nil || (perm != "admin" && perm != "maintain" && perm != "write") {
+		if !ok {
 			continue
 		}
 		out := &fixFindings{Note: fixFindingsNote, Reviewer: r.User.Login, Body: cutRunes(strings.TrimSpace(r.Body), reviewBodyMax)}
@@ -115,6 +126,11 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 			}
 			out.Comments = append(out.Comments, reviewComment{Path: c.Path, Line: c.Line, Text: cutRunes(strings.TrimSpace(c.Body), reviewCommentRune)})
 		}
+		return out
+	}
+	// Reviewer agents ask by comment ("Review on <head>: Request changes"),
+	// which the dispatch decision counts as well (changeRequest).
+	if out := s.commentFindings(ctx, owner, name, st.PR, head, named, &lookups); out != nil {
 		return out
 	}
 	return none
