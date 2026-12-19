@@ -36,7 +36,19 @@ func TestCheck(t *testing.T) {
 		"long":             {Task{Body: strings.Repeat("x", LongBody+1) + done, Paths: []string{"a/c.go"}}, []Kind{LongText}},
 		"long, many paths": {Task{Body: strings.Repeat("x", LongBody+1) + done,
 			Paths: []string{"a/b.go", "a/b_test.go", "docs/x.md", "docs/"}}, nil},
-		"several": {Task{Body: "x", Paths: nil, After: []int{9}}, []Kind{NoPaths, UnknownAfter, NoDoneWhen}},
+		"heading plain bullets": {Task{Body: "## Done when\n- it works\n- docs\n", Paths: []string{"a/c.go"}}, nil},
+		"heading numbered":      {Task{Body: "## Done when\n1. it works\n", Paths: []string{"a/c.go"}}, nil},
+		"bold label bullets":    {Task{Body: "**Done when:**\n* it works\n", Paths: []string{"a/c.go"}}, nil},
+		"inline bold label":     {Task{Body: "**Done when:** it works.", Paths: []string{"a/c.go"}}, nil},
+		"inline plain label":    {Task{Body: "Done when: it works.", Paths: []string{"a/c.go"}}, nil},
+		"heading no items":      {Task{Body: "## Done when\n\nsoon", Paths: []string{"a/c.go"}}, []Kind{NoDoneWhen}},
+		"prose is not a label":  {Task{Body: "Done when the tests pass.", Paths: []string{"a/c.go"}}, []Kind{NoDoneWhen}},
+		"new test file":         {Task{Body: done, Paths: []string{"a/c.go", "a/c_new_test.go"}}, []Kind{NewFileNote}},
+		"new doc file":          {Task{Body: done, Paths: []string{"a/c.go", "docs/new.md"}}, []Kind{NewFileNote}},
+		"new source file":       {Task{Body: done, Paths: []string{"a/new.go"}}, []Kind{PathNoMatch}},
+		"new test, no folder":   {Task{Body: done, Paths: []string{"zz/new_test.go"}}, []Kind{PathNoMatch}},
+		"new test glob":         {Task{Body: done, Paths: []string{"a/new*_test.go"}}, []Kind{PathNoMatch}},
+		"several":               {Task{Body: "x", Paths: nil, After: []int{9}}, []Kind{NoPaths, UnknownAfter, NoDoneWhen}},
 	}
 	for name, c := range cases {
 		k := known
@@ -50,7 +62,7 @@ func TestCheck(t *testing.T) {
 			if p.Message == "" {
 				t.Errorf("%s: %s has no message", name, p.Kind)
 			}
-			if p.Warning != (p.Kind == LongText || p.Kind == NoTestFile) {
+			if p.Warning != (p.Kind == LongText || p.Kind == NoTestFile || p.Kind == NewFileNote) {
 				t.Errorf("%s: %s warning = %v", name, p.Kind, p.Warning)
 			}
 		}

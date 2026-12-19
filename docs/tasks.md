@@ -338,6 +338,22 @@ Only Mergepace's own refusal counts: nothing is read from issue or comment
 text. A file another agent's claim holds (with no pull request yet) works as
 before: the task doesn't wait on its own.
 
+### How Mergepace reads a task's text
+
+Before a task is handed out, Mergepace checks its text and, on Today, says
+"Needs a look" for what would stop an agent. It accepts the usual ways of
+writing it:
+
+- **Done when** can be a heading (`## Done when`) or a label (`Done when:`
+  or `**Done when:**`) with a list under it, with `- [ ]` boxes or plain
+  bullets or numbers, or a label with the sentence on the same line
+  (`**Done when:** the page loads`). Prose that only starts with the words
+  ("Done when the tests pass") is not a label.
+- **A new file** in `Paths:` needs `(new)` after it. For a test file or a
+  doc (`.md`) in a folder that already exists, Mergepace accepts it without
+  the mark and only notes that it is new. A new source file, or any file in
+  a folder that doesn't exist yet, still needs `(new)`.
+
 ### When a task has no Paths line
 
 A task with no `Paths:` line shows **Suggested files** on Today, under **Up

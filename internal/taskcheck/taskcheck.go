@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/match"
-	"github.com/mergepace/mergepace/internal/taskbrief"
 )
 
 // LongBody is the body length, in bytes, past which a task with MaxLongPaths
@@ -35,6 +34,7 @@ const (
 	NoDoneWhen   Kind = "no_done_when"  // no "Done when" checklist line
 	LongText     Kind = "long_body"     // a very long body for few Paths (warning only)
 	NoTestFile   Kind = "no_test_file"  // a source file's existing test file isn't in Paths (warning only)
+	NewFileNote  Kind = "new_file_note" // a Paths entry for a file that doesn't exist yet, in a folder that does, named like a test or doc (warning only)
 )
 
 // Problem is one thing to fix in a task.
@@ -67,6 +67,11 @@ func Check(t Task, known func(ref int) bool, files []string) []Problem {
 			continue
 		}
 		if !matchesAny(p, files) {
+			if looksNew(p, files) {
+				out = append(out, Problem{Kind: NewFileNote, Warning: true, Subject: p,
+					Message: fmt.Sprintf("The Paths entry %q is a new file: it is accepted because its folder exists and its name is a test or doc name. Add \"(new)\" after it to say so.", p)})
+				continue
+			}
 			out = append(out, Problem{Kind: PathNoMatch, Subject: p,
 				Message: fmt.Sprintf("The Paths entry %q matches no file: fix the name, or add \"(new)\" after it if the task creates it.", p)})
 		}
@@ -78,7 +83,7 @@ func Check(t Task, known func(ref int) bool, files []string) []Problem {
 		}
 	}
 	out = append(out, noTestFiles(t.Paths, files)...)
-	if items, _ := taskbrief.DoneWhen(t.Body); len(items) == 0 {
+	if !hasDoneWhen(t.Body) {
 		out = append(out, Problem{Kind: NoDoneWhen,
 			Message: "This task has no \"Done when\" checklist: add one with at least one \"- [ ]\" line."})
 	}
@@ -161,4 +166,90 @@ func markedNew(body, path string) bool {
 			return true
 		}
 	}
+}
+
+// looksNew reports whether p is a plain file that doesn't exist yet but
+// plausibly is one the task creates: its folder holds files and its name is
+// a test file's or a doc's. A path in a folder that doesn't exist, or a
+// source file, still needs "(new)".
+func looksNew(p string, files []string) bool {
+	if strings.ContainsAny(p, "*?[") || strings.HasSuffix(p, "/") {
+		return false
+	}
+	if !match.IsTestFile(p) && path.Ext(p) != ".md" {
+		return false
+	}
+	dir := path.Dir(p)
+	if dir == "." {
+		return len(files) > 0
+	}
+	dir += "/"
+	for _, f := range files {
+		if strings.HasPrefix(f, dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasDoneWhen reports whether body has a "Done when" with something under
+// it: a heading ("## Done when") or label ("Done when:", "**Done when:**")
+// followed by list lines (checklist or plain bullets, or numbered), or a
+// label with text on the same line ("**Done when:** it works").
+func hasDoneWhen(body string) bool {
+	in := false
+	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		heading := strings.HasPrefix(t, "#")
+		low := strings.TrimLeft(t, "#*_ \t")
+		if len(low) >= 9 && strings.EqualFold(low[:9], "done when") {
+			rest := strings.TrimLeft(low[9:], "*_ \t")
+			label, hasColon := strings.CutPrefix(rest, ":")
+			if !heading && !hasColon {
+				if rest != "" {
+					in = false // ordinary prose that starts with the words
+					continue
+				}
+			}
+			if hasColon && strings.Trim(label, "*_ \t") != "" {
+				return true
+			}
+			in = true
+			continue
+		}
+		if !in {
+			continue
+		}
+		if listLine(t) {
+			return true
+		}
+		if t != "" {
+			in = false
+		}
+	}
+	return false
+}
+
+// listLine reports whether t is a non-empty list line: "- x", "* x",
+// "- [ ] x" or "1. x".
+func listLine(t string) bool {
+	rest := ""
+	switch {
+	case strings.HasPrefix(t, "- "), strings.HasPrefix(t, "* "), strings.HasPrefix(t, "+ "), strings.HasPrefix(t, "• "):
+		_, rest, _ = strings.Cut(t, " ")
+	default:
+		i := 0
+		for i < len(t) && t[i] >= '0' && t[i] <= '9' {
+			i++
+		}
+		if i == 0 || i > 3 || i+1 >= len(t) || (t[i] != '.' && t[i] != ')') || t[i+1] != ' ' {
+			return false
+		}
+		rest = t[i+2:]
+	}
+	rest = strings.TrimSpace(rest)
+	for _, box := range []string{"[ ]", "[x]", "[X]"} {
+		rest = strings.TrimSpace(strings.TrimPrefix(rest, box))
+	}
+	return rest != ""
 }
