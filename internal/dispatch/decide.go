@@ -1302,7 +1302,7 @@ var HoldCodes = []HoldCode{
 	HeldReviewStands, HeldReviewNotCounted, HeldNoChanges, HeldSendBackRounds, HeldReviewRounds,
 	HeldWatchdog, HeldNoReason, HeldFactsUnread, HeldFilesHeld, HeldFilesUnread,
 	HeldAgentWorking, HeldDailyLimit, HeldWaiting, HeldNeedsPerson, HeldWaitsForMain,
-	HeldPersonPushes,
+	HeldPersonPushes, HeldNotOwned,
 }
 
 // WaitsForMainWhy is the HeldWaitsForMain hold's sentence for pull request
