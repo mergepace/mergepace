@@ -114,7 +114,7 @@ const msgMadeBeforeSignIn = "This access key was made before sign-in was turned 
 // in for one) and isn't refused here. Turning sign-in off again lets such
 // keys work as before: nothing is cancelled.
 func (s *Server) madeBeforeSignIn(c agenttoken.Claims) bool {
-	return s.Auth != nil && strings.TrimSpace(c.By) == "" && !c.FromCI()
+	return s.Auth != nil && strings.TrimSpace(c.By) == "" && !c.FromCI() && !c.Recovery()
 }
 
 // tokenStopped is the Team tab's line for a token refused because its
@@ -122,7 +122,7 @@ func (s *Server) madeBeforeSignIn(c agenttoken.Claims) bool {
 // that can't be told now. The list keeps the maker's login only, so
 // whoever holds it now is asked (cached like every permission answer).
 func (s *Server) tokenStopped(ctx context.Context, t agenttoken.Issued) string {
-	if s.Auth != nil && strings.TrimSpace(t.By) == "" && !strings.HasPrefix(t.Parent, agenttoken.CIParentPrefix) {
+	if s.Auth != nil && strings.TrimSpace(t.By) == "" && !strings.HasPrefix(t.Parent, agenttoken.CIParentPrefix) && !strings.HasPrefix(t.Parent, agenttoken.RecoveryParentPrefix) {
 		return "Made before sign-in: make a new one."
 	}
 	if !s.makerChecked(t.By, 0) {

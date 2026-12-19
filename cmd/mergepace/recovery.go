@@ -123,3 +123,10 @@ func (r recoveryDB) RecoveryActionsToday(ctx context.Context, repo string, now t
 func (r recoveryDB) TryRecoveryAction(ctx context.Context, repo, key string, perDay int, now time.Time) (bool, error) {
 	return recoveryCall(r, func(db *store.DB) (bool, error) { return db.TryRecoveryAction(ctx, repo, key, perDay, now) })
 }
+
+func (r recoveryDB) AnswerRecoveryCheck(ctx context.Context, repo, startID, raw string, now time.Time) error {
+	_, err := recoveryCall(r, func(db *store.DB) (struct{}, error) {
+		return struct{}{}, db.AnswerRecoveryCheck(ctx, repo, startID, raw, now)
+	})
+	return err
+}
