@@ -2,7 +2,6 @@ package levels
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -60,14 +59,10 @@ func helperOK(v string) bool {
 
 // recoveryDefs are recovery's settings, added to defs after the others.
 var recoveryDefs = []Def{
-	{Setting: RecoveryMode, Name: "When work gets stuck", Today: "none: new",
-		allowed:     "off, tell or fix",
-		StricterWay: "off, then tell, then fix: lower levels can only move towards off", zero: "",
-		ok: func(v any) bool { return slices.Contains(config.RecoveryModes, v.(string)) },
-		// A value Mergepace can't read counts as tell (as
-		// config.Config.RecoveryMode reads it), never as fix or not set.
-		fix:     func(v any) any { return config.CleanRecoveryMode(v.(string)) },
-		combine: func(floor, v any) any { return lowerRank(config.RecoveryModes, floor.(string), v.(string)) }},
+	// A value Mergepace can't read counts as tell (as
+	// config.Config.RecoveryMode reads it), never as fix or not set.
+	rankedDef(RecoveryMode, "When work gets stuck", "none: new", "off, tell or fix",
+		"off, then tell, then fix: lower levels can only move towards off", config.RecoveryModes, config.CleanRecoveryMode),
 	{Setting: RecoveryHelper, Name: "Who works it out", Today: "none: new", zero: "",
 		allowed: "rules, hosted, or model or agent followed by \":\" and a connection's ID",
 		ok:      func(v any) bool { return helperOK(v.(string)) },
