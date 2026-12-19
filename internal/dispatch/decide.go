@@ -176,6 +176,10 @@ type RepoFacts struct {
 	// for that head if it has a try left in all (MaxFixTriesPerHead), even
 	// when the round for this base is used up; every other hold applies.
 	RecoveryFix map[int]string
+	// RecoveryStart, when set, is a recovery check asking for one start in
+	// the recovery role through the connection it names
+	// (decide_recovery_start.go, #171).
+	RecoveryStart *RecoveryAsk
 	// FixMainLauncher is the ID of the launcher that started the agent the
 	// fix-main task is kept for (the one whose merge broke main) while that
 	// agent isn't running; "" otherwise. The fixer is started through it
@@ -961,6 +965,9 @@ type StartFacts struct {
 	// Usage is what the usage budgets say (usage design, "The dispatcher").
 	// The zero value limits nothing.
 	Usage UsageFacts
+	// RecoveryConn says whether RepoFacts.RecoveryStart's connection can
+	// start an agent now; the zero value starts nothing.
+	RecoveryConn RecoveryConn
 }
 
 // UsageFacts are the usage facts the caller gathers fresh, so Decide stays
@@ -1419,6 +1426,8 @@ func (d *decider) run() Decision {
 		return d.out
 	}
 	d.watchdogHolds()
+	d.usageAdded = make([]int64, len(f.Usage.Budgets))
+	d.recoveryStart()
 	if f.Budget <= 0 {
 		d.holdCode(HoldBudget, Hold{Why: "No starts are allowed today: the daily start budget is 0."})
 		return d.out
@@ -1441,7 +1450,6 @@ func (d *decider) run() Decision {
 		d.holdCode(HoldPlanLimit, Hold{Why: fmt.Sprintf("The plan's usage limit is reached: no agent is started until %s.", resetAt(f.Usage.PlanHeldUntil, f.Now)), Resets: f.Usage.PlanHeldUntil})
 		return d.out
 	}
-	d.usageAdded = make([]int64, len(f.Usage.Budgets))
 
 	d.fixer()
 	if f.MainRed {

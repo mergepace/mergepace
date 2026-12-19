@@ -572,6 +572,9 @@ func (p *pool) usableRefs(role launcher.Role, now time.Time) []LauncherRef {
 // a request that names none, pick's.
 func (p *pool) pickFor(req StartRequest, now time.Time) (*slot, bool) {
 	role := launcher.Role(req.Role)
+	if req.Role == RoleRecovery {
+		return p.pickRecovery(req.Launcher, now)
+	}
 	if req.Launcher == "" {
 		return p.pick(role, req.LauncherTier, now)
 	}
