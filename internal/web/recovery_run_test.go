@@ -264,8 +264,8 @@ func TestRecoveryHostedLimitIsTheHosts(t *testing.T) {
 		asks       int
 	}{
 		"setting above the host's": {host: 2, used: 2, asks: 0},
-		"under the host's":          {host: 2, used: 1, asks: 1},
-		"host gives none":           {host: -1, used: 0, asks: 0},
+		"under the host's":         {host: 2, used: 1, asks: 1},
+		"host gives none":          {host: -1, used: 0, asks: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			asker := &fakeAsker{answer: `{"cause":"x","action":"ask_person","sure":"low"}`, perMonth: tc.host}
