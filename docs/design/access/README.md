@@ -1,5 +1,7 @@
 # Who you are and what you may do (design, 2026-11-01)
 
+> Amended by docs/design/recovery/README.md (2026-12-19): a new kind of connection, a model key (`model` area), and agent keys for agents the hosted service runs. Where they differ, that file wins.
+
 > **Amended 2026-11-28** (owner; docs/design/orgs): the organization level is made in Mergepace. Its roles come from its maker (Owner), owners of its linked code accounts (Owner, from the host), write or read on its repositories (Member, Viewer) and grants. "Code host organization owner" for organization changes reads "admin from its host on every repository it applies to". Connections' owner level and the "same organization" rules use the Mergepace organization.
 
 Owner request (owner, 2026-11-01 11:01): "If orgs and people will be able to connect other external sources, we can't just validate on GitHub." Also asked the same morning: single sign-on (Microsoft Entra, Active Directory, Google, Okta).

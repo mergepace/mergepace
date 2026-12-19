@@ -24,11 +24,8 @@ Google Cloud ones in Cloud Shell.
 
 ## 1. Get the code and tag the first version
 
-The repository is private, so sign in to GitHub first:
-
 ```sh
-gh auth login                       # once; choose GitHub.com and HTTPS
-gh repo clone mergepace/mergepace
+git clone https://github.com/mergepace/mergepace
 cd mergepace
 ```
 
@@ -244,8 +241,7 @@ editing the texts, say), run `bash setup.sh PROJECT_ID --pages`, with
 no new revision, except while visitors aren't all sent to the latest revision
 (traffic pinned or split): then it makes one on every run, as the full script
 does. To use the texts on GitHub instead of a `legal/` folder, run
-it with `LEGAL_DIR=github` in front (it replaces the service's current texts;
-while the repository is private, sign in with `gh auth login` first). When
+it with `LEGAL_DIR=github` in front (it replaces the service's current texts). When
 you change the address, the script deletes the old `MERGEPACE_SUPPORT_URL`
 secret only if it made that secret, nothing else uses it and all traffic goes
 to the latest revisions; otherwise it prints the command to delete it. If an
@@ -421,21 +417,20 @@ Open the repository's **Team** page on the site. Under **Command-line
 agents and scripts**, click **Make an access key**. Copy it: it is
 shown once, and it works on that repository only, for 90 days.
 
-On the machine where an agent runs, build the command once. While the
-repository is private, `go install` can't fetch it. This needs Go 1.27 or
-newer.
+On the machine where an agent runs, install the command once. This needs Go
+1.27 or newer.
 
 ```sh
-gh repo clone mergepace/mergepace && cd mergepace
-go build -o mergepace ./cmd/mergepace
+go install github.com/mergepace/mergepace/cmd/mergepace@latest
 ```
 
-Then, from that folder:
+`go install` puts it in `$(go env GOPATH)/bin`; add that folder to your `PATH`
+if `mergepace` isn't found. Then:
 
 ```sh
 export MERGEPACE_URL=https://<your domain>
 export MERGEPACE_TOKEN=<the access key>
-./mergepace next --repo owner/name --agent builder-1
+mergepace next --repo owner/name --agent builder-1
 ```
 
 Give each agent its own name (`--agent`, or `MERGEPACE_AGENT`):
