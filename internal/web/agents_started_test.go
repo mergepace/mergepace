@@ -103,6 +103,26 @@ func TestAgentsPageCountsStartedRuns(t *testing.T) {
 	if r := got["octo/reviewer"]; r.RunStart != "s-aaaaaaaaaa" && r.RunStart != "s-bbbbbbbbbb" {
 		t.Errorf("reviewer stops run %q, want one of its reviews", r.RunStart)
 	}
+	// Its other review has its own stop (#61), and both are offered.
+	if r := got["octo/reviewer"]; len(r.MoreStarts) != 1 || r.MoreStarts[0] == r.RunStart || (r.MoreStarts[0] != "s-aaaaaaaaaa" && r.MoreStarts[0] != "s-bbbbbbbbbb") {
+		t.Errorf("reviewer's other runs = %v beside %q, want the other review", r.MoreStarts, r.RunStart)
+	}
+	if r := got["octo/builder"]; len(r.MoreStarts) != 0 {
+		t.Errorf("builder = %+v: one run has no other to stop", r)
+	}
+	var out strings.Builder
+	row := agentRow{Name: "octo/reviewer", Status: statusWorking, Class: "ok", StopStart: got["octo/reviewer"].RunStart, MoreStarts: got["octo/reviewer"].MoreStarts}
+	if err := app.pageTemplates("agents").ExecuteTemplate(&out, "content", pageData{Repo: repo, Tab: tabAgents, CanWrite: true, AgentRows: []agentRow{row}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"s-aaaaaaaaaa", "s-bbbbbbbbbb"} {
+		if !strings.Contains(out.String(), `name="start" value="`+id+`"`) {
+			t.Errorf("no Stop this run for %s", id)
+		}
+	}
+	if n := strings.Count(out.String(), `action="/r/acme/app/agents/stop-run"`); n != 2 {
+		t.Errorf("%d stop forms, want one per run (2)", n)
+	}
 }
 
 // Two runs of one launcher at once each show on the agent named with their

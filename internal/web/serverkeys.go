@@ -515,6 +515,8 @@ type agentRow struct {
 	// StopStart is agentStatus's RunStart: the run "Stop this run" stops
 	// (#1020), "" for no button.
 	StopStart string
+	// MoreStarts is agentStatus's: its other runs, each with its own stop.
+	MoreStarts []string
 	// Label is what the row shows as its name when that isn't Name: a
 	// launcher's role and task size ("Builder launcher · standard"), with
 	// its ID (Name) under details. "" shows Name.
@@ -813,4 +815,13 @@ func keysText(n int) string {
 		return "1 access key"
 	}
 	return strconv.Itoa(n) + " access keys"
+}
+
+// StopStarts are the runs the row offers "Stop this run" for, each its own
+// button: the run its Detail names, then its other runs (#61).
+func (a agentRow) StopStarts() []string {
+	if a.StopStart == "" {
+		return nil
+	}
+	return append([]string{a.StopStart}, a.MoreStarts...)
 }

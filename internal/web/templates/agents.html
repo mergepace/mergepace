@@ -484,7 +484,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       <input type="hidden" name="launcher" value="{{$.Name}}">
       <button type="submit" aria-label="{{if .PausedHere}}Resume{{else}}Pause{{end}} here {{$.ConnName}}">{{if .PausedHere}}Resume here{{else}}Pause here{{end}}</button>
     </form>{{end}}{{end}}
-    {{if .Replaced}}{{if .CanAdmin}}<details class="conn-change" id="rebind-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-rebind?launcher={{.Name}}" hx-trigger="toggle once" hx-target="find .conn-body" hx-swap="innerHTML">
+    {{if .Replaced}}{{if .CanAdmin}}<details class="conn-change" id="rebind-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-rebind?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
       <summary class="button primary">Use for this repository<span class="sr-only"> {{.ConnName}}</span></summary>
       <div class="conn-body" id="rebind-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
     </details>{{else}}<span class="hint">Ask an admin of {{.Repo}} to press Use for this repository.</span>{{end}}
@@ -502,7 +502,8 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         <input type="hidden" name="launcher" value="{{.Name}}">
         <button type="submit" aria-label="{{if .Paused}}Resume{{else}}Pause{{end}} {{.Name}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can {{if .Paused}}resume{{else}}pause{{end}} a connection"{{end}}>{{if .Paused}}Resume{{else}}Pause{{end}}</button>
       </form>{{end}}
-      {{if .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once" hx-target="find .conn-body" hx-swap="innerHTML">
+      {{if .CanAdmin}}<span hx-get="/r/{{.Repo}}/agents/launcher-more?launcher={{.Name}}" hx-trigger="toggle from:closest details once, click from:closest details once" hx-sync="this:drop" hx-swap="outerHTML"></span>{{end}}
+      {{if .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
         <summary class="button">Change<span class="sr-only"> {{.ConnName}}</span></summary>
         <div class="conn-body" id="change-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
       </details>{{end}}
@@ -510,6 +511,9 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
     </details>{{end}}
   </div>
 {{end}}
+
+{{/* A connection's Remove, loaded when its More fold opens (launchers_more.go, #61): not in the Team page's first load. */}}
+{{define "launcherremove"}}{{if .CanAdmin}}<details class="ask-first" id="remove-{{.Name}}"><summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.ConnName}}</span></span><span class="ask-back">Keep it</span></summary><form method="post" action="/r/{{.Repo}}/agents/launcher-remove" hx-boost="true" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop"><button name="launcher" value="{{.Name}}" class="danger">Remove</button></form></details>{{end}}{{end}}
 
 {{define "agentrow"}}{{if .IsLauncher}}{{template "launcherrow" .}}{{else}}
   <div class="agent-row"{{if .IsLauncher}} id="launcher-{{.Name}}"{{end}}>
@@ -530,19 +534,19 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         <button type="submit" class="danger">Forget<span class="sr-only"> {{.Name}}</span></button>
       </form>
     </details>{{end}}
-    {{if and .StopStart .CanWrite}}<details class="ask-first">
-      <summary class="button danger"><span class="ask-go">Stop this run<span class="sr-only"> of {{.Name}}</span></span><span class="ask-back">Keep it running<span class="sr-only">: {{.Name}}</span></span></summary>
-      <form method="post" action="/r/{{.Repo}}/agents/stop-run" hx-post="/r/{{.Repo}}/agents/stop-run" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
-        <p>Stop this run of {{.Name}}? Mergepace answers none of its calls from now on and gives back its claims. This can't be undone.</p>
-        <input type="hidden" name="start" value="{{.StopStart}}">
+    {{if .CanWrite}}{{range .StopStarts}}<details class="ask-first">
+      <summary class="button danger"><span class="ask-go">Stop this run<span class="sr-only"> of {{$.Name}}</span></span><span class="ask-back">Keep it running<span class="sr-only">: {{$.Name}}</span></span></summary>
+      <form method="post" action="/r/{{$.Repo}}/agents/stop-run" hx-post="/r/{{$.Repo}}/agents/stop-run" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
+        <p>Stop this run of {{$.Name}}{{if gt (len $.StopStarts) 1}} ({{.}}){{end}}? Mergepace answers none of its calls from now on and gives back its claims. This can't be undone.</p>
+        <input type="hidden" name="start" value="{{.}}">
         <button type="submit" class="danger">Stop this run</button>
       </form>
-    </details>{{end}}
+    </details>{{end}}{{end}}
     {{if .CanTest}}<form method="post" action="/r/{{.Repo}}/agents/test" hx-post="/r/{{.Repo}}/agents/test" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
       <input type="hidden" name="launcher" value="{{.Name}}">
       <button type="submit" aria-label="Test {{.ConnName}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can test a connection"{{else if .Testing}} disabled title="A test is running: its row updates when the test run calls back"{{end}}>{{if .Testing}}Testing…{{else}}Test{{end}}</button>
     </form>{{end}}
-    {{if and .IsLauncher .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once" hx-target="find .conn-body" hx-swap="innerHTML">
+    {{if and .IsLauncher .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
       <summary class="button">Change<span class="sr-only"> {{.ConnName}}</span></summary>
       <div class="conn-body" id="change-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
     </details>{{end}}

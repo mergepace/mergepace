@@ -31,8 +31,18 @@ func TestAgentsLauncherRemove(t *testing.T) {
 
 	// The row has Change, not Remove; Remove is in the form Change loads.
 	_, body := get(t, browser, site.URL+"/r/acme/app/team")
-	if !strings.Contains(body, `hx-get="/r/acme/app/agents/launcher-change?launcher=l-3"`) || strings.Contains(body, `action="`+path+`"`) {
-		t.Errorf("the row doesn't offer Change, or still has Remove")
+	// Change loads on a toggle, a click on its summary, or when it is
+	// already open at load, so it never stays on Loading (#61); Remove is
+	// also on the row itself, a plain form that needs no panel.
+	if !strings.Contains(body, `hx-get="/r/acme/app/agents/launcher-change?launcher=l-3"`) || !strings.Contains(body, `hx-trigger="toggle once, click from:find summary once"`) {
+		t.Errorf("the row doesn't offer Change that loads on every way of opening it")
+	}
+	// Remove arrives when the row's More fold opens, not with the page (#61).
+	if strings.Contains(body, `action="`+path+`"`) || !strings.Contains(body, `hx-get="/r/acme/app/agents/launcher-more?launcher=l-3" hx-trigger="toggle from:closest details once, click from:closest details once" hx-sync="this:drop"`) {
+		t.Errorf("the row doesn't load its Remove when More is opened")
+	}
+	if code, part := getHX(t, browser, site.URL+"/r/acme/app/agents/launcher-more?launcher=l-3"); code != http.StatusOK || !strings.Contains(part, `action="`+path+`"`) || !strings.Contains(part, `id="remove-l-3"`) {
+		t.Errorf("More's Remove, without the Change panel: %d\n%s", code, part)
 	}
 	for id, wants := range map[string][]string{
 		"l-3": {"Builders stop starting: no other connection starts them.", "Runs already going finish."},
@@ -68,6 +78,9 @@ func TestAgentsLauncherRemove(t *testing.T) {
 	}
 	if _, form := getHX(t, browser, site.URL+"/r/acme/app/agents/launcher-change?launcher=l-1"); strings.Contains(form, path) || !strings.Contains(form, "Only the admins") {
 		t.Errorf("a person without admin access gets the form:\n%s", form)
+	}
+	if code, part := getHX(t, browser, site.URL+"/r/acme/app/agents/launcher-more?launcher=l-1"); code != http.StatusOK || strings.Contains(part, path) {
+		t.Errorf("a person without admin access gets Remove: %d\n%s", code, part)
 	}
 	set("admin")
 

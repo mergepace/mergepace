@@ -167,6 +167,7 @@ func (s *Server) agentPauseRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /r/{owner}/{name}/agents/launcher-remove", s.ui(s.launcherRemovePage))
 	// A connection's Change form (#3310, launchers.go): asked for by its
 	// row's Change fold, and its Save.
+	mux.Handle("GET /r/{owner}/{name}/agents/launcher-more", s.ui(s.launcherMorePart)) // launchers_more.go
 	mux.Handle("GET /r/{owner}/{name}/agents/launcher-change", s.ui(s.launcherChangeForm))
 	mux.Handle("POST /r/{owner}/{name}/agents/launcher-change", s.ui(s.launcherChangePage))
 	// "Use for this repository" on a launcher from the replaced repository
