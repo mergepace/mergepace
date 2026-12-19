@@ -1,8 +1,6 @@
 package config
 
 import (
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -64,13 +62,7 @@ func TestUsageWeightsRefused(t *testing.T) {
 // a value out of range stops loading with what to fix; unset is nil.
 func TestOrgLimits(t *testing.T) {
 	t.Parallel()
-	load := func(body string) (Config, error) {
-		p := filepath.Join(t.TempDir(), FileName)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return Load(p)
-	}
+	load := loadBody(t)
 	c, err := load("org_limits:\n  keys: 100\n  orgs:\n    fabrikam: {repositories: 2000}\n")
 	if err != nil {
 		t.Fatal(err)
@@ -153,13 +145,7 @@ func testServerWideOrgLimit(t *testing.T, key string, get func(OrgLimits) *int) 
 // refused with a sentence that says what to do.
 func TestRetentionRawDays(t *testing.T) {
 	t.Parallel()
-	load := func(body string) (Config, error) {
-		p := filepath.Join(t.TempDir(), FileName)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return Load(p)
-	}
+	load := loadBody(t)
 	if c, err := load(""); err != nil || c.Retention.RawDays != 400 {
 		t.Fatalf("not set: %v, %d days; want 400", err, c.Retention.RawDays)
 	}

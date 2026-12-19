@@ -1,8 +1,6 @@
 package config
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -13,13 +11,7 @@ import (
 // loading with what to fix.
 func TestOrgMergesPerMonth(t *testing.T) {
 	t.Parallel()
-	load := func(body string) (Config, error) {
-		p := filepath.Join(t.TempDir(), FileName)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return Load(p)
-	}
+	load := loadBody(t)
 	c, err := load("org_limits:\n  merges_per_month: 200\n  orgs:\n    fabrikam: {merges_per_month: 1000}\n    Contoso: {merges_per_month: unlimited, keys: 5}\n")
 	if err != nil {
 		t.Fatal(err)

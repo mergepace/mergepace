@@ -200,13 +200,7 @@ func TestLoadKeepsTheBrake(t *testing.T) {
 func TestLoadKeepsOffSwitches(t *testing.T) {
 	t.Parallel()
 	low, _ := mergerule.Preset("low_risk")
-	load := func(body string) (Config, error) {
-		p := filepath.Join(t.TempDir(), FileName)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return Load(p)
-	}
+	load := loadBody(t)
 	for _, sw := range []struct {
 		key   string
 		on    func(mergerule.Policy) bool

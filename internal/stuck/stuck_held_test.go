@@ -1,6 +1,7 @@
 package stuck
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -44,39 +45,21 @@ func TestFindHeldFixes(t *testing.T) {
 	}
 }
 
-// A code host hold that knows when the limit resets says it in its fix,
-// with the day when it isn't today's; a reset already past isn't said
-// (#1419).
-func TestFindHeldCodeHostFixSaysTheReset(t *testing.T) {
+// A code host limit or a used-up start budget that knows when it resets
+// says the time in its fix, with the day when it isn't today's; a reset
+// that isn't known or is past says how it resets instead (#1419, #1456).
+func TestFindHeldFixSaysTheReset(t *testing.T) {
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.FixedZone("EST", -5*3600))
-	for until, fix := range map[time.Time]string{
-		now.Add(25 * time.Minute): "Wait for the reset at 17:25 UTC: Mergepace starts agents again by itself then.",
-		now.Add(13 * time.Hour):   "Wait for the reset at 7 Nov 06:00 UTC: Mergepace starts agents again by itself then.",
-		now.Add(-time.Minute):     "Wait for the code host's limit to reset: Mergepace starts agents again by itself then.",
-		{}:                        "Wait for the code host's limit to reset: Mergepace starts agents again by itself then.",
+	for code, f := range map[dispatch.HoldCode]struct{ at, unknown string }{
+		dispatch.HoldCodeHostLimit: {"Wait for the reset at %s: Mergepace starts agents again by itself then.", "Wait for the code host's limit to reset: Mergepace starts agents again by itself then."},
+		dispatch.HoldBudget:        {"Raise “Agent starts a day” on Team › How much agents may do, or wait until %s.", "Raise “Agent starts a day” on Team › How much agents may do, or wait until the oldest start is a day old."},
 	} {
-		got := Find(Facts{Now: now, Repo: "acme/app", Held: []HeldReason{{Why: "held", Since: now.Add(-time.Hour), Code: string(dispatch.HoldCodeHostLimit), Until: until}}})
-		if len(got) != 1 || got[0].Fix != fix {
-			t.Errorf("until %v: %+v, want the fix %q", until, got, fix)
-		}
-	}
-}
-
-// A used-up start budget that knows when the next start is allowed says
-// the time in its fix, with the day when it isn't today's; a reset that
-// isn't known or is past says how it resets instead (#1456).
-func TestFindHeldBudgetFixSaysTheReset(t *testing.T) {
-	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.FixedZone("EST", -5*3600))
-	for until, fix := range map[time.Time]string{
-		now.Add(25 * time.Minute): "Raise “Agent starts a day” on Team › How much agents may do, or wait until 17:25 UTC.",
-		now.Add(13 * time.Hour):   "Raise “Agent starts a day” on Team › How much agents may do, or wait until 7 Nov 06:00 UTC.",
-		now.Add(-time.Minute):     "Raise “Agent starts a day” on Team › How much agents may do, or wait until the oldest start is a day old.",
-		{}:                        "Raise “Agent starts a day” on Team › How much agents may do, or wait until the oldest start is a day old.",
-	} {
-		got := Find(Facts{Now: now, Repo: "acme/app", Held: []HeldReason{{Why: "held", Since: now.Add(-time.Hour), Code: string(dispatch.HoldBudget), Until: until}}})
-		if len(got) != 1 || got[0].Fix != fix {
-			t.Errorf("until %v: %+v, want the fix %q", until, got, fix)
-		}
+		checkHeldFixByUntil(t, now, map[time.Time]string{
+			now.Add(25 * time.Minute): fmt.Sprintf(f.at, "17:25 UTC"),
+			now.Add(13 * time.Hour):   fmt.Sprintf(f.at, "7 Nov 06:00 UTC"),
+			now.Add(-time.Minute):     f.unknown,
+			{}:                        f.unknown,
+		}, code)
 	}
 }
 
@@ -563,11 +546,18 @@ func TestFindNoAgentWhileMergeLimitHolds(t *testing.T) {
 func TestFindHeldOrgMergeCapFix(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	for until, fix := range map[time.Time]string{
+	checkHeldFixByUntil(t, now, map[time.Time]string{
 		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC): "Wait for the new month at 1 Jan 00:00 UTC: Mergepace starts new work again by itself then. To start sooner, ask whoever runs this server for more.",
 		{}: "Nothing to do: Mergepace starts new work again by itself once it can count this month's merges. If this stays, ask whoever runs this server.",
-	} {
-		got := Find(Facts{Now: now, Repo: "acme/app", Held: []HeldReason{{Why: "held", Since: now.Add(-time.Hour), Code: string(dispatch.HoldOrgMergeCap), Until: until}}})
+	}, dispatch.HoldOrgMergeCap)
+}
+
+// checkHeldFixByUntil checks the fix Find gives a hold with code for each
+// end time (Until) in fixes.
+func checkHeldFixByUntil(t *testing.T, now time.Time, fixes map[time.Time]string, code dispatch.HoldCode) {
+	t.Helper()
+	for until, fix := range fixes {
+		got := Find(Facts{Now: now, Repo: "acme/app", Held: []HeldReason{{Why: "held", Since: now.Add(-time.Hour), Code: string(code), Until: until}}})
 		if len(got) != 1 || got[0].Fix != fix {
 			t.Errorf("until %v: %+v, want the fix %q", until, got, fix)
 		}
