@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"html/template"
@@ -603,6 +604,9 @@ func (d liveData) proposalNeedRow(p proposalRow) uiRow {
 	}
 	r.Title = "Proposed: “" + p.Title + "”"
 	r.Line = "Apply it or skip it."
+	if p.Apply == "Turn on" {
+		r.Line = "Turn it on or skip it."
+	}
 	if p.Looser {
 		r.Pill = &uiPill{Text: "Looser", Tone: toneWarn}
 	}
@@ -618,7 +622,7 @@ func (d liveData) proposalNeedRow(p proposalRow) uiRow {
 		r.Fold = &uiFold{Summary: label, Extra: template.HTML(`<pre class="outside">` + template.HTMLEscapeString(p.Text) + `</pre>`)}
 	}
 	if pr.Admin {
-		r.Action = d.needPost("Apply", "/proposals/"+id+"/apply")
+		r.Action = d.needPost(cmp.Or(p.Apply, "Apply"), "/proposals/"+id+"/apply")
 		r.Also = []*uiAction{d.needPost("Skip", "/proposals/"+id+"/skip")}
 	} else {
 		r.Line = "An admin can apply this."

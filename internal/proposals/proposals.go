@@ -53,7 +53,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -650,4 +652,42 @@ func decodeChange(b []byte) (Change, error) {
 		c.Value = v.Elem().Interface()
 	}
 	return c, nil
+}
+
+// Re-run once before starting a fixer (#30, part B of the flaky main
+// re-run): a repository whose main went red and then green with no code
+// change FlakyMainMin times in FlakyMainWindow is offered
+// ci.rerun_failed_on_main as a proposal. Mergepace makes it from saved
+// events only (no read of another service); Skip keeps it away for
+// SkipFor, as for any proposal.
+const (
+	FlakyMainMin    = 2
+	FlakyMainWindow = 7 * 24 * time.Hour
+)
+
+// FlakyMainReds is how many of main's red episodes in evs ended in the
+// FlakyMainWindow before now with no merge and no revert in them (they
+// passed again on their own).
+func FlakyMainReds(evs []events.Event, now time.Time) int {
+	n := 0
+	for _, ep := range stats.MainRedEpisodes(evs, now) {
+		if !ep.Open && ep.Cause == stats.CauseFlaky && now.Sub(ep.End) <= FlakyMainWindow {
+			n++
+		}
+	}
+	return n
+}
+
+// FlakyMainInput is the proposal to turn on ci.rerun_failed_on_main in
+// repo after n flaky reds, or false when n is below FlakyMainMin.
+func FlakyMainInput(repo string, n int) (Input, bool) {
+	if n < FlakyMainMin {
+		return Input{}, false
+	}
+	return Input{
+		Repo:   repo,
+		Title:  fmt.Sprintf("Main failed %d times on tests that passed again. Re-run once before starting a fixer?", n),
+		Why:    fmt.Sprintf("In the last 7 days main failed %d times and went green again with no code change. With this on, Mergepace runs main's failed jobs again once before it starts a fixer.", n),
+		Change: Change{Kind: KindSetting, Setting: levels.RerunFailedOnMain, Value: true},
+	}, true
 }
