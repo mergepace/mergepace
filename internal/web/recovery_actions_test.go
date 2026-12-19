@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
 
@@ -288,5 +289,77 @@ func TestRecoveryFixerLeftCountsClaimedTries(t *testing.T) {
 		if got := safeOffered(facts, recovery.StartFixer, "PR #5"); got != tc.want {
 			t.Errorf("%s: offered %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// launchStore is a LauncherStore (and level reader) that counts reads.
+type launchStore struct {
+	LauncherStore
+	mu         sync.Mutex
+	ls         []launcher.Launcher
+	reads      int
+	unknown    bool // LaunchersInForce says the levels are unknown without an ID
+	forceCalls []store.LauncherRepo
+}
+
+func (l *launchStore) RepoLaunchers(context.Context, string) ([]launcher.Launcher, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reads++
+	return l.ls, nil
+}
+
+func (l *launchStore) LaunchersInForce(_ context.Context, r store.LauncherRepo) ([]launcher.Launcher, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.forceCalls = append(l.forceCalls, r)
+	if l.unknown {
+		return nil, store.ErrLauncherLevelsUnknown
+	}
+	return nil, nil
+}
+
+// The wiring around recoveryTargets: starts and launchers read from saved
+// data reach the facts (pause_connection offered); launchers are not read
+// without starts or a store; with levels unknown, no connection is named
+// and the repository's ID is never asked for.
+func TestRecoveryRefsForReadsLaunchersFromSavedData(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	at := now.Add(-time.Hour)
+	starts := []launcher.Start{fastStart("a-1", at), fastStart("a-1", at.Add(-time.Minute)), fastStart("a-1", at.Add(-2*time.Minute))}
+	run := func(st *launchStore, starts []launcher.Start) (recovery.Facts, recoveryRefs) {
+		s := &Server{}
+		s.Now = func() time.Time { return now }
+		if st != nil {
+			s.Launch.Store = st
+		}
+		facts := recovery.Facts{Now: now}
+		refs := s.recoveryRefsFor(context.Background(), "acme/app", &facts, nil, nil, nil, starts, now)
+		return facts, refs
+	}
+
+	st := &launchStore{ls: []launcher.Launcher{{ID: "a-1", Kind: "webhook"}}}
+	facts, refs := run(st, starts)
+	if !safeOffered(facts, recovery.PauseConnection, "connection 1") || refs.conns["connection 1"] != "a-1" {
+		t.Fatalf("not offered: %+v %v", facts.Connections, refs.conns)
+	}
+
+	st = &launchStore{ls: []launcher.Launcher{{ID: "a-1"}}}
+	facts, _ = run(st, nil)
+	if st.reads != 0 || len(st.forceCalls) != 0 || len(facts.Connections) != 0 {
+		t.Fatalf("read launchers with no starts: %d %v", st.reads, facts.Connections)
+	}
+	if facts, _ = run(nil, starts); len(facts.Connections) != 0 {
+		t.Fatal("connections without a store")
+	}
+
+	st = &launchStore{ls: []launcher.Launcher{{ID: "a-1"}}, unknown: true}
+	facts, refs = run(st, starts)
+	if len(facts.Connections) != 0 || len(refs.conns) != 0 || safeOffered(facts, recovery.PauseConnection, "connection 1") {
+		t.Fatalf("named connections with the levels unknown: %+v", facts.Connections)
+	}
+	if len(st.forceCalls) != 1 || st.forceCalls[0].RepoID != "" || st.forceCalls[0].Host != "" {
+		t.Fatalf("asked for the repository's ID: %+v", st.forceCalls)
 	}
 }

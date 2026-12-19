@@ -106,6 +106,20 @@ func (s *Server) recoveryMemory() *recoveryMem {
 	return s.recoveryMem
 }
 
+// recoveryRefsFor adds the targets saved facts name to facts, from what the
+// dispatcher's run read: the launchers are read from saved data only, and
+// only when starts were read (no code host read; with levels unknown, no
+// connections are named: fail closed).
+func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recovery.Facts, held []dispatch.HeldReason, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, now time.Time) recoveryRefs {
+	in := recoveryInputs{held: held, findings: findings, starts: starts, pulls: pulls, now: now}
+	if len(starts) > 0 && s.Launch.Store != nil {
+		if ls, err := s.launchersOf(ctx, repo, false); err == nil {
+			in.launchers = ls
+		}
+	}
+	return recoveryTargets(facts, in, func(pr int) bool { _, _, ok := s.otherAppPendingMark(repo, pr); return ok })
+}
+
 // recoveryNote is called from the dispatcher's run (watchdogRun) with what
 // it read and the watchdog's findings. It adds the last told cause to the
 // held lines while the same things are stuck, and starts a check when one
@@ -125,13 +139,7 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	if s.Launch.Held != nil {
 		held = s.Launch.Held(repo)
 	}
-	in := recoveryInputs{held: held, findings: findings, starts: starts, pulls: pulls, now: now}
-	if len(starts) > 0 && s.Launch.Store != nil {
-		if ls, err := s.startLaunchers(ctx, repo); err == nil {
-			in.launchers = ls
-		}
-	}
-	refs := recoveryTargets(&facts, in, func(pr int) bool { _, _, ok := s.otherAppPendingMark(repo, pr); return ok })
+	refs := s.recoveryRefsFor(ctx, repo, &facts, held, findings, pulls, starts, now)
 	key := recovery.StuckKey(facts)
 	if line := s.recoveryHeldLine(ctx, repo, key, now); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)

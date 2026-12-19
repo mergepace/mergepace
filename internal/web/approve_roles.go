@@ -309,6 +309,13 @@ type LevelLaunchersReader interface {
 // read, so which launchers serve the repository can't be told) refuses
 // the call (fail closed, errStartUnread).
 func (s *Server) startLaunchers(ctx context.Context, repo string) ([]launcher.Launcher, error) {
+	return s.launchersOf(ctx, repo, true)
+}
+
+// launchersOf is startLaunchers; with readID false it never asks the code
+// host for the repository's ID, so levels that can't be told from saved
+// data are an error (ErrLauncherLevelsUnknown).
+func (s *Server) launchersOf(ctx context.Context, repo string, readID bool) ([]launcher.Launcher, error) {
 	ls, err := s.Launch.Store.RepoLaunchers(ctx, repo)
 	if err != nil {
 		return nil, err
@@ -319,7 +326,7 @@ func (s *Server) startLaunchers(ctx context.Context, repo string) ([]launcher.La
 	}
 	r := store.LauncherRepo{Name: repo}
 	inForce, err := lr.LaunchersInForce(ctx, r)
-	if errors.Is(err, store.ErrLauncherLevelsUnknown) {
+	if readID && errors.Is(err, store.ErrLauncherLevelsUnknown) {
 		if r.Host, r.RepoID = s.CurrentRepoID(ctx, repo); r.RepoID != "" {
 			inForce, err = lr.LaunchersInForce(ctx, r)
 		}
