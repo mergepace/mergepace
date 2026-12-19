@@ -153,6 +153,11 @@ func flakyItems(f Facts) []Item {
 		if u.jobOnly {
 			task += " Matched by job only: look at the job's failed runs to find the test."
 		}
+		if t, ok := taskFor(f.FlakyTasks, u.name); ok {
+			// An open task already names it: link to that, no copy (#67).
+			out = append(out, Item{Kind: FlakyTest, Ref: u.name, Since: u.first, Why: why, Fix: beingFixedFix + t.Ref, Link: t.URL})
+			continue
+		}
 		out = append(out, Item{Kind: FlakyTest, Ref: u.name, Since: u.first, Why: why, Fix: copyTaskFix + "\"" + task + "\"", Copy: task})
 	}
 	return out

@@ -112,6 +112,7 @@ var howToGroup = map[string]string{
 	"how-to/upgrade":                       groupDaily,
 	"how-to/answer-a-question":             groupDaily,
 	"how-to/fix-main-when-tests-fail":      groupWrong,
+	"how-to/fix-a-flaky-test":              groupWrong,
 	"how-to/when-mergepace-is-down":        groupWrong,
 	"how-to/undo-a-merge":                  groupWrong,
 	"how-to/a-claim-whose-run-went-quiet":  groupWrong,
