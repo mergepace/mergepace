@@ -248,6 +248,12 @@ func (s *Server) recoveryAsker(helper string) RecoveryAsker {
 // checks the answer. Anything that fails is ask_person.
 func (s *Server) recoveryAsk(ctx context.Context, db RecoveryStore, asker RecoveryAsker, repo, conn string, cfg config.Config, c recovery.Case) (string, recovery.Checked) {
 	person := recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow}
+	if conn == "" {
+		if ok, why := s.hostedCreditLeft(ctx, repo); !ok {
+			person.Refused = why
+			return "", person
+		}
+	}
 	countKey := conn
 	if countKey == "" {
 		countKey = "hosted:" + strings.ToLower(ownerOf(repo))

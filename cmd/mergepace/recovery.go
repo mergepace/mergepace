@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,11 @@ const (
 	EnvRecoveryModelName  = "MERGEPACE_RECOVERY_MODEL"      // the model's name
 	EnvRecoveryModelKey   = "MERGEPACE_RECOVERY_MODEL_KEY"  // the API key
 	EnvRecoveryModelTitle = "MERGEPACE_RECOVERY_MODEL_TITLE"
+	// What the host pays for the model, in cents per million tokens read
+	// and written: set both to count each organization's use against its
+	// plan's included use (#91). Unset: nothing is counted.
+	EnvRecoveryModelCentsIn  = "MERGEPACE_RECOVERY_MODEL_CENTS_PER_MTOK_IN"
+	EnvRecoveryModelCentsOut = "MERGEPACE_RECOVERY_MODEL_CENTS_PER_MTOK_OUT"
 )
 
 // errRecoveryNoDatabase: recovery's state needs the database.
@@ -55,7 +61,16 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 		log.Warn("recovery: the server's model is off: " + err.Error())
 		return r
 	}
-	r.Hosted = &web.ServerModel{Model: m, Config: cfg, Title: strings.TrimSpace(getenv(EnvRecoveryModelTitle))}
+	hosted := &web.ServerModel{Model: m, Config: cfg, Title: strings.TrimSpace(getenv(EnvRecoveryModelTitle))}
+	in, errIn := strconv.ParseInt(strings.TrimSpace(getenv(EnvRecoveryModelCentsIn)), 10, 64)
+	out, errOut := strconv.ParseInt(strings.TrimSpace(getenv(EnvRecoveryModelCentsOut)), 10, 64)
+	switch {
+	case errIn == nil && errOut == nil && in >= 0 && out >= 0 && in+out > 0:
+		hosted.InPerMTok, hosted.OutPerMTok, hosted.Spend = in, out, recoveryDB{keeper.conn.Load}
+	case getenv(EnvRecoveryModelCentsIn) != "" || getenv(EnvRecoveryModelCentsOut) != "":
+		log.Warn("recovery: the hosted model's use isn't counted: " + EnvRecoveryModelCentsIn + " and " + EnvRecoveryModelCentsOut + " must both be whole numbers of cents. Fix them and restart Mergepace.")
+	}
+	r.Hosted = hosted
 	return r
 }
 
@@ -99,4 +114,20 @@ func (r recoveryDB) CountModelCheck(ctx context.Context, conn string, perMonth i
 		return false, err
 	}
 	return db.CountModelCheck(ctx, conn, perMonth, now)
+}
+
+func (r recoveryDB) AddModelSpend(ctx context.Context, org string, at time.Time, cents int64) error {
+	db, err := r.db()
+	if err != nil {
+		return err
+	}
+	return db.AddModelSpend(ctx, org, at, cents)
+}
+
+func (r recoveryDB) ModelSpend(ctx context.Context, org string, at time.Time) (int64, error) {
+	db, err := r.db()
+	if err != nil {
+		return 0, err
+	}
+	return db.ModelSpend(ctx, org, at)
 }

@@ -133,3 +133,13 @@ func HTTPSOnly(v string) error {
 	}
 	return errors.New("give an address that starts with https://")
 }
+
+// Cents is what use u costs at inPerMTok and outPerMTok cents per million
+// tokens read and written, rounded up to a whole cent (0 for no use).
+func Cents(u Usage, inPerMTok, outPerMTok int64) int64 {
+	micro := int64(u.In)*inPerMTok + int64(u.Out)*outPerMTok // millionths of a cent
+	if micro <= 0 {
+		return 0
+	}
+	return (micro + 999_999) / 1_000_000
+}

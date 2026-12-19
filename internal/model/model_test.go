@@ -62,3 +62,18 @@ func TestHTTPSOnly(t *testing.T) {
 		t.Fatal("EmptyAnswer")
 	}
 }
+
+func TestCentsRoundsUp(t *testing.T) {
+	t.Parallel()
+	// 1,000 in and 100 out at 300 and 1,500 cents per million tokens:
+	// 0.3 + 0.15 = 0.45 cents, rounded up to 1.
+	if got := Cents(Usage{In: 1000, Out: 100}, 300, 1500); got != 1 {
+		t.Fatalf("Cents = %d, want 1", got)
+	}
+	if got := Cents(Usage{In: 2_000_000, Out: 1_000_000}, 300, 1500); got != 2100 {
+		t.Fatalf("Cents = %d, want 2100", got)
+	}
+	if got := Cents(Usage{}, 300, 1500); got != 0 {
+		t.Fatalf("no use: %d, want 0", got)
+	}
+}
