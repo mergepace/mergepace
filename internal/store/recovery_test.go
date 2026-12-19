@@ -21,18 +21,27 @@ func TestRecoveryChecks(t *testing.T) {
 	if _, found, err := db.LastRecoveryCheck(ctx, "acme/app"); err != nil || found {
 		t.Fatalf("no check yet: found=%v err=%v", found, err)
 	}
-	id, opened, err := db.OpenRecoveryCheck(ctx, "Acme/App", "main_red@main", "model", "c-1", now)
+	id, opened, err := db.OpenRecoveryCheck(ctx, "Acme/App", "main_red@main", "model", "c-1", now.Add(30*time.Minute), now)
 	if err != nil || !opened || id == 0 {
 		t.Fatalf("open: id=%d opened=%v err=%v", id, opened, err)
 	}
-	if _, again, err := db.OpenRecoveryCheck(ctx, "acme/app", "x", "rules", "", now); err != nil || again {
+	if _, again, err := db.OpenRecoveryCheck(ctx, "acme/app", "x", "rules", "", now.Add(time.Hour), now); err != nil || again {
 		t.Fatalf("a second open check: opened=%v err=%v", again, err)
 	}
-	if _, other, err := db.OpenRecoveryCheck(ctx, "acme/web", "x", "rules", "", now); err != nil || !other {
+	if _, other, err := db.OpenRecoveryCheck(ctx, "acme/web", "x", "rules", "", now.Add(time.Hour), now); err != nil || !other {
 		t.Fatalf("another repository: opened=%v err=%v", other, err)
 	}
+	// A due time not after now opens nothing: the next check would have no wait.
+	for _, due := range []time.Time{{}, now} {
+		if _, opened, err := db.OpenRecoveryCheck(ctx, "acme/api", "x", "rules", "", due, now); !errors.Is(err, ErrRecoveryDue) || opened {
+			t.Fatalf("due %v: opened=%v err=%v", due, opened, err)
+		}
+	}
+	if _, found, err := db.LastRecoveryCheck(ctx, "acme/api"); err != nil || found {
+		t.Fatalf("a refused open saved a check: found=%v err=%v", found, err)
+	}
 	last, found, err := db.LastRecoveryCheck(ctx, "ACME/app")
-	if err != nil || !found || !last.Open() || last.StuckKey != "main_red@main" || last.Helper != "model" || last.Connection != "c-1" {
+	if err != nil || !found || !last.Open() || last.StuckKey != "main_red@main" || last.Helper != "model" || last.Connection != "c-1" || !last.Due.Equal(now.Add(30*time.Minute)) {
 		t.Fatalf("last open: %+v found=%v err=%v", last, found, err)
 	}
 
@@ -45,7 +54,7 @@ func TestRecoveryChecks(t *testing.T) {
 		t.Fatalf("closed twice: %v", err)
 	}
 	last, _, err = db.LastRecoveryCheck(ctx, "acme/app")
-	if err != nil || last.Open() || !last.Closed.Equal(now.Add(time.Minute)) || last.Action != "start_fixer" || last.Decision != "act" {
+	if err != nil || last.Open() || !last.Closed.Equal(now.Add(time.Minute)) || !last.Due.Equal(now.Add(30*time.Minute)) || last.Action != "start_fixer" || last.Decision != "act" {
 		t.Fatalf("last closed: %+v err=%v", last, err)
 	}
 	if len(last.Answer) > recoveryAnswerMax || !strings.HasPrefix(last.Answer, "éé") || strings.ContainsRune(last.Answer, '\uFFFD') {
@@ -54,7 +63,7 @@ func TestRecoveryChecks(t *testing.T) {
 
 	// Closed, a new one may open; an old closed one goes as it does.
 	later := now.Add(KeepRecoveryChecks + time.Hour)
-	if _, opened, err := db.OpenRecoveryCheck(ctx, "acme/app", "held@#4", "rules", "", later); err != nil || !opened {
+	if _, opened, err := db.OpenRecoveryCheck(ctx, "acme/app", "held@#4", "rules", "", later.Add(time.Hour), later); err != nil || !opened {
 		t.Fatalf("open after close: opened=%v err=%v", opened, err)
 	}
 	var n int
@@ -74,7 +83,7 @@ func TestRecoveryCheckOpensOnceAcrossCopies(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			_, opened, err := db.OpenRecoveryCheck(ctx, "acme/app", "k", "rules", "", now)
+			_, opened, err := db.OpenRecoveryCheck(ctx, "acme/app", "k", "rules", "", now.Add(time.Hour), now)
 			if err != nil {
 				t.Error(err)
 			}
@@ -132,7 +141,7 @@ func TestRecoveryTries(t *testing.T) {
 	}
 	// Old tries are forgotten as checks open.
 	gone := tomorrow.Add(KeepRecoveryTries + time.Hour)
-	if _, _, err := db.OpenRecoveryCheck(ctx, "acme/app", "k", "rules", "", gone); err != nil {
+	if _, _, err := db.OpenRecoveryCheck(ctx, "acme/app", "k", "rules", "", gone.Add(time.Hour), gone); err != nil {
 		t.Fatal(err)
 	}
 	if tried, err := db.RecoveryTried(ctx, "acme/app", gone); err != nil || len(tried) != 0 {

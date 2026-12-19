@@ -4,6 +4,10 @@
 -- restart or another server copy never asks the helper twice or acts twice.
 --   repo       lower-case owner/name
 --   opened     when the check was opened; closed when it ended (NULL: open)
+--   due        the earliest the repository's next check may open: opened
+--              plus Recover after as it was set when this one opened, saved
+--              so a restart, another copy or a later change of the setting
+--              never brings the next check sooner
 --   stuck_key  recovery.StuckKey of the facts it was opened on
 --   helper     rules, hosted, model or agent; connection: the connection's
 --              ID for model and agent ("" otherwise)
@@ -16,6 +20,7 @@ CREATE TABLE IF NOT EXISTS recovery_checks (
     repo       text        NOT NULL,
     opened     timestamptz NOT NULL,
     closed     timestamptz,
+    due        timestamptz NOT NULL,
     stuck_key  text        NOT NULL DEFAULT '',
     helper     text        NOT NULL DEFAULT '',
     connection text        NOT NULL DEFAULT '',

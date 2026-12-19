@@ -49,10 +49,13 @@ func init() { orgDeleteStages = append(orgDeleteStages, recoveryStages...) }
 
 // RecoveryCheck is one saved check.
 type RecoveryCheck struct {
-	ID         int64
-	Repo       string
-	Opened     time.Time
-	Closed     time.Time // zero while open
+	ID     int64
+	Repo   string
+	Opened time.Time
+	Closed time.Time // zero while open
+	// Due is the earliest the repository's next check may open (opened
+	// plus Recover after, as set when this one opened).
+	Due        time.Time
 	StuckKey   string
 	Helper     string
 	Connection string
@@ -72,6 +75,10 @@ type RecoveryEnd struct {
 	Answer, Action, Target, Sure, Decision, Result string
 }
 
+// ErrRecoveryDue is OpenRecoveryCheck's error for a due time that isn't
+// after now: the next check would have no wait before it.
+var ErrRecoveryDue = errors.New("a recovery check needs a due time after now: pass now plus Recover after")
+
 // ErrRecoveryNotOpen is CloseRecoveryCheck's error for a check that is
 // closed already (another copy closed it) or unknown.
 var ErrRecoveryNotOpen = errors.New("this recovery check is closed already")
@@ -88,14 +95,24 @@ func cutText(s string, n int) string {
 }
 
 // OpenRecoveryCheck opens a check for repo, unless one is open already
-// (opened false: whichever copy opened it does the work). It also cleans
-// out closed checks older than KeepRecoveryChecks and tries older than
-// KeepRecoveryTries, a bounded number each time.
-func (db *DB) OpenRecoveryCheck(ctx context.Context, repo, stuckKey, helper, connection string, now time.Time) (id int64, opened bool, err error) {
+// (opened false: whichever copy opened it does the work). due is the
+// earliest the repository's next check may open (now plus Recover after),
+// saved with the check; one not after now is ErrRecoveryDue and opens
+// nothing. It also cleans out closed checks older than KeepRecoveryChecks
+// and tries older than KeepRecoveryTries, a bounded number each time.
+//
+// A check left open by a copy that stopped before CloseRecoveryCheck keeps
+// every later open answering opened false: the caller treats an open check
+// older than the helper's time limit plus a margin as abandoned and closes
+// it (LastRecoveryCheck, then CloseRecoveryCheck with decision none).
+func (db *DB) OpenRecoveryCheck(ctx context.Context, repo, stuckKey, helper, connection string, due, now time.Time) (id int64, opened bool, err error) {
+	if !due.After(now) {
+		return 0, false, ErrRecoveryDue
+	}
 	repo = strings.ToLower(strings.TrimSpace(repo))
-	err = db.pool.QueryRow(ctx, `INSERT INTO recovery_checks (repo, opened, stuck_key, helper, connection)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (repo) WHERE closed IS NULL DO NOTHING RETURNING id`,
-		repo, now, stuckKey, helper, connection).Scan(&id)
+	err = db.pool.QueryRow(ctx, `INSERT INTO recovery_checks (repo, opened, due, stuck_key, helper, connection)
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (repo) WHERE closed IS NULL DO NOTHING RETURNING id`,
+		repo, now, due, stuckKey, helper, connection).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, nil
 	}
@@ -130,9 +147,9 @@ func (db *DB) CloseRecoveryCheck(ctx context.Context, id int64, end RecoveryEnd,
 // when it has none.
 func (db *DB) LastRecoveryCheck(ctx context.Context, repo string) (c RecoveryCheck, found bool, err error) {
 	var closed *time.Time
-	err = db.pool.QueryRow(ctx, `SELECT id, repo, opened, closed, stuck_key, helper, connection, answer, action, target, sure, decision, result
+	err = db.pool.QueryRow(ctx, `SELECT id, repo, opened, closed, due, stuck_key, helper, connection, answer, action, target, sure, decision, result
 		FROM recovery_checks WHERE repo = $1 ORDER BY opened DESC, id DESC LIMIT 1`, strings.ToLower(strings.TrimSpace(repo))).
-		Scan(&c.ID, &c.Repo, &c.Opened, &closed, &c.StuckKey, &c.Helper, &c.Connection, &c.Answer, &c.Action, &c.Target, &c.Sure, &c.Decision, &c.Result)
+		Scan(&c.ID, &c.Repo, &c.Opened, &closed, &c.Due, &c.StuckKey, &c.Helper, &c.Connection, &c.Answer, &c.Action, &c.Target, &c.Sure, &c.Decision, &c.Result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RecoveryCheck{}, false, nil
 	}
