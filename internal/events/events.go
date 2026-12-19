@@ -1103,6 +1103,10 @@ type Event struct {
 	Task   string    `json:"task,omitempty"`
 	PR     int       `json:"pr,omitempty"`
 	Detail string    `json:"detail,omitempty"`
+	// RepoPublic, on pr_merged, is true when the delivery said the
+	// repository is public: the monthly merge cap leaves the merge out.
+	// False when it said private or internal, or nothing (fail closed).
+	RepoPublic bool `json:"repo_public,omitempty"`
 	// MakerID and Maker, on claim_granted, are who made the key that took
 	// the claim (GitHub account ID and login; a connector session's own
 	// account), or 0 and "" when unknown (#481).

@@ -55,3 +55,21 @@ func TestDispatcherWiresOrgCap(t *testing.T) {
 		t.Fatalf("no cap set: held %+v", h)
 	}
 }
+
+// Merges into public repositories never count toward the monthly cap,
+// saved again or not; a merge with no visibility counts (fail closed).
+func TestCountOrgMergesSkipsPublic(t *testing.T) {
+	t.Parallel()
+	p, _, _ := newPersister(t, freshDB(t))
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Second)
+	es := []events.Event{
+		{At: at, Repo: "acme/app", Kind: events.PRMerged, PR: 1, Detail: "agent feat/1", RepoPublic: true},
+		{At: at, Repo: "acme/app", Kind: events.PRMerged, PR: 2, Detail: "agent feat/2"},
+	}
+	p.countOrgMerges(ctx, es)
+	p.countOrgMerges(ctx, es[:1])
+	if n, err := p.db.OrgMonthMerges(ctx, "acme", at); err != nil || n != 1 {
+		t.Fatalf("one public and one private merge: %d, %v; want 1", n, err)
+	}
+}
