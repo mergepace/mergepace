@@ -497,9 +497,16 @@ func (st Settings) Apply(base config.Config) config.Config {
 	if st.FoldersFirst != nil {
 		c.Routing.FoldersFirst = st.FoldersFirst
 	}
+	// The server's lock: keeps ci.rerun_failed_on_main as it allows (#98),
+	// also where no levels are read; a lock that holds it off holds the
+	// repository's own .mergepace.yml off too.
+	ownRerun := base.CI.RerunFailedOnMain
 	if st.RerunFailedOnMain != nil {
-		c.CI.RerunFailedOnMain = *st.RerunFailedOnMain
+		ownRerun = *st.RerunFailedOnMain
 	}
+	var heldRerun bool
+	c.CI.RerunFailedOnMain, heldRerun = base.LockedRerunFailedOnMain(ownRerun)
+	c.CI.RerunFailedOnMainHeldOff = base.CI.RerunFailedOnMainHeldOff || heldRerun
 	// The server's lock: keeps the train as it allows (#5914).
 	c.Train = base.LockedTrain(c.Train)
 	if v := strings.TrimSpace(st.DocsTasks); v != "" {

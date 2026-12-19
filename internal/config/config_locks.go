@@ -561,3 +561,23 @@ func (c Config) LockedTrain(own Train) Train {
 	}
 	return out
 }
+
+// LockedRerunFailedOnMain is ci.rerun_failed_on_main for a repository whose
+// own value is own, under the server's file c (#98): own while lock: leaves
+// it open; "stricter" lets own only turn it off (off is stricter: the re-run
+// writes to the repository's CI); locked, the server's. A mode Mergepace
+// can't read counts as off, so it is never looser than the server's.
+// heldOff says a lock above holds it off, so the repository's own
+// .mergepace.yml can't turn it on either (CI.RerunFailedOnMainHeldOff).
+func (c Config) LockedRerunFailedOnMain(own bool) (on, heldOff bool) {
+	mode := c.Lock.Mode("ci.rerun_failed_on_main")
+	switch mode {
+	case LockOpen:
+		on = own
+	case LockStricter:
+		on = own && c.CI.RerunFailedOnMain
+	case LockLocked:
+		on = c.CI.RerunFailedOnMain
+	}
+	return on, !on && mode != LockOpen
+}

@@ -158,6 +158,15 @@ ci:
   rerun_failed_on_main: true
 ```
 
+It is also a Rules setting: tick **Run main's failed jobs again once** on
+a repository's Rules page, or set it once for a project or an organization
+(Rules › CI) and every repository below follows. A level above can lock it
+off; then a repository's `.mergepace.yml` can't turn it on. A server's own
+`.mergepace.yml` can lock it too (`lock: {ci.rerun_failed_on_main: {mode:
+locked}}`, or `mode: stricter` to let repositories only turn it off), and
+that lock holds for every repository, also before its settings move to
+levels. A lock Mergepace can't read counts as off.
+
 When a workflow run on the default branch's newest commit fails, Mergepace
 asks GitHub to run only its failed jobs again, once for that run:
 

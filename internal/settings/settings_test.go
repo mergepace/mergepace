@@ -547,3 +547,37 @@ func TestRerunFailedOnMainApply(t *testing.T) {
 		t.Error("the repository's no was lost")
 	}
 }
+
+// Where no levels are read, Apply alone decides ci.rerun_failed_on_main:
+// the server's lock: keeps a repository's saved value to what it allows
+// (#98), and a lock that holds it off holds the repository's own
+// .mergepace.yml off too (RerunFailedOnMainHeldOff).
+func TestRerunFailedOnMainApplyLocked(t *testing.T) {
+	t.Parallel()
+	on, off := true, false
+	server := func(mode string, serverOn bool) config.Config {
+		c := config.Default()
+		c.CI.RerunFailedOnMain = serverOn
+		c.Lock.Modes = map[string]string{"ci.rerun_failed_on_main": mode}
+		return c
+	}
+	for _, tc := range []struct {
+		name           string
+		base           config.Config
+		st             Settings
+		want, wantHeld bool
+	}{
+		{"open: the repository's yes", server(config.LockOpen, false), Settings{RerunFailedOnMain: &on}, true, false},
+		{"open: not set keeps the server's", server(config.LockOpen, true), Settings{}, true, false},
+		{"locked off: the repository's yes is held off", server(config.LockLocked, false), Settings{RerunFailedOnMain: &on}, false, true},
+		{"locked on: the repository's no is the server's yes", server(config.LockLocked, true), Settings{RerunFailedOnMain: &off}, true, false},
+		{"stricter on: the repository may turn it off", server(config.LockStricter, true), Settings{RerunFailedOnMain: &off}, false, true},
+		{"stricter off: the repository's yes is held off", server(config.LockStricter, false), Settings{RerunFailedOnMain: &on}, false, true},
+		{"unreadable mode counts as off", server("sometimes", true), Settings{RerunFailedOnMain: &on}, false, true},
+	} {
+		c := tc.st.Apply(tc.base)
+		if c.CI.RerunFailedOnMain != tc.want || c.CI.RerunFailedOnMainHeldOff != tc.wantHeld {
+			t.Errorf("%s: on %v held off %v, want %v and %v", tc.name, c.CI.RerunFailedOnMain, c.CI.RerunFailedOnMainHeldOff, tc.want, tc.wantHeld)
+		}
+	}
+}
