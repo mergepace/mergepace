@@ -184,7 +184,9 @@ func TestStatePlanUnreadStartsNoGrace(t *testing.T) {
 	t.Parallel()
 	count := &monthCount{n: map[string]int{"acme 2027-01": 5000}}
 	g := &graces{}
-	broken := func(context.Context, string) (plans.Plan, bool, error) { return plans.Plan{}, false, errors.New("away") }
+	broken := func(context.Context, string) (plans.Plan, bool, error) {
+		return plans.Plan{}, false, errors.New("away")
+	}
 	s := capped3.StateOf(context.Background(), "acme", capNow, count.read, g.start, broken)
 	if !s.Unread || !s.Slowed || g.asked != 0 {
 		t.Fatalf("plan unread: %+v, grace asked %d; want unread, slowed, no grace started", s, g.asked)

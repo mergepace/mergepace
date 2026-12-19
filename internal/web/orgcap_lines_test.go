@@ -122,7 +122,6 @@ func TestPlanUpgradePassesPrice(t *testing.T) {
 	}
 }
 
-
 func yesAdmin(*http.Request, string) bool { return true }
 
 // Only an admin of the repository's owner may start paying for it.
