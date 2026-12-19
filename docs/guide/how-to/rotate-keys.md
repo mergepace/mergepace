@@ -27,7 +27,7 @@ in again with `mergepace login`.
 - **`MERGEPACE_TOKEN_KEY`:** changing it cancels **all** access keys at
   once. Make new access keys for each repository, and expect every agent to stop
   until it has one. On a hosted server (`MERGEPACE_HOSTED=1`), don't change
-  it until #1028: each organization's secrets are sealed with a key of its
+  it yet: each organization's secrets are sealed with a key of its
   own, sealed in turn with `MERGEPACE_TOKEN_KEY`, so after a change no
   organization can add launchers or connections and their saved ones stop
   working. Cancel leaked access keys one by one on the repository's
@@ -37,7 +37,7 @@ in again with `mergepace login`.
   server. Every script or agent that uses the old value stops; give them
   the new one.
 
-> Coming with #1028: rotating server secrets without breaking keys. This
-> page changes when it lands.
+> Coming: rotating server secrets without breaking keys. This page changes
+> when it lands.
 
 Next: [How to handle someone leaving](someone-leaves.md).
