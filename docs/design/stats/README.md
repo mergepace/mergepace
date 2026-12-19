@@ -4,6 +4,8 @@ Owner request (owner, 2026-10-31): "I would like us to be able to optimize thing
 
 > **Amended 2026-11-07** (docs/design/hosts): no "Not in a project"; an organization's "By project" groups count only that organization's repositories; project totals count each repository once and only what the viewer can read.
 
+> **Amended 2026-12-18** (owner): the headline numbers on Today, the Report, the organization page and the digest are replaced. See "Headline numbers (amendment, 2026-12-18)" before "Questions". Where this file says otherwise, that section wins.
+
 ## Problem
 
 The owner runs coding agents (builders and reviewers) on several repositories through Mergepace. He can see that work lands, but not where the time between "a task is ready" and "its pull request merged" goes, nor which agent runs were paid for and did nothing. So he can't tell what to change: start the reviewer more often, run fewer builders, split a file, make tests faster, loosen a rule.
@@ -480,6 +482,63 @@ Build (one pull request each, `stats` Paths plus what each names):
 3. Rules 22, 23 (after #3500 and #6460), 26, 27 (after #6453).
 4. Rule 21's `auto` routing order (two reviewers: it changes what agents get), in two pull requests: (a) the `routing.folders_first` setting (levels, store migration, Rules row, preview, `next_task` reads it); (b) rule 21's apply, notice and Undo on the worker, after (a).
 5. The Flow strip on the Report, then on the project and organization Overviews (shared component, one template partial).
+
+## Headline numbers (amendment, 2026-12-18)
+
+Owner question (owner, 2026-12-18): "Are the metrics we show really useful? Can we show more or better?"
+
+### Problem with today's numbers
+
+- **Merged** is a count with no rate and no comparison: 40 merged says nothing without the days and last week.
+- **Typical time to merge** starts at `pr_opened`, so it leaves out waiting for an agent and the agent's own work: a task that waited 6 hours for an agent and merged 20 minutes after opening shows 20 minutes.
+- **Reviews** and **Test runs cancelled** are counts no one can act on. They stay in the Report's details, not in the headline.
+- **Tokens per merged** reads "not known" for most repositories, because few runs report usage.
+- Each page counts its own way (#6705, #6706). A number that disagrees with another page is worse than no number.
+
+### The headline set
+
+Six numbers, the same on Today ("This week"), the Report (top of "Numbers"), each repository row of the organization page and the digest. Each shows this period and the one before ("vs. last week" on Today and the digest; "vs. the 7 days before" on the Report). All come from rows already stored (`stats_pulls`, `stats_daily`, `stats_runs`, main red events, `usage_daily`); none needs a new code host read.
+
+| # | On screen | Definition | Good is |
+| --- | --- | --- | --- |
+| 1 | **Merged a day** | agent pull requests merged in the period ÷ days in the period, one decimal | higher |
+| 2 | **Ready to merged** | median and slowest 10% of the task's start (the "task's start" above) to `pr_merged`, for agent pull requests merged in the period; a pull request with no task starts at `pr_opened` and is counted the same | lower |
+| 3 | **Merged first time** | share of agent pull requests merged in the period with no `changes_asked` part and no failed commit | higher |
+| 4 | **Runs wasted** | (`runs_idle` + `runs_silent` + runs whose pull request closed without merging) ÷ all runs; "N of M runs" under it | lower |
+| 5 | **Main green** | share of the period's time with no open `main_red`; "N breaks" under it | higher |
+| 6 | **Biggest wait** | the biggest time sink in one sentence ("Waiting for the reviewer agent: 41% of waiting") with the first suggestion's one button | — |
+
+Rules:
+- **Arrows only past noise:** an arrow (up or down) and the word "better" or "worse" show only when the change is at least 20% and both periods have at least 5 ended agent pull requests; otherwise "about the same" or nothing.
+- **Never a number from too little:** under 5 ended agent pull requests in a period, numbers 2–5 read "Too few yet (N)".
+- **One source:** every page and the digest read the same function over the same stored rows (`stats.Headline(repo, from, to)`), so the same period shows the same six values everywhere. This is #6705/#6706's fix made a rule: a page never computes a headline number itself.
+- **Each number opens its part of the Report** (1 → merged list, 2 → "Where the time went", 3 → review rounds, 4 → "Wasted work", 5 → "Tests on main", 6 → the suggestion), like today's "See what to change" tiles.
+- "Typical time to merge" (opened → merged) stays in the Report's details as **"Open to merged"**, next to "Ready to merged", so a team can tell waiting before the pull request from waiting after it.
+
+### Under "More" (Report only)
+
+Added below the headline, each one line with its numbers, from stored rows:
+- **Undone within 7 days:** agent pull requests merged in the period that a revert merged within 7 days undid (Mergepace's own reverts, `autoreverts`, and any merged pull request whose title starts "Revert" and names its merge commit). A bad merge that slipped past tests and review.
+- **Needed a person:** share of merged agent pull requests with a `review_people` part, or a commit or review from an account that is not an agent's.
+- **Agents busy:** average agents working ÷ "Most agents at once", and free tasks left at the end of the period. Low use with free tasks left points to launchers; high use with none left points to the planner.
+- **Test minutes per merged:** the period's test run minutes (stopped runs included) ÷ merged. Shown only where test minutes are known.
+- **Tokens per merged** moves here from the headline, by tier, and shows a number only when at least 70% of the period's runs reported usage; otherwise "Not known: N of M runs report" with the setup button (unchanged rule from the usage amendment).
+
+Removed from the headline: Merged (count), Reviews, Test runs cancelled, Tokens per merged. Reviews and cancelled test runs stay in the Report's details tables.
+
+### Not doing
+
+- No score or grade made of several numbers: each number stays one fact with its definition behind "Why".
+- No numbers per person or per account beyond today's per-agent table.
+- No money: tokens and minutes, not dollars (unchanged).
+
+### Build order (this amendment)
+
+1. `stats.Headline` and its tests (fixed rows, fixed clock, both periods, too-few, the 20% rule). Paths: `internal/stats/headline.go`, `internal/stats/headline_test.go`. After #6705 and #6706.
+2. Today "This week" and the digest read it. Paths: `internal/web/report.go` (`weekFor`), `internal/web/templates/repo.html`, `internal/digest/**`.
+3. Report "Numbers" and the organization page rows read it; "Open to merged" kept in details. Paths: `internal/web/report*.go`, `internal/web/templates/report.html`, `internal/web/org*.go`, `internal/web/templates/org.html`.
+4. "More" lines: undone within 7 days, needed a person, agents busy, test minutes per merged, tokens moved. Paths: `internal/stats/more.go` and the Report files above.
+5. Docs: `docs/stats.md` and the user guide pages that name the old numbers.
 
 ## Questions
 
