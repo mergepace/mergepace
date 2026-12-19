@@ -77,6 +77,8 @@ nav[aria-label="Repository"] a[aria-current="page"] { font-weight: 600; backgrou
 .who-name { font-size: 15px; font-weight: 600; }
 main { max-width: 1120px; margin: 0 auto; padding: 1.5rem; flex: 1 0 auto; width: 100%; box-sizing: border-box; }
 footer.running { max-width: 1120px; margin: 0 auto; padding: 0 1.5rem 1.5rem; width: 100%; box-sizing: border-box; }
+h1, h2, h3 { font-family: var(--display); }
+.ui-row-side strong { font-family: var(--display); }
 h1 { font-size: 1.6rem; font-weight: 600; margin: .5rem 0 .25rem; }
 h2 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
 .lede { color: var(--muted); margin-top: 0; max-width: 60ch; }

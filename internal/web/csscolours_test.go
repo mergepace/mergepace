@@ -18,7 +18,7 @@ func TestCSSNoFixedColours(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, d := range fixedColours(string(b)) {
-		t.Errorf("app.css sets a fixed colour outside :root: %s (use a variable from the top of app.css)", d)
+		t.Errorf("app.css sets a fixed colour outside :root: %s (use a variable from tokens.css)", d)
 	}
 }
 
