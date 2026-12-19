@@ -231,10 +231,8 @@ func countUnder(ctx context.Context, tx pgx.Tx, kind, owner string, period time.
 }
 
 func (db *DB) recoveryCount(ctx context.Context, kind, owner string, period time.Time) (int, error) {
-	var n int
-	err := db.pool.QueryRow(ctx, `SELECT COALESCE((SELECT n FROM recovery_counts WHERE kind = $1 AND owner = $2 AND period = $3), 0)`,
-		kind, owner, period).Scan(&n)
-	return n, err
+	return db.queryInt(ctx, `SELECT COALESCE((SELECT n FROM recovery_counts WHERE kind = $1 AND owner = $2 AND period = $3), 0)`,
+		kind, owner, period)
 }
 
 func dayOf(t time.Time) time.Time {

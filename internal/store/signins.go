@@ -286,9 +286,7 @@ func (db *DB) PollDevice(ctx context.Context, id string, now time.Time, fn func(
 
 // DeviceCount counts addr's asks or tries (kind) since since.
 func (db *DB) DeviceCount(ctx context.Context, kind, addr string, since time.Time) (int, error) {
-	var n int
-	err := db.pool.QueryRow(ctx, `SELECT count(*) FROM device_counts WHERE kind = $1 AND addr = $2 AND at > $3`, kind, addr, since).Scan(&n)
-	return n, err
+	return db.queryInt(ctx, `SELECT count(*) FROM device_counts WHERE kind = $1 AND addr = $2 AND at > $3`, kind, addr, since)
 }
 
 // AddDeviceCount counts one more ask or try (kind) for addr at now,
