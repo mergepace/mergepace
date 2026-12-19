@@ -162,7 +162,9 @@ func (s *Server) branchExample(r *http.Request, repo string, v *branchView, base
 	n := settings.Naming{Pattern: pattern, Types: mergedBranchTypes(base.Agents.BranchTypes, config.CleanBranchTypes(types))}
 	task, title, tier, labels := "#123", "Bug: Login page shows an error", "standard", []string(nil)
 	var paths []string
-	if s.Router != nil && r != nil {
+	// A page drawn from kept state never reads the code host (#5658): it shows
+	// the made-up example rather than wait on the task list.
+	if s.Router != nil && r != nil && !keptHost(r.Context()) {
 		if q, err := s.Router.Queue(r.Context(), repo); err == nil {
 			for _, t := range q.Tasks {
 				if settings.IsIssue(t.Task.Ref) {
