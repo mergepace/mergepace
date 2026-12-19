@@ -441,12 +441,24 @@ func TestAllowListCanOnlyShrink(t *testing.T) {
 	if strings.Contains(bad[0], "add a line") {
 		t.Fatalf("one line added: %q still suggests adding a line", bad[0])
 	}
-	removed := Allowed[1:]
-	if bad := checkCap(removed, maxAllowed-1); len(bad) != 0 {
-		t.Fatalf("one line removed and maxAllowed lowered: %v", bad)
+	// A list of two lines under a cap of two: removing one line passes under the
+	// same cap and under a cap lowered by one; the list stays within its cap.
+	two := []Entry{{"internal/web", "TestA", "needs real time", ""}, {"internal/web", "TestB", "needs real time", ""}}
+	removed := two[1:]
+	if bad := checkCap(removed, len(two)-1); len(bad) != 0 {
+		t.Fatalf("one line removed and cap lowered: %v", bad)
 	}
-	if bad := checkCap(removed, maxAllowed); len(bad) != 0 {
-		t.Fatalf("one line removed, maxAllowed not lowered yet: %v", bad)
+	if bad := checkCap(removed, len(two)); len(bad) != 0 {
+		t.Fatalf("one line removed, cap not lowered yet: %v", bad)
+	}
+}
+
+// TestAllowListIsEmpty: nothing is allowed to use real time any more, and the
+// cap is 0, so a new real-time test can't be added to a list.
+func TestAllowListIsEmpty(t *testing.T) {
+	t.Parallel()
+	if len(Allowed) != 0 || maxAllowed != 0 {
+		t.Fatalf("allow list has %d entries and maxAllowed is %d: both must be 0; give the test a fake clock or an event wait instead", len(Allowed), maxAllowed)
 	}
 }
 

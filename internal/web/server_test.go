@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,9 @@ func newTestServer(t *testing.T, gh *httptest.Server) *httptest.Server {
 func get(t *testing.T, c *http.Client, u string) (int, string) {
 	t.Helper()
 	// /live answers at once, with a loading row while the first read of the
-	// cards runs (#4692): ask again until the cards are there.
+	// cards runs (#4692): ask again until the cards are there. Each ask is a
+	// round trip that lets the read go on; no sleep, so no real-time wait. Only
+	// a broken run reaches the limit.
 	for try := 0; ; try++ {
 		resp, err := c.Get(u)
 		if err != nil {
@@ -58,10 +61,10 @@ func get(t *testing.T, c *http.Client, u string) (int, string) {
 		}
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if !strings.HasSuffix(u, "/live") || !strings.Contains(string(b), liveLoadingMark) || try >= 2000 {
+		if !strings.HasSuffix(u, "/live") || !strings.Contains(string(b), liveLoadingMark) || try >= 200000 {
 			return resp.StatusCode, string(b)
 		}
-		time.Sleep(5 * time.Millisecond)
+		runtime.Gosched()
 	}
 }
 
