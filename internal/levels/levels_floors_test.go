@@ -8,6 +8,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -171,7 +172,7 @@ func TestStricterWithoutDirection(t *testing.T) {
 			l.Settings[d.Setting] = setLock(false, Stricter)
 		}
 		if d.Setting == RecoveryMode {
-			l.Settings[d.Setting] = setLock(config.RecoveryTell, Stricter)
+			l.Settings[d.Setting] = setLock(string(recovery.ModeTell), Stricter)
 		}
 		if d.Setting == RecoveryActions || d.Setting == RecoveryChecks {
 			l.Settings[d.Setting] = setLock(1, Stricter)

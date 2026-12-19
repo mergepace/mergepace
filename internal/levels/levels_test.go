@@ -9,6 +9,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -71,10 +72,10 @@ func server() Level {
 		BranchTypes:         set(map[string]string(nil)),
 		AgentRules:          set(agentrules.Starter()),
 		References:          set([]agentrules.Reference(nil)),
-		RecoveryMode:        set(config.RecoveryTell),
-		RecoveryHelper:      set(config.RecoveryRules),
+		RecoveryMode:        set(string(recovery.ModeTell)),
+		RecoveryHelper:      set(string(recovery.HelperRules)),
 		RecoveryAfter:       set(config.DefaultRecoveryAfter),
-		RecoveryActions:     set(config.DefaultRecoveryActionsADay),
+		RecoveryActions:     set(recovery.DefaultActionsADay),
 		RecoveryChecks:      set(config.DefaultRecoveryChecksAMonth),
 	}}
 	for s, v := range usageSample {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/recovery"
 )
 
 // Recovery's settings (docs/design/recovery/README.md; #153), as level
@@ -31,7 +32,7 @@ const (
 // (config.Config.RecoveryHelper).
 func HelperValue(helper, connection string) string {
 	switch helper {
-	case config.RecoveryModel, config.RecoveryAgent:
+	case string(recovery.HelperModel), string(recovery.HelperAgent):
 		return helper + ":" + connection
 	}
 	return helper
@@ -50,7 +51,7 @@ func helperOK(v string) bool {
 	if !config.KnownRecoveryHelper(h) {
 		return false
 	}
-	model := h == config.RecoveryModel || h == config.RecoveryAgent
+	model := h == string(recovery.HelperModel) || h == string(recovery.HelperAgent)
 	if !model {
 		return !has
 	}
@@ -66,11 +67,11 @@ var recoveryDefs = []Def{
 	{Setting: RecoveryHelper, Name: "Who works it out", Today: "none: new", zero: "",
 		allowed: "rules, hosted, or model or agent followed by \":\" and a connection's ID",
 		ok:      func(v any) bool { return helperOK(v.(string)) },
-		fix:     func(any) any { return config.RecoveryRules }},
+		fix:     func(any) any { return string(recovery.HelperRules) }},
 	{Setting: RecoveryAfter, Name: "Recover after", Today: "none: new", zero: 0,
 		allowed: fmt.Sprintf("a whole number of minutes from %d to %d", config.MinRecoveryAfter, config.MaxRecoveryAfter),
 		ok:      func(v any) bool { n := v.(int); return n >= config.MinRecoveryAfter && n <= config.MaxRecoveryAfter },
 		fix:     func(any) any { return config.DefaultRecoveryAfter }},
-	fewerDef(RecoveryActions, "Most actions a day", config.MaxRecoveryActionsADay, config.DefaultRecoveryActionsADay),
+	fewerDef(RecoveryActions, "Most actions a day", recovery.MaxActionsADay, recovery.DefaultActionsADay),
 	fewerDef(RecoveryChecks, "Most checks a month", config.MaxRecoveryChecksAMonth, config.DefaultRecoveryChecksAMonth),
 }
