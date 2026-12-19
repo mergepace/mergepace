@@ -64,6 +64,10 @@ const (
 	// recoveryRepos bounds the repositories whose last cause is kept in
 	// memory for the held line.
 	recoveryRepos = 5000
+	// recoveryAgentAbandon is how long an agent helper's open check may
+	// wait for its answer before it counts as abandoned: the recovery
+	// start's key lasts 30 minutes.
+	recoveryAgentAbandon = 35 * time.Minute
 	// recoveryCauseFor is how long a told cause stays as a held line when
 	// the stuck things haven't changed.
 	recoveryCauseFor = 24 * time.Hour
@@ -164,11 +168,19 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	if err != nil {
 		return err
 	}
+	now := facts.Now
+	if found && last.Open() && now.Sub(last.Opened) > recoveryAbandonAfter(last.Helper) {
+		// The copy that opened it stopped before closing it (a deploy, a
+		// crash): close it, or no check would ever open here again.
+		if err := db.CloseRecoveryCheck(ctx, last.ID, store.RecoveryEnd{Decision: "none", Result: "abandoned: the server stopped during the check"}, now); err != nil && !errors.Is(err, store.ErrRecoveryNotOpen) {
+			return err
+		}
+		last.Closed = now
+	}
 	l := recovery.Last{}
 	if found {
 		l = recovery.Last{Open: last.Open(), Opened: last.Opened, Key: last.StuckKey}
 	}
-	now := facts.Now
 	if due, _ := recovery.Due(facts, l, after); !due {
 		return nil
 	}
@@ -204,7 +216,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		decision = "tell"
 	}
 	if decision == "tell" && ans.Cause != "" {
-		line := fmt.Sprintf("Stuck: %s (worked out by %s)", ans.Cause, name)
+		line := fmt.Sprintf("Stuck: %s (suggested by %s)", ans.Cause, name)
 		m := s.recoveryMemory()
 		m.mu.Lock()
 		m.told.Put(strings.ToLower(repo), recoveryTold{key: key, line: line, at: now})
@@ -270,4 +282,13 @@ func recoveryFacts(f dispatch.RepoFacts, findings []watchdog.Finding, now time.T
 		out.Findings = append(out.Findings, recovery.Finding{Invariant: string(x.Invariant), Ref: ref, Since: x.Since, Tried: x.NeedsYou != ""})
 	}
 	return out
+}
+
+// recoveryAbandonAfter is how long a check by helper may stay open before
+// it counts as abandoned: a little over the longest it can take.
+func recoveryAbandonAfter(helper string) time.Duration {
+	if helper == string(recovery.HelperAgent) {
+		return recoveryAgentAbandon
+	}
+	return 2 * recoveryTimeout
 }
