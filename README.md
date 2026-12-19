@@ -17,8 +17,9 @@ test runs thrown away, and main broken for about 4 hours.
 
 **Mergepace's goal:** more agents means more work merged, with fewer people
 watching. It decides who works on what, how many agents run, and when work
-may merge, from facts only (git, tests, reviews, who holds which files). It
-makes no AI calls of its own, so it stays cheap and predictable.
+may merge, from facts only (git, tests, reviews, who holds which files), so
+it stays cheap and predictable. A model never decides: the optional recovery
+helper only explains stuck work and suggests safe steps.
 
 ## What it does
 

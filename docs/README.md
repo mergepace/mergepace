@@ -5,7 +5,8 @@ agents work on one codebase without breaking each other's work. It hands each
 agent a task whose files no other agent is touching, starts agents when there
 is work, sets how many run at once from how fast work merges, and merges a
 pull request only when your rules allow it. It decides from facts (git,
-tests, reviews, claims) and makes no AI calls of its own.
+tests, reviews, claims). A model never decides: if you turn on the
+recovery helper, it only explains stuck work and suggests safe steps.
 
 Use it hosted at [app.mergepace.com](https://app.mergepace.com), or run it
 yourself from this repository.

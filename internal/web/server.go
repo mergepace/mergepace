@@ -394,6 +394,11 @@ type Server struct {
 	Setup SetupSource
 	// Settings holds each repository's own settings; nil hides the form.
 	Settings *settings.Store
+	// Recovery is what recovery needs (recovery_run.go); its zero value
+	// turns recovery off.
+	Recovery Recovery
+	// recoveryMem: recovery's told causes and running checks (recovery_run.go).
+	recoveryMem *recoveryMem
 	// SettingsKept says saved settings are written to a database.
 	SettingsKept bool
 	// SettingsReady, when set, reports whether saved settings have been
