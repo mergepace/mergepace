@@ -250,6 +250,23 @@ func recoveryToldLine(helper, cause, did string, tried []recovery.Candidate) str
 	return line
 }
 
+// recoveryTriedFor is whether do is for a stuck thing one of tried was
+// already for (its For, or its Target when it has none).
+func recoveryTriedFor(tried []recovery.Candidate, do recovery.Candidate) bool {
+	of := func(c recovery.Candidate) string {
+		if c.For != "" {
+			return c.For
+		}
+		return c.Target
+	}
+	for _, t := range tried {
+		if of(t) == of(do) {
+			return true
+		}
+	}
+	return false
+}
+
 // recoveryAlreadyTried is the safe actions that apply to the stuck things
 // but were tried before: SafeActions with nothing tried and the day's cap
 // ignored, kept when f.Tried has them. ask_person is never one.
@@ -331,8 +348,8 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	d := recovery.Decide(recovery.ParseMode(cfg.RecoveryMode()), recovery.Helper(helper), c, ans)
 	decision, result, done := "none", "", ""
 	switch {
-	case d.Act && len(tried) > 0:
-		// Things Mergepace already acted on are back: say so, run nothing.
+	case d.Act && recoveryTriedFor(tried, d.Do):
+		// The thing Mergepace already acted on is back: say so, run nothing.
 		decision, result = "tell", "already tried; told, nothing run again"
 	case d.Act && acts != nil:
 		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, refs, s.recoveryStillFn(repo, findings))

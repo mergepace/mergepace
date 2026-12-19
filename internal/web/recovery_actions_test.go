@@ -535,34 +535,54 @@ func TestRecoveryTellsWhatWasTried(t *testing.T) {
 	}
 }
 
-// A check with already-tried items never acts, even on a sure answer for
-// another safe action, and an untried stuck thing alone lists nothing.
-func TestRecoveryAlreadyTriedNeverActs(t *testing.T) {
+// An already-tried item is named in the line and its stuck thing is never
+// acted on again; a sure answer for another stuck thing still acts.
+func TestRecoveryActsForAnotherStuckThing(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}, {Invariant: watchdog.ApprovedNotMerged, PR: 6, Since: now.Add(-time.Hour), NeedsYou: "x"}}
-	asker := &fakeAsker{answer: `{"cause":"x","action":"recheck_merge","target":"PR #6","sure":"high"}`}
-	s, db := actionServer(t, &now, asker)
-	cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
+	for name, tc := range map[string]struct {
+		target   string
+		decision string
+		today    int
+	}{
+		"untried other thing acts":      {"PR #6", "act", 1},
+		"tried thing tells, no new try": {"PR #4", "tell", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			asker := &fakeAsker{answer: `{"cause":"x","action":"recheck_merge","target":"` + tc.target + `","sure":"high"}`}
+			s, db := actionServer(t, &now, asker)
+			cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
+			facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
+			heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
+			probe := recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #4", For: "PR #4"}
+			db.tried = map[string]bool{facts.Key(probe): true}
+			if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
+				t.Fatal(err)
+			}
+			c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
+			if c.Decision != tc.decision || db.today != tc.today || len(db.tried) != 1+tc.today {
+				t.Fatalf("%+v today %d tries %v", c, db.today, db.tried)
+			}
+			if !strings.Contains(c.Told, "Already tried: recheck_merge PR #4.") || strings.Contains(c.Told, "PR #6.") && strings.Contains(c.Told, "Already tried: recheck_merge PR #6") {
+				t.Fatalf("line %q", c.Told)
+			}
+		})
+	}
+}
+
+// recoveryAlreadyTried lists only what was tried, read from facts.Tried.
+func TestRecoveryAlreadyTriedListsOnlyTried(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}, {Invariant: watchdog.ApprovedNotMerged, PR: 6, Since: now.Add(-time.Hour), NeedsYou: "x"}}
 	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-	heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
 	if got := recoveryAlreadyTried(facts); len(got) != 0 {
 		t.Fatalf("nothing tried yet: %v", got)
 	}
-	probe := recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #4", For: "PR #4"}
-	db.tried = map[string]bool{facts.Key(probe): true}
-	if got := recoveryAlreadyTried(facts); len(got) != 0 {
-		t.Fatalf("tried is read from the store, not from facts here: %v", got)
-	}
-	facts.Tried = db.tried
+	facts.Tried = map[string]bool{facts.Key(recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #4", For: "PR #4"}): true}
 	if got := recoveryAlreadyTried(facts); len(got) != 1 || got[0].String() != "recheck_merge PR #4" {
 		t.Fatalf("already tried: %v", got)
-	}
-	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
-		t.Fatal(err)
-	}
-	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
-	if c.Decision != "tell" || !strings.Contains(c.Told, "Already tried: recheck_merge PR #4.") || db.today != 0 {
-		t.Fatalf("acted or not told: %+v today %d", c, db.today)
 	}
 }
