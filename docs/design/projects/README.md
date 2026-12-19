@@ -1,5 +1,7 @@
 # Projects and settings at every level (design, 2026-10-31)
 
+> **Superseded in part (2026-12-19):** `docs/design/workspace/README.md` wins wherever they differ: Mergepace's organization is now the **workspace**, code accounts are **connected sources**, settings live only on the workspace and the repository, and projects are groups with no settings. The lock, "Looser:", history and stable-ID rules below still apply at the workspace level.
+
 > **Amended 2026-11-28** (owner; docs/design/orgs): the organization level is an **organization made in Mergepace**, not a code host owner. Levels are server › organization › project › repository, one parent each; a code host owner is a "code account" linked to one organization and carries no settings. Where this file says otherwise, the orgs design wins.
 
 > **Amended 2026-11-20** (owner; docs/design/ui, "Layout (amendment, 2026-11-20)"): "Getting around": the budget block on the Agents tab becomes **Agents › How much** (Team › How much after launch). Organization and project pages have the tabs **Projects · Rules · How much**; each value says what repositories below may do (anything, only stricter, locked), and each row on a repository shows "Set here", "From server" or "From project X". Mockup: `docs/design/ui/mockups/after-launch/OrgLevel.dc.html`.
