@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"html/template"
 	"math"
 	"strconv"
 	"strings"
@@ -249,4 +250,144 @@ func pct(f float64) string {
 		return "0%"
 	}
 	return strconv.FormatFloat(math.Round(f*10000)/100, 'f', -1, 64) + "%"
+}
+
+// Empty says the sparkline has nothing to draw.
+func (s Spark) Empty() bool { return len(s.Values) == 0 }
+
+// Segment is one part of a stacked bar.
+type Segment struct {
+	Label string
+	Value float64
+	State string // its colour, by state; "" is the neutral one
+}
+
+// Stack is one bar split into parts: where a change spends its time.
+type Stack struct {
+	Label string
+	Items []Segment
+}
+
+// SegmentRect is where one part of a stacked bar is drawn, as percents.
+type SegmentRect struct {
+	Label, X, Width, State string
+}
+
+// Segments places the parts left to right, each as wide as its share.
+func (s Stack) Segments() []SegmentRect {
+	total := 0.0
+	for _, it := range s.Items {
+		total += math.Max(it.Value, 0)
+	}
+	out := make([]SegmentRect, 0, len(s.Items))
+	at := 0.0
+	for _, it := range s.Items {
+		w := 0.0
+		if total > 0 {
+			w = math.Max(it.Value, 0) / total
+		}
+		out = append(out, SegmentRect{Label: it.Label, X: pct(at), Width: pct(w), State: it.State})
+		at += w
+	}
+	return out
+}
+
+// Text is the stacked bar in words.
+func (s Stack) Text() string {
+	parts := make([]string, 0, len(s.Items))
+	for _, it := range s.Items {
+		parts = append(parts, it.Label+" "+num(it.Value))
+	}
+	return s.Label + ": " + strings.Join(parts, ", ")
+}
+
+// StripRow is one row of a strip: one day, a cell per hour.
+type StripRow struct {
+	Label string
+	Green []bool // a cell per hour: true when main was green
+}
+
+// Strip is day × hour cells: was main green.
+type Strip struct {
+	Label string
+	Rows  []StripRow
+}
+
+// Strip drawing sizes, in SVG units.
+const (
+	StripCell   = 10
+	StripRow0   = 0
+	StripRowGap = 14
+)
+
+// StripRect is one cell of a strip.
+type StripRect struct {
+	X, Y   int
+	Broken bool
+}
+
+// Rects places every cell: a row per day, a cell per hour.
+func (s Strip) Rects() []StripRect {
+	var out []StripRect
+	for r, row := range s.Rows {
+		for c, green := range row.Green {
+			out = append(out, StripRect{X: c * StripCell, Y: StripRow0 + r*StripRowGap, Broken: !green})
+		}
+	}
+	return out
+}
+
+// Width and Height are the strip's drawing size.
+func (s Strip) Width() int {
+	w := 0
+	for _, r := range s.Rows {
+		w = max(w, len(r.Green))
+	}
+	return max(w*StripCell, StripCell)
+}
+
+// Height is the strip's drawing height.
+func (s Strip) Height() int { return max(len(s.Rows)*StripRowGap, StripRowGap) }
+
+// Text is the strip in words: how many hours each day was broken.
+func (s Strip) Text() string {
+	parts := make([]string, 0, len(s.Rows))
+	for _, r := range s.Rows {
+		n := 0
+		for _, green := range r.Green {
+			if !green {
+				n++
+			}
+		}
+		parts = append(parts, r.Label+" broken "+strconv.Itoa(n)+" of "+strconv.Itoa(len(r.Green))+" hours")
+	}
+	return s.Label + ": " + strings.Join(parts, ", ")
+}
+
+// Section is a titled card for one question or one group on a page.
+type Section struct {
+	ID, Title, Line string
+	Body            template.HTML
+}
+
+// Dialog asks one thing before an action: what happens, then Confirm or
+// Cancel.
+type Dialog struct {
+	ID, Title, Text string
+	Confirm, Cancel *Action
+}
+
+// ID is the column's heading id: "col-" and its name in lower case, with
+// anything other than letters and digits as "-".
+func (c Column) ID() string {
+	var b strings.Builder
+	b.WriteString("col-")
+	for _, r := range strings.ToLower(c.Name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
 }

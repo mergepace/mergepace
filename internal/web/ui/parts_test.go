@@ -70,3 +70,44 @@ func TestRangeBarPercent(t *testing.T) {
 		t.Errorf("no max: left %s width %s", z.Left(), z.Width())
 	}
 }
+
+func TestStackSegments(t *testing.T) {
+	t.Parallel()
+	s := Stack{Label: "Where a change spends its time", Items: []Segment{{Label: "Writing", Value: 22, State: StateDone}, {Label: "Tests", Value: 8}, {Label: "Review", Value: 6, State: StateHold}, {Label: "Waiting", Value: 4}}}
+	seg := s.Segments()
+	if seg[0].X != "0%" || seg[0].Width != "55%" || seg[1].X != "55%" || seg[3].X != "90%" || seg[3].Width != "10%" {
+		t.Errorf("segments = %+v", seg)
+	}
+	if got := s.Text(); got != "Where a change spends its time: Writing 22, Tests 8, Review 6, Waiting 4" {
+		t.Errorf("text = %q", got)
+	}
+	if z := (Stack{Items: []Segment{{Value: 0}}}).Segments(); z[0].Width != "0%" {
+		t.Errorf("all zero: %+v", z)
+	}
+}
+
+func TestStripCells(t *testing.T) {
+	t.Parallel()
+	s := Strip{Label: "Was main green", Rows: []StripRow{{Label: "Mon", Green: []bool{true, true, false, true}}, {Label: "Tue", Green: []bool{true}}}}
+	if got := s.Text(); got != "Was main green: Mon broken 1 of 4 hours, Tue broken 0 of 1 hours" {
+		t.Errorf("text = %q", got)
+	}
+	r := s.Rects()
+	if len(r) != 5 || !r[2].Broken || r[2].X != 2*StripCell || r[4].Y != StripRow0+StripRowGap {
+		t.Errorf("rects = %+v", r)
+	}
+}
+
+func TestSparkEmpty(t *testing.T) {
+	t.Parallel()
+	if !(Spark{}).Empty() || (Spark{Values: []float64{1}}).Empty() {
+		t.Error("Empty: only a sparkline with no values is empty")
+	}
+}
+
+func TestColumnID(t *testing.T) {
+	t.Parallel()
+	if got := (Column{Name: "Merged today"}).ID(); got != "col-merged-today" {
+		t.Errorf("ID = %q", got)
+	}
+}

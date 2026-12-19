@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html/template"
 	"net/http"
 
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -21,6 +22,13 @@ type devParts struct {
 	Bars     ui.Bars
 	Empty    ui.Bars
 	Spark    ui.Spark
+	NoSpark  ui.Spark
+	Stack    ui.Stack
+	Strip    ui.Strip
+	RowBars  *ui.Table
+	Section  ui.Section
+	Dialog   ui.Dialog
+	Stepper  stepper
 	Hours    ui.RangeBar
 	Budget   ui.RangeBar
 	Saved    *ui.Saved
@@ -60,13 +68,33 @@ func exampleParts() *devParts {
 			{Value: "balanced", Title: "Balanced", Line: "Risky changes get a reviewer.", On: true},
 			{Value: "fast", Title: "Fast", Line: "Green tests are enough."},
 		}},
-		Bars:   ui.Bars{Label: "Merged per day", Items: []ui.Bar{{Label: "Sun", Value: 18}, {Label: "Mon", Value: 26}, {Label: "Tue", Value: 32}, {Label: "Wed", Value: 24}, {Label: "Thu", Value: 36}, {Label: "Fri", Value: 22}, {Label: "Sat", Value: 6, Muted: true}}},
-		Empty:  ui.Bars{Label: "Merged per day, a quiet week", Items: []ui.Bar{{Label: "Mon"}, {Label: "Tue"}, {Label: "Wed"}}},
-		Spark:  ui.Spark{Label: "Merged per day this week: rising", Values: []float64{18, 26, 32, 24, 36, 22, 6}},
+		Bars:    ui.Bars{Label: "Merged per day", Items: []ui.Bar{{Label: "Sun", Value: 18}, {Label: "Mon", Value: 26}, {Label: "Tue", Value: 32}, {Label: "Wed", Value: 24}, {Label: "Thu", Value: 36}, {Label: "Fri", Value: 22}, {Label: "Sat", Value: 6, Muted: true}}},
+		Empty:   ui.Bars{Label: "Merged per day, a quiet week", Items: []ui.Bar{{Label: "Mon"}, {Label: "Tue"}, {Label: "Wed"}}},
+		Spark:   ui.Spark{Label: "Merged per day this week: rising", Values: []float64{18, 26, 32, 24, 36, 22, 6}},
+		NoSpark: ui.Spark{Label: "No merges yet"},
+		Stack:   ui.Stack{Label: "Where a change spends its time, in minutes", Items: []ui.Segment{{Label: "Writing", Value: 22, State: ui.StateDone}, {Label: "Tests", Value: 8, State: ui.StateNow}, {Label: "Review", Value: 6, State: ui.StateHold}, {Label: "Waiting in line", Value: 4}}},
+		Strip: ui.Strip{Label: "Was main green", Rows: []ui.StripRow{
+			{Label: "Mon", Green: brokenHours(24, 9, 11)}, {Label: "Tue", Green: brokenHours(24, 14, 21)}, {Label: "Wed", Green: brokenHours(24, 0, 0)}}},
+		RowBars: &ui.Table{Label: "What each agent did", Head: []string{"Agent", "Merged"}, RowHead: true, Rows: [][]template.HTML{
+			{cellText("Builder 1"), cellBar(71, 71, "71", false)}, {cellText("Builder 2"), cellBar(52, 71, "52", false)}, {cellText("Builder 3"), cellBar(8, 71, "8", false)}}},
+		Section: ui.Section{ID: "how-many", Title: "How many agents at once?", Line: "More agents finish more work, until they wait on each other's folders.",
+			Body: template.HTML(`<p>A section holds one question; its control goes under it.</p>`)},
+		Stepper: intStepper("agents", "Agents at once", 3, 1, 6),
+		Dialog: ui.Dialog{ID: "away", Title: "Going away?", Text: "Only urgent alerts reach you. Rules and budgets stay as they are.",
+			Confirm: &ui.Action{Label: "Start away mode", Href: "#", Primary: true}, Cancel: &ui.Action{Label: "Cancel", Href: "#"}},
 		Hours:  ui.RangeBar{Label: "Mon–Fri", From: 8, To: 22, Max: 24, Text: "08:00 to 22:00"},
 		Budget: ui.RangeBar{Label: "This week", From: 0, To: 3.1, Max: 5, Text: "3.1M of 5M used"},
 		Saved:  &ui.Saved{What: "agents at once 3 → 4", Undo: &ui.Action{Label: "Undo", Href: "#"}},
 	}
+}
+
+// brokenHours is a day's cells: green except from broken to back (an hour each).
+func brokenHours(n, broken, back int) []bool {
+	out := make([]bool, n)
+	for i := range out {
+		out[i] = i < broken || i >= back
+	}
+	return out
 }
 
 // devPartsPage shows the parts gallery to server admins; everyone else gets

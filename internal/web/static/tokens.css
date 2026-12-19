@@ -25,5 +25,5 @@
   :root { --bg: #0B1915; --fg: #E4ECE8; --muted: #9DB3AB; --body: #C9D6D0; --card: #13251F; --line: #2E4A40; --panel: #1B3A31;
     --accent: #3FBF8F; --accent-fg: #0B2A20; --ctl: #6F8A81; --bad: #F5B4A6; --bad-bg: #3B1E19; --warn: #F3D9A4; --warn-bg: #3A3220; --bar: #3FBF8F;
     --ok: #9FE0C0; --ok-bg: #16322A; --neutral: #D3DED9; --neutral-bg: #22362F;
-    --good: #8FD6B4; --good-bg: #16322A; --highlight: #E2AC45; --state-go: #3FBF8F; --state-stop: #E07A66; --state-idle: #6F8A81; --pill-line: color-mix(in srgb, currentColor 60%, transparent); }
+    --good: #8FD6B4; --good-bg: #16322A; --highlight: #E2AC45; --state-go: #3FBF8F; --state-hold: #E2AC45; --state-stop: #E07A66; --state-idle: #6F8A81; --pill-line: color-mix(in srgb, currentColor 60%, transparent); }
 }

@@ -79,20 +79,25 @@ func TestPartsUsePlainWords(t *testing.T) {
 
 // designPages are the pages the page checks open, in a test server with one
 // repository (acme/app).
-var designPages = []string{"/", "/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/rules", "/r/acme/app/report", "/r/acme/app/tasks", "/r/acme/app/agents", "/r/acme/app/setup", "/r/acme/app/decisions", "/r/acme/app/security", "/notifications", "/settings", "/dev/parts"}
+var designPages = []string{"/", "/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/rules", "/r/acme/app/report", "/r/acme/app/tasks", "/r/acme/app/agents", "/r/acme/app/setup", "/r/acme/app/decisions", "/r/acme/app/security", "/r/acme/app/digest", "/r/acme/app/history", "/r/acme/app/rules/customize", "/r/acme/app/rules/loaded",
+	"/o/acme", "/o/acme/rules", "/o/acme/people", "/o/acme/projects", "/o/acme/how-much", "/o/acme/settings",
+	"/notifications", "/settings", "/account/digest", "/admin", "/dev/parts"}
 
 // knownWords are "Never on screen" words pages still show today, page by
 // page. Each page's own App issue removes its line; this list only shrinks:
 // a word listed here that the page no longer shows fails the test, so the
 // line is removed in the same pull request.
 var knownWords = map[string][]string{
-	"/r/acme/app/rules": {"claim", "Paths", "fresh base"},
+	"/r/acme/app/rules":           {"claim", "Paths", "fresh base"},
+	"/r/acme/app/rules/customize": {"Paths"},
+	"/r/acme/app/rules/loaded":    {"Paths"},
+	"/admin":                      {"launcher"},
 }
 
 var (
 	engineerFold = regexp.MustCompile(`(?s)<details\b[^>]*>\s*<summary[^>]*>\s*For engineers.*?</details>`)
 	pageMarkup   = regexp.MustCompile(`(?s)<script.*?</script>|<style.*?</style>|<[^>]*>`)
-	filledButton = regexp.MustCompile(`<(?:button|a)\b[^>]*class="[^"]*\bprimary\b`)
+	filledButton = regexp.MustCompile(`<(?:button|a|summary)\b[^>]*class="[^"]*\bprimary\b`)
 )
 
 // shownWords is the "Never on screen" words a page shows, outside a "For
@@ -123,7 +128,9 @@ func TestPagesFollowTheDesign(t *testing.T) {
 		if n := strings.Count(body, "<h1"); n != 1 {
 			t.Errorf("%s has %d h1, want 1", p, n)
 		}
-		if n := len(filledButton.FindAllString(body, -1)); n > 1 {
+		// The gallery shows parts side by side (a needs-you item and a
+		// dialog each have their one filled button), so it is exempt.
+		if n := len(filledButton.FindAllString(body, -1)); n > 1 && p != "/dev/parts" {
 			t.Errorf("%s has %d filled buttons, want at most 1", p, n)
 		}
 		known := map[string]bool{}
@@ -144,6 +151,14 @@ func TestPagesFollowTheDesign(t *testing.T) {
 
 // The words check skips the "For engineers" fold and markup, and finds the
 // words in text.
+func TestFilledButtonCheck(t *testing.T) {
+	t.Parallel()
+	page := `<button class="primary">A</button><a class="button primary" href="/">B</a><summary class="button primary">C</summary><button class="secondary">D</button>`
+	if n := len(filledButton.FindAllString(page, -1)); n != 3 {
+		t.Errorf("found %d filled buttons, want 3 (button, link, summary)", n)
+	}
+}
+
 func TestShownWordsCheck(t *testing.T) {
 	t.Parallel()
 	page := `<p class="claim-x">Mergepace hands out tasks.</p><details class="ui-fold"><summary>For engineers: files</summary>Paths: internal/x</details><p>The launcher started.</p>`
