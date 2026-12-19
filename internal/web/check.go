@@ -328,6 +328,13 @@ const ciWaitRecheck = 10 * time.Minute
 // may come to correct it.
 const ciDoneRecheck = 2 * time.Minute
 
+// ciDoneFor is how long after CI said it finished a check still waiting for
+// CI is followed up every ciDoneRecheck. A suite queued with no check runs
+// (an app that builds nothing on this push) counts as running for ten
+// minutes after it was made, before CI finished, and no event ends it, so
+// the follow-ups last that long and one more (#4).
+const ciDoneFor = 10*time.Minute + ciDoneRecheck
+
 // ciWaitScan is how often StartChecks looks for checks waiting for CI that
 // are due again (recheckCIWaits): a look through memory, no reads.
 const ciWaitScan = time.Minute

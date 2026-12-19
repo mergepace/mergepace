@@ -101,11 +101,49 @@ func (s *Server) recheckCIWaits() {
 			jobs = append(jobs, checkJob{repo: l.repo, pr: l.pr, at: now})
 		}
 	}
+	jobs = q.savedCIWaitsLocked(jobs, now)
 	q.mu.Unlock()
 	for _, j := range jobs {
 		s.forgetPR(j.repo, j.pr)
 		s.put(j, true) // not an event; a sooner job queued meanwhile keeps its time
 	}
+}
+
+// savedCIWaitsLocked adds to jobs (up to checkSweep) the pull requests
+// whose saved check, made by an earlier copy or before a restart and not
+// replaced by one here, waits for CI and had no event for its pace
+// (savedPull.pace): after a restart that lost the "CI finished" event,
+// the start and the sweep skip such a check while it is fresh, so without
+// this nothing decides it again until the sweep next lists its repository
+// (#4). Each is queued once: its saved check is dropped from memory, so
+// the sweep checks it from then on as any other. Called with q.mu held.
+func (q *checkQueue) savedCIWaitsLocked(jobs []checkJob, now time.Time) []checkJob {
+	for k, v := range q.facts.saved {
+		if len(jobs) >= checkSweep {
+			break
+		}
+		if v.ciSince.IsZero() || v.failed || v.repo == "" || v.pr <= 0 || q.running[k] {
+			continue
+		}
+		if _, ok := q.last[k]; ok {
+			continue // checked here since: recheckCIWaits looks at that one
+		}
+		if _, queued := q.due[k]; queued {
+			continue
+		}
+		at := v.checked
+		if v.event.After(at) {
+			at = v.event
+		}
+		if ev, ok := q.events[k]; ok && ev.After(at) {
+			at = ev
+		}
+		if d := now.Sub(at); d >= 0 && d >= v.pace(now, 0) {
+			jobs = append(jobs, checkJob{repo: v.repo, pr: v.pr, at: now})
+			delete(q.facts.saved, k)
+		}
+	}
+	return jobs
 }
 
 // noteCIDone notes that CI said it finished on repo's pull request pr (a
@@ -123,14 +161,14 @@ func (s *Server) noteCIDone(repo string, pr int) {
 
 // ciWaitQuietLocked is how long l, the last check of key, may stand with no
 // event before recheckCIWaits decides it again: l.quietFor, or
-// ciDoneRecheck while it still waits for CI within ciWaitRecheck of CI
-// saying it finished (#4). Called with q.mu held.
+// ciDoneRecheck while it still waits for CI within ciDoneFor of CI saying
+// it finished (#4). Called with q.mu held.
 func (q *checkQueue) ciWaitQuietLocked(key string, l postedCheck, now time.Time) time.Duration {
 	quiet := l.quietFor(now)
 	if l.ciSince.IsZero() || q.ciDone == nil {
 		return quiet
 	}
-	if done, ok := q.ciDone.Get(key); ok && !done.After(now) && now.Sub(done) < ciWaitRecheck {
+	if done, ok := q.ciDone.Get(key); ok && !done.After(now) && now.Sub(done) < ciDoneFor {
 		return min(quiet, ciDoneRecheck)
 	}
 	return quiet
