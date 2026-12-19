@@ -368,6 +368,10 @@ type RepoFacts struct {
 	// no builder and no second reviewer of the same head is started for
 	// them until the label is removed, as for a task in Asked.
 	AskedPRs map[int]bool
+	// NotOwned lists the pull requests Mergepace's own App opened that
+	// need a builder but that no builder may own (not a hand-off on
+	// record): each gets a HeldNotOwned hold, no start (#228).
+	NotOwned []int
 	// PlannerLevel is the planner setting in force (config.Config.
 	// PlannerLevel: one Mergepace can't read is "off"); PlannerDaily is the
 	// most planner starts a day (PlannerDailyStarts, 0: the default).
@@ -1420,6 +1424,7 @@ func (d *decider) run() Decision {
 		return d.out
 	}
 	d.watchdogHolds()
+	d.notOwned()
 	if f.Budget <= 0 {
 		d.holdCode(HoldBudget, Hold{Why: "No starts are allowed today: the daily start budget is 0."})
 		return d.out
