@@ -56,6 +56,9 @@ func (s *Server) queueChecks(event, action, repo string, pr int, issue *webhookI
 			if action == "rerequested" {
 				s.forgetPosted(repo, n) // post it again even if nothing changed
 			}
+			if action == "completed" {
+				s.noteCIDone(repo, n) // a check still waiting after it is decided again soon (#4)
+			}
 			s.queueCICheck(repo, n)
 		}
 	case "status":

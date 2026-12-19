@@ -161,6 +161,12 @@ type checkQueue struct {
 	// since (sweepDue); bounded by repoSweepMax.
 	paces  map[string]*repoSweep
 	events map[string]time.Time
+	// ciDone: when CI last said it finished on each pull request ("repo#pr";
+	// a completed check run, suite or workflow run), so a check that still
+	// waits for CI after it is decided again soon (ciDoneRecheck) instead
+	// of after ciWaitRecheck: GitHub can show the finished run a moment
+	// after its event (#4). Made on first use (noteCIDone).
+	ciDone *listcache.LRU[string, time.Time]
 	// facts, when set (KeepSweepFacts), keeps the sweep's facts in the
 	// database, so a new server copy or a restart starts from them (#3697):
 	// sweepfacts below.
@@ -314,6 +320,20 @@ type postedCheck struct {
 // and no check before it is decided again, while it has waited less than
 // an hour: a lost "CI finished" never holds a pull request longer.
 const ciWaitRecheck = 10 * time.Minute
+
+// ciDoneRecheck is how long a check still waiting for CI after CI said it
+// finished may go with no event and no check before it is decided again,
+// for ciWaitRecheck after that event (#4): the read right after a
+// "completed" event can still see the run in progress, and no later event
+// may come to correct it.
+const ciDoneRecheck = 2 * time.Minute
+
+// ciDoneFor is how long after CI said it finished a check still waiting for
+// CI is followed up every ciDoneRecheck. A suite queued with no check runs
+// (an app that builds nothing on this push) counts as running for ten
+// minutes after it was made, before CI finished, and no event ends it, so
+// the follow-ups last that long and one more (#4).
+const ciDoneFor = 10*time.Minute + ciDoneRecheck
 
 // ciWaitScan is how often StartChecks looks for checks waiting for CI that
 // are due again (recheckCIWaits): a look through memory, no reads.

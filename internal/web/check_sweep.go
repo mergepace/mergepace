@@ -403,6 +403,10 @@ type pullRef struct {
 
 // savedPull is a pull request's last check as saved (store.SweepPull).
 type savedPull struct {
+	// repo and pr name the pull request, as the saved facts were read for
+	// it (recheckCIWaits queues one still waiting for CI).
+	repo    string
+	pr      int
 	head    string
 	checked time.Time
 	ciSince time.Time
@@ -544,7 +548,7 @@ func (s *Server) loadSweepFacts(ctx context.Context, repo string) {
 		if _, ok := q.last[k]; ok {
 			continue // checked here since: that one counts
 		}
-		v := savedPull{head: sp.Head, checked: sp.CheckedAt, ciSince: sp.CISince, failed: sp.Failed, event: sp.EventAt}
+		v := savedPull{repo: repo, pr: sp.Number, head: sp.Head, checked: sp.CheckedAt, ciSince: sp.CISince, failed: sp.Failed, event: sp.EventAt}
 		if !v.fresh(v.head, q.events[k], now, round) {
 			due = true
 		}
