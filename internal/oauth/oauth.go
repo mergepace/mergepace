@@ -877,7 +877,7 @@ func (a authRequest) query() url.Values {
 // signInAgainPage is sessionRefused's page: one link, to sign in again.
 var signInAgainPage = template.Must(template.New("again").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in again</title><link rel="stylesheet" href="/static/app.css"></head>
+<title>Sign in again</title><link rel="stylesheet" href="/static/palette.css"><link rel="stylesheet" href="/static/tokens.css"><link rel="stylesheet" href="/static/app.css"></head>
 <body><main>
 <section class="card">
 <h1>Sign in again</h1>
@@ -940,7 +940,7 @@ func (s *Server) redirect(w http.ResponseWriter, r *http.Request, a authRequest,
 
 var consentPage = template.Must(template.New("consent").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Connect to Mergepace</title><link rel="stylesheet" href="/static/app.css"></head>
+<title>Connect to Mergepace</title><link rel="stylesheet" href="/static/palette.css"><link rel="stylesheet" href="/static/tokens.css"><link rel="stylesheet" href="/static/app.css"></head>
 <body><main>
 <section class="card">
 <h1>Connect {{if .App}}{{.App}}{{else}}an app{{end}} to Mergepace?</h1>

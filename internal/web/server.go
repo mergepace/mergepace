@@ -1003,6 +1003,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 		"first":     func(n int, list []string) []string { return list[:min(n, len(list))] },
 		"list":      func(v ...int) []int { return v },
 		"add":       func(a, b int) int { return a + b },
+		"stateWord": stateWord,
 		"lines":     func(s []string) string { return strings.Join(s, "\n") },
 		// troubleshooting links a message to its Troubleshooting entry.
 		"troubleshooting": troubleshootingFor,
@@ -1041,6 +1042,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"why":             nil,
 	"tasks":           nil,
 	"admin":           nil,
+	"devparts":        nil,
 	"rules":           {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
 	"digest":          nil,
 	"loaded":          nil,
@@ -1067,7 +1069,7 @@ func (s *Server) pageTemplates(page string) *template.Template {
 	if !ok {
 		return nil
 	}
-	files := append([]string{"templates/layout.html", "templates/report.html", "templates/flow_strip.html", "templates/repohead.html", "templates/usage.html"}, extra...)
+	files := append([]string{"templates/layout.html", "templates/parts.html", "templates/report.html", "templates/flow_strip.html", "templates/repohead.html", "templates/usage.html"}, extra...)
 	if page != "report" { // report.html is parsed above
 		files = append(files, "templates/"+page+".html")
 	}
@@ -1271,6 +1273,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST "+signOutBrowserPath, s.accountUI(s.signOutBrowser))
 	mux.Handle("GET "+signOutEverywherePath, s.ui(s.finishSignOutEverywhere))
 	s.registerAdmin(mux)
+	mux.HandleFunc("GET /dev/parts", s.devPartsPage)
 	mux.HandleFunc("GET "+accountDeletedPath, s.accountDeleted)
 	mux.Handle("POST /r/{owner}/{name}/follow", s.ui(s.followPage))
 	mux.Handle("POST /r/{owner}/{name}/unfollow", s.ui(s.followPage))
@@ -1976,6 +1979,8 @@ type pageData struct {
 	Account *accountView
 	// AdminPage is the server admin page (adminpage.go).
 	AdminPage *admin.View
+	// Parts is the parts gallery (devparts.go).
+	Parts *devParts
 	// Level is an organization's page (levelpages.go).
 	Level *levelPage
 	// Invite is the page an invite link opens (peoplepage.go).
