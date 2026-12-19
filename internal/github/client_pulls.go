@@ -27,6 +27,9 @@ type Repo struct {
 	// without it reads as public (false), the stricter reading for what
 	// may be served to it (#980).
 	Private bool `json:"private"`
+	// Visibility is "public", "private" or "internal" as the host says
+	// it; "" when the answer didn't carry it.
+	Visibility string `json:"visibility,omitempty"`
 }
 
 // RepoOwner is a repository's owner: its login, stable account ID and

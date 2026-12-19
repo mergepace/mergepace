@@ -11,8 +11,10 @@ import (
 
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 )
@@ -143,9 +145,20 @@ func newDispatcher(app *web.Server, db dispatchDB, log *slog.Logger) *dispatchKi
 	}
 	if m, ok := db.(orgMergeReader); ok {
 		// The monthly merge cap per organization on a shared server
-		// (#90): the server file's caps, the saved counts, and no plan
-		// provider (none is registered in this repository, #91).
-		k.runner.OrgCap = dispatch.OrgCapOf(store.OrgLimits, m.OrgMonthMerges, nil)
+		// (#90): the server file's caps, the saved counts and graces, and
+		// the plan provider's saved plans when the host named one (#91).
+		// app.Plans is set after the dispatcher is made, so it is read at
+		// each ask.
+		plan := func(ctx context.Context, org string) (plans.Plan, bool, error) {
+			if app.Plans.Provider == nil || app.Plans.Store == nil {
+				return plans.Plan{}, false, nil
+			}
+			return app.Plans.Store.PlanOf(ctx, org)
+		}
+		k.runner.OrgCap = dispatch.OrgCapOf(store.OrgLimits, m.OrgMonthMerges, m.GraceStart, plan)
+		app.OrgCapState = func(ctx context.Context, org string, now time.Time) orglimits.CapState {
+			return store.OrgLimits().StateOf(ctx, org, now, m.OrgMonthMerges, m.GraceStart, plan)
+		}
 	}
 	if l, ok := db.(codeHostLimitReader); ok {
 		// Run passes the start of the window it reads the recent starts
@@ -240,6 +253,7 @@ func (l launcherDB) CodeHostLimits(ctx context.Context, repo string, since time.
 // month, as saved (#90).
 type orgMergeReader interface {
 	OrgMonthMerges(ctx context.Context, org string, month time.Time) (int, error)
+	GraceStart(ctx context.Context, org string, month, now time.Time) (time.Time, error)
 }
 
 // launcherDB feeds the monthly merge cap; the check keeps newDispatcher's
@@ -254,6 +268,11 @@ func (l launcherDB) OrgMonthMerges(ctx context.Context, org string, month time.T
 		return 0, err
 	}
 	return db.OrgMonthMerges(ctx, org, month)
+}
+
+// GraceStart is when org's grace began this month, starting it at now.
+func (l launcherDB) GraceStart(ctx context.Context, org string, month, now time.Time) (time.Time, error) {
+	return onDB(l.db, func(db *store.DB) (time.Time, error) { return db.GraceStart(ctx, org, month, now) })
 }
 
 // launcherDB must stay a web.CodeHostKeys: the waiting workers find it by

@@ -1074,10 +1074,11 @@ func (p *persister) dropClosedBranchTries(ctx context.Context, es []events.Event
 // organization's month (#90; the monthly merge cap), once its event is
 // saved. A merge not marked a person's counts as an agent's, as for the
 // merge brake (stats.PersonPR: fail closed). The same merge saved again
-// counts once; one that fails is logged and not counted.
+// counts once; one that fails is logged and not counted. A merge into a
+// public repository never counts.
 func (p *persister) countOrgMerges(ctx context.Context, es []events.Event) {
 	for _, e := range es {
-		if e.Kind != events.PRMerged || e.Repo == "" || e.PR <= 0 || stats.PersonPR(e) {
+		if e.Kind != events.PRMerged || e.Repo == "" || e.PR <= 0 || stats.PersonPR(e) || e.RepoPublic {
 			continue
 		}
 		if err := p.db.AddOrgMerge(ctx, e.Repo, e.PR, e.At); err != nil {

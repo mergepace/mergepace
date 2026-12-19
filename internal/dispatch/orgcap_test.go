@@ -7,121 +7,152 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// #90: an organization at its monthly merge cap gets no builder for new
-// work, with the cap's code, sentence and end; finishing work (a reviewer,
-// a builder for requested changes or failing CI) still starts. With no
-// hold, new work starts as before.
-func TestDecideOrgMergeCap(t *testing.T) {
-	t.Parallel()
-	end := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	why := "acme merged the 200 agent pull requests this server allows each organization a month: new work waits until 1 Jan 00:00 UTC (reviews, fixes and merges go on), or ask whoever runs this server for more."
-	rules := func(d Decision) map[Rule]bool {
-		m := map[Rule]bool{}
-		for _, s := range d.Starts {
-			m[s.Rule] = true
-		}
-		return m
+func startRules(d Decision) map[Rule]bool {
+	m := map[Rule]bool{}
+	for _, s := range d.Starts {
+		m[s.Rule] = true
 	}
+	return m
+}
 
-	// New work alone: it starts with no hold, and waits at the cap.
-	f := base()
-	f.FreeTask = true
-	if got := rules(Decide(f)); !got[RuleNewWork] {
-		t.Fatalf("no hold: starts %v, want new work", got)
-	}
-	f.OrgCap = orglimits.MonthHold{Why: why, Until: end}
-	d := Decide(f)
-	if got := rules(d); got[RuleNewWork] {
-		t.Fatalf("at the cap: new work started (%v)", got)
-	}
-	var held *Hold
+func capHold(d Decision) *Hold {
 	for i, h := range d.Held {
 		if h.Code == HoldOrgMergeCap {
-			held = &d.Held[i]
+			return &d.Held[i]
 		}
 	}
-	if held == nil || held.Why != why || held.Role != RoleBuilder || !held.Resets.Equal(end) {
-		t.Fatalf("held %+v: want the cap's hold, its sentence and the month's end", d.Held)
+	return nil
+}
+
+// After the grace, an organization runs at the Low pace: new work starts
+// while fewer than Low's agents work, and waits with the cap's hold once
+// that many do; finishing work (reviews, fixes) always starts. In the
+// grace, or under the cap, nothing changes.
+func TestSlowedKeepsMerging(t *testing.T) {
+	t.Parallel()
+	end := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	slowed := orglimits.CapState{Org: "acme", Used: 320, Cap: 300, Slowed: true, MonthEnd: end, GraceUntil: end.AddDate(0, 0, -10)}
+
+	f := base()
+	f.FreeTask = true
+	f.OrgCap = slowed
+	if got := startRules(Decide(f)); !got[RuleNewWork] {
+		t.Fatalf("slowed with no agent working: starts %v, want new work", got)
+	}
+	f.ActiveAgents = slowedSize().MaxAgents
+	d := Decide(f)
+	if got := startRules(d); got[RuleNewWork] {
+		t.Fatalf("slowed with Low's agents working: new work started (%v)", got)
+	}
+	h := capHold(d)
+	want := "Slower until 1 Feb: acme's merged agent pull requests this month are over its 300. Merges, reviews and fixes go on; new work starts 2 at a time."
+	if h == nil || h.Why != want || h.Role != RoleBuilder || !h.Resets.Equal(end) {
+		t.Fatalf("held %+v; want the cap's hold %q until the month ends", d.Held, want)
 	}
 
-	// Finishing work still starts at the cap.
 	fin := base()
 	fin.FreeTask = true
-	fin.OrgCap = orglimits.MonthHold{Why: why, Until: end}
+	fin.ActiveAgents = 5
+	fin.OrgCap = slowed
 	fin.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}}
 	fin.ChangesRequested = []ChangeRequest{{PR: 9, ReviewID: "r1", ReviewAt: ago(time.Hour), Task: "#3"}}
 	fin.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5"}}
 	fin.Launchers = map[Role]int{RoleBuilder: 3, RoleReviewer: 1}
-	fd := Decide(fin)
-	got := rules(fd)
+	got := startRules(Decide(fin))
 	for _, r := range []Rule{RuleReview, RuleChanges, RuleCIFailing} {
 		if !got[r] {
-			t.Errorf("at the cap: %s not started (%v, held %+v)", r, got, fd.Held)
+			t.Errorf("slowed: %s not started (%v)", r, got)
 		}
-	}
-	if got[RuleNewWork] {
-		t.Errorf("at the cap with finishing work: new work started (%v)", got)
 	}
 
-	// No free task: nothing to hold, so no line about the cap.
-	f.FreeTask = false
-	for _, h := range Decide(f).Held {
-		if h.Code == HoldOrgMergeCap {
-			t.Fatalf("no free task: held %+v", h)
-		}
+	grace := base()
+	grace.FreeTask = true
+	grace.ActiveAgents = 5
+	grace.OrgCap = orglimits.CapState{Org: "acme", Used: 300, Cap: 300, Near: true, GraceUntil: end.AddDate(0, 0, -3), MonthEnd: end}
+	if h := capHold(Decide(grace)); h != nil {
+		t.Fatalf("in the grace: held %+v", h)
 	}
 }
 
-// #90: the runner asks about the cap only while a task is free, and only
-// when one is wired; an empty sentence still holds (fail closed).
+// The Low pace takes the smaller of the repository's own values and Low's.
+func TestSlowedSizeMin(t *testing.T) {
+	t.Parallel()
+	low := slowedSize()
+	if low.MaxAgents != 2 || low.DailyStarts != 10 || low.Reviewers != 1 {
+		t.Fatalf("Low is %+v; want 2 agents, 10 starts, 1 reviewer", low)
+	}
+	f := RepoFacts{MaxAgents: 20, PaceTarget: 8, MinAgents: 4, DailyStarts: 200, ReviewParallel: 3}
+	slowFacts(&f)
+	if f.MaxAgents != 2 || f.PaceTarget != 2 || f.MinAgents != 2 || f.DailyStarts != 10 || f.ReviewParallel != 1 {
+		t.Fatalf("a large repository slowed: %+v", f)
+	}
+	own := RepoFacts{MaxAgents: 1, PaceTarget: 1, MinAgents: 1, DailyStarts: 5, ReviewParallel: 1}
+	slowFacts(&own)
+	if own.MaxAgents != 1 || own.PaceTarget != 1 || own.DailyStarts != 5 {
+		t.Fatalf("a repository at less than Low: %+v; want its own values kept", own)
+	}
+	unset := RepoFacts{}
+	slowFacts(&unset)
+	if unset.MaxAgents != 2 || unset.DailyStarts != 10 || unset.ReviewParallel != 1 {
+		t.Fatalf("unset values (0: defaults) slowed: %+v; want Low's", unset)
+	}
+}
+
+// The runner asks about the cap on every run when one is wired (reviewers
+// slow too), and not at all when none is.
 func TestRunnerOrgCap(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	asked := 0
-	ans := orglimits.MonthHold{Why: "held", Until: now.Add(time.Hour)}
-	held := true
-	r := &Runner{OrgCap: func(_ context.Context, repo string, at time.Time) (orglimits.MonthHold, bool) {
+	ans := orglimits.CapState{Org: "acme", Cap: 300, Used: 10}
+	r := &Runner{OrgCap: func(_ context.Context, repo string, at time.Time) orglimits.CapState {
 		asked++
 		if repo != "acme/app" || !at.Equal(now) {
 			t.Errorf("asked for %s at %v", repo, at)
 		}
-		return ans, held
+		return ans
 	}}
-	if h := r.orgCap(ctx, "acme/app", RepoFacts{}, now); h != (orglimits.MonthHold{}) || asked != 0 {
-		t.Fatalf("no free task: %+v, asked %d times", h, asked)
+	if s := r.orgCap(ctx, "acme/app", now); s != ans || asked != 1 {
+		t.Fatalf("no free task: %+v, asked %d; want asked once", s, asked)
 	}
-	free := RepoFacts{FreeTask: true}
-	if h := r.orgCap(ctx, "acme/app", free, now); h != ans || asked != 1 {
-		t.Fatalf("at the cap: %+v, asked %d times", h, asked)
-	}
-	held = false
-	if h := r.orgCap(ctx, "acme/app", free, now); h != (orglimits.MonthHold{}) {
-		t.Fatalf("under the cap: %+v", h)
-	}
-	held, ans = true, orglimits.MonthHold{}
-	if h := r.orgCap(ctx, "acme/app", free, now); h.Why == "" {
-		t.Fatal("held with no sentence: want a sentence, not no hold")
-	}
-	if h := (&Runner{}).orgCap(ctx, "acme/app", free, now); h != (orglimits.MonthHold{}) {
-		t.Fatalf("not wired: %+v", h)
+	if s := (&Runner{}).orgCap(ctx, "acme/app", now); s != (orglimits.CapState{}) {
+		t.Fatalf("not wired: %+v", s)
 	}
 }
 
-// #90: OrgCapOf reads the caps at each ask, so the server's current ones
-// count, and holds with the cap's sentence at the cap.
+// OrgCapOf reads the caps at each ask, so the server's current ones count.
 func TestOrgCapOf(t *testing.T) {
 	t.Parallel()
 	limit := 2
 	limits := func() orglimits.Limits { return orglimits.From(config.OrgLimits{MergesPerMonth: &limit}) }
 	count := func(context.Context, string, time.Time) (int, error) { return 2, nil }
-	f := OrgCapOf(limits, count, nil)
-	if h, held := f(context.Background(), "acme/app", now); !held || h.Why == "" || h.Until.IsZero() {
-		t.Fatalf("at the cap: %+v %v", h, held)
+	grace := func(_ context.Context, _ string, _, at time.Time) (time.Time, error) {
+		return at.AddDate(0, 0, -8), nil
+	}
+	f := OrgCapOf(limits, count, grace, nil)
+	if s := f(context.Background(), "acme/app", now); !s.Slowed || s.Org != "acme" {
+		t.Fatalf("at the cap, grace over: %+v", s)
 	}
 	limit = 3
-	if h, held := f(context.Background(), "acme/app", now); held {
-		t.Fatalf("cap raised to 3: %+v", h)
+	if s := f(context.Background(), "acme/app", now); s.Slowed {
+		t.Fatalf("cap raised to 3: %+v", s)
+	}
+	var _ settings.UsagePreset = slowedSize()
+}
+
+// A count that can't be read holds all new work (fail closed), with no
+// end, so Stuck says it starts again by itself; finishing work goes on.
+func TestSlowedUnreadNoEnd(t *testing.T) {
+	t.Parallel()
+	f := base()
+	f.FreeTask = true
+	f.ActiveAgents = 0
+	f.OrgCap = orglimits.CapState{Org: "acme", Cap: 300, Slowed: true, Unread: true, MonthEnd: time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)}
+	h := capHold(Decide(f))
+	if h == nil || !h.Resets.IsZero() || h.Why != "No new work for now: Mergepace couldn't read how many agent pull requests acme merged this month. Merges, reviews and fixes go on; new work starts again once it can." {
+		t.Fatalf("unread: %+v", h)
 	}
 }

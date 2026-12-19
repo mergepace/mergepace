@@ -84,6 +84,7 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 			}
 		}
 		e := events.Event{Repo: repo, Kind: kind, PR: pr.Number, Agent: pr.User.Login, Detail: detail}
+		e.RepoPublic = kind == events.PRMerged && pr.Base.Repo != nil && pr.Base.Repo.Visibility == "public"
 		if refs := closingRefs(pr.Body); len(refs) > 0 {
 			e.Task = refs[0]
 		} else if who == "agent" {

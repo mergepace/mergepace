@@ -248,11 +248,17 @@ func (s *Server) recoveryAsker(helper string) RecoveryAsker {
 // checks the answer. Anything that fails is ask_person.
 func (s *Server) recoveryAsk(ctx context.Context, db RecoveryStore, asker RecoveryAsker, repo, conn string, cfg config.Config, c recovery.Case) (string, recovery.Checked) {
 	person := recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow}
-	countKey := conn
+	countKey, perMonth := conn, cfg.RecoveryChecksAMonth()
 	if countKey == "" {
 		countKey = "hosted:" + strings.ToLower(ownerOf(repo))
+		n, why := s.hostedChecksAMonth(ctx, repo, perMonth)
+		if n <= 0 {
+			person.Refused = why
+			return "", person
+		}
+		perMonth = n
 	}
-	ok, err := db.CountModelCheck(ctx, countKey, cfg.RecoveryChecksAMonth(), s.Now())
+	ok, err := db.CountModelCheck(ctx, countKey, perMonth, s.Now())
 	if err != nil || !ok {
 		person.Refused = "the month's checks are used up"
 		return "", person
