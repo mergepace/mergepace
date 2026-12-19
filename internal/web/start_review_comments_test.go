@@ -115,3 +115,31 @@ func TestFixStartVerdictCommentEdges(t *testing.T) {
 		}
 	}
 }
+
+// #213: a request asked again on the same head ("the points above still
+// stand") comes with that reviewer's earlier request on the head, so the
+// builder sees the findings; another account's, an older head's and an
+// edited one stay out.
+func TestFixStartRepeatedRequestKeepsTheFindings(t *testing.T) {
+	t.Parallel()
+	comments := `[
+ {"body":"Review on old999: Request changes\nOld head finding.","user":{"login":"lead"},"created_at":"2026-12-01T08:00:00Z","updated_at":"2026-12-01T08:00:00Z"},
+ {"body":"Review on abc123: Request changes\nRename the route and add a test.","user":{"login":"lead"},"created_at":"2026-12-01T09:00:00Z","updated_at":"2026-12-01T09:00:00Z"},
+ {"body":"Review on abc123: Request changes\nBoss finding.","user":{"login":"boss"},"created_at":"2026-12-01T09:30:00Z","updated_at":"2026-12-01T09:30:00Z"},
+ {"body":"Review on abc123: Request changes\nEdited finding.","user":{"login":"lead"},"created_at":"2026-12-01T09:40:00Z","updated_at":"2026-12-01T09:45:00Z"},
+ {"body":"Review on abc123: Request changes\nAsking again: the points above still stand.","user":{"login":"lead"},"created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:00:00Z"}]`
+	app, _ := reviewFakeWith(t, `[]`, comments)
+	got := app.startFixFindings(context.Background(), changesStart("lead@2026-12-01T10:00:00Z"))
+	if got == nil || got.Reviewer != "lead" {
+		t.Fatalf("review_findings %+v, want lead's", got)
+	}
+	ask, earlier := strings.Index(got.Body, "Asking again"), strings.Index(got.Body, "Rename the route and add a test.")
+	if ask < 0 || earlier < ask {
+		t.Fatalf("body %q, want the repeat request, then the earlier one", got.Body)
+	}
+	for _, out := range []string{"Old head finding.", "Boss finding.", "Edited finding."} {
+		if strings.Contains(got.Body, out) {
+			t.Errorf("body %q holds %q", got.Body, out)
+		}
+	}
+}

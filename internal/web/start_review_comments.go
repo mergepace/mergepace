@@ -61,9 +61,32 @@ func (s *Server) commentFindings(ctx context.Context, owner, name string, pr int
 		case !asks:
 			return nil // the newest writer's verdict approves
 		}
-		return &fixFindings{Note: fixFindingsNote, Reviewer: login, Body: cutRunes(strings.TrimSpace(c.Body), reviewBodyMax)}
+		return &fixFindings{Note: fixFindingsNote, Reviewer: login, Body: cutRunes(withEarlierAsks(comments[:i], c.Body, login, head), reviewBodyMax)}
 	}
 	return nil
+}
+
+// earlierAskNote heads each earlier request handed over with the newest.
+const earlierAskNote = "\n\n---\nAn earlier request by the same reviewer on this commit:\n\n"
+
+// withEarlierAsks is body followed by login's earlier unedited "Request
+// changes" comments on head (from earlier, oldest first), newest first
+// (#213). Reviewers often ask again with a short comment that only points
+// to the findings above; without them the builder sees nothing to fix.
+// Only the same account counts, already found to have write access, so no
+// more lookups; the caller cuts the whole to the size cap.
+func withEarlierAsks(earlier []github.Comment, body, login, head string) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(body))
+	for i := len(earlier) - 1; i >= 0 && b.Len() < reviewBodyMax; i-- {
+		c := earlier[i]
+		if !strings.EqualFold(c.User.Login, login) || !c.UpdatedAt.Equal(c.CreatedAt) || !asksChanges(c.Body, head, false) {
+			continue
+		}
+		b.WriteString(earlierAskNote)
+		b.WriteString(strings.TrimSpace(c.Body))
+	}
+	return b.String()
 }
 
 // findingsWriter says whether login may write to owner/name, for
