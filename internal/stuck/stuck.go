@@ -411,6 +411,10 @@ type Facts struct {
 	IssuesDone []IssueDone
 	Claims     []Claim
 	Tasks      []Task
+	// FlakyTasks are the open tasks for agents (ref, title, link), read from
+	// the cached task list, so a flaky_test item can link to the one that
+	// names its test or job (#67). Empty: every flaky item offers a copy.
+	FlakyTasks []FlakyTask
 	// LastAsked is when an agent last asked for work (zero: not known).
 	LastAsked time.Time
 	// MainTests is the tests state on main, since MainTestsSince.
