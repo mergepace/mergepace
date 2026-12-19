@@ -288,8 +288,8 @@ tells you, or does one safe action and then tells you.
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `recovery.mode` | text | `tell` | `off` (rules only), `tell` (a Needs-you item and a message with the cause and one button; nothing is done for you) or `fix` (one safe action, then a message). Choosing `fix` asks "Looser:" first. Any value Mergepace can't read counts as `tell`, never `fix`. |
-| `recovery.helper` | text | `rules` | Who works out the cause: `rules` (the rules' own words), `hosted` (the hosted service's model, where it offers one), `model` (your own model key) or `agent` (your own agent). Any value Mergepace can't read counts as `rules`. |
-| `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use. Without one, `rules` is used. |
+| `recovery.helper` | text | `rules` | Who works out the cause: `rules` (the rules' own words), `hosted` (the hosted service's model, where it offers one), `model` (your own model key) or `agent` (your own agent: one of your agent connections). Any value Mergepace can't read counts as `rules`. |
+| `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use (for `agent`, the ID of an agent connection on the Team page). Without one, `rules` is used. |
 | `recovery.after_minutes` | whole number | `30` | How long work is stuck before recovery looks at it: from 10 to 1440. |
 | `recovery.actions_a_day` | whole number | `10` | The most actions recovery takes a day in one repository: from 1 to 50. |
 | `recovery.checks_a_month` | whole number | `300` | The most times a month recovery asks one model connection: from 1 to 100000. Past it, the rules' own words are used. |
@@ -299,6 +299,21 @@ recovery:
   mode: fix
   helper: model
   connection: c-1a2b3c
+```
+
+With `helper: agent`, Mergepace starts that connection once for each check,
+in a recovery run. The run reads what is stuck and answers once; its key can
+only read the case and answer: it can't take tasks, push, review or merge.
+Mergepace checks the answer against what is stuck by then and decides, as it
+does for a model. The start counts toward the day's starts and the
+connection's hourly limit like any other. When the connection is paused or
+gone, its start is held, or no answer comes within 30 minutes, the check
+tells a person with the rules' own words.
+
+```yaml
+recovery:
+  helper: agent
+  connection: l-1a2b3c
 ```
 
 Each can be set per organization, project or repository through the levels

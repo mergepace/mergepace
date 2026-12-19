@@ -9,10 +9,13 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/prompts"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/watchdog"
 )
 
 // Recovery by the organization's own agent (docs/design/recovery/README.md,
@@ -145,4 +148,175 @@ func (s *Server) recoveryConnectorKey(ctx context.Context, st launcher.Start) (s
 	}
 	tok, _, err := s.recoveryStartKey(ctx, agenttoken.Repo{}, st)
 	return tok, err
+}
+
+// RecoveryCases keeps the case an agent check gives its start
+// (store.DB).
+type RecoveryCases interface {
+	SaveRecoveryCase(ctx context.Context, id int64, caseText string) error
+}
+
+// askRecoveryStart hands ask to the next dispatcher run on repo
+// (takeRecoveryStart), as fixer asks are, and asks for that run now. The
+// repository's agent check is remembered as waiting on this copy, so it
+// is followed up even once nothing is stuck.
+func (s *Server) askRecoveryStart(repo string, ask dispatch.RecoveryAsk) {
+	m := s.recoveryMemory()
+	m.mu.Lock()
+	m.starts.Put(strings.ToLower(repo), ask)
+	m.agents.Put(strings.ToLower(repo), true)
+	m.mu.Unlock()
+	s.Launch.kick(repo)
+}
+
+// takeRecoveryStart returns repo's recovery start ask, if any, and
+// forgets it: one dispatcher run reads it, so a start that fails or is
+// held isn't tried again for the same check.
+func (s *Server) takeRecoveryStart(repo string) *dispatch.RecoveryAsk {
+	m := s.recoveryMemory()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := strings.ToLower(repo)
+	ask, ok := m.starts.Get(key)
+	if !ok {
+		return nil
+	}
+	m.starts.Delete(key)
+	return &ask
+}
+
+// agentWaits says whether this copy opened an agent check on repo that
+// isn't closed yet (m.mu held).
+func (m *recoveryMem) agentWaits(repo string) bool {
+	_, ok := m.agents.Get(strings.ToLower(repo))
+	return ok
+}
+
+// recoveryAgentEnded forgets repo's waiting agent check on this copy.
+func (s *Server) recoveryAgentEnded(repo string) {
+	m := s.recoveryMemory()
+	m.mu.Lock()
+	m.agents.Delete(strings.ToLower(repo))
+	m.mu.Unlock()
+}
+
+// recoveryAgentAsk is a just-opened check id of the organization's own
+// agent: its case is saved for start_info, and one start through
+// connection conn is asked of the next dispatcher run. A connection that
+// can't start one now (paused, gone, broken, or starts paused on the
+// repository) closes the check at once as ask_person: no start.
+func (s *Server) recoveryAgentAsk(ctx context.Context, repo string, id int64, conn string, c recovery.Case, key string, tried []recovery.Candidate) error {
+	why := s.recoveryAgentConnWhy(ctx, repo, conn, id)
+	cases, ok := s.Recovery.Store.(RecoveryCases)
+	if why == "" && !ok {
+		why = "this server can't keep the case for the agent"
+	}
+	if why == "" {
+		if err := cases.SaveRecoveryCase(ctx, id, c.Render()); err != nil {
+			s.Log.Warn("recovery: saving the agent's case", "repo", repo, "err", err)
+			why = "the case couldn't be saved for the agent"
+		}
+	}
+	if why != "" {
+		return s.recoveryAgentPerson(ctx, repo, id, key, why, tried)
+	}
+	s.askRecoveryStart(repo, dispatch.RecoveryAsk{CheckID: id, Launcher: conn})
+	s.Log.Info("recovery: asked for the agent's start", "repo", repo, "check", id)
+	return nil
+}
+
+// recoveryAgentFollow follows up last, the open check of the
+// organization's own agent, with fresh facts: its answer is checked
+// against a case built from them (recovery.Check: a target no longer
+// stuck is refused) and decided on like a model's; no answer within
+// agenttoken.RecoveryLifetime, or its connection paused, gone or held,
+// closes it as ask_person. Otherwise it keeps waiting.
+func (s *Server) recoveryAgentFollow(ctx context.Context, repo string, cfg config.Config, last store.RecoveryCheck, facts recovery.Facts, refs recoveryRefs, findings []watchdog.Finding) error {
+	now := facts.Now
+	key := recovery.StuckKey(facts)
+	switch {
+	case !last.Answered.IsZero() && key == "":
+		s.recoveryAgentEnded(repo)
+		return s.recoveryEnd(ctx, last.ID, store.RecoveryEnd{Answer: last.Answer, Decision: "none", Result: "nothing is stuck any more"})
+	case !last.Answered.IsZero():
+		s.recoveryAgentEnded(repo)
+		acts := s.recoveryHistory(ctx, repo, cfg, &facts)
+		c := recovery.BuildCase(facts)
+		return s.recoveryDecide(ctx, repo, cfg, recoveryOutcome{id: last.ID, helper: string(recovery.HelperAgent), name: s.recoveryAgentName(ctx, repo, last.Connection),
+			key: key, raw: last.Answer, ans: recovery.Check(c, last.Answer), c: c, tried: recoveryAlreadyTried(facts)}, facts, refs, findings, acts)
+	case now.Sub(last.Opened) >= agenttoken.RecoveryLifetime:
+		return s.recoveryAgentPersonFresh(ctx, repo, cfg, last.ID, facts, "no answer in time")
+	}
+	if why := s.recoveryAgentConnWhy(ctx, repo, last.Connection, last.ID); why != "" {
+		return s.recoveryAgentPersonFresh(ctx, repo, cfg, last.ID, facts, why)
+	}
+	return nil
+}
+
+// recoveryAgentPersonFresh closes agent check id as ask_person for why,
+// with the tries read fresh.
+func (s *Server) recoveryAgentPersonFresh(ctx context.Context, repo string, cfg config.Config, id int64, facts recovery.Facts, why string) error {
+	s.recoveryHistory(ctx, repo, cfg, &facts)
+	return s.recoveryAgentPerson(ctx, repo, id, recovery.StuckKey(facts), why, recoveryAlreadyTried(facts))
+}
+
+// recoveryAgentPerson closes agent check id as ask_person, saying why: the
+// rules' own words tell people (the watchdog's Needs-you lines), with
+// what was already tried when anything was.
+func (s *Server) recoveryAgentPerson(ctx context.Context, repo string, id int64, key, why string, tried []recovery.Candidate) error {
+	s.recoveryAgentEnded(repo)
+	line := ""
+	if len(tried) > 0 && key != "" {
+		line = recoveryToldLine(recoveryRulesName, "", "", tried)
+		s.recoveryRemember(repo, recoveryTold{key: key, line: line, at: s.Now()})
+	}
+	s.Log.Info("recovery: the agent check tells a person", "repo", repo, "check", id, "why", why)
+	return s.recoveryEnd(ctx, id, store.RecoveryEnd{Action: string(recovery.AskPerson), Sure: string(recovery.SureLow), Decision: "tell", Result: why, Told: line})
+}
+
+// recoveryEnd closes check id; one closed already (another copy) is fine.
+func (s *Server) recoveryEnd(ctx context.Context, id int64, end store.RecoveryEnd) error {
+	err := s.Recovery.Store.CloseRecoveryCheck(ctx, id, end, s.Now())
+	if errors.Is(err, store.ErrRecoveryNotOpen) {
+		return nil
+	}
+	return err
+}
+
+// recoveryAgentConnWhy is why connection conn can't start check id's
+// recovery start now, in Mergepace's own words; "" when nothing says so.
+// From saved data only: starts paused on the repository, the connection
+// gone, paused or broken, or the dispatcher's hold for this check's start
+// (the day's starts used up, its hourly limit, quiet hours).
+func (s *Server) recoveryAgentConnWhy(ctx context.Context, repo, conn string, id int64) string {
+	if s.StartsPausedWhy(repo) != "" {
+		return "starts are paused on " + repo
+	}
+	l, ok := s.recoveryLauncher(ctx, repo, conn)
+	switch {
+	case !ok:
+		return "its connection is gone"
+	case l.Paused:
+		return "its connection is paused"
+	case l.Broken != "":
+		return "its connection is broken"
+	}
+	if s.Launch.Held != nil {
+		for _, h := range s.Launch.Held(repo) {
+			if h.Code == dispatch.HoldRecoveryStart && h.Task == dispatch.RecoveryTask(id) {
+				return h.Why
+			}
+		}
+	}
+	return ""
+}
+
+// recoveryAgentName is what people see the agent called: its
+// connection's kind ("<kind> agent"), or "your agent".
+func (s *Server) recoveryAgentName(ctx context.Context, repo, conn string) string {
+	l, ok := s.recoveryLauncher(ctx, repo, conn)
+	if !ok {
+		return "your agent"
+	}
+	return cmpOr(s.kindTitle(l.Kind), l.Kind) + " agent"
 }
