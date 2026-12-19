@@ -304,6 +304,11 @@ connection still starts them." Runs already going finish. It does what
 `DELETE /api/v1/launchers/{id}` does: the launcher's sealed secret goes with
 it, and the CI start keys it gave stop working. Its starts stay in the history.
 
+**More** also has its own **Remove**, so a connection can be removed even if
+the Change form hasn't loaded. It asks first. If removing it would let more
+through (reviewer approvals counting), it removes nothing and says what:
+open **Change** and press Remove there to confirm.
+
 A reviewer launcher with no `runs_as` gets no approval key for its reviewer
 runs, so their approvals don't count. Its row says so and offers **Use my
 account for the reviewer launchers**, the same button as on Setup: it sets
@@ -331,7 +336,8 @@ Mergepace can't check is shown, to be safe.
 ## Stopping one run
 
 Each agent working on the repository's Team page as a run Mergepace started
-has **Stop this run**. Anyone with write access can press it; it asks first.
+has **Stop this run**; an agent working on two runs has one for each run.
+Anyone with write access can press it; it asks first.
 Pausing an agent stops new starts; **Stop this run** stops the current one:
 
 - Mergepace answers none of that run's calls from then on, through the API or

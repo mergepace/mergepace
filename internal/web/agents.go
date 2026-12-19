@@ -21,6 +21,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -369,6 +370,9 @@ type agentStatus struct {
 	// run" for it (#1020). "" when it isn't working, or as no run
 	// Mergepace started.
 	RunStart string
+	// MoreStarts are the start IDs of its other runs Mergepace started
+	// (RunStart is the first): each gets its own "Stop this run" (#61).
+	MoreStarts []string
 	// Inherited is set on a launcher's row for one set at the repository's
 	// organization or project (launcherStatuses), nil on any other row.
 	Inherited *inheritedLauncher
@@ -634,6 +638,11 @@ func (s *Server) seenStatuses(ctx context.Context, repo string, now time.Time, r
 				as.Detail = joinDetail(via, "holds "+l.Task+", "+stuck.QuietFor(now.Sub(l.LastNews())))
 			}
 			as.Runs = max(1, len(held[a.Name]))
+			for _, o := range held[a.Name][1:] {
+				if _, id, ok := launcher.StartIDFromAgent(o.Agent); ok && id != as.RunStart && !slices.Contains(as.MoreStarts, id) {
+					as.MoreStarts = append(as.MoreStarts, id)
+				}
+			}
 			if n := len(held[a.Name]) - 1; n > 0 {
 				as.Detail += fmt.Sprintf(" (and %d more)", n)
 			}
@@ -643,6 +652,11 @@ func (s *Server) seenStatuses(ctx context.Context, repo string, now time.Time, r
 			as.RunStart = runStartID(r)
 			as.Detail = joinDetail(via, runningWhat(r)+", "+minutesIn(now.Sub(r.Since))+" in")
 			as.Runs = len(byAgent[a.Name])
+			for _, o := range byAgent[a.Name][1:] {
+				if id := runStartID(o); id != "" && id != as.RunStart && !slices.Contains(as.MoreStarts, id) {
+					as.MoreStarts = append(as.MoreStarts, id)
+				}
+			}
 			if n := len(byAgent[a.Name]) - 1; n > 0 {
 				as.Detail += fmt.Sprintf(" (and %d more)", n)
 			}
