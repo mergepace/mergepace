@@ -185,48 +185,90 @@ func (s *Server) runAgain(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var rerun suiteRerunner
-	if s.Router != nil {
-		rerun, _ = s.Router.Src.(suiteRerunner)
-	}
-	if rerun == nil {
+	pr, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("pr")))
+	if s.rerunner() == nil {
 		s.liveFail(w, r, repo, runAgainOff, http.StatusServiceUnavailable)
 		return
 	}
-	pr, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("pr")))
 	if err != nil || pr <= 0 {
 		s.liveFail(w, r, repo, "Say which pull request. Reload Today and press Run again on its row.", http.StatusUnprocessableEntity)
 		return
 	}
-	head, apps, ok := s.otherAppPendingMark(repo, pr)
-	if !ok {
+	apps, _, err := s.rerunOtherApps(r.Context(), repo, pr)
+	switch {
+	case errors.Is(err, errRunAgainNotPending):
 		s.liveFail(w, r, repo, fmt.Sprintf("#%d doesn't wait for another app's check any more, so nothing was asked. Today below is as it is now.", pr), http.StatusConflict)
 		return
+	case errors.Is(err, errRunAgainRecent):
+		// Asked a moment ago: say so, change nothing.
+	case errors.Is(err, errRunAgainRefused):
+		s.liveFail(w, r, repo, runAgainRefused, http.StatusForbidden)
+		return
+	case errors.Is(err, errRunAgainNone):
+		s.liveFail(w, r, repo, "No unfinished check from "+apps+" is left on #"+strconv.Itoa(pr)+". Today below is as it is now.", http.StatusConflict)
+		return
+	case err != nil:
+		s.liveFail(w, r, repo, runAgainUnread, http.StatusBadGateway)
+		return
+	default:
+		s.Log.Info("check run again", "repo", repo, "pr", pr, "apps", apps, "by", who.Login)
+	}
+	if s.liveApply(w, r, repo, runAgainCards(pr, apps)) {
+		return
+	}
+	http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
+}
+
+// What rerunOtherApps reports besides success.
+var (
+	errRunAgainNotPending = errors.New("the pull request doesn't wait for another app's check")
+	errRunAgainRecent     = errors.New("asked a moment ago")
+	errRunAgainRefused    = errors.New("the code host refused")
+	errRunAgainNone       = errors.New("no unfinished check is left")
+	errRunAgainUnread     = errors.New("couldn't reach the code host")
+	errRunAgainOff        = errors.New("this server can't ask for a check to run again")
+)
+
+// rerunner is the router's source as a suiteRerunner, or nil.
+func (s *Server) rerunner() suiteRerunner {
+	if s.Router == nil {
+		return nil
+	}
+	r, _ := s.Router.Src.(suiteRerunner)
+	return r
+}
+
+// rerunOtherApps asks the code host to run again the unfinished checks from
+// other apps on pull request pr's head, as the dispatcher last read it (the
+// Run again button and recovery share it, and its one-a-minute guard). It
+// returns the apps' names and how many suites were asked; err is one of the
+// errRunAgain values, with apps set when known.
+func (s *Server) rerunOtherApps(ctx context.Context, repo string, pr int) (apps string, asked int, err error) {
+	rerun := s.rerunner()
+	if rerun == nil {
+		return "", 0, errRunAgainOff
+	}
+	head, apps, ok := s.otherAppPendingMark(repo, pr)
+	if !ok {
+		return "", 0, errRunAgainNotPending
 	}
 	key := checkKey(repo, pr) + "@" + head
 	if !s.runAgains.take(key, s.Now()) {
-		// Asked a moment ago: say so, change nothing.
-		if s.liveApply(w, r, repo, runAgainCards(pr, apps)) {
-			return
-		}
-		http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
-		return
+		return apps, 0, errRunAgainRecent
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	suites, err := rerun.PendingSuites(ctx, owner, name, head)
 	if err != nil {
 		s.runAgains.forget(key)
 		s.Log.Warn("run again: read the check suites", "repo", repo, "pr", pr, "err", err)
-		s.liveFail(w, r, repo, runAgainUnread, http.StatusBadGateway)
-		return
+		return apps, 0, errRunAgainUnread
 	}
 	names := map[string]bool{}
 	for _, a := range strings.Split(apps, ", ") {
 		names[a] = true
 	}
-	asked := 0
 	for _, su := range suites {
 		if !names[su.Name()] {
 			continue
@@ -235,25 +277,18 @@ func (s *Server) runAgain(w http.ResponseWriter, r *http.Request) {
 			s.runAgains.forget(key)
 			var ge *github.Error
 			if errors.As(err, &ge) && (ge.Status == http.StatusForbidden || ge.Status == http.StatusNotFound || ge.Status == http.StatusUnprocessableEntity) {
-				s.liveFail(w, r, repo, runAgainRefused, http.StatusForbidden)
-				return
+				return apps, asked, errRunAgainRefused
 			}
 			s.Log.Warn("run again: ask for the check to run again", "repo", repo, "pr", pr, "err", err)
-			s.liveFail(w, r, repo, runAgainUnread, http.StatusBadGateway)
-			return
+			return apps, asked, errRunAgainUnread
 		}
 		asked++
 	}
 	if asked == 0 {
 		s.runAgains.forget(key)
-		s.liveFail(w, r, repo, "No unfinished check from "+apps+" is left on #"+strconv.Itoa(pr)+". Today below is as it is now.", http.StatusConflict)
-		return
+		return apps, 0, errRunAgainNone
 	}
-	s.Log.Info("check run again", "repo", repo, "pr", pr, "apps", apps, "by", who.Login)
-	if s.liveApply(w, r, repo, runAgainCards(pr, apps)) {
-		return
-	}
-	http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
+	return apps, asked, nil
 }
 
 // runAgainNote is what pull request pr's row says right after the press.

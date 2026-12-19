@@ -1,0 +1,27 @@
+/* The app's tokens, built from palette.css (linked first). Every colour the
+   app uses lives here or there; app.css only uses the variables. Light by
+   default; dark follows the system. contrast_test.go checks every text and
+   control pair in both. */
+:root {
+  /* What pages use, built from the palette. */
+  --bg: #F2F4F3; --fg: #10241E; --card: #FFFFFF;
+  --accent: #1F6F5C; --accent-fg: #FFFFFF; --ctl: #7D8E87;
+  --bad: #9A3020; --bad-bg: #F7E0DA; --warn: #7A4E08; --warn-bg: #FBF1DC;
+  --ok: #14573F; --ok-bg: #DCEFE7; --neutral: #33463F; --neutral-bg: #E3E9E6;
+  --bar: #1F6F5C; --radius: 10px;
+  --good: #1F6F5C; --good-bg: #DCEFE7; --highlight: #D9961A; --pill-line: transparent;
+  --ink: #10241E; --ink-fg: #FFFFFF; /* the dark "Sign in with GitHub" button, the same in both themes */
+
+  /* Scales: every size, space and corner comes from these. */
+  --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 26px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+  --r-sm: 6px; --r-md: 10px; --r-round: 999px;
+}
+/* Dark: deep pine surfaces, one step lighter cards, pale tints for text on
+   tinted cards and pills, borders and pill outlines at 3:1 or better. */
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0B1915; --fg: #E4ECE8; --muted: #9DB3AB; --body: #C9D6D0; --card: #13251F; --line: #2E4A40; --panel: #1B3A31;
+    --accent: #3FBF8F; --accent-fg: #0B2A20; --ctl: #6F8A81; --bad: #F5B4A6; --bad-bg: #3B1E19; --warn: #F3D9A4; --warn-bg: #3A3220; --bar: #3FBF8F;
+    --ok: #9FE0C0; --ok-bg: #16322A; --neutral: #D3DED9; --neutral-bg: #22362F;
+    --good: #8FD6B4; --good-bg: #16322A; --highlight: #E2AC45; --pill-line: color-mix(in srgb, currentColor 60%, transparent); }
+}
