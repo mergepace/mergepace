@@ -349,7 +349,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	}
 	c := recovery.BuildCase(facts)
 	if agent {
-		return s.recoveryAgentAsk(ctx, repo, id, conn, c, key, tried)
+		return s.recoveryAgentAsk(ctx, repo, cfg, id, conn, c, key, tried)
 	}
 	var raw string
 	ans := recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow}

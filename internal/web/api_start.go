@@ -556,6 +556,10 @@ type startInfoAnswer struct {
 	// first answer through the connector, like ApprovalKey: only it can
 	// answer (recovery_answer's key). Empty for every other answer.
 	RecoveryKey string `json:"recovery_key,omitempty"`
+	// RecoveryKeyMissing is why a recovery start's answer through the
+	// connector has no recovery key, in plain words (one of the
+	// keyMissing reasons); never the key. Left out otherwise.
+	RecoveryKeyMissing string `json:"recovery_key_missing,omitempty"`
 	// Data is facts for the run, marked as data, not instructions: an
 	// improver start's team report (teamreport.go). Left out for the
 	// other roles.

@@ -120,8 +120,9 @@ func (r *Runner) newPool(repo string, launchers []launcher.Launcher, starts []la
 				sentAny[s] = st.At
 			}
 		case launcher.ResultFailed:
-			// Not a waiting-worker launcher's: see start.
-			if !WaitsForWork(s.kind) {
+			// Not a waiting-worker launcher's, nor a recovery start's:
+			// see start.
+			if !WaitsForWork(s.kind) && st.Role != launcher.RoleRecovery {
 				fails[s] = append(fails[s], st.At)
 			}
 		}

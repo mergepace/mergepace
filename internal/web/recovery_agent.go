@@ -106,18 +106,24 @@ func (s *Server) recoveryStartInfo(ctx context.Context, st launcher.Start, ans s
 	ans.Why = startWhy{Rule: string(dispatch.RuleRecovery)}
 	ans.RecoveryCase = c.Case
 	if login != "" {
-		key, err := s.recoveryConnectorKey(ctx, st)
-		if errors.Is(err, errRecoveryKeyGiven) {
-			return ans, nil // asked again: given once only
-		}
-		if err != nil {
-			s.Log.Warn("start_info: a recovery start's run gets no recovery key", "repo", st.Repo, "start", st.ID, "err", err)
-			return startInfoAnswer{}, &startInfoErr{http.StatusServiceUnavailable, "Mergepace couldn't make this run's recovery key, so it can't answer. Stop; a person is told."}
+		key, why, err := s.recoveryConnectorKey(ctx, st)
+		if key == "" {
+			// Why there's none, said and logged; never the key.
+			attrs := []any{"repo", st.Repo, "start", st.ID, "launcher", st.LauncherID, "reason", why}
+			if err != nil {
+				attrs = append(attrs, "err", err)
+			}
+			s.Log.Warn("start_info: a recovery start's run gets no recovery key", attrs...)
+			ans.RecoveryKeyMissing = why
+			return ans, nil
 		}
 		ans.RecoveryKey = key
 	}
 	return ans, nil
 }
+
+// keyMissingNoRecoveryKeys: this server keeps no keys to give.
+const keyMissingNoRecoveryKeys = "this server can't make recovery keys"
 
 // recoveryKeyOnceID is the record that keeps start st to one recovery key
 // given through the connector.
@@ -125,29 +131,60 @@ func recoveryKeyOnceID(st launcher.Start) string {
 	return "recovery-key:" + strings.ToLower(st.Repo) + "/" + st.ID
 }
 
-// errRecoveryKeyGiven: the start's recovery key was given already.
-var errRecoveryKeyGiven = errors.New("its recovery key was given already")
-
 // recoveryConnectorKey is the recovery key of start st for the run that
 // took it through a person's connector session, once per start on every
-// server copy (the one-key-per-start record CI sign-in uses). The run
-// keeps that person's own rights for every other tool; only the answer is
-// bound to this key.
-func (s *Server) recoveryConnectorKey(ctx context.Context, st launcher.Start) (string, error) {
+// server copy (the one-key-per-start record CI sign-in uses). Only the
+// start's owner gets it: the caller's account must be the account st's
+// connection runs as (runs_as, read now), as for a reviewer's approval
+// key (reviewerApprovalKey), so another writer who names the start gets
+// none and doesn't use up the start's one key. The run keeps that
+// person's own rights for every other tool; only the answer is bound to
+// this key. With no key, it returns "" and why (a keyMissing reason) and
+// the error behind it, if any. The key is never logged.
+func (s *Server) recoveryConnectorKey(ctx context.Context, st launcher.Start) (key, why string, err error) {
+	u := mcpUser(ctx)
+	if u == nil || u.ID <= 0 {
+		return "", keyMissingNoAccount, nil
+	}
 	_, once := s.ciDeps()
-	if once == nil {
-		return "", errRecoveryKey
+	if once == nil || s.Tokens == nil || s.Issued == nil {
+		return "", keyMissingNoRecoveryKeys, nil
+	}
+	l, found, err := s.findLauncher(ctx, st.Repo, st.LauncherID)
+	if err != nil {
+		return "", keyMissingLauncherUnread, err
+	}
+	if !found {
+		return "", keyMissingLauncherGone, nil
+	}
+	if strings.TrimSpace(l.RunsAs) == "" {
+		return "", keyMissingNoRunsAs, nil
+	}
+	switch acct := s.launcherAccount(ctx, l); {
+	case acct == runsAsUnread && s.gitHubHeld(st.Repo):
+		return "", keyMissingGitHubLimit, nil
+	case acct == runsAsUnread:
+		return "", keyMissingAccountUnread, nil
+	case acct == runsAsDisputed:
+		return "", keyMissingAccountDisputed, nil
+	case acct <= 0:
+		return "", keyMissingAccountGone, nil
+	case acct != u.ID:
+		return "", keyMissingOtherAccount, nil
 	}
 	now := s.Now()
 	ok, err := once.UseCIToken(ctx, recoveryKeyOnceID(st), st.Repo, st.ID, now.Add(agenttoken.RecoveryLifetime), now)
 	if err != nil {
-		return "", err
+		return "", keyMissingNotRecorded, err
 	}
 	if !ok {
-		return "", errRecoveryKeyGiven
+		return "", keyMissingGivenAlready, nil
 	}
 	tok, _, err := s.recoveryStartKey(ctx, agenttoken.Repo{}, st)
-	return tok, err
+	if err != nil {
+		return "", keyMissingNotMade, err
+	}
+	return tok, "", nil
 }
 
 // RecoveryCases keeps the case an agent check gives its start
@@ -203,10 +240,16 @@ func (s *Server) recoveryAgentEnded(repo string) {
 // recoveryAgentAsk is a just-opened check id of the organization's own
 // agent: its case is saved for start_info, and one start through
 // connection conn is asked of the next dispatcher run. A connection that
-// can't start one now (paused, gone, broken, or starts paused on the
-// repository) closes the check at once as ask_person: no start.
-func (s *Server) recoveryAgentAsk(ctx context.Context, repo string, id int64, conn string, c recovery.Case, key string, tried []recovery.Candidate) error {
+// can't start one now (paused, gone, broken, a connector session with no
+// runs_as account, or starts paused on the repository) closes the check at
+// once as ask_person: no start. The check counts against the connection's
+// monthly checks, as a model's does (recoveryAsk); with the month's used
+// up, a person is told with the rules' words, and nothing is started.
+func (s *Server) recoveryAgentAsk(ctx context.Context, repo string, cfg config.Config, id int64, conn string, c recovery.Case, key string, tried []recovery.Candidate) error {
 	why := s.recoveryAgentConnWhy(ctx, repo, conn, id)
+	if why == "" && !s.recoveryCountConn(ctx, conn, cfg) {
+		why = recoveryMonthUsed
+	}
 	cases, ok := s.Recovery.Store.(RecoveryCases)
 	if why == "" && !ok {
 		why = "this server can't keep the case for the agent"
@@ -225,6 +268,27 @@ func (s *Server) recoveryAgentAsk(ctx context.Context, repo string, id int64, co
 	return nil
 }
 
+// recoveryMonthUsed is why a check isn't asked of a helper: the
+// connection's checks for the month are used up (as recoveryAsk says).
+const recoveryMonthUsed = "the month's checks are used up"
+
+// recoveryCountConn counts one check against connection conn's monthly
+// checks (the repository's recovery checks_a_month, counted per
+// connection as recoveryAsk does for a model's), and says whether it fits.
+// None allowed, or a count that can't be made, doesn't fit (fail closed).
+func (s *Server) recoveryCountConn(ctx context.Context, conn string, cfg config.Config) bool {
+	perMonth := cfg.RecoveryChecksAMonth()
+	if perMonth <= 0 || conn == "" {
+		return false
+	}
+	ok, err := s.Recovery.Store.CountModelCheck(ctx, conn, perMonth, s.Now())
+	if err != nil {
+		s.Log.Warn("recovery: counting the agent's check", "connection", conn, "err", err)
+		return false
+	}
+	return ok
+}
+
 // recoveryAgentFollow follows up last, the open check of the
 // organization's own agent, with fresh facts: its answer is checked
 // against a case built from them (recovery.Check: a target no longer
@@ -234,11 +298,14 @@ func (s *Server) recoveryAgentAsk(ctx context.Context, repo string, id int64, co
 func (s *Server) recoveryAgentFollow(ctx context.Context, repo string, cfg config.Config, last store.RecoveryCheck, facts recovery.Facts, refs recoveryRefs, findings []watchdog.Finding) error {
 	now := facts.Now
 	key := recovery.StuckKey(facts)
+	// An answer saved after the run's key ended counts as none: it came
+	// too late to be acted on.
+	answered := !last.Answered.IsZero() && last.Answered.Sub(last.Opened) < agenttoken.RecoveryLifetime
 	switch {
-	case !last.Answered.IsZero() && key == "":
+	case answered && key == "":
 		s.recoveryAgentEnded(repo)
 		return s.recoveryEnd(ctx, last.ID, store.RecoveryEnd{Answer: last.Answer, Decision: "none", Result: "nothing is stuck any more"})
-	case !last.Answered.IsZero():
+	case answered:
 		s.recoveryAgentEnded(repo)
 		acts := s.recoveryHistory(ctx, repo, cfg, &facts)
 		c := recovery.BuildCase(facts)
@@ -300,6 +367,11 @@ func (s *Server) recoveryAgentConnWhy(ctx context.Context, repo, conn string, id
 		return "its connection is paused"
 	case l.Broken != "":
 		return "its connection is broken"
+	case !launcher.SingleRoleKind(l.Kind) && strings.TrimSpace(l.RunsAs) == "":
+		// Its run comes through a person's connector session, and only
+		// the runs_as account's session gets the recovery key: with none,
+		// nobody could answer (recoveryConnectorKey).
+		return "its connection has no runs_as account, so its run can't answer"
 	}
 	if s.Launch.Held != nil {
 		for _, h := range s.Launch.Held(repo) {

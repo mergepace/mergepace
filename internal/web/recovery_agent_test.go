@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -243,5 +245,52 @@ func TestRecoveryCIGetsARecoveryKey(t *testing.T) {
 	}
 	if exp := time.Unix(c.Expires, 0); !exp.Equal(app.Now().Add(agenttoken.RecoveryLifetime)) {
 		t.Fatalf("expires %v", exp)
+	}
+}
+
+// The connector's recovery key goes only to the account the start's
+// connection runs as: another writer who calls start_info first gets the
+// case but no key, with why, and doesn't use up the start's one key; the
+// runs_as account then gets it, once.
+func TestRecoveryConnectorKeyOnlyForRunsAs(t *testing.T) {
+	t.Parallel()
+	_, app, _, st := recoveryStartSite(t)
+	ans, err := app.startInfo(connectorCtx("mona", 2), st, lease.AccountHolder(2), "mona")
+	if err != nil || ans.RecoveryKey != "" || ans.RecoveryKeyMissing != keyMissingOtherAccount || ans.RecoveryCase == "" {
+		t.Fatalf("another account: %v, key given %v, missing %q", err, ans.RecoveryKey != "", ans.RecoveryKeyMissing)
+	}
+	key, why, err := app.recoveryConnectorKey(connectorCtx("octo", 1), st)
+	if err != nil || why != "" || !strings.HasPrefix(key, agenttoken.Prefix) {
+		t.Fatalf("runs_as account: %v, why %q, key given %v", err, why, key != "")
+	}
+	if key, why, _ := app.recoveryConnectorKey(connectorCtx("octo", 1), st); key != "" || why != keyMissingGivenAlready {
+		t.Fatalf("asked again: why %q, key given %v", why, key != "")
+	}
+}
+
+// A saved answer asks for a dispatcher run on the repository at once, so
+// it is acted on without waiting for the next timed run.
+func TestRecoveryAnswerKicksTheDispatcher(t *testing.T) {
+	t.Parallel()
+	_, app, _, st := recoveryStartSite(t)
+	var mu sync.Mutex
+	var kicked []string
+	app.Launch.Kick = func(repo string) { mu.Lock(); kicked = append(kicked, repo); mu.Unlock() }
+	octo := connectorCtx("octo", 1)
+	ans, err := app.startInfo(octo, st, lease.AccountHolder(1), "octo")
+	if err != nil || ans.RecoveryKey == "" {
+		t.Fatalf("start_info: %v", err)
+	}
+	mu.Lock()
+	kicked = nil
+	mu.Unlock()
+	raw, _ := json.Marshal(map[string]any{"key": ans.RecoveryKey, "answer": map[string]any{"cause": "x", "action": "ask_person", "sure": "low"}})
+	if _, err := app.mcpRecoveryAnswer(octo, raw); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Contains(kicked, "acme/app") {
+		t.Fatalf("kicked %v", kicked)
 	}
 }

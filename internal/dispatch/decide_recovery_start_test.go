@@ -230,3 +230,35 @@ func TestRecoveryStartCountsInTheDay(t *testing.T) {
 		t.Fatal("a recovery start isn't counted in the day")
 	}
 }
+
+// #171: a recovery start that failed doesn't mark its connection failing:
+// the connection's normal starts go on at once, whether the failure was
+// answered in this run or is read back from the saved starts.
+func TestRunRecoveryStartFailureDoesNotHoldTheConnection(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.addLauncher("l-conn0000001", "acme/app", launcher.RoleBuilder)
+	h.kind.answer("l-conn0000001", launcher.Outcome{Result: launcher.ResultFailed, Detail: "500"})
+	h.facts = RepoFacts{RecoveryStart: &RecoveryAsk{CheckID: 7, Launcher: "l-conn0000001"}, LastMerge: h.clock.Now().Add(-time.Minute)}
+	h.run()
+	if made := h.store.made(0); len(made) != 1 || made[0].Role != launcher.RoleRecovery {
+		t.Fatalf("starts recorded %+v, want the recovery start", made)
+	}
+	h.clock.Add(time.Minute)
+	h.facts = RepoFacts{LastMerge: h.clock.Now().Add(-2 * time.Minute)}
+	h.freeTask()
+	h.run()
+	if made := h.store.made(1); len(made) != 1 || made[0].Role != launcher.RoleBuilder || made[0].LauncherID != "l-conn0000001" {
+		t.Fatalf("after the recovery start failed: %+v, want a builder start through the same connection", made)
+	}
+
+	// Read back: a saved failed recovery start holds nothing back either.
+	h2 := newHarness(t)
+	h2.addLauncher("l-conn0000002", "acme/app", launcher.RoleBuilder)
+	h2.addStart("s-00000000e1", "l-conn0000002", launcher.RoleRecovery, time.Minute, launcher.ResultFailed)
+	h2.freeTask()
+	h2.run()
+	if made := h2.store.made(1); len(made) != 1 || made[0].LauncherID != "l-conn0000002" {
+		t.Fatalf("with a failed recovery start saved: %+v, want a builder start", made)
+	}
+}

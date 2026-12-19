@@ -117,6 +117,9 @@ func (s *Server) mcpRecoveryAnswer(ctx context.Context, args json.RawMessage) (a
 		return nil, &mcp.UserError{Msg: "Mergepace couldn't save the answer. Try again in a minute."}
 	}
 	s.Log.Info("recovery: answer saved", "repo", c.Repo, "start", c.Start)
+	// The next dispatcher run on the repository acts on it now, rather
+	// than at its next timed run.
+	s.Launch.kick(c.Repo)
 	return map[string]any{"status": "saved", "next": "Stop now."}, nil
 }
 

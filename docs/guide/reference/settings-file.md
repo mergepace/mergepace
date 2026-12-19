@@ -292,7 +292,7 @@ tells you, or does one safe action and then tells you.
 | `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use (for `agent`, the ID of an agent connection on the Team page). Without one, `rules` is used. |
 | `recovery.after_minutes` | whole number | `30` | How long work is stuck before recovery looks at it: from 10 to 1440. |
 | `recovery.actions_a_day` | whole number | `10` | The most actions recovery takes a day in one repository: from 1 to 50. |
-| `recovery.checks_a_month` | whole number | `300` | The most times a month recovery asks one model connection: from 1 to 100000. Past it, the rules' own words are used. |
+| `recovery.checks_a_month` | whole number | `300` | The most times a month recovery asks one model or agent connection: from 1 to 100000. Past it, the rules' own words are used. |
 
 ```yaml
 recovery:
@@ -302,13 +302,28 @@ recovery:
 ```
 
 With `helper: agent`, Mergepace starts that connection once for each check,
-in a recovery run. The run reads what is stuck and answers once; its key can
-only read the case and answer: it can't take tasks, push, review or merge.
+in a recovery run. The run reads what is stuck and answers once. The run's
+Mergepace key only reads the case and answers; it can't take tasks, review
+or merge through Mergepace. That key isn't all the run has:
+
+- A run through a person's connector session keeps that person's other
+  rights; only its answer needs the recovery key, which only the account
+  the connection runs as (`runs_as`) gets. A connector connection without
+  `runs_as` can't answer, so the check tells a person at once.
+- A run on a worker uses the computer's own git sign-in, as the worker's
+  other runs do; Mergepace gives it no git access and `--open-pr` opens no
+  pull request for it.
+- A CI job started by a start event gets the start's role in its workflow's
+  `role` input: if that input lists the roles it allows, add `recovery`.
+
 Mergepace checks the answer against what is stuck by then and decides, as it
-does for a model. The start counts toward the day's starts and the
-connection's hourly limit like any other. When the connection is paused or
-gone, its start is held, or no answer comes within 30 minutes, the check
-tells a person with the rules' own words.
+does for a model. Each check counts toward `recovery.checks_a_month` for the
+connection; past it, the rules' own words are used and nothing is started.
+The start counts toward the day's starts and the connection's hourly limit
+like any other; a recovery start that fails doesn't hold back the
+connection's other starts. When the connection is paused or gone, its start
+is held, or no answer comes within 30 minutes, the check tells a person with
+the rules' own words.
 
 ```yaml
 recovery:

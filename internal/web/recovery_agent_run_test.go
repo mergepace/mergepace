@@ -23,7 +23,7 @@ func agentRecoveryServer(t *testing.T, now *time.Time, mode recovery.Mode) (*Ser
 	db := &fakeAgentRecovery{}
 	s.Recovery.Store = db
 	ls := &fakeLaunchers{saved: map[string]launcher.Launcher{
-		"l-1": {ID: "l-1", Repo: "acme/app", Kind: "test_routine", Role: launcher.RoleBuilder},
+		"l-1": {ID: "l-1", Repo: "acme/app", Kind: "test_routine", Role: launcher.RoleBuilder, RunsAs: "octo", RunsAsID: 1},
 	}}
 	s.Launch.Store = ls
 	cfg := config.Config{Recovery: config.Recovery{Mode: string(mode), Helper: string(recovery.HelperAgent), Connection: "l-1"}}
@@ -203,5 +203,82 @@ func TestRecoveryNoteHandsTheStartAskToOneRun(t *testing.T) {
 	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
 	if f.RecoveryStart != nil {
 		t.Fatalf("read twice: %+v", f.RecoveryStart)
+	}
+}
+
+// A connection whose runs come through a person's connector session but
+// that has no runs_as account can't get the recovery key to anyone: the
+// check closes at once as ask_person, and no start is asked. A worker
+// connection, whose runs have their own keys, needs none.
+func TestRecoveryAgentConnectorWithoutRunsAs(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, ls, cfg := agentRecoveryServer(t, &now, recovery.ModeTell)
+	l := ls.saved["l-1"]
+	l.RunsAs, l.RunsAsID = "", 0
+	ls.saved["l-1"] = l
+	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
+	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
+	if c.Open() || c.Action != string(recovery.AskPerson) || !strings.Contains(c.Result, "no runs_as account") || c.Case != "" {
+		t.Fatalf("check: %+v", c)
+	}
+	if ask := s.takeRecoveryStart("acme/app"); ask != nil {
+		t.Fatalf("asked for a start: %+v", ask)
+	}
+
+	now2 := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, ls, cfg = agentRecoveryServer(t, &now2, recovery.ModeTell)
+	ls.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: "acme/app", Kind: launcher.KindWorker, Role: launcher.RoleBuilder, Tier: "standard"}
+	runAgentCheck(t, s, cfg, approvedNotMerged(4, now2), now2)
+	if c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app"); !c.Open() || s.takeRecoveryStart("acme/app") == nil {
+		t.Fatalf("worker connection: %+v", c)
+	}
+}
+
+// An agent check counts against its connection's monthly checks, as a
+// model's does: within the month's number it is counted and started; with
+// them used up, a person is told with the rules' words and nothing is
+// started or saved for the agent.
+func TestRecoveryAgentMonthlyChecks(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, _, cfg := agentRecoveryServer(t, &now, recovery.ModeTell)
+	cfg.Recovery.ChecksAMonth = 1
+	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
+	db.mu.Lock()
+	counted := db.counts["l-1"]
+	db.mu.Unlock()
+	if c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app"); !c.Open() || counted != 1 || s.takeRecoveryStart("acme/app") == nil {
+		t.Fatalf("first check: %+v, counted %d", c, counted)
+	}
+	// It ends with no answer; the next one finds the month used up.
+	now = now.Add(agenttoken.RecoveryLifetime)
+	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
+	now = now.Add(time.Hour)
+	runAgentCheck(t, s, cfg, approvedNotMerged(9, now), now)
+	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
+	if c.ID != 2 || c.Open() || c.Action != string(recovery.AskPerson) || c.Result != recoveryMonthUsed || c.Case != "" {
+		t.Fatalf("second check: %+v", c)
+	}
+	if ask := s.takeRecoveryStart("acme/app"); ask != nil {
+		t.Fatalf("asked for a start past the month's checks: %+v", ask)
+	}
+}
+
+// An answer saved after the run's key ended (agenttoken.RecoveryLifetime
+// after the check opened) counts as none: nothing is acted on, and a
+// person is told.
+func TestRecoveryAgentLateAnswerIsNoAnswer(t *testing.T) {
+	t.Parallel()
+	answer := `{"cause":"The merge check missed its last event.","action":"recheck_merge","target":"PR #4","sure":"high"}`
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, _, cfg := agentRecoveryServer(t, &now, recovery.ModeFix)
+	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
+	agentAnswers(t, db, answer, now.Add(agenttoken.RecoveryLifetime))
+	now = now.Add(agenttoken.RecoveryLifetime + time.Minute)
+	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
+	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
+	if c.Open() || c.Action != string(recovery.AskPerson) || c.Result != "no answer in time" || db.today != 0 {
+		t.Fatalf("check: %+v, today %d", c, db.today)
 	}
 }
