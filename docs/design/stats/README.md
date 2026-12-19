@@ -493,7 +493,7 @@ Owner question (owner, 2026-12-18): "Are the metrics we show really useful? Can 
 - **Typical time to merge** starts at `pr_opened`, so it leaves out waiting for an agent and the agent's own work: a task that waited 6 hours for an agent and merged 20 minutes after opening shows 20 minutes.
 - **Reviews** and **Test runs cancelled** are counts no one can act on. They stay in the Report's details, not in the headline.
 - **Tokens per merged** reads "not known" for most repositories, because few runs report usage.
-- Each page counts its own way (#6705, #6706). A number that disagrees with another page is worse than no number.
+- Each page counts its own way (Needs-you counts, stats windows). A number that disagrees with another page is worse than no number.
 
 ### The headline set
 
@@ -511,7 +511,7 @@ Six numbers, the same on Today ("This week"), the Report (top of "Numbers"), eac
 Rules:
 - **Arrows only past noise:** an arrow (up or down) and the word "better" or "worse" show only when the change is at least 20% and both periods have at least 5 ended agent pull requests; otherwise "about the same" or nothing.
 - **Never a number from too little:** under 5 ended agent pull requests in a period, numbers 2–5 read "Too few yet (N)".
-- **One source:** every page and the digest read the same function over the same stored rows (`stats.Headline(repo, from, to)`), so the same period shows the same six values everywhere. This is #6705/#6706's fix made a rule: a page never computes a headline number itself.
+- **One source:** every page and the digest read the same function over the same stored rows (`stats.Headline(repo, from, to)`), so the same period shows the same six values everywhere. A page never computes a headline number itself.
 - **Each number opens its part of the Report** (1 → merged list, 2 → "Where the time went", 3 → review rounds, 4 → "Wasted work", 5 → "Tests on main", 6 → the suggestion), like today's "See what to change" tiles.
 - "Typical time to merge" (opened → merged) stays in the Report's details as **"Open to merged"**, next to "Ready to merged", so a team can tell waiting before the pull request from waiting after it.
 
@@ -534,7 +534,7 @@ Removed from the headline: Merged (count), Reviews, Test runs cancelled, Tokens 
 
 ### Build order (this amendment)
 
-1. `stats.Headline` and its tests (fixed rows, fixed clock, both periods, too-few, the 20% rule). Paths: `internal/stats/headline.go`, `internal/stats/headline_test.go`. After #6705 and #6706.
+1. `stats.Headline` and its tests (fixed rows, fixed clock, both periods, too-few, the 20% rule). Paths: `internal/stats/headline.go`, `internal/stats/headline_test.go`.
 2. Today "This week" and the digest read it. Paths: `internal/web/report.go` (`weekFor`), `internal/web/templates/repo.html`, `internal/digest/**`.
 3. Report "Numbers" and the organization page rows read it; "Open to merged" kept in details. Paths: `internal/web/report*.go`, `internal/web/templates/report.html`, `internal/web/org*.go`, `internal/web/templates/org.html`.
 4. "More" lines: undone within 7 days, needed a person, agents busy, test minutes per merged, tokens moved. Paths: `internal/stats/more.go` and the Report files above.
