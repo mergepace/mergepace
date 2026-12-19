@@ -141,7 +141,7 @@ If something changed while the question was open, nothing is saved: the page sho
 
 ## Set limits for every repository
 
-The **How much** tab, **How much agents may do, for every repository here**, holds the limits of a repository's **How much agents may do** card that can be set for the whole organization:
+The **How much** tab, **How much agents may do, for every repository here**, holds the limits of a repository's **Team** tab (**How many agents at once?**, **When do they work?** and **How much may agents use?**) that can be set for the whole organization:
 
 - **Agents at once**: the fewest and the most agents working at the same time. **Change** offers the sizes **Low**, **Normal** and **High** (2, 8 or 20 at most) and a stepper for **Fewest agents at once** and **Most agents at once**. Lowering Most brings Fewest down with it; Fewest can't go above Most.
 - **Agent starts a day**: how many agents Mergepace may start each day. Each repository gets this many; they don't share one pool. It has a stepper.

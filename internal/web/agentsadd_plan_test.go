@@ -60,7 +60,7 @@ func TestAgentsScreenPlanTop(t *testing.T) {
 		t.Errorf("the plan line doesn't say what is missing:\n%s", b)
 	}
 	_, b = get(t, c, srv.URL+onTeam(u.RequestURI()))
-	if !strings.Contains(b, `<details id="add-agent-box" open>`) {
+	if !strings.Contains(b, `<div id="add-steps">`) {
 		t.Errorf("the Add link doesn't open the box:\n%s", b)
 	}
 	_, b = get(t, c, srv.URL+"/r/acme/app/team")

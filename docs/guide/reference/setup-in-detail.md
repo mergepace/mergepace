@@ -340,7 +340,7 @@ repository. A task whose **Paths:** line Mergepace can't read has no
 fixers Mergepace starts by itself. When nothing seems to happen, the
 **Next:** line under it says why and what comes next, for example "Next: a
 reviewer starts when tests pass on #12", "Next: nothing until you add a
-task", or "Waiting: No more agent starts today: 24 of 24 used. Raise “Agent starts a day” on Team › How much agents may do.", with what to do about
+task", or "Waiting: No more agent starts today: 24 of 24 used. Raise “Agent starts a day” on Team › How many agents at once?.", with what to do about
 it. A quiet page with a **Next:** line is waiting, not broken.
 
 A new repository starts in **Watch only** ([modes](../../modes.md)): Mergepace

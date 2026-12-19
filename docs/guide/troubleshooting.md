@@ -164,7 +164,7 @@ repository's **Today**. It never raises a limit by itself.
 
 Where the limit is a number (**Agent starts a day**, **Reviewers at once**,
 **Most agents at once**), admins see **Change on Team** next to the message.
-It opens **How much agents may do** on the **Team** tab: pick a higher
+It opens **How many agents at once?** on the **Team** tab: pick a higher
 value from the list (the current one is picked already; the higher ones are
 under **Looser:**) and press **Use it**. Mergepace shows what gets looser
 before it saves.
@@ -181,7 +181,7 @@ Without a limit set, it reads "The agent starts a day in acme/app are used
 up, …". The day is the last 24 hours, so a start is allowed again once the oldest
 one is a day old. Agents already working finish their task. To allow more,
 press **Change on Team** next to the message on the **Today**, or raise
-**Agent starts a day** under **Team › How much agents may do**. You get this
+**Agent starts a day** under **Team › How many agents at once?**. You get this
 once a day at most.
 
 <a id="limit-holds-work"></a>
@@ -227,8 +227,7 @@ under **Needs you** on **Today** (after 10 minutes) and in `repo_status`'s
 
 <a id="watchdog-idle"></a>
 **"1 task ready and no agent working: Mergepace started a builder at 14:05 UTC and none is working. Check How agents start."**
-The builder Mergepace started didn't get to work. Open **Team › How agents
-start** and check the launcher: is it paused, broken, or out of runs? Press
+The builder Mergepace started didn't get to work. Open **Team › Each agent** and check the launcher: is it paused, broken, or out of runs? Press
 **Test** on it.
 
 <a id="watchdog-merge"></a>

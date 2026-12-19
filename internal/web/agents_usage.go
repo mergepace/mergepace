@@ -454,6 +454,7 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 		}
 		v.LimitsForm = s.limitsViewFor(r, repo, lres)
 	}
+	narrowRanges(v, s.serverAdmin(r)) // the normal view's ranges (teamparts.go)
 	return v
 }
 
