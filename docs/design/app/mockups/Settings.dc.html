@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#F2F4F3}a{color:#1F6F5C}</style>
+</helmet>
+<div style="font-family: Barlow, system-ui, sans-serif; color: #10241E; background: #F2F4F3; font-size: 17px; line-height: 1.5">
+<dc-import name="AppBar" current="none" hint-size="100%,60px"></dc-import>
+<main style="max-width: 1100px; margin: 0 auto; padding: 32px 28px 64px; display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start">
+<nav aria-label="Settings" style="flex: 1 1 220px; display: grid; gap: 4px">
+<h1 style="font: 700 34px 'Barlow Semi Condensed', sans-serif; margin: 0 0 8px">Settings</h1>
+<sc-for list="{{ sections }}" as="s" hint-placeholder-count="5">
+<button type="button" onClick="{{ s.pick }}" style="font: inherit; text-align: left; padding: 10px 14px; border-radius: 6px; border: 0; font-weight: 600; background: {{ s.bg }}; color: {{ s.fg }}">{{ s.name }}</button>
+</sc-for>
+</nav>
+<section style="flex: 999 1 560px; min-width: 0; background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 24px">
+<h2 style="font: 700 28px 'Barlow Semi Condensed', sans-serif; margin: 0 0 4px">{{ cur.name }}</h2>
+<p style="margin: 0 0 18px; color: #4A5E57">{{ cur.help }}</p>
+<sc-for list="{{ cur.rows }}" as="r" hint-placeholder-count="3">
+<div style="display: flex; gap: 16px; align-items: center; padding: 14px 0; border-top: 1px solid #E3E9E6; flex-wrap: wrap">
+<div style="flex: 1 1 320px"><p style="margin: 0; font-weight: 600">{{ r.title }}</p><p style="margin: 0; font-size: 15px; color: #4A5E57">{{ r.text }}</p></div>
+<button type="button" style="font: inherit; font-weight: 600; padding: 9px 14px; border-radius: 6px; background: none; border: 1.5px solid {{ r.c }}; color: {{ r.c }}">{{ r.action }}</button>
+</div>
+</sc-for>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+state = { at: 0 };
+renderVals() {
+const D = '#10241E', S = '#B8432F';
+const all = [
+{ name: 'Notifications', help: 'What reaches you, and how.', rows: [
+{ title: 'Needs-you alerts', text: 'Email and the app, as soon as something stops.', action: 'Change', c: D },
+{ title: 'Daily digest', text: 'One email at 08:00 with yesterday in numbers.', action: 'Change', c: D },
+{ title: 'Going away', text: 'Only urgent alerts until the day you pick.', action: 'Set dates', c: D } ] },
+{ name: 'Account', help: 'Signed in with GitHub.', rows: [
+{ title: 'Your GitHub account', text: 'Mergepace sees only the repositories you allow.', action: 'Manage on GitHub', c: D },
+{ title: 'Sign in a worker', text: 'Connect a computer that runs agents.', action: 'Get a line', c: D },
+{ title: 'Delete your account', text: 'Removes your settings. Repositories keep their history.', action: 'Delete', c: S } ] },
+{ name: 'Plan', help: 'Free: 50 merged agent pull requests a month. Team: no limit.', rows: [
+{ title: 'This month', text: '41 of 50 used on Free.', action: 'Move to Team', c: D },
+{ title: 'Invoices', text: 'Handled by Stripe.', action: 'Open', c: D } ] },
+{ name: 'Repository', help: 'mergepace / mergepace', rows: [
+{ title: 'Export everything', text: 'Tasks, decisions and history as one file.', action: 'Export', c: D },
+{ title: 'Stop using Mergepace here', text: 'Agents stop taking work. You choose what to delete.', action: 'Stop', c: S } ] },
+{ name: 'Server', help: 'Self-hosted only, shown to server admins.', rows: [
+{ title: 'Organizations on this server', text: 'Who uses it and how close each is to its limits.', action: 'Open', c: D } ] },
+{ name: 'Help', help: 'Guides and support.', rows: [
+{ title: 'Read the docs', text: 'Guides for every page of the app.', action: 'Open docs', c: D },
+{ title: 'Report a problem', text: 'Sends the page you were on with your note.', action: 'Report', c: D } ] }
+];
+const i = this.state.at;
+return { cur: all[i], sections: all.map((s, k) => ({ name: s.name, bg: k === i ? '#10241E' : 'transparent', fg: k === i ? '#fff' : '#10241E', pick: () => this.setState({ at: k }) })) };
+}
+}
+</script>
+</body>
+</html>

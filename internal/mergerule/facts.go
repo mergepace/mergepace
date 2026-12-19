@@ -231,7 +231,7 @@ func (f Facts) agentChecksNeedCI(ciPassed bool) string {
 		return "Mergepace can't read the checks agents reported on this commit just now, and these rules need them to pass. Try again in a minute."
 	}
 	if len(f.AgentChecks) == 0 {
-		return "Waiting for the agent to report the checks it ran on this commit (report_checks): these rules need agent checks to pass."
+		return "Waiting for the agent to report the checks it ran on this commit (report_checks, or mergepace report-checks): these rules need agent checks to pass."
 	}
 	var failed, skipped []string
 	for _, c := range f.AgentChecks {
