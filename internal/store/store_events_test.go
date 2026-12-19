@@ -418,3 +418,32 @@ func TestSettingsRowUnknownFieldUnreadable(t *testing.T) {
 		t.Fatalf("LoadSettings: %+v bad %v %v", list, bad, err)
 	}
 }
+
+// #220: a hand-off's pull request opened event is read back for
+// events.KeepHandoffFor, not only the last day, so after a restart a
+// builder may still own Mergepace's own older pull requests. Older ones
+// stay out.
+func TestKeptLongerEventsKeepsHandoffs(t *testing.T) {
+	t.Parallel()
+
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	list := []events.Event{
+		{At: now.Add(-3 * 24 * time.Hour), Repo: "acme/app", Kind: events.HandoffPROpened, PR: 7, Detail: "feat/7-x"},
+		{At: now.Add(-events.KeepHandoffFor - time.Hour), Repo: "acme/app", Kind: events.HandoffPROpened, PR: 2, Detail: "feat/2-old"},
+		{At: now.Add(-3 * 24 * time.Hour), Repo: "acme/app", Kind: events.Review, PR: 7, Detail: "old review"},
+	}
+	if err := db.AddEvents(ctx, list, now); err != nil {
+		t.Fatal(err)
+	}
+	for name, read := range map[string]func() ([]events.Event, error){
+		"at start": func() ([]events.Event, error) { return db.KeptLongerEvents(ctx, 50, 100, now) },
+		"per repo": func() ([]events.Event, error) { return db.Events().KeptLonger(ctx, "Acme/App", now) },
+	} {
+		got, err := read()
+		if err != nil || len(got) != 1 || got[0].Kind != events.HandoffPROpened || got[0].PR != 7 {
+			t.Errorf("%s: %+v %v, want only #7's hand-off", name, got, err)
+		}
+	}
+}
