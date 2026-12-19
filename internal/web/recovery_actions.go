@@ -3,11 +3,13 @@ package web
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -25,9 +27,9 @@ import (
 //   - recheck_merge: a green, approved pull request not merged
 //     (queueCheck).
 //
-// pause_connection, run_again, end_claim and start_fixer get no targets
-// yet (no saved fact names them here), so they are never offered: the
-// helper can't pick what the case doesn't list.
+// pause_connection, run_again and start_fixer have facts (recoveryTargets)
+// but are not run yet; end_claim gets no targets. An action with no target
+// is never offered: the helper can't pick what the case doesn't list.
 
 // RecoveryActions is the saved state the actions need (store.DB).
 type RecoveryActions interface {
@@ -39,14 +41,74 @@ type RecoveryActions interface {
 // recoveryWho is who the saved records say did an action.
 const recoveryWho = "Mergepace (recovery)"
 
+// recoveryCallInGrace is how long after its start an agent may take to call
+// in before it counts as never called in.
+const recoveryCallInGrace = 10 * time.Minute
+
+// recoveryInputs is what the dispatcher's run already read, for the facts
+// the safe actions need: nothing here is a new read of the code host.
+type recoveryInputs struct {
+	held      []dispatch.HeldReason
+	findings  []watchdog.Finding
+	starts    []launcher.Start // newest first
+	launchers []launcher.Launcher
+	pulls     []watchdogPull
+	now       time.Time
+}
+
+// recoveryRefs are the targets recoveryTargets named, for the actions to
+// check and run: each pull request's head, and each connection's launcher.
+type recoveryRefs struct {
+	heads map[string]string // "PR #12" -> head
+	conns map[string]string // "connection 2" -> launcher ID
+}
+
+// startEnd is how st ended at now, from what the start saved.
+func startEnd(st launcher.Start, now time.Time) recovery.End {
+	switch {
+	case st.Result == launcher.ResultFailed || st.Result == launcher.ResultLimited:
+		return recovery.EndRefused
+	case !st.Ended.IsZero():
+		if st.Ended.Sub(st.At) < agentFailFast {
+			return recovery.EndFast
+		}
+		return recovery.EndDone
+	case st.CalledIn.IsZero() && now.Sub(st.At) > recoveryCallInGrace:
+		return recovery.EndNoCallIn
+	}
+	return recovery.EndRunning
+}
+
+// kindToken is a launcher's kind as a plain lower-case token, or "".
+func kindToken(kind string) string {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	if k == "" || len(k) > 40 {
+		return ""
+	}
+	for i, r := range k {
+		if !(r >= 'a' && r <= 'z' || (i > 0 && (r >= '0' && r <= '9' || r == '_'))) {
+			return ""
+		}
+	}
+	return k
+}
+
 // recoveryTargets adds the targets saved facts name to facts: the tasks
 // set aside (from the dispatcher's holds), the failing heads with no fixer
-// coming and the approved pull requests not merged (from the findings),
-// and returns each pull request's head for update_branch. The holds are
-// also added as facts, by reason code.
-func recoveryTargets(facts *recovery.Facts, held []dispatch.HeldReason, findings []watchdog.Finding) map[string]string {
-	heads := map[string]string{}
-	for _, h := range held {
+// coming and the approved pull requests not merged (from the findings), the
+// connections (numbered 1.. in launcher ID order, by number and kind only),
+// the pull requests whose other-app check is pending (pending says which)
+// and the heads that still have a fixer try left. The holds are also added
+// as facts, by reason code.
+func recoveryTargets(facts *recovery.Facts, in recoveryInputs, pending func(pr int) bool) recoveryRefs {
+	refs := recoveryRefs{heads: map[string]string{}, conns: map[string]string{}}
+	setCond := func(ref, v string) {
+		if facts.Conds == nil {
+			facts.Conds = map[string]string{}
+		}
+		facts.Conds[ref] = v
+	}
+	for _, h := range in.held {
 		task := strings.TrimSpace(h.Task)
 		switch {
 		case task != "":
@@ -58,28 +120,66 @@ func recoveryTargets(facts *recovery.Facts, held []dispatch.HeldReason, findings
 			facts.SetAside = append(facts.SetAside, task)
 		}
 	}
-	for _, x := range findings {
+	for _, x := range in.findings {
 		if x.PR <= 0 || x.NeedsYou == "" {
 			continue // only where the rules' own self-heal was tried
 		}
 		ref := "PR #" + strconv.Itoa(x.PR)
 		if x.Invariant == watchdog.FailingNoFixer && x.Head != "" {
 			facts.Behind = append(facts.Behind, ref)
-			heads[ref] = x.Head
-			if facts.Conds == nil {
-				facts.Conds = map[string]string{}
+			refs.heads[ref] = x.Head
+			setCond(ref, x.Head)
+			if recoveryFixerLeft(in.starts, x.PR, x.Head) {
+				if facts.FixerLeft == nil {
+					facts.FixerLeft = map[string]bool{}
+				}
+				facts.FixerLeft[ref] = true
 			}
-			facts.Conds[ref] = x.Head
 		}
 	}
-	return heads
+	if pending != nil {
+		for _, p := range in.pulls {
+			if p.pr > 0 && p.head != "" && pending(p.pr) {
+				ref := "PR #" + strconv.Itoa(p.pr)
+				facts.RunAgainOn = append(facts.RunAgainOn, ref)
+				refs.heads[ref] = p.head
+				setCond(ref, p.head)
+			}
+		}
+	}
+	ls := slices.Clone(in.launchers)
+	slices.SortFunc(ls, func(a, b launcher.Launcher) int { return strings.Compare(a.ID, b.ID) })
+	for i, l := range ls {
+		num := i + 1
+		var ends []recovery.End
+		for _, st := range in.starts {
+			if st.LauncherID == l.ID {
+				ends = append(ends, startEnd(st, in.now))
+			}
+		}
+		facts.Connections = append(facts.Connections, recovery.Connection{Num: num, Kind: kindToken(l.Kind), Paused: l.Paused, LastEnds: ends})
+		refs.conns["connection "+strconv.Itoa(num)] = l.ID
+	}
+	return refs
+}
+
+// recoveryFixerLeft: head of pr has fewer than dispatch.MaxFixTriesPerHead
+// claimed ci_failing builder starts in starts.
+func recoveryFixerLeft(starts []launcher.Start, pr int, head string) bool {
+	n := 0
+	for _, st := range starts {
+		if st.Role == launcher.RoleBuilder && st.Rule == string(dispatch.RuleCIFailing) && st.PR == pr && st.Head == head && st.ClaimGranted {
+			n++
+		}
+	}
+	return n < dispatch.MaxFixTriesPerHead
 }
 
 // recoveryAct runs candidate c on repo, once: it checks c is still a
 // target saved facts show (still), saves the try and counts it in the day
 // (refused: nothing runs), then runs it. It returns what was done, in
 // plain words, or why it wasn't.
-func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo string, c recovery.Candidate, facts recovery.Facts, perDay int, heads map[string]string, still func(recovery.Candidate) bool) (string, bool) {
+func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo string, c recovery.Candidate, facts recovery.Facts, perDay int, refs recoveryRefs, still func(recovery.Candidate) bool) (string, bool) {
 	if !still(c) {
 		return "didn't " + c.String() + ": it no longer applies", false
 	}
@@ -106,17 +206,17 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 	case recovery.UpdateBranch:
 		pr, ok := prOf(c.Target)
 		owner, name, okRepo := strings.Cut(repo, "/")
-		if !ok || !okRepo || heads[c.Target] == "" {
+		if !ok || !okRepo || refs.heads[c.Target] == "" {
 			return "didn't " + c.String() + ": its head isn't known", false
 		}
 		// The same gates as the watchdog's own update (updateNoFixer).
 		if cfg, err := s.repoConfigChecked(ctx, repo); settingsStop(err) || !cfg.BranchUpdatesOn() || !s.branchUpdatesAllowed(repo) {
 			return "didn't " + c.String() + ": branch updates are off here", false
 		}
-		if _, given := s.branchGivenUp(repo, pr, heads[c.Target]); given {
+		if _, given := s.branchGivenUp(repo, pr, refs.heads[c.Target]); given {
 			return "didn't " + c.String() + ": updating it was given up", false
 		}
-		if !s.updateMovedBranch(ctx, repo, owner, name, pr, heads[c.Target]) {
+		if !s.updateMovedBranch(ctx, repo, owner, name, pr, refs.heads[c.Target]) {
 			return "tried to bring " + c.Target + " up to date; it was refused or done already", false
 		}
 		return "brought " + c.Target + " up to date with its base branch", true

@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
@@ -110,7 +111,7 @@ func (s *Server) recoveryMemory() *recoveryMem {
 // held lines while the same things are stuck, and starts a check when one
 // is due. It never waits for the helper: in always mode the check runs in
 // the background; in requests mode it runs here, within recoveryTimeout.
-func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.RepoFacts, findings []watchdog.Finding) {
+func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.RepoFacts, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start) {
 	if s.Recovery.Store == nil || s.Router == nil {
 		return
 	}
@@ -124,7 +125,13 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	if s.Launch.Held != nil {
 		held = s.Launch.Held(repo)
 	}
-	heads := recoveryTargets(&facts, held, findings)
+	in := recoveryInputs{held: held, findings: findings, starts: starts, pulls: pulls, now: now}
+	if len(starts) > 0 && s.Launch.Store != nil {
+		if ls, err := s.startLaunchers(ctx, repo); err == nil {
+			in.launchers = ls
+		}
+	}
+	refs := recoveryTargets(&facts, in, func(pr int) bool { _, _, ok := s.otherAppPendingMark(repo, pr); return ok })
 	key := recovery.StuckKey(facts)
 	if line := s.recoveryHeldLine(ctx, repo, key, now); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
@@ -145,7 +152,7 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 		}()
 		ctx, cancel := context.WithTimeout(ctx, recoveryTimeout)
 		defer cancel()
-		if err := s.recoveryCheck(ctx, repo, cfg, facts, heads, findings); err != nil && ctx.Err() == nil {
+		if err := s.recoveryCheck(ctx, repo, cfg, facts, refs, findings); err != nil && ctx.Err() == nil {
 			s.Log.Warn("recovery: the check couldn't finish; the next run tries again", "repo", repo, "err", err)
 		}
 	}
@@ -220,7 +227,7 @@ func recoveryToldLine(helper, cause, did string) string {
 }
 
 // recoveryCheck runs one check for repo when one is due.
-func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts, heads map[string]string, findings []watchdog.Finding) error {
+func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts, refs recoveryRefs, findings []watchdog.Finding) error {
 	db := s.Recovery.Store
 	after := time.Duration(cfg.RecoveryAfterMinutes()) * time.Minute
 	last, found, err := db.LastRecoveryCheck(ctx, repo)
@@ -282,7 +289,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	decision, result, done := "none", "", ""
 	switch {
 	case d.Act && acts != nil:
-		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, heads, s.recoveryStillFn(repo, findings))
+		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, refs, s.recoveryStillFn(repo, findings))
 		decision, result = "tell", did
 		if ok {
 			decision = "act"

@@ -9,13 +9,14 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
 
 // recoveryCheckFor runs a check as the watchdog does, with no targets.
 func (s *Server) recoveryCheckFor(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts) error {
-	return s.recoveryCheck(ctx, repo, cfg, facts, nil, nil)
+	return s.recoveryCheck(ctx, repo, cfg, facts, recoveryRefs{}, nil)
 }
 
 // fakeActionStore adds saved tries and the day's count, as the database
@@ -76,7 +77,7 @@ func TestRecoveryFixRunsTheActionOnce(t *testing.T) {
 	cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
 	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}}
 	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-	heads := recoveryTargets(&facts, nil, findings)
+	heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
 
 	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
 		t.Fatal(err)
@@ -124,7 +125,7 @@ func TestRecoveryActsOnlyInFixAndUnderTheCap(t *testing.T) {
 			db.today = tc.today
 			cfg := config.Config{Recovery: config.Recovery{Mode: string(tc.mode), Helper: string(recovery.HelperHosted)}}
 			facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-			heads := recoveryTargets(&facts, nil, findings)
+			heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
 			if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
 				t.Fatal(err)
 			}
@@ -143,14 +144,14 @@ func TestRecoveryActChecksTheTargetStillApplies(t *testing.T) {
 	s, db := actionServer(t, &now, nil)
 	facts := recovery.Facts{Now: now}
 	c := recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #9"}
-	did, ok := s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, nil, s.recoveryStillFn("acme/app", nil))
+	did, ok := s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, recoveryRefs{}, s.recoveryStillFn("acme/app", nil))
 	if ok || !strings.Contains(did, "no longer applies") || len(db.tried) != 0 {
 		t.Fatalf("%q %v %v", did, ok, db.tried)
 	}
 	// update_branch with no known head never runs.
 	findings := []watchdog.Finding{{Invariant: watchdog.FailingNoFixer, PR: 9, NeedsYou: "x"}}
 	c = recovery.Candidate{Action: recovery.UpdateBranch, Target: "PR #9"}
-	did, ok = s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, nil, s.recoveryStillFn("acme/app", findings))
+	did, ok = s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, recoveryRefs{}, s.recoveryStillFn("acme/app", findings))
 	if ok || !strings.Contains(did, "head isn't known") {
 		t.Fatalf("%q %v", did, ok)
 	}
@@ -172,16 +173,120 @@ func TestRecoveryTargetsFromSavedFacts(t *testing.T) {
 		{Invariant: watchdog.FailingNoFixer, PR: 6, Head: "def"},
 	}
 	facts := recovery.Facts{}
-	heads := recoveryTargets(&facts, held, findings)
+	refs := recoveryTargets(&facts, recoveryInputs{held: held, findings: findings}, nil)
 	if len(facts.SetAside) != 1 || facts.SetAside[0] != "T-3" {
 		t.Fatalf("set aside %v", facts.SetAside)
 	}
-	if len(facts.Behind) != 1 || facts.Behind[0] != "PR #5" || heads["PR #5"] != "abc" || facts.Conds["PR #5"] != "abc" {
-		t.Fatalf("behind %v heads %v", facts.Behind, heads)
+	if len(facts.Behind) != 1 || facts.Behind[0] != "PR #5" || refs.heads["PR #5"] != "abc" || facts.Conds["PR #5"] != "abc" {
+		t.Fatalf("behind %v heads %v", facts.Behind, refs.heads)
 	}
 	for _, c := range recovery.SafeActions(facts) {
 		if c.Action == recovery.StartFixer {
 			t.Fatalf("start_fixer offered: %v", c)
+		}
+	}
+}
+
+func TestStartEnd(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		st   launcher.Start
+		now  time.Time
+		want recovery.End
+	}{
+		"failed":             {launcher.Start{At: at, Result: launcher.ResultFailed}, at.Add(time.Minute), recovery.EndRefused},
+		"limited":            {launcher.Start{At: at, Result: launcher.ResultLimited}, at.Add(time.Minute), recovery.EndRefused},
+		"no call-in at 9m":   {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(9 * time.Minute), recovery.EndRunning},
+		"no call-in at 11m":  {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(11 * time.Minute), recovery.EndNoCallIn},
+		"called in, running": {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndRunning},
+		"ended in 90s":       {launcher.Start{At: at, Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndFast},
+		"ended in 10m":       {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndDone},
+	} {
+		if got := startEnd(tc.st, tc.now); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func fastStart(l string, at time.Time) launcher.Start {
+	return launcher.Start{LauncherID: l, At: at, Ended: at.Add(30 * time.Second), Result: launcher.ResultSent}
+}
+
+func okStart(l string, at time.Time) launcher.Start {
+	return launcher.Start{LauncherID: l, At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(20 * time.Minute), Result: launcher.ResultSent}
+}
+
+func safeOffered(facts recovery.Facts, a recovery.Action, target string) bool {
+	for _, c := range recovery.SafeActions(facts) {
+		if c.Action == a && c.Target == target {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRecoveryConnectionsFromStarts(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	at := now.Add(-time.Hour)
+	ls := []launcher.Launcher{{ID: "b-2", Kind: "webhook", Paused: true}, {ID: "a-1", Kind: "Web Hook!"}, {ID: "c-3", Kind: "webhook"}}
+	starts := []launcher.Start{
+		fastStart("a-1", at), fastStart("a-1", at.Add(-time.Minute)), fastStart("a-1", at.Add(-2*time.Minute)),
+		fastStart("b-2", at), fastStart("b-2", at.Add(-time.Minute)), fastStart("b-2", at.Add(-2*time.Minute)),
+		fastStart("c-3", at), fastStart("c-3", at.Add(-time.Minute)), okStart("c-3", at.Add(-2*time.Minute)),
+	}
+	facts := recovery.Facts{Now: now}
+	refs := recoveryTargets(&facts, recoveryInputs{starts: starts, launchers: ls, now: now}, nil)
+	if refs.conns["connection 1"] != "a-1" || refs.conns["connection 2"] != "b-2" || refs.conns["connection 3"] != "c-3" {
+		t.Fatalf("conns %v", refs.conns)
+	}
+	if facts.Connections[0].Kind != "" || facts.Connections[1].Kind != "webhook" || !facts.Connections[1].Paused {
+		t.Fatalf("connections %+v", facts.Connections)
+	}
+	if !safeOffered(facts, recovery.PauseConnection, "connection 1") {
+		t.Fatal("three fast ends: not offered")
+	}
+	if safeOffered(facts, recovery.PauseConnection, "connection 2") {
+		t.Fatal("paused: offered")
+	}
+	if safeOffered(facts, recovery.PauseConnection, "connection 3") {
+		t.Fatal("a normal run among the last three: offered")
+	}
+}
+
+func TestRecoveryRunAgainTargets(t *testing.T) {
+	t.Parallel()
+	facts := recovery.Facts{}
+	pulls := []watchdogPull{{pr: 3, head: "h3"}, {pr: 4, head: "h4"}}
+	refs := recoveryTargets(&facts, recoveryInputs{pulls: pulls}, func(pr int) bool { return pr == 4 })
+	if len(facts.RunAgainOn) != 1 || facts.RunAgainOn[0] != "PR #4" || facts.Conds["PR #4"] != "h4" || refs.heads["PR #4"] != "h4" {
+		t.Fatalf("run again %v conds %v", facts.RunAgainOn, facts.Conds)
+	}
+	if !safeOffered(facts, recovery.RunAgain, "PR #4") || safeOffered(facts, recovery.RunAgain, "PR #3") {
+		t.Fatal("offered wrongly")
+	}
+}
+
+func TestRecoveryFixerLeftCountsClaimedTries(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	findings := []watchdog.Finding{{Invariant: watchdog.FailingNoFixer, PR: 5, Head: "abc", NeedsYou: "x"}}
+	try := func(granted bool) launcher.Start {
+		return launcher.Start{Role: launcher.RoleBuilder, Rule: string(dispatch.RuleCIFailing), PR: 5, Head: "abc", ClaimGranted: granted}
+	}
+	for name, tc := range map[string]struct {
+		starts []launcher.Start
+		want   bool
+	}{
+		"3 claimed":                    {[]launcher.Start{try(true), try(true), try(true)}, true},
+		"4 claimed":                    {[]launcher.Start{try(true), try(true), try(true), try(true)}, false},
+		"unclaimed starts don't count": {[]launcher.Start{try(true), try(true), try(true), try(false), try(false)}, true},
+	} {
+		facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
+		recoveryTargets(&facts, recoveryInputs{findings: findings, starts: tc.starts, now: now}, nil)
+		if got := safeOffered(facts, recovery.StartFixer, "PR #5"); got != tc.want {
+			t.Errorf("%s: offered %v, want %v", name, got, tc.want)
 		}
 	}
 }
