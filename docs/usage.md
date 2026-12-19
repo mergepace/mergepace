@@ -105,7 +105,7 @@ What it sends:
 - the subagents' transcripts are added to the session's. Each message counts once, however many times it appears in a transcript;
 - `steps` is the number of tool calls; `source` is `claude-code-hook`.
 
-The start ID and agent name come from `.git/mergepace-agent`, which the agent writes (the builder and reviewer texts tell it to; see [prompts](prompts.md)). Without that file the report has no start ID and counts in its repository only. The repository is taken from the `origin` remote; set `MERGEPACE_REPO=owner/name` to override it.
+The start ID and agent name come from `.git/mergepace-agent`, which `mergepace work` writes in the run's folder before the agent starts (the agent writes nothing; see [prompts](prompts.md)). Without that file the report has no start ID and counts in its repository only. The repository is taken from the `origin` remote; set `MERGEPACE_REPO=owner/name` to override it.
 
 ### Set up (both options)
 
