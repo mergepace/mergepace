@@ -259,9 +259,14 @@ func (s *Server) mcpKeyTools(r *http.Request) []mcp.Tool {
 		// The claim names the repository; one sent must match it (#35).
 		"report_flaky_main": postNoRepo("/api/v1/flaky-main", s.apiFlakyMain),
 	}
+	key, _ := keyClaims(r)
 	var out []mcp.Tool
 	for _, t := range s.mcpToolList(r) {
-		if call, ok := calls[t.Name]; ok {
+		call, ok := calls[t.Name]
+		if t.Name == "recovery_answer" {
+			call, ok = t.Call, key.Recovery() // only a recovery run's key gets it
+		}
+		if ok && key.AllowsTool(t.Name) {
 			t.Call = call
 			out = append(out, t)
 		}

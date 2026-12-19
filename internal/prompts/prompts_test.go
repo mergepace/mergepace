@@ -1233,3 +1233,20 @@ func TestBuilderSaysWhyItEndsWithoutPushing(t *testing.T) {
 		}
 	}
 }
+
+// The recovery role reads the case from start_info, answers once with
+// recovery_answer, names no other tool and does nothing else.
+func TestRecoveryText(t *testing.T) {
+	t.Parallel()
+	got := Recovery("acme/app")
+	for _, want := range []string{"acme/app", "start_info", "recovery_case", "recovery_answer", "Answer once", "ask_person", "stop", "allows only start_info and recovery_answer"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, tool := range []string{"next_task", "claim_task", "approve_pr", "can_merge", "report_checks", "{{"} {
+		if strings.Contains(got, tool) {
+			t.Errorf("names %q", tool)
+		}
+	}
+}
