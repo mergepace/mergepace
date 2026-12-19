@@ -1153,7 +1153,9 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	f.IdeasLevel = cfg.IdeasLevel()
 	if config.PlannerRank(f.PlannerLevel) >= config.PlannerRank(config.PlannerQuestions) {
 		f.PlannerSeen, f.PlannerSeenUnread = s.plannerSeen(ctx, repo)
-		plannerChanges(&f, evs, s.Now())
+		// Kept-longer events carry the issue changes, which are not among
+		// the newest (stats-only kinds never are).
+		plannerChanges(&f, append(s.Events.KeptLonger(repo), evs...), s.Now())
 	}
 	if config.PlannerRank(f.PlannerLevel) >= config.PlannerRank(config.PlannerQuestions) && !f.MainRed {
 		list, unread := questionsOf(s.Router).Waiting(ctx, repo)

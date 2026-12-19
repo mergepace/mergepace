@@ -227,6 +227,12 @@ func (s *Server) recordIssueEvents(event, repo string, p *webhookPayload) {
 		s.Events.AddOnce(events.Event{Repo: repo, Kind: kind, Task: task, Detail: detail}, key, time.Time{})
 	}
 	switch p.Action {
+	case "opened", "reopened", "edited", "labeled", "unlabeled":
+		// A change a waiting planner starts again for (#100): the action
+		// only, never the text.
+		once(events.IssueChanged, p.Action)
+	}
+	switch p.Action {
 	case "closed":
 		switch p.Issue.StateReason {
 		case "completed", "not_planned", "duplicate": // any other reason isn't guessed

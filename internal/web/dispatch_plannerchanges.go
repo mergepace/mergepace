@@ -8,15 +8,20 @@ import (
 )
 
 // plannerChangeKinds are the saved events that say something a planner could
-// plan from changed: a pull request merged or reopened, a task added,
-// changed, removed or done, an issue closed.
+// plan from changed: a pull request merged or reopened, an issue closed,
+// opened, reopened, edited or labelled. Task list events (events.TaskAdded and
+// the like) are stats only and never reach the lists the dispatcher reads,
+// so they are not here.
 var plannerChangeKinds = map[string]bool{
-	events.PRMerged: true, events.PRReopened: true, events.IssueClosed: true,
-	events.TaskAdded: true, events.TaskChanged: true, events.TaskRemoved: true, events.TaskDone: true,
+	events.PRMerged: true, events.PRReopened: true, events.IssueClosed: true, events.IssueChanged: true,
 }
 
 // plannerChanges fills f's PlannerChanges from evs (saved events, no read of
 // the git host): the times of change events within the last BudgetWindow.
+// PlannerChangesUnread stays false because the events are read from memory
+// and the database before this runs; if they could not be read, none arrive
+// here, which counts as no change: the planner keeps waiting, the strict
+// result.
 func plannerChanges(f *dispatch.RepoFacts, evs []events.Event, now time.Time) {
 	since := now.Add(-dispatch.BudgetWindow)
 	for _, e := range evs {

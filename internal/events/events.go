@@ -224,6 +224,11 @@ const (
 	// duplicate. Not task_closed, which is a docs task Mergepace closed and
 	// which the router reads. Stats only.
 	IssueClosed = "issue_closed"
+	// IssueChanged: an issue was opened, reopened, edited or labelled (or
+	// unlabelled): something a planner could plan from changed (#100). Task
+	// is the issue ("#41"); Detail is the action. Never its text. Stats
+	// only; the dispatcher reads it to start a waiting planner again.
+	IssueChanged = "issue_changed"
 	// TaskQuestion: the question label was set or removed on a ready task.
 	// Task is the issue; Detail is "set" or "removed". Stats only.
 	TaskQuestion = "task_question"
@@ -375,7 +380,7 @@ func ParseFlakyFiles(detail string) (commit, job string, tests, files []string) 
 // Recent (pages, stuck work, Setup) would lose the events it reads to them.
 var statsOnly = map[string]bool{PRPhase: true, TaskHeld: true, TaskSeen: true, TaskAsked: true, PRSize: true, PROutsidePaths: true, TestRun: true, StartHeld: true, MergeHoldStarted: true, MergeHoldEnded: true, StartEmpty: true, WatchdogHealed: true,
 	OnboardingStep: true, ApproveRefused: true, StuckSeen: true, FollowUp: true,
-	IssueClosed: true, TaskQuestion: true, PRReverts: true, TaskCausedBy: true,
+	IssueClosed: true, IssueChanged: true, TaskQuestion: true, PRReverts: true, TaskCausedBy: true,
 	TaskAdded: true, TaskChanged: true, TaskRemoved: true, TaskDone: true, ReferenceServed: true,
 	FolderWait: true, TrainFormed: true, TrainSkipped: true, Deployed: true, TestQueued: true}
 
@@ -865,7 +870,8 @@ var keptLonger = map[string]bool{
 	ReviewHandedOut: true, ReviewHandoutEnded: true, Approved: true, Review: true,
 	PROpened: true, PRMerged: true, PRClosed: true, PRPushed: true,
 	CIHoldStarted: true, CIHoldEnded: true, CIHoldCleared: true, CIFixed: true,
-	BuilderAsked:     true,
+	BuilderAsked: true,
+	IssueChanged: true, IssueClosed: true, // a waiting planner starts again for them (#100)
 	TaskClosed:       true,
 	PausedEverything: true, ResumedEverything: true, PauseUntilChanged: true,
 	AgentPaused: true, AgentResumed: true, AgentAccepted: true, RunStopped: true,
