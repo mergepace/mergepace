@@ -277,9 +277,6 @@ type levelTab struct {
 
 // levelPage is an organization's or a project's page.
 type levelPage struct {
-	// PlanCard is the organization's plan on its How much tab, when the
-	// server sells plans (plan_card.go).
-	PlanCard *planCardView
 	uiMsg
 	Owner   string
 	Heading string
@@ -495,9 +492,6 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		case orgTabHowMuch:
 			s.fillLevelHowMuch(r, v, c, repos, open, orgPlace)
 			v.Recent = s.orgRecentChanges(ctx, r, c, repos, v.CanEdit)
-			if sp.project == "" && len(repos) > 0 {
-				v.PlanCard = s.planCard(ctx, v.Owner, repos[0])
-			}
 		case orgTabPeople:
 			s.fillLevelPeople(r, v, sp, pres)
 		case orgTabLinked:

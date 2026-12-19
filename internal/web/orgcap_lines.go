@@ -125,9 +125,6 @@ func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case cur.Paid:
 		to, err = s.Plans.Provider.Portal(r.Context(), org)
-	case plan == "" && len(s.planChoices(r.Context(), repo)) > 0:
-		s.renderPlanChoices(w, r, org, repo)
-		return
 	default:
 		to, err = s.Plans.Provider.Checkout(r.Context(), org, plan)
 	}

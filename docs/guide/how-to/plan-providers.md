@@ -30,9 +30,6 @@ start-up:
   subscription), and `Ends` on an event that ends it (cancelled, unpaid).
   An ending applies only to the plan in force, so ending an old
   subscription after moving to a new one changes nothing.
-- Optionally, `Choices()` (`plans.Chooser`) lists your plans with their
-  keys and labels. Upgrade then lets an admin pick any of them, every
-  billing period included; without it Upgrade opens your default.
 - Use the organization's name in lower case when you store it with your
   provider: Mergepace keeps it that way.
 
@@ -51,17 +48,15 @@ server file, never log them, and send them only to your provider.
 
 - An organization's saved plan sets its monthly cap. The server file's
   `unlimited` for an organization always wins.
-- Each organization's How much tab shows its plan with **Upgrade**, or
-  **Manage plan** once it pays. Only its admins can use them. An
-  organization that pays always goes to your portal, never to a second
-  checkout.
+- From 80% of the cap, All repositories shows **Upgrade** to the
+  organization's admins. An organization that pays goes to your portal,
+  never to a second checkout.
 - When a plan's cap changes, the month's grace starts afresh: an
   organization that used its 7 days and then upgrades gets 7 more at the
   new cap. A renewal on the same cap keeps the grace already running.
 - With a provider turned on, an organization with no saved plan has no
   checks with the hosted model (it can add its own model key on Rules).
-  An organization's own lower `recovery.checks_a_month` still holds on a
-  paid plan.
+  A plan's checks replace `recovery.checks_a_month` for the hosted model.
 - If Mergepace can't read an organization's plan, it holds new work for
   that organization until it can (fail closed), and All repositories says
   so. Merges, reviews and fixes go on.

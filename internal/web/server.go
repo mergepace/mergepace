@@ -1046,7 +1046,6 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"security":        nil,
 	"undomerge":       nil,
 	"report_maketask": nil,
-	"plans":           nil,
 	"why":             nil,
 	"tasks":           nil,
 	"admin":           nil,
@@ -1983,8 +1982,6 @@ type pageData struct {
 	Doc *docView
 	// Support is the /support page's (support.go).
 	Support *supportView
-	// PlanChoices is the Upgrade page's plans (plan_card.go).
-	PlanChoices *planChoicesView
 	// Notes is the Notifications page.
 	Notes *notesPage
 	// Account is the person's own page (account.go).

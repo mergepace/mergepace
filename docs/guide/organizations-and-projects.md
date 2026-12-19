@@ -110,7 +110,7 @@ upgrades after using its 7 days gets them again at the new cap. If
 Mergepace can't read the organization's plan or its count, All
 repositories says so and new work waits until it can.
 
-On a server that sells plans, the organization's **How much** tab shows its
-plan with **Upgrade** (pick any plan and billing period), or **Manage plan**
-once it pays. Only the organization's admins can use them.
+On a server that sells plans, **Upgrade** next to that line opens the plan
+page for the organization's admins; once it pays, it opens the page to
+manage its plan.
 Merges into public repositories don't count.

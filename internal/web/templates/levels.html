@@ -81,13 +81,6 @@
 {{with .DecisionsLink}}{{template "decisions-link" .}}{{end}}
 {{if and (eq .Tab "decisions") .Decisions}}{{template "org-decisions" $v}}{{end}}
 {{if eq .Tab "rules"}}{{with .OrgDelete}}{{template "org-delete" $v}}{{end}}{{end}}
-{{if eq .Tab "how-much"}}{{with .PlanCard}}
-<section class="card" id="plan" aria-labelledby="plan-title">
-  <h2 id="plan-title">Plan: {{.Name}}</h2>
-  <p><a class="button secondary" href="{{.Link}}">{{.Button}}</a></p>
-  <p class="hint">Only admins can change the plan.</p>
-</section>
-{{end}}{{end}}
 {{if and (eq .Tab "how-much") .Groups}}
 {{/* The steppers post with htmx and swap this card (and the answer and Recent changes, which a save changes) in place; without script every form posts as on Rules. */}}
 <section class="card" id="how-much" aria-labelledby="how-much-title" hx-target="this" hx-swap="outerHTML" hx-select="#how-much" hx-select-oob="#answer,#recent-changes">
