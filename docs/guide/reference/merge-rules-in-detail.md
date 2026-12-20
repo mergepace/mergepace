@@ -6,7 +6,7 @@ If you are the only person who can approve on the code host, your agents'
 pull requests are opened under your account, so you can't approve them
 yourself. Pick rules that don't ask for an approval you can't give.
 
-If you pick your team under **Team › Who works here**, Mergepace sees that
+If you pick your team under **Team › Advanced › Who works here**, Mergepace sees that
 nobody else can approve and recommends **Small team** rather than
 **Just me**: a reviewer agent approves your agents' pull requests
 instead of you. If the only reviewer you have is a routine that can't
@@ -66,7 +66,7 @@ first, and waits for you to press **Use it**.
 **Set for you** is open on the page, right under **What's on now**. It
 shows what Mergepace worked out from your repository, and whether Mergepace
 merges. How many agents may work at once and how many agents start a day
-are set on the **Team** tab, under **How much agents may do**; the page
+are set on the **Team** tab, under **How many agents at once?**; the page
 shows them in one line with a link there. Merge safety (reviewer accounts,
 agent checks) has its own section above it, and the rest of the settings are
 folded under **More** (closed until you open it; a link to a part of it opens
