@@ -78,7 +78,7 @@ Today**.
 - **Tests**: Mergepace merges nothing until tests run on pull requests. If
   Setup says no tests were seen, set up tests that run on pull requests.
 - **Require it**: makes Mergepace's check required before a merge. Leave
-  **Also add the starter rules: Security basics + Tests with code** ticked.
+  **Also add two sets of rules: Security basics + Tests with code** ticked.
 
 - **Suggestions** (optional, once an agent is connected in part 2):
   press **Read my repository and suggest settings**. One agent reads your

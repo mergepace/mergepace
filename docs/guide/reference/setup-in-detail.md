@@ -139,7 +139,7 @@ starts on **Low** too, and in **Watch only**, the first time a webhook or an age
 names it, as with the App: pick **Turn on** on Today when you're ready.
 
 When you press **Require it** on Setup (Mergepace's check must pass before a
-merge), the ticked box just below that button adds the starter rules
+merge), the ticked box just below that button adds two sets of rules,
 **Security basics + Tests with code**: no secret-looking text, risky files
 need the strong reviewer, and code without tests is sent back. It comes with
 **Require it** because that is when Mergepace's check starts to count, so it
