@@ -74,8 +74,7 @@ func approverSummaryKey(repo string, f recovery.ApproverFacts) string {
 // its head, with no ask and no read of any other service: what a page
 // shows first. ok is false when none was made.
 func (s *Server) ApproverSummaryKept(repo string, f recovery.ApproverFacts) (ApproverSummary, bool) {
-	m := s.recoveryMemory()
-	e, ok := recoveryCacheGet(m, m.approverMemory, approverSummaryKey(repo, f))
+	e, ok := recoveryCacheGet(s.recoveryMemory(), (*recoveryMem).approverMemory, approverSummaryKey(repo, f))
 	return e.sum, ok && e.made
 }
 

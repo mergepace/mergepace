@@ -69,8 +69,7 @@ func taskFilesCacheKey(repo string, f recovery.TaskFilesFacts) string {
 // TaskFilesKept is the suggestion already made for f's task, with no ask
 // and no read of any other service: what a page shows first.
 func (s *Server) TaskFilesKept(repo string, f recovery.TaskFilesFacts) (TaskFilesSuggestion, bool) {
-	m := s.recoveryMemory()
-	e, ok := recoveryCacheGet(m, m.taskFilesMemory, taskFilesCacheKey(repo, f))
+	e, ok := recoveryCacheGet(s.recoveryMemory(), (*recoveryMem).taskFilesMemory, taskFilesCacheKey(repo, f))
 	return e.sug, ok && e.made
 }
 
