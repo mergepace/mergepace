@@ -3,7 +3,9 @@ package web
 import (
 	"container/list"
 	"context"
+	"fmt"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -13,10 +15,12 @@ import (
 // owner, 2026-12-20). The first paint of a repository page (Today, Work,
 // Team, Rules, Report, a task's page) may use a yes this server copy's own
 // live check gave for the same person and repository within accessSeenFor;
-// the live check then runs behind the page, and a no drops the answer, so
-// the next request and every action refuse. With no such answer the page
-// shows only its frame and "Checking you can still open this repository…"
-// until the live check answers. Every action keeps its own live check
+// the live check then runs behind the page, and a no (or a check that
+// didn't answer, or crashed) drops the yes and is kept in its place, so
+// the next first paint is refused unless a live check says yes in time,
+// and every action refuses. With neither the page shows only its frame and
+// "Checking you can still open this repository…" until the live check
+// answers. Every action keeps its own live check
 // (canSee), and parts, htmx requests and JSON always check live. The
 // answers are in memory only: never saved, never read by another copy.
 
@@ -25,7 +29,8 @@ const (
 	// same window as the person's list of repositories.
 	accessSeenFor = repoListTTL
 	// accessSeenKept caps the answers kept (person and repository); the
-	// least recently used is dropped first.
+	// least recently used is dropped first, and a no dropped still stops
+	// a yes asked before it (accessSeen.droppedNo).
 	accessSeenKept = 10000
 	// accessRunsMax caps the live checks running behind pages at once.
 	accessRunsMax = 64
@@ -37,6 +42,9 @@ type accessSeen struct {
 	order   *list.List // of *accessEntry, most recently used first
 	by      map[string]*list.Element
 	running int // live checks running behind pages
+	// droppedNo is the latest no dropped past the cap: a yes asked at or
+	// before it is never kept, for any entry made after (fail closed).
+	droppedNo time.Time
 }
 
 // accessEntry is one person's answer for one repository.
@@ -44,15 +52,17 @@ type accessEntry struct {
 	key string
 	yes time.Time // when the live check that last said yes was asked; zero: no yes kept
 	no  time.Time // when the latest live check that said no (or didn't answer) was asked
-	run *accessRun
+	// notBefore is droppedNo when the entry was made: a yes asked at or
+	// before it isn't kept (it may be older than a no dropped past the cap).
+	notBefore time.Time
+	run       *accessRun
 }
 
-// accessRun is a live check behind a page: running, or ended and its
-// answer not yet used by a page.
+// accessRun is a live check behind a page, running or ended; its answer
+// is kept in the entry (noteAccess), not in the run.
 type accessRun struct {
 	done chan struct{}
-	ok   bool      // set before done closes
-	at   time.Time // when it ended; set before done closes
+	ok   bool // set before done closes; false if the check crashed
 }
 
 func (r *accessRun) ended() bool {
@@ -65,8 +75,15 @@ func (r *accessRun) ended() bool {
 }
 
 // authCanSee asks the git host whether the person on r can open repo
-// (Auth.CanSee; tests may stand in for it).
-func (s *Server) authCanSee(ctx context.Context, r *http.Request, repo string) (bool, error) {
+// (Auth.CanSee; tests may stand in for it). A check that panics answers
+// an error, so it counts as no answer (fail closed), never a crash.
+func (s *Server) authCanSee(ctx context.Context, r *http.Request, repo string) (ok bool, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			s.Log.Error("access check panicked", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+			ok, err = false, fmt.Errorf("access check panicked")
+		}
+	}()
 	if s.canSeeFn != nil {
 		return s.canSeeFn(ctx, r, repo)
 	}
@@ -107,18 +124,27 @@ func (a *accessSeen) entryLocked(key string, make bool) *accessEntry {
 	}
 	for a.order.Len() >= accessSeenKept {
 		old := a.order.Back()
+		oe := old.Value.(*accessEntry)
+		// Its no (or the floor it was made with) still stops older yeses.
+		for _, at := range []time.Time{oe.no, oe.notBefore} {
+			if at.After(a.droppedNo) {
+				a.droppedNo = at
+			}
+		}
 		a.order.Remove(old)
-		delete(a.by, old.Value.(*accessEntry).key)
+		delete(a.by, oe.key)
 	}
-	e := &accessEntry{key: key}
+	e := &accessEntry{key: key, notBefore: a.droppedNo}
 	a.by[key] = a.order.PushFront(e)
 	return e
 }
 
 // noteAccess keeps what a live check asked at asked answered for the
 // person on r: a yes (the App asked too, or there is none) is kept with
-// when it was asked, unless a check asked at the same time or later said no; anything else (a
-// no, or no answer) drops a kept yes. Only a yes is ever kept.
+// when it was asked, only if it was asked after every no and every yes
+// kept so far (a tie keeps the no) and after any no dropped past the cap;
+// anything else (a no, or no answer) drops a kept yes and is kept with
+// when it was asked.
 func (s *Server) noteAccess(r *http.Request, out map[string]bool, withApp bool, asked time.Time) {
 	if s.Auth == nil {
 		return
@@ -139,7 +165,7 @@ func (s *Server) noteAccess(r *http.Request, out map[string]bool, withApp bool, 
 		switch {
 		case ok && (withApp || s.App == nil):
 			// A tie with a no keeps the no (fail closed).
-			if e := a.entryLocked(key, true); asked.After(e.no) && asked.After(e.yes) {
+			if e := a.entryLocked(key, true); asked.After(e.no) && asked.After(e.yes) && asked.After(e.notBefore) {
 				e.yes = asked
 			}
 		case !ok:
@@ -152,18 +178,23 @@ func (s *Server) noteAccess(r *http.Request, out map[string]bool, withApp bool, 
 	}
 }
 
-// firstPaintAccess decides a repository page's first paint for the person on r:
-// allowed, or checking (draw only the frame: the live check is still
-// running). A recent yes allows at once and starts a live check behind
-// the page; without one the page waits for the live check as long as the
-// frame waits for a read (frameWait), never longer. A live check's answer
-// is used by one page, so a no reached after the frame is refused at once.
+// firstPaintAccess decides a repository page's first paint for the person
+// on r: allowed, or checking (draw only the frame: the live check is still
+// running). saved says the answer is a kept yes, not a live check's. A
+// recent yes allows at once, with a live check behind the page. Otherwise
+// the page waits for the live check as long as the frame waits for a read
+// (frameWait), never longer; if it hasn't answered by then, a recent kept
+// no (or a check that didn't answer) refuses, and with none the frame is
+// drawn. An ended check's answer is never used up: it is kept in the entry
+// (noteAccess), so a background request for the same page can't take a no
+// that the next visit needs.
 func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checking, saved bool) {
 	key, ok := s.accessKey(r, repo)
 	if !ok {
 		return s.canSee(r, repo), false, false
 	}
 	now := s.Now()
+	recent := func(at time.Time) bool { return !at.IsZero() && !at.After(now) && now.Sub(at) < accessSeenFor }
 	// The app removed or suspended there (a delivery this copy got):
 	// no kept yes counts, the live check decides.
 	_, removed := s.removedAt(repo)
@@ -173,9 +204,9 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 	if removed {
 		e.yes = time.Time{}
 	}
-	if !e.yes.IsZero() && !e.yes.After(now) && now.Sub(e.yes) < accessSeenFor {
+	if recent(e.yes) {
 		if e.run == nil || e.run.ended() {
-			if e.run = s.startAccessRun(r, repo); e.run == nil {
+			if e.run = s.startAccessRun(r, repo, key, now); e.run == nil {
 				// Too many checks running: this one is live, as before.
 				e.yes = time.Time{}
 				a.mu.Unlock()
@@ -185,19 +216,10 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 		a.mu.Unlock()
 		return true, false, true
 	}
+	refused := recent(e.no) // a recent no refuses if the live check is slow
 	run := e.run
-	if run != nil && run.ended() {
-		// An ended check's no refuses once, if recent; its yes counts
-		// only as the kept yes above (a later no may have dropped it).
-		e.run = nil
-		if !run.ok && !run.at.After(now) && now.Sub(run.at) < accessSeenFor {
-			a.mu.Unlock()
-			return false, false, false
-		}
-		run = nil
-	}
-	if run == nil {
-		if run = s.startAccessRun(r, repo); run == nil {
+	if run == nil || run.ended() {
+		if run = s.startAccessRun(r, repo, key, now); run == nil {
 			a.mu.Unlock()
 			return s.canSee(r, repo), false, false
 		}
@@ -211,22 +233,18 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 	case <-r.Context().Done():
 	}
 	if !run.ended() {
-		return false, true, false
+		return false, !refused, false
 	}
-	a.mu.Lock()
-	if e.run == run {
-		e.run = nil
-	}
-	a.mu.Unlock()
 	return run.ok, false, false
 }
 
-// startAccessRun starts the live check of repo for the person on r behind
-// the page; canSee keeps its answer (noteAccess). A live yes on Today then
-// kicks the repository's dispatcher and sets its pace, as opening Today
-// does. nil when accessRunsMax checks already run (the caller checks
-// live instead). a.mu is held.
-func (s *Server) startAccessRun(r *http.Request, repo string) *accessRun {
+// startAccessRun starts the live check of repo for the person on r (whose
+// answers are kept under key) behind the page, asked at asked; canSee keeps
+// its answer (noteAccess), and runAccessCheck ends the run however the
+// check ends. A live yes on Today then kicks the repository's dispatcher
+// and sets its pace, as opening Today does. nil when accessRunsMax checks
+// already run (the caller checks live instead). a.mu is held.
+func (s *Server) startAccessRun(r *http.Request, repo, key string, asked time.Time) *accessRun {
 	a := &s.accessSeen
 	if a.running >= accessRunsMax {
 		return nil
@@ -235,18 +253,39 @@ func (s *Server) startAccessRun(r *http.Request, repo string) *accessRun {
 	run := &accessRun{done: make(chan struct{})}
 	req := r.Clone(context.WithoutCancel(r.Context()))
 	s.goBackground("access check", func() {
-		ok := s.canSee(req, repo)
-		run.ok, run.at = ok, s.Now()
-		a.mu.Lock()
-		a.running--
-		a.mu.Unlock()
-		close(run.done)
-		if ok && req.Pattern == "GET /r/{owner}/{name}/today" {
+		if ok := s.runAccessCheck(req, repo, key, asked, run); ok && req.Pattern == "GET /r/{owner}/{name}/today" {
 			s.Launch.kickIfLaunchers(repo)
 			s.noteRepoActive(repo)
 		}
 	})
 	return run
+}
+
+// runAccessCheck is run's live check. Its deferred end runs however the
+// check ends, a panic included: the run is counted out, marked ended, and
+// a check that didn't finish drops the kept yes and keeps a no asked at
+// asked.
+func (s *Server) runAccessCheck(req *http.Request, repo, key string, asked time.Time, run *accessRun) (ok bool) {
+	a := &s.accessSeen
+	finished := false
+	defer func() {
+		a.mu.Lock()
+		a.running--
+		if !finished {
+			if e := a.entryLocked(key, false); e != nil {
+				e.yes = time.Time{}
+				if asked.After(e.no) {
+					e.no = asked
+				}
+			}
+		}
+		run.ok = ok && finished
+		a.mu.Unlock()
+		close(run.done)
+	}()
+	ok = s.canSee(req, repo)
+	finished = true
+	return ok
 }
 
 // accessChecking reports whether a live check of repo for the person on r
