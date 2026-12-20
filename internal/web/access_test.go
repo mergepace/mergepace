@@ -38,6 +38,7 @@ const (
 	appRemoved
 	appHangs
 	appPanics
+	appInstallPanics // the App's installation read panics (the person's check says yes)
 )
 
 type appHost struct {
@@ -47,9 +48,10 @@ type appHost struct {
 	// nowPanics: the server's clock panics once, at its next reading.
 	nowPanics atomic.Bool
 	stop      chan struct{} // closed when the test ends
-	// entered gets a value each time the person's check starts to hang
-	// (dropped when full).
-	entered chan struct{}
+	// entered gets a value each time the person's check starts to hang,
+	// and frameWaits each time a page starts a frame wait that never runs
+	// out (both dropped when full).
+	entered, frameWaits chan struct{}
 
 	mu      sync.Mutex
 	release chan struct{} // closed by stopHang: the hanging reads so far answer
@@ -91,7 +93,7 @@ func accessSite(t *testing.T) (srv *httptest.Server, app *Server, c *http.Client
 	now := time.Now()
 	clock = &atomic.Int64{}
 	clock.Store(now.UnixNano())
-	host = &appHost{stop: make(chan struct{}), entered: make(chan struct{}, 16)}
+	host = &appHost{stop: make(chan struct{}), entered: make(chan struct{}, 16), frameWaits: make(chan struct{}, 16)}
 	gh := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/installation") {
 			http.Error(w, "not here", http.StatusServiceUnavailable)
@@ -150,13 +152,23 @@ func accessSite(t *testing.T) (srv *httptest.Server, app *Server, c *http.Client
 	// Tests switch it with host.frameHangs.
 	app.frameAfterFn = func(time.Duration) <-chan time.Time {
 		if host.frameHangs.Load() {
+			select {
+			case host.frameWaits <- struct{}{}:
+			default:
+			}
 			return nil
 		}
 		return firedAfter(0)
 	}
 	pk, _ := rsa.GenerateKey(rand.Reader, 2048)
 	app.App = ghapp.New(99, pk, gh.URL)
-	app.App.HTTP = githubtest.HTTP(gh)
+	base := githubtest.HTTP(gh)
+	app.App.HTTP = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if host.mode.Load() == appInstallPanics {
+			panic("test: the App's read broke")
+		}
+		return base.Transport.RoundTrip(req)
+	})}
 
 	if err := lists.SaveRepoList(t.Context(), key, []string{"acme/app"}, now); err != nil {
 		t.Fatal(err)
@@ -715,6 +727,121 @@ func TestAccessChecksCapped(t *testing.T) {
 	}
 	if app.accessChecking(requestAs(t, srv, c), "acme/app") {
 		t.Error("a check started past the cap")
+	}
+}
+
+// roundTripFunc is an http.RoundTripper made of a function.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A page that joins a check started before an action's no is refused even
+// if that check then says yes, and that stale yes kicks nothing: Today's
+// check hangs, an action a minute later is refused, a third visit waits on
+// the same check, which then answers yes.
+func TestJoinedCheckStaleYesRefused(t *testing.T) {
+	t.Parallel()
+	srv, app, c, host, clock, answer := accessSite(t)
+	answer()
+	settleBackground(t, app)
+	host.mode.Store(appHangs)
+	if code, body := fetch(t, c, srv.URL+"/r/acme/app/today"); code != http.StatusOK || !strings.Contains(body, checkingLine) {
+		t.Fatalf("Today while the check hangs = %d\n%.1500s", code, body)
+	}
+	select {
+	case <-host.entered:
+	case <-t.Context().Done():
+		t.Fatal("the check behind the frame never asked")
+	}
+
+	clock.Add(int64(time.Minute))
+	app.App.ForgetRepo("acme", "app")
+	host.mode.Store(appRemoved)
+	form := url.Values{"title": {"Do it"}}
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/tasks/add", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", srv.URL)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("the action after access was taken away = %d, want 404", resp.StatusCode)
+	}
+
+	active := func() time.Time {
+		q := app.queue()
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		if p := q.paces["acme/app"]; p != nil {
+			return p.active
+		}
+		return time.Time{}
+	}
+	before := active()
+	clock.Add(int64(time.Minute))
+	host.frameHangs.Store(true)
+	type page struct {
+		code int
+		body string
+	}
+	got := make(chan page, 1)
+	go func() { // no t here: not the test's goroutine
+		resp, err := c.Get(srv.URL + "/r/acme/app/today")
+		if err != nil {
+			got <- page{0, err.Error()}
+			return
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		got <- page{resp.StatusCode, string(b)}
+	}()
+	select { // the third visit waits on the earlier check
+	case <-host.frameWaits:
+	case <-t.Context().Done():
+		t.Fatal("the third visit never waited")
+	}
+	app.App.ForgetRepo("acme", "app")
+	host.mode.Store(appInstalled)
+	host.stopHang() // the earlier check answers yes while the visit waits
+	var p page
+	select {
+	case p = <-got:
+	case <-t.Context().Done():
+		t.Fatal("the third visit never answered")
+	}
+	settleBackground(t, app)
+	if !refusedPage(p.code, p.body) {
+		t.Errorf("a visit that joined a check overtaken by a no = %d, want a refusal\n%.1500s", p.code, mainOf(p.body))
+	}
+	if !active().Equal(before) {
+		t.Errorf("the stale yes counted as the repository's visit: active %v, was %v", active(), before)
+	}
+}
+
+// A panic in the App's installation read (after the person's yes) counts
+// as no answer too: the live check says no with an error, and the no is
+// kept; nothing crashes.
+func TestAccessInstallationPanicFailsClosed(t *testing.T) {
+	t.Parallel()
+	srv, app, c, host, _, answer := accessSite(t)
+	confirm(t, srv, app, c, host, answer)
+	app.App.ForgetRepo("acme", "app")
+	host.mode.Store(appInstallPanics)
+	r := requestAs(t, srv, c)
+	out, err := app.visibleOr(r, []string{"acme/app"})
+	if out["acme/app"] || err == nil {
+		t.Errorf("access while the App's read panics = %v, err %v; want no, with an error", out["acme/app"], err)
+	}
+	key, _ := app.accessKey(r, "acme/app")
+	a := &app.accessSeen
+	a.mu.Lock()
+	e := a.entryLocked(key, false)
+	yes, no := e.yes, e.no
+	a.mu.Unlock()
+	if !yes.IsZero() || no.IsZero() {
+		t.Errorf("after the panic: yes %v, no %v; want no yes and a no kept", yes, no)
 	}
 }
 

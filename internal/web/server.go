@@ -1545,16 +1545,7 @@ func (s *Server) access(r *http.Request, repos []string, withApp bool) (map[stri
 	defer cancel()
 	asked := s.Now()
 	out, err := checkAll(ctx, repos, func(ctx context.Context, repo string) (bool, error) {
-		ok, err := s.authCanSee(ctx, r, repo)
-		if err != nil || !ok || !withApp || s.App == nil {
-			return ok, err
-		}
-		owner, name, _ := strings.Cut(repo, "/")
-		_, err = s.App.Installation(ctx, owner, name)
-		if errors.Is(err, ghapp.ErrNotInstalled) {
-			return false, nil
-		}
-		return err == nil, err
+		return s.hostCheck(ctx, r, repo, withApp) // access.go
 	})
 	s.noteAccess(r, out, withApp, asked) // a yes may draw a page's first paint (access.go)
 	return out, err

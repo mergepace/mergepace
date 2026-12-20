@@ -3,12 +3,15 @@ package web
 import (
 	"container/list"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/ghapp"
 )
 
 // A repository page draws at once from a recent "may open" answer (#281,
@@ -61,8 +64,17 @@ type accessEntry struct {
 // accessRun is a live check behind a page, running or ended; its answer
 // is kept in the entry (noteAccess), not in the run.
 type accessRun struct {
-	done chan struct{}
-	ok   bool // set before done closes; false if the check crashed
+	done  chan struct{}
+	asked time.Time // when the page that started it asked
+	ok    bool      // set before done closes; false if the check crashed
+}
+
+// yesLocked reports whether run, ended, said yes and that yes still
+// stands for e: asked after every no kept for e and after any no dropped
+// past the cap. A yes that a later no overtook while it ran allows
+// nothing. a.mu is held.
+func (run *accessRun) yesLocked(e *accessEntry) bool {
+	return run.ok && e != nil && run.asked.After(e.no) && run.asked.After(e.notBefore)
 }
 
 func (r *accessRun) ended() bool {
@@ -74,16 +86,33 @@ func (r *accessRun) ended() bool {
 	}
 }
 
-// authCanSee asks the git host whether the person on r can open repo
-// (Auth.CanSee; tests may stand in for it). A check that panics answers
-// an error, so it counts as no answer (fail closed), never a crash.
-func (s *Server) authCanSee(ctx context.Context, r *http.Request, repo string) (ok bool, err error) {
+// hostCheck is one repository's answer in access: the person can open
+// repo on the git host and, with withApp, the App is installed there. Any
+// panic in it (the person's check, the App's) answers an error, so it
+// counts as no answer (fail closed), never a crash; only the panic's type
+// is logged, never its value (it may hold a request or a token).
+func (s *Server) hostCheck(ctx context.Context, r *http.Request, repo string, withApp bool) (ok bool, err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			s.Log.Error("access check panicked", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
-			ok, err = false, fmt.Errorf("access check panicked")
+			s.Log.Error("access check panicked", "panic", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
+			ok, err = false, errors.New("access check panicked")
 		}
 	}()
+	ok, err = s.authCanSee(ctx, r, repo)
+	if err != nil || !ok || !withApp || s.App == nil {
+		return ok, err
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	_, err = s.App.Installation(ctx, owner, name)
+	if errors.Is(err, ghapp.ErrNotInstalled) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// authCanSee asks the git host whether the person on r can open repo
+// (Auth.CanSee; tests may stand in for it).
+func (s *Server) authCanSee(ctx context.Context, r *http.Request, repo string) (bool, error) {
 	if s.canSeeFn != nil {
 		return s.canSeeFn(ctx, r, repo)
 	}
@@ -235,7 +264,12 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 	if !run.ended() {
 		return false, !refused, false
 	}
-	return run.ok, false, false
+	// A yes counts only if no no overtook it while it ran (a page that
+	// joined a check started before an action's no).
+	a.mu.Lock()
+	yes := run.yesLocked(e)
+	a.mu.Unlock()
+	return yes, false, false
 }
 
 // startAccessRun starts the live check of repo for the person on r (whose
@@ -250,7 +284,7 @@ func (s *Server) startAccessRun(r *http.Request, repo, key string, asked time.Ti
 		return nil
 	}
 	a.running++
-	run := &accessRun{done: make(chan struct{})}
+	run := &accessRun{done: make(chan struct{}), asked: asked}
 	req := r.Clone(context.WithoutCancel(r.Context()))
 	s.goBackground("access check", func() {
 		if ok := s.runAccessCheck(req, repo, key, asked, run); ok && req.Pattern == "GET /r/{owner}/{name}/today" {
@@ -261,10 +295,11 @@ func (s *Server) startAccessRun(r *http.Request, repo, key string, asked time.Ti
 	return run
 }
 
-// runAccessCheck is run's live check. Its deferred end runs however the
-// check ends, a panic included: the run is counted out, marked ended, and
-// a check that didn't finish drops the kept yes and keeps a no asked at
-// asked.
+// runAccessCheck is run's live check; true only for a yes no later no
+// overtook (yesLocked), so a stale yes kicks nothing. Its deferred end runs
+// however the check ends, a panic included: the run is counted out, marked
+// ended, and a check that didn't finish drops the kept yes and keeps a no
+// asked at asked.
 func (s *Server) runAccessCheck(req *http.Request, repo, key string, asked time.Time, run *accessRun) (ok bool) {
 	a := &s.accessSeen
 	finished := false
@@ -280,6 +315,7 @@ func (s *Server) runAccessCheck(req *http.Request, repo, key string, asked time.
 			}
 		}
 		run.ok = ok && finished
+		ok = run.yesLocked(a.entryLocked(key, false))
 		a.mu.Unlock()
 		close(run.done)
 	}()
