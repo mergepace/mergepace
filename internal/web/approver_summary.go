@@ -79,9 +79,7 @@ func approverSummaryKey(repo string, f recovery.ApproverFacts) string {
 // shows first. ok is false when none was made.
 func (s *Server) ApproverSummaryKept(repo string, f recovery.ApproverFacts) (ApproverSummary, bool) {
 	m := s.recoveryMemory()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	e, ok := m.approverMemory().cache.Get(approverSummaryKey(repo, f))
+	e, ok := recoveryCacheGet(m, func() *listcache.LRU[string, approverEntry] { return m.approverMemory().cache }, approverSummaryKey(repo, f))
 	return e.sum, ok && e.made
 }
 

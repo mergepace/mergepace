@@ -74,9 +74,7 @@ func taskFilesCacheKey(repo string, f recovery.TaskFilesFacts) string {
 // and no read of any other service: what a page shows first.
 func (s *Server) TaskFilesKept(repo string, f recovery.TaskFilesFacts) (TaskFilesSuggestion, bool) {
 	m := s.recoveryMemory()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	e, ok := m.taskFilesMemory().cache.Get(taskFilesCacheKey(repo, f))
+	e, ok := recoveryCacheGet(m, func() *listcache.LRU[string, taskFilesEntry] { return m.taskFilesMemory().cache }, taskFilesCacheKey(repo, f))
 	return e.sug, ok && e.made
 }
 
