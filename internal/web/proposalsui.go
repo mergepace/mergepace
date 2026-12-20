@@ -294,6 +294,13 @@ func (s *Server) proposalsRoutes(mux *http.ServeMux) {
 // the form, an admin asked fresh, and proposals kept on this server. It
 // answers the press itself (ok false) when one fails.
 func (s *Server) proposalPress(w http.ResponseWriter, r *http.Request) (repo string, ok bool) {
+	return s.pressFor(w, r, s.Proposals != nil && s.Proposals.Store != nil, msgProposalsOff)
+}
+
+// pressFor is proposalPress for any kind of suggestion a person decides
+// (the token report's too): kept says whether this server keeps them, and
+// off is what to say when it doesn't.
+func (s *Server) pressFor(w http.ResponseWriter, r *http.Request, kept bool, off string) (repo string, ok bool) {
 	repo, ok = s.pathRepo(w, r)
 	if !ok {
 		return "", false
@@ -312,8 +319,8 @@ func (s *Server) proposalPress(w http.ResponseWriter, r *http.Request) (repo str
 	case !may:
 		s.liveFail(w, r, repo, proposalRefusedText, http.StatusForbidden)
 		return "", false
-	case s.Proposals == nil || s.Proposals.Store == nil:
-		s.liveFail(w, r, repo, msgProposalsOff, http.StatusServiceUnavailable)
+	case !kept:
+		s.liveFail(w, r, repo, off, http.StatusServiceUnavailable)
 		return "", false
 	}
 	return repo, true
@@ -377,6 +384,9 @@ func (s *Server) applyProposal(w http.ResponseWriter, r *http.Request) {
 // confirmed: the person confirmed its "Looser:" lines. A proposal decided
 // meanwhile (another admin) is only logged: the change is made either way.
 func (s *Server) decided(ctx context.Context, r *http.Request, repo string, p proposals.Proposal, current any, confirmed bool) {
+	if p.ID == 0 {
+		return // not a kept proposal (a helper's suggestion): its own keeper marks it
+	}
 	login, id := s.userID(r)
 	by := pagePauseBy(login)
 	if _, err := s.Proposals.Apply(ctx, strings.ToLower(repo), p.ID, by, current, confirmed); err != nil {

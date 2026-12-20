@@ -204,6 +204,9 @@ type reportBody struct {
 	// the four charts of a ready read (reportcharts.go, #196).
 	Skip   int
 	Charts *reportCharts
+	// TokenReport is the token report's suggestion card (usage_suggest.go,
+	// #159), from the saved suggestions; nil when none waits.
+	TokenReport *tokenReportCard
 }
 
 // SkipAction is the suggestion card's Skip: the same page showing the next
@@ -405,6 +408,9 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	facts, saved := s.reportFactsFor(r, repo)
 	rd.Body = s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), false, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
 	rd.Body.Saved, rd.Body.Skip = saved, skipOf(r)
+	if s.usageShown(r, repo) {
+		rd.Body.TokenReport = s.tokenReportCardFor(r.Context(), repo)
+	}
 	s.withMakeTask(r, repo, rd.Body.Stats)
 	rd.Body.chartsAfterMakeTask(s, repo)
 	if rd.Body.Stats != nil && r.URL.Query().Get("undone") == "1" {

@@ -90,6 +90,7 @@
 {{template "headnotices" $}}
 {{template "report-line" .Body}}
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
+{{with .Body.TokenReport}}{{template "usage-suggest" .}}{{end}}
 {{template "reportbody" .Body}}
 <section class="card" id="download" aria-labelledby="download-title">
   <h2 id="download-title">Download</h2>

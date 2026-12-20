@@ -321,6 +321,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// the database, so every copy lists the same ones and a restart
 		// keeps them.
 		app.Proposals = &proposals.Keeper{Store: proposalsDB{keeper.conn.Load}}
+		// The helper's suggestions (the token report's) and the weekly run
+		// are kept in the database too (#159).
+		useTokenReport(app, keeper.conn.Load)
 		// On a hosted server each organization's secrets are sealed with
 		// its own key (#983), and those still sealed with the server key
 		// are moved onto it, on one server copy at a time.
@@ -680,6 +683,12 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// at a time; the facts live in the database, so none without one.
 	if keeper != nil {
 		loops.alone(ctx, "deploy facts", keeper.conn.Load, app.KeepDeployFacts, log)
+	}
+	// The token report (#159): a weekly job per repository, registered on
+	// the due-work scheduler (one copy runs a repository's pair at a time);
+	// the suggestions live in the database, so none without one.
+	if keeper != nil {
+		loops.alone(ctx, "token reports", keeper.conn.Load, app.KeepTokenReports, log)
 	}
 	// Repository-owned keys whose maker lost admin start their grace
 	// even when nobody uses them (#388): with a database, on one server

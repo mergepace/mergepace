@@ -39,6 +39,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
@@ -315,6 +316,10 @@ type Server struct {
 	// send (propose_change, /api/v1/repos/{owner}/{name}/proposals, #3408;
 	// on the database). Without it proposals are refused: nothing is kept.
 	Proposals *proposals.Keeper
+	// HelperUses keeps the suggestions the helper gives for its other uses,
+	// the token report's first (usage_suggest.go, #159; on the database).
+	// Without a Store nothing is asked or kept.
+	HelperUses helperuse.Keeper
 	// SecurityFindings, when set, keeps the findings security reviewer
 	// runs send (security_finding, POST /api/v1/security-findings,
 	// #5351; *store.DB), sealed with Launch.Sealer. Without it, or
@@ -1079,7 +1084,7 @@ func (s *Server) pageTemplates(page string) *template.Template {
 	if !ok {
 		return nil
 	}
-	files := append([]string{"templates/layout.html", "templates/parts.html", "templates/report.html", "templates/flow_strip.html", "templates/repohead.html", "templates/usage.html"}, extra...)
+	files := append([]string{"templates/layout.html", "templates/parts.html", "templates/report.html", "templates/flow_strip.html", "templates/repohead.html", "templates/usage.html", "templates/usage_suggest.html"}, extra...)
 	if page != "report" { // report.html is parsed above
 		files = append(files, "templates/"+page+".html")
 	}
@@ -1249,6 +1254,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/tasks/remove", s.ui(s.taskListRemove))
 	// Apply and Skip on an improvement proposal in Needs you (proposalsui.go).
 	s.proposalsRoutes(mux)
+	// Apply and Skip on a token report suggestion (usage_suggest.go).
+	s.tokenReportRoutes(mux)
 	// Accept and Ignore on new test files in Needs you (principlecheck.go).
 	mux.Handle("POST /r/{owner}/{name}"+testFilesAcceptPath, s.ui(s.decideTestFiles))
 	mux.Handle("POST /r/{owner}/{name}"+testFilesIgnorePath, s.ui(s.decideTestFiles))

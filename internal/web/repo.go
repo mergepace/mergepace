@@ -737,6 +737,10 @@ type liveData struct {
 	// check (needsperson_recovery.go, #140), for every viewer, with Undo for
 	// admins; nil when none.
 	Recovery *recoveryNeed
+	// TokenReport is the Needs you item of the token report's waiting
+	// suggestions (needsperson_tokenreport.go, #159), for every viewer,
+	// with Apply and Skip for admins; nil when none waits.
+	TokenReport *tokenNeed
 	// Joined are the Needs you items about tasks joined into a new one
 	// that Mergepace couldn't close (needsperson_joined.go, #34), for
 	// every viewer, newest first; nil when none waits.
@@ -1239,6 +1243,10 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 	}
 	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil {
 		d.Recovery = n
+		d.Waiting++
+	}
+	if n := s.tokenNeedFor(ctx, r, d.Repo); n != nil {
+		d.TokenReport = n
 		d.Waiting++
 	}
 	if n := s.joinedNeedsFor(ctx, r, d.Repo); len(n) > 0 {

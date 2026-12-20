@@ -1,0 +1,8 @@
+{{/* usage-suggest is the token report's suggestion card on the Report (usage_suggest.go, #159; docs/design/recovery, "Other uses of the helper"): up to three waiting suggestions as the shared rows, each with the numbers behind it. The one action opens Today, where Apply and Skip are (with "Looser:" asked first). Takes tokenReportCard. */}}
+{{define "usage-suggest"}}
+<section class="card" id="usage-suggestions" aria-labelledby="usage-suggestions-title">
+  <h2 id="usage-suggestions-title">Ways to use fewer tokens</h2>
+  <p class="hint">Suggested by {{.By}} from this repository's usage numbers, once a week. Nothing changes until an admin applies it.</p>
+  {{template "rows" .Rows}}
+</section>
+{{end}}
