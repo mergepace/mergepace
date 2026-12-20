@@ -1,4 +1,4 @@
-package orgs_test
+package workspaces_test
 
 import (
 	"context"
@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/testdb"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 func TestCheckName(t *testing.T) {
@@ -27,10 +27,10 @@ func TestCheckName(t *testing.T) {
 		{"---", "", false},
 		{"two\nlines", "", false},
 		{"in​visible", "", false},
-		{strings.Repeat("a", orgs.MaxName), strings.Repeat("a", orgs.MaxName), true},
-		{strings.Repeat("a", orgs.MaxName+1), "", false},
+		{strings.Repeat("a", workspaces.MaxName), strings.Repeat("a", workspaces.MaxName), true},
+		{strings.Repeat("a", workspaces.MaxName+1), "", false},
 	} {
-		got, err := orgs.CheckName(c.in)
+		got, err := workspaces.CheckName(c.in)
 		if (err == nil) != c.ok || got != c.want {
 			t.Errorf("CheckName(%q) = %q, %v; want %q, ok %v", c.in, got, err, c.want, c.ok)
 		}
@@ -48,26 +48,26 @@ func TestSlugFrom(t *testing.T) {
 		"octo-owner":              "octo-owner",
 		strings.Repeat("ab ", 40): strings.TrimRight(strings.Repeat("ab-", 20), "-"),
 	} {
-		got := orgs.SlugFrom(in)
+		got := workspaces.SlugFrom(in)
 		if got != want {
 			t.Errorf("SlugFrom(%q) = %q, want %q", in, got, want)
 		}
-		if err := orgs.CheckSlug(got); err != nil {
+		if err := workspaces.CheckSlug(got); err != nil {
 			t.Errorf("SlugFrom(%q) = %q, which CheckSlug refuses: %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "-a", "a-", "a--b", "A", "a b", "a_b", strings.Repeat("a", orgs.MaxSlug+1)} {
-		if orgs.CheckSlug(bad) == nil {
+	for _, bad := range []string{"", "-a", "a-", "a--b", "A", "a b", "a_b", strings.Repeat("a", workspaces.MaxSlug+1)} {
+		if workspaces.CheckSlug(bad) == nil {
 			t.Errorf("CheckSlug(%q) passed", bad)
 		}
 	}
-	if got := orgs.WithSuffix(strings.Repeat("a", orgs.MaxSlug), 12); len(got) != orgs.MaxSlug || !strings.HasSuffix(got, "-12") || orgs.CheckSlug(got) != nil {
+	if got := workspaces.WithSuffix(strings.Repeat("a", workspaces.MaxSlug), 12); len(got) != workspaces.MaxSlug || !strings.HasSuffix(got, "-12") || workspaces.CheckSlug(got) != nil {
 		t.Errorf("WithSuffix of a full slug = %q", got)
 	}
 }
 
 // service is a Service on a fresh database, with a clock the test moves.
-func service(t *testing.T) (orgs.Service, *store.DB, *time.Time) {
+func service(t *testing.T) (workspaces.Service, *store.DB, *time.Time) {
 	t.Helper()
 	url := testdb.Fresh(t, store.SchemaKey(), func(ctx context.Context, url string) error {
 		db, err := store.Open(ctx, url)
@@ -83,10 +83,10 @@ func service(t *testing.T) (orgs.Service, *store.DB, *time.Time) {
 	}
 	t.Cleanup(db.Close)
 	now := time.Now()
-	return orgs.Service{Store: db, Now: func() time.Time { return now }}, db, &now
+	return workspaces.Service{Store: db, Now: func() time.Time { return now }}, db, &now
 }
 
-var alice = orgs.Person{ID: "1001", Login: "alice"}
+var alice = workspaces.Person{ID: "1001", Login: "alice"}
 
 func TestMakeRenameAndSlugs(t *testing.T) {
 	t.Parallel()
@@ -101,7 +101,7 @@ func TestMakeRenameAndSlugs(t *testing.T) {
 		t.Fatalf("made %+v", a)
 	}
 	// Names are unique whatever the letter case; a refused one changes nothing.
-	if _, err := s.Make(ctx, "fabrikam", alice); !errors.Is(err, orgs.ErrNameTaken) {
+	if _, err := s.Make(ctx, "fabrikam", alice); !errors.Is(err, workspaces.ErrNameTaken) {
 		t.Fatalf("same name in another case: %v, want ErrNameTaken", err)
 	}
 	if _, err := s.Make(ctx, "", alice); err == nil {
@@ -132,7 +132,7 @@ func TestMakeRenameAndSlugs(t *testing.T) {
 	if err != nil || !moved || got.ID != a.ID {
 		t.Fatalf("old slug = %+v, moved %v, %v; want a redirect to %s", got, moved, err, a.ID)
 	}
-	if _, err := s.Rename(ctx, b.ID, "Fabrikam Solutions", alice); !errors.Is(err, orgs.ErrNameTaken) {
+	if _, err := s.Rename(ctx, b.ID, "Fabrikam Solutions", alice); !errors.Is(err, workspaces.ErrNameTaken) {
 		t.Fatalf("rename to a taken name: %v", err)
 	}
 	// Nobody else takes the old slug meanwhile.
@@ -148,14 +148,14 @@ func TestMakeRenameAndSlugs(t *testing.T) {
 		t.Fatalf("slug taken back = %+v, moved %v, %v", got, moved, err)
 	}
 	// After 90 days an old slug no longer redirects, and is free again.
-	*now = now.Add(orgs.OldSlugKeep + time.Hour)
-	if _, _, err := s.BySlug(ctx, "fabrikam-solutions"); !errors.Is(err, orgs.ErrNotFound) {
+	*now = now.Add(workspaces.OldSlugKeep + time.Hour)
+	if _, _, err := s.BySlug(ctx, "fabrikam-solutions"); !errors.Is(err, workspaces.ErrNotFound) {
 		t.Fatalf("old slug after 90 days: %v, want ErrNotFound", err)
 	}
 	if e, err := s.Rename(ctx, d.ID, "Fabrikam Solutions", alice); err != nil || e.Slug != "fabrikam-solutions" {
 		t.Fatalf("slug free after 90 days: %q, %v", e.Slug, err)
 	}
-	if _, err := s.Rename(ctx, "00000000-0000-7000-8000-000000000000", "x", alice); !errors.Is(err, orgs.ErrNotFound) {
+	if _, err := s.Rename(ctx, "00000000-0000-7000-8000-000000000000", "x", alice); !errors.Is(err, workspaces.ErrNotFound) {
 		t.Fatalf("rename of no organization: %v", err)
 	}
 }
@@ -172,13 +172,13 @@ func TestLinkUnlinkAndForRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gh := orgs.Account{Host: "host-a.example", OwnerID: "100", Login: "fabrikam"}
-	gl := orgs.Account{Host: "host-b.example", OwnerID: "7", Login: "fabrikam-group"}
+	gh := workspaces.Account{Host: "host-a.example", OwnerID: "100", Login: "fabrikam"}
+	gl := workspaces.Account{Host: "host-b.example", OwnerID: "7", Login: "fabrikam-group"}
 
 	if _, ok, err := s.ForRepo(ctx, gh.Host, gh.OwnerID); err != nil || ok {
 		t.Fatalf("before any link: %v, %v", ok, err)
 	}
-	for _, acc := range []orgs.Account{gh, gl} {
+	for _, acc := range []workspaces.Account{gh, gl} {
 		if err := s.Link(ctx, a.ID, acc, alice); err != nil {
 			t.Fatal(err)
 		}
@@ -187,16 +187,16 @@ func TestLinkUnlinkAndForRepo(t *testing.T) {
 	if err := s.Link(ctx, a.ID, gh, alice); err != nil {
 		t.Fatalf("link again: %v", err)
 	}
-	if err := s.Link(ctx, b.ID, gh, alice); !errors.Is(err, orgs.ErrLinkedElsewhere) {
+	if err := s.Link(ctx, b.ID, gh, alice); !errors.Is(err, workspaces.ErrLinkedElsewhere) {
 		t.Fatalf("link to a second organization: %v, want ErrLinkedElsewhere", err)
 	}
-	if strings.Contains(orgs.ErrLinkedElsewhere.Error(), a.Name) {
+	if strings.Contains(workspaces.ErrLinkedElsewhere.Error(), a.Name) {
 		t.Fatal("the refusal names the organization holding the code account")
 	}
-	if err := s.Link(ctx, a.ID, orgs.Account{Host: "host-a.example"}, alice); !errors.Is(err, orgs.ErrNoAccount) {
+	if err := s.Link(ctx, a.ID, workspaces.Account{Host: "host-a.example"}, alice); !errors.Is(err, workspaces.ErrNoAccount) {
 		t.Fatalf("a code account with no ID: %v", err)
 	}
-	for _, acc := range []orgs.Account{gh, gl} {
+	for _, acc := range []workspaces.Account{gh, gl} {
 		got, ok, err := s.ForRepo(ctx, acc.Host, acc.OwnerID)
 		if err != nil || !ok || got.ID != a.ID {
 			t.Fatalf("ForRepo(%s) = %+v, %v, %v; want %s", acc.Host, got, ok, err, a.ID)
@@ -222,7 +222,7 @@ func TestLinkUnlinkAndForRepo(t *testing.T) {
 	}
 
 	// Unlinking: the code account no longer reads them; the other still does.
-	if err := s.Unlink(ctx, b.ID, gh, alice); !errors.Is(err, orgs.ErrNotLinked) {
+	if err := s.Unlink(ctx, b.ID, gh, alice); !errors.Is(err, workspaces.ErrNotLinked) {
 		t.Fatalf("unlink from the wrong organization: %v", err)
 	}
 	if err := s.Unlink(ctx, a.ID, gl, alice); err != nil {
@@ -248,7 +248,7 @@ func TestDelete(t *testing.T) {
 	t.Parallel()
 	s, db, _ := service(t)
 	ctx := context.Background()
-	gh := orgs.Account{Host: "host-a.example", OwnerID: "100", Login: "fabrikam"}
+	gh := workspaces.Account{Host: "host-a.example", OwnerID: "100", Login: "fabrikam"}
 	// The code account's organization is made with its first project.
 	p, err := db.MakeProject(ctx, gh.Host, gh.OwnerID, gh.Login, "Web", store.Who{ID: alice.ID, Login: alice.Login})
 	if err != nil {
@@ -258,32 +258,32 @@ func TestDelete(t *testing.T) {
 	if err != nil || !ok || o.Name != "fabrikam" || o.Slug != "fabrikam" {
 		t.Fatalf("organization made with the project = %+v, %v, %v", o, ok, err)
 	}
-	if err := s.Delete(ctx, o.ID, alice); !errors.Is(err, orgs.ErrHasProjects) {
+	if err := s.Delete(ctx, o.ID, alice); !errors.Is(err, workspaces.ErrHasProjects) {
 		t.Fatalf("delete with a project: %v, want ErrHasProjects", err)
 	}
 	if err := db.DeleteProject(ctx, p.ID, store.Who{ID: alice.ID, Login: alice.Login}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Delete(ctx, o.ID, alice); !errors.Is(err, orgs.ErrHasProjects) {
+	if err := s.Delete(ctx, o.ID, alice); !errors.Is(err, workspaces.ErrHasProjects) {
 		t.Fatalf("delete with a deleted project waiting for its 30 days: %v, want ErrHasProjects", err)
 	}
 	q, err := s.Make(ctx, "Empty", alice)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Link(ctx, q.ID, orgs.Account{Host: "host-a.example", OwnerID: "300", Login: "zeta"}, alice); err != nil {
+	if err := s.Link(ctx, q.ID, workspaces.Account{Host: "host-a.example", OwnerID: "300", Login: "zeta"}, alice); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Delete(ctx, q.ID, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ByID(ctx, q.ID); !errors.Is(err, orgs.ErrNotFound) {
+	if _, err := s.ByID(ctx, q.ID); !errors.Is(err, workspaces.ErrNotFound) {
 		t.Fatalf("deleted organization: %v", err)
 	}
 	if _, ok, _ := s.ForRepo(ctx, "host-a.example", "300"); ok {
 		t.Fatal("a deleted organization's code account is still linked")
 	}
-	if err := s.Delete(ctx, q.ID, alice); !errors.Is(err, orgs.ErrNotFound) {
+	if err := s.Delete(ctx, q.ID, alice); !errors.Is(err, workspaces.ErrNotFound) {
 		t.Fatalf("delete again: %v", err)
 	}
 }
@@ -292,59 +292,59 @@ func TestDelete(t *testing.T) {
 // answering an empty list.
 func TestUnlinkedNeedsItsStore(t *testing.T) {
 	t.Parallel()
-	svc := orgs.Service{Store: plainStore{}}
-	if list, err := svc.Unlinked(context.Background(), "x"); !errors.Is(err, orgs.ErrNoUnlinkedList) || list != nil {
+	svc := workspaces.Service{Store: plainStore{}}
+	if list, err := svc.Unlinked(context.Background(), "x"); !errors.Is(err, workspaces.ErrNoUnlinkedList) || list != nil {
 		t.Errorf("Unlinked = %v, %v", list, err)
 	}
 }
 
-// plainStore is an orgs.Store with nothing else.
-type plainStore struct{ orgs.Store }
+// plainStore is an workspaces.Store with nothing else.
+type plainStore struct{ workspaces.Store }
 
 // The server file's organizations are checked before anything is
 // applied: tidied when valid, refused with a sentence when not, and a
 // Store that can't keep them says so.
 func TestCleanFileAndApply(t *testing.T) {
 	t.Parallel()
-	list, err := orgs.CleanFile([]orgs.FileOrg{{
+	list, err := workspaces.CleanFile([]workspaces.FileWorkspace{{
 		Name:     "  FABRIKAM ",
-		Accounts: []orgs.FileAccount{{Host: "Git.Example.com", Owner: " Mergepace "}},
-		Projects: []orgs.FileProject{{Name: "Web", Repos: []string{"Mergepace/App/", "mergepace/team/api"}}},
+		Accounts: []workspaces.FileAccount{{Host: "Git.Example.com", Owner: " Mergepace "}},
+		Projects: []workspaces.FileProject{{Name: "Web", Repos: []string{"Mergepace/App/", "mergepace/team/api"}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	o := list[0]
-	if o.Name != "FABRIKAM" || o.Slug != "fabrikam" || o.Accounts[0] != (orgs.FileAccount{Host: "git.example.com", Owner: "mergepace"}) ||
+	if o.Name != "FABRIKAM" || o.Slug != "fabrikam" || o.Accounts[0] != (workspaces.FileAccount{Host: "git.example.com", Owner: "mergepace"}) ||
 		strings.Join(o.Projects[0].Repos, ",") != "mergepace/app,mergepace/team/api" {
 		t.Fatalf("%+v", o)
 	}
-	two := []orgs.FileOrg{
-		{Name: "A", Accounts: []orgs.FileAccount{{Host: "git.example.com", Owner: "acme"}}},
-		{Name: "B", Accounts: []orgs.FileAccount{{Host: "git.example.com", Owner: "ACME"}}},
+	two := []workspaces.FileWorkspace{
+		{Name: "A", Accounts: []workspaces.FileAccount{{Host: "git.example.com", Owner: "acme"}}},
+		{Name: "B", Accounts: []workspaces.FileAccount{{Host: "git.example.com", Owner: "ACME"}}},
 	}
-	if _, err := orgs.CleanFile(two); err == nil || !strings.Contains(err.Error(), "code account acme on git.example.com is listed under A and B") {
+	if _, err := workspaces.CleanFile(two); err == nil || !strings.Contains(err.Error(), "code account acme on git.example.com is listed under A and B") {
 		t.Fatalf("an account in two organizations: %v", err)
 	}
-	if _, err := orgs.CleanFile([]orgs.FileOrg{{Name: "A", Slug: "Not ok!"}}); err == nil || !strings.Contains(err.Error(), `slug "Not ok!"`) {
+	if _, err := workspaces.CleanFile([]workspaces.FileWorkspace{{Name: "A", Slug: "Not ok!"}}); err == nil || !strings.Contains(err.Error(), `slug "Not ok!"`) {
 		t.Fatalf("a bad slug: %v", err)
 	}
-	if _, err := orgs.CleanFile([]orgs.FileOrg{{Name: "A", Accounts: []orgs.FileAccount{{Host: "git.example.com", Owner: "a/b"}}}}); err == nil {
+	if _, err := workspaces.CleanFile([]workspaces.FileWorkspace{{Name: "A", Accounts: []workspaces.FileAccount{{Host: "git.example.com", Owner: "a/b"}}}}); err == nil {
 		t.Fatal("an owner with a slash was taken")
 	}
-	mixed := []orgs.FileOrg{{Name: "A",
-		Accounts: []orgs.FileAccount{{Host: "git.example.com", Owner: "acme"}, {Host: "git.example.com", Owner: "beta"}},
-		Projects: []orgs.FileProject{{Name: "Web", Repos: []string{"acme/app", "beta/site"}}}}}
-	if _, err := orgs.CleanFile(mixed); err == nil || !strings.Contains(err.Error(), "A, project Web: repositories from code accounts acme and beta") ||
+	mixed := []workspaces.FileWorkspace{{Name: "A",
+		Accounts: []workspaces.FileAccount{{Host: "git.example.com", Owner: "acme"}, {Host: "git.example.com", Owner: "beta"}},
+		Projects: []workspaces.FileProject{{Name: "Web", Repos: []string{"acme/app", "beta/site"}}}}}
+	if _, err := workspaces.CleanFile(mixed); err == nil || !strings.Contains(err.Error(), "A, project Web: repositories from code accounts acme and beta") ||
 		!strings.Contains(err.Error(), "list each code account's repositories in its own project") {
 		t.Fatalf("a project with two code accounts' repositories: %v", err)
 	}
-	mixed[0].Projects = []orgs.FileProject{{Name: "Web", Repos: []string{"acme/app"}}, {Name: "Site", Repos: []string{"beta/site"}}}
-	if _, err := orgs.CleanFile(mixed); err != nil {
+	mixed[0].Projects = []workspaces.FileProject{{Name: "Web", Repos: []string{"acme/app"}}, {Name: "Site", Repos: []string{"beta/site"}}}
+	if _, err := workspaces.CleanFile(mixed); err != nil {
 		t.Fatalf("one project per code account: %v", err)
 	}
-	svc := orgs.Service{Store: plainStore{}}
-	if err := svc.ApplyFile(context.Background(), list); !errors.Is(err, orgs.ErrNoFileStore) {
+	svc := workspaces.Service{Store: plainStore{}}
+	if err := svc.ApplyFile(context.Background(), list); !errors.Is(err, workspaces.ErrNoFileStore) {
 		t.Fatalf("a Store without the file's: %v", err)
 	}
 }

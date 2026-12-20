@@ -26,7 +26,6 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -34,6 +33,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // How often state is written to the database. Claims, access keys and
@@ -371,10 +371,10 @@ func (p *persister) applyServerOrgs(ctx context.Context, db *store.DB) {
 		return
 	}
 	end := p.steps.begin(p, "applying the settings file's organizations")
-	err = orgs.Service{Store: db}.ApplyFile(ctx, list)
+	err = workspaces.Service{Store: db}.ApplyFile(ctx, list)
 	end()
 	if err != nil {
-		var fe *store.FileOrgError
+		var fe *store.FileWorkspaceError
 		if errors.As(err, &fe) {
 			p.log.Warn("settings file: orgs: not applied, nothing changed. Change the file and restart: " + fe.Msg)
 			return

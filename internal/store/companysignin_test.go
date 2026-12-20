@@ -12,7 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // companySealer seals the test client secrets.
@@ -42,11 +42,11 @@ func TestCompanySignInSaveReadRemove(t *testing.T) {
 	t.Parallel()
 	db, ctx := testDB(t), context.Background()
 	sealer := companySealer(t)
-	o, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", orgs.Person{ID: "7", Login: "owner"})
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := db.MakeOrg(ctx, "Acme", "acme", orgs.Person{ID: "7", Login: "owner"})
+	other, err := db.MakeWorkspace(ctx, "Acme", "acme", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestCompanySignInSaveReadRemove(t *testing.T) {
 	if _, err := db.SaveCompanySignIn(ctx, companySignIn(t, sealer, other.ID, "p-acme", "https://acme.example.com")); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.DeleteOrg(ctx, other.ID, orgs.Person{ID: "7", Login: "owner"}); err != nil {
+	if err := db.DeleteWorkspace(ctx, other.ID, workspaces.Person{ID: "7", Login: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM company_signins WHERE org_id = $1`, other.ID).Scan(&n); err != nil || n != 0 {
@@ -213,11 +213,11 @@ func TestSessionSignInsSavedAndCapped(t *testing.T) {
 	t.Parallel()
 	db, ctx := testDB(t), context.Background()
 	sealer := companySealer(t)
-	o, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", orgs.Person{ID: "7", Login: "owner"})
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bare, err := db.MakeOrg(ctx, "Acme", "acme", orgs.Person{ID: "7", Login: "owner"})
+	bare, err := db.MakeWorkspace(ctx, "Acme", "acme", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,15 +359,15 @@ func TestCompanyRequires(t *testing.T) {
 	t.Parallel()
 	db, ctx := testDB(t), context.Background()
 	sealer := companySealer(t)
-	by := orgs.Person{ID: "7", Login: "owner"}
-	o, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", by)
+	by := workspaces.Person{ID: "7", Login: "owner"}
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", by)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.LinkOrg(ctx, o.ID, orgs.Account{Host: "github.com", OwnerID: "41", Login: "fabrikam"}, by); err != nil {
+	if err := db.LinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "github.com", OwnerID: "41", Login: "fabrikam"}, by); err != nil {
 		t.Fatal(err)
 	}
-	loose, err := db.MakeOrg(ctx, "Acme", "acme", by)
+	loose, err := db.MakeWorkspace(ctx, "Acme", "acme", by)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestSaveCompanySignInNeedsSetAt(t *testing.T) {
 	t.Parallel()
 	db, ctx := testDB(t), context.Background()
 	sealer := companySealer(t)
-	org, err := db.MakeOrg(ctx, "SetAt Co", "setat-co", orgs.Person{ID: "7", Login: "owner"})
+	org, err := db.MakeWorkspace(ctx, "SetAt Co", "setat-co", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +441,7 @@ func TestCompanySignInChangeEndsGroupGrants(t *testing.T) {
 	t.Parallel()
 	db, ctx := testDB(t), context.Background()
 	sealer := companySealer(t)
-	o, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", orgs.Person{ID: "7", Login: "owner"})
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -407,7 +407,7 @@ func TestUsageRowLockedFromAbove(t *testing.T) {
 		fl.set(&fl.org, levelsOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}, Lock: levels.Locked})
 	})
 	b := u.page()
-	for _, want := range []string{"Locked by organization acme", `href="/o/acme/how-much"`, "An admin of acme can unlock it."} {
+	for _, want := range []string{"Locked by organization acme", `href="/w/acme/team"`, "An admin of acme can unlock it."} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the page lacks %q", want)
 		}

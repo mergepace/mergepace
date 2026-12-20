@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // placeLevels is fakeLevels with organizations (orgsFake).
@@ -23,7 +23,7 @@ func TestRepoPlaceNamesOrganizationAndProject(t *testing.T) {
 	_, app, _, fl, _ := levelsSite(t)
 	of := fabrikamOrgs("")
 	of.unlinkAll()
-	of.link(orgs.Account{Host: "github.com", OwnerID: "5", Login: "acme"})
+	of.link(workspaces.Account{Host: "github.com", OwnerID: "5", Login: "acme"})
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return placeLevels{fl, of} })
 	fl.project = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Project, ID: "p1", Name: "Mobile app"}}}
 	ctx := context.Background()

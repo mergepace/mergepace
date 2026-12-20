@@ -82,8 +82,8 @@ func modelDefaultURL(m model.Model) string {
 
 // modelKeyRoutes registers the page (called from the server's routes).
 func (s *Server) modelKeyRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /o/{owner}/model-key", s.orgUI(s.modelKeyShow))
-	mux.Handle("POST /o/{owner}/model-key", s.settingsUI(s.modelKeySave))
+	mux.Handle("GET /w/{owner}/model-key", s.orgUI(s.modelKeyShow))
+	mux.Handle("POST /w/{owner}/model-key", s.settingsUI(s.modelKeySave))
 }
 
 // modelKeyCall is the organization's level and whether the person may
@@ -104,7 +104,7 @@ func (s *Server) modelKeyCall(w http.ResponseWriter, r *http.Request) (*levelCal
 }
 
 func (s *Server) modelKeyViewFor(ctx context.Context, c *levelCall, ed levelEdit) *modelKeyView {
-	v := &modelKeyView{Owner: c.target.Owner, Post: modelKeyPage(c.target.Owner), Back: "/o/" + c.target.Owner + "/rules#row-recovery-helper"}
+	v := &modelKeyView{Owner: c.target.Owner, Post: modelKeyPage(c.target.Owner), Back: "/w/" + c.target.Owner + "/rules#row-recovery-helper"}
 	for _, name := range model.Registry.Names() {
 		if m, ok := modelAdapter(name); ok {
 			sp := m.Spec()

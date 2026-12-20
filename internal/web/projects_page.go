@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // ---- The organization page's Projects tab (#223) ----
@@ -19,7 +19,7 @@ import (
 // docs/design/projects/README.md, "Moving a repository, and changing
 // projects" and "Getting around (amended 2026-11-01)"; mockup
 // docs/design/ui/mockups/Levels.dc.html, page org. The forms post without
-// script to /o/{owner}/projects. A move, a delete and an undo are two
+// script to /w/{owner}/projects. A move, a delete and an undo are two
 // posts: the first shows the preview (changing nothing), the second, from
 // its "Move it", "Delete it" or "Undo the delete", carries the versions the
 // preview used and makes the change only if none changed since: else the
@@ -161,7 +161,7 @@ func askPreview(pv projectPreviewOut, goText string, moved bool, fields []levelF
 
 // projectsRoutes' page route (from levelPagesRoutes).
 func (s *Server) projectsPageRoutes(mux *http.ServeMux) {
-	mux.Handle("POST /o/{owner}/projects", s.settingsUI(s.orgProjectsPost))
+	mux.Handle("POST /w/{owner}/projects", s.settingsUI(s.orgProjectsPost))
 }
 
 // buildProjectsView fills v with the organization's projects and the
@@ -364,20 +364,20 @@ const projectNoProblem = 2
 // orgCodeAccounts is the code accounts linked to the organization that c
 // is the level of; with no organizations' store, or c's account linked to
 // none, just c's own (with the login the page was opened by).
-func (s *Server) orgCodeAccounts(ctx context.Context, c *levelCall, owner string) ([]orgs.Account, error) {
-	own := []orgs.Account{{Host: c.orgHost, OwnerID: c.orgOwnerID, Login: owner}}
-	ostore, ok := orgsStoreOf(c.db)
+func (s *Server) orgCodeAccounts(ctx context.Context, c *levelCall, owner string) ([]workspaces.Account, error) {
+	own := []workspaces.Account{{Host: c.orgHost, OwnerID: c.orgOwnerID, Login: owner}}
+	ostore, ok := workspacesStoreOf(c.db)
 	if !ok {
 		return own, nil
 	}
-	o, linked, err := ostore.OrgOfAccount(ctx, c.orgHost, c.orgOwnerID)
+	o, linked, err := ostore.WorkspaceOfAccount(ctx, c.orgHost, c.orgOwnerID)
 	if err != nil {
 		return nil, err
 	}
 	if !linked {
 		return own, nil
 	}
-	accounts, err := ostore.OrgAccounts(ctx, o.ID)
+	accounts, err := ostore.WorkspaceAccounts(ctx, o.ID)
 	if err != nil {
 		return nil, err
 	}

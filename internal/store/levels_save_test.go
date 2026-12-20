@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 	"regexp"
 	"strings"
 	"sync"
@@ -115,11 +115,11 @@ func TestChainCarriesOrgSlug(t *testing.T) {
 	if c.Slug == "" {
 		t.Fatalf("the chain has no slug for a linked code account: %+v", c)
 	}
-	o, _, err := db.OrgOfAccount(ctx, appRepo.Host, appRepo.OwnerID)
+	o, _, err := db.WorkspaceOfAccount(ctx, appRepo.Host, appRepo.OwnerID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	renamed, err := db.RenameOrg(ctx, o.ID, o.Name, "northwind", orgs.Person{ID: alice.ID, Login: alice.Login}, time.Now())
+	renamed, err := db.RenameWorkspace(ctx, o.ID, o.Name, "northwind", workspaces.Person{ID: alice.ID, Login: alice.Login}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

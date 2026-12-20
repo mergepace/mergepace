@@ -11,7 +11,7 @@ import (
 // Anything but a choice is refused and saves nothing.
 func TestLevelPagesRerunFailedOnMain(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"/o/acme/rules", projectPage + "/rules"} {
+	for _, path := range []string{"/w/acme/rules", projectPage + "/rules"} {
 		o, _ := newProjectPageSite(t)
 		_, page := o.get(path)
 		wantIn(t, path, page, "Run main's failed jobs again once", `id="row-ci-rerun_failed_on_main"`, "Actions: Read and write")

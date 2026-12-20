@@ -18,8 +18,8 @@ import (
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration/secret"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // fakeIdP is an organization's sign-in provider: its sign-in link carries
@@ -69,11 +69,11 @@ func companySiteOn(t *testing.T, gh *httptest.Server, now func() time.Time) (*ht
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := db.MakeOrg(ctx, "fabrikam", "fabrikam", orgs.Person{ID: "7", Login: "owner"})
+	o, err := db.MakeWorkspace(ctx, "fabrikam", "fabrikam", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.MakeOrg(ctx, "beta", "beta", orgs.Person{ID: "7", Login: "owner"}); err != nil {
+	if _, err := db.MakeWorkspace(ctx, "beta", "beta", workspaces.Person{ID: "7", Login: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.SaveCompanySignIn(ctx, store.CompanySignIn{Org: o.ID, Provider: "p-fabrikam", Kind: store.CompanySignInKind,

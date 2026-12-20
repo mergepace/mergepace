@@ -14,11 +14,11 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/pace"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // statusView is route.Status as the connector and GET /api/v1/status show
@@ -78,9 +78,9 @@ type settingFrom struct {
 func (s *Server) repoPlace(ctx context.Context, repo string) (org, project string) {
 	ctx = keptIDsOnly(ctx)
 	rid := s.readRepoID(ctx, repo)
-	if ostore, ok := orgsStoreOf(s.levelsStore()); ok {
+	if ostore, ok := workspacesStoreOf(s.levelsStore()); ok {
 		if sr, err := s.levelsRepo(ctx, repo, rid); err == nil {
-			if o, linked, err := (orgs.Service{Store: ostore}).ForRepo(ctx, sr.Host, sr.OwnerID); err == nil && linked {
+			if o, linked, err := (workspaces.Service{Store: ostore}).ForRepo(ctx, sr.Host, sr.OwnerID); err == nil && linked {
 				org = o.Name
 			}
 		}

@@ -252,18 +252,18 @@ func TestOrgHeadingsLinkToOrganization(t *testing.T) {
 	app, _ := orgSite(t)
 	o := app.orgPage(keptIDsOnly(context.Background()), []string{"acme/app", "beta/api"})
 	for _, g := range o.Groups {
-		if g.Link != "/o/"+g.Name {
+		if g.Link != "/w/"+g.Name {
 			t.Errorf("group %s links to %q", g.Name, g.Link)
 		}
 	}
 	body := renderOrg(t, app, o)
-	for _, want := range []string{`<h3><a href="/o/acme">acme</a>`, `<h3><a href="/o/beta">beta</a>`} {
+	for _, want := range []string{`<h3><a href="/w/acme">acme</a>`, `<h3><a href="/w/beta">beta</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no heading link %s:\n%s", want, body)
 		}
 	}
 	o = app.orgPage(keptIDsOnly(context.Background()), []string{"acme/app"})
-	if len(o.Groups) != 1 || o.Groups[0].Link != "" || strings.Contains(renderOrg(t, app, o), `<h3><a href="/o/`) {
+	if len(o.Groups) != 1 || o.Groups[0].Link != "" || strings.Contains(renderOrg(t, app, o), `<h3><a href="/w/`) {
 		t.Errorf("one organization's plain list links to it: %+v", o.Groups)
 	}
 }
@@ -334,7 +334,7 @@ func TestHomeWithOneRepositoryListsItWithNewProject(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("home: %d to %q, want the list", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	for _, want := range []string{`href="/r/acme/app"`, `class="button" href="/o/acme/projects">New project`, `+ New project`} {
+	for _, want := range []string{`href="/r/acme/app"`, `class="button" href="/w/acme/projects">New project`, `+ New project`} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("home has no %q", want)
 		}
@@ -353,7 +353,7 @@ func TestHeaderPlacesOneRepositoryAndSeveralOwners(t *testing.T) {
 	var s Server
 	var h header
 	s.headerPlaces(r, pageData{Repos: []string{"zed/x", "acme/app", "Acme/web", "beta/y"}}, &h)
-	if len(h.Path) != 1 || h.Path[0] != (crumb{"acme", "/o/acme"}) {
+	if len(h.Path) != 1 || h.Path[0] != (crumb{"acme", "/w/acme"}) {
 		t.Errorf("path = %v, want just the owner (no project part)", h.Path)
 	}
 	var owners []string
@@ -363,14 +363,14 @@ func TestHeaderPlacesOneRepositoryAndSeveralOwners(t *testing.T) {
 	if got := strings.Join(owners, ","); got != "acme,beta,zed" {
 		t.Errorf("owners = %q, want each once, sorted", got)
 	}
-	if h.NewProject != "/o/acme/projects" {
+	if h.NewProject != "/w/acme/projects" {
 		t.Errorf("New project = %q", h.NewProject)
 	}
 
 	home := httptest.NewRequest("GET", "/", nil)
 	var hh header
 	s.headerPlaces(home, pageData{Repos: []string{"acme/app"}}, &hh)
-	if len(hh.Path) != 0 || hh.NewProject != "/o/acme/projects" {
+	if len(hh.Path) != 0 || hh.NewProject != "/w/acme/projects" {
 		t.Errorf("home: path %v, New project %q; want no path and New project", hh.Path, hh.NewProject)
 	}
 }
@@ -402,11 +402,11 @@ func TestHeaderPlacesProjectPart(t *testing.T) {
 		if len(h.Path) != tc.want {
 			t.Errorf("%s: path = %v, want %d parts", tc.name, h.Path, tc.want)
 		}
-		if tc.want == 2 && h.Path[1].Link != "/o/acme/p/"+apiProjectID {
+		if tc.want == 2 && h.Path[1].Link != "/w/acme/p/"+apiProjectID {
 			t.Errorf("%s: project link %q", tc.name, h.Path[1].Link)
 		}
 		// The switcher lists the owner's projects, whatever the page.
-		if len(h.Projects) != 2 || h.Projects[0].Text != "Client X" || h.Projects[1].Link != "/o/acme/p/"+apiProjectID {
+		if len(h.Projects) != 2 || h.Projects[0].Text != "Client X" || h.Projects[1].Link != "/w/acme/p/"+apiProjectID {
 			t.Errorf("%s: switcher projects = %v, want Client X and Mobile app", tc.name, h.Projects)
 		}
 	}
@@ -422,12 +422,12 @@ func TestHeaderPlacesProjectPage(t *testing.T) {
 	s.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
 		return store.Repository{Host: "github.com", OwnerID: "50", RepoID: "9", Name: "acme/app"}, nil
 	}
-	r := httptest.NewRequest("GET", "/o/acme/p/"+apiProjectID, nil)
+	r := httptest.NewRequest("GET", "/w/acme/p/"+apiProjectID, nil)
 	r.SetPathValue("owner", "acme")
 	r.SetPathValue("project", apiProjectID)
 	var h header
 	s.headerPlaces(r, pageData{Repos: []string{"acme/app"}}, &h)
-	if len(h.Path) != 2 || h.Path[0].Link != "/o/acme" || h.Path[1] != (crumb{"Mobile app", "/o/acme/p/" + apiProjectID}) {
+	if len(h.Path) != 2 || h.Path[0].Link != "/w/acme" || h.Path[1] != (crumb{"Mobile app", "/w/acme/p/" + apiProjectID}) {
 		t.Errorf("path = %v, want owner then project", h.Path)
 	}
 }

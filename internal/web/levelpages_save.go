@@ -22,8 +22,8 @@ const (
 	orgActRestore   = "restore"
 )
 
-// levelRulesPost is POST /o/{owner}/rules, or with project POST
-// /o/{owner}/p/{project}/rules: a value picked or typed, "Use this
+// levelRulesPost is POST /w/{owner}/rules, or with project POST
+// /w/{owner}/p/{project}/rules: a value picked or typed, "Use this
 // server's value" ("Use the organization value"), an answer to the lock
 // question, or Restore (and Undo, which is a restore). The admin check is
 // made again here, fresh, whatever the page showed; anything looser is

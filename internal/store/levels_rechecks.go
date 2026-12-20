@@ -625,7 +625,7 @@ func OrgKind(accountType string) string {
 // secrets of the launchers at the organization and its projects and
 // pauses them (dropLauncherSecrets), with an audit entry that says how
 // many: installing it again brings them back paused and without secrets.
-// Those of an organization made in Mergepace that another code account
+// Those of a workspace that another code account
 // is still linked to are kept (docs/design/orgs, "On a shared server":
 // the organization keeps everything else): its projects', and, while
 // this code account is still linked to it, those at its level.
@@ -656,7 +656,7 @@ func (db *DB) UninstallHostOrg(ctx context.Context, host, ownerID, login, kind s
 		// at once (projects design, "Launchers at a level"), as a deleted
 		// project's do.
 		rows, err := tx.Query(ctx, `SELECT p.id::text FROM projects p WHERE p.host = $1 AND p.owner_id = $2
-			AND NOT EXISTS (SELECT 1 FROM org_links l WHERE l.org_id = p.org_id AND NOT (l.host = $1 AND l.owner_id = $2))`, host, ownerID)
+			AND NOT EXISTS (SELECT 1 FROM workspace_sources l WHERE l.org_id = p.org_id AND NOT (l.host = $1 AND l.owner_id = $2))`, host, ownerID)
 		if err != nil {
 			return err
 		}
@@ -665,7 +665,7 @@ func (db *DB) UninstallHostOrg(ctx context.Context, host, ownerID, login, kind s
 			return err
 		}
 		var shared bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM org_links me JOIN org_links l ON l.org_id = me.org_id
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workspace_sources me JOIN workspace_sources l ON l.org_id = me.org_id
 			WHERE me.host = $1 AND me.owner_id = $2 AND NOT (l.host = $1 AND l.owner_id = $2))`, host, ownerID).Scan(&shared); err != nil {
 			return err
 		}
@@ -802,13 +802,13 @@ func (db *DB) DeleteUninstalledOrgs(ctx context.Context, now time.Time) (int64, 
 // own settings went before organizations were made in Mergepace (build
 // step 6 keeps an organization with other links whole).
 func dropUninstalledOrg(ctx context.Context, tx pgx.Tx, host, ownerID string) error {
-	id, err := linkedOrg(ctx, tx, host, ownerID)
+	id, err := linkedWorkspace(ctx, tx, host, ownerID)
 	if err != nil {
 		return err
 	}
 	// Unlinked first, so its keys and places are no longer marked as the
 	// organization's (fillOrgIDs reads the code account's login).
-	if _, err := tx.Exec(ctx, `DELETE FROM org_links WHERE host = $1 AND owner_id = $2`, host, ownerID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM workspace_sources WHERE host = $1 AND owner_id = $2`, host, ownerID); err != nil {
 		return err
 	}
 	if err := fillOrgIDs(ctx, tx, host, ownerID); err != nil {
@@ -821,13 +821,13 @@ func dropUninstalledOrg(ctx context.Context, tx pgx.Tx, host, ownerID string) er
 		return nil
 	}
 	var linked bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM org_links WHERE org_id = $1)`, id).Scan(&linked); err != nil || linked {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workspace_sources WHERE org_id = $1)`, id).Scan(&linked); err != nil || linked {
 		return err
 	}
 	for _, q := range []string{
 		`DELETE FROM level_settings WHERE level_kind = 'org' AND level_key = $1`,
 		`DELETE FROM level_settings_history WHERE level_kind = 'org' AND level_key = $1`,
-		`DELETE FROM orgs o WHERE o.id::text = $1 AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.org_id = o.id)
+		`DELETE FROM workspaces o WHERE o.id::text = $1 AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.org_id = o.id)
 			AND NOT EXISTS (SELECT 1 FROM deleted_projects p WHERE p.org_id = o.id)`,
 	} {
 		if _, err := tx.Exec(ctx, q, id); err != nil {

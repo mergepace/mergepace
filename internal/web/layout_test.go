@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/ghapp"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // appAt is a GitHub App whose API address is base (as a server sets it,
@@ -793,20 +793,20 @@ func TestHeaderPlacesEndsWithNewProjectAndNewOrganization(t *testing.T) {
 	// One repository.
 	h = header{Who: "octo"}
 	app.headerPlaces(home(), pageData{Repos: []string{"acme/app"}}, &h)
-	if h.NewProject != "/o/acme/projects" || h.NewOrg != "/organizations/new" {
+	if h.NewProject != "/w/acme/projects" || h.NewOrg != "/organizations/new" {
 		t.Errorf("one repository: New project %q, New organization %q", h.NewProject, h.NewOrg)
 	}
 
 	// Several organizations: those with a repository and those made with
 	// no code account, sorted, each once.
-	f.add(orgs.Org{ID: "0192f0a0-0000-7000-8000-0000000000f1", Name: "Fresh", Slug: "fresh", MadeBy: orgs.Person{ID: "1", Login: "octo"}})
+	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000f1", Name: "Fresh", Slug: "fresh", MadeBy: workspaces.Person{ID: "1", Login: "octo"}})
 	h = header{Who: "octo"}
 	app.headerPlaces(home(), pageData{Repos: []string{"zed/x", "acme/app"}}, &h)
 	var got []string
 	for _, o := range h.Owners {
 		got = append(got, o.Text+" "+o.Link)
 	}
-	if want := "acme /o/acme,Fresh /o/fresh,zed /o/zed"; strings.Join(got, ",") != want {
+	if want := "acme /w/acme,Fresh /w/fresh,zed /w/zed"; strings.Join(got, ",") != want {
 		t.Errorf("owners = %q, want %q", strings.Join(got, ","), want)
 	}
 	if h.NewOrg == "" {
@@ -828,10 +828,10 @@ func TestHeaderPlacesLinksOwnersBySlug(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", []string{"loner/x"}, nil)
 	ctx := context.Background()
-	if _, err := f.RenameOrg(ctx, fabrikamID, "Fabrikam Inc", "fabrikam-inc", orgs.Person{}, time.Time{}); err != nil {
+	if _, err := f.RenameWorkspace(ctx, fabrikamID, "Fabrikam Inc", "fabrikam-inc", workspaces.Person{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	f.add(orgs.Org{ID: "0192f0a0-0000-7000-8000-0000000000b4", Name: "Fabrikam", Slug: "fabrikam"})
+	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b4", Name: "Fabrikam", Slug: "fabrikam"})
 	o.app.levels.cache.Changed()
 	var h header
 	h.Who = "octo"
@@ -841,7 +841,7 @@ func TestHeaderPlacesLinksOwnersBySlug(t *testing.T) {
 	for _, c := range h.Owners {
 		got = append(got, c.Text+" "+c.Link)
 	}
-	if want := "acme /o/fabrikam-inc,loner /o/loner"; !strings.Contains(strings.Join(got, ","), want) {
+	if want := "acme /w/fabrikam-inc,loner /w/loner"; !strings.Contains(strings.Join(got, ","), want) {
 		t.Errorf("owners = %q, want to contain %q", strings.Join(got, ","), want)
 	}
 }

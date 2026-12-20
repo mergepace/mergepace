@@ -16,9 +16,9 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/wording"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // Who may change the organization and project levels (docs/design/projects,
@@ -309,12 +309,12 @@ func (s *Server) canEditOwnerLevel(ctx context.Context, r *http.Request, t level
 
 // ---- Through the organization (docs/design/orgs, "Roles"; #5093) ----
 //
-// An organization made in Mergepace may hold several code accounts, on
+// A workspace may hold several code accounts, on
 // any host, and a change at it or at one of its projects reaches every
 // repository below. Anything a person may do with canEditLevel there can
 // make rules looser ("same as looser" in the access design), so it needs
 // admin from its host on every repository it applies to, read fresh for
-// a change (orgs.MayLoosen): owning a repository's code account counts
+// a change (workspaces.MayLoosen): owning a repository's code account counts
 // as admin on all of it, with one read per code account, so a person who
 // owns the only code account (every organization moved from today's
 // data) is asked once, as before. At an organization or a project with
@@ -327,17 +327,17 @@ func (s *Server) canEditOwnerLevel(ctx context.Context, r *http.Request, t level
 // closed).
 const maxOrgListed = 20
 
-// orgsStoreOf is db's organizations' store (store.DB, under keptChains),
+// workspacesStoreOf is db's organizations' store (store.DB, under keptChains),
 // if it has one.
-func orgsStoreOf(db LevelsStore) (orgs.Store, bool) {
+func workspacesStoreOf(db LevelsStore) (workspaces.Store, bool) {
 	if k, ok := db.(keptChains); ok {
 		db = k.LevelsStore
 	}
-	o, ok := db.(orgs.Store)
+	o, ok := db.(workspaces.Store)
 	return o, ok
 }
 
-// webHostRoles is orgs.HostRoles for the person signed in on r, through
+// webHostRoles is workspaces.HostRoles for the person signed in on r, through
 // this server's code host: a code account's owners by isOwnerAdmin,
 // asked through one of its repositories (via); a repository's admins by
 // editAccess. A code account or repository of another host, or one with
@@ -348,13 +348,15 @@ type webHostRoles struct {
 	r     *http.Request
 	u     *auth.User
 	host  string
-	via   map[orgs.Account]string
-	known map[orgs.Account]bool
+	via   map[workspaces.Account]string
+	known map[workspaces.Account]bool
 }
 
-func accountKey(a orgs.Account) orgs.Account { return orgs.Account{Host: a.Host, OwnerID: a.OwnerID} }
+func accountKey(a workspaces.Account) workspaces.Account {
+	return workspaces.Account{Host: a.Host, OwnerID: a.OwnerID}
+}
 
-func (h webHostRoles) AccountRole(ctx context.Context, a orgs.Account, _ orgs.Person, fresh bool) (codehost.Role, error) {
+func (h webHostRoles) AccountRole(ctx context.Context, a workspaces.Account, _ workspaces.Person, fresh bool) (codehost.Role, error) {
 	k := accountKey(a)
 	if yes, ok := h.known[k]; ok {
 		if yes {
@@ -378,7 +380,7 @@ func (h webHostRoles) AccountRole(ctx context.Context, a orgs.Account, _ orgs.Pe
 	return codehost.RoleNone, nil
 }
 
-func (h webHostRoles) RepoRole(ctx context.Context, r orgs.Repo, _ orgs.Person, fresh bool) (codehost.Role, error) {
+func (h webHostRoles) RepoRole(ctx context.Context, r workspaces.Repo, _ workspaces.Person, fresh bool) (codehost.Role, error) {
 	if r.Account.Host != h.host || !validRepo(r.Path) {
 		return codehost.RoleNone, nil
 	}
@@ -405,11 +407,11 @@ func (s *Server) orgWideEdit(ctx context.Context, r *http.Request, u *auth.User,
 		}
 		return only
 	}
-	ostore, ok := orgsStoreOf(s.levelsStore())
+	ostore, ok := workspacesStoreOf(s.levelsStore())
 	if !ok || t.Host == "" || t.OwnerKey == "" {
 		return alone()
 	}
-	svc := orgs.Service{Store: ostore}
+	svc := workspaces.Service{Store: ostore}
 	o, linked, err := svc.ForRepo(ctx, t.Host, t.OwnerKey)
 	switch {
 	case err != nil:
@@ -418,11 +420,11 @@ func (s *Server) orgWideEdit(ctx context.Context, r *http.Request, u *auth.User,
 	case !linked:
 		return alone()
 	}
-	target := orgs.Account{Host: t.Host, OwnerID: t.OwnerKey, Login: t.Owner}
+	target := workspaces.Account{Host: t.Host, OwnerID: t.OwnerKey, Login: t.Owner}
 	h := webHostRoles{s: s, r: r, u: u, host: t.Host,
-		via:   map[orgs.Account]string{accountKey(target): t.Repo},
-		known: map[orgs.Account]bool{accountKey(target): ownsTarget}}
-	var repos []orgs.Repo
+		via:   map[workspaces.Account]string{accountKey(target): t.Repo},
+		known: map[workspaces.Account]bool{accountKey(target): ownsTarget}}
+	var repos []workspaces.Repo
 	switch t.Kind {
 	case levels.Org:
 		accounts, err := svc.Accounts(ctx, o.ID)
@@ -435,7 +437,7 @@ func (s *Server) orgWideEdit(ctx context.Context, r *http.Request, u *auth.User,
 			return levelEdit{OK: true}
 		}
 		if len(accounts) > maxOrgListed {
-			return levelEdit{Why: orgs.ErrTooManyRepos.Error()}
+			return levelEdit{Why: workspaces.ErrTooManyRepos.Error()}
 		}
 		repos = s.orgLevelRepos(ctx, accounts, target, t.Repo, h.via)
 	case levels.Project:
@@ -449,26 +451,26 @@ func (s *Server) orgWideEdit(ctx context.Context, r *http.Request, u *auth.User,
 			return levelEdit{Why: accessCheckFailed, Failed: true}
 		}
 		for _, sr := range list {
-			a := orgs.Account{Host: sr.Host, OwnerID: sr.OwnerID, Login: sr.OwnerLogin}
+			a := workspaces.Account{Host: sr.Host, OwnerID: sr.OwnerID, Login: sr.OwnerLogin}
 			if _, ok := h.via[accountKey(a)]; !ok {
 				h.via[accountKey(a)] = sr.Name
 			}
-			repos = append(repos, orgs.Repo{Account: a, ID: sr.RepoID, Path: sr.Name})
+			repos = append(repos, workspaces.Repo{Account: a, ID: sr.RepoID, Path: sr.Name})
 		}
 	default:
 		return levelEdit{Why: levelUnknownText}
 	}
-	who := orgs.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}
+	who := workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}
 	role := access.None
-	if ownsTarget || orgs.IsMaker(o, who) {
+	if ownsTarget || workspaces.IsMaker(o, who) {
 		role = access.Owner
 	}
-	err = orgs.MayLoosen(ctx, repos, role, who, h)
-	var na *orgs.NotAdminError
+	err = workspaces.MayLoosen(ctx, repos, role, who, h)
+	var na *workspaces.NotAdminError
 	switch {
 	case err == nil:
 		return levelEdit{OK: true}
-	case errors.As(err, &na), errors.Is(err, orgs.ErrTooManyRepos):
+	case errors.As(err, &na), errors.Is(err, workspaces.ErrTooManyRepos):
 		return levelEdit{Why: err.Error()}
 	}
 	return only
@@ -483,7 +485,7 @@ func (s *Server) orgWideEdit(ctx context.Context, r *http.Request, u *auth.User,
 // be read) stands as one repository nobody can be read as admin of,
 // named "the repositories of <login>", so the check fails closed and
 // names it.
-func (s *Server) orgLevelRepos(ctx context.Context, accounts []orgs.Account, target orgs.Account, repo string, via map[orgs.Account]string) []orgs.Repo {
+func (s *Server) orgLevelRepos(ctx context.Context, accounts []workspaces.Account, target workspaces.Account, repo string, via map[workspaces.Account]string) []workspaces.Repo {
 	var installed []string
 	listed := false
 	if s.App != nil {
@@ -494,7 +496,7 @@ func (s *Server) orgLevelRepos(ctx context.Context, accounts []orgs.Account, tar
 			installed, listed = all, true
 		}
 	}
-	var out []orgs.Repo
+	var out []workspaces.Repo
 	for _, a := range accounts {
 		k := accountKey(a)
 		isTarget := k == accountKey(target)
@@ -503,10 +505,10 @@ func (s *Server) orgLevelRepos(ctx context.Context, accounts []orgs.Account, tar
 		}
 		if !listed || a.Host != target.Host || a.Login == "" {
 			if isTarget && validRepo(repo) && !listed {
-				out = append(out, orgs.Repo{Account: a, Path: repo})
+				out = append(out, workspaces.Repo{Account: a, Path: repo})
 				continue
 			}
-			out = append(out, orgs.Repo{Account: a, Path: "the repositories of " + cmp.Or(a.Login, a.Host+" "+a.OwnerID)})
+			out = append(out, workspaces.Repo{Account: a, Path: "the repositories of " + cmp.Or(a.Login, a.Host+" "+a.OwnerID)})
 			continue
 		}
 		n := 0
@@ -515,12 +517,12 @@ func (s *Server) orgLevelRepos(ctx context.Context, accounts []orgs.Account, tar
 				if _, ok := via[k]; !ok {
 					via[k] = full
 				}
-				out = append(out, orgs.Repo{Account: a, Path: full})
+				out = append(out, workspaces.Repo{Account: a, Path: full})
 				n++
 			}
 		}
 		if n == 0 && isTarget && validRepo(repo) {
-			out = append(out, orgs.Repo{Account: a, Path: repo})
+			out = append(out, workspaces.Repo{Account: a, Path: repo})
 		}
 	}
 	return out
@@ -611,7 +613,7 @@ func (s *Server) grantUser(r *http.Request, fresh bool) *auth.User {
 
 // orgRoleSource is the access check's code host source for grantCan:
 // the code host role at the level was already asked by the edit check,
-// so here only the roles an organization made in Mergepace adds count
+// so here only the roles a workspace adds count
 // (docs/design/orgs, "Roles"): its maker, and an owner of any of its
 // linked code accounts on its host, is Owner there. A level whose
 // organization can't be read gives no role (and grants still count).
@@ -629,25 +631,25 @@ func (o orgRoleSource) Role(ctx context.Context, _ access.Who, level access.Leve
 		return access.None, nil
 	}
 	i := strings.LastIndexByte(level.ID, ':')
-	ostore, ok := orgsStoreOf(o.s.levelsStore())
+	ostore, ok := workspacesStoreOf(o.s.levelsStore())
 	if i <= 0 || i == len(level.ID)-1 || !ok {
 		return access.None, nil
 	}
-	svc := orgs.Service{Store: ostore}
+	svc := workspaces.Service{Store: ostore}
 	org, linked, err := svc.ForRepo(ctx, level.ID[:i], level.ID[i+1:])
 	if err != nil || !linked {
 		return access.None, nil
 	}
-	who := orgs.Person{ID: strconv.FormatInt(o.u.ID, 10), Login: o.u.Login}
-	if orgs.IsMaker(org, who) {
+	who := workspaces.Person{ID: strconv.FormatInt(o.u.ID, 10), Login: o.u.Login}
+	if workspaces.IsMaker(org, who) {
 		return access.Owner, nil
 	}
 	accounts, err := svc.Accounts(ctx, org.ID)
 	if err != nil || len(accounts) > maxOrgListed {
 		return access.None, nil
 	}
-	host, target := level.ID[:i], orgs.Account{Host: level.ID[:i], OwnerID: level.ID[i+1:]}
-	h := webHostRoles{s: o.s, r: o.r, u: o.u, host: host, via: map[orgs.Account]string{}, known: map[orgs.Account]bool{}}
+	host, target := level.ID[:i], workspaces.Account{Host: level.ID[:i], OwnerID: level.ID[i+1:]}
+	h := webHostRoles{s: o.s, r: o.r, u: o.u, host: host, via: map[workspaces.Account]string{}, known: map[workspaces.Account]bool{}}
 	if validRepo(o.via) {
 		h.via[target] = o.via
 	}
@@ -656,11 +658,11 @@ func (o orgRoleSource) Role(ctx context.Context, _ access.Who, level access.Leve
 		// through.
 		o.s.orgLevelRepos(ctx, accounts, target, o.via, h.via)
 	}
-	return orgs.Role(ctx, org, accounts, nil, who, h, fresh), nil
+	return workspaces.Role(ctx, org, accounts, nil, who, h, fresh), nil
 }
 
 // grantCan is whether the person on r may do action at level through a
-// grant alone, or a role an organization made in Mergepace gives
+// grant alone, or a role a workspace gives
 // (orgRoleSource; via is a repository of the level's code account to ask
 // its owners through): the one access check, the grants read from the
 // database, the session confirmed for an action that writes. Grants count
@@ -712,7 +714,7 @@ func (s *Server) companyUser(r *http.Request) *auth.User {
 // org, when u signed in through that organization's own sign-in; none
 // otherwise, and none when the organization has more than maxOrgListed
 // (fail closed).
-func (s *Server) companyAccounts(ctx context.Context, svc orgs.Service, u *auth.User, orgID string) []orgs.Account {
+func (s *Server) companyAccounts(ctx context.Context, svc workspaces.Service, u *auth.User, orgID string) []workspaces.Account {
 	if !slices.ContainsFunc(u.Session.SignIns, func(si access.SignIn) bool {
 		return si.Provider != "" && si.Org.Kind == access.Organization && si.Org.ID == orgID
 	}) {
@@ -731,12 +733,12 @@ func (s *Server) companyAccounts(ctx context.Context, svc orgs.Service, u *auth.
 
 // companyAccount is the first code account, of the organizations u signed
 // in through, that accept takes. A read that fails is none.
-func (s *Server) companyAccount(ctx context.Context, u *auth.User, accept func(orgs.Account) bool) (orgs.Account, bool) {
-	ostore, ok := orgsStoreOf(s.levelsStore())
+func (s *Server) companyAccount(ctx context.Context, u *auth.User, accept func(workspaces.Account) bool) (workspaces.Account, bool) {
+	ostore, ok := workspacesStoreOf(s.levelsStore())
 	if !ok {
-		return orgs.Account{}, false
+		return workspaces.Account{}, false
 	}
-	svc := orgs.Service{Store: ostore, Now: s.Now}
+	svc := workspaces.Service{Store: ostore, Now: s.Now}
 	seen := map[string]bool{}
 	for i, si := range u.Session.SignIns {
 		if i >= access.MaxSignIns {
@@ -753,7 +755,7 @@ func (s *Server) companyAccount(ctx context.Context, u *auth.User, accept func(o
 			}
 		}
 	}
-	return orgs.Account{}, false
+	return workspaces.Account{}, false
 }
 
 // companyCan is grantCan for a session signed in only with a company: it
@@ -824,11 +826,11 @@ func (s *Server) grantSession(ctx context.Context, u *auth.User, org access.Leve
 // closed).
 func (s *Server) companyScope(ctx context.Context, u *auth.User, org access.Level) *auth.User {
 	i := strings.LastIndexByte(org.ID, ':')
-	ostore, ok := orgsStoreOf(s.levelsStore())
+	ostore, ok := workspacesStoreOf(s.levelsStore())
 	if org.Kind != access.Organization || i <= 0 || i == len(org.ID)-1 || !ok {
 		return nil
 	}
-	svc := orgs.Service{Store: ostore, Now: s.Now}
+	svc := workspaces.Service{Store: ostore, Now: s.Now}
 	o, linked, err := svc.ForRepo(ctx, org.ID[:i], org.ID[i+1:])
 	if err != nil {
 		s.Log.Warn("company sign-in: couldn't read the organization of the code account", "err", err)
@@ -844,7 +846,7 @@ func (s *Server) companyScope(ctx context.Context, u *auth.User, org access.Leve
 // by each of its code accounts' keys (how its levels are named in grants).
 // Sign-ins through any other organization are left out: they vouch for
 // nothing here. nil when there is none.
-func companyScoped(u *auth.User, orgID string, accounts []orgs.Account) *auth.User {
+func companyScoped(u *auth.User, orgID string, accounts []workspaces.Account) *auth.User {
 	var signIns []access.SignIn
 	for _, si := range u.Session.SignIns {
 		if si.Provider == "" || si.Org.Kind != access.Organization || si.Org.ID != orgID {
@@ -1055,11 +1057,11 @@ func (s *Server) noteCodeAccounts(ctx context.Context, c *levelCall) {
 	if c.ref.Kind == levels.Repo || c.orgHost == "" || c.orgOwnerID == "" {
 		return
 	}
-	ostore, ok := orgsStoreOf(s.levelsStore())
+	ostore, ok := workspacesStoreOf(s.levelsStore())
 	if !ok {
 		return
 	}
-	o, linked, err := ostore.OrgOfAccount(ctx, c.orgHost, c.orgOwnerID)
+	o, linked, err := ostore.WorkspaceOfAccount(ctx, c.orgHost, c.orgOwnerID)
 	if err != nil {
 		s.Log.Warn("organization: couldn't read the code account's organization", "err", err)
 		c.severalAccounts = true
@@ -1068,7 +1070,7 @@ func (s *Server) noteCodeAccounts(ctx context.Context, c *levelCall) {
 	if !linked {
 		return
 	}
-	accounts, err := ostore.OrgAccounts(ctx, o.ID)
+	accounts, err := ostore.WorkspaceAccounts(ctx, o.ID)
 	if err != nil {
 		s.Log.Warn("organization: couldn't list its code accounts", "err", err)
 		c.severalAccounts = true

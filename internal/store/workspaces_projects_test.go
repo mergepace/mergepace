@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // The Linked tab's "N repositories in projects": the repositories of the
@@ -14,7 +14,7 @@ func TestOrgProjectRepoCounts(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	o, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", orgs.Person{})
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", workspaces.Person{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestOrgProjectRepoCounts(t *testing.T) {
 		('github.com', '1', $1, 'Acme/app'), ('github.com', '2', $1, 'acme/web'), ('gitlab.example.com', '3', $1, 'acme-gl/api')`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := db.OrgProjectRepoCounts(ctx, o.ID)
+	got, err := db.WorkspaceProjectRepoCounts(ctx, o.ID)
 	if err != nil || len(got) != 2 || got["acme"] != 2 || got["acme-gl"] != 1 {
 		t.Fatalf("counts = %v, %v", got, err)
 	}
@@ -42,12 +42,12 @@ func TestProjectsOfOrg(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	o, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", orgs.Person{})
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", workspaces.Person{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range []orgs.Account{{Host: "github.com", OwnerID: "100"}, {Host: "gitlab.example.com", OwnerID: "9"}} {
-		if err := db.LinkOrg(ctx, o.ID, a, orgs.Person{}); err != nil {
+	for _, a := range []workspaces.Account{{Host: "github.com", OwnerID: "100"}, {Host: "gitlab.example.com", OwnerID: "9"}} {
+		if err := db.LinkWorkspaceSource(ctx, o.ID, a, workspaces.Person{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,8 +92,8 @@ func TestUnlinkOrgLeavesProjects(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	by := orgs.Person{ID: alice.ID, Login: alice.Login}
-	o, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", by)
+	by := workspaces.Person{ID: alice.ID, Login: alice.Login}
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", by)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestUnlinkOrgLeavesProjects(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"100", "200"} {
-		if err := db.LinkOrg(ctx, o.ID, orgs.Account{Host: "github.com", OwnerID: id}, by); err != nil {
+		if err := db.LinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "github.com", OwnerID: id}, by); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,7 +120,7 @@ func TestUnlinkOrgLeavesProjects(t *testing.T) {
 		('github.com', '1', $1, 'acme/app'), ('github.com', '2', $1, 'Acme/web'), ('github.com', '3', $1, 'beta/api')`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UnlinkOrg(ctx, o.ID, orgs.Account{Host: "github.com", OwnerID: "100"}, by); err != nil {
+	if err := db.UnlinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "github.com", OwnerID: "100"}, by); err != nil {
 		t.Fatal(err)
 	}
 	var names []string

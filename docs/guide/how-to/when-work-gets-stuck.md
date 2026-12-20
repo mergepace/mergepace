@@ -133,7 +133,7 @@ secrets. So nothing hidden in outside text can steer it.
 ## Add a model key
 
 1. On **Who works it out**, press **Add a model key**, or open
-   `/o/<organization>/model-key`.
+   `/w/<organization>/model-key`.
 2. Choose the provider, type the model's name as your provider writes it and
    paste the key. The provider's own address is folded under **Advanced**;
    change it only if your account uses another one.

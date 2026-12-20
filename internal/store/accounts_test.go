@@ -16,7 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/oauth"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // ghIdentity is the GitHub identity of user id.
@@ -620,7 +620,7 @@ func TestCompanyOnlySessions(t *testing.T) {
 	t.Parallel()
 	db, ctx := testDB(t), context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
-	o, err := db.MakeOrg(ctx, "fabrikam", "fabrikam", orgs.Person{ID: "7", Login: "owner"})
+	o, err := db.MakeWorkspace(ctx, "fabrikam", "fabrikam", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +696,7 @@ func TestSaveSignInKeepsCompanySignIn(t *testing.T) {
 	t.Parallel()
 	db, ctx := testDB(t), context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
-	o, err := db.MakeOrg(ctx, "fabrikam", "fabrikam", orgs.Person{ID: "7", Login: "owner"})
+	o, err := db.MakeWorkspace(ctx, "fabrikam", "fabrikam", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}

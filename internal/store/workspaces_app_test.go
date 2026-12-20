@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // #5096: the app removed from one of an organization's two code accounts
@@ -45,15 +45,15 @@ func TestAppRemovalUnlinksOneAccount(t *testing.T) {
 	if err := db.UninstallHostOrg(ctx, "github.com", "1001", "acme", "organization", now); err != nil {
 		t.Fatal(err)
 	}
-	acme := orgs.Account{Host: "github.com", OwnerID: "1001", Login: "acme"}
+	acme := workspaces.Account{Host: "github.com", OwnerID: "1001", Login: "acme"}
 	got, ok, err := db.UnlinkAccountGone(ctx, acme, "GitHub organization acme", "the app was removed", now)
 	if err != nil || !ok || got.ID != o.ID {
 		t.Fatalf("UnlinkAccountGone = %+v, %v, %v", got, ok, err)
 	}
-	if _, linked, err := db.OrgOfAccount(ctx, "github.com", "1001"); err != nil || linked {
+	if _, linked, err := db.WorkspaceOfAccount(ctx, "github.com", "1001"); err != nil || linked {
 		t.Errorf("acme is still linked: %v, %v", linked, err)
 	}
-	if held, linked, err := db.OrgOfAccount(ctx, "github.com", "1002"); err != nil || !linked || held.ID != o.ID {
+	if held, linked, err := db.WorkspaceOfAccount(ctx, "github.com", "1002"); err != nil || !linked || held.ID != o.ID {
 		t.Errorf("beta: %+v, %v, %v; want still linked", held, linked, err)
 	}
 	var repos []string
@@ -71,7 +71,7 @@ func TestAppRemovalUnlinksOneAccount(t *testing.T) {
 	if plain, err := hostedTestSealer(t, orgKeysTestKey, db).OpenContext(ctx, "c-beta", beta); err != nil || plain != "beta-secret" {
 		t.Errorf("beta's secret: %q, %v", plain, err)
 	}
-	svc := orgs.Service{Store: db, Now: func() time.Time { return now }}
+	svc := workspaces.Service{Store: db, Now: func() time.Time { return now }}
 	list, err := svc.Unlinked(ctx, o.ID)
 	want := "GitHub organization acme was unlinked on " + now.Format("2 Jan 2006") + ": the app was removed."
 	if err != nil || len(list) != 1 || list[0].Text != want || !list[0].ByCodeHost {
@@ -82,7 +82,7 @@ func TestAppRemovalUnlinksOneAccount(t *testing.T) {
 		t.Errorf("again: %v, %v", ok, err)
 	}
 	// Listed for 30 days only.
-	later := orgs.Service{Store: db, Now: func() time.Time { return now.Add(orgs.UnlinkedKeep + time.Hour) }}
+	later := workspaces.Service{Store: db, Now: func() time.Time { return now.Add(workspaces.UnlinkedKeep + time.Hour) }}
 	if list, err := later.Unlinked(ctx, o.ID); err != nil || len(list) != 0 {
 		t.Errorf("after 30 days: %+v, %v", list, err)
 	}

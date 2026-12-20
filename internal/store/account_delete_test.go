@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // Deleting an account: its launchers and secrets go first, then its
@@ -477,12 +477,12 @@ func TestDeleteAccountRenamesGrantorsAndResets(t *testing.T) {
 		}
 	}
 	// Who made an organization and who linked a code account to one.
-	for i, p := range []orgs.Person{{ID: "1", Login: "octo"}, {ID: "2", Login: "hubot"}} {
-		o, err := db.MakeOrg(ctx, fmt.Sprintf("Org %d", i), fmt.Sprintf("org-%d", i), p)
+	for i, p := range []workspaces.Person{{ID: "1", Login: "octo"}, {ID: "2", Login: "hubot"}} {
+		o, err := db.MakeWorkspace(ctx, fmt.Sprintf("Org %d", i), fmt.Sprintf("org-%d", i), p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := db.LinkOrg(ctx, o.ID, orgs.Account{Host: "github.com", OwnerID: fmt.Sprint(700 + i)}, p); err != nil {
+		if err := db.LinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "github.com", OwnerID: fmt.Sprint(700 + i)}, p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -490,10 +490,10 @@ func TestDeleteAccountRenamesGrantorsAndResets(t *testing.T) {
 		t.Fatal(err)
 	}
 	for q, want := range map[string][]string{
-		`SELECT by_login FROM grants ORDER BY grantee`:            {DeletedAccount, "hubot"},
-		`SELECT reset_by FROM task_round_marks ORDER BY task`:     {DeletedAccount, "hubot"},
-		`SELECT made_by_login FROM orgs ORDER BY name`:            {DeletedAccount, "hubot"},
-		`SELECT linked_by_login FROM org_links ORDER BY owner_id`: {DeletedAccount, "hubot"},
+		`SELECT by_login FROM grants ORDER BY grantee`:                    {DeletedAccount, "hubot"},
+		`SELECT reset_by FROM task_round_marks ORDER BY task`:             {DeletedAccount, "hubot"},
+		`SELECT made_by_login FROM workspaces ORDER BY name`:              {DeletedAccount, "hubot"},
+		`SELECT linked_by_login FROM workspace_sources ORDER BY owner_id`: {DeletedAccount, "hubot"},
 	} {
 		rows, err := db.pool.Query(ctx, q)
 		if err != nil {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // OrgEntry is one organization in the server file's orgs: list
@@ -42,11 +42,11 @@ type OrgProjectEntry struct {
 	Repos []string `yaml:"repos"`
 }
 
-// ServerOrgs is the server file's orgs:, checked (orgs.CleanFile), each
+// ServerOrgs is the server file's orgs:, checked (workspaces.CleanFile), each
 // account's host filled in: left out, it is the one host hosts: lists
 // (github.com when hosts: is left out); with several hosts it must be
 // given. A host hosts: doesn't list is refused.
-func (c Config) ServerOrgs() ([]orgs.FileOrg, error) {
+func (c Config) ServerOrgs() ([]workspaces.FileWorkspace, error) {
 	if len(c.Orgs) == 0 {
 		return nil, nil
 	}
@@ -55,9 +55,9 @@ func (c Config) ServerOrgs() ([]orgs.FileOrg, error) {
 	for i, h := range hs {
 		ids[i] = h.ID
 	}
-	list := make([]orgs.FileOrg, len(c.Orgs))
+	list := make([]workspaces.FileWorkspace, len(c.Orgs))
 	for i, e := range c.Orgs {
-		o := orgs.FileOrg{Name: e.Name, Slug: e.Slug}
+		o := workspaces.FileWorkspace{Name: e.Name, Slug: e.Slug}
 		for j, a := range e.Accounts {
 			host := strings.TrimSpace(a.Host)
 			switch {
@@ -72,14 +72,14 @@ func (c Config) ServerOrgs() ([]orgs.FileOrg, error) {
 				}
 				host = h.ID
 			}
-			o.Accounts = append(o.Accounts, orgs.FileAccount{Host: host, Owner: a.Owner})
+			o.Accounts = append(o.Accounts, workspaces.FileAccount{Host: host, Owner: a.Owner})
 		}
 		for _, p := range e.Projects {
-			o.Projects = append(o.Projects, orgs.FileProject{Name: p.Name, Repos: p.Repos})
+			o.Projects = append(o.Projects, workspaces.FileProject{Name: p.Name, Repos: p.Repos})
 		}
 		list[i] = o
 	}
-	return orgs.CleanFile(list)
+	return workspaces.CleanFile(list)
 }
 
 // orgLabel names the i-th entry in a sentence: its name, else its place.

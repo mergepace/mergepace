@@ -1,18 +1,18 @@
-// Package orgs is organizations made in Mergepace (docs/design/orgs/README.md,
-// "The model"): an organization has a stable ID, a name and a slug for its
-// address, and holds the code accounts linked to it (a code host's organization,
-// group or personal account, each linked to at most one
-// organization), its projects and its settings.
+// Package workspaces is Mergepace's own workspaces, called organizations
+// before (docs/design/workspace/README.md, "The model"; first designed as
+// organizations in docs/design/orgs/README.md): a workspace has a stable ID,
+// a name and a slug for its address, and holds the code accounts connected
+// to it (a code host's organization, group or personal account, each in at
+// most one workspace), its projects and its settings.
 //
-// The package holds the rules (names, slugs, what may be linked) and
-// Service: make, rename, link, unlink, delete, and the organization of a
+// The package holds the rules (names, slugs, what may be connected) and
+// Service: make, rename, link, unlink, delete, and the workspace of a
 // repository, on a Store (store.DB). It names no code host: a code account
 // is its host's configuration ID and the owner's stable ID there.
 //
-// Who may do each is the caller's to check (organization roles and the
-// code host's owners, build step 3); the Service only keeps the rules that
-// hold whoever asks.
-package orgs
+// Who may do each is the caller's to check (workspace roles and the code
+// host's owners); the Service only keeps the rules that hold whoever asks.
+package workspaces
 
 import (
 	"context"
@@ -41,11 +41,12 @@ const (
 	UnlinkedKeep = 30 * 24 * time.Hour
 )
 
-// Org is an organization made in Mergepace.
-type Org struct {
+// Workspace is a workspace: Mergepace's own organization, made in
+// Mergepace (not a code host's).
+type Workspace struct {
 	ID     string // UUIDv7, made by Mergepace
 	Name   string // "FABRIKAM"
-	Slug   string // "fabrikam": its address, /o/{slug}
+	Slug   string // "fabrikam": its address, /w/{slug}
 	MadeBy Person
 	MadeAt time.Time
 }
@@ -193,32 +194,32 @@ func (a Account) check() error {
 
 // Store keeps organizations (store.DB).
 type Store interface {
-	// MakeOrg makes an organization with this name, at slug or, when
+	// MakeWorkspace makes an organization with this name, at slug or, when
 	// another organization has it, the first free WithSuffix of it.
-	MakeOrg(ctx context.Context, name, slug string, by Person) (Org, error)
-	// RenameOrg renames the organization and moves it to slug (or the
+	MakeWorkspace(ctx context.Context, name, slug string, by Person) (Workspace, error)
+	// RenameWorkspace renames the organization and moves it to slug (or the
 	// first free WithSuffix of it), keeping its old slug for OldSlugKeep.
-	RenameOrg(ctx context.Context, id, name, slug string, by Person, now time.Time) (Org, error)
-	// LinkOrg links the code account to the organization.
-	LinkOrg(ctx context.Context, id string, a Account, by Person) error
-	// UnlinkOrg unlinks the code account from the organization.
-	UnlinkOrg(ctx context.Context, id string, a Account, by Person) error
-	// DeleteOrg deletes the organization, its settings and its links.
-	DeleteOrg(ctx context.Context, id string, by Person) error
-	// OrgByID, OrgBySlug and OrgOfAccount find an organization.
-	OrgByID(ctx context.Context, id string) (Org, error)
-	OrgBySlug(ctx context.Context, slug string, now time.Time) (o Org, moved bool, err error)
-	OrgOfAccount(ctx context.Context, host, ownerID string) (Org, bool, error)
-	// OrgAccounts lists the code accounts linked to the organization.
-	OrgAccounts(ctx context.Context, id string) ([]Account, error)
+	RenameWorkspace(ctx context.Context, id, name, slug string, by Person, now time.Time) (Workspace, error)
+	// LinkWorkspaceSource links the code account to the organization.
+	LinkWorkspaceSource(ctx context.Context, id string, a Account, by Person) error
+	// UnlinkWorkspaceSource unlinks the code account from the organization.
+	UnlinkWorkspaceSource(ctx context.Context, id string, a Account, by Person) error
+	// DeleteWorkspace deletes the organization, its settings and its links.
+	DeleteWorkspace(ctx context.Context, id string, by Person) error
+	// WorkspaceByID, WorkspaceBySlug and WorkspaceOfAccount find an organization.
+	WorkspaceByID(ctx context.Context, id string) (Workspace, error)
+	WorkspaceBySlug(ctx context.Context, slug string, now time.Time) (o Workspace, moved bool, err error)
+	WorkspaceOfAccount(ctx context.Context, host, ownerID string) (Workspace, bool, error)
+	// WorkspaceAccounts lists the code accounts linked to the organization.
+	WorkspaceAccounts(ctx context.Context, id string) ([]Account, error)
 }
 
 // UnlinkedStore is a Store that keeps which code accounts were unlinked
 // (store.DB).
 type UnlinkedStore interface {
-	// OrgUnlinked lists the code accounts unlinked from the organization
+	// WorkspaceUnlinked lists the code accounts unlinked from the organization
 	// since since, newest first.
-	OrgUnlinked(ctx context.Context, id string, since time.Time) ([]Unlinked, error)
+	WorkspaceUnlinked(ctx context.Context, id string, since time.Time) ([]Unlinked, error)
 }
 
 // ErrNoUnlinkedList is Unlinked on a Store that doesn't keep the list.
@@ -243,22 +244,22 @@ func (s Service) now() time.Time {
 // (org_limits.orgs_per_account; 5 on the hosted server), by's next one
 // past the cap is refused with *orglimits.FullError, which says what to
 // do.
-func (s Service) Make(ctx context.Context, name string, by Person) (Org, error) {
+func (s Service) Make(ctx context.Context, name string, by Person) (Workspace, error) {
 	name, err := CheckName(name)
 	if err != nil {
-		return Org{}, err
+		return Workspace{}, err
 	}
-	return s.Store.MakeOrg(ctx, name, SlugFrom(name), by)
+	return s.Store.MakeWorkspace(ctx, name, SlugFrom(name), by)
 }
 
 // Rename renames the organization; its slug follows the new name, and the
 // old one redirects for OldSlugKeep.
-func (s Service) Rename(ctx context.Context, id, name string, by Person) (Org, error) {
+func (s Service) Rename(ctx context.Context, id, name string, by Person) (Workspace, error) {
 	name, err := CheckName(name)
 	if err != nil {
-		return Org{}, err
+		return Workspace{}, err
 	}
-	return s.Store.RenameOrg(ctx, id, name, SlugFrom(name), by, s.now())
+	return s.Store.RenameWorkspace(ctx, id, name, SlugFrom(name), by, s.now())
 }
 
 // Link links the code account a to the organization: refused with
@@ -267,7 +268,7 @@ func (s Service) Link(ctx context.Context, id string, a Account, by Person) erro
 	if err := a.check(); err != nil {
 		return err
 	}
-	return s.Store.LinkOrg(ctx, id, a, by)
+	return s.Store.LinkWorkspaceSource(ctx, id, a, by)
 }
 
 // Unlink unlinks the code account a from the organization.
@@ -275,39 +276,39 @@ func (s Service) Unlink(ctx context.Context, id string, a Account, by Person) er
 	if err := a.check(); err != nil {
 		return err
 	}
-	return s.Store.UnlinkOrg(ctx, id, a, by)
+	return s.Store.UnlinkWorkspaceSource(ctx, id, a, by)
 }
 
 // Delete deletes the organization: refused with ErrHasProjects while it
 // has projects. Its code accounts are unlinked.
 func (s Service) Delete(ctx context.Context, id string, by Person) error {
-	return s.Store.DeleteOrg(ctx, id, by)
+	return s.Store.DeleteWorkspace(ctx, id, by)
 }
 
 // ByID is the organization with this ID.
-func (s Service) ByID(ctx context.Context, id string) (Org, error) {
-	return s.Store.OrgByID(ctx, id)
+func (s Service) ByID(ctx context.Context, id string) (Workspace, error) {
+	return s.Store.WorkspaceByID(ctx, id)
 }
 
 // BySlug is the organization at this address; moved is true when slug is
 // an old one (the caller redirects to the organization's slug now).
-func (s Service) BySlug(ctx context.Context, slug string) (Org, bool, error) {
-	return s.Store.OrgBySlug(ctx, strings.ToLower(strings.TrimSpace(slug)), s.now())
+func (s Service) BySlug(ctx context.Context, slug string) (Workspace, bool, error) {
+	return s.Store.WorkspaceBySlug(ctx, strings.ToLower(strings.TrimSpace(slug)), s.now())
 }
 
 // ForRepo is the organization of a repository: the one its code account
 // (host, ownerID) is linked to. ok is false when the code account is
 // linked to none.
-func (s Service) ForRepo(ctx context.Context, host, ownerID string) (Org, bool, error) {
+func (s Service) ForRepo(ctx context.Context, host, ownerID string) (Workspace, bool, error) {
 	if err := (Account{Host: host, OwnerID: ownerID}).check(); err != nil {
-		return Org{}, false, err
+		return Workspace{}, false, err
 	}
-	return s.Store.OrgOfAccount(ctx, host, ownerID)
+	return s.Store.WorkspaceOfAccount(ctx, host, ownerID)
 }
 
 // Accounts lists the code accounts linked to the organization.
 func (s Service) Accounts(ctx context.Context, id string) ([]Account, error) {
-	return s.Store.OrgAccounts(ctx, id)
+	return s.Store.WorkspaceAccounts(ctx, id)
 }
 
 // Unlinked lists the code accounts unlinked from the organization in the
@@ -317,7 +318,7 @@ func (s Service) Unlinked(ctx context.Context, id string) ([]Unlinked, error) {
 	if !ok {
 		return nil, ErrNoUnlinkedList
 	}
-	return u.OrgUnlinked(ctx, id, s.now().Add(-UnlinkedKeep))
+	return u.WorkspaceUnlinked(ctx, id, s.now().Add(-UnlinkedKeep))
 }
 
 // ---- The server file's orgs: (docs/design/orgs, "Server file, API and MCP") ----
@@ -334,8 +335,8 @@ func (s Service) Unlinked(ctx context.Context, id string) ([]Unlinked, error) {
 // MaxFileOrgs is the most organizations the server file may list.
 const MaxFileOrgs = 1000
 
-// FileOrg is an organization the server file lists.
-type FileOrg struct {
+// FileWorkspace is an organization the server file lists.
+type FileWorkspace struct {
 	Name string
 	// Slug is its address; CleanFile fills it from the name when the file
 	// gives none.
@@ -367,13 +368,13 @@ const MaxProjectName = 60
 
 // FileStore keeps what the server file lists (store.DB).
 type FileStore interface {
-	// ApplyFileOrgs makes, renames and links the organizations list
+	// ApplyFileWorkspaces makes, renames and links the organizations list
 	// names, saves the code accounts not seen yet as pending links and the
 	// projects to set, and sets the projects it can. It replaces what the
 	// file said before: pending links and file projects the file no
 	// longer lists are dropped (a project made from it stays, as a project
 	// like any other). All or nothing.
-	ApplyFileOrgs(ctx context.Context, list []FileOrg) error
+	ApplyFileWorkspaces(ctx context.Context, list []FileWorkspace) error
 }
 
 // ErrNoFileStore is ApplyFile on a Store that can't keep the file's
@@ -381,7 +382,7 @@ type FileStore interface {
 var ErrNoFileStore = errors.New("Mergepace can't apply the server file's organizations without its database. Check DATABASE_URL.")
 
 // ApplyFile applies the server file's organizations (CleanFile first).
-func (s Service) ApplyFile(ctx context.Context, list []FileOrg) error {
+func (s Service) ApplyFile(ctx context.Context, list []FileWorkspace) error {
 	f, ok := s.Store.(FileStore)
 	if !ok {
 		return ErrNoFileStore
@@ -390,7 +391,7 @@ func (s Service) ApplyFile(ctx context.Context, list []FileOrg) error {
 	if err != nil {
 		return err
 	}
-	return f.ApplyFileOrgs(ctx, list)
+	return f.ApplyFileWorkspaces(ctx, list)
 }
 
 // FileAccountName is a code account as the file's sentences name it:
@@ -412,11 +413,11 @@ func RepoOwner(path string) string {
 // listed twice, or holding repositories from more than one code account;
 // a repository path that isn't owner/name, listed in two projects, or
 // from a code account its organization doesn't list.
-func CleanFile(list []FileOrg) ([]FileOrg, error) {
+func CleanFile(list []FileWorkspace) ([]FileWorkspace, error) {
 	if len(list) > MaxFileOrgs {
 		return nil, fmt.Errorf("orgs: the file lists %d organizations, the most is %d. List fewer.", len(list), MaxFileOrgs)
 	}
-	out := make([]FileOrg, 0, len(list))
+	out := make([]FileWorkspace, 0, len(list))
 	names := map[string]string{}
 	slugs := map[string]string{}
 	accountOrg := map[FileAccount]string{}
@@ -440,7 +441,7 @@ func CleanFile(list []FileOrg) ([]FileOrg, error) {
 			return nil, fmt.Errorf("orgs: %s and %s both have the address %s. Give one of them another slug.", was, name, slug)
 		}
 		slugs[slug] = name
-		c := FileOrg{Name: name, Slug: slug}
+		c := FileWorkspace{Name: name, Slug: slug}
 		if len(o.Accounts) > MaxAccounts {
 			return nil, fmt.Errorf("orgs: %s lists %d code accounts, the most is %d. List fewer.", name, len(o.Accounts), MaxAccounts)
 		}
@@ -484,7 +485,7 @@ func CleanFile(list []FileOrg) ([]FileOrg, error) {
 				switch hosts := mine[owner]; {
 				case len(hosts) == 0:
 					where := ""
-					if other, ok := accountOrgByOwner(accountOrg, owner); ok {
+					if other, ok := accountWorkspaceByOwner(accountOrg, owner); ok {
 						where = fmt.Sprintf(" (it is listed under %s)", other)
 					}
 					return nil, fmt.Errorf("orgs: %s, project %s: repository %s is from code account %s, which isn't linked to %s%s. A project holds only its organization's code: list %s under %s's accounts, or put the repository in a project of the organization it is linked to.", name, pname, r, owner, name, where, owner, name)
@@ -509,9 +510,9 @@ func CleanFile(list []FileOrg) ([]FileOrg, error) {
 	return out, nil
 }
 
-// accountOrgByOwner is the organization a code account with this owner
+// accountWorkspaceByOwner is the organization a code account with this owner
 // login is listed under, on any host.
-func accountOrgByOwner(m map[FileAccount]string, owner string) (string, bool) {
+func accountWorkspaceByOwner(m map[FileAccount]string, owner string) (string, bool) {
 	for a, o := range m {
 		if a.Owner == owner {
 			return o, true

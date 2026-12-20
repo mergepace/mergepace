@@ -1,4 +1,4 @@
-package orgs
+package workspaces
 
 // Roles at an organization and who may do what through it
 // (docs/design/orgs/README.md, "Levels and values" and "Roles", build
@@ -93,7 +93,7 @@ func RoleFrom(f Facts) access.Role {
 // IsMaker says whether who made o: by their account ID, never a login
 // (a login can be renamed and taken by someone else). An organization
 // Mergepace made itself (the move of today's data) has no maker.
-func IsMaker(o Org, who Person) bool {
+func IsMaker(o Workspace, who Person) bool {
 	return o.MadeBy.ID != "" && who.ID != "" && o.MadeBy.ID == who.ID
 }
 
@@ -101,7 +101,7 @@ func IsMaker(o Org, who Person) bool {
 // are accounts and repositories repos (those the caller knows; for
 // Member and Viewer): RoleFrom the facts read through h. A code account
 // or repository whose role can't be read counts for nothing.
-func Role(ctx context.Context, o Org, accounts []Account, repos []Repo, who Person, h HostRoles, fresh bool) access.Role {
+func Role(ctx context.Context, o Workspace, accounts []Account, repos []Repo, who Person, h HostRoles, fresh bool) access.Role {
 	f := Facts{Maker: IsMaker(o, who)}
 	if f.Maker {
 		return RoleFrom(f)
@@ -295,27 +295,27 @@ func LinkedElsewhereText(other string, owner bool) string {
 	return ErrLinkedElsewhere.Error()
 }
 
-// ErrNotInOrg is Holds' refusal: the repository's code account isn't
+// ErrNotInWorkspace is Holds' refusal: the repository's code account isn't
 // linked to the project's organization.
-var ErrNotInOrg = errors.New("This repository's code account isn't linked to the project's organization, so the project can't hold it. Link its code account to the organization first.")
+var ErrNotInWorkspace = errors.New("This repository's code account isn't linked to the project's organization, so the project can't hold it. Link its code account to the organization first.")
 
 // Holds says whether a project of the organization orgID may hold a
 // repository of the code account a: only when a is linked to that
 // organization. A code account linked to none, or to another, is
-// ErrNotInOrg; a read that fails is its error (no either way).
+// ErrNotInWorkspace; a read that fails is its error (no either way).
 func (s Service) Holds(ctx context.Context, orgID string, a Account) error {
 	if err := a.check(); err != nil {
 		return err
 	}
 	if orgID == "" {
-		return ErrNotInOrg
+		return ErrNotInWorkspace
 	}
-	o, ok, err := s.Store.OrgOfAccount(ctx, a.Host, a.OwnerID)
+	o, ok, err := s.Store.WorkspaceOfAccount(ctx, a.Host, a.OwnerID)
 	switch {
 	case err != nil:
 		return err
 	case !ok || !strings.EqualFold(o.ID, orgID):
-		return ErrNotInOrg
+		return ErrNotInWorkspace
 	}
 	return nil
 }

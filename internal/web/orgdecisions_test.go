@@ -60,7 +60,7 @@ func TestOrgDecisionsPage(t *testing.T) {
 	fake.rows[0] = fake.rows[0].Strike("octo", at.AddDate(0, 0, 2))
 	o.app.Launch.Store = fake
 
-	page := mustGet(t, o, "/o/acme/decisions")
+	page := mustGet(t, o, "/w/acme/decisions")
 	wantIn(t, "decisions", page, "Recorded decisions", "Use Postgres, not SQLite", "Docs changes need no second review",
 		"acme/app · alex · ", "answers #12", "replaced on 2026-12-03",
 		`href="/r/acme/app/decisions#decision-1"`, `href="/r/acme/app/decisions#decision-3"`,
@@ -74,10 +74,10 @@ func TestOrgDecisionsPage(t *testing.T) {
 		t.Errorf("asked for %v, want acme/app only", fake.asked)
 	}
 	// Rules is the tab it is under, and Rules leads to it.
-	wantIn(t, "tab", page, `href="/o/acme/rules" aria-current="page"`)
-	rules := mustGet(t, o, "/o/acme/rules")
-	wantIn(t, "rules", rules, `<a href="/o/acme/decisions">Decisions</a>`)
-	if how := mustGet(t, o, "/o/acme/how-much"); strings.Contains(how, `href="/o/acme/decisions"`) {
+	wantIn(t, "tab", page, `href="/w/acme/rules" aria-current="page"`)
+	rules := mustGet(t, o, "/w/acme/rules")
+	wantIn(t, "rules", rules, `<a href="/w/acme/decisions">Decisions</a>`)
+	if how := mustGet(t, o, "/w/acme/team"); strings.Contains(how, `href="/w/acme/decisions"`) {
 		t.Errorf("How much links to Decisions; only Rules does")
 	}
 }
@@ -99,7 +99,7 @@ func TestOrgDecisionsPageStates(t *testing.T) {
 			t.Parallel()
 			o := newLevelPageSite(t)
 			o.app.Launch.Store = c.store
-			wantIn(t, name, mustGet(t, o, "/o/acme/decisions"), c.want)
+			wantIn(t, name, mustGet(t, o, "/w/acme/decisions"), c.want)
 		})
 	}
 }
@@ -110,7 +110,7 @@ func TestOrgDecisionsPageNotFound(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
 	o.app.Launch.Store = newOrgDecisionsFake(nil)
-	for _, target := range []string{"/o/acme/p/mobile/decisions", "/o/other/decisions"} {
+	for _, target := range []string{"/w/acme/p/mobile/decisions", "/w/other/decisions"} {
 		if code, _ := o.get(target); code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", target, code)
 		}

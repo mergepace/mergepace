@@ -100,7 +100,7 @@ func emptyDB(t *testing.T) *DB {
 	return &DB{pool: poolRef{p: pool}}
 }
 
-var levelsTables = []string{"orgs", "projects", "project_repos", "level_settings", "level_settings_history", "settings_version", "audit", "levels_migration", "deleted_projects", "deleted_project_repos"}
+var levelsTables = []string{"workspaces", "projects", "project_repos", "level_settings", "level_settings_history", "settings_version", "audit", "levels_migration", "deleted_projects", "deleted_project_repos"}
 
 func checkLevelsTables(t *testing.T, db *DB) {
 	t.Helper()

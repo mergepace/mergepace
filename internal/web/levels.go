@@ -8,8 +8,8 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 	"net/http"
 	"net/url"
 	"slices"
@@ -113,11 +113,11 @@ func (s *Server) levelsRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/settings", s.levelsAPI(false, s.apiEffectiveSettings))
 	// One setting's own value at a level, by ?org=, ?project= or ?repo=.
 	// An organization's moved to /api/v1/orgs/{slug}/settings (orgsapi.go,
-	// #5558): with ?org= these answer orgMoved's redirect or refusal.
+	// #5558): with ?org= these answer workspaceMoved's redirect or refusal.
 	for _, rt := range levelSettingRoutes {
-		mux.Handle(rt.method+" /api/v1/levels/settings/{setting}"+rt.tail, s.levelsAPI(rt.write, s.orgMoved(rt.handler(s))))
+		mux.Handle(rt.method+" /api/v1/levels/settings/{setting}"+rt.tail, s.levelsAPI(rt.write, s.workspaceMoved(rt.handler(s))))
 	}
-	s.orgsAPIRoutes(mux)
+	s.workspacesAPIRoutes(mux)
 	s.projectsRoutes(mux)
 	s.ciStatusesRoutes(mux) // the Rules page's form for ci.trusted_statuses (rules_ci.go)
 }
@@ -311,7 +311,7 @@ func (s *Server) readRepoLevel(ctx context.Context, r *http.Request, c *levelCal
 func (s *Server) readCompanyRepoLevel(ctx context.Context, r *http.Request, c *levelCall, u *auth.User, repo string) error {
 	missing := notFoundProblem("Mergepace can't find " + repo + " among the repositories you can open. Check the name.")
 	owner, _, _ := strings.Cut(repo, "/")
-	if _, ok := s.companyAccount(ctx, u, func(a orgs.Account) bool { return a.Login != "" && strings.EqualFold(a.Login, owner) }); !ok {
+	if _, ok := s.companyAccount(ctx, u, func(a workspaces.Account) bool { return a.Login != "" && strings.EqualFold(a.Login, owner) }); !ok {
 		return missing
 	}
 	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
@@ -444,7 +444,7 @@ func (s *Server) readOrgLevel(ctx context.Context, r *http.Request, c *levelCall
 // companyTarget is the level target of a code account a session signed in
 // only with a company reads: no repository to ask the code host through,
 // so nothing is changed through it (canEditLevel refuses).
-func companyTarget(kind levels.Kind, a orgs.Account, projectID string) levelTarget {
+func companyTarget(kind levels.Kind, a workspaces.Account, projectID string) levelTarget {
 	id, _ := strconv.ParseInt(a.OwnerID, 10, 64)
 	return levelTarget{Kind: kind, Owner: a.Login, OwnerID: id, Host: a.Host, OwnerKey: a.OwnerID, ProjectID: projectID}
 }
@@ -455,7 +455,7 @@ func companyTarget(kind levels.Kind, a orgs.Account, projectID string) levelTarg
 // shown only by a grant there (seenByGrant).
 func (s *Server) readCompanyOrgLevel(ctx context.Context, r *http.Request, c *levelCall, u *auth.User, odb ownerLevelsStore, owner string) error {
 	missing := notFoundProblem("Mergepace can't find the organization " + owner + " among the repositories you can open. Check the name.")
-	a, ok := s.companyAccount(ctx, u, func(a orgs.Account) bool { return a.Login != "" && strings.EqualFold(a.Login, owner) })
+	a, ok := s.companyAccount(ctx, u, func(a workspaces.Account) bool { return a.Login != "" && strings.EqualFold(a.Login, owner) })
 	if !ok {
 		return missing
 	}
@@ -475,7 +475,7 @@ func (s *Server) readCompanyOrgLevel(ctx context.Context, r *http.Request, c *le
 // readCompanyProjectLevel is readCompanyOrgLevel for a project (?project=).
 func (s *Server) readCompanyProjectLevel(ctx context.Context, r *http.Request, c *levelCall, u *auth.User, chain store.StoredChain, p store.Project) error {
 	missing := notFoundProblem(store.ErrProjectNotFound.Error())
-	a, ok := s.companyAccount(ctx, u, func(a orgs.Account) bool { return a.Host == p.Host && a.OwnerID == p.OwnerID && a.Login != "" })
+	a, ok := s.companyAccount(ctx, u, func(a workspaces.Account) bool { return a.Host == p.Host && a.OwnerID == p.OwnerID && a.Login != "" })
 	if !ok {
 		return missing
 	}

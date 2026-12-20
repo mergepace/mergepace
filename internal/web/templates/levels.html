@@ -11,7 +11,7 @@
   <form method="post" action="{{.Post}}">
     <input type="hidden" name="tab" value="{{$v.Tab}}">
     <p><label for="org-name">Name</label> <input id="org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
-    <p><label for="org-slug">Address</label> <span class="hint">/o/</span><input id="org-slug" name="slug" value="{{.Slug}}" maxlength="60" pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete="off"></p>
+    <p><label for="org-slug">Address</label> <span class="hint">/w/</span><input id="org-slug" name="slug" value="{{.Slug}}" maxlength="60" pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete="off"></p>
     <p class="hint">The old address keeps leading here for 90 days.</p>
     <p><button type="submit" class="primary">Save</button></p>
   </form>
@@ -252,7 +252,7 @@
   {{else}}<p class="hint">A project groups repositories, so their settings and numbers can be shared. A repository is in one project at most.</p>{{end}}
   {{range .Groups}}
   <div class="project" {{if .ID}}id="project-{{.ID}}"{{end}}>
-    <h3>{{.Name}} <span class="hint">{{.Count}}</span>{{if and .ID (or .Repos $p.CanEdit)}} <a href="/o/{{$owner}}/p/{{.ID}}/rules">Open<span class="sr-only"> project {{.Name}}</span></a>{{end}}</h3>
+    <h3>{{.Name}} <span class="hint">{{.Count}}</span>{{if and .ID (or .Repos $p.CanEdit)}} <a href="/w/{{$owner}}/p/{{.ID}}/rules">Open<span class="sr-only"> project {{.Name}}</span></a>{{end}}</h3>
     {{if .Editable}}{{if .ID}}
     <div class="inline">
       <details><summary class="button secondary" aria-label="Rename project {{.Name}}">Rename</summary>

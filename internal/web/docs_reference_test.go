@@ -166,8 +166,13 @@ func TestReferenceAPIPaths(t *testing.T) {
 		"/api/v1/levels/settings/{setting}/lock/preview": true,
 		"/api/v1/levels/settings/{setting}/lock":         true,
 		"/api/v1/levels/settings/{setting}/restore":      true,
-		// The organizations API (orgsapi.go): its settings mirror those
-		// above, named by the organization's slug.
+		// The workspaces API (workspacesapi.go): its settings mirror those
+		// above, named by the workspace's slug.
+		"/api/v1/workspaces":                           true,
+		"/api/v1/workspaces/{slug}":                    true,
+		"/api/v1/workspaces/{slug}/settings/{setting}": true,
+		// Their old addresses (workspace_routes.go): still answering,
+		// with a Deprecation header.
 		"/api/v1/orgs":                           true,
 		"/api/v1/orgs/{slug}":                    true,
 		"/api/v1/orgs/{slug}/settings/{setting}": true,

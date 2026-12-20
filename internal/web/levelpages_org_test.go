@@ -19,30 +19,30 @@ import (
 func TestOrgPageForAdmins(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	code, page := o.get("/o/acme")
+	code, page := o.get("/w/acme")
 	if code != http.StatusOK {
-		t.Fatalf("GET /o/acme: %d\n%s", code, page)
+		t.Fatalf("GET /w/acme: %d\n%s", code, page)
 	}
-	wantIn(t, "rules", page, "Organization: acme", `href="/o/acme/projects"`, `href="/o/acme/rules" aria-current="page"`, `href="/o/acme/how-much"`,
+	wantIn(t, "rules", page, "Organization: acme", `href="/w/acme/projects"`, `href="/w/acme/rules" aria-current="page"`, `href="/w/acme/team"`,
 		"1 repository you can see here follows these rules.", "Nothing is set here yet",
 		"Rules for every repository here", "Nothing merges while tests fail", "Always", "🔒 Locked by this server",
 		"When tests pass", "Merge safety", "Risky files", "Agents take tasks", "From this server",
 		"Below this level: Repositories may set anything", "Recent changes here", "No changes yet.",
 		`href="?change=mode#row-mode"`)
 	wantNotIn(t, "rules", page, "How work is handed out", "Save the lock")
-	if code, page := o.get("/o/acme/how-much"); code != http.StatusOK || !strings.Contains(page, "How much agents may do, for every repository here") ||
+	if code, page := o.get("/w/acme/team"); code != http.StatusOK || !strings.Contains(page, "How much agents may do, for every repository here") ||
 		strings.Contains(page, "Rules for every repository here") {
 		t.Errorf("how-much: %d, want the How much card alone:\n%s", code, page)
 	}
 	// Change opens the value's choices and the lock question; "only
 	// stricter" only where a stricter direction exists.
-	_, page = o.get("/o/acme/rules?change=mode")
+	_, page = o.get("/w/acme/rules?change=mode")
 	wantIn(t, "change mode", page, "Watch only", "Agents take tasks, people merge", "Agents take tasks and merge",
 		"Below this level: can repositories in acme change this?", `value="stricter"`, "Save the lock")
 	o.fl.put(apiOrg, levels.Label, levels.Entry{Value: "agents"})
-	_, page = o.get("/o/acme/rules?change=risky_files")
+	_, page = o.get("/w/acme/rules?change=risky_files")
 	wantIn(t, "change risky files", page, "Which files are risky, one on each line", `value="stricter"`, "Mergepace's built-in list (")
-	if code, _ := o.get("/o/acme/settings"); code != http.StatusSeeOther {
+	if code, _ := o.get("/o/acme/settings"); code != http.StatusMovedPermanently {
 		t.Errorf("GET /o/acme/settings: %d, want a redirect to Rules", code)
 	}
 }
@@ -54,7 +54,7 @@ func TestOrgPageForAdmins(t *testing.T) {
 func TestOrgPageChangeValues(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	code, page := o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"))
+	code, page := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"))
 	if code != http.StatusOK {
 		t.Fatalf("stricter mode: %d\n%s", code, page)
 	}
@@ -66,47 +66,47 @@ func TestOrgPageChangeValues(t *testing.T) {
 	}
 
 	// Back to Full is looser: asked first.
-	code, page = o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeFull, "v", "1"))
+	code, page = o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeFull, "v", "1"))
 	if code != http.StatusOK || len(o.fl.savesMade()) != 1 {
 		t.Fatalf("looser mode: %d, %d saves; want a question and no save\n%s", code, len(o.fl.savesMade()), page)
 	}
 	wantIn(t, "looser", page, "Looser:", "Looser:", ">Use it<", "Keep Watch only")
 	key := confirmOf(t, page)
 	// A wrong key asks again.
-	if _, page := o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeFull, "v", "1", "confirm", "x")); len(o.fl.savesMade()) != 1 ||
+	if _, page := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeFull, "v", "1", "confirm", "x")); len(o.fl.savesMade()) != 1 ||
 		!strings.Contains(page, "Something changed since this question was shown") {
 		t.Fatalf("wrong key: %d saves\n%s", len(o.fl.savesMade()), page)
 	}
-	code, page = o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeFull, "v", "1", "confirm", key))
+	code, page = o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeFull, "v", "1", "confirm", key))
 	if code != http.StatusOK || len(o.fl.savesMade()) != 2 {
 		t.Fatalf("Use it: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
 	wantIn(t, "use it", page, "Saved: Agents take tasks: Watch only → Agents take tasks and merge")
 
 	// Restore puts Watch only back: stricter, so at once.
-	code, page = o.post("/o/acme/rules", form("setting", "mode", "act", "restore", "v", "2"))
+	code, page = o.post("/w/acme/rules", form("setting", "mode", "act", "restore", "v", "2"))
 	if code != http.StatusOK || len(o.fl.savesMade()) != 3 {
 		t.Fatalf("restore: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
 	wantIn(t, "restore", page, "Restored: Agents take tasks: Agents take tasks and merge → Watch only")
 
 	// A version that moved saves nothing.
-	if code, page := o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeHandOut, "v", "1")); code != http.StatusConflict ||
+	if code, page := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeHandOut, "v", "1")); code != http.StatusConflict ||
 		len(o.fl.savesMade()) != 3 || !strings.Contains(page, "Someone else changed this at 14:02. Reload to see their change, then make yours again.") {
 		t.Errorf("stale: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
 	// A choice the page doesn't offer saves nothing.
-	if code, _ := o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", "everything", "v", "3")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 3 {
+	if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", "everything", "v", "3")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 3 {
 		t.Errorf("unknown choice: %d, %d saves", code, len(o.fl.savesMade()))
 	}
 	// Nor does a setting that isn't on the page.
-	if code, _ := o.post("/o/acme/rules", form("setting", "label", "act", "set", "value", "x", "v", "0")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 3 {
+	if code, _ := o.post("/w/acme/rules", form("setting", "label", "act", "set", "value", "x", "v", "0")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 3 {
 		t.Errorf("other setting: %d, %d saves", code, len(o.fl.savesMade()))
 	}
 
 	// The merge rules: one of the four answers, without reviewers or the
 	// brake (each a setting of its own).
-	code, page = o.post("/o/acme/rules", form("setting", "merge", "act", "set", "value", "people_approve", "v", "0"))
+	code, page = o.post("/w/acme/rules", form("setting", "merge", "act", "set", "value", "people_approve", "v", "0"))
 	if code != http.StatusOK || len(o.fl.savesMade()) != 4 {
 		t.Fatalf("merge answer: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
@@ -122,13 +122,13 @@ func TestOrgPageChangeValues(t *testing.T) {
 func TestOrgPageLockQuestion(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	code, page := o.post("/o/acme/rules", form("setting", "mode", "act", "lock", "lock", "locked", "v", "0"))
+	code, page := o.post("/w/acme/rules", form("setting", "mode", "act", "lock", "lock", "locked", "v", "0"))
 	if code != http.StatusOK || len(o.fl.savesMade()) != 0 {
 		t.Fatalf("lock: %d, %d saves; want the confirmation\n%s", code, len(o.fl.savesMade()), page)
 	}
 	wantIn(t, "lock confirm", page, "Nothing is saved yet:", ">Lock it<", "Keep it as it is")
 	key := confirmOf(t, page)
-	code, page = o.post("/o/acme/rules", form("setting", "mode", "act", "lock", "lock", "locked", "v", "0", "confirm", key))
+	code, page = o.post("/w/acme/rules", form("setting", "mode", "act", "lock", "lock", "locked", "v", "0", "confirm", key))
 	saves := o.fl.savesMade()
 	if code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Op != store.SetLock || saves[0].changes[0].Lock != levels.Locked {
 		t.Fatalf("lock confirmed: %d, %+v\n%s", code, saves, page)
@@ -137,7 +137,7 @@ func TestOrgPageLockQuestion(t *testing.T) {
 
 	// A value set below shows in the unlock's confirmation.
 	o.fl.put(apiRepo, levels.Mode, levels.Entry{Value: settings.ModeFull})
-	_, page = o.post("/o/acme/rules", form("setting", "mode", "act", "lock", "lock", "open", "v", "1"))
+	_, page = o.post("/w/acme/rules", form("setting", "mode", "act", "lock", "lock", "open", "v", "1"))
 	wantIn(t, "unlock confirm", page, ">Unlock it<", "acme/app")
 	if len(o.fl.savesMade()) != 1 {
 		t.Fatalf("unlock saved before it was confirmed")
@@ -145,12 +145,12 @@ func TestOrgPageLockQuestion(t *testing.T) {
 	// Something moved below since: asked again, nothing saved.
 	key = confirmOf(t, page)
 	o.fl.put(apiRepo, levels.Mode, levels.Entry{Value: settings.ModeHandOut})
-	_, page = o.post("/o/acme/rules", form("setting", "mode", "act", "lock", "lock", "open", "v", "1", "confirm", key))
+	_, page = o.post("/w/acme/rules", form("setting", "mode", "act", "lock", "lock", "open", "v", "1", "confirm", key))
 	if len(o.fl.savesMade()) != 1 || !strings.Contains(page, "Something changed since this question was shown") {
 		t.Fatalf("moved: %d saves\n%s", len(o.fl.savesMade()), page)
 	}
 	// "Only stricter" isn't offered where there's no stricter direction.
-	if code, _ := o.post("/o/acme/rules", form("setting", "mode", "act", "lock", "lock", "sideways", "v", "1")); code != http.StatusBadRequest {
+	if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "lock", "lock", "sideways", "v", "1")); code != http.StatusBadRequest {
 		t.Errorf("unknown lock: %d", code)
 	}
 }
@@ -162,28 +162,28 @@ func TestOrgPageReadOnly(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
 	o.role(`{"state":"active","role":"member","user":{"login":"octo","id":1},"organization":{"login":"acme","id":50}}`, http.StatusOK)
-	code, page := o.get("/o/acme/rules")
+	code, page := o.get("/w/acme/rules")
 	if code != http.StatusOK {
 		t.Fatalf("GET: %d", code)
 	}
 	wantIn(t, "member", page, "Only the admins of acme on GitHub can change them.", "Below this level: Repositories may set anything")
 	wantNotIn(t, "member", page, "?change=", "Save the lock")
-	if _, page := o.get("/o/acme/rules?change=mode"); strings.Contains(page, "Save the lock") {
+	if _, page := o.get("/w/acme/rules?change=mode"); strings.Contains(page, "Save the lock") {
 		t.Errorf("a member got the lock question")
 	}
-	if code, page := o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
+	if code, page := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
 		t.Errorf("member's post: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
-	if code, _ := o.post("/o/acme/rules", form("setting", "mode", "act", "lock", "lock", "locked", "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
+	if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "lock", "lock", "locked", "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
 		t.Errorf("member's lock: %d", code)
 	}
 	o.role(acmeAdmin, http.StatusOK)
-	if code, _ := o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"), bearer("shared-token")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
+	if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"), bearer("shared-token")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
 		t.Errorf("a token's post: %d, %d saves", code, len(o.fl.savesMade()))
 	}
 	// A code host that can't say who administers acme: no is the answer.
 	o.role(`{"message":"boom"}`, http.StatusInternalServerError)
-	if code, _ := o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusServiceUnavailable || len(o.fl.savesMade()) != 0 {
+	if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusServiceUnavailable || len(o.fl.savesMade()) != 0 {
 		t.Errorf("unchecked: %d, %d saves", code, len(o.fl.savesMade()))
 	}
 }
@@ -195,7 +195,7 @@ func TestOrgPageStates(t *testing.T) {
 		t.Parallel()
 		o := newLevelPageSite(t)
 		o.role(`{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
-		_, page := o.get("/o/acme")
+		_, page := o.get("/w/acme")
 		wantIn(t, "no members", page, `Mergepace can't tell who administers organization acme yet.`, `"Members: read"`)
 		wantNotIn(t, "no members", page, "?change=")
 	})
@@ -204,7 +204,7 @@ func TestOrgPageStates(t *testing.T) {
 		o := newLevelPageSite(t)
 		o.app.UseLevels(func(context.Context) bool { return true }, nil)
 		o.app.LevelsDB = nil
-		code, page := o.get("/o/acme")
+		code, page := o.get("/w/acme")
 		if code != http.StatusOK {
 			t.Fatalf("%d", code)
 		}
@@ -215,10 +215,10 @@ func TestOrgPageStates(t *testing.T) {
 		t.Parallel()
 		o := newLevelPageSite(t)
 		o.app.Auth = nil
-		_, page := o.get("/o/acme")
+		_, page := o.get("/w/acme")
 		wantIn(t, "no sign-in", page, levelsNeedSignInText, "Rules for every repository here")
 		wantNotIn(t, "no sign-in", page, "?change=")
-		if code, _ := o.post("/o/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
+		if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
 			t.Errorf("post without sign-in: %d", code)
 		}
 	})
@@ -226,19 +226,19 @@ func TestOrgPageStates(t *testing.T) {
 		t.Parallel()
 		o := newLevelPageSite(t)
 		o.fl.ownerID = "1" // acme is octo's own account
-		_, page := o.get("/o/acme")
+		_, page := o.get("/w/acme")
 		wantIn(t, "account", page, "Your account: acme", `href="?change=mode#row-mode"`)
 		wantNotIn(t, "account", page, "Organization: acme")
 	})
 	t.Run("not one of theirs", func(t *testing.T) {
 		t.Parallel()
 		o := newLevelPageSite(t)
-		for _, target := range []string{"/o/other", "/o/other/rules", "/o/..%2f"} {
+		for _, target := range []string{"/w/other", "/w/other/rules", "/w/..%2f"} {
 			if code, _ := o.get(target); code != http.StatusNotFound {
 				t.Errorf("GET %s: %d, want 404", target, code)
 			}
 		}
-		if code, _ := o.post("/o/other/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusNotFound || len(o.fl.savesMade()) != 0 {
+		if code, _ := o.post("/w/other/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusNotFound || len(o.fl.savesMade()) != 0 {
 			t.Errorf("post to another organization: %d", code)
 		}
 	})
@@ -253,7 +253,7 @@ func TestOrgPageMarkers(t *testing.T) {
 	cfg := config.Default()
 	cfg.Lock.Modes = map[string]string{"mode": config.LockLocked}
 	o.app.Config = cfg // before the first page reads the server's level
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	row := func(id string) string {
 		i := strings.Index(page, `id="`+id+`"`)
 		if i < 0 {
@@ -272,7 +272,7 @@ func TestOrgPageMarkers(t *testing.T) {
 		form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"),
 		form("setting", "mode", "act", "lock", "lock", "stricter", "v", "0"),
 	} {
-		if code, page := o.post("/o/acme/rules", f); code != http.StatusConflict || len(o.fl.savesMade()) != 0 ||
+		if code, page := o.post("/w/acme/rules", f); code != http.StatusConflict || len(o.fl.savesMade()) != 0 ||
 			!strings.Contains(page, "locked by this server's settings") {
 			t.Errorf("%s under the server's lock: %d, %d saves\n%s", f.Get("act"), code, len(o.fl.savesMade()), page)
 		}
@@ -296,10 +296,10 @@ func TestLevelPageTryIt(t *testing.T) {
 	wantIn(t, "project try", page, "For acme/app, these rules apply:", "Locked by organization acme", "From project Mobile app",
 		"Set by the repository itself", "rev-bot", `href="/r/acme/app/rules#try-it"`)
 
-	_, page = o.get("/o/acme/rules?try=acme/app")
+	_, page = o.get("/w/acme/rules?try=acme/app")
 	wantIn(t, "org try", page, "For acme/app, these rules apply:", "Locked by organization acme")
 
-	for _, target := range []string{projectPage + "/rules?try=acme/other", "/o/acme/rules?try=other/app"} {
+	for _, target := range []string{projectPage + "/rules?try=acme/other", "/w/acme/rules?try=other/app"} {
 		_, page := o.get(target)
 		wantIn(t, target, page, "Pick one of the repositories here.")
 		wantNotIn(t, target, page, "these rules apply:")
@@ -312,21 +312,21 @@ func TestLevelPageTryIt(t *testing.T) {
 func TestOrgPageFreshBaseRow(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	wantIn(t, "row", rowOf(t, page, "row-merge-fresh_base"), "Wait for a fresh base before merging", "<strong>On</strong>", "From this server")
-	_, page = o.get("/o/acme/rules?change=merge.fresh_base")
+	_, page = o.get("/w/acme/rules?change=merge.fresh_base")
 	wantIn(t, "choices", rowOf(t, page, "row-merge-fresh_base"), "On", "Off")
-	code, page := o.post("/o/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "off", "v", "0"))
+	code, page := o.post("/w/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "off", "v", "0"))
 	if code != http.StatusOK || len(o.fl.savesMade()) != 0 {
 		t.Fatalf("off: %d, %d saves; want a question and no save\n%s", code, len(o.fl.savesMade()), page)
 	}
 	wantIn(t, "off asks", page, "Looser:", ">Use it<")
-	code, page = o.post("/o/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "off", "v", "0", "confirm", confirmOf(t, page)))
+	code, page = o.post("/w/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "off", "v", "0", "confirm", confirmOf(t, page)))
 	saves := o.fl.savesMade()
 	if code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Value != false {
 		t.Fatalf("Use it: %d, saves %+v\n%s", code, saves, page)
 	}
-	if code, _ := o.post("/o/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "maybe", "v", "1")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 1 {
+	if code, _ := o.post("/w/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "maybe", "v", "1")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 1 {
 		t.Errorf("unknown choice: %d, %d saves", code, len(o.fl.savesMade()))
 	}
 }
@@ -343,19 +343,19 @@ func TestOrgPageOffSwitchRows(t *testing.T) {
 	} {
 		o := newLevelPageSite(t)
 		row := "row-" + strings.ReplaceAll(setting, ".", "-")
-		_, page := o.get("/o/acme/rules")
+		_, page := o.get("/w/acme/rules")
 		wantIn(t, setting+" row", rowOf(t, page, row), title, "<strong>Off</strong>", "From this server")
-		code, page := o.post("/o/acme/rules", form("setting", setting, "act", "set", "value", "on", "v", "0"))
+		code, page := o.post("/w/acme/rules", form("setting", setting, "act", "set", "value", "on", "v", "0"))
 		if code != http.StatusOK || len(o.fl.savesMade()) != 0 {
 			t.Fatalf("%s on: %d, %d saves; want a question and no save\n%s", setting, code, len(o.fl.savesMade()), page)
 		}
 		wantIn(t, setting+" on asks", page, "Looser:", ">Use it<")
-		code, page = o.post("/o/acme/rules", form("setting", setting, "act", "set", "value", "on", "v", "0", "confirm", confirmOf(t, page)))
+		code, page = o.post("/w/acme/rules", form("setting", setting, "act", "set", "value", "on", "v", "0", "confirm", confirmOf(t, page)))
 		saves := o.fl.savesMade()
 		if code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Value != true {
 			t.Fatalf("%s Use it: %d, saves %+v\n%s", setting, code, saves, page)
 		}
-		if code, _ := o.post("/o/acme/rules", form("setting", setting, "act", "set", "value", "maybe", "v", "1")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 1 {
+		if code, _ := o.post("/w/acme/rules", form("setting", setting, "act", "set", "value", "maybe", "v", "1")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 1 {
 			t.Errorf("%s unknown choice: %d, %d saves", setting, code, len(o.fl.savesMade()))
 		}
 	}

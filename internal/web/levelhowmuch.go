@@ -312,7 +312,7 @@ func (s *Server) howMuchRow(row *levelRow, c *levelCall, eff levels.Effective, d
 	row.Title, row.Hint, _ = howMuchTitle(d.Setting)
 	// A marker from the organization links to where the value is set: its
 	// How much tab.
-	row.Marker.Link = strings.Replace(row.Marker.Link, "/rules#", "/how-much#", 1)
+	row.Marker.Link = strings.Replace(row.Marker.Link, "/rules#", "/"+workspaceTabPath(orgTabHowMuch)+"#", 1)
 	hidden := func(more ...stepperField) []stepperField {
 		return append([]stepperField{{"setting", row.Setting}, {"act", orgActSet}, {"v", strconv.FormatInt(row.Version, 10)}}, more...)
 	}

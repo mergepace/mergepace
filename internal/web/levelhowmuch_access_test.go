@@ -54,7 +54,7 @@ func TestHowMuchPagePostsAndConnectorRefuseAgents(t *testing.T) {
 	for _, token := range []string{"shared-token", "mpt_abc"} {
 		for _, s := range orgHowMuchSettings {
 			vals := form("setting", string(s.setting), "act", "set", "amount", "2M", "value", "1", "fewest", "1", "most", "2", "v", "0")
-			code, _ := o.post("/o/acme/rules", vals, func(r *http.Request) *http.Request {
+			code, _ := o.post("/w/acme/rules", vals, func(r *http.Request) *http.Request {
 				r.Header.Set("Authorization", "Bearer "+token)
 				return r
 			})
@@ -100,7 +100,7 @@ func TestHowMuchBudgetSaveAsksForBucketRebuild(t *testing.T) {
 	o := newLevelPageSite(t)
 	rl := &rebuildingLevels{pageLevels: o.fl}
 	o.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return rl })
-	code, page := o.post("/o/acme/rules", form("setting", "usage_budgets", "act", "set", "amount", "2M", "each", "week", "reached", "hold", "v", "0"))
+	code, page := o.post("/w/acme/rules", form("setting", "usage_budgets", "act", "set", "amount", "2M", "each", "week", "reached", "hold", "v", "0"))
 	if code != http.StatusOK {
 		t.Fatalf("save: %d\n%s", code, page)
 	}
@@ -126,7 +126,7 @@ func TestHowMuchBudgetAmountsOnlyForUsageViewers(t *testing.T) {
 	m := newLevelPageSite(t)
 	m.fl.put(apiOrg, levels.UsageBudgets, levels.Entry{Value: settings.Budgets{{Window: settings.WindowFixed, Every: settings.EveryWeek, Day: settings.Weekdays[0], At: "00:00", Amount: 2_000_000}}})
 	m.role(acmeMember, http.StatusOK)
-	code, page := m.get("/o/acme/how-much")
+	code, page := m.get("/w/acme/team")
 	if code != http.StatusOK {
 		t.Fatalf("member: %d", code)
 	}

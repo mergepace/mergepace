@@ -92,7 +92,7 @@ func TestLevelAuditFold(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
 	withAudit(o, pl, orgAuditLines()...)
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	fold := auditFold(t, page)
 	wantIn(t, "admin", fold, "Everything changed here", "alice · ", "bob · ", "Mergepace · ", `datetime="2026-11-20T14:02:00Z"`,
 		"Deleted project Mobile app; its 2 repositories are now in no project. acme/secret now follows organization acme. Looser: rules for agents",
@@ -101,7 +101,7 @@ func TestLevelAuditFold(t *testing.T) {
 	if !strings.Contains(page[strings.Index(page, "Recent changes here"):], `id="audit"`) {
 		t.Errorf("the fold isn't under Recent changes here")
 	}
-	if _, page := o.get("/o/acme/how-much"); strings.Contains(page, "Everything changed here") {
+	if _, page := o.get("/w/acme/team"); strings.Contains(page, "Everything changed here") {
 		t.Errorf("the fold on How much")
 	}
 
@@ -109,7 +109,7 @@ func TestLevelAuditFold(t *testing.T) {
 	o, pl = newProjectPageSite(t)
 	withAudit(o, pl, orgAuditLines()...)
 	o.role(acmeMember, http.StatusOK)
-	_, page = o.get("/o/acme/rules")
+	_, page = o.get("/w/acme/rules")
 	fold = auditFold(t, page)
 	wantIn(t, "member", fold, "Deleted project Mobile app.", "Moved acme/app.", "A repository you can't see was moved.",
 		"Merge rules: locked by organization acme.", "alice · ", "bob · ",
@@ -128,11 +128,11 @@ func TestLevelAuditShowOlder(t *testing.T) {
 			By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project made", Summary: fmt.Sprintf("Made project P%d.", i)}})
 	}
 	withAudit(o, pl, lines...)
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	fold := auditFold(t, page)
-	wantIn(t, "first page", fold, "Made project P0.", "Made project P49.", `href="/o/acme/rules?audit=50#audit"`, `hx-get="/o/acme/rules?audit=50"`, "Show older")
+	wantIn(t, "first page", fold, "Made project P0.", "Made project P49.", `href="/w/acme/rules?audit=50#audit"`, `hx-get="/w/acme/rules?audit=50"`, "Show older")
 	wantNotIn(t, "first page", fold, "Made project P50.")
-	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/o/acme/rules?audit=50", nil))
+	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/w/acme/rules?audit=50", nil))
 	r.Host = "localhost"
 	r.Header.Set("HX-Request", "true")
 	w := httptest.NewRecorder()
@@ -143,7 +143,7 @@ func TestLevelAuditShowOlder(t *testing.T) {
 	}
 	wantIn(t, "htmx page", part, `class="audit-page"`, "Made project P50.", "Made project P59.")
 	wantNotIn(t, "htmx page", part, "Made project P49.", "Show older")
-	_, page = o.get("/o/acme/rules?audit=50")
+	_, page = o.get("/w/acme/rules?audit=50")
 	fold = auditFold(t, page)
 	wantIn(t, "plain page", fold, `id="audit" open>`, "Made project P50.")
 	wantNotIn(t, "plain page", fold, "Made project P0.", "Show older")
@@ -155,10 +155,10 @@ func TestLevelAuditStates(t *testing.T) {
 	t.Parallel()
 	o, opl := newProjectPageSite(t)
 	a := withAudit(o, opl)
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	wantIn(t, "none", auditFold(t, page), "Nothing has changed here yet.")
 	a.fail = errors.New("db down")
-	_, page = o.get("/o/acme/rules")
+	_, page = o.get("/w/acme/rules")
 	wantIn(t, "failed", auditFold(t, page), "Changes can't be read right now. Try again in a minute.")
 	wantIn(t, "failed", page, "Rules for every repository here")
 

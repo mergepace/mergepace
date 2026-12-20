@@ -250,8 +250,8 @@ func TestA11yMainPages(t *testing.T) {
 	// The organization's page needs an organization the fake knows: the
 	// level pages' site has acme.
 	o := newLevelPageSite(t)
-	code, body := o.get("/o/acme")
-	a11yCheck(t, seen, "Organization", "/o/acme", code, body)
+	code, body := o.get("/w/acme")
+	a11yCheck(t, seen, "Organization", "/w/acme", code, body)
 
 	for _, k := range a11yKnown {
 		if !seen[k] {

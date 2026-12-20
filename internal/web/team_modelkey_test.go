@@ -39,7 +39,7 @@ func (fakeModel) Test(_ context.Context, cfg model.Config) error {
 	return nil
 }
 
-const modelKeyForm = "/o/acme/model-key"
+const modelKeyForm = "/w/acme/model-key"
 
 func modelKeySite(t *testing.T) (*levelPageSite, *fakeConnections) {
 	t.Helper()
@@ -85,10 +85,10 @@ func TestModelKeyAddAndShow(t *testing.T) {
 	wantIn(t, "again", page, "Key ending …wxyz")
 	wantNotIn(t, "again", page, key)
 	// Rules now offers it, and saves the choice.
-	_, page = o.get("/o/acme/rules?change=recovery.helper")
+	_, page = o.get("/w/acme/rules?change=recovery.helper")
 	wantIn(t, "rules", page, "Your own model key: small-1", "Key ending …wxyz")
 	wantNotIn(t, "rules", page, key)
-	code, page = o.post("/o/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "model:"+conn.ID, "v", "0"))
+	code, page = o.post("/w/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "model:"+conn.ID, "v", "0"))
 	if saves := o.fl.savesMade(); code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Value != "model:"+conn.ID {
 		t.Errorf("choose it: %d, %+v\n%s", code, saves, page)
 	}

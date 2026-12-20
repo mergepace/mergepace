@@ -344,7 +344,7 @@ func TestMoreLimitsKeptBelowLockAndForget(t *testing.T) {
 	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60, Lock: levels.Locked})
 	fl.put(apiRepo, levels.RunMinutes, levels.Entry{Value: 30})
 	b := u.page()
-	for _, want := range []string{`href="/o/acme/how-much"`, "Locked by organization acme", "An admin of acme can unlock it.",
+	for _, want := range []string{`href="/w/acme/team"`, "Locked by organization acme", "An admin of acme can unlock it.",
 		"This repository&#39;s own value (30 minutes) is kept but doesn&#39;t apply while organization acme locks this. It applies again if they unlock.",
 		"Use the locked value and forget mine"} {
 		if !strings.Contains(b, want) {

@@ -489,7 +489,7 @@ func TestLevelAuditDownloadLink(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
 	withAudit(o, pl, orgAuditLines()...)
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	fold := auditFold(t, page)
 	if strings.Count(fold, "Download (CSV)") != 1 || !strings.Contains(fold, `href="/api/v1/export?format=csv&org=acme&what=audit" download>Download (CSV)<`) {
 		t.Errorf("organization's link:\n%s", fold)

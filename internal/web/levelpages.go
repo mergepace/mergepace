@@ -3,7 +3,7 @@ package web
 // The organization's page (#222; docs/design/ui/README.md, "Layout
 // (amendment, 2026-11-20)" › After launch › Organization and project
 // pages; docs/design/projects/README.md, "Screens" and "Locks"; mockup
-// docs/design/ui/mockups/after-launch/OrgLevel.dc.html): /o/{owner} with
+// docs/design/ui/mockups/after-launch/OrgLevel.dc.html): /w/{owner} with
 // the tabs Projects · Rules · How much. This file builds the page, its
 // tabs and Rules: "Rules for every repository here" (Always, When tests
 // pass, Merge safety, Risky files) and Recent changes here. Projects is
@@ -12,7 +12,7 @@ package web
 //
 // A project's page (#224; the projects design's "Screens" and the mockup
 // docs/design/ui/mockups/Levels.dc.html, page project) is the same page
-// one level down: /o/{owner}/p/{project id} with the crumbs "Organization
+// one level down: /w/{owner}/p/{project id} with the crumbs "Organization
 // acme › Project Mobile app" and the tabs Rules · How much. Its markers
 // name the organization ("From organization acme", "Locked by
 // organization acme" with who can unlock, each a link to the organization's
@@ -308,7 +308,7 @@ type levelPage struct {
 	// Audit is Rules › Everything changed here, under Recent changes.
 	Audit *auditView
 	Res   *levelResult
-	// NewOrg is New organization (newOrgPage), in place of the tabs.
+	// NewOrg is New organization (newWorkspacePage), in place of the tabs.
 	NewOrg *newOrgView
 	// Proj is the Projects tab (projects.go).
 	Proj *projectsView
@@ -345,7 +345,7 @@ type levelSpot struct {
 	// owner is the organization's login as the person's repositories
 	// spell it; project the project's ID.
 	owner, project string
-	// slug is the address of the organization made in Mergepace the
+	// slug is the address of the workspace the
 	// owner's code account is linked to (#5094): the page's links use it.
 	// Empty: the owner's login is the address, as before.
 	slug string
@@ -402,18 +402,18 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		s.notFound(w, r)
 		return
 	}
-	// The organization made in Mergepace the level is in (#5094): its
+	// The workspace the level is in (#5094): its
 	// name on the page and its slug in the page's links.
-	var mo *levelOrg
+	var mo *levelWorkspace
 	if c != nil {
-		mo = s.levelOrgOf(ctx, c)
+		mo = s.levelWorkspaceOf(ctx, c)
 	}
 	if mo != nil {
 		sp.slug = mo.org.Slug
 	}
 	v.Page, v.Post = sp.base()+"/rules", sp.base()+"/rules"
 	if tab == orgTabHowMuch {
-		v.Page = sp.base() + "/how-much"
+		v.Page = sp.base() + "/" + workspaceTabPath(orgTabHowMuch)
 	}
 	if (tab == orgTabLinked && mo == nil) || ((tab == orgTabLinked || tab == orgTabDecisions) && sp.project != "") {
 		s.notFound(w, r)
@@ -435,7 +435,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 			// no longer what the level is called (docs/design/orgs,
 			// "Words on screen").
 			org, orgPlace = "Organization "+mo.org.Name, "organization "+mo.org.Name
-			v.Heading = "Organization: " + mo.org.Name
+			v.Heading = "Workspace: " + mo.org.Name
 		}
 		v.Place = orgPlace
 		if sp.project != "" {
@@ -455,7 +455,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 			orgCrumb.Link = levelSpot{owner: v.Owner, slug: sp.slug}.base() + "/rules"
 		}
 		v.Crumbs = []levelCrumb{orgCrumb, {Text: here}}
-		v.Tabs = []levelTab{{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules}, {Text: "How much", Link: sp.base() + "/how-much", On: tab == orgTabHowMuch},
+		v.Tabs = []levelTab{{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules}, {Text: "How much", Link: sp.base() + "/" + workspaceTabPath(orgTabHowMuch), On: tab == orgTabHowMuch},
 			{Text: "People", Link: sp.base() + "/people", On: tab == orgTabPeople}}
 	} else {
 		v.Tabs = orgTabs(sp, tab, mo != nil)
@@ -564,10 +564,10 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 func orgTabs(sp levelSpot, tab string, made bool) []levelTab {
 	out := []levelTab{{Text: "Projects", Link: sp.base() + "/projects", On: tab == orgTabProjects}}
 	if made {
-		out = append(out, levelTab{Text: "Linked", Link: sp.base() + "/linked", On: tab == orgTabLinked})
+		out = append(out, levelTab{Text: "Linked", Link: sp.base() + "/" + workspaceTabPath(orgTabLinked), On: tab == orgTabLinked})
 	}
 	return append(out, levelTab{Text: "People", Link: sp.base() + "/people", On: tab == orgTabPeople},
-		levelTab{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules || tab == orgTabDecisions}, levelTab{Text: "How much", Link: sp.base() + "/how-much", On: tab == orgTabHowMuch})
+		levelTab{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules || tab == orgTabDecisions}, levelTab{Text: "How much", Link: sp.base() + "/" + workspaceTabPath(orgTabHowMuch), On: tab == orgTabHowMuch})
 }
 
 // projectAnswer is a project page's answer card: the repositories its

@@ -81,7 +81,7 @@ func TestLevelReferencesAdd(t *testing.T) {
 	db := &refsDB{}
 	o.app.Launch.Store = db
 	add := levelRulesForm("0", "rv", "0", "new_ref_source", "web", "new_ref_address", "https://docs.example.com/h", "new_ref_title", "Handbook")
-	code, page := o.post("/o/acme/rules", add)
+	code, page := o.post("/w/acme/rules", add)
 	saves := o.fl.savesMade()
 	if code != http.StatusOK || len(saves) != 1 || len(saves[0].changes) != 1 || saves[0].changes[0].Setting != levels.References {
 		t.Fatalf("add: %d, %+v\n%s", code, saves, page)
@@ -96,7 +96,7 @@ func TestLevelReferencesAdd(t *testing.T) {
 	wantIn(t, "added", agentRulesFold(t, page), "Saved.", `name="ref_title.0" value="Handbook"`, `name="rv" value="1"`)
 
 	for _, address := range []string{"other/handbook:docs", "acme/handbook:docs"} {
-		code, page := o.post("/o/acme/rules", levelRulesForm("0", "rv", "1", "new_ref_source", "git", "new_ref_address", address, "new_ref_title", "Guides"))
+		code, page := o.post("/w/acme/rules", levelRulesForm("0", "rv", "1", "new_ref_source", "git", "new_ref_address", address, "new_ref_title", "Guides"))
 		if code == http.StatusOK || len(o.fl.savesMade()) != 1 || !strings.Contains(page, "Nothing was saved.") {
 			t.Errorf("%s: %d, %d saves", address, code, len(o.fl.savesMade()))
 		}
@@ -106,18 +106,18 @@ func TestLevelReferencesAdd(t *testing.T) {
 	}
 
 	rm := levelRulesForm("0", "rv", "1", "ref_remove.0", "1")
-	_, page = o.post("/o/acme/rules", rm)
+	_, page = o.post("/w/acme/rules", rm)
 	if len(o.fl.savesMade()) != 1 || !strings.Contains(agentRulesFold(t, page), "Looser:") {
 		t.Fatalf("removed before Use it:\n%s", agentRulesFold(t, page))
 	}
 	rm.Set("confirm", rulesConfirm(t, page))
-	if code, _ := o.post("/o/acme/rules", rm); code != http.StatusOK || len(o.fl.savesMade()) != 2 {
+	if code, _ := o.post("/w/acme/rules", rm); code != http.StatusOK || len(o.fl.savesMade()) != 2 {
 		t.Fatalf("remove: %d, %d saves", code, len(o.fl.savesMade()))
 	}
 	if got := db.savedRefs(); len(got) != 2 || len(got[1].refs) != 0 {
 		t.Fatalf("after removing: %+v", got)
 	}
-	if code, _ := o.post("/o/acme/rules", levelRulesForm("0", "rv", "0", "new_ref_source", "web", "new_ref_address", "https://docs.example.com/x", "new_ref_title", "Late")); code != http.StatusConflict {
+	if code, _ := o.post("/w/acme/rules", levelRulesForm("0", "rv", "0", "new_ref_source", "web", "new_ref_address", "https://docs.example.com/x", "new_ref_title", "Late")); code != http.StatusConflict {
 		t.Errorf("an old references version: %d, want 409", code)
 	}
 }
@@ -155,14 +155,14 @@ func TestLevelReferencesAccept(t *testing.T) {
 	orgAt := store.RefLevelOrganization + " " + store.RefAt("acme", apiOrg.ID)
 	db.at[orgAt][0].HeldPin, db.at[orgAt][0].HeldText, db.at[orgAt][0].State = "new1", "newer", agentrules.StateHeld
 	db.accept = true
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	wantIn(t, "held", agentRulesFold(t, page), "New version of Org handbook waiting", `name="accept" value="20:new1"`)
-	code, page := o.post("/o/acme/rules", form("setting", "agent_rules", "action", "save", "v", "0", "accept", "20:new1"))
+	code, page := o.post("/w/acme/rules", form("setting", "agent_rules", "action", "save", "v", "0", "accept", "20:new1"))
 	if code != http.StatusOK || len(db.accepted) != 1 || db.accepted[0] != apiOrg {
 		t.Fatalf("accept: %d, %+v\n%s", code, db.accepted, agentRulesFold(t, page))
 	}
 	wantIn(t, "accepted", agentRulesFold(t, page), "now uses the new version")
-	if code, _ := o.post("/o/acme/rules", form("setting", "agent_rules", "action", "save", "v", "0", "accept", "30:x")); code != http.StatusConflict {
+	if code, _ := o.post("/w/acme/rules", form("setting", "agent_rules", "action", "save", "v", "0", "accept", "30:x")); code != http.StatusConflict {
 		t.Errorf("accepting the project's reference on the organization's page: %d, want 409", code)
 	}
 }

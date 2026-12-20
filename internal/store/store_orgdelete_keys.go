@@ -186,7 +186,7 @@ func orgDeletedProjects(ctx context.Context, tx pgx.Tx, d OrgDelete) ([]string, 
 // a project is the organization's, not the account's: unlinking the
 // account leaves it, and so does the account's 30-day deletion (#5522).
 func notShared(table, host, owner string) string {
-	return `NOT EXISTS (SELECT 1 FROM org_links l WHERE l.org_id = ` + table + `.org_id
+	return `NOT EXISTS (SELECT 1 FROM workspace_sources l WHERE l.org_id = ` + table + `.org_id
 		AND NOT (l.host = ` + host + ` AND l.owner_id = ` + owner + `))`
 }
 

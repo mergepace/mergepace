@@ -64,17 +64,17 @@ func mustNot(t *testing.T, name, body string, not ...string) {
 func TestPeopleTabShowsAndGives(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
-	code, body := ps.page("owner", "GET", "/o/acme/people", nil)
+	code, body := ps.page("owner", "GET", "/w/acme/people", nil)
 	if code != 200 {
 		t.Fatalf("tab: %d %s", code, body)
 	}
-	mustHave(t, "owner's tab", body, `href="/o/acme/people" aria-current="page"`, "Change on GitHub ↗", "Owner of acme, from GitHub", "Give the role", "Make an invite link", "Nobody has a role given here yet.")
+	mustHave(t, "owner's tab", body, `href="/w/acme/people" aria-current="page"`, "Change on GitHub ↗", "Owner of acme, from GitHub", "Give the role", "Make an invite link", "Nobody has a role given here yet.")
 	_, project := ps.page("owner", "GET", projectPage+"/people", nil)
 	mustHave(t, "project tab", project, `href="`+projectPage+`/people" aria-current="page"`, "Give the role")
 
 	// Give ana Admin, bob Member; the answer is the tab with both.
 	for login, role := range map[string]string{"ana": "admin", "bob": "member"} {
-		code, body = ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"grant"}, "login": {login}, "role": {role}})
+		code, body = ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {login}, "role": {role}})
 		if code != 200 {
 			t.Fatalf("grant %s: %d %s", login, code, body)
 		}
@@ -86,15 +86,15 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 
 	// An Admin sees the forms, but Member and Viewer only; a Member sees
 	// the list read-only and who to ask.
-	_, body = ps.page("ana", "GET", "/o/acme/people", nil)
+	_, body = ps.page("ana", "GET", "/w/acme/people", nil)
 	mustHave(t, "admin's tab", body, "Give the role", `value="viewer"`)
 	mustNot(t, "admin's tab", body, `name="role" value="owner"`, `name="role" value="admin"`)
-	_, body = ps.page("bob", "GET", "/o/acme/people", nil)
+	_, body = ps.page("bob", "GET", "/w/acme/people", nil)
 	mustHave(t, "member's tab", body, "Only an Admin or Owner of organization acme can give or remove roles.", "ana")
 	mustNot(t, "member's tab", body, "Give the role", "Remove", "Make an invite link")
 
 	// A Member's post is refused with the API's words, nothing changes.
-	code, body = ps.page("bob", "POST", "/o/acme/people", url.Values{"act": {"grant"}, "login": {"cat"}, "role": {"viewer"}})
+	code, body = ps.page("bob", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"cat"}, "role": {"viewer"}})
 	if code != 403 {
 		t.Fatalf("member's grant: %d", code)
 	}
@@ -108,7 +108,7 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 	if m := ps.person(peopleOrg, "bob"); m != nil {
 		account, _ = m["account"].(string)
 	}
-	code, body = ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"remove"}, "account": {account}})
+	code, body = ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"remove"}, "account": {account}})
 	if code != 200 || ps.person(peopleOrg, "bob") != nil {
 		t.Fatalf("remove: %d %s", code, body)
 	}
@@ -116,7 +116,7 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 
 	// With htmx the answer is the People card alone, to swap in place.
 	{
-		r, _ := http.NewRequest("POST", ps.site.URL+"/o/acme/people", strings.NewReader(url.Values{"act": {"grant"}, "login": {"cat"}, "role": {"viewer"}}.Encode()))
+		r, _ := http.NewRequest("POST", ps.site.URL+"/w/acme/people", strings.NewReader(url.Values{"act": {"grant"}, "login": {"cat"}, "role": {"viewer"}}.Encode()))
 		r.Header.Set("Origin", ps.site.URL)
 		r.Header.Set("HX-Request", "true")
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -131,7 +131,7 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 	}
 
 	// A login nobody has says so.
-	code, body = ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"grant"}, "login": {"ghost"}, "role": {"member"}})
+	code, body = ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"ghost"}, "role": {"member"}})
 	if code != 422 {
 		t.Fatalf("ghost: %d", code)
 	}
@@ -144,7 +144,7 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 func TestPeopleTabInvites(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
-	code, body := ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"invite"}, "role": {"viewer"}})
+	code, body := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"invite"}, "role": {"viewer"}})
 	if code != 200 {
 		t.Fatalf("invite: %d %s", code, body)
 	}
@@ -153,7 +153,7 @@ func TestPeopleTabInvites(t *testing.T) {
 	token := body[i+len("/invite#") : i+strings.IndexAny(body[i:], `"`)]
 	token = strings.TrimSpace(token)
 
-	_, body = ps.page("owner", "GET", "/o/acme/people", nil)
+	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
 	mustHave(t, "listed", body, "Open invite links", "Invite link for Viewer", "Withdraw")
 	mustNot(t, "listed", body, token)
 
@@ -164,7 +164,7 @@ func TestPeopleTabInvites(t *testing.T) {
 		t.Fatalf("invites: %v", list["invites"])
 	}
 	id := invites[0].(map[string]any)["id"].(float64)
-	code, body = ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"withdraw"}, "invite": {strconvF(id)}})
+	code, body = ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"withdraw"}, "invite": {strconvF(id)}})
 	if code != 200 {
 		t.Fatalf("withdraw: %d %s", code, body)
 	}
@@ -175,7 +175,7 @@ func TestPeopleTabInvites(t *testing.T) {
 	}
 
 	// A new one is accepted by cat, who then shows in the list.
-	_, body = ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"invite"}, "role": {"member"}})
+	_, body = ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"invite"}, "role": {"member"}})
 	i = strings.Index(body, "/invite#")
 	token = body[i+len("/invite#") : i+strings.IndexAny(body[i:], `"`)]
 	if code, out := ps.call("cat", "POST", "/api/v1/invites/accept", `{"token":"`+token+`"}`); code != 200 {
@@ -211,10 +211,10 @@ func strconvF(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 func TestPeopleTabShowsWhatEachOwns(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
-	if code, body := ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"grant"}, "login": {"bob"}, "role": {"member"}}); code != 200 {
+	if code, body := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"bob"}, "role": {"member"}}); code != 200 {
 		t.Fatalf("grant: %d %s", code, body)
 	}
-	if code, body := ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"grant"}, "login": {"ana"}, "role": {"viewer"}}); code != 200 {
+	if code, body := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"ana"}, "role": {"viewer"}}); code != 200 {
 		t.Fatalf("grant: %d %s", code, body)
 	}
 	id, _ := strconv.ParseInt(ps.person(peopleOrg, "bob")["account"].(string), 10, 64)
@@ -229,15 +229,15 @@ func TestPeopleTabShowsWhatEachOwns(t *testing.T) {
 		Connections:      []store.OwnedConnection{{ID: "c1", Level: "org", LevelID: "github.com:50", Integration: "linear"}},
 		ConnectionsTotal: 1,
 	})
-	_, body := ps.page("owner", "GET", "/o/acme/people", nil)
+	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
 	mustHave(t, "owns", body, "Added 2 launchers, made 205 access keys, 1 connection",
-		`href="/r/acme/app/team#starts"`, `href="/o/acme/rules"`, `href="/r/acme/app/team#keys"`,
+		`href="/r/acme/app/team#starts"`, `href="/w/acme/rules"`, `href="/r/acme/app/team#keys"`,
 		"webhook for builder in acme/app", "claudecode for reviewer in organization acme", "linear in organization acme", "and 202 more")
 	mustNot(t, "owns", body, "sealed-secret")
 	if n := strings.Count(body, `class="owns"`); n != 1 {
 		t.Errorf("%d owns lines, want 1 (ana owns nothing here)", n)
 	}
 	// A Viewer sees it too.
-	_, body = ps.page("ana", "GET", "/o/acme/people", nil)
+	_, body = ps.page("ana", "GET", "/w/acme/people", nil)
 	mustHave(t, "viewer's tab", body, "Added 2 launchers")
 }
