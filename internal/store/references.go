@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,13 +72,16 @@ type StoredReference struct {
 // references are stored by the referenced repository's ID"): Host is the
 // code host ("github.com"), RepoID the repository's ID there, OwnerID the
 // ID of the organization it belonged to at the first read (the one the
-// rule allows) and Public whether it was public then. It is saved at the
+// rule allows) and Public whether it was public then. Foreign is whether
+// it belonged to another organization than the level's then: a public
+// repository, allowed for skills only, whose new versions are always held
+// (MovedByPush) and which must stay public to be served. It is saved at the
 // reference's first read and never changed by a later one, so a rename,
 // or another repository taking the old name, never points the reference
 // elsewhere.
 type ReferenceTarget struct {
 	Host, RepoID, OwnerID string
-	Public                bool
+	Public, Foreign       bool
 }
 
 // Known is whether t names a repository.
@@ -129,7 +133,9 @@ func holderOf(org string) string {
 // for RefLevelRepository; RefAt for an organization's or a project's; ""
 // for the server) exactly refs, in their order:
 // a reference no longer listed goes with its text, a listed one keeps its
-// pin and text (its title and place follow refs), and a new one is added,
+// pin and text (its title, place and a skill's name, when and roles follow
+// refs; one that became a skill or stopped being one is read again, as a
+// new one: a skill is read as a folder), and a new one is added,
 // due to be read at now, with refs' AddedBy as who added it. refs must
 // already pass agentrules.CheckReferences; more than MaxReferences is
 // refused. Adding one while the level's organization already holds
@@ -154,22 +160,24 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+referencesOrgLock+`)`, org); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, source, address, title, position FROM agent_references
-			WHERE repo = $1 AND level = $2`, repo, level)
+		rows, err := tx.Query(ctx, `SELECT id, source, address, title, position, kind, skill_name, skill_when, skill_roles
+			FROM agent_references WHERE repo = $1 AND level = $2`, repo, level)
 		if err != nil {
 			return err
 		}
 		type had struct {
 			id       int64
-			title    string
+			ref      agentrules.Reference
 			position int
 		}
 		saved := map[string]had{}
 		var id int64
-		var src, addr, title string
+		var src, addr, title, kind, name, when string
+		var roles []string
 		var pos int
-		_, err = pgx.ForEachRow(rows, []any{&id, &src, &addr, &title, &pos}, func() error {
-			saved[agentrules.Reference{Source: src, Address: addr}.Key()] = had{id, title, pos}
+		_, err = pgx.ForEachRow(rows, []any{&id, &src, &addr, &title, &pos, &kind, &name, &when, &roles}, func() error {
+			r := agentrules.Reference{Source: src, Address: addr, Title: title, Kind: kind, Name: name, When: when, Roles: rolesOf(roles)}
+			saved[r.Key()] = had{id, r, pos}
 			return nil
 		})
 		if err != nil {
@@ -182,10 +190,18 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 			keep[k] = true
 			h, ok := saved[k]
 			switch {
+			case ok && h.ref.Kind != r.Kind:
+				// Read again as what it is now: drop the old row first.
+				if _, err := tx.Exec(ctx, `DELETE FROM agent_references WHERE id = $1`, h.id); err != nil {
+					return err
+				}
+				delete(saved, k)
+				added = append(added, i)
 			case !ok:
 				added = append(added, i)
-			case h.title != r.Title || h.position != i:
-				if _, err := tx.Exec(ctx, `UPDATE agent_references SET title = $2, position = $3 WHERE id = $1`, h.id, r.Title, i); err != nil {
+			case h.ref.Title != r.Title || h.position != i || h.ref.Name != r.Name || h.ref.When != r.When || !slices.Equal(h.ref.Roles, r.Roles):
+				if _, err := tx.Exec(ctx, `UPDATE agent_references SET title = $2, position = $3, skill_name = $4, skill_when = $5, skill_roles = $6 WHERE id = $1`,
+					h.id, r.Title, i, r.Name, r.When, rolesCol(r.Roles)); err != nil {
 					return err
 				}
 				changed = true
@@ -213,9 +229,11 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 		for _, i := range added {
 			r := refs[i]
 			if _, err := tx.Exec(ctx, `INSERT INTO agent_references
-					(level, repo, org, position, source, address, title, state, next_read, added_by, added_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9)`,
-				level, repo, org, i, r.Source, r.Address, r.Title, agentrules.StateNew, now.UTC(), r.AddedBy); err != nil {
+					(level, repo, org, position, source, address, title, state, next_read, added_by, added_at,
+					kind, skill_name, skill_when, skill_roles)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9, $11, $12, $13, $14)`,
+				level, repo, org, i, r.Source, r.Address, r.Title, agentrules.StateNew, now.UTC(), r.AddedBy,
+				r.Kind, r.Name, r.When, rolesCol(r.Roles)); err != nil {
 				return err
 			}
 		}
@@ -231,15 +249,19 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 // referenceColumns are the columns scanReference reads, in its order.
 const referenceColumns = `id, level, repo, org, source, address, title, added_by, added_at,
 	pin, pinned_text, held_pin, held_text, last_read, next_read, state, problem,
-	ref_host, ref_repo_id, ref_owner_id, ref_public, push_head, push_by`
+	ref_host, ref_repo_id, ref_owner_id, ref_public, push_head, push_by,
+	kind, skill_name, skill_when, skill_roles, ref_foreign`
 
 // scanReference reads one row of referenceColumns.
 func scanReference(row pgx.Row) (StoredReference, error) {
 	var r StoredReference
 	var last, next *time.Time
+	var roles []string
 	err := row.Scan(&r.ID, &r.Level, &r.Repo, &r.Org, &r.Source, &r.Address, &r.Title, &r.AddedBy, &r.AddedAt,
 		&r.Pin, &r.PinnedText, &r.HeldPin, &r.HeldText, &last, &next, &r.State, &r.Problem,
-		&r.Target.Host, &r.Target.RepoID, &r.Target.OwnerID, &r.Target.Public, &r.PushHead, &r.PushBy)
+		&r.Target.Host, &r.Target.RepoID, &r.Target.OwnerID, &r.Target.Public, &r.PushHead, &r.PushBy,
+		&r.Kind, &r.Name, &r.When, &roles, &r.Target.Foreign)
+	r.Roles = rolesOf(roles)
 	if last != nil {
 		r.LastRead = last.UTC()
 	}
@@ -321,9 +343,27 @@ func (db *DB) NoteReferencePush(ctx context.Context, ids []int64, push Reference
 // MovedByPush is ReadReference's moves for a read a push asked for: the
 // pin moves when the version read is the commit a push to a branch with
 // required reviews put there (r.PushHead), and is held otherwise (another
-// commit came since, or the branch wasn't reported protected).
+// commit came since, or the branch wasn't reported protected). Another
+// organization's skill (r.Target.Foreign) is always held: that
+// organization's reviews didn't decide for this one.
 func MovedByPush(r StoredReference, read agentrules.Read) bool {
-	return r.PushHead != "" && read.Err == nil && read.Version == r.PushHead
+	return r.PushHead != "" && !r.Target.Foreign && read.Err == nil && read.Version == r.PushHead
+}
+
+// rolesOf is a skill's saved roles: nil for none.
+func rolesOf(roles []string) []string {
+	if len(roles) == 0 {
+		return nil
+	}
+	return roles
+}
+
+// rolesCol is roles as the skill_roles column saves them: never NULL.
+func rolesCol(roles []string) []string {
+	if roles == nil {
+		return []string{}
+	}
+	return roles
 }
 
 // ReferenceRead reads one reference from its source: the version and text
@@ -436,9 +476,9 @@ func (db *DB) ReadReference(ctx context.Context, id int64, read ReferenceRead, m
 		// never moved by a later one: the row is locked, so two copies
 		// never both set it.
 		if !r.Target.Known() && target.Known() {
-			if _, err := tx.Exec(ctx, `UPDATE agent_references SET ref_host = $2, ref_repo_id = $3, ref_owner_id = $4, ref_public = $5
+			if _, err := tx.Exec(ctx, `UPDATE agent_references SET ref_host = $2, ref_repo_id = $3, ref_owner_id = $4, ref_public = $5, ref_foreign = $6
 					WHERE id = $1 AND ref_repo_id = ''`,
-				id, target.Host, target.RepoID, target.OwnerID, target.Public); err != nil {
+				id, target.Host, target.RepoID, target.OwnerID, target.Public, target.Foreign); err != nil {
 				return err
 			}
 			r.Target = target

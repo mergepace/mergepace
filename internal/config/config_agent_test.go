@@ -548,3 +548,28 @@ func TestRepoFilesSettings(t *testing.T) {
 		t.Errorf("unreadable: %v, want required", got)
 	}
 }
+
+// A server skill is an agent_references entry with kind: skill, name,
+// when and roles; a bad one stops the server at start saying what to fix.
+func TestServerFileSkills(t *testing.T) {
+	t.Parallel()
+	body := "agent_references:\n  - source: git\n    address: acme/skills:debugging\n    kind: skill\n    name: Debugging\n    when: Before fixing any bug\n    roles: [builder, Reviewer]\n"
+	c, err := parse(Default(), FileName, []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []agentrules.Reference{{Source: "git", Address: "acme/skills:debugging", Title: "debugging", Kind: agentrules.KindSkill,
+		Name: "debugging", When: "Before fixing any bug", Roles: []string{"builder", "reviewer"}}}
+	if !reflect.DeepEqual(c.AgentReferences, want) {
+		t.Errorf("skills read as %+v, want %+v", c.AgentReferences, want)
+	}
+	for name, tc := range map[string]struct{ body, want string }{
+		"web":          {"agent_references:\n  - source: web\n    address: https://docs.example.com\n    kind: skill\n    name: x\n    when: y\n", "a skill is a folder"},
+		"no when":      {"agent_references:\n  - source: git\n    address: acme/skills:x\n    kind: skill\n    name: x\n", "is a skill with no when"},
+		"unknown role": {"agent_references:\n  - source: git\n    address: acme/skills:x\n    kind: skill\n    name: x\n    when: y\n    roles: [tester]\n", `names the role "tester"`},
+	} {
+		if _, err := parse(Default(), FileName, []byte(tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+}
