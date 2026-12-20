@@ -91,6 +91,38 @@ ci_not_its_own|fails only in tests that aren't its own
 no_ci|no CI runs
 `
 
+// personOnly are the stuck kinds no safe action can clear: only a person
+// can (answer a question, remove a label, fix a Paths line, close an
+// issue or pull request). Their Why and Fix already say what to do, so a
+// helper adds nothing.
+var personOnly = map[string]bool{
+	"needs_answer":         true,
+	"question_settled":     true,
+	"paths_unread":         true,
+	"waiting_not_task":     true,
+	"issue_done_elsewhere": true,
+	"task_done_elsewhere":  true,
+}
+
+// PersonOnly reports whether only a person can clear a stuck thing of
+// this kind.
+func PersonOnly(kind string) bool { return personOnly[kind] }
+
+// AllPersonOnly reports whether f has stuck things and every one is a
+// person's alone: then no helper is asked (the rules tell), and no
+// model check is counted. A watchdog finding is never a person's alone.
+func AllPersonOnly(f Facts) bool {
+	if len(f.Items) == 0 || len(f.Findings) > 0 {
+		return false
+	}
+	for _, it := range f.Items {
+		if !PersonOnly(it.Kind) {
+			return false
+		}
+	}
+	return true
+}
+
 func kindText(k string) string {
 	if w, ok := kindWords[k]; ok {
 		return w

@@ -16,7 +16,12 @@ button to press. This page is where you choose how.
    main failing, a pull request waiting for a review, a quiet claim, and the
    rest. The helper only sees what kind of thing is stuck, its number and for
    how long, never titles, text or names. Many stuck things with one cause
-   make one check.
+   make one check. After a check, only something newly stuck starts the
+   next one: something that clears never does.
+   Some things only a person can clear: a question waiting for an answer, a
+   Paths line that can't be read, an issue or pull request that is already
+   done. When those are all that is stuck, they go straight to **Needs you**
+   with Mergepace's own words. No helper is asked and no check is counted.
 3. **You.** When recovery may not act, can't tell, or its step didn't help,
    you get the cause and one button.
 
@@ -51,7 +56,8 @@ When Mergepace tells you, the repository's **Today** shows one item under
   request), or **Undo** when Mergepace paused a connection (admins only);
 - **Why**: what was stuck, and the answer it got.
 
-The item goes once the stuck things change, and after a day at most.
+The item stays while the things it is about are still stuck, even if something
+else gets stuck meanwhile. It goes once one of them clears, and after a day at most.
 
 The repository's admins also get a notification, even in away mode. If your
 server has an alert address, it gets one email for each stuck thing, once;

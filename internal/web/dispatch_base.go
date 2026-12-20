@@ -110,8 +110,9 @@ func (s *Server) releaseSilentStarts(ctx context.Context, repo string, evs []eve
 // are kept longer (events.ReadCIHold), so the busy kinds can't push them
 // out and restart the hold; a run passing after it began is recorded once
 // as ci_hold_cleared, for the same reason.
-// stuckOf gives Stuck now's items (stuckNow, without the task queue),
-// read once and shared by the run's callers.
+//
+// stuckOf gives Stuck now's items (stuckLists.Any): the hold reads only its
+// ci_not_started item.
 func (s *Server) ciHold(stuckOf func() []stuck.Item, repo string, evs []events.Event) string {
 	h := events.ReadCIHold(s.Events.KeptLonger(repo), evs)
 	if !h.Moved.IsZero() {

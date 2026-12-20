@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,6 +42,13 @@ func TestRecoveryStuckItemsAreFacts(t *testing.T) {
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("items %q, want %q", got, want)
 	}
+	// The dispatcher says main is green: Stuck now's main_red isn't added
+	// either, so the case never says both.
+	green := recoveryFacts(dispatch.RepoFacts{}, nil, now)
+	recoveryAddStuck(&green, []stuck.Item{{Kind: stuck.MainRed, Ref: "main", Since: since}})
+	if len(green.Items) != 0 {
+		t.Fatalf("main_red added while main is green: %+v", green.Items)
+	}
 	c := recovery.BuildCase(facts).Render()
 	for _, bad := range []string{"Secret", "alice", "TestSecretName"} {
 		if strings.Contains(c, bad) {
@@ -66,7 +74,7 @@ func TestRecoveryStuckItemBecomesDue(t *testing.T) {
 	var f *dispatch.RepoFacts
 	run := func() {
 		f = &dispatch.RepoFacts{}
-		s.recoveryNote(context.Background(), repo, f, nil, nil, nil, items)
+		s.recoveryNote(context.Background(), repo, f, nil, nil, nil, func() []stuck.Item { return items })
 	}
 	kicks := &kickLog{}
 	s.Launch.Kick = func(r string) { kicks.kick(r); run() } // the dispatcher's run
@@ -103,20 +111,118 @@ func TestRecoveryStuckItemBecomesDue(t *testing.T) {
 	}
 }
 
-// Every kind the Stuck panel shows reads in the case's fixed words, never
-// as its bare token.
+// Every kind the Stuck panel shows (stuck.Kinds) reads in the case's
+// fixed words, never as its bare token.
 func TestRecoveryStuckKindsHaveWords(t *testing.T) {
 	t.Parallel()
-	kinds := []string{stuck.ReviewWaiting, stuck.ReviewNotStarted, stuck.ChangesNotFixed, stuck.ChangesUnchecked,
-		stuck.FailingNotFixed, stuck.ApprovedNotMerged, stuck.MergeFailed, stuck.StartBlocked, stuck.MergeConflict,
-		stuck.ClaimQuiet, stuck.NoAgent, stuck.WaitingDone, stuck.MainRed, stuck.NoMerges, stuck.Held,
-		stuck.CINotStarted, stuck.CIStopped, stuck.FlakyTest, stuck.ReviewNotCounted, stuck.NoChanges,
-		stuck.NeedsAnswer, stuck.QuestionSettled, stuck.PathsUnread, stuck.WaitingNotTask, stuck.SendBackRounds,
-		stuck.TaskDoneElsewhere, stuck.IssueDoneElsewhere, stuck.AbandonedDraft, stuck.PullBlocksTasks,
-		stuck.ChecksMissing, stuck.BehindMain, stuck.HandoffPending, stuck.CINotItsOwn, stuck.NoCI}
-	for _, k := range kinds {
+	if len(stuck.Kinds) < 30 {
+		t.Fatalf("only %d kinds", len(stuck.Kinds))
+	}
+	for _, k := range stuck.Kinds {
 		if w := recovery.Words(k); strings.HasPrefix(w, "stuck") {
 			t.Errorf("%s reads %q", k, w)
 		}
+	}
+}
+
+// The dispatcher's list for recovery is Stuck now as the panel shows it,
+// with the task queue (a question waiting for an answer is in it), worked
+// out once however many ask. The CI hold alone reads no task source; when
+// recovery will want the list, the hold shares that one.
+func TestRecoveryStuckListsShareOneList(t *testing.T) {
+	t.Parallel()
+	_, app, _ := mergeSite(t)
+	since := app.Now().Add(-3 * time.Hour).UTC().Truncate(time.Second)
+	src := &countedAsked{askedSource: askedSource{list: []route.Question{{Ref: "#448", At: since}}}}
+	app.Router.TaskSources = []route.TaskSource{src}
+	ctx := context.Background()
+	bare := &stuckLists{s: app, ctx: ctx, repo: "acme/app", q: &route.Queue{}}
+	if items := bare.Any(); len(items) != 0 || src.reads() != 0 {
+		t.Fatalf("the CI hold's list: %+v, %d question reads; want none", items, src.reads())
+	}
+	l := &stuckLists{s: app, ctx: ctx, repo: "acme/app", q: &route.Queue{}, full: true}
+	if src.reads() != 0 {
+		t.Fatal("worked out before anyone asked")
+	}
+	l.Any() // the CI hold, first
+	items := l.Full()
+	if len(items) != 1 || items[0].Kind != stuck.NeedsAnswer || items[0].Ref != "#448" {
+		t.Fatalf("items %+v, want the needs_answer for #448", items)
+	}
+	l.Full()
+	if n := src.reads(); n != 1 {
+		t.Fatalf("the questions were read %d times, want once", n)
+	}
+	facts := recoveryFacts(dispatch.RepoFacts{}, nil, app.Now())
+	recoveryAddStuck(&facts, items)
+	if len(facts.Items) != 1 || facts.Items[0].Kind != stuck.NeedsAnswer || facts.Items[0].Ref != "#448" {
+		t.Fatalf("recovery items %+v", facts.Items)
+	}
+}
+
+type countedAsked struct {
+	askedSource
+	mu sync.Mutex
+	n  int
+}
+
+func (c *countedAsked) AskedSince(ctx context.Context, repo, label string) ([]route.Question, error) {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+	return c.askedSource.AskedSince(ctx, repo, label)
+}
+
+func (c *countedAsked) reads() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+// Only things a person can clear: the rules tell, with no helper asked and
+// no check counted, and the Needs-you line names who must act.
+func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	asker := &fakeAsker{answer: `{"cause":"x","action":"ask_person","sure":"low"}`}
+	s, db := recoveryServer(t, &now, asker)
+	s.Events = &events.Log{}
+	s.Router = &route.Router{ConfigFor: func(string) (config.Config, error) { return dueCfg, nil }}
+	repo := "acme/person-only"
+	items := []stuck.Item{{Kind: stuck.NeedsAnswer, Ref: "#9", Since: now.Add(-time.Hour)}}
+	f := &dispatch.RepoFacts{}
+	s.recoveryNote(context.Background(), repo, f, nil, nil, nil, func() []stuck.Item { return items })
+	settleBackground(t, s)
+	if len(asker.asked) != 0 || len(db.counts) != 0 {
+		t.Fatalf("asked %d, counted %v: want no helper and no count", len(asker.asked), db.counts)
+	}
+	if len(db.checks) != 1 || db.checks[0].Helper != string(recovery.HelperRules) {
+		t.Fatalf("checks %+v, want one by the rules", db.checks)
+	}
+	f = &dispatch.RepoFacts{}
+	s.recoveryNote(context.Background(), repo, f, nil, nil, nil, func() []stuck.Item { return items })
+	if len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != recoveryPersonLine {
+		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, recoveryPersonLine)
+	}
+}
+
+// The told line stays while every thing it was told for is still stuck,
+// another one joining included, and goes once one of them clears.
+func TestRecoveryToldLineKeptWhileItsThingsStay(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, _ := recoveryServer(t, &now, &fakeAsker{})
+	told := recovery.Facts{Now: now, Items: []recovery.Item{{Kind: "review_waiting", Ref: "PR #12"}}}
+	key := recovery.StuckKey(told)
+	s.recoveryRemember("acme/app", recoveryTold{key: key, line: "Stuck. told", at: now})
+	ctx := context.Background()
+	grown := told
+	grown.Items = append(grown.Items, recovery.Item{Kind: "claim_quiet", Ref: "#7"})
+	if got := s.recoveryHeldLine(ctx, "acme/app", recovery.StuckKey(grown), now); got != "Stuck. told" {
+		t.Fatalf("with one more stuck thing: %q", got)
+	}
+	other := recovery.Facts{Now: now, Items: []recovery.Item{{Kind: "claim_quiet", Ref: "#7"}}}
+	if got := s.recoveryHeldLine(ctx, "acme/app", recovery.StuckKey(other), now); got != "" {
+		t.Fatalf("with the told thing cleared: %q", got)
 	}
 }

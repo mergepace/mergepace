@@ -16,10 +16,10 @@ import (
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
-	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // The facts the dispatcher decides from (dispatch.RepoFacts), gathered
@@ -1209,12 +1209,18 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			}
 		}
 	}
+	// Stuck now's items, worked out at most once for the run and only when
+	// asked: the improver, the CI hold and recovery (#256) share them.
+	// Recovery reads them only on the dispatcher's own run with recovery
+	// on: only then is the list with the task queue built for the CI hold.
+	stuckList := &stuckLists{s: s, ctx: ctx, repo: repo, st: st, q: &queue,
+		full: act && rereadCI && s.Recovery.Store != nil && cfg.RecoveryMode() != string(recovery.ModeOff)}
 	// The improver (rule 7a): its setting and, only while it is on and
 	// main isn't broken, when it last started and when something last
 	// merged or got stuck. Anything that can't be read starts none.
 	f.ImproverLevel, f.ImproverDaily = cfg.ImproverLevel(), cfg.ImproverDailyStarts()
 	if f.ImproverLevel != config.ImproverOff && !f.MainRed {
-		s.improverFacts(ctx, repo, &f, st, &queue, evs)
+		s.improverFacts(ctx, repo, &f, stuckList.Full, evs)
 	}
 	// The QA tester (rule 7b): its setting, the app's address and, only
 	// while it is on and main isn't broken, the saved deploy fact and when
@@ -1272,17 +1278,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		f.CIFailing = s.markNotMine(repo, f, s.notMineOtherPRs(ctx, repo)) // from saved facts only (#6201)
 	}
 	f.NoChanges = s.noChangesPRs(ctx, repo, owner, name, f, open, rereadCI)
-	// Stuck now's items, read at most once for the run: the CI hold and
-	// recovery (#256) share them, so recovery adds no read.
-	var stuckItems []stuck.Item
-	stuckRead := false
-	stuckOf := func() []stuck.Item {
-		if !stuckRead {
-			stuckItems, stuckRead = s.stuckNow(ctx, repo, st, nil), true
-		}
-		return stuckItems
-	}
-	f.CIHold = s.ciHold(stuckOf, repo, evs)
+	f.CIHold = s.ciHold(stuckList.Any, repo, evs)
 	if rereadCI {
 		if err := s.readOtherAppsPending(ctx, repo, owner, name, pending); err != nil {
 			return dispatch.RepoFacts{}, err
@@ -1293,7 +1289,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	if act && rereadCI {
 		// Only the dispatcher's own run: the no-stall rules, on what this
 		// run read (#3950).
-		s.watchdogRun(ctx, repo, &f, watched, queue, stuckOf())
+		s.watchdogRun(ctx, repo, &f, watched, queue, stuckList.Full)
 	}
 	return f, nil
 }

@@ -150,11 +150,11 @@ func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recove
 // recoveryNote is called from the dispatcher's run (watchdogRun) with what
 // it read and the watchdog's findings. It adds the last told cause to the
 // held lines while the same things are stuck, and starts a check when one
-// is due. items are the Stuck panel's items the run already found
-// (stuck.Find; recoveryAddStuck). It never waits for the helper: in always
-// mode the check runs in the background; in requests mode it runs here,
-// within recoveryTimeout.
-func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.RepoFacts, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, items []stuck.Item) {
+// is due. stuckOf gives Stuck now's items (stuckLists.Full; nil: none), read
+// only once recovery is on (recoveryAddStuck). It never waits for the
+// helper: in always mode the check runs in the background; in requests
+// mode it runs here, within recoveryTimeout.
+func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.RepoFacts, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, stuckOf func() []stuck.Item) {
 	if s.Recovery.Store == nil || s.Router == nil {
 		return
 	}
@@ -171,7 +171,9 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	f.RecoveryStart = start
 	now := s.Now()
 	facts := recoveryFacts(*f, findings, now)
-	recoveryAddStuck(&facts, items)
+	if stuckOf != nil {
+		recoveryAddStuck(&facts, stuckOf())
+	}
 	if facts.MainRed {
 		// Since when: the log's last main_red, or when this server first saw
 		// it, so the check is due once it has lasted Recover after.
@@ -220,8 +222,11 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	s.goBackground("recovery check", func() { run(context.WithoutCancel(ctx)) })
 }
 
-// recoveryHeldLine is the cause last told for repo while the same things
-// (key) are stuck, within recoveryCauseFor; "" otherwise.
+// recoveryHeldLine is the cause last told for repo while every thing it
+// was told for is still stuck (key covers it, whatever else got stuck or
+// cleared since: recovery.KeyCovers), within recoveryCauseFor; ""
+// otherwise. The told key is what is remembered, so the Needs-you item
+// (recoveryNeedFor) stays too.
 func (s *Server) recoveryHeldLine(ctx context.Context, repo, key string, now time.Time) string {
 	if key == "" {
 		// Nothing stuck: remembered, so the Needs-you item goes (#140).
@@ -232,7 +237,7 @@ func (s *Server) recoveryHeldLine(ctx context.Context, repo, key string, now tim
 	m.mu.Lock()
 	t, ok := m.told.Get(strings.ToLower(repo))
 	m.mu.Unlock()
-	if ok && t.key == key && (t.line != "" || now.Sub(t.read) < recoveryToldReread) {
+	if ok && (t.key == key || t.line != "" && recovery.KeyCovers(key, t.key)) && (t.line != "" || now.Sub(t.read) < recoveryToldReread) {
 		if now.Sub(t.at) < recoveryCauseFor {
 			return t.line
 		}
@@ -248,8 +253,8 @@ func (s *Server) recoveryHeldLine(ctx context.Context, repo, key string, now tim
 		if err != nil {
 			return "" // try again on the next run
 		}
-		if found && !last.Open() && last.StuckKey == key && last.Told != "" {
-			t.line, t.at = last.Told, last.Closed
+		if found && !last.Open() && last.Told != "" && recovery.KeyCovers(key, last.StuckKey) {
+			t.key, t.line, t.at = last.StuckKey, last.Told, last.Closed
 			if last.Decision == "act" {
 				t.did = last.Result
 			}
@@ -366,10 +371,18 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		return nil
 	}
 	helper, conn := s.recoveryDefault(cfg).RecoveryHelper()
+	person := recovery.AllPersonOnly(facts)
+	if person {
+		// Only a person can clear every stuck thing: the rules tell, with
+		// no helper asked and no check counted.
+		helper, conn = string(recovery.HelperRules), ""
+	}
 	agent := helper == string(recovery.HelperAgent)
 	var picks []recoveryPick
 	why := ""
-	if !agent {
+	if person {
+		picks = []recoveryPick{rulesPick}
+	} else if !agent {
 		// Saved as the first it may ask; the told line names the one
 		// actually asked (recoveryAskPicks).
 		picks, why = s.recoveryPicks(ctx, repo, helper, conn, cfg)
@@ -387,7 +400,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		return s.recoveryAgentAsk(ctx, repo, cfg, id, conn, c, key, tried)
 	}
 	used, raw, ans := s.recoveryAskPicks(ctx, db, repo, picks, why, c)
-	return s.recoveryDecide(ctx, repo, cfg, recoveryOutcome{id: id, helper: used.helper, name: recoveryPickName(used), key: key, raw: raw, ans: ans, c: c, tried: tried},
+	return s.recoveryDecide(ctx, repo, cfg, recoveryOutcome{id: id, helper: used.helper, name: recoveryPickName(used), key: key, raw: raw, ans: ans, c: c, tried: tried, person: person},
 		facts, refs, findings, acts)
 }
 
@@ -423,7 +436,15 @@ type recoveryOutcome struct {
 	ans               recovery.Checked
 	c                 recovery.Case
 	tried             []recovery.Candidate
+	// person: only a person can clear every stuck thing, so the rules
+	// tell even with no cause (recoveryPersonLine).
+	person bool
 }
+
+// recoveryPersonLine is the told line when only a person can clear every
+// stuck thing: the Needs-you item names them, and Stuck now says what to
+// do for each.
+const recoveryPersonLine = "Stuck. Only a person can clear this: Stuck now says what to do."
 
 // recoveryDecide decides on o, acts when it should, tells, and closes the
 // check.
@@ -449,7 +470,10 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 		decision = "tell"
 	}
 	line := ""
-	if decision != "none" && (ans.Cause != "" || done != "" || len(tried) > 0) {
+	if decision != "none" && o.person && ans.Cause == "" && done == "" && len(tried) == 0 {
+		line = recoveryPersonLine
+		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, at: facts.Now})
+	} else if decision != "none" && (ans.Cause != "" || done != "" || len(tried) > 0) {
 		line = recoveryToldLine(o.name, ans.Cause, done, tried)
 		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, did: done, at: facts.Now})
 	}
