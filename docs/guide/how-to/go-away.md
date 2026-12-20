@@ -6,12 +6,15 @@ loosens a rule: the merge rules and budgets stay as they are.
 
 You need to be an admin of the repository.
 
-1. Open any tab of the repository and press **Going away?** (next to
-   **Pause everything…**).
-2. Check the date. It starts a week ahead; you can pick up to 60 days.
-3. Optional: tick **Pause new work** (nothing merges, starts or is handed
-   out) or **Only people merge** (agents take tasks, people merge).
-4. Press **Save**.
+1. On **Today**, press **Going away?** next to **Pause everything…** (or
+   **Set dates** under **Settings › Notifications**). A dialog opens.
+2. Check the date under **I'm away until**. It starts a week ahead; you can
+   pick up to 60 days.
+3. Optional, under **While I'm away**: tick **Pause new work** (nothing
+   merges, starts or is handed out) or **Only people merge** (agents take
+   tasks, people merge). Both only make things stricter.
+4. Press **Start away mode**. **Cancel** closes the dialog and changes
+   nothing.
 
 Every page of the repository now says "Away until Fri Dec 4. Only urgent
 alerts are sent." It ends by itself on that day. To end it sooner, an admin

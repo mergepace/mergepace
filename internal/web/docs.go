@@ -107,6 +107,7 @@ var howToGroup = map[string]string{
 	"how-to/pause-for-a-holiday":           groupDaily,
 	"how-to/pause-one-agent":               groupDaily,
 	"how-to/go-away":                       groupDaily,
+	"how-to/settings":                      groupDaily,
 	"how-to/read-the-report":               groupDaily,
 	"how-to/get-told-on-github":            groupDaily,
 	"how-to/upgrade":                       groupDaily,

@@ -47,6 +47,7 @@
   {{$inMenu := and .Head.Who .Repo .Tab}}
   {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
   {{with .Head.Report}}<a class="help-link{{if $.Head.Who}} wide-only{{end}}" href="{{.}}" rel="noopener noreferrer">Report a problem</a>{{end}}{{end}}
+  <a class="help-link" href="{{settingsHref .Repo}}"{{if .SettingsView}} aria-current="page"{{end}}>Settings</a>
   {{if .Head.Who}}
   <div class="menu-wrap">
     <button type="button" class="menu-button account-button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" aria-label="Account: {{.Head.Who}}">{{.Head.Initial}}</button>
