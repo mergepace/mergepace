@@ -841,3 +841,123 @@ func TestHeldByNamesTheFile(t *testing.T) {
 		}
 	}
 }
+
+// With ideas at decide, claim_task holds the claim's own paths too (#38):
+// paths that could reach agent rules, .mergepace.yml or CI are refused
+// unless each sits inside the Paths line of the task it claims, and that
+// task is allowed or was never held. Under ask nothing changes.
+func TestNeedsPersonClaimOwnPaths(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	allowed40 := func(context.Context, string, []string) (map[string]string, error) {
+		return map[string]string{"#40": PathsKey([]string{".github/**"})}, nil
+	}
+	for _, c := range []struct {
+		name   string
+		ideas  string
+		allows func(context.Context, string, []string) (map[string]string, error)
+		task   string
+		paths  []string
+		want   string // part of the refusal; empty: granted
+	}{
+		{"AGENTS.md under a free ref", config.IdeasDecide, nil, "my-own-work", []string{"AGENTS.md"}, "isn't one of the ready tasks"},
+		{"CI under a safe listed task", config.IdeasDecide, nil, "#42", []string{"internal/x/x.go", ".github/**"}, "isn't in #42's Paths line"},
+		{".mergepace.yml under a safe listed task", config.IdeasDecide, nil, "#42", []string{".mergepace.yml"}, ".mergepace.yml could change"},
+		{"inside an allowed task's Paths", config.IdeasDecide, allowed40, "#40", []string{".github/workflows/ci.yml", ".github/actions/**"}, ""},
+		{"partly outside an allowed task's Paths", config.IdeasDecide, allowed40, "#40", []string{".github/workflows/ci.yml", "AGENTS.md"}, "AGENTS.md could change"},
+		{"leaves the allowed folder", config.IdeasDecide, allowed40, "#40", []string{".github/../AGENTS.md"}, "isn't in #40's Paths line"},
+		{"plain code under a free ref", config.IdeasDecide, nil, "fix-login", []string{"internal/y/y.go"}, ""},
+		{"ask: AGENTS.md under a free ref", config.IdeasAsk, nil, "my-own-work", []string{"AGENTS.md"}, ""},
+		{"ask: CI under a safe listed task", config.IdeasAsk, nil, "#42", []string{".github/**"}, ""},
+	} {
+		r := ideasRouter(t, ideasFake(), c.ideas)
+		r.TaskAllows = c.allows
+		cl, err := r.Claim(ctx, "acme/app", "builder-1", c.task, c.paths)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if c.want == "" {
+			if cl.Status != Assigned {
+				t.Errorf("%s: %+v, want granted", c.name, cl)
+			}
+			continue
+		}
+		if cl.Status != Wait || cl.Lease != nil || !strings.Contains(cl.Reason, c.want) || !strings.Contains(cl.Reason, "Today page") {
+			t.Errorf("%s: %+v, want refused with %q, saying how to allow it on Today", c.name, cl, c.want)
+		}
+	}
+}
+
+// A claim's own path into a task's Paths line that was never held (it
+// reaches no rules file on the default branch) is granted; one the tree
+// shows reaching a rules file outside it is refused.
+func TestNeedsPersonClaimOwnPathsOnTheTree(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		paths   []string
+		granted bool
+	}{
+		{[]string{"internal/sim/AGENTS.md"}, true},
+		{[]string{"internal/sim/**"}, true},
+		{[]string{"internal/web/**"}, false}, // internal/web/AGENTS.md, outside the task's Paths
+		{[]string{"internal/web/x.go"}, true},
+	} {
+		f := ideasFake()
+		f.issues = f.issues[:1]
+		f.issues[0].Body = "Paths: internal/sim/**"
+		r, _ := listedRouter(t, f, "internal/sim/sim.go", "internal/web/AGENTS.md")
+		r.Config.Ideas = config.IdeasDecide
+		cl, err := r.Claim(context.Background(), "acme/app", "builder-1", "#40", c.paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cl.Status == Assigned; got != c.granted {
+			t.Errorf("%v: %+v, want granted %v", c.paths, cl, c.granted)
+		}
+	}
+}
+
+// A claim's own risky paths can't be checked when the task list can't be
+// read: refused (fail closed), under a free ref too.
+func TestNeedsPersonClaimOwnPathsUnreadable(t *testing.T) {
+	t.Parallel()
+	f := ideasFake()
+	f.issuesErr = errors.New("host down")
+	r := ideasRouter(t, f, config.IdeasDecide)
+	r.Log = slog.New(slog.DiscardHandler)
+	for _, task := range []string{"my-own-work", "#42"} {
+		cl, err := r.Claim(context.Background(), "acme/app", "builder-"+task, task, []string{"AGENTS.md"})
+		if err == nil && cl.Status == Assigned {
+			t.Errorf("%s: granted %+v with the task list unreadable", task, cl)
+		}
+	}
+}
+
+func TestInsidePaths(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		c     string
+		paths []string
+		want  bool
+	}{
+		{".github/workflows/ci.yml", []string{".github/**"}, true},
+		{".github/**", []string{".github/**"}, true},
+		{".github/workflows/*.yml", []string{".github"}, true},
+		{"./.github/x.yml", []string{".github/"}, true},
+		{"docs/AGENTS.md", []string{"docs/*.md"}, true},
+		{"docs/sub/AGENTS.md", []string{"docs/*"}, true}, // docs/sub, a folder it matches
+		{"docs/*.md", []string{"docs/*.md"}, true},
+		{"docs/**/*.md", []string{"docs/*.md"}, false},
+		{"AGENTS.md", []string{".github/**"}, false},
+		{".GitHub/ci.yml", []string{".github/**"}, false}, // case counts
+		{".github/../AGENTS.md", []string{".github/**"}, false},
+		{`.github\ci.yml`, []string{".github/**"}, false},
+		{".github/{a,b}.yml", []string{".github/**"}, false},
+		{".github/x.yml", []string{`.github\**`}, false},
+		{"", []string{"**"}, false},
+	} {
+		if got := insidePaths(c.c, c.paths); got != c.want {
+			t.Errorf("insidePaths(%q, %v) = %v, want %v", c.c, c.paths, got, c.want)
+		}
+	}
+}
