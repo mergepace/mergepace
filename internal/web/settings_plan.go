@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"sort"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/plaintext"
 )
 
 // Settings › Plan (docs/design/app/README.md, "Settings"; mockup
@@ -31,10 +33,14 @@ type planRowView struct {
 	// can't be read, or when the server file lifts the cap, or when
 	// Choices offers each plan instead).
 	Link, Button string
-	// Choices are a button per plan the provider sells (plans.Chooser),
-	// for an organization that doesn't pay yet.
+	// Choices are the plans the provider sells (plans.Chooser), for an
+	// organization that doesn't pay yet: the first is the row's button,
+	// the rest are folded under "Other plans".
 	Choices []planChoiceView
 }
+
+// planLabelMax caps a plan's button words from the provider.
+const planLabelMax = 60
 
 // planChoiceView is one plan's button in a row.
 type planChoiceView struct{ Label, Link string }
@@ -104,7 +110,9 @@ func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapS
 	// plan and billing period the provider sells.
 	if ch, ok := s.Plans.Provider.(plans.Chooser); ok && row.Link != "" {
 		for _, c := range ch.Choices() {
-			if c.Key == "" || c.Label == "" {
+			// A label from the provider is button text: one short plain
+			// line, or it isn't offered.
+			if c.Key == "" || c.Label == "" || len(c.Label) > planLabelMax || !plaintext.Label(c.Label) || strings.ContainsAny(c.Label, "\r\n") {
 				continue
 			}
 			q := url.Values{"plan": {c.Key}, "repo": {repo}}
@@ -138,15 +146,19 @@ func planUIRows(rows []planRowView) []uiRow {
 		if r.Link != "" {
 			u.Action = &uiAction{Label: r.Button, Href: r.Link}
 		}
-		// The shared row draws Also before Action: the last plan is the
-		// row's Action, so the buttons read in the provider's order.
-		for i, c := range r.Choices {
-			a := &uiAction{Label: c.Label, Href: c.Link}
-			if i == len(r.Choices)-1 {
-				u.Action = a
-				continue
+		// One next action (the mockup's "Move to Team"): the provider's
+		// first plan; the others are folded under "Other plans".
+		if len(r.Choices) > 0 {
+			u.Action = &uiAction{Label: r.Choices[0].Label, Href: r.Choices[0].Link}
+		}
+		if rest := r.Choices[min(len(r.Choices), 1):]; len(rest) > 0 {
+			var b strings.Builder
+			b.WriteString(`<ul class="plain">`)
+			for _, c := range rest {
+				b.WriteString(`<li><a href="` + template.HTMLEscapeString(c.Link) + `">` + template.HTMLEscapeString(c.Label) + `</a></li>`)
 			}
-			u.Also = append(u.Also, a)
+			b.WriteString(`</ul>`)
+			u.Fold = &uiFold{Summary: "Other plans", Extra: template.HTML(b.String())}
 		}
 		out = append(out, u)
 	}

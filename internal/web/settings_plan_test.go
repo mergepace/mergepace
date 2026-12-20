@@ -108,12 +108,15 @@ func TestSettingsPagePlanSection(t *testing.T) {
 type choosingProvider struct{ *planstest.Fake }
 
 func (choosingProvider) Choices() []plans.Choice {
-	return []plans.Choice{{Key: "pro", Label: "Pro monthly"}, {Key: "team_yearly", Label: "Team yearly"}}
+	return []plans.Choice{{Key: "pro", Label: "Pro monthly"}, {Key: "team_yearly", Label: "Team yearly"},
+		{Key: "long", Label: strings.Repeat("x", 61)}, {Key: "odd", Label: "Team\nyearly"}, {Key: "hidden", Label: "Te\u202eam"}}
 }
 
 // With a provider that lists its plans, an organization that doesn't pay
-// can pick any of them from Settings › Plan; one that pays only manages
-// its plan (a second checkout would be a second subscription).
+// gets one button, the first plan, with the others folded under "Other
+// plans"; one that pays only manages its plan (a second checkout would be
+// a second subscription). A label that isn't one short plain line isn't
+// offered.
 func TestSettingsPlanOffersEachPlan(t *testing.T) {
 	t.Parallel()
 	s := planRowsServer(map[string]plans.Plan{"zeta": {Name: "Pro", MergesPerMonth: 50, Paid: true}}, "")
@@ -127,7 +130,9 @@ func TestSettingsPlanOffersEachPlan(t *testing.T) {
 		t.Fatalf("paid row %+v; want only Manage plan", paid)
 	}
 	ui := planUIRows(rows)
-	if ui[0].Action == nil || ui[0].Action.Label != "Team yearly" || len(ui[0].Also) != 1 || ui[0].Also[0].Label != "Pro monthly" {
-		t.Fatalf("free ui row %+v; want each plan as a button, in the provider's order", ui[0])
+	if ui[0].Action == nil || ui[0].Action.Label != "Pro monthly" || len(ui[0].Also) != 0 || ui[0].Fold == nil ||
+		ui[0].Fold.Summary != "Other plans" || !strings.Contains(string(ui[0].Fold.Extra), "Team yearly") ||
+		!strings.Contains(string(ui[0].Fold.Extra), "plan=team_yearly&amp;repo=acme%2Fapp") {
+		t.Fatalf("free ui row %+v; want one button, the first plan, and the rest folded under Other plans", ui[0])
 	}
 }
