@@ -435,6 +435,12 @@ func (p *plannerLists) Asked(ctx context.Context, repo string) ([]route.Question
 	return p.join(ctx, "asked", repo, p.q.AskedSince)
 }
 
+// AskedKept is route.Questions.AskedSinceKept: the last answer, read
+// from nothing.
+func (p *plannerLists) AskedKept(repo string) ([]route.Question, bool) {
+	return p.q.AskedSinceKept(repo)
+}
+
 // Plans is route.Questions.Plans, joining a read under way.
 func (p *plannerLists) Plans(ctx context.Context, repo string) ([]route.Plan, bool) {
 	return p.join(ctx, "plans", repo, p.q.Plans)

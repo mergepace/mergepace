@@ -403,7 +403,11 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		return s.recoveryAgentAsk(ctx, repo, cfg, id, conn, c, key, tried)
 	}
 	used, raw, ans := s.recoveryAskPicks(ctx, db, repo, picks, why, c)
-	return s.recoveryDecide(ctx, repo, cfg, recoveryOutcome{id: id, helper: used.helper, name: recoveryPickName(used), key: key, raw: raw, ans: ans, c: c, tried: tried, person: person},
+	o := recoveryOutcome{id: id, helper: used.helper, name: recoveryPickName(used), key: key, raw: raw, ans: ans, c: c, tried: tried, person: person}
+	if person && found && !last.Open() && last.Told != "" && now.Sub(last.Closed) < recoveryCauseFor && recovery.KeyCovers(key, last.StuckKey) {
+		o.earlier = last.Told // still true: kept, the person line added
+	}
+	return s.recoveryDecide(ctx, repo, cfg, o,
 		facts, refs, findings, acts)
 }
 
@@ -440,14 +444,34 @@ type recoveryOutcome struct {
 	c                 recovery.Case
 	tried             []recovery.Candidate
 	// person: only a person can clear all that is newly stuck, so the
-	// rules tell even with no cause (recoveryPersonLine).
-	person bool
+	// rules tell even with no cause (recoveryPersonTold); earlier is the
+	// line told before it, while everything it was told for is still
+	// stuck.
+	person  bool
+	earlier string
 }
 
 // recoveryPersonLine is the told line when only a person can clear all
 // that is newly stuck: the Needs-you item names the stuck things, and
 // Stuck now says what to do for each.
 const recoveryPersonLine = "Stuck. Only a person can clear this: Stuck now says what to do."
+
+// recoveryPersonRest is added to an earlier told line that still holds,
+// so a helper's cause for what is still stuck isn't lost.
+const recoveryPersonRest = "Only a person can clear the rest: Stuck now says what to do."
+
+// recoveryPersonTold is the told line of a check by the rules for things
+// only a person can clear: earlier, still true, with recoveryPersonRest
+// added once, or recoveryPersonLine.
+func recoveryPersonTold(earlier string) string {
+	switch {
+	case earlier == "":
+		return recoveryPersonLine
+	case earlier == recoveryPersonLine || strings.HasSuffix(earlier, recoveryPersonRest):
+		return earlier
+	}
+	return earlier + " " + recoveryPersonRest
+}
 
 // recoveryDecide decides on o, acts when it should, tells, and closes the
 // check.
@@ -474,7 +498,7 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 	}
 	line := ""
 	if decision != "none" && o.person && ans.Cause == "" && done == "" && len(tried) == 0 {
-		line = recoveryPersonLine
+		line = recoveryPersonTold(o.earlier)
 		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, at: facts.Now})
 	} else if decision != "none" && (ans.Cause != "" || done != "" || len(tried) > 0) {
 		line = recoveryToldLine(o.name, ans.Cause, done, tried)

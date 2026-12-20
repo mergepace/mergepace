@@ -188,6 +188,10 @@ func Due(f Facts, last Last, after time.Duration) (bool, time.Time) {
 // clear (PersonOnly), and there is at least one: then the check is the
 // rules' alone, with no helper asked and no model check counted. When a
 // thing a helper could help with is new too, the helper is asked as usual.
+// A watchdog finding not tried yet doesn't count, as for Due: it never
+// makes a check due, and once tried it is new again (its key changes). A
+// new item not yet past Recover after does count: once in this check's
+// key it would never be new again, so the helper sees it now.
 func NewPersonOnly(f Facts, last Last) bool {
 	var before map[string]bool
 	if !last.Opened.IsZero() {
@@ -195,7 +199,7 @@ func NewPersonOnly(f Facts, last Last) bool {
 	}
 	n := 0
 	for _, e := range entries(f) {
-		if before[e.key] {
+		if before[e.key] || strings.HasPrefix(e.key, "w:") && !e.tried {
 			continue
 		}
 		if !e.person {

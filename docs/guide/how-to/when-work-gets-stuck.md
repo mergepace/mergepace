@@ -23,7 +23,9 @@ button to press. This page is where you choose how.
    done. When one of those is all that is newly stuck, it goes straight to
    **Needs you** with Mergepace's own words, every time. No helper is asked
    and no check is counted. When it comes with something else newly stuck,
-   the helper looks at the rest as usual.
+   the helper looks at the rest as usual. To save calls to your git host, a
+   question waiting for an answer counts once Mergepace has read it for
+   something else, for example when someone opens the repository.
 3. **You.** When recovery may not act, can't tell, or its step didn't help,
    you get the cause and one button.
 

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/watchdog"
 )
 
 // The Stuck panel's items become recovery items with their kind, a
@@ -140,7 +142,7 @@ func TestRecoveryStuckListsShareOneList(t *testing.T) {
 	if items := bare.Any(); len(items) != 0 || src.reads() != 0 {
 		t.Fatalf("the CI hold's list: %+v, %d question reads; want none", items, src.reads())
 	}
-	l := &stuckLists{s: app, ctx: ctx, repo: "acme/app", q: &route.Queue{}, full: true}
+	l := &stuckLists{s: app, ctx: ctx, repo: "acme/app", q: &route.Queue{}, full: true, readAsked: true} // the improver is on
 	if src.reads() != 0 {
 		t.Fatal("worked out before anyone asked")
 	}
@@ -240,15 +242,23 @@ func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 		t.Fatalf("asked %d, counted %d: want the helper once", len(asker.asked), counted())
 	}
 
-	// After that check, a new person-only thing alone: the rules again.
+	// After that check, a new person-only thing alone: the rules again,
+	// keeping the helper's cause for what is still stuck. A watchdog
+	// finding not tried yet doesn't send it to the helper.
 	now = now.Add(31 * time.Minute)
 	items = append(items, stuckFor(stuck.PathsUnread, "#10"))
-	run()
+	f := &dispatch.RepoFacts{}
+	s.recoveryNote(ctx, repo, f, []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour)}}, nil, nil, func() []stuck.Item { return items })
+	settleBackground(t, s)
 	if len(asker.asked) != 1 || counted() != 1 || strings.Join(helpers(), ",") != "rules,hosted,rules" {
 		t.Fatalf("asked %d, counted %d, checks %v: want a second check by the rules", len(asker.asked), counted(), helpers())
 	}
-	if f := run(); len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != recoveryPersonLine {
-		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, recoveryPersonLine)
+	want := `Stuck. Suggested by the test model: "Nobody reviews it." ` + recoveryPersonRest
+	f = &dispatch.RepoFacts{}
+	s.recoveryNote(ctx, repo, f, []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour)}}, nil, nil, func() []stuck.Item { return items })
+	settleBackground(t, s)
+	if len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != want {
+		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, want)
 	}
 
 	// A new person-only thing with another new thing: the helper is asked.
@@ -278,5 +288,35 @@ func TestRecoveryToldLineKeptWhileItsThingsStay(t *testing.T) {
 	other := recovery.Facts{Now: now, Items: []recovery.Item{{Kind: "claim_quiet", Ref: "#7"}}}
 	if got := s.recoveryHeldLine(ctx, "acme/app", recovery.StuckKey(other), now); got != "" {
 		t.Fatalf("with the told thing cleared: %q", got)
+	}
+}
+
+// With recovery on and the improver off, the dispatcher's run reads the
+// questions waiting for an answer from nothing: a cold cache, then a stale
+// one, make exactly the reads the run made before recovery used Stuck now.
+func TestRecoveryDispatcherRunReadsNoQuestions(t *testing.T) {
+	t.Parallel()
+	reads := func(recoveryOn bool) []int {
+		h := newDispatchHost(t)
+		h.set(func() {
+			h.issues = []string{`{"number":11,"title":"Asked","body":"Paths: x/**","labels":[{"name":"needs-answer"}]}`}
+		})
+		if recoveryOn {
+			h.app.Recovery.Store = &fakeRecoveryStore{}
+		}
+		var out []int
+		h.facts(t) // cold
+		settleBackground(t, h.app)
+		out = append(out, h.read("questions"))
+		later := dispatchNow.Add(2 * time.Minute) // past the questions' minute: stale
+		h.clock = func() time.Time { return later }
+		h.app.Now, h.app.Router.Now = h.clock, h.clock
+		h.facts(t)
+		settleBackground(t, h.app)
+		return append(out, h.read("questions"))
+	}
+	off, on := reads(false), reads(true)
+	if !slices.Equal(off, on) {
+		t.Fatalf("question reads with recovery on %v, off %v: want the same", on, off)
 	}
 }

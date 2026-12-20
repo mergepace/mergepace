@@ -1214,7 +1214,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	// Recovery reads them only on the dispatcher's own run with recovery
 	// on: only then is the list with the task queue built for the CI hold.
 	stuckList := &stuckLists{s: s, ctx: ctx, repo: repo, st: st, q: &queue,
-		full: act && rereadCI && s.Recovery.Store != nil && cfg.RecoveryMode() != string(recovery.ModeOff)}
+		full:      act && rereadCI && s.Recovery.Store != nil && cfg.RecoveryMode() != string(recovery.ModeOff),
+		readAsked: cfg.ImproverLevel() != config.ImproverOff && !f.MainRed}
 	// The improver (rule 7a): its setting and, only while it is on and
 	// main isn't broken, when it last started and when something last
 	// merged or got stuck. Anything that can't be read starts none.

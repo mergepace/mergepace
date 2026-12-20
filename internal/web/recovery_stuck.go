@@ -24,6 +24,11 @@ type stuckLists struct {
 	// full: a reader of the Full list comes later in the run (recovery
 	// is on), so Any builds that one instead of a second list.
 	full bool
+	// readAsked: the questions waiting for an answer are read as the page
+	// reads them (the improver is on: its run read them before #256).
+	// Otherwise only the last kept read counts (stuckNowAsked), so a run
+	// on the dispatcher's pace never refreshes them.
+	readAsked bool
 
 	fullItems, bareItems []stuck.Item
 	haveFull, haveBare   bool
@@ -32,7 +37,7 @@ type stuckLists struct {
 // Full is Stuck now with the task queue.
 func (l *stuckLists) Full() []stuck.Item {
 	if !l.haveFull {
-		l.fullItems, l.haveFull = l.s.stuckNow(l.ctx, l.repo, l.st, l.q), true
+		l.fullItems, l.haveFull = l.s.stuckNowAsked(l.ctx, l.repo, l.st, l.q, l.readAsked), true
 	}
 	return l.fullItems
 }

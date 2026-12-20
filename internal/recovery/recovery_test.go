@@ -452,7 +452,10 @@ func TestPersonOnly(t *testing.T) {
 	if NewPersonOnly(Facts{Items: []Item{red, asked, fresh}}, last) {
 		t.Fatal("a new person-only thing with another new thing: the helper is asked")
 	}
-	if NewPersonOnly(Facts{Items: []Item{red}, Findings: []Finding{{Invariant: "idle_team", Tried: true}}}, last) {
-		t.Fatal("a watchdog finding is never person-only")
+	if NewPersonOnly(Facts{Items: []Item{red, asked}, Findings: []Finding{{Invariant: "idle_team", Tried: true}}}, last) {
+		t.Fatal("a tried watchdog finding is never person-only")
+	}
+	if !NewPersonOnly(Facts{Items: []Item{red, asked}, Findings: []Finding{{Invariant: "idle_team"}}}, last) {
+		t.Fatal("an untried watchdog finding, which makes nothing due, kept the rules from telling")
 	}
 }
