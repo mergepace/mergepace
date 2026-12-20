@@ -82,3 +82,63 @@ func TestEndedOtherRefIgnored(t *testing.T) {
 		t.Fatalf("the current subscription's end: plan %q; want Free", p.Name)
 	}
 }
+
+// applyPro saves event id moving acme to a paid Pro plan (subscription
+// sub_1) at at.
+func applyPro(t *testing.T, db *DB, id string, at time.Time) {
+	t.Helper()
+	pro := plans.Plan{Name: "Pro", MergesPerMonth: 3000, Paid: true}
+	if _, err := db.ApplyPlanChange(context.Background(), plans.Change{EventID: id, Org: "acme", Plan: pro, At: at, Ref: "sub_1"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A paid plan is saved as paid and read back so.
+func TestPlanPaidSaved(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	at := time.Date(2027, 1, 5, 10, 0, 0, 0, time.UTC)
+	applyPro(t, db, "p1", at)
+	p, ok, err := db.PlanOf(ctx, "acme")
+	if err != nil || !ok || !p.Paid {
+		t.Fatalf("PlanOf = %+v, %v, %v; want a paid plan", p, ok, err)
+	}
+}
+
+// A plan change starts the month's grace afresh: an organization that used
+// its grace on Free and then upgrades gets its 7 days again at the new cap.
+func TestPlanChangeResetsGrace(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	day3 := time.Date(2027, 1, 3, 10, 0, 0, 0, time.UTC)
+	if _, err := db.GraceStart(ctx, "acme", day3, day3); err != nil {
+		t.Fatal(err)
+	}
+	day12 := day3.AddDate(0, 0, 9)
+	applyPro(t, db, "up", day12)
+	day25 := day3.AddDate(0, 0, 22)
+	got, err := db.GraceStart(ctx, "acme", day25, day25)
+	if err != nil || !got.Equal(day25) {
+		t.Fatalf("grace after the upgrade starts %v (%v); want a new one on day 25", got, err)
+	}
+}
+
+// A renewal (the same plan again) keeps the grace already running.
+func TestSamePlanKeepsGrace(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	day3 := time.Date(2027, 1, 3, 10, 0, 0, 0, time.UTC)
+	applyPro(t, db, "a", day3.Add(-time.Hour))
+	if _, err := db.GraceStart(ctx, "acme", day3, day3); err != nil {
+		t.Fatal(err)
+	}
+	applyPro(t, db, "b", day3.Add(time.Hour))
+	later := day3.AddDate(0, 0, 2)
+	got, err := db.GraceStart(ctx, "acme", later, later)
+	if err != nil || !got.Equal(day3) {
+		t.Fatalf("grace after a renewal starts %v (%v); want the first one, day 3", got, err)
+	}
+}

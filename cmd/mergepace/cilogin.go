@@ -147,7 +147,7 @@ func ciLogin(ctx context.Context, client *http.Client, server *url.URL, idToken 
 			}
 			return ciStart{}, errors.New("signing in with the CI identity token: " + msg)
 		}
-		if got.Token == "" || got.StartID == "" || !validRepoName(got.Repo) || !workerRole(got.Role) {
+		if got.Token == "" || got.StartID == "" || !validRepoName(got.Repo) || !(workerRole(got.Role) || got.Role == recoveryRole) {
 			return ciStart{}, fmt.Errorf("Mergepace at %s gave no usable start key; check MERGEPACE_URL", shown(server))
 		}
 		return got.ciStart, nil
@@ -246,7 +246,8 @@ func (w *workCmd) ciRun(ctx context.Context, role, repo string) error {
 			}
 			// The start key is made by now: on a mismatch it goes unused,
 			// so it is ended at once rather than left until it expires.
-			if role != "" && role != sk.Role {
+			// A recovery start goes through a connection of any role (#171).
+			if role != "" && role != sk.Role && sk.Role != recoveryRole {
 				w.endUnused(ctx, server, sk.Token)
 				return fmt.Errorf("this start is for a %s, not a %s, so its start key (start %s) went unused and was ended: drop --role or pass --role %s", sk.Role, role, sk.StartID, sk.Role)
 			}

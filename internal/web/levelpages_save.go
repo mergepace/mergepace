@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -207,6 +208,8 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 			return nil, levelPickText
 		}
 		return raw, ""
+	case levels.RecoveryMode, levels.RecoveryHelper:
+		return s.recoveryValueFrom(context.Background(), c, d, raw)
 	case levels.Reviewers, levels.RiskyFiles:
 		list := words(raw, false)
 		if list == nil {
@@ -214,7 +217,7 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 		}
 		return list, ""
 	}
-	if orgHowMuchSetting(d.Setting) || d.Setting == levels.TrainSize {
+	if orgHowMuchSetting(d.Setting) || d.Setting == levels.TrainSize || recoveryNumberSetting(d.Setting) {
 		return s.howMuchValueFrom(c, d, raw)
 	}
 	return nil, levelPickText
@@ -286,6 +289,10 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 		preview = nil // the preview counts a level that sets none as looser
 	}
 	lines := looserOnce(preview, s.howMuchLooser(c, d, change))
+	if d.Setting == levels.RecoveryMode && len(lines) > 0 && change.Value == string(recovery.ModeFix) {
+		// The design's question, word for word (rules_recovery.go).
+		lines = []string{recoveryLooserText}
+	}
 	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
 		ask := &levelAsk{Lines: lines, Looser: true, Fields: append(fields, levelField{"confirm", key}), Button: "Use it",
 			Keep: "Keep " + levelChoiceText(d.Setting, s.orgInForce(c, d)), Moved: r.PostFormValue("confirm") != ""}

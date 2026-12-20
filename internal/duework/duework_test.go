@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -495,6 +495,11 @@ func TestTwoSchedulersNeverRunAPairTwice(t *testing.T) {
 	var mu sync.Mutex
 	active := map[string]int{}
 	runs := map[string]int{}
+	// The first two runs wait for each other, so both copies are inside a
+	// run at once and the second has tried to take pairs the first holds.
+	var entered sync.WaitGroup
+	entered.Add(2)
+	var entries atomic.Int32
 	run := func(_ context.Context, repo string, now time.Time) (time.Time, error) {
 		mu.Lock()
 		active[repo]++
@@ -503,7 +508,10 @@ func TestTwoSchedulersNeverRunAPairTwice(t *testing.T) {
 			t.Errorf("%s ran on two copies at once", repo)
 		}
 		mu.Unlock()
-		runtime.Gosched() // let the other copy try to take it
+		if entries.Add(1) <= 2 {
+			entered.Done()
+			entered.Wait()
+		}
 		mu.Lock()
 		active[repo]--
 		mu.Unlock()

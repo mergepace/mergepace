@@ -110,6 +110,8 @@ func howMuchNumberOf(s levels.Setting) (howMuchNumber, bool) {
 	case levels.StartBudget:
 		return howMuchNumber{min: 1, max: settings.MaxDailyStarts, def: config.Default().Pace.DailyStarts,
 			unit: func(n int) string { return strconv.Itoa(n) + " a day" }}, true
+	case levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
+		return recoveryNumber(s)
 	case levels.TrainSize:
 		// The merge train's size is a Rules row (levelpages_rows.go), a
 		// number like these.
@@ -152,6 +154,8 @@ func howMuchTitle(s levels.Setting) (title, hint string, ok bool) {
 	case levels.ClaimMinutes:
 		d, _ := limitDefByKey(limitClaim)
 		return d.Name, "", true
+	case levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
+		return recoveryRowTitle(s)
 	}
 	return "", "", false
 }

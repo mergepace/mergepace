@@ -26,7 +26,7 @@ func TestWaitsIndexedByRepoAndSweepReadsPerRepo(t *testing.T) {
 	h.init()
 	h.add(a)
 	h.add(b)
-	if w := h.pickLocked("acme/app", "builder", "standard", app.Now()); w != a {
+	if w := h.pickLocked("acme/app", "builder", "standard", "", app.Now()); w != a {
 		t.Errorf("pick for acme/app: %v", w)
 	}
 	if len(h.perRepo["acme/web"]) != 2 || len(h.perRepo["acme/app"]) != 1 {

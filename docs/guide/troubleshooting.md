@@ -165,7 +165,8 @@ model helper isn't answering, see
 
 ## A limit holds work back
 
-Mergepace tells the repository's admins under the bell (🔔) when one of
+Mergepace tells the repository's admins (the **need you** button at the
+top of every page, and **Notifications** in the account menu) when one of
 these limits holds work back, and shows the same message at the top of the
 repository's **Today**. It never raises a limit by itself.
 

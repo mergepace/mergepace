@@ -220,9 +220,18 @@ func (s *Server) apiCILogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "This identity token was used already, or this start already has its key. Each start gets one key; ask Mergepace for work on the next start.")
 		return
 	}
-	tok, sc, err := s.Tokens.MakeCIStart(agenttoken.Repo{Name: start.Repo, Host: repo.Host, ID: repo.ID}, start.LauncherID, start.ID, start.Role, start.Tier, now)
-	if err == nil {
-		err = s.Issued.Add(sc, now)
+	var tok string
+	var sc agenttoken.Claims
+	if launcher.Role(start.Role) == launcher.RoleRecovery {
+		// A recovery start's key allows only start_info and
+		// recovery_answer (#171).
+		tok, sc, err = s.recoveryStartKey(ctx, agenttoken.Repo{Host: repo.Host, ID: repo.ID},
+			launcher.Start{ID: start.ID, Repo: start.Repo, LauncherID: start.LauncherID, Role: launcher.RoleRecovery})
+	} else {
+		tok, sc, err = s.Tokens.MakeCIStart(agenttoken.Repo{Name: start.Repo, Host: repo.Host, ID: repo.ID}, start.LauncherID, start.ID, start.Role, start.Tier, now)
+		if err == nil {
+			err = s.Issued.Add(sc, now)
+		}
 	}
 	if errors.Is(err, agenttoken.ErrTooManyStarts) {
 		// The start is marked used already: final, so no Retry-After.

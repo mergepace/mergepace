@@ -56,15 +56,28 @@ const (
 	// merges or writes on the code host, and runs alone (launch design,
 	// "A ready-made team", "Triage"; TriageOnly).
 	RoleTriage Role = "triage"
+	// RoleRecovery works out why work is stuck and answers once
+	// (recovery design, "Your own agent"). It is only ever a start's role,
+	// never a launcher's: Valid is false for it, and only the dispatcher
+	// starts it, through the connection the organization picked (#171).
+	// Equal to agenttoken.RoleRecovery.
+	RoleRecovery Role = "recovery"
 )
 
-// Valid reports whether r is one of the roles above.
+// Valid reports whether r is one of the roles a launcher can serve (all
+// above but RoleRecovery).
 func (r Role) Valid() bool {
 	switch r {
 	case RoleBuilder, RoleReviewer, RolePlanner, RoleImprover, RoleQA, RoleSecurity, RoleTriage:
 		return true
 	}
 	return false
+}
+
+// StartRole reports whether a start can be recorded or sent in role r: a
+// launcher's role (Valid) or RoleRecovery.
+func (r Role) StartRole() bool {
+	return r.Valid() || r == RoleRecovery
 }
 
 // roleChoices is what Validate says a role may be.
@@ -567,7 +580,7 @@ func (s Start) Validate() error {
 	if !validRepo(s.Repo) {
 		problems = append(problems, "the repository must be written as owner/name, e.g. acme/app")
 	}
-	if !s.Role.Valid() {
+	if !s.Role.StartRole() {
 		problems = append(problems, "the role must be "+roleChoices)
 	}
 	if s.At.IsZero() {

@@ -1,80 +1,104 @@
-# When work gets stuck
+# How to choose what happens when work gets stuck
 
-Sometimes work stops: a task nobody takes, a pull request that stays red, a
-connection whose runs end at once. Mergepace notices, works out why, and
-either tells you or fixes what is safe. You choose which.
+Mergepace's rules already catch most stuck work and fix what they safely can.
+When that didn't help, or something stays stuck for 30 minutes, Mergepace can
+look into it once for the whole repository and tell you the cause and the one
+button to press. This page is where you choose how.
 
 ## What happens, in order
 
-1. **Rules.** Mergepace's own rules name what is stuck and try their
-   usual fix. This is always on and costs nothing.
-2. **Recovery.** If the work is still stuck after **Recover after** (30
-   minutes unless you change it), Mergepace asks a **helper** what is wrong
-   and what to do first. It checks the answer against its own facts, then
-   tells you or does one safe step, as your mode says.
+1. **Rules.** Mergepace's own rules name what is stuck and try their usual
+   fix. Always on, free.
+2. **Recovery.** If work is still stuck after **Recover after**, Mergepace
+   asks a helper what is wrong and what to do first, checks the answer
+   against its own facts, and then tells you or does one safe step, as your
+   mode says. Many stuck things with one cause make one check.
 3. **You.** When recovery may not act, can't tell, or its step didn't help,
-   a person gets the cause and one button.
+   you get the cause and one button.
 
-Recovery looks at a repository at most once at a time, and many stuck
-things with one cause (main red holding ten pull requests) make one
-check.
+## Choose what happens
 
-## Choose a mode
+1. Open the organization's **Rules** (or a project's) and find
+   **When work gets stuck**. Press **Change**.
+2. Pick one:
+   - **Tell me** (the default): Mergepace says what is stuck, why, and the
+     one button. It does nothing for you.
+   - **Fix what's safe, then tell me**: Mergepace does one safe thing from a
+     fixed list, then tells you what it did and whether it helped. Before it
+     saves, Mergepace shows what gets looser: *Mergepace may hand out tasks
+     again, pause a connection, update a branch, run checks again, end a dead
+     claim and start one extra fixer without asking you.* Press **Use it** to
+     go on, or keep what you have.
+   - **Off**: rules only, as before.
 
-| Mode | What it does |
-|---|---|
-| **Off** | Rules only. |
-| **Tell me** (the default) | A Needs-you item and a message with what is stuck, why, and one button. Nothing is done for you. |
-| **Fix what's safe** | Recovery does one safe step, then tells you what it did. Choosing it first lists what gets looser: you confirm. |
+It never merges, approves, closes, comments, pushes, or changes a setting, a
+rule, a limit or a permission, whatever you pick.
 
-A value Mergepace can't read counts as Tell me, never Fix.
+## Who works it out
 
-Set it in the `recovery` section of the settings file: see
-[Settings file](../reference/settings-file.md#recovery). An organization
-sets it for all its repositories; a project or repository can change it
-unless a level above locks it.
+Under the question, **Who works it out** (advanced) chooses what writes the
+cause:
 
-## Choose a helper
+- **Rules only**: no model. The message is Mergepace's own words. Always
+  there.
+- **The hosted model**: shown only when your server has one and your plan has
+  checks left this month. It says how many checks a month your plan has.
+- **Your own model key**: one for each key you added (below). Mergepace calls
+  your provider directly, and your provider bills you.
+- **Your own agent**: one of your agent connections, started for one
+  question; it answers once with `recovery_answer`. Set it in the
+  [settings file](../reference/settings-file.md#recovery)
+  (`recovery.helper: agent`).
 
-| Helper | What it is |
-|---|---|
-| **Rules only** (the default) | No model. The message is the rules' own words. In Fix, the step runs only when exactly one applies. |
-| **The hosted model** | A model the hosted service provides, counted in your plan's monthly checks (below). Not offered on a self-hosted server unless its admin sets one: see [Hosting](../../hosting.md#the-servers-own-model-for-recovery). |
-| **Your own model key** | A model you pay for. Add it as a model connection: see [Model connections](../reference/model-connections.md). |
-| **Your own agent** | Your own agent connection, started for one question. It answers with `recovery_answer`. Coming: until it ships, choosing it falls back to the rules. |
-
-With no helper that can answer (none chosen, a key that fails, no checks
-left, an answer that doesn't fit), recovery tells you in the rules' own
-words, so stuck work is still reported.
+When no helper can answer (a key that fails, no checks left, an answer that
+doesn't fit), Mergepace tells you in its own words, so stuck work is still
+reported.
 
 ### Checks on the hosted service
 
-Each answer from a model is one **check**.
-
-- **Free** has no hosted model checks. Use your own key, or rules only.
-- **Paid plans** include a monthly number of hosted checks; your plan page
-  shows yours.
-- When the month's checks are used up, recovery uses the rules' own words
-  and says why. To keep a model helping, add your own key.
-- Your own key has its own monthly limit (`recovery.checks_a_month`, 300
-  unless you change it).
+Each answer from a model is one **check**. **Free** has no hosted model
+checks: use your own key, or rules only. Paid plans include a monthly
+number of hosted checks; the choice above shows yours. When they are used
+up, Mergepace uses rules only and says why; add your own key to keep a
+model helping. A self-hosted server sets its own number: see
+[Hosting](../../hosting.md#the-servers-own-model-for-recovery).
 
 ## What the helper sees, and never sees
 
-It sees a short case built only from Mergepace's own facts:
+It sees a short case of Mergepace's own facts: what is stuck (kinds and
+numbers) and since when, holds and tries used, how recent runs ended and how
+long they took, whether main is green or red, connections by kind and number,
+and the safe steps that apply now.
 
-- what is stuck, as kinds and numbers (task and pull request numbers), and
-  since when;
-- holds and tries used, how recent runs ended and how long they took, when
-  claims last called in;
-- whether main is green or red, pace and limits, and connections by kind
-  and number, never by name;
-- the safe steps that apply now, each with its target.
+It never sees titles or text of issues, pull requests or commits, comments,
+review text, CI logs, file contents, names of people, email addresses or
+secrets. So nothing hidden in outside text can steer it.
 
-It never sees titles or text of issues, pull requests or commits,
-comments, review text, CI logs, file contents, people's names, email
-addresses or secrets. Outside text can't reach it, so nothing hidden in
-that text can steer it.
+## Add a model key
+
+1. On **Who works it out**, press **Add a model key**, or open
+   `/o/<organization>/model-key`.
+2. Choose the provider, type the model's name as your provider writes it and
+   paste the key. The provider's own address is folded under **Advanced**;
+   change it only if your account uses another one.
+3. Press **Test and save**. Mergepace makes one small test call first. If it
+   fails, nothing is saved, and the message says what to fix (for a refused
+   key: copy it again from your provider's page).
+
+The key is sealed and never shown again. You see only **Key ending …abcd**.
+To replace a key, **Remove** it and add the new one. Only the organization's
+admins can add or remove keys. Details: [Model connections](../reference/model-connections.md).
+
+## Advanced numbers
+
+- **Recover after**: how long something stays stuck before Mergepace looks
+  into it (10 minutes to 24 hours; the default is 30 minutes).
+- **Most actions a day**: for each repository (1 to 50; the default is 10).
+- **Most checks a month**: for each model key (the default is 300). When it is
+  reached, Mergepace uses rules only and tells the admins once.
+
+Each can be set for the organization, a project or a repository below it, and
+a level above can lock or limit it, as for any rule.
 
 ## The Stuck line
 
@@ -84,18 +108,18 @@ Where stuck work shows, the line reads like this:
 > failed twice." Mergepace did: updated PR #12. Already tried: update_branch
 > PR #12.
 
-- **Suggested by …** is the helper's words, in quotes, cut at 300
-  characters. It is shown as text, never as a fact, and makes no links.
+- **Suggested by …** is the helper's words, in quotes, cut at 300 characters.
+  It is text, never a fact, and makes no links.
 - **Mergepace did: …** appears only when a safe step ran.
-- **Already tried: …** appears when the same thing is back: Mergepace never
+- **Already tried: …** appears when the same thing is back. Mergepace never
   repeats a step on the same condition.
 
 ## The safe steps
 
 Each is something a person with write access can already do with a button.
-It runs through the same checks as that button, and Mergepace checks the
-facts again just before it runs. In **Fix**, a step runs only when the
-helper says it is sure; a less sure answer tells you instead.
+It runs through that button's own checks, and Mergepace checks the facts
+again just before. In Fix, a step runs only when the helper is sure; a less
+sure answer tells you instead.
 
 | Step | What it does | Limit |
 |---|---|---|
@@ -107,23 +131,16 @@ helper says it is sure; a less sure answer tells you instead.
 | `recheck_merge` | Checks a green, approved pull request's merge again | Once per head |
 | `ask_person` | Tells you and does nothing | Always |
 
-Recovery takes at most **10 actions a day** in a repository (change it with
-`recovery.actions_a_day`, 1 to 50).
-
-**Never done, whatever the helper says or the mode:** merge, approve,
-close, comment, push, edit a task or issue, change a setting, rule, limit
-or permission, resume a paused connection, end a merge stop, or delete
-anything.
+**Never done, whatever the helper says or the mode:** merge, approve, close,
+comment, push, edit a task or issue, change a setting, rule, limit or
+permission, resume a paused connection, end a merge stop, or delete anything.
 
 ## Turn it off
 
-Set `recovery.mode` to `off`: rules only, as before. To keep recovery but
-stop any model, set `recovery.helper` to `rules`. To stop only the
-actions, set `recovery.mode` to `tell`.
+Pick **Off** under **When work gets stuck**: rules only. To keep recovery
+without a model, pick **Rules only** under **Who works it out**. To stop only
+the actions, pick **Tell me**.
 
-## Related
-
-- [Model connections](../reference/model-connections.md)
-- [Settings file › recovery](../reference/settings-file.md#recovery)
-- [How to pause one agent](pause-one-agent.md)
-- [Troubleshooting](../troubleshooting.md)
+See also: [Model connections](../reference/model-connections.md),
+[the settings file](../reference/settings-file.md#recovery),
+[Troubleshooting](../troubleshooting.md).
