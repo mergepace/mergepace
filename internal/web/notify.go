@@ -196,7 +196,17 @@ func (s *Server) bellFor(r *http.Request) *bell {
 		s.Log.Warn("notifications: reading the count", "err", err)
 	}
 	b := &bell{Unread: n}
-	repos := s.myReposNow(r)
+	// The pill is on every page, so it never waits on the git host (#260):
+	// it counts from the person's last list, waiting no longer than the
+	// page frame does. A saved list this copy hasn't confirmed yet, or none,
+	// counts nothing (fail closed, as Home shows only names then); the next
+	// page counts. What a person may see (Needs you, /notifications, access
+	// checks) keeps the live list (myReposNow).
+	l := s.repoListOf(r, true)
+	if l.saved {
+		return b
+	}
+	repos := l.repos
 	b.Open, _ = s.needsNow(ctx, repos)
 	b.Open += s.viewerNeeds(ctx, r, repos)
 	return b
