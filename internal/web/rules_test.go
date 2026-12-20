@@ -10,20 +10,11 @@ import (
 
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
 // ---- Rules: one choice, the gates picture, what agents should know, stuck
 // work and the Customize fold (docs/design/app, Screens › Rules; #195) ----
-
-// setRulesTo saves p as acme/app's merge rules.
-func setRulesTo(t *testing.T, app *Server, p mergerule.Policy) {
-	t.Helper()
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Merge = &p }); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // rulesTopPart is the page before the Customize fold.
 func rulesTopPart(t *testing.T, page string) string {
@@ -71,7 +62,7 @@ func TestRulesGatesFollowTheChoice(t *testing.T) {
 	p, _ := mergerule.Preset("tests_pass")
 	p.Preset = "tests_pass"
 	p.FreshBase = mergerule.FreshBaseOff()
-	setRulesTo(t, app, p)
+	saveLines(t, app, p)
 	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/rules")
 	top = rulesTopPart(t, b)
 	has(t, top, `What happens to each change with “Fast”`, `name="action" value="answer:tests_pass" checked>`,
@@ -85,7 +76,7 @@ func TestRulesOwnRulesPickNone(t *testing.T) {
 	srv, app, _ := mergeSite(t)
 	p, _ := mergerule.Preset("people_approve")
 	p.Preset = "people_approve"
-	setRulesTo(t, app, p)
+	saveLines(t, app, p)
 	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
 	top := rulesTopPart(t, b)
 	if strings.Contains(top, `" checked>`) {
