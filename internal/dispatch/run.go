@@ -700,6 +700,7 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 			Starts:            decided,
 			OpenPRs:           r.openPRs(ctx, repo, decided),
 			Usage:             u.factsOrZero(),
+			RecoveryConn:      p.recoveryConn(repo, facts.RecoveryStart, now),
 		},
 	})
 	for _, h := range d.Held {

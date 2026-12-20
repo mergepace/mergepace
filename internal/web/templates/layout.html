@@ -9,7 +9,7 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top" hx-boost="true">
+<header class="top appbar" hx-boost="true">
   <a class="brand" href="/"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"> Mergepace</a>
   {{with .Head.Path}}<div class="crumbs" role="navigation" aria-label="Where you are"><ol>{{range $i, $c := .}}<li><a href="{{$c.Link}}">{{$c.Text}}</a></li>{{end}}</ol></div>{{end}}
   {{if or .Repo .Head.NewProject}}
@@ -55,6 +55,7 @@
       <ul role="menu" aria-label="Account">
         {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
+        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
         {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
         <li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.Help}}">Help</a></li>
@@ -75,9 +76,11 @@
 <script>{{timeScript}}</script>
 </body>
 </html>
-{{/* bell is the header's link to Notifications with the count of open items; bellswap is the same link for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the header in place of the old one (#3106). */}}
-{{define "bell"}}{{with .Head.Bell}}<a id="bell" class="help-link bell" href="/notifications" aria-label="Notifications{{if .Open}}: {{.Open}} open{{end}}">🔔{{if .Open}} <span class="tag">{{.Open}}</span>{{end}}</a>{{end}}{{end}}
-{{define "bellswap"}}{{with .Head.Bell}}<template><a id="bell" hx-swap-oob="true" class="help-link bell" href="/notifications" aria-label="Notifications{{if .Open}}: {{.Open}} open{{end}}">🔔{{if .Open}} <span class="tag">{{.Open}}</span>{{end}}</a></template>{{end}}{{end}}
+{{/* bell is the app bar's "N need you" pill: the one Needs-you set across the person's repositories (bellFor). At 0 it is hidden but keeps its place, so a live update (bellswap) can show it; notifications stay in the account menu. */}}
+{{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" (dict "Open" .Open "OOB" false)}}{{end}}{{end}}
+{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you: open the list">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
+{{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the bar in place of the old one (#3106). */}}
+{{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 {{define "repolist"}}{{if .Repos}}<datalist id="my-repos">{{range .Repos}}<option value="{{.}}">{{end}}</datalist>{{end}}{{end}}
 {{/* error is a page's Error; a single sign-on refusal links to GitHub (#378). */}}
 {{define "error"}}{{if .SSO}}Your organization requires single sign-on. {{if .SSOURL}}<a href="{{.SSOURL}}" rel="noopener noreferrer">Authorize on GitHub</a>{{else}}Authorize on GitHub{{end}}, then reload.{{else}}{{.Error}}{{with troubleshooting .Error}} <a href="{{.}}">What to do</a>{{end}}{{end}}{{end}}

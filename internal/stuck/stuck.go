@@ -193,6 +193,9 @@ type PR struct {
 	// HeadPushed is when the head commit was pushed.
 	HeadPushed time.Time
 	Draft      bool
+	// NeedsNoTests: the merge rules count this head's missing tests as
+	// passing ("Needs no tests"), so no CI is expected on it.
+	NeedsNoTests bool
 	// RerunDone is true when Mergepace already re-ran this head's stopped
 	// CI once (ci.rerun_stopped_on_pulls): it doesn't run it a second time.
 	RerunDone bool
@@ -411,6 +414,10 @@ type Facts struct {
 	IssuesDone []IssueDone
 	Claims     []Claim
 	Tasks      []Task
+	// FlakyTasks are the open tasks for agents (ref, title, link), read from
+	// the cached task list, so a flaky_test item can link to the one that
+	// names its test or job (#67). Empty: every flaky item offers a copy.
+	FlakyTasks []FlakyTask
 	// LastAsked is when an agent last asked for work (zero: not known).
 	LastAsked time.Time
 	// MainTests is the tests state on main, since MainTestsSince.
@@ -1107,6 +1114,7 @@ func Find(f Facts) []Item {
 	}
 	out = append(out, notMineItems(f, have)...)
 	out = append(out, handoffPendingItems(f)...)
+	out = append(out, noCIItems(f)...)
 
 	out = groupChains(out, f.PRs)
 

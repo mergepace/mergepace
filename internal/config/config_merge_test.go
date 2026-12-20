@@ -529,3 +529,37 @@ func TestTrustedStatuses(t *testing.T) {
 		t.Fatalf("lock: %v %+v", err, l.Lock)
 	}
 }
+
+// leases.quiet_minutes (#62): 0, the default, is the claim's full length
+// (QuietAfter 0: nothing given back early), as is any value Mergepace
+// can't read or one longer than the claim; the file refuses a value below
+// MinQuietMinutes.
+func TestLeasesQuietMinutes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	load := func(body string) (Config, error) {
+		p := filepath.Join(dir, strconv.Itoa(len(body))+".yml")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(p)
+	}
+	c, err := load("pace:\n  max_agents: 3\n")
+	if err != nil || c.Leases.QuietMinutes != 0 || c.QuietAfter() != 0 {
+		t.Fatalf("default: %d %v %v", c.Leases.QuietMinutes, c.QuietAfter(), err)
+	}
+	c, err = load("leases:\n  ttl_minutes: 120\n  quiet_minutes: 30\n")
+	if err != nil || c.QuietAfter() != 30*time.Minute {
+		t.Fatalf("set: %v %v", c.QuietAfter(), err)
+	}
+	if _, err := load("leases:\n  quiet_minutes: 5\n"); err == nil || !strings.Contains(err.Error(), "leases.quiet_minutes") {
+		t.Fatalf("5 minutes: %v, want a refusal naming the key", err)
+	}
+	for _, q := range []int{-1, 5, 120, 600} {
+		c := Default()
+		c.Leases.TTLMinutes, c.Leases.QuietMinutes = 120, q
+		if got := c.QuietAfter(); got != 0 {
+			t.Errorf("quiet %d with a 120-minute claim: %v, want 0 (the claim's full length)", q, got)
+		}
+	}
+}

@@ -210,6 +210,9 @@ func (d *decider) reviewer() {
 		if taken[headKey(w.PR, w.Head)] || d.unhandedReviewer(w.PR, w.Head, handed) {
 			return reviewCovered, false, false
 		}
+		if d.waitsForAfter(w.PR) {
+			return reviewSkip, false, false
+		}
 		switch {
 		case w.approvedAt.IsZero() && !w.ChangesAsked && w.through == "":
 			// No verdict yet: after MaxReviewerStarts reviewers ended

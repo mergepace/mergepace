@@ -34,6 +34,7 @@ repositories.
   - [Pause one agent](guide/how-to/pause-one-agent.md)
   - [Read the Report](guide/how-to/read-the-report.md)
   - [Handle tests failing on main](guide/how-to/fix-main-when-tests-fail.md)
+  - [Fix a test that fails at random](guide/how-to/fix-a-flaky-test.md)
   - [Get told on GitHub](guide/how-to/get-told-on-github.md)
   - [Rotate keys and secrets](guide/how-to/rotate-keys.md)
   - [Handle someone leaving](guide/how-to/someone-leaves.md)
@@ -43,6 +44,7 @@ repositories.
   - [Uninstall the GitHub App](guide/how-to/uninstall.md)
   - [Stop using Mergepace](guide/how-to/stop-using.md)
   - [When Mergepace is down](guide/how-to/when-mergepace-is-down.md)
+  - [When work gets stuck](guide/how-to/when-work-gets-stuck.md)
 - [Troubleshooting](guide/troubleshooting.md): the messages you'll see
   and what to do about each.
 

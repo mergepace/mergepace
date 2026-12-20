@@ -87,7 +87,7 @@ func (d *decider) orgCapHeld() bool {
 // stays the same while open work still merges.
 func slowedWhy(c orglimits.CapState, low int) string {
 	if c.Unread {
-		return fmt.Sprintf("No new work for now: Mergepace couldn't read how many agent pull requests %s merged this month. Merges, reviews and fixes go on; new work starts again once it can.", c.Org)
+		return fmt.Sprintf("No new work for now: Mergepace couldn't read %s's plan or how many agent pull requests it merged this month. Merges, reviews and fixes go on; new work starts again once it can.", c.Org)
 	}
 	return fmt.Sprintf("Slower until %s: %s's merged agent pull requests this month are over its %s. Merges, reviews and fixes go on; new work starts %d at a time.",
 		c.MonthEnd.UTC().Format("2 Jan"), c.Org, orglimits.Thousands(c.Cap), low)
