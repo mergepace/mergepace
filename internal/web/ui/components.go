@@ -157,6 +157,9 @@ type Fold struct {
 type Choice struct {
 	Value, Title, Line string
 	On, Disabled       bool
+	// Icon is the card's picture (parts.html "mp-icon": chat, clock,
+	// server, ci); "" for none.
+	Icon string
 }
 
 // Choices is a group of choice cards, one radio each (template

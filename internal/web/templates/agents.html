@@ -1,12 +1,20 @@
 {{define "content"}}
-{{if .Tab}}{{template "repohead" .}}{{else}}<h1>Agents</h1>{{end}}
+{{if .Tab}}{{template "mp-head" .TeamHead}}{{template "headfolds" .}}{{template "headnotices" .}}{{else}}<h1>Agents</h1>{{end}}
 {{if .Error}}<p class="error" role="alert">{{template "error" .}}</p>{{end}}
 {{if .Notice}}<p class="card" role="status"><strong>Done.</strong> {{localTimes .Notice}}</p>{{end}}
-{{/* The Team page, in the design's order (ui design, "After launch" › Team): the answer card with Add an agent → Needs you → How much agents may do → Who works here → Agents by role → How agents start → More. */}}
-{{if .Tab}}{{template "teamanswer" .}}{{end}}
-{{/* Add an agent opens when asked (the status card's button, a plan's Add) or while no agent has called in; otherwise its text stays off the page, so Team stays short. */}}
-{{if .Add.Open}}<section class="card" aria-labelledby="add">
-  <details id="add-agent-box"{{if .Add.Open}} open{{end}}><summary class="button" id="add">Add an agent</summary>
+{{/* The Team page in the app design's order (docs/design/app, "Screens › Team"; mockup Team.dc.html): your agents right now → Add an agent → Needs you → How many at once, When do they work, How much may agents use → People → Advanced. */}}
+{{template "firstnext" .}}
+{{if .Tab}}{{template "teamnow" .}}{{end}}
+{{/* Add an agent: the four pictured choices always; the picked one's steps show when asked (a choice, a plan's Add) or while no agent has called in. */}}
+<section class="mp-section" id="add-agent-box" aria-labelledby="add">
+  <h2 id="add">Add an agent</h2>
+  <p class="hint">Pick where it runs. Each choice shows one line to copy and a check that it connected.</p>
+  {{if and .APIOn .Repo .Tab}}{{with .Add.Methods}}<form method="get" action="{{$.Add.Back}}#add" id="add-how" data-autosubmit>
+    <input type="hidden" name="add" value="1">
+    {{template "choices" .}}
+    <noscript><button type="submit">Show its steps</button></noscript>
+  </form>{{end}}{{end}}
+  {{if .Add.Open}}<div id="add-steps">
   {{if and .APIOn (not .TokensOn)}}<p role="note" class="note">This server has GitHub sign-in for agents turned off, so only agents that run commands can connect, using the server's shared key. {{if .Admin}}Turn sign-in on with the <code>MERGEPACE_TOKEN_KEY</code> setting.{{else}}If you need more, ask whoever runs this server to turn on access keys for each repository and sign-in with GitHub.{{end}}</p>{{end}}
   <p class="hint">Agents ask Mergepace for their next task and get one whose files no one else is touching.</p>
   {{if and .ConnectorURL (or (not .Add.Methods) (eq .Add.How "connector"))}}
@@ -22,11 +30,6 @@
   </ol>
   {{end}}
   {{if and .APIOn .Repo .Tab}}
-  {{with .Add.Methods}}<form method="get" action="{{$.Add.Back}}#add" id="add-how" data-autosubmit>
-    <input type="hidden" name="add" value="1">
-    {{template "choices" .}}
-    <noscript><button type="submit">Show its steps</button></noscript>
-  </form>{{end}}
   {{if not .Add.Routine}}
   <h3>One routine for every role</h3>
   <p>Make one scheduled task in Claude Code on claude.ai and paste this line as its prompt. It serves {{.Add.RoutineServes}}. Mergepace starts it when there is work and tells each run what to do.</p>
@@ -86,10 +89,6 @@
   {{end}}
   </details>
   {{end}}
-  {{if .Workers}}
-  <h3>Workers waiting for {{.Repo}}</h3>
-  <ul>{{range .Workers}}<li>{{.By}}'s {{.Role}} worker.{{if .Update}} <strong>Update this worker</strong>: it is too old for this server and gets no work.{{if .UpdateLine}} On its machine, run <code>{{.UpdateLine}}</code>, then start it again.{{else}} Install the newest mergepace on its machine, then start it again.{{end}}{{end}}{{if .Users}} {{.Users}}{{end}}{{if .Agent}} {{.Agent}}{{if .Run}} On its machine, run <code>{{.Run}}</code> (in the container: <code>{{.InContainer}}</code>); it checks again every minute.{{end}}{{end}}</li>{{end}}</ul>
-  {{end}}
   {{if .APIOn}}
   <details>
     <summary>Claude Code, in the cloud</summary>
@@ -98,9 +97,8 @@
   {{else}}
   <p><strong>Task routing is off on this server.</strong> {{if .Admin}}Start it with <code>MERGEPACE_TOKEN_KEY</code> set (and GitHub sign-in for the connector).{{else}}Ask whoever runs this server to turn on handing out tasks.{{end}}</p>
   {{end}}
-  </details>
-</section>{{end}}
-{{template "firstnext" .}}
+  </div>{{end}}
+</section>
 {{if .Tab}}{{template "needs" .}}{{end}}
 {{if .Tab}}{{with .Add.Made}}
 <div class="card just-made" role="status" id="made-secret">
@@ -110,8 +108,7 @@
   <p class="hint">{{if .Tested}}Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix. If the test fails because your side doesn't have the {{.Label}} yet, add it there, then press Test on the row.{{else if .AtLevel}}Add it on your side: Mergepace starts agents with it on its next run.{{else}}Add it on your side, then press Test on its row under Your agents.{{end}}</p>
 </div>
 {{end}}{{with .Add.Saved}}<p class="card ok" role="status" id="saved">{{.}}</p>{{end}}{{end}}
-{{if .Tab}}{{template "usage" .}}{{with .Usage}}{{with .Team}}{{template "team" .}}{{end}}{{end}}{{end}}
-{{if .Tab}}{{template "yours" .}}{{end}}
+{{if .Tab}}{{template "usage" .}}{{end}}
 {{if .Tab}}{{with .Usage}}{{with .People}}{{template "teampeople" .}}{{end}}{{end}}{{end}}
 
 {{if .Add.Open}}
@@ -144,8 +141,32 @@
 {{end}}
 
 {{end}}
-{{if .Tab}}{{template "more" .}}{{end}}
+{{if .Tab}}{{template "teamadvanced" .}}{{end}}
 {{end}}
+
+{{/* "Your agents right now" (mockup Team.dc.html): a card per agent and waiting worker, its state on the card's edge; each agent's buttons (Pause, Test, Change, Stop this run) are in the fold under them. */}}
+{{define "teamnow"}}<section class="mp-section" id="agents-now" aria-labelledby="agents-now-title">
+  <h2 id="agents-now-title">Your agents right now</h2>
+  {{with .AgentCards}}<div class="mp-cards">{{range .}}{{template "mp-card" .}}{{end}}</div>
+  {{else}}{{if not $.AgentsStarting}}<p class="hint">No agent has asked for work yet. Add one below; it shows up here after its first request.</p>{{end}}{{end}}
+  {{if .Workers}}<details class="ui-fold" id="workers-waiting"><summary>Workers waiting for {{.Repo}}</summary>
+  <ul>{{range .Workers}}<li>{{.By}}'s {{.Role}} worker.{{if .Update}} <strong>Update this worker</strong>: it is too old for this server and gets no work.{{if .UpdateLine}} On its machine, run <code>{{.UpdateLine}}</code>, then start it again.{{else}} Install the newest mergepace on its machine, then start it again.{{end}}{{end}}{{if .Users}} {{.Users}}{{end}}{{if .Agent}} {{.Agent}}{{if .Run}} On its machine, run <code>{{.Run}}</code> (in the container: <code>{{.InContainer}}</code>); it checks again every minute.{{end}}{{end}}</li>{{end}}</ul>
+  </details>{{end}}
+  <details class="ui-fold" id="each-agent"{{if or .AgentsTesting .AgentsErr}} open{{end}}><summary>Each agent: pause, test, change or stop a run</summary>
+  {{template "yours" .}}
+  </details>
+</section>{{end}}
+
+{{/* Advanced (mockup Team.dc.html): what most teams never change. Who works here, only known agents, access keys and cancel all, and the paused and older agents. */}}
+{{define "teamadvanced"}}<details class="ui-fold team-advanced" id="team-advanced"{{if .TeamAdvancedOpen}} open{{end}}><summary>Advanced: access keys, known agents only, who works here, paused and older agents</summary>
+<p class="hint">Most teams never change these.</p>
+{{with .Usage}}{{with .Team}}{{template "team" .}}{{end}}{{end}}
+<section class="card" id="only-known" aria-labelledby="only-known-title">
+  <h2 id="only-known-title">Only known agents</h2>
+  <p>{{if .Add.OnlyKnown}}On: only agents someone accepted may take work.{{else}}Off: any agent with access may take work.{{end}} <a href="/r/{{.Repo}}?agents=open#agents-seen">{{if .CanAdmin}}Change it, or accept agents{{else}}See the agents seen here{{end}}</a></p>
+</section>
+{{template "more" .}}
+</details>{{end}}
 
 {{/* "Access keys" on the Agents tab, and what its Make the key, Cancel this key and Cancel every key here answer with over htmx (server.go): the block, with what happened at its top. */}}
 {{define "keys"}}<section class="card" id="keys-card" aria-labelledby="keys">
@@ -563,6 +584,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{/* The People section of the Team page (agents.go, teamPeople): who has which role on this repository and where it comes from, read-only, on the shared rows and pills. Roles are changed on the People tab of the level they come from. */}}
 {{define "teampeople"}}<section class="card" id="people" aria-labelledby="people-title">
   <h2 id="people-title">People</h2>
+  <p class="hint">Who gets alerts and can answer agents' questions. Everyone with write access on {{hostName}} can already sign in.</p>
   {{if .Rows}}<ul class="ui-rows" aria-labelledby="people-title">{{range .Rows}}{{template "row" .}}{{end}}</ul>{{end}}
   {{if not .Given}}<p class="hint">Nobody has been given a role in Mergepace here yet. People with write access on {{hostName}} can already use this repository.</p>{{end}}
   <p class="actions">{{range .Links}}{{template "ui-action" .}} {{end}}</p>

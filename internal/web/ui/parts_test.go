@@ -111,3 +111,31 @@ func TestColumnID(t *testing.T) {
 		t.Errorf("ID = %q", got)
 	}
 }
+
+func TestLanesShowAgentsAtOnce(t *testing.T) {
+	t.Parallel()
+	got := Lanes{N: 4, Calm: 3}.Items()
+	if len(got) != LanesShown {
+		t.Fatalf("lanes = %d, want %d", len(got), LanesShown)
+	}
+	want := []string{StateNow, StateNow, StateNow, StateHold, StateNext, StateNext}
+	for i, l := range got {
+		if l.State != want[i] {
+			t.Errorf("lane %d = %s, want %s", i+1, l.State, want[i])
+		}
+		if i > 0 && (l.Height <= got[i-1].Height || l.X <= got[i-1].X) {
+			t.Errorf("lane %d isn't right of and taller than the one before: %+v", i+1, l)
+		}
+		if l.Y+l.Height != LanesHeight {
+			t.Errorf("lane %d doesn't stand on the base line: %+v", i+1, l)
+		}
+	}
+	for _, l := range (Lanes{N: 40, Calm: 3}).Items() {
+		if l.State == StateNext {
+			t.Errorf("more agents than lanes: every lane is in use, got %+v", l)
+		}
+	}
+	if z := (Lanes{}).Items(); z[0].State != StateNext {
+		t.Errorf("no agents: no lane in use, got %+v", z[0])
+	}
+}

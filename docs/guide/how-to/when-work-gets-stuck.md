@@ -5,6 +5,17 @@ When that didn't help, or something stays stuck for 30 minutes, Mergepace can
 look into it once for the whole repository and tell you the cause and the one
 button to press. This page is where you choose how.
 
+## What happens, in order
+
+1. **Rules.** Mergepace's own rules name what is stuck and try their usual
+   fix. Always on, free.
+2. **Recovery.** If work is still stuck after **Recover after**, Mergepace
+   asks a helper what is wrong and what to do first, checks the answer
+   against its own facts, and then tells you or does one safe step, as your
+   mode says. Many stuck things with one cause make one check.
+3. **You.** When recovery may not act, can't tell, or its step didn't help,
+   you get the cause and one button.
+
 ## Choose what happens
 
 1. Open the organization's **Rules** (or a project's) and find
@@ -34,9 +45,34 @@ cause:
   checks left this month. It says how many checks a month your plan has.
 - **Your own model key**: one for each key you added (below). Mergepace calls
   your provider directly, and your provider bills you.
+- **Your own agent**: one of your agent connections, started for one
+  question; it answers once with `recovery_answer`. Set it in the
+  [settings file](../reference/settings-file.md#recovery)
+  (`recovery.helper: agent`).
 
-Only Mergepace's own facts go to a model: numbers, states and how long. Never
-titles, comments, code, logs, names of people or secrets.
+When no helper can answer (a key that fails, no checks left, an answer that
+doesn't fit), Mergepace tells you in its own words, so stuck work is still
+reported.
+
+### Checks on the hosted service
+
+Each answer from a model is one **check**. **Free** has no hosted model
+checks: use your own key, or rules only. Paid plans include a monthly
+number of hosted checks; the choice above shows yours. When they are used
+up, Mergepace uses rules only and says why; add your own key to keep a
+model helping. A self-hosted server sets its own number: see
+[Hosting](../../hosting.md#the-servers-own-model-for-recovery).
+
+## What the helper sees, and never sees
+
+It sees a short case of Mergepace's own facts: what is stuck (kinds and
+numbers) and since when, holds and tries used, how recent runs ended and how
+long they took, whether main is green or red, connections by kind and number,
+and the safe steps that apply now.
+
+It never sees titles or text of issues, pull requests or commits, comments,
+review text, CI logs, file contents, names of people, email addresses or
+secrets. So nothing hidden in outside text can steer it.
 
 ## Add a model key
 
@@ -63,3 +99,48 @@ admins can add or remove keys. Details: [Model connections](../reference/model-c
 
 Each can be set for the organization, a project or a repository below it, and
 a level above can lock or limit it, as for any rule.
+
+## The Stuck line
+
+Where stuck work shows, the line reads like this:
+
+> Stuck. Suggested by the hosted model: "Main is red because a flaky test
+> failed twice." Mergepace did: updated PR #12. Already tried: update_branch
+> PR #12.
+
+- **Suggested by …** is the helper's words, in quotes, cut at 300 characters.
+  It is text, never a fact, and makes no links.
+- **Mergepace did: …** appears only when a safe step ran.
+- **Already tried: …** appears when the same thing is back. Mergepace never
+  repeats a step on the same condition.
+
+## The safe steps
+
+Each is something a person with write access can already do with a button.
+It runs through that button's own checks, and Mergepace checks the facts
+again just before. In Fix, a step runs only when the helper is sure; a less
+sure answer tells you instead.
+
+| Step | What it does | Limit |
+|---|---|---|
+| `hand_out_again` | Hands a set-aside task out again | Once per task a day |
+| `pause_connection` | Pauses a connection whose last 3 runs ended at once or never called in | Once per connection; you resume it |
+| `update_branch` | Brings a pull request that is red only because it is behind up to date | Once per head; only where branch updates are on |
+| `run_again` | Runs a cancelled or unfinished check again | Once per head |
+| `start_fixer` | Starts one fixer, using one of the pull request's remaining tries | Once per head a day; never adds a try |
+| `recheck_merge` | Checks a green, approved pull request's merge again | Once per head |
+| `ask_person` | Tells you and does nothing | Always |
+
+**Never done, whatever the helper says or the mode:** merge, approve, close,
+comment, push, edit a task or issue, change a setting, rule, limit or
+permission, resume a paused connection, end a merge stop, or delete anything.
+
+## Turn it off
+
+Pick **Off** under **When work gets stuck**: rules only. To keep recovery
+without a model, pick **Rules only** under **Who works it out**. To stop only
+the actions, pick **Tell me**.
+
+See also: [Model connections](../reference/model-connections.md),
+[the settings file](../reference/settings-file.md#recovery),
+[Troubleshooting](../troubleshooting.md).
