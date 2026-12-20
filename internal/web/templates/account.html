@@ -16,6 +16,13 @@
   <h2 id="account-title">Signed in as {{.Login}}</h2>
   <form method="post" action="/logout"><button type="submit" class="primary">Sign out of this browser</button></form>
 </section>
+{{with .PlanRows}}
+<section class="card" id="plan" aria-labelledby="plan-title">
+  <h2 id="plan-title">Plan</h2>
+  <p class="hint">Each organization's plan and its merged agent pull requests this month. Only an organization's admins can change its plan.</p>
+  {{template "rows" .}}
+</section>
+{{end}}
 {{template "methods" .}}
 {{template "signins" .}}
 {{if not .CompanyOnly}}

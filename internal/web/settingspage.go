@@ -14,7 +14,6 @@ package web
 import (
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
@@ -65,7 +64,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	add("account", "Account", accountLine, settingsAccount(who, d.Head.SettingsURL))
 	if s.Plans.Provider != nil {
-		add("plan", "Plan", "Plans are per organization.", s.settingsPlan(r, repo))
+		add("plan", "Plan", "Each organization's plan and its merged agent pull requests this month. Only an organization's admins can change its plan.", s.settingsPlan(r))
 	}
 	repoLine := "Open Settings from a repository's page to download its data or stop using Mergepace there."
 	if repo != "" {
@@ -139,21 +138,13 @@ func settingsAccount(who, hostSettings string) []uiRow {
 			Action: &uiAction{Label: "Delete", Href: "/account?open=delete#delete-account", Danger: true}})
 }
 
-func (s *Server) settingsPlan(r *http.Request, repo string) []uiRow {
-	if repo == "" {
-		return []uiRow{{Title: "Your organization's plan", Line: "Open Settings from one of its repositories to see or change it."}}
+// settingsPlan is the Plan rows: each organization of the person's
+// repositories, as the account page lists them (settings_plan.go).
+func (s *Server) settingsPlan(r *http.Request) []uiRow {
+	if rows := planUIRows(s.planRowsFor(r.Context(), s.repoListOf(r, true).repos)); len(rows) > 0 {
+		return rows
 	}
-	org, _, _ := strings.Cut(repo, "/")
-	row := uiRow{Title: "This month", Line: "No monthly limit.", Action: &uiAction{Label: "Change plan", Href: s.upgradeLink(repo)}}
-	if s.OrgCapState != nil {
-		if l := capLine(s.OrgCapState(r.Context(), org, s.Now())); l != "" {
-			row.Line = l + "."
-		}
-	}
-	if row.Action.Href == "" {
-		row.Action = nil
-	}
-	return []uiRow{row}
+	return []uiRow{{Title: "Your organizations' plans", Line: "They show here once Mergepace can read them. Reload this page in a minute."}}
 }
 
 func settingsRepository(repo string, admin bool) []uiRow {

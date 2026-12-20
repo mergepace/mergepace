@@ -16,9 +16,11 @@
 {{if not .Tab}}<div class="tabs" hx-boost="true">{{template "repotabs" .}}</div>{{end}}
 {{/* Today shows Pause everything and Going away? together in its status line (repo.html), so they aren't first on the page (#2928, #5802). */}}
 {{if ne .Tab "today"}}{{template "headfolds" .}}{{end}}
-{{with .JobNotice}}<p class="card warn" role="status">{{.}} <a href="/r/{{$.Repo}}/setup">See Setup</a></p>{{end}}
-{{with .HostSlow}}<p class="card warn" role="status">{{localTimes .}}{{with troubleshooting .}} <a href="{{.}}">What to do</a>{{end}}</p>{{end}}
+{{template "headnotices" .}}
 {{end}}
+{{/* headnotices is the notes under a page's head: a background job's problem and a slow code host (also on Team, whose head is the app design's page head). */}}
+{{define "headnotices"}}{{with .JobNotice}}<p class="card warn" role="status">{{.}} <a href="/r/{{$.Repo}}/setup">See Setup</a></p>{{end}}
+{{with .HostSlow}}<p class="card warn" role="status">{{localTimes .}}{{with troubleshooting .}} <a href="{{.}}">What to do</a>{{end}}</p>{{end}}{{end}}
 {{/* hostlimit is the git host's API-limit note (hoststate.go limitBanner): on the Overview only, below its answer card (ui design, host_slow; #3182). Its "What to do" is the Troubleshooting entry for limits that hold work back, the API limit among them. */}}
 {{define "hostlimit"}}{{with .}}<p class="card warn" role="status" id="host-limit">{{localTimes .}} <a href="/docs/troubleshooting#limit-holds-work">What to do</a></p>{{end}}{{end}}
 {{/* headfolds is the header's two folds as one group, always in this order: Pause everything…, then Going away? (an admin sees both, anyone else neither; #5802). */}}

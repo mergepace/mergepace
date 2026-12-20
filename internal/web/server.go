@@ -1043,6 +1043,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"account":         nil,
 	"removed":         nil,
 	"stopusing":       nil,
+	"team_modelkey":   nil,
 	"decisions":       nil,
 	"security":        nil,
 	"undomerge":       nil,
@@ -1823,6 +1824,8 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 
 type pageData struct {
 	Title string
+	// ModelKey is the Add a model key page's (team_modelkey.go).
+	ModelKey *modelKeyView
 	// TeamUpdated says how old the Team page's "Needs you" is, when it is
 	// drawn from saved facts (teamsnap.go).
 	TeamUpdated string

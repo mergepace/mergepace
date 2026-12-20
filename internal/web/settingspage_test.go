@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"html"
 	"net/http"
 	"net/url"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/integration"
-	"github.com/mergepace/mergepace/internal/integration/plans/planstest"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -179,11 +179,13 @@ func TestSettingsRepositoryRowsForAdminsOnly(t *testing.T) {
 func TestSettingsPlanAndServerOnlyWhereTheyApply(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "admin", func(s *Server) {
-		s.Plans = Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}
+		p := planRowsServer(nil, "")
+		s.Plans, s.OrgCapState = p.Plans, p.OrgCapState
+		s.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app"}, nil }
 		s.ServerAdmins, s.Hosted = []string{"octo"}, true
 	})
 	_, b := get(t, c, site+"/settings?repo=acme/app")
-	if !strings.Contains(b, `id="plan-title">Plan<`) || !hasLink(settingsLinks(t, b), "/plans/upgrade?repo=acme%2Fapp") {
+	if !strings.Contains(b, `id="plan-title">Plan<`) || !strings.Contains(b, "41 of 50") || !hasLink(settingsLinks(t, b), "/plans/upgrade?repo=acme%2Fapp") {
 		t.Errorf("with a plan provider, want Plan with Change plan:\n%s", b)
 	}
 	if strings.Contains(b, `id="server-title"`) {

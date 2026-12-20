@@ -559,9 +559,31 @@ Some features turn on only when a setting or a part of the database is there. Wh
 | CI sign-in | the GitHub App, `MERGEPACE_PUBLIC_URL`, and the database (`DATABASE_URL`) |
 | Approval keys for reviewer runs | the database (`DATABASE_URL`): its launcher store holds the CI sign-in records |
 
-Alert emails (main failing for over an hour, nothing merged for two hours) need `MERGEPACE_SMTP_URL`, `MERGEPACE_ALERT_EMAIL` and the database: see [Email](email.md#alert-emails). Without them they are simply off.
+Alert emails (main failing for over an hour, nothing merged for two hours, stuck work recovery told about) need `MERGEPACE_SMTP_URL`, `MERGEPACE_ALERT_EMAIL` and the database: see [Email](email.md#alert-emails). Without them they are simply off.
 
 On the hosted server (`MERGEPACE_HOSTED=1`), these three are required. While one is off, `/readyz` answers 503 with the reason, so a deploy that lost one never takes traffic. Fix the setting and deploy again.
+
+### The server's own model for recovery
+
+Recovery ([When work gets stuck](guide/how-to/when-work-gets-stuck.md)) can
+ask a model the server itself provides. It is off unless you set all of
+these and restart:
+
+| Variable | What it is |
+|---|---|
+| `MERGEPACE_RECOVERY_MODEL_KIND` | The model adapter: `openai_compatible` or `anthropic`. |
+| `MERGEPACE_RECOVERY_MODEL_URL` | Its API address. Optional for `anthropic`. |
+| `MERGEPACE_RECOVERY_MODEL` | The model's name, as the provider writes it. |
+| `MERGEPACE_RECOVERY_MODEL_KEY` | The API key. |
+| `MERGEPACE_RECOVERY_MODEL_TITLE` | What people see it called. Optional; "the hosted model" if empty. |
+| `MERGEPACE_RECOVERY_MODEL_PER_MONTH` | The most checks a month each organization gets from it. Without a whole number above 0, it gets none and the rules' own words are used. |
+
+Put the key in your secret manager and pass it in through the environment,
+like the other secrets here; it is never logged or shown. A setting Mergepace
+can't use is named in the log (without the key) and the model stays off.
+Organizations can use fewer checks than your number, never more. Where a
+plan provider is set, an organization's plan gives its number instead: see
+[Plan providers](guide/how-to/plan-providers.md).
 
 ## Setting up Cloud Run by hand
 
