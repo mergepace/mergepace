@@ -176,3 +176,16 @@ func (s *Server) recoveryHelperInUse(ctx context.Context, c *levelCall, v any) s
 	}
 	return recoveryHelperWords(val)
 }
+
+// recoveryAsker is the asker for helper, or nil when it isn't offered here
+// (rules, the organization's own agent, which is started instead, or a
+// helper this server has no asker for).
+func (s *Server) recoveryAsker(helper string) RecoveryAsker {
+	switch helper {
+	case string(recovery.HelperHosted):
+		return s.Recovery.Hosted
+	case string(recovery.HelperModel):
+		return s.Recovery.Models
+	}
+	return nil
+}
