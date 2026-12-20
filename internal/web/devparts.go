@@ -61,7 +61,8 @@ func exampleParts() *devParts {
 			{When: "Mon 10:01", What: "Stopped to ask you", Why: "Mergepace never guesses on product choices.", State: ui.StateStop},
 		}},
 		Columns: []ui.Column{
-			{Name: "Up next", Count: 22, Help: "Ready for the next free agent.", Cards: []ui.TaskCard{{Title: "Faster sign-in page", Note: "Starts when web pages are free", Href: "#", State: ui.StateNext}}, More: &ui.Action{Label: "19 more", Href: "#"}},
+			{Name: "Up next", Count: 22, Help: "Ready for the next free agent.", Cards: []ui.TaskCard{{Title: "Faster sign-in page", Note: "Starts when web pages are free", Href: "#", State: ui.StateNext,
+				Menu: []*ui.Action{{Label: "Edit", Href: "#"}, {Label: "Move up", Href: "#"}, {Label: "Remove", Href: "#"}}}}, More: &ui.Action{Label: "19 more", Href: "#"}},
 			{Name: "Pull request", Count: 2, Help: "Opened, waiting for tests.", Cards: []ui.TaskCard{{Title: "Weekly report email", Note: "#168 · tests running 4 min", Href: "#", State: ui.StateHold}}},
 			{Name: "Review", Count: 1, Help: "A reviewer reads it.", Cards: []ui.TaskCard{{Title: "Owner-less organizations", Note: "#10 · has a question for you", Href: "#", State: ui.StateStop}}},
 			{Name: "Merged today", Count: 31, Help: "Done.", Cards: []ui.TaskCard{{Title: "Pricing page", Note: "#15 · 2 h ago", Href: "#", State: ui.StateDone}}},

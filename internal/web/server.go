@@ -1049,7 +1049,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"undomerge":       nil,
 	"report_maketask": nil,
 	"why":             nil,
-	"tasks":           nil,
+	"work":            nil,
 	"admin":           nil,
 	"settingspage":    nil,
 	"devparts":        nil,
@@ -1243,6 +1243,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}"+useFilesPath, s.ui(s.useFiles))
 	// Mergepace's list: the page, and its add, edit and remove (#257).
 	mux.Handle("GET /r/{owner}/{name}/tasks", s.ui(s.taskListPage))
+	mux.Handle("GET /r/{owner}/{name}/tasks/board", s.ui(s.workBoardPart)) // the Work board's refresh (work.go)
 	mux.Handle("POST /r/{owner}/{name}/tasks/add", s.ui(s.taskListAdd))
 	mux.Handle("POST /r/{owner}/{name}/tasks/edit", s.ui(s.taskListEdit))
 	mux.Handle("POST /r/{owner}/{name}/tasks/remove", s.ui(s.taskListRemove))

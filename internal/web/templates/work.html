@@ -1,79 +1,29 @@
-{{define "content"}}
-{{template "repohead" .}}
-{{with .TaskList}}
-{{if .NoDB}}
-<section class="card" aria-labelledby="tasks-title">
-  <h2 id="tasks-title">Mergepace's list</h2>
-  <p class="error" role="alert">Mergepace's list is kept in the database, and this server has none. Whoever runs it sets DATABASE_URL and restarts Mergepace.</p>
-</section>
-{{else}}
-{{if .Off}}
-<section class="card warn" role="status" aria-labelledby="tasks-off-title">
-  <h2 id="tasks-off-title">Mergepace's list is off</h2>
-  <p>Mergepace's list is off for this repository; turn it on in <a href="/r/{{$.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.</p>
-</section>
-{{end}}
+{{/* The Work page (work.go; docs/design/app, "Screens" › Work, mockup Work.dc.html): the page head, the filters, the board of columns and task cards, and, from the address, the add or edit form and the ask before Remove. Built only from the shared parts. */}}
+{{define "content"}}{{with .TaskList}}
+{{template "mp-head" (.Head $.Repo)}}
+{{if .NoDB}}<p class="error card error-card" role="alert">Mergepace's list is kept in the database, and this server has none, so tasks can't be added here. Whoever runs it sets DATABASE_URL and restarts Mergepace.</p>
+{{else if .Off}}<p class="card warn" role="status">Mergepace's list is off for this repository; turn it on in <a href="/r/{{$.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.</p>
+{{else if and .Why (not .CanWrite)}}<p class="hint">{{.Why}}</p>{{end}}
 {{with .Notice}}<p class="card" role="status">{{.}}</p>{{end}}
 {{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}
-{{if .CanWrite}}
-<section class="card" aria-labelledby="add-title">
-  <h2 id="add-title">Add a task</h2>
-  {{template "taskfields" (.FormFor $.Repo "add" "" .Add)}}
-</section>
-{{else if and .Why (not .Off)}}<p class="hint">{{.Why}}</p>{{end}}
-<section class="card" aria-labelledby="open-title">
-  <h2 id="open-title">Open tasks</h2>
-  {{if .Unread}}
-  <p class="error" role="alert">Mergepace couldn't read the list just now. Reload the page in a minute.</p>
-  {{else if .Open}}
-  <ul class="rows">
-    {{range .Open}}
-    <li id="task-{{.Ref}}"><span class="what"><strong>{{.Title}}</strong>{{if eq .Priority 3}} <span class="tag">Urgent</span>{{end}}
-      <br><span class="muted">{{.Ref}} · Priority {{.Priority}} · Added {{when .Added}} · Last changed by {{.By}}</span>
-      {{if .Paths}}<br><span class="muted">Files: {{.PathsLine}}</span>{{else}}<br><span class="muted">Files: any</span>{{end}}
-      {{with .URL}}<br><a href="{{.}}" rel="noopener noreferrer">{{.}} ↗</a>{{end}}
-      {{with .DoneWhen}}<details><summary>Done when</summary><p>{{range $i, $l := $.TaskList.Lines .}}{{if $i}}<br>{{end}}{{$l}}{{end}}</p></details>{{end}}</span>
-      {{if $.TaskList.CanWrite}}
-      <details{{if eq $.TaskList.Editing .Ref}} open{{end}}>
-        <summary class="button secondary">Edit</summary>
-        {{template "taskfields" ($.TaskList.EditFor $.Repo .)}}
-      </details>
-      <details class="ask-first">
-        <summary class="button danger"><span class="ask-go">Remove</span><span class="ask-back">Keep it</span></summary>
-        <form method="post" action="/r/{{$.Repo}}/tasks/remove" hx-boost="true">
-          <input type="hidden" name="ref" value="{{.Ref}}">
-          <p>Remove {{.Title}}?</p>
-          <button type="submit" class="danger">Remove</button>
-        </form>
-      </details>
-      {{end}}
-    </li>
-    {{end}}
-  </ul>
-  {{if .More}}<p class="hint">Showing the first 200 open tasks, in the order they were added.</p>{{end}}
-  {{else}}
-  <p class="muted">No tasks yet.{{if .CanWrite}} Add the first one above.{{end}}</p>
-  {{end}}
-</section>
-{{if .Done}}
-<section class="card" aria-labelledby="done-title">
-  <details>
-    <summary><h2 id="done-title" class="inline">Done tasks ({{len .Done}}{{if .DoneMore}}+{{end}})</h2></summary>
-    <p class="hint">Done tasks are kept 90 days, then deleted. They can't be changed.</p>
-    <ul class="rows">
-      {{range .Done}}
-      <li><span class="what">{{.Title}}<br><span class="muted">{{.Ref}} · Done {{when .DoneAt}}</span></span></li>
-      {{end}}
-    </ul>
-    {{if .DoneMore}}<p class="hint">Showing the 100 most recent.</p>{{end}}
-  </details>
-</section>
-{{end}}
-{{end}}
-{{end}}
-{{end}}
+{{if .Unread}}<p class="error" role="alert">Mergepace couldn't read its list just now. Reload the page in a minute.</p>{{end}}
+{{if and .CanWrite .Adding}}<section class="mp-section" id="add-task" aria-labelledby="add-task-title"><h2 id="add-task-title">Add a task</h2>{{template "taskfields" (.FormFor $.Repo "add" "" .Add)}}</section>{{end}}
+{{if .CanWrite}}{{with .EditTask $.Repo}}<section class="mp-section" id="edit-task" aria-labelledby="edit-task-title"><h2 id="edit-task-title">Edit “{{.Form.Title}}”</h2>{{template "taskfields" .}}<p><a href="/r/{{$.Repo}}/tasks">Cancel</a></p></section>{{end}}
+{{with .RemoveAsk $.Repo}}{{template "mp-dialog" .}}{{end}}{{end}}
+{{with .Board}}{{template "workboard" .}}{{end}}
+<p class="hint">{{.Legend}}</p>
+{{end}}{{end}}
 
-{{/* taskfields is the add or edit form of a task (tasklist.go taskFormFor): each refusal sits next to its field. */}}
+{{/* workboard is the filters and the board; it asks again on the repository's events (data-changes), and every 60 seconds as a backstop. With no cards yet it says "Reading…" and asks again in a few seconds. */}}
+{{define "workboard"}}<div class="work-board" id="work-board" hx-get="{{.Part}}" hx-trigger="{{if .Loading}}load delay:3s{{else}}every 60s, mp:visible, mp:changed{{end}}" hx-swap="outerHTML" data-changes="/r/{{.Repo}}/changes">
+{{if .Filters}}<div class="work-filters" role="group" aria-label="Show">{{range .Filters}}<a href="{{.Href}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
+{{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
+{{with .Err}}<p class="card warn" role="status">{{.}}</p>{{end}}
+{{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>
+{{else}}<div class="mp-board" role="region" aria-label="Board" tabindex="0">{{range .Columns}}{{template "mp-column" .}}{{end}}</div>{{end}}
+</div>{{end}}
+
+{{/* taskfields is the add or edit form of a task (tasklist.go FormFor): each refusal sits next to its field. */}}
 {{define "taskfields"}}{{$f := .Form}}{{$id := .ID}}
 <form method="post" action="/r/{{.Repo}}/tasks/{{.Kind}}" class="task-form" hx-boost="true">
   {{if eq .Kind "edit"}}<input type="hidden" name="ref" value="{{.Ref}}">{{end}}
@@ -84,8 +34,8 @@
   <fieldset><legend>Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out{{else}}none ticked: any file{{end}})</span></legend>
     <div class="pick-list">{{range .Picks}}<label class="inline"><input type="checkbox" name="paths_pick" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Name}}</label>
     {{end}}</div>
-    <details{{if or .Other ($f.ErrFor "paths")}} open{{end}}><summary>Type paths instead</summary>
-      <label for="{{$id}}-paths">Other paths, one per line, such as api/users.go</label>
+    <details{{if or .Other ($f.ErrFor "paths")}} open{{end}}><summary>Type them instead</summary>
+      <label for="{{$id}}-paths">Other files or folders, one per line, such as api/users.go</label>
       <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{.Other}}</textarea>
     </details>
     {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}

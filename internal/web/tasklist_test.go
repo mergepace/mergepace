@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -35,6 +34,7 @@ func newTaskPageTest(t *testing.T, perm string) *taskPageTest {
 	tp := &taskPageTest{t: t, srv: srv, app: app, h: h, c: c, list: f}
 	tp.listOn(true)
 	tp.perm(perm)
+	seedCards(app, liveData{Repo: "acme/app"}) // the Work board's cards, read before any task below
 	return tp
 }
 
@@ -112,13 +112,19 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	tp := newTaskPageTest(t, "write")
 
 	b := tp.page()
-	for _, want := range []string{"<h2 id=\"add-title\">Add a task</h2>", "No tasks yet. Add the first one above.", `action="/r/acme/app/tasks/add"`, `<option value="0" selected>0: normal</option>`, `aria-label="Repository"`} {
+	for _, want := range []string{`<a class="button primary ui-act" href="/r/acme/app/tasks?add=1#add-task">Add a task</a>`, `<h2 id="col-up-next">Up next`, `aria-label="Repository"`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("empty page lacks %q:\n%s", want, b)
 		}
 	}
-	if strings.Contains(b, `aria-current="page"`) && strings.Contains(b, `href="/r/acme/app/today" aria-current`) {
-		t.Fatal("a tab is current on the list page")
+	b = tp.pageAt("/r/acme/app/tasks?add=1")
+	for _, want := range []string{`<h2 id="add-task-title">Add a task</h2>`, `action="/r/acme/app/tasks/add"`, `<option value="0" selected>0: normal</option>`} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("add form lacks %q:\n%s", want, b)
+		}
+	}
+	if strings.Contains(b, "?add=1#add-task") {
+		t.Fatal("Add a task still offered over its own form")
 	}
 
 	code, loc, body := tp.post("add", url.Values{"title": {" Fix the login page "}, "paths": {"web/**\napi/login.go\n\n"}, "done_when": {"Login works\non phones"}, "priority": {"2"}, "ref": {"LIN-482"}, "url": {"https://linear.app/x/LIN-482"}}, "")
@@ -131,10 +137,16 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 		t.Fatalf("saved %+v", got)
 	}
 	b = tp.pageAt(loc)
-	for _, want := range []string{"Task added.", "<strong>Fix the login page</strong>", "Files: web/**, api/login.go", "Last changed by octo", "Remove Fix the login page?", "Login works<br>on phones", `id="edit-LIN-482-title"`} {
+	for _, want := range []string{"Task added.", "<strong>Fix the login page</strong>", `href="/r/acme/app/tasks?edit=LIN-482#edit-task"`, `href="/r/acme/app/tasks?remove=LIN-482#remove-task"`, `aria-label="Move up Fix the login page"`} {
 		if !strings.Contains(b, want) {
-			t.Fatalf("list lacks %q:\n%s", want, b)
+			t.Fatalf("board lacks %q:\n%s", want, b)
 		}
+	}
+	if b := tp.pageAt("/r/acme/app/tasks?edit=LIN-482"); !strings.Contains(b, `id="edit-LIN-482-title"`) || !strings.Contains(b, "Login works\non phones</textarea>") {
+		t.Fatalf("edit form:\n%s", b)
+	}
+	if b := tp.pageAt("/r/acme/app/tasks?remove=LIN-482"); !strings.Contains(b, "Remove “Fix the login page”?") || !strings.Contains(b, `action="/r/acme/app/tasks/remove"`) {
+		t.Fatalf("remove ask:\n%s", b)
 	}
 
 	// Without a ref, Mergepace makes one; priority left out is 0.
@@ -152,7 +164,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	if got, _ := tp.task("LIN-482"); got.Title != "Fix the login page now" || len(got.Paths) != 1 || got.DoneWhen != "" || got.Priority != 3 || got.URL != "" {
 		t.Fatalf("edited %+v", got)
 	}
-	if b := tp.pageAt(loc); !strings.Contains(b, "Task saved.") || !strings.Contains(b, `<span class="tag">Urgent</span>`) {
+	if b := tp.pageAt(loc); !strings.Contains(b, "Task saved.") || !strings.Contains(b, "Fix the login page now") || strings.Contains(b, "Move up Fix the login page now") {
 		t.Fatalf("after the edit:\n%s", b)
 	}
 
@@ -304,7 +316,7 @@ func TestTaskListPageListOff(t *testing.T) {
 	if !strings.Contains(b, "Mergepace's list is off for this repository; turn it on in <a href=\"/r/acme/app/rules?open=tasks#more-tasks\">Rules › Where tasks come from</a>.") {
 		t.Fatalf("no list-off message:\n%s", b)
 	}
-	if strings.Contains(b, "tasks/add") || strings.Contains(b, "Add the first one above") {
+	if strings.Contains(b, "tasks/add") || strings.Contains(b, "add=1") {
 		t.Fatalf("forms while the list is off:\n%s", b)
 	}
 
@@ -314,28 +326,6 @@ func TestTaskListPageListOff(t *testing.T) {
 		if got := strings.Contains(rec.Body.String(), `<a href="/r/acme/app/tasks">Mergepace's list</a>`); got != want {
 			t.Errorf("Up next with the list on=%v: link shown %v", on, got)
 		}
-	}
-}
-
-// Done tasks are listed under a fold, newest first, read-only.
-func TestTaskListPageDoneTasks(t *testing.T) {
-	t.Parallel()
-	tp := newTaskPageTest(t, "write")
-	for _, ref := range []string{"OLD-1", "NEW-1"} {
-		if code, _, _ := tp.post("add", url.Values{"title": {"Task " + ref}, "ref": {ref}}, ""); code != http.StatusSeeOther {
-			t.Fatal("add")
-		}
-	}
-	now := time.Now()
-	tp.list.DoneOwnTask(t.Context(), "acme/app", "OLD-1", "mergepace", now.Add(-time.Hour))
-	tp.list.DoneOwnTask(t.Context(), "acme/app", "NEW-1", "mergepace", now)
-	b := tp.page()
-	i, j := strings.Index(b, "Task NEW-1"), strings.Index(b, "Task OLD-1")
-	if !strings.Contains(b, "Done tasks (2)") || i < 0 || j < i || !strings.Contains(b, "No tasks yet.") {
-		t.Fatalf("done tasks:\n%s", b)
-	}
-	if strings.Contains(b, "Remove Task") {
-		t.Fatal("a done task can be removed on the page")
 	}
 }
 

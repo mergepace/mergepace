@@ -113,7 +113,8 @@ repositories says so and new work waits until it can.
 
 On a server that sells plans, **Settings › Plan** lists each of your
 organizations with its plan and how much of its cap it used this month,
-with **Upgrade**, or **Manage plan** once it pays (changing, cancelling and
-invoices are there). From 80% of the cap, **Upgrade** also shows next to
+with a button for the first plan on sale and the rest under **Other plans**
+(or **Upgrade** when the server sells one), or **Manage plan** once it pays (changing, cancelling and invoices are
+there). From 80% of the cap, **Upgrade** also shows next to
 that line. Only the organization's admins can use them.
 Merges into public repositories don't count.
