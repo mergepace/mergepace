@@ -337,6 +337,28 @@ API; `lock:` can lock any of them, and `recovery.mode`,
 `recovery.actions_a_day` and `recovery.checks_a_month` can also be locked to
 stricter values only (closer to `off`, or fewer).
 
+### helper_uses
+
+What else the helper may do besides working out stuck work: see
+[What else the helper may do](../how-to/when-work-gets-stuck.md#what-else-the-helper-may-do).
+Each switch is `on` or `off`. Left out, it follows `recovery.helper`: on with
+`hosted`, `model` or `agent`, off with `rules`. With `rules` every use is off,
+even one set to `on`. Any value Mergepace can't read counts as `off`. A
+suggestion always waits for a person to apply it, whatever
+`suggestions.apply` says.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `helper_uses.token_report` | text | follows the helper | Once a week, up to 3 suggested changes to a setting or a role's text, with the numbers behind them. |
+| `helper_uses.task_files` | text | follows the helper | A suggested file list for a task. |
+| `helper_uses.approver_summary` | text | follows the helper | Five short lines for the person who must approve a pull request. |
+| `helper_uses.prompt_suggestions` | text | follows the helper | Once a week, a suggested change to one role's text or one rule for agents. |
+
+```yaml
+helper_uses:
+  task_files: off
+```
+
 ### triage and triage_daily
 
 One more agent Mergepace can start: the **triage agent**. When someone

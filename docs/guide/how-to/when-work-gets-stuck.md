@@ -145,6 +145,30 @@ admins can add or remove keys. Details: [Model connections](../reference/model-c
 Each can be set for the organization, a project or a repository below it, and
 a level above can lock or limit it, as for any rule.
 
+## What else the helper may do
+
+The same helper can also suggest things outside stuck work. Each is one
+switch, set in the settings file under
+[`helper_uses`](../reference/settings-file.md#helper_uses), and all are on
+once a helper works things out for you. With **Rules only**, none of them
+runs. Each use shows up where you work as it is added to Mergepace; you can
+set its switch already.
+
+- **Token report**: once a week, up to 3 changes to a setting or to what a
+  role is told, with the numbers behind each.
+- **Task files**: the files a task will probably touch.
+- **Approver summary**: five short lines for the person who must approve a
+  pull request.
+- **Prompt suggestions**: once a week, one change to what a role is told or
+  to one rule for agents, with the numbers behind it.
+
+Each one is only a suggestion. Nothing changes until a person presses
+**Apply**; Mergepace never applies one itself, even with
+`suggestions.apply: auto`. **Skip** drops it. The helper sees only
+Mergepace's own numbers and file paths, never the text of issues, pull
+requests, comments or code. To stop one, turn its switch off: it stays off
+even if you change the helper later.
+
 ## The Stuck line
 
 Where stuck work shows, the line reads like this:
