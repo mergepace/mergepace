@@ -69,6 +69,16 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 	return r
 }
 
+// useRecovery gives app what recovery needs (recoveryFrom) and, with the
+// database, organizations' own model keys (#264): each check opens the
+// chosen connection's sealed key for that one call only.
+func useRecovery(app *web.Server, getenv func(string) string, keeper *persister, log *slog.Logger) {
+	app.Recovery = recoveryFrom(getenv, keeper, log)
+	if keeper != nil {
+		app.Recovery.Models = app.OwnModelKeys()
+	}
+}
+
 // recoveryDB is web.RecoveryStore on the database, read when it connects.
 type recoveryDB struct{ conn func() *store.DB }
 

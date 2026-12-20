@@ -55,3 +55,23 @@ func TestRecoveryFromEnv(t *testing.T) {
 		})
 	}
 }
+
+// With the database, recovery asks organizations' own model keys (#264);
+// without it, none is offered.
+func TestUseRecoveryAsksOwnModelKeys(t *testing.T) {
+	t.Parallel()
+	none := func(string) string { return "" }
+	app := &web.Server{Log: slog.New(slog.DiscardHandler)}
+	useRecovery(app, none, &persister{}, app.Log)
+	if _, ok := app.Recovery.Models.(*web.OwnModelKeys); !ok || app.Recovery.Store == nil {
+		t.Fatalf("recovery %+v: want the organizations' own model keys", app.Recovery)
+	}
+	if app.Recovery.Models.Name("c-1") != "your model key" {
+		t.Fatalf("name %q", app.Recovery.Models.Name("c-1"))
+	}
+	bare := &web.Server{Log: slog.New(slog.DiscardHandler)}
+	useRecovery(bare, none, nil, bare.Log)
+	if bare.Recovery.Models != nil {
+		t.Fatal("own model keys offered without the database")
+	}
+}

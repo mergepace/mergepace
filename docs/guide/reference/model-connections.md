@@ -31,8 +31,9 @@ comments, CI logs, code, people's names, email addresses or secrets.
 Each question asks for a short answer and gives up after 60 seconds. Each
 key has a monthly limit (300 unless you change it,
 [`recovery.checks_a_month`](settings-file.md#recovery)); past it, the
-rules' own words are used. Your key is sent only in a request header to the address you
-gave, stored sealed with your organization's own key, and shown only as
+rules' own words are used. Your key is opened only for each question,
+only for repositories of the organization that added it, and sent only in a
+request header to the address you gave, stored sealed with your organization's own key, and shown only as
 "Key ending …abcd".
 
 ## When it doesn't work
@@ -42,5 +43,9 @@ gave, stored sealed with your organization's own key, and shown only as
 - **"…answered 404"**: check the address and the model's name.
 - **"…answered with no text"**: the model name may be wrong, or the provider
   had a problem; try again later.
+- **"…the model key chosen on Rules isn't saved any more"**: the key was
+  removed. Add one again, or pick another helper under **Who works it out**.
+- **"…the saved model key can't be opened"**: remove the key and add it
+  again.
 - Recovery falls back to the rules' own words whenever the model can't be
   reached, so stuck work is still reported.
