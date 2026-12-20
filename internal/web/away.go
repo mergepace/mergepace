@@ -16,6 +16,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // awayDefaultDays is how far ahead the date starts: a week.
@@ -47,6 +48,46 @@ type awayBlock struct {
 	Looser []string
 	// Problem says why a change didn't happen, inside the block.
 	Problem string
+	// Open: the "Going away?" dialog shows (the page was opened with
+	// ?away=1, from Today or Settings, or a save was refused); Back is the
+	// page Cancel returns to, and Dialog the dialog itself (awayDialog).
+	Open   bool
+	Back   string
+	Dialog *ui.Dialog
+}
+
+// awayOpenQuery opens the "Going away?" dialog on any repository page.
+const awayOpenQuery = "away=1"
+
+// awayOpenHref is where "Going away?" (Today, Settings) leads for repo.
+func awayOpenHref(repo string) string {
+	return repoPath(repo) + "/today?" + awayOpenQuery + "#away-block"
+}
+
+// OpenHref is where the block's "Going away?" link leads.
+func (b *awayBlock) OpenHref() string { return awayOpenHref(b.Repo) }
+
+// awayDialog fills b's dialog when it is open: the shared dialog part, its
+// date and two choices drawn by "awayfields" (repohead.html), Cancel back to
+// the page and "Start away mode" that saves.
+func (s *Server) awayDialog(b *awayBlock) {
+	if b == nil || !b.Form || !b.Open {
+		return
+	}
+	fields, err := s.partial("repo", "awayfields", b)
+	if err != nil {
+		s.Log.Error("away dialog", "err", err)
+		return
+	}
+	back := b.Back
+	if back == "" {
+		back = repoPath(b.Repo) + "/today"
+	}
+	b.Dialog = &ui.Dialog{ID: "away", Title: "Going away?",
+		Text:    "Only urgent alerts reach you. Nothing gets looser: rules and budgets stay as they are.",
+		Body:    fields,
+		Cancel:  &ui.Action{Label: "Cancel", Href: back},
+		Confirm: &ui.Action{Label: "Start away mode", Form: "away-form", Primary: true}}
 }
 
 // awayBlockFor is what repo's pages show about away mode for r's viewer;
@@ -75,10 +116,15 @@ func (s *Server) awayBlockFor(r *http.Request, repo string) *awayBlock {
 		for _, l := range st.AwayLooser(now) {
 			b.Looser = append(b.Looser, awayLooserLine(l))
 		}
+		b.Open = r.Method == http.MethodGet && r.URL.Query().Get("away") == "1"
+		if r.Method == http.MethodGet {
+			b.Back = r.URL.Path
+		}
 	}
 	if !b.On && !b.Form {
 		return nil
 	}
+	s.awayDialog(b)
 	return b
 }
 
@@ -120,6 +166,11 @@ func (s *Server) awayHX(w http.ResponseWriter, r *http.Request, repo, problem st
 		b = &awayBlock{Repo: repo}
 	}
 	b.Problem = problem
+	// A refused save keeps the dialog open, with what to do said above it.
+	if problem != "" && b.Form && !b.Open {
+		b.Open = true
+		s.awayDialog(b)
+	}
 	return s.renderHX(w, r, "repo", "awayblock", b)
 }
 

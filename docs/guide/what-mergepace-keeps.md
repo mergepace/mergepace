@@ -69,8 +69,9 @@ from your code host as it needs them.
 
 ### Delete your account
 
-Signed in with GitHub, open the account menu (your initial, top right) and
-choose **Account**, then open **Delete my account** under **More**. Mergepace lists what goes
+Signed in with GitHub, open **Settings** in the app bar and press **Delete**
+under **Account › Delete your account** (or open **Account** from the account
+menu and **Delete my account** under **More**). Mergepace lists what goes
 and asks you to type your GitHub login before the last button works. It needs
 a sign-in less than 10 minutes old in this browser: with an older one, the
 button takes you to sign in first. Then:

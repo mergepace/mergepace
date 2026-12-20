@@ -950,6 +950,7 @@ func New(gh *github.Client, cfg config.Config, log *slog.Logger) (*Server, error
 func (s *Server) templateFuncs() template.FuncMap {
 	funcs := template.FuncMap{
 		"hostName":       func() string { return hostName },
+		"settingsHref":   settingsHref,
 		"static":         func(name string) string { return embeddedStatic().URL(name) },
 		"legalOn":        func(name string) bool { return s.legal[name] != nil },
 		"howStrip":       func(repo string) *howData { return s.howStrip(repo) },
@@ -1050,6 +1051,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"why":             nil,
 	"work":            nil,
 	"admin":           nil,
+	"settingspage":    nil,
 	"devparts":        nil,
 	"rules":           {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
 	"digest":          nil,
@@ -1331,7 +1333,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /r/{owner}/{name}/settings/merge", s.ui(s.mergeMoved))
 	mux.Handle("GET /connect", s.ui(s.connectMoved))
 	mux.Handle("GET /board", s.ui(s.legacy))
-	mux.Handle("GET /settings", s.ui(s.legacy))
+	mux.Handle("GET /settings", s.ui(s.settingsPage)) // settingspage.go
 	mux.Handle("GET /agents", s.ui(s.connectMoved))
 	s.apiRoutes(mux)
 	// "Run again" on a check from another app that never finished
@@ -1977,6 +1979,8 @@ type pageData struct {
 	// Away is away mode's block under the header (away.go): the notice
 	// while it is on, the "Going away?" sheet for admins. nil: nothing.
 	Away *awayBlock
+	// SettingsView is the Settings page (settingspage.go).
+	SettingsView *settingsView
 	// Head is the shared header's data, filled in by page().
 	Head header
 	// Help is the header's Help link: the screen's guide page (helpFor,
