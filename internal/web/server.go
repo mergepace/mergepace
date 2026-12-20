@@ -562,30 +562,32 @@ type Server struct {
 	// last logged that the saved claims can't be read.
 	notClaimed   map[string]time.Time
 	claimsWarned time.Time
-	merges       map[string]*mergeEntry                                 // "repo#pr" → recent merge decisions (under mu)
-	baseReads    map[string]baseEntry                                   // "repo#pr" → the last read of when its base branch changed (under mu, see keepBaseRead)
-	checks       *checkQueue                                            // the merge rules check (see check.go)
-	requires     *listcache.LRU[string, requireEntry]                   // repo → is the check required (under mu)
-	rulesFlights rulesFlightSet                                         // the Rules page's builds under way, by repository and viewer (rulesquick, merge.go)
-	rulesWait    time.Duration                                          // how long a first load of Rules waits for its build; 0 is rulesQuickWait (tests set it)
-	rulesFacts   rulesFactsIndex                                        // repo, then pr → the Rules page's last read of its facts (a lock per repository, see rulesprs.go)
-	repoLists    map[string]*repoListEntry                              // person → last list of repositories (under mu, see repos.go)
-	frameSetups  map[string]*frameSetup                                 // repo → last Setup numbers for the page frame (under mu, see hoststate.go)
-	listReposFn  func(context.Context, *http.Request) ([]string, error) // tests set it (repos.go)
-	frameAfterFn func(time.Duration) <-chan time.Time                   // tests set it (hoststate.go)
-	hostSeen     map[string]hostEntry                                   // repo → last reads of the repository itself (under mu, see hoststate.go)
-	asked        *listcache.LRU[string, string]                         // "repo#pr|agent" → last can_merge answer recorded (under mu)
-	heldNoted    map[string]string                                      // "repo|task|kind blocker" → task_held recorded (under mu, see taskevents.go)
-	askNoted     map[string]string                                      // "repo|agent" → last next_task answer recorded (under mu, see taskevents.go)
-	firstLabels  labelTried                                             // the first run's label tries and install cache resets (firstrun.go)
-	statusIssue  statusIssueState                                       // each repository's .mergepace.yml alerts and status issue (statusissue.go)
-	ciChecks     ciOfferChecks                                          // "Add agents › CI" offers being checked (cioffer.go)
-	orgLast      orgKept                                                // repo → its last row on All repositories (org.go)
-	started      time.Time                                              // when New made this copy (young, org.go)
-	orgReportAt  time.Time                                              // when All repositories last started a missing 7-day report (under mu, org.go)
-	heldSent     heldSent                                               // limit alerts delivered lately (notify.go)
-	newSeen      newSeen                                                // repositories checked for starting on Small without the app (newrepo.go)
-	watchdogMem  watchdogState                                          // the watchdog's memory per repository (watchdog.go)
+	merges       map[string]*mergeEntry                                     // "repo#pr" → recent merge decisions (under mu)
+	baseReads    map[string]baseEntry                                       // "repo#pr" → the last read of when its base branch changed (under mu, see keepBaseRead)
+	checks       *checkQueue                                                // the merge rules check (see check.go)
+	requires     *listcache.LRU[string, requireEntry]                       // repo → is the check required (under mu)
+	rulesFlights rulesFlightSet                                             // the Rules page's builds under way, by repository and viewer (rulesquick, merge.go)
+	rulesWait    time.Duration                                              // how long a first load of Rules waits for its build; 0 is rulesQuickWait (tests set it)
+	rulesFacts   rulesFactsIndex                                            // repo, then pr → the Rules page's last read of its facts (a lock per repository, see rulesprs.go)
+	repoLists    map[string]*repoListEntry                                  // person → last list of repositories (under mu, see repos.go)
+	frameSetups  map[string]*frameSetup                                     // repo → last Setup numbers for the page frame (under mu, see hoststate.go)
+	listReposFn  func(context.Context, *http.Request) ([]string, error)     // tests set it (repos.go)
+	frameAfterFn func(time.Duration) <-chan time.Time                       // tests set it (hoststate.go)
+	accessSeen   accessSeen                                                 // person and repository → this copy's recent "may open" (access.go)
+	canSeeFn     func(context.Context, *http.Request, string) (bool, error) // tests set it (access.go)
+	hostSeen     map[string]hostEntry                                       // repo → last reads of the repository itself (under mu, see hoststate.go)
+	asked        *listcache.LRU[string, string]                             // "repo#pr|agent" → last can_merge answer recorded (under mu)
+	heldNoted    map[string]string                                          // "repo|task|kind blocker" → task_held recorded (under mu, see taskevents.go)
+	askNoted     map[string]string                                          // "repo|agent" → last next_task answer recorded (under mu, see taskevents.go)
+	firstLabels  labelTried                                                 // the first run's label tries and install cache resets (firstrun.go)
+	statusIssue  statusIssueState                                           // each repository's .mergepace.yml alerts and status issue (statusissue.go)
+	ciChecks     ciOfferChecks                                              // "Add agents › CI" offers being checked (cioffer.go)
+	orgLast      orgKept                                                    // repo → its last row on All repositories (org.go)
+	started      time.Time                                                  // when New made this copy (young, org.go)
+	orgReportAt  time.Time                                                  // when All repositories last started a missing 7-day report (under mu, org.go)
+	heldSent     heldSent                                                   // limit alerts delivered lately (notify.go)
+	newSeen      newSeen                                                    // repositories checked for starting on Small without the app (newrepo.go)
+	watchdogMem  watchdogState                                              // the watchdog's memory per repository (watchdog.go)
 
 	// undoing: "repo#pr" of the merges being undone right now (under mu),
 	// so a second press while the first waits on the code host opens no
@@ -1064,7 +1066,8 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"customize":       nil,
 	"changemerge":     nil,
 	"invite":          nil,
-	"levels":          {"templates/people.html", "templates/integration_fields.html"}}
+	"levels":          {"templates/people.html", "templates/integration_fields.html"},
+	"checking":        nil}
 
 // pageTemplates returns a page's templates, parsing them the first time the page is
 // shown: parsing all of them for every Server cost about a megabyte each,
@@ -1188,13 +1191,10 @@ func (s *Server) Routes() (http.Handler, error) {
 	// Opening a repository's page restarts its stopped dispatcher backstop,
 	// as agent calls and webhooks do (#3497, #3503).
 	mux.Handle("GET /r/{owner}/{name}", s.ui(s.overviewRedirect))
-	mux.Handle("GET /r/{owner}/{name}/today", s.ui(func(w http.ResponseWriter, r *http.Request) {
-		if repo := r.PathValue("owner") + "/" + r.PathValue("name"); validRepo(repo) && s.canSee(r, repo) {
-			s.Launch.kickIfLaunchers(repo)
-			s.noteRepoActive(repo) // the merge check sweep's pace (#3533)
-		}
-		s.repoPage(w, r)
-	}))
+	mux.Handle("GET /r/{owner}/{name}/today", s.ui(s.repoPage))
+	// A repository page's frame asks here whether its access check has
+	// ended (access.go, #281).
+	mux.Handle("GET /r/{owner}/{name}/checking", s.ui(s.accessCheckPart))
 	// Needs you's "See the change" on a looser runs_as change (repo.go).
 	mux.Handle("POST /r/{owner}/{name}"+runsAsSeenPath, s.ui(s.openRunsAs))
 	mux.Handle("GET /r/{owner}/{name}/live", s.ui(s.repoLive))
@@ -1542,8 +1542,9 @@ func (s *Server) access(r *http.Request, repos []string, withApp bool) (map[stri
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	return checkAll(ctx, repos, func(ctx context.Context, repo string) (bool, error) {
-		ok, err := s.Auth.CanSee(ctx, r, repo)
+	asked := s.Now()
+	out, err := checkAll(ctx, repos, func(ctx context.Context, repo string) (bool, error) {
+		ok, err := s.authCanSee(ctx, r, repo)
 		if err != nil || !ok || !withApp || s.App == nil {
 			return ok, err
 		}
@@ -1554,6 +1555,8 @@ func (s *Server) access(r *http.Request, repos []string, withApp bool) (map[stri
 		}
 		return err == nil, err
 	})
+	s.noteAccess(r, out, withApp, asked) // a yes may draw a page's first paint (access.go)
+	return out, err
 }
 
 // checkAll asks check about each distinct repository in repos (by
@@ -1832,6 +1835,9 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 
 type pageData struct {
 	Title string
+	// Checking is, on a repository page's frame while its access check
+	// runs, where the frame asks again (access.go); "" otherwise.
+	Checking string
 	// ModelKey is the Add a model key page's (team_modelkey.go).
 	ModelKey *modelKeyView
 	// TeamUpdated says how old the Team page's "Needs you" is, when it is

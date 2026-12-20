@@ -129,6 +129,15 @@ func TestPageFrameLastListNeverOpensARepository(t *testing.T) {
 	}
 	app.mu.Unlock()
 	code, b := get(t, c, srv.URL+"/r/acme/gone/team")
+	if code == http.StatusOK {
+		// The live check hadn't answered when the frame was drawn
+		// (#281): the frame and the checking line only, then a refusal.
+		if !strings.Contains(b, "Checking you can still open this repository") || strings.Contains(b, `id="team`) {
+			t.Fatalf("acme/gone while checking:\n%s", b)
+		}
+		settleBackground(t, app)
+		code, b = get(t, c, srv.URL+"/r/acme/gone/team")
+	}
 	if code != http.StatusNotFound || !strings.Contains(b, "open acme/gone on GitHub") {
 		t.Fatalf("acme/gone: %d\n%s", code, b)
 	}
