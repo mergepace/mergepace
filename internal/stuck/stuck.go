@@ -1111,6 +1111,7 @@ func Find(f Facts) []Item {
 	}
 	out = append(out, notMineItems(f, have)...)
 	out = append(out, handoffPendingItems(f)...)
+	out = append(out, noCIItems(f)...)
 
 	out = groupChains(out, f.PRs)
 
