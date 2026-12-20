@@ -350,6 +350,9 @@ type Config struct {
 	// Recovery is when and how Mergepace unsticks stuck work
 	// (docs/design/recovery/README.md; config_recovery.go).
 	Recovery Recovery `yaml:"recovery"`
+	// HelperUses are the switches of what else the helper may do (the
+	// recovery design, "Other uses of the helper"; config_helperuses.go).
+	HelperUses HelperUses `yaml:"helper_uses"`
 	// Triage says whether Mergepace may start the triage role when
 	// someone without write access opens an issue (launch design,
 	// "Triage"): TriageOff (the default) or TriageOn. A value Mergepace
@@ -678,6 +681,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("security must be one of %s, not %q", strings.Join(SecurityLevels, ", "), c.Security)
 	}
 	if err := RecoveryError(c.Recovery); err != nil {
+		return err
+	}
+	if err := HelperUsesError(c.HelperUses); err != nil {
 		return err
 	}
 	if !KnownTriage(c.Triage) {

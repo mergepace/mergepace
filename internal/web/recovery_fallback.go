@@ -68,7 +68,7 @@ func (s *Server) recoveryPicks(ctx context.Context, repo, helper, conn string, c
 		if s.Recovery.Models != nil {
 			org, keys, _ := s.repoModelKeys(ctx, repo)
 			for _, k := range keys {
-				picks = append(picks, recoveryPick{helper: string(recovery.HelperModel), conn: k.ID, asker: s.Recovery.Models, countKey: modelCountKey(org, k.ID), perMonth: cfg.RecoveryChecksAMonth()})
+				picks = append(picks, recoveryPick{helper: string(recovery.HelperModel), conn: k.ID, asker: s.Recovery.Models, countKey: recoveryCountKey(countModel, org, k.ID), perMonth: cfg.RecoveryChecksAMonth()})
 			}
 		}
 	case string(recovery.HelperModel):
@@ -79,7 +79,7 @@ func (s *Server) recoveryPicks(ctx context.Context, repo, helper, conn string, c
 			org, _, found := s.repoModelKey(ctx, repo, conn)
 			switch found {
 			case keyFound:
-				picks = append(picks, recoveryPick{helper: helper, conn: conn, asker: s.Recovery.Models, countKey: modelCountKey(org, conn), perMonth: cfg.RecoveryChecksAMonth()})
+				picks = append(picks, recoveryPick{helper: helper, conn: conn, asker: s.Recovery.Models, countKey: recoveryCountKey(countModel, org, conn), perMonth: cfg.RecoveryChecksAMonth()})
 			case keyOwnerUnknown:
 				why = errOwnKeyOwnerUnknown.Error()
 			default:
@@ -174,23 +174,32 @@ func (s *Server) modelKeysAt(ctx context.Context, host, ownerID string) []store.
 // deliveries (one database read). "" when neither names exactly one
 // owner (fail closed).
 func (s *Server) repoOrg(ctx context.Context, repo string) string {
+	org, _ := s.repoOrgRepo(ctx, repo)
+	return org
+}
+
+// repoOrgRepo is repoOrg with the repository as that same read has it:
+// from the owner kept in memory, its code host, owner and ID; from the
+// deliveries, its code host, owner ID and owner login only (no ID).
+func (s *Server) repoOrgRepo(ctx context.Context, repo string) (org string, sr store.Repository) {
 	kctx := keptIDsOnly(ctx)
 	if sr, err := s.levelsRepo(kctx, repo, s.readRepoID(kctx, repo)); err == nil && sr.Host != "" && sr.OwnerID != "" {
-		return store.OrgKey(sr.Host, sr.OwnerID)
+		return store.OrgKey(sr.Host, sr.OwnerID), sr
 	}
 	ow := s.repoOwners()
 	if ow == nil || s.GitHub == nil || s.GitHub.Host() == "" {
-		return ""
+		return "", store.Repository{}
 	}
 	got, err := ow.OwnerIDOf(ctx, ownerOf(repo))
 	if err != nil {
-		return ""
+		return "", store.Repository{}
 	}
 	id, ok := got.Owner()
 	if !ok || id <= 0 {
-		return ""
+		return "", store.Repository{}
 	}
-	return store.OrgKey(s.GitHub.Host(), strconv.FormatInt(id, 10))
+	sr = store.Repository{Host: s.GitHub.Host(), OwnerID: strconv.FormatInt(id, 10), OwnerLogin: ownerOf(repo), Name: repo}
+	return store.OrgKey(sr.Host, sr.OwnerID), sr
 }
 
 // repoModelKeys are the model keys of repo's organization (repoOrg) and
@@ -229,10 +238,18 @@ func (s *Server) repoModelKey(ctx context.Context, repo, conn string) (org strin
 	return org, store.Connection{}, keyGone
 }
 
-// modelCountKey is what a model key's checks are counted under: the
-// connection within its organization, so no other organization's
-// repositories can spend them.
-func modelCountKey(org, conn string) string { return "model:" + org + ":" + conn }
+// What a helper connection's checks are counted under (recoveryCountKey):
+// a model key's, or an agent connection's.
+const (
+	countModel = "model"
+	countAgent = "agent"
+)
+
+// recoveryCountKey is what a connection of kind (countModel, countAgent)
+// has its checks counted under: the connection within its organization,
+// so no other organization's repositories can spend them, and kept apart
+// by kind, so a model key and an agent connection never share a count.
+func recoveryCountKey(kind, org, conn string) string { return kind + ":" + org + ":" + conn }
 
 // recoveryHelperInUse is "Who works it out" as Rules shows it in the
 // normal view: the helper a check of the call's organization would ask
