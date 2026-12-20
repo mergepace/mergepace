@@ -56,15 +56,7 @@ func TestRecoveryDraft(t *testing.T) {
 func TestRecoveryDeliveredOnceWhileAway(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st := NewMemory()
-	for _, v := range []Viewer{
-		{Person: 1, Login: "octo", Repo: "acme/app", Access: "admin", Seen: t0.Add(-time.Hour)},
-		{Person: 2, Login: "dev", Repo: "acme/app", Access: "write", Seen: t0.Add(-time.Hour)},
-	} {
-		if err := st.SeeRepo(ctx, v); err != nil {
-			t.Fatal(err)
-		}
-	}
+	st := adminAndWriter(t)
 	r := Recipients{Away: func(string) Away { return Away{On: true} }}
 	d, _ := Recovery("acme/app", "main_red@main", []string{"main"}, "", t0, links)
 	for i, want := range []int{1, 0} {
@@ -108,4 +100,20 @@ func TestFoldRecovery(t *testing.T) {
 	if one := Fold(items[4:]); len(one) != 1 || one[0].Text != items[4].Text {
 		t.Errorf("alone: %+v", one)
 	}
+}
+
+// adminAndWriter is a store where acme/app was seen an hour before t0 by
+// its admin (person 1) and a writer (person 2).
+func adminAndWriter(t *testing.T) *Memory {
+	t.Helper()
+	st := NewMemory()
+	for _, v := range []Viewer{
+		{Person: 1, Login: "octo", Repo: "acme/app", Access: "admin", Seen: t0.Add(-time.Hour)},
+		{Person: 2, Login: "dev", Repo: "acme/app", Access: "write", Seen: t0.Add(-time.Hour)},
+	} {
+		if err := st.SeeRepo(context.Background(), v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return st
 }

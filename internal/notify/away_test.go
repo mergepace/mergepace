@@ -95,15 +95,7 @@ func TestDeliverWhileAway(t *testing.T) {
 func TestAwayBackOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st := NewMemory()
-	for _, v := range []Viewer{
-		{Person: 1, Login: "octo", Repo: "acme/app", Access: "admin", Seen: t0.Add(-time.Hour)},
-		{Person: 2, Login: "dev", Repo: "acme/app", Access: "write", Seen: t0.Add(-time.Hour)},
-	} {
-		if err := st.SeeRepo(ctx, v); err != nil {
-			t.Fatal(err)
-		}
-	}
+	st := adminAndWriter(t)
 	until := t0
 	lines := []string{"resume new work", "agents merge again"}
 	if _, ok := AwayBack("acme/app", until, lines, until.Add(-time.Second), links); ok {

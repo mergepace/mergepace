@@ -1,14 +1,17 @@
 package recovery
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Words says a stuck kind or watchdog invariant in the case's fixed words,
 // for people (the Needs-you item's Why), never the kind's own token.
 func TestWords(t *testing.T) {
 	t.Parallel()
-	for kind, want := range map[string]string{"main_red": "tests fail on main", "idle_team": "ready tasks wait and no agent works", "new_kind": "stuck (new_kind)", "<b>": "stuck"} {
-		if got := Words(kind); got != want {
-			t.Errorf("Words(%q) = %q, want %q", kind, got, want)
-		}
+	got := []string{Words("main_red"), Words("idle_team"), Words("new_kind"), Words("<b>")}
+	want := []string{"tests fail on main", "ready tasks wait and no agent works", "stuck (new_kind)", "stuck"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("Words = %q, want %q", got, want)
 	}
 }
