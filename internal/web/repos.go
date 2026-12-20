@@ -90,18 +90,10 @@ func (s *Server) repoListKey(r *http.Request) (string, bool) {
 // one. Without either it is empty (type the name). Anything that decides
 // what a person may see uses this, never the last known list (myRepos).
 func (s *Server) myReposNow(r *http.Request) []string {
-	if v, ok := s.reposOnce.Load(r); ok {
-		return v.([]string)
-	}
 	repos, err := s.listRepos(r.Context(), r)
 	if err != nil {
 		s.Log.Warn("listing repositories", "err", err)
 		return nil
-	}
-	// One page asks from several parts (the app bar's pill, Today's pill,
-	// the switcher): they share this read until the request ends.
-	if _, loaded := s.reposOnce.LoadOrStore(r, repos); !loaded {
-		context.AfterFunc(r.Context(), func() { s.reposOnce.Delete(r) })
 	}
 	return repos
 }

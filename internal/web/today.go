@@ -94,7 +94,7 @@ func (d liveData) Answer() *overviewCard {
 func (d liveData) PillNow() *bell { return d.pill }
 
 // todayPill is the "N need you" pill on Today: the person's other
-// repositories as the app bar counts them everywhere (bellFor), and this
+// repositories, and this
 // repository's own Needs you (liveData.Needs), so the pill and the list on
 // the page come from one set. nil when nobody signed in has a pill.
 func (s *Server) todayPill(ctx context.Context, r *http.Request, d *liveData) *bell {
@@ -102,8 +102,16 @@ func (s *Server) todayPill(ctx context.Context, r *http.Request, d *liveData) *b
 	if person == 0 {
 		return nil
 	}
+	// The person's last list (repoListOf, quick: no longer a wait than the
+	// page frame's), never a second read of the git host; a saved list this
+	// copy hasn't read again yet counts nothing, so the pill never counts a
+	// repository the person may have lost (as bellFor, #260).
 	var others []string
-	for _, repo := range s.myReposNow(r) {
+	list := s.repoListOf(r, true)
+	if list.saved {
+		list.repos = nil
+	}
+	for _, repo := range list.repos {
 		if !strings.EqualFold(repo, d.Repo) {
 			others = append(others, repo)
 		}

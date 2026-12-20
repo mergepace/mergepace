@@ -169,11 +169,11 @@ func TestTodayThisWeekBars(t *testing.T) {
 	wantAll(t, b.String(), `<figure class="mp-bars">`, `aria-label="Merged per day: Wed 0`, `<span class="lbl">changes merged</span>`)
 }
 
-// Today reads the git host's list of repositories once per page: the app
-// bar's pill (bellFor) and Today's own count (todayPill) share that read
-// (myReposNow keeps it for the request), so the first byte never waits on
-// the git host twice (AGENTS.md, "Every page shows something within 1–2
-// seconds"; review of #249).
+// Today adds no wait on the git host's list of repositories of its own: its
+// pill (todayPill) counts from the person's last list, and the only read the
+// page waits on is the app bar's (bellFor, every page; #260 takes that one
+// off the first paint too) (AGENTS.md, "Every page shows something within
+// 1–2 seconds"; reviews of #249).
 func TestTodayFirstPaintListsReposOnce(t *testing.T) {
 	t.Parallel()
 	srv, app, c, st := notifySite(t)
