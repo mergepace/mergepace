@@ -67,7 +67,9 @@ func TestJunctionPartNeverWaitsOnTheHost(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET today = %d", code)
 	}
-	has(t, page, `id="right-now-title">Right now</h2>`, `id="junction"`, `Reading…`)
+	// The page frame answers too; by now the read behind it may have given
+	// up, so the junction shows "Reading…" or what that read saved.
+	has(t, page, `id="right-now-title">Right now</h2>`, `<div id="junction"`)
 }
 
 // Today draws the live junction under Right now; its own part asks again
