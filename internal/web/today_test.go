@@ -179,8 +179,12 @@ func TestTodayFirstPaintListsReposOnce(t *testing.T) {
 	srv, app, c, st := notifySite(t)
 	var calls atomic.Int32
 	app.mu.Lock()
-	app.listReposFn = func(context.Context, *http.Request) ([]string, error) {
-		calls.Add(1)
+	app.listReposFn = func(ctx context.Context, _ *http.Request) ([]string, error) {
+		// Count the reads the page waits on: the switcher's refresh runs
+		// behind the page on a request that never ends (refreshRepoList).
+		if ctx.Done() != nil {
+			calls.Add(1)
+		}
 		return []string{"acme/app"}, nil
 	}
 	app.mu.Unlock()
