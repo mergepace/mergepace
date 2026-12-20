@@ -772,7 +772,9 @@ func storedLevelKey(l *store.StoredLevel) string {
 func (s *Server) serverLevel() (levels.Level, string) {
 	st := &s.levels
 	st.serverOnce.Do(func() {
-		st.server = serverLevelOf(s.Config)
+		// recovery.helper not set in the file: the hosted model on a
+		// server that has one (recoveryDefault).
+		st.server = serverLevelOf(s.recoveryDefault(s.Config))
 		b, _ := json.Marshal(st.server)
 		sum := sha256.Sum256(b)
 		st.serverKey = "server:" + hex.EncodeToString(sum[:8])
