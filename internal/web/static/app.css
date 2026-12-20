@@ -944,9 +944,9 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .mp-junction.live { display: block; width: 100%; max-width: none; height: auto; flex: none; }
 .mp-junction.live .lanes path { fill: none; stroke: color-mix(in srgb, var(--on-pine-muted) 35%, var(--pine)); stroke-width: 3; }
 .mp-junction.live path.main { fill: none; stroke: var(--go-bright); stroke-width: 5; }
-.mp-junction.live text { font-family: var(--display); font-size: 15px; fill: var(--on-pine-muted); }
+.mp-junction.live text { font-family: var(--display); font-size: var(--fs-sm); fill: var(--on-pine-muted); }
 .mp-junction.live text.main { fill: var(--go-bright); }
-.mp-junction.live .chip text, .mp-junction.live .merged text { font-family: var(--mono); font-size: 13px; }
+.mp-junction.live .chip text, .mp-junction.live .merged text { font-family: var(--mono); font-size: var(--fs-xs); }
 .mp-junction.live .chip.now rect { fill: var(--go); }
 .mp-junction.live .chip.now text { fill: var(--paper); }
 .mp-junction.live .chip.hold rect { fill: color-mix(in srgb, var(--hold) 18%, var(--pine)); stroke: var(--hold); }
@@ -968,13 +968,13 @@ fieldset:has(> .pick-list) { min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .mp-junction.live *, .mp-junction.live { animation: none; transition: none; } }
 .junction-empty { margin: var(--sp-2) 0 0; color: var(--on-pine); }
 .junction-legend { display: flex; gap: var(--sp-2) var(--sp-5); flex-wrap: wrap; list-style: none; margin: var(--sp-2) 0 0; padding: 0; font-size: var(--fs-sm); color: var(--on-pine); }
-.junction-legend .key { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-round); vertical-align: baseline; }
+.junction-legend .key { display: inline-block; width: 10px; height: 10px; vertical-align: baseline; }
+.junction-legend .key.now, .junction-legend .key.hold { border-radius: var(--r-round); }
 .junction-legend .key.now { background: var(--go-bright); }
 .junction-legend .key.hold { background: var(--hold); }
-.junction-legend .key.stop { background: color-mix(in srgb, var(--stop) 60%, var(--paper)); border-radius: 2px; }
+.junction-legend .key.stop { background: color-mix(in srgb, var(--stop) 60%, var(--paper)); }
 .junction-not-shown { margin-left: auto; }
 .junction .progress-line { color: var(--on-pine); }
 @media (max-width: 599px) { .junction-card { padding: var(--sp-4); } .junction-help { display: none; } }
 .mp-junction.live.phone { display: none; }
-.mp-junction.live.phone .chip text { font-size: 11px; }
 @media (max-width: 599px) { .mp-junction.live { display: none; } .mp-junction.live.phone { display: block; } }

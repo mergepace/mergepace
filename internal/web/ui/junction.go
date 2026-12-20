@@ -66,7 +66,7 @@ type junctionLayout struct {
 
 var (
 	junctionDesk  = junctionLayout{width: JunctionWidth, top: 50, gap: 70, laneEnd: JunctionLaneEnd, join: JunctionJoin, mainEnd: JunctionMainEnd, char: 8, chars: 30, nowX: 380, holdX: 300, stopX: 160, start: 20, names: true}
-	junctionPhone = junctionLayout{width: 340, top: 25, gap: 40, laneEnd: 220, join: 290, mainEnd: 335, char: 7, chars: 22, nowX: 60, holdX: 40, stopX: 20, start: 10}
+	junctionPhone = junctionLayout{width: 340, top: 25, gap: 40, laneEnd: 220, join: 290, mainEnd: 335, char: 8, chars: 20, nowX: 60, holdX: 40, stopX: 20, start: 10}
 )
 
 // Shown is the lanes drawn, at most JunctionShown, placed one under the
