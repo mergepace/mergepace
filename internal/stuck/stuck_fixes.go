@@ -58,7 +58,7 @@ func resumeFix(p string) string {
 // dispatch.HeldReviewStands, dispatch.HeldReviewNotCounted, dispatch.HeldNoChanges,
 // dispatch.HeldSendBackRounds, dispatch.HeldReviewRounds,
 // dispatch.HoldPaused, dispatch.HeldNeedsPerson,
-// dispatch.HoldMainBroken, dispatch.HeldWaitsForMain, dispatch.HeldPersonPushes,
+// dispatch.HoldMainBroken, dispatch.HeldWaitsForMain, dispatch.HeldWaitsForTask, dispatch.HeldPersonPushes,
 // dispatch.HoldOrgMergeCap).
 const (
 	heldNoLauncher       = "no_launcher"
@@ -101,6 +101,7 @@ const (
 	heldWaiting          = "waiting"
 	heldNeedsPerson      = "needs_person"
 	heldWaitsForMain     = "waits_for_main"
+	heldWaitsForTask     = "waits_for_task"
 	heldPersonPushes     = "person_pushes"
 	heldNotOwned         = "not_owned"
 	heldOrgMergeCap      = "org_merge_cap"
@@ -330,6 +331,8 @@ func heldFix(h HeldReason, now time.Time) string {
 		return NoChangesFix
 	case heldWaitsForMain:
 		return waitsForMainFix(h.PR)
+	case heldWaitsForTask:
+		return waitsForTaskFix(h.PR)
 	case heldPersonPushes:
 		return personPushesFix(h.PR)
 	case heldNotOwned:

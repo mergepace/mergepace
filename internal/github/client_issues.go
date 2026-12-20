@@ -232,6 +232,7 @@ func (c *Client) OpenPulls(ctx context.Context, owner, name string) ([]PullReque
 			p.Fixes = FixedTasks(b.Body)
 			p.PartOf = PartOf(b.Body)
 			p.FollowUps = FollowUps(b.Body)
+			p.AfterText = AfterLines(b.Body)
 			out = append(out, p)
 		}
 		if len(batch) < 100 {
@@ -484,4 +485,28 @@ func (c *Client) keptRunsWith(ctx context.Context, kind, owner, name string, n i
 		return out, true
 	}
 	return nil, false
+}
+
+// maxAfterText caps what AfterLines keeps of one description.
+const maxAfterText = 2000
+
+// afterStart matches a line that may be an "After: #N" or "Depends on: #N"
+// line, as a cheap first look: route.ParseAfter decides which really are.
+var afterStart = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s*)?(?:\*\*)?(?:after|depends\s+on)\b`)
+
+// AfterLines is the lines of a pull request description that start like an
+// After line (see route.ParseAfter), joined by newlines and cut at
+// maxAfterText bytes, so the description itself needn't be kept.
+func AfterLines(body string) string {
+	var keep []string
+	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+		if afterStart.MatchString(line) {
+			keep = append(keep, line)
+		}
+	}
+	out := strings.Join(keep, "\n")
+	if len(out) > maxAfterText {
+		out = out[:maxAfterText]
+	}
+	return out
 }

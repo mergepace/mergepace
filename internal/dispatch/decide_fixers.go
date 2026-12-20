@@ -432,6 +432,9 @@ func SendBackReason(repo string, b SendBack) string {
 // saying so.
 func (d *decider) waitsForAnswer(pr int, task string) bool {
 	f := d.f
+	if d.waitsForAfter(pr) {
+		return true
+	}
 	if f.QuestionLabel == "" {
 		return false
 	}

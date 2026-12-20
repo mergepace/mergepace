@@ -812,6 +812,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	var movedPulls []movedPull     // agents' pull requests behind their base branch, for the "next to merge" slot
 	var ciFor map[int]headCIFor    // per failing pull request, how freshCIFailing reads its CI
 	var sendBackOpened []time.Time // when each of f.SendBack was opened
+	var afterText map[int]string   // the After lines of each agent pull request that has any (#132)
 	var askedOn []string           // the head each of f.ChangesRequested was asked on
 	var watched []watchdogPull     // the agent pull requests, for the watchdog (watchdog.go)
 	peopleLooked := 0              // people's pull requests looked at: their own cap (#4044)
@@ -849,6 +850,9 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// (#2403).
 		if s.listedAgentPull(ctx, repo, p, cfg) {
 			s.collectFollowUps(ctx, repo, p.Number, followUpsFromBody, p.FollowUps)
+			// Its "After: #N" lines hold its fixers and reviewers (#132),
+			// from the same list: no read.
+			afterText = collectAfterText(afterText, p)
 		}
 		// A builder that asked a question on a pull request with no task
 		// labels the pull request (#1395): its labels came with the list,
@@ -1149,6 +1153,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		f.Asked, f.AskedUnread, f.QuestionLabel = s.Router.Asked(ctx, repo)
 	}
 	fillQuestionLabel(&f, cfg.Tasks.QuestionLabel)
+	// Pull requests that wait for another task (#132).
+	f.AfterPRs = s.Router.PullAfterWaits(ctx, repo, afterText)
 	// The planner (rule 3b): its setting, its daily limit and, only while it
 	// is on and main isn't broken, the questions waiting for it. Questions
 	// that can't be read start nothing (fail closed).
