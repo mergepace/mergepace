@@ -300,9 +300,11 @@ func (l *Log) readShared(b Backend, which byte, repo string, r *sharedRead) {
 		r.failed = time.Now()
 		return
 	}
-	// A rename made after this read started may be missing from it.
+	// A rename made after this read started, or at the same instant (a
+	// coarse clock: the read may have asked before the database renamed),
+	// may be missing from it. Renaming again is harmless.
 	for _, rn := range l.renames {
-		if started.Before(rn.at) {
+		if !rn.at.Before(started) {
 			list = rn.apply(list)
 		}
 	}
