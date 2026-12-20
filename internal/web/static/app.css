@@ -348,7 +348,7 @@ body.plain label.choice { display: grid; margin: 0; font-size: inherit; font-wei
 .org-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); margin: var(--sp-4) 0; }
 .org-pager p { margin: 0; }
 .org-pager a.button { display: inline-flex; align-items: center; }
-.org-pager-link { display: inline-flex; align-items: center; min-height: 44px; }
+.org-pager-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 a.tile { color: inherit; text-decoration: none; }
 .going { white-space: nowrap; font-size: .85rem; font-weight: 600; padding: .15rem .6rem; border-radius: 6px; background: var(--card); border: 1px solid var(--line); }
 .going.red { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
@@ -465,7 +465,7 @@ h2.page-title { font-size: 1.6rem; font-weight: 600; margin: .5rem 0 .25rem; }
 .report-download .hint { margin: 0; }
 a.back { display: inline-block; margin-top: 1rem; }
 a.chip { text-decoration: none; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; margin-bottom: 0; }
-a.chip[aria-pressed="true"] { font-weight: 600; }
+a.chip[aria-current="true"] { font-weight: 600; }
 .periods-group, .filters { display: flex; flex-wrap: wrap; gap: .4rem; }
 .periods-group a.chip, .filters a.chip { margin: 0; }
 .daystrip { display: flex; gap: 3px; height: 22px; }
@@ -603,6 +603,7 @@ a.button.ui-act, form.ui-act button, button.ui-act { min-height: 44px; align-ite
 /* Phones: rows stack, their action goes full width. */
 @media (max-width: 599px) {
   .ui-row { flex-direction: column; align-items: stretch; }
+  .ui-row-main { flex-basis: auto; } /* stacked, a 14rem basis would be its height (#199) */
   .ui-row-side { justify-content: space-between; flex-wrap: wrap; min-width: 0; }
   .ui-row-side .ui-act { flex: 1 1 100%; }
   .ui-row-side .ui-act, .ui-row-side .ui-act button { flex: 1; justify-content: center; }
@@ -812,7 +813,7 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .report-head .mp-head { flex: 1 1 400px; margin-bottom: 0; }
 .report-periods { display: flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--card); }
 .report-periods a { padding: var(--sp-2) var(--sp-3); color: var(--fg); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
-.report-periods a[aria-pressed="true"] { background: var(--pine); color: var(--on-pine); font-weight: 600; }
+.report-periods a[aria-current="true"] { background: var(--pine); color: var(--on-pine); font-weight: 600; }
 .report-answer .status-card h2 { font-size: var(--fs-lg); font-weight: 500; }
 .report-suggestion { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-4); }
 .report-suggestion p { margin: 0; flex: 1 1 420px; }
@@ -962,3 +963,15 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .away-form label:not(.inline) { display: grid; gap: var(--sp-1); font-weight: 600; }
 .away-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-2); }
 .away-form legend { font-weight: 600; margin-bottom: var(--sp-1); }
+
+/* Phone pass (#199, docs/design/app "Accessibility"): 44 px targets on phones.
+   Links that stand on their own (not inside a sentence) get a 44 px tall box;
+   links inside a sentence keep the text's own height, as WCAG allows. */
+.work-filters a { min-width: 44px; justify-content: center; }
+.settings-nav a { min-height: 44px; display: flex; align-items: center; }
+@media (max-width: 599px) {
+  .appbar .brand { min-height: 44px; }
+  .appbar .crumbs a { line-height: 44px; min-width: 44px; }
+  .task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  a.back { margin-top: 0; }
+}

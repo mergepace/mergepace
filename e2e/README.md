@@ -1,0 +1,37 @@
+# Browser tests
+
+`phone.mjs` opens every app page (Today, Work, a task page, First run, Team,
+Rules, Report, Settings, the Going away dialog and `/dev/parts`) in light and
+dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
+("Accessibility") asks:
+
+- no sideways scroll on the page (wide boards scroll inside their own box);
+- on a phone, 44 px targets (links inside a sentence are exempt) and the
+  repository tabs as a bar at the bottom;
+- a visible focus ring on the first Tab stops;
+- an accessibility scan (axe-core, WCAG 2.2 A and AA, contrast included)
+  with no serious or critical findings.
+
+The pages come from `internal/web`'s test site: `TestPhonePassBrowser`
+(`internal/web/phone_test.go`) starts it and runs this script. The page list
+is `phonePages` there; add a new app page to it.
+
+## Run it
+
+Once, from the repository's root:
+
+```sh
+npm ci --prefix e2e
+npx --prefix e2e playwright install --with-deps chromium
+```
+
+Then:
+
+```sh
+MERGEPACE_E2E=1 go test -run TestPhonePassBrowser ./internal/web
+```
+
+Without `MERGEPACE_E2E=1` the test skips, so `go test ./...` needs no Node.
+Options: `E2E_CHANNEL=chrome` uses an installed Chrome instead of
+Playwright's Chromium; `E2E_SHOTS=<folder>` saves a screenshot of each page
+and size, to compare with `docs/design/app/mockups/`.

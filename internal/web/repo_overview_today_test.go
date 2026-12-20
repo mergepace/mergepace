@@ -216,7 +216,7 @@ func TestOverviewPageHasWhatHappenedAndThisWeek(t *testing.T) {
 	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.PRMerged, PR: 5, At: time.Now()})
 	_, page := get(t, c, srv.URL+"/r/acme/app/today?show=merged")
 	for _, want := range []string{"<h2 id=\"act-title\">What happened</h2>", "Everything that happened ›", "<h2 id=\"week-title\">This week</h2>", "Full report</strong>",
-		`aria-pressed="true">✓ Merged`, `aria-pressed="false">Problems`} {
+		`aria-current="true">✓ Merged`, `">Problems`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
