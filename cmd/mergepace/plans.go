@@ -2,31 +2,48 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
 // EnvPlansProvider names the registered plan provider a shared server
-// sells plans through (#91). Unset: none, and nothing about plans appears.
+// sells plans through (#91), when the server file's plans.provider names
+// none: the way to turn plans on before the server file could.
 const EnvPlansProvider = "MERGEPACE_PLANS_PROVIDER"
 
-// plansFrom is the server's plan provider when the host named a registered
-// one (a wrong name is logged plainly and leaves plans off).
-func plansFrom(getenv func(string) string, keeper *persister, log *slog.Logger) web.Plans {
-	kind := strings.TrimSpace(getenv(EnvPlansProvider))
-	if kind == "" || keeper == nil {
-		return web.Plans{}
+// plansFrom is the server's plan provider: the one the server file's
+// plans.provider names, else the one EnvPlansProvider names, else none
+// (nothing about plans appears). A file that names no registered provider
+// stops the server at start, saying what to fix; a wrong environment name
+// is logged plainly and leaves plans off. Without a database there is
+// nowhere to save plans, so they stay off.
+func plansFrom(file config.Plans, getenv func(string) string, keeper *persister, log *slog.Logger) (web.Plans, error) {
+	kind, from := file.Provider, "plans.provider in the server file"
+	if kind == "" {
+		kind, from = strings.TrimSpace(getenv(EnvPlansProvider)), EnvPlansProvider
+	}
+	if kind == "" {
+		return web.Plans{}, nil
 	}
 	p, ok := plans.Registry.Lookup(kind)
 	if !ok {
-		log.Warn("plans: off: " + EnvPlansProvider + " names no registered provider. Fix it and restart Mergepace.")
-		return web.Plans{}
+		if file.Provider != "" {
+			return web.Plans{}, fmt.Errorf("plans.provider in the server file is %q, but no plan provider has that name: give the name your adapter registers, or leave it out for no plans", kind)
+		}
+		log.Warn("plans: off: " + from + " names no registered provider. Fix it and restart Mergepace.")
+		return web.Plans{}, nil
 	}
-	return web.Plans{Provider: p, Store: plansDB{keeper.conn.Load}}
+	if keeper == nil {
+		log.Warn("plans: off: " + from + " names a provider, but plans are saved in the database and DATABASE_URL isn't set.")
+		return web.Plans{}, nil
+	}
+	return web.Plans{Provider: p, Store: plansDB{keeper.conn.Load}}, nil
 }
 
 // plansDB is web.PlansStore on the database, read when it connects.

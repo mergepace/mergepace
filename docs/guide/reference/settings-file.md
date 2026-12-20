@@ -840,6 +840,22 @@ org_limits:
     contoso: {merges_per_month: unlimited}
 ```
 
+### plans
+
+Only for whoever sells plans on a server many organizations share, and
+only in the server's own file: a repository's file may carry it, but the
+server never reads it from there. Leave it out and nothing about plans
+appears. See [How to sell plans on a shared server](../how-to/plan-providers.md).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `plans.provider` | text | none | The plan provider adapter the server sells plans through, by the name it registers. An organization's plan from it then replaces `org_limits.merges_per_month` for that organization. A name that isn't a provider's (lower-case letters, digits, `-` or `_`) or that no adapter registered stops the server at start, saying what to fix. |
+
+```yaml
+plans:
+  provider: acme-billing
+```
+
 ## Alerts
 
 ### alerts
