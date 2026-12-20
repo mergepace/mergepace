@@ -40,8 +40,13 @@ words and what each choice means for your open pull requests.
 
 ## Pick an answer
 
-The Rules page shows **What's on now**. To change it, open **Change who may
-merge** and pick one of the four answers. The answer marked **Recommended**
+The top of **Rules** asks one question with three choices, **Careful**,
+**Balanced** and **Fast**: they are the second, third and fourth answers
+below. The picture under it, **What happens to each change**, shows the
+gates for the choice in force. For all four answers, open **Customize ›
+Who may merge** (or **See every choice**, shown when none of the three is
+in force): it opens **Change who may merge**. Pick one of the four answers
+there. The answer marked **Recommended**
 is the default. With the mouse, an answer saves at once unless it's looser
 than what's saved. With the keyboard, move through the answers with the arrow
 keys (nothing saves while you move), then press **Pick the selected choice**.
@@ -63,7 +68,8 @@ first, and waits for you to press **Use it**.
 
 ## Set for you
 
-**Set for you** is open on the page, right under **What's on now**. It
+**Set for you** is under **Rules › Customize**, right under **What's on
+now**. It
 shows what Mergepace worked out from your repository, and whether Mergepace
 merges. How many agents may work at once and how many agents start a day
 are set on the **Team** tab, under **How many agents at once?**; the page
@@ -77,8 +83,8 @@ first and waits until you press **Use it**.
 
 ## Customize your rules
 
-Need a rule that none of the sets has? On the Rules page, press **Change in
-Customize** under **What's on now**. Customize is the one place where rule
+Need a rule that none of the sets has? Open **Rules › Customize › Rules
+for some folders**. Customize is the one place where rule
 lines change. There you change the lines one by one: pick
 each line's condition and what happens, and add, remove or move lines.
 
@@ -196,8 +202,8 @@ work as passed. If your CI posts its status with the same account your agents
 use (for example a self-hosted CI that posts with your token), its green
 never counts and pull requests wait.
 
-On the repository's **Rules** page, open **Trusted CI statuses** (under Merge
-safety), type the **Status name** your CI posts (such as `ci`) and the account
+On the repository's **Rules** tab, open **Customize**, then **Trusted CI
+statuses** (under **Merge safety**), type the **Status name** your CI posts (such as `ci`) and the account
 it is **Posted by**, then press **Add**. Mergepace looks the account up on
 GitHub and keeps its ID, so a login someone else takes after a rename never
 counts; a name that isn't an account is refused. It shows what gets looser first and
@@ -237,8 +243,8 @@ nothing. To change which files count, or to turn a line or the whole
 checklist off, see `pr_checklist` in the [settings file](settings-file.md#pr_checklist).
 Organizations and projects can set it for their repositories and lock it.
 
-You can also set it on the **Rules** page: open **More**, then **Pull request
-checklist**. Tick the lines you want, and open **Which files count** to edit
+You can also set it on the **Rules** tab: open **Customize › More**, then
+**Pull request checklist**. Tick the lines you want, and open **Which files count** to edit
 the four lists (code, test, docs and change-note files), one pattern per line.
 What you leave as it is keeps following the level above, so a later change
 there still reaches this repository. **Save** applies the change at once.
@@ -253,7 +259,7 @@ lines leave when the pull request is fixed or says why none is needed.
 
 ## Turn merging off
 
-On the repository's **Rules** page, under **Set for you**, switch off
+On the repository's **Rules** tab, under **Customize › Set for you**, switch off
 **Mergepace merges** if you want to press merge yourself. Agents' pull
 requests then wait for you, and they show up under **Needs you** on
 Today. Switching it back on lists what gets looser first.

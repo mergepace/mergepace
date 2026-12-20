@@ -3,8 +3,8 @@
 ## Workers
 
 A worker comes from the server, so it always matches the server's version.
-To upgrade one, run the install line from the repository's **Team** page
-again (a worker in a container is upgraded differently, see below). Installing again doesn't sign you out: only `mergepace logout`
+To upgrade one, run the install line from the repository's **Team › Add an agent ›
+A computer or server** again (a worker in a container is upgraded differently, see below). Installing again doesn't sign you out: only `mergepace logout`
 cancels an access key.
 
 ## Worker in a container
@@ -33,7 +33,7 @@ Details, and the other steps for a container: [Restarts and updates](../../worke
 
 - Check Today: pause everything if agents must not start mid-upgrade
   (see [How to pause everything](pause-everything.md)).
-- Look at the activity after the upgrade: agents should claim tasks again
+- Look at **Today** after the upgrade: agents should take tasks again
   within a few minutes.
 
 Next: [How to pause for a holiday](pause-for-a-holiday.md), or

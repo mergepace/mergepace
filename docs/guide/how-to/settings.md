@@ -14,13 +14,15 @@ undone still asks first there.
   what Mergepace may see on GitHub, **Sign out everywhere** and **Delete**
   your account. The last two open the account page with that fold open,
   where you confirm.
-- **Plan**: only on a server with plans. **Change plan** opens the plan
-  page for the repository's organization (its admins only).
-- **Repository**: download its data from the Report, and **Stop**, which
-  opens [Stop using Mergepace](stop-using.md) (admins only).
+- **Plan**: only on a server with plans. Each of your organizations, with
+  its plan and its merged agent pull requests this month. Only an
+  organization's admins can change its plan.
+- **Repository**: **Download its data** (opens the Report's download), and
+  **Stop using Mergepace here**, whose **Stop** button opens
+  [Stop using Mergepace](stop-using.md) (admins only).
 - **Server**: only for whoever runs a self-hosted server: the
   organizations on it.
-- **Help**: the docs, what's new and **Report a problem**.
+- **Help**: **Read the docs**, **What's new** and **Report a problem**.
 
 Settings opened from a repository's page shows that repository's rows.
 Opened anywhere else, the Repository section says to open it from a

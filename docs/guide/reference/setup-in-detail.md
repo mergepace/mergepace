@@ -58,13 +58,12 @@ Mergepace can't read yet show as to do, never as done. The other checks
 (tests, alerts and the rest) are below, folded under **Other checks**.
 **Who may merge** is done when GitHub requires Mergepace's check, or when
 you have saved who may merge on the Rules tab. Its card still shows the
-advice to make the check required. Open it any time, and Help › **Setup** goes
-straight to it.
+advice to make the check required. Open it any time from Setup.
 
 Once every step that isn't optional is done, Setup shows **✓ Setup is done**
 with **Open Today**, and **Setup leaves the tabs**:
 open it again from the account menu (the round button with your initial,
-top right) › **Set up**. If a check breaks after that, it shows in the
+top right) › **Set up**. If a check breaks after that, it shows in
 Today's **Needs you**, saying what broke, with **Fix it** to open it on
 Setup (**Open Set up** when several broke), and the bell counts it. If one of the steps is to do again, the Setup tab
 comes back until it is done. On a server with no sign-in there is no
@@ -85,7 +84,7 @@ needs you" when none does. While some repositories haven't answered, it says
 exact count. Its one filled button is **Open <repository>**, for the
 repository that needs you most: it opens that repository's Setup while setup
 steps are left, and it shows only while something needs you. The **Needs you**
-lines sit under the **More: this week across your repositories** fold. With one
+lines sit under the **More: this week across all repositories** fold. With one
 repository, `/` still shows the list, with **New project** above it; it opens
 its Setup instead until setup is done. Every page's header shows where you are
 (owner › project › repository, each a link, the project left out when it holds
@@ -316,20 +315,24 @@ Next: watch it happen.
 
 Open the repository's **Today** tab. The first line says whether tests pass
 on main and how many agents work, with how many may take new tasks at once
-(**Change** opens where that is set). Your task moves through these states:
+(**Change** opens where that is set). Under **Right now**, your task moves
+through:
 
 1. **Up next**: the task is waiting for an agent.
-2. **Working now**: an agent has taken it. The agent's claim renews while
-   it works, so a silent agent loses the claim after a while.
-3. **On its way**: the agent opened a pull request. Tests run on it.
-4. **Waiting for you** or **Ready to merge**: tests have passed. The
-   rules decide who approves next. If it needs people, it shows up once, in
-   the **Needs you** block, under **Waiting for you**.
-5. **Merged**: the pull request merged and the task closed.
+2. **Working now**: an agent has taken it and holds its files. The hold
+   renews while it works, so a silent agent loses it after a while.
+3. **Pull requests on their way**: the agent opened a pull request. Its row
+   says where it is (tests running, waiting for a review, ready to merge)
+   and who merges it. If it needs people, it also shows once under **Needs
+   you**.
+
+Once it merges, the task closes and **This week** counts it. The **Work**
+tab shows the same trail as a board: **Up next**, **Working**, **Pull
+request**, **Review**, **Merging**, **Merged today**.
 
 If agents may decide which ideas get built (**Agents decide** under
-**Rules**), a task whose **Paths:** line is missing, or could change agent
-rules, `.mergepace.yml` or CI, waits under **Waiting for you** instead of
+**Rules › Customize › More**), a task whose **Paths:** line is missing, or could change agent
+rules, `.mergepace.yml` or CI, waits under **Needs you** instead of
 **Up next**. Look at it, then press **Allow**, and an agent can take it.
 You need to be signed in with GitHub and have write access to the
 repository. A task whose **Paths:** line Mergepace can't read has no
@@ -354,12 +357,12 @@ The last step on **Setup**, **What Mergepace does** (**Agents take tasks**), ask
   agents take tasks now** button for when you're ready.
 
 Only the repository's admins can choose; anyone else sees who can. To let
-Mergepace merge what the rules allow too, pick **Full** under **What
-Mergepace does** at the top of the Rules page.
+Mergepace merge what the rules allow too, pick **Full** under **Rules ›
+Customize › What Mergepace does**.
 
 If the pull request is ready and the rules allow an agent to merge it,
 Mergepace merges it itself, on the exact commit it checked. You can turn
-that off under **Rules**.
+that off under **Rules › Customize › Set for you** (**Mergepace merges**).
 
 Next: check the Report after a few days, and read
 [Concepts](../concepts.md) for what each state means.
