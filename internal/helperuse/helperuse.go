@@ -351,28 +351,25 @@ func Check(use Use, c Change) error {
 			return err
 		}
 	case KindFiles:
-		if err := line("the task", c.Target); err != nil {
-			return err
-		}
-		if len(c.Files) == 0 || len(c.Files) > MaxFiles {
-			return fmt.Errorf("a task files suggestion has 1 to %d files", MaxFiles)
-		}
-		for _, f := range c.Files {
-			if err := line("a file", f); err != nil {
-				return err
-			}
-		}
+		return targetAndList("the task", c.Target, "a task files suggestion", "files", "a file", c.Files, MaxFiles)
 	case KindSummary:
-		if err := line("the pull request", c.Target); err != nil {
+		return targetAndList("the pull request", c.Target, "an approver summary", "lines", "a summary line", c.Lines, SummaryLines)
+	}
+	return nil
+}
+
+// targetAndList checks a suggestion made of a one-line target and a list
+// of 1 to max one-line items (a task's files, a summary's lines).
+func targetAndList(targetWhat, target, kindWhat, itemsWhat, itemWhat string, items []string, max int) error {
+	if err := line(targetWhat, target); err != nil {
+		return err
+	}
+	if len(items) == 0 || len(items) > max {
+		return fmt.Errorf("%s has 1 to %d %s", kindWhat, max, itemsWhat)
+	}
+	for _, it := range items {
+		if err := line(itemWhat, it); err != nil {
 			return err
-		}
-		if len(c.Lines) == 0 || len(c.Lines) > SummaryLines {
-			return fmt.Errorf("an approver summary has 1 to %d lines", SummaryLines)
-		}
-		for _, l := range c.Lines {
-			if err := line("a summary line", l); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
