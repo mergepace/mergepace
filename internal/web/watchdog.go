@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
 
@@ -129,15 +130,16 @@ func (w *watchdogState) watch(repo string) *repoWatch {
 // watchdogRun runs the watchdog for repo on the dispatcher's facts f (as
 // RepoFacts read them, with pulls its agent pull requests) and applies its
 // self-heals: f gets the watchdog's start and held lines. queue is the
-// task queue the run read, for the clash a start would meet.
-func (s *Server) watchdogRun(ctx context.Context, repo string, f *dispatch.RepoFacts, pulls []watchdogPull, queue route.Queue) {
+// task queue the run read, for the clash a start would meet, and stuckOf
+// gives Stuck now's items (stuckLists.Full), for recovery.
+func (s *Server) watchdogRun(ctx context.Context, repo string, f *dispatch.RepoFacts, pulls []watchdogPull, queue route.Queue, stuckOf func() []stuck.Item) {
 	now := s.Now()
 	s.holdForMain(repo, f)
 	starts, startsOK := s.watchdogStarts(ctx, repo)
 	wf := s.watchdogFacts(ctx, repo, *f, starts, startsOK, pulls, queueClash(queue), now)
 	findings := watchdog.Check(wf, now)
 	recheck, endStop, update := s.watchdogHeal(repo, f, findings, now)
-	s.recoveryNote(ctx, repo, f, findings, pulls, starts) // after the rules: recovery (docs/design/recovery)
+	s.recoveryNote(ctx, repo, f, findings, pulls, starts, stuckOf) // after the rules: recovery (docs/design/recovery)
 	if line := s.slotStallLine(repo, pulls); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
 	}

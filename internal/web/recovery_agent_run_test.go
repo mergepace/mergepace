@@ -195,12 +195,12 @@ func TestRecoveryNoteHandsTheStartAskToOneRun(t *testing.T) {
 	s.Router = &route.Router{Src: &fakeSuites{}, Config: cfg}
 	s.askRecoveryStart("acme/app", dispatch.RecoveryAsk{CheckID: 3, Launcher: "l-1"})
 	f := &dispatch.RepoFacts{}
-	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil, nil)
 	if f.RecoveryStart == nil || f.RecoveryStart.CheckID != 3 || f.RecoveryStart.Launcher != "l-1" {
 		t.Fatalf("not handed over: %+v", f.RecoveryStart)
 	}
 	f = &dispatch.RepoFacts{}
-	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil, nil)
 	if f.RecoveryStart != nil {
 		t.Fatalf("read twice: %+v", f.RecoveryStart)
 	}

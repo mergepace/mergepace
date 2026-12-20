@@ -176,6 +176,15 @@ func askedOf(a route.Question) stuck.Asked {
 // cached (github.Client.EarlyFailures, for failing pull requests only). q may be
 // nil when the tasks couldn't be read; then no item about tasks is shown.
 func (s *Server) stuckNow(ctx context.Context, repo string, st route.Status, q *route.Queue) []stuck.Item {
+	return s.stuckNowAsked(ctx, repo, st, q, true)
+}
+
+// stuckNowAsked is stuckNow; with readAsked false the questions waiting
+// for an answer come only from the last kept read
+// (plannerLists.AskedKept), so nothing is read for them: for the
+// dispatcher's runs, which mustn't refresh them on their own pace
+// ("Events first"; stuckLists).
+func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status, q *route.Queue, readAsked bool) []stuck.Item {
 	now := s.Now()
 	evs := s.Events.Recent(repo, events.KeepPerRepo)
 	f := stuck.Facts{Now: now, Host: s.hostTitle(), BillingHint: s.hostBillingHint(), Repo: repo, Events: withFlaky(evs, s.Events.KeptLonger(repo)), PRs: s.stuckPRs(ctx, repo, st, evs), CICleared: s.ciCleared(repo, evs), Paused: s.pauseNow(repo)}
@@ -197,7 +206,12 @@ func (s *Server) stuckNow(ctx context.Context, repo string, st route.Status, q *
 		// Task issues waiting for an answer (#504): no longer handed out,
 		// so nothing else shows them. Read through the task sources, at
 		// most once a minute; one that can't be read shows nothing now.
-		asked, _ := questionsOf(s.Router).Asked(ctx, repo)
+		var asked []route.Question
+		if readAsked {
+			asked, _ = questionsOf(s.Router).Asked(ctx, repo)
+		} else {
+			asked, _ = questionsOf(s.Router).AskedKept(repo)
+		}
 		for _, a := range asked {
 			f.Asked = append(f.Asked, askedOf(a))
 		}

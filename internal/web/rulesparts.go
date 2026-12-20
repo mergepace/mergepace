@@ -1,6 +1,14 @@
 package web
 
-import "net/http"
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
 
 // Folds that start closed on the Rules page fill when they are opened
 // (#6056), through the shared "lazyfold" (layout.html; Team's folds use it
@@ -93,3 +101,192 @@ func (s *Server) rulesMorePart(w http.ResponseWriter, r *http.Request) {
 func isRulesMorePart(r *http.Request) bool {
 	return r.Method == http.MethodGet && isHX(r) && r.URL.Path == repoPath(r.PathValue("owner")+"/"+r.PathValue("name"))+"/rules/more"
 }
+
+// The top of Rules (docs/design/app, Screens › Rules; mockup Rules.dc.html;
+// #195): one choice (Careful, Balanced, Fast), the gates each change passes
+// under the rules in force, what agents should know (decisions, the
+// "Decision:" comments waiting, house rules) and when work gets stuck. The
+// rest of the page folds under Customize. Nothing here saves on its own: a
+// pick posts the one pick every answer takes (saveAnswer), with its
+// "Looser:" confirmation; Confirm and Dismiss post to the Decisions page's
+// own handlers, which check who may. Everything shown comes from saved
+// settings and the database, never a new read of the code host.
+
+// rulesLevels are the three choices, each the ready-made rules it picks
+// (mergerule's presets). "Only people approve", stricter than Careful,
+// stays one pick away on Change who may merge.
+var rulesLevels = []struct{ name, title, line string }{
+	{"only_docs", "Careful", "A reviewer reads every change, except docs."},
+	{"small_changes", "Balanced", "Big or risky changes get a reviewer."},
+	{"tests_pass", "Fast", "Green tests are enough, except for risky files."},
+}
+
+// rulesKnowShown is how many standing decisions the page shows; the rest are
+// on the Decisions page.
+const rulesKnowShown = 3
+
+// rulesTop is the top of the Rules page.
+type rulesTop struct {
+	Repo string
+	// Levels is the choice; CanPick lets it be picked (an admin, saved
+	// settings loaded, nothing locking the rules). Version and Held go with
+	// a pick, as on Change who may merge.
+	Levels         *uiChoices
+	CanPick        bool
+	Version, Held  string
+	Chosen, Now    string // the level in force; what is in force when none is
+	Note           string // why the choice can't be picked, when it can't
+	Gates          ui.Gates
+	Decisions      []uiRow
+	Suggestions    []uiRow
+	KnowProblem    string
+	Stuck          []uiRow
+	Helper         string
+	StuckUnknown   bool
+	CanSeeSecurity bool
+}
+
+// rulesTopFor builds the top for f, the page's rules form. While the page
+// is still reading (f.Reading) it shows the saved rules and can't be
+// picked yet.
+func (s *Server) rulesTopFor(ctx context.Context, repo string, f *mergeForm) *rulesTop {
+	t := &rulesTop{Repo: repo, Held: f.Held}
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	known := !settingsStop(err)
+	p := f.Policy
+	if f.Reading {
+		p = cfg.Merge
+	}
+	if a := f.Answers; a != nil && !f.Reading {
+		t.CanPick, t.Version = a.CanEdit, a.Version
+		t.CanSeeSecurity = f.CanEdit
+		switch {
+		case a.FromFile:
+			t.Note = "These rules come from the server's settings file, so they can't be changed here."
+		case a.LockText != "":
+			t.Note = a.LockText
+		case a.Loading:
+			t.Note = "Saved settings are still loading. You can pick in a minute."
+		case !t.CanPick && f.EditNote != "":
+			t.Note = f.EditNote
+		case !t.CanPick:
+			t.Note = "Only the repository's admins can change this."
+		}
+	}
+	on, riskyReviewer := "", false
+	if f.Reading && !known {
+		t.Note = "Reading the rules in force…"
+	} else {
+		on, riskyReviewer = answerOf(p)
+	}
+	t.Levels = &uiChoices{Name: "action", Label: "How careful"}
+	for _, l := range rulesLevels {
+		c := uiChoice{Value: "answer:" + l.name, Title: l.title, Line: l.line, On: l.name == on, Disabled: !t.CanPick}
+		if c.On {
+			t.Chosen = l.title
+			if riskyReviewer {
+				c.Value += ":" + riskyReviewerChoice
+			}
+		}
+		t.Levels.Items = append(t.Levels.Items, c)
+	}
+	if t.Chosen == "" && on != "" {
+		t.Now = answerTitles[on]
+	} else if t.Chosen == "" && (known || !f.Reading) {
+		t.Now = "your own rules"
+	}
+	t.Gates = rulesGates(p, on, riskyReviewer)
+	s.addRulesKnow(ctx, repo, t, f.CanEdit && !f.Reading)
+	mode := ""
+	if known {
+		mode = cfg.RecoveryMode()
+		h, _ := cfg.RecoveryHelper()
+		t.Helper = strings.ToLower(recoveryHelperWords(h))
+	} else {
+		t.StuckUnknown = true
+	}
+	// Shown, not picked: this page saves nothing for it (it is set in the
+	// settings file), so the one in force is marked "On" in words.
+	for _, m := range []struct{ value, title, line string }{
+		{"tell", "Tell me", "You get one item that says what is stuck, why, and the one button to fix it."},
+		{"fix", "Fix what's safe, then tell me", "Mergepace does one safe action first, then tells you what it did."},
+		{"off", "Off", "Only the built-in checks."},
+	} {
+		row := uiRow{Title: m.title, Line: m.line, ID: "stuck-" + m.value}
+		if m.value == mode {
+			row.Pill = &uiPill{Text: "On", Tone: toneOK}
+		}
+		t.Stuck = append(t.Stuck, row)
+	}
+	return t
+}
+
+// rulesGates is the picture of the gates a change passes under p, the
+// rules in force; on is the level they are (answerOf), "" for none.
+func rulesGates(p mergerule.Policy, on string, riskyReviewer bool) ui.Gates {
+	g := ui.Gates{Label: "What happens to each change", End: "main"}
+	tests := ui.Gate{Title: "Tests pass", Line: "Every check is green."}
+	if !testsGuard(p) {
+		tests.Line = "Your rules say when tests must pass."
+	}
+	risky := "they wait for a person."
+	if riskyReviewer {
+		risky = "they get a reviewer agent."
+	}
+	review := ui.Gate{Title: "Reviewer reads it"}
+	switch on {
+	case "people_approve":
+		review.Line = "A person approves every change."
+	case "only_docs":
+		review.Line = "A reviewer agent reads every change. Docs merge on their own."
+	case "small_changes":
+		review.Line = "Only big or risky changes. Risky files: " + risky
+	case "tests_pass":
+		review.Line = "Only risky files: " + risky
+	default:
+		review.Line = "As your own rules say."
+	}
+	fresh := ui.Gate{Title: "Up to date with main", Line: "Re-tested on the newest main."}
+	if !p.FreshBaseOn() {
+		fresh.Line, fresh.Off = "Skipped: merges without waiting for the newest main.", true
+	}
+	turn := ui.Gate{Title: "One at a time", Line: fmt.Sprintf("Merges wait their turn: at most %d an hour, and none while main is broken.", p.MergesPerHour())}
+	g.Items = []ui.Gate{tests, review, fresh, turn}
+	return g
+}
+
+// addRulesKnow fills What agents should know from the database: the newest
+// standing decisions and the "Decision:" comments waiting, with Confirm
+// and Dismiss for someone who may change the rules (the handlers check
+// again who may record).
+func (s *Server) addRulesKnow(ctx context.Context, repo string, t *rulesTop, canWrite bool) {
+	list, err := s.RepoDecisions(ctx, repo, decisionsShown)
+	if err != nil {
+		t.KnowProblem = decisionProblem(err)
+		return
+	}
+	for _, d := range list {
+		if d.Struck != nil {
+			continue
+		}
+		row := decisionRow(repo, d, false)
+		row.LineHTML = cells(cellText("Decision · "), when(d.When))
+		t.Decisions = append(t.Decisions, row)
+		if len(t.Decisions) == rulesKnowShown {
+			break
+		}
+	}
+	v := &decisionsView{CanWrite: canWrite}
+	s.addSuggestions(ctx, repo, v)
+	for _, row := range v.Suggestions {
+		if row.Action != nil {
+			row.Action.Primary = false // the page's one filled button stays its own
+		}
+		t.Suggestions = append(t.Suggestions, row)
+	}
+}
+
+// CustomizeOpen says the Customize fold starts open: on anything but the
+// plain load (a save, a saved line, a link that names a part), so what a
+// save says is in sight.
+func (f *mergeForm) CustomizeOpen() bool { return f.Jump != "" }

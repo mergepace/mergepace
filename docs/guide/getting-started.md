@@ -119,7 +119,7 @@ More in [How to write a good task](how-to/write-a-good-task.md).
 The mode a new repository starts in is set by whoever runs Mergepace (the
 server's default): on some servers it is **Watch only** (no agent starts
 until you allow it on the last Setup step), on others **Agents take tasks
-and merge**. See which one under **Rules › What Mergepace does**.
+and merge**. See which one under **Rules › Customize › What Mergepace does**.
 
 Then open **Today**. Your task moves through:
 

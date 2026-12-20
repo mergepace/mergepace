@@ -80,7 +80,33 @@ unnamed_hold|starts are held with no reason
 merge_stop_stale|merges stay stopped after main turned green
 starts_found_nothing|starts find no task
 failing_no_fixer|tests fail and no fixer is coming
+needs_answer|a question waits for a person's answer
+question_settled|a question was answered but its label stays
+paths_unread|a task's Paths line can't be read
+waiting_not_task|a task waits for issues that aren't tasks
+task_done_elsewhere|its task was already done by another pull request
+issue_done_elsewhere|already fixed by a merged pull request but still open
+abandoned_draft|an agent's draft nobody works on
+ci_not_its_own|fails only in tests that aren't its own
+no_ci|no CI runs
 `
+
+// personOnly are the stuck kinds no safe action can clear: only a person
+// can (answer a question, remove a label, fix a Paths line, close an
+// issue or pull request). Their Why and Fix already say what to do, so a
+// helper adds nothing.
+var personOnly = map[string]bool{
+	"needs_answer":         true,
+	"question_settled":     true,
+	"paths_unread":         true,
+	"waiting_not_task":     true,
+	"issue_done_elsewhere": true,
+	"task_done_elsewhere":  true,
+}
+
+// PersonOnly reports whether only a person can clear a stuck thing of
+// this kind (NewPersonOnly).
+func PersonOnly(kind string) bool { return personOnly[kind] }
 
 func kindText(k string) string {
 	if w, ok := kindWords[k]; ok {

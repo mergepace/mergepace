@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // improverLookback is how far back the improver's last start and the
@@ -30,7 +31,9 @@ const improverLookback = 7 * 24 * time.Hour
 // the newest merge among evs and the newest Stuck now item's start. A start
 // record that can't be read sets ImproverUnread, so none starts (fail
 // closed); without a database nothing is known, which counts the same.
-func (s *Server) improverFacts(ctx context.Context, repo string, f *dispatch.RepoFacts, st route.Status, q *route.Queue, evs []events.Event) {
+//
+// stuckOf gives Stuck now's items with the task queue (stuckLists.Full).
+func (s *Server) improverFacts(ctx context.Context, repo string, f *dispatch.RepoFacts, stuckOf func() []stuck.Item, evs []events.Event) {
 	if s.Launch.Store == nil {
 		f.ImproverUnread = true
 		return
@@ -55,7 +58,7 @@ func (s *Server) improverFacts(ctx context.Context, repo string, f *dispatch.Rep
 			f.ImproverMergedAt = e.At
 		}
 	}
-	for _, it := range s.stuckNow(ctx, repo, st, q) {
+	for _, it := range stuckOf() {
 		if it.Since.After(f.ImproverStuckAt) && it.Since.After(since) && !it.Since.After(now) {
 			f.ImproverStuckAt = it.Since
 		}
@@ -430,6 +433,12 @@ func (p *plannerLists) Waiting(ctx context.Context, repo string) ([]route.Questi
 // Asked is route.Questions.AskedSince, joining a read under way.
 func (p *plannerLists) Asked(ctx context.Context, repo string) ([]route.Question, bool) {
 	return p.join(ctx, "asked", repo, p.q.AskedSince)
+}
+
+// AskedKept is route.Questions.AskedSinceKept: the last answer, read
+// from nothing.
+func (p *plannerLists) AskedKept(repo string) ([]route.Question, bool) {
+	return p.q.AskedSinceKept(repo)
 }
 
 // Plans is route.Questions.Plans, joining a read under way.

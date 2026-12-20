@@ -399,6 +399,22 @@ func (c Column) ID() string {
 	return b.String()
 }
 
+// Gate is one check a change passes on its way to main: Title, one short
+// Line saying how, and Off when this choice skips it (drawn hollow, and
+// said in words, so colour is never the only sign).
+type Gate struct {
+	Title, Line string
+	Off         bool
+}
+
+// Gates is the picture of the gates each change passes, in order, ending
+// at End ("main"). Label names the list for screen readers.
+type Gates struct {
+	Label string
+	Items []Gate
+	End   string
+}
+
 // Lanes is the lane picture beside "How many agents at once?": one lane per
 // agent at once, up to LanesShown. Lanes past Calm show as waiting (amber):
 // more agents start waiting on each other's folders. The number beside it
