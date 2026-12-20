@@ -97,6 +97,9 @@ type budgetLine struct {
 	// Shown: the amounts are shown, with a bar Bar wide ("82.0%").
 	Shown bool
 	Bar   string
+	// Used and Amount are the tokens used and the budget, when Shown (the
+	// Team page's budget bar).
+	Used, Amount int64
 }
 
 // budgetChange is one "Change budgets" link: where, and the level it is
@@ -443,7 +446,7 @@ func budgetLineOf(st usage.BudgetState, ref levels.Ref, bud settings.Budget) bud
 	if st.Amount > 0 {
 		pct = int(min(st.Counted, st.Amount*10) * 100 / st.Amount)
 	}
-	return budgetLine{Shown: true, Bar: fmt.Sprintf("%.1f%%", float64(min(pct, 100))),
+	return budgetLine{Shown: true, Bar: fmt.Sprintf("%.1f%%", float64(min(pct, 100))), Used: st.Counted, Amount: st.Amount,
 		Text: fmt.Sprintf("%s, %s%s: about %s of %s used (%d%%)", windowEach(bud), budgetPlace(ref), tierPart(st.Tier, ", "),
 			usage.Short(max(0, st.Counted)), usage.Short(st.Amount), pct)}
 }

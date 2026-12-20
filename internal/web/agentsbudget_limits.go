@@ -147,6 +147,9 @@ type limitRow struct {
 	Hint string
 	// Quiet is the picker of Quiet hours (agentslimits.go).
 	Quiet *quietPicker
+	// Hours are the quiet hours in force, for the Team page's hours bars
+	// (teamparts.go WorkHours); nil when none are set.
+	Hours settings.QuietHours
 	// Form is the small form of Biggest task, Plan limits and Use what's
 	// left (agentslimits.go).
 	Form *limitForm

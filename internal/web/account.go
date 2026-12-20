@@ -68,6 +68,10 @@ type AccountStore interface {
 // accountView is what the account page shows.
 type accountView struct {
 	uiMsg
+	// PlanRows is Settings › Plan: each organization's plan and how much
+	// of its cap it used (settings_plan.go); nil when the server sells no
+	// plans.
+	PlanRows []uiRow
 	// Login is the signed-in person ("" once deleted).
 	Login string
 	// CanDelete: this server keeps a database, so the account can be
@@ -212,6 +216,7 @@ func (s *Server) newAccountView(r *http.Request, who accountWho) *accountView {
 		s.unsureLaunchers(r, db, store.Account{ID: who.UserID, Login: who.Login}, v)
 	}
 	s.signInsOn(r, v)
+	s.planRowsOn(r, v)
 	return v
 }
 
