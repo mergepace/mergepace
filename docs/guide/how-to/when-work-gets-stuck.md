@@ -29,11 +29,19 @@ Under the question, **Who works it out** (advanced) chooses what writes the
 cause:
 
 - **Rules only**: no model. The message is Mergepace's own words. Always
-  there.
+  there, and the default on a server with no hosted model.
 - **The hosted model**: shown only when your server has one and your plan has
-  checks left this month. It says how many checks a month your plan has.
+  checks left this month. It says how many checks a month your plan has. On a
+  server with a hosted model it is the default, unless you pick another.
 - **Your own model key**: one for each key you added (below). Mergepace calls
   your provider directly, and your provider bills you.
+
+When the hosted model has no checks left for your organization (your plan has
+none, or this month's are used up), Mergepace uses your own model key if you
+added one, counted against that key's own **Most checks a month**. With no
+key, or that key's month used up too, it uses rules only. Rules shows the
+helper Mergepace would use now next to **Who works it out**, and each message
+says which helper wrote it.
 
 Only Mergepace's own facts go to a model: numbers, states and how long. Never
 titles, comments, code, logs, names of people or secrets.
