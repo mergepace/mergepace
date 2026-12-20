@@ -2,10 +2,10 @@ package setupcheck
 
 import (
 	"context"
-	"runtime"
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 func TestNeverMoreThanParallelAtOnce(t *testing.T) {
@@ -39,9 +39,10 @@ func TestNeverMoreThanParallelAtOnce(t *testing.T) {
 func TestRoundDoesntCheckARepositoryBeingRefreshed(t *testing.T) {
 	t.Parallel()
 	started, release := make(chan struct{}, 2), make(chan struct{})
+	waiting := make(chan string, 1)
 	c := &fakeClock{now: runAt}
 	h := &fakeHost{repos: []string{"acme/a"}, onRead: func(string) { started <- struct{}{}; <-release }}
-	r := &Runner{Host: h, Now: c.Now}
+	r := &Runner{Host: h, Now: c.Now, onLockWait: func(repo string) { waiting <- repo }}
 	refreshed := make(chan error, 1)
 	go func() {
 		_, err := r.Refresh(context.Background(), "acme/a")
@@ -49,8 +50,10 @@ func TestRoundDoesntCheckARepositoryBeingRefreshed(t *testing.T) {
 	}()
 	<-started // Refresh's read is under way
 	wait := startFor(t, r, h, c, 1)
-	for range 100 {
-		runtime.Gosched() // let the round reach the repository's lock
+	select {
+	case <-waiting: // the round reached the repository's lock and waits there
+	case <-time.After(10 * time.Second): // only a broken run gets here
+		t.Fatal("the round never waited for the repository's lock")
 	}
 	close(release)
 	wait()
