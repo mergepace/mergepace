@@ -89,6 +89,11 @@ type recoveryMem struct {
 	// fixes are the fixer asks not yet read by a dispatcher run, by
 	// repository (recovery_actions.go).
 	fixes *listcache.LRU[string, map[int]string]
+	// armed is when each repository's next check was last set to be due
+	// (recovery_due.go), so a run that finds it unchanged writes nothing;
+	// timers are always mode's timers for it.
+	armed  map[string]time.Time
+	timers map[string]*recoveryTimer
 	// starts are the recovery start asks not yet read by a dispatcher
 	// run, and agents the repositories with an agent check this copy
 	// opened and hasn't closed yet, by repository (recovery_agent.go).
@@ -111,6 +116,8 @@ func (s *Server) recoveryMemory() *recoveryMem {
 		s.recoveryMem = &recoveryMem{
 			told:    listcache.NewLRU[string, recoveryTold](recoveryRepos, recoveryRepos, func(string) string { return "" }),
 			running: map[string]bool{},
+			armed:   map[string]time.Time{},
+			timers:  map[string]*recoveryTimer{},
 			fixes:   listcache.NewLRU[string, map[int]string](recoveryRepos, recoveryRepos, func(string) string { return "" }),
 			starts:  listcache.NewLRU[string, dispatch.RecoveryAsk](recoveryRepos, recoveryRepos, func(string) string { return "" }),
 			agents:  listcache.NewLRU[string, bool](recoveryRepos, recoveryRepos, func(string) string { return "" }),
@@ -161,6 +168,16 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	f.RecoveryStart = start
 	now := s.Now()
 	facts := recoveryFacts(*f, findings, now)
+	if facts.MainRed {
+		// Since when: the log's last main_red, or when this server first saw
+		// it, so the check is due once it has lasted Recover after.
+		facts.MainRedSince = s.mainRedSince(repo)
+		for i := range facts.Items {
+			if facts.Items[i].Kind == "main_red" {
+				facts.Items[i].Since = facts.MainRedSince
+			}
+		}
+	}
 	var held []dispatch.HeldReason
 	if s.Launch.Held != nil {
 		held = s.Launch.Held(repo)
@@ -335,11 +352,14 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	if found {
 		l = recovery.Last{Open: last.Open(), Opened: last.Opened, Key: last.StuckKey}
 	}
-	if due, _ := recovery.Due(facts, l, after); !due {
+	due, at := recovery.Due(facts, l, after)
+	if !due {
+		s.recoveryDueAt(ctx, repo, at) // the dispatcher runs again then, if no event comes first
 		return nil
 	}
 	if found && last.Due.After(now) {
-		return nil // the saved due time, from the setting as it was then (#137)
+		s.recoveryDueAt(ctx, repo, last.Due) // the saved due time, from the setting as it was then (#137)
+		return nil
 	}
 	helper, conn := cfg.RecoveryHelper()
 	agent := helper == string(recovery.HelperAgent)
@@ -485,6 +505,9 @@ func (s *Server) recoveryAsk(ctx context.Context, db RecoveryStore, asker Recove
 	}
 	if err != nil || !ok {
 		person.Refused = "the month's checks are used up"
+		if err == nil && perMonth > 0 {
+			s.recoveryToldUsedUp(ctx, repo, conn == "") // the admins, once for the month
+		}
 		return "", person
 	}
 	raw, err := asker.Ask(ctx, repo, conn, recovery.Instructions, c.Render())
