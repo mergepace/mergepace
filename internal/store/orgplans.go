@@ -13,9 +13,11 @@ import (
 // the organization's saved plan, sets the plan ($2 org, $3 name, $4 cap,
 // $5 hosted checks, $6 at, $7 ref, $9 paid). A change that ends a plan ($8)
 // applies only when it ends the plan in force (same ref, or none saved). A
-// plan whose cap changes forgets the organization's grace, so the new cap
-// gets its own 7 days (a renewal on the same cap keeps it; the statement
-// reads org_plans as it was before). It returns a row when the event was new.
+// plan with a bigger cap (0 is no cap, the biggest; no saved plan counts
+// as smaller) forgets the organization's grace, so the new cap gets its
+// own 7 days; a renewal or a smaller cap keeps it (owner, 19 Dec: no fresh
+// grace on a downgrade or a cancellation). The statement reads org_plans
+// as it was before. It returns a row when the event was new.
 const applyPlanSQL = `WITH ev AS (
 		INSERT INTO plan_events (id, org, at) VALUES ($1, $2, $6)
 		ON CONFLICT DO NOTHING RETURNING 1
@@ -29,7 +31,8 @@ const applyPlanSQL = `WITH ev AS (
 		RETURNING 1
 	), grace AS (
 		DELETE FROM org_cap_grace WHERE org = $2 AND EXISTS (SELECT 1 FROM up)
-			AND NOT EXISTS (SELECT 1 FROM org_plans WHERE org = $2 AND merges_per_month = $4)
+			AND NOT EXISTS (SELECT 1 FROM org_plans WHERE org = $2
+				AND (merges_per_month = 0 OR ($4 <> 0 AND $4 <= merges_per_month)))
 	)
 	SELECT count(*) FROM ev`
 

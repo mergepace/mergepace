@@ -155,6 +155,14 @@ Your command or agent didn't name a repository. Add `--repo owner/name`.
 **"You have no repository with the Mergepace app installed where you can work."**
 Install the app on a repository you can push to, then try again.
 
+## Work stays stuck
+
+Stuck work shows under **Stuck now** with why and what to do. When it stays
+stuck, Mergepace can also work out the cause and tell you, or fix what is
+safe: see [When work gets stuck](how-to/when-work-gets-stuck.md). If a
+model helper isn't answering, see
+[Model connections](reference/model-connections.md#when-it-doesnt-work).
+
 ## A limit holds work back
 
 Mergepace tells the repository's admins (the **need you** button at the
