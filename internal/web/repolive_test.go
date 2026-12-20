@@ -303,8 +303,9 @@ func TestRateLimitBanner(t *testing.T) {
 	if strings.Count(live, want) != 1 {
 		t.Errorf("live part doesn't say the limit once: %s", live)
 	}
-	// The one swap elsewhere is the status line (#2928), which holds the note.
-	if strings.Count(live, "hx-swap-oob") != 1 || !strings.Contains(live, `<div id="status-live" hx-swap-oob="true">`) {
+	// The swaps elsewhere are the status line (#2928), which holds the
+	// note, and Right now, which doesn't.
+	if strings.Count(live, "hx-swap-oob") != 2 || !strings.Contains(live, `<div id="status-live" hx-swap-oob="true">`) || !strings.Contains(live, `<div id="right-now" class="today-now" hx-swap-oob="true">`) {
 		t.Errorf("live part swaps something besides the status line: %s", live)
 	}
 	// The note is the Overview's only (#3182): the live part carries it

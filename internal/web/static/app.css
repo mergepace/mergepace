@@ -815,7 +815,7 @@ fieldset:has(> .pick-list) { min-width: 0; }
    everything and Going away beside it, Right now, then Needs you beside
    This week; one column on phones. */
 .today-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-5); padding: var(--sp-5); background: var(--card); }
-.today-answer #status-live { flex: 1 1 480px; min-width: 0; }
+.today-answer > :first-child { flex: 1 1 480px; min-width: 0; }
 .today-answer h1 { font-family: var(--display); font-weight: 700; font-size: var(--fs-2xl); line-height: 1.05; margin: 0 0 var(--sp-1); }
 .today-answer .status.warn h1 { color: var(--fg); }
 .today-answer .status.bad h1 { color: var(--bad); }
