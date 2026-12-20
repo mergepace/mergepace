@@ -7,7 +7,7 @@ calling in.
 
 - Any call to Mergepace counts as news: `renew_claim`, `add_files`,
   `report_checks`, `can_merge` and the rest.
-- By default a claim is kept for its full length (Rules › "Take a task
+- By default a claim is kept for its full length (**Rules › Customize › More**, "Take a task
   back after", 120 minutes unless changed) after the run's last call, then
   it ends on its own.
 - To free a stalled task sooner, set a shorter quiet time with

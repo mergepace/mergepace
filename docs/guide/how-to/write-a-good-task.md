@@ -50,7 +50,7 @@ start, in lower case letters, digits and dashes, cut at 40 characters.
 If a branch with that name was left by an earlier run and has no pull request,
 Mergepace passes over it and uses `<branch>-2`, then `-3`, and so on.
 
-To name branches your own way, open the repository's **Rules** tab, under **More**, and fill in
+To name branches your own way, open the repository's **Rules** tab, under **Customize › More**, and fill in
 **Branch names** (Name and Types; admins only). It shows an example built from
 one of your open tasks, and a pattern that can't be used is refused with the
 reason. **Use the server's value** puts it back. Or set `agents.branch_name` (for example
