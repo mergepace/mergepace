@@ -97,6 +97,9 @@ func (s *Server) recoveryAskPicks(ctx context.Context, db RecoveryStore, repo st
 		}
 		if !ok {
 			person.Refused = "the month's checks are used up"
+			if p.perMonth > 0 {
+				s.recoveryToldUsedUp(ctx, repo, p.conn == "") // the admins, once for the month
+			}
 			continue
 		}
 		raw, err := p.asker.Ask(ctx, repo, p.conn, recovery.Instructions, c.Render())

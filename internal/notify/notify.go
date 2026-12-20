@@ -81,6 +81,11 @@ const (
 	KindBudgetNear   = "budget_near"
 	KindBudgetUsedUp = "budget_used_up"
 	KindLimitHeld    = "limit_held"
+	// KindModelChecksUsedUp: the month's model checks for stuck-work
+	// recovery are used up, for the repository's admins (#138). News: it
+	// needs nothing, and recovery uses Mergepace's rules until the month
+	// ends.
+	KindModelChecksUsedUp = "model_checks_used_up"
 	// KindSecurity: a security finding notice, for the repository's admins
 	// only; its details never go in a notification.
 	KindSecurity = "security_finding"

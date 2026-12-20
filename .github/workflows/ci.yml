@@ -39,7 +39,7 @@ jobs:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: test
-        ports: ["55432:5432"]
+        ports: ["5432"] # a free host port, read below: a fixed one clashed when another job on the runner held it
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
@@ -227,7 +227,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           WEB_SHARDS: ${{ github.ref == 'refs/heads/main' && '4' || '2' }}
           RACE: ${{ github.ref == 'refs/heads/main' && '-race' || '' }}
-          MERGEPACE_TEST_DATABASE_URL: postgresql://postgres:test@localhost:55432/postgres?sslmode=disable
+          MERGEPACE_TEST_DATABASE_URL: postgresql://postgres:test@localhost:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
       # Each test a pull request adds or changes runs 5 times under -race (#6508), so
       # a flaky test fails its own pull request instead of turning main red
       # (owner, 2026-12-14: three flaky tests reached main that day).
