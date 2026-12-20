@@ -120,7 +120,7 @@ server's default): on some servers it is **Watch only** (no agent starts
 until you allow it on the last Setup step), on others **Agents take tasks
 and merge**. See which one under **Rules › What Mergepace does**.
 
-Then open **Today**. Your task moves through:
+Then open **Today**. Under **Right now**, your task moves through:
 
 1. **Up next**: waiting for an agent.
 2. **Working now**: an agent has it.

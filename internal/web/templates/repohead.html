@@ -9,9 +9,10 @@
   {{if not .SetupInMenu}}<a href="/r/{{.Repo}}/setup" {{if eq .Tab "setup"}}aria-current="page"{{end}}>Setup{{if .SetupTodo}} ({{.SetupTodo}})<span class="sr-only"> waiting for you</span>{{else if .SetupPutOff}} <span class="pill">1 put off</span>{{end}}</a>{{end}}
 </nav>{{end}}
 {{define "repohead"}}
-<div class="page-head">
+{{/* Today's h1 is its answer card (repo.html), once the live part can load. */}}
+{{if not (and (eq .Tab "today") .RepoPage .RepoPage.Live)}}<div class="page-head">
   <h1>{{template "tabname" .}}</h1>
-</div>
+</div>{{end}}
 {{/* Without a tab (the repository can't be read) the bar has none, so the tabs show here. */}}
 {{if not .Tab}}<div class="tabs" hx-boost="true">{{template "repotabs" .}}</div>{{end}}
 {{/* Today shows Pause everything and Going away? together in its status line (repo.html), so they aren't first on the page (#2928, #5802). */}}

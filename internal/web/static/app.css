@@ -809,3 +809,34 @@ fieldset:has(> .pick-list) { min-width: 0; }
   .appbar > nav[aria-label="Repository"] a[aria-current="page"] { background: var(--neutral-bg); color: var(--accent); }
   .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--accent); }
   body:has(.appbar > nav[aria-label="Repository"]) { padding-bottom: calc(var(--sp-6) * 2); } }
+
+/* Today (docs/design/app, "Screens › Today"; mockups Main.dc.html and
+   TodayPhone.dc.html): the answer card as the page's h1 with Pause
+   everything and Going away beside it, Right now, then Needs you beside
+   This week; one column on phones. */
+.today-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-5); padding: var(--sp-5); background: var(--card); }
+.today-answer #status-live { flex: 1 1 480px; min-width: 0; }
+.today-answer h1 { font-family: var(--display); font-weight: 700; font-size: var(--fs-2xl); line-height: 1.05; margin: 0 0 var(--sp-1); }
+.today-answer .status.warn h1 { color: var(--fg); }
+.today-answer .status.bad h1 { color: var(--bad); }
+.today-answer .status.ok h1 { color: var(--fg); }
+.today-answer .head-folds { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.today-answer .pause-fold > summary { list-style: none; cursor: pointer; font-weight: 600; padding: var(--sp-2) var(--sp-4); min-height: 44px; display: inline-flex; align-items: center; border: 1.5px solid var(--fg); border-radius: var(--r-sm); }
+.today-answer .pause-fold > summary::-webkit-details-marker { display: none; }
+.today-answer .pause-fold[open] { flex-basis: 100%; }
+.today-now > .card h3 { margin: var(--sp-4) 0 var(--sp-2); }
+.today-grid { display: flex; flex-wrap: wrap; gap: var(--sp-5); align-items: flex-start; }
+.today-needs { flex: 3 1 560px; min-width: 0; }
+.today-needs-list h2 { font-family: var(--display); margin: 0 0 var(--sp-3); }
+.today-needs-list > .ui-fold { margin-top: var(--sp-3); background: var(--panel); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); }
+.today-week { flex: 2 1 360px; min-width: 0; margin: 0; }
+.today-week .section-head { margin-top: 0; }
+.today-week h2 { font-family: var(--display); margin: 0; }
+.today-week .section-head a { margin-left: auto; }
+.today-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0 var(--sp-4); }
+.today-num { display: flex; flex-direction: column; min-width: 0; }
+.today-num .num { font-family: var(--display); font-weight: 700; font-size: var(--fs-xl); line-height: 1.1; }
+.today-num .lbl { font-size: var(--fs-sm); color: var(--muted); }
+.today-num .sub { font-size: var(--fs-xs); color: var(--muted); }
+.today-num.bad .num { color: var(--bad); }
+@media (max-width: 599px) { .today-answer h1 { font-size: var(--fs-xl); } .today-needs-list .ui-row-side .ui-act { flex: 1 1 100%; } }

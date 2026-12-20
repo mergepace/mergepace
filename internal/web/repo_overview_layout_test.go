@@ -291,7 +291,7 @@ func TestOverviewLayout(t *testing.T) {
 		IssuesURL: "https://github.com/acme/app/issues?q=label"}
 	// Everything empty.
 	body := render(d)
-	inOrderWords(body, "All clear", "Tests pass on main.", "No agent working", "Needs you", "Working now", "Up next", "Pull requests on their way")
+	inOrderWords(body, "All clear", "Tests pass on main.", "No agent working", "Working now", "Up next", "Pull requests on their way", "Needs you")
 	if lower := strings.ToLower(body); strings.Contains(lower, "time to merge") || strings.Contains(lower, "merges in about") || strings.Contains(body, "2.8 h") {
 		t.Errorf("the live part shows a time to merge:\n%s", body)
 	}
@@ -315,7 +315,7 @@ func TestOverviewLayout(t *testing.T) {
 	d.Top = &st
 	d.Connect = true
 	body = render(d)
-	inOrderWords(body, "3 things need you", "Needs you", "Working now", "Up next", "Pull requests on their way", "Waiting for people")
+	inOrderWords(body, "3 things need you", "Working now", "Up next", "Pull requests on their way", "Waiting for people", `id="waiting-title"`)
 	for _, w := range []string{"doesn't let you approve this one, and only 1 other person can", "Add a reviewer account", "Change the rule", "After 2 people approve, the agent merges it on its next run", "Approve on GitHub ↗", "Finish setup", "1 step left", "Open setup", "Tests pass."} {
 		if !strings.Contains(html.UnescapeString(body), w) {
 			t.Errorf("Waiting for you lacks %q:\n%s", w, body)

@@ -93,7 +93,7 @@ func upNext(t *testing.T, c *http.Client, srv *httptest.Server) string {
 	t.Helper()
 	_, body := get(t, c, srv.URL+"/r/acme/app/live")
 	body = html.UnescapeString(body)
-	i := strings.Index(body, "<h2>Up next</h2>")
+	i := strings.Index(body, "<h3>Up next</h3>")
 	if i < 0 {
 		t.Fatalf("no Up next card:\n%s", body)
 	}
