@@ -137,11 +137,11 @@ func KeyCovers(now, told string) bool {
 // (false, the time to come back), or not at all (false, zero). With no
 // check yet, a check is due when a stuck item has lasted after, or a
 // watchdog finding was tried and didn't help. Once one was opened, only a
-// stuck thing that wasn't in it counts, from its own since (a thing that
-// only cleared never makes one due), and a new thing only a person can
-// clear (PersonOnly) doesn't count: its Why and Fix already say what to
-// do. Never while one is open, and never sooner than after since the last
-// opened.
+// stuck thing that wasn't in it counts, from its own since: a thing that
+// only cleared never makes one due. A new thing only a person can clear
+// (PersonOnly) counts too: when it is all that is new, the check is the
+// rules' alone (NewPersonOnly). Never while one is open, and never sooner
+// than after since the last opened.
 func Due(f Facts, last Last, after time.Duration) (bool, time.Time) {
 	after = ClampRecoverAfter(after)
 	if last.Open {
@@ -153,7 +153,7 @@ func Due(f Facts, last Last, after time.Duration) (bool, time.Time) {
 	}
 	var at time.Time
 	for _, e := range entries(f) {
-		if before != nil && (before[e.key] || e.person) {
+		if before != nil && before[e.key] {
 			continue
 		}
 		t := time.Time{}
@@ -181,4 +181,27 @@ func Due(f Facts, last Last, after time.Duration) (bool, time.Time) {
 		return false, at
 	}
 	return true, f.Now
+}
+
+// NewPersonOnly reports whether the stuck things of f that weren't in the
+// last check (all of them, with none yet) are all things only a person can
+// clear (PersonOnly), and there is at least one: then the check is the
+// rules' alone, with no helper asked and no model check counted. When a
+// thing a helper could help with is new too, the helper is asked as usual.
+func NewPersonOnly(f Facts, last Last) bool {
+	var before map[string]bool
+	if !last.Opened.IsZero() {
+		before = keySet(last.Key)
+	}
+	n := 0
+	for _, e := range entries(f) {
+		if before[e.key] {
+			continue
+		}
+		if !e.person {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }

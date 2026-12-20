@@ -380,7 +380,7 @@ func TestStartFixerNeedsATryLeft(t *testing.T) {
 
 // Once a check was opened, only a stuck thing that wasn't in it makes the
 // next one due, from its own since: one leaving the set never does, and
-// nor does a new thing only a person can clear.
+// a new thing only a person can clear counts like any other.
 func TestDueOnlyForNewEntries(t *testing.T) {
 	t.Parallel()
 	red := Item{Kind: "main_red", Ref: "main", Since: now.Add(-3 * time.Hour)}
@@ -400,9 +400,9 @@ func TestDueOnlyForNewEntries(t *testing.T) {
 	if due, _ := Due(grown, last, 30*time.Minute); !due {
 		t.Fatal("a new thing past Recover after isn't due")
 	}
-	asked := Facts{Now: now, Items: []Item{red, {Kind: "needs_answer", Ref: "#9", Since: now.Add(-2 * time.Hour)}}}
-	if due, at := Due(asked, last, 30*time.Minute); due || !at.IsZero() {
-		t.Fatalf("a new person-only thing: due=%v at=%v", due, at)
+	asked := Facts{Now: now, Items: []Item{red, {Kind: "needs_answer", Ref: "#9", Since: now.Add(-10 * time.Minute)}}}
+	if due, at := Due(asked, last, 30*time.Minute); due || !at.Equal(now.Add(20*time.Minute)) {
+		t.Fatalf("a new person-only thing counts from its own since: due=%v at=%v", due, at)
 	}
 	tried := Facts{Now: now, Items: []Item{red}, Findings: []Finding{{Invariant: "idle_team", Tried: true}}}
 	if due, _ := Due(tried, last, 30*time.Minute); !due {
@@ -435,15 +435,24 @@ func TestPersonOnly(t *testing.T) {
 			t.Errorf("%s is person-only", k)
 		}
 	}
-	f := Facts{Items: []Item{{Kind: "needs_answer"}, {Kind: "paths_unread"}}}
-	if !AllPersonOnly(f) {
-		t.Fatal("all person-only facts")
+	red := Item{Kind: "main_red", Ref: "main"}
+	asked := Item{Kind: "needs_answer", Ref: "#9"}
+	none := Last{}
+	if !NewPersonOnly(Facts{Items: []Item{asked, {Kind: "paths_unread"}}}, none) {
+		t.Fatal("only person-only things, none checked yet")
 	}
-	if AllPersonOnly(Facts{}) {
-		t.Fatal("nothing stuck counts as person-only")
+	if NewPersonOnly(Facts{}, none) || NewPersonOnly(Facts{Items: []Item{red, asked}}, none) {
+		t.Fatal("nothing stuck, or a thing a helper could help with, counts as person-only")
 	}
-	f.Findings = []Finding{{Invariant: "idle_team"}}
-	if AllPersonOnly(f) {
-		t.Fatal("a finding is never person-only")
+	last := Last{Opened: now.Add(-time.Hour), Key: StuckKey(Facts{Items: []Item{red}})}
+	if !NewPersonOnly(Facts{Items: []Item{red, asked}}, last) {
+		t.Fatal("a new person-only thing beside one already checked")
+	}
+	fresh := Item{Kind: "claim_quiet", Ref: "#7"}
+	if NewPersonOnly(Facts{Items: []Item{red, asked, fresh}}, last) {
+		t.Fatal("a new person-only thing with another new thing: the helper is asked")
+	}
+	if NewPersonOnly(Facts{Items: []Item{red}, Findings: []Finding{{Invariant: "idle_team", Tried: true}}}, last) {
+		t.Fatal("a watchdog finding is never person-only")
 	}
 }

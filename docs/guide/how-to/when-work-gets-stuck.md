@@ -20,8 +20,10 @@ button to press. This page is where you choose how.
    next one: something that clears never does.
    Some things only a person can clear: a question waiting for an answer, a
    Paths line that can't be read, an issue or pull request that is already
-   done. When those are all that is stuck, they go straight to **Needs you**
-   with Mergepace's own words. No helper is asked and no check is counted.
+   done. When one of those is all that is newly stuck, it goes straight to
+   **Needs you** with Mergepace's own words, every time. No helper is asked
+   and no check is counted. When it comes with something else newly stuck,
+   the helper looks at the rest as usual.
 3. **You.** When recovery may not act, can't tell, or its step didn't help,
    you get the cause and one button.
 

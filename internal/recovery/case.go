@@ -105,23 +105,8 @@ var personOnly = map[string]bool{
 }
 
 // PersonOnly reports whether only a person can clear a stuck thing of
-// this kind.
+// this kind (NewPersonOnly).
 func PersonOnly(kind string) bool { return personOnly[kind] }
-
-// AllPersonOnly reports whether f has stuck things and every one is a
-// person's alone: then no helper is asked (the rules tell), and no
-// model check is counted. A watchdog finding is never a person's alone.
-func AllPersonOnly(f Facts) bool {
-	if len(f.Items) == 0 || len(f.Findings) > 0 {
-		return false
-	}
-	for _, it := range f.Items {
-		if !PersonOnly(it.Kind) {
-			return false
-		}
-	}
-	return true
-}
 
 func kindText(k string) string {
 	if w, ok := kindWords[k]; ok {

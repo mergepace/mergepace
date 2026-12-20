@@ -179,30 +179,84 @@ func (c *countedAsked) reads() int {
 	return c.n
 }
 
-// Only things a person can clear: the rules tell, with no helper asked and
-// no check counted, and the Needs-you line names who must act.
+// Each time all that is newly stuck only a person can clear, a check by
+// the rules alone is due: no helper asked, no check counted, and the told
+// line says a person must act. That holds after an earlier check too. A
+// new person-only thing that comes with another new thing goes to the
+// helper as usual.
 func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	asker := &fakeAsker{answer: `{"cause":"x","action":"ask_person","sure":"low"}`}
+	asker := &fakeAsker{answer: `{"cause":"Nobody reviews it.","action":"ask_person","sure":"low"}`}
 	s, db := recoveryServer(t, &now, asker)
 	s.Events = &events.Log{}
 	s.Router = &route.Router{ConfigFor: func(string) (config.Config, error) { return dueCfg, nil }}
 	repo := "acme/person-only"
-	items := []stuck.Item{{Kind: stuck.NeedsAnswer, Ref: "#9", Since: now.Add(-time.Hour)}}
-	f := &dispatch.RepoFacts{}
-	s.recoveryNote(context.Background(), repo, f, nil, nil, nil, func() []stuck.Item { return items })
-	settleBackground(t, s)
-	if len(asker.asked) != 0 || len(db.counts) != 0 {
-		t.Fatalf("asked %d, counted %v: want no helper and no count", len(asker.asked), db.counts)
+	ctx := context.Background()
+	var items []stuck.Item
+	run := func() *dispatch.RepoFacts {
+		f := &dispatch.RepoFacts{}
+		s.recoveryNote(ctx, repo, f, nil, nil, nil, func() []stuck.Item { return items })
+		settleBackground(t, s)
+		return f
 	}
-	if len(db.checks) != 1 || db.checks[0].Helper != string(recovery.HelperRules) {
-		t.Fatalf("checks %+v, want one by the rules", db.checks)
+	stuckFor := func(kind, ref string) stuck.Item {
+		return stuck.Item{Kind: kind, Ref: ref, Since: now.Add(-time.Hour)}
 	}
-	f = &dispatch.RepoFacts{}
-	s.recoveryNote(context.Background(), repo, f, nil, nil, nil, func() []stuck.Item { return items })
-	if len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != recoveryPersonLine {
+	counted := func() int {
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		n := 0
+		for _, c := range db.counts {
+			n += c
+		}
+		return n
+	}
+	helpers := func() []string {
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		var out []string
+		for _, c := range db.checks {
+			out = append(out, c.Helper)
+		}
+		return out
+	}
+
+	// Only a person-only thing, nothing checked yet.
+	items = []stuck.Item{stuckFor(stuck.NeedsAnswer, "#9")}
+	run()
+	if len(asker.asked) != 0 || counted() != 0 || strings.Join(helpers(), ",") != "rules" {
+		t.Fatalf("asked %d, counted %d, checks %v: want one by the rules, nothing asked or counted", len(asker.asked), counted(), helpers())
+	}
+	if f := run(); len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != recoveryPersonLine {
 		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, recoveryPersonLine)
+	}
+
+	// A thing the helper can help with: the helper is asked.
+	now = now.Add(31 * time.Minute)
+	items = append(items, stuckFor(stuck.ReviewWaiting, "PR #12"))
+	run()
+	if len(asker.asked) != 1 || counted() != 1 {
+		t.Fatalf("asked %d, counted %d: want the helper once", len(asker.asked), counted())
+	}
+
+	// After that check, a new person-only thing alone: the rules again.
+	now = now.Add(31 * time.Minute)
+	items = append(items, stuckFor(stuck.PathsUnread, "#10"))
+	run()
+	if len(asker.asked) != 1 || counted() != 1 || strings.Join(helpers(), ",") != "rules,hosted,rules" {
+		t.Fatalf("asked %d, counted %d, checks %v: want a second check by the rules", len(asker.asked), counted(), helpers())
+	}
+	if f := run(); len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != recoveryPersonLine {
+		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, recoveryPersonLine)
+	}
+
+	// A new person-only thing with another new thing: the helper is asked.
+	now = now.Add(31 * time.Minute)
+	items = append(items, stuckFor(stuck.NeedsAnswer, "#11"), stuckFor(stuck.ClaimQuiet, "#7"))
+	run()
+	if len(asker.asked) != 2 || counted() != 2 {
+		t.Fatalf("asked %d, counted %d: want the helper asked again", len(asker.asked), counted())
 	}
 }
 

@@ -371,10 +371,10 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		return nil
 	}
 	helper, conn := s.recoveryDefault(cfg).RecoveryHelper()
-	person := recovery.AllPersonOnly(facts)
+	person := recovery.NewPersonOnly(facts, l)
 	if person {
-		// Only a person can clear every stuck thing: the rules tell, with
-		// no helper asked and no check counted.
+		// All that is newly stuck only a person can clear: the rules tell,
+		// with no helper asked and no check counted.
 		helper, conn = string(recovery.HelperRules), ""
 	}
 	agent := helper == string(recovery.HelperAgent)
@@ -436,14 +436,14 @@ type recoveryOutcome struct {
 	ans               recovery.Checked
 	c                 recovery.Case
 	tried             []recovery.Candidate
-	// person: only a person can clear every stuck thing, so the rules
-	// tell even with no cause (recoveryPersonLine).
+	// person: only a person can clear all that is newly stuck, so the
+	// rules tell even with no cause (recoveryPersonLine).
 	person bool
 }
 
-// recoveryPersonLine is the told line when only a person can clear every
-// stuck thing: the Needs-you item names them, and Stuck now says what to
-// do for each.
+// recoveryPersonLine is the told line when only a person can clear all
+// that is newly stuck: the Needs-you item names the stuck things, and
+// Stuck now says what to do for each.
 const recoveryPersonLine = "Stuck. Only a person can clear this: Stuck now says what to do."
 
 // recoveryDecide decides on o, acts when it should, tells, and closes the
