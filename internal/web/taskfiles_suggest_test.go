@@ -3,7 +3,11 @@ package web
 import (
 	"context"
 	"errors"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/helperuse"
+	"github.com/mergepace/mergepace/internal/route"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -101,5 +105,91 @@ func TestTaskFilesCountsAgainstTheMonth(t *testing.T) {
 	s.MakeTaskFiles(ctx, "acme/app", taskFilesFacts(1), taskFilesExist)
 	if _, ok := s.MakeTaskFiles(ctx, "acme/app", taskFilesFacts(2), taskFilesExist); ok || len(asker.asked) != 1 {
 		t.Fatalf("asked %d times past the month's checks", len(asker.asked))
+	}
+}
+
+// memUses is helperuse.Store in memory (the database's stand-in).
+type memUses struct {
+	mu   sync.Mutex
+	rows []helperuse.Suggestion
+}
+
+func (m *memUses) SaveSuggestion(_ context.Context, s helperuse.Suggestion, _ time.Time) (helperuse.Suggestion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s.ID = int64(len(m.rows) + 1)
+	m.rows = append(m.rows, s)
+	return s, nil
+}
+
+func (m *memUses) Suggestions(_ context.Context, repo string, use helperuse.Use, st helperuse.State, limit int) ([]helperuse.Suggestion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []helperuse.Suggestion
+	for i := len(m.rows) - 1; i >= 0 && len(out) < limit; i-- {
+		if r := m.rows[i]; r.Repo == repo && r.Use == use && r.State == st {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (m *memUses) DecideSuggestion(context.Context, string, int64, helperuse.State, string, time.Time) (helperuse.Suggestion, error) {
+	return helperuse.Suggestion{}, helperuse.ErrDecided
+}
+func (m *memUses) LastRun(context.Context, string, helperuse.Use) (time.Time, bool, error) {
+	return time.Time{}, false, nil
+}
+func (m *memUses) MarkRun(context.Context, string, helperuse.Use, time.Time) error { return nil }
+
+// The suggestion is saved: a second server copy (empty memory, same
+// database) shows it and asks nothing, and it is kept as waiting.
+func TestTaskFilesSavedAndReadBack(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	asker := &fakeAsker{answer: "internal/web/page.go"}
+	s, _ := approverServer(t, &now, asker, string(recovery.HelperHosted))
+	ctx := context.Background()
+	if _, ok := s.MakeTaskFiles(ctx, "acme/app", taskFilesFacts(5), taskFilesExist); !ok {
+		t.Fatal("nothing made")
+	}
+	rows, _ := s.Recovery.Uses.Waiting(ctx, "acme/app", helperuse.TaskFiles)
+	if len(rows) != 1 || rows[0].Change.Target != "#5" || rows[0].State != helperuse.StateWaiting {
+		t.Fatalf("saved %+v", rows)
+	}
+
+	other, _ := approverServer(t, &now, asker, string(recovery.HelperHosted))
+	other.Recovery.Uses = s.Recovery.Uses
+	sug, ok := other.MakeTaskFiles(ctx, "acme/app", taskFilesFacts(5), taskFilesExist)
+	if !ok || len(sug.Files) != 1 || sug.Label() != "Suggested by the test model" || len(asker.asked) != 1 {
+		t.Fatalf("copy two: %+v %v, asked %d times", sug, ok, len(asker.asked))
+	}
+}
+
+// Off, or a switch that can't be read, or nowhere to save: nothing asked.
+func TestTaskFilesSwitchOffAsksNothing(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	for name, cfgFor := range map[string]func(string) (config.Config, error){
+		"off": func(string) (config.Config, error) {
+			return config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted)}, HelperUses: config.HelperUses{TaskFiles: config.HelperUseOff}}, nil
+		},
+		"unreadable": func(string) (config.Config, error) {
+			return config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted)}, HelperUses: config.HelperUses{TaskFiles: "maybe"}}, nil
+		},
+	} {
+		asker := &fakeAsker{answer: "internal/web/page.go"}
+		s, db := approverServer(t, &now, asker, string(recovery.HelperHosted))
+		s.Router = &route.Router{ConfigFor: cfgFor}
+		if _, ok := s.MakeTaskFiles(ctx, "acme/app", taskFilesFacts(5), taskFilesExist); ok || len(asker.asked) != 0 || len(db.counts) != 0 {
+			t.Fatalf("%s: asked %d times", name, len(asker.asked))
+		}
+	}
+	asker := &fakeAsker{answer: "internal/web/page.go"}
+	s, _ := approverServer(t, &now, asker, string(recovery.HelperHosted))
+	s.Recovery.Uses = helperuse.Keeper{}
+	if _, ok := s.MakeTaskFiles(ctx, "acme/app", taskFilesFacts(5), taskFilesExist); ok || len(asker.asked) != 0 {
+		t.Fatal("asked with nowhere to keep the answer")
 	}
 }
