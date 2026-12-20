@@ -41,11 +41,20 @@ const (
 // address there, and a title typed by the person who added it, never read
 // from the source. AddedBy is the account ID of whoever added it, set by
 // Mergepace when it's saved ("" for the server's file); it's never typed.
+//
+// Kind is "" for a document and KindSkill for a skill (skills.go): a
+// folder in a repository that teaches agents one kind of work, with its
+// Name, When and Roles, all typed by the person adding it and never read
+// from the source.
 type Reference struct {
-	Source  string `json:"source" yaml:"source"`
-	Address string `json:"address" yaml:"address"`
-	Title   string `json:"title" yaml:"title"`
-	AddedBy string `json:"added_by,omitempty" yaml:"-"`
+	Source  string   `json:"source" yaml:"source"`
+	Address string   `json:"address" yaml:"address"`
+	Title   string   `json:"title" yaml:"title"`
+	Kind    string   `json:"kind,omitempty" yaml:"kind,omitempty"`
+	Name    string   `json:"name,omitempty" yaml:"name,omitempty"`
+	When    string   `json:"when,omitempty" yaml:"when,omitempty"`
+	Roles   []string `json:"roles,omitempty" yaml:"roles,omitempty"`
+	AddedBy string   `json:"added_by,omitempty" yaml:"-"`
 }
 
 // Key is what tells references apart within a level: the source and the
@@ -55,20 +64,39 @@ func (r Reference) Key() string { return r.Source + " " + r.Address }
 // Ref is how answers and messages name a reference: source:address.
 func (r Reference) Ref() string { return r.Source + ":" + r.Address }
 
-// CleanReferences trims each reference, as saves keep them: the source in
-// lower case.
+// Named is how a message about the reference names it: a skill by its
+// name, a document by Ref.
+func (r Reference) Named() string {
+	if r.IsSkill() && r.Name != "" {
+		return r.Name
+	}
+	return r.Ref()
+}
+
+// CleanReferences trims each reference, as saves keep them: the source,
+// the kind and a skill's name and roles in lower case, roles without
+// repeats. A skill with no title takes its name as its title, so a person
+// adding one types one name, not two.
 func CleanReferences(refs []Reference) []Reference {
 	if refs == nil {
 		return nil
 	}
 	out := make([]Reference, 0, len(refs))
 	for _, r := range refs {
-		out = append(out, Reference{
+		c := Reference{
 			Source:  strings.ToLower(strings.TrimSpace(r.Source)),
 			Address: strings.TrimSpace(r.Address),
 			Title:   strings.TrimSpace(r.Title),
+			Kind:    strings.ToLower(strings.TrimSpace(r.Kind)),
+			Name:    strings.ToLower(strings.TrimSpace(r.Name)),
+			When:    strings.TrimSpace(r.When),
+			Roles:   cleanRoles(r.Roles),
 			AddedBy: strings.TrimSpace(r.AddedBy),
-		})
+		}
+		if c.IsSkill() && c.Title == "" {
+			c.Title = c.Name
+		}
+		out = append(out, c)
 	}
 	return out
 }
@@ -77,12 +105,16 @@ func CleanReferences(refs []Reference) []Reference {
 // references (where names the level, e.g. "this server" or "acme/app"), or
 // nil: at most MaxReferences, each with a known source, an address its
 // source accepts (its Check, which makes no call) and a one-line title, and
-// no document listed twice. Adding or removing one loosens no rule.
+// no document listed twice. A skill (Kind KindSkill) also passes
+// checkSkill, and no two skills of a level share a name; skills count in
+// the level's MaxReferences like any reference. Adding or removing one
+// loosens no rule.
 func CheckReferences(where string, refs []Reference) error {
 	if len(refs) > MaxReferences {
 		return fmt.Errorf("References at %s are %d; the most is %d. Remove one first.", where, len(refs), MaxReferences)
 	}
 	seen := map[string]int{}
+	skills := map[string]int{}
 	for i, r := range CleanReferences(refs) {
 		name := fmt.Sprintf("Reference %d", i+1)
 		if r.Title != "" {
@@ -112,6 +144,15 @@ func CheckReferences(where string, refs []Reference) error {
 			return fmt.Errorf("%s at %s is the same document as reference %d. Remove one of them.", name, where, j+1)
 		}
 		seen[r.Key()] = i
+		if err := checkSkill(name, where, r); err != nil {
+			return err
+		}
+		if r.IsSkill() {
+			if j, twice := skills[r.Name]; twice {
+				return fmt.Errorf("%s at %s has the same skill name, %s, as reference %d. Give each skill its own name.", name, where, r.Name, j+1)
+			}
+			skills[r.Name] = i
+		}
 	}
 	return nil
 }
@@ -128,10 +169,17 @@ func sourcesList() string {
 	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
+// SameReference is whether a and b are the same reference with the same
+// fields, roles in order.
+func SameReference(a, b Reference) bool {
+	return a.Source == b.Source && a.Address == b.Address && a.Title == b.Title && a.Kind == b.Kind &&
+		a.Name == b.Name && a.When == b.When && slices.Equal(a.Roles, b.Roles) && a.AddedBy == b.AddedBy
+}
+
 // ReferencesChanged is whether a save changes a level's references (their
 // order included: answers list them in it).
 func ReferencesChanged(a, b []Reference) bool {
-	return !slices.Equal(CleanReferences(a), CleanReferences(b))
+	return !slices.EqualFunc(CleanReferences(a), CleanReferences(b), SameReference)
 }
 
 // The states of a saved reference.
@@ -206,7 +254,8 @@ type Read struct {
 //     <ref>: <reason>";
 //   - a stop (read.Stop) keeps nothing new, drops what was held (so
 //     nothing shows under Show changes), stops serving the pin (Served)
-//     and records "Can't send <ref>: <reason>"; a later read that passes
+//     and records "Can't send <ref>: <reason>" (a skill by its name: "Can't
+//     send systematic-debugging: it's private now"); a later read that passes
 //     serves the pin again, and a newer version is held as usual;
 //   - text that would take the reference past room (the bytes left under
 //     MaxReferenceBytes for its organization, the reference's own text not
@@ -223,11 +272,11 @@ func (p Pinned) Apply(ref Reference, read Read, moves bool, room int64, holder s
 			why = read.Err.Error()
 		}
 		p.HeldPin, p.HeldText = "", ""
-		p.State, p.Problem = StateStopped, "Can't send "+ref.Ref()+": "+why
+		p.State, p.Problem = StateStopped, "Can't send "+ref.Named()+": "+why
 		return p
 	}
 	if read.Err != nil {
-		p.State, p.Problem = StateUnreadable, "can't read "+ref.Ref()+": "+read.Err.Error()
+		p.State, p.Problem = StateUnreadable, "can't read "+ref.Named()+": "+read.Err.Error()
 		return p
 	}
 	p.Problem = ""
