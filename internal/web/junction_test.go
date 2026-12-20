@@ -1,9 +1,6 @@
 package web
 
 import (
-	"context"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,9 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
-	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -56,49 +50,20 @@ func TestJunctionFromCards(t *testing.T) {
 	}
 }
 
-// hangingBoard is boardServer with a git host that never answers until the
-// test ends, so a page that reads it on its request path would hang.
-func hangingBoard(t *testing.T) (*Server, *httptest.Server) {
-	t.Helper()
-	release := make(chan struct{})
-	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-		http.Error(w, "gone", http.StatusServiceUnavailable)
-	}))
-	t.Cleanup(gh.Close)
-	client := &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
-	store, _ := lease.Open("")
-	cfg := config.Default()
-	app, err := New(client, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(func() {
-		close(release)
-		if err := app.WaitBackground(context.Background()); err != nil {
-			t.Error(err)
-		}
-		srv.Close()
-	})
-	return app, srv
-}
-
-// The junction answers at once from what is saved: with nothing saved yet
-// it says "Reading…" and asks again by itself, never waiting on the host.
+// The junction answers at once from what is saved, the git host never
+// answering: with nothing saved yet it says "Reading…" and asks again by itself, never waiting on the host.
 func TestJunctionPartNeverWaitsOnTheHost(t *testing.T) {
 	t.Parallel()
-	_, srv := hangingBoard(t)
-	code, body := get(t, noFollow(), srv.URL+"/r/acme/app/junction")
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(func() { gh.CloseClientConnections(); gh.Close() })
+	_, srv := boardServerOn(t, gh)
+	c := noFollow()
+	code, body := get(t, c, srv.URL+"/r/acme/app/junction")
 	if code != http.StatusOK {
 		t.Fatalf("GET junction = %d\n%s", code, body)
 	}
 	has(t, body, `id="junction"`, `Reading…`, `hx-trigger="load delay:3s"`)
-	code, page := get(t, noFollow(), srv.URL+"/r/acme/app/today")
+	code, page := get(t, c, srv.URL+"/r/acme/app/today")
 	if code != http.StatusOK {
 		t.Fatalf("GET today = %d", code)
 	}

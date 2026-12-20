@@ -33,6 +33,12 @@ func boardServer(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
 	gh := fakeHost(t)
 	t.Cleanup(gh.Close)
+	return boardServerOn(t, gh)
+}
+
+// boardServerOn is boardServer with its git host at gh.
+func boardServerOn(t *testing.T, gh *httptest.Server) (*Server, *httptest.Server) {
+	t.Helper()
 	client := &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 	store, _ := lease.Open("")
 	cfg := config.Default()
