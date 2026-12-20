@@ -257,7 +257,7 @@ Two more agents Mergepace can start. Both are off by default.
   finds to Mergepace only, never to GitHub, so a finding is never public.
   See [Security findings](../../security-reviewer.md).
 
-You can also turn the QA tester on and give its address on Rules › More roles, without editing this file. Settings saved there are the repository's own and win over this file.
+You can also turn the QA tester on and give its address on Rules › Customize › More, without editing this file. Settings saved there are the repository's own and win over this file.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|

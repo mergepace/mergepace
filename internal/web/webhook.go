@@ -248,6 +248,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	s.recordEventsIn(r.Context(), event, p.Action, repoName(p.Repository), defaultBranch, p.PullRequest, p.WorkflowRun, p.Review)
 	s.recordIssueEvents(event, repoName(p.Repository), &p)
 	s.noteDecisionComment(r.Context(), event, p.Action, repoName(p.Repository), &p)
+	s.noteAskedEvent(r.Context(), event, repoName(p.Repository), &p) // recovery's kept questions (recovery_asked.go)
 	triaged := s.noteTriageAsked(event, repoName(p.Repository), &p)
 	if p.Repository != nil {
 		s.noteMainRun(r.Context(), event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.WorkflowRun)

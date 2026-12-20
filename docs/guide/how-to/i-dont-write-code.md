@@ -4,13 +4,13 @@ You don't need to read code to keep an eye on work in Mergepace. Three things co
 
 ## Read Today
 
-Open **Today**. It lists what needs a person, newest first, in plain words. If it's empty, nothing needs you.
+Open **Today**. The first line answers whether everything is fine. **Needs you** lists what needs a person, in plain words, each with one button. If it's empty, nothing needs you. The **Work** tab shows every task as a card, from **Up next** to **Merged today**: open a card to see what happened to it.
 
 To get told when something does, see [How to get told on GitHub when something needs you](get-told-on-github.md).
 
 ## Answer questions
 
-Agents sometimes ask a question on a task. Open it, answer in your own words, and remove the **needs-answer** label. The agent carries on.
+Agents sometimes ask a question on a task. It shows under **Needs you** with one button per option: press the one you pick. Or open the issue, answer in your own words, and remove the **needs-answer** label. The agent carries on. See [How to answer a question](answer-a-question.md).
 
 Not sure how to word a task in the first place? See [How to write a good task](write-a-good-task.md).
 

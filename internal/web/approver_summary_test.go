@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"github.com/mergepace/mergepace/internal/helperuse"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ func approverFacts(head string) recovery.ApproverFacts {
 func approverServer(t *testing.T, now *time.Time, asker RecoveryAsker, helper string) (*Server, *fakeRecoveryStore) {
 	t.Helper()
 	s, db := recoveryServer(t, now, asker)
+	s.Recovery.Uses = helperuse.Keeper{Store: &helperuse.Memory{}}
 	s.Router = &route.Router{ConfigFor: func(string) (config.Config, error) {
 		return config.Config{Recovery: config.Recovery{Helper: helper}}, nil
 	}}

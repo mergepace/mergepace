@@ -5,7 +5,7 @@ your repository keeps working, but a little slower:
 
 - **Agents stop after their current step.** They ask Mergepace before they
   take work or merge, so without an answer they take no new work and
-  never merge on their own. Their claims run out by themselves.
+  never merge on their own. The files they held free up by themselves.
 - **Nobody merges through Mergepace.** It merges nothing, and its check
   ("Mergepace merge rules") doesn't report on new commits.
 - **People can still work as usual**, except merging, when the check is
@@ -47,8 +47,8 @@ the row "If Mergepace is down, nobody can merge here" has **Add an admin
 bypass**.
 
 Adding the bypass makes merging looser, so Mergepace records it with who
-added it: it shows in **What happened** and in **Report › Changes and
-actions** as "Admins can merge without Mergepace's check: no → yes, on
+added it: it shows in **What happened** on Today and in the Report's **Changes
+and actions** as "Admins can merge without Mergepace's check: no → yes, on
 pull requests only", and every admin gets a "Looser:" notice. If GitHub
 refuses it, or Mergepace has to take it out again, nothing is recorded,
 because nothing changed.

@@ -124,10 +124,14 @@ func (q *Questions) cache() *listcache.LRU[string, questionsRead] {
 
 // questionsRead is one repository's last read of one list.
 type questionsRead struct {
-	at      time.Time
-	label   string
-	list    []Question
-	unread  bool
+	at     time.Time
+	label  string
+	list   []Question
+	unread bool
+	// stale: an event may have changed the list (RefreshAsked), so the
+	// next read asks the sources whatever the answer's age; the answer
+	// is still given meanwhile.
+	stale   bool
 	reading bool // a read is under way: others get the last answer meanwhile
 	// done is closed when the read under way ends (set while reading): a
 	// caller with no last answer waits for it.
@@ -187,8 +191,10 @@ func (q *Questions) AskedSince(ctx context.Context, repo string) (list []Questio
 // any source: for callers on a timer-driven path that must not refresh
 // it ("Events first"). With no answer kept for the label in force (none
 // read yet, or a read under way with none before it), unread is true and
-// the list is empty: the next read someone else makes fills it. A kept
-// answer of any age is returned.
+// the list is empty: the next read someone else makes (a page, or an
+// event's RefreshAsked) fills it. A kept answer of any age is given: events
+// keep it fresh (RefreshAsked, AskedDue), and one that went stale only
+// keeps a question listed, which a person clears (#284).
 func (q *Questions) AskedSinceKept(repo string) (list []Question, unread bool) {
 	cfg, err := q.Router.cfg(repo)
 	if err != nil {
@@ -205,6 +211,61 @@ func (q *Questions) AskedSinceKept(repo string) (list []Question, unread bool) {
 		return nil, true
 	}
 	return c.list, c.unread
+}
+
+// AskedDue says whether repo's kept AskedSince answer is worth reading
+// again on any event for the repository: none kept for the label in force,
+// or one questionsFor old or more, with no read under way. It reads
+// nothing.
+func (q *Questions) AskedDue(repo string) bool {
+	cfg, err := q.Router.cfg(repo)
+	if err != nil {
+		return false
+	}
+	label := strings.TrimSpace(cfg.Tasks.QuestionLabel)
+	if label == "" {
+		return false
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	c, found := q.cache().Get("asked\x00" + strings.ToLower(repo))
+	switch {
+	case !found || c.label != label:
+		return true
+	case c.reading:
+		return false
+	}
+	return c.at.IsZero() || q.Router.now().Sub(c.at) >= questionsFor
+}
+
+// RefreshAsked is AskedSince read again now, whatever the kept answer's
+// age: for an event that may have changed the list (the question label
+// added or taken off, a comment on an issue carrying it), so the answer
+// AskedSinceKept gives follows events, not a timer (#284). The kept
+// answer is still given meanwhile. A read already under way is waited
+// for first (within ctx), and any that starts meanwhile, as it may have
+// started before the event.
+func (q *Questions) RefreshAsked(ctx context.Context, repo string) (list []Question, unread bool) {
+	key := "asked\x00" + strings.ToLower(repo)
+	q.mu.Lock()
+	c, found := q.cache().Get(key)
+	for found && c.reading && c.done != nil {
+		done := c.done
+		q.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return nil, true
+		}
+		q.mu.Lock()
+		c, found = q.cache().Get(key)
+	}
+	if found && !c.reading {
+		c.stale = true
+		q.cache().Put(key, c)
+	}
+	q.mu.Unlock()
+	return q.AskedSince(ctx, repo)
 }
 
 // IdeaLabel is the label of idea issues (launch design, "A ready-made
@@ -286,10 +347,14 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 		}
 		return nil, true // gave up waiting: can't tell, and not kept
 	}
-	if found && !now.Before(c.at) && now.Sub(c.at) < questionsFor {
+	if found && !c.stale && !now.Before(c.at) && now.Sub(c.at) < questionsFor {
 		q.mu.Unlock()
 		return c.list, c.unread
 	}
+	// The last answer for this label, kept by a failed read of the
+	// questions waiting for an answer (asked): one failed refresh mustn't
+	// drop every question from recovery (#284).
+	prev, hasPrev := c.list, found && kind == "asked" && !c.at.IsZero()
 	if !found {
 		// Nothing to answer with while this read runs: can't tell.
 		c = questionsRead{label: label, unread: true}
@@ -333,6 +398,9 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 				continue
 			}
 			got2 = append(got2, got...)
+		}
+		if unr && hasPrev {
+			got2 = slices.Clone(prev)
 		}
 		slices.SortStableFunc(got2, func(a, b Question) int { return b.At.Compare(a.At) })
 		got2 = got2[:min(len(got2), maxQuestions):min(len(got2), maxQuestions)]
