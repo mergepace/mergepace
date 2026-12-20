@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -74,8 +73,8 @@ func TestNewRepositoryStartsInWatchOnly(t *testing.T) {
 	}
 }
 
-// In Watch only, step 4 finishes when Mergepace records that it would
-// have given a task to a builder; the check then opens the Overview.
+// In Watch only, the first run is done when Mergepace records that it
+// would have given a task to a builder; the check then opens the tour.
 func TestFirstRunEndsOnWouldHaveGiven(t *testing.T) {
 	t.Parallel()
 
@@ -91,24 +90,25 @@ func TestFirstRunEndsOnWouldHaveGiven(t *testing.T) {
 		t.Fatalf("next_task: %d %s", code, out)
 	}
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimReleased, Agent: "octo/builder-1"}) // connected
-	body := page("/start/part?repo=acme/app&open=check")
-	if stepNow(t, body) != stepCheck || !strings.Contains(body, "Mergepace is only watching, so it hands nothing out") {
-		t.Fatalf("step 4 in Watch only\n%s", body)
+	if body := page("/start/part?repo=acme/app&open=agent"); screenOf(body) != stepCareful {
+		t.Fatalf("connected in Watch only\n%s", body)
 	}
 
 	s.noteWouldHave("acme/app", "start:test", events.Event{Task: "#12", Detail: "given #12 to a builder"})
-	req, _ := http.NewRequest(http.MethodGet, base+"/start/part?repo=acme/app&open=check", nil)
+	req, _ := http.NewRequest(http.MethodGet, base+"/start/part?repo=acme/app&open=agent", nil)
 	req.Header.Set("HX-Request", "true")
 	resp, err := browser.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.Header.Get("HX-Redirect") != "/r/acme/app" || !strings.Contains(string(b), "Would have given #12 to a builder.") {
-		t.Fatalf("would have given: redirect %q\n%s", resp.Header.Get("HX-Redirect"), b)
+	if to := resp.Header.Get("HX-Redirect"); to != "/start?repo=acme%2Fapp&step=tour" {
+		t.Fatalf("would have given: redirect %q", to)
 	}
-	if body := page("/r/acme/app/setup"); !strings.Contains(body, "Every step is done.") {
+	if body := page("/start?repo=acme/app&step=tour"); !strings.Contains(body, "Would have given #12 to a builder. Mergepace is only watching") {
+		t.Fatalf("the tour in Watch only\n%s", body)
+	}
+	if body := page("/r/acme/app/setup"); !strings.Contains(body, firstDoneLine) {
 		t.Fatalf("setup once done\n%s", body)
 	}
 }

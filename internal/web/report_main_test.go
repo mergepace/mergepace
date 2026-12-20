@@ -71,7 +71,7 @@ func TestOverviewMainFailingOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	week := b.String()
-	if !strings.Contains(week, `<span class="lbl">merges broke the tests on main (failing 4.2 h)</span><span class="sub">`+html.EscapeString(stats.MainTotalsHint)+`</span>`) {
+	if !strings.Contains(week, `<div class="today-num bad"><span class="num">4.2 h</span><span class="lbl">main was broken</span><span class="sub">`+html.EscapeString(stats.MainTotalsHint)+`</span>`) {
 		t.Errorf("This week:\n%s", week)
 	}
 	// The Report's Wasted work says the same time, from the same numbers.

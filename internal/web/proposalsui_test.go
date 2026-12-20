@@ -523,7 +523,7 @@ func TestSplitNeedsYouItem(t *testing.T) {
 		if strings.Contains(got, "Needs a person or a split") || len(d.Stuck) != 0 || d.Waiting != 1 {
 			t.Errorf("%s: the task's own row stays (%d rows, %d waiting):\n%s", c.perm, len(d.Stuck), d.Waiting, got)
 		}
-		if has := strings.Contains(got, `action="`+applyPath(p.ID)+`"`) && strings.Contains(got, `class="primary">Apply split</button>`) &&
+		if has := strings.Contains(got, `action="`+applyPath(p.ID)+`"`) && strings.Contains(got, `<button type="submit">Apply split</button>`) &&
 			strings.Contains(got, `action="`+skipPath(p.ID)+`"`) && strings.Contains(got, ">Close</button>"); has != c.apply {
 			t.Errorf("%s: Apply split and Close shown %v:\n%s", c.perm, has, got)
 		}

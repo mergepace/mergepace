@@ -69,7 +69,7 @@ func (s *Server) setupStepsDone(ctx context.Context, repo string) bool {
 		return false
 	}
 	// Turn tasks on, Who works here and Write a first task come from the
-	// first run (flowFill), which is done for good once seen done.
+	// first run (firstRun.TasksOn, AgentDone, Took), done for good once seen done.
 	if !s.firstLabels.wasDone(repo) && s.noted(repo).FirstRunDone.IsZero() {
 		return false
 	}
@@ -84,11 +84,9 @@ func (s *Server) setupStepsDone(ctx context.Context, repo string) bool {
 	return flowStepsDoneSaved(repo, s.webBase(), rows, off, firstRunSeenDone, s.mergeSaved(ctx, repo))
 }
 
-// firstRunSeenDone is the first run's steps once it was seen done: each one
-// done (firstRunSteps marks every step done then).
-var firstRunSeenDone = &firstRun{Done: true, Steps: []firstStep{
-	{ID: stepCode, Done: true}, {ID: stepWork, Done: true}, {ID: stepAgent, Done: true}, {ID: stepCheck, Done: true},
-}}
+// firstRunSeenDone is the first run once it was seen done: an agent took a
+// first task, so it connected and tasks are on (firstRunSteps).
+var firstRunSeenDone = &firstRun{Done: true, AgentDone: true, TasksOn: true, Took: true}
 
 // flowStepsDone says whether every step of the 9 that isn't optional is
 // done, from Setup's rows and the first run: the same steps, worked out

@@ -1,6 +1,5 @@
 {{define "content"}}
-{{if and .First (not .Org)}}<h1>{{if .First.Repo}}Get started{{else}}Welcome to Mergepace{{end}}</h1>
-{{else if not .Org}}<h1>All repositories</h1>{{end}}
+{{if and (not .First) (not .Org)}}<h1>All repositories</h1>{{end}}
 {{if .Error}}{{template "notice-error" .}}{{end}}
 {{if and .First .Org}}{{template "firstrun" .}}{{end}}
 {{with .How}}{{template "howitworks" .}}{{end}}
@@ -30,33 +29,46 @@
 {{end}}
 {{end}}
 
+{{/* The first run (firstrun.go; docs/design/app, "Screens › First run"; mockup FirstRun.dc.html): the progress bar, then the screen shown. Its title is the page's h1 where the first run is the page (.Page), else an h2. One filled button per screen. */}}
 {{define "firstrun"}}{{with .First}}
-<section id="first-run" class="card first-run" aria-labelledby="first-run-title"{{if .Poll}} hx-get="/start/part?{{if .Waiting}}waiting=1&amp;{{if .Many}}have={{.Have}}{{else}}had={{.Had}}{{end}}{{else}}repo={{.Repo}}&amp;open={{.Open}}{{end}}" hx-trigger="every {{.Poll}}s" hx-swap="outerHTML"{{end}}>
-  <h2 id="first-run-title">{{if .Repo}}Get started with {{.Repo}}{{else}}Get started{{end}}</h2>
+<section id="first-run" class="first-run" aria-labelledby="first-run-title" data-step="{{.Open}}"{{if .Poll}} hx-get="{{.PartHref}}" hx-trigger="every {{.Poll}}s" hx-swap="outerHTML"{{end}}>
+  <p class="first-run-count">{{if .Open}}Step {{.StepNo}} of 4{{else}}Every step is done{{end}}</p>
+  {{template "mp-steps" .Track}}
   {{with .Notice}}<p role="status">{{.}}</p>{{end}}
-  {{if .Done}}<p class="hint">Every step is done. Agents take tasks here and Mergepace keeps them apart.</p>{{end}}
-  <ol class="first-steps">
-  {{range .Steps}}
-    <li id="step-{{.ID}}"{{if .Now}} aria-current="step"{{end}}>
-      <h3>{{.N}}. {{.Title}} {{template "pill" .Pill}}</h3>
-      <p{{if and .Now $.First.Poll}} role="status"{{end}}>{{.Text}}</p>
-      {{with .Copy}}{{template "copyline" (dict "Block" true "Rows" 2 "ID" (printf "copy-%v" $.First.Open) "Label" "Lines to add" "Text" .)}}{{end}}
-      {{if and .Now (eq .ID "check") $.First.Task}}
-      <form class="inline" method="get" action="/start/task" target="_blank">
-        <input type="hidden" name="repo" value="{{$.First.Repo}}">
-        <label for="first-folder">Which folder may it change?</label>
-        <select id="first-folder" name="folder">
-          {{range $.First.Task.Folders}}<option value="{{.}}">{{.}}</option>{{end}}
-          <option value="">The whole repository</option>
-        </select>
-        <button type="submit" class="primary">Write a first task ↗</button>
-      </form>
-      {{end}}
-      {{if .Links}}<p class="actions">{{range .Links}}{{if .Action}}<form class="inline" method="post" action="{{.Action}}" hx-post="{{.Action}}" hx-swap="none" hx-sync="this:drop"><button type="submit" class="{{if .Primary}}primary{{else}}secondary{{end}}">{{.Text}}</button></form> {{else}}<a class="button{{if .Primary}} primary{{end}}" href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{.Text}}</a> {{end}}{{end}}</p>{{end}}
-      <p class="hint"><a href="{{.Guide}}">How this step works</a></p>
-    </li>
+  <div class="first-run-screen">
+  <div class="first-run-text">
+  {{if .Page}}<h1 id="first-run-title">{{.Title}}</h1>{{else}}<h2 id="first-run-title">{{.Title}}</h2>{{end}}
+  <p class="lede">{{.Line}}</p>
+  {{if eq .Open "repo"}}
+    {{with .Pick}}<form method="get" action="/start">
+      <input type="hidden" name="step" value="agent">
+      {{template "choices" .}}
+      <p class="actions"><button type="submit"{{if not $.First.Quiet}} class="primary"{{end}}>Use this repository</button>{{with $.First.Install}} <a href="{{.}}" rel="noopener noreferrer">Add another repository ↗</a>{{end}}</p>
+    </form>
+    {{else}}{{if .Waiting}}<p class="hint">Nothing to do here meanwhile.</p>{{else}}<p>Install Mergepace on the repositories agents work on. {{hostName}} brings you back here.</p>
+    {{with .Install}}<p class="actions"><a class="button{{if not $.First.Quiet}} primary{{end}}" href="{{.}}" rel="noopener noreferrer">Install on {{hostName}} ↗</a></p>{{end}}{{end}}{{end}}
+  {{else if eq .Open "agent"}}
+    {{template "copyline" (dict "Block" true "ID" "first-agent-line" "Label" "The line for your agent" "Text" .Copy)}}
+    <p role="status">{{if .Agent}}{{.Agent}} is connected.{{else}}Waiting for your agent to connect…{{end}}</p>
+    <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="{{.NextHref}}">{{if .Agent}}Next{{else}}My agent is running{{end}}</a> <a href="{{.Guide}}">Step-by-step guide</a> <a href="/r/{{.Repo}}/agents?add=1#add">Other ways to connect</a> <a href="{{.PickHref}}">Another repository</a></p>
+  {{else if eq .Open "careful"}}{{with .Careful}}
+    <form method="post" action="{{.Action}}" hx-boost="true">
+      <input type="hidden" name="page" value="first">
+      <input type="hidden" name="v" value="{{.Version}}">
+      {{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
+      {{template "choices" .Levels}}
+      {{with .Now}}<p class="hint">Now: {{.}}. Pick one to change it, or keep it.</p>{{end}}
+      {{with .Note}}<p class="hint">{{.}}</p>{{end}}
+      <p class="actions">{{if .CanPick}}<button type="submit"{{if not $.First.Quiet}} class="primary"{{end}}>Use this</button>{{if .Now}} <a href="{{.Next}}">Keep it</a>{{end}}{{else}}<a class="button{{if not $.First.Quiet}} primary{{end}}" href="{{.Next}}">Next</a>{{end}}</p>
+    </form>
+  {{end}}{{else if eq .Open "tour"}}
+    {{with .TourLink}}<p><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
   {{end}}
-  </ol>
+  </div>
+  {{if eq .Open "repo"}}{{template "mp-junction"}}{{end}}
+  </div>
+  {{if eq .Open "tour"}}<div class="mp-cards first-tour">{{range .Tour}}{{template "mp-card" .}}{{end}}</div>
+  <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/today">Go to Today</a></p>{{end}}
 </section>
 {{end}}{{end}}
 

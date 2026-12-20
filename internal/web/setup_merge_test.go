@@ -288,7 +288,7 @@ func TestSetupIsTheOneChecklist(t *testing.T) {
 
 	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, `id="first-run"`, `id="step-code"`, `id="step-check"`, `id="setup-step-4"`, `href="/r/acme/app/agents#team"`, "Nothing is waiting for you")
+	inOrder(t, body, `id="first-run"`, `data-step="agent"`, `aria-label="Steps to get started"`, `id="setup-step-4"`, `href="/r/acme/app/agents#team"`, "Nothing is waiting for you")
 	if strings.Contains(body, "Get started, step") {
 		t.Fatalf("the steps are shown twice\n%s", body)
 	}

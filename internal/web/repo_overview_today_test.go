@@ -192,13 +192,13 @@ func TestOverviewThisWeek(t *testing.T) {
 	}
 	app.Usage = f
 	app.Setup = &fakeSetup{ok: true, checked: now, rows: []setupcheck.Row{{Key: setupcheck.KeyAlerts, State: setupcheck.Done, Count: 3}}}
-	if g := strings.Join(nums(), " "); g != "4 1 h 2" {
-		t.Errorf("with data: %s, want merged 4, typical time 1 h, broke main 2", g)
+	if g := strings.Join(nums(), " "); g != "4 1 h 2.0 h" {
+		t.Errorf("with data: %s, want merged 4, typical wait 1 h, main broken 2.0 h", g)
 	}
-	// The count and time are main's, not the pull requests' failed tests:
-	// the three CI failures above don't change them (#2757).
-	if l := app.weekFor(context.Background(), "acme/app").Tiles[2].Label; l != "merges broke the tests on main (failing 2.0 h)" {
-		t.Errorf("label %q", l)
+	// The time is main's, not the pull requests' failed tests: the three
+	// CI failures above don't change it (#2757).
+	if tl := app.weekFor(context.Background(), "acme/app").Tiles[2]; tl.Label != "main was broken" || !tl.Bad {
+		t.Errorf("main tile %+v", tl)
 	}
 
 	w := app.weekFor(context.Background(), "acme/app")
@@ -215,7 +215,7 @@ func TestOverviewPageHasWhatHappenedAndThisWeek(t *testing.T) {
 	srv, app, _, c := signedInMergeSite(t)
 	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.PRMerged, PR: 5, At: time.Now()})
 	_, page := get(t, c, srv.URL+"/r/acme/app/today?show=merged")
-	for _, want := range []string{"<h2 id=\"act-title\">What happened</h2>", "Everything that happened ›", "<h2 id=\"week-title\">This week</h2>", "Full report ›",
+	for _, want := range []string{"<h2 id=\"act-title\">What happened</h2>", "Everything that happened ›", "<h2 id=\"week-title\">This week</h2>", "Full report</strong>",
 		`aria-pressed="true">✓ Merged`, `aria-pressed="false">Problems`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
@@ -246,8 +246,8 @@ func TestOverviewOneColumnOrder(t *testing.T) {
 			t.Errorf("live part lacks %q:\n%s", w, live)
 		}
 	}
-	inOrder(t, page, `class="card status-line"`, `id="pause-block"`, `id="live"`, `id="week-title"`, `id="more"`, `id="act-title"`)
-	if strings.Index(page, `id="pause-block"`) < strings.Index(page, `class="card status-line"`) {
+	inOrder(t, page, `class="card status-line today-answer"`, `id="pause-block"`, `id="live"`, `id="week-title"`, `id="more"`, `id="act-title"`)
+	if strings.Index(page, `id="pause-block"`) < strings.Index(page, `class="card status-line today-answer"`) {
 		t.Error("Pause is before the status line")
 	}
 	if n := strings.Count(page, "<h2"); n > 7 {
@@ -260,7 +260,7 @@ func TestOverviewOneColumnOrder(t *testing.T) {
 	}
 	// Each number once: the week's block has merged, typical time to merge
 	// and main failing, once, and a link to the Report.
-	if strings.Count(page, `id="week-title"`) != 1 || !strings.Contains(page, "Full report ›") || strings.Count(page, "pull requests merged") != 1 {
+	if strings.Count(page, `id="week-title"`) != 1 || !strings.Contains(page, "Full report</strong>") || strings.Count(page, "changes merged") != 1 {
 		t.Errorf("This week isn't one block with one merged number:\n%s", page)
 	}
 	// What happened keeps a space between the text and its time.
@@ -468,10 +468,11 @@ func TestTodayStateCardsRender(t *testing.T) {
 		t.Errorf("no agent lacks its button:\n%s", body)
 	}
 
-	// Things need you and the state doesn't replace that: both show.
+	// Things need you and the state doesn't replace that: both show. The
+	// count is Needs you's own (one item here: Watching only).
 	needs := overviewStatus(overviewIn{Waiting: 2, Change: "x"})
-	d.Top, d.State = &needs, todayState(todayIn{Repo: "acme/app", Quiet: "07:00 UTC"})
-	if body := render(d); !strings.Contains(body, "2 things need you") || !strings.Contains(body, "Quiet hours until 07:00 UTC") {
+	d.Top, d.State, d.TurnOn = &needs, todayState(todayIn{Repo: "acme/app", Quiet: "07:00 UTC"}), "/r/acme/app/setup#agents-take-tasks"
+	if body := render(d); !strings.Contains(body, "1 thing needs you") || !strings.Contains(body, "Quiet hours until 07:00 UTC") {
 		t.Errorf("quiet hours hid the count:\n%s", body)
 	}
 	// Read-only stands in for the count; a broken main always shows.

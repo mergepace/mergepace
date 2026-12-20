@@ -336,7 +336,7 @@ func TestWeekMergedIsTheReportsTile(t *testing.T) {
 	merged := func(app *Server) string {
 		t.Helper()
 		for _, tl := range app.weekFor(context.Background(), "acme/app").Tiles {
-			if tl.Label == "pull requests merged" {
+			if tl.Label == "changes merged" {
 				return tl.Num
 			}
 		}
