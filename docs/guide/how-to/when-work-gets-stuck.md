@@ -12,7 +12,7 @@ button to press. This page is where you choose how.
 2. **Recovery.** If work is still stuck after **Recover after**, Mergepace
    asks a helper what is wrong and what to do first, checks the answer
    against its own facts, and then tells you or does one safe step, as your
-   mode says. Every item in **Stuck now** counts, from when it got stuck:
+   mode says. Every stuck item counts, from when it got stuck:
    main failing, a pull request waiting for a review, a quiet claim, and the
    rest. The helper only sees what kind of thing is stuck, its number and for
    how long, never titles, text or names. Many stuck things with one cause
@@ -30,6 +30,9 @@ button to press. This page is where you choose how.
    you get the cause and one button.
 
 ## Choose what happens
+
+The repository's **Rules** tab shows the choice in force under **When
+work gets stuck**, marked **On**. To change it:
 
 1. Open the organization's **Rules** (or a project's) and find
    **When work gets stuck**. Press **Change**.

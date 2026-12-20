@@ -97,9 +97,9 @@ it and change only what the fix needs.
 **"Tests are failing on main and <name> is fixing them. Merges wait for the fix; call next_task for other work."**
 The agent asked for the fix-main task, and another agent (or its open pull
 request) already has it. Work goes on while main is red: `next_task` gives
-the agent another task. On Today, the **Tests on main** tile says
-**Failing** and **Merges wait for the fix.** Look at the failing run from
-Today; merges start again once main passes.
+the agent another task. On Today, the answer card says **Tests are failing on main** and that
+merges wait for the fix. Press **See the failing run ↗** there; merges start
+again once main passes.
 
 <a id="ran-again-after-main"></a>
 **"Ran #N's tests again: they failed while main was broken."**
@@ -136,14 +136,14 @@ gives the start back as "main's failure, not mine" and pushes nothing.
 **"Changes were asked on #N, which changes … (agents never edit these files), so no builder is started for it. A person pushes the change."**
 The pull request changes agent rules (such as `AGENTS.md`), `.mergepace.yml` or
 CI files, which agents never edit, so a builder couldn't fix what the review
-asked for. Stuck now names the files and says to push the change yourself;
+asked for. Needs you names the files and says to push the change yourself;
 no builder is started or counted for it. Push the fix to the pull request's
 branch, or ask for the changes again if they are no longer needed.
 
 <a id="agent-not-known"></a>
 **"This agent isn't known here yet. Ask an admin to accept it on the repository page."**
 The repository has **Only known agents** on and this agent name is new
-there. An admin presses **Accept** next to it under **Stuck now** on the
+there. An admin presses **Accept** next to it under **Needs you** on
 Today; then ask again. If you don't know the agent, leave it: it gets
 no work. See [Concepts](concepts.md#agents-seen-and-only-known-agents).
 
@@ -157,7 +157,7 @@ Install the app on a repository you can push to, then try again.
 
 ## Work stays stuck
 
-Stuck work shows under **Stuck now** with why and what to do. When it stays
+Stuck work shows under **Needs you** on Today with why and what to do. When it stays
 stuck, Mergepace can also work out the cause and tell you, or fix what is
 safe: see [When work gets stuck](how-to/when-work-gets-stuck.md). If a
 model helper isn't answering, see
@@ -188,7 +188,7 @@ starting until all are used. You get this once a day at most.
 Without a limit set, it reads "The agent starts a day in acme/app are used
 up, …". The day is the last 24 hours, so a start is allowed again once the oldest
 one is a day old. Agents already working finish their task. To allow more,
-press **Change on Team** next to the message on the **Today**, or raise
+press **Change on Team** next to the message on **Today**, or raise
 **Agent starts a day** under **Team › How many agents at once?**. You get this
 once a day at most.
 
@@ -199,10 +199,10 @@ rest of the message says which one:
 
 - **"… at most 2 at once, the “Reviewers at once” setting"**: wait for a
   reviewer to finish, or press **Change on Team** next to the message on
-  the **Today** for more reviewers at once.
+  **Today** for more reviewers at once.
 - **"… has as many agents working or starting as “Most agents at once”
   allows (2): the free task waits for one of them to finish."**: wait for an
-  agent to finish, or press **Change on Team** next to the message on the
+  agent to finish, or press **Change on Team** next to the message on
   **Today** for more agents at once.
 - **"… near their hourly limit"**: starts go on as the hour passes. To
   start more at once, add another launcher on the **Team** tab.
@@ -217,7 +217,7 @@ alerts, so they don't send this one.
 <a id="github-api-limit"></a>
 **"GitHub's API limit for this installation is used up until 13:00 UTC (in 8
 min). Numbers are from 12:41 UTC (11 minutes ago) and update after the reset;
-agents keep the tasks they hold."** This note on the **Today** means
+agents keep the tasks they hold."** This note on **Today** means
 Mergepace has made all the calls to GitHub it's allowed this hour, so it
 makes no more until the time it names. Until then the numbers on the page
 don't change, no new agents start, and agents already working keep their
@@ -235,7 +235,7 @@ under **Needs you** on **Today** (after 10 minutes) and in `repo_status`'s
 
 <a id="watchdog-idle"></a>
 **"1 task ready and no agent working: Mergepace started a builder at 14:05 UTC and none is working. Check How agents start."**
-The builder Mergepace started didn't get to work. Open **Team › Each agent** and check the launcher: is it paused, broken, or out of runs? Press
+The builder Mergepace started didn't get to work. Open **Team › Your agents right now › Each agent** and check the launcher: is it paused, broken, or out of runs? Press
 **Test** on it.
 
 <a id="watchdog-merge"></a>
@@ -286,14 +286,14 @@ next task again. If this keeps happening, check the agent is running and
 renewing its claim.
 
 <a id="claim-quiet"></a>
-**"#40 is held by …, which is quiet for 1 h."** (under **Stuck now**, and "○ quiet for 1 h" in **Working now** and on **Team**)
+**"#40 is held by …, which is quiet for 1 h."** (under **Needs you** on Today, and "○ quiet for 1 h" in **Working now** and on **Team**)
 The agent holding the task hasn't been heard from for 30 minutes or more.
 All three places show the same time. Check the agent is still running: if it
 isn't, the task frees itself when its claim runs out, and another agent can
 take it.
 
 <a id="approvals-refused"></a>
-**"Reviewer runs can't approve PR #N here: they sign in as the builders' account."** (under **Stuck now**)
+**"Reviewer runs can't approve PR #N here: they sign in as the builders' account."** (under **Needs you** on Today)
 Or, when a reviewer did look: **"Reviewer runs found nothing blocking on PR #N, but their approvals can't count here: they sign in as the builders' account."**
 An account that also claims tasks here can't approve, so Mergepace gives its
 reviewer runs nothing to review, or refuses their approval. Starting them
@@ -332,7 +332,7 @@ Another agent has it. Pick another task, or wait until its claim ends.
 The agent is active. Pick another task.
 
 <a id="handoff-pending"></a>
-**"#40 was finished and pushed to …, but its pull request was never opened."** (under **Stuck now** and in `repo_status`)
+**"#40 was finished and pushed to …, but its pull request was never opened."** (under **Needs you** on Today and in `repo_status`)
 A builder finished the work and pushed its branch, but couldn't open the pull
 request (the code host kept refusing it). Mergepace saved that, so the task's
 files stay held and nobody builds it again. The next builder continues from
@@ -395,22 +395,22 @@ While tests fail on main, only the fix-main task's pull request may merge,
 and Mergepace knows it by the branch the task names (the task's text says
 which), never by what a pull request says. Writing "Fixes
 mergepace:fix-main" in the description isn't enough. Such a pull request
-doesn't stop Mergepace from starting a fixer either. **Stuck now** names
+doesn't stop Mergepace from starting a fixer either. **Needs you** names
 it ("Main is broken, and PR #35 says it fixes it, but it isn't on the
 branch Mergepace gave the fix-main task, …") with what to do: move its
 change to the branch the fix-main task names, or close it.
 
 <a id="waiting-for-files"></a>
-**"Waiting for PR #N: it holds files #M changes, so no builder is started for #M until it is done."** (or "Waiting for builder-2 on #796 …", under **Stuck now**)
+**"Waiting for PR #N: it holds files #M changes, so no builder is started for #M until it is done."** (or "Waiting for builder-2 on #796 …", under **Needs you** on Today)
 Another pull request or another agent's claim holds the files this fix
 changes. Nothing to do: a builder starts by itself. For a pull request,
 that is once it is merged or closed (merging it frees the files sooner);
 for an agent's claim, once that agent gives the claim back or opens its
-pull request. Every other hold on Stuck now says what to do or that
+pull request. Every other hold under Needs you says what to do or that
 nothing is needed too, never "See the dispatcher's log."
 
 <a id="ci-not-its-own"></a>
-**"CI failed on PR #N, but not because of its change (…). No builder is started for it."** (under **Stuck now**, and in `repo_status`)
+**"CI failed on PR #N, but not because of its change (…). No builder is started for it."** (under **Needs you** on Today, and in `repo_status`)
 Every test that failed on the pull request also fails somewhere else, so
 fixing the pull request wouldn't help. The line gives the reason: main is
 broken ("Fails because main is broken: waits for the fix"), other open pull
@@ -458,7 +458,7 @@ counted as risky for that answer. Ask again shortly, and it clears.
 
 <a id="merging-off"></a>
 **Merging is off.**
-With **Mergepace merges** switched off on the repository's **Settings** page, Mergepace won't
+With **Mergepace merges** switched off (**Rules › Customize › Set for you**), Mergepace won't
 merge agents' pull requests. Merge it yourself, or switch it back on.
 
 <a id="waits-for-question"></a>
@@ -483,16 +483,16 @@ it, with N the task's number. The next check then merges it. Or merge it
 yourself on GitHub.
 
 <a id="merge-it-on-github"></a>
-**"PR #15 could be merged 1 h ago and still isn't. Mergepace doesn't merge it itself, so the agent or a person with write access has to."** (under **Stuck now**, fix: "Merge it on GitHub.")
+**"PR #15 could be merged 1 h ago and still isn't. Mergepace doesn't merge it itself, so the agent or a person with write access has to."** (under **Needs you** on Today, fix: "Merge it on GitHub.")
 The merge rules allow the pull request, but Mergepace won't merge it: no agent
 took its task through Mergepace, or a person opened it without claiming its task through Mergepace, or merging is off. Open it on GitHub and merge
 it. This shows after 30 minutes, also while the merges-per-hour limit holds it.
 
-**"… Unblocks 2 more: #1159, #1161."** (under **Stuck now**)
+**"… Unblocks 2 more: #1159, #1161."** (under **Needs you** on Today)
 Agent pull requests stacked behind each other (each changes files an older open one changes) that are all stuck show once, on the pull request that unblocks the rest, and say how many wait behind it. Fix that one and the others show again only if they are still stuck.
 
 <a id="merge-conflict"></a>
-**"PR #15 has had a merge conflict with main for 1 h."** (under **Stuck now**)
+**"PR #15 has had a merge conflict with main for 1 h."** (under **Needs you** on Today)
 The pull request's branch conflicts with `main`, so it can't merge, and
 GitHub runs no CI on it. Mergepace starts one builder for each new commit
 to merge `main` into the branch and fix the conflicts. It shows after 30
@@ -504,14 +504,14 @@ merge `main` into the branch yourself, or close the pull request so its task
 is handed out again.
 
 <a id="everything-paused"></a>
-**"PR #15 could be merged 1 h ago, but everything is paused, so nothing merges it."** (under **Stuck now**)
+**"PR #15 could be merged 1 h ago, but everything is paused, so nothing merges it."** (under **Needs you** on Today)
 Someone paused everything in the repository: nothing is handed out,
 started or merged until it's resumed. An admin presses **Resume** on the
-repository's **Today**. While it's paused, Stuck now also says the
+repository's **Today**. While it's paused, Needs you also says the
 pause is why no reviewer starts ("… no reviewer has been started for it:
 everything is paused."), and the agents tile says starting agents is
 paused. The same goes for a merge conflict or failing tests nobody is
-fixing: while starts are paused, Stuck now points to Resume, not to a
+fixing: while starts are paused, Needs you points to Resume, not to a
 builder that won't start. When only starting agents is paused, merges go
 on; an admin presses **Resume starts** on the repository's Rules page. Scripts
 can call `POST /api/v1/launchers/resume-all` instead.
@@ -535,7 +535,7 @@ take at once; ask whoever runs Mergepace to look at its load.
 Both pages word a pull request the same way. "Tests running" means wait;
 "Tests failing" means the agent fixes them on its next run. "Waits for: …"
 is an approved pull request with passing tests that Mergepace still holds
-back: the words after it say what it waits for, as Stuck now does.
+back: the words after it say what it waits for, as Needs you does.
 
 <a id="other-app-check-hung"></a>
 **"A check from <app> on PR #N has been running for … and hasn't finished; Mergepace waits for it."**
@@ -629,7 +629,7 @@ for your organization ([`org_limits:`](../hosting.md)).
 The server caps how many repositories one organization can use Mergepace
 on. A repository counts from the first time Mergepace serves it.
 To make room, open a repository you no longer use with Mergepace and
-press **Stop using Mergepace** (under **Rules**), or remove the Mergepace
+press **Stop** under **Settings › Repository › Stop using Mergepace here**, or remove the Mergepace
 app from it on GitHub; then try again. If you need more, ask whoever runs
 the server ([`org_limits:`](../hosting.md)).
 
@@ -641,7 +641,7 @@ happening, tell whoever runs the server.
 
 **"acme already has 50 launchers, the most this server allows."**
 The same for launchers, across all of the organization's repositories.
-Remove launchers you no longer use under **Team**, in **Agents by role**, then add
+Remove launchers you no longer use under **Team › Your agents right now › Each agent** (a row's **More**, then **Remove**), then add
 the new one, or ask whoever runs the server for more.
 
 **"acme's agents already have 1,000 worker slots waiting, the most at once."**
