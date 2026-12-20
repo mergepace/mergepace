@@ -41,14 +41,7 @@ type ApproverSummary struct {
 // Label is the words shown with the lines.
 func (a ApproverSummary) Label() string { return "Suggested by " + a.By }
 
-type approverEntry struct {
-	sum  ApproverSummary
-	made bool      // the lines are there; false: tried, none
-	at   time.Time // when it was tried
-	// final: nothing to retry (no helper offered, or an answer that could
-	// not be shown); a failed ask is retried after approverRetryAfter.
-	final bool
-}
+type approverEntry = helperEntry[ApproverSummary]
 
 type approverMem = helperMem[approverEntry]
 
@@ -74,8 +67,7 @@ func approverSummaryKey(repo string, f recovery.ApproverFacts) string {
 // its head, with no ask and no read of any other service: what a page
 // shows first. ok is false when none was made.
 func (s *Server) ApproverSummaryKept(repo string, f recovery.ApproverFacts) (ApproverSummary, bool) {
-	e, ok := recoveryCacheGet(s.recoveryMemory(), (*recoveryMem).approverMemory, approverSummaryKey(repo, f))
-	return e.sum, ok && e.made
+	return recoveryKept(s.recoveryMemory(), (*recoveryMem).approverMemory, approverSummaryKey(repo, f))
 }
 
 // MakeApproverSummary makes f's summary when none is kept for its head

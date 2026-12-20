@@ -41,12 +41,7 @@ type TaskFilesSuggestion struct {
 // Label is the words shown with the files.
 func (t TaskFilesSuggestion) Label() string { return "Suggested by " + t.By }
 
-type taskFilesEntry struct {
-	sug   TaskFilesSuggestion
-	made  bool
-	at    time.Time
-	final bool // nothing to retry; a failed ask is retried after taskFilesRetryAfter
-}
+type taskFilesEntry = helperEntry[TaskFilesSuggestion]
 
 type taskFilesMem = helperMem[taskFilesEntry]
 
@@ -69,8 +64,7 @@ func taskFilesCacheKey(repo string, f recovery.TaskFilesFacts) string {
 // TaskFilesKept is the suggestion already made for f's task, with no ask
 // and no read of any other service: what a page shows first.
 func (s *Server) TaskFilesKept(repo string, f recovery.TaskFilesFacts) (TaskFilesSuggestion, bool) {
-	e, ok := recoveryCacheGet(s.recoveryMemory(), (*recoveryMem).taskFilesMemory, taskFilesCacheKey(repo, f))
-	return e.sug, ok && e.made
+	return recoveryKept(s.recoveryMemory(), (*recoveryMem).taskFilesMemory, taskFilesCacheKey(repo, f))
 }
 
 // MakeTaskFiles makes f's suggestion when none is kept and the
@@ -89,7 +83,7 @@ func (s *Server) MakeTaskFiles(ctx context.Context, repo string, f recovery.Task
 	m := rm.taskFilesMemory()
 	if e, ok := m.cache.Get(key); ok && (e.made || e.final || now.Sub(e.at) < taskFilesRetryAfter) {
 		rm.mu.Unlock()
-		return e.sug, e.made
+		return e.sum, e.made
 	}
 	if m.making[key] {
 		rm.mu.Unlock()
@@ -104,7 +98,7 @@ func (s *Server) MakeTaskFiles(ctx context.Context, repo string, f recovery.Task
 	delete(m.making, key)
 	m.cache.Put(key, e)
 	rm.mu.Unlock()
-	return e.sug, e.made
+	return e.sum, e.made
 }
 
 // askTaskFiles asks the helper once for f's suggestion.
@@ -129,5 +123,5 @@ func (s *Server) askTaskFiles(ctx context.Context, repo string, f recovery.TaskF
 	if len(files) == 0 {
 		return taskFilesEntry{final: true} // nothing usable: not asked again for this list
 	}
-	return taskFilesEntry{made: true, final: true, sug: TaskFilesSuggestion{Files: files, By: recoveryPickName(pick)}}
+	return taskFilesEntry{made: true, final: true, sum: TaskFilesSuggestion{Files: files, By: recoveryPickName(pick)}}
 }
