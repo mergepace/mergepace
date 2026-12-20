@@ -528,8 +528,8 @@ func (r *Router) allows(ctx context.Context, repo string, refs []string) map[str
 // one, isn't claimed on an old list. When that read fails, the claim is
 // refused (fail closed). A ref no source owns isn't a task. Either way, a
 // claim whose own paths could reach agent rules, .mergepace.yml or CI
-// outside the Paths line of the task it claims is refused too
-// (claimPathsHeld).
+// outside the Paths line of the task it claims, or inside the Paths line
+// of a task no person allowed, is refused too (claimPathsHeld).
 func (r *Router) claimNeedsPerson(ctx context.Context, repo, task string, paths []string) (Result, bool, error) {
 	cfg, err := r.cfg(repo)
 	if err != nil {
