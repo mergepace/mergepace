@@ -61,12 +61,32 @@ func (s *Server) listedAgentPull(ctx context.Context, repo string, p github.Pull
 // nothing more: the builders and claims (#6643) take this part alone, so
 // they don't widen to whatever else listedAgentPull counts.
 func (s *Server) handoffAppPull(ctx context.Context, repo string, p github.PullRequest) bool {
+	return s.appAuthoredPull(ctx, p) && s.handoffPullOpened(repo, p.Number, p.Head.Ref)
+}
+
+// appAuthoredPull reports whether Mergepace's own App wrote p, from the
+// repository itself and not on a mergepace/ setup branch: a hand-off's
+// pull request when handoffPullOpened finds it (handoffAppPull), and one no
+// builder may own when it doesn't (notOwnedAppPull, #228).
+func (s *Server) appAuthoredPull(ctx context.Context, p github.PullRequest) bool {
 	c := githubhost.ChangeOf(p)
 	if c.FromFork || mergerule.SetupBranch(p.Head.Ref) || c.AuthorLogin == "" {
 		return false
 	}
 	login := s.appAgentLogin(ctx)
-	return login != "" && strings.EqualFold(c.AuthorLogin, login) && s.handoffPullOpened(repo, p.Number, p.Head.Ref)
+	return login != "" && strings.EqualFold(c.AuthorLogin, login)
+}
+
+// notOwnedAppPull reports whether p, a pull request the App wrote, needs a
+// builder by its merge decision ans (failing tests, changes asked, a
+// conflict or missing checks on its head) that none may own because it
+// isn't a hand-off on record: the dispatcher says so (#228).
+func (s *Server) notOwnedAppPull(ctx context.Context, repo string, p github.PullRequest, ans mergeAnswer) bool {
+	if ans.Draft || ans.Head != p.Head.SHA {
+		return false
+	}
+	needs := ans.CI == github.ChecksFailing || ans.changesAsked || ans.conflict || (ans.testsPass() && checksNotReported(ans))
+	return needs && s.appAuthoredPull(ctx, p) && !s.handoffPullOpened(repo, p.Number, p.Head.Ref)
 }
 
 // HandoffAppPull is handoffAppPull for the router (route.Router.ListedPull),

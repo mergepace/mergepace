@@ -158,6 +158,7 @@ type savedPull struct {
 	Fixes     []string           `json:"fixes,omitempty"`
 	PartOf    []int              `json:"part_of,omitempty"`
 	FollowUps []savedFollowUp    `json:"follow_ups,omitempty"`
+	AfterText string             `json:"after_text,omitempty"`
 	Changed   *savedChangedFiles `json:"changed,omitempty"`
 }
 
@@ -243,7 +244,7 @@ func toSavedPull(p github.PullRequest) savedPull {
 	s := savedPull{Number: p.Number, Title: p.Title, State: p.State, Draft: p.Draft, CreatedAt: p.CreatedAt,
 		UpdatedAt: p.UpdatedAt, ClosedAt: p.ClosedAt, MergedAt: p.MergedAt, MergeSHA: p.MergeCommitSHA, Login: p.User.Login, UserType: p.User.Type,
 		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, HeadRepo: toSavedRepo(p.Head.Repo), BaseRepo: toSavedRepo(p.Base.Repo),
-		BaseRef: p.BaseRef, Files: p.Files, Closes: p.Closes, Fixes: p.Fixes, PartOf: p.PartOf}
+		BaseRef: p.BaseRef, Files: p.Files, Closes: p.Closes, Fixes: p.Fixes, PartOf: p.PartOf, AfterText: p.AfterText}
 	for _, l := range p.Labels {
 		s.Labels = append(s.Labels, savedLabel{Name: l.Name, Description: l.Description})
 	}
@@ -261,6 +262,7 @@ func (s savedPull) pull() github.PullRequest {
 	p.User.Login, p.User.Type = s.Login, s.UserType
 	p.Head.Ref, p.Head.SHA, p.Head.Repo, p.Base.Repo = s.HeadRef, s.HeadSHA, s.HeadRepo.repo(), s.BaseRepo.repo()
 	p.BaseRef, p.Files, p.Closes, p.Fixes, p.PartOf = s.BaseRef, s.Files, s.Closes, s.Fixes, s.PartOf
+	p.AfterText = s.AfterText
 	for _, l := range s.Labels {
 		p.Labels = append(p.Labels, github.Label{Name: l.Name, Description: l.Description})
 	}

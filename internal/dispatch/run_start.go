@@ -177,7 +177,9 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		// can't use the day's budget in minutes. Not a waiting-worker
 		// launcher: nobody confirmed, which frees the budget, and the next
 		// waiting worker may take the next start (#470).
-		if !WaitsForWork(s.kind) {
+		// Nor a recovery start's (#171): its failure says nothing of the
+		// connection's normal starts, which it mustn't hold back.
+		if !WaitsForWork(s.kind) && rec.Role != launcher.RoleRecovery {
 			s.failures++
 			s.failedAt = now
 			p.limit(l.ID, now.Add(FailWait(s.failures)))

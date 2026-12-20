@@ -62,7 +62,7 @@ account. Mergepace reads which repositories you can see and changes nothing.
 A new repository starts on **Normal**: 8 agents at once, 2 reviewers, 24
 agent starts a day, until you pick a team in part 5. **Small team** (the
 recommended pick) sets **Low**: 2 agents at once, 1 reviewer, 10 starts a
-day. Change it any time on **Team › How much agents may do**.
+day. Change it any time on **Team › How many agents at once?**.
 
 ## 4. Set merge rules
 
@@ -76,7 +76,7 @@ confirmation that lists what changes.
 As an admin of the repository:
 
 1. On **Setup**, step 3 (**Add an agent**), press **Set up my team**. It
-   opens **Team › Who works here** with **Just me**, **Small team**,
+   opens **Team › Advanced › Who works here** with **Just me**, **Small team**,
    **Full team** and **Custom**. Pick one (**Small team** is
    recommended), then press **Save**.
 2. Press **Add an agent**. Its first step is the **Mergepace connector**:

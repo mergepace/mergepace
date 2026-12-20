@@ -130,3 +130,16 @@ func (r recoveryDB) AnswerRecoveryCheck(ctx context.Context, repo, startID, raw 
 	})
 	return err
 }
+
+func (r recoveryDB) SaveRecoveryCase(ctx context.Context, id int64, caseText string) error {
+	_, err := recoveryCall(r, func(db *store.DB) (struct{}, error) {
+		return struct{}{}, db.SaveRecoveryCase(ctx, id, caseText)
+	})
+	return err
+}
+
+func (r recoveryDB) LinkRecoveryStart(ctx context.Context, repo string, id int64, startID string) (store.RecoveryCheck, error) {
+	return recoveryCall(r, func(db *store.DB) (store.RecoveryCheck, error) {
+		return db.LinkRecoveryStart(ctx, repo, id, startID)
+	})
+}

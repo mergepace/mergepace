@@ -61,6 +61,7 @@ func (s *Server) recoveryAnswerTool() mcp.Tool {
 			"Mergepace checks it against the case and decides. A second answer is refused.",
 		InputSchema: obj(map[string]any{
 			"start_id": map[string]any{"type": "string", "maxLength": 34, "description": "Your start ID. Optional: your start key's own."},
+			"key":      map[string]any{"type": "string", "maxLength": 4000, "description": "The recovery_key start_info gave you, when you work through a person's connector session. Leave it out when you signed in with your start key."},
 			"answer": obj(map[string]any{
 				"cause":  map[string]any{"type": "string", "maxLength": 600},
 				"action": map[string]any{"type": "string", "maxLength": 40},
@@ -74,19 +75,23 @@ func (s *Server) recoveryAnswerTool() mcp.Tool {
 }
 
 func (s *Server) mcpRecoveryAnswer(ctx context.Context, args json.RawMessage) (any, error) {
-	c, ok := ctx.Value(keyClaimsKey{}).(agenttoken.Claims)
-	if !ok || !c.Recovery() {
-		return nil, &mcp.UserError{Msg: msgRecoveryOnly}
-	}
-	if len(args) > recoveryAnswerMax {
+	if len(args) > recoveryAnswerMax+recoveryKeyArgMax {
 		return nil, &mcp.UserError{Msg: msgRecoveryShape}
 	}
 	var a struct {
 		StartID string          `json:"start_id"`
+		Key     string          `json:"key"`
 		Answer  json.RawMessage `json:"answer"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return nil, &mcp.UserError{Msg: msgRecoveryShape}
+	}
+	if len(a.Answer) > recoveryAnswerMax {
+		return nil, &mcp.UserError{Msg: msgRecoveryShape}
+	}
+	c, ok := s.recoveryAnswerClaims(ctx, a.Key)
+	if !ok {
+		return nil, &mcp.UserError{Msg: msgRecoveryOnly}
 	}
 	if id := strings.TrimSpace(a.StartID); id != "" && id != c.Start {
 		return nil, &mcp.UserError{Msg: msgRecoveryOnly}
@@ -112,5 +117,36 @@ func (s *Server) mcpRecoveryAnswer(ctx context.Context, args json.RawMessage) (a
 		return nil, &mcp.UserError{Msg: "Mergepace couldn't save the answer. Try again in a minute."}
 	}
 	s.Log.Info("recovery: answer saved", "repo", c.Repo, "start", c.Start)
+	// The next dispatcher run on the repository acts on it now, rather
+	// than at its next timed run.
+	s.Launch.kick(c.Repo)
 	return map[string]any{"status": "saved", "next": "Stop now."}, nil
+}
+
+// recoveryKeyArgMax is the longest key argument read.
+const recoveryKeyArgMax = 4000
+
+// recoveryAnswerClaims is the recovery start key an answer is made with:
+// the key the call signed in with, or, for a person's connector session
+// (#171: its run keeps that person's rights for every other tool), the
+// recovery_key start_info gave it, sent as key. A key sent with a call
+// that signed in with a key must be that same start's. Anything else is
+// refused: a person's own session can't answer without the key.
+func (s *Server) recoveryAnswerClaims(ctx context.Context, key string) (agenttoken.Claims, bool) {
+	signed, isKey := ctx.Value(keyClaimsKey{}).(agenttoken.Claims)
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return signed, isKey && signed.Recovery()
+	}
+	if len(key) > recoveryKeyArgMax || s.Tokens == nil || s.Issued == nil || (!isKey && mcpUser(ctx) == nil) {
+		return agenttoken.Claims{}, false
+	}
+	c, err := s.Issued.CheckContext(ctx, s.Tokens, key, s.Now())
+	if err != nil || !c.Recovery() {
+		return agenttoken.Claims{}, false
+	}
+	if isKey && (!signed.Recovery() || signed.Start != c.Start || !strings.EqualFold(signed.Repo, c.Repo)) {
+		return agenttoken.Claims{}, false
+	}
+	return c, true
 }

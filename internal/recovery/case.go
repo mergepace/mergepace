@@ -244,7 +244,8 @@ func (c Case) Render() string {
 	return b.String()
 }
 
-// JSON is the case for an agent helper (start_info).
+// JSON is the case as one JSON object. start_info gives an agent helper
+// the case as Render's text (SaveRecoveryCase keeps that), not this.
 func (c Case) JSON() []byte {
 	b, _ := json.Marshal(c) // only strings, numbers and times: never fails
 	return b

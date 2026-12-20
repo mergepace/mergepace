@@ -147,6 +147,10 @@ func (w *workCmd) runStart(ctx context.Context, repo, token, startID string, prs
 	return w.runStartWhy(ctx, repo, token, startID, tier, startWhy{prs: prs})
 }
 
+// recoveryRole is the role and rule of a recovery start (launcher's
+// RoleRecovery): a run that works out why work is stuck and answers once.
+const recoveryRole = "recovery"
+
 // startInfoAnswer is the part of GET /api/v1/starts/{start_id} (start_info)
 // the worker reads.
 type startInfoAnswer struct {
@@ -279,6 +283,17 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		// A launcher test: asking start_info was all it needed.
 		fmt.Fprint(w.out, testStartLine(sk.StartID, repo))
 		return nil
+	}
+	if msg.Rule == recoveryRole || w.key.Role == recoveryRole {
+		// A recovery start (#171): its key only reads the case and
+		// answers, and its text comes only from the server's start_info.
+		if roleText == "" {
+			fmt.Fprintf(w.out, "Start %s on %s is a recovery run, and start_info didn't answer: it ends without running the agent.\n", sk.StartID, repo)
+			return nil
+		}
+		// It runs as role recovery whatever the worker's role: never a
+		// builder's git access from Mergepace, never --open-pr.
+		return w.runRole(ctx, recoveryRole, repo, agent, sk.Token, sk.StartID, tier, roleText+"\n\n"+prompts.StartMessage(msg), "", "")
 	}
 	if roleText == "" {
 		switch w.key.Role {
@@ -519,6 +534,14 @@ func leftReviewLine(repo string, pr int, tasks *[]string) string {
 // has its branch pushed and its pull request opened after (work_openpr.go);
 // title is the task's, when known.
 func (w *workCmd) runOne(ctx context.Context, repo, agent, token, startID, tier, prompt, task, title string) error {
+	return w.runRole(ctx, w.key.Role, repo, agent, token, startID, tier, prompt, task, title)
+}
+
+// runRole is runOne for a run of role, which may differ from the worker
+// key's: a recovery start (#171) runs as role recovery on any worker, so it
+// gets no git access from Mergepace, opens no pull request and reports its
+// usage as recovery.
+func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID, tier, prompt, task, title string) error {
 	vars := map[string]string{
 		"MERGEPACE_URL": w.key.Server, "MERGEPACE_TOKEN": token, "MERGEPACE_START_ID": startID,
 		"MERGEPACE_TIER": tier, "MERGEPACE_REPO": repo, "MERGEPACE_AGENT": agent,
@@ -536,7 +559,7 @@ func (w *workCmd) runOne(ctx context.Context, repo, agent, token, startID, tier,
 		// puts its own folder on PATH itself, runAgentRun).
 		vars["PATH"] = agentPath(os.Executable, os.Getenv("PATH"))
 	}
-	if w.runAs == "" && w.key.Role == "builder" && w.key.Token != "" {
+	if w.runAs == "" && role == "builder" && w.key.Token != "" {
 		// Git access from Mergepace for this run (#6510); a CI job (no
 		// worker key) has its own. It can push but not open the pull
 		// request, so the run hands its branch back (handOffLine).
@@ -546,7 +569,7 @@ func (w *workCmd) runOne(ctx context.Context, repo, agent, token, startID, tier,
 	}
 	argv, stdin := w.argv(tier, prompt)
 	var pr *prRequest
-	if w.openPR != "" && w.key.Role == "builder" {
+	if w.openPR != "" && role == "builder" {
 		pr = &prRequest{repo: repo, startID: startID, task: task, title: title, command: w.openPR}
 	}
 	var dir string
@@ -558,7 +581,7 @@ func (w *workCmd) runOne(ctx context.Context, repo, agent, token, startID, tier,
 		// the start's variables.
 		// The runner writes the task file and, with --open-pr, opens
 		// the pull request as that user, with its own git sign-in.
-		argv = w.agentRunArgv(repo, startID, argv, pr)
+		argv = w.agentRunArgv(role, repo, startID, argv, pr)
 		rctx = withSudo(ctx)
 		if w.keyEnv != "" {
 			// The key, read now so a changed one is used, goes first on
@@ -595,7 +618,7 @@ func (w *workCmd) runOne(ctx context.Context, repo, agent, token, startID, tier,
 	if col := w.collector(); col != nil {
 		w.mu.Lock()
 		defer func() { w.mu.Lock(); w.cur = nil; w.mu.Unlock() }()
-		w.cur = &runUsage{col: col, token: token, base: mpusage.Report{Repo: repo, StartID: startID, Agent: agent, Role: w.key.Role, Task: task}}
+		w.cur = &runUsage{col: col, token: token, base: mpusage.Report{Repo: repo, StartID: startID, Agent: agent, Role: role, Task: task}}
 		w.mu.Unlock()
 		out = io.MultiWriter(out, col)
 	}

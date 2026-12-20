@@ -171,6 +171,14 @@ type Settings struct {
 	// "Use the server's settings" never changes it silently.
 	Mode         string `json:"mode,omitempty"`
 	ClaimMinutes int    `json:"claim_minutes"`
+	// QuietMinutes is leases.quiet_minutes for this repository (#62): how
+	// long a claim's run may go without calling Mergepace before the claim
+	// is given back. 0 (rows saved before it existed) keeps the server's,
+	// whose own 0 is the claim's full length, so nothing is given back
+	// early unless one of them sets a shorter time. A value Mergepace
+	// can't read, or one longer than the claim, counts as the claim's full
+	// length (config.Config.QuietAfter).
+	QuietMinutes int `json:"quiet_minutes,omitempty"`
 	// ReviewParallel is "Reviewers at once" (review.parallel): how many
 	// reviewer agents may work on the repository's pull requests at once,
 	// never two on the same head. 0 (saved before it existed) is
@@ -479,6 +487,9 @@ func (st Settings) Apply(base config.Config) config.Config {
 		c.Pace.DailyStarts = st.DailyStarts
 	}
 	c.Leases.TTLMinutes = st.ClaimMinutes
+	if st.QuietMinutes != 0 {
+		c.Leases.QuietMinutes = st.QuietMinutes
+	}
 	if st.MergepaceMerges != nil && !*st.MergepaceMerges {
 		c.Merging.Enabled = false
 	}
@@ -968,6 +979,12 @@ func (st Settings) validate(saved bool) error {
 		return fmt.Errorf("Most waiting workers must be from %d to %d.", MinMaxWaiting, MaxMaxWaiting)
 	case st.ClaimMinutes < MinClaimMinutes || st.ClaimMinutes > MaxClaimMinutes:
 		return fmt.Errorf("A claim must last from %d minutes to %d hours.", MinClaimMinutes, MaxClaimMinutes/60)
+	// A saved value Mergepace can't read is kept: it counts as the claim's
+	// full length (config.Config.QuietAfter), the strictest. One longer
+	// than the claim is allowed, so shortening the claim never refuses a
+	// save: it counts as the claim's full length too.
+	case !saved && st.QuietMinutes != 0 && (st.QuietMinutes < config.MinQuietMinutes || st.QuietMinutes > MaxClaimMinutes):
+		return fmt.Errorf("The time a claim is kept without a call from its run must be from %d minutes to %d hours, or 0 to use the server's.", config.MinQuietMinutes, MaxClaimMinutes/60)
 	case utf8.RuneCountInString(st.Instructions) > MaxInstructions || !utf8.ValidString(st.Instructions):
 		return fmt.Errorf("The instructions must be at most %d characters of plain text.", MaxInstructions)
 	case len(st.AgentBranchPrefixes) > MaxAgentEntries:

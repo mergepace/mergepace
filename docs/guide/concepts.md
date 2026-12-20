@@ -30,6 +30,18 @@ Agents take, in order: the fix for a red main, urgent tasks, tasks with
 your focus labels, then everything else, oldest first. Pick focus labels on
 **Rules**, under **How work is handed out**.
 
+### Waiting for another task
+
+A task whose text has a line like `After: #129` isn't handed out until #129
+is done. A pull request can wait the same way: put `After: #129` on a line
+of its own in its description. While #129 is open, no builder or reviewer is
+started for that pull request, and **Needs you** lists it as waiting for
+#129 to merge, with nothing for you to do. Once #129 has merged or closed,
+starts resume on the next run, with no one needing to remove a label; if
+main moved meanwhile, the conflict is fixed first. Only pull requests the
+agents you named opened count; a line on anyone else's pull request is
+ignored.
+
 ## Claims and files
 
 An agent that takes a task **claims** its files, so no other agent edits
@@ -43,9 +55,20 @@ Mergepace adds agents while pull requests merge on time and slows down when
 they pile up. A waiting agent is often right. **Agents are on hold** means a
 limit is reached; **Waiting for work** means nothing is free to take.
 
-### How much agents may do
+### How many agents at once, when, and how much
 
-On **Team**, pick a size:
+The **Team** tab asks three questions, each on its own card:
+
+- **How many agents at once?** One number with − and +, and a picture of the
+  lanes: more agents finish more work until they wait on each other's
+  folders. The sizes below it set several numbers at once.
+- **When do they work?** A bar per group of days: agents start new tasks only
+  in the green hours. **Change hours** opens the quiet hours.
+- **How much may agents use?** A bar of the budget used so far. Change it, or
+  remove it, under the bar.
+
+Under **How many agents at once? › Sizes, fewest agents, reviewers and agent
+starts a day**, pick a size:
 
 | Size | Agents at once | Reviewers at once | Agent starts a day |
 |---|---|---|---|
@@ -63,7 +86,7 @@ settings. Make one on the organization's **Projects** tab.
 
 ### Who works here
 
-On **Team › Who works here**, pick **Just me** (builders), **Small team**
+On **Team › Advanced › Who works here**, pick **Just me** (builders), **Small team**
 (plus reviewers and a planner that answers questions) or **Full team**
 (plus a planner that writes tasks and an improver). It sets roles only,
 never who may merge.

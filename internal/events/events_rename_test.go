@@ -306,3 +306,28 @@ func TestRenamesHeldCountsDeletions(t *testing.T) {
 		t.Errorf("renames with other kinds merged: %+v", l.renames[len(l.renames)-2:])
 	}
 }
+
+// A rename made at the same instant a read of the database started (a
+// coarse clock, or a fake one) still reaches that read: the read may have
+// asked before the database renamed. It was missed, and TestRenameAgent
+// failed on main when its read and rename shared a tick.
+func TestRenameSameInstantAsRead(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		paused := Event{Repo: "acme/app", Kind: PausedEverything, Agent: "Octo", At: now.Add(-time.Minute)}
+		var l Log
+		f := &fakeShared{recent: []Event{paused}, longer: []Event{paused}, hold: make(chan struct{})}
+		l.UseBackend(f)
+		l.Recent("acme/app", 10)
+		synctest.Wait() // the read asked the database; no time passed
+		l.RenameAgent([]string{PausedEverything}, "octo", "a deleted account")
+		close(f.hold)
+		settle(t, &l)
+		for _, e := range l.Recent("acme/app", 10) {
+			if e.Agent == "Octo" {
+				t.Fatalf("a read that started at the rename's instant kept the old name: %+v", e)
+			}
+		}
+	})
+}
