@@ -31,6 +31,9 @@ type Plan struct {
 	// the plan includes each month; 0 is none (the organization's own key
 	// or the rules only).
 	HostedChecks int `json:"hosted_checks"`
+	// Paid says the organization pays for this plan: its admins change or
+	// cancel it at the provider's portal, never at a second checkout.
+	Paid bool `json:"paid"`
 }
 
 // Capped says whether p caps merged agent pull requests.

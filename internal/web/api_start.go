@@ -548,6 +548,18 @@ type startInfoAnswer struct {
 	// don't count. Both left out otherwise.
 	ApprovalKeyMissing  string `json:"approval_key_missing,omitempty"`
 	AccountClaimedTasks bool   `json:"account_claimed_tasks,omitempty"`
+	// RecoveryCase is a recovery start's case: Mergepace's own facts about
+	// what is stuck, nothing from outside (#171). Left out for the other
+	// roles.
+	RecoveryCase string `json:"recovery_case,omitempty"`
+	// RecoveryKey is a recovery start's recovery key, given once in the
+	// first answer through the connector, like ApprovalKey: only it can
+	// answer (recovery_answer's key). Empty for every other answer.
+	RecoveryKey string `json:"recovery_key,omitempty"`
+	// RecoveryKeyMissing is why a recovery start's answer through the
+	// connector has no recovery key, in plain words (one of the
+	// keyMissing reasons); never the key. Left out otherwise.
+	RecoveryKeyMissing string `json:"recovery_key_missing,omitempty"`
 	// Data is facts for the run, marked as data, not instructions: an
 	// improver start's team report (teamreport.go). Left out for the
 	// other roles.
@@ -696,6 +708,9 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		text = prompts.Security(st.Repo)
 	case launcher.RoleTriage:
 		text = prompts.Triage(st.Repo)
+	case launcher.RoleRecovery:
+		// The recovery text and the case only (recoveryStartInfo), once
+		// the start is bound below.
 	default:
 		return startInfoAnswer{}, &startInfoErr{http.StatusConflict, "This start's role has no instructions on this server. Stop."}
 	}
@@ -744,6 +759,9 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	}
 	if prompts.IsTaskRef(st.ReviewID) {
 		why.ReviewID = st.ReviewID
+	}
+	if st.Role == launcher.RoleRecovery {
+		return s.recoveryStartInfo(ctx, st, startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier}, login)
 	}
 	if why.PR > 0 {
 		why.PRTasks = s.reviewTasks(ctx, st) // reviewer starts only: a builder's needs no git host read
@@ -887,21 +905,8 @@ func (s *Server) reviewerApprovalKey(ctx context.Context, st launcher.Start) (ke
 	if !s.givesApprovalKey(l) {
 		return "", s.whyNoApprovalKey(l), nil
 	}
-	// The start's owner: the account its launcher runs as. launcherAccount
-	// gives 0 without one and a negative ID while it can't be told.
-	switch acct := s.launcherAccount(ctx, l); {
-	case acct == runsAsUnread && s.gitHubHeld(st.Repo):
-		// Read again after the reset (launcherAccount remembers a failed
-		// read only for a minute); until then, say why (#3167).
-		return "", keyMissingGitHubLimit, nil
-	case acct == runsAsUnread:
-		return "", keyMissingAccountUnread, nil
-	case acct == runsAsDisputed:
-		return "", keyMissingAccountDisputed, nil
-	case acct <= 0:
-		return "", keyMissingAccountGone, nil
-	case acct != u.ID:
-		return "", keyMissingOtherAccount, nil
+	if why := s.notRunsAs(ctx, l, st.Repo, u.ID); why != "" {
+		return "", why, nil
 	}
 	// The maker whose write access stands behind the key: the person who
 	// added the launcher, or, for one added with the server-wide access
@@ -1007,6 +1012,28 @@ func (s *Server) givesApprovalKey(l launcher.Launcher) bool {
 	}
 	return !launcher.SingleRoleKind(l.Kind) && slices.Contains(l.Serves(), launcher.RoleReviewer) && l.Host != "" && l.RepoID != "" &&
 		strings.TrimSpace(l.RunsAs) != ""
+}
+
+// notRunsAs is why account is not the start's owner, the account launcher
+// l on repo runs as (a keyMissing reason), or "" when it is.
+// launcherAccount gives 0 without one and a negative ID while it can't be
+// told: neither matches anyone (fail closed).
+func (s *Server) notRunsAs(ctx context.Context, l launcher.Launcher, repo string, account int64) string {
+	switch acct := s.launcherAccount(ctx, l); {
+	case acct == runsAsUnread && s.gitHubHeld(repo):
+		// Read again after the reset (launcherAccount remembers a failed
+		// read only for a minute); until then, say why (#3167).
+		return keyMissingGitHubLimit
+	case acct == runsAsUnread:
+		return keyMissingAccountUnread
+	case acct == runsAsDisputed:
+		return keyMissingAccountDisputed
+	case acct <= 0:
+		return keyMissingAccountGone
+	case acct != account:
+		return keyMissingOtherAccount
+	}
+	return ""
 }
 
 // approvalKeyOnceID is the record that keeps start st to one approval key.

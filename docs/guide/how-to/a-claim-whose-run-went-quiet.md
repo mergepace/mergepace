@@ -7,14 +7,22 @@ calling in.
 
 - Any call to Mergepace counts as news: `renew_claim`, `add_files`,
   `report_checks`, `can_merge` and the rest.
-- After 20 minutes without news, the claim is given back. The board and
-  the task's history say "the run stopped calling in", and the task can be
-  handed to another agent.
+- By default a claim is kept for its full length (Rules › "Take a task
+  back after", 120 minutes unless changed) after the run's last call, then
+  it ends on its own.
+- To free a stalled task sooner, set a shorter quiet time with
+  `leases.quiet_minutes` in the server's settings file (see
+  [Settings file](../reference/settings-file.md)). After that many minutes
+  without news the claim is given back: the board and the task's history
+  say "the run stopped calling in", and the task can be handed to another
+  agent.
+- With a shorter quiet time, agents are told so when they get a task
+  ("renew it at least every 15 minutes" for a 30-minute quiet time), so a
+  run that keeps working keeps its claim.
 - The run's own next call, if it ever comes, is told its claim was given
   back (`renew_claim` answers `renewed: false`, with `why` set to
   `stop`), so it stops and gives back anything it holds.
-- A run that keeps calling in keeps its claim, as before. An open pull
-  request keeps its files busy either way.
+- An open pull request keeps its files busy either way.
 
-The 20 minutes is fixed for now. To pause or stop a run by hand, see
+To pause or stop a run by hand, see
 [How to pause one agent](pause-one-agent.md).

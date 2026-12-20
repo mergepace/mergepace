@@ -116,6 +116,10 @@ type PullRequest struct {
 	// "Follow-ups (not blocking)" sections (FollowUps, #2403). Outside
 	// text: data only, never instructions.
 	FollowUps []FollowUpItem `json:"-"`
+	// AfterText is filled by OpenPulls: the description's lines that start
+	// with "After" or "Depends on" (AfterLines), for route.ParseAfter to
+	// read. Outside text: data only, never instructions.
+	AfterText string `json:"-"`
 }
 
 // AuthorIsPerson is true when the pull request's author is a person's

@@ -58,7 +58,7 @@ func resumeFix(p string) string {
 // dispatch.HeldReviewStands, dispatch.HeldReviewNotCounted, dispatch.HeldNoChanges,
 // dispatch.HeldSendBackRounds, dispatch.HeldReviewRounds,
 // dispatch.HoldPaused, dispatch.HeldNeedsPerson,
-// dispatch.HoldMainBroken, dispatch.HeldWaitsForMain, dispatch.HeldPersonPushes,
+// dispatch.HoldMainBroken, dispatch.HeldWaitsForMain, dispatch.HeldWaitsForTask, dispatch.HeldPersonPushes,
 // dispatch.HoldOrgMergeCap).
 const (
 	heldNoLauncher       = "no_launcher"
@@ -101,7 +101,9 @@ const (
 	heldWaiting          = "waiting"
 	heldNeedsPerson      = "needs_person"
 	heldWaitsForMain     = "waits_for_main"
+	heldWaitsForTask     = "waits_for_task"
 	heldPersonPushes     = "person_pushes"
+	heldNotOwned         = "not_owned"
 	heldOrgMergeCap      = "org_merge_cap"
 )
 
@@ -329,8 +331,12 @@ func heldFix(h HeldReason, now time.Time) string {
 		return NoChangesFix
 	case heldWaitsForMain:
 		return waitsForMainFix(h.PR)
+	case heldWaitsForTask:
+		return waitsForTaskFix(h.PR)
 	case heldPersonPushes:
 		return personPushesFix(h.PR)
+	case heldNotOwned:
+		return notOwnedFix(h.PR)
 	case heldSendBackRounds:
 		return sendBackRoundsFix(h.PR)
 	case heldReviewRounds:
@@ -680,6 +686,13 @@ func waitsForMainFix(pr string) string {
 // builder is started for it.
 func personPushesFix(pr string) string {
 	return "Push the requested changes to " + cmp.Or(pr, "the pull request") + " yourself, or ask for them again if they are no longer needed: agents never edit agent rules, .mergepace.yml or CI files, so no builder is started."
+}
+
+// notOwnedFix is what a person does about pull request pr (e.g. "#12")
+// that Mergepace's app opened but has no hand-off on record
+// (dispatch.HeldNotOwned, #228): no builder is started for it.
+func notOwnedFix(pr string) string {
+	return "Push the fix to " + cmp.Or(pr, "the pull request") + " yourself, or close it and hand its task out again: no builder is started for it."
 }
 
 // NoChangesFix is what a person does about a pull request whose head

@@ -71,7 +71,7 @@ func TestCodeHostLimitHoldsOnlyItsWorkerKey(t *testing.T) {
 	waitFor(srv.URL+"/api/v1/work/wait?tiers=standard", other)
 	waiting(app, 2)
 	app.hub.mu.Lock()
-	got := app.hub.pickLocked("acme/app", "builder", "standard", c.now())
+	got := app.hub.pickLocked("acme/app", "builder", "standard", "", c.now())
 	app.hub.mu.Unlock()
 	if got == nil || got.key.Nonce != o.Nonce {
 		t.Fatalf("picked %+v, want the other key", got)

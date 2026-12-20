@@ -949,9 +949,9 @@ func stuckLines(web, repo string, items []stuck.Item) []stuckLine {
 				}
 			}
 		}
-		// A question's own comment is the better link (#3365); only a web
-		// address counts.
-		if (it.Kind == stuck.NeedsAnswer || it.Kind == stuck.QuestionSettled) && (strings.HasPrefix(it.Link, "https://") || strings.HasPrefix(it.Link, "http://")) {
+		// A question's own comment is the better link (#3365), and a flaky
+		// test's task is the one to open (#67); only a web address counts.
+		if (it.Kind == stuck.NeedsAnswer || it.Kind == stuck.QuestionSettled || it.Kind == stuck.FlakyTest) && (strings.HasPrefix(it.Link, "https://") || strings.HasPrefix(it.Link, "http://")) {
 			l.URL = it.Link
 		}
 		if it.Kind == stuck.Held {
