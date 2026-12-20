@@ -1,5 +1,5 @@
 {{define "content"}}
-{{if .Tab}}{{template "mp-head" .TeamHead}}{{template "headfolds" .}}{{else}}<h1>Agents</h1>{{end}}
+{{if .Tab}}{{template "mp-head" .TeamHead}}{{template "headfolds" .}}{{template "headnotices" .}}{{else}}<h1>Agents</h1>{{end}}
 {{if .Error}}<p class="error" role="alert">{{template "error" .}}</p>{{end}}
 {{if .Notice}}<p class="card" role="status"><strong>Done.</strong> {{localTimes .Notice}}</p>{{end}}
 {{/* The Team page in the app design's order (docs/design/app, "Screens › Team"; mockup Team.dc.html): your agents right now → Add an agent → Needs you → How many at once, When do they work, How much may agents use → People → Advanced. */}}
