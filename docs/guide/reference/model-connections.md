@@ -2,7 +2,8 @@
 
 A model connection lets Mergepace ask a language model why work is stuck
 and which safe action would fix it first. It is used only by recovery
-(**When work gets stuck** on Rules), only if your organization picks
+([How to choose what happens when work gets stuck](../how-to/when-work-gets-stuck.md)),
+only if your organization picks
 **Your own model key** there, and never to merge, approve, or change a rule,
 limit or permission.
 
@@ -27,8 +28,10 @@ numbers of pull requests and tasks, how long, how agents' recent starts
 ended, and the actions that apply. Never issue or pull request text,
 comments, CI logs, code, people's names, email addresses or secrets.
 
-Each question asks for at most a few hundred words back and gives up after
-60 seconds. Your key is sent only in a request header to the address you
+Each question asks for a short answer and gives up after 60 seconds. Each
+key has a monthly limit (300 unless you change it,
+[`recovery.checks_a_month`](settings-file.md#recovery)); past it, the
+rules' own words are used. Your key is sent only in a request header to the address you
 gave, stored sealed with your organization's own key, and shown only as
 "Key ending …abcd".
 
