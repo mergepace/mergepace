@@ -42,26 +42,44 @@ a second press makes none. Its pull request says "Fixes repo-files", so a merge
 ends the task. A pull request closed without merging ends it too, and Setup
 then shows **Make again**; nothing is made until an admin presses it.
 
-### On the page
+### On the Work tab
 
-While the list is on, **Up next** on the Today tab links to **Mergepace's
-list** (so does **Add a task** in **Rules › More › Where tasks come
-from**), a page with the list's open tasks: each with its title, ref,
-priority, files, when it was added and who changed it last. Done tasks are
-under **Done tasks**, folded away, for the 90 days they are kept.
+The **Work** tab is a board of every task, left to right, from idea to
+merged: **Up next**, **Working**, **Pull request**, **Review**, **Merging**
+and **Merged today**. Each card shows the task's title and one plain note:
+why it waits ("After #12 merges", "Waits for you to allow it"), which agent
+works on it and for how long, or where its pull request is. The colour on a
+card's top edge is its state: green moving, amber waiting, red needs you,
+grey not started. A card opens the task's page. **Needs you** shows only the
+red cards; **Mine** only the tasks you last changed and the pull requests you
+opened. Up next shows its first five cards, then **N more**; a wide board
+scrolls sideways inside its box. The board updates by itself when something
+happens in the repository.
 
 People with write access to the repository add a task with **Add a task**:
 a title, the files it may change (tick the repository's folders; a ticked
-folder means everything in it, and none ticked means any file; other paths,
-such as `api/users.go`, are typed under **Type paths instead**, one per line,
+folder means everything in it, and none ticked means any file; other files,
+such as `api/users.go`, are typed under **Type them instead**, one per line,
 and are all there is when Mergepace can't read the folders just now), what done
 means and a priority (0 to 3, 0 unless you pick another). Your own ID and a
-link are under **More**. Each task has **Edit** and **Remove** (which asks
-first). The limits are the API's (below); a field that breaks one says why
-next to it, and nothing is saved. Everyone else who can open the repository
-sees the list without the forms. Each change shows in the repository's
-activity under your GitHub login. While the list is off, the page says so
-and links to **Rules › Where tasks come from**.
+link are under **More**. A new task shows in Up next at once.
+
+Each card's **⋯** menu has what you may do to it, with the same checks as
+everywhere else:
+
+- **Edit**, **Move up** (one priority higher, up to 3) and **Remove** (which
+  asks first) on the tasks of Mergepace's list;
+- **Allow** on a task held for a person, and on a pull request that waits for
+  its task to be allowed;
+- **Hand out again** on a task set aside after too many review rounds, or
+  given back twice with no pull request.
+
+The limits are the API's (below); a field that breaks one says why next to
+it, and nothing is saved. Everyone else who can open the repository sees the
+board without the menus. Each change shows in the repository's activity under
+your GitHub login. While the list is off, the page says so and links to
+**Rules › Where tasks come from**. Done tasks are kept 90 days, and each
+merge is on its task's page.
 
 ### With the command line, the API or the connector
 

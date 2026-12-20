@@ -99,6 +99,9 @@ type recoveryMem struct {
 	// opened and hasn't closed yet, by repository (recovery_agent.go).
 	starts *listcache.LRU[string, dispatch.RecoveryAsk]
 	agents *listcache.LRU[string, bool]
+	// approver is the approver summaries made on this copy
+	// (approver_summary.go), made when missing.
+	approver *approverMem
 }
 
 type recoveryTold struct {
