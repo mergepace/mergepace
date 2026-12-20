@@ -391,15 +391,11 @@ func TestServerFileWritesPrinciples(t *testing.T) {
 func TestServerFilePrincipleNeedsID(t *testing.T) {
 	t.Parallel()
 	one := "  - title: T\n    text: x\n    checked_by: reviewer\n"
-	for name, tc := range map[string]struct{ body, want string }{
+	wantRefused(t, map[string]struct{ body, want string }{
 		"missing":  {"agent_rules:\n" + one, "has no id"},
 		"repeated": {"agent_rules:\n" + one + "    id: p1\n" + one + "    id: p1\n", "which another principle there has"},
 		"unread":   {"agent_rules:\n" + one + "    id: repo:p1\n", "p and a number"},
-	} {
-		if _, err := parse(Default(), FileName, []byte(tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v, want %q", name, err, tc.want)
-		}
-	}
+	})
 }
 
 // The server's file lists references: they load cleaned, none by default,
@@ -422,15 +418,11 @@ func TestServerFileReferences(t *testing.T) {
 	if !reflect.DeepEqual(c.AgentReferences, want) {
 		t.Errorf("references read as %+v, want %+v", c.AgentReferences, want)
 	}
-	for name, tc := range map[string]struct{ body, want string }{
+	wantRefused(t, map[string]struct{ body, want string }{
 		"unknown source": {"agent_references:\n  - source: wiki\n    address: x\n    title: T\n", "this server (agent_references)"},
 		"no title":       {"agent_references:\n  - source: web\n    address: https://docs.example.com\n", "has no title"},
 		"added_by":       {"agent_references:\n  - source: web\n    address: https://docs.example.com\n    title: T\n    added_by: '1'\n", "added_by"},
-	} {
-		if _, err := parse(Default(), FileName, []byte(tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v, want %q", name, err, tc.want)
-		}
-	}
+	})
 }
 
 // branch_updates writes a merge commit to the repository, so it is off
@@ -546,5 +538,37 @@ func TestRepoFilesSettings(t *testing.T) {
 	got = bad.RepoFilesInForce()
 	if got["readme"] != RepoFileRequired || got["nope"] != RepoFileRequired {
 		t.Errorf("unreadable: %v, want required", got)
+	}
+}
+
+// A server skill is an agent_references entry with kind: skill, name,
+// when and roles; a bad one stops the server at start saying what to fix.
+func TestServerFileSkills(t *testing.T) {
+	t.Parallel()
+	body := "agent_references:\n  - source: git\n    address: acme/skills:debugging\n    kind: skill\n    name: Debugging\n    when: Before fixing any bug\n    roles: [builder, Reviewer]\n"
+	c, err := parse(Default(), FileName, []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []agentrules.Reference{{Source: "git", Address: "acme/skills:debugging", Title: "debugging", Kind: agentrules.KindSkill,
+		Name: "debugging", When: "Before fixing any bug", Roles: []string{"builder", "reviewer"}}}
+	if !reflect.DeepEqual(c.AgentReferences, want) {
+		t.Errorf("skills read as %+v, want %+v", c.AgentReferences, want)
+	}
+	wantRefused(t, map[string]struct{ body, want string }{
+		"web":          {"agent_references:\n  - source: web\n    address: https://docs.example.com\n    kind: skill\n    name: x\n    when: y\n", "a skill is a folder"},
+		"no when":      {"agent_references:\n  - source: git\n    address: acme/skills:x\n    kind: skill\n    name: x\n", "is a skill with no when"},
+		"unknown role": {"agent_references:\n  - source: git\n    address: acme/skills:x\n    kind: skill\n    name: x\n    when: y\n    roles: [tester]\n", `names the role "tester"`},
+	})
+}
+
+// wantRefused checks that each server file body is refused with an error
+// naming its want.
+func wantRefused(t *testing.T, cases map[string]struct{ body, want string }) {
+	t.Helper()
+	for name, tc := range cases {
+		if _, err := parse(Default(), FileName, []byte(tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
 	}
 }

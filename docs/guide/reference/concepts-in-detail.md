@@ -7,7 +7,7 @@ Every detail behind the words Mergepace uses. For the short version, read [Conce
 
 A task is a piece of work an agent can do: today, an issue with the task
 label (`agent-ready`). Each task names the files it may touch in a
-`Paths:` line. You see the list on **Today** under **Up next**.
+`Paths:` line. You see them on the **Work** tab, a board from **Up next** to **Merged today**.
 
 Mergepace's own list takes tasks too: add one with `mergepace task add` or the API ([tasks](../../tasks.md#mergepaces-list)). Other sources (a webhook) are planned. See
 [docs/design/tasks](../../design/tasks/README.md).
