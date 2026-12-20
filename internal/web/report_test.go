@@ -367,7 +367,7 @@ func TestReportStates(t *testing.T) {
 }
 
 // The Period group links keep ?days=, mark the current one with a tick
-// and aria-pressed, and no tab is current; before a read the download
+// and aria-current (a link is never pressed), and no tab is current; before a read the download
 // button is off (the part that polls turns it on, out of band).
 func TestReportPeriodSwitch(t *testing.T) {
 	t.Parallel()
@@ -377,7 +377,11 @@ func TestReportPeriodSwitch(t *testing.T) {
 	for _, days := range []int{3, 7, 14, 30} {
 		_, body := get(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
 		for _, n := range []int{7, 30} {
-			want := fmt.Sprintf(`href="?days=%d" aria-pressed="%v">%s</a>`, n, n == days, label[n])
+			cur := ""
+			if n == days {
+				cur = ` aria-current="true"`
+			}
+			want := fmt.Sprintf(`href="?days=%d"%s>%s</a>`, n, cur, label[n])
 			if !strings.Contains(body, want) {
 				t.Errorf("days=%d: no %q", days, want)
 			}
@@ -387,7 +391,7 @@ func TestReportPeriodSwitch(t *testing.T) {
 		if label[days] != "" {
 			pressed = 1
 		}
-		if got := strings.Count(body, `aria-pressed="true"`); got != pressed { // before the read, only the period
+		if got := strings.Count(body, `aria-current="true"`); got != pressed { // before the read, only the period
 			t.Errorf("days=%d: %d pressed, want %d", days, got, pressed)
 		}
 		// Nothing read yet: the button is off and says why (#3062).
@@ -483,7 +487,7 @@ func TestReportFilters(t *testing.T) {
 			if tc.show == "problems" && (strings.Contains(list, "#14") != true || strings.Contains(list, "#15")) {
 				t.Errorf("%s: Mergepace's check counts only when it failed", u)
 			}
-			if got := strings.Count(list, `aria-pressed="true"`); got != 1 {
+			if got := strings.Count(list, `aria-current="true"`); got != 1 {
 				t.Errorf("%s: %d filters pressed, want 1", u, got)
 			}
 		}

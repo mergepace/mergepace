@@ -233,7 +233,7 @@
 <section class="card" id="act" aria-labelledby="act-title">
   <div class="section-head">
     <h2 id="act-title">What happened</h2>
-    <span role="group" aria-label="Show">{{range .Filters}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{if .On}}✓ {{end}}{{.Label}}</a> {{end}}</span>
+    <span role="group" aria-label="Show">{{range .Filters}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}"{{if .On}} aria-current="true"{{end}}>{{if .On}}✓ {{end}}{{.Label}}</a> {{end}}</span>
   </div>
   {{if .Rows}}
   <ol class="rows">

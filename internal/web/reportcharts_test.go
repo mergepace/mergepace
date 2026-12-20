@@ -206,7 +206,7 @@ func TestReportPageFollowsMockup(t *testing.T) {
 	inBodyOrder(t, body,
 		`class="back" href="/r/acme/app/today">Back to Today`,
 		`<h1>Your week</h1>`, `<p>7 to 13 November · acme / app</p>`,
-		`aria-label="Period"`, `aria-pressed="true">Week</a>`, `aria-pressed="false">Month</a>`,
+		`aria-label="Period"`, `aria-current="true">Week</a>`, `href="?days=30">Month</a>`,
 		`id="report-line"`, `class="status-card"`, "Agents merged ",
 		`id="chart-merged"`, `<h2 id="chart-merged-title">Changes merged per day</h2>`, `role="img" aria-label="Changes merged per day: Sat 0`,
 		`id="chart-time"`, `Where a change spends its time`,
@@ -236,7 +236,7 @@ func TestReportMonthAndSkip(t *testing.T) {
 	app.Usage = twoReposTwoDays()
 	_, month := get(t, noFollow(), base+"/r/acme/app/report?days=30")
 	month = html.UnescapeString(month)
-	for _, want := range []string{"<h1>Your month</h1>", "15 October to 13 November", `aria-pressed="true">Month</a>`, "Agents merged ", "in the last 30 days."} {
+	for _, want := range []string{"<h1>Your month</h1>", "15 October to 13 November", `aria-current="true">Month</a>`, "Agents merged ", "in the last 30 days."} {
 		if !strings.Contains(month, want) {
 			t.Errorf("month: no %q", want)
 		}
