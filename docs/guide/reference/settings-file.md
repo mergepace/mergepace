@@ -404,6 +404,7 @@ A claim is an agent's hold on the files for its task.
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `leases.ttl_minutes` | whole number | `120` | How long a claim lasts before it must be renewed. At least 1. |
+| `leases.quiet_minutes` | whole number | `0` | How long a claim's run may go without calling Mergepace before its claim is given back ("the run stopped calling in"), and agents are told to renew at least every half of it. `0` is the claim's full length: nothing is given back early. At least 10; a value as long as the claim or longer counts as the claim's full length. |
 
 ## What may merge
 

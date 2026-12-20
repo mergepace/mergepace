@@ -372,6 +372,11 @@ type RepoFacts struct {
 	// no builder and no second reviewer of the same head is started for
 	// them until the label is removed, as for a task in Asked.
 	AskedPRs map[int]bool
+	// AfterPRs lists the pull requests that wait for other tasks (an
+	// "After: #N" line in their description), with what they wait for
+	// ("#129"): no fixer or reviewer is started for them until each is
+	// merged or closed (#132). See waitsForAfter.
+	AfterPRs map[int]string
 	// NotOwned lists the pull requests Mergepace's own App opened that
 	// need a builder but that no builder may own (not a hand-off on
 	// record): each gets a HeldNotOwned hold, no start (#228).
@@ -1207,6 +1212,10 @@ const (
 	// HeldOpenQuestion: the pull request's task has the question label, so
 	// no builder is started to fix it (#895).
 	HeldOpenQuestion HoldCode = "open_question"
+	// HeldWaitsForTask: the pull request's description says "After: #N"
+	// and #N is still open, so no builder or reviewer is started for it
+	// (#132). Nothing for a person to do.
+	HeldWaitsForTask HoldCode = "waits_for_task"
 	// HeldSilentFixer: the builder started for a review never called
 	// Mergepace, so none is started again for that review.
 	HeldSilentFixer HoldCode = "silent_fixer"
@@ -1304,7 +1313,7 @@ var HoldCodes = []HoldCode{
 	HoldCINotStarted, HoldCodeHostLimit, HoldReviewParallel,
 	HoldQuietHours, HoldPlanLimit, HoldUsageBudget, HoldUsagePace, HoldOrgMergeCap,
 	HeldBudgetNear, HeldMostAgents, HeldRunnerWait, HeldMergeLimit,
-	HeldFixMainStalled, HeldFixMainRefused, HeldOpenQuestion, HeldSilentFixer,
+	HeldFixMainStalled, HeldFixMainRefused, HeldOpenQuestion, HeldWaitsForTask, HeldSilentFixer,
 	HeldChangesNotFixed, HeldChangesAnswered, HeldStartApproved, HeldApprovedNoLine,
 	HeldReviewStands, HeldReviewNotCounted, HeldNoChanges, HeldSendBackRounds, HeldReviewRounds,
 	HeldWatchdog, HeldNoReason, HeldFactsUnread, HeldFilesHeld, HeldFilesUnread,
