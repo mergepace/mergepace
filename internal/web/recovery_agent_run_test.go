@@ -248,7 +248,7 @@ func TestRecoveryAgentMonthlyChecks(t *testing.T) {
 	cfg.Recovery.ChecksAMonth = 1
 	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
 	db.mu.Lock()
-	counted := db.counts[modelCountKey(s.repoOrg(context.Background(), "acme/app"), "l-1")]
+	counted := db.counts[recoveryCountKey(countAgent, s.repoOrg(context.Background(), "acme/app"), "l-1")]
 	db.mu.Unlock()
 	if c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app"); !c.Open() || counted != 1 || s.takeRecoveryStart("acme/app") == nil {
 		t.Fatalf("first check: %+v, counted %d", c, counted)

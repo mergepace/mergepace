@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/config"
@@ -235,11 +236,11 @@ func (s *Server) recoveryAgentEnded(repo string) {
 // runs_as account, not the repository's own organization's, or starts
 // paused on the repository) closes the check at once as ask_person: no
 // start, nothing counted. The check counts against the connection's
-// monthly checks within its organization, as a model key's does
-// (modelCountKey); with the month's used up, a person is told with the
+// monthly checks within its organization, kept apart from model keys'
+// (recoveryCountKey, countAgent); with the month's used up, a person is told with the
 // rules' words, and nothing is started.
 func (s *Server) recoveryAgentAsk(ctx context.Context, repo string, cfg config.Config, id int64, conn string, c recovery.Case, key string, tried []recovery.Candidate) error {
-	why, org := s.recoveryAgentConnWhy(ctx, repo, conn, id)
+	why, org, _ := s.recoveryAgentConnWhy(ctx, repo, conn, id, true)
 	if why == "" && !s.recoveryCountConn(ctx, org, conn, cfg) {
 		why = recoveryMonthUsed
 	}
@@ -267,7 +268,7 @@ const recoveryMonthUsed = "the month's checks are used up"
 
 // recoveryCountConn counts one check against connection conn's monthly
 // checks within organization org (the repository's recovery
-// checks_a_month, under modelCountKey as a model key's are), and says
+// checks_a_month, under recoveryCountKey with countAgent), and says
 // whether it fits. None allowed, no organization or connection, or a
 // count that can't be made, doesn't fit (fail closed).
 func (s *Server) recoveryCountConn(ctx context.Context, org, conn string, cfg config.Config) bool {
@@ -275,7 +276,7 @@ func (s *Server) recoveryCountConn(ctx context.Context, org, conn string, cfg co
 	if perMonth <= 0 || org == "" || conn == "" {
 		return false
 	}
-	ok, err := s.Recovery.Store.CountModelCheck(ctx, modelCountKey(org, conn), perMonth, s.Now())
+	ok, err := s.Recovery.Store.CountModelCheck(ctx, recoveryCountKey(countAgent, org, conn), perMonth, s.Now())
 	if err != nil {
 		s.Log.Warn("recovery: counting the agent's check", "connection", conn, "err", err)
 		return false
@@ -308,7 +309,10 @@ func (s *Server) recoveryAgentFollow(ctx context.Context, repo string, cfg confi
 	case now.Sub(last.Opened) >= agenttoken.RecoveryLifetime:
 		return s.recoveryAgentPersonFresh(ctx, repo, cfg, last.ID, facts, "no answer in time")
 	}
-	if why, _ := s.recoveryAgentConnWhy(ctx, repo, last.Connection, last.ID); why != "" {
+	// Only what is kept is read here, with no wait on the code host: while
+	// the organization or the repository's ID isn't known, it keeps
+	// waiting (RecoveryLifetime bounds that).
+	if why, _, unknown := s.recoveryAgentConnWhy(ctx, repo, last.Connection, last.ID, false); why != "" && !unknown {
 		return s.recoveryAgentPersonFresh(ctx, repo, cfg, last.ID, facts, why)
 	}
 	return nil
@@ -347,74 +351,116 @@ func (s *Server) recoveryEnd(ctx context.Context, id int64, end store.RecoveryEn
 // recoveryAgentConnWhy is why connection conn can't start check id's
 // recovery start now, in Mergepace's own words, with "" for org; else ""
 // and the repository's organization's level key (repoOrg), which its
-// checks are counted under. From saved data and the repository's ID as
-// kept a while (recoveryAgentConn): starts paused on the repository, the
-// organization not known yet, the connection gone, another
-// organization's, paused or broken, or the dispatcher's hold for this
-// check's start (the day's starts used up, its hourly limit, quiet hours).
-func (s *Server) recoveryAgentConnWhy(ctx context.Context, repo, conn string, id int64) (why, org string) {
+// checks are counted under. unknown says the why is only that the
+// organization or the repository's ID isn't known yet. From saved data
+// and the repository as kept (recoveryAgentConn; fresh: its ID may be
+// read from the code host when none is kept): starts paused on the
+// repository, the organization or ID not known yet, the connection gone,
+// another organization's, saved before IDs were kept, paused or broken,
+// or the dispatcher's hold for this check's start (the day's starts used
+// up, its hourly limit, quiet hours).
+func (s *Server) recoveryAgentConnWhy(ctx context.Context, repo, conn string, id int64, fresh bool) (why, org string, unknown bool) {
 	if s.StartsPausedWhy(repo) != "" {
-		return "starts are paused on " + repo, ""
+		return "starts are paused on " + repo, "", false
 	}
-	org, l, found := s.recoveryAgentConn(ctx, repo, conn)
+	org, l, err := s.recoveryAgentConn(ctx, repo, conn, fresh)
 	switch {
-	case found == keyOwnerUnknown:
-		return "Mergepace doesn't know this repository's organization yet", ""
-	case found != keyFound:
-		return "its connection is gone, or isn't this organization's", ""
+	case errors.Is(err, errAgentOrgUnknown), errors.Is(err, launcher.ErrRepoIDUnknown):
+		return recoveryOrgUnknown, "", true
+	case errors.Is(err, launcher.ErrNoRepoID):
+		return "its connection was saved before Mergepace kept repository IDs: set it up again on the Team page", "", false
+	case err != nil:
+		return "its connection is gone, or isn't this organization's", "", false
 	case l.Paused:
-		return "its connection is paused", ""
+		return "its connection is paused", "", false
 	case l.Broken != "":
-		return "its connection is broken", ""
+		return "its connection is broken", "", false
 	case !launcher.SingleRoleKind(l.Kind) && strings.TrimSpace(l.RunsAs) == "":
 		// Its run comes through a person's connector session, and only
 		// the runs_as account's session gets the recovery key: with none,
 		// nobody could answer (recoveryConnectorKey).
-		return "its connection has no runs_as account, so its run can't answer", ""
+		return "its connection has no runs_as account, so its run can't answer", "", false
 	}
 	if s.Launch.Held != nil {
 		for _, h := range s.Launch.Held(repo) {
 			if h.Code == dispatch.HoldRecoveryStart && h.Task == dispatch.RecoveryTask(id) {
-				return h.Why, ""
+				return h.Why, "", false
 			}
 		}
 	}
-	return "", org
+	return "", org, false
 }
+
+// recoveryOrgUnknown is why an agent check isn't started while the
+// repository's organization, or its ID, isn't known yet.
+const recoveryOrgUnknown = "Mergepace doesn't know this repository's organization yet"
+
+// Errors from recoveryAgentConn besides launcher.UsableFor's.
+var (
+	errAgentOrgUnknown = errors.New("the repository's organization isn't known yet")
+	errAgentGone       = errors.New("not one of the repository's connections")
+	errAgentOtherOrg   = errors.New("set at a level of another organization")
+)
 
 // recoveryAgentConn is connection conn among those that start agents for
 // repo (recoveryLauncher), with the level key of repo's organization
-// (repoOrg), only when conn is that organization's own (launcherOfOrg):
-// another organization's connection, or one that is gone, is never
-// started nor counted (keyGone), as a model key isn't (repoModelKey).
-func (s *Server) recoveryAgentConn(ctx context.Context, repo, conn string) (org string, l launcher.Launcher, found keyFind) {
-	org = s.repoOrg(ctx, repo)
+// (repoOrgRepo), only when conn is that organization's own
+// (launcherOfOrg): another organization's connection, or one that is
+// gone, is never started nor counted, as a model key isn't
+// (repoModelKey). The error says why not.
+func (s *Server) recoveryAgentConn(ctx context.Context, repo, conn string, fresh bool) (org string, l launcher.Launcher, err error) {
+	org, sr := s.repoOrgRepo(ctx, repo)
 	if org == "" {
-		return "", launcher.Launcher{}, keyOwnerUnknown
+		return "", launcher.Launcher{}, errAgentOrgUnknown
 	}
 	l, ok := s.recoveryLauncher(ctx, repo, conn)
-	if !ok || !s.launcherOfOrg(ctx, repo, org, l) {
-		return org, launcher.Launcher{}, keyGone
+	if !ok {
+		return org, launcher.Launcher{}, errAgentGone
 	}
-	return org, l, keyFound
+	if err := s.launcherOfOrg(ctx, repo, sr, l, fresh); err != nil {
+		return org, launcher.Launcher{}, err
+	}
+	return org, l, nil
 }
 
-// launcherOfOrg says whether launcher l is organization org's (a level
-// key, store.OrgKey) for repo: one set at the organization by its level
-// key; a repository's only while it is saved for repo's current ID on
-// org's code host (UsableFor), so one saved for an earlier repository of
-// the same name, perhaps another organization's, isn't. A project's, or
-// anything not known (no ID yet, one saved before IDs were kept), isn't
-// (fail closed).
-func (s *Server) launcherOfOrg(ctx context.Context, repo, org string, l launcher.Launcher) bool {
-	switch l.LevelOf() {
-	case launcher.LevelOrg:
-		return l.LevelKey == org
-	case launcher.LevelRepo:
-		host, id := s.CurrentRepoID(ctx, repo)
-		return host != "" && strings.HasPrefix(org, host+":") && l.UsableFor(repo, host, id) == nil
+// recoveryRepoIDWait is the longest an agent check waits to read the
+// repository's ID from the code host.
+const recoveryRepoIDWait = 10 * time.Second
+
+// launcherOfOrg is nil when launcher l is the organization's of sr (repo
+// as repoOrgRepo read it), else why not. One set at the organization or
+// one of its projects: launcherLevelOfRepoOrg. A repository's: only while
+// it is saved for repo's ID on sr's code host (UsableFor), so one saved
+// for an earlier repository of the same name, perhaps another
+// organization's, isn't; one saved before IDs were kept is
+// launcher.ErrNoRepoID. The ID is sr's; without one, the ID kept for repo,
+// or with fresh one read from the code host (at most recoveryRepoIDWait).
+// None: launcher.ErrRepoIDUnknown (fail closed).
+func (s *Server) launcherOfOrg(ctx context.Context, repo string, sr store.Repository, l launcher.Launcher, fresh bool) error {
+	if l.Shared() {
+		if launcherLevelOfRepoOrg(l, sr) {
+			return nil
+		}
+		return errAgentOtherOrg
 	}
-	return false
+	if l.Host == "" || l.RepoID == "" {
+		return launcher.ErrNoRepoID
+	}
+	host, id := sr.Host, sr.RepoID
+	if id == "" {
+		if fresh {
+			rctx, cancel := context.WithTimeout(ctx, recoveryRepoIDWait)
+			host, id = s.CurrentRepoID(rctx, repo)
+			cancel()
+		} else {
+			r := s.readRepoID(keptIDsOnly(ctx), repo)
+			host, id = r.host, r.id
+		}
+	}
+	if id != "" && host != sr.Host {
+		return errAgentOtherOrg
+	}
+	return l.UsableFor(repo, host, id)
 }
 
 // recoveryAgentName is what people see the agent called: its

@@ -28,7 +28,7 @@ const (
 )
 
 // fallbackCount is what the fallback key's checks are counted under.
-var fallbackCount = modelCountKey(store.OrgKey(fallbackHost, fallbackOwnerID), fallbackKeyID)
+var fallbackCount = recoveryCountKey(countModel, store.OrgKey(fallbackHost, fallbackOwnerID), fallbackKeyID)
 
 // fallbackServer is a hosted server (its model, the plan provider with
 // plan p) whose organization acme has the own model key fallbackKeyID
