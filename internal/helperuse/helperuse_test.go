@@ -103,7 +103,7 @@ func TestNeverAppliedByMergepace(t *testing.T) {
 	if m.decides != 0 {
 		t.Fatalf("keeping decided %d suggestions on its own", m.decides)
 	}
-	for _, by := range []string{"", "  ", "Mergepace", "mergepace", "Mergepace, after 24 hours", "mergepace-app[bot]", "github-actions[bot]"} {
+	for _, by := range []string{"", "  ", "Mergepace", "mergepace", "Mergepace, after 24 hours", "mergepace-app[bot]", "ci-runner[bot]"} {
 		if _, err := k.Apply(ctx, "acme/app", kept[0].ID, by, now); !errors.Is(err, ErrNotAPerson) {
 			t.Errorf("apply by %q: %v, want ErrNotAPerson", by, err)
 		}
