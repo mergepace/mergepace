@@ -14,30 +14,33 @@ instead of you. Press **Save**, then add the reviewer it lists.
 - **Risky files** (sign-in, keys, merge rules, CI) need an approval.
 - **Everything else** follows the answer you pick.
 
-## Pick an answer
+## Pick how careful
 
-On **Rules**, press **Change who may merge** and pick one:
+On **Rules**, pick one of three choices. It saves as soon as you pick it:
 
-- **Only people approve**: a person approves each pull request. Right when
-  you have a second approver.
-- **A reviewer agent checks** (recommended): small docs changes merge on
-  their own; a reviewer agent approves the rest.
-- **Agents merge small changes**: up to 300 lines and 15 files merge on
-  their own; a reviewer agent approves the rest.
-- **Agents merge when tests pass**: everything merges once tests pass,
-  except risky files.
+- **Careful** (the default): a reviewer agent reads every change; small
+  docs changes merge on their own.
+- **Balanced**: changes up to 300 lines and 15 files merge on their own; a
+  reviewer agent approves the rest.
+- **Fast**: everything merges once tests pass, except risky files.
 
-A looser answer lists its "Looser:" lines first and waits for **Use it**.
+The picture under it, **What happens to each change**, shows the gates
+each pull request passes before it joins main. A looser choice lists its
+"Looser:" lines first and waits for **Use it**.
+
+Right when you have a second approver: **Only people approve**, where a
+person approves each pull request. Open **Customize › Who may merge** to
+pick it.
 
 ## Set for you
 
-Under **What's on now**, **Set for you** shows what Mergepace worked out
+Under **Customize › What's on now**, **Set for you** shows what Mergepace worked out
 for your repository. Each choice saves when you pick it.
 
 ## Customize your rules
 
-Need a rule none of the answers has? Press **Change in Customize** and edit
-the lines one by one.
+Need a rule none of the choices has, or other rules for some folders? Open
+**Customize › Rules for some folders** and edit the lines one by one.
 
 ## When an organization or project sets the rules
 
@@ -46,7 +49,7 @@ it here; **only stricter** means you can only tighten it.
 
 ## Turn merging off
 
-On **Rules › Set for you**, switch off **Mergepace merges** to press merge
+On **Rules › Customize › Set for you**, switch off **Mergepace merges** to press merge
 yourself. Agents' pull requests then wait under **Needs you** on Today.
 
 Next: [How to add a second agent](add-a-second-agent.md).

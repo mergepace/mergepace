@@ -810,6 +810,23 @@ fieldset:has(> .pick-list) { min-width: 0; }
   .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--accent); }
   body:has(.appbar > nav[aria-label="Repository"]) { padding-bottom: calc(var(--sp-6) * 2); } }
 
+/* Rules (docs/design/app, Screens › Rules; mockup Rules.dc.html; #195):
+   the gates part ("mp-gates" in parts.html, ui.Gates): each gate a box
+   with an arrow to the next, ending in main (pine in both themes); a gate
+   the choice skips is hollow and says so in words. Then the Customize fold
+   around the rest of the page. */
+.mp-gates { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); align-items: stretch; }
+.mp-gate { position: relative; flex: 1 1 180px; min-width: 0; display: grid; grid-template-columns: auto 1fr; column-gap: var(--sp-2); align-content: start; padding: var(--sp-3) var(--sp-4); border: 2px solid var(--state-go); border-radius: var(--r-md); background: var(--good-bg); }
+.mp-gate > span:last-child { grid-column: 2; font-size: var(--fs-sm); color: var(--body); }
+.mp-gate .mp-mark { margin-top: 3px; }
+.mp-gate.off { border-color: var(--line); background: var(--card); }
+.mp-gate.off strong, .mp-gate.off > span:last-child { color: var(--muted); }
+.mp-gate::after { content: "→"; content: "→" / ""; position: absolute; right: calc(-1 * var(--sp-5)); top: 50%; transform: translateY(-50%); width: var(--sp-5); text-align: center; color: var(--state-idle); font-weight: 700; }
+.mp-gate-end { flex: 0 0 110px; display: grid; place-items: center; padding: var(--sp-3); border-radius: var(--r-md); background: var(--pine); color: var(--go-bright); font-family: var(--display); font-weight: 700; font-size: var(--fs-lg); }
+@media (max-width: 599px) { .mp-gate, .mp-gate-end { flex-basis: 100%; } .mp-gate::after { content: "↓"; content: "↓" / ""; right: auto; left: 50%; top: auto; bottom: calc(-1 * var(--sp-3)); transform: translate(-50%, 50%); } }
+.rules-customize { margin: var(--sp-4) 0; padding: var(--sp-3) var(--sp-5); background: var(--panel); border-radius: var(--r-md); font-size: var(--fs-md); color: var(--fg); }
+.rules-customize > summary { font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.rules-level .choices { margin-top: 0; }
 /* Work (#191; docs/design/app, "Screens" › Work): the filters over the
    board, a task card's ⋯ menu, and the board's own scroll box, so a wide
    board scrolls inside it and the page never scrolls sideways. */
