@@ -169,12 +169,11 @@ func TestTodayThisWeekBars(t *testing.T) {
 	wantAll(t, b.String(), `<figure class="mp-bars">`, `aria-label="Merged per day: Wed 0`, `<span class="lbl">changes merged</span>`)
 }
 
-// Today adds no wait on the git host's list of repositories of its own: its
-// pill (todayPill) counts from the person's last list, and the only read the
-// page waits on is the app bar's (bellFor, every page; #260 takes that one
-// off the first paint too) (AGENTS.md, "Every page shows something within
-// 1–2 seconds"; reviews of #249).
-func TestTodayFirstPaintListsReposOnce(t *testing.T) {
+// Today's first paint waits on no read of the git host's list of
+// repositories: its pill (todayPill) and the app bar's (bellFor, #260) both
+// count from the person's last list (AGENTS.md, "Every page shows something
+// within 1–2 seconds"; reviews of #249).
+func TestTodayFirstPaintWaitsOnNoRepoList(t *testing.T) {
 	t.Parallel()
 	srv, app, c, st := notifySite(t)
 	var calls atomic.Int32
@@ -196,8 +195,8 @@ func TestTodayFirstPaintListsReposOnce(t *testing.T) {
 	get(t, c, srv.URL+"/r/acme/app/today") // and the switcher's saved list is filled
 	calls.Store(0)
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
-	if n := calls.Load(); n != 1 {
-		t.Errorf("Today's first paint listed the repositories %d times, want once", n)
+	if n := calls.Load(); n != 0 {
+		t.Errorf("Today's first paint waited on %d reads of the repository list, want none", n)
 	}
 	wantAll(t, page, `1 needs you</a>`)
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
