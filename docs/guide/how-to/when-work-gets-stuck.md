@@ -34,6 +34,26 @@ button to press. This page is where you choose how.
 It never merges, approves, closes, comments, pushes, or changes a setting, a
 rule, a limit or a permission, whatever you pick.
 
+## What you see
+
+When Mergepace tells you, the repository's **Today** shows one item under
+**Needs you**:
+
+- the cause in quotes, labelled **Suggested by** the model or agent that
+  worked it out (or what Mergepace did, with rules only). It is a
+  suggestion, never a fact Mergepace acts on;
+- **What Mergepace did**, when it took a safe step;
+- one button: the fix (for example **Hand it out again**, or the stuck pull
+  request), or **Undo** when Mergepace paused a connection (admins only);
+- **Why**: what was stuck, and the answer it got.
+
+The item goes once the stuck things change, and after a day at most.
+
+The repository's admins also get a notification, even in away mode. If your
+server has an alert address, it gets one email for each stuck thing, once;
+several that come within 10 minutes arrive in one email
+([Email](../../email.md#alert-emails)).
+
 ## Who works it out
 
 Under the question, **Who works it out** (advanced) chooses what writes the
