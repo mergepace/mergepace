@@ -35,8 +35,9 @@ type Away struct {
 
 // AwayKeeps reports whether a notification of kind still goes out while
 // away mode a is on: tests failing on main (and the line that ends it),
-// CI not starting, security findings and everything paused (the stop-all
-// switch), unless that pause is the one away mode chose. A looser change
+// CI not starting, security findings, recovery's notices (a stuck team is
+// urgent) and everything paused (the stop-all switch), unless that pause is
+// the one away mode chose. A looser change
 // to the settings and the "You're back" notice always go out. Everything
 // else is held: it isn't delivered, and the digest says it. A start that is
 // blocked has no notification of its own yet; it comes in the digest.
@@ -45,7 +46,7 @@ func AwayKeeps(kind string, a Away) bool {
 		return true
 	}
 	switch kind {
-	case KindMainRed, KindMainGreen, KindCINotStarted, KindSecurity, KindSettingsLooser, KindSettingsKept, KindAwayBack:
+	case KindMainRed, KindMainGreen, KindCINotStarted, KindSecurity, KindSettingsLooser, KindSettingsKept, KindAwayBack, KindRecovery:
 		return true
 	case KindPaused:
 		return !a.Paused
