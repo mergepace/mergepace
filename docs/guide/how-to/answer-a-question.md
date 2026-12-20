@@ -22,7 +22,7 @@ Mergepace then:
 
 - records your pick as a decision, so agents read it the next time they
   start and don't ask again (see **See all decisions** on the item, or
-  **Rules › More › Decisions**);
+  **Rules › What agents should know**);
 - posts `Answer: <your option>` on the issue as you, and removes the
   question label, so the task is handed out again.
 
@@ -38,8 +38,8 @@ label, and an answer already recorded isn't recorded twice.
 ## Answer by commenting
 
 You can also answer on the issue with a comment that starts `Decision:`.
-Mergepace lists it on **Rules › More › Decisions** under **Confirm as a
-decision?** as a short preview (the first line); the full text is behind
+Mergepace lists it on **Rules › What agents should know** (and on the
+**Decisions** page) under **Confirm as a decision?** as a short preview (the first line); the full text is behind
 the link to the comment. Nothing is recorded until you press **Confirm**.
 When the issue is a question waiting for an answer, the row says
 "Confirm answers #N", and Confirm records the comment as the decision for that issue (up to its first

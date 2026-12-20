@@ -27,7 +27,10 @@ func TestRulesSetForYouIsOpenUnderTheMergeChoice(t *testing.T) {
 	}
 	// Not wrapped in a closed <details>: the text before it opens no
 	// <details> it hasn't closed.
-	if strings.Count(outside[:set], "<details") != strings.Count(outside[:set], "</details>") {
+	// The Customize fold (#195) holds the whole merge form, so it is the
+	// one fold allowed around it.
+	before := strings.Replace(outside[:set], `<details class="ui-fold rules-customize"`, "", 1)
+	if strings.Count(before, "<details") != strings.Count(before, "</details>") {
 		t.Error(`"Set for you" sits inside a folded section`)
 	}
 	// The limits are not rows of Set for you any more: they have one home,

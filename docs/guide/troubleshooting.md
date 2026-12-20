@@ -8,17 +8,17 @@ and what to do. The wording matches what Mergepace and the agents show.
 <a id="no-labelled-tasks"></a>
 **"No open issues are labelled "agent-ready"."**
 There's no task yet. Write one with the label, or check the label name in
-**Rules › More › Where tasks come from** (the GitHub issues row).
+**Rules › Customize › More › Where tasks come from** (the GitHub issues row).
 
 <a id="no-task-sources"></a>
 **"No task sources are on for this repository; turn one on in Rules"**
-Every place tasks come from is turned off. An admin opens **Rules › More ›
+Every place tasks come from is turned off. An admin opens **Rules › Customize › More ›
 Where tasks come from** and turns one on: GitHub issues with the task label,
 Mergepace's list, or the webhook.
 
 <a id="webhook-tasks-wait"></a>
 **Tasks sent to the webhook aren't handed out.**
-The webhook puts its tasks on Mergepace's list. In **Rules › More › Where tasks
+The webhook puts its tasks on Mergepace's list. In **Rules › Customize › More › Where tasks
 come from**, turn on **Mergepace's list** too. To check that requests arrive,
 press **Test** on the Webhook row: it shows when the last one arrived and what
 it did, or "No request has arrived yet."

@@ -1,5 +1,6 @@
 {{define "content"}}
 {{template "repohead" .}}
+<p class="lede" id="rules-question">One question: how careful should Mergepace be before a change joins main?</p>
 {{template "rules-body" .}}
 {{end}}
 
@@ -7,6 +8,7 @@
 
 {{define "rules-reading"}}<div id="rules-body" role="status"{{with .Merge.RefreshHref}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
 {{template "merge-stop-card" .}}
+{{template "rules-top" .}}
   <section class="card" id="mode-loading" aria-label="What Mergepace does"><h2>What Mergepace does</h2>{{template "skeleton"}}</section>
   {{if .Merge.SavedKnown}}
   <section class="card answers" id="saved-rules" aria-labelledby="saved-rules-title">
@@ -58,7 +60,12 @@
   {{end}}
 </section>
 {{end}}{{end}}
+{{template "rules-top" .}}
+<details class="ui-fold rules-customize" id="customize-fold"{{if .Merge.CustomizeOpen}} open{{end}}>
+<summary>Customize: per-folder rules, required checks, security, loaded rules</summary>
+{{template "rules-customize-links" .}}
 {{template "merge-form" .}}
+</details>
 </div>{{end}}
 
 {{/* rules-more-body is what the More fold holds: the Enter-key Save (#3072: the form's first submit button) and Rules › More. The page carries it only when More is open; opening it asks rulesMorePart (#6056). */}}
@@ -610,3 +617,45 @@
   </form>
   {{end}}
 {{end}}
+
+{{/* The top of Rules (rulesparts.go, rulesTopFor; docs/design/app, Screens › Rules): the one choice, the gates it sets, what agents should know and when work gets stuck. */}}
+{{define "rules-top"}}{{with .Merge}}{{with .Top}}{{$t := .}}
+<form method="post" action="/r/{{.Repo}}/settings/merge" hx-boost="true" id="rules-level" class="rules-level" data-autosubmit>{{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}<input type="hidden" name="v" value="{{.Version}}">
+{{template "choices" .Levels}}
+{{if .CanPick}}<noscript><button type="submit" class="secondary">Use this</button></noscript>{{end}}
+</form>
+{{with .Now}}<p class="hint" id="rules-now">Now: {{.}}. <a href="/r/{{$t.Repo}}/rules/merge">See every choice</a></p>{{end}}
+{{with .Note}}{{template "notice" (uiNotice "" . nil)}}{{end}}
+<section class="mp-section" id="rules-gates" aria-labelledby="rules-gates-title">
+<h2 id="rules-gates-title">{{if .Chosen}}What happens to each change with “{{.Chosen}}”{{else}}What happens to each change{{end}}</h2>
+{{template "mp-gates" .Gates}}
+</section>
+<section class="mp-section" id="agents-know" aria-labelledby="agents-know-title">
+<h2 id="agents-know-title">What agents should know</h2>
+<p class="hint">Agents read these before every task, so they don't ask the same question twice.</p>
+{{with .KnowProblem}}{{template "notice" (uiNotice "" . nil)}}{{else}}
+{{if .Decisions}}{{template "rows" .Decisions}}{{else}}<p class="hint">No decisions recorded yet.</p>{{end}}
+{{with .Suggestions}}<h3>Confirm as a decision?</h3><p class="hint">These comments start with “Decision:”. Confirmed, agents read them too.</p>{{template "rows" .}}{{end}}
+{{end}}
+<p class="actions"><a class="button secondary" href="/r/{{.Repo}}/decisions">Record a decision</a> <a href="/r/{{.Repo}}/rules?open=agent-rules#more-agent-rules">Edit house rules for agents</a></p>
+</section>
+<section class="mp-section" id="stuck-work" aria-labelledby="stuck-work-title">
+<h2 id="stuck-work-title">When work gets stuck</h2>
+<p class="hint">A task is stuck when nothing moved for a while. What should happen first?</p>
+{{template "rows" .Stuck}}
+{{if .StuckUnknown}}<p class="hint">Mergepace can't read this setting just now. Until it can, it only tells you.</p>{{else}}<p class="hint">Worked out by: {{.Helper}}. Set in Mergepace's settings file: <a href="/docs/reference/settings-file#recovery">how to change it</a>.</p>{{end}}
+</section>
+{{end}}{{end}}{{end}}
+
+{{/* rules-customize-links: the way into each part of Customize, and the pages Rules leads to. */}}
+{{define "rules-customize-links"}}{{with .Merge}}{{with .Top}}
+<p class="hint">For teams that want different rules for some folders, such as billing or legal. Your choices are saved as this repository's rules.</p>
+<ul class="ui-rows" id="customize-links">
+<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/customize">Rules for some folders</a></span><span class="ui-row-line">Each rule line, for the whole repository or some folders.</span></div></li>
+<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/merge">Who may merge</a></span><span class="ui-row-line">Every choice, with what it means for your open pull requests.</span></div></li>
+<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="#enforce">Required checks</a></span><span class="ui-row-line">Make the code host refuse merges these rules don't allow.</span></div></li>
+{{if .CanSeeSecurity}}<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/security">Security findings</a></span><span class="ui-row-line">What security reviewers found. Only admins see it.</span></div></li>{{end}}
+<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/loaded">The rules file Mergepace loaded</a></span><span class="ui-row-line">Which settings file is in force, and what it says.</span></div></li>
+<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/decisions">All decisions</a></span><span class="ui-row-line">Every decision, and Strike for one that no longer holds.</span></div></li>
+</ul>
+{{end}}{{end}}{{end}}
