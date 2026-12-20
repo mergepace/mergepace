@@ -820,9 +820,9 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .work-filters a { padding: var(--sp-2) var(--sp-3); color: var(--fg); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
 .work-filters a[aria-current="true"] { background: var(--fg); color: var(--bg); font-weight: 600; }
 .mp-card-box { position: relative; }
-.mp-card-box > .mp-card { padding-right: calc(var(--sp-3) + 32px); }
-.mp-card-menu { position: absolute; top: var(--sp-1); right: var(--sp-1); }
-.mp-card-menu > summary { list-style: none; cursor: pointer; min-width: 32px; min-height: 32px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); }
+.mp-card-box > .mp-card { padding-right: calc(var(--sp-2) + 44px); }
+.mp-card-menu { position: absolute; top: 0; right: 0; }
+.mp-card-menu > summary { list-style: none; cursor: pointer; min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); }
 .mp-card-menu > summary::-webkit-details-marker { display: none; }
 .mp-card-menu > summary:hover, .mp-card-menu[open] > summary { background: var(--neutral-bg); color: var(--fg); }
 .mp-card-menu-list { position: absolute; right: 0; z-index: 5; display: grid; gap: var(--sp-1); min-width: 160px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--sp-2); }

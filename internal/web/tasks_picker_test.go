@@ -18,14 +18,14 @@ func TestTaskListFolderPicker(t *testing.T) {
 	fake := &pickerFake{head: "c1", paths: []string{"README.md", "api/users.go", "docs/a.md", "web/app.js", ".github/ci.yml"}}
 	tp.app.pickerHost = fake
 
-	b := tp.page()
-	for _, want := range []string{`name="paths_pick" value="api/**"`, `name="paths_pick" value="docs/**"`, `name="paths_pick" value="web/**"`, "none ticked: any file", `class="pick-list"`, "Type paths instead", `for="add-paths"`} {
+	b := tp.pageAt("/r/acme/app/tasks?add=1")
+	for _, want := range []string{`name="paths_pick" value="api/**"`, `name="paths_pick" value="docs/**"`, `name="paths_pick" value="web/**"`, "none ticked: any file", `class="pick-list"`, "Type them instead", `for="add-paths"`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("page lacks %q:\n%s", want, b)
 		}
 	}
 
-	code, loc, body := tp.post("add", url.Values{"title": {"Docs"}, "ref": {"T-1"}, "paths_pick": {"docs/**", "web/**"}, "paths": {"api/users.go"}}, "")
+	code, _, body := tp.post("add", url.Values{"title": {"Docs"}, "ref": {"T-1"}, "paths_pick": {"docs/**", "web/**"}, "paths": {"api/users.go"}}, "")
 	if code != 303 {
 		t.Fatalf("add: %d %s", code, body)
 	}
@@ -40,10 +40,10 @@ func TestTaskListFolderPicker(t *testing.T) {
 	}
 
 	// Edit shows the saved folders ticked and the rest typed.
-	b = tp.pageAt(loc)
+	b = tp.pageAt("/r/acme/app/tasks?edit=T-1")
 	i := strings.Index(b, `id="edit-T-1-title"`)
 	edit := b[i : i+strings.Index(b[i:], "</form>")]
-	for _, want := range []string{`value="docs/**" checked`, `value="web/**" checked`, `>api/users.go</textarea>`, "<details open><summary>Type paths instead"} {
+	for _, want := range []string{`value="docs/**" checked`, `value="web/**" checked`, `>api/users.go</textarea>`, "<details open><summary>Type them instead"} {
 		if !strings.Contains(edit, want) {
 			t.Fatalf("edit form lacks %q:\n%s", want, edit)
 		}
@@ -70,7 +70,7 @@ func TestTaskListFolderPickerUnread(t *testing.T) {
 	tp := newTaskPageTest(t, "write")
 	tp.app.pickerHost = &pickerFake{fail: true}
 
-	b := tp.page()
+	b := tp.pageAt("/r/acme/app/tasks?add=1")
 	if strings.Contains(b, "paths_pick") || !strings.Contains(b, `<textarea id="add-paths" name="paths"`) || !strings.Contains(b, "couldn't read this repository's folders just now, so type them") {
 		t.Fatalf("no text box fallback:\n%s", b)
 	}
@@ -100,7 +100,7 @@ func TestTaskListPathsOptionalWording(t *testing.T) {
 				}
 				tp.app.Router.Invalidate("acme/app")
 			}
-			b := tp.page()
+			b := tp.pageAt("/r/acme/app/tasks?add=1")
 			add := b[strings.Index(b, `id="add-title"`):]
 			add = add[:strings.Index(add, "</form>")]
 			optional := strings.Contains(add, "Optional: we&#39;ll work it out") || strings.Contains(add, "Optional: we'll work it out")
