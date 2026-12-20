@@ -62,7 +62,7 @@ func (s *Server) addStarter(r *http.Request, repo string) (status int, problem s
 	if addErr == nil {
 		addErr = err
 	}
-	return http.StatusUnprocessableEntity, "Mergepace's check is required now, but the starter rules weren't added: " + addErr.Error() + " Add them on the Rules page, under Principles."
+	return http.StatusUnprocessableEntity, "Mergepace's check is required now, but Security basics and Tests with code weren't added: " + addErr.Error() + " Add them on the Rules page, under Principles."
 }
 
 // setupAction is one of the Setup page's buttons (POST
