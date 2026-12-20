@@ -863,6 +863,9 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// as its own pull request, as the router's claims decide.
 		fixable := s.builderMayOwnPull(ctx, repo, p, st.DefaultBranch, cfg)
 		ans, ok := s.prDecision(ctx, repo, p, &decides)
+		if !fixable && ok && s.notOwnedAppPull(ctx, repo, p, ans) {
+			f.NotOwned = append(f.NotOwned, p.Number) // said, not skipped (#228)
+		}
 		if ok && !ans.Draft && ans.Head == p.Head.SHA {
 			// Green and approved for an agent or Mergepace to merge: the
 			// same reading as ReadyToMerge below.
