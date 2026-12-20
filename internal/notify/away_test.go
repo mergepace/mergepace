@@ -7,13 +7,14 @@ import (
 )
 
 // While away, only the urgent kinds are kept: main red (and its fix line),
-// CI not starting, security findings, stop-all (everything paused) unless
+// CI not starting, security findings, recovery's notices (a stuck team is
+// urgent), stop-all (everything paused) unless
 // the pause is away mode's own, and the notices that always go out. Every
 // other kind is held. Not away, everything goes out.
 func TestAwayKeeps(t *testing.T) {
 	t.Parallel()
 	away := Away{On: true}
-	kept := []string{KindMainRed, KindMainGreen, KindCINotStarted, KindSecurity, KindPaused, KindSettingsLooser, KindAwayBack}
+	kept := []string{KindMainRed, KindMainGreen, KindCINotStarted, KindSecurity, KindPaused, KindSettingsLooser, KindAwayBack, KindRecovery}
 	held := []string{KindMerged, KindClosed, KindChangesAsked, KindCIRed, KindStuck, KindCINotRun, KindOtherCheckFailed,
 		KindLauncherBroken, KindLauncherFixed, KindDeployMissing, KindAgentMerged, KindSuggestionApplied, KindBudgetNear, KindBudgetUsedUp, KindLimitHeld, "a_kind_added_later"}
 	for _, k := range kept {
@@ -94,15 +95,7 @@ func TestDeliverWhileAway(t *testing.T) {
 func TestAwayBackOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	st := NewMemory()
-	for _, v := range []Viewer{
-		{Person: 1, Login: "octo", Repo: "acme/app", Access: "admin", Seen: t0.Add(-time.Hour)},
-		{Person: 2, Login: "dev", Repo: "acme/app", Access: "write", Seen: t0.Add(-time.Hour)},
-	} {
-		if err := st.SeeRepo(ctx, v); err != nil {
-			t.Fatal(err)
-		}
-	}
+	st := adminAndWriter(t)
 	until := t0
 	lines := []string{"resume new work", "agents merge again"}
 	if _, ok := AwayBack("acme/app", until, lines, until.Add(-time.Second), links); ok {

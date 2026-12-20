@@ -28,6 +28,11 @@ choose, so a person hears about it without opening Mergepace:
 - **Nothing merged for two hours** while an agent pull request is open or a
   task is claimed. Not while the repository is paused or in away mode: a
   person chose that.
+- **Work is stuck**, when stuck-work recovery told about it: what is stuck
+  and what Mergepace did, once for each stuck thing. Mergepace waits 10
+  minutes after the first one, so several that come close together arrive
+  in one email. The helper's suggested cause isn't in the email: open
+  Mergepace to see it, with the one button, on Today under Needs you.
 
 To turn them on, set both, then restart Mergepace:
 

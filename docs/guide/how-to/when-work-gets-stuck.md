@@ -34,6 +34,26 @@ button to press. This page is where you choose how.
 It never merges, approves, closes, comments, pushes, or changes a setting, a
 rule, a limit or a permission, whatever you pick.
 
+## What you see
+
+When Mergepace tells you, the repository's **Today** shows one item under
+**Needs you**:
+
+- the cause in quotes, labelled **Suggested by** the model or agent that
+  worked it out (or what Mergepace did, with rules only). It is a
+  suggestion, never a fact Mergepace acts on;
+- **What Mergepace did**, when it took a safe step;
+- one button: the fix (for example **Hand it out again**, or the stuck pull
+  request), or **Undo** when Mergepace paused a connection (admins only);
+- **Why**: what was stuck, and the answer it got.
+
+The item goes once the stuck things change, and after a day at most.
+
+The repository's admins also get a notification, even in away mode. If your
+server has an alert address, it gets one email for each stuck thing, once;
+several that come within 10 minutes arrive in one email
+([Email](../../email.md#alert-emails)).
+
 ## Who works it out
 
 Under the question, **Who works it out** (advanced) chooses what writes the
@@ -92,10 +112,12 @@ admins can add or remove keys. Details: [Model connections](../reference/model-c
 ## Advanced numbers
 
 - **Recover after**: how long something stays stuck before Mergepace looks
-  into it (10 minutes to 24 hours; the default is 30 minutes).
+  into it (10 minutes to 24 hours; the default is 30 minutes). It looks at
+  that time even if nothing else happens in the repository.
 - **Most actions a day**: for each repository (1 to 50; the default is 10).
 - **Most checks a month**: for each model key (the default is 300). When it is
-  reached, Mergepace uses rules only and tells the admins once.
+  reached, Mergepace uses rules only until the month ends and tells the admins
+  once, in their notifications.
 
 Each can be set for the organization, a project or a repository below it, and
 a level above can lock or limit it, as for any rule.
