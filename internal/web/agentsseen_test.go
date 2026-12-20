@@ -167,6 +167,10 @@ func TestAgentsSeenPage(t *testing.T) {
 	if code, loc := post("only-known", url.Values{"on": {"1"}}); code != http.StatusSeeOther || loc != "/r/acme/app" || !app.Settings.For("acme/app").OnlyKnownAgents {
 		t.Fatalf("admin turning it on: %d %q", code, loc)
 	}
+	// The fold says where a new agent waits: the Needs you section (#290).
+	if _, page := get(t, c, srv.URL+"/r/acme/app/today"); !strings.Contains(page, "A new agent gets no work until an admin accepts it under Needs you.") {
+		t.Fatalf("the fold doesn't send admins to Needs you:\n%s", page)
+	}
 	// Turning it on is stricter: one event, no looser notice (#5085).
 	if got := kindEvents(app, events.SettingChanged); len(got) != 1 || got[0].Agent != "octo" {
 		t.Fatalf("setting events after on: %+v", got)

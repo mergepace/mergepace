@@ -299,6 +299,13 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 		}
 	}
 	v.Groups = groups
+	org, _, _ := strings.Cut(v.Owner, "/")
+	repo := ""
+	if len(repos) > 0 {
+		org, _, _ = strings.Cut(repos[0], "/")
+		repo = repos[0]
+	}
+	v.Cap = s.howMuchCapRows(r.Context(), org, repo, v.CanEdit)
 	if usageShown {
 		v.Usage = s.levelUsageOf(r, repos)
 	}

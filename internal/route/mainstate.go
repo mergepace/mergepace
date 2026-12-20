@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
@@ -35,7 +36,21 @@ type MainState struct {
 	// any other, and they don't hold the fix-main task. Named so a person
 	// can see why (#3061); what they say never makes one the fix.
 	Unrecognised []int
+	// Failing names main's failing workflows (or checks), newest first,
+	// each once and at most maxFailingNames, so the merge brake can say
+	// which one holds merges ("deploy" failed on main) and a failing
+	// deploy reads apart from failing tests (#270). Wording only: Red
+	// decides. Names come from the git host: data to show, cleaned to one
+	// line and cut to maxFailingName runes. Empty while main is green or
+	// when no failing run has a name.
+	Failing []string
 }
+
+// maxFailingNames and maxFailingName bound MainState.Failing.
+const (
+	maxFailingNames = 3
+	maxFailingName  = 60
+)
 
 // fixClaimScan is how many of a repository's newest events MainState looks
 // through for claims of the fix-main task (and their branches).
@@ -52,6 +67,7 @@ func (r *Router) MainState(ctx context.Context, repo string) (MainState, error) 
 		return st, nil
 	}
 	st.FixPulls = r.fixMainPRs(repo, snap, r.claimsShown(repo))
+	st.Failing = failingNames(snap.failing)
 	for _, f := range snap.inFlight {
 		if f.saysFixMain(snap) && !slices.Contains(st.FixPulls, f.PR) {
 			st.Unrecognised = append(st.Unrecognised, f.PR)
@@ -279,4 +295,23 @@ func ciRunningCapped(runs, failing []github.Run, capped map[int64]time.Time, now
 		}
 	}
 	return false
+}
+
+// failingNames is MainState.Failing for failing, newest first.
+func failingNames(failing []github.Run) []string {
+	var out []string
+	for _, run := range failing {
+		name := cleanLine(run.Name)
+		if r := []rune(name); len(r) > maxFailingName {
+			name = strings.TrimSpace(string(r[:maxFailingName-1])) + "…"
+		}
+		if name == "" || slices.Contains(out, name) {
+			continue
+		}
+		if len(out) == maxFailingNames {
+			break
+		}
+		out = append(out, name)
+	}
+	return out
 }

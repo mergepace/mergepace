@@ -395,6 +395,9 @@ type Config struct {
 	// the server's own file counts: a repository's .mergepace.yml may
 	// carry it, but the server never reads it from there.
 	OrgLimits OrgLimits `yaml:"org_limits"`
+	// Plans names the plan provider a shared server sells plans through
+	// (config_plans.go). Only the server's own file counts.
+	Plans Plans `yaml:"plans"`
 	// PrivacyFile and TermsFile are text files the operator provides for
 	// the /privacy and /terms pages (trust design, section 13). Only the
 	// server's own file counts. Unset means no page and no links; a file
@@ -723,6 +726,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("merge: %w", err)
 	}
 	if err := c.OrgLimits.validate(); err != nil {
+		return err
+	}
+	if err := PlansError(c.Plans); err != nil {
 		return err
 	}
 	if d := c.Retention.RawDays; d < MinRawDays || d > MaxRawDays {

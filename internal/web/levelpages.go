@@ -322,6 +322,8 @@ type levelPage struct {
 	AgentRules *agentRulesView
 	// Usage is How much's "Used, last 7 days" above its limits (usageui.go).
 	Usage *levelUsage
+	// Cap is How much's monthly merge cap row (levelhowmuch_cap.go).
+	Cap []uiRow
 	// Coverage is the two coverage lines under it (levelcoverage.go).
 	Coverage *levelCoverage
 	// Repeated is the rules set in several repositories here, with Move

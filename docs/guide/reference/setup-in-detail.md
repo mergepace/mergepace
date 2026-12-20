@@ -135,11 +135,11 @@ starts a day, 1 reviewer at once), so a small plan doesn't run out. If your
 plan allows more, pick Normal or High there. You
 can change it any time. Repositories Mergepace already had keep their settings.
 On a server that uses a GitHub token instead of the GitHub App, a repository
-starts on Small, and in **Watch only**, the first time a webhook or an agent
+starts on **Low** too, and in **Watch only**, the first time a webhook or an agent
 names it, as with the App: pick **Turn on** on Today when you're ready.
 
 When you press **Require it** on Setup (Mergepace's check must pass before a
-merge), the ticked box just below that button adds the starter rules
+merge), the ticked box just below that button adds two sets of rules,
 **Security basics + Tests with code**: no secret-looking text, risky files
 need the strong reviewer, and code without tests is sent back. It comes with
 **Require it** because that is when Mergepace's check starts to count, so it

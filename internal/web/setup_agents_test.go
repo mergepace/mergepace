@@ -273,6 +273,12 @@ func TestSetupOffersStarterPacks(t *testing.T) {
 	srv, app, _, c := setupSite(t, f)
 	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
 	inOrder(t, body, "Require it", `name="starter" value="yes" checked`, "Security basics + Tests with code")
+	// The design's check pages don't reach this row, so check its words
+	// here (#290).
+	offer := body[strings.Index(body, `name="starter"`):]
+	if w := shownWords(offer[:strings.Index(offer, "</form>")]); len(w) != 0 {
+		t.Errorf("the Require it row shows %q, words the design keeps off screen", w)
+	}
 
 	post := func(form url.Values) int {
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/setup/require", strings.NewReader(form.Encode()))

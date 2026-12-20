@@ -526,7 +526,10 @@ func (r *Router) allows(ctx context.Context, repo string, refs []string) map[str
 // doesn't hold, or holds as free, is decided on a fresh read, so a task
 // opened or relabelled since, or whose Paths line was edited to a risky
 // one, isn't claimed on an old list. When that read fails, the claim is
-// refused (fail closed). A ref no source owns isn't a task: not held here.
+// refused (fail closed). A ref no source owns isn't a task. Either way, a
+// claim whose own paths could reach agent rules, .mergepace.yml or CI
+// outside the Paths line of the task it claims is refused too
+// (claimPathsHeld).
 func (r *Router) claimNeedsPerson(ctx context.Context, repo, task string, paths []string) (Result, bool, error) {
 	cfg, err := r.cfg(repo)
 	if err != nil {
@@ -550,7 +553,10 @@ func (r *Router) claimNeedsPerson(ctx context.Context, repo, task string, paths 
 		}
 	}
 	if !owned {
-		return Result{}, false, nil
+		// Not a task: the claim's own paths are held all the same
+		// (needsperson_claim.go).
+		res, ok := r.claimPathsHeld(ctx, repo, task, paths, Task{}, false)
+		return res, ok, nil
 	}
 	fresh, _, err := r.readTasks(ctx, repo, true)
 	if err != nil {
@@ -559,7 +565,11 @@ func (r *Router) claimNeedsPerson(ctx context.Context, repo, task string, paths 
 		return Result{Status: Wait, Why: NoFreeTask, Task: &asked,
 			Reason: "Couldn't read " + task + " from the git host to check whether a person must allow it first. Try again in a minute."}, true, nil
 	}
-	res, ok := r.heldClaim(ctx, repo, cfg, task, paths, fresh)
+	if res, ok := r.heldClaim(ctx, repo, cfg, task, paths, fresh); ok {
+		return res, true, nil
+	}
+	t, listed := listedTask(fresh, task)
+	res, ok := r.claimPathsHeld(ctx, repo, task, paths, t, listed)
 	return res, ok, nil
 }
 

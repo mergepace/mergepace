@@ -671,3 +671,27 @@ func TestMainStatusLikeCheckRun(t *testing.T) {
 		}
 	}
 }
+
+// MainState names main's failing workflows (#270), newest first and each
+// once, so the merge brake can say which one holds merges; passing and
+// running ones aren't named, and none while main is green.
+func TestMainStateNamesFailing(t *testing.T) {
+	t.Parallel()
+	f := baseFake()
+	f.runs = redRunsWithIDs()
+	f.runs = append(f.runs,
+		github.Run{ID: 45, Name: "dep\nloy", Conclusion: "failure", CreatedAt: now.Add(-2 * time.Minute)},
+		github.Run{ID: 46, Name: strings.Repeat("x", 80), Conclusion: "failure", CreatedAt: now.Add(-4 * time.Minute)})
+	r := newRouter(t, f)
+	ms := readMainState(t, r)
+	if want := []string{"test", "dep loy", "lint"}; !ms.Red || !slices.Equal(ms.Failing, want) {
+		t.Fatalf("failing %q (red %v), want %q: cleaned, newest first, at most %d", ms.Failing, ms.Red, want, maxFailingNames)
+	}
+	if got := failingNames([]github.Run{{Name: strings.Repeat("é", 80)}, {Name: " "}}); len(got) != 1 || len([]rune(got[0])) != maxFailingName || !strings.HasSuffix(got[0], "…") {
+		t.Fatalf("long name: %q, want cut to %d runes", got, maxFailingName)
+	}
+	r = newRouter(t, baseFake())
+	if ms := readMainState(t, r); ms.Failing != nil {
+		t.Fatalf("green main names %q", ms.Failing)
+	}
+}

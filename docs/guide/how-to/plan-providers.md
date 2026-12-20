@@ -39,11 +39,29 @@ start-up:
   provider: Mergepace keeps it that way.
 
 Run the conformance kit in your adapter's tests: `planstest.Run(t, yourProvider)`.
+It checks your `Spec`, that `Checkout` and `Portal` give `https://`
+addresses, that a signed event reads back as the change it carries, and
+that an unsigned or tampered one is refused without the signature in the
+error. If `Checkout` or `Portal` calls your provider's API, make those
+calls through `integration.Client` and run `integrationtest.Run` on them
+too (see [Integrations](../../integrations.md)).
 
 ## Turning it on
 
-1. Set `MERGEPACE_PLANS_PROVIDER` to your adapter's name and restart.
+1. Name your adapter in the server's own file and restart:
+
+   ```yaml
+   plans:
+     provider: <name>
+   ```
+
+   A name no adapter registered stops the server at start, saying what to
+   fix. A server that still sets `MERGEPACE_PLANS_PROVIDER` keeps working:
+   it is read only when the file names no provider.
 2. Point the provider's webhooks at `https://<your server>/hooks/plans/<name>`.
+
+Plans are saved in the database, so they stay off on a server without
+`DATABASE_URL`.
 
 Keys and webhook secrets come from your secret manager through the
 environment, read once at start-up by your adapter. Never put them in the

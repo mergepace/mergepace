@@ -240,19 +240,54 @@ func (s *Server) mainHoldState(ans *mergeAnswer, paused bool, ms route.MainState
 		return false
 	default:
 		since := sinceText(s.mainRedSince(ans.Repo), s.Now())
-		title = "Waiting: tests are failing on main (since " + since + ")"
-		why = "Tests are failing on main (since " + since + "), so nothing merges but the fix for main."
-		needs = "Tests pass on main again. Meanwhile only the pull request of the claimed fix-main task may merge."
+		w := mainFailingWords(ms.Failing)
+		title = "Waiting: " + w.what + " on main (since " + since + ")"
+		why = w.What + " on main (since " + since + "), so nothing merges but the fix for main."
+		needs = w.again + w.notTest + " Meanwhile only the pull request of the claimed fix-main task may merge."
 		if slices.Contains(ms.Unrecognised, ans.PR) {
 			// It says it fixes main, but Mergepace's records don't make it
 			// the fix (#3061): say why it waits, and what would let it go.
-			needs = "Tests pass on main again. This pull request says it fixes main, but it isn't on the branch Mergepace gave the fix-main task, so it waits like any other: move its change to that branch, or close it."
+			needs = w.again + " This pull request says it fixes main, but it isn't on the branch Mergepace gave the fix-main task, so it waits like any other: move its change to that branch, or close it."
 		}
 	}
 	ans.brake = title
 	holdAnswerBy(ans, why, needs, paused, s.mergesItselfFor(ans))
 	s.noteHeld(ans.Repo, ans.PR)
 	return true
+}
+
+// failingWords is how the main-red hold names what fails on main
+// (mainFailingWords): what (lower case, for the check's title), What (for a
+// sentence's start), again (what lets merges go on) and notTest (the hint
+// for a failing run that isn't a test; empty when nothing is named).
+type failingWords struct{ what, What, again, notTest string }
+
+// mainFailingWords names main's failing workflows (route.MainState.Failing)
+// in the main-red hold (#270): a failing deploy says "deploy" failed on
+// main, not that tests fail, so a person can tell the two apart. With no
+// names (an older saved read, or runs without names) it says what it always
+// said. Wording only: the hold starts and ends as before.
+func mainFailingWords(names []string) failingWords {
+	if len(names) == 0 {
+		return failingWords{what: "tests are failing", What: "Tests are failing", again: "Tests pass on main again."}
+	}
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = strconv.Quote(n)
+	}
+	list := quoted[0]
+	if n := len(quoted); n > 1 {
+		list = strings.Join(quoted[:n-1], ", ") + " and " + quoted[n-1]
+	}
+	w := failingWords{what: list + " failed", What: list + " failed"}
+	if len(names) == 1 {
+		w.again = list + " passes on main again."
+		w.notTest = " If it isn't a test (a deploy, say), fix what made it fail and re-run it on main."
+	} else {
+		w.again = list + " pass on main again."
+		w.notTest = " If one isn't a test (a deploy, say), fix what made it fail and re-run it on main."
+	}
+	return w
 }
 
 // fixForMain says whether pr is the fix for main's current break in repo:
