@@ -77,6 +77,10 @@ type dispatchKicker struct {
 	// added is what Changed added while a read was under way, kept when
 	// that read's answer replaces repos.
 	added map[string]string
+	// loading counts the reads under way: added is kept until the last
+	// of them has applied its answer, so no stale answer drops a repository
+	// Changed added while it was read.
+	loading int
 	// planRepos is every installed repository, for the backstop to note
 	// its agent plan; read again every launcherReposEvery. The loop spreads
 	// them over the minute like the others.
@@ -488,8 +492,18 @@ var _ launcherOwnersReader = launcherDB{}
 func (k *dispatchKicker) load(ctx context.Context) {
 	k.mu.Lock()
 	k.tried = k.now()
-	k.added = map[string]string{}
+	if k.loading == 0 || k.added == nil {
+		k.added = map[string]string{}
+	}
+	k.loading++
 	k.mu.Unlock()
+	defer func() {
+		k.mu.Lock()
+		if k.loading--; k.loading == 0 {
+			k.added = nil
+		}
+		k.mu.Unlock()
+	}()
 	rctx, cancel := context.WithTimeout(ctx, launcherReposTimeout)
 	list, err := k.db.LauncherRepos(rctx)
 	var owners []string
@@ -538,7 +552,6 @@ func (k *dispatchKicker) Repos(ctx context.Context) []string {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.added = nil
 	out := make([]string, 0, len(k.repos))
 	for _, r := range k.repos {
 		out = append(out, r)
