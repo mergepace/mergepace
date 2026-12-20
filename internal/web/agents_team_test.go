@@ -10,18 +10,19 @@ import (
 // the browser to the old /agents address, which then redirects there.
 func onTeam(loc string) string { return strings.Replace(loc, "/agents", "/team", 1) }
 
-// The Team page (was the Agents tab) keeps the design's order: the answer
-// card with Add an agent, Needs you, How much agents may do, Who works
-// here, Agents by role, How agents start, then More; the tabs read
+// The Team page (was the Agents tab) keeps the app design's order (mockup
+// Team.dc.html): your agents right now (each agent's rows folded under
+// them), Add an agent, Needs you, How many agents at once, People, then
+// Advanced with who works here and the access keys; the tabs read
 // Today · Team · Rules.
 func TestTeamPageOrder(t *testing.T) {
 	t.Parallel()
 
 	srv, _, _, c := signedInMergeSite(t)
 	_, b := get(t, c, srv.URL+"/r/acme/app/team")
-	inOrder(t, b, `id="team-answer"`, `href="#add">Add an agent</a>`, `id="add"`,
-		`<h2 id="needs">Needs you</h2>`, `<h2 id="usage-title">How much agents may do</h2>`,
-		`<h2 id="team-title">Who works here</h2>`, `<h2 id="yours">Agents by role</h2>`,
+	inOrder(t, b, `<h1>Team</h1>`, `id="agents-now-title">Your agents right now</h2>`, `<h2 id="yours">Agents by role</h2>`, `id="add">Add an agent</h2>`,
+		`<h2 id="needs">Needs you</h2>`, `<h2 id="usage-title">How many agents at once?</h2>`,
+		`id="team-advanced"`, `<h2 id="team-title">Who works here</h2>`,
 		`<h2 id="more-title">More</h2>`, `<h2 id="keys">Access keys</h2>`)
 	inOrder(t, b, `href="/r/acme/app/today"`, `href="/r/acme/app/team" aria-current="page">Team</a>`, `href="/r/acme/app/rules"`)
 	if !strings.Contains(b, "<title>Team for acme/app · Mergepace</title>") || strings.Contains(b, ">Agents</a>") {

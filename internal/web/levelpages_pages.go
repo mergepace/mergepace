@@ -23,6 +23,7 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	top.Handle("GET "+newOrgPath, s.settingsUI(s.newOrgPage))
 	top.Handle("POST "+newOrgPath, s.settingsUI(s.newOrgPost))
 	mux.Handle("GET /o/{owner}", s.orgUI(s.ownerHome))
+	s.modelKeyRoutes(mux) // Add a model key (team_modelkey.go)
 	mux.Handle("GET /o/{owner}/rules", s.orgUI(s.ownerPage(orgTabRules)))
 	mux.Handle("GET /o/{owner}/projects", s.orgUI(s.ownerPage(orgTabProjects)))
 	mux.Handle("GET /o/{owner}/how-much", s.orgUI(s.ownerPage(orgTabHowMuch)))

@@ -95,18 +95,14 @@ func TestAgentsSheetPage(t *testing.T) {
 	has(t, page, `data-copy="routine-copy-2"`, "Open the routines ↗", "Starts: builders and reviewers", `aria-label="How should agents start?"`)
 	// The card says what the Spec's tagline says, not its title, and the
 	// panel's title is the card's name, with no step count.
-	has(t, page, `<span class="choice-title">Test routine in the cloud</span>`, `<h3 id="routine">Test routine in the cloud</h3>`)
+	has(t, page, `<span class="choice-title">A scheduled routine</span><span class="choice-line">Test routine in the cloud: started when there is work.</span>`, `<h3 id="routine">Test routine in the cloud</h3>`)
 	// The routine's card is the one picked to begin with.
 	if !regexp.MustCompile(`value="routine" checked`).MatchString(page) {
 		t.Errorf("the routine's card isn't picked:\n%s", page)
 	}
-	// Add an agent opens right under the answer card, before People.
-	if a, b := strings.Index(page, `id="team-answer"`), strings.Index(page, `id="add-agent-box"`); a < 0 || b < a {
-		t.Errorf("answer card at %d, Add an agent at %d", a, b)
-	}
-	if b, p := strings.Index(page, `id="add-agent-box"`), strings.Index(page, `id="yours-card"`); p >= 0 && b > p {
-		t.Errorf("Add an agent (%d) comes after Your agents (%d)", b, p)
-	}
+	// Add an agent comes right after your agents right now (mockup
+	// Team.dc.html), before How many at once.
+	inOrder(t, page, `id="agents-now"`, `id="add-agent-box"`, `id="how-many"`)
 }
 
 // The test shows one line at a time, and a long prompt's box is as tall as

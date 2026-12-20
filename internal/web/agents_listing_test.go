@@ -149,7 +149,7 @@ func TestAgentsPageFoldsOlderAgents(t *testing.T) {
 
 	// Nobody has called in yet: "Add an agent" is open.
 	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
-	if !strings.Contains(body, `<details id="add-agent-box" open>`) {
+	if !strings.Contains(body, `<div id="add-steps">`) {
 		t.Errorf("Add an agent is folded before any agent called in:\n%s", body)
 	}
 	if !strings.Contains(body, "Builder · light") || !strings.Contains(body, "ID l-a") {
@@ -180,8 +180,8 @@ func TestAgentsPageFoldsOlderAgents(t *testing.T) {
 			t.Errorf("agent %d under Older: %v", i, got)
 		}
 	}
-	if strings.Contains(body, `id="add-agent-box"`) || !strings.Contains(body, `href="/r/acme/app/team?add=1#add">Add an agent</a>`) {
-		t.Errorf("Add an agent is on the page although agents have called in, or its button doesn't open it")
+	if strings.Contains(body, `id="add-steps"`) || !strings.Contains(body, `<h2 id="add">Add an agent</h2>`) {
+		t.Errorf("Add an agent's steps are open although agents have called in, or its section is missing")
 	}
 }
 

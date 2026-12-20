@@ -114,6 +114,7 @@ var howToGroup = map[string]string{
 	"how-to/fix-main-when-tests-fail":      groupWrong,
 	"how-to/fix-a-flaky-test":              groupWrong,
 	"how-to/when-mergepace-is-down":        groupWrong,
+	"how-to/when-work-gets-stuck":          groupWrong,
 	"how-to/undo-a-merge":                  groupWrong,
 	"how-to/a-claim-whose-run-went-quiet":  groupWrong,
 	"how-to/see-and-undo-a-change":         groupWrong,

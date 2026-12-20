@@ -87,10 +87,19 @@ Today says why. **Agents are on hold** means a limit is reached;
 Builders, fixers and reviewers all count against Most agents at once; the
 fixer for a broken main, the planner and the improver don't.
 
-### How much agents may do
+### How many agents at once
 
-One card on the **Team** tab, **How much agents may do**, sets how much
-agents may use, so a small plan doesn't run out halfway. Pick a size:
+The **Team** tab's **How many agents at once?** card shows Most agents at once
+as one number with − and + (it saves at once; lowering it lowers Fewest with
+it), a picture of the lanes in use, and a line on what to expect: past three
+at once, more agents start waiting on each other's folders. **When do they
+work?** draws the hours agents may start new tasks (outside the quiet hours,
+in UTC) as a bar per group of days, and **How much may agents use?** draws the
+usage budget used so far; the budget form and **More limits** are under them.
+
+The sizes and the other numbers are in the fold **Sizes, fewest agents,
+reviewers and agent starts a day**, so a small plan doesn't run out halfway.
+Pick a size:
 
 | Size | Most agents at once | Agent starts a day | Reviewers at once |
 |---|---|---|---|
@@ -104,8 +113,11 @@ starts a day", and the one in force is ticked. A
 repository you add starts on **Low**. Repositories added before that keep the
 numbers they have. Choosing a size changes only those numbers.
 
-Under the sizes there is one row for each number: **Fewest agents at once**,
-**Most agents at once**, **Reviewers at once** and **Agent starts a day**.
+Under the sizes there is one row for each other number: **Fewest agents at
+once**, **Reviewers at once** and **Agent starts a day**. Their − and + go
+from 1 to 50 for most and fewest agents (fewest never past most), 1 to 5 for
+reviewers and 1 to 1,000 for agent starts a day; a number already set above
+that stays in reach, and server admins get the full ranges.
 Each has − and + and a box to type in (what you type saves when you leave the box or press Enter),
 shows the range it accepts and its default, and says where the value comes
 from with a small label: "Set here", "From server", "From project X" or "From
@@ -186,7 +198,7 @@ changed since this preview. Here is the new one." and shows the new preview.
 
 ### Who works here
 
-One question under **Team › Who works here** sets which agents work in a
+One question under **Team › Advanced › Who works here** sets which agents work in a
 repository. It lists four choices, marks the one that fits what is connected
 "recommended", and shows "Now: …" on the one in force:
 
