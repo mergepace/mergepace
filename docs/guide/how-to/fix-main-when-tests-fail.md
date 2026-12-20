@@ -26,6 +26,12 @@ the first problem of the repository. You don't need to switch anything on:
   else, and `can_merge` tells agents to wait. The fix still merges when
   merging is stopped after a bad merge, or when the hour's merges are used
   up ([merge rules](../../merge-rules.md#when-mergepace-stops-merging-after-a-bad-merge)).
+- **It names what failed.** While merges wait, the merge rules check and
+  `can_merge` name the failing runs on main, for example
+  `Waiting: "ci" failed on main (since 14:10)`. A run that isn't a test
+  counts too: a failing deploy reads `Waiting: "deploy" failed on main`, so
+  you can tell it apart from broken tests (see
+  [When a deploy fails on main](#when-a-deploy-fails-on-main)).
 - **Merges start again** once main passes, and Mergepace adds agents for
   new work again.
 - **Merging goes on by itself.** If Mergepace stopped merging after a bad
@@ -43,6 +49,16 @@ the Rules tab and in `can_merge`'s answer: "main's CI runner was lost …, not
 a test failure. Re-run main's run (link) and check the runner." No fix task
 is started. Re-run that run; once main passes, merging goes on as above.
 The stop starts and ends exactly as for a failing test.
+
+## When a deploy fails on main
+
+Any run on main that fails holds merges, not only the tests: Mergepace
+can't tell for sure that a run doesn't check the code, so it holds rather
+than merge on a red main. When the run that failed is a deploy (or another
+run that isn't a test), the merge rules check and `can_merge` name it:
+`Waiting: "deploy" failed on main (since 02:55)`, while your tests may be
+green. Fix what made it fail (often its runner or its settings, not the
+code) and re-run it on main; merges go on once it passes.
 
 ## What you do
 

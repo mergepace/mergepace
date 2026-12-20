@@ -89,8 +89,19 @@ func TestPauseComesBeforeChangesAsked(t *testing.T) {
 	if _, err := app.setPause("acme/app", "octo", time.Time{}, mayPause); err != nil {
 		t.Fatal(err)
 	}
+	pauseComesFirst(t, srv.URL, "tok", app, connector, "Changes were asked on abc123", func(needs string) bool {
+		return strings.HasSuffix(needs, "Then: A new commit that fixes what was asked.")
+	})
+}
+
+// pauseComesFirst asks can_merge through the API (with key) and the
+// connector while acme/app is paused, and wants the pause and its next
+// action first, then the other hold (its why contains then, its needs
+// passes thenNeeds).
+func pauseComesFirst(t *testing.T, url, key string, app *Server, connector func(string) map[string]any, then string, thenNeeds func(string) bool) {
+	t.Helper()
 	viaAPI := func() map[string]any {
-		_, out := post(t, srv.URL+"/api/v1/can-merge", "tok", `{"repo":"acme/app","pr":42,"agent":"reviewer-s-00000000a1"}`)
+		_, out := post(t, url+"/api/v1/can-merge", key, `{"repo":"acme/app","pr":42,"agent":"reviewer-s-00000000a1"}`)
 		return out
 	}
 	viaConnector := func() map[string]any { return connector("reviewer-s-00000000a1") }
@@ -98,12 +109,12 @@ func TestPauseComesBeforeChangesAsked(t *testing.T) {
 		app.forgetMerge("acme/app")
 		out := ask()
 		why, needs := str(out["why"]), str(out["needs"])
-		pause, asked := strings.Index(why, "paused in acme/app by octo"), strings.Index(why, "Changes were asked on abc123")
-		if out["allowed"] != false || out["review"] != nil || pause < 0 || asked < pause {
-			t.Errorf("%s: why %q: want the pause first, then the changes asked", name, why)
+		pause, other := strings.Index(why, "paused in acme/app by octo"), strings.Index(why, then)
+		if out["allowed"] != false || out["review"] != nil || pause < 0 || other < pause {
+			t.Errorf("%s: why %q: want the pause first, then %q", name, why, then)
 		}
-		if !strings.HasPrefix(needs, "An admin resumes it") || !strings.HasSuffix(needs, "Then: A new commit that fixes what was asked.") {
-			t.Errorf("%s: needs %q: want the resume first, then the fix", name, needs)
+		if !strings.HasPrefix(needs, "An admin resumes it") || !thenNeeds(needs) {
+			t.Errorf("%s: needs %q: want the resume first, then the other hold's next action", name, needs)
 		}
 	}
 }
@@ -122,22 +133,7 @@ func TestPauseComesBeforeTheBrake(t *testing.T) {
 	if _, err := app.setPause("acme/app", "octo", time.Time{}, mayPause); err != nil {
 		t.Fatal(err)
 	}
-	key := reviewerKey(t, app)
-	viaAPI := func() map[string]any {
-		_, out := post(t, srv.URL+"/api/v1/can-merge", key, `{"repo":"acme/app","pr":42,"agent":"reviewer-s-00000000a1"}`)
-		return out
-	}
-	viaConnector := func() map[string]any { return connector("reviewer-s-00000000a1") }
-	for name, ask := range map[string]func() map[string]any{"api": viaAPI, "connector": viaConnector} {
-		app.forgetMerge("acme/app")
-		out := ask()
-		why, needs := str(out["why"]), str(out["needs"])
-		pause, red := strings.Index(why, "paused in acme/app by octo"), strings.Index(why, "Tests are failing on main")
-		if out["allowed"] != false || out["review"] != nil || pause < 0 || red < pause {
-			t.Errorf("%s: why %q: want the pause first, then the brake", name, why)
-		}
-		if !strings.HasPrefix(needs, "An admin resumes it") || !strings.Contains(needs, "Then: Tests pass on main again.") {
-			t.Errorf("%s: needs %q: want the resume first, then main green", name, needs)
-		}
-	}
+	pauseComesFirst(t, srv.URL, reviewerKey(t, app), app, connector, `"ci" failed on main`, func(needs string) bool {
+		return strings.Contains(needs, `Then: "ci" passes on main again.`)
+	})
 }

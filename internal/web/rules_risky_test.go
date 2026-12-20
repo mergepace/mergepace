@@ -31,10 +31,11 @@ func TestRulesTryAppliesTheHolds(t *testing.T) {
 	if _, body := get(t, c, srv.URL+"/r/acme/app/rules?pr=42"); !strings.Contains(body, "Pull request #42: can be merged now") {
 		t.Fatalf("approved, not paused: want allowed:\n%s", body)
 	}
-	// The brake: tests failing on main hold it too, and say so.
+	// The brake: tests failing on main hold it too, and say so, naming
+	// the failing workflow (#270).
 	redMain(app)
 	app.forgetMerge("acme/app")
-	if _, body := get(t, c, srv.URL+"/r/acme/app/rules?pr=42"); strings.Contains(body, "can be merged now") || !strings.Contains(body, "Pull request #42: can't be merged yet") || !strings.Contains(body, "Tests are failing on main") {
+	if _, body := get(t, c, srv.URL+"/r/acme/app/rules?pr=42"); strings.Contains(body, "can be merged now") || !strings.Contains(body, "Pull request #42: can't be merged yet") || !strings.Contains(body, "ci&#34; failed on main") {
 		t.Fatalf("main red: the page must say it can't merge, and why:\n%s", body)
 	}
 	greenMain(app)

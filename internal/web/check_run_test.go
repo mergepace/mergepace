@@ -161,7 +161,7 @@ func TestCheckTitlePausedAndMainRed(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.runCheck(context.Background(), "acme/app", 42, 0)
-	if got := lastPosted(h); !strings.Contains(got, "in_progress  Waiting: merging is paused here; tests are failing on main (since ") {
+	if got := lastPosted(h); !strings.Contains(got, `in_progress  Waiting: merging is paused here; "ci" failed on main (since `) {
 		t.Fatalf("paused, main red: check %q", got)
 	}
 	if got := merges(h); len(got) != 0 {
@@ -171,7 +171,7 @@ func TestCheckTitlePausedAndMainRed(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.runCheck(context.Background(), "acme/app", 42, 0)
-	if got := lastPosted(h); !strings.Contains(got, "in_progress  Waiting: tests are failing on main (since ") {
+	if got := lastPosted(h); !strings.Contains(got, `in_progress  Waiting: "ci" failed on main (since `) {
 		t.Fatalf("resumed, main red: check %q", got)
 	}
 }

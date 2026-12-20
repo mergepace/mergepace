@@ -26,12 +26,12 @@ func TestMainRedHoldsMerges(t *testing.T) {
 	if got := merges(h); len(got) != 0 {
 		t.Fatalf("merged while main is red: %v", got)
 	}
-	if got := lastPosted(h); !strings.Contains(got, "in_progress  Waiting: tests are failing on main (since ") {
+	if got := lastPosted(h); !strings.Contains(got, `in_progress  Waiting: "ci" failed on main (since `) {
 		t.Fatalf("check: %q", got)
 	}
 	ans, held := canMergeNow(t, app)
-	if ans.Allowed || ans.MergeWith != "" || !held || !strings.HasPrefix(ans.Why, "Tests are failing on main (since ") ||
-		!strings.Contains(ans.Why, "The merge rules allow it, so it merges once this ends.") || !strings.HasPrefix(ans.Needs, "Tests pass on main again.") {
+	if ans.Allowed || ans.MergeWith != "" || !held || !strings.HasPrefix(ans.Why, `"ci" failed on main (since `) ||
+		!strings.Contains(ans.Why, "The merge rules allow it, so it merges once this ends.") || !strings.HasPrefix(ans.Needs, `"ci" passes on main again.`) {
 		t.Fatalf("can_merge: %+v (held %v)", ans, held)
 	}
 	greenMain(app)
@@ -55,7 +55,7 @@ func TestHeldNamesWhoMerges(t *testing.T) {
 		redMain(app)
 		ans, held := canMergeNow(t, app)
 		if ans.Allowed || !held || strings.Contains(ans.Why, "merges once this ends") ||
-			!strings.HasSuffix(ans.Why, holdEndsOthers) || !strings.HasPrefix(ans.Needs, "Tests pass on main again.") {
+			!strings.HasSuffix(ans.Why, holdEndsOthers) || !strings.HasPrefix(ans.Needs, `"ci" passes on main again.`) {
 			t.Errorf("%s: can_merge %+v (held %v)", name, ans, held)
 		}
 	}
@@ -188,7 +188,7 @@ func TestStopLetsTheFixForMainMerge(t *testing.T) {
 	h.mu.Unlock()
 	app.Router.Invalidate("acme/app")
 	ans, held := canMergeNow(t, app)
-	if ans.Allowed || !held || !strings.HasPrefix(ans.Why, "Tests are failing on main") {
+	if ans.Allowed || !held || !strings.HasPrefix(ans.Why, `"ci" failed on main`) {
 		t.Fatalf("says it fixes main: %+v (held %v)", ans, held)
 	}
 	// It is told why (#3061): what it says doesn't make it the fix.
@@ -243,7 +243,7 @@ func TestFixMainLabelDoesNotLetAPullThrough(t *testing.T) {
 		t.Fatalf("main state with a fix-main label: %+v, want red with no fix", st)
 	}
 	ans, held := canMergeNow(t, app)
-	if ans.Allowed || !held || !strings.HasPrefix(ans.Why, "Tests are failing on main") {
+	if ans.Allowed || !held || !strings.HasPrefix(ans.Why, `"ci" failed on main`) {
 		t.Fatalf("labelled as the fix for main: %+v (held %v)", ans, held)
 	}
 	app.runCheck(context.Background(), "acme/app", 42, 0)
@@ -474,7 +474,7 @@ func TestOtherRevertsWaitWhileMainIsRed(t *testing.T) {
 			setup(t, app, h)
 			app.Router.Invalidate("acme/app")
 			ans, held := canMergeNow(t, app)
-			if ans.Allowed || !held || !strings.HasPrefix(ans.Why, "Tests are failing on main") {
+			if ans.Allowed || !held || !strings.HasPrefix(ans.Why, `"ci" failed on main`) {
 				t.Fatalf("can_merge: %+v (held %v)", ans, held)
 			}
 			app.runCheck(context.Background(), "acme/app", 42, 0)
