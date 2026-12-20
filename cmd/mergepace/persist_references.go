@@ -195,7 +195,8 @@ func (rr *referenceReader) kickSoon() {
 // A skill (docs/design/projects, "Skills: references agents follow") is
 // read as a folder (sources.GitWant.Skill): its files kept whole, not cut,
 // within the skill limits. Its first read may find a public repository of
-// another organization than the level's, saved as Target.Foreign: its new
+// another organization than the level's (at the server level, which has
+// no organization, any public repository), saved as Target.Foreign: its new
 // versions are always held (store.MovedByPush), and once it isn't public
 // it is stopped ("Can't send <skill>: it's private now"), never falling
 // back to the pin.
@@ -237,9 +238,15 @@ func (rr *referenceReader) readReference(ctx context.Context, r store.StoredRefe
 	doc, repo, err := rr.git.ReadByID(ctx, r.Address, want)
 	var target store.ReferenceTarget
 	if repo.ID != "" && repo.OwnerID != "" {
-		// Another organization's (a public skill's) only at a level with an
-		// organization: the server level may name any repository.
+		// Another organization's (a public skill's): at a level with an
+		// organization, a repository of another owner. The server level
+		// has no organization whose reviews could decide for it, so every
+		// public skill it names counts as another organization's: held on
+		// every new version, and stopped once it isn't public (fail closed).
 		foreign := r.Org != "" && !strings.EqualFold(repo.Owner, r.Org)
+		if r.Org == "" && r.IsSkill() && repo.Public {
+			foreign = true
+		}
 		target = store.ReferenceTarget{Host: rr.gitHost, RepoID: repo.ID, OwnerID: repo.OwnerID, Public: repo.Public, Foreign: foreign}
 	}
 	if err != nil {

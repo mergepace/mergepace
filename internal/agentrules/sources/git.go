@@ -500,7 +500,9 @@ func DecodeSkill(text string) ([]SkillFile, error) {
 // with more than MaxSkillFiles files, and a list the code host cut short
 // (its files can't all be known); then it refuses a file that isn't text
 // (a binary) and a folder past MaxSkillBytes. The version is the commit
-// read, the title the skill's name.
+// read, the title the skill's name. Each refusal is a plain error, so
+// the read counts as unreadable and the old pin keeps being served on
+// purpose, as for any document that can't be read just now.
 func (g *Git) readSkill(ctx context.Context, a gitAddress, defaultBranch, skill string) (Doc, error) {
 	branch, head, err := g.headOf(ctx, a, defaultBranch)
 	if err != nil {
