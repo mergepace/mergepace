@@ -766,6 +766,11 @@ func (j dueJobs) list() []duework.Job {
 	}
 	if j.Runner != nil {
 		out = append(out, j.Runner.DueJobs(j.RunnerRepos)...)
+		if j.App != nil {
+			// A check that becomes due when something has been stuck long
+			// enough runs the dispatcher then (#138).
+			out = append(out, j.App.RecoveryDueJob(j.RunnerRepos))
+		}
 	}
 	if j.Stats != nil {
 		out = append(out,

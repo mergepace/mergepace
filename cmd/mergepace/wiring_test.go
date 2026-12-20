@@ -377,7 +377,7 @@ func TestRequestsModeRegistersEveryJob(t *testing.T) {
 	if err := jobs.register(due, duework.Requests); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{dispatch.JobBackstop, dispatch.JobLaunch, dispatch.JobUsage, stats.RepoJobName, stats.UpkeepJobName, levels.RecheckJobName,
+	want := []string{dispatch.JobBackstop, dispatch.JobLaunch, dispatch.JobUsage, web.RecoveryJobName, stats.RepoJobName, stats.UpkeepJobName, levels.RecheckJobName,
 		jobClaimExpiry, jobReseal, jobSignIns, jobPurge, jobOrgDeletes, jobOwnedKeys, jobSetup}
 	for _, j := range app.CheckJobs(nil) {
 		want = append(want, j.Name)
