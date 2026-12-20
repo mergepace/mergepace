@@ -32,6 +32,7 @@ type devParts struct {
 	Hours    ui.RangeBar
 	Budget   ui.RangeBar
 	Saved    *ui.Saved
+	Gates    ui.Gates
 	AddAgent *ui.Choices
 	Lanes    ui.Lanes
 	Agents   []ui.TaskCard
@@ -61,7 +62,8 @@ func exampleParts() *devParts {
 			{When: "Mon 10:01", What: "Stopped to ask you", Why: "Mergepace never guesses on product choices.", State: ui.StateStop},
 		}},
 		Columns: []ui.Column{
-			{Name: "Up next", Count: 22, Help: "Ready for the next free agent.", Cards: []ui.TaskCard{{Title: "Faster sign-in page", Note: "Starts when web pages are free", Href: "#", State: ui.StateNext}}, More: &ui.Action{Label: "19 more", Href: "#"}},
+			{Name: "Up next", Count: 22, Help: "Ready for the next free agent.", Cards: []ui.TaskCard{{Title: "Faster sign-in page", Note: "Starts when web pages are free", Href: "#", State: ui.StateNext,
+				Menu: []*ui.Action{{Label: "Edit", Href: "#"}, {Label: "Move up", Href: "#"}, {Label: "Remove", Href: "#"}}}}, More: &ui.Action{Label: "19 more", Href: "#"}},
 			{Name: "Pull request", Count: 2, Help: "Opened, waiting for tests.", Cards: []ui.TaskCard{{Title: "Weekly report email", Note: "#168 · tests running 4 min", Href: "#", State: ui.StateHold}}},
 			{Name: "Review", Count: 1, Help: "A reviewer reads it.", Cards: []ui.TaskCard{{Title: "Owner-less organizations", Note: "#10 · has a question for you", Href: "#", State: ui.StateStop}}},
 			{Name: "Merged today", Count: 31, Help: "Done.", Cards: []ui.TaskCard{{Title: "Pricing page", Note: "#15 · 2 h ago", Href: "#", State: ui.StateDone}}},
@@ -84,10 +86,16 @@ func exampleParts() *devParts {
 			Body: template.HTML(`<p>A section holds one question; its control goes under it.</p>`)},
 		Stepper: intStepper("agents", "Agents at once", 3, 1, 6),
 		Dialog: ui.Dialog{ID: "away", Title: "Going away?", Text: "Only urgent alerts reach you. Rules and budgets stay as they are.",
+			Body:    template.HTML(`<p class="hint">A dialog may hold its own fields here, which Confirm sends.</p>`),
 			Confirm: &ui.Action{Label: "Start away mode", Href: "#", Primary: true}, Cancel: &ui.Action{Label: "Cancel", Href: "#"}},
 		Hours:  ui.RangeBar{Label: "Mon–Fri", From: 8, To: 22, Max: 24, Text: "08:00 to 22:00"},
 		Budget: ui.RangeBar{Label: "This week", From: 0, To: 3.1, Max: 5, Text: "3.1M of 5M used"},
 		Saved:  &ui.Saved{What: "agents at once 3 → 4", Undo: &ui.Action{Label: "Undo", Href: "#"}},
+		Gates: ui.Gates{Label: "What happens to each change", End: "main", Items: []ui.Gate{
+			{Title: "Tests pass", Line: "Every check is green."},
+			{Title: "Reviewer reads it", Line: "Skipped: green tests are enough.", Off: true},
+			{Title: "Up to date with main", Line: "Re-tested on the newest main."},
+			{Title: "One at a time", Line: "Merges wait their turn."}}},
 		AddAgent: &ui.Choices{Name: "how", Label: "Add an agent", Items: []ui.Choice{
 			{Value: "connector", Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"},
 			{Value: "routine", Title: "A scheduled routine", Line: "Started when there is work.", Icon: "clock", On: true},

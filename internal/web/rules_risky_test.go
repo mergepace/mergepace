@@ -500,8 +500,10 @@ func TestRulesPageFoldsMoreSettings(t *testing.T) {
 	// "Undo the merge by itself" with the hint its issue asks for (#5306),
 	// and the "Trusted CI statuses" fold in Merge safety (#5888).
 	text := anyTag.ReplaceAllString(scriptOrStyle.ReplaceAllString(outside, " "), " ")
-	if n := len(strings.Fields(text)); n >= 1130 {
-		t.Errorf("closed page has %d words, want under 1130", n)
+	// Plus the top of Rules (#195): the one choice, the gates, what agents
+	// should know and when work gets stuck, with Customize's way-in list.
+	if n := len(strings.Fields(text)); n >= 1450 {
+		t.Errorf("closed page has %d words, want under 1450", n)
 	}
 }
 

@@ -17,6 +17,8 @@
 {{template "mp-dialog" .Parts.Dialog}}
 <h2>Choice cards</h2>
 {{template "choices" .Parts.Choices}}
+<h2>Gates</h2>
+{{template "mp-gates" .Parts.Gates}}
 {{template "choices" .Parts.AddAgent}}
 <h2>Agent cards and the lane picture</h2>
 <div class="mp-cards">{{range .Parts.Agents}}{{template "mp-card" .}}{{end}}</div>

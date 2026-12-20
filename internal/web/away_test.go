@@ -36,9 +36,9 @@ func TestAwaySheetForAdminsOnly(t *testing.T) {
 	t.Parallel()
 
 	site, app, c, setPerm := awaySite(t, "admin")
-	_, b := get(t, c, site+"/r/acme/app/rules")
+	_, b := get(t, c, site+"/r/acme/app/rules?away=1")
 	week := app.Now().UTC().AddDate(0, 0, 7).Format(awayDay)
-	for _, want := range []string{"Going away?", `name="date" value="` + week + `"`, `name="pause"`, `name="merge"`, ">Save<"} {
+	for _, want := range []string{"Going away?", `name="date" value="` + week + `"`, `name="pause"`, `name="merge"`, ">Start away mode<"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("admin's page lacks %q", want)
 		}

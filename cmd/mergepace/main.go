@@ -347,7 +347,7 @@ func runServe(args []string) error {
 	// a row for (merge.queue) and the merge path will add to: the git
 	// host's own, through the same client.
 	app.AlertEmail = alertEmailFrom(os.Getenv, keeper, log)
-	app.Recovery = recoveryFrom(os.Getenv, keeper, log)
+	useRecovery(app, os.Getenv, keeper, log)
 	app.Plans = plansFrom(os.Getenv, keeper, log)
 	connectStartEvent(&github.Dispatcher{Client: gh}, app.StartEventOn)
 	registerMergeQueues(gh)
@@ -766,6 +766,11 @@ func (j dueJobs) list() []duework.Job {
 	}
 	if j.Runner != nil {
 		out = append(out, j.Runner.DueJobs(j.RunnerRepos)...)
+		if j.App != nil {
+			// A check that becomes due when something has been stuck long
+			// enough runs the dispatcher then (#138).
+			out = append(out, j.App.RecoveryDueJob(j.RunnerRepos))
+		}
 	}
 	if j.Stats != nil {
 		out = append(out,

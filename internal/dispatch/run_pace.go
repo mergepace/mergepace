@@ -280,15 +280,10 @@ func (r *Runner) wake(job, repo string) {
 	}
 }
 
-// DueJobs are the Runner's background work as due-work jobs, for requests
-// mode (it works in any mode, but in Always mode Loop does the same on
-// timers: register them in only one). repos lists the repositories to
-// run, as Loop's does. Each job is due at its repository's own pace,
-// exactly as Loop decides: JobBackstop runs a repository when its pace
-// (backstopEvery) says, JobLaunch when a delayed run is due (Kick,
-// Visited), JobUsage when held usage frees up (wakeAt).
-func (r *Runner) DueJobs(repos func(context.Context) []string) []duework.Job {
-	list := func(ctx context.Context) ([]string, error) {
+// RepoList is repos as a due-work job's Repos: each repository once, lower
+// case, from saved data only.
+func RepoList(repos func(context.Context) []string) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
 		var out []string
 		seen := map[string]bool{}
 		for _, repo := range repos(ctx) {
@@ -299,6 +294,17 @@ func (r *Runner) DueJobs(repos func(context.Context) []string) []duework.Job {
 		}
 		return out, nil
 	}
+}
+
+// DueJobs are the Runner's background work as due-work jobs, for requests
+// mode (it works in any mode, but in Always mode Loop does the same on
+// timers: register them in only one). repos lists the repositories to
+// run, as Loop's does. Each job is due at its repository's own pace,
+// exactly as Loop decides: JobBackstop runs a repository when its pace
+// (backstopEvery) says, JobLaunch when a delayed run is due (Kick,
+// Visited), JobUsage when held usage frees up (wakeAt).
+func (r *Runner) DueJobs(repos func(context.Context) []string) []duework.Job {
+	list := RepoList(repos)
 	return []duework.Job{
 		{Name: JobBackstop, Repos: list, Run: r.backstopDue},
 		{Name: JobLaunch, Repos: list, Run: r.launchDue},

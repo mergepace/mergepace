@@ -60,11 +60,16 @@ Under the question, **Who works it out** (advanced) chooses what writes the
 cause:
 
 - **Rules only**: no model. The message is Mergepace's own words. Always
-  there.
+  there, and the default on a server with no hosted model.
 - **The hosted model**: shown only when your server has one and your plan has
-  checks left this month. It says how many checks a month your plan has.
+  checks left this month. It says how many checks a month your plan has. On a
+  server with a hosted model it is the default, unless you pick another.
 - **Your own model key**: one for each key you added (below). Mergepace calls
-  your provider directly, and your provider bills you.
+  your provider directly, and your provider bills you. The Stuck line then
+  says **Suggested by your model key**. A key is used, and its checks
+  counted, only for the repositories of the organization that added it. If
+  the key chosen was removed, **Who works it out** shows **Rules only**, and
+  stuck work is told in Mergepace's own words until you pick another.
 - **Your own agent**: one of your agent connections, started for one
   question; it answers once with `recovery_answer`. Set it in the
   [settings file](../reference/settings-file.md#recovery)
@@ -77,10 +82,13 @@ reported.
 ### Checks on the hosted service
 
 Each answer from a model is one **check**. **Free** has no hosted model
-checks: use your own key, or rules only. Paid plans include a monthly
-number of hosted checks; the choice above shows yours. When they are used
-up, Mergepace uses rules only and says why; add your own key to keep a
-model helping. A self-hosted server sets its own number: see
+checks. Paid plans include a monthly number of hosted checks; the choice
+above shows yours. When the hosted model has no checks left for your
+organization (none in your plan, or this month's used up), Mergepace uses
+your own model key if you added one, counted against that key's own **Most
+checks a month**. With no key, or that key's month used up too, it uses
+rules only and says why. Rules shows the helper Mergepace would use now next
+to **Who works it out**, and the Stuck line names the helper that wrote it. A self-hosted server sets its own number: see
 [Hosting](../../hosting.md#the-servers-own-model-for-recovery).
 
 ## What the helper sees, and never sees
@@ -106,16 +114,19 @@ secrets. So nothing hidden in outside text can steer it.
    key: copy it again from your provider's page).
 
 The key is sealed and never shown again. You see only **Key ending …abcd**.
+Mergepace opens it only for each question it asks, and never logs it.
 To replace a key, **Remove** it and add the new one. Only the organization's
 admins can add or remove keys. Details: [Model connections](../reference/model-connections.md).
 
 ## Advanced numbers
 
 - **Recover after**: how long something stays stuck before Mergepace looks
-  into it (10 minutes to 24 hours; the default is 30 minutes).
+  into it (10 minutes to 24 hours; the default is 30 minutes). It looks at
+  that time even if nothing else happens in the repository.
 - **Most actions a day**: for each repository (1 to 50; the default is 10).
 - **Most checks a month**: for each model key (the default is 300). When it is
-  reached, Mergepace uses rules only and tells the admins once.
+  reached, Mergepace uses rules only until the month ends and tells the admins
+  once, in their notifications.
 
 Each can be set for the organization, a project or a repository below it, and
 a level above can lock or limit it, as for any rule.
