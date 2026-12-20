@@ -221,9 +221,6 @@ func skipOf(r *http.Request) int {
 	return n
 }
 
-	return "Last " + strconv.Itoa(b.Days) + " days in one line"
-}
-
 // Downloadable is whether "Download the data (JSON)" has its file: the
 // numbers are read and so are the changed files, as report.json waits
 // for. Until then the button is off and says "Not ready yet" (#3062).

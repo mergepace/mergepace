@@ -2,26 +2,55 @@
 
 Every detail. For the short version, read [How to read the Report](../how-to/read-the-report.md).
 
-Open **Full report** from **Today › This week**, or open **Report** on the
-repository. **Back to Today** is at the top. The page is short on purpose:
-the week in one line, what to change, the numbers, and the rest folded
-away. It shows, in this order:
+Open **Full report** from **Today › This week**, or go to
+`/r/<owner>/<name>/report`. **Back to Today** is at the top. The page
+answers one question first, then shows four charts, with everything else
+folded away. It shows, in this order:
 
-- **This week in one line**: "603 merged, typically 18 min to merge.
-  Biggest wait: the reviewer agent (31% of the time)." These are the same
-  numbers as below, for the period you picked. For 7 days the heading
-  says "This week in one line"; for 3, 14 or 30 days it names the window,
-  for example "Last 14 days in one line".
-  Under it, once the repository has had its first agent pull request
-  merged, one more line says how long that took: "First agent pull
-  request merged 2.2 h after the first run." It counts from the first run
-  (when Mergepace was set up on the repository) and doesn't change with
-  the period. It needs an agent to have taken a first task in between, so
-  it is left out, never shown as 0, for a repository that was already
-  running before the first run existed and for one with no merged agent
-  pull request yet.
-- **Period**: pick 3, 7, 14 or 30 days. Everything on the page covers that
-  period.
+- **Your week**: the page head, with the days it covers and the repository
+  ("7 to 13 November · acme / app"). **Week / Month** beside it picks 7 or
+  30 days; everything on the page covers that period. Links to 3 or 14 days
+  (`?days=3`, `?days=14`) still open, headed "Last 3 days" and so on.
+- **The answer**: "Agents merged 164 changes, up 22% on last week." For a
+  month it says "in the last 30 days" instead of comparing. Under it, the
+  one thing to fix: "The one thing to fix: main was broken for 18.7 h, and
+  3 tests fail at random." when main's tests failed in the period, else the
+  biggest wait ("The biggest wait: the reviewer agent, 31% of the time.").
+  Until Mergepace has counted anything, it gives GitHub's count of all pull
+  requests merged instead. Under it, once the repository has had its first
+  agent pull request merged, one more line says how long that took: "First
+  agent pull request merged 2.2 h after the first run." It counts from the
+  first run (when Mergepace was set up on the repository) and doesn't
+  change with the period. It needs an agent to have taken a first task in
+  between, so it is left out, never shown as 0, for a repository that was
+  already running before the first run existed and for one with no merged
+  agent pull request yet.
+- **Suggestion**: the first suggestion of **What to change** that you can
+  make (not one Mergepace already does). **Apply** opens the page where the
+  change is made; nothing changes until you save it there. **Make one task**
+  shows beside it when the suggestion has one. **Skip** shows the next
+  suggestion (nothing is saved; reload the Report without `skip` to start
+  again); after the last one the card says "No more suggestions for now".
+- **The charts**, two by two. Each is drawn from the numbers the Report
+  already saved, so it shows at once, and each says its numbers to screen
+  readers:
+  - **Changes merged per day**: a bar a day of pull requests from agents
+    merged (the same count as **Numbers › Merged**), with a dashed line at
+    last week's daily average.
+  - **Where a change spends its time**: the flow's time divided by the pull
+    requests from agents that ended in the period: **Writing**, **Tests**,
+    **Review** and **Waiting in line** (waiting for an agent and waiting to
+    merge), in minutes, or hours for long changes. The line above says the
+    average change from start to main. It needs 5 pull requests from agents.
+  - **Was main green?**: a row a day, a cell an hour (UTC). Red means main's
+    tests were failing at any time in that hour; today's row stops at the
+    current hour. It uses the times Mergepace saved; without them, the
+    failing runs read from GitHub. The line under it links to **Make one
+    task** when a suggestion has one, else to **Flaky tests**.
+  - **What each agent did**: one bar per agent that writes code, the most
+    pull requests merged first (reviewers are in the **Agents** table).
+- **For engineers**: one fold with the detail below: the flow, **Numbers**
+  and every part listed under "The parts under **More**".
 - **Flow**: the steps a pull request from an agent goes through, in order
   (Ready → Agent, Working, Tests, Review, Approved, Merged), each with its
   usual time for the period (the time per time it started, so a step that
@@ -34,10 +63,11 @@ away. It shows, in this order:
   than 5 pull requests from agents it isn't shown and "Not enough yet"
   stands. Deploys, CI runs per merged pull request and the time spent
   waiting for a test machine join the strip when Mergepace has recorded
-  them. It sits above **What to change**; the project and organization
-  pages will show the same strip.
-- **What to change**: suggestions for the repository's settings, problems
-  first, each shown once. The first 3 are open; the rest are under **More
+  them. It is the first thing in **For engineers**; the project and
+  organization pages will show the same strip.
+- **What to change**: a fold after the charts, open by itself while a
+  change Mergepace made can still be undone. Suggestions for the
+  repository's settings, problems first, each shown once. The first 3 are open; the rest are under **More
   suggestions**. Each says what it was made from and has a short reason
   under **Why this?** and one link: **Open the setting** for a page of
   Mergepace's, or the page on GitHub or in the docs. Suggestions this
@@ -45,7 +75,7 @@ away. It shows, in this order:
   here**. Mergepace makes a suggested change by itself only when it is
   never looser and costs nothing (a file that several pull requests keep
   changing becomes "one pull request at a time", a task others wait on is
-  handed out first): it shows at the top as "Mergepace did this on [day]:
+  handed out first): it shows at the top of the fold as "Mergepace did this on [day]:
   …" with **Undo** for 7 days, then as **Already on**. Undo, for those who
   may change the repository's settings, puts the setting back as it was,
   and Mergepace doesn't make that change here again for 30 days. To stop
@@ -129,7 +159,7 @@ away. It shows, in this order:
   repository, but only if someone opened them in the last 7 days. A Report
   nobody has opened for 7 days isn't read until someone does. CI results and
   reviews don't read it.
-- **More**: each part is a closed fold. The line next to its name carries
+- **More**: inside **For engineers**, each part is a closed fold. The line next to its name carries
   its one number; open it to see the rest. The **Agents** table, **Usage**
   and **Flaky tests** are here too. **Usage** shows its total beside the
   name ("not known" when no agent reports usage), and **Flaky tests** shows
@@ -157,7 +187,7 @@ away. It shows, in this order:
   `Retry-After` header (in seconds), and starts the read if none runs: ask
   again after that many seconds to get the file.
 
-The parts under **More**:
+The parts under **More** (in **For engineers**):
 
 - **Where the time went**: how long pull requests waited, split into
   parts (the part that took longest is in bold), with the slowest pull
