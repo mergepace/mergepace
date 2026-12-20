@@ -415,7 +415,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{range .RoleSections}}<h3>{{.Title}}{{with .Line}} <span class="hint">· {{.}}</span>{{end}}</h3>
   {{range .Rows}}{{template "agentslot" agentRowOf $ .}}{{end}}
   {{if .Add}}<p><a class="button" href="{{.Add}}">{{.AddLabel}}</a></p>{{end}}{{end}}
-  <p class="hint">Pause stops new tasks: the agent finishes or gives back the one it has, and its access key and scheduled task pause too. Paused agents are under More.</p>
+  <p class="hint">Pause stops new tasks: the agent finishes or gives back the one it has, and its access key and scheduled task pause too. Paused agents are under Advanced.</p>
 </section>
 {{with .StartRows}}<section class="card" id="how-agents-start" aria-labelledby="starts">
   <h2 id="starts">How agents start</h2>

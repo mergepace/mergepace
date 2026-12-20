@@ -88,11 +88,9 @@ Today**.
   the day's starts, and only one runs at a time. The button shows only to
   people who can change settings.
 
-A new repository starts on **Normal**: 8 agents at once, 2 reviewers, 24
-agent starts a day, until you pick a team (**Team › Advanced › Who works
-here**). **Small team** (the
-recommended pick) sets **Low**: 2 agents at once, 1 reviewer, 10 starts a
-day. Change it any time on **Team › How many agents at once?**.
+A new repository starts on **Low** (2 agents at once, 1 reviewer, 10 starts a
+day), so a small plan doesn't run out. Change it any time on **Team › How
+many agents at once?**.
 
 ## 6. Write a first task
 

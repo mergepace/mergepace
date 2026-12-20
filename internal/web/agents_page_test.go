@@ -244,7 +244,7 @@ func TestAgentsPageRowsFollowUps(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := out.String()
-	for _, want := range []string{`aria-label="Pause octo/ok"`, `id="launcher-l-1a2b"`, "Paused agents are under More.",
+	for _, want := range []string{`aria-label="Pause octo/ok"`, `id="launcher-l-1a2b"`, "Paused agents are under Advanced.",
 		`id="tell-agent"`, `data-copy="tell-agent"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
