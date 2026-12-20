@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/recovery"
@@ -58,6 +59,10 @@ type Recovery struct {
 	Store  RecoveryStore
 	Hosted RecoveryAsker // the hosted service's model, a hosted server only
 	Models RecoveryAsker // organizations' own model connections
+	// Uses keeps what the helper's other uses made (task files
+	// suggestions, ...) in the database, so a restart or another server
+	// copy never asks again. Without a store those uses ask nothing.
+	Uses helperuse.Keeper
 }
 
 const (
@@ -103,6 +108,9 @@ type recoveryMem struct {
 	// approver is the approver summaries made on this copy
 	// (approver_summary.go), made when missing.
 	approver *approverMem
+	// taskFiles is the task-files suggestions made on this copy
+	// (taskfiles_suggest.go), made when missing.
+	taskFiles *taskFilesMem
 }
 
 type recoveryTold struct {

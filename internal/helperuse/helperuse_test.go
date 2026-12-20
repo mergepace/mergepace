@@ -4,76 +4,9 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
-
-// memStore is Store in memory, recording every call that changes a
-// suggestion's state.
-type memStore struct {
-	mu      sync.Mutex
-	next    int64
-	rows    []Suggestion
-	runs    map[string]time.Time
-	decides int
-	failRun error
-}
-
-func (m *memStore) SaveSuggestion(_ context.Context, s Suggestion, _ time.Time) (Suggestion, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.next++
-	s.ID = m.next
-	m.rows = append(m.rows, s)
-	return s, nil
-}
-
-func (m *memStore) Suggestions(_ context.Context, repo string, use Use, state State, limit int) ([]Suggestion, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []Suggestion
-	for i := len(m.rows) - 1; i >= 0 && len(out) < limit; i-- {
-		if r := m.rows[i]; r.Repo == repo && r.Use == use && r.State == state {
-			out = append(out, r)
-		}
-	}
-	return out, nil
-}
-
-func (m *memStore) DecideSuggestion(_ context.Context, repo string, id int64, state State, by string, now time.Time) (Suggestion, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.decides++
-	for i, r := range m.rows {
-		if r.ID == id && r.Repo == repo && r.State == StateWaiting {
-			r.State, r.DecidedBy, r.DecidedAt = state, by, now
-			m.rows[i] = r
-			return r, nil
-		}
-	}
-	return Suggestion{}, ErrDecided
-}
-
-func (m *memStore) LastRun(_ context.Context, repo string, use Use) (time.Time, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	at, ok := m.runs[repo+" "+string(use)]
-	return at, ok, nil
-}
-
-func (m *memStore) MarkRun(_ context.Context, repo string, use Use, at time.Time) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.failRun != nil {
-		return m.failRun
-	}
-	if m.runs == nil {
-		m.runs = map[string]time.Time{}
-	}
-	m.runs[repo+" "+string(use)] = at
-	return nil
-}
 
 var now = time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
 
@@ -86,7 +19,7 @@ func setting(name string, v any) Change {
 // person's Apply or Skip moves it, and Mergepace, a bot or nobody can't.
 func TestNeverAppliedByMergepace(t *testing.T) {
 	t.Parallel()
-	m := &memStore{}
+	m := &Memory{}
 	k := Keeper{Store: m}
 	ctx := context.Background()
 	// The kind of change suggestions.apply: auto would apply on its own
@@ -140,7 +73,7 @@ func TestNeverAppliedByMergepace(t *testing.T) {
 // run is saved after its suggestions, and only for weekly uses.
 func TestWeeklyRunSaved(t *testing.T) {
 	t.Parallel()
-	m := &memStore{}
+	m := &Memory{}
 	k := Keeper{Store: m}
 	ctx := context.Background()
 	if due, err := k.Due(ctx, "acme/app", TokenReport, now); err != nil || !due {
@@ -222,7 +155,7 @@ func TestCheck(t *testing.T) {
 		}
 	}
 	// Keep refuses the whole run on one bad suggestion, or too many.
-	m := &memStore{}
+	m := &Memory{}
 	k := Keeper{Store: m}
 	if _, err := k.Keep(context.Background(), "acme/app", TokenReport, []Change{setting("a", 1), {Kind: KindFiles}}, now); err == nil || len(m.rows) != 0 {
 		t.Fatalf("a bad suggestion: %v, %d kept", err, len(m.rows))
