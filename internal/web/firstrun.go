@@ -10,7 +10,7 @@ package web
 //  2. First agent: one line to copy. The screen asks again every few
 //     seconds and moves on by itself once the agent connects.
 //  3. How careful: Careful, Balanced or Fast, the same three cards and
-//     the same pick as Rules (carefulLevels). A pick posts the one pick
+//     the same pick as Rules (levelChoices). A pick posts the one pick
 //     every answer takes (saveAnswer, page=first): one that makes nothing
 //     looser saves at once, one that does lists its "Looser:" lines first.
 //  4. Tour: four cards, one per tab, then "Go to Today".
@@ -215,16 +215,6 @@ type firstCareful struct {
 	// approve", or the repository's own rules).
 	Now  string
 	Next string // the tour, for "Keep it" and when nothing can be picked
-}
-
-// carefulLevels are the three choices, each the ready-made rules it picks
-// (mergerule's presets), in the words of the Rules page (Rules.dc.html):
-// Careful is today's default. "Only people approve", stricter than
-// Careful, stays on Change who may merge.
-var carefulLevels = []struct{ name, title, line string }{
-	{"only_docs", "Careful", "A reviewer reads every change, except docs."},
-	{"small_changes", "Balanced", "Big or risky changes get a reviewer."},
-	{"tests_pass", "Fast", "Green tests are enough, except for risky files."},
 }
 
 // firstTour are the tour's four cards: each tab and what it is for.
@@ -506,7 +496,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		fr.Install = s.installURLCached()
 	case stepAgent:
 		fr.Title = "Connect your first agent"
-		fr.Line = "Any agent that can run a command works: Claude Code, Codex, a script. Paste this where it starts; it asks Mergepace for the next task each time."
+		fr.Line = "Any agent that can run a command works, even a script. Paste this where it starts; it asks Mergepace for the next task each time."
 		fr.Copy = "mergepace next --repo " + fr.Repo
 		fr.NextHref, fr.Guide = firstRunHref(fr.Repo, stepCareful), firstRunGuide+"#2-connect-your-first-agent"
 		fr.PickHref = firstRunHref(fr.Repo, stepRepo)
@@ -573,19 +563,10 @@ func (s *Server) firstCarefulFor(ctx context.Context, r *http.Request, repo stri
 		c.Version = rulesVersion(cfg.Merge, s.Settings != nil && s.Settings.For(repo).Merge != nil)
 		c.Held = s.heldShown(ctx, repo)
 	}
-	c.Levels = &uiChoices{Name: "action", Label: "How careful"}
-	for _, l := range carefulLevels {
-		ch := uiChoice{Value: "answer:" + l.name, Title: l.title, Line: l.line, On: l.name == on, Disabled: !c.CanPick}
-		if ch.On && riskyReviewer {
-			ch.Value += ":" + riskyReviewerChoice
-		}
-		c.Levels.Items = append(c.Levels.Items, ch)
-	}
-	if known && !slices.ContainsFunc(c.Levels.Items, func(ch uiChoice) bool { return ch.On }) {
-		c.Now = "your own rules"
-		if on != "" {
-			c.Now = answerTitles[on]
-		}
+	var chosen string
+	c.Levels, chosen = levelChoices(on, riskyReviewer, c.CanPick) // the same choice as Rules
+	if known && chosen == "" {
+		c.Now = levelNow(on)
 	}
 	return c
 }
