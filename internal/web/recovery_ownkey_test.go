@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/integrationtest"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/model"
@@ -117,7 +119,7 @@ func TestRecoveryAsksTheOrganizationsOwnKey(t *testing.T) {
 	if line != `Stuck. Suggested by your model key: "The builder's sign-in expired."` {
 		t.Fatalf("held line %q", line)
 	}
-	if o.db.counts[o.conn.ID] != 1 {
+	if o.db.counts[modelCountKey(store.OrgKey("github.com", "42"), o.conn.ID)] != 1 {
 		t.Fatalf("counted %v, want 1 under the connection", o.db.counts)
 	}
 	// Other stuck things the same month: its one check is used up.
@@ -239,10 +241,103 @@ func TestRecoveryHostedFallsBackToTheOwnKey(t *testing.T) {
 	if got := o.asked(); len(got) != 1 || got[0] != "Bearer "+ownKeyTestKey {
 		t.Fatalf("the provider was asked with %q", got)
 	}
-	if o.db.counts[o.conn.ID] != 1 {
+	if o.db.counts[modelCountKey(store.OrgKey("github.com", "42"), o.conn.ID)] != 1 {
 		t.Fatalf("counted %v, want 1 under the connection", o.db.counts)
 	}
 	if strings.Contains(o.logs.String(), ownKeyTestKey) {
 		t.Fatal("the key is in the logs")
+	}
+}
+
+// A repository naming another organization's key (or one that is gone)
+// never asks it and never spends any of its checks: the pick is rules.
+func TestRecoveryOtherOrgsKeyIsNeverCounted(t *testing.T) {
+	t.Parallel()
+	for name, conn := range map[string]string{"another organization's": "", "gone": "c-removed"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+			o := newOwnKeySite(t, &now)
+			if conn == "" {
+				// The key belongs to organization 77; acme/app is 42's.
+				o.conn.LevelID = store.OrgKey("github.com", "77")
+				o.conns.rows[o.conn.ID] = o.conn
+				conn = o.conn.ID
+			}
+			if err := o.s.recoveryCheckFor(context.Background(), "acme/app", ownKeyCfg(conn, 1000), ownKeyFacts(now, watchdog.IdleTeam)); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(o.asked()); n != 0 {
+				t.Fatalf("asked %d times", n)
+			}
+			if len(o.db.counts) != 0 {
+				t.Fatalf("counted %v, want nothing", o.db.counts)
+			}
+			c, _, _ := o.db.LastRecoveryCheck(context.Background(), "acme/app")
+			if c.Open() || c.Helper != string(recovery.HelperRules) {
+				t.Fatalf("saved check: %+v", c)
+			}
+		})
+	}
+}
+
+// ownerOnlyStore is a launcher store that keeps only the owner IDs
+// recorded from the code host's deliveries.
+type ownerOnlyStore struct {
+	LauncherStore
+	*fakeRepoOwners
+}
+
+// With the repository's owner not kept in memory (after a restart), its
+// organization comes from the owner ID recorded from deliveries: one
+// database read, no wait on the code host. With none recorded, the key
+// isn't asked, and the error says the organization isn't known yet.
+func TestRecoveryOwnKeyOwnerFromDeliveries(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		owners map[string]store.RepoOwners
+		asked  int
+	}{
+		"recorded":     {owners: map[string]store.RepoOwners{"acme": {IDs: []int64{42}}}, asked: 1},
+		"not recorded": {owners: map[string]store.RepoOwners{}},
+		"disagree":     {owners: map[string]store.RepoOwners{"acme": {IDs: []int64{42, 43}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+			o := newOwnKeySite(t, &now)
+			// A code host that never has the repository: only the saved
+			// owner IDs can name its organization.
+			gh := httptest.NewServer(http.NotFoundHandler())
+			t.Cleanup(gh.Close)
+			o.s.GitHub = &github.Client{BaseURL: gh.URL, HTTP: gh.Client()}
+			o.s.levelsRepoOf = nil
+			o.s.Launch.Store = ownerOnlyStore{fakeRepoOwners: &fakeRepoOwners{owners: tc.owners}}
+			o.conn.LevelID = store.OrgKey(o.s.GitHub.Host(), "42")
+			o.conns.rows[o.conn.ID] = o.conn
+			_, err := o.s.Recovery.Models.Ask(context.Background(), "acme/app", o.conn.ID, "system", "user")
+			if n := len(o.asked()); n != tc.asked {
+				t.Fatalf("asked %d, want %d (err %v)", n, tc.asked, err)
+			}
+			if tc.asked == 0 && (err == nil || !strings.Contains(err.Error(), "doesn't know this repository's organization yet")) {
+				t.Fatalf("err %v", err)
+			}
+		})
+	}
+}
+
+// Rules shows the helper a check would really use: a chosen key that
+// isn't among the organization's saved keys any more shows Rules only.
+func TestRecoveryHelperInUseNeedsTheSavedKey(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	o := newOwnKeySite(t, &now)
+	c := &levelCall{orgHost: "github.com", orgOwnerID: "42", target: levelTarget{Owner: "acme"}}
+	ctx := context.Background()
+	if got := o.s.recoveryHelperInUse(ctx, c, "model:"+o.conn.ID); got != "Your own model key" {
+		t.Fatalf("saved key shows %q", got)
+	}
+	if got := o.s.recoveryHelperInUse(ctx, c, "model:c-removed"); got != "Rules only" {
+		t.Fatalf("removed key shows %q", got)
 	}
 }

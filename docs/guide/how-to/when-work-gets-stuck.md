@@ -66,9 +66,10 @@ cause:
   server with a hosted model it is the default, unless you pick another.
 - **Your own model key**: one for each key you added (below). Mergepace calls
   your provider directly, and your provider bills you. The Stuck line then
-  says **Suggested by your model key**. A key is used only for the
-  repositories of the organization that added it; if it was removed or can't
-  be opened, Mergepace tells you in its own words and says to add it again.
+  says **Suggested by your model key**. A key is used, and its checks
+  counted, only for the repositories of the organization that added it. If
+  the key chosen was removed, **Who works it out** shows **Rules only**, and
+  stuck work is told in Mergepace's own words until you pick another.
 - **Your own agent**: one of your agent connections, started for one
   question; it answers once with `recovery_answer`. Set it in the
   [settings file](../reference/settings-file.md#recovery)
