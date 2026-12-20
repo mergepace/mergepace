@@ -9,7 +9,7 @@
   {{if .Keys}}
   <ul class="list">{{range .Keys}}
     <li>{{.Provider}}: {{.Model}} · {{.Ending}}
-      {{if $.ModelKey.CanEdit}}<form method="post" action="{{$.ModelKey.Post}}" class="inline"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="link danger">Remove</button></form>{{end}}
+      {{if $.ModelKey.CanEdit}}<form method="post" action="{{$.ModelKey.Post}}" class="inline" hx-boost="true"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="link danger">Remove</button></form>{{end}}
     </li>{{end}}
   </ul>
   {{else}}<p class="hint">No key yet. Without one, Mergepace uses rules only.</p>{{end}}
@@ -17,7 +17,7 @@
 <section class="card" aria-labelledby="mk-add">
   <h2 id="mk-add">Add a key</h2>
   {{if not .CanEdit}}<p class="hint">{{.Note}}</p>{{else}}
-  <form method="post" action="{{.Post}}" autocomplete="off">
+  <form method="post" action="{{.Post}}" autocomplete="off" hx-boost="true">
     <p><label for="mk-provider">Provider</label>
       <select id="mk-provider" name="provider">{{range .Providers}}<option value="{{.Name}}"{{if eq .Name $.ModelKey.Provider}} selected{{end}}>{{.Title}}</option>{{end}}</select></p>
     <p><label for="mk-model">Model <span class="hint">as your provider writes it</span></label>
