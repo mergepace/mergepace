@@ -63,6 +63,10 @@ type changeMergeView struct {
 	Moving   bool
 	GivenUp  bool // Mergepace gave up moving them: they stay in force (Moving is true too)
 	Held     string
+	// Page is the page a pick came from, sent back with this page's
+	// buttons: changeMergePage, or firstRunPage for the first run's "How
+	// careful", which a saved pick goes back to.
+	Page string
 }
 
 // changePR is one open pull request in the preview.
@@ -122,7 +126,10 @@ func (s *Server) changeMergeViewFor(r *http.Request, repo string, f *mergeForm) 
 	// Given up moving: a pick would be refused, so the choices draw
 	// read-only (as for Moving) and the page says why.
 	given := s.givenUpReadOnly(r.Context(), repo, f)
-	v := &changeMergeView{Repo: repo, Answers: f.Answers, Current: "my rules", GivenUp: given}
+	v := &changeMergeView{Repo: repo, Answers: f.Answers, Current: "my rules", GivenUp: given, Page: changeMergePage}
+	if r.Method == http.MethodPost && r.PostFormValue("page") == firstRunPage {
+		v.Page = firstRunPage
+	}
 	if on, _ := answerOf(f.Policy); on != "" {
 		v.Current = answerTitles[on]
 	}
@@ -255,7 +262,7 @@ func (v *changeMergeView) SavedUI() *uiSaved {
 
 // pickFields are the hidden fields every button of this page's forms posts.
 func (v *changeMergeView) pickFields(version string, more ...string) []string {
-	f := []string{"page", changeMergePage, "v", version}
+	f := []string{"page", cmp.Or(v.Page, changeMergePage), "v", version}
 	if v.Held != "" {
 		f = append(f, "lv", v.Held)
 	}
@@ -311,6 +318,9 @@ func (v *changeMergeView) PickLooser() *uiLooser {
 	use := uiPostAction("Use it", "/r/"+v.Repo+"/settings/merge", v.pickFields(p.Version, extra...)...)
 	use.Plain, use.Primary, use.Name, use.Value = true, true, "action", "answer:"+p.Name
 	keep := &uiAction{Label: "Keep " + v.Current, Href: "/r/" + v.Repo + "/rules/merge", Get: "/r/" + v.Repo + "/rules/merge", Target: "#change-merge", Swap: "outerHTML"}
+	if v.Page == firstRunPage {
+		keep = &uiAction{Label: "Keep " + v.Current, Href: firstRunHref(v.Repo, stepTour)} // the first run goes on
+	}
 	lines := make([]string, len(p.Lines))
 	for i, l := range p.Lines {
 		lines[i] = strings.TrimPrefix(l, "Looser: ") // the component's title says it

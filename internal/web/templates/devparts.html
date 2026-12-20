@@ -23,6 +23,8 @@
 <h2>Agent cards and the lane picture</h2>
 <div class="mp-cards">{{range .Parts.Agents}}{{template "mp-card" .}}{{end}}</div>
 {{template "mp-lanes" .Parts.Lanes}}
+<h2>Junction, still</h2>
+{{template "mp-junction"}}
 <h2>Charts</h2>
 {{template "mp-bars" .Parts.Bars}}
 {{template "mp-bars" .Parts.Empty}}

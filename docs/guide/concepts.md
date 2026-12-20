@@ -10,12 +10,20 @@ A task is work an agent can do: an issue with the `agent-ready` label and a
 tab, a board from **Up next** to **Merged today**: each card says why the
 task waits or who works on it.
 
-**Today** opens with one card: how many things need you, one sentence about
-tests on main and the agents working, and **Pause everything…**. Under it,
-**Needs you**, **Working now**, **Up next** and **Pull requests on their
-way** are rows with a title and one short line; files and agent names are
-folded under **Details**. Times such as "33 minutes ago" keep counting while
-the page is open.
+**Today** opens with one answer: how many things need you, one sentence
+about tests on main and the agents working, and **Pause everything…** and
+**Going away?** beside it. When the page shows what Mergepace saved, it says
+how old it is ("Updated 3 minutes ago"). **Right now** shows what works now,
+what comes next and the pull requests on their way. **Needs you** lists the
+first three things that need you, each with one button and a **Why** where
+there is one; the rest are folded under "N more need you", and suggestions
+that can wait fold under "N suggestions, no rush". The **need you** button in
+the top bar counts the same things. **This week** has three numbers
+(changes merged, the typical wait to merge, how long main was broken) and
+the merges of each day, with a link to the **Full report**. Rows have a
+title and one short line; files and agent names are folded under
+**Details**. Times such as "33 minutes ago" keep counting while the page is
+open.
 
 ### Focus order
 

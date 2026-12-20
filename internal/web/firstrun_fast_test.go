@@ -10,15 +10,14 @@ import (
 func TestFirstRunFactsDontAskHostForAccess(t *testing.T) {
 	t.Parallel()
 	srv, app, c, _, _, _ := homeFastSite(t, &memRepoLists{}, &MemoryPageSnaps{})
-	app.firstLabels.slow.after = firedAfter // the slow facts' short wait ends at once
+	app.firstLabels.after = firedAfter // the short wait ends at once
 	r := requestAs(t, srv, c)
 
-	f := app.firstRunFacts(r.Context(), r, "acme/app")
-	if f.canEdit {
+	if app.firstCanEdit(r.Context(), r, "acme/app") {
 		t.Error("with no kept access answer, the first run offers edit-only actions")
 	}
 	// Asked again at once, the read behind the page is not started twice.
-	app.firstRunFacts(r.Context(), r, "acme/app")
+	app.firstCanEdit(r.Context(), r, "acme/app")
 	app.firstLabels.mu.Lock()
 	n := len(app.firstLabels.accessAt)
 	app.firstLabels.mu.Unlock()

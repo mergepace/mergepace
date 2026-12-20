@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -1018,28 +1019,16 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 	if s.serverAdmin(r) {
 		sd.OrgLimits = s.orgsNearCaps(r.Context())
 	}
-	if n := d.FirstNext; n != nil && (n.Button != nil || n.Task != nil) {
-		// The first run's step is the next step: the page's one filled
-		// button is its own.
-		for _, rows := range [][]setupRow{sd.Todo, sd.Optional, sd.Done} {
-			for i := range rows {
-				for j := range rows[i].Links {
-					rows[i].Links[j].Primary = false
-				}
-			}
-		}
-	}
 	for _, list := range [][]setupRow{sd.Todo, sd.Done, sd.Optional} {
 		for i := range list {
 			list[i].Repo = repo
 		}
 	}
-	usagePrimary(&sd, d.FirstNext)
+	usagePrimary(&sd)
 	if sd.Ready {
-		fill := d.FirstNext == nil || (d.FirstNext.Button == nil && d.FirstNext.Task == nil)
 		sd.MergeSaved = s.mergeSaved(r.Context(), repo)
 		sd.Worked, sd.Team = s.setupActivity(r.Context(), repo)
-		sd.setFlow(d.First, fill)
+		sd.setFlow(d.First, true) // the first run's screen here is outlined (Quiet)
 	}
 	d.SetupPage = &sd
 	return d
@@ -1112,6 +1101,8 @@ func (s *Server) setupRead(r *http.Request, repo string) (v setupLive) {
 		// The four steps come first on this tab, done or not.
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		v.First = s.firstRunFor(ctx, r, repo)
+		v.First.Page = false // Setup has its own title
+		v.First.Quiet = true // and its own next step holds the filled button
 		cancel()
 	}
 	v.Usage = s.usageForm(r, repo, usageBackSetup, usageStateOf(r, nil))
@@ -1378,20 +1369,6 @@ var setupStepKeys = map[string]bool{
 	keyAgentsTakeTasks: true, setupcheck.KeyRepoFiles: true,
 }
 
-// flowFill is the first-run step ID's state, false when the first run
-// isn't known (never done).
-func flowFill(fr *firstRun, id string) bool {
-	if fr == nil {
-		return false
-	}
-	for _, st := range fr.Steps {
-		if st.ID == id {
-			return st.Done
-		}
-	}
-	return false
-}
-
 // setFlow works out the 9 steps from the rows it has (the checks Setup
 // already makes: no new reads), moves the rows that are a step out of the
 // lists, and gives the filled button to the next required step that isn't
@@ -1412,31 +1389,21 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		r := byKey[key]
 		return r != nil && r.State == setupcheck.Done
 	}
-	text := func(id, def string) string {
-		if fr != nil {
-			for _, s := range fr.Steps {
-				if s.ID == id && s.Text != "" {
-					return s.Text
-				}
-			}
-		}
-		return def
-	}
 	planNote := byKey[setupcheck.KeyRequired] != nil && byKey[setupcheck.KeyRequired].Plan
 	home := func(path, text string) []setupLink { return []setupLink{{Text: text, Href: "/r/" + repo + path}} }
 	steps := []setupStep{
 		{Title: "Connect a repository", Row: byKey[setupcheck.KeyInstalled], Done: done(setupcheck.KeyInstalled),
 			Detail: "Install Mergepace on the repository so it can read pull requests and tests."},
-		{Title: "Turn tasks on", Row: byKey[setupcheck.KeyTaskLabel], Done: done(setupcheck.KeyTaskLabel) || flowFill(fr, stepWork),
+		{Title: "Turn tasks on", Row: byKey[setupcheck.KeyTaskLabel], Done: done(setupcheck.KeyTaskLabel) || (fr != nil && fr.TasksOn),
 			Detail: "Pick the label that makes an issue a task for agents."},
 		{Title: "Who may merge", Row: byKey[setupcheck.KeyRequired], Done: !planNote && (done(setupcheck.KeyRequired) || d.MergeSaved), Note: planNote,
 			Detail: "Choose who has to say yes before a pull request merges.", Links: home("/rules#mode", "Change who may merge")},
-		{Title: "Who works here", Done: flowFill(fr, stepAgent) || d.Team || d.Worked,
-			Detail: text(stepAgent, "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one."), Links: home("/agents#team", "Pick who works here")},
+		{Title: "Who works here", Done: (fr != nil && fr.AgentDone) || d.Team || d.Worked,
+			Detail: "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one.", Links: home("/agents#team", "Pick who works here")},
 		{Title: "Connect your agents", Row: byKey[setupcheck.KeyAgent], Done: done(setupcheck.KeyAgent),
 			Detail: "Copy one line and run it where your agents work.", Links: home("/agents?add#add", "Add an agent")},
-		{Title: "Write a first task", Done: flowFill(fr, stepCheck) || d.Worked,
-			Detail: text(stepCheck, "Label an issue so an agent can take it."), Links: home("/setup#step-check", "Write a first task")},
+		{Title: "Write a first task", Done: (fr != nil && fr.Took) || d.Worked,
+			Detail: "Label an issue so an agent can take it.", Links: []setupLink{{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(repo)}}},
 		{Title: "Usage reports", Row: byKey[setupcheck.KeyUsageReport], Done: done(setupcheck.KeyUsageReport), Optional: true,
 			Detail: "See how much your agents use."},
 		{Title: "A second reviewer account", Row: byKey[setupcheck.KeyReviewers], Optional: true,
