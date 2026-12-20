@@ -83,6 +83,9 @@ type mergeForm struct {
 	// waits for the build ("" once it asked too often, #4200).
 	Reading     bool
 	RefreshHref string
+	// Top is the top of the page: the one choice, the gates, what agents
+	// should know and stuck work (rulesparts.go, rulesTopFor).
+	Top *rulesTop
 	// PRsWaiting: the page is drawn from kept state alone (keptHost, #5658);
 	// the open pull requests need the code host and come with the page's
 	// own refresh (RefreshHref).

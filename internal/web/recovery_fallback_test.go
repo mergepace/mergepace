@@ -27,6 +27,9 @@ const (
 	fallbackKeyID                 = "conn-own-1"
 )
 
+// fallbackCount is what the fallback key's checks are counted under.
+var fallbackCount = modelCountKey(store.OrgKey(fallbackHost, fallbackOwnerID), fallbackKeyID)
+
 // fallbackServer is a hosted server (its model, the plan provider with
 // plan p) whose organization acme has the own model key fallbackKeyID
 // when withKey.
@@ -92,7 +95,7 @@ func TestRecoveryHostedFallsBackToOwnKey(t *testing.T) {
 			t.Parallel()
 			now := now
 			s, db, hosted, own := fallbackServer(t, &now, tc.plan, tc.hasPlan, tc.withKey)
-			db.counts = map[string]int{"hosted:acme": tc.hostedUsed, fallbackKeyID: tc.ownUsed}
+			db.counts = map[string]int{"hosted:acme": tc.hostedUsed, fallbackCount: tc.ownUsed}
 			facts := fallbackFacts(now)
 			if err := s.recoveryCheckFor(context.Background(), "acme/app", hostedCfg, facts); err != nil {
 				t.Fatal(err)
@@ -104,8 +107,8 @@ func TestRecoveryHostedFallsBackToOwnKey(t *testing.T) {
 			if c.Open() || c.Helper != tc.wantHelper || c.Connection != tc.wantConn {
 				t.Fatalf("saved check: %+v", c)
 			}
-			if tc.wantOwn > 0 && db.counts[fallbackKeyID] != tc.ownUsed+1 {
-				t.Errorf("own key counted %d; want %d", db.counts[fallbackKeyID], tc.ownUsed+1)
+			if tc.wantOwn > 0 && db.counts[fallbackCount] != tc.ownUsed+1 {
+				t.Errorf("own key counted %d; want %d", db.counts[fallbackCount], tc.ownUsed+1)
 			}
 			line := s.recoveryHeldLine(context.Background(), "acme/app", recovery.StuckKey(facts), now)
 			if tc.wantToldContain == "" && line != "" || !strings.Contains(line, tc.wantToldContain) {
@@ -121,7 +124,7 @@ func TestRecoveryOwnKeyUsedUpIsRules(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	s, db, hosted, own := fallbackServer(t, &now, plans.Plan{HostedChecks: 5}, true, true)
-	db.counts = map[string]int{fallbackKeyID: 1}
+	db.counts = map[string]int{fallbackCount: 1}
 	cfg := config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperModel), Connection: fallbackKeyID, ChecksAMonth: 1}}
 	if err := s.recoveryCheckFor(context.Background(), "acme/app", cfg, fallbackFacts(now)); err != nil {
 		t.Fatal(err)

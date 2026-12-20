@@ -65,7 +65,11 @@ cause:
   checks left this month. It says how many checks a month your plan has. On a
   server with a hosted model it is the default, unless you pick another.
 - **Your own model key**: one for each key you added (below). Mergepace calls
-  your provider directly, and your provider bills you.
+  your provider directly, and your provider bills you. The Stuck line then
+  says **Suggested by your model key**. A key is used, and its checks
+  counted, only for the repositories of the organization that added it. If
+  the key chosen was removed, **Who works it out** shows **Rules only**, and
+  stuck work is told in Mergepace's own words until you pick another.
 - **Your own agent**: one of your agent connections, started for one
   question; it answers once with `recovery_answer`. Set it in the
   [settings file](../reference/settings-file.md#recovery)
@@ -110,6 +114,7 @@ secrets. So nothing hidden in outside text can steer it.
    key: copy it again from your provider's page).
 
 The key is sealed and never shown again. You see only **Key ending …abcd**.
+Mergepace opens it only for each question it asks, and never logs it.
 To replace a key, **Remove** it and add the new one. Only the organization's
 admins can add or remove keys. Details: [Model connections](../reference/model-connections.md).
 

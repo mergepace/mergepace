@@ -21,7 +21,7 @@ func TestDevPartsShowsEveryPart(t *testing.T) {
 		`class="status-card`, `class="ui-rows"`, `class="choices"`, `class="ui-fold"`, `class="ui-saved"`,
 		`role="img" aria-label="Merged per day: Sun 18`, `Merged per day, a quiet week: nothing yet.`,
 		`class="mp-stack"`, `class="mp-strip"`, `class="bar"`, `class="mp-dialog"`, `class="mp-section"`, `class="stepper"`,
-		`No merges yet: nothing yet.`)
+		`No merges yet: nothing yet.`, `<ol class="mp-gates" aria-label="What happens to each change">`, `<li class="mp-gate off">`, `<span class="sr-only">Off. </span>`)
 	// The bars' reference line and the stacked bar's unit (the Report's
 	// charts, #196).
 	has(t, body, `<line class="ref" x1="0"`, `daily average 19"`, `Writing · 22 min`)

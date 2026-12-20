@@ -67,7 +67,8 @@ day. Change it any time on **Team › How many agents at once?**.
 ## 4. Set merge rules
 
 Nothing to do. By default, failing tests block a merge and risky files need
-a person or a reviewer agent. To change it later, open **Rules**
+a person or a reviewer agent: **Rules** shows it as **Careful**. To change
+it later, pick **Balanced** or **Fast** there
 ([how](how-to/set-merge-rules-solo.md)). Nothing gets looser without a
 confirmation that lists what changes.
 
@@ -118,7 +119,7 @@ More in [How to write a good task](how-to/write-a-good-task.md).
 The mode a new repository starts in is set by whoever runs Mergepace (the
 server's default): on some servers it is **Watch only** (no agent starts
 until you allow it on the last Setup step), on others **Agents take tasks
-and merge**. See which one under **Rules › What Mergepace does**.
+and merge**. See which one under **Rules › Customize › What Mergepace does**.
 
 Then open **Today**. Your task moves through:
 
