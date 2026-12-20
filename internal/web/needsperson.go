@@ -91,6 +91,10 @@ func (d liveData) FirstNeed() *needLine {
 	switch {
 	case len(d.Seen.Waiting) > 0:
 		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Team", Href: repo + "/team"}
+	case d.Recovery != nil:
+		// Its button may post, so the banner goes to the item. Fixed words:
+		// the helper's cause stays in the item, quoted and labelled.
+		return &needLine{Text: "Work is stuck", Action: "See why", Href: "#waiting"}
 	case len(d.Stuck) > 0:
 		for _, it := range d.Stuck {
 			if it.Kind == stuck.MainRed {
@@ -425,6 +429,9 @@ func (d liveData) NeedRows() []uiRow {
 	if n := d.Seen.WaitingMore; n > 0 {
 		add(uiRow{Title: plural(n, "more agent", "more agents") + " not accepted yet", Line: "They get no work until an admin accepts them.",
 			Pill: &uiPill{Text: "New agent", Tone: toneWarn}, Action: needLink("See agents", d.Seen.OpenLink())})
+	}
+	if n := d.Recovery; n != nil {
+		add(d.recoveryRow(*n))
 	}
 	for i, l := range d.Stuck {
 		add(d.stuckRow(i, l))
