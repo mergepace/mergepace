@@ -57,6 +57,7 @@ func (s *Server) liveHXWith(w http.ResponseWriter, r *http.Request, repo, proble
 		d = liveData{Repo: repo, Err: "Mergepace can't read " + repo + ". Check the name, and that the GitHub App has access to it."}
 	default:
 		s.liveForViewer(ctx, r, &d)
+		d.pill = s.todayPill(ctx, r, &d) // an answer to a press, not a first paint
 		if edit != nil {
 			edit(&d)
 		}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -166,4 +167,34 @@ func TestTodayThisWeekBars(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantAll(t, b.String(), `<figure class="mp-bars">`, `aria-label="Merged per day: Wed 0`, `<span class="lbl">changes merged</span>`)
+}
+
+// Today's first byte waits on the git host's list of repositories no more
+// than any other page does: once, for the app bar's pill (bellFor). The
+// pill's Today count (todayPill) comes with the live refresh, off the
+// first-byte path (AGENTS.md, "Every page shows something within 1–2
+// seconds"; review of #249).
+func TestTodayFirstPaintListsReposOnce(t *testing.T) {
+	t.Parallel()
+	srv, app, c, st := notifySite(t)
+	var calls atomic.Int32
+	app.mu.Lock()
+	app.listReposFn = func(context.Context, *http.Request) ([]string, error) {
+		calls.Add(1)
+		return []string{"acme/app"}, nil
+	}
+	app.mu.Unlock()
+	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser,
+		Text: "Looser: change 1", Key: "settings_looser:acme/app:setting0:1", At: time.Now().Add(-time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
+	get(t, c, srv.URL+"/r/acme/app/live") // the cards are read once, as a first visit does
+	calls.Store(0)
+	_, page := get(t, c, srv.URL+"/r/acme/app/today")
+	if n := calls.Load(); n != 1 {
+		t.Errorf("Today's first paint listed the repositories %d times, want once (the app bar's pill)", n)
+	}
+	wantAll(t, page, `need you</a>`)
+	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
+	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill"`)
 }
