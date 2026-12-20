@@ -60,9 +60,10 @@ Under the question, **Who works it out** (advanced) chooses what writes the
 cause:
 
 - **Rules only**: no model. The message is Mergepace's own words. Always
-  there.
+  there, and the default on a server with no hosted model.
 - **The hosted model**: shown only when your server has one and your plan has
-  checks left this month. It says how many checks a month your plan has.
+  checks left this month. It says how many checks a month your plan has. On a
+  server with a hosted model it is the default, unless you pick another.
 - **Your own model key**: one for each key you added (below). Mergepace calls
   your provider directly, and your provider bills you.
 - **Your own agent**: one of your agent connections, started for one
@@ -77,10 +78,13 @@ reported.
 ### Checks on the hosted service
 
 Each answer from a model is one **check**. **Free** has no hosted model
-checks: use your own key, or rules only. Paid plans include a monthly
-number of hosted checks; the choice above shows yours. When they are used
-up, Mergepace uses rules only and says why; add your own key to keep a
-model helping. A self-hosted server sets its own number: see
+checks. Paid plans include a monthly number of hosted checks; the choice
+above shows yours. When the hosted model has no checks left for your
+organization (none in your plan, or this month's used up), Mergepace uses
+your own model key if you added one, counted against that key's own **Most
+checks a month**. With no key, or that key's month used up too, it uses
+rules only and says why. Rules shows the helper Mergepace would use now next
+to **Who works it out**, and the Stuck line names the helper that wrote it. A self-hosted server sets its own number: see
 [Hosting](../../hosting.md#the-servers-own-model-for-recovery).
 
 ## What the helper sees, and never sees

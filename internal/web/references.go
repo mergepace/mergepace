@@ -386,7 +386,8 @@ func (s *Server) repoOwnerOnce(ctx context.Context, repo string) func() (int64, 
 
 // servedRefs are the references in force for repo that the caller in ctx
 // may read, server's first, each with its pinned text: only those read
-// and pinned (nothing is served before its first read), none stopped by
+// and pinned (nothing is served before its first read), no skill (not
+// sent to agents yet), none stopped by
 // its last read (agentrules.StateStopped), and none that
 // isn't public unless repo is private now. A level whose saved references
 // can't be read lists none (fail closed). The refusal says why the caller
@@ -421,6 +422,12 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 			byKey[r.Reference.Key()] = r
 		}
 		for _, r := range agentrules.CleanReferences(listed) {
+			// A skill isn't sent yet: it waits for the part that serves
+			// skills to the roles it names (fail closed until then), so
+			// it is neither listed, pinned in rules_version nor served.
+			if r.IsSkill() {
+				continue
+			}
 			st, ok := byKey[r.Key()]
 			// Nothing pinned yet, or stopped by its last read (its
 			// repository moved to another organization, or its owner
