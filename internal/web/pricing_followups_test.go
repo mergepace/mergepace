@@ -2,10 +2,12 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/integration/plans/planstest"
@@ -38,12 +40,6 @@ func TestPlanUpgradeUnreadPlanRefuses(t *testing.T) {
 	}
 }
 
-// With no plan named and a provider that lists its plans, Upgrade lets the
-// admin pick one: every plan and period can be bought from the app.
-type noSavedPlan = noPlans
-
-// The organization's How much tab always shows its plan with a link to
-// change or manage it, not only from 80% of the cap.
 // A plan that can't be read says so, instead of "0 of 300".
 func TestUsageLineUnread(t *testing.T) {
 	t.Parallel()
@@ -57,8 +53,6 @@ func TestUsageLineUnread(t *testing.T) {
 	}
 }
 
-// An organization's own lower setting for checks a month holds on a paid
-// plan too; with no setting of its own, the plan's number is used.
 // A plan with no hosted checks says the plan doesn't include them, not
 // that they are used up.
 func TestFreePlanChecksWording(t *testing.T) {
@@ -69,4 +63,14 @@ func TestFreePlanChecksWording(t *testing.T) {
 	}
 }
 
-// The Upgrade page lists every plan the provider sells, as links.
+// A plan that can't be read says so for the hosted model too, instead of
+// saying the plan doesn't include it.
+func TestHostedChecksPlanUnread(t *testing.T) {
+	t.Parallel()
+	s := &Server{Now: func() time.Time { return capLineNow }}
+	s.Plans = Plans{Provider: planstest.NewFake("whsec"), Store: checkPlans{err: errors.New("db down")}}
+	n, why := s.hostedChecksAMonth(context.Background(), "acme/app", 300)
+	if n != 0 || !strings.Contains(why, "couldn't read") {
+		t.Fatalf("unread: %d %q; want 0 and that the plan couldn't be read", n, why)
+	}
+}
