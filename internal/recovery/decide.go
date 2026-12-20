@@ -71,58 +71,108 @@ type Last struct {
 	Key    string    // StuckKey of the facts it was opened on
 }
 
-// StuckKey names the set of stuck things in f, so a check isn't repeated
-// for the same set: kinds and refs, sorted, plus which findings were
-// tried.
-func StuckKey(f Facts) string {
-	var ks []string
+// entry is one stuck thing of f, as StuckKey names it.
+type entry struct {
+	key    string
+	since  time.Time
+	person bool // only a person can clear it (PersonOnly)
+	tried  bool // a watchdog finding whose self-heal didn't help
+}
+
+func entries(f Facts) []entry {
+	var out []entry
 	for _, it := range f.Items {
-		ks = append(ks, cleanToken(it.Kind)+"@"+cleanRef(it.Ref))
+		out = append(out, entry{key: cleanToken(it.Kind) + "@" + cleanRef(it.Ref), since: it.Since, person: PersonOnly(it.Kind)})
 	}
 	for _, x := range f.Findings {
 		k := "w:" + cleanToken(x.Invariant) + "@" + cleanRef(x.Ref)
 		if x.Tried {
 			k += "!"
 		}
-		ks = append(ks, k)
+		out = append(out, entry{key: k, since: x.Since, tried: x.Tried})
+	}
+	return out
+}
+
+func keySet(key string) map[string]bool {
+	m := map[string]bool{}
+	for _, k := range strings.Split(key, ",") {
+		if k != "" {
+			m[k] = true
+		}
+	}
+	return m
+}
+
+// StuckKey names the set of stuck things in f, so a check isn't repeated
+// for the same set: kinds and refs, sorted, plus which findings were
+// tried.
+func StuckKey(f Facts) string {
+	var ks []string
+	for _, e := range entries(f) {
+		ks = append(ks, e.key)
 	}
 	slices.Sort(ks)
 	return strings.Join(slices.Compact(ks), ",")
 }
 
+// KeyCovers reports whether every stuck thing of told (a StuckKey) is
+// still in now (another): what was told still holds, whatever else got
+// stuck or cleared since. An empty told covers nothing.
+func KeyCovers(now, told string) bool {
+	t := keySet(told)
+	if len(t) == 0 {
+		return false
+	}
+	n := keySet(now)
+	for k := range t {
+		if !n[k] {
+			return false
+		}
+	}
+	return true
+}
+
 // Due says when a check for the repository is due: now (true, now), later
-// (false, the time to come back), or not at all (false, zero) when nothing
-// is stuck. A check is due when a stuck item has lasted after, or a
-// watchdog finding was tried and didn't help; never while one is open,
-// never sooner than after since the last opened, and never again for the
-// same set of stuck things.
+// (false, the time to come back), or not at all (false, zero). With no
+// check yet, a check is due when a stuck item has lasted after, or a
+// watchdog finding was tried and didn't help. Once one was opened, only a
+// stuck thing that wasn't in it counts, from its own since: a thing that
+// only cleared never makes one due. A new thing only a person can clear
+// (PersonOnly) counts too: when it is all that is new, the check is the
+// rules' alone (NewPersonOnly). Never while one is open, and never sooner
+// than after since the last opened.
 func Due(f Facts, last Last, after time.Duration) (bool, time.Time) {
 	after = ClampRecoverAfter(after)
 	if last.Open {
 		return false, time.Time{}
 	}
+	var before map[string]bool
+	if !last.Opened.IsZero() {
+		before = keySet(last.Key)
+	}
 	var at time.Time
-	for _, it := range f.Items {
-		if it.Since.IsZero() {
+	for _, e := range entries(f) {
+		if before != nil && before[e.key] {
 			continue
 		}
-		if t := it.Since.Add(after); at.IsZero() || t.Before(at) {
-			at = t
+		t := time.Time{}
+		switch {
+		case e.tried:
+			t = f.Now
+		case strings.HasPrefix(e.key, "w:") || e.since.IsZero():
+			continue
+		default:
+			t = e.since.Add(after)
 		}
-	}
-	for _, x := range f.Findings {
-		if x.Tried {
-			at = f.Now
-			break
+		if at.IsZero() || t.Before(at) {
+			at = t
 		}
 	}
 	if at.IsZero() {
 		return false, time.Time{}
 	}
 	if !last.Opened.IsZero() {
-		if last.Key == StuckKey(f) {
-			return false, time.Time{}
-		}
 		if t := last.Opened.Add(after); t.After(at) {
 			at = t
 		}
@@ -131,4 +181,31 @@ func Due(f Facts, last Last, after time.Duration) (bool, time.Time) {
 		return false, at
 	}
 	return true, f.Now
+}
+
+// NewPersonOnly reports whether the stuck things of f that weren't in the
+// last check (all of them, with none yet) are all things only a person can
+// clear (PersonOnly), and there is at least one: then the check is the
+// rules' alone, with no helper asked and no model check counted. When a
+// thing a helper could help with is new too, the helper is asked as usual.
+// A watchdog finding not tried yet doesn't count, as for Due: it never
+// makes a check due, and once tried it is new again (its key changes). A
+// new item not yet past Recover after does count: once in this check's
+// key it would never be new again, so the helper sees it now.
+func NewPersonOnly(f Facts, last Last) bool {
+	var before map[string]bool
+	if !last.Opened.IsZero() {
+		before = keySet(last.Key)
+	}
+	n := 0
+	for _, e := range entries(f) {
+		if before[e.key] || strings.HasPrefix(e.key, "w:") && !e.tried {
+			continue
+		}
+		if !e.person {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }

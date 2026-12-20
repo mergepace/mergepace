@@ -21,7 +21,7 @@ the page is open.
 
 Agents take, in order: the fix for a red main, urgent tasks, tasks with
 your focus labels, then everything else, oldest first. Pick focus labels on
-**Rules**, under **How work is handed out**.
+**Rules › Customize**, under **How work is handed out**.
 
 ### Waiting for another task
 
@@ -91,12 +91,19 @@ risk. An agent takes tasks at its tier or below.
 
 ## Merge rules and reviewer agents
 
-Merge rules decide who may merge each pull request. On **Rules**, pick:
+Merge rules decide who may merge each pull request. **Rules** asks one
+question, how careful Mergepace should be, with three choices:
 
-- **Only people approve**
-- **A reviewer agent checks** (recommended)
-- **Agents merge small changes**
-- **Agents merge when tests pass**
+- **Careful** (the default): a reviewer agent reads every change, except
+  docs.
+- **Balanced**: big or risky changes get a reviewer; small ones merge once
+  tests pass.
+- **Fast**: green tests are enough, except for risky files.
+
+Under it, a picture shows the gates each change passes on its way to main
+(tests, reviewer, up to date with main, one at a time) for the choice in
+force. **Only people approve**, stricter than Careful, is under
+**Customize › Who may merge**.
 
 Nothing merges while tests fail or haven't run. A **reviewer agent** reviews
 and approves, so a rule that asks for a review doesn't need a person.

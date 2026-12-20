@@ -32,6 +32,7 @@ type devParts struct {
 	Hours    ui.RangeBar
 	Budget   ui.RangeBar
 	Saved    *ui.Saved
+	Gates    ui.Gates
 	AddAgent *ui.Choices
 	Lanes    ui.Lanes
 	Agents   []ui.TaskCard
@@ -90,6 +91,11 @@ func exampleParts() *devParts {
 		Hours:  ui.RangeBar{Label: "Mon–Fri", From: 8, To: 22, Max: 24, Text: "08:00 to 22:00"},
 		Budget: ui.RangeBar{Label: "This week", From: 0, To: 3.1, Max: 5, Text: "3.1M of 5M used"},
 		Saved:  &ui.Saved{What: "agents at once 3 → 4", Undo: &ui.Action{Label: "Undo", Href: "#"}},
+		Gates: ui.Gates{Label: "What happens to each change", End: "main", Items: []ui.Gate{
+			{Title: "Tests pass", Line: "Every check is green."},
+			{Title: "Reviewer reads it", Line: "Skipped: green tests are enough.", Off: true},
+			{Title: "Up to date with main", Line: "Re-tested on the newest main."},
+			{Title: "One at a time", Line: "Merges wait their turn."}}},
 		AddAgent: &ui.Choices{Name: "how", Label: "Add an agent", Items: []ui.Choice{
 			{Value: "connector", Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"},
 			{Value: "routine", Title: "A scheduled routine", Line: "Started when there is work.", Icon: "clock", On: true},

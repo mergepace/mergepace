@@ -134,3 +134,7 @@ func cleanRef(r string) string {
 	}
 	return ""
 }
+
+// CleanRef is r when it has a ref's shape (a number, main, a connection's
+// number), "" otherwise: what a case keeps of a ref.
+func CleanRef(r string) string { return cleanRef(r) }

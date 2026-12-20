@@ -183,6 +183,30 @@ func (q *Questions) AskedSince(ctx context.Context, repo string) (list []Questio
 	return list, unread
 }
 
+// AskedSinceKept is AskedSince's last answer for repo, without reading
+// any source: for callers on a timer-driven path that must not refresh
+// it ("Events first"). With no answer kept for the label in force (none
+// read yet, or a read under way with none before it), unread is true and
+// the list is empty: the next read someone else makes fills it. A kept
+// answer of any age is returned.
+func (q *Questions) AskedSinceKept(repo string) (list []Question, unread bool) {
+	cfg, err := q.Router.cfg(repo)
+	if err != nil {
+		return nil, true
+	}
+	label := strings.TrimSpace(cfg.Tasks.QuestionLabel)
+	if label == "" {
+		return nil, false
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	c, found := q.cache().Get("asked\x00" + strings.ToLower(repo))
+	if !found || c.label != label || c.at.IsZero() {
+		return nil, true
+	}
+	return c.list, c.unread
+}
+
 // IdeaLabel is the label of idea issues (launch design, "A ready-made
 // team" part 4): a fixed name, compared as GitHub compares label names.
 const IdeaLabel = "idea"
