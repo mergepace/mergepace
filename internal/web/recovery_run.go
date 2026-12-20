@@ -93,8 +93,10 @@ type recoveryMem struct {
 
 type recoveryTold struct {
 	key, line string
-	at        time.Time // when it was told
-	read      time.Time // when this copy last read it
+	did       string // what Mergepace did, when it acted
+
+	at   time.Time // when it was told
+	read time.Time // when this copy last read it
 }
 
 func (s *Server) recoveryMemory() *recoveryMem {
@@ -190,6 +192,8 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 // (key) are stuck, within recoveryCauseFor; "" otherwise.
 func (s *Server) recoveryHeldLine(ctx context.Context, repo, key string, now time.Time) string {
 	if key == "" {
+		// Nothing stuck: remembered, so the Needs-you item goes (#140).
+		s.recoveryRemember(repo, recoveryTold{read: now})
 		return ""
 	}
 	m := s.recoveryMemory()
@@ -214,6 +218,9 @@ func (s *Server) recoveryHeldLine(ctx context.Context, repo, key string, now tim
 		}
 		if found && !last.Open() && last.StuckKey == key && last.Told != "" {
 			t.line, t.at = last.Told, last.Closed
+			if last.Decision == "act" {
+				t.did = last.Result
+			}
 		}
 	}
 	s.recoveryRemember(repo, t)
@@ -373,12 +380,15 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	line := ""
 	if decision != "none" && (ans.Cause != "" || done != "" || len(tried) > 0) {
 		line = recoveryToldLine(name, ans.Cause, done, tried)
-		s.recoveryRemember(repo, recoveryTold{key: key, line: line, at: now})
+		s.recoveryRemember(repo, recoveryTold{key: key, line: line, did: done, at: now})
 	}
 	err = db.CloseRecoveryCheck(ctx, id, store.RecoveryEnd{Answer: raw, Action: string(ans.Action), Target: ans.Target,
 		Sure: string(ans.Sure), Decision: decision, Result: result, Told: line}, s.Now())
 	if errors.Is(err, store.ErrRecoveryNotOpen) {
 		return nil
+	}
+	if err == nil && line != "" {
+		s.recoveryNotify(repo, key, done, now) // the admins' notice (needsperson_recovery.go)
 	}
 	return err
 }

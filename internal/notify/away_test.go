@@ -7,13 +7,14 @@ import (
 )
 
 // While away, only the urgent kinds are kept: main red (and its fix line),
-// CI not starting, security findings, stop-all (everything paused) unless
+// CI not starting, security findings, recovery's notices (a stuck team is
+// urgent), stop-all (everything paused) unless
 // the pause is away mode's own, and the notices that always go out. Every
 // other kind is held. Not away, everything goes out.
 func TestAwayKeeps(t *testing.T) {
 	t.Parallel()
 	away := Away{On: true}
-	kept := []string{KindMainRed, KindMainGreen, KindCINotStarted, KindSecurity, KindPaused, KindSettingsLooser, KindAwayBack}
+	kept := []string{KindMainRed, KindMainGreen, KindCINotStarted, KindSecurity, KindPaused, KindSettingsLooser, KindAwayBack, KindRecovery}
 	held := []string{KindMerged, KindClosed, KindChangesAsked, KindCIRed, KindStuck, KindCINotRun, KindOtherCheckFailed,
 		KindLauncherBroken, KindLauncherFixed, KindDeployMissing, KindAgentMerged, KindSuggestionApplied, KindBudgetNear, KindBudgetUsedUp, KindLimitHeld, "a_kind_added_later"}
 	for _, k := range kept {
