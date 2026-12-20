@@ -70,6 +70,19 @@ type Provider interface {
 	Verify(r *http.Request) (Change, error)
 }
 
+// Choice is one plan and billing period a Chooser sells: Key is the
+// provider's own plan key (Checkout's plan), Label what the button says.
+type Choice struct {
+	Key, Label string
+}
+
+// Chooser is a Provider that lists its plans, so Settings › Plan offers
+// each of them (every plan and billing period) instead of only the
+// default.
+type Chooser interface {
+	Choices() []Choice
+}
+
 // ErrIgnored is Verify's answer for a verified event that changes no plan
 // (one the provider sends for other reasons): it is acknowledged and
 // nothing changes.

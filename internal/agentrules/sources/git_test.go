@@ -517,3 +517,127 @@ func TestGitPlace(t *testing.T) {
 		t.Error("GitPlace of an address with no path: no error")
 	}
 }
+
+// readSkill reads address as the skill named debugging through r.
+func readSkill(r sources.GitReader, address string, want sources.GitWant) (sources.Doc, sources.GitRepo, error) {
+	want.Skill = "debugging"
+	return (&sources.Git{Reader: r}).ReadByID(context.Background(), address, want)
+}
+
+// A skill is read as a folder: every file in it, its subfolders' too, kept
+// exactly as they are (not turned into Markdown), versioned by the commit
+// and titled by the skill's name; nothing outside the folder is read.
+func TestGitSkillFolder(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"skills/debugging/SKILL.md":         "---\nname: debugging\n---\nFind the cause first.  \n",
+		"skills/debugging/scripts/check.sh": "#!/bin/sh\necho ok\n",
+		"skills/debugging/notes/more.md":    "More.",
+		"skills/other/SKILL.md":             "Other.",
+		"README.md":                         "Top.",
+	}
+	r := newRepo(files)
+	d, got, err := readSkill(r, "acme/skills:skills/debugging", sources.GitWant{})
+	if err != nil || got != (sources.GitRepo{}) || d.Version != "c0ffee" || d.Title != "debugging" {
+		t.Fatalf("skill: %+v, %+v, %v", d, got, err)
+	}
+	kept, err := sources.DecodeSkill(d.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []sources.SkillFile{
+		{Path: "SKILL.md", Text: files["skills/debugging/SKILL.md"]},
+		{Path: "notes/more.md", Text: "More."},
+		{Path: "scripts/check.sh", Text: files["skills/debugging/scripts/check.sh"]},
+	}
+	if fmt.Sprint(kept) != fmt.Sprint(want) {
+		t.Errorf("files kept %q, want %q", kept, want)
+	}
+	if calls := strings.Join(r.calls, ","); strings.Contains(calls, "other") || strings.Contains(calls, "README") {
+		t.Errorf("calls = %q: read outside the folder", calls)
+	}
+}
+
+// Each refusal of a skill folder says why in plain words, in the design's
+// wording for a binary: no SKILL.md at its top, a file rather than a
+// folder, more than 50 files or a list cut short (no file read), a binary
+// file, more than 2 MB.
+func TestGitSkillRefusals(t *testing.T) {
+	t.Parallel()
+	many := map[string]string{"s/SKILL.md": "x"}
+	for i := range sources.MaxSkillFiles {
+		many[fmt.Sprintf("s/f%02d.md", i)] = "x"
+	}
+	for _, c := range []struct {
+		name    string
+		files   map[string]string
+		address string
+		cut     bool
+		want    string
+		noReads bool
+	}{
+		{"binary", map[string]string{"s/SKILL.md": "x", "s/assets/logo.png": "\x89PNG\x00"}, "acme/skills:s", false,
+			"debugging has a binary file, assets/logo.png; skills here hold text only", false},
+		{"no SKILL.md at its top", map[string]string{"s/sub/SKILL.md": "x", "s/a.md": "y"}, "acme/skills:s", false,
+			`debugging has no SKILL.md at the top of its folder "s"`, true},
+		{"a file", map[string]string{"s/SKILL.md": "x"}, "acme/skills:s/SKILL.md", false, "debugging isn't a folder", true},
+		{"missing", map[string]string{"s/SKILL.md": "x"}, "acme/skills:t", false, "debugging isn't a folder", true},
+		{"51 files", many, "acme/skills:s", false, "debugging has 51 files; skills here hold at most 50.", true},
+		{"cut list", map[string]string{"s/SKILL.md": "x"}, "acme/skills:s", true, "too many files in acme/skills on the branch trunk", true},
+		{"over 2 MB", map[string]string{"s/SKILL.md": strings.Repeat("a", sources.MaxSkillBytes), "s/z.md": "b"}, "acme/skills:s", false,
+			"debugging holds more than 2 MB; skills here hold at most 2 MB.", false},
+	} {
+		r := newRepo(c.files)
+		r.cut = c.cut
+		d, _, err := readSkill(r, c.address, sources.GitWant{})
+		if err == nil || !strings.Contains(err.Error(), c.want) || d.Text != "" {
+			t.Errorf("%s: %v; want %q", c.name, err, c.want)
+		}
+		if c.noReads && strings.Contains(strings.Join(r.calls, ","), "read ") {
+			t.Errorf("%s: read files %q; want none", c.name, r.calls)
+		}
+	}
+	// 50 files are allowed.
+	delete(many, "s/f49.md")
+	if _, _, err := readSkill(newRepo(many), "acme/skills:s", sources.GitWant{}); err != nil {
+		t.Errorf("50 files: %v", err)
+	}
+}
+
+// Skills may come from any public repository: a first read for a level's
+// organization reads another organization's public skill, but not its
+// private one, and not a document of another organization. Once read, it
+// is read while it stays public; private now, it is refused with a
+// *GitRefusal ("it's private now"), nothing read, no fallback.
+func TestGitSkillPublicOtherOrganization(t *testing.T) {
+	t.Parallel()
+	pub := sources.GitRepo{ID: "50", OwnerID: "9", Owner: "fabrikam", Name: "skills", Public: true}
+	r := &idRepo{repo: newRepo(map[string]string{"s/SKILL.md": "Theirs."}), byID: map[string]sources.GitRepo{"50": pub}}
+	d, got, err := readSkill(r, "fabrikam/skills:s", sources.GitWant{Org: "acme"})
+	if err != nil || got != pub || !strings.Contains(d.Text, "Theirs.") {
+		t.Fatalf("public skill of another organization: %+v, %+v, %v", d, got, err)
+	}
+	if _, _, err := (&sources.Git{Reader: r}).ReadByID(context.Background(), "fabrikam/skills:s/SKILL.md", sources.GitWant{Org: "acme"}); err == nil || !strings.Contains(err.Error(), "another organization") {
+		t.Fatalf("a document of another organization: %v; want it refused", err)
+	}
+	priv := pub
+	priv.Public = false
+	r.byID["50"] = priv
+	r.calls = nil
+	if _, got, err := readSkill(r, "fabrikam/skills:s", sources.GitWant{Org: "acme"}); err == nil || !strings.Contains(err.Error(), "isn't public") || got != (sources.GitRepo{}) || len(r.calls) != 1 {
+		t.Fatalf("private skill of another organization: %+v, %v, calls %q; want it refused with no read", got, err, r.calls)
+	}
+
+	// Saved as another organization's: read while public, stopped once private.
+	saved := sources.GitWant{ID: "50", OwnerID: "9", Org: "acme", Foreign: true}
+	r.calls = nil
+	d, _, err = readSkill(r, "fabrikam/skills:s", saved)
+	var refused *sources.GitRefusal
+	if !errors.As(err, &refused) || !strings.HasPrefix(err.Error(), "it's private now.") || d.Text != "" || strings.Join(r.calls, ",") != "id 50" {
+		t.Fatalf("private now: %+v, %v, calls %q; want a refusal and nothing read", d, err, r.calls)
+	}
+	r.byID["50"] = pub
+	if d, _, err := readSkill(r, "fabrikam/skills:s", saved); err != nil || !strings.Contains(d.Text, "Theirs.") {
+		t.Fatalf("public again: %+v, %v", d, err)
+	}
+}
