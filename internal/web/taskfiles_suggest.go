@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/recovery"
 )
 
@@ -48,13 +47,7 @@ type taskFilesMem = helperMem[taskFilesEntry]
 // taskFilesMemory is the suggestions' memory, made when missing; the
 // caller holds recoveryMemory().mu.
 func (m *recoveryMem) taskFilesMemory() *taskFilesMem {
-	if m.taskFiles == nil {
-		m.taskFiles = &taskFilesMem{
-			cache:  listcache.NewLRU[string, taskFilesEntry](taskFilesMemory, taskFilesMemory, func(string) string { return "" }),
-			making: map[string]bool{},
-		}
-	}
-	return m.taskFiles
+	return helperMemoryOf(&m.taskFiles, taskFilesMemory)
 }
 
 func taskFilesCacheKey(repo string, f recovery.TaskFilesFacts) string {

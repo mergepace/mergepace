@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/recovery"
 )
 
@@ -48,13 +47,7 @@ type approverMem = helperMem[approverEntry]
 // approverMemory is the summaries' memory, made when missing; the caller
 // holds recoveryMemory().mu.
 func (m *recoveryMem) approverMemory() *approverMem {
-	if m.approver == nil {
-		m.approver = &approverMem{
-			cache:  listcache.NewLRU[string, approverEntry](approverMemory, approverMemory, func(string) string { return "" }),
-			making: map[string]bool{},
-		}
-	}
-	return m.approver
+	return helperMemoryOf(&m.approver, approverMemory)
 }
 
 // approverSummaryKey is the cache key of repo's summary: the pull request and its

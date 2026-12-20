@@ -67,3 +67,15 @@ func helperMakeOnce[S any](s *Server, memory func(*recoveryMem) *helperMem[helpe
 	rm.mu.Unlock()
 	return e.sum, e.made
 }
+
+// helperMemoryOf returns *slot, making it (holding at most size answers)
+// when missing. The caller holds recoveryMemory().mu.
+func helperMemoryOf[E any](slot **helperMem[E], size int) *helperMem[E] {
+	if *slot == nil {
+		*slot = &helperMem[E]{
+			cache:  listcache.NewLRU[string, E](size, size, func(string) string { return "" }),
+			making: map[string]bool{},
+		}
+	}
+	return *slot
+}
