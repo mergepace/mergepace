@@ -27,7 +27,11 @@ func TestDevPartsShowsEveryPart(t *testing.T) {
 		for _, chunk := range strings.Split(body, part)[1:] {
 			end := strings.Index(chunk, "</li>")
 			if strings.HasPrefix(part, `class="mp-card`) {
+				// A card is a link, or a plain card when it has no address.
 				end = strings.Index(chunk, "</a>")
+				if d := strings.Index(chunk, "</div>"); d >= 0 && (end < 0 || d < end) {
+					end = d
+				}
 			}
 			if end < 0 || !strings.Contains(chunk[:end], `class="mp-mark `) || !strings.Contains(chunk[:end], `class="sr-only"`) {
 				t.Errorf("%s… has no shape mark or no word for screen readers", part)
@@ -47,4 +51,18 @@ func TestDevPartsHiddenFromOthers(t *testing.T) {
 	if code, _ := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts"); code != http.StatusNotFound {
 		t.Errorf("hosted, not an admin: GET /dev/parts = %d, want 404", code)
 	}
+}
+
+// The Team page's parts (App 9): pictured choice cards, the lane picture
+// beside the stepper, and a card with no link (an agent's card), each in
+// the gallery.
+func TestDevPartsShowsTeamParts(t *testing.T) {
+	t.Parallel()
+	w := newWebTest(t)
+	code, body := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts")
+	if code != http.StatusOK {
+		t.Fatalf("GET /dev/parts = %d", code)
+	}
+	has(t, body, `<svg class="mp-icon" viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">`, `<span class="choice-title">A chat app</span>`,
+		`<svg class="mp-lanes"`, `<rect class="hold"`, `<div class="mp-card now">`)
 }

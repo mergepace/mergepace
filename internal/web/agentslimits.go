@@ -509,6 +509,7 @@ func (f *limitFacts) addLevelLimits(on bool, held func(levels.Setting) (levels.R
 			break
 		}
 		row.Text, row.Marker = limitQuietText(q), f.markerOf(r)
+		row.Hours = q
 		f.vals[limitQuiet] = quietHash(q)
 		row.Edit, row.Quiet = true, newQuietPicker(r.From.Kind == levels.Repo, q)
 		if l := f.lockOf(r); l != "" {

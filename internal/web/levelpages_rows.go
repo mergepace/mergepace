@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -38,10 +39,19 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 		{ID: "risky", Title: "Risky files", Hint: "Files whose changes need more than other changes, as the merge rules say."},
 		{ID: "ci", Title: "CI", Hint: "Runs on main that Mergepace may start again."},
 		{ID: "train", Title: "Merge train", Hint: "Where the code host has no merge queue, Mergepace tests ready pull requests together and merges them one run later."},
+		{ID: "stuck", Title: "When work gets stuck", Hint: "What Mergepace does when work stops moving and the rules alone didn't help."},
 	}
 	for _, x := range orgRuleSettings {
 		d, _ := levels.Lookup(x.setting)
 		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
+		if d.Setting == levels.RecoveryHelper && row.Open {
+			cur, _ := eff.Get(d.Setting).Value.(string)
+			if cur == "" {
+				cur = string(recovery.HelperRules)
+			}
+			row.Choices = s.recoveryHelperChoices(ctx, c, cur)
+			row.ActionLink, row.ActionText = modelKeyPage(c.target.Owner), "Add a model key"
+		}
 		for i := range groups {
 			if groups[i].ID == x.group {
 				groups[i].Rows = append(groups[i].Rows, row)
@@ -175,7 +185,12 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 		for _, ch := range trainChoices {
 			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
 		}
-	case levels.TrainSize:
+	case levels.RecoveryMode:
+		recoveryRowChoices(&row, d, res.Value)
+	case levels.RecoveryHelper:
+		// Its choices need the saved model keys: fillLevelRules fills them.
+		row.Choices = []levelChoice{{Value: string(recovery.HelperRules), Title: "Rules only"}}
+	case levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks, levels.TrainSize:
 		howMuchNumberRow(&row, res, d, func(more ...stepperField) []stepperField {
 			return append([]stepperField{{"setting", row.Setting}, {"act", orgActSet}, {"v", strconv.FormatInt(row.Version, 10)}}, more...)
 		})
@@ -223,6 +238,9 @@ func lockChoices(d levels.Def, lock levels.Lock, byGrant bool) []levelChoice {
 
 // orgRowTitle is a row's title and its hint.
 func orgRowTitle(s levels.Setting) (title, hint string) {
+	if t, h, ok := recoveryRowTitle(s); ok {
+		return t, h
+	}
 	if t, h, ok := howMuchTitle(s); ok {
 		return t, h
 	}
@@ -289,6 +307,10 @@ func levelValueText(s levels.Setting, v any) (string, []string) {
 			return "On", nil
 		}
 		return "Watch only", nil
+	case levels.RecoveryMode:
+		return recoveryModeTitle(v), nil
+	case levels.RecoveryHelper:
+		return recoveryHelperWords(v), nil
 	case levels.StopAfterBreak:
 		cur, _ := v.(string)
 		for _, ch := range stopChoices {

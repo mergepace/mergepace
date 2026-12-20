@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/integration/plans/planstest"
 	"github.com/mergepace/mergepace/internal/orglimits"
 )
@@ -87,6 +88,10 @@ func TestPlanUpgradeRedirects(t *testing.T) {
 }
 
 type noPlans struct{ PlansStore }
+
+func (noPlans) PlanOf(context.Context, string) (plans.Plan, bool, error) {
+	return plans.Plan{}, false, nil
+}
 
 var _ = context.Background
 

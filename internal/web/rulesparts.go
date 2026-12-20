@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -200,7 +201,7 @@ func (s *Server) rulesTopFor(ctx context.Context, repo string, f *mergeForm) *ru
 	if known {
 		mode = cfg.RecoveryMode()
 		h, _ := cfg.RecoveryHelper()
-		t.Helper = recoveryHelperWords[h]
+		t.Helper = strings.ToLower(recoveryHelperWords(h))
 	} else {
 		t.StuckUnknown = true
 	}
@@ -218,15 +219,6 @@ func (s *Server) rulesTopFor(ctx context.Context, repo string, f *mergeForm) *ru
 		t.Stuck = append(t.Stuck, row)
 	}
 	return t
-}
-
-// recoveryHelperWords say who works out why work is stuck, by
-// recovery.helper.
-var recoveryHelperWords = map[string]string{
-	"rules":  "the rules' own words",
-	"hosted": "the hosted model",
-	"model":  "your own model",
-	"agent":  "your own agent",
 }
 
 // rulesGates is the picture of the gates a change passes under p, the

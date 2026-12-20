@@ -33,6 +33,9 @@ type devParts struct {
 	Budget   ui.RangeBar
 	Saved    *ui.Saved
 	Gates    ui.Gates
+	AddAgent *ui.Choices
+	Lanes    ui.Lanes
+	Agents   []ui.TaskCard
 }
 
 func exampleParts() *devParts {
@@ -91,6 +94,15 @@ func exampleParts() *devParts {
 			{Title: "Reviewer reads it", Line: "Skipped: green tests are enough.", Off: true},
 			{Title: "Up to date with main", Line: "Re-tested on the newest main."},
 			{Title: "One at a time", Line: "Merges wait their turn."}}},
+		AddAgent: &ui.Choices{Name: "how", Label: "Add an agent", Items: []ui.Choice{
+			{Value: "connector", Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"},
+			{Value: "routine", Title: "A scheduled routine", Line: "Started when there is work.", Icon: "clock", On: true},
+			{Value: "computer", Title: "A computer or server", Line: "A worker that keeps running and takes tasks.", Icon: "server"},
+			{Value: "ci", Title: "Your CI", Line: "A workflow file starts the agent on each event.", Icon: "ci"},
+		}},
+		Lanes: ui.Lanes{N: 4, Calm: 3},
+		Agents: []ui.TaskCard{{Title: "Builder 1", Note: "Working", State: ui.StateNow}, {Title: "Builder 2", Note: "Waiting for a folder", State: ui.StateHold},
+			{Title: "Builder 3", Note: "Not seen for 2 days", State: ui.StateNext}},
 	}
 }
 

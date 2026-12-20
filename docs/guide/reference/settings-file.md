@@ -125,7 +125,7 @@ pace:
   daily_starts: 50
 ```
 
-The Team and Setup tabs have one choice, "How much agents may do", that
+The Team and Setup tabs have one choice, the size (on Team, under "How many agents at once?"), that
 sets `pace.max_agents`, `pace.daily_starts` and `review.parallel` together:
 Low is 2, 10 and 1; Normal is 8, 24 and 2; High is 20, 200 and 3. A new
 repository starts on Low. It
@@ -281,7 +281,8 @@ refuses the same with what to do next.
 
 ### recovery
 
-What Mergepace does when work gets stuck. Mergepace first
+What Mergepace does when work gets stuck: see
+[How to choose what happens when work gets stuck](../how-to/when-work-gets-stuck.md). Mergepace first
 tries its own rules; after **Recover after**, it works out the cause and
 tells you, or does one safe action and then tells you.
 

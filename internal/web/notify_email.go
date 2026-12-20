@@ -1,7 +1,8 @@
 package web
 
 // Alert emails (#6495, first part of #4080): when main stays red for over
-// an hour, or nothing has merged for two hours while work waits, the
+// an hour, or nothing has merged for two hours while work waits, or
+// recovery told about stuck work (#140, folded over 10 minutes), the
 // server's alert address (MERGEPACE_ALERT_EMAIL) gets one email per
 // problem. The owner chose one server-wide address for now (owner,
 // 2026-12-14); per-person addresses come with #4079.
@@ -178,6 +179,9 @@ func (s *Server) emailAlerts(ctx context.Context, repos []string) {
 			keys = append(keys, key)
 		}
 	}
+	// Recovery's told checks, folded (needsperson_recovery.go).
+	more, moreKeys := s.recoveryEmailProblems(ctx, a, repos, alertEmailMost-len(send), now)
+	send, keys = append(send, more...), append(keys, moreKeys...)
 	if len(send) == 0 {
 		return
 	}

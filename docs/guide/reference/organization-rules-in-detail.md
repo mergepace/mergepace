@@ -141,7 +141,7 @@ If something changed while the question was open, nothing is saved: the page sho
 
 ## Set limits for every repository
 
-The **How much** tab, **How much agents may do, for every repository here**, holds the limits of a repository's **How much agents may do** card that can be set for the whole organization:
+The **How much** tab, **How much agents may do, for every repository here**, holds the limits of a repository's **Team** tab (**How many agents at once?**, **When do they work?** and **How much may agents use?**) that can be set for the whole organization:
 
 - **Agents at once**: the fewest and the most agents working at the same time. **Change** offers the sizes **Low**, **Normal** and **High** (2, 8 or 20 at most) and a stepper for **Fewest agents at once** and **Most agents at once**. Lowering Most brings Fewest down with it; Fewest can't go above Most.
 - **Agent starts a day**: how many agents Mergepace may start each day. Each repository gets this many; they don't share one pool. It has a stepper.
@@ -158,7 +158,7 @@ Each limit has the same marker as a rule (**Set here**, **From this server**, **
 
 Only the organization's admins get **Change**; everyone else sees each limit as a sentence. Budget amounts count as usage, so they show only to people who may see usage (people with write access, or anyone who can see a private repository): everyone else reads "Usage is shown to people with write access." on the budget, and in **Recent changes here**.
 
-On a server many organizations share, whoever runs it may also cap how many agent pull requests each organization merges in a calendar month (UTC), in the server's own file (`org_limits.merges_per_month`, see [the settings file](settings-file.md#org_limits)), or through the organization's plan. Merges into public repositories don't count. It isn't on this page: the organization can't change it here. At the cap, the organization keeps its full pace for 7 more days; after that, new work starts at the Low pace (2 agents at once) until the month ends, and Stuck says so. Merges, reviews and fixes never stop. To go faster sooner, change the plan or ask whoever runs the server.
+On a server many organizations share, whoever runs it may also cap how many agent pull requests each organization merges in a calendar month (UTC), in the server's own file (`org_limits.merges_per_month`, see [the settings file](settings-file.md#org_limits)), or through the organization's plan. Merges into public repositories don't count. The cap itself can't be changed here. At the cap, the organization keeps its full pace for 7 more days; after that, new work starts at the Low pace (2 agents at once) until the month ends, and Stuck says so. Merges, reviews and fixes never stop. A plan with a bigger cap starts a fresh 7 days; a smaller one keeps what was left. To go faster sooner, change the plan in **Settings › Plan** or ask whoever runs the server.
 
 ## Try the rules on one repository
 

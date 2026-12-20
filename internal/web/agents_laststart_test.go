@@ -100,7 +100,10 @@ func TestAgentsLauncherLastStart(t *testing.T) {
 	}
 
 	// A store that reads only the recent window still counts a start
-	// inside it, and never claims a start it can't see.
+	// inside it, and never claims a start it can't see. The page above
+	// left its refresh running, which reads the store: let it finish
+	// before swapping the store (a data race under -race on main).
+	settleBackground(t, app)
 	app.Launch.Store = recentStartsOnly{db}
 	rows = byName()
 	if r := rows["l-new"]; r.Status != statusQuiet {

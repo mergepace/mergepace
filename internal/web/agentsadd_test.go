@@ -126,7 +126,7 @@ func TestAgentsScreenAddAgents(t *testing.T) {
 
 	// The plan's Add link opens the box at the routine, not the other ways.
 	b = page("?add=routine")
-	has(b, `<details id="add-agent-box" open>`)
+	has(b, `<div id="add-steps">`)
 	if strings.Contains(b, `<details id="other-ways" open>`) {
 		t.Error("the Add link opened the other ways")
 	}

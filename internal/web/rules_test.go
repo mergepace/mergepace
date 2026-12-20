@@ -164,15 +164,16 @@ func TestRulesWhatAgentsShouldKnowNoDatabase(t *testing.T) {
 	has(t, rulesTopPart(t, b), `id="agents-know"`, "decisions are kept in Mergepace&#39;s database")
 }
 
-// When work gets stuck shows the recovery choice in force and who works it
-// out; the page saves nothing for it.
-func TestRulesWhenWorkGetsStuck(t *testing.T) {
+// A repository's When work gets stuck shows the recovery choice in force and
+// who works it out; the page saves nothing for it (the organization's Rules
+// does, TestRulesWhenWorkGetsStuck).
+func TestRepoRulesWhenWorkGetsStuck(t *testing.T) {
 	t.Parallel()
 	srv, app, _ := mergeSite(t)
 	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
 	top := rulesTopPart(t, b)
 	has(t, top, `id="stuck-work"`, "When work gets stuck", `id="stuck-tell"`, "Tell me", "Fix what&#39;s safe, then tell me", `id="stuck-off"`,
-		"Worked out by: the rules&#39; own words.")
+		"Worked out by: rules only.")
 	if on := strings.Count(top[strings.Index(top, `id="stuck-work"`):], ">On</span>"); on != 1 || !strings.Contains(top, `id="stuck-tell"`) {
 		t.Errorf("When work gets stuck marks %d choices On, want Tell me alone", on)
 	}

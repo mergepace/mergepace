@@ -4,7 +4,7 @@ Your agents open pull requests under your account, and GitHub doesn't let
 you approve your own. So pick rules that don't wait for your approval.
 Every detail is in [Merge rules in detail](../reference/merge-rules-in-detail.md).
 
-The quick way: on **Team › Who works here**, pick **Small team** (Mergepace
+The quick way: on **Team › Advanced › Who works here**, pick **Small team** (Mergepace
 recommends it when nobody else can approve). A reviewer agent then approves
 instead of you. Press **Save**, then add the reviewer it lists.
 
