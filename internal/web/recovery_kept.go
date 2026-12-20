@@ -18,10 +18,10 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// recoveryKept is a helper's cause a person check keeps: the earlier
+// recoveryEarlier is a helper's cause a person check keeps: the earlier
 // check's answer as it was saved, who gave it (in plain words), and what
 // Mergepace did then ("" for nothing) in the check opened at.
-type recoveryKept struct {
+type recoveryEarlier struct {
 	answer, action, target, sure string
 	name                         string
 	did                          string
@@ -36,18 +36,18 @@ const recoveryKeptBy = "the earlier cause kept, suggested by "
 // recoveryKeptCause is last's cause to keep on a person check: its own
 // when a helper gave it, or the one it kept itself; zero for none. An
 // action last ran is kept as done, never as one to do again.
-func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.RecoveryCheck) recoveryKept {
+func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.RecoveryCheck) recoveryEarlier {
 	if last.Answer == "" {
-		return recoveryKept{}
+		return recoveryEarlier{}
 	}
-	k := recoveryKept{answer: last.Answer, action: last.Action, target: last.Target, sure: last.Sure}
+	k := recoveryEarlier{answer: last.Answer, action: last.Action, target: last.Target, sure: last.Sure}
 	if earlier, ok := recoveryKeptOf(last); ok {
 		k.name = earlier.name
 	} else if last.Helper != string(recovery.HelperRules) && last.Helper != "" {
 		k.name = s.recoveryHelperName(ctx, repo, last.Helper, last.Connection)
 	}
 	if k.name == "" {
-		return recoveryKept{}
+		return recoveryEarlier{}
 	}
 	if d := recoveryDidOf(last); d.did != "" {
 		k.did, k.at = d.did, d.at
@@ -58,7 +58,7 @@ func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.
 
 // save puts k on a person check's end: its answer, and its name and what
 // was done in Result. It stays an act while what was done is told.
-func (k recoveryKept) save(end *store.RecoveryEnd) {
+func (k recoveryEarlier) save(end *store.RecoveryEnd) {
 	end.Answer, end.Action, end.Target, end.Sure = k.answer, k.action, k.target, k.sure
 	end.Result = recoveryKeptBy + oneLine(k.name)
 	if k.did != "" {
@@ -72,10 +72,10 @@ func oneLine(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 
 // recoveryKeptOf reads a person check's kept cause back from c: its name,
 // and what was done and when; ok false when c kept none.
-func recoveryKeptOf(c store.RecoveryCheck) (k recoveryKept, ok bool) {
+func recoveryKeptOf(c store.RecoveryCheck) (k recoveryEarlier, ok bool) {
 	rest, ok := strings.CutPrefix(c.Result, recoveryKeptBy)
 	if !ok || c.Helper != string(recovery.HelperRules) {
-		return recoveryKept{}, false
+		return recoveryEarlier{}, false
 	}
 	parts := strings.SplitN(rest, "\n", 3)
 	k.name = parts[0]
@@ -89,12 +89,12 @@ func recoveryKeptOf(c store.RecoveryCheck) (k recoveryKept, ok bool) {
 
 // recoveryDidOf is what Mergepace did for c, and when the check that did
 // it opened: c's own act, or the one it kept; zero when nothing was done.
-func recoveryDidOf(c store.RecoveryCheck) recoveryKept {
+func recoveryDidOf(c store.RecoveryCheck) recoveryEarlier {
 	if c.Decision != "act" {
-		return recoveryKept{}
+		return recoveryEarlier{}
 	}
 	if k, ok := recoveryKeptOf(c); ok {
-		return recoveryKept{did: k.did, at: k.at}
+		return recoveryEarlier{did: k.did, at: k.at}
 	}
-	return recoveryKept{did: c.Result, at: c.Opened}
+	return recoveryEarlier{did: c.Result, at: c.Opened}
 }

@@ -458,7 +458,7 @@ type recoveryOutcome struct {
 	earlier string
 	// kept is the earlier check's cause, saved again on this one so the
 	// Needs-you item keeps it too (#284); zero when it had none.
-	kept recoveryKept
+	kept recoveryEarlier
 }
 
 // recoveryPersonLine is the told line when only a person can clear all
