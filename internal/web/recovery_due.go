@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/duework"
 )
 
@@ -47,17 +48,7 @@ type recoveryTimer struct {
 // requests mode. Its pair runs when WakeAt's time comes: it asks for the
 // dispatcher's run and has nothing else due.
 func (s *Server) RecoveryDueJob(repos func(context.Context) []string) duework.Job {
-	return s.recoveryJob(func(ctx context.Context) ([]string, error) {
-		var out []string
-		seen := map[string]bool{}
-		for _, repo := range repos(ctx) {
-			if key := strings.ToLower(repo); !seen[key] {
-				seen[key] = true
-				out = append(out, key)
-			}
-		}
-		return out, nil
-	})
+	return s.recoveryJob(dispatch.RepoList(repos))
 }
 
 // recoveryJob is the job over repos.
