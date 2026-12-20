@@ -127,6 +127,8 @@ type addAgentsData struct {
 	// when there is no routine to lead with.
 	Methods *uiChoices
 	How     string
+	// OnlyKnown is "Only known agents", for the Team page's Advanced fold.
+	OnlyKnown bool
 	// CIDocs and CIStartDocs are the CI pages.
 	CIDocs, CIStartDocs string
 	CIRoles             string
@@ -284,6 +286,7 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 		slices.ContainsFunc(a.Forms, func(f *routineForm) bool { return f.Replaces != "" }) {
 		a.Open = true // Set up again shows its form filled in (handover.go)
 	}
+	a.OnlyKnown = s.onlyKnownOn(d.Repo)
 	a.Methods, a.How = addMethods(d, a, q)
 	if a.How == howComputer || a.How == howCI {
 		a.OtherOpen = true // the picked place's steps are in that fold
@@ -332,18 +335,23 @@ func addMethods(d *pageData, a *addAgentsData, q url.Values) (*uiChoices, string
 	if a.Routine == nil {
 		return nil, ""
 	}
+	// The four pictured choices of the app design (mockup Team.dc.html):
+	// a chat app, a scheduled routine, a computer or server, your CI; then
+	// the other ways a launcher's form adds (webhooks).
 	ms := &uiChoices{Name: "how", Label: "How should agents start?"}
-	add := func(v, title string) { ms.Items = append(ms.Items, uiChoice{Value: v, Title: title}) }
-	add(a.Routine.ID, a.Routine.Tile())
-	for _, f := range a.Forms {
-		add(f.ID, f.Tile())
+	add := func(v, title, line, icon string) {
+		ms.Items = append(ms.Items, uiChoice{Value: v, Title: title, Line: line, Icon: icon})
 	}
 	if d.ConnectorURL != "" {
-		add(howConnector, "Chat app")
+		add(howConnector, "A chat app", "An app that takes connectors.", "chat")
 	}
+	add(a.Routine.ID, "A scheduled routine", a.Routine.Tile()+": started when there is work.", "clock")
 	if d.TokensOn {
-		add(howComputer, "A computer")
-		add(howCI, "CI")
+		add(howComputer, "A computer or server", "A worker that keeps running and takes tasks.", "server")
+		add(howCI, "Your CI", "A workflow file starts the agent on each event.", "ci")
+	}
+	for _, f := range a.Forms {
+		add(f.ID, f.Tile(), "", "")
 	}
 	pick := cmp.Or(q.Get("how"), q.Get("where"))
 	// A refused Save, or Set up again, shows its own form.
@@ -354,7 +362,7 @@ func addMethods(d *pageData, a *addAgentsData, q url.Values) (*uiChoices, string
 		}
 	}
 	if !slices.ContainsFunc(ms.Items, func(c uiChoice) bool { return c.Value == pick }) {
-		pick = ms.Items[0].Value
+		pick = a.Routine.ID // the recommended way
 	}
 	for i := range ms.Items {
 		ms.Items[i].On = ms.Items[i].Value == pick

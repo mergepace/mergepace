@@ -47,9 +47,20 @@ Mergepace adds agents while pull requests merge on time and slows down when
 they pile up. A waiting agent is often right. **Agents are on hold** means a
 limit is reached; **Waiting for work** means nothing is free to take.
 
-### How much agents may do
+### How many agents at once, when, and how much
 
-On **Team**, pick a size:
+The **Team** tab asks three questions, each on its own card:
+
+- **How many agents at once?** One number with − and +, and a picture of the
+  lanes: more agents finish more work until they wait on each other's
+  folders. The sizes below it set several numbers at once.
+- **When do they work?** A bar per group of days: agents start new tasks only
+  in the green hours. **Change hours** opens the quiet hours.
+- **How much may agents use?** A bar of the budget used so far. Change it, or
+  remove it, under the bar.
+
+Under **How many agents at once? › Sizes, fewest agents, reviewers and agent
+starts a day**, pick a size:
 
 | Size | Agents at once | Reviewers at once | Agent starts a day |
 |---|---|---|---|
@@ -67,7 +78,7 @@ settings. Make one on the organization's **Projects** tab.
 
 ### Who works here
 
-On **Team › Who works here**, pick **Just me** (builders), **Small team**
+On **Team › Advanced › Who works here**, pick **Just me** (builders), **Small team**
 (plus reviewers and a planner that answers questions) or **Full team**
 (plus a planner that writes tasks and an improver). It sets roles only,
 never who may merge.

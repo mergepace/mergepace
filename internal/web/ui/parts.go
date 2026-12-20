@@ -394,3 +394,52 @@ func (c Column) ID() string {
 	}
 	return b.String()
 }
+
+// Lanes is the lane picture beside "How many agents at once?": one lane per
+// agent at once, up to LanesShown. Lanes past Calm show as waiting (amber):
+// more agents start waiting on each other's folders. The number beside it
+// says the same, so the picture is hidden from screen readers.
+type Lanes struct {
+	N    int // agents at once
+	Calm int // lanes past this many are drawn as waiting
+}
+
+// Lane picture sizes, in SVG units.
+const (
+	LanesShown  = 6
+	LanesHeight = 60
+	LanesWidth  = LanesShown*laneSlot - laneGap
+	laneWidth   = 22
+	laneGap     = 6
+	laneSlot    = laneWidth + laneGap
+)
+
+// Lane is one lane of the picture.
+type Lane struct {
+	X, Y, Width, Height int
+	State               string
+}
+
+// Items places the lanes left to right, each taller than the one before,
+// standing on the base line: in use (now, or hold past Calm) or not (next).
+func (l Lanes) Items() []Lane {
+	out := make([]Lane, 0, LanesShown)
+	for i := 1; i <= LanesShown; i++ {
+		h := 16 + 7*i
+		s := StateNext
+		switch {
+		case i <= l.N && i > l.Calm:
+			s = StateHold
+		case i <= l.N:
+			s = StateNow
+		}
+		out = append(out, Lane{X: (i - 1) * laneSlot, Y: LanesHeight - h, Width: laneWidth, Height: h, State: s})
+	}
+	return out
+}
+
+// Width and Height are the picture's drawing size.
+func (Lanes) Width() int { return LanesWidth }
+
+// Height is the picture's drawing height.
+func (Lanes) Height() int { return LanesHeight }

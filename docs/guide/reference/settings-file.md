@@ -125,7 +125,7 @@ pace:
   daily_starts: 50
 ```
 
-The Team and Setup tabs have one choice, "How much agents may do", that
+The Team and Setup tabs have one choice, the size (on Team, under "How many agents at once?"), that
 sets `pace.max_agents`, `pace.daily_starts` and `review.parallel` together:
 Low is 2, 10 and 1; Normal is 8, 24 and 2; High is 20, 200 and 3. A new
 repository starts on Low. It

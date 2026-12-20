@@ -1,23 +1,44 @@
 {{define "usage"}}{{with .Usage}}
-{{/* Each press posts with htmx and swaps this block (and "Your team", which the same numbers change) in place, #3106; without script the forms post as before. */}}
-<section class="card" id="how-much" aria-labelledby="usage-title" hx-target="this" hx-swap="outerHTML" hx-select="#how-much" hx-select-oob="#team">
+{{/* How many at once, When do they work and How much may agents use (mockup Team.dc.html), three section cards in one block: each press posts with htmx and swaps the block (and "Who works here", which the same numbers change) in place, #3106; without script the forms post as before. */}}
+<div id="how-much" class="team-usage-block" hx-target="this" hx-swap="outerHTML" hx-select="#how-much" hx-select-oob="#team">
+<section class="mp-section" id="how-many" aria-labelledby="usage-title">
   <span id="usage"></span>
-  <h2 id="usage-title">How much agents may do</h2>
+  <h2 id="usage-title">How many agents at once?</h2>
+  <p class="hint">More agents finish more work, until they start waiting on each other's folders.</p>
   {{template "saved" .SavedUI}}
   {{if and .Saved (not .Changes) (not .Forgot)}}{{template "notice" (uiInfo "Nothing changed: it was already set that way.")}}{{end}}
   {{template "notice" .NoticeUI}}
   {{template "looser" .LooserUI}}
+  <div class="team-howmany">
+    {{template "rows" .MostRowUI}}
+    {{template "mp-lanes" .Lanes}}
+    <p>{{.LanesHint}}</p>
+  </div>
+  <details class="ui-fold" id="usage-more"{{if .OpenRows}} open{{end}}><summary>Sizes, fewest agents, reviewers and agent starts a day</summary>
   <form method="post" action="/r/{{.Repo}}/agents/usage" hx-post="/r/{{.Repo}}/agents/usage" hx-trigger="change" hx-sync="this:drop">
     <input type="hidden" name="v" value="{{.Version}}">
     <input type="hidden" name="back" value="{{.Back}}">
     {{template "choices" .PresetChoices}}
     <noscript><button type="submit">Use this size</button></noscript>
   </form>
-  {{template "rows" .RowsUI}}
-  {{if .BudgetForm}}{{template "usagebudget" $}}{{end}}
-  {{if .LimitsForm}}{{template "usagelimits" $}}{{end}}
+  {{template "rows" .OtherRowsUI}}
+  </details>
   {{if not .CanEdit}}<p class="hint" role="note">Only the repository's admins can change this.</p>{{end}}
 </section>
+{{if .LimitsForm}}<section class="mp-section" id="work-hours" aria-labelledby="work-hours-title">
+  <h2 id="work-hours-title">When do they work?</h2>
+  <p class="hint">Agents start new tasks only in the green hours. Work already started always finishes.</p>
+  {{with .WorkHours}}{{range .}}{{template "mp-range" .}}{{end}}<p class="hint">Hours are in universal time; the quiet hours form below shows them on your own clock.</p>{{else}}{{with .WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
+  {{if .WorkHours}}<p><a class="button" href="/r/{{.Repo}}/team?limit=quiet_hours#more-limits">Change hours</a></p>{{end}}
+  {{template "usagelimits" $}}
+</section>{{end}}
+{{if .BudgetForm}}<section class="mp-section" id="usage-budget" aria-labelledby="usage-budget-title">
+  <h2 id="usage-budget-title">How much may agents use?</h2>
+  <p class="hint">When the budget runs out, agents finish what they started and wait for the next day or week.</p>
+  {{with $.TeamBudgetBar}}{{template "mp-range" .}}{{else}}{{with $.Budget}}{{if .None}}<p>No budget: agents may use as much as they need.</p>{{end}}{{end}}{{end}}
+  {{template "usagebudget" $}}
+</section>{{end}}
+</div>
 {{end}}{{end}}
 
 {{/* The usage budget inside the How much card (agentsbudget.go): one fold with its summary showing the value; the form opens in place. */}}
