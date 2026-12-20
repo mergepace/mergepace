@@ -11,7 +11,7 @@ instead of you. Press **Save**, then add the reviewer it lists.
 ## What the rules ask
 
 - **Tests** come first: failing or missing tests block the merge.
-- **Risky files** (sign-in, keys, merge rules, CI) need an approval.
+- **Risky files** (sign-in, keys, merge rules, test setup) need an approval.
 - **Everything else** follows the answer you pick.
 
 ## Pick how careful

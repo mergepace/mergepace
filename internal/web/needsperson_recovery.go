@@ -51,6 +51,9 @@ type recoveryNeed struct {
 	Undo string
 	// Admin and HandOut say what the viewer may press (liveForViewer).
 	Admin, HandOut bool
+	// Person is the told line's sentence for what only a person can clear
+	// ("" for none), as the rules told it.
+	Person string
 }
 
 // recoveryStuck is one stuck thing of a check.
@@ -124,17 +127,29 @@ func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed
 	}
 	n := &recoveryNeed{Helper: s.recoveryHelperName(rctx, repo, c.Helper, c.Connection), Action: c.Action, Target: c.Target, Sure: c.Sure,
 		Stuck: recoveryStuckOf(c.StuckKey)}
-	if c.Helper != string(recovery.HelperRules) && c.Answer != "" {
+	k, keptOK := recoveryKeptOf(c)
+	if keptOK {
+		// A person check that kept a helper's earlier cause (#284): who
+		// gave it is saved with it.
+		n.Helper = k.name
+	}
+	if (c.Helper != string(recovery.HelperRules) || keptOK) && c.Answer != "" {
 		// The cause as the check kept it: display text, never a fact.
 		n.Cause = recovery.Check(recovery.Case{}, c.Answer).Cause
+	}
+	switch {
+	case c.Told == recoveryPersonLine:
+		n.Person = strings.TrimPrefix(recoveryPersonLine, "Stuck. ")
+	case strings.HasSuffix(c.Told, recoveryPersonRest):
+		n.Person = recoveryPersonRest
 	}
 	if _, tried, ok := strings.Cut(c.Told, " Already tried: "); ok {
 		n.Tried = strings.TrimSuffix(tried, ".")
 	}
-	if c.Decision == "act" {
-		n.Did = c.Result
-		if strings.HasPrefix(c.Result, "paused ") {
-			n.Undo = s.recoveryPausedLauncher(repo, c.Opened)
+	if d := recoveryDidOf(c); d.did != "" {
+		n.Did = d.did
+		if strings.HasPrefix(d.did, "paused ") {
+			n.Undo = s.recoveryPausedLauncher(repo, d.at)
 		}
 	}
 	return n
@@ -198,6 +213,9 @@ func (d liveData) recoveryRow(n recoveryNeed) uiRow {
 	}
 	if n.Tried != "" {
 		r.Details = append(r.Details, "Already tried, so not again: "+n.Tried+".")
+	}
+	if n.Person != "" {
+		r.Details = append(r.Details, n.Person)
 	}
 	var why []string
 	for _, x := range n.Stuck {

@@ -858,6 +858,9 @@ func (s *Server) followPage(w http.ResponseWriter, r *http.Request) {
 	if r.PostFormValue("from") == "notifications" {
 		back = "/notifications"
 	}
+	if p, ok := taskBackPath(r, repo); ok { // pressed on the task page (#192)
+		back = p
+	}
 	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 

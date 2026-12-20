@@ -40,7 +40,7 @@ pull request changes.
 
 ## Then tell Mergepace
 
-When CI runs again, press **CI is fixed** under **Stuck now** on the
-repository's page. Mergepace also notices on its own when checks start.
+When CI runs again, press **CI is fixed** under **Needs you** on the
+repository's **Today** tab. Mergepace also notices on its own when checks start.
 
 See also [Troubleshooting](troubleshooting.md).

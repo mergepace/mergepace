@@ -803,6 +803,23 @@ fieldset:has(> .pick-list) { min-width: 0; }
   .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--accent); }
   body:has(.appbar > nav[aria-label="Repository"]) { padding-bottom: calc(var(--sp-6) * 2); } }
 
+/* Report (docs/design/app, "Screens › Report"; mockups/Report.dc.html):
+   the head with Week / Month beside it, the answer, the suggestion card,
+   the charts two by two, and the parts' additions it needs (the bars'
+   dashed line, a section's chart filling its card). */
+.mp-bars line.ref { stroke: var(--fg); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+.report-head { display: flex; align-items: flex-end; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-4); }
+.report-head .mp-head { flex: 1 1 400px; margin-bottom: 0; }
+.report-periods { display: flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--card); }
+.report-periods a { padding: var(--sp-2) var(--sp-3); color: var(--fg); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+.report-periods a[aria-pressed="true"] { background: var(--pine); color: var(--on-pine); font-weight: 600; }
+.report-answer .status-card h2 { font-size: var(--fs-lg); font-weight: 500; }
+.report-suggestion { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-4); }
+.report-suggestion p { margin: 0; flex: 1 1 420px; }
+.report-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.report-charts .mp-section { margin-bottom: 0; }
+.report-charts .mp-bars, .report-charts .mp-stack, .report-charts .mp-strip { max-width: none; }
+.report-charts .mp-bars svg { width: 100%; }
 /* Today (docs/design/app, "Screens › Today"; mockups Main.dc.html and
    TodayPhone.dc.html): the answer card as the page's h1 with Pause
    everything and Going away beside it, Right now, then Needs you beside
@@ -885,6 +902,21 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
 .team-advanced { margin-top: var(--sp-5); }
 .choice.pictured input[type="radio"] { grid-row: 1 / span 3; }
+/* Task page (#192; docs/design/app, "Screens" › Task page): the line over
+   the head, the pill and Follow beside it, the one action in the "needs
+   you" colours, and the "For engineers" facts. Colours only from tokens. */
+.task-back { margin: 0 0 var(--sp-3); font-weight: 600; }
+.task-kicker { margin: 0; color: var(--muted); }
+.task-head { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
+.task-head > .mp-head { flex: 1 1 420px; margin-bottom: var(--sp-4); }
+.task-head-side { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.task-action.ask { background: var(--warn-bg); border-color: var(--state-hold); }
+.task-words { font-size: var(--fs-lg); margin: var(--sp-2) 0; }
+.task-buttons { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); }
+.task-story > h2 { margin: 0 0 var(--sp-3); }
+.task-eng { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
+.task-facts { list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); font-family: var(--mono); color: var(--body); }
+.task-facts span { color: var(--muted); }
 
 /* First run (docs/design/app, "Screens › First run"; mockup FirstRun.dc.html;
    issue 193): the progress bar, the screen's text beside the still junction, and

@@ -106,7 +106,7 @@ func TestReportWhatToChangeShowsEachOnce(t *testing.T) {
 			t.Errorf("%q shows %d times, want once:\n%s", s, n, body)
 		}
 	}
-	inBodyOrder(t, body, "What to change <span class=\"hint\">5 suggestions</span>",
+	inBodyOrder(t, body, "What to change</span> <span class=\"hint\">5 suggestions</span>",
 		"Do one.", "Do two.", "Do three.", "<summary>More suggestions (2)</summary>", "Do four.", "Open #44 ↗", "Do five.",
 		"<summary>Suggestions not available here (1)</summary>", "Do unavail.", "Mergepace makes a suggested change by itself only when it is never looser and costs nothing")
 	for _, href := range []string{`href="/r/acme/app/rules#instructions">Open the setting<`, `href="/r/acme/app/rules#handout">Open the setting<`, `href="/r/acme/app/team#yours">Open the setting<`} {
@@ -145,7 +145,7 @@ func TestReportWeekDoesNotRepeatSuggestions(t *testing.T) {
 	if strings.Contains(body, "The top ") {
 		t.Errorf("the week still lists its top suggestions:\n%s", body)
 	}
-	inBodyOrder(t, body, `<h3 id="change">`, "Nothing to change right now.", "<summary>Suggestions not available here (2)</summary>")
+	inBodyOrder(t, body, `<span id="change">`, "Nothing to change right now.", "<summary>Suggestions not available here (2)</summary>")
 }
 
 // fakePrevented is usageRows plus the saved events "What Mergepace

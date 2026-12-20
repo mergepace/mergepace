@@ -16,13 +16,14 @@ on other launchers and handing out work to the other agents carry on. To
 stop all of them, see [How to pause everything](pause-everything.md).
 
 Pause stops new runs; to stop the run that is working now, press **Stop
-this run** on its row on the Team page (see
+this run** on its row on the **Team** tab (see
 [Stopping one run](../../launchers/README.md#stopping-one-run)).
 
 ## Pause
 
 1. On the repository, open **Team**.
-2. Under **Your agents**, find the agent and press **Pause** on its row.
+2. Under **Your agents right now**, open **Each agent: pause, test, change
+   or stop a run**, find the agent and press **Pause** on its row.
 
 The row then shows **Paused · gets no new tasks**, and the button becomes
 **Resume**.
@@ -76,21 +77,26 @@ Without write access the buttons are greyed out.
 ## Stop an agent for good
 
 Pause only holds an agent back. To stop it for good, delete its
-scheduled task or close it where it runs. The **Team** page says the
-same under its list. To stop Mergepace starting agents through a launcher,
-press **Remove** on the launcher's row.
+scheduled task or close it where it runs. The **Team** tab says the
+same under its list. To stop Mergepace starting agents a way you added
+under **Add an agent**, open **More** on its row under **How agents start**
+and press **Remove**.
 
 ## Where the agents are listed
 
-The **Team** page groups agents by what they do: **Builders**,
-**Reviewers**, **Planner** and **Other**. Each row says where the agent
+On the **Team** tab, **Your agents right now** shows a card for each
+agent. Under it, **Each agent: pause, test, change or stop a run** groups
+them by what they do: **Builders**, **Reviewers**, **Planner** and
+**Other**. Each row says where the agent
 runs ("Launcher: …", "Machine: …" or "Scheduled task or session"). An
 agent whose access key was cancelled, or that has been quiet for more than
-7 days, sits under **Older**, where **Pause** and **Resume** still work.
+7 days, sits under **Team › Advanced › Older agents**, where **Pause** and
+**Resume** still work. Paused agents are under **Team › Advanced › Paused
+agents**.
 
 ## Forget an old agent
 
-Under **Older**, an admin can press **Forget** on an agent's row and
+Under **Older agents**, an admin can press **Forget** on an agent's row and
 confirm. Its name leaves the list; its access keys, claims and history stay
 as they were. If the agent calls in again, it shows up as new. With "Only
 known agents" on, a forgotten agent has to be accepted again before it

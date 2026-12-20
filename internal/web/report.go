@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // suggestionView is one of the replay's suggestions as the Report shows it:
@@ -97,7 +98,12 @@ func (s *Server) startsAgentsFor(repo string) bool {
 }
 
 // The Report's periods (3, 7, 14 and 30 days), as the Period group shows.
-var reportPeriods = []int{3, 7, 14, 30}
+// reportPeriods are the Period choices, Week and Month (docs/design/app,
+// "Screens › Report"); ?days=3 and ?days=14 still open, with neither on.
+var reportPeriods = []struct {
+	Days  int
+	Label string
+}{{weekDays, "Week"}, {monthDays, "Month"}}
 
 // Activity filters ("Everything that happened"): the ?show= value, and the
 // words on its link. The empty value is Everything.
@@ -112,6 +118,8 @@ const activityStep = 50
 type reportData struct {
 	Repo string
 	Days int
+	// Head is the page head: "Your week" and the days it covers.
+	Head ui.PageHead
 	// Periods is the Period group, one link each.
 	Periods []periodLink
 	// WouldHave is "What Mergepace would have done" (wouldhave.go), nil
@@ -122,9 +130,10 @@ type reportData struct {
 
 // periodLink is one choice in the Period group.
 type periodLink struct {
-	Days int
-	Href string
-	On   bool
+	Days  int
+	Label string
+	Href  string
+	On    bool
 }
 
 // dayCell is one day of "Tests on main, day by day".
@@ -191,15 +200,25 @@ type reportBody struct {
 	// Part: drawn by the part that polls (reportBodyPart), which also
 	// brings the header's download button up to date.
 	Part bool
+	// Skip is how many suggestions Skip has passed (?skip=), and Charts
+	// the four charts of a ready read (reportcharts.go, #196).
+	Skip   int
+	Charts *reportCharts
 }
 
-// LineTitle is the heading of the one-line card: "This week in one line"
-// for the 7-day period, else it names the window picked.
-func (b *reportBody) LineTitle() string {
-	if b.Days == weekDays {
-		return "This week in one line"
+// SkipAction is the suggestion card's Skip: the same page showing the next
+// suggestion. Nothing is saved.
+func (b *reportBody) SkipAction(next int) *uiAction {
+	return &uiAction{Label: "Skip", Href: "?days=" + strconv.Itoa(b.Days) + "&skip=" + strconv.Itoa(next) + "#suggestion-card", Aria: "Skip this suggestion"}
+}
+
+// skipOf is the ?skip= of the Report: 0 when missing or not a small count.
+func skipOf(r *http.Request) int {
+	n, err := strconv.Atoi(r.URL.Query().Get("skip"))
+	if err != nil || n < 0 || n > 100 {
+		return 0
 	}
-	return "Last " + strconv.Itoa(b.Days) + " days in one line"
+	return n
 }
 
 // Downloadable is whether "Download the data (JSON)" has its file: the
@@ -379,14 +398,15 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	s.rememberRepo(w, r, repo)
 	d := s.page(r, pageData{Title: "Report for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabReport})
 	days := s.days(r, repo)
-	rd := &reportData{Repo: repo, Days: days, WouldHave: s.wouldHaveFor(r, repo, days)}
-	for _, n := range reportPeriods {
-		rd.Periods = append(rd.Periods, periodLink{Days: n, Href: "?days=" + strconv.Itoa(n), On: n == days})
+	rd := &reportData{Repo: repo, Days: days, Head: reportHeadOf(repo, days, s.Now()), WouldHave: s.wouldHaveFor(r, repo, days)}
+	for _, p := range reportPeriods {
+		rd.Periods = append(rd.Periods, periodLink{Days: p.Days, Label: p.Label, Href: "?days=" + strconv.Itoa(p.Days), On: p.Days == days})
 	}
 	facts, saved := s.reportFactsFor(r, repo)
 	rd.Body = s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), false, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
-	rd.Body.Saved = saved
+	rd.Body.Saved, rd.Body.Skip = saved, skipOf(r)
 	s.withMakeTask(r, repo, rd.Body.Stats)
+	rd.Body.chartsAfterMakeTask(s, repo)
 	if rd.Body.Stats != nil && r.URL.Query().Get("undone") == "1" {
 		rd.Body.Stats.Undone = msgUndone
 	}
@@ -405,8 +425,9 @@ func (s *Server) reportBodyPart(w http.ResponseWriter, r *http.Request, repo str
 	}
 	facts, saved := s.reportFactsFor(r, repo)
 	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
-	b.Saved = saved
+	b.Saved, b.Skip = saved, skipOf(r)
 	s.withMakeTask(r, repo, b.Stats)
+	b.chartsAfterMakeTask(s, repo)
 	b.Part = true
 	s.render(w, "report", "reportbody", b)
 }
@@ -557,6 +578,16 @@ type reportStatsView struct {
 	AgentsUsage bool
 	Accounts    []reportAccount
 	HostReviews string // "Reviews on GitHub (by account, not by agent): …", "" for none
+
+	// For the answer and the charts (reportcharts.go, #196): merged per
+	// day with last week's average, where a change spends its time, how
+	// long main failed, and This week vs last week's merged counts.
+	mergedBars         ui.Bars
+	timeStack          *ui.Stack
+	timeLine           string
+	mainRed            time.Duration
+	weekThis, weekLast int
+	hasWeek            bool
 }
 
 // QuarantineReader reads a repository's quarantined tests and how often
@@ -811,23 +842,33 @@ func weekOf(a statsAnswer, rows statsRows, from, to, since time.Time) stats.Week
 // row "Tokens per merged pull request": only for people who may see the
 // repository's usage, or for a digest sent to its chosen destination.
 func (s *Server) weeklyReview(ctx context.Context, repo string, withUsage bool, link func(string) string) (*digest.Week, bool) {
+	w, _, ok := s.weeklyReviewWeeks(ctx, repo, withUsage, link)
+	return w, ok
+}
+
+// weekPair is the two weeks This week vs last week compares.
+type weekPair struct{ This, Last stats.Week }
+
+// weeklyReviewWeeks is weeklyReview with the two weeks it was said from,
+// for the Report's answer and its merged-per-day line (#196): read once.
+func (s *Server) weeklyReviewWeeks(ctx context.Context, repo string, withUsage bool, link func(string) string) (*digest.Week, weekPair, bool) {
 	x := s.statsStore()
 	if x == nil {
-		return nil, false
+		return nil, weekPair{}, false
 	}
 	now, repos := s.Now(), []string{repo}
 	from, to := statsPeriod(weekDays, now)
 	rows, err := readStatsRows(ctx, x, repos, from, to, now)
 	if err != nil {
 		s.Log.Warn("weekly review", "repo", repo, "err", err)
-		return nil, false
+		return nil, weekPair{}, false
 	}
 	before := now.AddDate(0, 0, -weekDays)
 	pFrom, pTo := statsPeriod(weekDays, before)
 	prev, err := readStatsRows(ctx, x, repos, pFrom, pTo, now)
 	if err != nil {
 		s.Log.Warn("weekly review", "repo", repo, "err", err)
-		return nil, false
+		return nil, weekPair{}, false
 	}
 	// Runs are read from the start of a period to now: last week keeps only
 	// its own, or this week's idle runs would count in both.
@@ -840,7 +881,7 @@ func (s *Server) weeklyReview(ctx context.Context, repo string, withUsage bool, 
 	early, err := x.StatsDays(ctx, repos, pFrom.AddDate(0, 0, -weekLookBack), pFrom.AddDate(0, 0, -1))
 	if err != nil {
 		s.Log.Warn("weekly review", "repo", repo, "err", err)
-		return nil, false
+		return nil, weekPair{}, false
 	}
 	for _, list := range [][]store.StatsDay{early, prev.days, rows.days} {
 		for _, d := range list {
@@ -855,6 +896,7 @@ func (s *Server) weeklyReview(ctx context.Context, repo string, withUsage bool, 
 		fillRed(&this, eps, from, to, now)
 		fillRed(&last, eps, pFrom, pTo, now)
 	}
+	pair := weekPair{This: this, Last: last}
 	// Tokens per merged pull request: the Usage section's number (only
 	// pull requests whose runs all reported), with how many it is from.
 	var tokens *stats.WeekRow
@@ -873,7 +915,7 @@ func (s *Server) weeklyReview(ctx context.Context, repo string, withUsage bool, 
 	w := &digest.Week{Suggestions: []digest.WeekSuggestion{}}
 	if !this.HasData() && !last.HasData() {
 		w.Note = stats.WeekNoData()
-		return w, true
+		return w, pair, true
 	}
 	w.Numbers = stats.WeekRows(this, last)
 	if tokens != nil {
@@ -883,7 +925,7 @@ func (s *Server) weeklyReview(ctx context.Context, repo string, withUsage bool, 
 	}
 	if !stats.EnoughData(a.EndedPulls) {
 		w.Note = stats.WeekNotEnough(a.EndedPulls)
-		return w, true
+		return w, pair, true
 	}
 	var todo []orgSuggestion
 	for _, sg := range a.Suggestions {
@@ -909,7 +951,7 @@ func (s *Server) weeklyReview(ctx context.Context, repo string, withUsage bool, 
 	if len(w.Suggestions) == 0 {
 		w.Note = stats.WeekNothing()
 	}
-	return w, true
+	return w, pair, true
 }
 
 // The Report's Usage section (usage design, "Screens › Report", U16 part

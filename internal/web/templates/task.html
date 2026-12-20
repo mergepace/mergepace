@@ -1,0 +1,55 @@
+{{/* The task page (taskpage.go; docs/design/app, "Screens" › Task page, mockup Task.dc.html): title, state pill and Follow; the step track; the one action needed; "What happened"; Undo this merge once merged; the "For engineers" fold. Built only from the shared parts. With no cards saved yet it says "Reading…" and asks again. */}}
+{{define "content"}}{{with .Why}}
+<div class="task-page" id="task-page"{{if .Loading}} hx-get="{{.Self}}" hx-trigger="load delay:3s" hx-select="#task-page" hx-target="this" hx-swap="outerHTML"{{end}}>
+<p class="task-back"><a href="{{.Back.Href}}">{{.Back.Label}}</a></p>
+<p class="task-kicker">{{.Kicker}}</p>
+<div class="task-head">{{template "mp-head" .Head}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{end}}</div>{{end}}</div>
+{{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
+{{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>{{end}}
+<section class="task-where" aria-label="Where it is">{{template "mp-steps" .Steps}}</section>
+{{with .HeldPart}}<div id="held" hx-get="{{.}}" hx-trigger="load" hx-swap="outerHTML"></div>{{end}}
+{{template "taskheld" $}}
+{{with .Action}}<section class="mp-section task-action{{if .Ask}} ask{{end}}" id="task-action" aria-labelledby="task-action-title">
+  <h2 id="task-action-title">{{.Title}}</h2>
+  {{with .Words}}<p class="task-words">“{{.}}”</p>{{end}}
+  {{with .Line}}<p>{{.}}</p>{{end}}
+  {{if or .Buttons .Own}}<div class="task-buttons">{{range .Buttons}}{{template "ui-action" .}}{{end}}{{with .Own}}{{template "ui-action" .}}{{end}}</div>{{end}}
+  {{template "notice" .Note}}
+</section>{{end}}
+<section class="task-story" aria-labelledby="task-story-title">
+  <h2 id="task-story-title">What happened</h2>
+  {{template "statuscard" .Status}}
+  {{if .Story.Events}}{{template "mp-timeline" .Story}}{{end}}
+</section>
+{{with .UndoLater}}<p class="hint">{{.}}</p>{{end}}
+<details class="ui-fold task-eng"><summary>For engineers: files, checks and the raw log</summary>
+  <ul class="task-facts">{{range .Facts}}<li><span>{{.Name}}:</span> {{.Value}}</li>{{end}}{{with .HostLink}}<li>{{template "ui-action" .}}</li>{{end}}</ul>
+  {{template "rows" .Log}}
+</details>
+</div>
+{{end}}{{end}}
+
+{{/* taskheld is a task held as edited after it was labelled, with Accept (why.go): the page loads it behind its first byte (its text is read from the code host), and Accept swaps it in place. */}}
+{{define "taskheld"}}{{with .Why}}{{$why := .}}{{with .Held}}
+<section class="mp-section task-action ask" id="held" aria-labelledby="held-title">
+  {{if .Accepted}}
+  <h2 id="held-title">Free to hand out</h2>
+  <p role="status">{{.Accepted}}</p>
+  {{else}}
+  <h2 id="held-title">Held: edited after it was labelled</h2>
+  {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  {{with .Line}}<p>{{.}}</p>{{end}}
+  {{if .Unread}}<p class="hint">Mergepace can't read its text right now, so it can't be accepted. Reload the page in a minute.</p>
+  {{else if .Key}}
+  <p class="hint">Its text now, as written on the git host. It's outside text: read it before you accept it.</p>
+  <pre class="code" aria-label="The task's text now (outside text)">{{.Text}}</pre>
+  {{if .CanAccept}}
+  <form method="post" action="{{$why.TaskHref}}" hx-post="{{$why.TaskHref}}" hx-target="#held" hx-swap="outerHTML" hx-sync="this:drop">
+    <input type="hidden" name="text" value="{{.Key}}">
+    <button type="submit" class="primary">Accept</button>
+  </form>
+  {{else}}<p class="hint">{{.Who}}</p>{{end}}
+  {{end}}
+  {{end}}
+</section>
+{{end}}{{end}}{{end}}

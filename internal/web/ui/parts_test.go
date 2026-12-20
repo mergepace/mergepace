@@ -112,6 +112,42 @@ func TestColumnID(t *testing.T) {
 	}
 }
 
+// A reference line (last week's daily average) scales with the bars, so a
+// line above every bar still fits, and the text says its value.
+func TestBarsReferenceLine(t *testing.T) {
+	t.Parallel()
+	b := Bars{Label: "Merged per day", Items: []Bar{{Label: "Mon", Value: 5}, {Label: "Tue", Value: 10}}, Ref: 20, RefLabel: "last week's daily average"}
+	r := b.Rects()
+	if r[1].Height != BarsHeight/2 || b.RefY() != 0 {
+		t.Errorf("rects %+v, ref at %v: the tallest of bars and line is the top", r, b.RefY())
+	}
+	if got := b.Text(); got != "Merged per day: Mon 5, Tue 10. Last week's daily average 20" {
+		t.Errorf("text = %q", got)
+	}
+	if (Bars{Items: []Bar{{Label: "Mon"}}, Ref: 2}).Zero() {
+		t.Error("a quiet period with a reference line still draws the line")
+	}
+	low := Bars{Items: []Bar{{Label: "Mon", Value: 10}}, Ref: 5}
+	if low.RefY() != BarsHeight/2 {
+		t.Errorf("ref at %v, want half way", low.RefY())
+	}
+	if (Bars{Items: []Bar{{Value: 3}}}).RefY() != BarsHeight {
+		t.Error("no reference: RefY is the base line")
+	}
+}
+
+// A stacked bar's legend and text give each value with its unit.
+func TestStackUnit(t *testing.T) {
+	t.Parallel()
+	s := Stack{Label: "Where a change spends its time", Unit: "min", Items: []Segment{{Label: "Writing", Value: 22}, {Label: "Tests", Value: 8}}}
+	if got := s.Text(); got != "Where a change spends its time: Writing 22 min, Tests 8 min" {
+		t.Errorf("text = %q", got)
+	}
+	if got := (Stack{Label: "x", Items: []Segment{{Label: "A", Value: 1}}}).Text(); got != "x: A 1" {
+		t.Errorf("no unit: %q", got)
+	}
+}
+
 func TestLanesShowAgentsAtOnce(t *testing.T) {
 	t.Parallel()
 	got := Lanes{N: 4, Calm: 3}.Items()

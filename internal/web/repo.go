@@ -72,10 +72,17 @@ func (s *Server) overviewRedirect(w http.ResponseWriter, r *http.Request) {
 // pathRepo reads owner/name from a /r/{owner}/{name}/… request and checks
 // that the person may see it. On failure it has already answered.
 func (s *Server) pathRepo(w http.ResponseWriter, r *http.Request) (string, bool) {
-	repo := r.PathValue("owner") + "/" + r.PathValue("name")
+	repo, _, ok := s.pathRepoSaved(w, r)
+	return repo, ok
+}
+
+// pathRepoSaved is pathRepo; saved says the first paint draws from a
+// recent yes, whose live check still runs behind the page (access.go).
+func (s *Server) pathRepoSaved(w http.ResponseWriter, r *http.Request) (repo string, saved, ok bool) {
+	repo = r.PathValue("owner") + "/" + r.PathValue("name")
 	if !validRepo(repo) {
 		s.notFound(w, r)
-		return "", false
+		return "", false, false
 	}
 	// Without sign-in everyone past the web password may open every
 	// page, so its organization's cap of repositories comes first and
@@ -87,12 +94,24 @@ func (s *Server) pathRepo(w http.ResponseWriter, r *http.Request) (string, bool)
 	if s.App != nil && s.Auth == nil {
 		if code, msg := s.checkOrgRepo(r.Context(), repo); code != 0 {
 			s.orgRepoRefused(w, r, repo, code, msg)
-			return "", false
+			return "", false, false
 		}
 	}
-	if !s.canSee(r, repo) {
+	var allowed bool
+	if tab, first := firstPaint(r); first {
+		// A page's first paint: a recent answer, or the frame while the
+		// live check runs (#281).
+		var checking bool
+		if allowed, checking, saved = s.firstPaintAccess(r, repo); checking {
+			s.renderChecking(w, r, repo, tab)
+			return "", false, false
+		}
+	} else {
+		allowed = s.canSee(r, repo)
+	}
+	if !allowed {
 		if s.removedPage(w, r, repo) {
-			return "", false
+			return "", false, false
 		}
 		msg := "You can't open " + repo + " on GitHub, or the Mergepace app isn't installed on it."
 		switch {
@@ -105,16 +124,23 @@ func (s *Server) pathRepo(w http.ResponseWriter, r *http.Request) (string, bool)
 			w.WriteHeader(http.StatusNotFound)
 			s.render(w, "home", "layout.html", s.page(r, pageData{Title: "Not found", Repos: s.myRepos(r), Error: msg}))
 		}
-		return "", false
+		return "", false, false
 	}
-	if s.App != nil {
+	if s.App != nil && saved {
+		// Drawn from a saved yes: the App wasn't asked, so a removal or
+		// suspension this copy knows of is neither cleared nor ignored.
+		if _, known := s.removedAt(repo); known {
+			s.renderRemoved(w, r, repo)
+			return "", false, false
+		}
+	} else if s.App != nil {
 		if _, known := s.removedAt(repo); !known || s.Auth != nil {
 			// canSee asked the app with sign-in on: it is installed
 			// (again), even if this copy missed the delivery, unless
 			// it is suspended (a suspended installation is still found).
 			if s.stillRemoved(r.Context(), repo) {
 				s.renderRemoved(w, r, repo)
-				return "", false
+				return "", false, false
 			}
 			// Without sign-in canSee asked the app nothing: before a
 			// new repository takes a place, the app must be installed
@@ -128,11 +154,11 @@ func (s *Server) pathRepo(w http.ResponseWriter, r *http.Request) (string, bool)
 					w.WriteHeader(http.StatusNotFound)
 					s.render(w, "home", "layout.html", s.page(r, pageData{Title: "Not found", Repos: s.myRepos(r),
 						Error: "You can't open " + repo + " on GitHub, or the Mergepace app isn't installed on it."}))
-					return "", false
+					return "", false, false
 				case err != nil:
 					s.Log.Warn("repository page: installation check", "repo", repo, "err", err)
 					s.orgRepoRefused(w, r, repo, http.StatusServiceUnavailable, "Couldn't check "+repo+" with GitHub just now. Try again in a minute.")
-					return "", false
+					return "", false, false
 				}
 			}
 		} else {
@@ -144,7 +170,7 @@ func (s *Server) pathRepo(w http.ResponseWriter, r *http.Request) (string, bool)
 			cancel()
 			if removed {
 				s.renderRemoved(w, r, repo)
-				return "", false
+				return "", false, false
 			}
 		}
 	}
@@ -157,10 +183,10 @@ func (s *Server) pathRepo(w http.ResponseWriter, r *http.Request) (string, bool)
 		view := r.Method == http.MethodGet || r.Method == http.MethodHead
 		if code, msg := s.orgRepoTake(r.Context(), repo, view, 0); code != 0 {
 			s.orgRepoRefused(w, r, repo, code, msg)
-			return "", false
+			return "", false, false
 		}
 	}
-	return repo, true
+	return repo, saved, true
 }
 
 // open goes to the repository typed in the box.
@@ -383,9 +409,16 @@ const (
 )
 
 func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
-	repo, ok := s.pathRepo(w, r)
+	repo, saved, ok := s.pathRepoSaved(w, r)
 	if !ok {
 		return
+	}
+	// Opening Today restarts the repository's stopped dispatcher backstop
+	// and sets the merge check sweep's pace (#3497, #3533). From a saved
+	// yes this waits for the live check's yes (access.go).
+	if !saved {
+		s.Launch.kickIfLaunchers(repo)
+		s.noteRepoActive(repo)
 	}
 	s.rememberRepo(w, r, repo)
 	if r.URL.Query().Has(runsAsSeenParam) {

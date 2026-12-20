@@ -58,8 +58,13 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	v.Applied = reportAppliedOf(repo, days, shown.window, mayUndo)
 	v.inWindow = shown.inWindow
 	v.suggestions(s, repo, a)
-	v.Flow = flowStripFor(a, mergedNumbersOf(rows.pulls, from, to))
-	if w, ok := s.weeklyReview(ctx, repo, seeUsage, func(href string) string { return href }); ok {
+	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to))
+	v.Flow = flowStripFrom(flow)
+	v.timeStack, v.timeLine = timeStackOf(flow, a.EndedPulls)
+	w, weeks, ok := s.weeklyReviewWeeks(ctx, repo, seeUsage, func(href string) string { return href })
+	v.mergedBars = mergedPerDay(rows.pulls, from, to, weeks.Last.Merged, ok)
+	if ok {
+		v.weekThis, v.weekLast, v.hasWeek = weeks.This.Merged, weeks.Last.Merged, true
 		v.Week = w
 		wFrom, wTo := statsPeriod(weekDays, now)
 		pFrom, pTo := statsPeriod(weekDays, now.AddDate(0, 0, -weekDays))
@@ -74,7 +79,8 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		}
 		v.Stopped, v.StoppedMinutes = a.Wasted.TestsStopped, int(a.Wasted.TestsStoppedMinutes)
 		v.MainRed = "none failing"
-		if red := mainRedIn(rows.days); red > 0 {
+		v.mainRed = mainRedIn(rows.days)
+		if red := v.mainRed; red > 0 {
 			v.MainRed = stats.Duration(red) + " failing"
 		}
 	}
@@ -101,15 +107,20 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 
 // periodWords names the days [from, to] (UTC dates): "7–13 Nov",
 // "31 Oct–6 Nov", or "13 Nov" for one day.
-func periodWords(from, to time.Time) string {
+func periodWords(from, to time.Time) string { return periodSpan(from, to, "2 Jan", "–") }
+
+// periodSpan names the days [from, to] (UTC dates) with layout for a day
+// and sep between the first and the last; the month is said once when both
+// are in it.
+func periodSpan(from, to time.Time, layout, sep string) string {
 	from, to = from.UTC(), to.UTC()
 	switch {
 	case from.Equal(to):
-		return to.Format("2 Jan")
+		return to.Format(layout)
 	case from.Month() == to.Month() && from.Year() == to.Year():
-		return from.Format("2") + "–" + to.Format("2 Jan")
+		return from.Format("2") + sep + to.Format(layout)
 	}
-	return from.Format("2 Jan") + "–" + to.Format("2 Jan")
+	return from.Format(layout) + sep + to.Format(layout)
 }
 
 // mergedIn is the agent pull requests merged in [from, to] (UTC dates):

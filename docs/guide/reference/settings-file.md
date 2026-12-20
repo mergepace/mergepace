@@ -257,7 +257,7 @@ Two more agents Mergepace can start. Both are off by default.
   finds to Mergepace only, never to GitHub, so a finding is never public.
   See [Security findings](../../security-reviewer.md).
 
-You can also turn the QA tester on and give its address on Rules › More roles, without editing this file. Settings saved there are the repository's own and win over this file.
+You can also turn the QA tester on and give its address on Rules › Customize › More, without editing this file. Settings saved there are the repository's own and win over this file.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -290,7 +290,7 @@ tells you, or does one safe action and then tells you.
 |---|---|---|---|
 | `recovery.mode` | text | `tell` | `off` (rules only), `tell` (a Needs-you item and a message with the cause and one button; nothing is done for you) or `fix` (one safe action, then a message). Choosing `fix` asks "Looser:" first. Any value Mergepace can't read counts as `tell`, never `fix`. |
 | `recovery.helper` | text | `hosted` on a server with the hosted model, `rules` on any other | Who works out the cause: `rules` (the rules' own words), `hosted` (the hosted service's model, where it offers one), `model` (your own model key) or `agent` (your own agent: one of your agent connections). Any value Mergepace can't read counts as `rules`. With `hosted` and no hosted checks left this month, your organization's own model key is used, then rules. |
-| `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use (for `model`, a model key the repository's own organization added; for `agent`, the ID of an agent connection on the Team page). Without one, or with a model key of another organization or one that was removed, `rules` is used. |
+| `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use (for `model`, a model key the repository's own organization added; for `agent`, the ID of an agent connection on the Team page). Without one, or with a model key or agent connection of another organization or one that was removed, `rules` is used. An agent connection saved before Mergepace kept repository IDs isn't used either: set it up again on the Team page. |
 | `recovery.after_minutes` | whole number | `30` | How long work is stuck before recovery looks at it: from 10 to 1440. |
 | `recovery.actions_a_day` | whole number | `10` | The most actions recovery takes a day in one repository: from 1 to 50. |
 | `recovery.checks_a_month` | whole number | `300` | The most times a month recovery asks one model or agent connection: from 1 to 100000. Past it, the rules' own words are used. |
@@ -336,6 +336,28 @@ Each can be set per organization, project or repository through the levels
 API; `lock:` can lock any of them, and `recovery.mode`,
 `recovery.actions_a_day` and `recovery.checks_a_month` can also be locked to
 stricter values only (closer to `off`, or fewer).
+
+### helper_uses
+
+What else the helper may do besides working out stuck work: see
+[What else the helper may do](../how-to/when-work-gets-stuck.md#what-else-the-helper-may-do).
+Each switch is `on` or `off`. Left out, it follows `recovery.helper`: on with
+`hosted`, `model` or `agent`, off with `rules`. With `rules` every use is off,
+even one set to `on`. Any value Mergepace can't read counts as `off`. A
+suggestion always waits for a person to apply it, whatever
+`suggestions.apply` says.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `helper_uses.token_report` | text | follows the helper | Once a week, up to 3 suggested changes to a setting or a role's text, with the numbers behind them. |
+| `helper_uses.task_files` | text | follows the helper | A suggested file list for a task. |
+| `helper_uses.approver_summary` | text | follows the helper | Five short lines for the person who must approve a pull request. |
+| `helper_uses.prompt_suggestions` | text | follows the helper | Once a week, a suggested change to one role's text or one rule for agents. |
+
+```yaml
+helper_uses:
+  task_files: off
+```
 
 ### triage and triage_daily
 

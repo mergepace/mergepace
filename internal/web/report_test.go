@@ -373,20 +373,22 @@ func TestReportPeriodSwitch(t *testing.T) {
 	t.Parallel()
 
 	base, _ := reportSite(t, nil)
+	label := map[int]string{7: "Week", 30: "Month"}
 	for _, days := range []int{3, 7, 14, 30} {
 		_, body := get(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
-		for _, n := range []int{3, 7, 14, 30} {
-			on := n == days
-			want := fmt.Sprintf(`href="?days=%d" aria-pressed="%v">`, n, on)
-			if on {
-				want += "✓ "
-			}
-			if !strings.Contains(body, want+fmt.Sprintf("%d days</a>", n)) {
+		for _, n := range []int{7, 30} {
+			want := fmt.Sprintf(`href="?days=%d" aria-pressed="%v">%s</a>`, n, n == days, label[n])
+			if !strings.Contains(body, want) {
 				t.Errorf("days=%d: no %q", days, want)
 			}
 		}
-		if got := strings.Count(body, `aria-pressed="true"`); got != 1 { // before the read, only the period
-			t.Errorf("days=%d: %d pressed, want 1", days, got)
+		// Week and Month only (#196); 3 and 14 days still open, with neither on.
+		pressed := 0
+		if label[days] != "" {
+			pressed = 1
+		}
+		if got := strings.Count(body, `aria-pressed="true"`); got != pressed { // before the read, only the period
+			t.Errorf("days=%d: %d pressed, want %d", days, got, pressed)
 		}
 		// Nothing read yet: the button is off and says why (#3062).
 		if !strings.Contains(body, `data-download="waiting"`) || !strings.Contains(body, `disabled aria-describedby="report-download-why">Download (JSON)</button>`) ||
@@ -410,8 +412,8 @@ func TestReportSectionOrder(t *testing.T) {
 	base, _ := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main", HotFiles: []replay.HotFile{{Path: "go.mod", Pulls: 4, AvgOverlap: 2, MaxOverlap: 2}}}))
 	_, body := get(t, noFollow(), base+"/r/acme/app/report")
 	last := -1
-	for _, s := range []string{`<h2 id="report-title">Full report</h2>`, "Back to Today", `id="report-line"`, `aria-label="Period"`,
-		`id="numbers"`, "Updated ", `id="more"`, `data-fold="tests-on-main"`, `data-fold="files-changed-together"`, "go.mod", "3 at once", `data-fold="everything-that-happened"`, `aria-label="Show"`, `id="download"`, "Download (JSON)"} {
+	for _, s := range []string{"Back to Today", "<h1>Your week</h1>", `aria-label="Period"`, `id="report-line"`, `id="chart-main"`,
+		`id="more"`, `id="numbers"`, "Updated ", `data-fold="tests-on-main"`, `data-fold="files-changed-together"`, "go.mod", "3 at once", `data-fold="everything-that-happened"`, `aria-label="Show"`, `id="download"`, "Download (JSON)"} {
 		i := strings.Index(body, s)
 		if i < 0 || i < last {
 			t.Fatalf("%q at %d, after %d", s, i, last)

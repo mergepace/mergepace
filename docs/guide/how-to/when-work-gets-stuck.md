@@ -12,7 +12,7 @@ button to press. This page is where you choose how.
 2. **Recovery.** If work is still stuck after **Recover after**, Mergepace
    asks a helper what is wrong and what to do first, checks the answer
    against its own facts, and then tells you or does one safe step, as your
-   mode says. Every item in **Stuck now** counts, from when it got stuck:
+   mode says. Every stuck item counts, from when it got stuck:
    main failing, a pull request waiting for a review, a quiet claim, and the
    rest. The helper only sees what kind of thing is stuck, its number and for
    how long, never titles, text or names. Many stuck things with one cause
@@ -23,13 +23,20 @@ button to press. This page is where you choose how.
    done. When one of those is all that is newly stuck, it goes straight to
    **Needs you** with Mergepace's own words, every time. No helper is asked
    and no check is counted. When it comes with something else newly stuck,
-   the helper looks at the rest as usual. To save calls to your git host, a
-   question waiting for an answer counts once Mergepace has read it for
-   something else, for example when someone opens the repository.
+   the helper looks at the rest as usual. A question waiting for an answer
+   counts once Mergepace reads it: at once when the question label is
+   added or taken off, or when an issue carrying it gets a comment, is
+   closed, reopened, deleted or moved; at most once a minute on any other
+   issue or comment activity in the repository; and when someone opens the
+   repository. Mergepace never reads questions on a timer for this, and
+   what it read last counts until the next read.
 3. **You.** When recovery may not act, can't tell, or its step didn't help,
    you get the cause and one button.
 
 ## Choose what happens
+
+The repository's **Rules** tab shows the choice in force under **When
+work gets stuck**, marked **On**. To change it:
 
 1. Open the organization's **Rules** (or a project's) and find
    **When work gets stuck**. Press **Change**.
@@ -58,6 +65,9 @@ When Mergepace tells you, the repository's **Today** shows one item under
 - **What Mergepace did**, when it took a safe step;
 - one button: the fix (for example **Hand it out again**, or the stuck pull
   request), or **Undo** when Mergepace paused a connection (admins only);
+- when something only a person can clear is stuck, the line saying so.
+  A cause the helper gave earlier stays, as long as what it was about is
+  still stuck;
 - **Why**: what was stuck, and the answer it got.
 
 The item stays while the things it is about are still stuck, even if something
@@ -87,7 +97,11 @@ cause:
 - **Your own agent**: one of your agent connections, started for one
   question; it answers once with `recovery_answer`. Set it in the
   [settings file](../reference/settings-file.md#recovery)
-  (`recovery.helper: agent`).
+  (`recovery.helper: agent`). A connection is started, and its checks
+  counted, only for the repositories of the organization it belongs to
+  (set at the organization, one of its projects, or the repository
+  itself). One saved before Mergepace kept repository IDs isn't used: set
+  it up again on the Team page.
 
 When no helper can answer (a key that fails, no checks left, an answer that
 doesn't fit), Mergepace tells you in its own words, so stuck work is still
@@ -144,6 +158,30 @@ admins can add or remove keys. Details: [Model connections](../reference/model-c
 
 Each can be set for the organization, a project or a repository below it, and
 a level above can lock or limit it, as for any rule.
+
+## What else the helper may do
+
+The same helper can also suggest things outside stuck work. Each is one
+switch, set in the settings file under
+[`helper_uses`](../reference/settings-file.md#helper_uses), and all are on
+once a helper works things out for you. With **Rules only**, none of them
+runs. Each use shows up where you work as it is added to Mergepace; you can
+set its switch already.
+
+- **Token report**: once a week, up to 3 changes to a setting or to what a
+  role is told, with the numbers behind each.
+- **Task files**: the files a task will probably touch.
+- **Approver summary**: five short lines for the person who must approve a
+  pull request.
+- **Prompt suggestions**: once a week, one change to what a role is told or
+  to one rule for agents, with the numbers behind it.
+
+Each one is only a suggestion. Nothing changes until a person presses
+**Apply**; Mergepace never applies one itself, even with
+`suggestions.apply: auto`. **Skip** drops it. The helper sees only
+Mergepace's own numbers and file paths, never the text of issues, pull
+requests, comments or code. To stop one, turn its switch off: it stays off
+even if you change the helper later.
 
 ## The Stuck line
 

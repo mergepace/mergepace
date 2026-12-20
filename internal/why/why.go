@@ -33,6 +33,10 @@ type Line struct {
 	Title string
 	// Reason is one sentence in plain words: why.
 	Reason string
+	// Waits: the step held the work back or went wrong (tests failed, a
+	// merge rule not met, changes asked, held back), so the task page
+	// shows it as waiting rather than done.
+	Waits bool
 }
 
 // ForPR is the timeline of pull request pr, from the events about it.
@@ -55,6 +59,29 @@ func ForTask(evs []events.Event, task string) []Line {
 		return nil
 	}
 	return build(evs, func(e events.Event) bool { return e.Task == task }, 0)
+}
+
+// ForTaskAndPR is the timeline of task and its pull request pr as one
+// story (the task page, #192): the events about either, each once (the
+// same event may be read with the task and with the pull request). Either
+// may be empty or 0.
+func ForTaskAndPR(evs []events.Event, task string, pr int) []Line {
+	if task == "" && pr <= 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	return build(evs, func(e events.Event) bool {
+		forPR := pr > 0 && (e.PR == pr || (e.Kind == events.PRReverts && e.Detail == strconv.Itoa(pr)))
+		if !forPR && (task == "" || e.Task != task) {
+			return false
+		}
+		key := e.At.UTC().Format(time.RFC3339Nano) + "\x00" + e.Kind + "\x00" + e.Task + "\x00" + strconv.Itoa(e.PR) + "\x00" + e.Agent + "\x00" + e.Detail
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+		return true
+	}, max(pr, 0))
 }
 
 func build(evs []events.Event, about func(events.Event) bool, pr int) []Line {
@@ -103,9 +130,15 @@ func word(e events.Event, pr int) (Line, bool) {
 	l := func(title, reason string) (Line, bool) {
 		return Line{Title: clean(title), Reason: clean(reason)}, true
 	}
+	// wait is a step that held the work back or went wrong.
+	wait := func(title, reason string) (Line, bool) {
+		out, ok := l(title, reason)
+		out.Waits = true
+		return out, ok
+	}
 	switch e.Kind {
 	case events.ClaimGranted:
-		return l("Claimed by "+who, "Mergepace gave this to "+who+" because its files were free.")
+		return l("Started by "+who, "Mergepace gave this to "+who+" because its files were free.")
 	case events.ClaimPathsAdded:
 		return l("More files added", who+" asked for more files and none of them were in use.")
 	case events.ClaimReleased:
@@ -114,7 +147,7 @@ func word(e events.Event, pr int) (Line, bool) {
 		}
 		return l("Given back", who+" gave it back, so another agent can take it.")
 	case events.ClaimExpired:
-		return l("Claim ran out", "Nobody renewed it in time, so it went back to the list.")
+		return wait("Time ran out", "Nobody renewed it in time, so it went back to the list.")
 	case events.ClaimDone:
 		return l("Done", "Its pull request was merged or its task was finished.")
 	case events.PROpened:
@@ -122,21 +155,21 @@ func word(e events.Event, pr int) (Line, bool) {
 	case events.PRReopened:
 		return l("Pull request reopened", "It was opened again after being closed.")
 	case events.PRClosed:
-		return l("Closed without merging", "It was closed and nothing was merged.")
+		return wait("Closed without merging", "It was closed and nothing was merged.")
 	case events.PRPushed:
 		return l("New commit", "The branch changed, so earlier checks and reviews are about an older commit.")
 	case events.Review:
 		if field(0) == "approved" {
 			return l("Review: approved", "A reviewer approved this commit.")
 		}
-		return l("Review: changes asked", "A reviewer asked for changes before it can merge.")
+		return wait("Review: changes asked", "A reviewer asked for changes before it can merge.")
 	case events.Approved:
 		return l("Approval counted", who+" approved this commit through Mergepace, and the merge rules count it.")
 	case events.ApproveRefused:
 		if strings.HasPrefix(e.Detail, "base ") {
-			return l("Approval did not count", "The base branch changed after the review began, so the reviewer was asked to look again.")
+			return wait("Approval did not count", "The base branch changed after the review began, so the reviewer was asked to look again.")
 		}
-		return l("Approval did not count", who+"'s account has claimed tasks here, so its approval can't count as a review.")
+		return wait("Approval did not count", who+"'s account has claimed tasks here, so its approval can't count as a review.")
 	case events.ReviewHandedOut:
 		return l("Handed to a reviewer", "Mergepace gave this commit to one reviewer so it is read once.")
 	case events.ReviewHandoutEnded:
@@ -146,25 +179,25 @@ func word(e events.Event, pr int) (Line, bool) {
 		case "success":
 			return l("Allowed to merge", "The merge rules are met.")
 		case "failure":
-			return l("Blocked", "A merge rule is not met yet.")
+			return wait("Blocked", "A merge rule is not met yet.")
 		case "in_progress":
-			return l("Waiting", "CI is running or a review is still needed.")
+			return wait("Waiting", "CI is running or a review is still needed.")
 		}
 	case events.CanMerge:
 		if field(0) == "yes" {
 			return l("Allowed to merge", "An agent asked and the merge rules are met.")
 		}
 		if field(0) == "not_yet" {
-			return l("Blocked", "An agent asked and the merge rules are not met yet.")
+			return wait("Blocked", "An agent asked and the merge rules are not met yet.")
 		}
 	case events.CIPassed:
 		return l("Tests passed", "CI finished and every test passed.")
 	case events.CIFailed:
-		return l("Tests failed", "CI finished and a test failed.")
+		return wait("Tests failed", "CI finished and a test failed.")
 	case events.TestsCancelled:
-		return l("Tests stopped", "A test run was stopped without a result, so it needs to run again.")
+		return wait("Tests stopped", "A test run was stopped without a result, so it needs to run again.")
 	case events.MergeFailed:
-		return l("Merge refused", "Mergepace tried to merge and the git host said no.")
+		return wait("Merge refused", "Mergepace tried to merge and the git host said no.")
 	case events.BranchUpdated:
 		return l("Branch brought up to date", "Only the base branch had moved, so Mergepace merged it in.")
 	case events.PRRerunAfterMain:
@@ -182,9 +215,9 @@ func word(e events.Event, pr int) (Line, bool) {
 			return l("Undone", "Pull request #"+strconv.Itoa(e.PR)+" reverts this merge.")
 		}
 	case events.StartHeld:
-		return l("No agent started", startHeld(e.Detail))
+		return wait("No agent started", startHeld(e.Detail))
 	case events.TaskHeld:
-		return l("Held back", taskHeld(e.Detail))
+		return wait("Held back", taskHeld(e.Detail))
 	case events.TaskAccepted:
 		return l("Accepted by "+who, who+" accepted its text after it was edited, so Mergepace hands it out again.")
 	}

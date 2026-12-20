@@ -1,0 +1,9 @@
+{{/* checking is a repository page's frame while the live check that the person may open it runs (access.go, #281): no repository data, only the tabs and the checking line; it asks again until the check ends, then the page reloads. */}}
+{{define "content"}}
+<div class="page-head">
+  <h1>{{template "tabname" .}}</h1>
+</div>
+<p class="lede" role="status">Checking you can still open this repository…</p>
+{{template "checking-ask" .Checking}}
+{{end}}
+{{define "checking-ask"}}<div hx-get="{{.}}" hx-trigger="load delay:1s" hx-swap="outerHTML" aria-hidden="true"></div>{{end}}

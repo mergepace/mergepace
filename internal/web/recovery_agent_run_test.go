@@ -16,7 +16,8 @@ import (
 )
 
 // agentRecoveryServer is a server whose repository acme/app picked its
-// own agent, connection l-1, as the recovery helper in mode.
+// own agent, connection l-1, as the recovery helper in mode (acme/app and
+// l-1 are organization 42's: ownAgentOrg).
 func agentRecoveryServer(t *testing.T, now *time.Time, mode recovery.Mode) (*Server, *fakeAgentRecovery, *fakeLaunchers, config.Config) {
 	t.Helper()
 	s, _ := recoveryServer(t, now, nil)
@@ -26,6 +27,7 @@ func agentRecoveryServer(t *testing.T, now *time.Time, mode recovery.Mode) (*Ser
 		"l-1": {ID: "l-1", Repo: "acme/app", Kind: "test_routine", Role: launcher.RoleBuilder, RunsAs: "octo", RunsAsID: 1},
 	}}
 	s.Launch.Store = ls
+	ownAgentOrg(t, s, ls)
 	cfg := config.Config{Recovery: config.Recovery{Mode: string(mode), Helper: string(recovery.HelperAgent), Connection: "l-1"}}
 	return s, db, ls, cfg
 }
@@ -228,7 +230,7 @@ func TestRecoveryAgentConnectorWithoutRunsAs(t *testing.T) {
 
 	now2 := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	s, db, ls, cfg = agentRecoveryServer(t, &now2, recovery.ModeTell)
-	ls.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: "acme/app", Kind: launcher.KindWorker, Role: launcher.RoleBuilder, Tier: "standard"}
+	ls.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: "acme/app", Host: s.GitHub.Host(), RepoID: "7", Kind: launcher.KindWorker, Role: launcher.RoleBuilder, Tier: "standard"}
 	runAgentCheck(t, s, cfg, approvedNotMerged(4, now2), now2)
 	if c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app"); !c.Open() || s.takeRecoveryStart("acme/app") == nil {
 		t.Fatalf("worker connection: %+v", c)
@@ -246,7 +248,7 @@ func TestRecoveryAgentMonthlyChecks(t *testing.T) {
 	cfg.Recovery.ChecksAMonth = 1
 	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
 	db.mu.Lock()
-	counted := db.counts["l-1"]
+	counted := db.counts[recoveryCountKey(countAgent, s.repoOrg(context.Background(), "acme/app"), "l-1")]
 	db.mu.Unlock()
 	if c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app"); !c.Open() || counted != 1 || s.takeRecoveryStart("acme/app") == nil {
 		t.Fatalf("first check: %+v, counted %d", c, counted)

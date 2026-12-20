@@ -23,11 +23,11 @@ func TestKinds(t *testing.T) {
 		title string
 		has   string
 	}{
-		{ev(0, events.ClaimGranted, 0, "#1", "b_1", ""), "Claimed by b-1", "files were free"},
+		{ev(0, events.ClaimGranted, 0, "#1", "b_1", ""), "Started by b-1", "files were free"},
 		{ev(0, events.ClaimPathsAdded, 0, "#1", "b", "secret why"), "More files added", "none of them were in use"},
 		{ev(0, events.ClaimReleased, 0, "#1", "b", ""), "Given back", "gave it back"},
 		{ev(0, events.ClaimReleased, 0, "#1", "b", "start_silent"), "Given back", "did not answer"},
-		{ev(0, events.ClaimExpired, 0, "#1", "b", ""), "Claim ran out", "renewed"},
+		{ev(0, events.ClaimExpired, 0, "#1", "b", ""), "Time ran out", "renewed"},
 		{ev(0, events.ClaimDone, 0, "#1", "b", ""), "Done", "merged"},
 		{ev(0, events.TaskHeld, 0, "#1", "", "files #12"), "Held back", "files are in use by #12"},
 		{ev(0, events.TaskHeld, 0, "#1", "", "after #12"), "Held back", "waits for #12"},
@@ -159,5 +159,60 @@ func TestCap(t *testing.T) {
 	}
 	if n := len(ForPR(in[:MaxLines], 4)); n != MaxLines {
 		t.Errorf("exactly the cap must not be cut, got %d", n)
+	}
+}
+
+// #192: the task page shows a task and its pull request as one story:
+// either's events, once each, oldest first.
+func TestForTaskAndPR(t *testing.T) {
+	t.Parallel()
+	opened := ev(2, events.PROpened, 7, "#41", "b", "")
+	in := []events.Event{
+		ev(1, events.ClaimGranted, 0, "#41", "b", ""),
+		opened, opened, // read once with the task and once with the pull request
+		ev(3, events.CIPassed, 7, "", "", ""),
+		ev(4, events.ClaimGranted, 0, "#42", "c", ""),
+		ev(5, events.PRMerged, 8, "", "", ""),
+	}
+	got := ForTaskAndPR(in, "#41", 7)
+	var titles []string
+	for _, l := range got {
+		titles = append(titles, l.Title)
+	}
+	if want := "Started by b|Pull request opened|Tests passed"; strings.Join(titles, "|") != want {
+		t.Fatalf("got %q, want %q", strings.Join(titles, "|"), want)
+	}
+	if got := ForTaskAndPR(in, "#41", 0); len(got) != 2 {
+		t.Errorf("task alone: %+v", got)
+	}
+	if got := ForTaskAndPR(in, "", 8); len(got) != 1 || got[0].Title != "Merged" {
+		t.Errorf("pull request alone: %+v", got)
+	}
+	if ForTaskAndPR(in, "", 0) != nil {
+		t.Error("nothing asked must give no lines")
+	}
+}
+
+// #192: a step that held the work back or went wrong is marked, so the
+// timeline shows it as waiting; the rest are steps done.
+func TestWaitsMarksHoldsAndFailures(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		e     events.Event
+		waits bool
+	}{
+		{ev(0, events.CIFailed, 7, "", "", ""), true},
+		{ev(0, events.MergeCheck, 7, "", "", "failure"), true},
+		{ev(0, events.Review, 7, "", "", "changes"), true},
+		{ev(0, events.ClaimExpired, 0, "#1", "b", ""), true},
+		{ev(0, events.TaskHeld, 0, "#1", "", "files #9"), true},
+		{ev(0, events.CIPassed, 7, "", "", ""), false},
+		{ev(0, events.PROpened, 7, "", "", ""), false},
+		{ev(0, events.ClaimGranted, 0, "#1", "b", ""), false},
+	} {
+		got := ForTaskAndPR([]events.Event{c.e}, c.e.Task, c.e.PR)
+		if len(got) != 1 || got[0].Waits != c.waits {
+			t.Errorf("%s %s: %+v, want Waits %v", c.e.Kind, c.e.Detail, got, c.waits)
+		}
 	}
 }

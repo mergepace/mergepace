@@ -16,13 +16,14 @@ have access. Remove their access first; the rest follows.
    - the launchers they added stop starting agents there, and the Team tab
      says "Stopped: … who added it, no longer has write access".
 3. **Set their launchers up again.** On the repository's **Team** tab,
-   under **How agents start**, press **Set up again** on each stopped
+   open **Your agents right now › Each agent** and, under **How agents
+   start**, press **Set up again** on each stopped
    launcher. Its form opens filled in with everything it had; give your
    own token (or, for a webhook, Mergepace makes a new secret and shows it
    once), then **Save and test**. The new launcher is yours, and Mergepace
    removes the old one and its secret: their secret is never shown or
    handed to anyone. If the old one can't be removed, the page says so:
-   press **Remove** on it
+   open **More** on its row and press **Remove**
    ([details](../../launchers/README.md#when-the-person-who-added-a-launcher-leaves)).
    - A launcher of the repository is set up again by the repository's
      admins.
@@ -34,8 +35,8 @@ have access. Remove their access first; the rest follows.
      of … to set it up again." It isn't tested from one repository:
      Mergepace starts agents with it on its next run.
 4. **Cancel any access key you want stopped now.** On the repository's
-   **Team** tab, under **Working access keys**, press **Cancel** on it,
-   then **Cancel the key** to confirm. The agent is told to make a new one.
+   **Team** tab, open **Advanced › Access keys**, press **Cancel this key**
+   on it, then **Cancel the key** to confirm. The agent is told to make a new one.
    Approvals made through that key stop counting at once. Other access keys
    keep working.
 5. **Check access keys made by an admin.** A repository-owned access key keeps

@@ -77,7 +77,7 @@ func TestRepositoryTabs(t *testing.T) {
 		{"/r/acme/app/rules", "Rules", "Rules"},
 		{"/r/acme/app/team", "Team", "Team"},
 		{"/r/acme/app/setup", "Setup", "Setup"},
-		{"/r/acme/app/report", "", "Report"},
+		{"/r/acme/app/report", "", "Your week"}, // the Report mockup's head (#196)
 	} {
 		code, body := get(t, c, site.URL+tc.path)
 		if code != http.StatusOK {
