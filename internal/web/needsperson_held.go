@@ -428,7 +428,7 @@ func (s *Server) allowed(w http.ResponseWriter, r *http.Request, repo string, wh
 	if s.liveApply(w, r, repo, allowedCards(refs...)) {
 		return
 	}
-	http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+	http.Redirect(w, r, workBackTo(r, repo), http.StatusSeeOther) // the Work board when pressed there
 }
 
 // allowPullTask is allowTask for the task of open pull request pr (form

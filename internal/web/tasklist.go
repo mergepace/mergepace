@@ -1,11 +1,8 @@
 package web
 
-// The page for Mergepace's own list (#257; tasks design, "Screens":
-// "Mergepace's list"; the issue's design note under the ui design's
-// "Layout (amendment, 2026-11-20)"): /r/{owner}/{name}/tasks, reached
-// from Up next while the list is on. It lists the open tasks, with the
-// done ones folded away, and lets people with write access add, edit and
-// remove tasks. The writes are the API's and the connector's own
+// Mergepace's own list on the Work page (#257, #191): /r/{owner}/{name}/tasks
+// is the Work board (work.go), whose cards of the list's tasks let people
+// with write access add, edit, move up and remove tasks. The writes are the API's and the connector's own
 // (putOwnTask, editOwnTask, removeOwnTask in tasks.go): the same checks,
 // limits and events, recorded under the person's login. Each form posts,
 // then redirects back (POST, redirect, GET); a refusal shows the page
@@ -28,8 +25,6 @@ const (
 	// taskPageOpenMax is the most open tasks the page lists; the others
 	// stay in the list, in the order agents get them.
 	taskPageOpenMax = 200
-	// taskPageDoneMax is the most done tasks the page lists, newest first.
-	taskPageDoneMax = 100
 	// taskFormMax caps a form's body: a done-when of 10,000 characters,
 	// each up to 4 bytes, sent URL-encoded, with room for the other fields.
 	// The fields' own limits are the list's (route.Builtin).
@@ -71,11 +66,14 @@ type taskListView struct {
 	Open         []ownTaskRow
 	// More: there are more open tasks than the page lists.
 	More bool
-	Done []ownTaskRow
-	// DoneMore: there are more done tasks than the page lists.
-	DoneMore bool
-	// Add is the "Add a task" form, with what was typed after a refusal.
-	Add taskForm
+	// Add is the "Add a task" form, with what was typed after a refusal;
+	// Adding that it shows (?add=1, or a refused add).
+	Add    taskForm
+	Adding bool
+	// Removing is the task whose Remove is asked about (?remove=ref).
+	Removing *ownTaskRow
+	// Board is the Work board (work.go).
+	Board *workBoard
 	// Editing is the ref of the task whose edit form was refused (open).
 	Editing string
 	// Edit is that form, with what was typed.
@@ -214,39 +212,29 @@ func (s *Server) taskListPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // renderTaskList fills v with the list and the viewer's access, and shows
-// the page with code.
+// the Work page (work.go) with code.
 func (s *Server) renderTaskList(w http.ResponseWriter, r *http.Request, repo string, v *taskListView, code int) {
 	ctx := r.Context()
 	w.Header().Set("Cache-Control", "no-store")
-	b := s.ownList()
-	v.NoDB = b == nil
-	v.Off = !v.NoDB && !s.taskListOn(repo)
-	if !v.NoDB {
-		may, _, problem := s.taskPageBy(ctx, r, repo, false)
-		switch {
-		case problem != "":
-			v.Why = problem
-		case !may:
-			v.Why = msgTaskListReadOnly
-		}
-		v.CanWrite = may && !v.Off
-		if v.CanWrite {
-			// The cached tree: no new reads of the code host (topFolders).
-			v.Folders = s.topFolders(ctx, repo)
-			v.FoldersOK = len(v.Folders) > 0
-			v.PlannerWorks = s.plannerCanStart(ctx, repo)
-		}
-		s.readTaskList(ctx, b, repo, v)
+	s.fillTaskList(ctx, r, repo, v)
+	workForms(r, v)
+	if v.CanWrite && (v.Adding || v.Editing != "") {
+		// The cached tree: no new reads of the code host (topFolders).
+		v.Folders = s.topFolders(ctx, repo)
+		v.FoldersOK = len(v.Folders) > 0
+		v.PlannerWorks = s.plannerCanStart(ctx, repo)
 	}
+	b := s.workBoardFor(r, repo, v)
+	v.Board = &b
 	if code != http.StatusOK {
 		w.WriteHeader(code)
 	}
-	d := s.page(r, pageData{Title: "Mergepace's list for " + repo, Repo: repo, Tab: tabTasks, TaskList: v})
-	s.render(w, "tasks", "layout.html", d)
+	d := s.page(r, pageData{Title: "Work on " + repo, Repo: repo, Tab: tabTasks, TaskList: v})
+	s.render(w, "work", "layout.html", d)
 }
 
-// readTaskList reads repo's open tasks and the done ones still kept into
-// v. A list that can't be read is said, never shown empty.
+// readTaskList reads repo's open tasks into v. A list that can't be read
+// is said, never shown empty.
 func (s *Server) readTaskList(ctx context.Context, b *route.Builtin, repo string, v *taskListView) {
 	open, err := b.Store.OpenOwnTasks(ctx, repo, taskPageOpenMax+1)
 	if err != nil {
@@ -257,21 +245,6 @@ func (s *Server) readTaskList(ctx context.Context, b *route.Builtin, repo string
 	v.More = len(open) > taskPageOpenMax
 	for _, t := range open[:min(len(open), taskPageOpenMax)] {
 		v.Open = append(v.Open, ownTaskRowOf(t))
-	}
-	done, ok := b.Store.(interface {
-		DoneOwnTasks(ctx context.Context, repo string, since time.Time, limit int) ([]store.OwnTask, error)
-	})
-	if !ok {
-		return
-	}
-	list, err := done.DoneOwnTasks(ctx, repo, s.Now().Add(-store.OwnTaskKeepDone), taskPageDoneMax+1)
-	if err != nil {
-		s.Log.Warn("task list page: done tasks", "repo", repo, "err", err)
-		return
-	}
-	v.DoneMore = len(list) > taskPageDoneMax
-	for _, t := range list[:min(len(list), taskPageDoneMax)] {
-		v.Done = append(v.Done, ownTaskRowOf(t))
 	}
 }
 
@@ -362,7 +335,7 @@ func (s *Server) taskListAdd(w http.ResponseWriter, r *http.Request) {
 			Message: "A task with this ref is done, so nothing changed: a done task is never opened again. Use another ref, or leave it empty and Mergepace makes one."}
 	}
 	if err != nil {
-		v := &taskListView{Add: f}
+		v := &taskListView{Add: f, Adding: true}
 		code := s.taskListRefused(repo, err, &v.Add, &v.Problem)
 		v.Add.MoreOpen = v.Add.MoreOpen || f.Ref != "" || strings.TrimSpace(f.URL) != ""
 		s.renderTaskList(w, r, repo, v, code)
