@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -53,9 +54,9 @@ func TestAskedSinceKeptReadsNothing(t *testing.T) {
 	}
 }
 
-// A kept answer askedKeptFor old or more counts as unknown (#284): the
-// events that refresh it stopped, so it may be wrong.
-func TestAskedSinceKeptAgeCap(t *testing.T) {
+// A kept answer stays however old it is (#284): a question still open on
+// a quiet repository is never dropped by the clock.
+func TestAskedSinceKeptHasNoAgeCap(t *testing.T) {
 	t.Parallel()
 	src := &keptAsked{}
 	now := questionBase
@@ -63,13 +64,59 @@ func TestAskedSinceKeptAgeCap(t *testing.T) {
 	cfg.Tasks.QuestionLabel = "needs-answer"
 	q := &Questions{Router: &Router{Config: cfg, TaskSources: []TaskSource{src}, Now: func() time.Time { return now }}}
 	q.AskedSince(context.Background(), "acme/app")
-	now = questionBase.Add(askedKeptFor - time.Second)
-	if list, unread := q.AskedSinceKept("acme/app"); len(list) != 1 || unread {
-		t.Fatalf("just under the cap: %+v, unread %v; want the kept answer", list, unread)
+	now = questionBase.Add(48 * time.Hour)
+	if list, unread := q.AskedSinceKept("acme/app"); len(list) != 1 || unread || src.reads() != 1 {
+		t.Fatalf("two days on: %+v, unread %v, %d reads; want the kept answer, nothing read", list, unread, src.reads())
 	}
-	now = questionBase.Add(askedKeptFor)
-	if list, unread := q.AskedSinceKept("acme/app"); list != nil || !unread || src.reads() != 1 {
-		t.Fatalf("at the cap: %+v, unread %v, %d reads; want unknown, nothing read", list, unread, src.reads())
+}
+
+// failingAsked answers its first read, then fails.
+type failingAsked struct{ keptAsked }
+
+func (f *failingAsked) AskedSince(ctx context.Context, repo, label string) ([]Question, error) {
+	list, _ := f.keptAsked.AskedSince(ctx, repo, label)
+	if f.reads() > 1 {
+		return nil, errors.New("unavailable")
+	}
+	return list, nil
+}
+
+// A failed read of the questions waiting for an answer keeps the last
+// list (marked unread), so one failed refresh drops no question.
+func TestAskedFailedReadKeepsTheList(t *testing.T) {
+	t.Parallel()
+	src := &failingAsked{}
+	now := questionBase
+	cfg := config.Default()
+	cfg.Tasks.QuestionLabel = "needs-answer"
+	q := &Questions{Router: &Router{Config: cfg, TaskSources: []TaskSource{src}, Now: func() time.Time { return now }}}
+	q.AskedSince(context.Background(), "acme/app")
+	if list, unread := q.RefreshAsked(context.Background(), "acme/app"); len(list) != 1 || !unread || src.reads() != 2 {
+		t.Fatalf("failed refresh: %+v, unread %v, %d reads; want the last list, unread", list, unread, src.reads())
+	}
+	if list, unread := q.AskedSinceKept("acme/app"); len(list) != 1 || list[0].Ref != "#9" || !unread {
+		t.Fatalf("kept after the failure: %+v, unread %v", list, unread)
+	}
+}
+
+// AskedDue: cold, or a minute old, it is due; just read, it isn't.
+func TestAskedDue(t *testing.T) {
+	t.Parallel()
+	src := &keptAsked{}
+	now := questionBase
+	cfg := config.Default()
+	cfg.Tasks.QuestionLabel = "needs-answer"
+	q := &Questions{Router: &Router{Config: cfg, TaskSources: []TaskSource{src}, Now: func() time.Time { return now }}}
+	if !q.AskedDue("acme/app") {
+		t.Fatal("cold: want due")
+	}
+	q.AskedSince(context.Background(), "acme/app")
+	if q.AskedDue("acme/app") {
+		t.Fatal("just read: want not due")
+	}
+	now = now.Add(questionsFor)
+	if !q.AskedDue("acme/app") || src.reads() != 1 {
+		t.Fatalf("a minute on: want due, nothing read (%d reads)", src.reads())
 	}
 }
 
@@ -90,7 +137,7 @@ func TestRefreshAskedReadsWithinTheMinute(t *testing.T) {
 	if _, _ = q.AskedSince(context.Background(), "acme/app"); src.reads() != 2 {
 		t.Fatalf("%d reads after the refresh; want the refreshed answer kept", src.reads())
 	}
-	now = now.Add(askedKeptFor - time.Second) // the refresh's answer is the one aged
+	now = now.Add(time.Hour) // the refresh's answer is kept
 	if list, unread := q.AskedSinceKept("acme/app"); len(list) != 1 || unread {
 		t.Fatalf("kept after the refresh: %+v, unread %v", list, unread)
 	}

@@ -258,9 +258,7 @@ func (s *Server) recoveryHeldLine(ctx context.Context, repo, key string, now tim
 		}
 		if found && !last.Open() && last.Told != "" && recovery.KeyCovers(key, last.StuckKey) {
 			t.key, t.line, t.at = last.StuckKey, last.Told, last.Closed
-			if last.Decision == "act" {
-				t.did = last.Result
-			}
+			t.did = recoveryDidOf(last).did
 		}
 	}
 	s.recoveryRemember(repo, t)
@@ -455,36 +453,6 @@ type recoveryOutcome struct {
 	kept recoveryKept
 }
 
-// recoveryKept is a helper's cause a person check keeps: the earlier
-// check's answer as it was saved, and who gave it, in plain words.
-type recoveryKept struct {
-	answer, action, target, sure string
-	name                         string
-}
-
-// recoveryKeptBy starts the Result of a person check that kept an earlier
-// cause; the helper's name, in plain words, follows. recoveryNeedFor reads
-// the name back from it: the check's own helper is the rules.
-const recoveryKeptBy = "the earlier cause kept, suggested by "
-
-// recoveryKeptCause is last's cause to keep on a person check: its own
-// when a helper gave it, or the one it kept itself; zero for none.
-func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.RecoveryCheck) recoveryKept {
-	if last.Answer == "" {
-		return recoveryKept{}
-	}
-	k := recoveryKept{answer: last.Answer, action: last.Action, target: last.Target, sure: last.Sure}
-	if name, ok := strings.CutPrefix(last.Result, recoveryKeptBy); ok && last.Helper == string(recovery.HelperRules) {
-		k.name = name
-	} else if last.Helper != string(recovery.HelperRules) && last.Helper != "" {
-		k.name = s.recoveryHelperName(ctx, repo, last.Helper, last.Connection)
-	}
-	if k.name == "" {
-		return recoveryKept{}
-	}
-	return k
-}
-
 // recoveryPersonLine is the told line when only a person can clear all
 // that is newly stuck: the Needs-you item names the stuck things, and
 // Stuck now says what to do for each.
@@ -530,22 +498,28 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 	case d.Tell:
 		decision = "tell"
 	}
-	line := ""
+	line, keep := "", false
 	if decision != "none" && o.person && ans.Cause == "" && done == "" && len(tried) == 0 {
 		line = recoveryPersonTold(o.earlier)
-		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, at: facts.Now})
+		// Only here, and only while the earlier line still holds, is its
+		// cause kept (#284).
+		keep = o.earlier != "" && o.kept.answer != ""
+		did := ""
+		if keep {
+			did = o.kept.did
+		}
+		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, did: did, at: facts.Now})
 	} else if decision != "none" && (ans.Cause != "" || done != "" || len(tried) > 0) {
 		line = recoveryToldLine(o.name, ans.Cause, done, tried)
 		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, did: done, at: facts.Now})
 	}
 	end := store.RecoveryEnd{Answer: o.raw, Action: string(ans.Action), Target: ans.Target,
 		Sure: string(ans.Sure), Decision: decision, Result: result, Told: line}
-	if line != "" && o.person && line != recoveryPersonLine && o.kept.answer != "" {
+	if keep {
 		// The earlier cause is told still: saved here too, so the
 		// Needs-you item shows it (recoveryNeedFor). Nothing is counted:
 		// no helper was asked.
-		k := o.kept
-		end.Answer, end.Action, end.Target, end.Sure, end.Result = k.answer, k.action, k.target, k.sure, recoveryKeptBy+k.name
+		o.kept.save(&end)
 	}
 	err := s.Recovery.Store.CloseRecoveryCheck(ctx, o.id, end, s.Now())
 	if errors.Is(err, store.ErrRecoveryNotOpen) {

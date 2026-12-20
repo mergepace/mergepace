@@ -1,11 +1,16 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/recovery"
 )
 
 // askedHost is a dispatch host with recovery on (the improver off, as by
@@ -53,15 +58,16 @@ func TestRecoveryDispatcherMakesNoAskedSinceCall(t *testing.T) {
 	h.app.Now, h.app.Router.Now = h.clock, h.clock
 	h.facts(t)
 	settleBackground(t, h.app)
-	if refs, unread := askedKept(h); refs != nil || !unread {
-		t.Fatalf("kept %v, unread %v after dispatcher runs: want nothing read", refs, unread)
+	if refs, unread := askedKept(h); refs != nil || !unread || h.read("questions") != 0 {
+		t.Fatalf("kept %v, unread %v, %d question reads after dispatcher runs: want nothing read", refs, unread, h.read("questions"))
 	}
 }
 
 // A delivery that may change the questions waiting for an answer reads
 // them again, so recovery sees a new one without a page visit (#284):
-// the question label added, and a comment on an issue carrying it. A
-// label that isn't the question label reads nothing.
+// the question label added, a comment on an issue carrying it, and the
+// issue reopened, closed, deleted or transferred. A label that isn't the
+// question label reads only as any activity does (once a minute).
 func TestRecoveryAskedRefreshedByEvents(t *testing.T) {
 	t.Parallel()
 	h, url := askedHost(t)
@@ -74,12 +80,16 @@ func TestRecoveryAskedRefreshedByEvents(t *testing.T) {
 		settleBackground(t, h.app)
 	}
 	send("issues", askedIssueHook("labeled", "bug"))
-	if refs, unread := askedKept(h); refs != nil || !unread || h.read("questions") != 0 {
-		t.Fatalf("another label: kept %v, unread %v, %d reads; want nothing read", refs, unread, h.read("questions"))
+	if h.read("questions") != 1 {
+		t.Fatalf("another label, cold: %d reads; want the one read any activity makes", h.read("questions"))
+	}
+	send("issues", askedIssueHook("labeled", "docs"))
+	if h.read("questions") != 1 {
+		t.Fatalf("another label within the minute: %d reads; want none more", h.read("questions"))
 	}
 	send("issues", askedIssueHook("labeled", "needs-answer"))
-	if refs, unread := askedKept(h); len(refs) != 1 || refs[0] != "#11" || unread {
-		t.Fatalf("question label added: kept %v, unread %v; want #11", refs, unread)
+	if refs, unread := askedKept(h); len(refs) != 1 || refs[0] != "#11" || unread || h.read("questions") != 2 {
+		t.Fatalf("question label added: kept %v, unread %v, %d reads; want #11 read again at once", refs, unread, h.read("questions"))
 	}
 	// A comment within the minute reads again: the issue's question is
 	// gone from the source now.
@@ -91,5 +101,117 @@ func TestRecoveryAskedRefreshedByEvents(t *testing.T) {
 	send("issue_comment", comment)
 	if refs, unread := askedKept(h); refs != nil || unread || h.read("questions") != reads+1 {
 		t.Fatalf("after a comment: kept %v, unread %v, %d reads (was %d); want read again, none waiting", refs, unread, h.read("questions"), reads)
+	}
+	// Reopened, closed, deleted or transferred while carrying the label:
+	// read again each time.
+	h.set(func() {
+		h.issues = []string{`{"number":11,"title":"Asked","body":"Paths: x/**","labels":[{"name":"needs-answer"}]}`}
+	})
+	for i, action := range []string{"reopened", "closed", "deleted", "transferred"} {
+		if action == "closed" {
+			h.set(func() { h.issues = nil })
+		}
+		send("issues", askedIssueHook(action, ""))
+		if got := h.read("questions"); got != reads+2+i {
+			t.Fatalf("%s: %d reads, want %d", action, got, reads+2+i)
+		}
+		want := 0
+		if action == "reopened" {
+			want = 1
+		}
+		if refs, _ := askedKept(h); len(refs) != want {
+			t.Fatalf("%s: kept %v", action, refs)
+		}
+	}
+}
+
+// Any other issue or comment delivery reads the questions again only
+// once the kept answer is a minute old (#284): a burst of them reads
+// once, and the next one after the minute reads again, so a missed change
+// is put right by the repository's next activity, with no timer.
+func TestRecoveryAskedReadOnActivityOnceAMinute(t *testing.T) {
+	t.Parallel()
+	h, url := askedHost(t)
+	other := fmt.Sprintf(`{"action":"edited","repository":{"full_name":"acme/app","default_branch":"main"},`+
+		`"issue":{"number":12,"state":"open","updated_at":%q,"labels":[{"name":"bug"}]}}`, dts(0))
+	for range 3 {
+		if code := deliver(t, url, "issues", other, sign("s3cret", other)); code != http.StatusNoContent {
+			t.Fatalf("delivery: %d", code)
+		}
+		h.app.mainFollowing().Wait()
+		settleBackground(t, h.app)
+	}
+	if refs, _ := askedKept(h); h.read("questions") != 1 || len(refs) != 1 {
+		t.Fatalf("burst: %d reads, kept %v; want one read finding #11", h.read("questions"), refs)
+	}
+	later := dispatchNow.Add(time.Minute)
+	h.clock = func() time.Time { return later }
+	h.app.Now, h.app.Router.Now = h.clock, h.clock
+	h.app.noteAskedEvent(context.Background(), "issue_comment", "acme/app", &webhookPayload{Issue: &webhookIssue{Number: 12}})
+	h.app.mainFollowing().Wait()
+	settleBackground(t, h.app)
+	if h.read("questions") != 2 {
+		t.Fatalf("a minute on: %d reads, want 2", h.read("questions"))
+	}
+}
+
+// No read when recovery is off or has no store, nor for another
+// repository's delivery.
+func TestRecoveryAskedNoReadWhenNotNeeded(t *testing.T) {
+	t.Parallel()
+	labelled := func() *webhookPayload {
+		return &webhookPayload{Action: "labeled", Label: &webhookLabel{Name: "needs-answer"}, Issue: &webhookIssue{Number: 11, Labels: []webhookLabel{{Name: "needs-answer"}}}}
+	}
+	for _, c := range []struct {
+		name string
+		set  func(h *dispatchHost)
+		repo string
+	}{
+		{"recovery off", func(h *dispatchHost) {
+			cfg := config.Default()
+			cfg.Recovery.Mode = string(recovery.ModeOff)
+			h.app.Router.Config = cfg
+		}, "acme/app"},
+		{"no store", func(h *dispatchHost) { h.app.Recovery.Store = nil }, "acme/app"},
+		{"another repository", func(*dispatchHost) {}, "acme/other"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := askedHost(t)
+			c.set(h)
+			h.app.noteAskedEvent(context.Background(), "issues", c.repo, labelled())
+			h.app.mainFollowing().Wait()
+			settleBackground(t, h.app)
+			if refs, unread := askedKept(h); refs != nil || !unread || h.read("questions") != 0 {
+				t.Fatalf("kept %v, unread %v, %d reads: want nothing read for acme/app", refs, unread, h.read("questions"))
+			}
+		})
+	}
+}
+
+// A read that finds a change runs the dispatcher; one that finds the same
+// answer doesn't. A read already under way when the event came counts:
+// its new answer is compared with the one before it.
+func TestRecoveryAskedKicksOnChange(t *testing.T) {
+	t.Parallel()
+	h, _ := askedHost(t)
+	var kicks atomic.Int32
+	h.app.Launch.KickIfLaunchers = func(string) { kicks.Add(1) }
+	run := func() {
+		(&askedFacts{}).run(context.Background(), h.app, "acme/app")
+		settleBackground(t, h.app)
+	}
+	run() // cold, then #11
+	if kicks.Load() != 1 {
+		t.Fatalf("first answer: %d kicks, want 1", kicks.Load())
+	}
+	run() // the same
+	if kicks.Load() != 1 {
+		t.Fatalf("same answer: %d kicks, want still 1", kicks.Load())
+	}
+	h.set(func() { h.issues = nil })
+	run() // #11 gone
+	if kicks.Load() != 2 {
+		t.Fatalf("changed answer: %d kicks, want 2", kicks.Load())
 	}
 }

@@ -127,12 +127,11 @@ func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed
 	}
 	n := &recoveryNeed{Helper: s.recoveryHelperName(rctx, repo, c.Helper, c.Connection), Action: c.Action, Target: c.Target, Sure: c.Sure,
 		Stuck: recoveryStuckOf(c.StuckKey)}
-	kept, keptOK := strings.CutPrefix(c.Result, recoveryKeptBy)
-	keptOK = keptOK && c.Helper == string(recovery.HelperRules) && kept != ""
+	k, keptOK := recoveryKeptOf(c)
 	if keptOK {
 		// A person check that kept a helper's earlier cause (#284): who
 		// gave it is saved with it.
-		n.Helper = kept
+		n.Helper = k.name
 	}
 	if (c.Helper != string(recovery.HelperRules) || keptOK) && c.Answer != "" {
 		// The cause as the check kept it: display text, never a fact.
@@ -147,10 +146,10 @@ func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed
 	if _, tried, ok := strings.Cut(c.Told, " Already tried: "); ok {
 		n.Tried = strings.TrimSuffix(tried, ".")
 	}
-	if c.Decision == "act" {
-		n.Did = c.Result
-		if strings.HasPrefix(c.Result, "paused ") {
-			n.Undo = s.recoveryPausedLauncher(repo, c.Opened)
+	if d := recoveryDidOf(c); d.did != "" {
+		n.Did = d.did
+		if strings.HasPrefix(d.did, "paused ") {
+			n.Undo = s.recoveryPausedLauncher(repo, d.at)
 		}
 	}
 	return n

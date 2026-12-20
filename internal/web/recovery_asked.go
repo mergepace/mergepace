@@ -3,11 +3,21 @@ package web
 // The questions waiting for an answer, as recovery reads them (#284). The
 // dispatcher's runs read only the kept list (stuckLists, AskedSinceKept),
 // never the task source, so a run on the dispatcher's pace makes no read
-// of its own. The kept list follows events instead: a delivery that may
-// change it (the question label added or taken off, a labelled issue
-// closed or reopened, a comment on one) reads it again once, as webhook
-// work, so bursts of comments make one read, and an answer that changed
-// runs the dispatcher, whose recovery then sees it.
+// of its own. The kept list follows events instead, and is never dropped
+// by the clock:
+//   - a delivery that may change it (the question label added or taken
+//     off; an issue carrying it closed, reopened, deleted or transferred,
+//     or commented on) reads it again at once;
+//   - any other issue or comment delivery for the repository reads it
+//     again when the kept answer is a minute old or more (AskedDue), so a
+//     missed change is put right by the repository's next activity.
+//
+// Each is webhook work under its own key, so in always mode a burst makes
+// one read, plus at most one after it. In requests mode the work runs in
+// each delivery's own batch, so a burst reads once per delivery (the reads
+// ask with ETags, so an unchanged answer costs nothing), and the kept list
+// is in this copy's memory: a delivery refreshes only the copy it reaches.
+// An answer that changed runs the dispatcher, whose recovery then sees it.
 
 import (
 	"context"
@@ -25,11 +35,14 @@ func (p *plannerLists) RefreshAsked(ctx context.Context, repo string) ([]route.Q
 }
 
 // noteAskedEvent queues a read of repo's questions waiting for an answer
-// when the delivery may have changed them, and recovery reads them on
+// after an issues or issue_comment delivery, when recovery reads them on
 // this server (on, with a store). Only the payload's label names and
 // issue number are read: never its text.
 func (s *Server) noteAskedEvent(ctx context.Context, event, repo string, p *webhookPayload) {
-	if s.Router == nil || s.Recovery.Store == nil || repo == "" || p.Issue == nil || p.Issue.PullRequest != nil || p.Issue.Number <= 0 {
+	if event != "issues" && event != "issue_comment" {
+		return
+	}
+	if s.Router == nil || s.Recovery.Store == nil || repo == "" || p.Issue == nil || p.Issue.Number <= 0 {
 		return
 	}
 	cfg, err := s.Router.ConfigOf(repo)
@@ -40,38 +53,57 @@ func (s *Server) noteAskedEvent(ctx context.Context, event, repo string, p *webh
 	if label == "" {
 		return
 	}
-	carries := slices.ContainsFunc(p.Issue.Labels, func(l webhookLabel) bool { return strings.EqualFold(l.Name, label) })
-	switch {
-	case event == "issues" && (p.Action == "labeled" || p.Action == "unlabeled"):
-		if p.Label == nil || !strings.EqualFold(p.Label.Name, label) {
-			return
+	if !askedChanges(event, p, label) {
+		// Any other activity: read again only once the answer is a
+		// minute old (askedFacts checks again when it runs).
+		if questionsOf(s.Router).q.AskedDue(repo) {
+			s.addHookWork(ctx, hookWork{Repo: repo, Key: "asked-due|" + strings.ToLower(repo), Kind: "asked", Facts: &askedFacts{IfDue: true}})
 		}
-	case event == "issues" && (p.Action == "closed" || p.Action == "reopened"):
-		if !carries {
-			return
-		}
-	case event == "issue_comment" && p.fits(event):
-		if !carries {
-			return
-		}
-	default:
 		return
 	}
 	s.addHookWork(ctx, hookWork{Repo: repo, Key: "asked|" + strings.ToLower(repo), Kind: "asked", Again: true, Facts: &askedFacts{}})
 }
 
-// askedFacts is a read of the questions waiting for an answer after a
-// delivery (noteAskedEvent): it reads nothing but its repository.
-type askedFacts struct{}
+// askedChanges says whether the delivery may change the questions waiting
+// for an answer labelled label.
+func askedChanges(event string, p *webhookPayload, label string) bool {
+	if p.Issue.PullRequest != nil {
+		return false
+	}
+	carries := slices.ContainsFunc(p.Issue.Labels, func(l webhookLabel) bool { return strings.EqualFold(l.Name, label) })
+	switch {
+	case event == "issues" && (p.Action == "labeled" || p.Action == "unlabeled"):
+		return p.Label != nil && strings.EqualFold(p.Label.Name, label)
+	case event == "issues":
+		switch p.Action {
+		case "closed", "reopened", "deleted", "transferred":
+			return carries
+		}
+		return false
+	}
+	return event == "issue_comment" && p.fits(event) && carries
+}
 
-func (*askedFacts) run(ctx context.Context, s *Server, repo string) {
+// askedFacts is a read of the questions waiting for an answer after a
+// delivery (noteAskedEvent): it reads nothing but its repository. IfDue:
+// only when the kept answer is a minute old or more by then.
+type askedFacts struct {
+	IfDue bool `json:"if_due,omitempty"`
+}
+
+func (f *askedFacts) run(ctx context.Context, s *Server, repo string) {
 	if s.Router == nil {
 		return
 	}
 	lists := questionsOf(s.Router)
+	if f.IfDue && !lists.q.AskedDue(repo) {
+		return
+	}
+	// Taken before any read under way ends, so the answer of a read that
+	// started before this event counts as a change too.
 	before, wasUnread := lists.AskedKept(repo)
 	after, unread := lists.RefreshAsked(ctx, repo)
-	if unread || !wasUnread && sameAsked(before, after) {
+	if unread && len(after) == 0 || !wasUnread && sameAsked(before, after) {
 		return
 	}
 	// Changed: the dispatcher's next run, now, sees it (recoveryNote).
@@ -79,7 +111,9 @@ func (*askedFacts) run(ctx context.Context, s *Server, repo string) {
 }
 
 // sameAsked says whether two answers list the same questions since the
-// same times.
+// same times, settled alike.
 func sameAsked(a, b []route.Question) bool {
-	return slices.EqualFunc(a, b, func(x, y route.Question) bool { return x.Ref == y.Ref && x.At.Equal(y.At) })
+	return slices.EqualFunc(a, b, func(x, y route.Question) bool {
+		return x.Ref == y.Ref && x.At.Equal(y.At) && x.Settled == y.Settled
+	})
 }

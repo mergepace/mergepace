@@ -24,11 +24,12 @@ button to press. This page is where you choose how.
    **Needs you** with Mergepace's own words, every time. No helper is asked
    and no check is counted. When it comes with something else newly stuck,
    the helper looks at the rest as usual. A question waiting for an answer
-   counts once Mergepace reads it: when the question label is added or
-   taken off, when an issue carrying it gets a comment, is closed or is
-   reopened, or when someone opens the repository. Mergepace never reads
-   questions on a timer for this. What it read last counts for an hour at
-   most; after that, questions count again from the next read.
+   counts once Mergepace reads it: at once when the question label is
+   added or taken off, or when an issue carrying it gets a comment, is
+   closed, reopened, deleted or moved; at most once a minute on any other
+   issue or comment activity in the repository; and when someone opens the
+   repository. Mergepace never reads questions on a timer for this, and
+   what it read last counts until the next read.
 3. **You.** When recovery may not act, can't tell, or its step didn't help,
    you get the cause and one button.
 
