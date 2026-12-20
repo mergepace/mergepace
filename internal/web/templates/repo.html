@@ -181,7 +181,7 @@
   {{else if not .Err}}<p class="muted">No agent has asked for work here yet.</p>{{end}}
   {{if and .Admin .Switchable}}
   <form method="post" action="/r/{{$.Repo}}/agents/only-known">
-    {{if .OnlyKnown}}<p><strong>Only known agents is on.</strong> A new agent gets no work until an admin accepts it under Stuck now.</p>
+    {{if .OnlyKnown}}<p><strong>Only known agents is on.</strong> A new agent gets no work until an admin accepts it under Needs you.</p>
     <button type="submit" name="on" value="0" class="secondary">Turn off</button>
     {{else}}<p><strong>Only known agents</strong> (off): a new agent would get no work until an admin accepts it. Turning it on accepts the agents listed above, so nothing working now stops.</p>
     <button type="submit" name="on" value="1" class="secondary">Turn on</button>{{end}}
