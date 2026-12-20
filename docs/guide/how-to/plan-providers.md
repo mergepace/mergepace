@@ -48,12 +48,15 @@ server file, never log them, and send them only to your provider.
 
 - An organization's saved plan sets its monthly cap. The server file's
   `unlimited` for an organization always wins.
-- From 80% of the cap, All repositories shows **Upgrade** to the
-  organization's admins. An organization that pays goes to your portal,
+- **Settings › Plan** lists each of the person's organizations with its
+  plan, its use this month and **Upgrade** (or **Manage plan** once it
+  pays); from 80% of the cap, All repositories shows **Upgrade** too. Only
+  admins can use them. An organization that pays goes to your portal,
   never to a second checkout.
-- When a plan's cap changes, the month's grace starts afresh: an
-  organization that used its 7 days and then upgrades gets 7 more at the
-  new cap. A renewal on the same cap keeps the grace already running.
+- When a plan's cap gets bigger (0, no cap, is the biggest), the month's
+  grace starts afresh: an organization that used its 7 days and then
+  upgrades gets 7 more at the new cap. A renewal, a downgrade or a
+  cancellation keeps the grace already running.
 - With a provider turned on, an organization with no saved plan has no
   checks with the hosted model (it can add its own model key on Rules).
   A plan's checks replace `recovery.checks_a_month` for the hosted model.
