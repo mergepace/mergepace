@@ -103,3 +103,31 @@ func TestSettingsPagePlanSection(t *testing.T) {
 		t.Fatal("Plan section shown on a server that sells no plans")
 	}
 }
+
+// choosingProvider is a provider that lists its plans.
+type choosingProvider struct{ *planstest.Fake }
+
+func (choosingProvider) Choices() []plans.Choice {
+	return []plans.Choice{{Key: "pro", Label: "Pro monthly"}, {Key: "team_yearly", Label: "Team yearly"}}
+}
+
+// With a provider that lists its plans, an organization that doesn't pay
+// can pick any of them from Settings › Plan; one that pays only manages
+// its plan (a second checkout would be a second subscription).
+func TestSettingsPlanOffersEachPlan(t *testing.T) {
+	t.Parallel()
+	s := planRowsServer(map[string]plans.Plan{"zeta": {Name: "Pro", MergesPerMonth: 50, Paid: true}}, "")
+	s.Plans.Provider = choosingProvider{planstest.NewFake("whsec")}
+	rows := s.planRowsFor(context.Background(), []string{"acme/app", "zeta/one"})
+	free := rows[0]
+	if len(free.Choices) != 2 || free.Choices[1].Label != "Team yearly" || free.Choices[1].Link != "/plans/upgrade?plan=team_yearly&repo=acme%2Fapp" || free.Link != "" {
+		t.Fatalf("free row %+v; want a button per plan and no plain Upgrade", free)
+	}
+	if paid := rows[1]; len(paid.Choices) != 0 || paid.Button != "Manage plan" {
+		t.Fatalf("paid row %+v; want only Manage plan", paid)
+	}
+	ui := planUIRows(rows)
+	if ui[0].Action == nil || ui[0].Action.Label != "Team yearly" || len(ui[0].Also) != 1 || ui[0].Also[0].Label != "Pro monthly" {
+		t.Fatalf("free ui row %+v; want each plan as a button, in the provider's order", ui[0])
+	}
+}

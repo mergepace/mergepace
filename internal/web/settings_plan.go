@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/orglimits"
 )
 
@@ -26,9 +28,16 @@ const planRowsMax = 20
 type planRowView struct {
 	Org, Text string
 	// Link and Button are the plan page and its button ("" when the plan
-	// can't be read, or when the server file lifts the cap).
+	// can't be read, or when the server file lifts the cap, or when
+	// Choices offers each plan instead).
 	Link, Button string
+	// Choices are a button per plan the provider sells (plans.Chooser),
+	// for an organization that doesn't pay yet.
+	Choices []planChoiceView
 }
+
+// planChoiceView is one plan's button in a row.
+type planChoiceView struct{ Label, Link string }
 
 // planUnreadRow is a row's text when the plan or count can't be read: no
 // button, since it might be a paying organization.
@@ -89,6 +98,21 @@ func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapS
 	if p.Paid {
 		row.Button = "Manage plan"
 		row.Text += " Changing, cancelling and invoices are on the plan page."
+		return row
+	}
+	// An organization that doesn't pay yet picks its plan here, every
+	// plan and billing period the provider sells.
+	if ch, ok := s.Plans.Provider.(plans.Chooser); ok && row.Link != "" {
+		for _, c := range ch.Choices() {
+			if c.Key == "" || c.Label == "" {
+				continue
+			}
+			q := url.Values{"plan": {c.Key}, "repo": {repo}}
+			row.Choices = append(row.Choices, planChoiceView{Label: c.Label, Link: "/plans/upgrade?" + q.Encode()})
+		}
+		if len(row.Choices) > 0 {
+			row.Link, row.Button = "", ""
+		}
 	}
 	return row
 }
@@ -113,6 +137,16 @@ func planUIRows(rows []planRowView) []uiRow {
 		u := uiRow{Title: r.Org, Line: r.Text}
 		if r.Link != "" {
 			u.Action = &uiAction{Label: r.Button, Href: r.Link}
+		}
+		// The shared row draws Also before Action: the last plan is the
+		// row's Action, so the buttons read in the provider's order.
+		for i, c := range r.Choices {
+			a := &uiAction{Label: c.Label, Href: c.Link}
+			if i == len(r.Choices)-1 {
+				u.Action = a
+				continue
+			}
+			u.Also = append(u.Also, a)
 		}
 		out = append(out, u)
 	}

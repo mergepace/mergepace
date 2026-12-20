@@ -30,6 +30,10 @@ start-up:
   subscription), and `Ends` on an event that ends it (cancelled, unpaid).
   An ending applies only to the plan in force, so ending an old
   subscription after moving to a new one changes nothing.
+- Optionally, `Choices()` (`plans.Chooser`) lists your plans and billing
+  periods, each with your plan key and its button's words. Settings › Plan
+  then shows a button for each to an organization that doesn't pay yet;
+  without it, one **Upgrade** opens your default.
 - Use the organization's name in lower case when you store it with your
   provider: Mergepace keeps it that way.
 
