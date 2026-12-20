@@ -23,6 +23,8 @@ func TestNoCIItems(t *testing.T) {
 		pr(3, func(p *PR) { p.Draft = true }),
 		pr(4, func(p *PR) { p.Tests = TestsPassing }),
 		pr(5, func(p *PR) { p.Conflict = old }),
+		pr(6, func(p *PR) { p.MergeAllowed = true }),
+		pr(7, func(p *PR) { p.NeedsNoTests = true }),
 	}}
 	var got []Item
 	for _, it := range Find(f) {

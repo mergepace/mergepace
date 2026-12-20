@@ -19,12 +19,13 @@ const noCIFix = "Update the branch from the default branch: CI starts on the new
 
 // noCIItems makes one item for each open pull request whose head has had no
 // tests run (Tests is none) for NoCIAfter. A draft, a pull request with a
-// merge conflict (the code host runs no CI on it) and one whose runs are
+// merge conflict (the code host runs no CI on it), one the merge rules
+// already allow or need no tests for, and one whose runs are
 // already listed as not starting are left out: another item says it.
 func noCIItems(f Facts) []Item {
 	var out []Item
 	for _, p := range f.PRs {
-		if p.Draft || p.Tests != TestsNone || !p.Conflict.IsZero() || !p.CIQueued.IsZero() {
+		if p.Draft || p.MergeAllowed || p.NeedsNoTests || p.Tests != TestsNone || !p.Conflict.IsZero() || !p.CIQueued.IsZero() {
 			continue
 		}
 		since := latest(p.TestsSince, p.HeadPushed)
