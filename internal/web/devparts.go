@@ -85,6 +85,7 @@ func exampleParts() *devParts {
 			Body: template.HTML(`<p>A section holds one question; its control goes under it.</p>`)},
 		Stepper: intStepper("agents", "Agents at once", 3, 1, 6),
 		Dialog: ui.Dialog{ID: "away", Title: "Going away?", Text: "Only urgent alerts reach you. Rules and budgets stay as they are.",
+			Body:    template.HTML(`<p class="hint">A dialog may hold its own fields here, which Confirm sends.</p>`),
 			Confirm: &ui.Action{Label: "Start away mode", Href: "#", Primary: true}, Cancel: &ui.Action{Label: "Cancel", Href: "#"}},
 		Hours:  ui.RangeBar{Label: "Mon–Fri", From: 8, To: 22, Max: 24, Text: "08:00 to 22:00"},
 		Budget: ui.RangeBar{Label: "This week", From: 0, To: 3.1, Max: 5, Text: "3.1M of 5M used"},

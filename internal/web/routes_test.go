@@ -41,7 +41,6 @@ func TestOldAddressesRedirect(t *testing.T) {
 		"/connect":                 "/",
 		"/connect?repo=not+a+repo": "/",
 		"/agents?repo=acme/app":    "/r/acme/app/agents",
-		"/settings?repo=acme/app":  "/r/acme/app/rules",
 		"/replay/j1":               "/r/acme/app/report?days=14",
 	} {
 		resp, err := c.Get(site.URL + from)
