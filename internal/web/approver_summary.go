@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/recovery"
 )
 
@@ -41,31 +40,14 @@ type ApproverSummary struct {
 // Label is the words shown with the lines.
 func (a ApproverSummary) Label() string { return "Suggested by " + a.By }
 
-type approverEntry struct {
-	sum  ApproverSummary
-	made bool      // the lines are there; false: tried, none
-	at   time.Time // when it was tried
-	// final: nothing to retry (no helper offered, or an answer that could
-	// not be shown); a failed ask is retried after approverRetryAfter.
-	final bool
-}
+type approverEntry = helperEntry[ApproverSummary]
 
-// approverMem is the summaries made on this copy, and the keys being made.
-type approverMem struct {
-	cache  *listcache.LRU[string, approverEntry]
-	making map[string]bool
-}
+type approverMem = helperMem[approverEntry]
 
 // approverMemory is the summaries' memory, made when missing; the caller
 // holds recoveryMemory().mu.
 func (m *recoveryMem) approverMemory() *approverMem {
-	if m.approver == nil {
-		m.approver = &approverMem{
-			cache:  listcache.NewLRU[string, approverEntry](approverMemory, approverMemory, func(string) string { return "" }),
-			making: map[string]bool{},
-		}
-	}
-	return m.approver
+	return helperMemoryOf(&m.approver, approverMemory)
 }
 
 // approverSummaryKey is the cache key of repo's summary: the pull request and its
@@ -78,11 +60,7 @@ func approverSummaryKey(repo string, f recovery.ApproverFacts) string {
 // its head, with no ask and no read of any other service: what a page
 // shows first. ok is false when none was made.
 func (s *Server) ApproverSummaryKept(repo string, f recovery.ApproverFacts) (ApproverSummary, bool) {
-	m := s.recoveryMemory()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	e, ok := m.approverMemory().cache.Get(approverSummaryKey(repo, f))
-	return e.sum, ok && e.made
+	return recoveryKept(s.recoveryMemory(), (*recoveryMem).approverMemory, approverSummaryKey(repo, f))
 }
 
 // MakeApproverSummary makes f's summary when none is kept for its head
@@ -96,28 +74,9 @@ func (s *Server) MakeApproverSummary(ctx context.Context, repo string, f recover
 	if f.PR <= 0 || f.Head == "" || s.Recovery.Store == nil || s.Router == nil {
 		return ApproverSummary{}, false
 	}
-	key, now := approverSummaryKey(repo, f), s.Now()
-	rm := s.recoveryMemory()
-	rm.mu.Lock()
-	m := rm.approverMemory()
-	if e, ok := m.cache.Get(key); ok && (e.made || e.final || now.Sub(e.at) < approverRetryAfter) {
-		rm.mu.Unlock()
-		return e.sum, e.made
-	}
-	if m.making[key] {
-		rm.mu.Unlock()
-		return ApproverSummary{}, false
-	}
-	m.making[key] = true
-	rm.mu.Unlock()
-
-	e := s.askApprover(ctx, repo, f)
-	e.at = now
-	rm.mu.Lock()
-	delete(m.making, key)
-	m.cache.Put(key, e)
-	rm.mu.Unlock()
-	return e.sum, e.made
+	return helperMakeOnce(s, (*recoveryMem).approverMemory, approverSummaryKey(repo, f), approverRetryAfter, func() approverEntry {
+		return s.askApprover(ctx, repo, f)
+	})
 }
 
 // askApprover asks the helper once for f's summary.
