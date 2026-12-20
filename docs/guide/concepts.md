@@ -5,17 +5,28 @@ The words Mergepace uses, a few lines each. Every detail is in
 
 ## Tasks
 
-A task is work an agent can do: an issue with the `agent-ready` label and a
-`Paths:` line naming the files it may change. You see them on the **Work**
+A task is work an agent can do: an issue with the `agent-ready` label, and
+optionally a `Paths:` line naming the files it may change (leave it out and
+Mergepace works them out when it can). You see them on the **Work**
 tab, a board from **Up next** to **Merged today**: each card says why the
 task waits or who works on it.
 
-**Today** opens with one card: how many things need you, one sentence about
-tests on main and the agents working, and **Pause everything…**. Under it,
-**Needs you**, **Working now**, **Up next** and **Pull requests on their
-way** are rows with a title and one short line; files and agent names are
-folded under **Details**. Times such as "33 minutes ago" keep counting while
-the page is open.
+**Today** opens with one answer: how many things need you, one sentence
+about tests on main and the agents working, and **Pause everything…** and
+**Going away?** beside it. When the page shows what Mergepace saved, it says
+how old it is ("Updated 3 minutes ago"). **Right now** shows what works now,
+what comes next and the pull requests on their way. **Needs you** lists the
+first three things that need you, each with one button and a **Why** where
+there is one; the rest are folded under "N more need you", and suggestions
+that can wait fold under "N suggestions, no rush". The **need you** button in
+the top bar counts the same things. **This week** has three numbers
+(changes merged, the typical wait to merge, how long main was broken) and
+the merges of each day, with a link to the **Full report**. Rows have a
+title and one short line; files and agent names are folded under
+**Details**. A card or a **Why** link opens the task's own page: where it is
+on its way to main, the one thing it needs, and **What happened** in plain
+words. Times such as "33 minutes ago" keep counting while the page is
+open.
 
 ### Focus order
 
@@ -35,12 +46,11 @@ main moved meanwhile, the conflict is fixed first. Only pull requests the
 agents you named opened count; a line on anyone else's pull request is
 ignored.
 
-## Claims and files
+## Who holds which files
 
-An agent that takes a task **claims** its files, so no other agent edits
-them. The claim renews while the agent works. If the agent goes quiet
-(2 hours by default), the task is free again and **What happened** on Today
-says so.
+An agent that takes a task holds its files, so no other agent edits them.
+The hold renews while the agent works. If the agent goes quiet (2 hours by
+default), the task is free again and **What happened** on Today says so.
 
 ## Pace: why an agent waits
 
@@ -75,7 +85,8 @@ first.
 ### Projects
 
 A project groups some of an organization's repositories so they share
-settings. Make one on the organization's **Projects** tab.
+settings. Make one on the organization's **Projects** tab. See
+[Organizations and projects](organizations-and-projects.md).
 
 ### Who works here
 
@@ -84,10 +95,10 @@ On **Team › Advanced › Who works here**, pick **Just me** (builders), **Smal
 (plus a planner that writes tasks and an improver). It sets roles only,
 never who may merge.
 
-## Tiers: light, standard, strong
+## Task sizes: light, standard, strong
 
 A task needs a **light**, **standard** or **strong** agent, by its size and
-risk. An agent takes tasks at its tier or below.
+risk. An agent takes tasks at its own size or below.
 
 ## Merge rules and reviewer agents
 
@@ -109,29 +120,30 @@ Nothing merges while tests fail or haven't run. A **reviewer agent** reviews
 and approves, so a rule that asks for a review doesn't need a person.
 More: [How to set merge rules for a solo owner](how-to/set-merge-rules-solo.md).
 
-## Workers and launchers
+## How agents start
 
-A **launcher** starts an agent when there's work: a scheduled task, a
-webhook, or a command-line agent on your machine. A **worker** is a program
-on your machine that asks for a task, runs the agent and hands the task
-back.
+Mergepace starts an agent when there's work, the way you picked under
+**Team › Add an agent**: **A chat app**, **A scheduled routine**, **A
+computer or server** or **Your CI**. On a computer or server, a small
+program waits for a task, runs the agent and hands the task back.
 
 ## Agents seen and only known agents
 
-**Agents seen here** on Today lists every agent that asked for work. Turn on
-**Only known agents** there so a new agent gets nothing until an admin
-accepts it.
+**Agents seen here**, under **More** at the bottom of Today, lists every
+agent that asked for work. Turn on **Only known agents** there (or under
+**Team › Advanced**) so a new agent gets nothing until an admin accepts it
+under **Needs you**.
 
 ## Agent statuses
 
-On **Team**, each agent shows one status: **Paused**, **Key cancelled**,
+On **Team › Your agents right now**, each agent shows one status: **Paused**, **Key cancelled**,
 **Quiet** (no call lately), **Working** or **Waiting for work**.
 
 ## Main red and fix-main
 
 When tests fail on your default branch, Mergepace stops handing out tasks
 and gives one **fix-main** task first. Today shows **Tests on main:
-Failing** until it's fixed.
+failing** until it's fixed.
 
 Next: [How to write a good task](how-to/write-a-good-task.md), or
 [Troubleshooting](troubleshooting.md).

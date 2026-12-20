@@ -233,6 +233,10 @@ func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 	if f := run(); len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != recoveryPersonLine {
 		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, recoveryPersonLine)
 	}
+	// The Needs-you item says only a person can clear it (#284).
+	if n := s.recoveryNeedFor(ctx, repo); n == nil || n.Cause != "" || n.Person != strings.TrimPrefix(recoveryPersonLine, "Stuck. ") {
+		t.Fatalf("Needs-you item %+v: want no cause and the person sentence", n)
+	}
 
 	// A thing the helper can help with: the helper is asked.
 	now = now.Add(31 * time.Minute)
@@ -259,6 +263,24 @@ func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 	settleBackground(t, s)
 	if len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != want {
 		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, want)
+	}
+	// The Needs-you item keeps the helper's cause and who gave it, as
+	// the told line does, with the person sentence among its details
+	// (#284); nothing more is counted.
+	n := s.recoveryNeedFor(ctx, repo)
+	if n == nil || n.Cause != "Nobody reviews it." || n.Helper != "the test model" || n.Person != recoveryPersonRest || counted() != 1 {
+		t.Fatalf("Needs-you item %+v, counted %d: want the earlier cause by the test model, the person sentence, nothing more counted", n, counted())
+	}
+	if row := (liveData{Repo: repo}).recoveryRow(*n); row.Title != "“Nobody reviews it.”" || !slices.Contains(row.Details, recoveryPersonRest) {
+		t.Fatalf("row %q, details %q", row.Title, row.Details)
+	}
+	// Another person-only thing alone keeps it still.
+	now = now.Add(31 * time.Minute)
+	items = append(items, stuckFor(stuck.PathsUnread, "#13"))
+	s.recoveryNote(ctx, repo, &dispatch.RepoFacts{}, []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour)}}, nil, nil, func() []stuck.Item { return items })
+	settleBackground(t, s)
+	if n := s.recoveryNeedFor(ctx, repo); strings.Join(helpers(), ",") != "rules,hosted,rules,rules" || n == nil || n.Cause != "Nobody reviews it." || n.Helper != "the test model" {
+		t.Fatalf("checks %v, Needs-you item %+v: want the cause kept again", helpers(), n)
 	}
 
 	// A new person-only thing with another new thing: the helper is asked.

@@ -73,23 +73,27 @@ func TestRepositoryTabs(t *testing.T) {
 	c := noFollow()
 	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Work", "/r/acme/app/tasks"}, {"Team", "/r/acme/app/team"}, {"Rules", "/r/acme/app/rules"}, {"Setup", "/r/acme/app/setup"}}
 	for _, tc := range []struct{ path, current, h1 string }{
-		{"/r/acme/app/today", "Today", "Today"},
+		{"/r/acme/app/today", "Today", ""},
 		{"/r/acme/app/rules", "Rules", "Rules"},
 		{"/r/acme/app/team", "Team", "Team"},
 		{"/r/acme/app/setup", "Setup", "Setup"},
-		{"/r/acme/app/report", "", "Report"},
+		{"/r/acme/app/report", "", "Your week"}, // the Report mockup's head (#196)
 	} {
 		code, body := get(t, c, site.URL+tc.path)
 		if code != http.StatusOK {
 			t.Fatalf("%s: %d\n%s", tc.path, code, body)
 		}
-		for _, want := range []string{`<h1>` + tc.h1 + `</h1>`, `href="https://github.com/acme/app" rel="noopener noreferrer">Open on GitHub ↗</a>`, `<nav aria-label="Repository">`} {
+		h1 := `<h1>` + tc.h1 + `</h1>`
+		if tc.h1 == "" {
+			h1 = `<h1` // Today: the answer card is the h1 (docs/design/app, "Today")
+		}
+		for _, want := range []string{h1, `href="https://github.com/acme/app" rel="noopener noreferrer">Open on GitHub ↗</a>`, `<nav aria-label="Repository">`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: no %s", tc.path, want)
 			}
 		}
-		if strings.Count(body, "<h1>") != 1 {
-			t.Errorf("%s: %d <h1>, want 1", tc.path, strings.Count(body, "<h1>"))
+		if strings.Count(body, "<h1") != 1 {
+			t.Errorf("%s: %d <h1>, want 1", tc.path, strings.Count(body, "<h1"))
 		}
 		nav := body[strings.Index(body, `<nav aria-label="Repository">`):]
 		nav = nav[:strings.Index(nav, "</nav>")]

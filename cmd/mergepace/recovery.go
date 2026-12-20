@@ -41,7 +41,7 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 	if keeper == nil {
 		return web.Recovery{}
 	}
-	r := web.Recovery{Store: recoveryDB{keeper.conn.Load}}
+	r := web.Recovery{Store: recoveryDB{keeper.conn.Load}, Uses: helperUses(keeper.conn.Load)}
 	kind := strings.TrimSpace(getenv(EnvRecoveryModelKind))
 	cfg := model.Config{URL: strings.TrimSpace(getenv(EnvRecoveryModelURL)), Model: strings.TrimSpace(getenv(EnvRecoveryModelName)), Key: strings.TrimSpace(getenv(EnvRecoveryModelKey))}
 	if kind == "" && cfg.Model == "" && cfg.Key == "" {

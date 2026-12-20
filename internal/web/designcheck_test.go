@@ -79,7 +79,7 @@ func TestPartsUsePlainWords(t *testing.T) {
 
 // designPages are the pages the page checks open, in a test server with one
 // repository (acme/app).
-var designPages = []string{"/", "/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/rules", "/r/acme/app/report", "/r/acme/app/tasks", "/r/acme/app/agents", "/r/acme/app/setup", "/r/acme/app/decisions", "/r/acme/app/security", "/r/acme/app/digest", "/r/acme/app/history", "/r/acme/app/rules/customize", "/r/acme/app/rules/loaded",
+var designPages = []string{"/", "/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/rules", "/r/acme/app/report", "/r/acme/app/tasks", "/r/acme/app/agents", "/r/acme/app/setup", "/r/acme/app/decisions", "/r/acme/app/security", "/r/acme/app/digest", "/r/acme/app/history", "/r/acme/app/rules/customize", "/r/acme/app/rules/loaded", "/r/acme/app/task/%2341", "/r/acme/app/pr/7",
 	"/o/acme", "/o/acme/rules", "/o/acme/people", "/o/acme/projects", "/o/acme/how-much", "/o/acme/settings",
 	"/notifications", "/settings", "/account/digest", "/admin", "/dev/parts"}
 

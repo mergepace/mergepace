@@ -5,7 +5,7 @@ you"**, and keep it up to date. It lists what needs a person: pull
 requests waiting for people, each Setup problem, and work that is stuck:
 
 - tests failing on main for more than 30 minutes;
-- CI not starting on pull requests;
+- tests not starting on pull requests;
 - agents that can't be started because no launcher can serve them;
 - a pull request the rules allow but GitHub refused to merge.
 

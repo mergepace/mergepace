@@ -151,23 +151,31 @@ func (s *Server) setUpAgainLevel(ctx context.Context, r *http.Request, repo stri
 		return levelEdit{Why: accessCheckFailed, Failed: true}
 	}
 	t := levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
-	switch l.Level {
-	case launcher.LevelOrg:
-		// The launcher keeps its organization's login and key: both must
-		// be repo's owner's (fail closed).
-		if !strings.EqualFold(l.Repo, sr.OwnerLogin) || l.LevelKey != store.OrgKey(sr.Host, sr.OwnerID) {
-			return levelEdit{Why: levelUnknownText}
-		}
-	case launcher.LevelProject:
-		if !strings.EqualFold(l.Repo, sr.OwnerLogin) || l.LevelKey == "" {
-			return levelEdit{Why: levelUnknownText}
-		}
+	if !launcherLevelOfRepoOrg(l, sr) {
+		return levelEdit{Why: levelUnknownText}
+	}
+	if l.Level == launcher.LevelProject {
 		t.Kind, t.ProjectID = levels.Project, l.LevelKey
 	}
 	if fresh {
 		return s.mayEditLevel(ctx, r, t)
 	}
 	return s.canEditLevel(ctx, r, t, false)
+}
+
+// launcherLevelOfRepoOrg says whether launcher l, set at an organization
+// or a project, is set at a level of sr's organization: it keeps that
+// organization's login and code host, and an organization's launcher its
+// level key too (a project belongs to one organization). Anything else,
+// a repository's launcher included, is no (fail closed).
+func launcherLevelOfRepoOrg(l launcher.Launcher, sr store.Repository) bool {
+	if !l.Shared() || sr.OwnerLogin == "" || !strings.EqualFold(l.Repo, sr.OwnerLogin) || l.Host != sr.Host {
+		return false
+	}
+	if l.Level == launcher.LevelOrg {
+		return l.LevelKey == store.OrgKey(sr.Host, sr.OwnerID)
+	}
+	return l.LevelKey != ""
 }
 
 // setUpAgainFor is setUpAgainOf for the person on r, on the pages: a

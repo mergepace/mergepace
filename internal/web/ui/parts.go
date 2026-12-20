@@ -92,10 +92,14 @@ type Bar struct {
 	Muted bool // today, or a partial period
 }
 
-// Bars is a small bar chart; Label says what it shows.
+// Bars is a small bar chart; Label says what it shows. Ref, when above
+// zero, draws a dashed line across at that value (last week's daily
+// average), named in the text by RefLabel.
 type Bars struct {
-	Label string
-	Items []Bar
+	Label    string
+	Items    []Bar
+	Ref      float64
+	RefLabel string
 }
 
 // BarsHeight is the drawing height of a bar chart, in SVG units.
@@ -117,10 +121,7 @@ const barSlot = 40
 // Rects places the bars: each as tall as its value is of the tallest,
 // standing on the base line. All zero draws nothing.
 func (b Bars) Rects() []BarRect {
-	top := 0.0
-	for _, it := range b.Items {
-		top = math.Max(top, it.Value)
-	}
+	top := b.top()
 	out := make([]BarRect, 0, len(b.Items))
 	for i, it := range b.Items {
 		h := 0.0
@@ -132,6 +133,24 @@ func (b Bars) Rects() []BarRect {
 	return out
 }
 
+// top is the tallest of the bars and the reference line.
+func (b Bars) top() float64 {
+	top := math.Max(b.Ref, 0)
+	for _, it := range b.Items {
+		top = math.Max(top, it.Value)
+	}
+	return top
+}
+
+// RefY is where the reference line is drawn: the base line without one.
+func (b Bars) RefY() float64 {
+	top := b.top()
+	if b.Ref <= 0 || top <= 0 {
+		return BarsHeight
+	}
+	return BarsHeight - BarsHeight*b.Ref/top
+}
+
 // Width is the chart's drawing width.
 func (b Bars) Width() int { return max(len(b.Items)*barSlot, barSlot) }
 
@@ -139,8 +158,12 @@ func (b Bars) Width() int { return max(len(b.Items)*barSlot, barSlot) }
 // short chart stays small rather than stretching across the page.
 func (b Bars) PixelWidth() int { return b.Width() * 160 / 124 }
 
-// Zero says there is nothing to draw: no bars, or all zero.
+// Zero says there is nothing to draw: no bars, or all zero and no
+// reference line.
 func (b Bars) Zero() bool {
+	if b.Ref > 0 && len(b.Items) > 0 {
+		return false
+	}
 	for _, it := range b.Items {
 		if it.Value > 0 {
 			return false
@@ -151,16 +174,23 @@ func (b Bars) Zero() bool {
 
 // Text is the chart in words: "Merged per day: Mon 5, Tue 10".
 func (b Bars) Text() string {
-	return valuesText(b.Label, b.Items, func(it Bar) (string, float64) { return it.Label, it.Value })
+	t := valuesText(b.Label, b.Items, func(it Bar) (string, float64) { return it.Label, it.Value }, "")
+	if b.Ref > 0 && b.RefLabel != "" {
+		t += ". " + strings.ToUpper(b.RefLabel[:1]) + b.RefLabel[1:] + " " + num(b.Ref)
+	}
+	return t
 }
 
 // valuesText is a chart in words: "<label>: A 5, B 10", one label and value
-// per item.
-func valuesText[T any](label string, items []T, each func(T) (string, float64)) string {
+// per item, each value followed by unit when there is one.
+func valuesText[T any](label string, items []T, each func(T) (string, float64), unit string) string {
+	if unit != "" {
+		unit = " " + unit
+	}
 	parts := make([]string, 0, len(items))
 	for _, it := range items {
 		l, v := each(it)
-		parts = append(parts, l+" "+num(v))
+		parts = append(parts, l+" "+num(v)+unit)
 	}
 	return label + ": " + strings.Join(parts, ", ")
 }
@@ -271,9 +301,11 @@ type Segment struct {
 	State string // its colour, by state; "" is the neutral one
 }
 
-// Stack is one bar split into parts: where a change spends its time.
+// Stack is one bar split into parts: where a change spends its time. Unit
+// ("min") follows each value in the legend and the text.
 type Stack struct {
 	Label string
+	Unit  string
 	Items []Segment
 }
 
@@ -303,7 +335,7 @@ func (s Stack) Segments() []SegmentRect {
 
 // Text is the stacked bar in words.
 func (s Stack) Text() string {
-	return valuesText(s.Label, s.Items, func(it Segment) (string, float64) { return it.Label, it.Value })
+	return valuesText(s.Label, s.Items, func(it Segment) (string, float64) { return it.Label, it.Value }, s.Unit)
 }
 
 // StripRow is one row of a strip: one day, a cell per hour.

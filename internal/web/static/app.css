@@ -417,13 +417,6 @@ button.answer:disabled { cursor: default; }
   .picker-panel .depth-3, .picker-panel .depth-4, .picker-panel .depth-5 { padding-left: 72px; }
 }
 
-/* The first run (firstrun.go): four steps, the one to do now marked. */
-.first-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem; }
-.first-steps > li { border-left: 3px solid var(--line); padding: .25rem 0 .25rem .9rem; }
-.first-steps > li[aria-current="step"] { border-left-color: var(--accent); }
-.first-steps h3 { margin: 0 0 .25rem; font-size: 1rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-.first-steps p { margin: .25rem 0; }
-.first-steps .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .copyline textarea { flex: 1; min-width: 0; font-family: var(--mono); font-size: .85rem; }
 
 /* Agents page: one row per agent or key (UI design, Connect mockup). */
@@ -810,6 +803,53 @@ fieldset:has(> .pick-list) { min-width: 0; }
   .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--accent); }
   body:has(.appbar > nav[aria-label="Repository"]) { padding-bottom: calc(var(--sp-6) * 2); } }
 
+/* Report (docs/design/app, "Screens › Report"; mockups/Report.dc.html):
+   the head with Week / Month beside it, the answer, the suggestion card,
+   the charts two by two, and the parts' additions it needs (the bars'
+   dashed line, a section's chart filling its card). */
+.mp-bars line.ref { stroke: var(--fg); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+.report-head { display: flex; align-items: flex-end; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-4); }
+.report-head .mp-head { flex: 1 1 400px; margin-bottom: 0; }
+.report-periods { display: flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--card); }
+.report-periods a { padding: var(--sp-2) var(--sp-3); color: var(--fg); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+.report-periods a[aria-pressed="true"] { background: var(--pine); color: var(--on-pine); font-weight: 600; }
+.report-answer .status-card h2 { font-size: var(--fs-lg); font-weight: 500; }
+.report-suggestion { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-4); }
+.report-suggestion p { margin: 0; flex: 1 1 420px; }
+.report-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.report-charts .mp-section { margin-bottom: 0; }
+.report-charts .mp-bars, .report-charts .mp-stack, .report-charts .mp-strip { max-width: none; }
+.report-charts .mp-bars svg { width: 100%; }
+/* Today (docs/design/app, "Screens › Today"; mockups Main.dc.html and
+   TodayPhone.dc.html): the answer card as the page's h1 with Pause
+   everything and Going away beside it, Right now, then Needs you beside
+   This week; one column on phones. */
+.today-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-5); padding: var(--sp-5); background: var(--card); }
+.today-answer > :first-child { flex: 1 1 480px; min-width: 0; }
+.today-answer h1 { font-family: var(--display); font-weight: 700; font-size: var(--fs-2xl); line-height: 1.05; margin: 0 0 var(--sp-1); }
+.today-answer .status.warn h1 { color: var(--fg); }
+.today-answer .status.bad h1 { color: var(--bad); }
+.today-answer .status.ok h1 { color: var(--fg); }
+.today-answer .head-folds { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.today-answer .pause-fold > summary { list-style: none; cursor: pointer; font-weight: 600; padding: var(--sp-2) var(--sp-4); min-height: 44px; display: inline-flex; align-items: center; border: 1.5px solid var(--fg); border-radius: var(--r-sm); }
+.today-answer .pause-fold > summary::-webkit-details-marker { display: none; }
+.today-answer .pause-fold[open] { flex-basis: 100%; }
+.today-now > .card h3 { margin: var(--sp-4) 0 var(--sp-2); }
+.today-grid { display: flex; flex-wrap: wrap; gap: var(--sp-5); align-items: flex-start; }
+.today-needs { flex: 3 1 560px; min-width: 0; }
+.today-needs-list h2 { font-family: var(--display); margin: 0 0 var(--sp-3); }
+.today-needs-list > .ui-fold { margin-top: var(--sp-3); background: var(--panel); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); }
+.today-week { flex: 2 1 360px; min-width: 0; margin: 0; }
+.today-week .section-head { margin-top: 0; }
+.today-week h2 { font-family: var(--display); margin: 0; }
+.today-week .section-head a { margin-left: auto; }
+.today-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0 var(--sp-4); }
+.today-num { display: flex; flex-direction: column; min-width: 0; }
+.today-num .num { font-family: var(--display); font-weight: 700; font-size: var(--fs-xl); line-height: 1.1; }
+.today-num .lbl { font-size: var(--fs-sm); color: var(--muted); }
+.today-num .sub { font-size: var(--fs-xs); color: var(--muted); }
+.today-num.bad .num { color: var(--bad); }
+@media (max-width: 599px) { .today-answer h1 { font-size: var(--fs-xl); } .today-needs-list .ui-row-side .ui-act { flex: 1 1 100%; } }
 /* Rules (docs/design/app, Screens › Rules; mockup Rules.dc.html; #195):
    the gates part ("mp-gates" in parts.html, ui.Gates): each gate a box
    with an arrow to the next, ending in main (pine in both themes); a gate
@@ -862,6 +902,47 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
 .team-advanced { margin-top: var(--sp-5); }
 .choice.pictured input[type="radio"] { grid-row: 1 / span 3; }
+/* Task page (#192; docs/design/app, "Screens" › Task page): the line over
+   the head, the pill and Follow beside it, the one action in the "needs
+   you" colours, and the "For engineers" facts. Colours only from tokens. */
+.task-back { margin: 0 0 var(--sp-3); font-weight: 600; }
+.task-kicker { margin: 0; color: var(--muted); }
+.task-head { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
+.task-head > .mp-head { flex: 1 1 420px; margin-bottom: var(--sp-4); }
+.task-head-side { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.task-action.ask { background: var(--warn-bg); border-color: var(--state-hold); }
+.task-words { font-size: var(--fs-lg); margin: var(--sp-2) 0; }
+.task-buttons { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); }
+.task-story > h2 { margin: 0 0 var(--sp-3); }
+.task-eng { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
+.task-facts { list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); font-family: var(--mono); color: var(--body); }
+.task-facts span { color: var(--muted); }
+
+/* First run (docs/design/app, "Screens › First run"; mockup FirstRun.dc.html;
+   issue 193): the progress bar, the screen's text beside the still junction, and
+   the tour's four cards. The junction (still) is a part (parts.html); its
+   look is here until the live one on Today joins it. Colours only from tokens. */
+.first-run { margin-bottom: var(--sp-5); }
+.first-run-count { margin: 0 0 var(--sp-2); color: var(--muted); font-weight: 600; }
+.first-run-screen { display: flex; gap: var(--sp-6); align-items: center; flex-wrap: wrap; }
+.first-run-text { flex: 1 1 380px; min-width: 0; }
+.first-run h1, .first-run .first-run-text > h2 { font-family: var(--display); font-weight: 700; line-height: 1.05; margin: 0 0 var(--sp-2); }
+.first-run h1 { font-size: var(--fs-2xl); }
+.first-run .actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: center; }
+.first-run .choices { max-width: 900px; }
+.first-tour { margin: var(--sp-4) 0; }
+.first-tour .mp-card-title strong { font-family: var(--display); font-size: var(--fs-lg); }
+.first-tour .mp-mark { display: none; }
+.mp-junction { flex: 1 1 320px; max-width: 460px; height: auto; }
+.mp-junction .ground { fill: var(--pine); }
+.mp-junction .issue rect { fill: var(--panel); }
+.mp-junction text { fill: var(--on-pine-muted); font-family: var(--display); font-size: var(--fs-sm); }
+.mp-junction text.main { fill: var(--go-bright); }
+.mp-junction .lane path { fill: none; stroke: var(--go-bright); stroke-width: 3; }
+.mp-junction .lane.idle path { stroke: color-mix(in srgb, var(--on-pine-muted) 35%, var(--pine)); }
+.mp-junction circle.now { fill: var(--go-bright); }
+.mp-junction circle.hold { fill: var(--hold); }
+.mp-junction path.main { stroke: var(--go-bright); stroke-width: 6; }
 /* Settings (docs/design/app, "Screens › Settings"; #198): the list of
    sections beside their cards, stacked on phones; the "Going away?" link
    and the form inside its dialog. */

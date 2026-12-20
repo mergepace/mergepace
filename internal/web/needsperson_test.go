@@ -44,7 +44,9 @@ func TestBannerCountsViewerNeeds(t *testing.T) {
 	if err := app.pageTemplates("repo").ExecuteTemplate(&out, "statuscard", d); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "An agent isn&#39;t accepted yet") || !strings.Contains(out.String(), "and 2 more") {
+	// The answer is one sentence, counted from Needs you's own items (the
+	// agent, and the held tasks as one item); the list below names them.
+	if !strings.Contains(out.String(), `<h1 id="status-title">2 things need you</h1>`) || strings.Contains(out.String(), "and 2 more") {
 		t.Errorf("banner:\n%s", out.String())
 	}
 }
@@ -57,10 +59,11 @@ func TestBannerTextShowsLocalTimes(t *testing.T) {
 	d := liveData{Repo: "acme/app", Waiting: 1, Top: &overviewCard{Facts: factsNeeds, Title: "1 thing needs you"},
 		Stuck: []stuckLine{{Item: stuck.Item{Kind: stuck.Held, Why: "Waits until " + at + "."}}}}
 	var out strings.Builder
-	if err := app.pageTemplates("repo").ExecuteTemplate(&out, "statuscard", d); err != nil {
+	if err := app.pageTemplates("repo").ExecuteTemplate(&out, "livebody", d); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), `<p class="need">Waits until <time datetime=`) {
+	// The answer names no item (one sentence); Needs you does, in local time.
+	if !strings.Contains(out.String(), `Waits until <time datetime=`) {
 		t.Errorf("the banner shows UTC:\n%s", out.String())
 	}
 }

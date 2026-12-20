@@ -47,7 +47,7 @@ func TestRepoLiveStuckCard(t *testing.T) {
 	}
 	working, card, first, second := strings.Index(body, "Working now"), strings.Index(body, "Needs you"),
 		strings.Index(body, html.EscapeString(review)), strings.Index(body, html.EscapeString(quiet))
-	if !(card < first && first < second && second < working) {
+	if !(working < card && card < first && first < second) { // Right now, then Needs you
 		t.Errorf("order: card %d, review %d, quiet claim %d, working now %d", card, first, second, working)
 	}
 	if strings.Contains(body, "Nothing is stuck.") {

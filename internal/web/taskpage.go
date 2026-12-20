@@ -1,0 +1,696 @@
+package web
+
+// The task page (#192; docs/design/app/README.md, "Screens" › Task page;
+// mockup docs/design/app/mockups/Task.dc.html): one page per task and its
+// pull request, at the old "why" pages' addresses (why.go):
+//
+//   - GET /r/{owner}/{name}/task/{id} and GET /r/{owner}/{name}/pr/{n}
+//     show the same page once the task and its pull request are linked by
+//     a saved event (an event that names both).
+//
+// The page has the title, its state pill and Follow; the step track (the
+// Work board's six columns, with times); the one action needed (for a
+// question the agent's words, its answer buttons and "Write my own
+// answer"; Allow, Hand out again, or Undo this merge once merged); "What
+// happened" in plain words; and a "For engineers" fold with the files,
+// the folder held, the checks, the code host's link and the raw log.
+//
+// The first byte comes from saved data only: Today's cards as kept
+// (todaySnap, never waiting for a read), the saved events (WhyStore) and
+// the merge audit kept in memory. A task held as edited after it was
+// labelled needs its text from the code host, so that part loads behind
+// the page (whyHeldPart). Every button posts to the handler that already
+// does it, with the same checks; each comes back to this page (taskBack).
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/why"
+)
+
+// Words of the page (the mockup's).
+const (
+	taskBackLabel   = "Back to Work"
+	taskAskTitle    = "The agent asks"
+	taskAskLine     = "Before it goes on, it needs one answer from you."
+	taskOwnAnswer   = "Write my own answer"
+	taskSent        = "Sent. The agent picks it up within a minute and the task moves on."
+	taskUndoLater   = "Once merged, this page offers Undo this merge: Mergepace opens a pull request that takes the change back out."
+	taskUndoLine    = "Mergepace opens a pull request that takes the change back out. It goes through the merge rules like any change."
+	taskFoldSummary = "For engineers: files, checks and the raw log"
+	taskReading     = "Reading where it is…"
+	taskNoNews      = "It isn't on the board right now: it may be done, closed or not handed out yet."
+)
+
+// taskStepLabels are the step track's steps: the Work board's columns,
+// with "Merged" for "Merged today".
+func taskStepLabels() []string {
+	out := make([]string, len(workColumns))
+	for i, c := range workColumns {
+		out[i] = c.Name
+	}
+	out[colMerged] = "Merged"
+	return out
+}
+
+// taskAction is the one action the page asks for.
+type taskAction struct {
+	// Ask: a person must act (a question, an allow, a hand-out), shown in
+	// the "needs you" colours.
+	Ask   bool
+	Title string
+	// Words are the agent's own words (outside text: shown as text).
+	Words string
+	Line  string
+	// Buttons are the answers, or the one button; Own is "Write my own
+	// answer".
+	Buttons []*ui.Action
+	Own     *ui.Action
+	// Note says what a press did (after a press came back here).
+	Note *uiNotice
+}
+
+// taskFact is one line of the "For engineers" fold.
+type taskFact struct{ Name, Value string }
+
+// taskPlace is where a task and its pull request are on the board, from
+// Today's cards.
+type taskPlace struct {
+	Found bool
+	Step  int
+	State string
+	Note  string
+	Title string
+	// Since is when the current step began, when known.
+	Since time.Time
+	Agent string
+	// Files are the task's files; Held the files its agent holds now.
+	Files, Held []string
+	Link        string
+	Pull        *overviewPull
+	Queued      *route.Queued
+	// Ask is the task's question waiting for an answer; SetAside its
+	// "too many review rounds" or "given back twice" line.
+	Ask, SetAside *stuckLine
+}
+
+// placeTask finds task (its ref, may be "") and pull request pr (may be 0)
+// in Today's cards d, as the Work board places them (buildWorkBoard).
+func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
+	var p taskPlace
+	for i, t := range d.Queue {
+		if task == "" || t.Ref != task {
+			continue
+		}
+		p.Found, p.Step, p.Title, p.Files, p.Link = true, colUpNext, t.Title, t.Paths, t.URL
+		p.Note, p.State = workQueueNote(d, t, i)
+		q := t
+		p.Queued = &q
+		break
+	}
+	for _, w := range d.Working {
+		if task == "" || w.Task != task {
+			continue
+		}
+		p.Found, p.Step, p.State, p.Since = true, colWorking, ui.StateNow, w.Granted
+		p.Agent, p.Held, p.Note = w.Agent, w.Paths, shownName(w.Agent)+" is writing the change"
+		p.Title, p.Link = cmpOr(w.Title, p.Title), cmpOr(w.URL, p.Link)
+		if q := quietText(w.LastNews(), now); q != "" {
+			p.State, p.Note = ui.StateHold, shownName(w.Agent)+" is "+q
+		}
+		break
+	}
+	for _, t := range d.Status.Taken {
+		if task == "" || t.Task != task || p.Found {
+			continue
+		}
+		by := t.HeldBy
+		if t.Label {
+			by = "the “" + by + "” label"
+		}
+		p.Found, p.Step, p.State, p.Note, p.Title = true, colWorking, ui.StateNow, "Taken by "+by, t.Title
+	}
+	if pr > 0 {
+		inTrain := false
+		for _, t := range d.Trains {
+			for _, n := range t.PRs {
+				inTrain = inTrain || n == pr
+			}
+		}
+		for _, o := range d.Over.Pulls {
+			if o.Number != pr {
+				continue
+			}
+			col, state, note := workPullPlace(o, inTrain)
+			pull := o
+			p.Found, p.Step, p.State, p.Note, p.Pull = true, col, state, note, &pull
+			p.Title, p.Link = cmpOr(o.Title, p.Title), cmpOr(o.Link, p.Link)
+			p.Since = time.Time{}
+			break
+		}
+	}
+	for i := range d.Stuck {
+		l := d.Stuck[i]
+		switch {
+		case task == "":
+		case l.Kind == stuck.NeedsAnswer && l.Ref == task:
+			p.Ask = &l
+			if !p.Found {
+				p.Found, p.Step = true, colUpNext
+			}
+			p.State, p.Since = ui.StateStop, l.Since
+		case l.SetAside == task:
+			p.SetAside = &l
+			if !p.Found {
+				p.Found, p.Step = true, colUpNext
+			}
+			p.State = ui.StateStop
+		}
+	}
+	return p
+}
+
+// questionWords is the agent's question in an item waiting for an answer:
+// its own line, as Stuck now quotes it, or the item's sentence when the
+// line couldn't be read.
+func questionWords(l stuckLine) string {
+	if _, line, ok := strings.Cut(l.Why, " for an answer: "); ok && strings.TrimSpace(line) != "" {
+		return strings.TrimSpace(line)
+	}
+	return l.Why
+}
+
+// taskEvents reads the saved events of task and pull request pr, and links
+// the one not given from them: the newest event that names both. Either
+// may come back filled in.
+func (s *Server) taskEvents(ctx context.Context, repo string, task *string, pr *int) ([]events.Event, error) {
+	ctx, cancel := context.WithTimeout(ctx, whyReadWait)
+	defer cancel()
+	var evs []events.Event
+	readTask := func() error {
+		got, err := s.Why.WhyEventsForTask(ctx, repo, *task, s.Now())
+		evs = append(evs, got...)
+		return err
+	}
+	readPR := func() error {
+		got, err := s.Why.WhyEventsForPR(ctx, repo, *pr, s.Now())
+		evs = append(evs, got...)
+		return err
+	}
+	if *task != "" {
+		if err := readTask(); err != nil {
+			return nil, err
+		}
+		if *pr <= 0 {
+			*pr = linkedPR(evs, *task)
+		}
+		if *pr > 0 {
+			if err := readPR(); err != nil {
+				return nil, err
+			}
+		}
+		return evs, nil
+	}
+	if err := readPR(); err != nil {
+		return nil, err
+	}
+	if *task = linkedTask(evs, *pr); *task != "" {
+		if err := readTask(); err != nil {
+			return nil, err
+		}
+	}
+	return evs, nil
+}
+
+// linkedPR is the pull request of task: the newest event about task that
+// names one, a pull request opened first.
+func linkedPR(evs []events.Event, task string) int {
+	pr, opened := 0, false
+	var at time.Time
+	for _, e := range evs {
+		if e.Task != task || e.PR <= 0 {
+			continue
+		}
+		isOpen := e.Kind == events.PROpened
+		if pr == 0 || (isOpen && !opened) || (isOpen == opened && !e.At.Before(at)) {
+			pr, at, opened = e.PR, e.At, isOpen
+		}
+	}
+	return pr
+}
+
+// linkedTask is the task of pull request pr: the newest event about it
+// that names one.
+func linkedTask(evs []events.Event, pr int) string {
+	task := ""
+	var at time.Time
+	for _, e := range evs {
+		if e.PR == pr && e.Task != "" && (task == "" || !e.At.Before(at)) {
+			task, at = e.Task, e.At
+		}
+	}
+	return task
+}
+
+// stepStarts is when each step was first reached, from the saved events
+// (zero when not known).
+func stepStarts(evs []events.Event, task string, pr int) [len(workColumns)]time.Time {
+	var out [len(workColumns)]time.Time
+	first := func(i int, at time.Time) {
+		if out[i].IsZero() || at.Before(out[i]) {
+			out[i] = at
+		}
+	}
+	for _, e := range evs {
+		mine := (task != "" && e.Task == task) || (pr > 0 && e.PR == pr)
+		if !mine {
+			continue
+		}
+		switch e.Kind {
+		case events.ClaimGranted:
+			first(colWorking, e.At)
+		case events.PROpened:
+			first(colPull, e.At)
+		case events.ReviewHandedOut, events.Review:
+			first(colReview, e.At)
+		case events.MergeCheck:
+			if e.Detail == "success" {
+				first(colMerging, e.At)
+			}
+		case events.PRMerged, events.MergeRecorded:
+			first(colMerged, e.At)
+		}
+	}
+	return out
+}
+
+// taskMerged says whether pull request pr was merged, and closed whether it
+// was closed without merging (the newest of opened, reopened and closed is
+// a close), from the saved events.
+func taskMerged(evs []events.Event, pr int) (merged, closed bool) {
+	var last string
+	var at time.Time
+	for _, e := range evs {
+		if e.PR != pr || pr <= 0 {
+			continue
+		}
+		switch e.Kind {
+		case events.PRMerged, events.MergeRecorded:
+			merged = true
+		case events.PROpened, events.PRReopened, events.PRClosed:
+			if last == "" || !e.At.Before(at) {
+				last, at = e.Kind, e.At
+			}
+		}
+	}
+	return merged, !merged && last == events.PRClosed
+}
+
+// stepWhen is a step's time in short words: "Mon 09:12 UTC".
+func stepWhen(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format("Mon 15:04") + " UTC"
+}
+
+// taskPill is the page's state pill.
+func taskPill(state string, merged, closed bool) *ui.Pill {
+	switch {
+	case merged:
+		return &ui.Pill{Text: "Merged", Tone: ui.ToneOK}
+	case closed:
+		return &ui.Pill{Text: "Closed"}
+	}
+	switch state {
+	case ui.StateStop:
+		return &ui.Pill{Text: "Needs you", Tone: ui.ToneBad}
+	case ui.StateHold:
+		return &ui.Pill{Text: "Waiting", Tone: ui.ToneWarn}
+	case ui.StateNow:
+		return &ui.Pill{Text: "Moving", Tone: ui.ToneOK}
+	case ui.StateNext:
+		return &ui.Pill{Text: "Up next"}
+	}
+	return nil
+}
+
+// sentenceOf is s with a capital first letter and a full stop.
+func sentenceOf(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	s = strings.ToUpper(s[:1]) + s[1:]
+	if !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
+}
+
+// taskBackField is the form field that brings a press back to this page.
+const taskBackField = "back"
+
+// taskBackPath is the task page a press came from (its back field), made
+// again from the parts it names: only a task or pull request page of repo
+// itself, never another address. False when the press didn't come from
+// one.
+func taskBackPath(r *http.Request, repo string) (string, bool) {
+	rest, ok := strings.CutPrefix(r.PostFormValue(taskBackField), repoPath(repo)+"/")
+	if !ok {
+		return "", false
+	}
+	if n, ok := strings.CutPrefix(rest, "pr/"); ok {
+		if num, err := strconv.Atoi(n); err == nil && num > 0 && strconv.Itoa(num) == n {
+			return whyPRPath(repo, num), true
+		}
+		return "", false
+	}
+	if id, ok := strings.CutPrefix(rest, "task/"); ok {
+		if id, err := url.PathUnescape(id); err == nil && validTaskID(id) {
+			return whyTaskPath(repo, id), true
+		}
+	}
+	return "", false
+}
+
+// taskPost is a button that posts to repo's path with the fields given, as
+// a whole page, and comes back to the task page at back (as the Work
+// board's buttons come back to the board).
+func taskPost(back, label, repo, path string, pairs ...string) *ui.Action {
+	a := workPost(label, repo, path, pairs...)
+	a.Fields[len(a.Fields)-1].Value = back
+	return a
+}
+
+// taskPageFor builds the task page of task and/or pull request pr for the
+// viewer on r. Only saved data is read.
+func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task string, pr int) *whyView {
+	v := &whyView{Repo: repo, Task: task, PR: pr, Back: &ui.Action{Label: taskBackLabel, Href: repoPath(repo) + "/tasks"}}
+	var evs []events.Event
+	switch {
+	case s.Why == nil:
+		v.Status = &uiStatus{Tone: toneWarn, Title: "Can't show its history yet", Text: "Mergepace keeps no history without a database. Set one up, then come back."}
+	default:
+		got, err := s.taskEvents(ctx, repo, &v.Task, &v.PR)
+		if err != nil {
+			s.Log.Warn("task page: reading the events", "repo", repo, "task", task, "pr", pr, "err", err)
+			v.Status = &uiStatus{Tone: toneWarn, Title: "Couldn't read its history", Text: "Mergepace couldn't read what it saved. Reload the page in a minute."}
+		}
+		evs = got
+	}
+	task, pr = v.Task, v.PR
+	v.Self = whyPRPath(repo, pr)
+	if task != "" {
+		v.Self = whyTaskPath(repo, task)
+	}
+	lines := why.ForTaskAndPR(evs, task, pr)
+	for _, l := range lines {
+		state := ui.StateDone
+		if l.Waits {
+			state = ui.StateHold
+		}
+		v.Story.Events = append(v.Story.Events, ui.Event{When: stepWhen(l.At), What: l.Title, Why: l.Reason, State: state})
+		v.Log = append(v.Log, uiRow{Title: l.Title, LineHTML: whyLine(l)})
+	}
+	if v.Status == nil && len(lines) == 0 {
+		v.Status = &uiStatus{Title: "Nothing saved about it yet", Text: "Mergepace has nothing about it in the last 400 days."}
+	}
+
+	merged, closed := taskMerged(evs, pr)
+	var undo *undoView
+	if pr > 0 {
+		undo = s.undoFacts(repo, pr)
+		merged = merged || !undo.Merged.IsZero() || undo.Revert != 0
+		closed = closed && !merged
+	}
+
+	// Where it is, from Today's cards as kept: never a wait for a read.
+	var d liveData
+	var place taskPlace
+	if s.Router != nil {
+		res, has := todaySnap.entryFor(s, r, repo)
+		if has && !res.unreadable {
+			d = res.d
+			d.Limit = ""
+			s.liveForViewer(ctx, r, &d)
+			place = placeTask(d, task, pr, s.Now())
+			v.Updated = savedUpdated(res)
+		} else if !merged && !closed {
+			v.Loading = true
+		}
+	}
+
+	starts := stepStarts(evs, task, pr)
+	labels := taskStepLabels()
+	switch {
+	case merged:
+		v.Steps = ui.NewStepTrack(labels, len(labels), false)
+		place.State = ui.StateDone
+	case place.Found:
+		v.Steps = ui.NewStepTrack(labels, place.Step, place.State == ui.StateStop)
+		v.Steps.Steps[place.Step].State = place.State
+	default:
+		reached := -1
+		for i, t := range starts {
+			if !t.IsZero() {
+				reached = i
+			}
+		}
+		v.Steps = ui.NewStepTrack(labels, reached+1, false)
+		if reached+1 < len(labels) {
+			v.Steps.Steps[reached+1].State = ui.StateNext
+		}
+	}
+	for i := range v.Steps.Steps {
+		st := &v.Steps.Steps[i]
+		switch {
+		case st.State == ui.StateDone:
+			st.When = stepWhen(starts[i])
+		case place.Found && i == place.Step:
+			since := place.Since
+			if since.IsZero() {
+				since = starts[i]
+			}
+			if !since.IsZero() {
+				st.When = "for " + workFor(s.Now().Sub(since))
+			}
+		}
+	}
+	var said []string
+	for _, st := range v.Steps.Steps {
+		said = append(said, st.Label+" "+ui.StateWord(st.State))
+	}
+	v.Steps.Label = "Steps: " + strings.Join(said, ", ") + "."
+
+	// The head: title, one sentence, the pill, Follow.
+	title := place.Title
+	if place.Pull != nil {
+		title = cmpOr(title, place.Pull.Title)
+	}
+	switch {
+	case title != "":
+	case task != "":
+		title = "Task " + task
+	default:
+		title = "Pull request #" + strconv.Itoa(pr)
+	}
+	v.Title = title
+	var kicker []string
+	if task != "" {
+		kicker = append(kicker, "Task "+task)
+	} else {
+		kicker = append(kicker, "Task")
+	}
+	if pr > 0 {
+		kicker = append(kicker, "Pull request #"+strconv.Itoa(pr))
+	}
+	v.Kicker = strings.Join(kicker, " · ")
+	line := ""
+	switch {
+	case merged:
+		line = "Merged: it is on main."
+	case closed:
+		line = "Closed without merging."
+	case place.Ask != nil:
+		line = taskAskLine
+	case place.Found:
+		line = sentenceOf(place.Note)
+		if place.Pull != nil {
+			line = workColumns[place.Step].Help + " " + sentenceOf(place.Note)
+		}
+	case v.Loading:
+		line = taskReading
+	default:
+		line = taskNoNews
+	}
+	v.Head = ui.PageHead{Title: title, Line: line}
+	v.Pill = taskPill(place.State, merged, closed)
+	if pr > 0 {
+		if _, person := s.notifyPerson(r); person != 0 {
+			following := s.followedIn(r, repo)[pr]
+			switch {
+			case following:
+				v.Follow = taskPost(v.Self, "Following ✓", repo, "/unfollow", "pr", strconv.Itoa(pr))
+				v.Follow.Aria = "Stop following #" + strconv.Itoa(pr)
+			case !merged && !closed:
+				v.Follow = taskPost(v.Self, "Follow", repo, "/follow", "pr", strconv.Itoa(pr))
+				v.Follow.Aria = "Follow #" + strconv.Itoa(pr) + ": get a notification on each change"
+			}
+		}
+	}
+
+	// The one action needed.
+	v.Action = s.taskActionFor(r, d, place, v, undo, merged)
+	if !merged && !closed && pr > 0 && v.Action == nil {
+		v.UndoLater = taskUndoLater
+	}
+
+	// For engineers.
+	if task != "" {
+		v.Facts = append(v.Facts, taskFact{"Task", task})
+	}
+	if pr > 0 {
+		v.Facts = append(v.Facts, taskFact{"Pull request", "#" + strconv.Itoa(pr)})
+	}
+	if len(place.Files) > 0 {
+		v.Facts = append(v.Facts, taskFact{"Files", strings.Join(place.Files, ", ")})
+	}
+	if len(place.Held) > 0 {
+		v.Facts = append(v.Facts, taskFact{"Folder held", strings.Join(place.Held, ", ")})
+	}
+	if place.Agent != "" {
+		v.Facts = append(v.Facts, taskFact{"Agent", place.Agent})
+	}
+	if p := place.Pull; p != nil {
+		checks := cmpOr(p.State, "not checked yet")
+		if p.Facts != "" {
+			checks += " · " + p.Facts
+		}
+		v.Facts = append(v.Facts, taskFact{"Checks", checks})
+		for _, c := range p.Checklist {
+			v.Facts = append(v.Facts, taskFact{"Checklist", c})
+		}
+	}
+	if undo != nil && undo.Rule != "" {
+		v.Facts = append(v.Facts, taskFact{"Merged under", undo.Rule})
+	}
+	host := s.hostTitle()
+	switch {
+	case pr > 0:
+		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(func() string {
+			if place.Pull != nil {
+				return place.Pull.Link
+			}
+			return ""
+		}(), pullURL(s.webBase(), repo, pr))}
+	case issueOf(task) > 0:
+		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(place.Link, issueURL(s.webBase(), repo, issueOf(task)))}
+	case strings.HasPrefix(place.Link, "https://"):
+		v.HostLink = &ui.Action{Label: "Open its page", Href: place.Link}
+	}
+	if task != "" && s.Router != nil && s.Router.TaskTexts != nil && s.GitHub != nil && issueOf(task) > 0 {
+		v.HeldPart = whyTaskPath(repo, task) + "/held"
+	}
+	v.TaskHref = whyTaskPath(repo, task)
+	return v
+}
+
+// taskActionFor is the one action the page asks for, nil when none: the
+// question's answers, Allow, Hand out again, a review by people, or Undo
+// this merge once merged. Each button posts to its own handler, which
+// checks again; only people who may press it see it.
+func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyView, undo *undoView, merged bool) *taskAction {
+	repo := v.Repo
+	q := r.URL.Query()
+	switch {
+	case merged && undo != nil:
+		switch {
+		case undo.Revert != 0:
+			n := strconv.Itoa(undo.Revert)
+			return &taskAction{Title: "Undone", Line: "Undone: #" + n + " reverts it. Mergepace asked " + undo.Host + " to undo #" + strconv.Itoa(v.PR) + "; the revert goes through the merge rules like any change.",
+				Buttons: []*ui.Action{{Label: "Open #" + n + " on " + undo.Host, Href: pullURL(s.webBase(), repo, undo.Revert)}}}
+		case undo.Refused == "":
+			if may, _, _ := s.pageAccess(r.Context(), r, repo, false); may {
+				return &taskAction{Title: "Undo this merge", Line: taskUndoLine,
+					Buttons: []*ui.Action{{Label: "Undo this merge", Href: undoMergePath(repo, v.PR), Danger: true}}}
+			}
+		}
+		return nil
+	case p.Ask != nil:
+		a := &taskAction{Ask: true, Title: taskAskTitle, Words: questionWords(*p.Ask)}
+		if d.CanAnswer {
+			for _, b := range d.answerButtons(*p.Ask) {
+				b.Target, b.Swap, b.Plain = "", "", true
+				b.Fields = append(b.Fields, ui.Field{Name: taskBackField, Value: v.Self})
+				a.Buttons = append(a.Buttons, b)
+			}
+		}
+		if link := cmpOr(p.Ask.Link, p.Link); strings.HasPrefix(link, "https://") {
+			a.Own = &ui.Action{Label: taskOwnAnswer, Href: link}
+		} else if n := issueOf(v.Task); n > 0 {
+			a.Own = &ui.Action{Label: taskOwnAnswer, Href: issueURL(s.webBase(), repo, n)}
+		}
+		switch {
+		case q.Get("answered") == "1":
+			a.Note = &uiNotice{Tone: toneOK, Text: taskSent}
+		case q.Get("done") == "answer":
+			a.Note = s.answerDoneNotice(repo, q)
+		}
+		return a
+	case p.Queued != nil && p.Queued.WaitsFor == route.NeedsPersonWaits:
+		a := &taskAction{Ask: true, Title: "Waits for you to allow it", Line: "Mergepace holds it for a person before an agent gets it."}
+		if d.CanAllow {
+			b := taskPost(v.Self, "Allow", repo, "/tasks/allow", "task", v.Task)
+			b.Primary = true
+			a.Buttons = []*ui.Action{b}
+		} else if d.AllowNote != "" {
+			a.Line += " " + d.AllowNote
+		}
+		return a
+	case p.SetAside != nil || (p.Queued != nil && (p.Queued.WaitsFor == route.ReviewRoundsWaits || p.Queued.WaitsFor == route.GivenBackWaits)):
+		line := p.Note
+		if p.SetAside != nil {
+			line = cmpOr(p.SetAside.Reason, p.SetAside.Why)
+		}
+		a := &taskAction{Ask: true, Title: "Set to one side", Line: sentenceOf(line)}
+		if d.CanHandOut {
+			b := taskPost(v.Self, "Hand out again", repo, "/tasks/hand-out-again", "task", v.Task)
+			b.Primary = true
+			a.Buttons = []*ui.Action{b}
+		}
+		return a
+	case p.Pull != nil && p.Pull.AllowTask != "":
+		a := &taskAction{Ask: true, Title: "Waits for you to allow its task", Line: sentenceOf(p.Pull.Facts)}
+		if d.CanAllow {
+			b := taskPost(v.Self, "Allow", repo, "/tasks/allow", "task", p.Pull.AllowTask, "pr", strconv.Itoa(v.PR))
+			b.Primary = true
+			a.Buttons = []*ui.Action{b}
+		} else if d.AllowNote != "" {
+			a.Line += " " + d.AllowNote
+		}
+		return a
+	case p.Pull != nil && p.State == ui.StateStop:
+		a := &taskAction{Ask: true, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: sentenceOf(p.Pull.Facts)}
+		if p.Pull.Link != "" {
+			a.Buttons = []*ui.Action{{Label: "Review it on " + s.hostTitle(), Href: p.Pull.Link}}
+		}
+		return a
+	}
+	return nil
+}
+
+// validTaskID says whether id may be a task's reference on its page.
+func validTaskID(id string) bool {
+	return id != "" && len(id) <= whyTaskMax && utf8.ValidString(id) && !strings.ContainsFunc(id, func(c rune) bool { return c < ' ' || c == 0x7f })
+}
