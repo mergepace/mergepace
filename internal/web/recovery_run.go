@@ -460,12 +460,12 @@ type recoveryOutcome struct {
 	earlier string
 	// kept is the earlier check's cause, saved again on this one so the
 	// Needs-you item keeps it too (#284); zero when it had none.
-	kept recoveryKept
+	kept keptCause
 }
 
-// recoveryKept is a helper's cause a person check keeps: the earlier
+// keptCause is a helper's cause a person check keeps: the earlier
 // check's answer as it was saved, and who gave it, in plain words.
-type recoveryKept struct {
+type keptCause struct {
 	answer, action, target, sure string
 	name                         string
 }
@@ -477,18 +477,18 @@ const recoveryKeptBy = "the earlier cause kept, suggested by "
 
 // recoveryKeptCause is last's cause to keep on a person check: its own
 // when a helper gave it, or the one it kept itself; zero for none.
-func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.RecoveryCheck) recoveryKept {
+func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.RecoveryCheck) keptCause {
 	if last.Answer == "" {
-		return recoveryKept{}
+		return keptCause{}
 	}
-	k := recoveryKept{answer: last.Answer, action: last.Action, target: last.Target, sure: last.Sure}
+	k := keptCause{answer: last.Answer, action: last.Action, target: last.Target, sure: last.Sure}
 	if name, ok := strings.CutPrefix(last.Result, recoveryKeptBy); ok && last.Helper == string(recovery.HelperRules) {
 		k.name = name
 	} else if last.Helper != string(recovery.HelperRules) && last.Helper != "" {
 		k.name = s.recoveryHelperName(ctx, repo, last.Helper, last.Connection)
 	}
 	if k.name == "" {
-		return recoveryKept{}
+		return keptCause{}
 	}
 	return k
 }
