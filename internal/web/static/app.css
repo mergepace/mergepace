@@ -809,3 +809,21 @@ fieldset:has(> .pick-list) { min-width: 0; }
   .appbar > nav[aria-label="Repository"] a[aria-current="page"] { background: var(--neutral-bg); color: var(--accent); }
   .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--accent); }
   body:has(.appbar > nav[aria-label="Repository"]) { padding-bottom: calc(var(--sp-6) * 2); } }
+
+/* Report (docs/design/app, "Screens › Report"; mockups/Report.dc.html):
+   the head with Week / Month beside it, the answer, the suggestion card,
+   the charts two by two, and the parts' additions it needs (the bars'
+   dashed line, a section's chart filling its card). */
+.mp-bars line.ref { stroke: var(--fg); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+.report-head { display: flex; align-items: flex-end; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-4); }
+.report-head .mp-head { flex: 1 1 400px; margin-bottom: 0; }
+.report-periods { display: flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--card); }
+.report-periods a { padding: var(--sp-2) var(--sp-3); color: var(--fg); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+.report-periods a[aria-pressed="true"] { background: var(--pine); color: var(--on-pine); font-weight: 600; }
+.report-answer .status-card h2 { font-size: var(--fs-lg); font-weight: 500; }
+.report-suggestion { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-4); }
+.report-suggestion p { margin: 0; flex: 1 1 420px; }
+.report-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.report-charts .mp-section { margin-bottom: 0; }
+.report-charts .mp-bars, .report-charts .mp-stack, .report-charts .mp-strip { max-width: none; }
+.report-charts .mp-bars svg { width: 100%; }

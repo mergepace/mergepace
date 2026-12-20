@@ -21,8 +21,8 @@ func TestReportShowsWhatToChangeTimeAndWaste(t *testing.T) {
 
 	f := twoReposTwoDays()
 	body := statsReport(t, f, true, 7)
-	inBodyOrder(t, body, `id="report-line"`, `<h3 id="change">What to change`, "Why this?", "Mergepace makes a suggested change by itself only when it is never looser and costs nothing",
-		`id="numbers"`, "Updated ", `id="more"`, `<span id="time">Where the time went`, `<span id="waste">Wasted work`, `<span id="red-title">Tests on main`)
+	inBodyOrder(t, body, `id="report-line"`, `<span id="change">What to change`, "Why this?", "Mergepace makes a suggested change by itself only when it is never looser and costs nothing",
+		`id="more"`, `id="numbers"`, "Updated ", `<span id="time">Where the time went`, `<span id="waste">Wasted work`, `<span id="red-title">Tests on main`)
 	for _, want := range []string{
 		"broke the tests on main",
 		"Most waiting: the reviewer agent.",
@@ -395,18 +395,19 @@ func TestReportDroppedLine(t *testing.T) {
 	}
 }
 
-// The one-line card names the period picked: "This week" only for 7 days.
+// The page head names the period picked (#196): "Your week" only for 7
+// days, "Your month" for 30.
 func TestReportLineTitleFollowsPeriod(t *testing.T) {
 	t.Parallel()
 
-	for days, want := range map[int]string{7: "This week in one line", 3: "Last 3 days in one line", 14: "Last 14 days in one line", 30: "Last 30 days in one line"} {
+	for days, want := range map[int]string{7: "Your week", 3: "Last 3 days", 14: "Last 14 days", 30: "Your month"} {
 		base, app := reportSite(t, func() *job { j := readyJob(&replay.Report{DefaultBranch: "main"}); j.Days = days; return j }())
 		app.Now = func() time.Time { return statsNow }
 		_, page := get(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
-		if !strings.Contains(page, `<h3 id="report-line-title">`+want+`</h3>`) {
+		if !strings.Contains(page, `<h1>`+want+`</h1>`) {
 			t.Errorf("%d days: no heading %q in:\n%s", days, want, page)
 		}
-		if days != 7 && strings.Contains(page, "This week in one line") {
+		if days != 7 && strings.Contains(page, "Your week") {
 			t.Errorf("%d days: still says this week", days)
 		}
 	}

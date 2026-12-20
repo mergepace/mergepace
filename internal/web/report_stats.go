@@ -58,8 +58,13 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	v.Applied = reportAppliedOf(repo, days, shown.window, mayUndo)
 	v.inWindow = shown.inWindow
 	v.suggestions(s, repo, a)
-	v.Flow = flowStripFor(a, mergedNumbersOf(rows.pulls, from, to))
-	if w, ok := s.weeklyReview(ctx, repo, seeUsage, func(href string) string { return href }); ok {
+	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to))
+	v.Flow = flowStripFrom(flow)
+	v.timeStack, v.timeLine = timeStackOf(flow, a.EndedPulls)
+	w, weeks, ok := s.weeklyReviewWeeks(ctx, repo, seeUsage, func(href string) string { return href })
+	v.mergedBars = mergedPerDay(rows.pulls, from, to, weeks.Last.Merged, ok)
+	if ok {
+		v.weekThis, v.weekLast, v.hasWeek = weeks.This.Merged, weeks.Last.Merged, true
 		v.Week = w
 		wFrom, wTo := statsPeriod(weekDays, now)
 		pFrom, pTo := statsPeriod(weekDays, now.AddDate(0, 0, -weekDays))
@@ -74,7 +79,8 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		}
 		v.Stopped, v.StoppedMinutes = a.Wasted.TestsStopped, int(a.Wasted.TestsStoppedMinutes)
 		v.MainRed = "none failing"
-		if red := mainRedIn(rows.days); red > 0 {
+		v.mainRed = mainRedIn(rows.days)
+		if red := v.mainRed; red > 0 {
 			v.MainRed = stats.Duration(red) + " failing"
 		}
 	}

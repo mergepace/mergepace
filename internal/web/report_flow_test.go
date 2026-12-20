@@ -41,14 +41,15 @@ func TestFlowStripFor(t *testing.T) {
 	}
 }
 
-// The Report page draws the strip from saved numbers above What to change.
+// The Report page draws the strip from saved numbers, in the For engineers
+// fold after What to change (#196).
 func TestReportShowsFlowStrip(t *testing.T) {
 	t.Parallel()
 	body := reportWithFlaky(t)
 	if !strings.Contains(body, `id="flow-title"`) {
 		t.Skip("fixture has too few pull requests for the strip")
 	}
-	inBodyOrder(t, body, `id="flow-title"`, `id="change"`)
+	inBodyOrder(t, body, `id="change"`, `data-fold="for-engineers"`, `id="flow-title"`)
 	for _, want := range []string{`data-flow="steps"`, `data-flow="totals"`, "Slowest"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)

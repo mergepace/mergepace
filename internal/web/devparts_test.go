@@ -22,6 +22,9 @@ func TestDevPartsShowsEveryPart(t *testing.T) {
 		`role="img" aria-label="Merged per day: Sun 18`, `Merged per day, a quiet week: nothing yet.`,
 		`class="mp-stack"`, `class="mp-strip"`, `class="bar"`, `class="mp-dialog"`, `class="mp-section"`, `class="stepper"`,
 		`No merges yet: nothing yet.`)
+	// The bars' reference line and the stacked bar's unit (the Report's
+	// charts, #196).
+	has(t, body, `<line class="ref" x1="0"`, `daily average 19"`, `Writing · 22 min`)
 	// Every state has a shape and a word, not colour alone (design, "Look").
 	for _, part := range []string{`class="mp-event `, `class="mp-card `, `class="mp-step `} {
 		for _, chunk := range strings.Split(body, part)[1:] {
