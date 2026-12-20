@@ -2,6 +2,7 @@ package sources
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -194,9 +195,19 @@ var errGitNoIDs = errors.New("Mergepace can't read repository files by the repos
 // first read saved, the one the rule allows. Org, when set, is the
 // organization the repository must belong to at a first read (the level's;
 // "" for the server level, which may name any).
+//
+// Skill, when set, is the name of the skill the reference is
+// (docs/design/projects, "Skills: references agents follow"): the address
+// is read as a skill folder (readSkill), and at a first read a public
+// repository of another organization than Org is allowed (any public
+// repository, for skills only). Foreign is that saved first read's
+// finding: the repository was another organization's, so every later read
+// needs it public still ("it's private now" is a *GitRefusal).
 type GitWant struct {
 	ID, OwnerID string
 	Org         string
+	Skill       string
+	Foreign     bool
 }
 
 // GitRefusal is a read that found the reference may not be sent now: its
@@ -247,7 +258,7 @@ func (g *Git) ReadByID(ctx context.Context, address string, want GitWant) (Doc, 
 		if want.ID != "" || want.Org != "" {
 			return Doc{}, GitRepo{}, errGitNoIDs
 		}
-		doc, err := g.read(ctx, a, "")
+		doc, err := g.readAs(ctx, a, "", want.Skill)
 		return doc, GitRepo{}, err
 	}
 	name, wiki := strings.CutSuffix(a.repo, ".wiki")
@@ -274,6 +285,11 @@ func (g *Git) ReadByID(ctx context.Context, address string, want GitWant) (Doc, 
 		if repo.OwnerID != want.OwnerID {
 			return Doc{}, GitRepo{}, gitMoved(want.Org)
 		}
+		if want.Foreign && !repo.Public {
+			// Another organization's public skill turned private (or the
+			// answer doesn't say it's public): never served, no fallback.
+			return Doc{}, GitRepo{}, &GitRefusal{"it's private now. Mergepace sends another organization's skill only while its repository is public. Remove it, or copy the skill into a repository of your own."}
+		}
 	} else {
 		if repo, err = repos.RepoNamed(ctx, a.owner, name); err != nil {
 			return Doc{}, GitRepo{}, fmt.Errorf("Mergepace couldn't read the repository %s/%s. Check the address, and that the connection can see it: %w", a.owner, name, err)
@@ -281,7 +297,10 @@ func (g *Git) ReadByID(ctx context.Context, address string, want GitWant) (Doc, 
 		if repo.ID == "" {
 			return Doc{}, GitRepo{}, fmt.Errorf("Mergepace couldn't tell which repository %s/%s is just now. Try again later.", a.owner, name)
 		}
-		if want.Org != "" && !strings.EqualFold(repo.Owner, want.Org) {
+		if want.Org != "" && !strings.EqualFold(repo.Owner, want.Org) && (want.Skill == "" || !repo.Public) {
+			if want.Skill != "" {
+				return Doc{}, GitRepo{}, fmt.Errorf("%s/%s belongs to another organization and isn't public, so this skill isn't read. Use a public repository, or copy the skill into a repository of %s.", a.owner, name, want.Org)
+			}
 			return Doc{}, GitRepo{}, fmt.Errorf("%s/%s belongs to another organization now, so this reference isn't read. Copy the document into a repository of %s and point the reference there.", a.owner, name, want.Org)
 		}
 	}
@@ -294,34 +313,57 @@ func (g *Git) ReadByID(ctx context.Context, address string, want GitWant) (Doc, 
 		a.repo += ".wiki"
 		defaultBranch = "" // the wiki's own
 	}
-	doc, err := g.read(ctx, a, defaultBranch)
+	doc, err := g.readAs(ctx, a, defaultBranch, want.Skill)
 	return doc, repo, err
+}
+
+// readAs reads a as a document, or as the skill named skill when it is set.
+func (g *Git) readAs(ctx context.Context, a gitAddress, defaultBranch, skill string) (Doc, error) {
+	if skill != "" {
+		return g.readSkill(ctx, a, defaultBranch, skill)
+	}
+	return g.read(ctx, a, defaultBranch)
 }
 
 // read reads the parsed address a through g.Reader. defaultBranch is the
 // repository's default branch when it is known already ("": asked for).
 func (g *Git) read(ctx context.Context, a gitAddress, defaultBranch string) (Doc, error) {
-	var err error
+	branch, head, err := g.headOf(ctx, a, defaultBranch)
+	if err != nil {
+		return Doc{}, err
+	}
+	return g.readDoc(ctx, a, branch, head)
+}
+
+// headOf is the branch a reads (defaultBranch, or asked for, when the
+// address names none) and the commit at its tip.
+func (g *Git) headOf(ctx context.Context, a gitAddress, defaultBranch string) (branch, head string, err error) {
 	rd := g.Reader
-	branch := a.branch
+	branch = a.branch
 	if branch == "" {
 		branch = defaultBranch
 	}
 	if branch == "" {
 		if branch, err = rd.DefaultBranch(ctx, a.owner, a.repo); err != nil {
-			return Doc{}, fmt.Errorf("Mergepace couldn't read the repository %s/%s. Check the address, and that the connection can see it: %w", a.owner, a.repo, err)
+			return "", "", fmt.Errorf("Mergepace couldn't read the repository %s/%s. Check the address, and that the connection can see it: %w", a.owner, a.repo, err)
 		}
 		if branch == "" {
-			return Doc{}, fmt.Errorf("Mergepace couldn't tell the default branch of %s/%s. Add @branch after the path.", a.owner, a.repo)
+			return "", "", fmt.Errorf("Mergepace couldn't tell the default branch of %s/%s. Add @branch after the path.", a.owner, a.repo)
 		}
 	}
-	head, err := rd.BranchHead(ctx, a.owner, a.repo, branch)
+	head, err = rd.BranchHead(ctx, a.owner, a.repo, branch)
 	if err != nil {
-		return Doc{}, fmt.Errorf("Mergepace couldn't read the branch %s of %s/%s. Check the branch name, and that the connection can see the repository: %w", branch, a.owner, a.repo, err)
+		return "", "", fmt.Errorf("Mergepace couldn't read the branch %s of %s/%s. Check the branch name, and that the connection can see the repository: %w", branch, a.owner, a.repo, err)
 	}
 	if head == "" {
-		return Doc{}, fmt.Errorf("The branch %s of %s/%s has no commits to read. Check the branch name.", branch, a.owner, a.repo)
+		return "", "", fmt.Errorf("The branch %s of %s/%s has no commits to read. Check the branch name.", branch, a.owner, a.repo)
 	}
+	return branch, head, nil
+}
+
+// readDoc is read's part after the branch's head is known.
+func (g *Git) readDoc(ctx context.Context, a gitAddress, branch, head string) (Doc, error) {
+	rd := g.Reader
 	paths, complete, err := rd.TreePaths(ctx, a.owner, a.repo, head)
 	if err != nil {
 		return Doc{}, fmt.Errorf("Mergepace couldn't list the files of %s/%s on %s: %w", a.owner, a.repo, branch, err)
@@ -412,4 +454,117 @@ func textOf(body []byte) (string, error) {
 		return "", ErrNotText
 	}
 	return string(body), nil
+}
+
+// Skill folders (docs/design/projects, "Skills: references agents
+// follow"): a folder with SkillFileName at its top, read whole and kept as
+// it is (not turned into Markdown, so scripts stay runnable).
+const (
+	// SkillFileName is the file every skill folder has at its top.
+	SkillFileName = "SKILL.md"
+	// MaxSkillFiles is the most files one skill folder holds.
+	MaxSkillFiles = 50
+	// MaxSkillBytes is the most bytes one skill folder holds.
+	MaxSkillBytes = 2 << 20
+)
+
+// SkillFile is one file of a skill folder: its path inside the folder and
+// its text, exactly as read.
+type SkillFile struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// EncodeSkill is a skill folder's files as one text, the form a skill's
+// read keeps (Doc.Text), sorted by path; DecodeSkill gives them back
+// unchanged.
+func EncodeSkill(files []SkillFile) string {
+	files = slices.Clone(files)
+	slices.SortFunc(files, func(a, b SkillFile) int { return strings.Compare(a.Path, b.Path) })
+	b, _ := json.Marshal(files) // strings only: it can't fail
+	return string(b)
+}
+
+// DecodeSkill is the files EncodeSkill kept in text.
+func DecodeSkill(text string) ([]SkillFile, error) {
+	var files []SkillFile
+	if err := json.Unmarshal([]byte(text), &files); err != nil {
+		return nil, errors.New("the skill's saved files can't be read; it is read again at its next read")
+	}
+	return files, nil
+}
+
+// readSkill reads a's folder as the skill named skill: every file in it,
+// its subfolders' too, kept as they are. It refuses, reading no file, a
+// path that isn't a folder, a folder without SkillFileName at its top, one
+// with more than MaxSkillFiles files, and a list the code host cut short
+// (its files can't all be known); then it refuses a file that isn't text
+// (a binary) and a folder past MaxSkillBytes. The version is the commit
+// read, the title the skill's name. Each refusal is a plain error, so
+// the read counts as unreadable and the old pin keeps being served on
+// purpose, as for any document that can't be read just now.
+func (g *Git) readSkill(ctx context.Context, a gitAddress, defaultBranch, skill string) (Doc, error) {
+	branch, head, err := g.headOf(ctx, a, defaultBranch)
+	if err != nil {
+		return Doc{}, err
+	}
+	rd := g.Reader
+	paths, complete, err := rd.TreePaths(ctx, a.owner, a.repo, head)
+	if err != nil {
+		return Doc{}, fmt.Errorf("Mergepace couldn't list the files of %s/%s on %s: %w", a.owner, a.repo, branch, err)
+	}
+	where := fmt.Sprintf("%s/%s on the branch %s", a.owner, a.repo, branch)
+	if !complete {
+		return Doc{}, fmt.Errorf("%s has too many files in %s for Mergepace to list them all, so the skill isn't read. Move the skill to a smaller repository.", skill, where)
+	}
+	prefix := ""
+	if a.path != "" {
+		prefix = a.path + "/"
+	}
+	// A file is a path no other path is under; a folder is one that others
+	// are under.
+	folders := map[string]bool{}
+	for _, p := range paths {
+		for i := range len(p) {
+			if p[i] == '/' {
+				folders[p[:i]] = true
+			}
+		}
+	}
+	var files []string
+	for _, p := range paths {
+		if rest, under := strings.CutPrefix(p, prefix); under && !folders[p] && rest != "" {
+			files = append(files, rest)
+		}
+	}
+	slices.Sort(files)
+	files = slices.Compact(files)
+	switch {
+	case a.path != "" && !folders[a.path]:
+		return Doc{}, fmt.Errorf("%s isn't a folder in %s: there is no folder %q. A skill is a folder with a %s at its top; point to that folder.", skill, where, a.path, SkillFileName)
+	case !slices.Contains(files, SkillFileName):
+		return Doc{}, fmt.Errorf("%s has no %s at the top of its folder %q in %s. A skill is a folder with a %s at its top; point to that folder.", skill, SkillFileName, a.path, where, SkillFileName)
+	case len(files) > MaxSkillFiles:
+		return Doc{}, fmt.Errorf("%s has %d files; skills here hold at most %d. Remove some files from the folder.", skill, len(files), MaxSkillFiles)
+	}
+	out := make([]SkillFile, 0, len(files))
+	size := 0
+	for _, f := range files {
+		body, found, err := rd.ReadFile(ctx, a.owner, a.repo, head, prefix+f)
+		if err != nil {
+			return Doc{}, fmt.Errorf("Mergepace couldn't read %q in %s: %w", prefix+f, where, err)
+		}
+		if !found {
+			return Doc{}, fmt.Errorf("%q in %s went away while Mergepace read the skill. It is read again at its next read.", prefix+f, where)
+		}
+		text, err := textOf(body)
+		if err != nil {
+			return Doc{}, fmt.Errorf("%s has a binary file, %s; skills here hold text only", skill, f)
+		}
+		if size += len(text); size > MaxSkillBytes {
+			return Doc{}, fmt.Errorf("%s holds more than %d MB; skills here hold at most %d MB. Remove some files from the folder.", skill, MaxSkillBytes>>20, MaxSkillBytes>>20)
+		}
+		out = append(out, SkillFile{Path: f, Text: text})
+	}
+	return Doc{Title: skill, Text: EncodeSkill(out), Version: head}, nil
 }

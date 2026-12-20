@@ -727,14 +727,24 @@ read and pinned by Mergepace and kept in its database. None by default. See
 | `agent_references.source` | the name of a doc source, like [`web`](../../doc-sources/web.md) or [`git`](../../doc-sources/git.md) | none | Where the document is. A name this server doesn't read from stops the server at start, listing the ones it does. |
 | `agent_references.address` | text, one line, up to 1,000 characters | none | The document's address in its source, as the doc source's page shows. One the source can't use stops the server at start, saying what a good one looks like. |
 | `agent_references.title` | text, one line, up to 120 characters | none | The name agents see. Mergepace never reads it from the document. |
+| `agent_references.kind` | `skill`, or left out for a document | none (a document) | `skill` makes the reference a skill: a `git` folder with `SKILL.md` at its top that teaches agents one kind of work. Text files only, at most 50 files and 2 MB. A skill may also come from any public repository: then each new version is held until a person accepts it, even after a push to a protected branch, and it stops being read once the repository turns private. In the server's file, this holds for every skill from a public repository, your organization's own included. Skills aren't sent to agents yet, so `name`, `when` and `roles` take effect later. |
+| `agent_references.name` | lowercase letters, digits and hyphens, up to 64 characters | none | Skills only: the skill's name, usually its folder's name. It is its title when it has none. Two skills with the same name at one level stop the server at start. |
+| `agent_references.when` | text, one line, up to 200 characters | none | Skills only: when agents should use it, like "Before fixing any bug or failing test". |
+| `agent_references.roles` | list of `builder`, `reviewer`, `planner`, `improver` | none (every role) | Skills only: the roles that will get the skill once skills are sent to agents. |
 
-At most 10 references, each document once; more stops the server at start.
+At most 10 references, skills included, each document once; more stops the server at start.
 
 ```yaml
 agent_references:
   - source: web
     address: https://docs.example.com/handbook
     title: Engineering handbook
+  - source: git
+    address: acme/skills:systematic-debugging
+    kind: skill
+    name: systematic-debugging
+    when: Before fixing any bug or failing test
+    roles: [builder]
 ```
 
 ## Private networks
