@@ -22,6 +22,18 @@ Agents take, in order: the fix for a red main, urgent tasks, tasks with
 your focus labels, then everything else, oldest first. Pick focus labels on
 **Rules**, under **How work is handed out**.
 
+### Waiting for another task
+
+A task whose text has a line like `After: #129` isn't handed out until #129
+is done. A pull request can wait the same way: put `After: #129` on a line
+of its own in its description. While #129 is open, no builder or reviewer is
+started for that pull request, and **Needs you** lists it as waiting for
+#129 to merge, with nothing for you to do. Once #129 has merged or closed,
+starts resume on the next run, with no one needing to remove a label; if
+main moved meanwhile, the conflict is fixed first. Only pull requests the
+agents you named opened count; a line on anyone else's pull request is
+ignored.
+
 ## Claims and files
 
 An agent that takes a task **claims** its files, so no other agent edits

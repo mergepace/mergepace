@@ -581,3 +581,44 @@ func TestRerunFailedOnMainApplyLocked(t *testing.T) {
 		}
 	}
 }
+
+// QuietMinutes (#62): 0 keeps the server's, whose own 0 is the claim's
+// full length; the repository's own value is put over it. A save refuses a
+// value Mergepace can't read and allows one longer than the claim, which
+// counts as the claim's full length (config.Config.QuietAfter); a saved
+// row keeps either, read as the claim's full length.
+func TestQuietMinutes(t *testing.T) {
+	t.Parallel()
+	base := config.Default()
+	st := From("acme/app", base)
+	if c := st.Apply(base); st.QuietMinutes != 0 || c.QuietAfter() != 0 {
+		t.Fatalf("default: %d %v, want the claim's full length", st.QuietMinutes, c.QuietAfter())
+	}
+	base.Leases.QuietMinutes = 40
+	if got := st.Apply(base).QuietAfter(); got != 40*time.Minute {
+		t.Fatalf("not set: %v, want the server's 40 minutes", got)
+	}
+	st.QuietMinutes = 25
+	if got := st.Apply(base).QuietAfter(); got != 25*time.Minute {
+		t.Fatalf("set: %v, want 25 minutes", got)
+	}
+	st = good("acme/app", time.Unix(1000, 0))
+	for _, q := range []int{0, config.MinQuietMinutes, 30, MaxClaimMinutes} {
+		st.QuietMinutes = q
+		if err := st.Validate(); err != nil {
+			t.Errorf("%d minutes: %v", q, err)
+		}
+	}
+	for _, q := range []int{-1, config.MinQuietMinutes - 1, MaxClaimMinutes + 1} {
+		st.QuietMinutes = q
+		if err := st.Validate(); err == nil {
+			t.Errorf("%d minutes: accepted", q)
+		}
+		if err := st.validSaved(); err != nil {
+			t.Errorf("%d minutes saved: %v", q, err)
+		}
+		if got := st.Apply(base).QuietAfter(); got != 0 {
+			t.Errorf("%d minutes saved: quiet %v, want the claim's full length", q, got)
+		}
+	}
+}

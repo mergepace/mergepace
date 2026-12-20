@@ -68,7 +68,7 @@ repository's default branch, asking GitHub for the run's details
 
 | Input | Example | What it is |
 | --- | --- | --- |
-| `role` | `builder` | `builder`, `reviewer`, `planner` or `improver` (`qa` is started after a deploy or once a day, see [the QA tester's guide](../qa.md); `security` is started by Mergepace itself, see [the security reviewer's guide](../security-reviewer.md); `triage` is started when someone without write access opens an issue, only through a launcher whose only role is `triage`, see [the triage agent's guide](../triage.md); give it a read-only credential) |
+| `role` | `builder` | `builder`, `reviewer`, `planner` or `improver` (`qa` is started after a deploy or once a day, see [the QA tester's guide](../qa.md); `security` is started by Mergepace itself, see [the security reviewer's guide](../security-reviewer.md); `triage` is started when someone without write access opens an issue, only through a launcher whose only role is `triage`, see [the triage agent's guide](../triage.md); give it a read-only credential; `recovery` is started by a recovery check through the connection a repository picked, see [the settings file](../guide/reference/settings-file.md#recovery): a `role` input that lists the roles it allows must allow it) |
 | `start_id` | `s-7f3c01a9b2` | the start ID: the agent ends its name with it |
 | `reason` | `There's a free task in acme/app …` | Mergepace's own words, one line, at most 300 bytes; never an issue title or other outside text |
 

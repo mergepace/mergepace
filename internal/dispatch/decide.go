@@ -176,6 +176,10 @@ type RepoFacts struct {
 	// for that head if it has a try left in all (MaxFixTriesPerHead), even
 	// when the round for this base is used up; every other hold applies.
 	RecoveryFix map[int]string
+	// RecoveryStart, when set, is a recovery check asking for one start in
+	// the recovery role through the connection it names
+	// (decide_recovery_start.go, #171).
+	RecoveryStart *RecoveryAsk
 	// FixMainLauncher is the ID of the launcher that started the agent the
 	// fix-main task is kept for (the one whose merge broke main) while that
 	// agent isn't running; "" otherwise. The fixer is started through it
@@ -368,6 +372,15 @@ type RepoFacts struct {
 	// no builder and no second reviewer of the same head is started for
 	// them until the label is removed, as for a task in Asked.
 	AskedPRs map[int]bool
+	// AfterPRs lists the pull requests that wait for other tasks (an
+	// "After: #N" line in their description), with what they wait for
+	// ("#129"): no fixer or reviewer is started for them until each is
+	// merged or closed (#132). See waitsForAfter.
+	AfterPRs map[int]string
+	// NotOwned lists the pull requests Mergepace's own App opened that
+	// need a builder but that no builder may own (not a hand-off on
+	// record): each gets a HeldNotOwned hold, no start (#228).
+	NotOwned []int
 	// PlannerLevel is the planner setting in force (config.Config.
 	// PlannerLevel: one Mergepace can't read is "off"); PlannerDaily is the
 	// most planner starts a day (PlannerDailyStarts, 0: the default).
@@ -962,6 +975,9 @@ type StartFacts struct {
 	// Usage is what the usage budgets say (usage design, "The dispatcher").
 	// The zero value limits nothing.
 	Usage UsageFacts
+	// RecoveryConn says whether RepoFacts.RecoveryStart's connection can
+	// start an agent now; the zero value starts nothing.
+	RecoveryConn RecoveryConn
 }
 
 // UsageFacts are the usage facts the caller gathers fresh, so Decide stays
@@ -1196,6 +1212,10 @@ const (
 	// HeldOpenQuestion: the pull request's task has the question label, so
 	// no builder is started to fix it (#895).
 	HeldOpenQuestion HoldCode = "open_question"
+	// HeldWaitsForTask: the pull request's description says "After: #N"
+	// and #N is still open, so no builder or reviewer is started for it
+	// (#132). Nothing for a person to do.
+	HeldWaitsForTask HoldCode = "waits_for_task"
 	// HeldSilentFixer: the builder started for a review never called
 	// Mergepace, so none is started again for that review.
 	HeldSilentFixer HoldCode = "silent_fixer"
@@ -1293,12 +1313,12 @@ var HoldCodes = []HoldCode{
 	HoldCINotStarted, HoldCodeHostLimit, HoldReviewParallel,
 	HoldQuietHours, HoldPlanLimit, HoldUsageBudget, HoldUsagePace, HoldOrgMergeCap,
 	HeldBudgetNear, HeldMostAgents, HeldRunnerWait, HeldMergeLimit,
-	HeldFixMainStalled, HeldFixMainRefused, HeldOpenQuestion, HeldSilentFixer,
+	HeldFixMainStalled, HeldFixMainRefused, HeldOpenQuestion, HeldWaitsForTask, HeldSilentFixer,
 	HeldChangesNotFixed, HeldChangesAnswered, HeldStartApproved, HeldApprovedNoLine,
 	HeldReviewStands, HeldReviewNotCounted, HeldNoChanges, HeldSendBackRounds, HeldReviewRounds,
 	HeldWatchdog, HeldNoReason, HeldFactsUnread, HeldFilesHeld, HeldFilesUnread,
 	HeldAgentWorking, HeldDailyLimit, HeldWaiting, HeldNeedsPerson, HeldWaitsForMain,
-	HeldPersonPushes,
+	HeldPersonPushes, HeldNotOwned,
 }
 
 // WaitsForMainWhy is the HeldWaitsForMain hold's sentence for pull request
@@ -1420,6 +1440,9 @@ func (d *decider) run() Decision {
 		return d.out
 	}
 	d.watchdogHolds()
+	d.notOwned()
+	d.usageAdded = make([]int64, len(f.Usage.Budgets))
+	d.recoveryStart()
 	if f.Budget <= 0 {
 		d.holdCode(HoldBudget, Hold{Why: "No starts are allowed today: the daily start budget is 0."})
 		return d.out
@@ -1442,7 +1465,6 @@ func (d *decider) run() Decision {
 		d.holdCode(HoldPlanLimit, Hold{Why: fmt.Sprintf("The plan's usage limit is reached: no agent is started until %s.", resetAt(f.Usage.PlanHeldUntil, f.Now)), Resets: f.Usage.PlanHeldUntil})
 		return d.out
 	}
-	d.usageAdded = make([]int64, len(f.Usage.Budgets))
 
 	d.fixer()
 	if f.MainRed {

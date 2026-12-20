@@ -217,6 +217,7 @@ func (s *Server) stuckNow(ctx context.Context, repo string, st route.Status, q *
 		f.Blocking = s.personPullsBlocking(repo, q, evs)
 		f.SetAside = q.SetAside // from the saved rounds, not the last run's holds (#4763)
 	}
+	f.FlakyTasks = flakyTasksOf(s.Router, repo) // saved list, no host call (#67)
 	if _, at := (setupcheck.LogEvents{Log: s.Events}).LastAgent(repo); !at.IsZero() {
 		f.LastAsked = at
 	}
