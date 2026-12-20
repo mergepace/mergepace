@@ -645,3 +645,32 @@ func TestReferenceDocs(t *testing.T) {
 		t.Fatalf("folder: %v %v %v", names, bodies, ok)
 	}
 }
+
+// A skill isn't sent to agents yet: a saved, pinned server-level skill
+// read from a repository of the repository's own organization is neither
+// listed in an answer (so not in rules_version's pins) nor served by
+// get_reference, while the repository's own references still are.
+func TestSkillReferenceNotServed(t *testing.T) {
+	t.Parallel()
+	app, db := refsApp(t, "write")
+	refSkill := agentrules.Reference{Source: "git", Address: "acme/skills:debugging", Title: "Debugging",
+		Kind: agentrules.KindSkill, Name: "debugging", When: "When a test fails.", Roles: []string{"builder"}}
+	app.Settings.Base.AgentReferences = []agentrules.Reference{refSkill}
+	db.mu.Lock()
+	db.server = []store.StoredReference{{ID: 12, Level: store.RefLevelServer, Reference: refSkill,
+		Pinned: agentrules.Pinned{Pin: "sss", PinnedText: `{"files":[]}`, State: agentrules.StatePinned},
+		Target: store.ReferenceTarget{Host: app.GitHub.Host(), RepoID: "47", OwnerID: "7"}}}
+	db.mu.Unlock()
+	app.keepRepoFacts("acme/app", true, 7)
+	ctx := connectorCtx("octo", 1)
+	if refs := app.rulesFor(ctx, "acme/app").References; !sameIDs(refIDs(refs), 7, 8) {
+		t.Fatalf("references %v, want only the repository's (no skill)", refIDs(refs))
+	}
+	var re *refError
+	if _, err := app.serveReference(ctx, "acme/app", 12, "", "", true); !errors.As(err, &re) || re.code != http.StatusNotFound {
+		t.Fatalf("skill served: %v", err)
+	}
+	if _, err := app.mcpGetReference(ctx, json.RawMessage(`{"repo":"acme/app","id":12}`)); err == nil {
+		t.Fatal("get_reference served the skill")
+	}
+}

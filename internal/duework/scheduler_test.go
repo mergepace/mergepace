@@ -230,3 +230,51 @@ func (c *syncCounter) SyncDueWork(context.Context, string, []string, time.Time) 
 	c.calls.Add(1)
 	return 0, 0, nil
 }
+
+// WakeAt makes a pair due at the time given, not before, keeps the earlier
+// time when asked for a later one, and the time is saved: it holds after a
+// restart (a new scheduler on the same store) with no event in between.
+func TestWakeAtRunsThePairThen(t *testing.T) {
+	t.Parallel()
+
+	db := testStore(t)
+	ctx := context.Background()
+	clk := newClock()
+	start := clk.Now()
+	runs := 0
+	job := Job{Name: "recover", Repos: repos("acme/app"), Run: func(context.Context, string, time.Time) (time.Time, error) {
+		runs++
+		return time.Time{}, nil
+	}}
+	s := newScheduler(t, db, clk, "copy-a", Options{})
+	register(t, s, job)
+	if err := s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunDue(ctx, time.Hour); err != nil || runs != 1 {
+		t.Fatalf("first run: %d, %v", runs, err)
+	}
+	at := start.Add(40 * time.Minute)
+	for _, when := range []time.Time{at, at.Add(time.Hour)} { // the later time changes nothing
+		if err := s.WakeAt(ctx, "recover", "acme/app", when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p, _, _ := db.DuePairOf(ctx, "recover", "acme/app"); !p.Next.Equal(at) {
+		t.Fatalf("saved due time %v, want %v", p.Next, at)
+	}
+	// A restart: another scheduler on the same saved rows.
+	clk.Add(at.Add(-time.Minute).Sub(clk.Now()))
+	s2 := newScheduler(t, db, clk, "copy-b", Options{})
+	register(t, s2, job)
+	if _, err := s2.RunDue(ctx, time.Hour); err != nil || runs != 1 {
+		t.Fatalf("before the time: %d runs, %v", runs, err)
+	}
+	clk.Add(time.Minute)
+	if _, err := s2.RunDue(ctx, time.Hour); err != nil || runs != 2 {
+		t.Fatalf("at the time: %d runs, %v", runs, err)
+	}
+	if s.WakeAt(ctx, "nope", "acme/app", at) == nil {
+		t.Fatal("an unknown job was woken")
+	}
+}

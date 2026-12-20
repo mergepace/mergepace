@@ -52,6 +52,11 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 			row.Choices = s.recoveryHelperChoices(ctx, c, cur)
 			row.ActionLink, row.ActionText = modelKeyPage(c.target.Owner), "Add a model key"
 		}
+		if d.Setting == levels.RecoveryHelper {
+			// Who a check would ask, not only the value set: a plan with
+			// no hosted checks uses the own key, or rules only.
+			row.Value = s.recoveryHelperInUse(ctx, c, eff.Get(d.Setting).Value)
+		}
 		for i := range groups {
 			if groups[i].ID == x.group {
 				groups[i].Rows = append(groups[i].Rows, row)

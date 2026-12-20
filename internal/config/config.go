@@ -497,10 +497,10 @@ func Default() Config {
 	c.ImproverDaily = DefaultImproverDaily
 	c.QA = QAOff
 	c.Security = SecurityOff
-	// The helper defaults to rules everywhere for now: the design's
-	// hosted default (hosted server only) waits for the hosted helper hook
-	// (recovery design, build order 8).
-	c.Recovery.Mode, c.Recovery.Helper = string(recovery.ModeTell), string(recovery.HelperRules)
+	// recovery.helper is left unset: rules only (RecoveryHelper), except
+	// on a server with the hosted model, which defaults to it (the
+	// recovery design, "Who works it out"; the web server fills it in).
+	c.Recovery.Mode = string(recovery.ModeTell)
 	c.Triage = TriageOff
 	c.TriageDaily = DefaultTriageDaily
 	c.Ideas = IdeasAsk

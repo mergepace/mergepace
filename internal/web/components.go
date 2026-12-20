@@ -25,6 +25,7 @@ type (
 	uiPill    = ui.Pill
 	uiRow     = ui.Row
 	uiFold    = ui.Fold
+	uiLink    = ui.Link
 	uiChoice  = ui.Choice
 	uiChoices = ui.Choices
 	uiStatus  = ui.Status
@@ -44,6 +45,7 @@ var (
 	cells        = ui.Cells
 	textRows     = ui.TextRows
 	htmlList     = ui.HTMLList
+	htmlLinks    = ui.HTMLLinks
 	uiPostAction = ui.PostAction
 	uiFormAction = ui.FormAction
 	uiToneNotice = ui.ToneNotice

@@ -191,6 +191,15 @@ func (rr *referenceReader) kickSoon() {
 // pin moves on its own only to the commit a push to a branch with required
 // reviews put there (store.MovedByPush, #4543); every other new version is
 // held for a person to accept.
+//
+// A skill (docs/design/projects, "Skills: references agents follow") is
+// read as a folder (sources.GitWant.Skill): its files kept whole, not cut,
+// within the skill limits. Its first read may find a public repository of
+// another organization than the level's (at the server level, which has
+// no organization, any public repository), saved as Target.Foreign: its new
+// versions are always held (store.MovedByPush), and once it isn't public
+// it is stopped ("Can't send <skill>: it's private now"), never falling
+// back to the pin.
 func (rr *referenceReader) readReference(ctx context.Context, r store.StoredReference) (agentrules.Read, store.ReferenceTarget) {
 	src, ok := sources.Default.Lookup(r.Source)
 	if !ok {
@@ -198,6 +207,9 @@ func (rr *referenceReader) readReference(ctx context.Context, r store.StoredRefe
 	}
 	ctx, cancel := context.WithTimeout(ctx, referenceReadTime)
 	defer cancel()
+	if r.IsSkill() && src.Name() != "git" {
+		return agentrules.Read{Err: errors.New("a skill is a folder in a repository (git). Remove it, and add the skill again from a repository.")}, store.ReferenceTarget{}
+	}
 	if src.Name() != "git" {
 		doc, err := sources.Fetch(ctx, src, r.Address)
 		return agentrules.Read{Version: doc.Version, Text: doc.Text, Err: err}, store.ReferenceTarget{}
@@ -219,16 +231,32 @@ func (rr *referenceReader) readReference(ctx context.Context, r store.StoredRefe
 	// (GitHub follows the move) is refused, and nothing is saved as the
 	// organization the rule allows. The server level may name any. Every
 	// later read reads by the saved ID and refuses another owner ID.
-	doc, repo, err := rr.git.ReadByID(ctx, r.Address, sources.GitWant{ID: r.Target.RepoID, OwnerID: r.Target.OwnerID, Org: r.Org})
+	want := sources.GitWant{ID: r.Target.RepoID, OwnerID: r.Target.OwnerID, Org: r.Org, Foreign: r.Target.Foreign}
+	if r.IsSkill() {
+		want.Skill = r.Name
+	}
+	doc, repo, err := rr.git.ReadByID(ctx, r.Address, want)
 	var target store.ReferenceTarget
 	if repo.ID != "" && repo.OwnerID != "" {
-		target = store.ReferenceTarget{Host: rr.gitHost, RepoID: repo.ID, OwnerID: repo.OwnerID, Public: repo.Public}
+		// Another organization's (a public skill's): at a level with an
+		// organization, a repository of another owner. The server level
+		// has no organization whose reviews could decide for it, so every
+		// public skill it names counts as another organization's: held on
+		// every new version, and stopped once it isn't public (fail closed).
+		foreign := r.Org != "" && !strings.EqualFold(repo.Owner, r.Org)
+		if r.Org == "" && r.IsSkill() && repo.Public {
+			foreign = true
+		}
+		target = store.ReferenceTarget{Host: rr.gitHost, RepoID: repo.ID, OwnerID: repo.OwnerID, Public: repo.Public, Foreign: foreign}
 	}
 	if err != nil {
 		var refused *sources.GitRefusal
 		return agentrules.Read{Err: err, Stop: errors.As(err, &refused)}, target
 	}
-	doc.Text = sources.CutText(doc.Text)
+	if !r.IsSkill() {
+		// A skill's files are kept whole, within the skill limits.
+		doc.Text = sources.CutText(doc.Text)
+	}
 	if doc.Version == "" {
 		doc.Version = sources.VersionOf(doc.Text)
 	}
