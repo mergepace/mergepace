@@ -104,13 +104,11 @@ func TestOrgHowMuchAgents(t *testing.T) {
 
 	// Undo of a raise is a lower Most: at once. Undoing that undo raises
 	// it again: asked first.
-	if _, page := o.post("/w/acme/rules", form("setting", "agents", "act", "restore", "v", "2")); len(o.fl.savesMade()) != 3 ||
-		!strings.Contains(page, "Restored: Agents at once: Most 20 · fewest 1 → Most 6 · fewest 1") {
-		t.Fatalf("undo the raise: %d saves\n%s", len(o.fl.savesMade()), page)
-	}
-	if _, page := o.post("/w/acme/rules", form("setting", "agents", "act", "restore", "v", "3")); len(o.fl.savesMade()) != 3 ||
-		!strings.Contains(page, "Looser: up to 20 agents at once, instead of 6.") {
-		t.Fatalf("undo that raises: %d saves\n%s", len(o.fl.savesMade()), page)
+	if !wantPosted(t, o, "undo the raise", "/w/acme/rules", form("setting", "agents", "act", "restore", "v", "2"), 0, 3,
+		"Restored: Agents at once: Most 20 · fewest 1 → Most 6 · fewest 1") ||
+		!wantPosted(t, o, "undo that raises", "/w/acme/rules", form("setting", "agents", "act", "restore", "v", "3"), 0, 3,
+			"Looser: up to 20 agents at once, instead of 6.") {
+		t.FailNow()
 	}
 
 	// Most below Fewest brings Fewest down; Fewest above Most is refused.

@@ -525,11 +525,7 @@ func setFileProjectsTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, s
 	if err != nil {
 		return false, err
 	}
-	linked, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (workspaces.Account, error) {
-		var a workspaces.Account
-		err := r.Scan(&a.Host, &a.OwnerID, &a.Login)
-		return a, err
-	})
+	linked, err := pgx.CollectRows(rows, scanAccount)
 	if err != nil {
 		return false, err
 	}

@@ -262,21 +262,23 @@ func (s Service) Rename(ctx context.Context, id, name string, by Person) (Worksp
 	return s.Store.RenameWorkspace(ctx, id, name, SlugFrom(name), by, s.now())
 }
 
-// Link links the code account a to the organization: refused with
-// ErrLinkedElsewhere when another organization holds it.
+// Link links the code account a to the workspace: refused with
+// ErrLinkedElsewhere when another workspace holds it.
 func (s Service) Link(ctx context.Context, id string, a Account, by Person) error {
-	if err := a.check(); err != nil {
-		return err
-	}
-	return s.Store.LinkWorkspaceSource(ctx, id, a, by)
+	return checkedAccount(ctx, id, a, by, s.Store.LinkWorkspaceSource)
 }
 
-// Unlink unlinks the code account a from the organization.
+// Unlink unlinks the code account a from the workspace.
 func (s Service) Unlink(ctx context.Context, id string, a Account, by Person) error {
+	return checkedAccount(ctx, id, a, by, s.Store.UnlinkWorkspaceSource)
+}
+
+// checkedAccount is change for a, once a names a code account.
+func checkedAccount(ctx context.Context, id string, a Account, by Person, change func(context.Context, string, Account, Person) error) error {
 	if err := a.check(); err != nil {
 		return err
 	}
-	return s.Store.UnlinkWorkspaceSource(ctx, id, a, by)
+	return change(ctx, id, a, by)
 }
 
 // Delete deletes the organization: refused with ErrHasProjects while it

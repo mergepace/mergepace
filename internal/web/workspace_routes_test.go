@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -124,5 +125,46 @@ func TestOrgsAPIOldAddressDeprecated(t *testing.T) {
 	code, _, hd := levelsCall(t, h, http.MethodGet, oldOrgsAPI, "")
 	if code != http.StatusUnauthorized || hd.Get("Deprecation") == "" {
 		t.Errorf("not signed in: %d %v", code, hd)
+	}
+}
+
+// An old address whose owner part tries to lead off the site (another
+// host, a scheme, a backslash) redirects only to a /w/ address on this
+// site, or is not found: never to another host.
+func TestOldOrgRoutesStayOnSite(t *testing.T) {
+	t.Parallel()
+	o, _ := newOrgPageSite(t, "", nil, nil)
+	for _, target := range []string{
+		"/o//evil.com", "/o//evil.com/rules", "/o/%2F%2Fevil.com/x", "/o/%2f%2fevil.com",
+		`/o/\evil.com`, "/o/%5Cevil.com/rules", "/o/https:%2F%2Fevil.com", "/o/https://evil.com",
+		"/o/%2F", "/o/..%2F..%2Fevil.com", "/o/@evil.com",
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			// The router first cleans an address ("//" to "/"), on this
+			// site and still under /o/: follow that, then the answer is a
+			// /w/ address on this site or not found.
+			at := target
+			for hop := 0; ; hop++ {
+				w := httptest.NewRecorder()
+				o.h.ServeHTTP(w, o.signedIn(httptest.NewRequest(method, at, nil)))
+				loc := w.Header().Get("Location")
+				if w.Code == http.StatusNotFound {
+					break
+				}
+				u, err := url.Parse(loc)
+				if w.Code < 300 || w.Code >= 400 || err != nil || u.Host != "" || u.Scheme != "" || strings.HasPrefix(loc, "//") || strings.HasPrefix(loc, `/\`) {
+					t.Errorf("%s %s: %d to %q, want a redirect on this site or 404", method, at, w.Code, loc)
+					break
+				}
+				if strings.HasPrefix(loc, "/w/") {
+					break
+				}
+				if hop == 2 || !strings.HasPrefix(loc, "/o/") {
+					t.Errorf("%s %s: %d to %q, want a /w/ address", method, at, w.Code, loc)
+					break
+				}
+				at = loc
+			}
+		}
 	}
 }

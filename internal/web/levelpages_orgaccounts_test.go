@@ -601,9 +601,7 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	o.h.ServeHTTP(w, r)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fresh/settings" || f.linkedTo("github.com", "60") != freshID {
-		t.Fatalf("linking beta: %d to %q, linked to %q", w.Code, w.Header().Get("Location"), f.linkedTo("github.com", "60"))
-	}
+	wantLinkedTo(t, w, f, "/w/fresh/settings", "60", freshID)
 	o.fl.ownerID = "60" // the fake reads beta's level now
 	code, page = o.get("/w/fresh/settings")
 	if code != http.StatusOK {
@@ -788,9 +786,7 @@ func TestOrgPageNoCodeAccountWithoutSignIn(t *testing.T) {
 		t.Errorf("linking a code account not listed: %d", w.Code)
 	}
 	w = send(http.MethodPost, "/w/fresh-co/settings", form("act", "link", "host", "github.com", "owner_id", "60"), false)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fresh-co/settings" || f.linkedTo("github.com", "60") != freshID {
-		t.Fatalf("linking beta: %d to %q, linked to %q", w.Code, w.Header().Get("Location"), f.linkedTo("github.com", "60"))
-	}
+	wantLinkedTo(t, w, f, "/w/fresh-co/settings", "60", freshID)
 }
 
 // #5635: the merge rules row says a repository that saves its own rules

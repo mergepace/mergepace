@@ -44,5 +44,5 @@ func (s *Server) howMuchCapRows(ctx context.Context, org, repo string, admin boo
 // howMuchLink is where a cap sentence points: the How much tab of repo's
 // organization, built from kept IDs only.
 func (s *Server) howMuchLink(ctx context.Context, repo string) string {
-	return s.orgPageKept(ctx, repo) + "/how-much#cap"
+	return s.orgPageKept(ctx, repo) + "/" + workspaceTabPath(orgTabHowMuch) + "#cap"
 }

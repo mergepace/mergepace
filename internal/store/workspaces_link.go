@@ -193,11 +193,23 @@ func (db *DB) WorkspaceUnlinked(ctx context.Context, id string, since time.Time)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (workspaces.Unlinked, error) {
-		var u workspaces.Unlinked
-		err := r.Scan(&u.At, &u.Text, &u.ByCodeHost)
-		return u, err
-	})
+	return pgx.CollectRows(rows, scanUnlinked)
+}
+
+// scanAccount reads a code account from a row of its host, owner ID and
+// login (pgx.CollectRows).
+func scanAccount(r pgx.CollectableRow) (workspaces.Account, error) {
+	var a workspaces.Account
+	err := r.Scan(&a.Host, &a.OwnerID, &a.Login)
+	return a, err
+}
+
+// scanUnlinked reads an unlinked code account from a row of when, the
+// audit's words and whether the code host did it (pgx.CollectRows).
+func scanUnlinked(r pgx.CollectableRow) (workspaces.Unlinked, error) {
+	var u workspaces.Unlinked
+	err := r.Scan(&u.At, &u.Text, &u.ByCodeHost)
+	return u, err
 }
 
 // accountName is a code account as the audit names it: its login, else
@@ -338,11 +350,7 @@ func (db *DB) WorkspaceAccounts(ctx context.Context, id string) ([]workspaces.Ac
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (workspaces.Account, error) {
-		var a workspaces.Account
-		err := r.Scan(&a.Host, &a.OwnerID, &a.Login)
-		return a, err
-	})
+	return pgx.CollectRows(rows, scanAccount)
 }
 
 // WorkspaceAccountDelete is one code account whose data DeleteWorkspaceWithData
@@ -386,11 +394,7 @@ func (db *DB) DeleteWorkspaceWithData(ctx context.Context, id string, by workspa
 		if err != nil {
 			return err
 		}
-		accounts, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (workspaces.Account, error) {
-			var a workspaces.Account
-			err := r.Scan(&a.Host, &a.OwnerID, &a.Login)
-			return a, err
-		})
+		accounts, err := pgx.CollectRows(rows, scanAccount)
 		if err != nil {
 			return err
 		}

@@ -267,10 +267,13 @@ workspace's settings are under its address,
 `POST …/lock/preview`, `PUT …/lock` and `PUT …/restore`.
 
 The workspaces API's old addresses, `/api/v1/orgs`, `/api/v1/orgs/{slug}`
-and `/api/v1/orgs/{slug}/settings/{setting}`, still answer exactly as the
-new ones do, with a `Deprecation` header (the date they became old) and a
-`Link` to the new address (`rel="successor-version"`). Move your calls to
-`/api/v1/workspaces`: the old addresses will be removed in a later release.
+and `/api/v1/orgs/{slug}/settings/{setting}`, still work: same methods,
+bodies, checks and status codes as the new ones, with a `Deprecation`
+header (the date they became old) and a `Link` to the new address
+(`rel="successor-version"`). The addresses inside their answers (each
+workspace's `settings`, and where an old `?org=` address moved to) now name
+`/api/v1/workspaces/…`. Move your calls to `/api/v1/workspaces`: the old
+addresses will be removed in a later release.
 
 The old `?org={owner}` addresses moved there: a `GET` answers 308 with the
 new address (`Location`) until 3 March 2027, and a `PUT`, `DELETE` or

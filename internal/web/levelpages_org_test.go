@@ -96,13 +96,9 @@ func TestOrgPageChangeValues(t *testing.T) {
 		t.Errorf("stale: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
 	// A choice the page doesn't offer saves nothing.
-	if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", "everything", "v", "3")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 3 {
-		t.Errorf("unknown choice: %d, %d saves", code, len(o.fl.savesMade()))
-	}
+	wantPosted(t, o, "unknown choice", "/w/acme/rules", form("setting", "mode", "act", "set", "value", "everything", "v", "3"), http.StatusUnprocessableEntity, 3)
 	// Nor does a setting that isn't on the page.
-	if code, _ := o.post("/w/acme/rules", form("setting", "label", "act", "set", "value", "x", "v", "0")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 3 {
-		t.Errorf("other setting: %d, %d saves", code, len(o.fl.savesMade()))
-	}
+	wantPosted(t, o, "other setting", "/w/acme/rules", form("setting", "label", "act", "set", "value", "x", "v", "0"), http.StatusUnprocessableEntity, 3)
 
 	// The merge rules: one of the four answers, without reviewers or the
 	// brake (each a setting of its own).
@@ -326,9 +322,7 @@ func TestOrgPageFreshBaseRow(t *testing.T) {
 	if code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Value != false {
 		t.Fatalf("Use it: %d, saves %+v\n%s", code, saves, page)
 	}
-	if code, _ := o.post("/w/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "maybe", "v", "1")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 1 {
-		t.Errorf("unknown choice: %d, %d saves", code, len(o.fl.savesMade()))
-	}
+	wantPosted(t, o, "unknown choice", "/w/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "maybe", "v", "1"), http.StatusUnprocessableEntity, 1)
 }
 
 // "An approval counts after main is merged in" (#5062) and "Undo the merge
