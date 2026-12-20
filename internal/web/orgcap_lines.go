@@ -24,8 +24,15 @@ type OrgCapState func(ctx context.Context, org string, now time.Time) orglimits.
 // capDay is a date as the lines show it.
 func capDay(t time.Time) string { return t.UTC().Format("2 Jan") }
 
+// unreadLine is the line and item when the plan or the count can't be
+// read: new work is held (fail closed), so it never shows "0 of N".
+const unreadLine = "Mergepace couldn't read this organization's plan or merge count just now: new work is held until it can"
+
 // capLine is c's line, or "" with no cap.
 func capLine(c orglimits.CapState) string {
+	if c.Unread {
+		return unreadLine
+	}
 	if !c.Capped() {
 		return ""
 	}
@@ -42,6 +49,8 @@ func capLine(c orglimits.CapState) string {
 // merge.
 func capNeeds(c orglimits.CapState, upgrade string) []orgNeed {
 	switch {
+	case c.Unread:
+		return []orgNeed{{Text: c.Org + ": " + unreadLine + ". Merges, reviews and fixes go on.", red: true}}
 	case !c.Capped() || !c.Near:
 		return nil
 	case c.Used < c.Cap:
@@ -100,10 +109,25 @@ func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Only an admin of "+org+" can change its plan. Ask one of them.", http.StatusForbidden)
 		return
 	}
+	// An organization that already pays changes or cancels its plan at the
+	// portal: a second checkout would start a second subscription (the
+	// saved plan is set by the provider's webhook; a plan that can't be
+	// read opens nothing, fail closed).
+	cur, _, err := s.Plans.Store.PlanOf(r.Context(), org)
+	if err != nil {
+		http.Error(w, "The plan page couldn't be opened just now. Try again in a minute.", http.StatusBadGateway)
+		return
+	}
 	// The plan picked (the provider's own key; "" for its default). The
 	// provider refuses one it doesn't know.
 	plan := strings.TrimSpace(r.URL.Query().Get("plan"))
-	to, err := s.Plans.Provider.Checkout(r.Context(), org, plan)
+	var to string
+	switch {
+	case cur.Paid:
+		to, err = s.Plans.Provider.Portal(r.Context(), org)
+	default:
+		to, err = s.Plans.Provider.Checkout(r.Context(), org, plan)
+	}
 	if err != nil || !strings.HasPrefix(to, "https://") {
 		http.Error(w, "The plan page couldn't be opened just now. Try again in a minute.", http.StatusBadGateway)
 		return
@@ -123,7 +147,7 @@ func (s *Server) orgCapLines(ctx context.Context, orgs []string, repoOf map[stri
 	now := s.Now()
 	for _, org := range orgs {
 		c := s.OrgCapState(ctx, org, now)
-		if line := capLine(c); line != "" && (c.Near || c.Slowed) {
+		if line := capLine(c); line != "" && (c.Near || c.Slowed || c.Unread) {
 			if limits == nil {
 				limits = map[string][]string{}
 			}

@@ -569,6 +569,16 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 				p.ChecksURL = pullURL(s.webBase(), repo, fl.PR) + "/checks"
 			}
 		}
+		if p.Tests == stuck.TestsNone && !ans.Draft {
+			// No check has run on the head: dated from when the merge
+			// check last changed its verdict, else from the pull request's
+			// last update (later, so it shows no sooner than it should).
+			// Nothing is read from the code host (#170).
+			p.NeedsNoTests = ans.noTests
+			if p.TestsSince = ev.changed; p.TestsSince.IsZero() {
+				p.TestsSince = updatedAt(fl.PR)
+			}
+		}
 		if p.Tests == stuck.TestsRunning && !ans.Draft {
 			// Only checks from other apps still run, long after the
 			// head's own CI finished, as the dispatcher last read it

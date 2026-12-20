@@ -207,9 +207,9 @@ func TestAgentsPageOtherWaysOnce(t *testing.T) {
 	}
 }
 
-// #2997: "Add an agent" is a filled button at the top of the Agents page,
-// before the team, the list and the other cards, and it points at the fold
-// that opens it. The page has no "Show all (N)": only Older folds.
+// #2997, App 9 (#194): "Add an agent" is a section of its own, right under
+// your agents right now (mockup Team.dc.html), before the keys; the page has
+// no "Show all (N)": only Older folds.
 func TestAgentsPageAddAnAgentButtonIsFirst(t *testing.T) {
 	t.Parallel()
 
@@ -219,22 +219,10 @@ func TestAgentsPageAddAnAgentButtonIsFirst(t *testing.T) {
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
 
 	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
-	const button = `<a class="button primary ui-act" href="#add">Add an agent</a>`
-	at := strings.Index(body, button)
-	if at < 0 {
-		t.Fatalf("no Add an agent button at the top:\n%s", body)
+	if strings.Count(body, `<h2 id="add">Add an agent</h2>`) != 1 {
+		t.Fatalf("no Add an agent section:\n%s", body)
 	}
-	if strings.Count(body, button) != 1 {
-		t.Errorf("more than one top button")
-	}
-	for _, later := range []string{`id="yours-card"`, `<details id="add-agent-box"`, `id="keys-card"`} {
-		if i := strings.Index(body, later); i >= 0 && i < at {
-			t.Errorf("%s comes before the Add an agent button", later)
-		}
-	}
-	if !strings.Contains(body, `id="add"`) {
-		t.Errorf("the button's target #add is missing")
-	}
+	inOrder(t, body, `id="agents-now"`, `<h2 id="add">Add an agent</h2>`, `id="keys-card"`)
 	if strings.Contains(body, "Show all (") {
 		t.Errorf("the page offers Show all (N); only Older folds")
 	}

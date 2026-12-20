@@ -163,7 +163,8 @@ and an admin can press **I'm back**. Steps:
 
 While it is on, only urgent alerts go out: tests failing on main (and
 "Tests pass again on main"), CI that isn't starting, security findings,
-and everything paused. A looser change to the settings still reaches every
+stuck work that recovery told about (a stuck team is urgent), and
+everything paused. A looser change to the settings still reaches every
 admin. Everything else (changes on pull requests you follow, limits holding
 work back, a launcher that stopped, a change Mergepace made for a
 suggestion) isn't sent; the [digest](digest.md) still tells what happened.

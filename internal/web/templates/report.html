@@ -87,7 +87,7 @@
     {{range .Periods}}<a href="{{.Href}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Label}}</a>{{end}}
   </div>
 </div>
-{{template "repohead-notes" $}}
+{{template "headnotices" $}}
 {{template "report-line" .Body}}
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
 {{template "reportbody" .Body}}
