@@ -27,13 +27,16 @@ const (
 	// accessSeenKept caps the answers kept (person and repository); the
 	// least recently used is dropped first.
 	accessSeenKept = 10000
+	// accessRunsMax caps the live checks running behind pages at once.
+	accessRunsMax = 64
 )
 
 // accessSeen is this copy's answers, by person and repository.
 type accessSeen struct {
-	mu    sync.Mutex
-	order *list.List // of *accessEntry, most recently used first
-	by    map[string]*list.Element
+	mu      sync.Mutex
+	order   *list.List // of *accessEntry, most recently used first
+	by      map[string]*list.Element
+	running int // live checks running behind pages
 }
 
 // accessEntry is one person's answer for one repository.
@@ -114,31 +117,36 @@ func (a *accessSeen) entryLocked(key string, make bool) *accessEntry {
 
 // noteAccess keeps what a live check asked at asked answered for the
 // person on r: a yes (the App asked too, or there is none) is kept with
-// when it was asked, unless a check asked later said no; anything else (a
+// when it was asked, unless a check asked at the same time or later said no; anything else (a
 // no, or no answer) drops a kept yes. Only a yes is ever kept.
 func (s *Server) noteAccess(r *http.Request, out map[string]bool, withApp bool, asked time.Time) {
 	if s.Auth == nil {
 		return
 	}
-	a := &s.accessSeen
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	// The person's session is looked up before the lock is taken.
+	keys := make(map[string]bool, len(out))
 	for repo, ok := range out {
 		key, has := s.accessKey(r, repo)
 		if !has {
 			return
 		}
+		keys[key] = ok
+	}
+	a := &s.accessSeen
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for key, ok := range keys {
 		switch {
 		case ok && (withApp || s.App == nil):
-			if e := a.entryLocked(key, true); !asked.Before(e.no) && asked.After(e.yes) {
+			// A tie with a no keeps the no (fail closed).
+			if e := a.entryLocked(key, true); asked.After(e.no) && asked.After(e.yes) {
 				e.yes = asked
 			}
 		case !ok:
-			if e := a.entryLocked(key, false); e != nil {
-				e.yes = time.Time{}
-				if asked.After(e.no) {
-					e.no = asked
-				}
+			e := a.entryLocked(key, true) // a no is kept too, so a yes asked before it can't win
+			e.yes = time.Time{}
+			if asked.After(e.no) {
+				e.no = asked
 			}
 		}
 	}
@@ -150,10 +158,10 @@ func (s *Server) noteAccess(r *http.Request, out map[string]bool, withApp bool, 
 // the page; without one the page waits for the live check as long as the
 // frame waits for a read (frameWait), never longer. A live check's answer
 // is used by one page, so a no reached after the frame is refused at once.
-func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checking bool) {
+func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checking, saved bool) {
 	key, ok := s.accessKey(r, repo)
 	if !ok {
-		return s.canSee(r, repo), false
+		return s.canSee(r, repo), false, false
 	}
 	now := s.Now()
 	// The app removed or suspended there (a delivery this copy got):
@@ -167,10 +175,15 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 	}
 	if !e.yes.IsZero() && !e.yes.After(now) && now.Sub(e.yes) < accessSeenFor {
 		if e.run == nil || e.run.ended() {
-			e.run = s.startAccessRun(r, repo)
+			if e.run = s.startAccessRun(r, repo); e.run == nil {
+				// Too many checks running: this one is live, as before.
+				e.yes = time.Time{}
+				a.mu.Unlock()
+				return s.canSee(r, repo), false, false
+			}
 		}
 		a.mu.Unlock()
-		return true, false
+		return true, false, true
 	}
 	run := e.run
 	if run != nil && run.ended() {
@@ -179,12 +192,15 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 		e.run = nil
 		if !run.ok && !run.at.After(now) && now.Sub(run.at) < accessSeenFor {
 			a.mu.Unlock()
-			return false, false
+			return false, false, false
 		}
 		run = nil
 	}
 	if run == nil {
-		run = s.startAccessRun(r, repo)
+		if run = s.startAccessRun(r, repo); run == nil {
+			a.mu.Unlock()
+			return s.canSee(r, repo), false, false
+		}
 		e.run = run
 	}
 	a.mu.Unlock()
@@ -195,25 +211,40 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 	case <-r.Context().Done():
 	}
 	if !run.ended() {
-		return false, true
+		return false, true, false
 	}
 	a.mu.Lock()
 	if e.run == run {
 		e.run = nil
 	}
 	a.mu.Unlock()
-	return run.ok, false
+	return run.ok, false, false
 }
 
 // startAccessRun starts the live check of repo for the person on r behind
-// the page; canSee keeps its answer (noteAccess).
+// the page; canSee keeps its answer (noteAccess). A live yes on Today then
+// kicks the repository's dispatcher and sets its pace, as opening Today
+// does. nil when accessRunsMax checks already run (the caller checks
+// live instead). a.mu is held.
 func (s *Server) startAccessRun(r *http.Request, repo string) *accessRun {
+	a := &s.accessSeen
+	if a.running >= accessRunsMax {
+		return nil
+	}
+	a.running++
 	run := &accessRun{done: make(chan struct{})}
 	req := r.Clone(context.WithoutCancel(r.Context()))
 	s.goBackground("access check", func() {
 		ok := s.canSee(req, repo)
 		run.ok, run.at = ok, s.Now()
+		a.mu.Lock()
+		a.running--
+		a.mu.Unlock()
 		close(run.done)
+		if ok && req.Pattern == "GET /r/{owner}/{name}/today" {
+			s.Launch.kickIfLaunchers(repo)
+			s.noteRepoActive(repo)
+		}
 	})
 	return run
 }
