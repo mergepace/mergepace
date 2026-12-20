@@ -1,0 +1,8 @@
+{{/* The Settings page (settingspage.go; docs/design/app, "Screens › Settings", mockup Settings.dc.html): the list of sections beside them, each a section card of rows whose outlined button leads to the page or dialog that does it. A "Workspace" section joins the list later (docs/design/workspace). */}}
+{{define "content"}}{{with .SettingsView}}<div class="settings-page">
+<nav class="settings-nav" aria-label="Settings">
+  {{template "mp-head" .Head}}
+  <ul>{{range .Sections}}<li><a href="#{{.ID}}">{{.Name}}</a></li>{{end}}</ul>
+</nav>
+<div class="settings-sections">{{range .Sections}}{{template "mp-section" .Section}}{{end}}</div>
+</div>{{end}}{{end}}

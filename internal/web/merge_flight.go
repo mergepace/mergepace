@@ -416,6 +416,7 @@ func (s *Server) rulesReading(w http.ResponseWriter, r *http.Request, repo strin
 	}
 	f := &mergeForm{Repo: repo, Reading: true, RefreshHref: href}
 	s.readingFromSaved(r, repo, f)
+	f.Top = s.rulesTopFor(r.Context(), repo, f)
 	d := s.page(r, pageData{Title: "Rules for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules, Merge: f})
 	s.rememberRepo(w, r, repo)
 	if r.Header.Get("HX-Target") == rulesBodyID && s.renderHX(w, r, "rules", "rules-body", d) {

@@ -37,15 +37,15 @@ func changePreview(t *testing.T, page string) string {
 	return page[i : i+j]
 }
 
-// Rules' "Change who may merge" opens the page, and the choice cards are
-// gone from Rules; the page shows the choices as one named radio group with
-// the one in force picked.
+// Rules' "Change who may merge" opens the page, and Rules has no copy of its
+// cards (Rules' own one choice is its three levels, rules_test.go); the page
+// shows the choices as one named radio group with the one in force picked.
 func TestChangeMergeOpensFromRules(t *testing.T) {
 	t.Parallel()
 
 	srv, _, _ := mergeSite(t)
 	rules := getPage(t, srv.URL)
-	if !strings.Contains(rules, `href="/r/acme/app/rules/merge">Change who may merge</a>`) || strings.Contains(rules, `value="answer:`) ||
+	if !strings.Contains(rules, `href="/r/acme/app/rules/merge">Change who may merge</a>`) || strings.Contains(rules, `value="answer:people_approve"`) ||
 		strings.Contains(rules, `class="answer-list"`) {
 		t.Fatalf("Rules still has the choice cards, or no link:\n%s", rules)
 	}

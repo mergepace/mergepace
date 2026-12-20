@@ -376,9 +376,11 @@ type Section struct {
 }
 
 // Dialog asks one thing before an action: what happens, then Confirm or
-// Cancel.
+// Cancel. Body, when set, holds the dialog's own fields under Text (a form
+// that Confirm submits by its id, Action.Form).
 type Dialog struct {
 	ID, Title, Text string
+	Body            template.HTML
 	Confirm, Cancel *Action
 }
 
@@ -395,6 +397,22 @@ func (c Column) ID() string {
 		}
 	}
 	return b.String()
+}
+
+// Gate is one check a change passes on its way to main: Title, one short
+// Line saying how, and Off when this choice skips it (drawn hollow, and
+// said in words, so colour is never the only sign).
+type Gate struct {
+	Title, Line string
+	Off         bool
+}
+
+// Gates is the picture of the gates each change passes, in order, ending
+// at End ("main"). Label names the list for screen readers.
+type Gates struct {
+	Label string
+	Items []Gate
+	End   string
 }
 
 // Lanes is the lane picture beside "How many agents at once?": one lane per

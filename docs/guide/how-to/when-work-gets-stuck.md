@@ -12,7 +12,20 @@ button to press. This page is where you choose how.
 2. **Recovery.** If work is still stuck after **Recover after**, Mergepace
    asks a helper what is wrong and what to do first, checks the answer
    against its own facts, and then tells you or does one safe step, as your
-   mode says. Many stuck things with one cause make one check.
+   mode says. Every item in **Stuck now** counts, from when it got stuck:
+   main failing, a pull request waiting for a review, a quiet claim, and the
+   rest. The helper only sees what kind of thing is stuck, its number and for
+   how long, never titles, text or names. Many stuck things with one cause
+   make one check. After a check, only something newly stuck starts the
+   next one: something that clears never does.
+   Some things only a person can clear: a question waiting for an answer, a
+   Paths line that can't be read, an issue or pull request that is already
+   done. When one of those is all that is newly stuck, it goes straight to
+   **Needs you** with Mergepace's own words, every time. No helper is asked
+   and no check is counted. When it comes with something else newly stuck,
+   the helper looks at the rest as usual. To save calls to your git host, a
+   question waiting for an answer counts once Mergepace has read it for
+   something else, for example when someone opens the repository.
 3. **You.** When recovery may not act, can't tell, or its step didn't help,
    you get the cause and one button.
 
@@ -47,7 +60,8 @@ When Mergepace tells you, the repository's **Today** shows one item under
   request), or **Undo** when Mergepace paused a connection (admins only);
 - **Why**: what was stuck, and the answer it got.
 
-The item goes once the stuck things change, and after a day at most.
+The item stays while the things it is about are still stuck, even if something
+else gets stuck meanwhile. It goes once one of them clears, and after a day at most.
 
 The repository's admins also get a notification, even in away mode. If your
 server has an alert address, it gets one email for each stuck thing, once;
@@ -65,7 +79,11 @@ cause:
   checks left this month. It says how many checks a month your plan has. On a
   server with a hosted model it is the default, unless you pick another.
 - **Your own model key**: one for each key you added (below). Mergepace calls
-  your provider directly, and your provider bills you.
+  your provider directly, and your provider bills you. The Stuck line then
+  says **Suggested by your model key**. A key is used, and its checks
+  counted, only for the repositories of the organization that added it. If
+  the key chosen was removed, **Who works it out** shows **Rules only**, and
+  stuck work is told in Mergepace's own words until you pick another.
 - **Your own agent**: one of your agent connections, started for one
   question; it answers once with `recovery_answer`. Set it in the
   [settings file](../reference/settings-file.md#recovery)
@@ -110,6 +128,7 @@ secrets. So nothing hidden in outside text can steer it.
    key: copy it again from your provider's page).
 
 The key is sealed and never shown again. You see only **Key ending …abcd**.
+Mergepace opens it only for each question it asks, and never logs it.
 To replace a key, **Remove** it and add the new one. Only the organization's
 admins can add or remove keys. Details: [Model connections](../reference/model-connections.md).
 

@@ -336,6 +336,9 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 			sf.Open = true // the outcome of a press, and a secret shown once, are never folded away
 		}
 	}
+	if rulesPartBlock(r) == "" && !isRulesMorePart(r) {
+		mf.Top = s.rulesTopFor(r.Context(), repo, mf)
+	}
 	d := s.page(r, pageData{Title: "Rules for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules,
 		Merge: mf, Form: sf})
 	if block := rulesPartBlock(r); block != "" && s.renderHX(w, r, "rules", block, d) {

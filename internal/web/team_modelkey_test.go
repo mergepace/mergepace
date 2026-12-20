@@ -51,6 +51,7 @@ func modelKeySite(t *testing.T) (*levelPageSite, *fakeConnections) {
 		t.Fatal(err)
 	}
 	o.app.Launch.Sealer = sealer
+	o.app.Recovery.Models = o.app.OwnModelKeys()
 	return o, db
 }
 

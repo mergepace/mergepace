@@ -173,7 +173,7 @@ func TestWatchdogRechecksAMergeOnce(t *testing.T) {
 	s := h.app
 	run := func(head string) dispatch.RepoFacts {
 		var f dispatch.RepoFacts
-		s.watchdogRun(context.Background(), "acme/app", &f, []watchdogPull{{pr: 5, head: head, ready: true, answer: "Mergepace merges it once the queue has room."}}, route.Queue{})
+		s.watchdogRun(context.Background(), "acme/app", &f, []watchdogPull{{pr: 5, head: head, ready: true, answer: "Mergepace merges it once the queue has room."}}, route.Queue{}, nil)
 		return f
 	}
 	tries := func() int {
@@ -225,7 +225,7 @@ func TestWatchdogEndsAStaleMergeStop(t *testing.T) {
 		q.brakeLocked().stops.Put("acme/app", &settings.MergeStop{PR: 3, Since: since})
 		q.mu.Unlock()
 		var f dispatch.RepoFacts
-		s.watchdogRun(context.Background(), "acme/app", &f, nil, route.Queue{})
+		s.watchdogRun(context.Background(), "acme/app", &f, nil, route.Queue{}, nil)
 		if on := s.savedStop("acme/app").On(); on != red {
 			t.Fatalf("red %v: the stop is on %v", red, on)
 		}
@@ -251,7 +251,7 @@ func TestWatchdogNamesTheClash(t *testing.T) {
 	}
 	run := func() dispatch.RepoFacts {
 		f := dispatch.RepoFacts{FreeTask: true, FreeTasks: 1, ActiveAgents: 1} // one agent works: not idle
-		s.watchdogRun(context.Background(), "acme/app", &f, nil, queue)
+		s.watchdogRun(context.Background(), "acme/app", &f, nil, queue, nil)
 		return f
 	}
 	if f := run(); len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != "The last 3 agents started found no task: #12 waits for internal/thing/a.go, held by PR #40." {
@@ -289,7 +289,7 @@ func TestWatchdogRecordsTheSelfHeals(t *testing.T) {
 	s.Events = &events.Log{}
 	run := func() {
 		var f dispatch.RepoFacts
-		s.watchdogRun(context.Background(), "acme/app", &f, []watchdogPull{{pr: 5, head: "abc", ready: true, answer: "waits"}}, route.Queue{})
+		s.watchdogRun(context.Background(), "acme/app", &f, []watchdogPull{{pr: 5, head: "abc", ready: true, answer: "waits"}}, route.Queue{}, nil)
 	}
 	run()
 	if got := healedEvents(s); len(got) != 0 {
@@ -331,7 +331,7 @@ func TestWatchdogNoFixerIsComing(t *testing.T) {
 		run := func() dispatch.RepoFacts {
 			var f dispatch.RepoFacts
 			f.CIFailing = []dispatch.CIFailure{{PR: 8, Head: "abc", Task: "#8", TaskHeld: held}}
-			s.watchdogRun(context.Background(), "acme/app", &f, nil, route.Queue{})
+			s.watchdogRun(context.Background(), "acme/app", &f, nil, route.Queue{}, nil)
 			return f
 		}
 		if f := run(); holdsWith(f, "No fixer is coming") {
@@ -388,7 +388,7 @@ func TestSlotStallLineOncePerPass(t *testing.T) {
 	pulls := []watchdogPull{{pr: 50, head: "h50"}, {pr: 41, head: "h41", ready: true}, {pr: 43, head: "h43", ready: true}, {pr: 44, head: "h44", ready: true}}
 	for pass := 1; pass <= 2; pass++ {
 		var f dispatch.RepoFacts
-		app.watchdogRun(context.Background(), "acme/app", &f, pulls, route.Queue{})
+		app.watchdogRun(context.Background(), "acme/app", &f, pulls, route.Queue{}, nil)
 		n := 0
 		for _, l := range f.WatchdogHolds {
 			if strings.Contains(l, "#50 is next to merge but waits for its review") {
@@ -418,7 +418,7 @@ func TestWatchdogPullFailedWhileMainRedWaitsForMain(t *testing.T) {
 		run := func() dispatch.RepoFacts {
 			f := dispatch.RepoFacts{MainRed: whileRed}
 			f.CIFailing = []dispatch.CIFailure{{PR: 8, Head: "abc", Task: "#8"}}
-			s.watchdogRun(context.Background(), "acme/app", &f, nil, route.Queue{})
+			s.watchdogRun(context.Background(), "acme/app", &f, nil, route.Queue{}, nil)
 			return f
 		}
 		run()

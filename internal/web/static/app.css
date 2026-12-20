@@ -840,6 +840,23 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .today-num .sub { font-size: var(--fs-xs); color: var(--muted); }
 .today-num.bad .num { color: var(--bad); }
 @media (max-width: 599px) { .today-answer h1 { font-size: var(--fs-xl); } .today-needs-list .ui-row-side .ui-act { flex: 1 1 100%; } }
+/* Rules (docs/design/app, Screens › Rules; mockup Rules.dc.html; #195):
+   the gates part ("mp-gates" in parts.html, ui.Gates): each gate a box
+   with an arrow to the next, ending in main (pine in both themes); a gate
+   the choice skips is hollow and says so in words. Then the Customize fold
+   around the rest of the page. */
+.mp-gates { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); align-items: stretch; }
+.mp-gate { position: relative; flex: 1 1 180px; min-width: 0; display: grid; grid-template-columns: auto 1fr; column-gap: var(--sp-2); align-content: start; padding: var(--sp-3) var(--sp-4); border: 2px solid var(--state-go); border-radius: var(--r-md); background: var(--good-bg); }
+.mp-gate > span:last-child { grid-column: 2; font-size: var(--fs-sm); color: var(--body); }
+.mp-gate .mp-mark { margin-top: 3px; }
+.mp-gate.off { border-color: var(--line); background: var(--card); }
+.mp-gate.off strong, .mp-gate.off > span:last-child { color: var(--muted); }
+.mp-gate::after { content: "→"; content: "→" / ""; position: absolute; right: calc(-1 * var(--sp-5)); top: 50%; transform: translateY(-50%); width: var(--sp-5); text-align: center; color: var(--state-idle); font-weight: 700; }
+.mp-gate-end { flex: 0 0 110px; display: grid; place-items: center; padding: var(--sp-3); border-radius: var(--r-md); background: var(--pine); color: var(--go-bright); font-family: var(--display); font-weight: 700; font-size: var(--fs-lg); }
+@media (max-width: 599px) { .mp-gate, .mp-gate-end { flex-basis: 100%; } .mp-gate::after { content: "↓"; content: "↓" / ""; right: auto; left: 50%; top: auto; bottom: calc(-1 * var(--sp-3)); transform: translate(-50%, 50%); } }
+.rules-customize { margin: var(--sp-4) 0; padding: var(--sp-3) var(--sp-5); background: var(--panel); border-radius: var(--r-md); font-size: var(--fs-md); color: var(--fg); }
+.rules-customize > summary { font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.rules-level .choices { margin-top: 0; }
 /* Work (#191; docs/design/app, "Screens" › Work): the filters over the
    board, a task card's ⋯ menu, and the board's own scroll box, so a wide
    board scrolls inside it and the page never scrolls sideways. */
@@ -875,3 +892,22 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
 .team-advanced { margin-top: var(--sp-5); }
 .choice.pictured input[type="radio"] { grid-row: 1 / span 3; }
+/* Settings (docs/design/app, "Screens › Settings"; #198): the list of
+   sections beside their cards, stacked on phones; the "Going away?" link
+   and the form inside its dialog. */
+.settings-page { display: flex; gap: var(--sp-5); flex-wrap: wrap; align-items: flex-start; }
+.settings-nav { flex: 1 1 200px; position: sticky; top: var(--sp-4); }
+.settings-nav .mp-head { margin-bottom: var(--sp-3); }
+.settings-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.settings-nav a { display: block; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); font-weight: 600; color: var(--fg); text-decoration: none; }
+.settings-nav a:hover, .settings-nav a:focus-visible { background: var(--neutral-bg); }
+.settings-sections { flex: 999 1 520px; min-width: 0; }
+.settings-sections .mp-section { scroll-margin-top: var(--sp-4); }
+.settings-sections .ui-rows { border: 0; background: none; }
+@media (max-width: 599px) { .settings-nav { position: static; } }
+.away-open { margin: 0; }
+.away-open a { font-weight: 600; }
+.away-form { display: grid; gap: var(--sp-3); }
+.away-form label:not(.inline) { display: grid; gap: var(--sp-1); font-weight: 600; }
+.away-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-2); }
+.away-form legend { font-weight: 600; margin-bottom: var(--sp-1); }
