@@ -271,6 +271,7 @@ var hookKinds = map[string]func() hookFacts{
 	"rerunpr": func() hookFacts { return &stoppedPullFacts{} },
 	"outside": func() hookFacts { return &outsideFacts{} },
 	"kick":    func() hookFacts { return &kickFacts{} },
+	"asked":   func() hookFacts { return &askedFacts{} },
 }
 
 // hookWork is one piece of webhook work: its repository (as the delivery

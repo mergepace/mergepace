@@ -52,3 +52,46 @@ func TestAskedSinceKeptReadsNothing(t *testing.T) {
 		t.Fatalf("stale: %+v, unread %v, %d reads; want the kept answer, nothing read", list, unread, src.reads())
 	}
 }
+
+// A kept answer askedKeptFor old or more counts as unknown (#284): the
+// events that refresh it stopped, so it may be wrong.
+func TestAskedSinceKeptAgeCap(t *testing.T) {
+	t.Parallel()
+	src := &keptAsked{}
+	now := questionBase
+	cfg := config.Default()
+	cfg.Tasks.QuestionLabel = "needs-answer"
+	q := &Questions{Router: &Router{Config: cfg, TaskSources: []TaskSource{src}, Now: func() time.Time { return now }}}
+	q.AskedSince(context.Background(), "acme/app")
+	now = questionBase.Add(askedKeptFor - time.Second)
+	if list, unread := q.AskedSinceKept("acme/app"); len(list) != 1 || unread {
+		t.Fatalf("just under the cap: %+v, unread %v; want the kept answer", list, unread)
+	}
+	now = questionBase.Add(askedKeptFor)
+	if list, unread := q.AskedSinceKept("acme/app"); list != nil || !unread || src.reads() != 1 {
+		t.Fatalf("at the cap: %+v, unread %v, %d reads; want unknown, nothing read", list, unread, src.reads())
+	}
+}
+
+// RefreshAsked reads again at once, even within questionsFor of the last
+// read, and an ordinary AskedSince after it uses that new answer.
+func TestRefreshAskedReadsWithinTheMinute(t *testing.T) {
+	t.Parallel()
+	src := &keptAsked{}
+	now := questionBase
+	cfg := config.Default()
+	cfg.Tasks.QuestionLabel = "needs-answer"
+	q := &Questions{Router: &Router{Config: cfg, TaskSources: []TaskSource{src}, Now: func() time.Time { return now }}}
+	q.AskedSince(context.Background(), "acme/app")
+	now = now.Add(questionsFor / 2)
+	if list, unread := q.RefreshAsked(context.Background(), "acme/app"); len(list) != 1 || unread || src.reads() != 2 {
+		t.Fatalf("refresh: %+v, unread %v, %d reads; want a second read", list, unread, src.reads())
+	}
+	if _, _ = q.AskedSince(context.Background(), "acme/app"); src.reads() != 2 {
+		t.Fatalf("%d reads after the refresh; want the refreshed answer kept", src.reads())
+	}
+	now = now.Add(askedKeptFor - time.Second) // the refresh's answer is the one aged
+	if list, unread := q.AskedSinceKept("acme/app"); len(list) != 1 || unread {
+		t.Fatalf("kept after the refresh: %+v, unread %v", list, unread)
+	}
+}

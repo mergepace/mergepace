@@ -93,6 +93,16 @@ const (
 	// maxQuestionRepos bounds the lists kept; at the cap, the busiest
 	// organization's least recently used one is evicted (#3508).
 	maxQuestionRepos = 10000
+	// askedKeptFor is the oldest kept answer AskedSinceKept gives (#284):
+	// older, it counts as unknown. The label and comment events that
+	// change the list read it again at once (RefreshAsked), and every
+	// page visit within questionsFor, so an older answer means those
+	// events stopped (a missed webhook). An hour bounds how long a missed
+	// change can mislead recovery, while a question that is still waiting
+	// on a quiet repository isn't dropped between its events and visits
+	// in an ordinary hour of work; it is far over the 10 minutes "Events
+	// first" sets as the shortest backstop.
+	askedKeptFor = time.Hour
 )
 
 // Questions keeps, per repository, the questions waiting (QuestionSource)
@@ -124,10 +134,14 @@ func (q *Questions) cache() *listcache.LRU[string, questionsRead] {
 
 // questionsRead is one repository's last read of one list.
 type questionsRead struct {
-	at      time.Time
-	label   string
-	list    []Question
-	unread  bool
+	at     time.Time
+	label  string
+	list   []Question
+	unread bool
+	// stale: an event may have changed the list (RefreshAsked), so the
+	// next read asks the sources whatever the answer's age; the answer
+	// is still given meanwhile.
+	stale   bool
 	reading bool // a read is under way: others get the last answer meanwhile
 	// done is closed when the read under way ends (set while reading): a
 	// caller with no last answer waits for it.
@@ -186,9 +200,9 @@ func (q *Questions) AskedSince(ctx context.Context, repo string) (list []Questio
 // AskedSinceKept is AskedSince's last answer for repo, without reading
 // any source: for callers on a timer-driven path that must not refresh
 // it ("Events first"). With no answer kept for the label in force (none
-// read yet, or a read under way with none before it), unread is true and
-// the list is empty: the next read someone else makes fills it. A kept
-// answer of any age is returned.
+// read yet, or a read under way with none before it), or one askedKeptFor
+// old or more, unread is true and the list is empty: the next read
+// someone else makes (a page, or an event's RefreshAsked) fills it.
 func (q *Questions) AskedSinceKept(repo string) (list []Question, unread bool) {
 	cfg, err := q.Router.cfg(repo)
 	if err != nil {
@@ -204,7 +218,39 @@ func (q *Questions) AskedSinceKept(repo string) (list []Question, unread bool) {
 	if !found || c.label != label || c.at.IsZero() {
 		return nil, true
 	}
+	if q.Router.now().Sub(c.at) >= askedKeptFor {
+		return nil, true // too old to count: the events that refresh it stopped
+	}
 	return c.list, c.unread
+}
+
+// RefreshAsked is AskedSince read again now, whatever the kept answer's
+// age: for an event that may have changed the list (the question label
+// added or taken off, a comment on an issue carrying it), so the answer
+// AskedSinceKept gives follows events, not a timer (#284). The kept
+// answer is still given meanwhile. A read already under way is waited
+// for first (within ctx), as it may have started before the event.
+func (q *Questions) RefreshAsked(ctx context.Context, repo string) (list []Question, unread bool) {
+	key := "asked\x00" + strings.ToLower(repo)
+	q.mu.Lock()
+	c, found := q.cache().Get(key)
+	if found && c.reading && c.done != nil {
+		done := c.done
+		q.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return nil, true
+		}
+		q.mu.Lock()
+		c, found = q.cache().Get(key)
+	}
+	if found && !c.reading {
+		c.stale = true
+		q.cache().Put(key, c)
+	}
+	q.mu.Unlock()
+	return q.AskedSince(ctx, repo)
 }
 
 // IdeaLabel is the label of idea issues (launch design, "A ready-made
@@ -286,7 +332,7 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 		}
 		return nil, true // gave up waiting: can't tell, and not kept
 	}
-	if found && !now.Before(c.at) && now.Sub(c.at) < questionsFor {
+	if found && !c.stale && !now.Before(c.at) && now.Sub(c.at) < questionsFor {
 		q.mu.Unlock()
 		return c.list, c.unread
 	}

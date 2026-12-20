@@ -406,6 +406,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	o := recoveryOutcome{id: id, helper: used.helper, name: recoveryPickName(used), key: key, raw: raw, ans: ans, c: c, tried: tried, person: person}
 	if person && found && !last.Open() && last.Told != "" && now.Sub(last.Closed) < recoveryCauseFor && recovery.KeyCovers(key, last.StuckKey) {
 		o.earlier = last.Told // still true: kept, the person line added
+		o.kept = s.recoveryKeptCause(ctx, repo, last)
 	}
 	return s.recoveryDecide(ctx, repo, cfg, o,
 		facts, refs, findings, acts)
@@ -449,6 +450,39 @@ type recoveryOutcome struct {
 	// stuck.
 	person  bool
 	earlier string
+	// kept is the earlier check's cause, saved again on this one so the
+	// Needs-you item keeps it too (#284); zero when it had none.
+	kept recoveryKept
+}
+
+// recoveryKept is a helper's cause a person check keeps: the earlier
+// check's answer as it was saved, and who gave it, in plain words.
+type recoveryKept struct {
+	answer, action, target, sure string
+	name                         string
+}
+
+// recoveryKeptBy starts the Result of a person check that kept an earlier
+// cause; the helper's name, in plain words, follows. recoveryNeedFor reads
+// the name back from it: the check's own helper is the rules.
+const recoveryKeptBy = "the earlier cause kept, suggested by "
+
+// recoveryKeptCause is last's cause to keep on a person check: its own
+// when a helper gave it, or the one it kept itself; zero for none.
+func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.RecoveryCheck) recoveryKept {
+	if last.Answer == "" {
+		return recoveryKept{}
+	}
+	k := recoveryKept{answer: last.Answer, action: last.Action, target: last.Target, sure: last.Sure}
+	if name, ok := strings.CutPrefix(last.Result, recoveryKeptBy); ok && last.Helper == string(recovery.HelperRules) {
+		k.name = name
+	} else if last.Helper != string(recovery.HelperRules) && last.Helper != "" {
+		k.name = s.recoveryHelperName(ctx, repo, last.Helper, last.Connection)
+	}
+	if k.name == "" {
+		return recoveryKept{}
+	}
+	return k
 }
 
 // recoveryPersonLine is the told line when only a person can clear all
@@ -504,8 +538,16 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 		line = recoveryToldLine(o.name, ans.Cause, done, tried)
 		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, did: done, at: facts.Now})
 	}
-	err := s.Recovery.Store.CloseRecoveryCheck(ctx, o.id, store.RecoveryEnd{Answer: o.raw, Action: string(ans.Action), Target: ans.Target,
-		Sure: string(ans.Sure), Decision: decision, Result: result, Told: line}, s.Now())
+	end := store.RecoveryEnd{Answer: o.raw, Action: string(ans.Action), Target: ans.Target,
+		Sure: string(ans.Sure), Decision: decision, Result: result, Told: line}
+	if line != "" && o.person && line != recoveryPersonLine && o.kept.answer != "" {
+		// The earlier cause is told still: saved here too, so the
+		// Needs-you item shows it (recoveryNeedFor). Nothing is counted:
+		// no helper was asked.
+		k := o.kept
+		end.Answer, end.Action, end.Target, end.Sure, end.Result = k.answer, k.action, k.target, k.sure, recoveryKeptBy+k.name
+	}
+	err := s.Recovery.Store.CloseRecoveryCheck(ctx, o.id, end, s.Now())
 	if errors.Is(err, store.ErrRecoveryNotOpen) {
 		return nil
 	}
