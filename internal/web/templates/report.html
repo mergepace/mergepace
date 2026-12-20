@@ -84,7 +84,7 @@
 <div class="report-head">
   {{template "mp-head" .Head}}
   <div class="report-periods" role="group" aria-label="Period" hx-boost="true" hx-swap="innerHTML show:none">
-    {{range .Periods}}<a href="{{.Href}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Label}}</a>{{end}}
+    {{range .Periods}}<a href="{{.Href}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}
   </div>
 </div>
 {{template "headnotices" $}}
@@ -404,7 +404,7 @@ ones this server can't open a page for fold apart (#2929). */}}
 {{define "activity"}}
 <div id="all-body">
   <div class="filters" role="group" aria-label="Show">
-    {{range .Filters}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}" hx-get="{{.Part}}" hx-target="#all-body" hx-swap="outerHTML" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{if .On}}✓ {{end}}{{.Label}}</a>{{end}}
+    {{range .Filters}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}" hx-get="{{.Part}}" hx-target="#all-body" hx-swap="outerHTML"{{if .On}} aria-current="true"{{end}}>{{if .On}}✓ {{end}}{{.Label}}</a>{{end}}
   </div>
   {{with .Intro}}<p class="hint">{{.}}</p>{{end}}
   {{with .Notice}}<p class="error" role="alert">{{.}}</p>{{end}}

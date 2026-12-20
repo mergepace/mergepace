@@ -110,8 +110,17 @@ func TestJunctionMotionAndSpeech(t *testing.T) {
 		t.Fatal("no Junction block in app.css")
 	}
 	block := string(css[i:])
+	// Motion runs only when the person allows it: the animations sit inside
+	// a no-preference query, so a reduce rule's lower specificity can't let
+	// them through (review of #300).
 	has(t, block, "@keyframes junction-drift", "@keyframes junction-merge",
-		"@media (prefers-reduced-motion: reduce) { .mp-junction.live *, .mp-junction.live { animation: none; transition: none; } }")
+		"@media (prefers-reduced-motion: no-preference) { .mp-junction.live .chip.now { animation: junction-drift 8s ease-in-out infinite alternate; } .mp-junction.live .merged.arrive { animation: junction-merge 1.2s ease-in both; } }",
+		".junction-head a { margin-left: auto; display: inline-flex; align-items: center; min-height: 44px;")
+	for _, outside := range []string{"\n.mp-junction.live .chip.now { animation", "\n.mp-junction.live .merged.arrive { animation"} {
+		if strings.Contains(block, outside) {
+			t.Errorf("an animation sits outside the no-preference query: %q", outside)
+		}
+	}
 	js, err := os.ReadFile("static/app.js")
 	if err != nil {
 		t.Fatal(err)
