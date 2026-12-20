@@ -94,3 +94,17 @@ func TestHTMLList(t *testing.T) {
 		t.Errorf("HTMLList = %q", got)
 	}
 }
+
+// HTMLLinks draws the shared list with each line a link, escaping both its
+// words and its address; no links, nothing.
+func TestHTMLLinks(t *testing.T) {
+	t.Parallel()
+	got := string(HTMLLinks([]Link{{Label: "Pro <b>", Href: "/plans/upgrade?plan=pro&repo=a%2Fb"}}))
+	want := `<ul class="list"><li><a href="/plans/upgrade?plan=pro&amp;repo=a%2Fb">Pro &lt;b&gt;</a></li></ul>`
+	if got != want {
+		t.Fatalf("HTMLLinks = %s; want %s", got, want)
+	}
+	if HTMLLinks(nil) != "" {
+		t.Fatal("no links should draw nothing")
+	}
+}

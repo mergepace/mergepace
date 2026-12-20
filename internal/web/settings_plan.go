@@ -1,0 +1,163 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/integration/plans"
+	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/plaintext"
+)
+
+// Settings › Plan (docs/design/app/README.md, "Settings"; mockup
+// docs/design/app/mockups/Settings.dc.html): on a server that sells
+// plans, one row for each organization of the person's repositories, with
+// how much of its monthly cap it used on which plan, and Upgrade (or
+// Manage plan once it pays: changing, cancelling and invoices are on the
+// provider's page). Read from saved counts and plans only; the button
+// checks the person is an admin when pressed (planUpgrade), as on All
+// repositories.
+
+// planRowsMax is how many organizations the section lists.
+const planRowsMax = 20
+
+// planRowView is one organization's row in Settings › Plan.
+type planRowView struct {
+	Org, Text string
+	// Link and Button are the plan page and its button ("" when the plan
+	// can't be read, or when the server file lifts the cap, or when
+	// Choices offers each plan instead).
+	Link, Button string
+	// Choices are the plans the provider sells (plans.Chooser), for an
+	// organization that doesn't pay yet: the first is the row's button,
+	// the rest are folded under "Other plans".
+	Choices []planChoiceView
+}
+
+// planLabelMax caps a plan's button words from the provider.
+const planLabelMax = 60
+
+// planChoiceView is one plan's button in a row.
+type planChoiceView struct{ Label, Link string }
+
+// planUnreadRow is a row's text when the plan or count can't be read: no
+// button, since it might be a paying organization.
+const planUnreadRow = "Mergepace couldn't read this organization's plan just now. Reload this page in a minute."
+
+// planRowsFor is the Plan section's rows for repos' organizations, or nil
+// when the server sells no plans.
+func (s *Server) planRowsFor(ctx context.Context, repos []string) []planRowView {
+	if s.Plans.Provider == nil || s.Plans.Store == nil || s.OrgCapState == nil {
+		return nil
+	}
+	repoOf := map[string]string{}
+	var orgs []string
+	for _, r := range repos {
+		o, name, ok := strings.Cut(r, "/")
+		o = strings.ToLower(o)
+		if !ok || o == "" || name == "" || repoOf[o] != "" {
+			continue
+		}
+		repoOf[o] = r
+		orgs = append(orgs, o)
+	}
+	sort.Strings(orgs)
+	if len(orgs) > planRowsMax {
+		orgs = orgs[:planRowsMax]
+	}
+	now := s.Now()
+	rows := make([]planRowView, 0, len(orgs))
+	for _, org := range orgs {
+		rows = append(rows, s.planRow(ctx, org, repoOf[org], s.OrgCapState(ctx, org, now)))
+	}
+	return rows
+}
+
+// planRow is org's row (repo: one of its repositories, for the button).
+func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapState) planRowView {
+	row := planRowView{Org: org}
+	if s.orgCaps().Unlimited(org) {
+		row.Text = "No monthly cap on this server."
+		return row
+	}
+	p, has, err := s.Plans.Store.PlanOf(ctx, org)
+	if err != nil || c.Unread {
+		row.Text = planUnreadRow
+		return row
+	}
+	name := p.Name
+	if !has || name == "" {
+		name = "Free"
+	}
+	if c.Capped() {
+		row.Text = fmt.Sprintf("%s of %s merged agent pull requests used this month on %s · resets %s.",
+			orglimits.Thousands(c.Used), orglimits.Thousands(c.Cap), name, capDay(c.MonthEnd))
+	} else {
+		row.Text = "No monthly cap on " + name + "."
+	}
+	row.Link, row.Button = s.upgradeLink(repo), "Upgrade"
+	if p.Paid {
+		row.Button = "Manage plan"
+		row.Text += " Changing, cancelling and invoices are on the plan page."
+		return row
+	}
+	// An organization that doesn't pay yet picks its plan here, every
+	// plan and billing period the provider sells.
+	if ch, ok := s.Plans.Provider.(plans.Chooser); ok && row.Link != "" {
+		for _, c := range ch.Choices() {
+			// A label from the provider is button text: one short plain
+			// line, or it isn't offered.
+			if c.Key == "" || c.Label == "" || len(c.Label) > planLabelMax || !plaintext.Label(c.Label) {
+				continue
+			}
+			q := url.Values{"plan": {c.Key}, "repo": {repo}}
+			row.Choices = append(row.Choices, planChoiceView{Label: c.Label, Link: "/plans/upgrade?" + q.Encode()})
+		}
+		if len(row.Choices) > 0 {
+			row.Link, row.Button = "", ""
+		}
+	}
+	return row
+}
+
+// planRowsOn fills the account page's Plan section, for a person signed
+// in with the code host (a company-only session has no repositories). It
+// uses the person's last list (repoListOf, quick), so the page never
+// waits on the code host; Upgrade checks the person is an admin when pressed.
+func (s *Server) planRowsOn(r *http.Request, v *accountView) {
+	if v.CompanyOnly || s.Plans.Provider == nil {
+		return
+	}
+	if rows := s.planRowsFor(r.Context(), s.repoListOf(r, true).repos); len(rows) > 0 {
+		v.PlanRows = planUIRows(rows)
+	}
+}
+
+// planUIRows is the Plan section's rows as the shared rows part draws them.
+func planUIRows(rows []planRowView) []uiRow {
+	out := make([]uiRow, 0, len(rows))
+	for _, r := range rows {
+		u := uiRow{Title: r.Org, Line: r.Text}
+		if r.Link != "" {
+			u.Action = &uiAction{Label: r.Button, Href: r.Link}
+		}
+		// One next action (the mockup's "Move to Team"): the provider's
+		// first plan; the others are folded under "Other plans".
+		if len(r.Choices) > 0 {
+			u.Action = &uiAction{Label: r.Choices[0].Label, Href: r.Choices[0].Link}
+		}
+		if rest := r.Choices[min(len(r.Choices), 1):]; len(rest) > 0 {
+			links := make([]uiLink, len(rest))
+			for i, c := range rest {
+				links[i] = uiLink{Label: c.Label, Href: c.Link}
+			}
+			u.Fold = &uiFold{Summary: "Other plans", Extra: htmlLinks(links)}
+		}
+		out = append(out, u)
+	}
+	return out
+}

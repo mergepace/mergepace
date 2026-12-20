@@ -733,6 +733,10 @@ type liveData struct {
 	// don't cover yet (needsperson.go, #5656), for every viewer, with Add
 	// them and Not these for admins; nil when none waits.
 	RiskyNew *riskyNewNeed
+	// Recovery is the Needs you item of the repository's told recovery
+	// check (needsperson_recovery.go, #140), for every viewer, with Undo for
+	// admins; nil when none.
+	Recovery *recoveryNeed
 	// Joined are the Needs you items about tasks joined into a new one
 	// that Mergepace couldn't close (needsperson_joined.go, #34), for
 	// every viewer, newest first; nil when none waits.
@@ -1231,6 +1235,10 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 	}
 	if n := s.riskyNewNeedFor(ctx, r, d.Repo); n != nil {
 		d.RiskyNew = n
+		d.Waiting++
+	}
+	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil {
+		d.Recovery = n
 		d.Waiting++
 	}
 	if n := s.joinedNeedsFor(ctx, r, d.Repo); len(n) > 0 {
@@ -3092,7 +3100,7 @@ func (s *Server) handOutAgain(w http.ResponseWriter, r *http.Request) {
 	if s.liveApply(w, r, repo, handedOutCards(ref)) {
 		return
 	}
-	http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+	http.Redirect(w, r, workBackTo(r, repo), http.StatusSeeOther) // the Work board when pressed there
 }
 
 // keepsGiveBacks says whether this server keeps the claims given back per

@@ -142,3 +142,46 @@ func TestSamePlanKeepsGrace(t *testing.T) {
 		t.Fatalf("grace after a renewal starts %v (%v); want the first one, day 3", got, err)
 	}
 }
+
+// A move to a smaller cap (a downgrade, or a cancellation back to Free)
+// keeps the grace already running: only a bigger cap starts a fresh one.
+func TestDowngradeKeepsGrace(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	day3 := time.Date(2027, 1, 3, 10, 0, 0, 0, time.UTC)
+	applyPro(t, db, "a", day3.Add(-time.Hour))
+	if _, err := db.GraceStart(ctx, "acme", day3, day3); err != nil {
+		t.Fatal(err)
+	}
+	free := plans.Change{EventID: "down", Org: "acme", Plan: plans.Plan{Name: "Free", MergesPerMonth: 300}, At: day3.Add(time.Hour), Ref: "sub_1", Ends: true}
+	if _, err := db.ApplyPlanChange(ctx, free); err != nil {
+		t.Fatal(err)
+	}
+	later := day3.AddDate(0, 0, 2)
+	got, err := db.GraceStart(ctx, "acme", later, later)
+	if err != nil || !got.Equal(day3) {
+		t.Fatalf("grace after a downgrade starts %v (%v); want the first one, day 3", got, err)
+	}
+}
+
+// Moving from a capped plan to one with no cap (0) counts as bigger.
+func TestNoCapIsBigger(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	day3 := time.Date(2027, 1, 3, 10, 0, 0, 0, time.UTC)
+	applyPro(t, db, "a", day3.Add(-time.Hour))
+	if _, err := db.GraceStart(ctx, "acme", day3, day3); err != nil {
+		t.Fatal(err)
+	}
+	big := plans.Change{EventID: "big", Org: "acme", Plan: plans.Plan{Name: "Team", MergesPerMonth: 0, Paid: true}, At: day3.Add(time.Hour), Ref: "sub_2"}
+	if _, err := db.ApplyPlanChange(ctx, big); err != nil {
+		t.Fatal(err)
+	}
+	later := day3.AddDate(0, 0, 2)
+	got, err := db.GraceStart(ctx, "acme", later, later)
+	if err != nil || !got.Equal(later) {
+		t.Fatalf("grace after moving to no cap starts %v (%v); want a fresh one", got, err)
+	}
+}

@@ -39,6 +39,15 @@ func (m *ServerModel) Name(string) string {
 	return "the hosted model"
 }
 
+// hostChecks is the host's monthly number for the hosted model (0 with
+// none, or a model that gives no number).
+func (s *Server) hostChecks() int {
+	if h, ok := s.Recovery.Hosted.(interface{ ChecksAMonth() int }); ok {
+		return h.ChecksAMonth()
+	}
+	return 0
+}
+
 // noHostedChecks is why the hosted model isn't asked when the plan has no
 // checks (a used-up month says so where the checks are counted).
 const noHostedChecks = "this organization's plan doesn't include hosted model checks; add your own model key on Rules to have a model help"

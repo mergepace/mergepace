@@ -1032,6 +1032,8 @@ func noteRows(items []notify.Item, needy map[string]bool, now time.Time) []noteR
 			r.Home, r.Label = repo+"#away-back", "See what gets looser"
 		case notify.KindBudgetNear, notify.KindBudgetUsedUp, notify.KindLimitHeld:
 			r.Home, r.Label = repo+"/team#how-much", "Team › How much"
+		case notify.KindModelChecksUsedUp:
+			r.Home, r.Label = repo+"/rules", "Rules"
 		case notify.KindLauncherBroken, notify.KindLauncherFixed:
 			r.Home, r.Label = repo+"/team#how-agents-start", "Team"
 			if _, row, ok := strings.Cut(it.Link, "#launcher-"); ok {

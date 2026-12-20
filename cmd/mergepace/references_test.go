@@ -510,3 +510,103 @@ func TestGitReferencePushMovesPin(t *testing.T) {
 		t.Fatalf("an unprotected push: %+v; want c42 held", after[0])
 	}
 }
+
+// skillHost is a fake GitHub holding fabrikam/skills (ID 50, owner ID 9,
+// public unless private is set) with the skill folder debugging; after
+// pushed, main is at s2 with a new SKILL.md.
+type skillHost struct {
+	private, pushed atomic.Bool
+}
+
+func (h *skillHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	repo := fmt.Sprintf(`{"id": 50, "full_name": "fabrikam/skills", "owner": {"id": 9, "login": "fabrikam"}, "private": %t, "default_branch": "main"}`, h.private.Load())
+	file := func(text string) {
+		fmt.Fprintf(w, `{"type": "file", "encoding": "base64", "size": %d, "content": %q}`, len(text), base64.StdEncoding.EncodeToString([]byte(text)))
+	}
+	ref := r.URL.Query().Get("ref")
+	switch p := r.URL.Path; {
+	case p == "/repos/fabrikam/skills" || p == "/repositories/50":
+		io.WriteString(w, repo)
+	case p == "/repos/fabrikam/skills/branches/main":
+		sha := "s1"
+		if h.pushed.Load() {
+			sha = "s2"
+		}
+		fmt.Fprintf(w, `{"commit": {"sha": %q}}`, sha)
+	case strings.Contains(p, "/git/trees/"):
+		io.WriteString(w, `{"tree": [{"path": "debugging", "type": "tree"}, {"path": "debugging/SKILL.md", "type": "blob"},
+			{"path": "debugging/scripts", "type": "tree"}, {"path": "debugging/scripts/check.sh", "type": "blob"}], "truncated": false}`)
+	case strings.HasSuffix(p, "/contents/debugging/SKILL.md"):
+		file("Find the cause first (" + ref + ").\n")
+	case strings.HasSuffix(p, "/contents/debugging/scripts/check.sh"):
+		file("#!/bin/sh\necho ok\n")
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// A skill from another organization's public repository is read as a
+// folder, its files kept whole, with its repository saved as another
+// organization's. A push to its protected branch is held, the old pin
+// served (that organization's reviews didn't decide for this one); once
+// the repository turns private it is not served at the next read, with no
+// fallback to the pin. The server level has no organization, so a public
+// skill it names is held the same way.
+func TestPublicSkillOtherOrganization(t *testing.T) {
+	t.Parallel()
+	for _, level := range []struct{ name, repo string }{{store.RefLevelRepository, "acme/app"}, {store.RefLevelServer, ""}} {
+		t.Run(level.name, func(t *testing.T) {
+			t.Parallel()
+			host := &skillHost{}
+			srv := githubtest.NewServer(t, host)
+			gh := &github.Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+			db := levelsDB(t, 1)[0]
+			ctx := context.Background()
+			now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+			skill := agentrules.Reference{Source: "git", Address: "fabrikam/skills:debugging", Title: "debugging", Kind: agentrules.KindSkill,
+				Name: "debugging", When: "Before fixing any bug", Roles: []string{"builder"}}
+			var server []agentrules.Reference // the server's file's, saved by the reader
+			if level.name == store.RefLevelServer {
+				server = []agentrules.Reference{skill}
+			} else if _, err := db.SaveReferences(ctx, level.name, level.repo, []agentrules.Reference{skill}, now); err != nil {
+				t.Fatal(err)
+			}
+			rr := newReferenceReader(func() *store.DB { return db }, server, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			rr.now = func() time.Time { return now }
+			rr.readGitThrough(gitDocs{gh}, gh.Host())
+			rr.look(ctx)
+			refs, err := db.References(ctx, level.name, level.repo)
+			want := store.ReferenceTarget{Host: gh.Host(), RepoID: "50", OwnerID: "9", Public: true, Foreign: true}
+			if err != nil || len(refs) != 1 || refs[0].Served() != "s1" || refs[0].Target != want || refs[0].Problem != "" {
+				t.Fatalf("first read: %+v, %v; want s1 pinned, saved as another organization's", refs, err)
+			}
+			files, err := sources.DecodeSkill(refs[0].PinnedText)
+			if err != nil || len(files) != 2 || files[0].Text != "Find the cause first (s1).\n" || files[1].Path != "scripts/check.sh" {
+				t.Fatalf("files kept: %+v, %v", files, err)
+			}
+			if got := agentrules.HasScripts([]string{files[0].Path, files[1].Path}); len(got) != 1 || got[0] != "scripts/check.sh" {
+				t.Errorf("HasScripts = %q", got)
+			}
+
+			host.pushed.Store(true)
+			if err := db.NoteReferencePush(ctx, []int64{refs[0].ID}, store.ReferencePush{Head: "s2", By: "push to protected main by octo"}, now); err != nil {
+				t.Fatal(err)
+			}
+			rr.look(ctx)
+			refs, _ = db.References(ctx, level.name, level.repo)
+			if r := refs[0]; r.Served() != "s1" || r.HeldPin != "s2" || r.State != agentrules.StateHeld {
+				t.Fatalf("after a protected push: %+v; want s2 held, s1 served", r)
+			}
+
+			host.private.Store(true)
+			r, ok, err := db.ReadReference(ctx, refs[0].ID, rr.readReference, store.MovedByPush, referenceNext(now), now, true)
+			if err != nil || !ok || r.Served() != "" || r.HeldPin != "" || r.State != agentrules.StateStopped ||
+				!strings.HasPrefix(r.Problem, "Can't send debugging: it's private now.") {
+				t.Fatalf("private now: %+v, %v, %v; want it stopped, nothing served", r, ok, err)
+			}
+			if pins := store.ReferencePins([]store.StoredReference{r}); len(pins) != 0 {
+				t.Errorf("a private skill counts in rules_version: %v", pins)
+			}
+		})
+	}
+}

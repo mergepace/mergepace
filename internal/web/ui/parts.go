@@ -68,10 +68,12 @@ type Timeline struct {
 }
 
 // TaskCard is one task on the Work board: title, one plain note, and its
-// state on the card's edge.
+// state on the card's edge. Menu is what a person may do to it (Edit, Move
+// up, Hand out again, Remove), behind the card's ⋯ button; none when empty.
 type TaskCard struct {
 	Title, Note, Href string
 	State             string
+	Menu              []*Action
 }
 
 // Column is one column of the Work board.

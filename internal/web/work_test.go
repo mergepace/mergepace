@@ -1,13 +1,25 @@
 package web
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // #468: peek says whether the worker key's role has work; a start key's
@@ -77,5 +89,299 @@ func TestWorkPeekTierAndEnd(t *testing.T) {
 	app.Issued.Add(c, now)
 	if st, _ := post(t, srv.URL+"/api/v1/work/peek", tok, `{"repo":"acme/app"}`); st != http.StatusForbidden {
 		t.Fatalf("access key peeking: %d", st)
+	}
+}
+
+// seedComputed keeps acme/app's cards as a read makes them now.
+func seedComputed(t *testing.T, app *Server) {
+	t.Helper()
+	d, unreadable := app.computeLive(context.Background(), "acme/app")
+	if unreadable || d.Err != "" {
+		t.Fatalf("cards: %v %q", unreadable, d.Err)
+	}
+	seedCards(app, d)
+}
+
+// postNoFollow posts form v to path on site as a page form would, and
+// answers the code, where it redirects and the body.
+func postNoFollow(t *testing.T, c *http.Client, site, path string, v url.Values) (int, string, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, site+path, strings.NewReader(v.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", site)
+	cc := *c
+	cc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := cc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header.Get("Location"), string(b)
+}
+
+// #191: Allow on a held task is on the Work board, through the Allow
+// handler, and comes back to the board; pressed on Today it still goes
+// back to Today.
+func TestWorkAllowFromTheBoard(t *testing.T) {
+	t.Parallel()
+	srv, app, c, book := heldSite(t, "write")
+	app.AllowTask = book.allow
+	seedComputed(t, app)
+	_, b := get(t, c, srv.URL+"/r/acme/app/tasks")
+	at := strings.Index(b, `<form method="post" action="/r/acme/app/tasks/allow" class="ui-act"><input type="hidden" name="task" value="#50">`)
+	if at < 0 || !strings.Contains(b[at:], `<input type="hidden" name="back" value="work">`) || !strings.Contains(b, "Waits for you to allow it") {
+		t.Fatalf("no Allow on #50's card:\n%s", b)
+	}
+	code, loc, body := postNoFollow(t, c, srv.URL, "/r/acme/app/tasks/allow", url.Values{"task": {"#50"}, "back": {"work"}})
+	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks" {
+		t.Fatalf("allow from the board: %d %q\n%s", code, loc, body)
+	}
+	if w := waitsFor(t, app, "#50"); w == route.NeedsPersonWaits {
+		t.Fatalf("#50 still held: %q", w)
+	}
+	if code, loc, _ := postNoFollow(t, c, srv.URL, "/r/acme/app/tasks/allow", url.Values{"task": {"#51"}}); code != http.StatusSeeOther || loc != "/r/acme/app" {
+		t.Fatalf("allow from Today: %d %q", code, loc)
+	}
+	// Someone who may not allow sees no Allow on the board.
+	srv2, app2, c2, _ := heldSite(t, "read")
+	seedComputed(t, app2)
+	if _, b := get(t, c2, srv2.URL+"/r/acme/app/tasks"); strings.Contains(b, "tasks/allow") {
+		t.Fatalf("Allow shown to a reader:\n%s", b)
+	}
+}
+
+// #191: Hand out again on a task set aside is on the board, through its
+// handler, and comes back to the board.
+func TestWorkHandOutAgainFromTheBoard(t *testing.T) {
+	t.Parallel()
+	srv, app, c, _ := roundsSite(t, "write")
+	// An agent asks for work: #50 is passed over, set aside (as on Today).
+	if res, err := app.Router.Next(context.Background(), "acme/app", "octo/b1"); err != nil || res.Task == nil || res.Task.Ref != "#51" {
+		t.Fatalf("next_task: %+v %v", res, err)
+	}
+	d, _ := app.computeLive(context.Background(), "acme/app")
+	// Today's Stuck now names it, as a read with its last round does.
+	why := "#50 had 3 review rounds (the last on #812), so it is set aside."
+	d.Stuck = stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: why}})
+	seedCards(app, d)
+	_, b := get(t, c, srv.URL+"/r/acme/app/tasks")
+	at := strings.Index(b, `<form method="post" action="/r/acme/app/tasks/hand-out-again" class="ui-act"><input type="hidden" name="task" value="#50">`)
+	if at < 0 || !strings.Contains(b[at:], `name="back" value="work"`) || !strings.Contains(b, "Too many review rounds") {
+		t.Fatalf("no Hand out again on #50's card:\n%s", b)
+	}
+	code, loc, body := postNoFollow(t, c, srv.URL, "/r/acme/app/tasks/hand-out-again", url.Values{"task": {"#50"}, "back": {"work"}})
+	if code != http.StatusSeeOther || loc != "/r/acme/app/tasks" {
+		t.Fatalf("hand out again from the board: %d %q\n%s", code, loc, body)
+	}
+	if w := waitsFor(t, app, "#50"); w == route.ReviewRoundsWaits {
+		t.Fatal("#50 still set aside")
+	}
+}
+
+// workCardsOf is the board's cards as "column: title · note · state".
+func workCardsOf(b workBoard) []string {
+	var out []string
+	for _, c := range b.Columns {
+		for _, k := range c.Cards {
+			out = append(out, c.Name+": "+k.Title+" · "+k.Note+" · "+k.State)
+		}
+	}
+	return out
+}
+
+// #191: every task and pull request lands in its column with one plain
+// note (why it waits, who works on it, how long) and its state; the
+// columns are the design's, in order.
+func TestWorkBoardPlacesEveryCard(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+	d := liveData{Repo: "acme/app", CanAllow: true, CanHandOut: true,
+		Queue: []route.Queued{
+			{Task: route.Task{Ref: "#5", Title: "Faster sign-in page"}},
+			{Task: route.Task{Ref: "#6", Title: "Pricing"}, WaitsFor: "PR #12"},
+			{Task: route.Task{Ref: "#7", Title: "CI tweak"}, WaitsFor: route.NeedsPersonWaits},
+			{Task: route.Task{Ref: "#8", Title: "Big one"}, WaitsFor: route.ReviewRoundsWaits},
+			{Task: route.Task{Ref: "#9", Title: "Odd"}, WaitsFor: route.NeedsFixWaits},
+		},
+		Working: []working{{Lease: lease.Lease{Agent: "builder-1", Task: "#3", Paths: []string{"web/**"}, Granted: now.Add(-12 * time.Minute), LastSeen: now}, Title: "Explain stuck work"}},
+		Over: overview{Pulls: []overviewPull{
+			{Number: 168, Title: "Weekly report email", Phase: stats.PhaseTests},
+			{Number: 10, Title: "Owner-less organizations", Phase: stats.PhaseReviewPeople, Needs: "needs 1 person", AllowTask: "#4"},
+			{Number: 103, Title: "Billing copy", Phase: stats.PhaseChangesAsked},
+			{Number: 164, Title: "Dark mode", Phase: stats.PhaseReady},
+			{Number: 170, Title: "In a group", Phase: stats.PhaseTests},
+		}},
+		Trains: []trainView{{Number: 1, PRs: []int{170}}},
+	}
+	merged := []events.Event{
+		{Kind: events.PRMerged, PR: 15, At: now.Add(-2 * time.Hour)},
+		{Kind: events.PRMerged, PR: 14, At: now.Add(-20 * time.Hour)}, // yesterday
+	}
+	b := buildWorkBoard(workIn{d: d, merged: merged, now: now})
+	var names []string
+	for _, c := range b.Columns {
+		names = append(names, c.Name)
+	}
+	if got := strings.Join(names, " → "); got != "Up next → Working → Pull request → Review → Merging → Merged today" {
+		t.Fatalf("columns %s", got)
+	}
+	want := []string{
+		"Up next: Faster sign-in page · Next in line · next",
+		"Up next: Pricing · After #12 merges · hold",
+		"Up next: CI tweak · Waits for you to allow it · stop",
+		"Up next: Big one · Too many review rounds: hand it out again or split it · stop",
+		"Up next: Odd · Its list of files can't be read: correct it on the task · stop",
+		"Working: Explain stuck work · builder-1 · 12 min · web/** · now",
+		"Pull request: Weekly report email · #168 · tests running · hold",
+		"Review: Owner-less organizations · #10 · allow its task or close it · stop",
+		"Review: Billing copy · #103 · changes asked · hold",
+		"Merging: Dark mode · #164 · next to merge · now",
+		"Merging: In a group · #170 · merging · now",
+		"Merged today: Pull request #15 · #15 · merged 2 hours ago · done",
+	}
+	if got := workCardsOf(b); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("cards:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// Each card opens its task page; Allow and Hand out again are on the
+	// cards that need them, posting back to the board.
+	up := b.Columns[colUpNext].Cards
+	if up[0].Href != "/r/acme/app/task/%235" || b.Columns[colReview].Cards[0].Href != "/r/acme/app/pr/10" {
+		t.Errorf("links %q %q", up[0].Href, b.Columns[colReview].Cards[0].Href)
+	}
+	labels := func(k ui.TaskCard) string {
+		var out []string
+		for _, a := range k.Menu {
+			out = append(out, a.Label)
+		}
+		return strings.Join(out, ",")
+	}
+	if labels(up[0]) != "" || labels(up[2]) != "Allow" || labels(up[3]) != "Hand out again" || labels(b.Columns[colReview].Cards[0]) != "Allow" {
+		t.Errorf("menus: %q %q %q %q", labels(up[0]), labels(up[2]), labels(up[3]), labels(b.Columns[colReview].Cards[0]))
+	}
+	// Without the right, no buttons: nothing gets looser on the board.
+	d.CanAllow, d.CanHandOut = false, false
+	for _, c := range buildWorkBoard(workIn{d: d, now: now}).Columns {
+		for _, k := range c.Cards {
+			if len(k.Menu) > 0 {
+				t.Errorf("%s has a menu for someone who may not act", k.Title)
+			}
+		}
+	}
+	// No word the design keeps off screen in any note.
+	if w := shownWords(strings.Join(workCardsOf(b), "\n")); len(w) > 0 {
+		t.Errorf("notes show %v", w)
+	}
+}
+
+// #191: Mergepace's list's tasks get Edit, Move up (one priority higher,
+// through the list's own Save) and Remove for someone who may change them;
+// a task added after the cards were read shows at once; All / Needs you /
+// Mine filter the cards, and Up next folds past 5.
+func TestWorkBoardListTasksAndFilters(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+	readAt := now.Add(-time.Minute)
+	d := liveData{Repo: "acme/app", Queue: []route.Queued{
+		{Task: route.Task{Ref: "LIN-1", Title: "Mine", Priority: 1}},
+		{Task: route.Task{Ref: "#7", Title: "Held"}, WaitsFor: route.NeedsPersonWaits},
+	}, Over: overview{Pulls: []overviewPull{{Number: 9, Title: "My pull request", Phase: stats.PhaseTests, Opener: "octo"}}}}
+	own := []ownTaskRow{
+		{Ref: "LIN-1", Title: "Mine", Paths: []string{"web/**"}, Priority: 1, By: "octo", Changed: readAt.Add(-time.Hour)},
+		{Ref: "LIN-2", Title: "Just added", Priority: 3, By: "octo", Changed: now},
+		{Ref: "LIN-3", Title: "Old, not in the cards", By: "someone", Changed: readAt.Add(-time.Hour)},
+	}
+	in := workIn{d: d, own: own, canWrite: true, login: "octo", now: now, readAt: readAt}
+	b := buildWorkBoard(in)
+	up := b.Columns[colUpNext].Cards
+	if len(up) != 3 || up[2].Title != "Just added" || up[2].State != ui.StateNext {
+		t.Fatalf("Up next: %+v", up)
+	}
+	menu := up[0].Menu
+	if len(menu) != 3 || menu[0].Href != "/r/acme/app/tasks?edit=LIN-1#edit-task" || menu[2].Href != "/r/acme/app/tasks?remove=LIN-1#remove-task" || menu[1].Post != "/r/acme/app/tasks/edit" {
+		t.Fatalf("menu: %+v", menu)
+	}
+	fields := map[string]string{}
+	for _, f := range menu[1].Fields {
+		fields[f.Name] = f.Value
+	}
+	if fields["priority"] != "2" || fields["ref"] != "LIN-1" || fields["title"] != "Mine" || fields["paths"] != "web/**" || fields["back"] != "work" {
+		t.Fatalf("Move up posts %v", fields)
+	}
+	// An urgent task can't move up; a reader gets no menu.
+	if l := up[2].Menu; len(l) != 2 || l[1].Label != "Remove" {
+		t.Errorf("urgent task's menu: %+v", l)
+	}
+	in.canWrite = false
+	if m := buildWorkBoard(in).Columns[colUpNext].Cards[0].Menu; m != nil {
+		t.Errorf("a reader's menu: %+v", m)
+	}
+	in.canWrite = true
+
+	count := func(b workBoard) string {
+		var out []string
+		for _, c := range b.Columns {
+			out = append(out, strconv.Itoa(c.Count))
+		}
+		return strings.Join(out, " ")
+	}
+	in.show = workShowNeeds
+	if got := count(buildWorkBoard(in)); got != "1 0 0 0 0 0" {
+		t.Errorf("Needs you: %s", got)
+	}
+	in.show = workShowMine
+	nb := buildWorkBoard(in)
+	if got := count(nb); got != "2 0 1 0 0 0" {
+		t.Errorf("Mine: %s", got)
+	}
+	if !nb.Filters[2].On || nb.Filters[2].Href != "/r/acme/app/tasks?show=mine" || nb.Filters[0].Href != "/r/acme/app/tasks" {
+		t.Errorf("filters: %+v", nb.Filters)
+	}
+	// Nobody signed in: no Mine.
+	in.show, in.login = "", ""
+	if f := buildWorkBoard(in).Filters; len(f) != 2 {
+		t.Errorf("filters without sign-in: %+v", f)
+	}
+	// Up next shows 5, then "N more" opens them all.
+	for i := range 6 {
+		in.d.Queue = append(in.d.Queue, route.Queued{Task: route.Task{Ref: "#" + strconv.Itoa(20+i), Title: "More"}})
+	}
+	col := buildWorkBoard(in).Columns[colUpNext]
+	if len(col.Cards) != 5 || col.Count != 9 || col.More == nil || col.More.Label != "4 more" || col.More.Href != "/r/acme/app/tasks?all=1#col-up-next" {
+		t.Fatalf("Up next folded: %d cards of %d, %+v", len(col.Cards), col.Count, col.More)
+	}
+	in.all = true
+	if col := buildWorkBoard(in).Columns[colUpNext]; len(col.Cards) != 9 || col.More != nil {
+		t.Fatalf("Up next all: %d cards, %+v", len(col.Cards), col.More)
+	}
+}
+
+// #191: the board answers from the cards kept, while every read of
+// GitHub hangs: "Reading…" in the page's frame before any card is kept,
+// then the cards, with no read on the way.
+func TestWorkBoardFirstByteFromSavedCards(t *testing.T) {
+	t.Parallel()
+	srv, app, h, c := signedInMergeSite(t)
+	h.mu.Lock()
+	h.octo = "write"
+	h.mu.Unlock()
+	blockReads(t, app)
+	c.Timeout = 30 * time.Second
+	code, b := get(t, c, srv.URL+"/r/acme/app/tasks")
+	if code != http.StatusOK || !strings.Contains(b, "<h1>Work</h1>") || !strings.Contains(b, "Reading…") || !strings.Contains(b, `hx-get="/r/acme/app/tasks/board"`) {
+		t.Fatalf("no frame with Reading…: %d\n%s", code, b)
+	}
+	seedCards(app, liveData{Repo: "acme/app", Queue: []route.Queued{{Task: route.Task{Ref: "#5", Title: "Faster sign-in page"}}}})
+	for _, path := range []string{"/r/acme/app/tasks", "/r/acme/app/tasks/board?show=needs"} {
+		code, b := get(t, c, srv.URL+path)
+		if code != http.StatusOK || strings.Contains(b, "Reading…") {
+			t.Fatalf("%s: %d\n%s", path, code, b)
+		}
+		if path == "/r/acme/app/tasks" && !strings.Contains(b, "<strong>Faster sign-in page</strong>") {
+			t.Fatalf("no card:\n%s", b)
+		}
+		if path != "/r/acme/app/tasks" && (strings.Contains(b, "Faster sign-in page") || !strings.Contains(b, `href="/r/acme/app/tasks?show=needs" aria-current="true"`)) {
+			t.Fatalf("Needs you shows a card that doesn't need anyone:\n%s", b)
+		}
 	}
 }

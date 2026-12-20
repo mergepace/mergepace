@@ -559,7 +559,7 @@ Some features turn on only when a setting or a part of the database is there. Wh
 | CI sign-in | the GitHub App, `MERGEPACE_PUBLIC_URL`, and the database (`DATABASE_URL`) |
 | Approval keys for reviewer runs | the database (`DATABASE_URL`): its launcher store holds the CI sign-in records |
 
-Alert emails (main failing for over an hour, nothing merged for two hours) need `MERGEPACE_SMTP_URL`, `MERGEPACE_ALERT_EMAIL` and the database: see [Email](email.md#alert-emails). Without them they are simply off.
+Alert emails (main failing for over an hour, nothing merged for two hours, stuck work recovery told about) need `MERGEPACE_SMTP_URL`, `MERGEPACE_ALERT_EMAIL` and the database: see [Email](email.md#alert-emails). Without them they are simply off.
 
 On the hosted server (`MERGEPACE_HOSTED=1`), these three are required. While one is off, `/readyz` answers 503 with the reason, so a deploy that lost one never takes traffic. Fix the setting and deploy again.
 

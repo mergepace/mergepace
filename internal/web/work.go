@@ -1,0 +1,542 @@
+package web
+
+// The Work tab (#191; docs/design/app/README.md, "Screens" › Work; mockup
+// docs/design/app/mockups/Work.dc.html): /r/{owner}/{name}/tasks, a board
+// with the columns Up next → Working → Pull request → Review → Merging →
+// Merged today. Each card is one task or pull request: its title, one
+// plain note (why it waits, who works on it, how long) and its state on the
+// card's top edge; it opens the task page. A card's menu holds what a
+// person may do to it, through the handlers that already do it: Edit, Move
+// up and Remove go to Mergepace's list's own forms (tasklist.go), Allow to
+// allowTask and Hand out again to handOutAgain, with the same checks.
+//
+// The board is drawn from the cards Today keeps (todaySnap, the first byte
+// from saved data; nothing on the request path reads the git host) and
+// Mergepace's list from the database. With no cards yet it says
+// "Reading…" and asks again. The board part refreshes on the repository's
+// own events (/changes), with a slow backstop.
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+// Words of the board (the mockup's).
+const (
+	workTitle  = "Work"
+	workLine   = "Every task, left to right, from idea to merged. Click a card to see its whole story."
+	workLegend = "Colour on a card's top edge is its state: green moving, amber waiting, red needs you, grey not started. Each card's ⋯ menu: Edit, Move up, Hand out again, Remove."
+	// workBack is the form field value that sends an action pressed on the
+	// board back to the board (workBackTo).
+	workBack = "work"
+)
+
+// workUpNextShown and workMergedShown are the cards Up next and Merged
+// today show before "N more" and "See this week".
+const (
+	workUpNextShown = 5
+	workMergedShown = 5
+)
+
+// The filters: All, Needs you (cards that need a person), Mine (tasks the
+// viewer last changed, pull requests they opened).
+const (
+	workShowNeeds = "needs"
+	workShowMine  = "mine"
+)
+
+// workColumns are the board's columns, in order, with their help line.
+var workColumns = [...]struct{ Name, Help string }{
+	{"Up next", "Ready for the next free agent, most important first."},
+	{"Working", "An agent is writing the change."},
+	{"Pull request", "Opened on GitHub, waiting for tests."},
+	{"Review", "A reviewer reads it; changes may be asked."},
+	{"Merging", "Joins main once main is green."},
+	{"Merged today", "Done. Each one is on main."},
+}
+
+// Column indexes.
+const (
+	colUpNext = iota
+	colWorking
+	colPull
+	colReview
+	colMerging
+	colMerged
+)
+
+// workBoard is the board as the template draws it.
+type workBoard struct {
+	Repo string
+	// Show is the filter in force ("" for All), All that Up next shows all
+	// its cards.
+	Show    string
+	All     bool
+	Filters []workFilter
+	Columns []ui.Column
+	// Loading: there are no cards yet; the board says "Reading…" and asks
+	// again in a few seconds.
+	Loading bool
+	// Updated is "Updated 3 minutes ago", over saved cards.
+	Updated string
+	// Err says the repository couldn't be read just now (the cards may be
+	// partly empty).
+	Err string
+}
+
+// workFilter is one of All / Needs you / Mine.
+type workFilter struct {
+	Label, Href string
+	On          bool
+}
+
+// Part is the address of the board part with the board's filter.
+func (b *workBoard) Part() string { return repoPath(b.Repo) + "/tasks/board" + b.query("") }
+
+// query is the board's filter as an address query, with frag after it.
+func (b *workBoard) query(frag string) string {
+	v := url.Values{}
+	if b.Show != "" {
+		v.Set("show", b.Show)
+	}
+	if b.All {
+		v.Set("all", "1")
+	}
+	q := v.Encode()
+	if q != "" {
+		q = "?" + q
+	}
+	return q + frag
+}
+
+// workIn is what a board is built from.
+type workIn struct {
+	d liveData
+	// own is Mergepace's list's open tasks; canWrite that the viewer may
+	// change them (Edit, Move up, Remove).
+	own      []ownTaskRow
+	canWrite bool
+	// merged are the repository's recent events (newest first): the
+	// pull_request merges since the start of today make Merged today.
+	merged []events.Event
+	// readAt is when the cards were read: a task of the list changed
+	// after it isn't in the cards yet, so it shows in Up next.
+	readAt time.Time
+	login  string
+	show   string
+	all    bool
+	now    time.Time
+}
+
+// workCard is a card, with whether it is the viewer's (Mine).
+type workCard struct {
+	ui.TaskCard
+	mine bool
+}
+
+// buildWorkBoard places every task and pull request of in on the board.
+func buildWorkBoard(in workIn) workBoard {
+	d := in.d
+	repo := d.Repo
+	b := workBoard{Repo: repo, Show: in.show, All: in.all}
+	own := map[string]ownTaskRow{}
+	for _, t := range in.own {
+		own[t.Ref] = t
+	}
+	cols := make([][]workCard, len(workColumns))
+	menu := func(ref string, upNext bool) []*ui.Action {
+		t, ok := own[ref]
+		if !ok || !in.canWrite {
+			return nil
+		}
+		return workOwnMenu(repo, t, upNext)
+	}
+
+	// Up next: the queue in the order agents get it, then the list's tasks
+	// changed since the cards were read.
+	inQueue := map[string]bool{}
+	for i, t := range d.Queue {
+		inQueue[t.Ref] = true
+		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(t.Title, t.Ref), Href: whyTaskPath(repo, t.Ref)}}
+		c.Note, c.State = workQueueNote(d, t, i)
+		c.Menu = menu(t.Ref, true)
+		switch t.WaitsFor {
+		case route.NeedsPersonWaits:
+			if d.CanAllow {
+				c.Menu = append(c.Menu, workPost("Allow", repo, "/tasks/allow", "task", t.Ref))
+			}
+		case route.ReviewRoundsWaits, route.GivenBackWaits:
+			if d.CanHandOut {
+				c.Menu = append(c.Menu, workPost("Hand out again", repo, "/tasks/hand-out-again", "task", t.Ref))
+			}
+		}
+		o, ok := own[t.Ref]
+		c.mine = ok && in.login != "" && o.By == in.login
+		cols[colUpNext] = append(cols[colUpNext], c)
+	}
+	working := map[string]bool{}
+	for _, w := range d.Working {
+		working[w.Task] = true
+	}
+	for _, t := range in.own {
+		if inQueue[t.Ref] || working[t.Ref] || t.Changed.Before(in.readAt) {
+			continue
+		}
+		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(t.Title, t.Ref), Href: whyTaskPath(repo, t.Ref), Note: "Just added: an agent gets it in its turn", State: ui.StateNext}}
+		c.Menu = menu(t.Ref, true)
+		c.mine = in.login != "" && t.By == in.login
+		cols[colUpNext] = append(cols[colUpNext], c)
+	}
+
+	// Working: the claims, and tasks taken outside Mergepace.
+	for _, w := range d.Working {
+		note := shownName(w.Agent)
+		if !w.Granted.IsZero() {
+			note += " · " + workFor(in.now.Sub(w.Granted))
+		}
+		if len(w.Paths) > 0 {
+			note += " · " + w.Paths[0]
+		}
+		state := ui.StateNow
+		if q := quietText(w.LastNews(), in.now); q != "" {
+			note, state = shownName(w.Agent)+" · "+q, ui.StateHold
+		}
+		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(w.Title, w.Task), Href: whyTaskPath(repo, w.Task), Note: note, State: state}}
+		c.Menu = menu(w.Task, false)
+		o, ok := own[w.Task]
+		c.mine = ok && in.login != "" && o.By == in.login
+		cols[colWorking] = append(cols[colWorking], c)
+	}
+	for _, t := range d.Status.Taken {
+		by := t.HeldBy
+		if t.Label {
+			by = "the “" + by + "” label"
+		}
+		cols[colWorking] = append(cols[colWorking], workCard{TaskCard: ui.TaskCard{Title: cardTitle(t.Title, t.Task), Href: whyTaskPath(repo, t.Task), Note: "Taken by " + by, State: ui.StateNow}})
+	}
+
+	// The pull requests, by where they are.
+	inTrain := map[int]bool{}
+	for _, t := range d.Trains {
+		for _, n := range t.PRs {
+			inTrain[n] = true
+		}
+	}
+	for _, p := range d.Over.Pulls {
+		col, state, note := workPullPlace(p, inTrain[p.Number])
+		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(p.Title, "#"+strconv.Itoa(p.Number)), Href: whyPRPath(repo, p.Number), Note: "#" + strconv.Itoa(p.Number) + " · " + note, State: state}}
+		if p.AllowTask != "" && d.CanAllow {
+			c.Menu = []*ui.Action{workPost("Allow", repo, "/tasks/allow", "task", p.AllowTask, "pr", strconv.Itoa(p.Number))}
+		}
+		c.mine = in.login != "" && strings.EqualFold(p.Opener, in.login)
+		cols[col] = append(cols[col], c)
+	}
+
+	// Merged today: the merges seen since midnight (UTC), newest first.
+	day := in.now.UTC().Truncate(24 * time.Hour)
+	seen := map[int]bool{}
+	for _, e := range in.merged {
+		if e.Kind != events.PRMerged || e.PR <= 0 || e.At.Before(day) || seen[e.PR] {
+			continue
+		}
+		seen[e.PR] = true
+		n := strconv.Itoa(e.PR)
+		cols[colMerged] = append(cols[colMerged], workCard{TaskCard: ui.TaskCard{Title: "Pull request #" + n, Href: whyPRPath(repo, e.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(e.At)), State: ui.StateDone}})
+	}
+
+	for i, cards := range cols {
+		cards = slices.DeleteFunc(cards, func(c workCard) bool {
+			switch in.show {
+			case workShowNeeds:
+				return c.State != ui.StateStop
+			case workShowMine:
+				return !c.mine
+			}
+			return false
+		})
+		col := ui.Column{Name: workColumns[i].Name, Help: workColumns[i].Help, Count: len(cards)}
+		shown := len(cards)
+		switch {
+		case i == colUpNext && !in.all && shown > workUpNextShown:
+			shown = workUpNextShown
+			all := b
+			all.All = true
+			col.More = &ui.Action{Label: strconv.Itoa(len(cards)-shown) + " more", Href: repoPath(repo) + "/tasks" + all.query("#"+col.ID())}
+		case i == colMerged && shown > workMergedShown:
+			shown = workMergedShown
+			col.More = &ui.Action{Label: "See this week", Href: repoPath(repo) + "/report"}
+		case i == colMerged && shown > 0:
+			col.More = &ui.Action{Label: "See this week", Href: repoPath(repo) + "/report"}
+		}
+		for _, c := range cards[:shown] {
+			col.Cards = append(col.Cards, c.TaskCard)
+		}
+		b.Columns = append(b.Columns, col)
+	}
+	for _, f := range []struct{ show, label string }{{"", "All"}, {workShowNeeds, "Needs you"}, {workShowMine, "Mine"}} {
+		if f.show == workShowMine && in.login == "" {
+			continue // nobody signed in: nothing is anyone's
+		}
+		to := workBoard{Show: f.show}
+		b.Filters = append(b.Filters, workFilter{Label: f.label, Href: repoPath(repo) + "/tasks" + to.query(""), On: f.show == in.show})
+	}
+	b.Updated = d.Updated
+	if d.Err != "" || d.PullsUnread {
+		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
+	}
+	return b
+}
+
+// workOwnMenu is the menu of a task on Mergepace's list: Edit, Move up
+// (while in Up next and not urgent yet) and Remove. Move up is the list's
+// own Save with every field as it is and the priority one higher.
+func workOwnMenu(repo string, t ownTaskRow, upNext bool) []*ui.Action {
+	ref := url.QueryEscape(t.Ref)
+	out := []*ui.Action{{Label: "Edit", Href: repoPath(repo) + "/tasks?edit=" + ref + "#edit-task", Aria: "Edit " + t.Title}}
+	if upNext && t.Priority < route.UrgentPriority {
+		f := t.form()
+		up := workPost("Move up", repo, "/tasks/edit", "ref", f.Ref, "title", f.Title, "url", f.URL, "paths", f.Paths, "done_when", f.DoneWhen, "priority", strconv.Itoa(t.Priority+1))
+		up.Aria = "Move up " + t.Title
+		out = append(out, up)
+	}
+	return append(out, &ui.Action{Label: "Remove", Href: repoPath(repo) + "/tasks?remove=" + ref + "#remove-task", Aria: "Remove " + t.Title})
+}
+
+// workPost is a menu button that posts to the repository's path with the
+// fields given, as a whole page (the handler answers with a redirect), and
+// comes back to the board.
+func workPost(label, repo, path string, pairs ...string) *ui.Action {
+	a := &ui.Action{Label: label, Post: repoPath(repo) + path, Plain: true}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		a.Fields = append(a.Fields, ui.Field{Name: pairs[i], Value: pairs[i+1]})
+	}
+	a.Fields = append(a.Fields, ui.Field{Name: "back", Value: workBack})
+	return a
+}
+
+// workBackTo is where an action goes after it is done: the board when it
+// was pressed there (back=work), else Today, as it always went.
+func workBackTo(r *http.Request, repo string) string {
+	if r.PostFormValue("back") == workBack {
+		return repoPath(repo) + "/tasks"
+	}
+	return repoPath(repo)
+}
+
+// workQueueNote is the note and state of Up next task t, the i-th in the
+// queue: why it waits, in plain words, or that it is next.
+func workQueueNote(d liveData, t route.Queued, i int) (note, state string) {
+	switch t.WaitsFor {
+	case "":
+		if i == 0 {
+			return "Next in line", ui.StateNext
+		}
+		return "Ready for the next free agent", ui.StateNext
+	case route.NeedsPersonWaits:
+		return "Waits for you to allow it", ui.StateStop
+	case route.NeedsFixWaits:
+		return "Its list of files can't be read: correct it on the task", ui.StateStop
+	case route.ReviewRoundsWaits:
+		return "Too many review rounds: hand it out again or split it", ui.StateStop
+	case route.GivenBackWaits:
+		return "Agents gave it back twice: hand it out again or close it", ui.StateStop
+	case route.TooBigWaits:
+		return "Too big: split it into smaller tasks", ui.StateStop
+	}
+	return d.WaitText(t.WaitsFor), ui.StateHold
+}
+
+// workPullPlace is the column, state and note of an open pull request.
+func workPullPlace(p overviewPull, inTrain bool) (col int, state, note string) {
+	if inTrain {
+		return colMerging, ui.StateNow, "merging"
+	}
+	switch p.Phase {
+	case stats.PhaseReady:
+		return colMerging, ui.StateNow, lowerFirst(cmpOr(p.State, "next to merge"))
+	case stats.PhaseReviewAgent:
+		return colReview, ui.StateNow, "waiting for the reviewer"
+	case stats.PhaseReviewPeople:
+		if p.AllowTask != "" {
+			return colReview, ui.StateStop, "allow its task or close it"
+		}
+		return colReview, ui.StateStop, cmpOr(p.Needs, "needs a person")
+	case stats.PhaseChangesAsked:
+		return colReview, ui.StateHold, "changes asked"
+	case stats.PhaseHeld:
+		return colReview, ui.StateHold, "held by the rules"
+	case stats.PhaseTests:
+		return colPull, ui.StateHold, "tests running"
+	case stats.PhaseTestsFailed:
+		return colPull, ui.StateHold, "tests failing: the agent fixes them"
+	case stats.PhaseNoTests:
+		return colPull, ui.StateStop, "no tests ran"
+	case stats.PhaseDraft:
+		return colPull, ui.StateNext, "draft"
+	}
+	return colPull, ui.StateHold, "not checked yet"
+}
+
+// cardTitle is a card's title: the task's own, or its ref when it has none.
+func cardTitle(title, ref string) string {
+	if t := strings.TrimSpace(title); t != "" {
+		return t
+	}
+	return ref
+}
+
+// workFor is how long an agent has worked, in short words: "12 min",
+// "3 h".
+func workFor(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "just started"
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + " min"
+	}
+	return strconv.Itoa(int(d/time.Hour)) + " h"
+}
+
+// workBoardFor builds repo's board for the viewer on r: Today's cards as
+// kept (never waiting for a read), the viewer's buttons, and the list in
+// v. With no cards yet (a read starts) the board says "Reading…".
+func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) workBoard {
+	q := r.URL.Query()
+	show := q.Get("show")
+	if show != workShowNeeds && show != workShowMine {
+		show = ""
+	}
+	login, _ := s.userID(r)
+	now := s.Now()
+	if s.Router == nil {
+		// No task router on this server: nothing is handed out, so the
+		// board has only the list's own tasks.
+		return buildWorkBoard(workIn{d: liveData{Repo: repo}, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now})
+	}
+	res, has := todaySnap.entryFor(s, r, repo)
+	if !has || res.unreadable {
+		b := workBoard{Repo: repo, Show: show, All: q.Get("all") == "1", Loading: true}
+		return b
+	}
+	d := res.d
+	d.Updated = savedUpdated(res)
+	d.Limit = ""
+	s.liveForViewer(r.Context(), r, &d)
+	in := workIn{d: d, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, readAt: now.Add(-res.age)}
+	if s.Events != nil {
+		in.merged = s.Events.Recent(repo, events.KeepPerRepo)
+	}
+	return buildWorkBoard(in)
+}
+
+// workBoardPart is GET /r/{owner}/{name}/tasks/board: the board alone,
+// for its refresh.
+func (s *Server) workBoardPart(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	v := &taskListView{}
+	s.fillTaskList(r.Context(), r, repo, v)
+	b := s.workBoardFor(r, repo, v)
+	s.render(w, "work", "workboard", &b)
+}
+
+// workForms fills what the page shows above the board from the address:
+// the add form (?add=1), a task's edit form (?edit=ref) and the ask before
+// a remove (?remove=ref). A form refused keeps what the view already has.
+func workForms(r *http.Request, v *taskListView) {
+	if !v.CanWrite {
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("add") == "1" {
+		v.Adding = true
+	}
+	find := func(ref string) (ownTaskRow, bool) {
+		i := slices.IndexFunc(v.Open, func(t ownTaskRow) bool { return t.Ref == ref })
+		if i < 0 {
+			return ownTaskRow{}, false
+		}
+		return v.Open[i], true
+	}
+	if ref := q.Get("edit"); ref != "" && v.Editing == "" {
+		if t, ok := find(ref); ok {
+			v.Editing, v.Edit = t.Ref, t.form()
+		} else if v.Problem == "" {
+			v.Problem = msgTaskListGone
+		}
+	}
+	if ref := q.Get("remove"); ref != "" {
+		if t, ok := find(ref); ok {
+			v.Removing = &t
+		} else if v.Problem == "" {
+			v.Problem = msgTaskListGone
+		}
+	}
+}
+
+// EditTask is the task whose edit form shows, with the form.
+func (v *taskListView) EditTask(repo string) *taskFormData {
+	if v.Editing == "" {
+		return nil
+	}
+	d := v.FormFor(repo, "edit", v.Editing, v.Edit)
+	return &d
+}
+
+// RemoveAsk is the ask before Remove.
+func (v *taskListView) RemoveAsk(repo string) *ui.Dialog {
+	t := v.Removing
+	if t == nil {
+		return nil
+	}
+	return &ui.Dialog{ID: "remove-task", Title: "Remove “" + t.Title + "”?",
+		Text:    "It leaves Mergepace's list and no agent gets it. This can't be undone.",
+		Confirm: &ui.Action{Label: "Remove", Post: repoPath(repo) + "/tasks/remove", Plain: true, Danger: true, Fields: []ui.Field{{Name: "ref", Value: t.Ref}}},
+		Cancel:  &ui.Action{Label: "Keep it", Href: repoPath(repo) + "/tasks"}}
+}
+
+// Head is the page head: "Add a task" while the list takes changes from
+// the viewer and the add form isn't open already.
+func (v *taskListView) Head(repo string) ui.PageHead {
+	h := ui.PageHead{Title: workTitle, Line: workLine}
+	if v.CanWrite && !v.Adding {
+		h.Action = &ui.Action{Label: "Add a task", Href: repoPath(repo) + "/tasks?add=1#add-task", Primary: true}
+	}
+	return h
+}
+
+// Legend is the line under the board.
+func (v *taskListView) Legend() string { return workLegend }
+
+// fillTaskList is renderTaskList's reads without the page: the list, and
+// what the viewer may do.
+func (s *Server) fillTaskList(ctx context.Context, r *http.Request, repo string, v *taskListView) {
+	b := s.ownList()
+	v.NoDB = b == nil
+	v.Off = !v.NoDB && !s.taskListOn(repo)
+	if v.NoDB {
+		return
+	}
+	may, _, problem := s.taskPageBy(ctx, r, repo, false)
+	switch {
+	case problem != "":
+		v.Why = problem
+	case !may:
+		v.Why = msgTaskListReadOnly
+	}
+	v.CanWrite = may && !v.Off
+	s.readTaskList(ctx, b, repo, v)
+}
