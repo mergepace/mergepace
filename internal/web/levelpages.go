@@ -104,6 +104,11 @@ var orgRuleSettings = []struct {
 	{"risky", levels.RiskyFiles},
 	{"train", levels.Train},
 	{"train", levels.TrainSize},
+	{"stuck", levels.RecoveryMode},
+	{"stuck", levels.RecoveryHelper},
+	{"stuck", levels.RecoveryAfter},
+	{"stuck", levels.RecoveryActions},
+	{"stuck", levels.RecoveryChecks},
 }
 
 // orgRuleSetting reports whether s is one the Rules tab changes.
@@ -197,6 +202,9 @@ type levelRow struct {
 	Limit     *limitForm
 	Note      string
 	Elsewhere bool
+	// ActionLink and ActionText are a link under the row's editor ("Add a
+	// model key"); empty for none.
+	ActionLink, ActionText string
 	// BelowOnPage: the row's "Below this level" is "Repositories may set
 	// anything" and the page says it once at the top (How much), so the
 	// row leaves it out.
