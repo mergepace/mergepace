@@ -752,3 +752,105 @@ func TestReferencePushSurvivesFailedRead(t *testing.T) {
 		t.Fatalf("another commit: %+v; want c4 held", r)
 	}
 }
+
+// skillRef is a skill reference.
+func skillRef(name string, roles ...string) agentrules.Reference {
+	return agentrules.Reference{Source: "git", Address: "fabrikam/skills:" + name, Title: name, Kind: agentrules.KindSkill,
+		Name: name, When: "Before fixing any bug", Roles: roles, AddedBy: "42"}
+}
+
+// A skill is saved with its kind, name, when and roles; a save that
+// changes its when or roles keeps its pin; one that makes it a document
+// (or a document a skill) drops the pin and reads it again, as a new one;
+// and skills count in the level's 10 MB with its documents.
+func TestSaveSkillReferences(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	c := context.Background()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	debugging := skillRef("debugging", "builder", "reviewer")
+	if _, err := db.SaveReferences(c, RefLevelRepository, "acme/app", []agentrules.Reference{webRef(1), debugging}, now); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := db.References(c, RefLevelRepository, "acme/app")
+	if err != nil || len(refs) != 2 || !agentrules.SameReference(refs[1].Reference, debugging) || refs[0].Kind != "" || refs[0].Roles != nil {
+		t.Fatalf("saved: %+v, %v", refs, err)
+	}
+	if _, ok, err := db.ReadReference(c, refs[1].ID, readAs("c1", "files"), nil, dailyNext(now), now, true); err != nil || !ok {
+		t.Fatalf("read: %v, %v", ok, err)
+	}
+
+	changed := debugging
+	changed.When, changed.Roles = "Always", []string{"planner"}
+	if ok, err := db.SaveReferences(c, RefLevelRepository, "acme/app", []agentrules.Reference{webRef(1), changed}, now); err != nil || !ok {
+		t.Fatalf("new when and roles: %v, %v", ok, err)
+	}
+	refs, _ = db.References(c, RefLevelRepository, "acme/app")
+	if !agentrules.SameReference(refs[1].Reference, changed) || refs[1].Pin != "c1" || refs[1].ID == 0 {
+		t.Fatalf("after new when and roles: %+v; want them saved and the pin kept", refs[1])
+	}
+
+	doc := changed
+	doc.Kind, doc.Name, doc.When, doc.Roles = "", "", "", nil
+	if _, err := db.SaveReferences(c, RefLevelRepository, "acme/app", []agentrules.Reference{webRef(1), doc}, now); err != nil {
+		t.Fatal(err)
+	}
+	refs, _ = db.References(c, RefLevelRepository, "acme/app")
+	if refs[1].IsSkill() || refs[1].Pin != "" || refs[1].State != agentrules.StateNew {
+		t.Fatalf("a skill made a document: %+v; want it read again as new", refs[1])
+	}
+
+	// A skill counts against the cap like a document.
+	if _, err := db.SaveReferences(c, RefLevelRepository, "acme/app", []agentrules.Reference{debugging}, now); err != nil {
+		t.Fatal(err)
+	}
+	refs, _ = db.References(c, RefLevelRepository, "acme/app")
+	if _, err := db.pool.Exec(c, `UPDATE agent_references SET size = $2 WHERE id = $1`, refs[0].ID, agentrules.MaxReferenceBytes); err != nil {
+		t.Fatal(err)
+	}
+	var full ErrReferencesFull
+	if _, err := db.SaveReferences(c, RefLevelRepository, "acme/web", []agentrules.Reference{webRef(3)}, now); !errors.As(err, &full) {
+		t.Fatalf("a document past a full skill: %v; want it refused", err)
+	}
+	if held, _, err := db.ReferencesHeld(c, RefLevelRepository, "acme/web"); err != nil || held != agentrules.MaxReferenceBytes {
+		t.Fatalf("held: %d, %v", held, err)
+	}
+}
+
+// Another organization's skill (its first read found a public repository
+// of another owner) is never moved by a push, even to a protected branch:
+// the new version is held and the old pin served. Its Target says so after
+// a restart.
+func TestForeignSkillPushHeld(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	c := context.Background()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	if _, err := db.SaveReferences(c, RefLevelRepository, "acme/app", []agentrules.Reference{skillRef("debugging")}, now); err != nil {
+		t.Fatal(err)
+	}
+	refs, _ := db.References(c, RefLevelRepository, "acme/app")
+	foreign := ReferenceTarget{Host: "github.com", RepoID: "50", OwnerID: "9", Public: true, Foreign: true}
+	first := func(context.Context, StoredReference) (agentrules.Read, ReferenceTarget) {
+		return agentrules.Read{Version: "c1", Text: "one"}, foreign
+	}
+	if r, _, err := db.ReadReference(c, refs[0].ID, first, MovedByPush, dailyNext(now), now, true); err != nil || r.Pin != "c1" || r.Target != foreign {
+		t.Fatalf("first read: %+v, %v", r, err)
+	}
+	if err := db.NoteReferencePush(c, []int64{refs[0].ID}, ReferencePush{Head: "c2", By: "push to protected main by octo"}, now); err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := db.ReadReference(c, refs[0].ID, readAs("c2", "two"), MovedByPush, dailyNext(now), now, true)
+	if err != nil || r.Pin != "c1" || r.Served() != "c1" || r.HeldPin != "c2" || r.State != agentrules.StateHeld {
+		t.Fatalf("after a protected push: %+v, %v; want c2 held and c1 served", r, err)
+	}
+	if after, _ := db.ReferencesTo(c, "github.com", "50"); len(after) != 1 || !after[0].Target.Foreign {
+		t.Fatalf("saved target: %+v", after)
+	}
+	// The same push to the level's own organization's skill moves it.
+	own := r
+	own.Target.Foreign, own.PushHead = false, "c2"
+	if !MovedByPush(own, agentrules.Read{Version: "c2"}) {
+		t.Error("a protected push of the level's own skill doesn't move it")
+	}
+}
