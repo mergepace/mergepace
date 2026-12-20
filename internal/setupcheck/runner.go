@@ -211,12 +211,15 @@ type Runner struct {
 	Log   *slog.Logger
 
 	mu      sync.Mutex
-	results map[string]Result                // lower-case repo → latest
-	locks   map[string]*sync.Mutex           // lower-case repo → held while it is checked
-	listed  map[string]bool                  // lower-case repos from the last listing; nil before one
-	docs    *listcache.LRU[string, docsRead] // lower-case repo → its kept docs.watch suggestion; the oldest of the fullest organization goes first when full (#3508)
-	read    map[string]time.Time             // lower-case repo → when Saved last gave or took its result
-	offTill time.Time                        // no Saved reads before this: the last one failed (savedOff)
+	results map[string]Result      // lower-case repo → latest
+	locks   map[string]*sync.Mutex // lower-case repo → held while it is checked
+	// onLockWait, when set (tests only), is called when a check finds its
+	// repository's lock held, just before it waits.
+	onLockWait func(repo string)
+	listed     map[string]bool                  // lower-case repos from the last listing; nil before one
+	docs       *listcache.LRU[string, docsRead] // lower-case repo → its kept docs.watch suggestion; the oldest of the fullest organization goes first when full (#3508)
+	read       map[string]time.Time             // lower-case repo → when Saved last gave or took its result
+	offTill    time.Time                        // no Saved reads before this: the last one failed (savedOff)
 	// unsaved holds, per lower-case repo, the notes Saved refused: they
 	// count as new for the next Note and go with the next check's save,
 	// so a failed write is tried again rather than lost.
@@ -794,7 +797,12 @@ func (r *Runner) check(ctx context.Context, repo string) ([]Row, error) {
 	if l == nil {
 		return nil, ErrNotListed
 	}
-	l.Lock()
+	if !l.TryLock() {
+		if r.onLockWait != nil {
+			r.onLockWait(repo)
+		}
+		l.Lock()
+	}
 	defer l.Unlock()
 
 	timeout := r.Timeout
