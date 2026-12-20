@@ -117,7 +117,6 @@ var howToGroup = map[string]string{
 	"how-to/when-work-gets-stuck":          groupWrong,
 	"how-to/undo-a-merge":                  groupWrong,
 	"how-to/a-claim-whose-run-went-quiet":  groupWrong,
-	"how-to/when-work-gets-stuck":          groupWrong,
 	"how-to/see-and-undo-a-change":         groupWrong,
 	"troubleshooting":                      groupWrong,
 	"how-to/people":                        groupTeam,
