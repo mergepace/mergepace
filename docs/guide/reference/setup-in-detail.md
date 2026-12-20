@@ -119,11 +119,11 @@ through an app you install on your code host (today, a GitHub App).
 ## 3. Check setup
 
 Where's the work? Mergepace takes tasks from GitHub issues that carry a
-task label (`agent-ready` by default). The **Get started** step offers one
-button to turn that on. It opens a `.mergepace.yml` change on GitHub
-already filled in. Commit it on the default branch: Mergepace writes
-nothing before that, and once the change lands it creates the label itself.
-You don't type anything.
+task label (`agent-ready` by default). Setup's **Turn tasks on** step
+offers **Create the label**; **Get started**'s tour links to it while the
+label is missing. You don't type anything. (A `.mergepace.yml` with
+`tasks.create_label: true` on the default branch also makes Mergepace
+create it, once that change lands.)
 
 **Setup** is a flow of steps, each with the button that fixes it. Do the
 step with the filled button next. If a row says no
@@ -274,11 +274,10 @@ Next: check that it works.
 
 ## 6. Write a first task
 
-Check it works. Once the agent is connected, the page offers **Write a
-first task**. It opens GitHub's new-issue page with the task label and a
-`Paths:` line already filled in from a folder you pick. If the page says
-**Merge the Mergepace settings change first**, merge that change from
-step 3 first, then come back.
+Check it works. Once the agent is connected, **Get started**'s tour and
+Setup offer **Write a first task**. It opens GitHub's new-issue page with
+the task label and a `Paths:` line already filled in. If the tour says to
+create the label first, do that on Setup, then come back.
 
 A task is an issue with the task label, opened or labelled by someone
 with write access to the repository. An issue someone else opens becomes

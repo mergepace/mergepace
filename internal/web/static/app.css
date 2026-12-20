@@ -417,13 +417,6 @@ button.answer:disabled { cursor: default; }
   .picker-panel .depth-3, .picker-panel .depth-4, .picker-panel .depth-5 { padding-left: 72px; }
 }
 
-/* The first run (firstrun.go): four steps, the one to do now marked. */
-.first-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem; }
-.first-steps > li { border-left: 3px solid var(--line); padding: .25rem 0 .25rem .9rem; }
-.first-steps > li[aria-current="step"] { border-left-color: var(--accent); }
-.first-steps h3 { margin: 0 0 .25rem; font-size: 1rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-.first-steps p { margin: .25rem 0; }
-.first-steps .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .copyline textarea { flex: 1; min-width: 0; font-family: var(--mono); font-size: .85rem; }
 
 /* Agents page: one row per agent or key (UI design, Connect mockup). */
@@ -828,3 +821,29 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
 .team-advanced { margin-top: var(--sp-5); }
 .choice.pictured input[type="radio"] { grid-row: 1 / span 3; }
+
+/* First run (docs/design/app, "Screens › First run"; mockup FirstRun.dc.html;
+   issue 193): the progress bar, the screen's text beside the still junction, and
+   the tour's four cards. The junction (still) is a part (parts.html); its
+   look is here until the live one on Today joins it. Colours only from tokens. */
+.first-run { margin-bottom: var(--sp-5); }
+.first-run-count { margin: 0 0 var(--sp-2); color: var(--muted); font-weight: 600; }
+.first-run-screen { display: flex; gap: var(--sp-6); align-items: center; flex-wrap: wrap; }
+.first-run-text { flex: 1 1 380px; min-width: 0; }
+.first-run h1, .first-run .first-run-text > h2 { font-family: var(--display); font-weight: 700; line-height: 1.05; margin: 0 0 var(--sp-2); }
+.first-run h1 { font-size: var(--fs-2xl); }
+.first-run .actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: center; }
+.first-run .choices { max-width: 900px; }
+.first-tour { margin: var(--sp-4) 0; }
+.first-tour .mp-card-title strong { font-family: var(--display); font-size: var(--fs-lg); }
+.first-tour .mp-mark { display: none; }
+.mp-junction { flex: 1 1 320px; max-width: 460px; height: auto; }
+.mp-junction .ground { fill: var(--pine); }
+.mp-junction .issue rect { fill: var(--panel); }
+.mp-junction text { fill: var(--on-pine-muted); font-family: var(--display); font-size: var(--fs-sm); }
+.mp-junction text.main { fill: var(--go-bright); }
+.mp-junction .lane path { fill: none; stroke: var(--go-bright); stroke-width: 3; }
+.mp-junction .lane.idle path { stroke: color-mix(in srgb, var(--on-pine-muted) 35%, var(--pine)); }
+.mp-junction circle.now { fill: var(--go-bright); }
+.mp-junction circle.hold { fill: var(--hold); }
+.mp-junction path.main { stroke: var(--go-bright); stroke-width: 6; }
