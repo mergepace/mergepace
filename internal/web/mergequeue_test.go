@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"sync"
@@ -399,8 +398,7 @@ func TestMergeGroupDelivery(t *testing.T) {
 	app, h := checkSite(t, "", "")
 	registerFakeQueue()
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	setLastPosted(app, queuedHead, "success")
 	body := `{"action":"requested","repository":{"full_name":"acme/app"},"merge_group":{"head_sha":"` + groupHead + `","head_ref":"refs/heads/test-queue/pr-42-` + queuedHead + `"}}`
 	if code := deliver(t, srv.URL, "test_group", body, sign("s3cret", body)); code >= 300 {

@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -76,8 +75,7 @@ func TestAPICallsAreNews(t *testing.T) {
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: func() time.Time { return now }}
 	app.Now = func() time.Time { return now }
 	app.APIToken = "secret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	start := now.Add(-40 * time.Minute)
 	shared, _ := store.GrantBy("acme/app", "builder-1", "shared", "#9", []string{"x/**"}, time.Hour, start)
@@ -138,8 +136,7 @@ func TestStatusNewsExtendsAPIClaim(t *testing.T) {
 	app.Now = now
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: now}
 	app.APIToken = "secret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	code, out := post(t, srv.URL+"/api/v1/claim", "secret", `{"repo":"acme/app","agent":"builder-1","task":"fix-a","paths":["a.go"]}`)
 	if code != http.StatusOK || out["status"] != "assigned" {

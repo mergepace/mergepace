@@ -162,8 +162,7 @@ func handoffOpenServer(t *testing.T, host *pullHost, h *triedHandoffs, on bool, 
 	app.Now = clock
 	app.Router = &route.Router{Src: client, Leases: leases, Config: cfg, Now: clock, Handoffs: h}
 	app.APIToken = "secret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return srv, app
 }
 

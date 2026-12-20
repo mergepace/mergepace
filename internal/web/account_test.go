@@ -174,7 +174,7 @@ func TestAccountPageUncheckedLive(t *testing.T) {
 	app.SignIns = func() SignInStore { return db }
 	a.UseDatabase(func() auth.Backend { return db }, app.Launch.Sealer)
 	app.Auth = a
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	host, gh := newAccountsHost(t)
 	app.GitHub = gh
 	host.set("octo", 3, false)

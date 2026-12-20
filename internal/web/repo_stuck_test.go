@@ -134,8 +134,7 @@ func TestRepoLiveStuckStartApprovedPersonAuthor(t *testing.T) {
 			t.Fatal(err)
 		}
 		app.Router = &route.Router{Src: app.GitHub, Leases: func() *lease.Store { s, _ := lease.Open(""); return s }(), Config: cfg, Now: time.Now}
-		srv := httptest.NewServer(app.Handler())
-		t.Cleanup(srv.Close)
+		srv := serveApp(t, app)
 
 		now := time.Now()
 		app.keepAnswer(mergeAnswer{Repo: "acme/app", PR: 2, Head: "abc123", Checked: now, CI: "passing",

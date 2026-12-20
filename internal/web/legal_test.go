@@ -22,8 +22,7 @@ func legalApp(t *testing.T, cfg config.Config) (*httptest.Server, error) {
 		return nil, err
 	}
 	app.UIToken = "pw"
-	site := httptest.NewServer(app.Handler())
-	t.Cleanup(site.Close)
+	site := serveApp(t, app)
 	return site, nil
 }
 
@@ -171,8 +170,7 @@ func TestLegalPagesFollowDocsBaseSetLater(t *testing.T) {
 	}
 	app.UIToken = "pw"
 	app.DocsBase = "https://docs.example.com/later/"
-	site := httptest.NewServer(app.Handler())
-	t.Cleanup(site.Close)
+	site := serveApp(t, app)
 	code, body := get(t, noFollowT(t), site.URL+"/privacy")
 	if code != http.StatusOK {
 		t.Fatalf("/privacy answered %d, want 200", code)

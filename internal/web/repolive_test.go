@@ -66,8 +66,7 @@ func liveSiteApp(t *testing.T, fail map[string]bool) (*httptest.Server, *atomic.
 	}
 	store, _ := lease.Open("")
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return srv, repoReads, app
 }
 
@@ -127,8 +126,7 @@ func TestConnectorOffOnOAuthMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.UIToken = "pw" // pages need the password; these addresses must not
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	c := noFollow()
 	for _, p := range []string{
 		"/.well-known/oauth-authorization-server",
@@ -205,8 +203,7 @@ func TestSlowHostKeepsTabsWithOneBanner(t *testing.T) {
 	clock := func() time.Time { return time.Unix(0, now.Load()).UTC() }
 	app.Now = clock
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: clock}
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	if strings.Contains(body, "answering") {
@@ -279,8 +276,7 @@ func TestRateLimitBanner(t *testing.T) {
 	store, _ := lease.Open("")
 	app.Now = clock
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: clock}
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 
 	get(t, srv.Client(), srv.URL+"/r/acme/app/today") // a good read at 12:41
 	// The page starts the read of the cards in the background: let it end

@@ -49,8 +49,7 @@ func adminApp(t *testing.T, list *fakeOrgList, deletes *fakeOrgDeletes) (*Server
 	if list != nil {
 		app.Launch.Store = adminDB{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, deletes, list}
 	}
-	site := httptest.NewServer(app.Handler())
-	t.Cleanup(site.Close)
+	site := serveApp(t, app)
 	return app, site
 }
 

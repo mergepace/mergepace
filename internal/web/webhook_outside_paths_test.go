@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,8 +46,7 @@ func TestWebhookRecordsOutsidePaths(t *testing.T) {
 	}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 
 	fakeSavedPaths(app, map[string]events.PathList{"#5": events.ClaimPaths([]string{"web/**"}), "#6": events.AllPaths}, nil) // #6: no Paths
 
@@ -107,8 +105,7 @@ func TestWebhookOutsidePathsUsesFirstClaim(t *testing.T) {
 	}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 
 	fakeSavedPaths(app, map[string]events.PathList{"#8": events.ClaimPaths([]string{"web/**"}), "#9": events.AllPaths}, nil)
 	// A later claim in memory is ignored.
@@ -172,8 +169,7 @@ func TestWebhookOutsidePathsAfterRestart(t *testing.T) {
 	fakeSavedPaths(app,
 		map[string]events.PathList{"#5": events.ClaimPaths([]string{"web/**"})},
 		map[string][]string{"#5": {"notes/b.md"}})
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 
 	closed := stamp(time.Now())
 	for _, n := range []int{10, 11} {
@@ -219,8 +215,7 @@ func TestWebhookOutsidePathsCountsAddedFiles(t *testing.T) {
 	}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 
 	// Saved state, as after a restart: the memory holds none of it.
 	fakeSavedPaths(app,

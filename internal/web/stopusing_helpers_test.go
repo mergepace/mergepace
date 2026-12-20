@@ -114,7 +114,7 @@ func stopSite(t *testing.T) (srv string, app *Server, h *setupHost, c *http.Clie
 	// octo/app (a personal account's repository) is readable too, so its
 	// page draws "Delete this organization's data" and its refusals.
 	app.Router.Src = octoReadable{app.Router.Src}
-	s.Config.Handler = app.Handler()
+	mountApp(t, s, app)
 	return s.URL, app, h, c, issue, fl, cl.Nonce
 }
 

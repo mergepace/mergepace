@@ -186,7 +186,7 @@ func newPeopleSite(t *testing.T, prep ...func(*Server)) *peopleSite {
 	for _, f := range prep {
 		f(app)
 	}
-	site.Config.Handler = app.Handler()
+	mountApp(t, site, app)
 	site.Start()
 	t.Cleanup(site.Close)
 	ps.site = site

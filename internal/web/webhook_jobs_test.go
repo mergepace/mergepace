@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -101,8 +100,7 @@ func TestWebhookKeepsRunsAndJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	ctx := context.Background()
 
 	// The first read fills the feed from GitHub (nothing ran yet).

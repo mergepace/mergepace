@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -57,8 +56,7 @@ func TestWebhookWorkflowRerunWritesFlakyIssueOnce(t *testing.T) {
 	if web == defaultWebBase {
 		t.Fatalf("the test host's web address is %q, want another than github.com", web)
 	}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	body := `{"action":"completed","repository":{"full_name":"acme/app","default_branch":"main"},"workflow_run":{"id":9,"name":"ci","head_branch":"fix","event":"pull_request","head_sha":"aaaa11110000","conclusion":"success","run_attempt":2,"pull_requests":[{"number":12}]}}`
 	for range 2 { // the second is a redelivery

@@ -39,8 +39,7 @@ func flakyKeySite(t *testing.T) (site string, app *Server, host *flakyMainHost, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return srv.URL, app, host, key, l
 }
 

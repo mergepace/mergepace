@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -44,8 +43,7 @@ func TestWebhookUninstallSchedulesOrgDelete(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	od := &fakeOrgDeletes{rows: map[string]store.OrgDelete{}}
 	app.Launch.Store = orgDeleteLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, od}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	defer app.orgDeleter().wg.Wait()
 
 	mixed := `{"action":"deleted","installation":{"id":5,"account":{"login":"acme","id":9}},"repositories":[{"full_name":"acme/app"},{"full_name":"other/x"}]}`
@@ -164,8 +162,7 @@ func TestInstallThenPageTakeOnKeepsOwner(t *testing.T) {
 	app.Settings = &settings.Store{Base: config.Default()}
 	app.WebhookSecret = "s3cret"
 	app.Launch.Store = ownerStoreDB{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, db}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	send := func(event, body string) {
 		t.Helper()
 		if code := deliver(t, srv.URL, event, body, sign("s3cret", body)); code >= 300 {

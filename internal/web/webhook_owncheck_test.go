@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -47,8 +46,7 @@ func TestWebhookQueueEventRereadsOwnCheck(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	src := rereadOwnCheck{&ownCheckSetup{queueCISetup: queueCISetup{ci: setupcheck.Yes}, own: setupcheck.No}}
 	app.Setup = src
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	changed := func() int {
 		src.mu.Lock()
 		defer src.mu.Unlock()
@@ -101,8 +99,7 @@ func TestWebhookNewPermissionsRereadsOwnCheck(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	src := &ownCheckSetup{}
 	app.Setup = src
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	changed := func() int {
 		src.mu.Lock()
 		defer src.mu.Unlock()

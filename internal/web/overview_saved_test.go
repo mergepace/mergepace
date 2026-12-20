@@ -45,8 +45,7 @@ func savedCardsServer(t *testing.T, st LiveCardStore, now time.Time, calls *atom
 	if st != nil {
 		app.KeepLiveCards(st)
 	}
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return app, srv
 }
 

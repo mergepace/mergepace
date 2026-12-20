@@ -57,8 +57,7 @@ func TestAPICallsAreNewsWhileSettingsUnknown(t *testing.T) {
 		ConfigFor: func(string) (config.Config, error) { return config.Config{}, settings.ErrRepoIDUnknown }}
 	app.Now = func() time.Time { return now }
 	app.APIToken = "secret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	start := now.Add(-10 * time.Minute)
 	own := 45 * time.Minute // not the server's claim length

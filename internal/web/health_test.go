@@ -223,8 +223,7 @@ func TestHealthzDeepRoute(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	app.installedAnywhere = func(context.Context) bool { return true }
 	app.health.lastHook = now.Add(-time.Hour)
-	site := httptest.NewServer(app.Handler())
-	defer site.Close()
+	site := serveApp(t, app)
 	get := func(path string) int {
 		resp, err := http.Get(site.URL + path)
 		if err != nil {

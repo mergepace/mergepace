@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -30,8 +29,7 @@ func TestWorkPeekTierAndEnd(t *testing.T) {
 	h := newDispatchHost(t)
 	app := h.app
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	now := app.Now()
 	mk := func(role string) (string, agenttoken.Claims) {
 		tok, c, _ := app.Tokens.MakeWorker([]string{"acme/app"}, role, "", 0, now)

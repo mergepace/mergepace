@@ -104,8 +104,7 @@ func mergedFilesServer(t *testing.T) (*Server, *httptest.Server, *memoryMergedFi
 	app.WebhookSecret = "s3cret"
 	st := &memoryMergedFiles{}
 	app.MergedFiles = st
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return app, srv, st, &reads
 }
 

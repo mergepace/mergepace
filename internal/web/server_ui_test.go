@@ -32,8 +32,7 @@ func TestUIPasswordAndLimits(t *testing.T) {
 	}
 	app.UIToken = "pw"
 	app.MaxRunning = 1
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	// Without a password: scripts get 401 (and no browser password box);
 	// a browser opening a page goes to the Sign in page.

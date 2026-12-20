@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -179,8 +178,7 @@ func TestWebhookUninstallKeepsOrgLevel(t *testing.T) {
 	app.Launch.Store = orgDeleteLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, od}
 	db := sharedDB(t)
 	app.LevelsDB = func() LevelsStore { return db }
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	defer app.orgDeleter().wg.Wait()
 	ctx := context.Background()
 	org := levels.Ref{Kind: levels.Org, ID: store.OrgKey(client.Host(), "9"), Name: "acme"}
@@ -253,8 +251,7 @@ func TestWebhookAppRemovalUnlinksOneAccount(t *testing.T) {
 	app.Launch.Store = orgDeleteLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, od}
 	db := sharedDB(t)
 	app.LevelsDB = func() LevelsStore { return db }
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	defer app.orgDeleter().wg.Wait()
 	ctx := context.Background()
 	by := orgs.Person{ID: "1", Login: "octo"}

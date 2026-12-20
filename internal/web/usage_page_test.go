@@ -117,8 +117,7 @@ func runLimitApp(t *testing.T) (app *Server, srv *httptest.Server, now *time.Tim
 	hu = &fakeHandOutUsage{limits: route.UsageLimits{On: true}}
 	app.Router.Usage = hu
 	app.APIToken = "tok"
-	srv = httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv = serveApp(t, app)
 	return app, srv, now, fl, ru, hu
 }
 

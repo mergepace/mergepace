@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -46,8 +45,7 @@ func TestTokenOnlyWebhookStartsNewRepoOnSmall(t *testing.T) {
 	t.Parallel()
 
 	app := tokenOnlyApp(t)
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	send := func(repo string, pr int) {
 		t.Helper()
 		body := `{"action":"opened","repository":{"full_name":"` + repo + `","default_branch":"main"},"pull_request":{"number":` + strconv.Itoa(pr) +

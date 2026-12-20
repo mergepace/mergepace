@@ -147,8 +147,7 @@ func TestWebhookWorkflowRerunRecordsFlaky(t *testing.T) {
 	}
 	app.Router = &route.Router{Src: client, Leases: leases, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	repo := `"repository":{"full_name":"acme/app","default_branch":"main"}`
 	send := func(body string) {
@@ -243,7 +242,7 @@ func issuesApp(t *testing.T) (*Server, string, func()) {
 	}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
+	srv := serveApp(t, app)
 	return app, srv.URL, func() { srv.Close(); gh.Close() }
 }
 
@@ -408,8 +407,7 @@ func TestWebhookFreesUnassignedTask(t *testing.T) {
 			}
 			app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 			app.WebhookSecret = "s3cret"
-			srv := httptest.NewServer(app.Handler())
-			defer srv.Close()
+			srv := serveApp(t, app)
 
 			if _, err := app.Router.Queue(context.Background(), "acme/app"); err != nil { // #6 free in the cached list
 				t.Fatal(err)

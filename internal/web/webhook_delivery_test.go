@@ -60,8 +60,7 @@ func TestWebhookRefreshesRouting(t *testing.T) {
 	}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	ctx := context.Background()
 	app.Router.Next(ctx, "acme/app", "a1")
@@ -96,8 +95,7 @@ func TestWebhookRefusesBadDeliveries(t *testing.T) {
 	app, _ := New(&github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	app.WebhookSecret = "s3cret"
 	app.UIToken = "pw" // the web password must not apply to webhooks
-	s2 := httptest.NewServer(app.Handler())
-	defer s2.Close()
+	s2 := serveApp(t, app)
 	cases := []struct {
 		name, sig string
 		want      int
@@ -149,7 +147,7 @@ func TestWebhookAcceptsOldSecretDuringRotation(t *testing.T) {
 		app, _ := New(&github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 		app.WebhookSecret = tc.current
 		app.WebhookSecretOld = tc.old
-		srv := httptest.NewServer(app.Handler())
+		srv := serveApp(t, app)
 		if code := deliver(t, srv.URL, "ping", body, tc.sig); code != tc.want {
 			t.Errorf("%s: got %d, want %d", tc.name, code, tc.want)
 		}
@@ -231,8 +229,7 @@ func TestWebhookDroppedDeliveryHoldsBrake(t *testing.T) {
 	defer gh.Close()
 	app, _ := New(&github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	for range cap(app.hooks) {
 		app.hooks <- struct{}{}
 	}

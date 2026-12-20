@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -385,8 +384,7 @@ func TestWebhookStaleCIAndMissedRun(t *testing.T) {
 	}
 	app.Now = clock
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	ctx := context.Background()
 	repo := `"repository":{"full_name":"acme/app","default_branch":"main"}`
 	runAt := func(id int, branch, sha string, at time.Time) string {

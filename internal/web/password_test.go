@@ -48,8 +48,7 @@ func pwServer(t *testing.T) (*Server, *httptest.Server, *fakeClock) {
 	app.Now = clock.Now
 	app.UIToken = "pw"
 	app.PublicURL = ""
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return app, srv, clock
 }
 
@@ -401,8 +400,7 @@ func TestNoSignInLoginGoesHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	for _, page := range []string{"/login", "/signed-out"} {
 		resp, err := noFollow().Get(srv.URL + page)
 		if err != nil {

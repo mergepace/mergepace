@@ -100,7 +100,7 @@ func countingConnectorApp(t *testing.T, perm string, openPullReads *atomic.Int64
 	}
 	s.OAuth = oauth.New(public, []byte(testKey))
 	s.Auth.ForConnector(s.OAuth) // as cmd/mergepace wires it
-	site.Config.Handler = s.Handler()
+	mountApp(t, site, s)
 	site.Start()
 	t.Cleanup(site.Close)
 	return site, s

@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -87,8 +86,7 @@ func TestWebhookDropsKeptRepoIDs(t *testing.T) {
 			}
 			// From here on any read fails: only kept IDs answer.
 			down.Store(true)
-			srv := httptest.NewServer(app.Handler())
-			defer srv.Close()
+			srv := serveApp(t, app)
 			deliverBody(t, srv.URL, tc.event, tc.body)
 
 			gone := map[string]bool{}
@@ -164,8 +162,7 @@ func TestWebhookSharesDroppedRepoIDs(t *testing.T) {
 		if _, err := app.RepoIDs.Current(context.Background(), "acme/app"); err != nil {
 			t.Fatal(err)
 		}
-		srv := httptest.NewServer(app.Handler())
-		t.Cleanup(srv.Close)
+		srv := serveApp(t, app)
 		return app, shared, srv.URL
 	}
 

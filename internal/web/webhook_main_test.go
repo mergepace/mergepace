@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"sync"
 	"testing"
@@ -346,8 +345,7 @@ func TestWebhookRecordsMainBreaks(t *testing.T) {
 	}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	repo := `"repository":{"full_name":"acme/app","default_branch":"main"}`
 	send := func(body string) {

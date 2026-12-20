@@ -72,8 +72,7 @@ func mergeSite(t *testing.T) (*httptest.Server, *Server, *prHost) {
 	// them: #42's author claimed its file, so its builder is known. Tests
 	// that need them missing or other use their own.
 	app.Events.UseClaims(savedClaims{list: []events.Event{{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder", Task: "#1", Maker: "octo", Paths: "web/app.ts"}}})
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return srv, app, h
 }
 
@@ -173,7 +172,7 @@ func signedInMergeSite(t *testing.T) (*httptest.Server, *Server, *prHost, *http.
 	}
 	app.Auth = a
 	// The handler was built before sign-in was set: serve a fresh one.
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	browser, _ := signIn(t, srv, "good")
 	return srv, app, h, browser
 }

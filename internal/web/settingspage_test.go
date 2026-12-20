@@ -26,7 +26,7 @@ func settingsPageSite(t *testing.T, perm string, change func(*Server)) (site str
 	forgetPerms(app)
 	if change != nil {
 		change(app)
-		srv.Config.Handler = app.Handler()
+		mountApp(t, srv, app)
 	}
 	return srv.URL, app, c
 }

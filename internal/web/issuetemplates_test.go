@@ -388,8 +388,7 @@ func TestWebhookPushReadsTheTemplates(t *testing.T) {
 	h.set("c9", map[string]string{".github/ISSUE_TEMPLATE/bug.md": bugTemplate})
 	s := tplServer(t, h, nil)
 	s.WebhookSecret = "s3"
-	site := httptest.NewServer(s.Handler())
-	t.Cleanup(site.Close)
+	site := serveApp(t, s)
 	push := func(ref string) {
 		body := `{"ref":"` + ref + `","after":"c9","repository":{"full_name":"acme/app","default_branch":"main"},` +
 			`"commits":[{"added":[".github/ISSUE_TEMPLATE/bug.md"]}]}`

@@ -83,7 +83,7 @@ func countingAPIServer(t *testing.T, token string, openPullReads *atomic.Int64) 
 	}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.APIToken = token
-	srv := httptest.NewServer(app.Handler())
+	srv := serveApp(t, app)
 	return srv, app, func() { srv.Close(); gh.Close() }
 }
 
@@ -408,8 +408,7 @@ type workerStartHost struct {
 func newWorkerStartHost(t *testing.T, h *dispatchHost, db *fakeLaunchers, role string) *workerStartHost {
 	t.Helper()
 	h.app.Tokens, _ = agenttoken.NewSigner(testKey)
-	srv := httptest.NewServer(h.app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, h.app)
 	tok, c, _ := h.app.Tokens.MakeWorker([]string{"acme/app"}, role, "", 0, h.app.Now())
 	h.app.Issued.Add(c, h.app.Now())
 	return &workerStartHost{t: t, h: h, db: db, srv: srv, token: tok}

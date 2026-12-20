@@ -68,7 +68,7 @@ func adminSite(t *testing.T, ownerJSON string) (site *httptest.Server, app *Serv
 		t.Fatal(err)
 	}
 	app.Auth = a
-	site.Config.Handler = app.Handler()
+	mountApp(t, site, app)
 	site.Start()
 	t.Cleanup(site.Close)
 	c, _ = signIn(t, site, "good")
@@ -356,8 +356,7 @@ func TestHomeNamesTokenOnlyForServerAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	site := httptest.NewServer(app.Handler())
-	t.Cleanup(site.Close)
+	site := serveApp(t, app)
 	app.Hosted = true
 	_, body := get(t, site.Client(), site.URL+"/")
 	has(t, body, "Type a repository this server can read.")

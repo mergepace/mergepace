@@ -332,8 +332,7 @@ func TestTriageAddTheTaskLabelRefused(t *testing.T) {
 	// No sign-in: no one may add it; the row says to add it on the issue.
 	app := overviewServer(t)
 	app.TriageNotes = &notesMem{rows: []store.TriageNote{{Repo: "acme/app", Issue: 12, Kind: "bug", Summary: "s", At: overviewNow}}}
-	open := httptest.NewServer(app.Handler())
-	defer open.Close()
+	open := serveApp(t, app)
 	if code, _, body := postHX(t, open.Client(), open.URL, labelURL, url.Values{"issue": {"12"}}); code != http.StatusForbidden || !strings.Contains(body, "needs sign-in with GitHub") {
 		t.Errorf("without sign-in: %d %s", code, body)
 	}
@@ -381,8 +380,7 @@ func TestTriageDismiss(t *testing.T) {
 	app := overviewServer(t)
 	open := &notesMem{rows: []store.TriageNote{{Repo: "acme/app", Issue: 12, Kind: "bug", Summary: "s", At: overviewNow}}}
 	app.TriageNotes = open
-	site := httptest.NewServer(app.Handler())
-	defer site.Close()
+	site := serveApp(t, app)
 	if code, _, body := postHX(t, site.Client(), site.URL, dismiss, url.Values{"issue": {"12"}}); code != http.StatusOK && code != http.StatusSeeOther {
 		t.Errorf("without sign-in: %d %s", code, body)
 	}

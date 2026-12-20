@@ -102,7 +102,7 @@ func signinAppWith(t *testing.T, gh *httptest.Server, setup func(app *Server, a 
 	if setup != nil {
 		setup(app, a)
 	}
-	site.Config.Handler = app.Handler()
+	mountApp(t, site, app)
 	site.Start()
 	t.Cleanup(site.Close)
 	return site, gh, app

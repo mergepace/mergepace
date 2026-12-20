@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -82,8 +81,7 @@ func TestRemovedFromWebhooks(t *testing.T) {
 	}
 	app.pickerHost = &pickerFake{head: "h1"} // the found entries read no real host
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	send := func(event, body string) {
 		t.Helper()
 		if code := deliver(t, srv.URL, event, body, sign("s3cret", body)); code != http.StatusNoContent {
@@ -271,8 +269,7 @@ func TestRemovedPageWithoutSignIn(t *testing.T) {
 	}
 	var installed atomic.Bool
 	app.App = removedAppHost(t, &installed)
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/team")
 	lacks(t, body, removedCard) // not known as removed: nothing changes

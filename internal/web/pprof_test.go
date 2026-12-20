@@ -27,8 +27,7 @@ func pprofServer(t *testing.T, token string) (*httptest.Server, *Server) {
 	app.runReport = func(*job) {}
 	app.APIToken = "the-api-token"
 	app.DebugToken = token
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return srv, app
 }
 

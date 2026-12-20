@@ -203,8 +203,7 @@ func TestAllowNeedsSignIn(t *testing.T) {
 	if may, note := app.allowShown(context.Background(), req, "acme/app"); may || note != allowNeedsSignIn {
 		t.Fatalf("without sign-in: %v %q", may, note)
 	}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	if code, msg := pressAllow(t, srv.Client(), srv, srv.URL, "#50"); code != http.StatusForbidden || !strings.Contains(msg, "Changing this task needs sign-in with GitHub") {
 		t.Fatalf("without sign-in: %d %q", code, msg)
 	}

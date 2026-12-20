@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,8 +24,7 @@ func askedHost(t *testing.T) (*dispatchHost, string) {
 	h.app.Recovery.Store = &fakeRecoveryStore{}
 	h.app.WebhookSecret = "s3cret"
 	h.app.EventOnce = &savedOnce{}
-	srv := httptest.NewServer(h.app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, h.app)
 	return h, srv.URL
 }
 

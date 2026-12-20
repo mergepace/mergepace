@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -120,8 +119,7 @@ func TestWebhookDidNotFinishRunRerunOnce(t *testing.T) {
 			app.WebhookSecret = "s3cret"
 			db := &savedOnce{}
 			app.EventOnce = db
-			srv := httptest.NewServer(app.Handler())
-			defer srv.Close()
+			srv := serveApp(t, app)
 			body := `{"action":"completed","repository":{"full_name":"acme/app","default_branch":"main"},"workflow_run":{"id":9,` +
 				`"name":"ci","head_branch":"fix","event":"pull_request","head_sha":"aaaa11110000","conclusion":"failure",` +
 				`"run_attempt":1,"pull_requests":[{"number":12}]}}`

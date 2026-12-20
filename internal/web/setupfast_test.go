@@ -67,7 +67,7 @@ func newHeldSetupSite(t *testing.T, f *refreshingSetup) *heldSetupSite {
 	app.App = ghapp.New(99, key, gh.URL)
 	app.App.HTTP = githubtest.HTTP(gh)
 	app.Setup = f
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	return site
 }
 

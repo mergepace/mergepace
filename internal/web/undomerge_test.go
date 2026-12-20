@@ -99,7 +99,7 @@ func undoMergeSite(t *testing.T, perm, who string) (*httptest.Server, *Server, *
 		t.Fatal(err)
 	}
 	app.Auth = a
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	if who != "" {
 		app.Events.Add(events.Event{At: time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC), Repo: "acme/app", Kind: events.MergeRecorded, PR: 7,
 			Detail: events.MergeDetail(events.Merge{Head: "abc1234", By: who, ApprovalsKnown: true, Rule: "Docs"})})

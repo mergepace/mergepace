@@ -240,7 +240,7 @@ func firstApp(t *testing.T) (*httptest.Server, *Server, *firstHost, *firstFiles,
 	if err != nil {
 		t.Fatal(err)
 	}
-	site.Config.Handler = s.Handler()
+	mountApp(t, site, s)
 	site.Start()
 	t.Cleanup(site.Close)
 	return site, s, h, files, setup
