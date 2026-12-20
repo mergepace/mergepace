@@ -4,9 +4,9 @@ One Claude Code scheduled task (a routine on claude.ai) can serve every
 role: Mergepace starts it when there is work and tells each run what to do.
 You need to be an admin of the repository, signed in with GitHub.
 
-On the repository's **Team** page, press **Add an agent**. The steps are
-numbered; do them in order. They open right under the card at the top, with
-**Claude Code in the cloud** picked.
+On the repository's **Team** tab, under **Add an agent**, pick **A
+scheduled routine** (Claude Code in the cloud; it is picked to begin with).
+Its steps show under the choices, numbered; do them in order.
 
 1. **The Mergepace connector.** Add the address shown on claude.ai once
    (Settings, then Connectors). Skip this if you did it for another
@@ -20,14 +20,14 @@ numbered; do them in order. They open right under the card at the top, with
    which roles it starts or (unless you want another size) the task size:
    they are filled in and shown.
 4. **Save and test.** Mergepace tests the task once. Its row under **Your
-   agents** shows **Testing…**, then **Connected**, or one of two results
-(only one of these shows at a time):
+   agents right now › Each agent** shows **Testing…**, then **Connected**,
+   or one of two results (only one of these shows at a time):
    "Test failed: Claude Code refused the Fire URL or token" (copy both
    again and save again) or "No call-back after 5 min: check the prompt and
    the connector" (check that the routine's prompt is the one you copied
    and that the connector is added).
 
-The roles come from **Who works here**, and the task runs as you (your GitHub
+The roles come from **Who works here** (under **Team › Advanced**), and the task runs as you (your GitHub
 login), so there is nothing else to type. Mergepace keeps the token
 encrypted and never shows it again, in a page, a log or an export.
 
@@ -36,11 +36,10 @@ API trigger: it starts with
 `https://api.anthropic.com/v1/claude_code/routines/` and ends with `/fire`.
 
 If the token leaks, open the task on claude.ai, press **Edit** and
-**Regenerate** the token: the old one stops working at once. Then remove the
-launcher on the **Team** page and connect the task again with the new
+**Regenerate** the token: the old one stops working at once. Then remove it under **Team › Your agents right now › Each agent**
+(its row's **More**, then **Remove**) and connect the task again with the new
 token.
 
 People with write or read-only access see the line and "Ask an admin of
 this repository to connect it". On a server without sign-in with GitHub,
-whoever runs it adds the task for you (the launcher API, in the server's
-docs: docs/launchers/claude-code.md).
+whoever runs it adds the task for you, with the server's API.

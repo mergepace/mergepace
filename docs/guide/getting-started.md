@@ -18,7 +18,8 @@ You need a GitHub repository you're an admin of, and one coding agent
 how far you are: the repository, your first agent, how careful Mergepace
 should be, and a tour of the app. Then you're on **Today**. The
 repository's **Setup** tab has the rest of the checks: each time, press the
-filled button. This guide has seven parts. Every detail is in
+filled button. Once nothing waits there, Setup moves to the account menu
+(your picture, top right) as **Set up**. This guide has seven parts. Every detail is in
 [Setup in detail](reference/setup-in-detail.md).
 
 With several repositories, **All repositories** lists them 25 at a time,
@@ -38,7 +39,7 @@ Open Mergepace and press **Sign in with GitHub**. The first time makes your
 account. Mergepace reads which repositories you can see and changes nothing.
 
 **Pick the repository your agents work in.** With none yet, press
-**Install on GitHub**, pick the account or organization, then the
+**Install on GitHub ↗**, pick the account or organization, then the
 repositories; GitHub sends you back and the next screen opens. With several,
 pick one and press **Use this repository**. With just one, Mergepace skips
 this screen.
@@ -75,9 +76,9 @@ Today**.
 - **Turn tasks on** (on Setup): agents take issues with the `agent-ready`
   label. If the tour says so, press **Create the label** on Setup.
 - **Tests**: Mergepace merges nothing until tests run on pull requests. If
-  Setup says no tests were seen, add your CI.
+  Setup says no tests were seen, set up tests that run on pull requests.
 - **Require it**: makes Mergepace's check required before a merge. Leave
-  the starter rules box ticked.
+  **Also add the starter rules: Security basics + Tests with code** ticked.
 
 - **Suggestions** (optional, once an agent is connected in part 2):
   press **Read my repository and suggest settings**. One agent reads your
@@ -121,15 +122,19 @@ server's default): on some servers it is **Watch only** (no agent starts
 until you allow it on the last Setup step), on others **Agents take tasks
 and merge**. See which one under **Rules › Customize › What Mergepace does**.
 
-Then open **Today**. Under **Right now**, your task moves through:
+Then open **Today**. **Right now** shows your task in one of three places:
 
 1. **Up next**: waiting for an agent.
 2. **Working now**: an agent has it.
-3. **On its way**: the pull request is open and tests run.
-4. **Waiting for you** or **Ready to merge**: tests passed.
-5. **Merged**: done, and the task is closed.
+3. **Pull requests on their way**: the pull request is open, with where it
+   is (tests running, waiting for a review, ready to merge) and who merges
+   it.
 
-Nothing moving? Read the **Next:** line under **Working now**: it says why
-and what to do. Still stuck: [Troubleshooting](troubleshooting.md).
+Once it merges, the task is closed and **This week** counts it. The **Work**
+tab shows the whole trail as a board: **Up next**, **Working**, **Pull
+request**, **Review**, **Merging** and **Merged today**.
+
+Nothing moving? Read the **Next:** or **Waiting:** line under **Working
+now**: it says why and what to do. Still stuck: [Troubleshooting](troubleshooting.md).
 
 Next: [Concepts](concepts.md), the words Mergepace uses in one page.

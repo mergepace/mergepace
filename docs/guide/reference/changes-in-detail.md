@@ -5,7 +5,7 @@ Every detail. For the short version, read [How to see and undo a change](../how-
 **Recent changes** on Rules lists the last 5 changes saved at your repository: who made each one, what changed, the value before and after, and when. It answers "who changed that, and what was it before?", and **Restore** puts the earlier value back. **Today** shows the changes made since you last opened it: see [Since you were last here](#since-you-were-last-here).
 
 1. On the repository, open **Rules**.
-2. Scroll to **Recent changes**, just above **Customize your rules**.
+2. Open **Customize: per-folder rules, required checks, security, loaded rules** at the bottom and scroll to **Recent changes**, just above **More**.
 
 Each line reads "who · what: before → after · when". For example: `alice · Agents at the same time: 1 to 3 → 2 to 4 · Fri Nov 20, 09:30` (shown in your time zone).
 
@@ -61,4 +61,4 @@ Every task and its pull request have one **task page**. Open it from the task's 
 
 ## Changes older than the last five
 
-**Report › Everything that happened › Changes and actions** lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Rules › Recent changes. If Mergepace can't read the older ones, the list says so; try again in a minute.
+**Report › For engineers › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Rules › Recent changes. If Mergepace can't read the older ones, the list says so; try again in a minute.

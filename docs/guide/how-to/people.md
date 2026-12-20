@@ -46,7 +46,7 @@ leaving](someone-leaves.md).
 
 ## See who has a role on a repository
 
-A repository's **Team** page has a **People** section: who has which role
+A repository's **Team** tab has a **People** section: who has which role
 there and where it comes from (the owners of the organization on GitHub, a
 role given at the organization, a role given at the project the repository is
 in). It is read only. To change a role, press the link under the list: it

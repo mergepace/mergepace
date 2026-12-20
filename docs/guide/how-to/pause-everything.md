@@ -26,7 +26,8 @@ the screen's main button):
   (in your time zone);
 - **The date below**: the date and time you pick, at most 90 days ahead.
 
-A pause with an end resumes by itself then, and Today's activity says so.
+A pause with an end resumes by itself then, and **What happened** on Today
+says so.
 
 While a pause has no end, Mergepace doesn't open or reopen the status
 issue ("Mergepace: waiting for you"): a closed one stays closed until
@@ -53,8 +54,8 @@ first lists what comes back ("Looser:": merging and starting agents, and how
 many pull requests could merge and tasks are ready), and **Resume now**
 resumes. Keys never can.
 
-Each pause, change and resume is in the repository's activity, with who did
-it.
+Each pause, change and resume is in **What happened** on Today and in the
+Report's **Changes and actions**, with who did it.
 
 ## From an agent or a script
 

@@ -25,21 +25,21 @@ out. Press **Stop using Mergepace** there and confirm. In this order, it:
    kept, and so is one still in use: the page says which, and lists it
    below.
 5. **Removes its launchers** and their saved secrets, and drops a waiting
-   request from Team › Add an agent (In my CI) to add the launcher once its file is merged.
+   request from **Team › Add an agent › Your CI** to add the launcher once its file is merged.
 6. **Cancels the access keys** for this repository. Agents still using
    them are refused from their next call.
 
 Its integration connections (task sources, notifiers) are not removed, and
 their saved secrets stay with them. To remove one, open the repository's
-**Rules** tab and remove it there.
+**Rules › Customize › More › Where tasks come from** and remove it there.
 
 If a step fails, the page says why and tries nothing after it. Fix it and
 press the button again: what is done stays done.
 
 Your rules and history stay. To come back, press **Resume** on
 Today, then make new access keys and launchers (the page says which of
-these this repository had). The header's **Help** on this page opens this
-how-to.
+these this repository had). **Help** on this page (in the account menu, top
+right) opens this how-to.
 
 ## What it can't remove
 
@@ -49,7 +49,7 @@ The page lists these with a link each. Remove them yourself:
   no open issue or pull request carries it;
 - **workflow files** you added for Mergepace, such as a launcher or the
   step that runs `mergepace ci`;
-- **secrets** you saved for its agents in your CI;
+- **secrets** you saved for its agents in your test setup (CI);
 - **scheduled tasks or triggers** you made on an agent's own platform;
 - on each computer that runs `mergepace work`: stop it and run
   `mergepace logout`.

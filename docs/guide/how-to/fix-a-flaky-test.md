@@ -1,13 +1,14 @@
 # How to fix a test that fails at random
 
 When a test fails and then passes on the same commit, Mergepace lists
-**A test fails at random** on the repository's **Today** page. It only
+**A test fails at random** under **Needs you** on the repository's **Today**
+tab. It only
 reports: nothing is held and no agent starts for it.
 
 ## A task already covers it
 
 If an open task's title names the test (or, when the code host named no
-tests, the CI job), the item says **Being fixed: #N** and links to that
+tests, the test job), the item says **Being fixed: #N** and links to that
 task. There is nothing to copy. Name the test in the title when you write
 the task, so Mergepace can find it.
 
