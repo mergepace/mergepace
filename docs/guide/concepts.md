@@ -13,8 +13,16 @@ task waits or who works on it.
 **Today** opens with one answer: how many things need you, one sentence
 about tests on main and the agents working, and **Pause everything…** and
 **Going away?** beside it. When the page shows what Mergepace saved, it says
-how old it is ("Updated 3 minutes ago"). **Right now** shows what works now,
-what comes next and the pull requests on their way. **Needs you** lists the
+how old it is ("Updated 3 minutes ago"). **Right now** is a live picture:
+a lane for each agent at work and each open pull request, heading for
+**main**. Each lane's chip says in words what it is doing, coloured by its
+state (green moving, amber waiting on tests or a review, red needs you); the
+newest merge sits on main. It changes by itself as things happen, at most
+six lanes are drawn ("N more" counts the rest), and the line under it says
+what isn't shown, such as tasks waiting for a folder. With reduced motion
+set on your device nothing moves, and a screen reader hears a short summary
+at most once a minute. The lists behind it (working now, up next, pull
+requests) are folded under the picture. **Needs you** lists the
 first three things that need you, each with one button and a **Why** where
 there is one; the rest are folded under "N more need you", and suggestions
 that can wait fold under "N suggestions, no rush". The **need you** button in

@@ -26,7 +26,12 @@
   <div id="status-live">{{with .Cards}}{{template "livestatus" .}}{{else}}<h1>Reading…</h1><p class="facts" role="status">Mergepace is reading this repository. The answer shows here in a moment.</p>{{end}}</div>
   {{template "headfolds" $}}
 </section>
-{{/* Right now: the live junction (#190) takes this place. Until then it holds what works now, what comes next and the pull requests on their way; it refreshes with the live part (out of band). */}}
+{{/* Right now (#190): the live junction, which asks again on the repository's events and swaps only itself (parts.html "junction"); the one polite region that reads its summary out, kept outside it so a swap never drops it; then the lists behind the picture, folded, which refresh with the live part (out of band). */}}
+<section class="junction-card" aria-labelledby="right-now-title">
+  <div class="junction-head"><h2 id="right-now-title">Right now</h2><span class="junction-help">Live. Each lane is an agent or a pull request; each chip is its work, heading for main.</span><a href="/r/{{.Repo}}/tasks">Open Work</a></div>
+  {{with .Cards}}{{template "junction" .JunctionView}}{{else}}{{template "junction" (dict "Repo" .Repo "Reading" true)}}{{end}}
+  <p id="junction-news" class="sr-only" aria-live="polite"></p>
+</section>
 <div id="right-now" class="today-now">{{with .Cards}}{{template "livenow" .}}{{end}}</div>
 <div class="today-grid">
 <div id="live" class="today-needs" hx-get="/r/{{.Repo}}/live" hx-trigger="load, every 60s, mp:visible, mp:changed" hx-swap="innerHTML" data-changes="/r/{{.Repo}}/changes">
@@ -105,10 +110,10 @@
 {{if .Since}}{{template "sincelast" .Since}}{{else}}<div id="since-last" hx-preserve hidden></div>{{end}}
 {{end}}{{end}}
 
-{{/* livenow is Right now until the live junction (#190) replaces it: what works now, what comes next, and the pull requests on their way. */}}
+{{/* livenow is the lists behind Right now's junction, folded: what works now, what comes next, and the pull requests on their way. The fold stays open across refreshes (data-keep-open, app.js). */}}
 {{define "livenow"}}{{if .Removed}}{{else}}
-<section class="card" aria-labelledby="right-now-title">
-<h2 id="right-now-title">Right now</h2>
+<details class="ui-fold today-lists" id="right-now-lists" data-keep-open>
+<summary>Working now, up next and pull requests</summary>
 <section>
   <h3>Working now</h3>
   {{if or .Working .Started .Status.Taken}}
@@ -158,7 +163,7 @@
   <p class="muted">No pull requests are on their way. When an agent opens one, it shows here with who merges it.</p>
   {{end}}
 </section>
-</section>
+</details>
 {{end}}{{end}}
 
 {{/* agentsseen is the agents seen here, folded under the live part, with "Only known agents" for admins (#157). */}}

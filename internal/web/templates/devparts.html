@@ -25,6 +25,8 @@
 {{template "mp-lanes" .Parts.Lanes}}
 <h2>Junction, still</h2>
 {{template "mp-junction"}}
+<h2>Junction, live</h2>
+<div class="junction-card">{{template "mp-junction" .Parts.Junction}}</div>
 <h2>Charts</h2>
 {{template "mp-bars" .Parts.Bars}}
 {{template "mp-bars" .Parts.Empty}}

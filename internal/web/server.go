@@ -1194,6 +1194,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}"+runsAsSeenPath, s.ui(s.openRunsAs))
 	mux.Handle("GET /r/{owner}/{name}/live", s.ui(s.repoLive))
 	mux.Handle("GET /r/{owner}/{name}/changes", s.ui(s.repoChanges))
+	mux.Handle("GET /r/{owner}/{name}/junction", s.ui(s.repoJunction))
 	mux.Handle("GET /r/{owner}/{name}/report", s.ui(s.reportPage))
 	mux.Handle("GET /r/{owner}/{name}/report/part", s.ui(s.reportPart))
 	mux.Handle("GET /r/{owner}/{name}/report/activity", s.ui(s.reportActivity))

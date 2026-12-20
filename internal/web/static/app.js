@@ -728,3 +728,55 @@ document.addEventListener("change", function (e) {
   zone(document);
   document.addEventListener("htmx:load", function (e) { zone(e.detail.elt); });
 })();
+
+// Right now's junction (#190). The part swaps itself on the repository's
+// events; this reads its summary (data-say) out from the page's one polite
+// region (#junction-news), at most once a minute: a change inside the minute
+// waits and only the newest is said. A new merge (data-merged changed) slides
+// into main; under reduced motion the CSS stops it. A fold marked
+// data-keep-open stays open when a refresh redraws it.
+(function () {
+  var junctionSayEvery = 60000;
+  var lastSaid = 0, said = null, wait = null, merged = null;
+  function say() {
+    var news = document.getElementById("junction-news");
+    var j = document.getElementById("junction");
+    if (!news || !j) return;
+    var text = j.getAttribute("data-say");
+    if (!text || text === said) return;
+    var left = lastSaid + junctionSayEvery - Date.now();
+    if (left > 0) {
+      clearTimeout(wait);
+      wait = setTimeout(say, left);
+      return;
+    }
+    lastSaid = Date.now();
+    said = text;
+    news.textContent = text;
+  }
+  function arrived() {
+    var j = document.getElementById("junction");
+    var m = j && j.getAttribute("data-merged");
+    if (!m) return;
+    if (merged !== null && m !== merged && m !== "0") {
+      j.querySelectorAll(".merged").forEach(function (g) { g.classList.add("arrive"); });
+    }
+    merged = m;
+  }
+  var open = {};
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (d && d.id && d.hasAttribute && d.hasAttribute("data-keep-open")) open[d.id] = d.open;
+  }, true);
+  function reopen() {
+    Object.keys(open).forEach(function (id) {
+      var d = document.getElementById(id);
+      if (d && open[id] && !d.open) d.open = true;
+    });
+  }
+  document.addEventListener("htmx:afterSettle", function () { reopen(); arrived(); say(); });
+  document.addEventListener("htmx:oobAfterSwap", reopen);
+  // The first summary is the page's own: it was there before anything changed.
+  var j = document.getElementById("junction");
+  if (j) { said = j.getAttribute("data-say"); merged = j.getAttribute("data-merged"); }
+})();

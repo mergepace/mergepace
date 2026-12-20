@@ -36,6 +36,7 @@ type devParts struct {
 	AddAgent *ui.Choices
 	Lanes    ui.Lanes
 	Agents   []ui.TaskCard
+	Junction ui.Junction
 }
 
 func exampleParts() *devParts {
@@ -105,6 +106,12 @@ func exampleParts() *devParts {
 		Lanes: ui.Lanes{N: 4, Calm: 3},
 		Agents: []ui.TaskCard{{Title: "Builder 1", Note: "Working", State: ui.StateNow}, {Title: "Builder 2", Note: "Waiting for a folder", State: ui.StateHold},
 			{Title: "Builder 3", Note: "Not seen for 2 days", State: ui.StateNext}},
+		Junction: ui.Junction{Merged: 172, Waiting: 4, UpNext: 18, Lanes: []ui.JunctionLane{
+			{Name: "reviewer-1", Text: "reviewing #164", State: ui.StateNow},
+			{Name: "Pull request #168", Text: "tests running", State: ui.StateHold, Pull: true},
+			{Name: "Pull request #103", Text: "changes asked · needs you", State: ui.StateStop, Pull: true},
+			{Name: "Pull request #175", Text: "draft", State: ui.StateNext, Pull: true},
+		}},
 	}
 }
 

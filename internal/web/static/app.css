@@ -930,3 +930,51 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .away-form label:not(.inline) { display: grid; gap: var(--sp-1); font-weight: 600; }
 .away-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-2); }
 .away-form legend { font-weight: 600; margin-bottom: var(--sp-1); }
+/* Junction */
+/* Today's live Right now (#190; docs/design/app, "Screens › Today",
+   "Motion"): pine in both themes, like the still junction above. Moving
+   chips drift gently along their lane (8 s, under the design's 10 s); a new
+   merge slides into main, easing in (app.js adds .arrive). Under reduced
+   motion nothing moves; the state still updates in place. */
+.junction-card { background: var(--pine); color: var(--on-pine); border-radius: var(--r-md); padding: var(--sp-5) var(--sp-6) var(--sp-4); margin-bottom: var(--sp-5); }
+.junction-head { display: flex; align-items: baseline; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-2); }
+.junction-head h2 { margin: 0; color: var(--paper); font-family: var(--display); font-size: var(--fs-xl); }
+.junction-help { color: var(--on-pine-muted); font-size: var(--fs-sm); }
+.junction-head a { margin-left: auto; color: var(--go-bright); font-weight: 600; }
+.mp-junction.live { display: block; width: 100%; max-width: none; height: auto; flex: none; }
+.mp-junction.live .lanes path { fill: none; stroke: color-mix(in srgb, var(--on-pine-muted) 35%, var(--pine)); stroke-width: 3; }
+.mp-junction.live path.main { fill: none; stroke: var(--go-bright); stroke-width: 5; }
+.mp-junction.live text { font-family: var(--display); font-size: 15px; fill: var(--on-pine-muted); }
+.mp-junction.live text.main { fill: var(--go-bright); }
+.mp-junction.live .chip text, .mp-junction.live .merged text { font-family: var(--mono); font-size: 13px; }
+.mp-junction.live .chip.now rect { fill: var(--go); }
+.mp-junction.live .chip.now text { fill: var(--paper); }
+.mp-junction.live .chip.hold rect { fill: color-mix(in srgb, var(--hold) 18%, var(--pine)); stroke: var(--hold); }
+.mp-junction.live .chip.hold circle { fill: var(--hold); }
+.mp-junction.live .chip.hold text { fill: color-mix(in srgb, var(--hold) 45%, var(--paper)); }
+.mp-junction.live .chip.stop rect { fill: color-mix(in srgb, var(--stop) 22%, var(--pine)); stroke: var(--stop); }
+.mp-junction.live .chip.stop rect.mark { fill: color-mix(in srgb, var(--stop) 60%, var(--paper)); stroke: none; }
+.mp-junction.live .chip.stop text { fill: color-mix(in srgb, var(--stop) 30%, var(--paper)); }
+.mp-junction.live .chip.next rect { fill: var(--pine); stroke: var(--on-pine-muted); }
+.mp-junction.live .chip.next circle.ring { fill: none; stroke: var(--on-pine-muted); stroke-width: 2; }
+.mp-junction.live .chip.next text { fill: var(--on-pine); }
+.mp-junction.live .merged rect { fill: var(--go-bright); }
+.mp-junction.live .merged text { fill: var(--pine); }
+.mp-junction.live .chip, .mp-junction.live .merged { transform-box: fill-box; }
+.mp-junction.live .chip.now { animation: junction-drift 8s ease-in-out infinite alternate; }
+.mp-junction.live .merged.arrive { animation: junction-merge 1.2s ease-in both; }
+@keyframes junction-drift { from { transform: translateX(0); } to { transform: translateX(24px); } }
+@keyframes junction-merge { from { transform: translateX(-220px); opacity: 0.3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mp-junction.live *, .mp-junction.live { animation: none; transition: none; } }
+.junction-empty { margin: var(--sp-2) 0 0; color: var(--on-pine); }
+.junction-legend { display: flex; gap: var(--sp-2) var(--sp-5); flex-wrap: wrap; list-style: none; margin: var(--sp-2) 0 0; padding: 0; font-size: var(--fs-sm); color: var(--on-pine); }
+.junction-legend .key { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-round); vertical-align: baseline; }
+.junction-legend .key.now { background: var(--go-bright); }
+.junction-legend .key.hold { background: var(--hold); }
+.junction-legend .key.stop { background: color-mix(in srgb, var(--stop) 60%, var(--paper)); border-radius: 2px; }
+.junction-not-shown { margin-left: auto; }
+.junction .progress-line { color: var(--on-pine); }
+@media (max-width: 599px) { .junction-card { padding: var(--sp-4); } .junction-help { display: none; } }
+.mp-junction.live.phone { display: none; }
+.mp-junction.live.phone .chip text { font-size: 11px; }
+@media (max-width: 599px) { .mp-junction.live { display: none; } .mp-junction.live.phone { display: block; } }
