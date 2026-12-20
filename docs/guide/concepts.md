@@ -6,8 +6,9 @@ The words Mergepace uses, a few lines each. Every detail is in
 ## Tasks
 
 A task is work an agent can do: an issue with the `agent-ready` label and a
-`Paths:` line naming the files it may change. You see them on **Today**
-under **Up next**.
+`Paths:` line naming the files it may change. You see them on the **Work**
+tab, a board from **Up next** to **Merged today**: each card says why the
+task waits or who works on it.
 
 **Today** opens with one card: how many things need you, one sentence about
 tests on main and the agents working, and **Pause everything…**. Under it,

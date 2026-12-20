@@ -409,12 +409,19 @@ func workFor(d time.Duration) string {
 
 // workBoardFor builds repo's board for the viewer on r: Today's cards as
 // kept (never waiting for a read), the viewer's buttons, and the list in
-// v. ok is false when there are no cards yet (a read starts).
+// v. With no cards yet (a read starts) the board says "Reading…".
 func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) workBoard {
 	q := r.URL.Query()
 	show := q.Get("show")
 	if show != workShowNeeds && show != workShowMine {
 		show = ""
+	}
+	login, _ := s.userID(r)
+	now := s.Now()
+	if s.Router == nil {
+		// No task router on this server: nothing is handed out, so the
+		// board has only the list's own tasks.
+		return buildWorkBoard(workIn{d: liveData{Repo: repo}, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now})
 	}
 	res, has := todaySnap.entryFor(s, r, repo)
 	if !has || res.unreadable {
@@ -425,8 +432,6 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 	d.Updated = savedUpdated(res)
 	d.Limit = ""
 	s.liveForViewer(r.Context(), r, &d)
-	login, _ := s.userID(r)
-	now := s.Now()
 	in := workIn{d: d, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, readAt: now.Add(-res.age)}
 	if s.Events != nil {
 		in.merged = s.Events.Recent(repo, events.KeepPerRepo)
