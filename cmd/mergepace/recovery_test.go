@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
@@ -53,5 +54,36 @@ func TestRecoveryFromEnv(t *testing.T) {
 				t.Fatal("the key was logged")
 			}
 		})
+	}
+}
+
+// With the database and the sealing key, recovery asks organizations' own
+// model keys for this server (#264); without either, none is offered.
+func TestUseRecoveryAsksOwnModelKeys(t *testing.T) {
+	t.Parallel()
+	none := func(string) string { return "" }
+	sealer, err := secret.NewSealer("use recovery test: at least thirty-two characters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &web.Server{Log: slog.New(slog.DiscardHandler)}
+	app.Launch.Sealer = sealer
+	useRecovery(app, none, &persister{}, app.Log)
+	if m, ok := app.Recovery.Models.(*web.OwnModelKeys); !ok || !m.On(app) || app.Recovery.Store == nil {
+		t.Fatalf("recovery %+v: want this server's organizations' own model keys", app.Recovery)
+	}
+	if app.Recovery.Models.Name("c-1") != "your model key" {
+		t.Fatalf("name %q", app.Recovery.Models.Name("c-1"))
+	}
+	for name, app := range map[string]*web.Server{"no database": {}, "no sealing key": {}} {
+		app.Log = slog.New(slog.DiscardHandler)
+		keeper := &persister{}
+		if name == "no database" {
+			app.Launch.Sealer, keeper = sealer, nil
+		}
+		useRecovery(app, none, keeper, app.Log)
+		if app.Recovery.Models != nil {
+			t.Fatalf("%s: own model keys offered", name)
+		}
 	}
 }
