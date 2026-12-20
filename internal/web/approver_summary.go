@@ -50,11 +50,7 @@ type approverEntry struct {
 	final bool
 }
 
-// approverMem is the summaries made on this copy, and the keys being made.
-type approverMem struct {
-	cache  *listcache.LRU[string, approverEntry]
-	making map[string]bool
-}
+type approverMem = helperMem[approverEntry]
 
 // approverMemory is the summaries' memory, made when missing; the caller
 // holds recoveryMemory().mu.
@@ -79,7 +75,7 @@ func approverSummaryKey(repo string, f recovery.ApproverFacts) string {
 // shows first. ok is false when none was made.
 func (s *Server) ApproverSummaryKept(repo string, f recovery.ApproverFacts) (ApproverSummary, bool) {
 	m := s.recoveryMemory()
-	e, ok := recoveryCacheGet(m, func() *listcache.LRU[string, approverEntry] { return m.approverMemory().cache }, approverSummaryKey(repo, f))
+	e, ok := recoveryCacheGet(m, m.approverMemory, approverSummaryKey(repo, f))
 	return e.sum, ok && e.made
 }
 

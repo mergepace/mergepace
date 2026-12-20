@@ -48,11 +48,7 @@ type taskFilesEntry struct {
 	final bool // nothing to retry; a failed ask is retried after taskFilesRetryAfter
 }
 
-// taskFilesMem is the suggestions made on this copy and the keys being made.
-type taskFilesMem struct {
-	cache  *listcache.LRU[string, taskFilesEntry]
-	making map[string]bool
-}
+type taskFilesMem = helperMem[taskFilesEntry]
 
 // taskFilesMemory is the suggestions' memory, made when missing; the
 // caller holds recoveryMemory().mu.
@@ -74,7 +70,7 @@ func taskFilesCacheKey(repo string, f recovery.TaskFilesFacts) string {
 // and no read of any other service: what a page shows first.
 func (s *Server) TaskFilesKept(repo string, f recovery.TaskFilesFacts) (TaskFilesSuggestion, bool) {
 	m := s.recoveryMemory()
-	e, ok := recoveryCacheGet(m, func() *listcache.LRU[string, taskFilesEntry] { return m.taskFilesMemory().cache }, taskFilesCacheKey(repo, f))
+	e, ok := recoveryCacheGet(m, m.taskFilesMemory, taskFilesCacheKey(repo, f))
 	return e.sug, ok && e.made
 }
 
