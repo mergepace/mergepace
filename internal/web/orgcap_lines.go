@@ -44,7 +44,8 @@ func capLine(c orglimits.CapState) string {
 }
 
 // capNeeds is c's Needs-you item: from 80% until the cap, and from the cap
-// on. upgrade is the Upgrade link ("" without a plan provider). One item
+// on. upgrade is where the item leads: the How much tab, which has the
+// provider's action for an admin ("" when none). One item
 // per organization: it is worked out from what is saved, not sent per
 // merge.
 func capNeeds(c orglimits.CapState, upgrade string) []orgNeed {
@@ -153,7 +154,11 @@ func (s *Server) orgCapLines(ctx context.Context, orgs []string, repoOf map[stri
 			}
 			limits[strings.ToLower(org)] = append(limits[strings.ToLower(org)], org+": "+line)
 		}
-		needs = append(needs, capNeeds(c, s.upgradeLink(repoOf[org]))...)
+		link := ""
+		if c.Capped() && c.Near && repoOf[org] != "" {
+			link = s.howMuchLink(ctx, repoOf[org])
+		}
+		needs = append(needs, capNeeds(c, link)...)
 	}
 	return limits, needs
 }

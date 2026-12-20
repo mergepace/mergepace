@@ -92,6 +92,7 @@
     <p>{{.Text}}{{with .Fix}} <a href="{{.}}">Set up usage reports</a>{{end}}</p>
     {{with .Budget}}{{template "budgetblock" .}}{{end}}
   </div>{{end}}
+  {{with .Cap}}<div id="cap">{{template "rows" .}}</div>{{end}}
   {{range .Groups}}{{template "level-group" .}}{{end}}
   {{if not .CanEdit}}<p class="hint">{{if .State}}{{.State.Text}}{{else}}Only the admins of {{.Place}} can change these.{{end}}</p>{{end}}
 </section>
