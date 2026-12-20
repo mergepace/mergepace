@@ -188,13 +188,14 @@ func TestTodayFirstPaintListsReposOnce(t *testing.T) {
 		Text: "Looser: change 1", Key: "settings_looser:acme/app:setting0:1", At: time.Now().Add(-time.Minute)}}); err != nil {
 		t.Fatal(err)
 	}
-	get(t, c, srv.URL+"/r/acme/app/live") // the cards are read once, as a first visit does
+	get(t, c, srv.URL+"/r/acme/app/live")  // the cards are read once, as a first visit does
+	get(t, c, srv.URL+"/r/acme/app/today") // and the switcher's saved list is filled
 	calls.Store(0)
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
 	if n := calls.Load(); n != 1 {
 		t.Errorf("Today's first paint listed the repositories %d times, want once", n)
 	}
-	wantAll(t, page, `need you</a>`)
+	wantAll(t, page, `1 needs you</a>`)
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
 	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill"`)
 }
