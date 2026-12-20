@@ -81,28 +81,9 @@ func (s *Server) MakeApproverSummary(ctx context.Context, repo string, f recover
 	if f.PR <= 0 || f.Head == "" || s.Recovery.Store == nil || s.Router == nil {
 		return ApproverSummary{}, false
 	}
-	key, now := approverSummaryKey(repo, f), s.Now()
-	rm := s.recoveryMemory()
-	rm.mu.Lock()
-	m := rm.approverMemory()
-	if e, ok := m.cache.Get(key); ok && (e.made || e.final || now.Sub(e.at) < approverRetryAfter) {
-		rm.mu.Unlock()
-		return e.sum, e.made
-	}
-	if m.making[key] {
-		rm.mu.Unlock()
-		return ApproverSummary{}, false
-	}
-	m.making[key] = true
-	rm.mu.Unlock()
-
-	e := s.askApprover(ctx, repo, f)
-	e.at = now
-	rm.mu.Lock()
-	delete(m.making, key)
-	m.cache.Put(key, e)
-	rm.mu.Unlock()
-	return e.sum, e.made
+	return helperMakeOnce(s, (*recoveryMem).approverMemory, approverSummaryKey(repo, f), approverRetryAfter, func() approverEntry {
+		return s.askApprover(ctx, repo, f)
+	})
 }
 
 // askApprover asks the helper once for f's summary.

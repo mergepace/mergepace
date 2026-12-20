@@ -77,28 +77,9 @@ func (s *Server) MakeTaskFiles(ctx context.Context, repo string, f recovery.Task
 	if f.Task <= 0 || exists == nil || s.Recovery.Store == nil || s.Router == nil {
 		return TaskFilesSuggestion{}, false
 	}
-	key, now := taskFilesCacheKey(repo, f), s.Now()
-	rm := s.recoveryMemory()
-	rm.mu.Lock()
-	m := rm.taskFilesMemory()
-	if e, ok := m.cache.Get(key); ok && (e.made || e.final || now.Sub(e.at) < taskFilesRetryAfter) {
-		rm.mu.Unlock()
-		return e.sum, e.made
-	}
-	if m.making[key] {
-		rm.mu.Unlock()
-		return TaskFilesSuggestion{}, false
-	}
-	m.making[key] = true
-	rm.mu.Unlock()
-
-	e := s.askTaskFiles(ctx, repo, f, exists)
-	e.at = now
-	rm.mu.Lock()
-	delete(m.making, key)
-	m.cache.Put(key, e)
-	rm.mu.Unlock()
-	return e.sum, e.made
+	return helperMakeOnce(s, (*recoveryMem).taskFilesMemory, taskFilesCacheKey(repo, f), taskFilesRetryAfter, func() taskFilesEntry {
+		return s.askTaskFiles(ctx, repo, f, exists)
+	})
 }
 
 // askTaskFiles asks the helper once for f's suggestion.

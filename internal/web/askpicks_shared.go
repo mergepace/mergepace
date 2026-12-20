@@ -34,3 +34,36 @@ func recoveryKept[S any](rm *recoveryMem, memory func(*recoveryMem) *helperMem[h
 	e, ok := memory(rm).cache.Get(key)
 	return e.sum, ok && e.made
 }
+
+// helperMakeOnce is the "made once" flow every use of the helper shares:
+// return what is kept under key (or a try still too recent to repeat),
+// let one caller at a time ask, and keep what the ask made. memory makes
+// the use's memory when missing and is called with the lock held; retry is
+// how long a failed ask waits before one more try. ask waits for the
+// helper, so a caller runs this in the background. ok is false when there
+// is nothing to show.
+func helperMakeOnce[S any](s *Server, memory func(*recoveryMem) *helperMem[helperEntry[S]], key string, retry time.Duration, ask func() helperEntry[S]) (S, bool) {
+	now := s.Now()
+	rm := s.recoveryMemory()
+	rm.mu.Lock()
+	m := memory(rm)
+	if e, ok := m.cache.Get(key); ok && (e.made || e.final || now.Sub(e.at) < retry) {
+		rm.mu.Unlock()
+		return e.sum, e.made
+	}
+	if m.making[key] {
+		rm.mu.Unlock()
+		var none S
+		return none, false
+	}
+	m.making[key] = true
+	rm.mu.Unlock()
+
+	e := ask()
+	e.at = now
+	rm.mu.Lock()
+	delete(m.making, key)
+	m.cache.Put(key, e)
+	rm.mu.Unlock()
+	return e.sum, e.made
+}
