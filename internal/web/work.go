@@ -325,8 +325,12 @@ func workPost(label, repo, path string, pairs ...string) *ui.Action {
 }
 
 // workBackTo is where an action goes after it is done: the board when it
-// was pressed there (back=work), else Today, as it always went.
+// was pressed there (back=work), the task page when pressed on one
+// (taskBackPath), else Today, as it always went.
 func workBackTo(r *http.Request, repo string) string {
+	if p, ok := taskBackPath(r, repo); ok {
+		return p
+	}
 	if r.PostFormValue("back") == workBack {
 		return repoPath(repo) + "/tasks"
 	}

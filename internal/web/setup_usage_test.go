@@ -106,6 +106,9 @@ func TestSetupUsageRowReadOnly(t *testing.T) {
 	if !strings.Contains(body, "how much 8 of 20 runs in the last 7 days used") || !strings.Contains(body, "Claude Code, option A") {
 		t.Fatal("a reader doesn't see the problem and its steps")
 	}
+	// The first run's line for an agent is anyone's to copy: only the
+	// usage row is read-only.
+	body = strings.Replace(body, `data-copy="first-agent-line"`, "", 1)
 	for _, not := range []string{"data-copy=", "usage-test=1#", "No report yet", "Last report:"} {
 		if strings.Contains(body, not) {
 			t.Errorf("a reader sees %q", not)

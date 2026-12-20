@@ -45,11 +45,18 @@ The newest change of each setting has **Undo** (**Restore the earlier rules** fo
 
 ## See why Mergepace did something to a pull request or a task
 
-Every pull request and every task has a **why page**: a list of what Mergepace decided about it, oldest first, each step with the reason in plain words (who it was given to, why it was held, what the merge check said and when, the merge). Open it at `/r/<owner>/<name>/pr/<number>` for a pull request or `/r/<owner>/<name>/task/<task>` for a task, for example `/r/acme/app/pr/7`. Links to it from Today are coming.
+Every task and its pull request have one **task page**. Open it from the task's card on **Work**, from **Why** on a **Needs you** item or a notification, or at `/r/<owner>/<name>/task/<task>` or `/r/<owner>/<name>/pr/<number>` (both open the same page once Mergepace has seen the pull request opened for the task), for example `/r/acme/app/pr/7`. It shows, from top to bottom:
 
-- Anyone who can open the repository's **Today** page can open these pages. Everyone else gets the same answer as for Today.
-- The same answer seen again and again (a merge check that said "not yet" ten times) shows as one step with its first and last time.
-- It shows the newest 500 steps from the last 400 days. A pull request or task with nothing saved says so, with a link back to **Today**.
+- the title, its state (**Needs you**, **Waiting**, **Moving**, **Up next**, **Merged** or **Closed**) and **Follow**, which sends you a notification on each change to its pull request (**Following ✓** stops it);
+- the steps it goes through, the columns of **Work** (Up next → Working → Pull request → Review → Merging → Merged), with when each was reached and how long the current one has taken;
+- the one thing it needs from you, if any: the agent's question with one button per option and **Write my own answer**, **Allow**, **Hand out again**, or, once merged, **Undo this merge** (see [How to undo a merge](../how-to/undo-a-merge.md)). Each button does what it does on Today, with the same checks, and brings you back to the page;
+- **What happened**: what Mergepace decided about it, oldest first, each step with the reason in plain words;
+- **For engineers**, folded: the task and pull request numbers, its files and the folder its agent holds, the checks, the link to GitHub, and the raw log with exact times.
+
+- Anyone who can open the repository's **Today** page can open it. Everyone else gets the same answer as for Today.
+- The page opens at once from what Mergepace saved. When it has nothing about where the task is yet, it says "Reading…" and fills in by itself.
+- The same answer seen again and again (a merge check that said "not yet" ten times) shows as one step with its first and last time in the raw log.
+- It shows the newest 500 steps from the last 400 days. A task or pull request with nothing saved says so.
 - A task held because someone without write access edited it after it was labelled shows who edited it and its text as it is now, marked as outside text. If you have write access and are signed in, read it and press **Accept**: Mergepace hands the task out again, and its page says who accepted it and when (the accept is also listed in **Changes and actions** below). Everyone else sees who can accept it. See [When a task is edited after it was labelled](../../tasks.md#when-a-task-is-edited-after-it-was-labelled).
 
 ## Changes older than the last five

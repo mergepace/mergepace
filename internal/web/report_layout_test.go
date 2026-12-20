@@ -10,18 +10,19 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 )
 
-// The Full report follows the design's order (Layout amendment, 2026-11-20,
-// mockups/after-launch/Report): one line, the Period, What to change,
-// Numbers, More (folded) and Download. The tests look at element ids and
+// The Report follows its mockup's order (docs/design/app, "Screens ›
+// Report", #196): Back to Today, the head with the Period, the answer, the
+// charts, What to change, For engineers (folded, Numbers in it) and
+// Download. The tests look at element ids and
 // data-* keys, not at sentences (#3759).
 func TestReportLayoutOrder(t *testing.T) {
 	t.Parallel()
 
 	body := usageReport(t, usageRows())
 	inBodyOrder(t, body,
-		`id="report-title"`, `class="back" href="/r/acme/app/today"`, `id="report-line"`, `aria-label="Period"`,
-		`id="change"`, `id="numbers"`, `id="more"`, `id="download"`)
-	if n := strings.Count(body, `id="report-title"`); n != 1 {
+		`class="back" href="/r/acme/app/today"`, `<h1>Your week</h1>`, `aria-label="Period"`, `id="report-line"`,
+		`class="report-charts"`, `id="change"`, `id="more"`, `id="numbers"`, `id="download"`)
+	if n := strings.Count(body, `<h1`); n != 1 {
 		t.Errorf("%d titles, want 1", n)
 	}
 	// What the amendment drops: no second list of the same numbers.
@@ -47,8 +48,8 @@ func TestReportLayoutNumbersShowOnce(t *testing.T) {
 	if strings.Count(body, "Usually about 200k") != 1 {
 		t.Errorf("the tokens per merged pull request show more than once")
 	}
-	// The one line and Numbers count the same merged pull requests.
-	line := regexp.MustCompile(`data-line="merged">(\d+) merged`).FindStringSubmatch(body)
+	// The answer and Numbers count the same merged pull requests.
+	line := regexp.MustCompile(`Agents merged (\d+) change`).FindStringSubmatch(body)
 	tile := regexp.MustCompile(`data-number="merged">.*?<span class="num">(\d+)</span>`).FindStringSubmatch(body)
 	if line == nil || tile == nil || line[1] != tile[1] {
 		t.Errorf("one line %v, Numbers tile %v: want the same count", line, tile)
@@ -62,6 +63,10 @@ func TestReportLayoutMoreIsFolded(t *testing.T) {
 
 	body := usageReport(t, usageRows())
 	more := body[strings.Index(body, `id="more"`):]
+	if !regexp.MustCompile(`<details class="card fold" id="more" data-fold="for-engineers">\s*<summary>For engineers:`).MatchString(body) {
+		t.Error("For engineers isn't one closed fold")
+	}
+	more = more[strings.Index(more, "<summary>"):] // inside the For engineers fold
 	for _, key := range []string{"where-the-time-went", "wasted-work", "agents", "tests-on-main", "files-changed-together", "everything-that-happened", "github-calls"} {
 		m := regexp.MustCompile(`<details[^>]*data-fold="` + key + `"[^>]*>\s*<summary>`).FindString(more)
 		if m == "" {
@@ -70,7 +75,7 @@ func TestReportLayoutMoreIsFolded(t *testing.T) {
 			t.Errorf("fold %q starts open", key)
 		}
 	}
-	if n := strings.Count(more, "<details") - strings.Count(more, "</details>"); n != 0 {
+	if n := strings.Count(more, "<details") - strings.Count(more, "</details>"); n != -1 { // the For engineers fold's own end
 		t.Errorf("%d folds not closed", n)
 	}
 }
@@ -97,8 +102,8 @@ func TestReportLayoutDownload(t *testing.T) {
 	}
 }
 
-// When the polled part reaches ready, it also carries "This week in one line"
-// out of band, so the card isn't left saying "shows when the report is read".
+// When the polled part reaches ready, it also carries the answer out of
+// band, so it isn't left saying "shows when the report is read".
 func TestReportLayoutPartCarriesLine(t *testing.T) {
 	t.Parallel()
 
@@ -106,7 +111,7 @@ func TestReportLayoutPartCarriesLine(t *testing.T) {
 	base, app := reportSite(t, j)
 	app.Now = func() time.Time { return statsNow }
 	_, part := get(t, noFollow(), base+"/r/acme/app/report/part?days=7&full=1")
-	for _, want := range []string{`id="report-line"`, `hx-swap-oob="true"`, `data-line="merged"`} {
+	for _, want := range []string{`id="report-line" hx-swap-oob="true"`, `id="report-answer" class="status-card"`} {
 		if !strings.Contains(part, want) {
 			t.Errorf("ready part: no %s", want)
 		}
@@ -116,7 +121,7 @@ func TestReportLayoutPartCarriesLine(t *testing.T) {
 	}
 	// The full page draws the line itself, not out of band.
 	_, page := get(t, noFollow(), base+"/r/acme/app/report?days=7")
-	if strings.Count(page, `id="report-line"`) != 1 || strings.Contains(page, `id="report-line" aria-labelledby="report-line-title" hx-swap-oob`) {
+	if strings.Count(page, `id="report-line"`) != 1 || strings.Contains(page, `id="report-line" hx-swap-oob`) {
 		t.Error("full page: the line is missing or out of band")
 	}
 }

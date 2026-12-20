@@ -1,0 +1,230 @@
+package web
+
+import (
+	"context"
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+// #192: the task page puts a task and its pull request on one page: the
+// title, its state pill, the step track (the Work board's columns, with
+// times), "What happened" in plain words and the "For engineers" fold,
+// from the saved events and Today's cards as kept. Engineer words show
+// only inside the fold.
+func TestTaskPageShowsTaskAndPullRequest(t *testing.T) {
+	t.Parallel()
+	srv, app, _, browser := signedInMergeSite(t)
+	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	app.Why = fakeWhy{evs: []events.Event{
+		{At: at, Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-a", Task: "#41"},
+		{At: at.Add(26 * time.Minute), Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 7},
+		{At: at.Add(30 * time.Minute), Repo: "acme/app", Kind: events.CIFailed, PR: 7},
+	}}
+	seedCards(app, liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{
+		{Number: 7, Title: "Handle organizations that have no owner", Link: "https://github.com/acme/app/pull/7", Phase: stats.PhaseTests, State: "Tests running"},
+	}}})
+	for _, path := range []string{"/r/acme/app/task/%2341", "/r/acme/app/pr/7"} {
+		code, body := whyPage(t, browser, srv.URL, path)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d", path, code)
+		}
+		inOrder(t, body, ">Back to Work</a>", "Task #41 · Pull request #7", "<h1>Handle organizations that have no owner</h1>",
+			"Opened on GitHub, waiting for tests. Tests running.", `class="ui-pill warn">Waiting`,
+			`<li class="mp-step done">`, "Up next", `<li class="mp-step done">`, "Working", "Thu 10:00 UTC",
+			`<li class="mp-step hold">`, "Pull request", "for ", `<li class="mp-step next">`, "Review", "Merged",
+			"What happened", "Started by octo/builder-a", "Pull request opened", `<li class="mp-event hold">`, "Tests failed",
+			"For engineers", "Pull request:</span> #7", "Checks:</span> Tests running", `href="https://github.com/acme/app/pull/7" rel="noopener noreferrer">Open on GitHub</a>`)
+		if !strings.Contains(body, `aria-label="Steps: Up next done, Working done, Pull request waiting, Review not started, Merging not started, Merged not started."`) {
+			t.Errorf("%s: the step track has no words for screen readers", path)
+		}
+		if n := strings.Count(body, "<h1"); n != 1 {
+			t.Errorf("%s: %d h1", path, n)
+		}
+		if w := shownWords(body); len(w) != 0 {
+			t.Errorf("%s shows %q outside the fold", path, w)
+		}
+		if !strings.Contains(body, taskUndoLater) || strings.Contains(body, "/undo/7") {
+			t.Errorf("%s: an open pull request says Undo comes once merged, with no button", path)
+		}
+	}
+}
+
+// #192: a question shows the agent's words, its answer buttons for a
+// person who may answer, and "Write my own answer"; pressing an answer
+// goes through the answer handler as on Today (the question label comes
+// off, as the person) and comes back to the task page.
+func TestTaskPageAnswersAQuestion(t *testing.T) {
+	t.Parallel()
+	srv, app, c, fake, _, host := answerSite(t, "write", optionsLine)
+	seedComputed(t, app)
+	_, body := get(t, c, srv.URL+"/r/acme/app/task/%23448")
+	body = html.UnescapeString(body)
+	inOrder(t, body, `class="ui-pill bad">Needs you`, `id="task-action"`, "The agent asks", "“which way?”",
+		"Recommended: drop it", "keep it", `href="https://github.com/acme/app/issues/448#issuecomment-1" rel="noopener noreferrer">Write my own answer</a>`)
+	form := strings.Index(body, `<form method="post" action="/r/acme/app/questions/answer" class="ui-act">`)
+	if form < 0 || !strings.Contains(body[form:], `name="back" value="/r/acme/app/task/%23448"`) {
+		t.Fatalf("no answer form coming back to the page:\n%s", body)
+	}
+	code, loc, msg := postNoFollow(t, c, srv.URL, "/r/acme/app"+answerPath, url.Values{"ref": {"#448"}, "option": {"2"}, "text": {"drop it"}, "back": {"/r/acme/app/task/%23448"}})
+	if code != http.StatusSeeOther || loc != "/r/acme/app/task/%23448?answered=1" {
+		t.Fatalf("answer: %d %q\n%s", code, loc, msg)
+	}
+	if got := host.took(); len(got) != 1 || got[0] != "acme/app|448|Answer: drop it|needs-answer|octo|token" {
+		t.Fatalf("answer calls: %q, want the label taken off as octo", got)
+	}
+	if fake.count() != 1 {
+		t.Fatalf("recorded %+v", fake.rows)
+	}
+
+	// A reader sees the question and where to answer it, no buttons.
+	srv, app, c, _, _, _ = answerSite(t, "read", optionsLine)
+	seedComputed(t, app)
+	_, body = get(t, c, srv.URL+"/r/acme/app/task/%23448")
+	body = html.UnescapeString(body)
+	if !strings.Contains(body, "“which way?”") || !strings.Contains(body, "Write my own answer") || strings.Contains(body, "/questions/answer") {
+		t.Fatalf("a reader's page:\n%s", body)
+	}
+}
+
+// #192: Allow and Hand out again on the task page post to their own
+// handlers, with the same checks, and come back to the page.
+func TestTaskPageAllowAndHandOutComeBack(t *testing.T) {
+	t.Parallel()
+	srv, app, c, book := heldSite(t, "write")
+	app.AllowTask = book.allow
+	seedComputed(t, app)
+	_, body := get(t, c, srv.URL+"/r/acme/app/task/%2350")
+	at := strings.Index(body, `<form method="post" action="/r/acme/app/tasks/allow" class="ui-act"><input type="hidden" name="task" value="#50">`)
+	if at < 0 || !strings.Contains(body[at:], `name="back" value="/r/acme/app/task/%2350"`) || !strings.Contains(body, "Waits for you to allow it") {
+		t.Fatalf("no Allow on the page:\n%s", body)
+	}
+	code, loc, msg := postNoFollow(t, c, srv.URL, "/r/acme/app/tasks/allow", url.Values{"task": {"#50"}, "back": {"/r/acme/app/task/%2350"}})
+	if code != http.StatusSeeOther || loc != "/r/acme/app/task/%2350" {
+		t.Fatalf("allow: %d %q\n%s", code, loc, msg)
+	}
+	srv2, app2, c2, _ := heldSite(t, "read")
+	seedComputed(t, app2)
+	if _, b := get(t, c2, srv2.URL+"/r/acme/app/task/%2350"); strings.Contains(b, "tasks/allow") {
+		t.Fatalf("Allow shown to a reader:\n%s", b)
+	}
+
+	// Hand out again on a task set aside after too many review rounds.
+	srv, app, c, _ = roundsSite(t, "write")
+	if res, err := app.Router.Next(context.Background(), "acme/app", "octo/b1"); err != nil || res.Task == nil {
+		t.Fatalf("next_task: %+v %v", res, err)
+	}
+	d, _ := app.computeLive(context.Background(), "acme/app")
+	d.Stuck = stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: "#50 had 3 review rounds (the last on #812), so it is set aside."}})
+	seedCards(app, d)
+	_, body = get(t, c, srv.URL+"/r/acme/app/task/%2350")
+	at = strings.Index(body, `<form method="post" action="/r/acme/app/tasks/hand-out-again" class="ui-act"><input type="hidden" name="task" value="#50">`)
+	if at < 0 || !strings.Contains(body[at:], `name="back" value="/r/acme/app/task/%2350"`) {
+		t.Fatalf("no Hand out again on the page:\n%s", body)
+	}
+	code, loc, msg = postNoFollow(t, c, srv.URL, "/r/acme/app/tasks/hand-out-again", url.Values{"task": {"#50"}, "back": {"/r/acme/app/task/%2350"}})
+	if code != http.StatusSeeOther || loc != "/r/acme/app/task/%2350" {
+		t.Fatalf("hand out again: %d %q\n%s", code, loc, msg)
+	}
+}
+
+// #192: Follow on the task page follows its pull request, as on Rules, and
+// comes back to the page; once followed it reads "Following ✓".
+func TestTaskPageFollow(t *testing.T) {
+	t.Parallel()
+	srv, app, c, st := notifySite(t)
+	seedCards(app, liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{{Number: 42, Title: "Faster sign-in", Phase: stats.PhaseTests}}}})
+	_, body := get(t, c, srv.URL+"/r/acme/app/pr/42")
+	if !strings.Contains(body, `action="/r/acme/app/follow"`) || !strings.Contains(body, `name="back" value="/r/acme/app/pr/42"`) || !strings.Contains(body, ">Follow</button>") {
+		t.Fatalf("no Follow:\n%s", body)
+	}
+	code, loc, msg := postNoFollow(t, c, srv.URL, "/r/acme/app/follow", url.Values{"pr": {"42"}, "back": {"/r/acme/app/pr/42"}})
+	if code != http.StatusSeeOther || loc != "/r/acme/app/pr/42" {
+		t.Fatalf("follow: %d %q\n%s", code, loc, msg)
+	}
+	if fs, _ := st.Follows(context.Background(), 1, time.Now()); len(fs) != 1 || fs[0].PR != 42 {
+		t.Fatalf("follows %+v", fs)
+	}
+	if _, body := get(t, c, srv.URL+"/r/acme/app/pr/42"); !strings.Contains(body, "Following ✓") || !strings.Contains(body, `action="/r/acme/app/unfollow"`) {
+		t.Fatalf("not following:\n%s", body)
+	}
+}
+
+// #192: the page's first byte comes from saved data: with the code host
+// never answering, it shows the frame and "Reading…" and asks again; a
+// held task's text (read from the code host) loads behind the page.
+func TestTaskPageFirstByteFromSavedData(t *testing.T) {
+	t.Parallel()
+	srv, app, _, _, browser := acceptSite(t, "write", "Do it.")
+	blockReads(t, app)
+	browser.Timeout = 30 * time.Second
+	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
+	if code != http.StatusOK || !strings.Contains(body, "<h1>Task #41</h1>") || !strings.Contains(body, "Reading…") ||
+		!strings.Contains(body, `hx-get="/r/acme/app/task/%2341" hx-trigger="load delay:3s"`) {
+		t.Fatalf("no frame with Reading…: %d\n%s", code, body)
+	}
+	if !strings.Contains(body, `hx-get="/r/acme/app/task/%2341/held" hx-trigger="load"`) || strings.Contains(body, "Edited by") {
+		t.Fatalf("the held part isn't loaded behind the page:\n%s", body)
+	}
+}
+
+// #192: a press comes back only to a task or pull request page of the same
+// repository, made again from its parts.
+func TestTaskBackPath(t *testing.T) {
+	t.Parallel()
+	for back, want := range map[string]string{
+		"/r/acme/app/task/%2341":         "/r/acme/app/task/%2341",
+		"/r/acme/app/task/LIN-482":       "/r/acme/app/task/LIN-482",
+		"/r/acme/app/pr/7":               "/r/acme/app/pr/7",
+		"/r/acme/app/pr/07":              "",
+		"/r/acme/app/pr/0":               "",
+		"/r/acme/app/pr/7/x":             "",
+		"/r/acme/other/pr/7":             "",
+		"/r/acme/app/today":              "",
+		"//evil.example/r/acme/app/pr/7": "",
+		"https://evil.example/":          "",
+		"/r/acme/app/task/%00":           "",
+		"work":                           "",
+		"":                               "",
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"back": {back}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		got, ok := taskBackPath(r, "acme/app")
+		if got != want || ok != (want != "") {
+			t.Errorf("back %q: got %q %v, want %q", back, got, ok, want)
+		}
+	}
+}
+
+// #192: where a task and its pull request are, as the Work board places
+// them; the question or set-aside line makes it need a person.
+func TestPlaceTask(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.UTC)
+	d := liveData{Repo: "acme/app",
+		Over:  overview{Pulls: []overviewPull{{Number: 7, Phase: stats.PhaseReviewAgent}, {Number: 8, Phase: stats.PhaseReady}}},
+		Stuck: []stuckLine{{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#42", Why: "#42 has waited 3 h for an answer: Move them or freeze them?"}}},
+	}
+	if p := placeTask(d, "#41", 7, now); !p.Found || p.Step != colReview || p.State != ui.StateNow || p.Pull == nil {
+		t.Errorf("in review: %+v", p)
+	}
+	if p := placeTask(d, "", 8, now); p.Step != colMerging {
+		t.Errorf("ready: %+v", p)
+	}
+	p := placeTask(d, "#42", 0, now)
+	if !p.Found || p.Step != colUpNext || p.State != ui.StateStop || p.Ask == nil || questionWords(*p.Ask) != "Move them or freeze them?" {
+		t.Errorf("question: %+v", p)
+	}
+	if p := placeTask(d, "#99", 0, now); p.Found {
+		t.Errorf("unknown task placed: %+v", p)
+	}
+}

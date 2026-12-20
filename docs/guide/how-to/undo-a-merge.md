@@ -2,9 +2,9 @@
 
 ## Undo a merge Mergepace made
 
-1. On Mergepace, open the merged pull request's page (its "why" page,
-   `/r/<owner>/<repo>/pr/<number>`, linked as **Why** from Today and from
-   its notifications) and press **Undo this merge**. A "#N was merged"
+1. On Mergepace, open the merged change's task page (its card on
+   **Work**, or `/r/<owner>/<repo>/pr/<number>`, linked as **Why** from
+   Today and from its notifications) and press **Undo this merge**. A "#N was merged"
    notification for a merge Mergepace made has **Undo this merge** too. It
    opens a page that asks first (`/r/<owner>/<repo>/undo/<number>`, which
    links back with **Why it merged**): "Undo #N? Mergepace asks GitHub to open a pull request that
@@ -24,7 +24,7 @@ change (a revert of a risky file still needs what risky files need).
 - **Who can press it:** admins and people with write access to the
   repository, checked with GitHub when you press it. People with read
   access see the page without the button. Once a revert is open, the
-  why page says "Undone: #N reverts it" with a link instead.
+  task page says "Undone: #N reverts it" with a link instead.
 - **Which merges:** only merges Mergepace made. For one a person or an
   agent merged, the page says so: revert it on GitHub (below).
 - **Pressing twice** opens one revert: the second press leads to the

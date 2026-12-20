@@ -1048,7 +1048,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"security":        nil,
 	"undomerge":       nil,
 	"report_maketask": nil,
-	"why":             nil,
+	"task":            nil,
 	"work":            nil,
 	"admin":           nil,
 	"settingspage":    nil,

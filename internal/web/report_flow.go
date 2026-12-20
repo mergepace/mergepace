@@ -31,6 +31,11 @@ type reportFlowStep struct {
 // answer and merged numbers; nil when it isn't shown (fewer than 5 ended
 // agent pull requests: the "Not enough yet" line stands).
 func flowStripFor(a statsAnswer, m mergedNumbers) *reportFlow {
+	return flowStripFrom(reportFlowOf(a, m))
+}
+
+// reportFlowOf is the strip's numbers: the Report's charts read them too (#196).
+func reportFlowOf(a statsAnswer, m mergedNumbers) stats.FlowStrip {
 	in := stats.FlowStripInput{
 		EndedPulls: a.EndedPulls, Merged: m.N, MergeUsual: m.Usual, MergeSlow: m.Slow,
 		Suggestions: a.suggested,
@@ -38,7 +43,11 @@ func flowStripFor(a statsAnswer, m mergedNumbers) *reportFlow {
 	for _, p := range a.Parts {
 		in.Parts = append(in.Parts, stats.FlowPart{Part: p.Part, Seconds: p.Seconds, Started: p.Started})
 	}
-	f := stats.Flow(in)
+	return stats.Flow(in)
+}
+
+// flowStripFrom draws the strip from its numbers; nil when it isn't shown.
+func flowStripFrom(f stats.FlowStrip) *reportFlow {
 	if len(f.Steps) == 0 {
 		return nil
 	}

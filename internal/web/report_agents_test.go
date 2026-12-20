@@ -39,6 +39,11 @@ func TestReportShowsAgentsTable(t *testing.T) {
 		{Repo: "acme/app", Day: day(12), Account: "sjn", Approved: 4, ChangesAsked: 1},
 	}
 	body := statsReport(t, f, true, 7)
+	// The chart "What each agent did" (#196) names the agents too; the
+	// table is the Agents fold.
+	if i := strings.Index(body, `data-fold="for-engineers"`); i >= 0 {
+		body = body[i:]
+	}
 	inBodyOrder(t, body, `<span id="waste">Wasted work`, `<span id="agents-title">Agents`, `<th scope="col">Tasks taken`, "Changes asked, average",
 		`<th scope="col">Did nothing`, `<th scope="col">Given back`, "builder-a", "Not through Mergepace", "alice", "Reviews on GitHub (by account, not by agent): sjn 14 approved, 4 changes asked.")
 	// builder-a: 3 tasks, 3 pull requests, 2 merged, 1.5 changes asked on
@@ -69,6 +74,9 @@ func TestReportAgentsGroupsByShownName(t *testing.T) {
 		store.StatsDay{Repo: "acme/app", Day: day(12), Agent: "octo/builder-a-s-7f3c01a9b2", TasksTaken: 2, PRs: 2, Runs: 2},
 	)
 	body := statsReport(t, f, true, 7)
+	if i := strings.Index(body, `<span id="agents-title">`); i >= 0 {
+		body = body[i:] // the Agents table, not the chart above it (#196)
+	}
 	if n := strings.Count(body, `<th scope="row">octo/builder-a</th>`); n != 1 {
 		t.Fatalf("%d rows for octo/builder-a, want 1:\n%s", n, body)
 	}

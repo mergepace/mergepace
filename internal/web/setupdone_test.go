@@ -166,7 +166,7 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 	if strings.Contains(needs, "Finish setup") {
 		t.Errorf("setup is done, but Needs you says to finish it:\n%s", needs)
 	}
-	if !strings.Contains(needs, `<span class="count">1</span>`) {
+	if strings.Count(needs, `<li class="ui-row"`) != 1 {
 		t.Errorf("Needs you doesn't count one item:\n%s", needs)
 	}
 
@@ -257,7 +257,7 @@ func TestOptionalSetupStepDoesNotNeedYou(t *testing.T) {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	needs := between(body, `id="waiting"`, `</section>`)
-	has(t, needs, `<span class="count">0</span>`, "Optional:", "Nothing needs you right now.")
+	has(t, needs, "1 suggestion, no rush", "Optional:", "Nothing needs you right now.")
 	if strings.Contains(body, "1 thing needs you") || strings.Contains(body, "things need you") {
 		t.Errorf("the banner says something needs you:\n%s", body)
 	}
