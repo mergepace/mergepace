@@ -86,19 +86,20 @@
 {{/* The picks of a Set up button, also asked on Today › Needs you. */}}
 {{define "setupfields"}}{{range .}}{{$f := .}}<p class="field">{{if .Multi}}<span>{{.Label}}</span>{{range .Options}} <label><input type="checkbox" name="{{$f.Name}}" value="{{.Value}}"> {{.Text}}</label>{{end}}{{else}}<label>{{.Label}}{{if .Options}} <select name="{{.Name}}">{{range .Options}}<option value="{{.Value}}">{{.Text}}</option>{{end}}</select>{{else}} <input type="text" name="{{.Name}}" placeholder="{{.Placeholder}}" autocomplete="off">{{end}}</label>{{end}}{{with .Hint}}<br><span class="hint">{{.}}</span>{{end}}</p>{{end}}{{end}}
 
-{{/* awayblock is away mode's header block (away.go): the notice with "I'm back" while it is on, the "Going away?" sheet for an admin when it isn't, and, once it has ended with a stricter choice still on, the "Looser:" question with "Use it". A nil .Away gives an empty block. Its posts swap only this block. */}}
+{{/* awayblock is away mode's header block (away.go): the notice with "I'm back" while it is on, for an admin when it isn't the "Going away?" link, or its dialog (docs/design/app, "Going away"; opened by ?away=1), and, once it has ended with a stricter choice still on, the "Looser:" question with "Use it". A nil .Away gives an empty block. Its posts swap only this block. */}}
 {{define "awayblock"}}<div id="away-block">{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
 <div class="ui-notice warn" role="status"><p>Away until {{.Day}}. Only urgent alerts are sent.</p>{{if .CanEdit}}
   <form method="post" action="/r/{{.Repo}}/away/end" class="ui-act" hx-post="/r/{{.Repo}}/away/end" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit">I'm back</button></form>{{end}}</div>
 {{else if .Form}}{{if .Looser}}
 <div class="ui-notice" role="status" id="away-back"><p>You're back. Nothing is looser until you say so.{{range .Looser}}<br>{{.}}{{end}}</p>
   <form method="post" action="/r/{{.Repo}}/away/use" class="ui-act" hx-post="/r/{{.Repo}}/away/use" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Use it</button></form></div>
-{{end}}<details class="pause-fold"><summary>Going away?</summary>
-<form method="post" action="/r/{{.Repo}}/away" class="inline pause-form" aria-describedby="away-hint" hx-post="/r/{{.Repo}}/away" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop">
-  <label>I'm away until <input type="date" name="date" value="{{.Default}}" max="{{.Max}}" required></label>
-  <label class="inline"><input type="checkbox" name="pause" value="1"> Pause new work</label>
-  <label class="inline"><input type="checkbox" name="merge" value="1"> Only people merge</label>
-  <button type="submit" class="secondary">Save</button>
-  <p class="hint" id="away-hint">Only urgent alerts reach you while you're away. Nothing gets looser: the merge rules and budgets stay as they are. Ticked choices stay on after you're back, until you undo them.</p>
-</form></details>
+{{end}}{{if .Open}}{{template "mp-dialog" .Dialog}}{{else}}<p class="away-open"><a href="{{.OpenHref}}">Going away?</a></p>{{end}}
 {{end}}{{end}}</div>{{end}}
+{{/* awayfields is the "Going away?" dialog's form (away.go awayDialog): the day and the two choices, each only stricter; the dialog's "Start away mode" submits it. */}}
+{{define "awayfields"}}<form id="away-form" method="post" action="/r/{{.Repo}}/away" class="away-form" aria-describedby="away-hint" hx-post="/r/{{.Repo}}/away" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop">
+  <label>I'm away until <input type="date" name="date" value="{{.Default}}" max="{{.Max}}" required></label>
+  <fieldset><legend>While I'm away</legend>
+  <label class="inline"><input type="checkbox" name="pause" value="1"> Pause new work</label>
+  <label class="inline"><input type="checkbox" name="merge" value="1"> Only people merge</label></fieldset>
+  <p class="hint" id="away-hint">Ticked choices stay on after you're back, until you undo them.</p>
+</form>{{end}}

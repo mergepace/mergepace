@@ -376,9 +376,11 @@ type Section struct {
 }
 
 // Dialog asks one thing before an action: what happens, then Confirm or
-// Cancel.
+// Cancel. Body, when set, holds the dialog's own fields under Text (a form
+// that Confirm submits by its id, Action.Form).
 type Dialog struct {
 	ID, Title, Text string
+	Body            template.HTML
 	Confirm, Cancel *Action
 }
 

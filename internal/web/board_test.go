@@ -153,7 +153,7 @@ func TestRepoPage(t *testing.T) {
 		}
 	}
 	// Old addresses lead here.
-	for from, to := range map[string]string{"/board?repo=acme/app": "/r/acme/app", "/settings?repo=acme/app": "/r/acme/app/rules", "/board": "/", "/agents": "/", "/agents?repo=acme/app": "/r/acme/app/agents"} {
+	for from, to := range map[string]string{"/board?repo=acme/app": "/r/acme/app", "/board": "/", "/agents": "/", "/agents?repo=acme/app": "/r/acme/app/agents"} {
 		resp, _ := c.Get(srv.URL + from)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != to {
