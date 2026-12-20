@@ -743,8 +743,12 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 	// one from elsewhere (Team's "Use a reviewer agent for risky files")
 	// to Rules, which says it too.
 	to, anchor := repoPath(repo)+"/rules?saved="+savedAnswer, "#answers"
-	if r.PostFormValue("page") == changeMergePage {
+	switch r.PostFormValue("page") {
+	case changeMergePage:
 		to, anchor = repoPath(repo)+"/rules/merge?saved="+savedAnswer, "#saved-line"
+	case firstRunPage:
+		// The first run's "How careful" goes on to its tour.
+		to, anchor = firstRunHref(repo, stepTour)+"&saved="+savedAnswer, ""
 	}
 	switch out {
 	case unchanged:

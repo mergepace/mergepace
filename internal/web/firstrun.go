@@ -1,36 +1,33 @@
 package web
 
-// The first run (docs/design/ui, "Setup in the fewest steps, and the same
-// everywhere", section 1; #651): one guided flow from sign-in to an agent
-// working on a first task.
+// The first run (docs/design/app, "Screens › First run"; mockup
+// FirstRun.dc.html; #193): four screens with a progress bar, then Today.
 //
-//  1. Where's the code? Install Mergepace on GitHub; GitHub's Setup URL
-//     comes back to GET /installed, which forgets the person's cached
-//     repository list so the new repository shows at once.
-//  2. Where's the work? GitHub issues with the task label. Creating the
-//     label is switched on by one pre-filled .mergepace.yml change
-//     (tasks.create_label: true); Mergepace writes nothing before it lands,
-//     then creates the label itself (labelFromFile).
-//  3. Add an agent: the Agents screen's one line.
-//  4. Check it works: waits for the agent to connect, offers "Write a
-//     first task" (GitHub's new-issue page, filled in), waits until it is
-//     taken, then opens the Overview. In Watch only nothing is handed out,
-//     so it waits until Mergepace records that it would have given a task
-//     to a builder; the Overview then shows the Report's "Turn on".
+//  1. Repository: pick the repository agents work in (with the flow
+//     picture). With none yet it installs Mergepace on GitHub, whose Setup
+//     URL comes back to GET /installed; with one it is skipped, as
+//     Mergepace already knows it.
+//  2. First agent: one line to copy. The screen asks again every few
+//     seconds and moves on by itself once the agent connects.
+//  3. How careful: Careful, Balanced or Fast, the same three cards and
+//     the same pick as Rules (levelChoices). A pick posts the one pick
+//     every answer takes (saveAnswer, page=first): one that makes nothing
+//     looser saves at once, one that does lists its "Looser:" lines first.
+//  4. Tour: four cards, one per tab, then "Go to Today".
 //
-// A repository new to Mergepace starts in Watch only: step 1, seeing it
-// installed, saves that mode when it has no saved settings and no events
+// A repository new to Mergepace starts in Watch only: seeing it installed
+// saves that mode when it has no saved settings and no events
 // (startWatching, trust design section 1).
 //
-// Every step's state comes from facts Mergepace already holds (the
-// person's repositories, the Setup checks, the events log, the saved
-// access keys and launchers), so nothing is stored for it: leaving halfway
-// keeps what's done. A first run seen done stays done while this server
-// copy runs (labelTried.finished). The home page shows it
-// until all four are done; the repository's Setup tab shows it at any time
-// (GET /start and Help send people there). Each step is recorded once as an onboarding_step event, for the
-// Report's time to first merge. "Your team" and "New project" come with
-// #1044.
+// Steps 1 and 2 come from facts Mergepace already holds (the person's
+// repositories, the events log, the saved access keys), so nothing is
+// stored for them; steps 3 and 4 are screens the person moves through
+// (GET /start?repo=…&step=careful|tour). The first run is done once an
+// agent took a first task (or, in Watch only, once Mergepace recorded whom
+// it would have given one): done, it stays done (labelTried.finished, and
+// Noted.FirstRunDone for every server copy). Until then All repositories
+// shows it, and Setup shows it at any time. Each fact is recorded once as
+// an onboarding_step event, for the Report's time to first merge.
 
 import (
 	"context"
@@ -52,36 +49,44 @@ import (
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
-// The first run's steps, in order (firstStep.ID).
+// The first run's steps, in order (firstStep.ID, and ?step= on /start).
 const (
-	stepCode  = "code"
-	stepWork  = "work"
-	stepAgent = "agent"
-	stepCheck = "check"
+	stepRepo    = "repo"
+	stepAgent   = "agent"
+	stepCareful = "careful"
+	stepTour    = "tour"
 )
 
-// The guide's page for each step.
-var firstRunGuide = map[string]string{
-	stepCode:  "/docs/getting-started#2-install-the-app-on-a-repository",
-	stepWork:  "/docs/getting-started#3-check-setup",
-	stepAgent: "/docs/getting-started#5-add-an-agent",
-	stepCheck: "/docs/getting-started#7-watch-it-go-through",
+// firstSteps are the steps' IDs and their names on the progress bar.
+var firstSteps = []struct{ id, label string }{
+	{stepRepo, "Repository"}, {stepAgent, "First agent"}, {stepCareful, "How careful"}, {stepTour, "Tour"},
 }
 
+// firstRunPage is the form field a pick on the first run sends (page=first):
+// saveAnswer then goes on to the tour, and Change who may merge, when it
+// asks first, keeps it on its buttons.
+const firstRunPage = "first"
+
+// firstRunHref is the first run's screen step for repo.
+func firstRunHref(repo, step string) string {
+	return "/start?repo=" + url.QueryEscape(repo) + "&step=" + step
+}
+
+// firstRunGuide is the guide's page for the first run.
+const firstRunGuide = "/docs/getting-started"
+
 // How often the page checks again while it waits: for the organization's
-// owner to accept the install, and for an agent (or the label).
+// owner to accept the install, and for the agent to connect.
 const (
 	firstRunPollOwner = 30 * time.Second
-	firstRunPollWork  = 15 * time.Second
 	firstRunPollAgent = 5 * time.Second
 )
 
-// firstRunHeadFresh is how long the default branch's head read for step
-// 2 is reused: under firstRunPollWork, so each check of the open page
-// still sees a change that landed, while Overview, Agents, Setup and home
-// viewed in between cost no read of their own.
+// firstRunHeadFresh is how long the default branch's head read behind
+// .mergepace.yml (repoAlertsFor) is reused after a push may have moved it.
 const firstRunHeadFresh = 10 * time.Second
 
 // labelRetry is how long labelFromFile waits before trying a repository
@@ -100,16 +105,21 @@ const (
 // make it read every installation's token again).
 const installedForgetEvery = 10 * time.Second
 
+// firstPickMax bounds the repositories step 1 offers to pick from.
+const firstPickMax = 20
+
 // firstRun is the first run as one person sees it.
 type firstRun struct {
 	// Repo is the repository it is about; "" before one is installed.
 	Repo  string
 	Steps []firstStep
-	// Done: every step is done.
+	// Track is the progress bar (the shared step track).
+	Track ui.StepTrack
+	// Done: an agent took a first task (or would have, in Watch only).
 	Done bool
 	// Left is the steps still left on the Setup tab (setupTab, the number
-	// every page shows), read once every step is done: Setup's "every step
-	// is done" fold shows only when it is 0 (#3536).
+	// every page shows), read once it is done: Setup's "every step is
+	// done" fold shows only when it is 0 (#3536).
 	Left int
 	// Notice is the line at the top ("Mergepace is installed on …").
 	Notice string
@@ -124,11 +134,35 @@ type firstRun struct {
 	// Poll is how many seconds until the page checks again; 0: it
 	// doesn't.
 	Poll int
-	// Open is the step to do now (its ID), sent back with each check so a
-	// check that finds step 4 done opens the Overview.
+	// Open is the screen shown (a step's ID); "" once done and none was
+	// asked for.
 	Open string
-	// Task is the "Write a first task" form, while step 4 offers it.
-	Task *firstTask
+	// Page: the first run is the page itself, so its title is the page's
+	// h1; false where the page has its own (Setup, All repositories).
+	Page bool
+	// Quiet: the page's one filled button is someone else's (Setup's next
+	// step), so the screen's buttons are outlined.
+	Quiet bool
+	// Title and Line head the screen shown.
+	Title, Line string
+
+	// Step 1: Pick is the repositories to pick from; Install the address
+	// that installs Mergepace on GitHub ("" when it can't be offered).
+	Pick    *uiChoices
+	Install string
+	// Step 2: Line to copy, the agent that connected ("" while waiting),
+	// the next screen, the guide and step 1 (another repository).
+	Copy, Agent, NextHref, Guide, PickHref string
+	// Step 3.
+	Careful *firstCareful
+	// Step 4: the four cards, and what to do first.
+	Tour     []ui.TaskCard
+	TourNext string
+	TourLink *setupLink
+
+	// What Setup's steps read (setFlow): the agent connected, the task
+	// label is there (or a task was taken), a first task was taken.
+	AgentDone, TasksOn, Took bool
 }
 
 // firstStep is one step of the first run.
@@ -136,34 +170,67 @@ type firstStep struct {
 	ID, Title string
 	N         int
 	Done      bool
-	// Now: the step to do now (only one is).
+	// Now: the step shown (only one is).
 	Now bool
-	// Text says where the step stands, in one or two sentences.
-	Text string
-	// Links are its buttons; the first is the filled one when Now.
-	Links []setupLink
-	// Copy is lines to add to a file by hand (the Copy fallback).
-	Copy  string
-	Guide string
 }
 
-// firstTask is the "Write a first task" form: the folder for the Paths:
-// line is picked, never typed.
-type firstTask struct {
-	Folders []string
+// StepNo is the number of the screen shown, for "Step 2 of 4".
+func (fr *firstRun) StepNo() int {
+	for _, st := range fr.Steps {
+		if st.Now {
+			return st.N
+		}
+	}
+	return len(fr.Steps)
+}
+
+// PartHref is the address the page checks while it waits.
+func (fr *firstRun) PartHref() string {
+	if fr.Waiting {
+		if fr.Many {
+			return "/start/part?waiting=1&have=" + strconv.Itoa(fr.Have)
+		}
+		return "/start/part?waiting=1&had=" + fr.Had // marks: hex and commas only
+	}
+	u := "/start/part?repo=" + url.QueryEscape(fr.Repo) + "&open=" + fr.Open
+	if !fr.Page {
+		u += "&inpage=1"
+	}
+	if fr.Quiet {
+		u += "&quiet=1"
+	}
+	return u
+}
+
+// firstCareful is step 3: the three cards, and what a pick posts with.
+type firstCareful struct {
+	Action string
+	Levels *uiChoices
+	// CanPick: the person may pick (an admin, saved settings loaded,
+	// nothing locking the rules); Note says why not.
+	CanPick       bool
+	Note          string
+	Version, Held string
+	// Now is the rules in force when none of the three is ("Only people
+	// approve", or the repository's own rules).
+	Now  string
+	Next string // the tour, for "Keep it" and when nothing can be picked
+}
+
+// firstTour are the tour's four cards: each tab and what it is for.
+var firstTour = []struct{ tab, path, text string }{
+	{"Today", "/today", "One answer: is everything fine, or what needs you."},
+	{"Work", "/tasks", "Every task from idea to merged, as a board."},
+	{"Team", "/team", "How many agents run, and when."},
+	{"Rules", "/rules", "How careful to be before merging."},
 }
 
 // firstFacts are the facts the steps are worked out from.
 type firstFacts struct {
 	repo  string
 	label string
-	// labelOK: the task label exists (Setup's task label row);
-	// labelRead: that row was read.
-	labelOK, labelRead bool
-	// file is what the repository's own .mergepace.yml says (repoAlerts).
-	file repoAlerts
-	// labels is what creating the label still needs from the code host.
-	labels codehost.Trip
+	// labelOK: the task label exists (Setup's task label row).
+	labelOK bool
 	// added: an agent was added (a worker key or a launcher); agent, at:
 	// the last agent that asked Mergepace for anything, and when.
 	added, addedKnown bool
@@ -176,33 +243,33 @@ type firstFacts struct {
 	// tookSaved: the saved event log holds a claim in repo, older than
 	// the events kept in memory.
 	tookSaved bool
-	// watching: repo is in Watch only. gave: the "would have" hand-out
-	// Mergepace recorded there instead of a task taken ("given #12 to a
-	// builder").
-	watching bool
-	gave     string
-	merged   time.Time
-	canEdit  bool
-	// why says why the last press of "Open the pull request" opened
-	// nothing (settingsWhy), "" when it didn't fail.
-	why      string
-	tokensOn bool
-	// seenDone: every step was seen done for repo before, by this copy
+	// gave: the "would have" hand-out Mergepace recorded in Watch only
+	// instead of a task taken ("given #12 to a builder").
+	gave   string
+	merged time.Time
+	// seenDone: the first run was seen done for repo before, by this copy
 	// (labelTried.wasDone) or noted by any copy (Noted.FirstRunDone), so
 	// it stays done when the facts behind it have aged out of the events
 	// log, after a restart too.
 	seenDone bool
-	// checkedAt is when Setup's checks last ran for repo: a button on
-	// Setup (Check again, Create the label) runs them again, which makes the
-	// slow facts kept for it stale.
-	checkedAt time.Time
+}
+
+// connected says an agent asked Mergepace for something here, or did the
+// work that needs it.
+func (f firstFacts) connected() bool {
+	return f.agent != "" || f.taken()
+}
+
+// taken says a first task was taken (or would have been, in Watch only).
+func (f firstFacts) taken() bool {
+	return f.took != "" || f.tookSaved || f.gave != "" || f.seenDone
 }
 
 // firstRunFacts reads repo's facts, from what the server holds: the Setup
-// checks, the events log and, only while step 2 is open, the repository's
-// own .mergepace.yml (one read per push) and the code host's permissions.
-func (s *Server) firstRunFacts(ctx context.Context, r *http.Request, repo string) firstFacts {
-	f := firstFacts{repo: repo, label: "agent-ready", tokensOn: s.Tokens != nil && s.Router != nil}
+// checks and the events log, and the saved keys and claims. It never
+// reads the code host.
+func (s *Server) firstRunFacts(ctx context.Context, repo string) firstFacts {
+	f := firstFacts{repo: repo, label: "agent-ready"}
 	if repo == "" {
 		return f
 	}
@@ -210,32 +277,24 @@ func (s *Server) firstRunFacts(ctx context.Context, r *http.Request, repo string
 		f.label = label
 	}
 	if s.Setup != nil {
-		rows, at, ok := s.Setup.Latest(repo)
-		f.checkedAt = at
-		for _, row := range rows {
-			if !ok || row.Key != setupcheck.KeyTaskLabel {
-				continue
+		if rows, _, ok := s.Setup.Latest(repo); ok {
+			for _, row := range rows {
+				if row.Key == setupcheck.KeyTaskLabel && labelThere(row) {
+					f.labelOK = true // on issues, or there and on no issue yet
+				}
 			}
-			switch {
-			case labelThere(row):
-				// On issues, or there and on no issue yet.
-				f.labelOK, f.labelRead = true, true
-			case labelMissing(row):
-				f.labelOK, f.labelRead = false, true
-			}
-			// Not known (couldn't be read): not there, so the page
-			// still offers what creating it needs.
 		}
+	}
+	if !f.labelOK && s.firstLabels.made(repo, s.Now()) {
+		f.labelOK = true // made just now; Setup's row catches up
+	}
+	if m, known := s.modeOf(repo); known && m == settings.ModeWatch && s.Events != nil {
+		// Read when done too: the tour says what it would have given.
+		f.gave = wouldHaveGiven(s.Events.KeptLonger(repo))
 	}
 	if s.firstRunSeenDone(repo) {
 		f.seenDone = true
 		return f
-	}
-	if m, known := s.modeOf(repo); known && m == settings.ModeWatch {
-		f.watching = true
-		if s.Events != nil {
-			f.gave = wouldHaveGiven(s.Events.KeptLonger(repo))
-		}
 	}
 	if s.Events != nil {
 		f.readEvents(s.Events.Recent(repo, events.KeepPerRepo))
@@ -247,18 +306,6 @@ func (s *Server) firstRunFacts(ctx context.Context, r *http.Request, repo string
 		}
 	}
 	s.savedFirstFacts(ctx, &f)
-	if !f.labelOK {
-		f.canEdit = s.firstCanEdit(ctx, r, repo)
-		f.why = settingsWhy(r.URL.Query(), settingsChanges["create-label"])
-		// The head, then the file only when it moved, and the code host's
-		// permissions: the slow, shared facts, kept per repository
-		// (firstSlow), so this never waits on the code host for long.
-		slow := s.firstLabels.slow.get(ctx, s, repo, firstWant{labels: f.canEdit}, f.checkedAt)
-		f.file, f.labels = slow.file, slow.labels
-		if slow.labelMade {
-			f.labelOK, f.labelRead = true, true
-		}
-	}
 	return f
 }
 
@@ -351,6 +398,9 @@ var agentAsked = map[string]bool{events.ClaimGranted: true, events.ClaimReleased
 
 // firstRunFor works out the first run for repo ("" before one is
 // installed) and records the steps first seen done.
+// firstRunFor works out the first run for repo ("" before one is
+// installed) and records the steps first seen done. The screen asked for
+// (?step=) is shown when it can be.
 func (s *Server) firstRunFor(ctx context.Context, r *http.Request, repo string) *firstRun {
 	fr := s.firstRunState(ctx, r, repo)
 	if fr.Done && repo != "" {
@@ -370,6 +420,7 @@ func (s *Server) firstRunOpen(ctx context.Context, r *http.Request, repo string)
 		return nil
 	}
 	if fr := s.firstRunState(ctx, r, repo); !fr.Done {
+		fr.Page = false // the list has its own title
 		return fr
 	}
 	return nil
@@ -383,146 +434,141 @@ func (s *Server) firstRunSeenDone(repo string) bool {
 
 // firstRunState is firstRunFor without the steps left on Setup (Left).
 func (s *Server) firstRunState(ctx context.Context, r *http.Request, repo string) *firstRun {
-	f := s.firstRunFacts(ctx, r, repo)
-	fr := s.firstRunSteps(f)
+	f := s.firstRunFacts(ctx, repo)
+	fr := s.firstRunSteps(f, r.URL.Query().Get("step"))
 	if fr.Done && !f.seenDone && repo != "" {
 		s.firstLabels.noteDone(repo)
 		s.note(ctx, repo, setupcheck.Noted{FirstRunDone: s.Now()}) // kept, so it never shows again
 	}
-	if fr.Task != nil {
-		fr.Task.Folders = s.firstLabels.slow.get(ctx, s, repo, firstWant{folders: true}, f.checkedAt).folders
+	if r.URL.Query().Get("open") == stepAgent && fr.Open == stepCareful && f.agent != "" {
+		// The waiting screen's check saw the agent connect.
+		fr.Notice = shownName(f.agent) + " is connected."
 	}
+	s.firstScreen(ctx, r, fr, f)
 	s.recordOnboarding(f)
 	return fr
 }
 
-// firstRunSteps turns the facts into the four steps.
-func (s *Server) firstRunSteps(f firstFacts) *firstRun {
-	fr := &firstRun{Repo: f.repo}
-	gh := s.webBase() + "/" + f.repo
-	connected := f.agent != ""
-	steps := []firstStep{
-		{ID: stepCode, Title: "Where's the code?", Done: f.repo != ""},
-		// An agent took a task: the work was found, whichever way (another
-		// task source, or Setup's row not read).
-		{ID: stepWork, Title: "Where's the work?", Done: f.labelOK || f.took != "" || f.tookSaved || f.gave != "" || f.seenDone},
-		{ID: stepAgent, Title: "Add an agent", Done: f.added || connected || f.took != "" || f.tookSaved || f.seenDone},
-		// In Watch only nothing is taken: what Mergepace would have handed
-		// out finishes it.
-		{ID: stepCheck, Title: "Check it works", Done: f.took != "" || f.tookSaved || f.gave != "" || f.seenDone},
+// firstRunSteps turns the facts into the four steps; asked is the screen
+// the address asks for (?step=), shown when its repository is known.
+func (s *Server) firstRunSteps(f firstFacts, asked string) *firstRun {
+	fr := &firstRun{Repo: f.repo, Page: true, AgentDone: f.connected(), TasksOn: f.labelOK || f.taken(), Took: f.taken()}
+	fr.Done = f.repo != "" && f.taken()
+	switch {
+	case f.repo == "":
+		fr.Open = stepRepo
+	case asked == stepRepo || asked == stepAgent || asked == stepCareful || asked == stepTour:
+		fr.Open = asked
+	case fr.Done:
+		// Done: nothing is open.
+	case !f.connected():
+		fr.Open = stepAgent
+	default:
+		fr.Open = stepCareful
 	}
-	open := -1
-	for i := range steps {
-		steps[i].N = i + 1
-		steps[i].Guide = firstRunGuide[steps[i].ID]
-		if open < 0 && !steps[i].Done {
+	open := len(firstSteps) // all done
+	labels := make([]string, len(firstSteps))
+	for i, st := range firstSteps {
+		labels[i] = st.label
+		if st.id == fr.Open {
 			open = i
-			steps[i].Now = true
 		}
 	}
-	fr.Done = open < 0
-	if open >= 0 {
-		fr.Open = steps[open].ID
+	fr.Track = ui.NewStepTrack(labels, open, false)
+	fr.Track.Label = "Steps to get started"
+	for i, st := range firstSteps {
+		fr.Steps = append(fr.Steps, firstStep{ID: st.id, Title: st.label, N: i + 1, Done: i < open, Now: i == open})
 	}
-	for i := range steps {
-		st := &steps[i]
-		switch st.ID {
-		case stepCode:
-			if st.Done {
-				st.Text = "Mergepace is installed on " + f.repo + "."
-			} else {
-				st.Text = "Install Mergepace on the repositories agents work on. GitHub brings you back here."
-				if u := s.installURLCached(); u != "" {
-					st.Links = []setupLink{{Text: "Install on " + hostName + " ↗", Href: u}}
-				}
-			}
-		case stepWork:
-			s.workStep(st, f, gh)
-		case stepAgent:
-			switch {
-			case st.Done:
-				st.Text = "An agent was added."
-			case !steps[0].Done:
-				st.Text = "Opens after step 1."
-			case f.canEdit && s.Settings != nil:
-				// "Set up my team" (team.go): one click shows what turns
-				// on before saving, then goes on into "Add agents".
-				st.Text = "Pick who works on " + f.repo + " in one click: Mergepace shows what turns on before it saves. Then copy one line and run it on your computer or server."
-				st.Links = []setupLink{{Text: "Set up my team", Href: repoPath(f.repo) + "/agents?team=" + teamSetUp + "#team"}}
-			default:
-				st.Text = "Copy one line and run it on your computer or server. It installs the worker and signs it in."
-				st.Links = []setupLink{{Text: "Add an agent", Href: repoPath(f.repo) + "/agents"}}
-			}
-		case stepCheck:
-			s.checkStep(st, fr, f, gh)
-		}
-		if st.Now && len(st.Links) > 0 {
-			st.Links[0].Primary = true
-		}
-	}
-	if !fr.Done && open >= 2 {
+	if fr.Open == stepAgent && !f.connected() {
 		fr.Poll = int(firstRunPollAgent / time.Second)
 	}
-	if !fr.Done && open == 1 && f.canEdit {
-		fr.Poll = int(firstRunPollWork / time.Second) // the settings change may land
-	}
-	fr.Steps = steps
 	return fr
 }
 
-// workStep fills in step 2: the task label, switched on by one
-// .mergepace.yml change.
-func (s *Server) workStep(st *firstStep, f firstFacts, gh string) {
+// firstScreen fills in the screen shown: its title and line, and what it
+// offers. Everything comes from what the server holds: the install
+// address is cached after the first read, the rules are the saved ones.
+func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun, f firstFacts) {
+	switch fr.Open {
+	case stepRepo:
+		fr.Title = "Pick the repository your agents work in"
+		fr.Line = "Mergepace hands each agent one task at a time and lands their pull requests one by one, so main stays green."
+		fr.Install = s.installURLCached()
+	case stepAgent:
+		fr.Title = "Connect your first agent"
+		fr.Line = "Any agent that can run a command works, even a script. Paste this where it starts; it asks Mergepace for the next task each time."
+		fr.Copy = "mergepace next --repo " + fr.Repo
+		fr.NextHref, fr.Guide = firstRunHref(fr.Repo, stepCareful), firstRunGuide+"#2-connect-your-first-agent"
+		fr.PickHref = firstRunHref(fr.Repo, stepRepo)
+		if f.agent != "" {
+			fr.Agent = shownName(f.agent)
+		}
+	case stepCareful:
+		fr.Title = "How careful should it be?"
+		fr.Line = "You can change this any time in Rules."
+		fr.Careful = s.firstCarefulFor(ctx, r, fr.Repo)
+	case stepTour:
+		fr.Title = "You're set. Here's your app in four cards"
+		for _, c := range firstTour {
+			fr.Tour = append(fr.Tour, ui.TaskCard{Title: c.tab, Note: c.text, Href: repoPath(fr.Repo) + c.path})
+		}
+		switch {
+		case f.gave != "" && f.took == "" && !f.tookSaved:
+			fr.Line = "Would have " + f.gave + ". Mergepace is only watching: turn it on from Today when you're happy with what it would do."
+		case f.taken():
+			fr.Line = "Your first task is already Up next."
+		case !f.labelOK:
+			fr.Line = "Agents take issues with the label " + f.label + ". Create the label on Setup, then label an issue."
+			fr.TourLink = &setupLink{Text: "Create the label", Href: repoPath(fr.Repo) + "/setup#setup-" + setupcheck.KeyTaskLabel}
+		default:
+			fr.Line = "Label an issue " + f.label + " and an agent takes it."
+			fr.TourLink = &setupLink{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(fr.Repo)}
+		}
+	default:
+		fr.Title = "Every step is done"
+		fr.Line = "Agents take tasks here and Mergepace keeps them apart."
+	}
+}
+
+// firstCarefulFor is step 3 for repo: the three cards, the one in force
+// picked, from the saved rules alone (no read of the code host). A pick
+// is checked again when it is saved (saveAnswer: who may, the version,
+// locks and the "Looser:" confirmation), so a stale page saves nothing.
+func (s *Server) firstCarefulFor(ctx context.Context, r *http.Request, repo string) *firstCareful {
+	c := &firstCareful{Action: repoPath(repo) + "/settings/merge", Next: firstRunHref(repo, stepTour)}
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	known := !settingsStop(err)
+	if known {
+		cfg, known = s.teamRules(ctx, repo, cfg)
+	}
+	on, riskyReviewer := "", false
 	switch {
-	case st.Done:
-		st.Text = hostName + " issues with the label " + f.label + " are tasks for agents."
-		return
-	case f.repo == "":
-		st.Text = "Opens after step 1."
-		return
-	case f.file.CreateLabel == setupcheck.Yes:
-		st.Text = "The settings change is in. Mergepace is creating the label " + f.label + "."
-		return
-	}
-	st.Text = "Agents take " + hostName + " issues with the label " + f.label + ". " +
-		"One settings change lets Mergepace create the label; it writes nothing before that change is in."
-	if !f.canEdit {
-		st.Text += " Ask an admin of " + f.repo + " to do this step."
-		return
-	}
-	switch {
-	case len(f.labels.Ask) > 0 && f.labels.Link != "":
-		st.Links = append(st.Links, setupLink{Text: f.labels.Ask[0].Button + " ↗", Href: f.labels.Link})
-		st.Text += " It needs one more permission on " + hostName + " first: " + f.labels.Ask[0].Permission + "."
-	case slices.Contains(f.labels.Cannot, codehost.Labels):
-		st.Text = "Agents take " + hostName + " issues with the label " + f.label + ". On " + hostName +
-			", open Issues, then Labels, then New label, and name it " + f.label + "."
-		st.Links = []setupLink{{Text: "Open labels on " + hostName + " ↗", Href: s.hostPage(codehost.PageLabels, f.repo, gh)}}
-		return
-	}
-	if f.file.Broken && f.file.Branch != "" {
-		// Adding to a file that can't be read would leave it unreadable.
-		st.Text = "Mergepace can't read " + config.FileName + " on " + f.file.Branch +
-			" (it isn't valid YAML), so it uses none of its settings there. Fix the file on " + hostName + ", then this step goes on."
-		st.Links = []setupLink{{Text: "Open " + config.FileName + " ↗", Href: editLink(s.webBase(), f.repo, f.file.Branch, config.FileName)}}
-		return
-	}
-	if f.file.Branch == "" {
-		return
-	}
-	// One button opens the pull request; the person merges it. The copy
-	// steps stay only for when it couldn't be opened.
-	st.Links = append(st.Links, setupLink{Text: "Open the pull request", Primary: true, Action: settingsChangeAction(f.repo, "create-label", "/"), Reload: true})
-	if f.why != "" {
-		st.Text += " " + f.why
-		if l, copyText := settingsChangeLink(s.webBase(), f.repo, f.file); l.Href != "" {
-			st.Links = append(st.Links, l)
-			st.Copy = copyText
-			if copyText != "" {
-				st.Text += " " + labelChangeHow(f.file.LabelHow)
-			}
+	case s.Settings == nil:
+		c.Note = "These rules come from the server's settings file, so they can't be changed here."
+	case !known:
+		c.Note = "Saved settings can't be read just now, so nothing can be picked. You can pick later in Rules."
+	case !s.settingsReady():
+		c.Note = "Saved settings are still loading. You can pick in a minute, or later in Rules."
+	case !s.firstCanEdit(ctx, r, repo):
+		c.Note = "Only the repository's admins can change this. You can see it any time in Rules."
+	default:
+		if t := s.mergeHoldOf(ctx, repo).lockText(repo); t != "" {
+			c.Note = t
+		} else {
+			c.CanPick = true
 		}
 	}
+	if known {
+		on, riskyReviewer = answerOf(cfg.Merge)
+		c.Version = rulesVersion(cfg.Merge, s.Settings != nil && s.Settings.For(repo).Merge != nil)
+		c.Held = s.heldShown(ctx, repo)
+	}
+	var chosen string
+	c.Levels, chosen = levelChoices(on, riskyReviewer, c.CanPick) // the same choice as Rules
+	if known && chosen == "" {
+		c.Now = levelNow(on)
+	}
+	return c
 }
 
 // editLink is the code host's page for editing file on branch of repo, the
@@ -570,78 +616,6 @@ func newIssueLink(web, repo, body string, labels []string) string {
 
 // labelChangeHow says how to make the change in an existing file, so it
 // never gets a second tasks: section (config.CreateLabelChange).
-func labelChangeHow(how string) string {
-	switch how {
-	case config.LabelAddUnder:
-		return "In " + config.FileName + ", add this line under tasks:, then commit:"
-	case config.LabelSetTrue:
-		return "In " + config.FileName + ", change create_label under tasks: to true, then commit:"
-	}
-	return "Add these lines to " + config.FileName + ", then commit:"
-}
-
-// settingsChangeLink opens the settings change on the code host, already
-// filled in when the file doesn't exist yet; when it does, the host's
-// editor opens and copyText is the lines to add (the host's new-file page
-// can't add to a file).
-func settingsChangeLink(web, repo string, file repoAlerts) (l setupLink, copyText string) {
-	if file.Branch == "" {
-		return setupLink{}, ""
-	}
-	if file.Exists {
-		lines := file.LabelLines
-		if lines == "" {
-			lines = config.CreateLabelLines
-		}
-		return setupLink{Text: "Open the settings change ↗", Href: editLink(web, repo, file.Branch, config.FileName)}, lines
-	}
-	return setupLink{Text: "Open the settings change ↗", Href: newFileLink(web, repo, file.Branch, config.FileName, config.CreateLabelLines)}, ""
-}
-
-// checkStep fills in step 4: the agent connects, takes a first task, then
-// the Overview.
-func (s *Server) checkStep(st *firstStep, fr *firstRun, f firstFacts, gh string) {
-	who := shownName(f.agent)
-	if who == "" {
-		who = "Your agent"
-	}
-	switch {
-	case st.Done && f.took == "" && !f.tookSaved && f.gave != "":
-		st.Text = "Would have " + f.gave + ". Mergepace is only watching: turn it on from Today when you're happy with what it would do."
-		st.Links = []setupLink{{Text: "Open Today", Href: repoPath(f.repo), Primary: true}}
-	case st.Done:
-		by, took := shownName(f.tookBy), f.took
-		if by == "" {
-			by = "An agent"
-		}
-		if took == "" {
-			took = "a first task"
-		}
-		st.Text = by + " took " + took + "."
-		st.Links = []setupLink{{Text: "Open Today", Href: repoPath(f.repo), Primary: true}}
-	case f.repo == "":
-		st.Text = "Opens after step 1."
-	case f.agent == "":
-		if !st.Now {
-			st.Text = "Opens after step 3."
-			return
-		}
-		st.Text = "Waiting for your computer…"
-	case !f.labelOK:
-		st.Text = who + " is connected. Merge the Mergepace settings change first, so the label exists."
-		if l, _ := settingsChangeLink(s.webBase(), f.repo, f.file); l.Href != "" && f.file.CreateLabel != setupcheck.Yes {
-			st.Links = []setupLink{l}
-		}
-	default:
-		st.Text = who + " is connected. Write a first task: " + hostName +
-			"'s new-issue page opens with the label and a Paths: line filled in. Then this page waits until an agent takes it."
-		if f.watching {
-			st.Text = who + " is connected. Write a first task: " + hostName +
-				"'s new-issue page opens with the label and a Paths: line filled in. Mergepace is only watching, so it hands nothing out: this page waits until it records whom it would have given the task to."
-		}
-		fr.Task = &firstTask{} // its folders: firstRunFor
-	}
-}
 
 // installURLCached is installURL without waiting long: the App's slug is
 // cached after the first read.
@@ -729,8 +703,9 @@ type labelTried struct {
 	// this copy runs. Full, it gives up the busiest organization's
 	// oldest, never another organization's (#3508).
 	finished *listcache.LRU[string, bool]
-	// slow keeps the slow facts the steps need from the code host.
-	slow firstSlow
+	// after is how firstCanEdit waits (time.After when nil); tests swap
+	// it for a fake clock.
+	after func(time.Duration) <-chan time.Time
 	// leftReads counts the first runs counted against Setup (setupTab,
 	// firstRunFor), for tests.
 	leftReads atomic.Int64
@@ -889,7 +864,6 @@ func (s *Server) labelAfterPush(repo string, changed []webhookCommit) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		s.labelFromFile(ctx, repo)
-		s.firstLabels.slow.reset(repo) // a step may be done now: show it on the next load
 	})
 }
 
@@ -897,7 +871,6 @@ func (s *Server) labelAfterPush(repo string, changed []webhookCommit) {
 // (repoAlertsFor), so the next read sees a push at once. It waits for a
 // read under way, which would otherwise keep the old head after it.
 func (s *Server) forgetHead(repo string) {
-	s.firstLabels.slow.reset(repo)
 	defer s.statusIssue.lock(repo)()
 	s.statusIssue.forgetAlerts(repo)
 }
@@ -922,20 +895,12 @@ func (s *Server) firstRunRepo(r *http.Request, mine []string) string {
 	return mine[0]
 }
 
-// firstRunNext is the line Overview and Agents show while repo's first run
-// isn't done: the step to do next, with a link to it. nil when done.
+// firstNext is the line Overview and Agents show while repo's first run
+// isn't done: the screen to go on with, with a link to it. nil when done.
 type firstNext struct {
 	N     int
 	Title string
 	Link  string
-	// The step's own text and button, for the Setup tab, which shows the
-	// next step with the same button as the first run (ui design,
-	// section 1): Button is the step's filled one (nil when it has none,
-	// e.g. while waiting), Task the "Write a first task" picker.
-	Repo   string
-	Text   string
-	Button *setupLink
-	Task   *firstTask
 }
 
 func (s *Server) firstRunNext(ctx context.Context, r *http.Request, repo string) *firstNext {
@@ -945,16 +910,7 @@ func (s *Server) firstRunNext(ctx context.Context, r *http.Request, repo string)
 	}
 	for _, st := range fr.Steps {
 		if st.Now {
-			n := &firstNext{N: st.N, Title: st.Title, Link: repoPath(repo) + "/setup#step-" + st.ID,
-				Repo: fr.Repo, Text: st.Text}
-			if st.ID == stepCheck && fr.Task != nil {
-				n.Task = fr.Task
-			} else if len(st.Links) > 0 {
-				b := st.Links[0]
-				b.Primary = true
-				n.Button = &b
-			}
-			return n
+			return &firstNext{N: st.N, Title: st.Title, Link: firstRunHref(repo, st.ID)}
 		}
 	}
 	return nil
@@ -977,11 +933,13 @@ func (s *Server) firstNextFor(r *http.Request, repo string) *firstNext {
 	return s.firstRunNext(ctx, r, repo)
 }
 
-// startPage is GET /start: it sends the person to the Setup tab of the
-// repository asked for (or theirs), the one checklist, so old links and
-// bookmarks keep working. With no repository yet, or with two or more and
-// none asked for, it goes home (the list of repositories), where the first
-// run's first step (install Mergepace) is shown.
+// startPage is GET /start. With ?step= it is the first run as a page of
+// its own, at that screen (firstRunSteps), for the repository ?repo= names
+// (or theirs); step=repo with two or more repositories offers them to pick
+// from. Without ?step= it sends the person to the Setup tab of the
+// repository asked for (or theirs), so old links and Help keep working;
+// with no repository yet, or with two or more and none asked for, it goes
+// home (the list of repositories, with the first run above it).
 func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 	if !s.firstRunOn() {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -993,16 +951,45 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/start", http.StatusSeeOther)
 		return
 	}
-	if repo == "" || (len(mine) > 1 && strings.TrimSpace(r.URL.Query().Get("repo")) == "") {
+	step := r.URL.Query().Get("step")
+	if repo == "" || (step == "" && len(mine) > 1 && strings.TrimSpace(r.URL.Query().Get("repo")) == "") {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, repoPath(repo)+"/setup", http.StatusSeeOther)
+	if step == "" {
+		http.Redirect(w, r, repoPath(repo)+"/setup", http.StatusSeeOther)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	fr := s.firstRunFor(ctx, r, repo)
+	if fr.Open == stepRepo {
+		fr.Pick = firstPick(mine, repo)
+	}
+	d := s.page(r, pageData{Title: "Get started", Repos: mine, First: fr})
+	d.Repo = repo
+	s.render(w, "home", "layout.html", d)
+}
+
+// firstPick is step 1's choice of mine's repositories, repo picked: the
+// first firstPickMax, with repo in the last place when it is further down.
+func firstPick(mine []string, repo string) *uiChoices {
+	list := slices.Clone(mine[:min(len(mine), firstPickMax)])
+	if !slices.Contains(list, repo) && len(list) > 0 {
+		list[len(list)-1] = repo
+	}
+	c := &uiChoices{Name: "repo", Label: "Repository"}
+	for _, m := range list {
+		c.Items = append(c.Items, uiChoice{Value: m, Title: m, On: m == repo})
+	}
+	return c
 }
 
 // startPart is GET /start/part: the first run's panel, for the page's
-// checks while it waits. When the step it was showing as open (open=…)
-// was step 4 and everything is done now, it opens the Overview.
+// checks while it waits. When the agent connected, the panel goes on to
+// the next screen; when a first task was taken meanwhile, the tour opens.
+// inpage=1 keeps its title the size it was on a page with its own.
 func (s *Server) startPart(w http.ResponseWriter, r *http.Request) {
 	if !s.firstRunOn() {
 		w.Header().Set("HX-Redirect", "/")
@@ -1037,10 +1024,11 @@ func (s *Server) startPart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fr = s.firstRunFor(ctx, r, repo)
-		if fr.Done && r.URL.Query().Get("open") == stepCheck {
-			w.Header().Set("HX-Redirect", repoPath(fr.Repo))
+		if fr.Done && r.URL.Query().Get("open") == stepAgent {
+			w.Header().Set("HX-Redirect", firstRunHref(fr.Repo, stepTour))
 		}
 	}
+	fr.Page, fr.Quiet = r.URL.Query().Get("inpage") != "1", r.URL.Query().Get("quiet") == "1"
 	d := s.page(r, pageData{Repos: mine, First: fr})
 	s.render(w, "home", "firstrun", d)
 }
@@ -1150,8 +1138,9 @@ func (s *Server) waitingRun(ctx context.Context, r *http.Request, mine []string,
 	if len(added) > 0 {
 		return s.installedRun(ctx, r, added[0]), false
 	}
-	fr = s.firstRunSteps(firstFacts{label: "agent-ready"})
-	fr.Waiting = true
+	fr = s.firstRunSteps(firstFacts{label: "agent-ready"}, "")
+	s.firstScreen(ctx, r, fr, firstFacts{})
+	fr.Waiting, fr.Install = true, "" // nothing to press while they decide
 	if before.marks != nil {
 		marks := make([]string, 0, len(before.marks))
 		for m := range before.marks {
@@ -1165,7 +1154,6 @@ func (s *Server) waitingRun(ctx context.Context, r *http.Request, mine []string,
 	fr.Poll = int(firstRunPollOwner / time.Second)
 	fr.Notice = "Waiting for the organization's owner. " + hostName +
 		" sent them your request to install Mergepace. This page updates by itself once they accept."
-	fr.Steps[0].Links = nil
 	return fr, changed
 }
 
@@ -1176,7 +1164,7 @@ func (s *Server) installedRun(ctx context.Context, r *http.Request, repo string)
 	// make it look known.
 	s.startWatching(ctx, repo)
 	fr := s.firstRunFor(ctx, r, repo)
-	fr.Notice = "Mergepace is installed on " + fr.Repo + ". Next: the steps below."
+	fr.Notice = "Mergepace is installed on " + fr.Repo + "."
 	return fr
 }
 
@@ -1326,195 +1314,24 @@ func (s *Server) newRepos(ctx context.Context, r *http.Request, mine []string, b
 	return added
 }
 
-// The slow facts of the first run (the code host's reads, which can take
-// seconds) are kept per repository so a page never waits on them for long.
-const (
-	// firstSlowFresh is how long they are reused: as firstRunHeadFresh, so
-	// each check of the open page still sees a change that landed.
-	firstSlowFresh = firstRunHeadFresh
-	// firstSlowWait is the longest a page waits for them; after that it
-	// shows the last known answer.
-	firstSlowWait = time.Second
-	// firstSlowFetch is how long one read of them may take.
-	firstSlowFetch = 15 * time.Second
-	// firstSlowMax bounds the repositories kept.
-	firstSlowMax = 1000
-)
-
-// firstWant says which of the slow facts a page needs.
-type firstWant struct {
-	// labels: the code host's permissions for creating the label (only
-	// for people who may change the setup). folders: the top folders for
-	// "Write a first task".
-	labels, folders bool
-}
-
-func (w firstWant) covers(o firstWant) bool {
-	return (w.labels || !o.labels) && (w.folders || !o.folders)
-}
-
-// firstSlowFacts are the slow facts of one repository.
-type firstSlowFacts struct {
-	file repoAlerts
-	// labelMade: the repository's file switched label creation on and the
-	// label exists now.
-	labelMade bool
-	labels    codehost.Trip
-	folders   []string
-}
-
-// firstSlowEntry is one repository's slow facts. Its fields are guarded by
-// firstSlow.mu.
-type firstSlowEntry struct {
-	facts   firstSlowFacts
-	have    firstWant
-	at      time.Time
-	loaded  bool
-	checked time.Time     // Setup's last check when they were read
-	dropped bool          // reset while a read was under way: its answer isn't kept
-	done    chan struct{} // closed when the read under way ends; nil when none
-}
-
-// firstSlow keeps the slow facts, one read at a time per repository, each
-// with its own deadline.
-type firstSlow struct {
-	mu sync.Mutex
-	by map[string]*firstSlowEntry // lower-case repo →
-	// after is how a caller waits (time.After when nil); tests swap it for
-	// a fake clock.
-	after func(time.Duration) <-chan time.Time
-	// read is how they are read (readFirstSlow when nil); tests swap it.
-	read func(ctx context.Context, repo string, want firstWant) firstSlowFacts
-}
-
-// reset forgets repo's facts, so the next page reads them again; a read
-// under way won't store its (older) answer.
-func (c *firstSlow) reset(repo string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	key := strings.ToLower(repo)
-	if e := c.by[key]; e != nil {
-		e.dropped = true
-		delete(c.by, key)
-	}
-}
-
-// get returns repo's slow facts. Fresh ones are returned at once; otherwise
-// one read starts (if none is under way) and the caller waits for it up to
-// firstSlowWait, then takes the last known facts, or none when nothing is
-// kept yet (the steps then render without the code host).
-func (c *firstSlow) get(ctx context.Context, s *Server, repo string, want firstWant, checked time.Time) firstSlowFacts {
-	key := strings.ToLower(repo)
-	c.mu.Lock()
-	e := c.by[key]
-	if e == nil {
-		if c.by == nil {
-			c.by = map[string]*firstSlowEntry{}
-		}
-		if len(c.by) >= firstSlowMax {
-			c.evict()
-		}
-		e = &firstSlowEntry{}
-		c.by[key] = e
-	}
-	if !(e.loaded && e.have.covers(want) && e.checked.Equal(checked) && s.Now().Sub(e.at) < firstSlowFresh) && e.done == nil {
-		done := make(chan struct{})
-		e.done = done
-		go c.fetch(context.WithoutCancel(ctx), s, repo, e, firstWant{labels: e.have.labels || want.labels, folders: e.have.folders || want.folders}, checked, done)
-	}
-	wait := e.done
-	c.mu.Unlock()
-	if wait != nil {
-		after := c.after
-		if after == nil {
-			after = time.After
-		}
-		select {
-		case <-wait:
-		case <-after(firstSlowWait):
-		case <-ctx.Done():
-		}
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return e.facts
-}
-
-// evict drops a repository with no read under way, the oldest first, to
-// make room; mu is held.
-func (c *firstSlow) evict() {
-	var oldest string
-	var at time.Time
-	for k, e := range c.by {
-		if e.done == nil && (oldest == "" || e.at.Before(at)) {
-			oldest, at = k, e.at
-		}
-	}
-	if oldest != "" {
-		c.by[oldest].dropped = true
-		delete(c.by, oldest)
-	}
-}
-
-// fetch reads the slow facts and stores them in e, unless it was reset.
-func (c *firstSlow) fetch(ctx context.Context, s *Server, repo string, e *firstSlowEntry, want firstWant, checked time.Time, done chan struct{}) {
-	ctx, cancel := context.WithTimeout(ctx, firstSlowFetch)
-	defer cancel()
-	read := c.read
-	if read == nil {
-		read = s.readFirstSlow
-	}
-	f := read(ctx, repo, want)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !e.dropped {
-		e.facts, e.have, e.at, e.loaded, e.checked = f, want, s.Now(), true, checked
-	}
-	e.done = nil
-	close(done)
-}
-
-// readFirstSlow reads the slow facts from the code host.
-func (s *Server) readFirstSlow(ctx context.Context, repo string, want firstWant) firstSlowFacts {
-	var f firstSlowFacts
-	f.file = s.repoAlertsFor(ctx, repo, firstRunHeadFresh)
-	if f.file.CreateLabel == setupcheck.Yes {
-		// The change landed: create the label now rather than at the next push.
-		f.labelMade = s.labelFromFile(ctx, repo)
-	}
-	if want.labels && !f.labelMade {
-		if host := s.codeHost(); host != nil {
-			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			f.labels = codehost.Plan(pctx, host, repo, codehost.Labels)
-			cancel()
-		}
-	}
-	if want.folders {
-		f.folders = s.firstFolders(ctx, repo)
-	}
-	return f
-}
-
-// Pill is the step's "Done", "Now" or "Later".
-func (s firstStep) Pill() *uiPill {
-	switch {
-	case s.Done:
-		return &uiPill{Text: "Done", Tone: toneOK}
-	case s.Now:
-		return &uiPill{Text: "Now", Tone: toneWarn}
-	}
-	return &uiPill{Text: "Later"}
-}
-
 // firstAccessWait is the longest the first run waits for the person's access
 // to be read when none is kept (through pageWait): the page then answers
 // without the edit-only parts, and the read ends behind it.
 const firstAccessWait = 500 * time.Millisecond
 
+// A kept "no" for the person's access is asked again after
+// firstAccessFresh; one read may take firstAccessFetch; firstAccessMax
+// bounds the people and repositories remembered.
+const (
+	firstAccessFresh = 10 * time.Second
+	firstAccessMax   = 1000
+	firstAccessFetch = 15 * time.Second
+)
+
 // firstCanEdit is whether the person may change repo's setup, for the first
 // run's edit-only parts, from the access answer already kept: the page never
 // waits long on the code host for it (#6292). With none kept it starts one
-// read (once per person and repository for firstSlowFresh, with a cap) and
+// read (once per person and repository for firstAccessFresh, with a cap) and
 // waits for it only up to firstAccessWait; after that it is false (fails
 // closed: no edit-only action shows on a guess) and the next load has the
 // answer.
@@ -1533,11 +1350,11 @@ func (s *Server) firstCanEdit(ctx context.Context, r *http.Request, repo string)
 	now := s.Now()
 	l := &s.firstLabels
 	l.mu.Lock()
-	if at, ok := l.accessAt[key]; ok && now.Sub(at) < firstSlowFresh {
+	if at, ok := l.accessAt[key]; ok && now.Sub(at) < firstAccessFresh {
 		l.mu.Unlock()
 		return false
 	}
-	if l.accessAt == nil || len(l.accessAt) >= firstSlowMax {
+	if l.accessAt == nil || len(l.accessAt) >= firstAccessMax {
 		l.accessAt = map[string]time.Time{} // bounded: a later load simply asks again
 	}
 	l.accessAt[key] = now
@@ -1545,12 +1362,12 @@ func (s *Server) firstCanEdit(ctx context.Context, r *http.Request, repo string)
 	rc := r.Clone(context.WithoutCancel(ctx))
 	done := make(chan bool, 1)
 	s.goBackground("first run access", func() {
-		bctx, cancel := context.WithTimeout(rc.Context(), firstSlowFetch)
+		bctx, cancel := context.WithTimeout(rc.Context(), firstAccessFetch)
 		defer cancel()
 		ok, err := s.editAccess(bctx, rc.WithContext(bctx), repo, false)
 		done <- ok && err == nil
 	})
-	after := l.slow.after
+	after := l.after
 	if after == nil {
 		after = time.After
 	}

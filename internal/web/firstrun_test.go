@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,15 +23,14 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/auth"
-	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // firstHost plays GitHub for a fresh account: nothing installed until
@@ -256,21 +256,6 @@ func pageOK(t *testing.T, c *http.Client, u string) string {
 	return body
 }
 
-// stepNow is the first run's step to do now, as the page marks it.
-func stepNow(t *testing.T, body string) string {
-	t.Helper()
-	i := strings.Index(body, `aria-current="step"`)
-	if i < 0 {
-		return ""
-	}
-	j := strings.LastIndex(body[:i], `id="step-`)
-	if j < 0 {
-		t.Fatalf("a step is current but has no id\n%s", body)
-	}
-	id := body[j+len(`id="step-`):]
-	return id[:strings.Index(id, `"`)]
-}
-
 // onboarding is the onboarding_step events recorded, by step.
 func onboarding(s *Server) map[string]bool {
 	out := map[string]bool{}
@@ -283,246 +268,21 @@ func onboarding(s *Server) map[string]bool {
 	return out
 }
 
-// A fresh account walks the four steps, the page following the facts.
-func TestFirstRunWalksAllFourSteps(t *testing.T) {
-	t.Parallel()
-
-	site, s, h, files, setup := firstApp(t)
-	browser, _ := signIn(t, site, "good")
-
-	// Step 1: nothing installed yet.
-	body := pageOK(t, browser, site.URL+"/")
-	if !strings.Contains(body, "Welcome to Mergepace") || stepNow(t, body) != stepCode ||
-		!strings.Contains(body, `href="https://github.com/apps/mergepace/installations/new"`) ||
-		!strings.Contains(body, "Opens after step 1.") {
-		t.Fatalf("step 1\n%s", body)
-	}
-
-	// Installed: GitHub comes back to /installed, which skips the cached
-	// (empty) list.
-	h.installed.Store(true)
-	if body := pageOK(t, browser, site.URL+"/"); !strings.Contains(body, "Welcome to Mergepace") {
-		t.Fatalf("the list is cached for five minutes, so / still shows step 1\n%s", body)
-	}
-	body = pageOK(t, browser, site.URL+"/installed?setup_action=install&installation_id=7")
-	if !strings.Contains(body, "Mergepace is installed on acme/app.") || stepNow(t, body) != stepWork {
-		t.Fatalf("back from GitHub\n%s", body)
-	}
-	// Step 2: one button opens the pull request; nothing written before it.
-	want := `action="/r/acme/app/settings-change?change=create-label&amp;back=%2F"`
-	if !strings.Contains(body, want) || !strings.Contains(body, "Open the pull request") || !strings.Contains(body, "it writes nothing before that change is in") {
-		t.Fatalf("step 2 should open the pull request\n%s", body)
-	}
-	if strings.Contains(body, "Open the settings change") || strings.Contains(body, `aria-label="Lines to add"`) {
-		t.Fatalf("copy steps shown by default\n%s", body)
-	}
-	if h.labels.Load() != 0 {
-		t.Fatal("Mergepace wrote before the change landed")
-	}
-
-	// The change lands: the label is made, once, and step 3 opens.
-	files.set(config.CreateLabelLines, true)
-	body = pageOK(t, browser, site.URL+"/r/acme/app/setup")
-	// An admin's step 3 is "Set up my team": the list before saving on
-	// Agents, which goes on into "Add agents".
-	if h.labels.Load() != 1 || stepNow(t, body) != stepAgent || !strings.Contains(body, `href="/r/acme/app/agents?team=set_up#team">Set up my team</a>`) {
-		t.Fatalf("after the change: %d labels made\n%s", h.labels.Load(), body)
-	}
-	pageOK(t, browser, site.URL+"/r/acme/app/setup")
-	if h.labels.Load() != 1 {
-		t.Fatalf("the label was made %d times", h.labels.Load())
-	}
-	setup.set(labelThereRow) // Setup's own check catches up
-
-	// Step 3 → 4: a worker key was made; the page waits for the computer.
-	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
-	body = pageOK(t, browser, site.URL+"/r/acme/app/setup")
-	if stepNow(t, body) != stepCheck || !strings.Contains(body, "Waiting for your computer…") ||
-		!strings.Contains(body, `hx-get="/start/part?repo=acme/app&amp;open=check"`) {
-		t.Fatalf("step 4 waiting\n%s", body)
-	}
-
-	// Connected: the agent asks for work and gets none (there is no task
-	// yet), and "Write a first task" is offered.
-	tok, _, _ := listed(t, s)(s.Tokens.Make("acme/app", "octo", time.Now()))
-	if code, out := call(t, "POST", site.URL+"/api/v1/next", tok, `{"repo":"acme/app","agent":"octo/builder-1"}`); code != http.StatusOK ||
-		!strings.Contains(out, "no_free_task") {
-		t.Fatalf("next_task: %d %s", code, out)
-	}
-	body = pageOK(t, browser, site.URL+"/start/part?repo=acme/app&open=check")
-	if !strings.Contains(body, "octo/builder-1 is connected.") || !strings.Contains(body, `action="/start/task"`) ||
-		!strings.Contains(body, "Write a first task ↗") {
-		t.Fatalf("connected\n%s", body)
-	}
-
-	// Taken: the check opens the Overview.
-	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-1", Task: "#12"})
-	req, _ := http.NewRequest(http.MethodGet, site.URL+"/start/part?repo=acme/app&open=check", nil)
-	req.Header.Set("HX-Request", "true")
-	resp, err := browser.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.Header.Get("HX-Redirect") != "/r/acme/app" || !strings.Contains(string(b), "octo/builder-1 took #12.") {
-		t.Fatalf("taken: redirect %q\n%s", resp.Header.Get("HX-Redirect"), b)
-	}
-
-	// Done: the home page hides it (with one repository it opens that
-	// repository instead); /start (from Help) still shows it.
-	home := &http.Client{Jar: browser.Jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if resp, err := home.Get(site.URL + "/"); err != nil {
-		t.Fatal(err)
-	} else {
-		hb, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusFound || strings.Contains(string(hb), "Get started with") {
-			t.Fatalf("the first run should hide once done: %d\n%s", resp.StatusCode, hb)
-		}
-	}
-	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "Every step is done.") || stepNow(t, body) != "" {
-		t.Fatalf("setup once done\n%s", body)
-	}
-	got := onboarding(s)
-	for _, step := range []string{events.OnboardingCode, events.OnboardingWork, events.OnboardingAgent, events.OnboardingConnected, events.OnboardingTaskTaken} {
-		if !got[step] {
-			t.Errorf("no onboarding_step %q recorded: %v", step, got)
-		}
-	}
-	n := 0
-	list, _ := s.Events.Pending()
-	for _, e := range list {
-		if e.Kind == events.OnboardingStep && e.Detail == events.OnboardingCode {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Fatalf("onboarding_step code recorded %d times, want once", n)
-	}
-}
-
-// The steps' done checks, one at a time, from the facts alone.
-func TestFirstRunStepChecks(t *testing.T) {
-	t.Parallel()
-
-	s := &Server{Log: slog.New(slog.DiscardHandler), Now: time.Now}
-	for _, c := range []struct {
-		name string
-		f    firstFacts
-		now  string
-		done []bool
-	}{
-		{"nothing", firstFacts{}, stepCode, []bool{false, false, false, false}},
-		{"installed", firstFacts{repo: "acme/app"}, stepWork, []bool{true, false, false, false}},
-		{"label", firstFacts{repo: "acme/app", labelOK: true}, stepAgent, []bool{true, true, false, false}},
-		{"key made", firstFacts{repo: "acme/app", labelOK: true, added: true}, stepCheck, []bool{true, true, true, false}},
-		{"agent asked without a key here", firstFacts{repo: "acme/app", labelOK: true, agent: "b1"}, stepCheck, []bool{true, true, true, false}},
-		{"task taken", firstFacts{repo: "acme/app", labelOK: true, added: true, agent: "b1", took: "#3"}, "", []bool{true, true, true, true}},
-		{"label missing, agent working", firstFacts{repo: "acme/app", added: true, agent: "b1"}, stepWork, []bool{true, false, true, false}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			fr := s.firstRunSteps(c.f)
-			if fr.Open != c.now || fr.Done != (c.now == "") {
-				t.Fatalf("open %q done %v, want %q", fr.Open, fr.Done, c.now)
-			}
-			nows := 0
-			for i, st := range fr.Steps {
-				if st.Done != c.done[i] {
-					t.Errorf("step %d done %v, want %v", i+1, st.Done, c.done[i])
-				}
-				if st.Now {
-					nows++
-				}
-				for j, l := range st.Links {
-					if l.Primary && (!st.Now || j > 0) && st.ID != stepCheck {
-						t.Errorf("step %d: only the step to do now has a filled button", i+1)
-					}
-				}
-			}
-			if nows > 1 {
-				t.Fatalf("%d steps marked now", nows)
-			}
-		})
-	}
-}
-
-// Step 3 is "Set up my team" for an admin on a server that keeps
-// settings (#2411), and "Add an agent" for everyone else.
-func TestFirstRunAgentStepSetsUpTheTeam(t *testing.T) {
-	t.Parallel()
-
-	f := firstFacts{repo: "acme/app", labelOK: true}
-	for _, c := range []struct {
-		name     string
-		admin    bool
-		settings bool
-		text     string
-		href     string
-	}{
-		{"admin", true, true, "Set up my team", "/r/acme/app/agents?team=set_up#team"},
-		{"write access", false, true, "Add an agent", "/r/acme/app/agents"},
-		{"no settings kept", true, false, "Add an agent", "/r/acme/app/agents"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			s := &Server{Log: slog.New(slog.DiscardHandler), Now: time.Now}
-			if c.settings {
-				s.Settings = &settings.Store{Base: config.Default()}
-			}
-			f := f
-			f.canEdit = c.admin
-			st := s.firstRunSteps(f).Steps[2]
-			if !st.Now || len(st.Links) != 1 || st.Links[0].Text != c.text || st.Links[0].Href != c.href || !st.Links[0].Primary {
-				t.Fatalf("%+v", st)
-			}
-		})
-	}
-}
-
-// Step 4 waits for the label before offering a first task.
-func TestFirstRunTaskWaitsForTheLabel(t *testing.T) {
-	t.Parallel()
-
-	s := &Server{Log: slog.New(slog.DiscardHandler), Now: time.Now}
-	fr := s.firstRunSteps(firstFacts{repo: "acme/app", added: true, agent: "b1", labelOK: false,
-		file: repoAlerts{Branch: "main"}, canEdit: true})
-	st := fr.Steps[3]
-	if fr.Task != nil || !strings.Contains(st.Text, "Merge the Mergepace settings change first") ||
-		len(st.Links) != 1 || !strings.Contains(st.Links[0].Href, "/acme/app/new/main?") {
-		t.Fatalf("%+v %+v", st, fr.Task)
-	}
-}
-
 // Nothing is written while the file doesn't turn it on, or turns it off,
 // or can't be read; a person without admin access is told to ask one.
 func TestFirstRunLabelOnlyWhenTheFileSaysSo(t *testing.T) {
 	t.Parallel()
 
-	site, _, h, files, _ := firstApp(t)
+	_, s, h, files, _ := firstApp(t)
 	h.installed.Store(true)
-	browser, _ := signIn(t, site, "good")
 	for _, file := range []string{"", "tasks:\n  create_label: false\n", "tasks:\n  create_label: maybe\n", "alerts:\n  issue: true\n"} {
 		files.set(file, file != "")
-		pageOK(t, browser, site.URL+"/r/acme/app/setup")
+		if s.labelFromFile(context.Background(), "acme/app") {
+			t.Fatalf("%q: the label counts as made", file)
+		}
 	}
 	if h.labels.Load() != 0 {
 		t.Fatalf("%d labels made without tasks.create_label: true", h.labels.Load())
-	}
-	// The file exists: the editor opens, with the lines to copy.
-	files.set("alerts:\n  issue: true\n", true)
-	body := pageOK(t, browser, site.URL+"/r/acme/app/setup?change=create-label&why=retry")
-	if !strings.Contains(body, `/acme/app/edit/main/.mergepace.yml"`) || !strings.Contains(body, "create_label: true") {
-		t.Fatalf("an existing file\n%s", body)
-	}
-
-	h.perm.Store("write")
-	site2, _, h2, _, _ := firstApp(t)
-	h2.installed.Store(true)
-	h2.perm.Store("write")
-	b2, _ := signIn(t, site2, "good")
-	body = pageOK(t, b2, site2.URL+"/r/acme/app/setup")
-	if !strings.Contains(body, "Ask an admin of acme/app to do this step.") || strings.Contains(body, "/new/main?") {
-		t.Fatalf("not an admin\n%s", body)
 	}
 }
 
@@ -591,7 +351,7 @@ func TestInstalledShowsOnlyWhatThePersonSees(t *testing.T) {
 	}
 	h.installed.Store(true)
 	pageOK(t, a, site.URL+"/installed?setup_action=install&installation_id=7")
-	if body := pageOK(t, b, site.URL+"/"); !strings.Contains(body, "Welcome to Mergepace") {
+	if body := pageOK(t, b, site.URL+"/"); !strings.Contains(body, firstPickTitle) {
 		t.Fatalf("another session's list was forgotten too\n%s", body)
 	}
 	// #2768: /start sends people to the Setup tab.
@@ -669,9 +429,9 @@ func TestFirstRunEmptyStatesPointToTheNextStep(t *testing.T) {
 	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/setup"} {
 		body := pageOK(t, browser, site.URL+p)
 		if p == "/r/acme/app/setup" {
-			continue // the step with its button: TestFirstRunSetupShowsTheStepsButton
+			continue // the screen with its button: TestFirstRunSetupShowsTheScreen
 		}
-		if !strings.Contains(body, `Get started, step 2 of 4: <a href="/r/acme/app/setup#step-work">Where&#39;s the work?</a>`) {
+		if !strings.Contains(body, `Get started, step 2 of 4: <a href="/start?repo=acme%2Fapp&amp;step=agent">First agent</a>`) {
 			t.Fatalf("%s\n%s", p, body)
 		}
 	}
@@ -871,31 +631,6 @@ func TestFirstRunOneFilledButton(t *testing.T) {
 	check(site.URL + "/r/acme/app/setup")
 }
 
-// A .mergepace.yml with a tasks: section gets one line under it, never a
-// second tasks: section; a file that can't be read says so.
-func TestFirstRunSettingsChangeKeepsTheFileReadable(t *testing.T) {
-	t.Parallel()
-
-	site, _, h, files, _ := firstApp(t)
-	h.installed.Store(true)
-	browser, _ := signIn(t, site, "good")
-	files.set("tasks:\n  label: agent-ready\n", true)
-	body := pageOK(t, browser, site.URL+"/r/acme/app/setup?change=create-label&why=retry")
-	if !strings.Contains(body, "add this line under tasks:, then commit:") ||
-		!strings.Contains(body, ">  create_label: true\n</textarea>") || strings.Contains(body, ">tasks:") {
-		t.Fatalf("a file with tasks:\n%s", body)
-	}
-	files.set("tasks:\n  label: a\ntasks:\n  focus: [b]\n", true)
-	body = pageOK(t, browser, site.URL+"/r/acme/app/setup")
-	if !strings.Contains(body, "Mergepace can&#39;t read .mergepace.yml on main") ||
-		!strings.Contains(body, `/acme/app/edit/main/.mergepace.yml"`) || strings.Contains(body, "<textarea") {
-		t.Fatalf("a file that can't be read\n%s", body)
-	}
-	if h.labels.Load() != 0 {
-		t.Fatal("a label was made")
-	}
-}
-
 // Steps that were done stay done when the events behind them are gone (a
 // restart): an access key that works still counts as an agent added, and
 // a first run seen done stays done on this server copy.
@@ -906,32 +641,23 @@ func TestFirstRunStepsStayDone(t *testing.T) {
 	h.installed.Store(true)
 	setup.set(labelThereRow)
 	browser, _ := signIn(t, site, "good")
-	_, c, _ := s.Tokens.Make("acme/app", "octo", time.Now())
-	if err := s.Issued.Add(c, time.Now()); err != nil { // saved, as making a key on the Agents tab does
-		t.Fatal(err)
-	}
-	s.Events = &events.Log{} // a restart: no events
-	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); stepNow(t, body) != stepCheck {
-		t.Fatalf("a saved key should count as step 3 done\n%s", body)
-	}
-
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
-	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "Every step is done.") {
+	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, firstDoneLine) {
 		t.Fatalf("done\n%s", body)
 	}
 	s.Events = &events.Log{}
 	setup.set(labelMissingRow)
 	for _, p := range []string{"/r/acme/app/setup", "/r/acme/app/today"} {
 		body := pageOK(t, browser, site.URL+p)
-		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup" && !strings.Contains(body, "Every step is done.")) {
+		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup" && !strings.Contains(body, firstDoneLine)) {
 			t.Fatalf("%s: a first run seen done came back\n%s", p, body)
 		}
 	}
 }
 
-// After a restart the claim behind step 4 may be gone from memory; the
-// saved log (RepoClaimed) still counts it, and an error there counts as
-// not known (the step stays open).
+// After a restart the first claim may be gone from memory; the saved log
+// (RepoClaimed) still counts it, and an error there counts as not known
+// (the first run stays open).
 func TestFirstRunTaskTakenFromTheSavedLog(t *testing.T) {
 	t.Parallel()
 
@@ -941,52 +667,15 @@ func TestFirstRunTaskTakenFromTheSavedLog(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
 	s.RepoClaimed = func(context.Context, string) (bool, error) { return false, errors.New("database not available") }
-	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); stepNow(t, body) != stepCheck {
-		t.Fatalf("not known: step 4 stays open\n%s", body)
+	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); screenOf(body) != stepAgent {
+		t.Fatalf("not known: the first run stays open\n%s", body)
 	}
 	var asked atomic.Value
 	s.RepoClaimed = func(_ context.Context, repo string) (bool, error) { asked.Store(repo); return true, nil }
 	body := pageOK(t, browser, site.URL+"/r/acme/app/setup")
-	if !strings.Contains(body, "Every step is done.") || !strings.Contains(body, "An agent took a first task.") || asked.Load() != "acme/app" {
+	if !strings.Contains(body, firstDoneLine) || asked.Load() != "acme/app" {
 		t.Fatalf("a saved claim: asked %v\n%s", asked.Load(), body)
 	}
-}
-
-// The Setup tab shows the first run's next step with the same button as
-// the first run, as the page's one filled button: the settings change on
-// step 2, Add an agent on step 3, the "Write a first task" picker on
-// step 4.
-func TestFirstRunSetupShowsTheStepsButton(t *testing.T) {
-	t.Parallel()
-
-	site, s, h, _, setup := firstApp(t)
-	h.installed.Store(true)
-	browser, _ := signIn(t, site, "good")
-	filled := func(body string) int {
-		return strings.Count(body, "button primary") + strings.Count(body, `class="primary"`)
-	}
-	check := func(step string, want ...string) {
-		t.Helper()
-		body := pageOK(t, browser, site.URL+"/r/acme/app/setup")
-		for _, w := range want {
-			if !strings.Contains(body, w) {
-				t.Fatalf("%s: no %q\n%s", step, w, body)
-			}
-		}
-		if n := filled(body); n != 1 {
-			t.Fatalf("%s: %d filled buttons, want 1\n%s", step, n, body)
-		}
-	}
-	check("step 2", `id="step-work" aria-current="step"`,
-		`/acme/app/settings-change?change=create-label`, `<button type="submit" class="primary">Open the pull request</button>`)
-
-	setup.set(labelThereRow)
-	check("step 3", `id="step-agent" aria-current="step"`, `<a class="button primary" href="/r/acme/app/agents">Add an agent</a>`)
-
-	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
-	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimReleased, Agent: "octo/builder-1", Task: "x"})
-	check("step 4", `id="step-check" aria-current="step"`, `action="/start/task"`,
-		`<input type="hidden" name="repo" value="acme/app">`, `<button type="submit" class="primary">Write a first task ↗</button>`)
 }
 
 // first_merge is recorded when an agent's pull request merges, once per
@@ -1001,7 +690,7 @@ func TestFirstRunFirstMergeRecorded(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-1", Task: "#12"})
-	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "Every step is done.") {
+	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, firstDoneLine) {
 		t.Fatalf("not done\n%s", body)
 	}
 	if onboarding(s)[events.OnboardingFirstMerge] {
@@ -1067,44 +756,15 @@ func TestFirstRunFirstMergeNotWhileSettingsUnread(t *testing.T) {
 	}
 }
 
-// While step 2 is open, page views share one read of the default branch's
-// head for firstRunHeadFresh; after it, the next view reads it again.
-func TestFirstRunHeadReadShared(t *testing.T) {
-	t.Parallel()
-
-	_, s, h, files, _ := firstApp(t)
-	h.installed.Store(true)
-	now := time.Now()
-	s.Now = func() time.Time { return now }
-	ctx := context.Background()
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	for range 5 {
-		if f := s.firstRunFacts(ctx, r, "acme/app"); f.labelOK {
-			t.Fatal("the label counts as there")
-		}
-	}
-	if n := files.headReads(); n != 1 {
-		t.Fatalf("5 views read the head %d times, want 1", n)
-	}
-	now = now.Add(firstRunHeadFresh)
-	s.firstRunFacts(ctx, r, "acme/app")
-	if n := files.headReads(); n != 2 {
-		t.Fatalf("after firstRunHeadFresh: %d head reads, want 2", n)
-	}
-	if firstRunHeadFresh >= firstRunPollWork {
-		t.Fatal("the head is kept past the page's next check")
-	}
-}
-
 // A push that changes .mergepace.yml drops the head kept for the
-// repository, so the label is made at once, not after firstRunHeadFresh.
+// repository, so the label is made at once, not after firstRunHeadFresh,
+// and the first run counts it as there before Setup's row catches up.
 func TestFirstRunLabelAfterPushDropsTheKeptHead(t *testing.T) {
 	_, s, h, files, _ := firstApp(t)
 	h.installed.Store(true)
 	files.changed = nil // the clock stands still: only the push drops the kept head
 	ctx := context.Background()
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	if f := s.firstRunFacts(ctx, r, "acme/app"); f.labelOK {
+	if f := s.firstRunFacts(ctx, "acme/app"); f.labelOK {
 		t.Fatal("the label counts as there")
 	}
 	files.set(config.CreateLabelLines, true)
@@ -1115,30 +775,7 @@ func TestFirstRunLabelAfterPushDropsTheKeptHead(t *testing.T) {
 	}
 	// The label's POST is counted before the server notes it as made, so
 	// wait for the page's own state, not only the count.
-	waitUntil(t, "step 2 to close after the push made the label", func() bool { return s.firstRunFacts(ctx, r, "acme/app").labelOK })
-}
-
-// While step 2 is open, what the code host allows (the labels permission)
-// is read once, not on every view.
-func TestFirstRunLabelsPermissionReadOnce(t *testing.T) {
-	t.Parallel()
-
-	site, _, h, _, _ := firstApp(t)
-	h.installed.Store(true)
-	h.noIssues.Store(true)
-	browser, _ := signIn(t, site, "good")
-	body := pageOK(t, browser, site.URL+"/r/acme/app/setup")
-	if stepNow(t, body) != stepWork || !strings.Contains(body, "then New label") {
-		t.Fatalf("step 2 should say how to make the label by hand\n%s", body)
-	}
-	apps, lookups := h.apps.Load(), h.lookups.Load()
-	for range 3 {
-		pageOK(t, browser, site.URL+"/r/acme/app/setup")
-	}
-	if h.apps.Load() != apps || h.lookups.Load() != lookups {
-		t.Fatalf("3 more views read the App %d and the installation %d more times, want 0",
-			h.apps.Load()-apps, h.lookups.Load()-lookups)
-	}
+	waitUntil(t, "step 2 to close after the push made the label", func() bool { return s.firstRunFacts(ctx, "acme/app").labelOK })
 }
 
 // firstNotes is firstSetup with notes kept by a Setup checker on a shared
@@ -1168,7 +805,7 @@ func TestFirstRunDoneKeptAfterRestart(t *testing.T) {
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
 	for range 2 {
-		if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "Every step is done.") {
+		if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, firstDoneLine) {
 			t.Fatalf("done\n%s", body)
 		}
 	}
@@ -1184,33 +821,8 @@ func TestFirstRunDoneKeptAfterRestart(t *testing.T) {
 	s.Setup = firstNotes{setup, &setupcheck.Runner{Saved: db}}
 	for _, p := range []string{"/r/acme/app/setup", "/r/acme/app/today"} {
 		body := pageOK(t, browser, site.URL+p)
-		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup" && !strings.Contains(body, "Every step is done.")) {
+		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup" && !strings.Contains(body, firstDoneLine)) {
 			t.Fatalf("%s: a first run done came back after a restart\n%s", p, body)
-		}
-	}
-}
-
-// #2337: on an Enterprise server the first-run links (labels, and the
-// .mergepace.yml editor) point at the configured host.
-func TestFirstRunLinksOnEnterprise(t *testing.T) {
-	t.Parallel()
-
-	s := &Server{Log: slog.New(slog.DiscardHandler), Now: time.Now, App: ghapp.New(1, nil, "https://ghe.example.com/api/v3")}
-	work := func(f firstFacts) firstStep {
-		f.repo, f.added, f.agent, f.canEdit = "acme/app", true, "b1", true
-		return s.firstRunSteps(f).Steps[1]
-	}
-	st := work(firstFacts{labels: codehost.Trip{Cannot: []codehost.Need{codehost.Labels}}})
-	if len(st.Links) != 1 || st.Links[0].Href != "https://ghe.example.com/acme/app/labels" {
-		t.Errorf("labels link: %+v", st.Links)
-	}
-	for name, file := range map[string]repoAlerts{
-		"exists":        {Branch: "release/1", Exists: true},
-		"can't be read": {Branch: "release/1", Exists: true, Broken: true},
-	} {
-		st := work(firstFacts{file: file, why: changeFailed})
-		if len(st.Links) == 0 || st.Links[len(st.Links)-1].Href != "https://ghe.example.com/acme/app/edit/release/1/.mergepace.yml" {
-			t.Errorf("%s: %+v", name, st.Links)
 		}
 	}
 }
@@ -1234,8 +846,8 @@ func TestNewFileAndIssueLinksOnEnterprise(t *testing.T) {
 }
 
 // #2367: the first run reads the task label row by its Problem name: a
-// label there on no issue yet is there (step 2 done, nothing offered to
-// create it), and one whose existence couldn't be read is not there, so
+// label there on no issue yet is there (the tour offers none to create),
+// and one whose existence couldn't be read is not there, so
 // the settings change creates it. Rows saved before the names are read as
 // before.
 func TestFirstRunTaskLabelByProblemName(t *testing.T) {
@@ -1258,158 +870,20 @@ func TestFirstRunTaskLabelByProblemName(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			site, _, h, files, setup := firstApp(t)
+			_, s, h, files, setup := firstApp(t)
 			h.installed.Store(true)
 			setup.set(c.row)
-			browser, _ := signIn(t, site, "good")
-			body := pageOK(t, browser, site.URL+"/r/acme/app/setup")
-			if got := stepNow(t, body) != stepWork; got != c.there {
-				t.Fatalf("step 2 done %v, want %v (step %q)\n%s", got, c.there, stepNow(t, body), body)
+			if got := s.firstRunFacts(context.Background(), "acme/app").labelOK; got != c.there {
+				t.Fatalf("label there %v, want %v", got, c.there)
 			}
 			// The settings change lands: the label is created only when
 			// it isn't known to be there.
 			files.set(config.CreateLabelLines, true)
-			pageOK(t, browser, site.URL+"/r/acme/app/setup")
+			s.labelFromFile(context.Background(), "acme/app")
 			if made := h.labels.Load() == 1; made == c.there {
 				t.Fatalf("label made %d times; there %v", h.labels.Load(), c.there)
 			}
 		})
-	}
-}
-
-// slowCache is a firstSlow whose reads a test controls: each read waits on
-// release (when set) and is counted; waits end when the test fires `fire`.
-func slowCache(reads *atomic.Int32, release chan struct{}, started chan struct{}) (*firstSlow, chan time.Time, *Server) {
-	fire := make(chan time.Time, 1)
-	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	s := &Server{Now: func() time.Time { return now }}
-	c := &firstSlow{
-		after: func(time.Duration) <-chan time.Time { return fire },
-		read: func(ctx context.Context, repo string, want firstWant) firstSlowFacts {
-			n := reads.Add(1)
-			if started != nil {
-				started <- struct{}{}
-			}
-			if release != nil {
-				<-release
-			}
-			return firstSlowFacts{folders: []string{fmt.Sprintf("read-%d", n)}}
-		},
-	}
-	return c, fire, s
-}
-
-// A code host that stalls doesn't stall the page: after the short wait it
-// gets the last known facts (none the first time), and the answer shows once
-// the read ends.
-func TestFirstSlowAnswersAtOnceWhileTheCodeHostStalls(t *testing.T) {
-	t.Parallel()
-	var reads atomic.Int32
-	release := make(chan struct{})
-	c, fire, s := slowCache(&reads, release, nil)
-	fire <- time.Time{} // the wait is over at once (a fake clock)
-	got := c.get(context.Background(), s, "acme/app", firstWant{folders: true}, time.Time{})
-	if got.folders != nil {
-		t.Fatalf("first load with nothing kept: %v, want no facts", got.folders)
-	}
-	release <- struct{}{}
-	got = c.get(context.Background(), s, "acme/app", firstWant{folders: true}, time.Time{}) // waits for the read
-	if len(got.folders) != 1 || got.folders[0] != "read-1" {
-		t.Fatalf("after the read ended: %v", got.folders)
-	}
-	// Stale facts: the page gets the last known ones while one read runs.
-	s.Now = func() time.Time { return time.Date(2026, 11, 20, 12, 5, 0, 0, time.UTC) }
-	fire <- time.Time{}
-	got = c.get(context.Background(), s, "acme/app", firstWant{folders: true}, time.Time{})
-	if len(got.folders) != 1 || got.folders[0] != "read-1" {
-		t.Fatalf("stale facts while a read stalls: %v, want the last known read-1", got.folders)
-	}
-	release <- struct{}{}
-}
-
-// Facts are kept per repository, one read at a time each, and a step done
-// on Setup (its checks run again, or a reset) is read again.
-func TestFirstSlowOneReadAtATimeAndResets(t *testing.T) {
-	t.Parallel()
-	var reads atomic.Int32
-	release := make(chan struct{})
-	started := make(chan struct{}, 10)
-	c, fire, s := slowCache(&reads, release, started)
-	var wg sync.WaitGroup
-	for range 5 { // five page loads at once, all waiting at most the short wait
-		fire <- time.Time{}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			c.get(context.Background(), s, "acme/app", firstWant{}, time.Time{})
-		}()
-		wg.Wait()
-	}
-	<-started
-	if n := reads.Load(); n != 1 {
-		t.Fatalf("%d reads for five loads while one runs, want 1", n)
-	}
-	release <- struct{}{}
-	c.get(context.Background(), s, "acme/app", firstWant{}, time.Time{})
-	c.get(context.Background(), s, "acme/app", firstWant{}, time.Time{})
-	if n := reads.Load(); n != 1 {
-		t.Fatalf("%d reads after the facts were kept, want 1", n)
-	}
-	// load asks for repo's facts, waits for the read it starts, and lets it end.
-	load := func(repo string, checked time.Time) firstSlowFacts {
-		out := make(chan firstSlowFacts, 1)
-		go func() { out <- c.get(context.Background(), s, repo, firstWant{}, checked) }()
-		<-started
-		release <- struct{}{}
-		return <-out
-	}
-	// Another repository has its own.
-	load("acme/other", time.Time{})
-	if n := reads.Load(); n != 2 {
-		t.Fatalf("%d reads with a second repository, want 2", n)
-	}
-	// Setup's checks ran again (a button there): read again.
-	got := load("acme/app", time.Now())
-	if n := reads.Load(); n != 3 || len(got.folders) != 1 || got.folders[0] != "read-3" {
-		t.Fatalf("after Setup's checks ran again: %d reads, %v", n, got.folders)
-	}
-	// A reset drops them.
-	c.reset("acme/app")
-	load("ACME/app", time.Now())
-	if n := reads.Load(); n != 4 {
-		t.Fatalf("after a reset: %d reads, want 4", n)
-	}
-}
-
-// The repositories kept are bounded.
-func TestFirstSlowKeepsFewRepositories(t *testing.T) {
-	t.Parallel()
-	var reads atomic.Int32
-	c, _, s := slowCache(&reads, nil, nil)
-	for i := 0; i < firstSlowMax+50; i++ {
-		c.get(context.Background(), s, fmt.Sprintf("acme/app-%d", i), firstWant{}, time.Time{})
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.by) > firstSlowMax {
-		t.Fatalf("%d repositories kept, want at most %d", len(c.by), firstSlowMax)
-	}
-}
-
-// The "Where's the work?" step links to the guide's part that says how to
-// check setup and the label (part 3), which exists in the guide.
-func TestFirstRunWorkStepLinksToCheckSetup(t *testing.T) {
-	t.Parallel()
-
-	if got := firstRunGuide[stepWork]; got != "/docs/getting-started#3-check-setup" {
-		t.Fatalf("the work step links to %q", got)
-	}
-	guide, err := os.ReadFile("../../docs/guide/getting-started.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(guide), "\n## 3. Check setup\n") {
-		t.Fatal("the guide has no part 3, Check setup")
 	}
 }
 
@@ -1443,21 +917,6 @@ func TestSetupDoneFoldFollowsStepsLeft(t *testing.T) {
 				t.Fatalf("fold shown %v, want %v\n%s", got, c.fold, body)
 			}
 		})
-	}
-}
-
-func TestSetupCheckStepShowsPlainAgentNames(t *testing.T) {
-	t.Parallel()
-	var s Server
-	st := firstStep{Done: true}
-	s.checkStep(&st, &firstRun{}, firstFacts{agent: "octo-owner/reviewer-a-s-c5c0a44389", tookBy: "octo-owner/reviewer-a-s-c5c0a44389", took: "#7", repo: "acme/app"}, "")
-	if !strings.Contains(st.Text, "octo-owner/reviewer-a took #7.") || strings.Contains(st.Text, "-s-c5c0") {
-		t.Errorf("text = %q", st.Text)
-	}
-	st = firstStep{Now: true}
-	s.checkStep(&st, &firstRun{}, firstFacts{agent: "octo-owner/reviewer-a-s-c5c0a44389", repo: "acme/app"}, "")
-	if !strings.HasPrefix(st.Text, "octo-owner/reviewer-a is connected") {
-		t.Errorf("text = %q", st.Text)
 	}
 }
 
@@ -1498,5 +957,329 @@ func TestStartPicksByHowManyRepositories(t *testing.T) {
 				t.Fatalf("%s: %d to %q, want 303 to %q", tc.path, resp.StatusCode, resp.Header.Get("Location"), tc.to)
 			}
 		})
+	}
+}
+
+// Words the first run's screens show, for the tests.
+const (
+	firstPickTitle = "Pick the repository your agents work in"
+	firstDoneLine  = "Agents take tasks here and Mergepace keeps them apart."
+)
+
+// screenOf is the first run's screen a page shows (its data-step), "" for
+// none.
+func screenOf(body string) string {
+	m := regexp.MustCompile(`id="first-run" class="first-run" aria-labelledby="first-run-title" data-step="([a-z]*)"`).FindStringSubmatch(body)
+	if m == nil {
+		return "none"
+	}
+	return m[1]
+}
+
+// keepJar is a client with c's sign-in that doesn't follow redirects.
+func keepJar(c *http.Client) *http.Client {
+	return &http.Client{Jar: c.Jar, Transport: c.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// carefulVersion is the rules' version the "How careful" screen sends.
+func carefulVersion(t *testing.T, body string) string {
+	t.Helper()
+	m := regexp.MustCompile(`name="v" value="([0-9a-f]*)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no version on the screen\n%s", body)
+	}
+	return m[1]
+}
+
+// A fresh account goes through the four screens, the page following the
+// facts, and reaches Today.
+func TestFirstRunWalksAllFourScreens(t *testing.T) {
+	t.Parallel()
+
+	site, s, h, _, _ := firstApp(t)
+	browser, _ := signIn(t, site, "good")
+
+	// 1: nothing installed yet: install, beside the flow picture.
+	body := pageOK(t, browser, site.URL+"/")
+	if screenOf(body) != stepRepo || !strings.Contains(body, "<h1 id=\"first-run-title\">"+firstPickTitle+"</h1>") || !strings.Contains(body, "Step 1 of 4") ||
+		!strings.Contains(body, `href="https://github.com/apps/mergepace/installations/new"`) || !strings.Contains(body, `class="mp-junction"`) ||
+		!strings.Contains(body, `<li class="mp-step now">`) {
+		t.Fatalf("screen 1\n%s", body)
+	}
+
+	// Installed: GitHub comes back to /installed; the second screen
+	// shows the one line, and checks again by itself.
+	h.installed.Store(true)
+	body = pageOK(t, browser, site.URL+"/installed?setup_action=install&installation_id=7")
+	if screenOf(body) != stepAgent || !strings.Contains(body, "Mergepace is installed on acme/app.") || !strings.Contains(body, "Step 2 of 4") ||
+		!strings.Contains(body, `value="mergepace next --repo acme/app"`) || !strings.Contains(body, "Waiting for your agent to connect…") ||
+		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent"`) || !strings.Contains(body, `hx-trigger="every 5s"`) {
+		t.Fatalf("screen 2\n%s", body)
+	}
+
+	// The agent connects (it asks for work and gets none: no task yet).
+	// The screen's own check sees it and goes on, without a reload.
+	tok, _, _ := listed(t, s)(s.Tokens.Make("acme/app", "octo", time.Now()))
+	if code, out := call(t, "POST", site.URL+"/api/v1/next", tok, `{"repo":"acme/app","agent":"octo/builder-1"}`); code != http.StatusOK ||
+		!strings.Contains(out, "no_free_task") {
+		t.Fatalf("next_task: %d %s", code, out)
+	}
+	part := pageOK(t, browser, site.URL+"/start/part?repo=acme%2Fapp&open=agent")
+	if screenOf(part) != stepCareful || !strings.Contains(part, "octo/builder-1 is connected.") || strings.Contains(part, "hx-trigger") ||
+		!strings.Contains(part, `value="answer:only_docs" checked`) || !strings.Contains(part, `<input type="hidden" name="page" value="first">`) {
+		t.Fatalf("screen 3 after the check\n%s", part)
+	}
+
+	// Careful is already in force: picking it saves nothing and opens
+	// the tour.
+	resp, _ := sendMerge(t, keepJar(browser), site.URL, url.Values{"action": {"answer:only_docs"}, "v": {carefulVersion(t, part)}, "page": {firstRunPage}})
+	loc := resp.Header.Get("Location")
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/start?repo=acme%2Fapp&step=tour") {
+		t.Fatalf("pick: %d to %q", resp.StatusCode, loc)
+	}
+	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
+		t.Fatal("picking the rules in force saved rules")
+	}
+	body = pageOK(t, browser, site.URL+loc)
+	if screenOf(body) != stepTour || !strings.Contains(body, "Step 4 of 4") || strings.Count(body, `class="mp-card `) != 4 ||
+		!strings.Contains(body, `href="/r/acme/app/tasks"`) || !strings.Contains(body, `<a class="button primary" href="/r/acme/app/today">Go to Today</a>`) ||
+		!strings.Contains(body, "Create the label") {
+		t.Fatalf("screen 4\n%s", body)
+	}
+
+	// A first task taken: done, so the home page no longer shows it.
+	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-1", Task: "#12"})
+	if code, hb := get(t, keepJar(browser), site.URL+"/"); code == http.StatusOK && strings.Contains(hb, `id="first-run"`) {
+		t.Fatalf("the first run should hide once done: %d\n%s", code, hb)
+	}
+	got := onboarding(s)
+	for _, step := range []string{events.OnboardingCode, events.OnboardingConnected, events.OnboardingTaskTaken} {
+		if !got[step] {
+			t.Errorf("no onboarding_step %q recorded: %v", step, got)
+		}
+	}
+}
+
+// Which screen opens, from the facts and the screen asked for; the
+// progress bar marks the ones before it done.
+func TestFirstRunScreens(t *testing.T) {
+	t.Parallel()
+
+	s := &Server{Log: slog.New(slog.DiscardHandler), Now: time.Now}
+	repo := firstFacts{repo: "acme/app"}
+	for _, c := range []struct {
+		name  string
+		f     firstFacts
+		asked string
+		open  string
+		done  bool
+		poll  bool
+	}{
+		{"nothing", firstFacts{}, "", stepRepo, false, false},
+		{"nothing, asked for careful", firstFacts{}, stepCareful, stepRepo, false, false},
+		{"installed", repo, "", stepAgent, false, true},
+		{"installed, a key made but nothing asked", firstFacts{repo: "acme/app", added: true}, "", stepAgent, false, true},
+		{"connected", firstFacts{repo: "acme/app", agent: "b1"}, "", stepCareful, false, false},
+		{"asked for the tour", repo, stepTour, stepTour, false, false},
+		{"asked for the repository", firstFacts{repo: "acme/app", agent: "b1"}, stepRepo, stepRepo, false, false},
+		{"asked for something else", repo, "launch", stepAgent, false, true},
+		{"task taken", firstFacts{repo: "acme/app", agent: "b1", took: "#3"}, "", "", true, false},
+		{"task taken, asked for the tour", firstFacts{repo: "acme/app", took: "#3"}, stepTour, stepTour, true, false},
+		{"watch only would have given", firstFacts{repo: "acme/app", gave: "given #3 to a builder"}, "", "", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			fr := s.firstRunSteps(c.f, c.asked)
+			if fr.Open != c.open || fr.Done != c.done || (fr.Poll > 0) != c.poll {
+				t.Fatalf("open %q done %v poll %d, want %q %v %v", fr.Open, fr.Done, fr.Poll, c.open, c.done, c.poll)
+			}
+			now := 0
+			for i, st := range fr.Track.Steps {
+				want := ui.StateNext
+				switch {
+				case fr.Steps[i].Now:
+					want = ui.StateNow
+					now++
+				case fr.Steps[i].Done:
+					want = ui.StateDone
+				}
+				if st.State != want || st.Label != firstSteps[i].label {
+					t.Errorf("step %d: %+v, want state %q", i+1, st, want)
+				}
+			}
+			if now > 1 || (now == 0) != (c.open == "") {
+				t.Fatalf("%d steps shown now", now)
+			}
+		})
+	}
+}
+
+// "How careful" is the Rules page's one choice: the same three cards in the
+// same words, each the same pick (the preset it names), the one in force
+// picked. Someone who can't change the rules sees them and goes on.
+func TestFirstRunCarefulIsTheRulesChoice(t *testing.T) {
+	t.Parallel()
+
+	site, _, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	browser, _ := signIn(t, site, "good")
+	u := site.URL + "/start?repo=acme/app&step=careful"
+	body := pageOK(t, browser, u)
+	inOrder(t, body, "How careful should it be?", "You can change this any time in Rules.",
+		`value="answer:only_docs" checked`, "Careful", "A reviewer reads every change, except docs.",
+		`value="answer:small_changes"`, "Balanced", "Big or risky changes get a reviewer.",
+		`value="answer:tests_pass"`, "Fast", "Green tests are enough, except for risky files.",
+		`<button type="submit" class="primary">Use this</button>`)
+	if !strings.Contains(body, `action="/r/acme/app/settings/merge"`) || strings.Contains(body, " disabled") {
+		t.Fatalf("an admin's screen\n%s", body)
+	}
+
+	site2, _, h2, _, _ := firstApp(t)
+	h2.installed.Store(true)
+	h2.perm.Store("write")
+	b2, _ := signIn(t, site2, "good")
+	body = pageOK(t, b2, site2.URL+"/start?repo=acme/app&step=careful")
+	if strings.Count(body, " disabled>") != 3 || !strings.Contains(body, "Only the repository&#39;s admins can change this.") ||
+		!strings.Contains(body, `<a class="button primary" href="/start?repo=acme%2Fapp&amp;step=tour">Next</a>`) || strings.Contains(body, ">Use this<") {
+		t.Fatalf("without admin access\n%s", body)
+	}
+}
+
+// A looser pick on the first run saves nothing until "Use it": Change who
+// may merge lists its "Looser:" lines, with buttons that keep to the first
+// run, and the saved pick goes on to the tour.
+func TestFirstRunCarefulLooserAsksFirst(t *testing.T) {
+	t.Parallel()
+
+	site, s, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	browser, _ := signIn(t, site, "good")
+	c := keepJar(browser)
+	v := carefulVersion(t, pageOK(t, browser, site.URL+"/start?repo=acme/app&step=careful"))
+	resp, body := sendMerge(t, c, site.URL, url.Values{"action": {"answer:tests_pass"}, "v": {v}, "page": {firstRunPage}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Looser:") ||
+		!strings.Contains(body, `<input type="hidden" name="page" value="first"><input type="hidden" name="v" value="`+v+`"><input type="hidden" name="confirm" value="1">`) ||
+		!strings.Contains(body, `href="/start?repo=acme%2Fapp&amp;step=tour"`) {
+		t.Fatalf("a looser pick: %d\n%s", resp.StatusCode, body)
+	}
+	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
+		t.Fatal("a looser pick saved before Use it")
+	}
+	resp, _ = sendMerge(t, c, site.URL, url.Values{"action": {"answer:tests_pass"}, "v": {v}, "page": {firstRunPage}, "confirm": {"1"}})
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/start?repo=acme%2Fapp&step=tour&saved=answer") {
+		t.Fatalf("Use it: %d to %q", resp.StatusCode, loc)
+	}
+	if st, _ := s.Settings.Get("acme/app"); st.Merge == nil {
+		t.Fatal("Use it saved nothing")
+	} else if on, _ := answerOf(*st.Merge); on != "tests_pass" {
+		t.Fatalf("saved %q, want tests_pass", on)
+	}
+	// Change who may merge itself is unchanged: its picks stay there.
+	if _, body := sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {"stale"}, "page": {changeMergePage}}); strings.Contains(body, `name="page" value="first"`) {
+		t.Fatalf("a pick from Change who may merge kept to the first run\n%s", body)
+	}
+}
+
+// The screen's check opens the tour when a first task was taken while it
+// waited.
+func TestFirstRunWaitingCheckOpensTheTourWhenDone(t *testing.T) {
+	t.Parallel()
+
+	site, s, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	browser, _ := signIn(t, site, "good")
+	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
+	req, _ := http.NewRequest(http.MethodGet, site.URL+"/start/part?repo=acme%2Fapp&open=agent", nil)
+	req.Header.Set("HX-Request", "true")
+	resp, err := browser.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("HX-Redirect"); got != "/start?repo=acme%2Fapp&step=tour" {
+		t.Fatalf("HX-Redirect %q", got)
+	}
+}
+
+// Each screen as a page: one h1, at most one filled button, plain words
+// (docs/design/app, "Keeping later work on this design", item 3).
+func TestFirstRunScreensFollowTheDesign(t *testing.T) {
+	t.Parallel()
+
+	site, s, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	h.second.Store(true)
+	browser, _ := signIn(t, site, "good")
+	s.mu.Lock()
+	s.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app", "acme/two"}, nil }
+	s.mu.Unlock()
+	for _, step := range []string{stepRepo, stepAgent, stepCareful, stepTour} {
+		u := site.URL + "/start?repo=acme/app&step=" + step
+		body := pageOK(t, browser, u)
+		if screenOf(body) != step {
+			t.Fatalf("%s shows %q", u, screenOf(body))
+		}
+		if n := strings.Count(body, "<h1"); n != 1 {
+			t.Errorf("%s has %d h1, want 1", u, n)
+		}
+		if n := len(filledButton.FindAllString(body, -1)); n != 1 {
+			t.Errorf("%s has %d filled buttons, want 1", u, n)
+		}
+		if w := shownWords(body); len(w) > 0 {
+			t.Errorf("%s shows %v, words the design keeps off screen", u, w)
+		}
+	}
+	// With two repositories and none named, step 1 offers both.
+	body := pageOK(t, browser, site.URL+"/start?step=repo")
+	inOrder(t, body, `<form method="get" action="/start">`, `<input type="hidden" name="step" value="agent">`,
+		`name="repo" value="acme/app" checked`, `name="repo" value="acme/two"`, `<button type="submit" class="primary">Use this repository</button>`)
+}
+
+// Setup shows the first run's screen under its own title, its buttons
+// outlined (Setup's own next step holds the page's one filled button); its
+// check keeps that title size and look.
+func TestFirstRunSetupShowsTheScreen(t *testing.T) {
+	t.Parallel()
+
+	site, _, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	browser, _ := signIn(t, site, "good")
+	body := pageOK(t, browser, site.URL+"/r/acme/app/setup")
+	if screenOf(body) != stepAgent || !strings.Contains(body, `<h2 id="first-run-title">Connect your first agent</h2>`) ||
+		!strings.Contains(body, `hx-get="/start/part?repo=acme%2Fapp&amp;open=agent&amp;inpage=1&amp;quiet=1"`) {
+		t.Fatalf("setup\n%s", body)
+	}
+	if n := len(filledButton.FindAllString(body, -1)); n > 1 || !strings.Contains(body, `<a class="button" href="/start?repo=acme%2Fapp&amp;step=careful">My agent is running</a>`) {
+		t.Fatalf("%d filled buttons\n%s", n, body)
+	}
+	part := pageOK(t, browser, site.URL+"/start/part?repo=acme%2Fapp&open=agent&inpage=1&quiet=1")
+	if strings.Contains(part, "<h1") || !strings.Contains(part, `<h2 id="first-run-title">`) || filledButton.MatchString(part) {
+		t.Fatalf("the check's answer on Setup\n%s", part)
+	}
+}
+
+// The connected agent shows by its plain name (the start ID dropped).
+func TestFirstRunShowsPlainAgentNames(t *testing.T) {
+	t.Parallel()
+
+	s := &Server{Log: slog.New(slog.DiscardHandler), Now: time.Now}
+	f := firstFacts{repo: "acme/app", agent: "octo-owner/reviewer-a-s-c5c0a44389"}
+	fr := s.firstRunSteps(f, stepAgent)
+	s.firstScreen(context.Background(), httptest.NewRequest(http.MethodGet, "/", nil), fr, f)
+	if fr.Agent != "octo-owner/reviewer-a" {
+		t.Errorf("agent = %q", fr.Agent)
+	}
+}
+
+// The second screen's guide link is a part of the guide that exists.
+func TestFirstRunGuideLinkExists(t *testing.T) {
+	t.Parallel()
+
+	guide, err := os.ReadFile("../../docs/guide/getting-started.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(guide), "\n## 2. Connect your first agent\n") {
+		t.Fatal("the guide has no part 2, Connect your first agent")
 	}
 }

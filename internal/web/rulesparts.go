@@ -121,6 +121,34 @@ var rulesLevels = []struct{ name, title, line string }{
 	{"tests_pass", "Fast", "Green tests are enough, except for risky files."},
 }
 
+// levelChoices is the one "How careful" choice, the same on Rules and the
+// first run: the three levels (rulesLevels), the one in force (on, from
+// answerOf) picked and keeping its risky-files reviewer; chosen is its
+// title, "" when none of the three is in force.
+func levelChoices(on string, riskyReviewer, canPick bool) (levels *uiChoices, chosen string) {
+	levels = &uiChoices{Name: "action", Label: "How careful"}
+	for _, l := range rulesLevels {
+		c := uiChoice{Value: "answer:" + l.name, Title: l.title, Line: l.line, On: l.name == on, Disabled: !canPick}
+		if c.On {
+			chosen = l.title
+			if riskyReviewer {
+				c.Value += ":" + riskyReviewerChoice
+			}
+		}
+		levels.Items = append(levels.Items, c)
+	}
+	return levels, chosen
+}
+
+// levelNow names the rules in force when none of the three levels is: the
+// answer's own title ("Only people approve"), or "your own rules".
+func levelNow(on string) string {
+	if on != "" {
+		return answerTitles[on]
+	}
+	return "your own rules"
+}
+
 // rulesKnowShown is how many standing decisions the page shows; the rest are
 // on the Decisions page.
 const rulesKnowShown = 3
@@ -179,21 +207,9 @@ func (s *Server) rulesTopFor(ctx context.Context, repo string, f *mergeForm) *ru
 	} else {
 		on, riskyReviewer = answerOf(p)
 	}
-	t.Levels = &uiChoices{Name: "action", Label: "How careful"}
-	for _, l := range rulesLevels {
-		c := uiChoice{Value: "answer:" + l.name, Title: l.title, Line: l.line, On: l.name == on, Disabled: !t.CanPick}
-		if c.On {
-			t.Chosen = l.title
-			if riskyReviewer {
-				c.Value += ":" + riskyReviewerChoice
-			}
-		}
-		t.Levels.Items = append(t.Levels.Items, c)
-	}
-	if t.Chosen == "" && on != "" {
-		t.Now = answerTitles[on]
-	} else if t.Chosen == "" && (known || !f.Reading) {
-		t.Now = "your own rules"
+	t.Levels, t.Chosen = levelChoices(on, riskyReviewer, t.CanPick)
+	if t.Chosen == "" && (on != "" || known || !f.Reading) {
+		t.Now = levelNow(on)
 	}
 	t.Gates = rulesGates(p, on, riskyReviewer)
 	s.addRulesKnow(ctx, repo, t, f.CanEdit && !f.Reading)

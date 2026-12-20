@@ -76,44 +76,68 @@
 {{end}}
 {{end}}
 
-{{/* content is the repository's Report page (report.go), in the design's order (Layout amendment, 2026-11-20; mockups/after-launch/Report): Full report, the week in one line, the Period, What to change, Numbers, More (folded) and Download. Pages that have a content of their own replace it. */}}
+{{/* content is the repository's Report page (report.go; docs/design/app, "Screens › Report", mockups/Report.dc.html): Back to Today, the page head with Week / Month, the answer, then the body (the suggestion card, the charts, What to change and the For engineers fold) and Download. Pages that have a content of their own replace it. */}}
 {{define "content"}}
 {{if .Unreadable}}{{template "repohead" .}}{{else}}
-{{template "repohead" .}}
 {{with .ReportPage}}
-<div class="section-head report-head">
-  <h2 id="report-title">Full report</h2>
-  <a class="back" href="/r/{{.Repo}}/today">Back to Today</a>
+<a class="back" href="/r/{{.Repo}}/today">Back to Today</a>
+<div class="report-head">
+  {{template "mp-head" .Head}}
+  <div class="report-periods" role="group" aria-label="Period" hx-boost="true" hx-swap="innerHTML show:none">
+    {{range .Periods}}<a href="{{.Href}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Label}}</a>{{end}}
+  </div>
 </div>
+{{template "headnotices" $}}
 {{template "report-line" .Body}}
-<div class="periods-group" role="group" aria-label="Period" hx-boost="true" hx-swap="innerHTML show:none">
-  {{range .Periods}}<a class="chip{{if .On}} on{{end}}" href="{{.Href}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{if .On}}✓ {{end}}{{.Days}} days</a>{{end}}
-</div>
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
 {{template "reportbody" .Body}}
 <section class="card" id="download" aria-labelledby="download-title">
-  <h3 id="download-title">Download</h3>
+  <h2 id="download-title">Download</h2>
   <p id="report-download" class="report-download">{{template "report-download" .Body}}</p>
 </section>
 {{end}}
 {{end}}
 {{end}}
 
-{{/* report-line is "This week in one line" ("Last 14 days in one line" for the other periods): what merged, the usual time to merge and the biggest wait, from the same numbers as Numbers and Where the time went. */}}
+{{/* report-line is the answer card: what merged (against last week, for a week) and the one thing to fix, from the same numbers as Numbers and the charts (reportcharts.go). The part that polls carries it out of band. */}}
 {{define "report-line"}}
-<section class="card" id="report-line" aria-labelledby="report-line-title"{{if .Part}} hx-swap-oob="true"{{end}}>
-  <h3 id="report-line-title">{{.LineTitle}}</h3>
-  {{if eq .State "ready"}}{{with .Stats}}{{if .Counted}}
-  <p data-line="merged">{{.Merged}} merged{{if .MergeUsual}}, typically {{.MergeUsual}} to merge{{end}}.{{if .BigName}} <span data-line="biggest-wait">Biggest wait: {{.BigName}} ({{.BigShare}} of the time).</span>{{end}}</p>
-  {{else}}{{with $.Rep}}<p data-line="merged">{{.PullsMerged}} merged, typically {{hours .MergeHoursMedian}} to merge.</p>{{end}}{{end}}{{end}}
-  {{else}}<p class="hint" data-line="waiting">The line shows when the report is read.</p>{{end}}
-  {{with .FirstMerge}}<p data-line="first-merge">{{.}}</p>{{end}}
-</section>
+<div class="report-answer" id="report-line"{{if .Part}} hx-swap-oob="true"{{end}}>
+  {{with .Answer}}{{template "statuscard" .}}{{else}}<p class="hint" data-line="waiting">The summary shows when the report is read.</p>{{end}}
+  {{with .FirstMerge}}<p class="hint" data-line="first-merge">{{.}}</p>{{end}}
+</div>
 {{end}}
+
+{{/* report-card is the one suggestion open: Apply opens the setting, Skip shows the next one (stateless: ?skip=N). The rest are under What to change. */}}
+{{define "report-card"}}{{with .Stats}}{{with .CardAt $.Skip}}
+<section class="report-suggestion" id="suggestion-card" aria-label="Suggestion">
+  <p><strong>Suggestion:</strong> {{.Sentence}}</p>
+  {{with .Apply}}{{template "ui-action" .}}{{end}}
+  {{with .MakeTask}}<a class="button" href="{{.}}">Make one task</a>{{end}}
+  {{template "ui-action" ($.SkipAction .Skip)}}
+</section>
+{{else}}{{if $.Skip}}<p class="hint" id="suggestion-card">No more suggestions for now. <a href="#change-fold">See them all under What to change</a></p>{{end}}{{end}}{{end}}{{end}}
+
+{{/* report-charts are the four charts, two by two (reportcharts.go): each a section card with its chart part and the line under it. */}}
+{{define "report-charts"}}<div class="report-charts">
+{{template "mp-section-open" .MergedSection}}
+  {{with .MergedLine}}<p class="hint">{{.}}</p>{{end}}
+  {{if .MergedNone}}<p class="hint">{{.MergedNone}}</p>{{else}}{{template "mp-bars" .Merged}}{{end}}
+{{template "mp-section-close"}}
+{{template "mp-section-open" .TimeSection}}
+  {{with .Time}}<p class="hint">{{$.TimeLine}}</p>{{template "mp-stack" .}}{{else}}<p class="hint">{{.TimeNone}}</p>{{end}}
+{{template "mp-section-close"}}
+{{template "mp-section-open" .MainSection}}
+  {{template "mp-strip" .Main}}
+  <p class="hint">{{.MainLine}}{{with .MainAction}} <a href="{{.Href}}">{{.Label}}</a>{{end}}</p>
+{{template "mp-section-close"}}
+{{template "mp-section-open" .AgentsSection}}
+  {{with .Agents}}{{template "table" .}}{{else}}<p class="hint">{{$.AgentsNone}}</p>{{end}}
+{{template "mp-section-close"}}
+</div>{{end}}
 
 {{/* reportbody is everything under the Period: What to change, Numbers and More. While a read runs, or its changed files load, it fetches itself again (report/part). */}}
 {{define "reportbody"}}
-<div id="report-body"{{if .Poll}} hx-get="/r/{{.Repo}}/report/part?days={{.Days}}&amp;full=1{{if .Show}}&amp;show={{.Show}}{{end}}{{if gt .Limit 50}}&amp;limit={{.Limit}}{{end}}{{with .Before}}&amp;before={{.}}{{end}}" hx-trigger="{{if eq .State "start"}}load, every 5s{{else}}every 2s{{end}}" hx-swap="outerHTML"{{end}}>
+<div id="report-body"{{if .Poll}} hx-get="/r/{{.Repo}}/report/part?days={{.Days}}&amp;full=1{{if .Skip}}&amp;skip={{.Skip}}{{end}}{{if .Show}}&amp;show={{.Show}}{{end}}{{if gt .Limit 50}}&amp;limit={{.Limit}}{{end}}{{with .Before}}&amp;before={{.}}{{end}}" hx-trigger="{{if eq .State "start"}}load, every 5s{{else}}every 2s{{end}}" hx-swap="outerHTML"{{end}}>
 {{if or (eq .State "start") (eq .State "reading")}}
   {{template "notice" .ReadingNotice}}
   {{if .Busy}}<p class="hint">Other repositories are being read; this starts in a moment.</p>{{end}}
@@ -122,10 +146,14 @@
   {{template "notice" .FailedNotice}}
 {{else}}
 {{with .Rep}}
-  {{with $.Stats}}{{template "report-notes" .}}{{template "flow-strip" .Flow}}{{template "report-change" .}}{{end}}
+  {{with $.Stats}}{{template "report-notes" .}}{{end}}
+  {{template "report-card" $}}
+  {{with $.Charts}}{{template "report-charts" .}}{{end}}
+  {{with $.Stats}}{{template "report-change" .}}{{end}}
+  <details class="card fold" id="more" data-fold="for-engineers">
+  <summary>For engineers: <span class="hint">every number, the flow, where the time went, tests, agents, usage and what happened</span></summary>
+  {{with $.Stats}}{{template "flow-strip" .Flow}}{{end}}
   {{template "report-numbers" $}}
-  <section id="more" aria-labelledby="more-title">
-  <h3 id="more-title">More</h3>
   {{with $.Stats}}{{template "report-time" .}}{{template "report-waste" .}}{{template "report-healed" .}}{{template "report-trains" .}}{{template "report-usage" .}}{{template "report-flaky" .}}{{template "report-mainred" .}}{{template "report-quarantine" .}}{{template "report-agents" .}}{{end}}
   <details class="card fold" id="red-main" data-fold="tests-on-main">
     <summary><span id="red-title">Tests on {{.DefaultBranch}}</span> <span class="hint">{{if and $.Stats $.Stats.MainRed}}{{$.Stats.MainRed}}{{else if .RedMain}}{{hours .RedMainHours}} failing{{else}}none failing{{end}}</span></summary>
@@ -149,7 +177,7 @@
   </details>
 {{end}}
 {{with .Calls}}{{template "report-calls" .}}{{end}}
-  </section>
+  </details>
 {{end}}
 {{if ne .State "ready"}}{{with .Calls}}{{template "report-calls" .}}{{end}}{{end}}
 </div>
@@ -207,8 +235,8 @@
 The first 3 are open, the rest fold under "More suggestions (N)", and the
 ones this server can't open a page for fold apart (#2929). */}}
 {{define "report-change"}}{{if not (or .NoDatabase .Failed)}}
-<section class="card" aria-labelledby="change">
-  <h3 id="change">What to change{{with .Count}} <span class="hint">{{.}}</span>{{end}}</h3>
+<details class="card fold" id="change-fold" data-fold="what-to-change"{{if or .Applied .Made .Undone}} open{{end}}>
+  <summary><span id="change">What to change</span>{{with .Count}} <span class="hint">{{.}}</span>{{end}}</summary>
   {{with .Undone}}<p role="status">{{.}}</p>{{end}}
   {{with .Applied}}<ol class="rows" id="applied">{{range .}}<li>
     <p>{{template "pill" .Pill}}</p>
@@ -233,7 +261,7 @@ ones this server can't open a page for fold apart (#2929). */}}
     <ol class="rows">{{range .}}{{template "report-suggestion" .}}{{end}}</ol>
   </details>{{end}}
   <p class="hint">{{template "suggest-auto" "here"}} Any other link only opens the page where you can make the change.</p>
-</section>
+</details>
 {{end}}{{end}}
 
 {{/* report-suggestion is one suggestion of What to change, with its one link. */}}

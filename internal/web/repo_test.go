@@ -385,14 +385,14 @@ func TestVisitReadsOldLongReport(t *testing.T) {
 	}
 }
 
-// #2928: the Report's 3/7/14 days switch updates in place (boosted, no
+// #2928: the Report's Week / Month switch (#196) updates in place (boosted, no
 // jump to the top) and stays plain links without scripts.
 func TestReportPeriodSwitchStaysInPlace(t *testing.T) {
 	t.Parallel()
 
 	_, srv := boardServer(t)
 	_, body := get(t, noFollow(), srv.URL+"/r/acme/app/report?days=7")
-	if !strings.Contains(body, `aria-label="Period" hx-boost="true" hx-swap="innerHTML show:none"`) || !strings.Contains(body, `href="?days=3"`) {
+	if !strings.Contains(body, `aria-label="Period" hx-boost="true" hx-swap="innerHTML show:none"`) || !strings.Contains(body, `href="?days=30"`) {
 		t.Errorf("period switch isn't in-place links:\n%s", body)
 	}
 }

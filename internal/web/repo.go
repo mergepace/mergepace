@@ -403,6 +403,9 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		// yet, the cache starts reading now and the page shows the
 		// placeholders until /live answers.
 		d.RepoPage.Cards = s.liveFirstPaint(r, repo)
+		if c := d.RepoPage.Cards; c != nil && c.pill != nil && d.Head.Bell != nil {
+			d.Head.Bell = c.pill // the pill counts the Needs you below (todayPill)
+		}
 		// Opening Today is the person's visit: it is kept, and the changes
 		// since their visit before it are shown (#3273).
 		d.RepoPage.Since = s.sinceLastFor(r, repo)
@@ -581,6 +584,9 @@ func (s *Server) days(r *http.Request, repo string) int {
 // liveData is the part of the repository page that refreshes.
 type liveData struct {
 	Repo string
+	// pill is the app bar's pill as Today counts it (todayPill), for the
+	// person who looks; never saved.
+	pill *bell
 	Err  string
 	// Updated is "Updated 30 minutes ago · updating": the cards shown are
 	// older and a read is running behind them (#4692).
@@ -1246,6 +1252,7 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 	s.waiveForViewer(ctx, r, d)
 	d.Looser = s.looserNeedRows(ctx, r, d.Repo)
 	d.Waiting += len(d.Looser)
+	d.pill = s.todayPill(ctx, r, d)
 }
 
 // withRunning adds the builder and reviewer runs Mergepace started that
@@ -2926,11 +2933,13 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 	return todayState(in), turnOn
 }
 
-// TopShown says the answer card shows: a state card stands in for "All
-// clear" and "No tasks yet", and, when it says so (Instead), for "N things
-// need you"; a problem (main broken, the database away) always shows.
+// TopShown says the answer card (Answer) shows: a state card stands in
+// for "All clear" and "No tasks yet", and, when it says so (Instead), for
+// "N things need you"; a problem (main broken, the database away) always
+// shows.
 func (d liveData) TopShown() bool {
-	return d.Top != nil && (d.State == nil || d.Top.Tone == "bad" || d.Top.Tone == "warn" && !d.State.Instead)
+	top := d.Answer()
+	return top != nil && (d.State == nil || top.Tone == "bad" || top.Tone == "warn" && !d.State.Instead)
 }
 
 // runsAsSeenParam is the query the Needs you item's button once was

@@ -821,11 +821,8 @@ func usagePressed(sd *setupData, p setupProblem) {
 }
 
 // usagePrimary makes "Add the usage report" the page's one filled button
-// when no other card has one and the first run's step isn't next.
-func usagePrimary(sd *setupData, next *firstNext) {
-	if next != nil && (next.Button != nil || next.Task != nil) {
-		return
-	}
+// when no other card has one.
+func usagePrimary(sd *setupData) {
 	for _, list := range [][]setupRow{sd.Todo, sd.Optional, sd.Done} {
 		for _, row := range list {
 			for _, l := range row.Links {

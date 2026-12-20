@@ -21,15 +21,19 @@
 {{end}}
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
 {{if .Live}}
-{{/* The status line is the first card: the answer, tests on main, agents working, and Pause as a small action (#2928). Its facts refresh with the live part (an out-of-band swap), the Pause form doesn't, so a refresh never closes a choice someone is making. */}}
-<section class="card status-line" aria-label="Status">
-  <div id="status-live">{{with .Cards}}{{template "livestatus" .}}{{end}}</div>
+{{/* Today (docs/design/app, "Screens › Today"): the answer card with Pause everything and Going away, Right now, Needs you beside This week, then More. The answer's facts refresh with the live part (an out-of-band swap), the Pause and Away forms don't, so a refresh never closes a choice someone is making. */}}
+<section class="card status-line today-answer" aria-label="Answer">
+  <div id="status-live">{{with .Cards}}{{template "livestatus" .}}{{else}}<h1>Reading…</h1><p class="facts" role="status">Mergepace is reading this repository. The answer shows here in a moment.</p>{{end}}</div>
   {{template "headfolds" $}}
 </section>
-<div id="live" hx-get="/r/{{.Repo}}/live" hx-trigger="load, every 60s, mp:visible, mp:changed" hx-swap="innerHTML" data-changes="/r/{{.Repo}}/changes">
+{{/* Right now: the live junction (#190) takes this place. Until then it holds what works now, what comes next and the pull requests on their way; it refreshes with the live part (out of band). */}}
+<div id="right-now" class="today-now">{{with .Cards}}{{template "livenow" .}}{{end}}</div>
+<div class="today-grid">
+<div id="live" class="today-needs" hx-get="/r/{{.Repo}}/live" hx-trigger="load, every 60s, mp:visible, mp:changed" hx-swap="innerHTML" data-changes="/r/{{.Repo}}/changes">
   {{with .Cards}}{{template "livebody" .}}{{else}}{{with $.RepoPage.Since}}{{template "sincelast" .}}{{end}}{{template "skeleton-live"}}{{end}}
 </div>
 {{with .Week}}{{template "thisweek" .}}{{end}}
+</div>
 <details class="card" id="more"{{if .MoreOpen}} open{{end}}>
   <summary>More: what happened{{if .Seen}}, agents seen here{{end}}</summary>
   {{with .Happened}}{{template "happened" .}}{{end}}
@@ -46,30 +50,31 @@
 {{/* liveanswer is an Overview action's answer to an htmx post (needsperson.go liveHX): a problem, if any, above the live cards, which replace the live part's content; the agents-seen card is swapped out of band, as it sits outside the live part. */}}
 {{define "liveanswer"}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{template "live" .}}{{with .SeenCard}}{{template "agentsseen" .}}{{end}}{{end}}
 
-{{define "statuscard"}}{{if .TopShown}}{{with .Top}}
+{{/* statuscard is Today's answer card: the one sentence as the page's h1 (Answer: its count is Needs you's), what follows it, and a state card that stands in for it (TopShown), or under it with an h2. */}}
+{{define "statuscard"}}{{if .TopShown}}{{with $.Answer}}
 <section class="card status {{.Tone}}" aria-labelledby="status-title" role="status">
-  <h2 id="status-title">{{.Title}}</h2>
+  <h1 id="status-title">{{.Title}}</h1>
   {{if .Brake}}{{with $.Brake}}<p class="warn" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{.After}}{{if .Rules}} <a href="/r/{{$.Repo}}/rules#merge-stop">See it on the Rules tab</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
-  {{if .Facts}}{{if eq .Facts "needs"}}{{with $.FirstNeed}}<p class="need">{{localTimes .Text}} · <a href="{{.Href}}">{{.Action}}</a>{{if $.NeedsMore}} and {{$.NeedsMore}} more{{end}}</p>{{end}}{{end}}{{end}}
-  <p>{{if .Facts}}{{localTimes $.AnswerText}}{{else}}{{.Text}}{{end}}{{with .Link}} <a href="{{.}}">{{$.Top.LinkText}}</a>{{end}}{{with .Change}} <a href="{{.}}">Change on Team</a>{{end}}</p>
+  <p>{{if .Facts}}{{localTimes $.AnswerText}}{{else}}{{.Text}}{{end}}{{with .Link}} <a href="{{.}}">{{$.Answer.LinkText}}</a>{{end}}{{with .Change}} <a href="{{.}}">Change on Team</a>{{end}}</p>
 </section>
 {{end}}{{end}}{{with .State}}
 <section class="card status {{.Tone}}" aria-labelledby="state-title" role="status">
-  <h2 id="state-title">{{.Title}}</h2>
+  {{if $.TopShown}}<h2 id="state-title">{{.Title}}</h2>{{else}}<h1 id="state-title">{{.Title}}</h1>{{end}}
   <p>{{.Text}}</p>
   {{with .Action}}<p class="actions"><a class="button{{if not $.TopShown}} primary{{end}}" href="{{$.State.ActionHref}}">{{.}}</a></p>{{end}}
 </section>
-{{end}}{{end}}
+{{else}}{{if not .TopShown}}<h1>Today</h1>{{end}}{{end}}{{end}}
 
 {{/* live is the live part: the status (swapped out of band into the status line) and the cards. */}}
-{{define "live"}}<div id="status-live" hx-swap-oob="true">{{template "livestatus" .}}</div>{{template "livebody" .}}{{end}}
+{{define "live"}}<div id="status-live" hx-swap-oob="true">{{template "livestatus" .}}</div><div id="right-now" class="today-now" hx-swap-oob="true">{{template "livenow" .}}</div>{{template "livebody" .}}{{with .PillNow}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 
 {{/* livestatus is the status line's facts: the answer, why merges wait, the host's limit, tests on main and agents working. */}}
 {{define "livestatus"}}
 {{if .Removed}}{{template "statuscard" .}}{{else}}
 {{if and .Top .Top.Brake .TopShown}}{{else}}{{with .Brake}}<p class="card warn" role="status" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{.After}}{{if .Rules}} <a href="/r/{{$.Repo}}/rules#merge-stop">See it on the Rules tab</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
 {{if .Resumed}}<p class="card" role="status" id="merge-resumed">Merging resumed. Mergepace merges again when the merge rules allow it.</p>{{end}}
-{{if .Limited}}{{template "hostlimit" .Limit}}{{else if .Err}}<p class="error card error-card" role="alert">{{.Err}}</p>{{else}}
+{{with .Updated}}<p class="facts" id="live-updated" role="status">{{.}}</p>{{end}}
+{{if .Limited}}<h1>Waiting for GitHub</h1>{{template "hostlimit" .Limit}}{{else if .Err}}<h1>Couldn't read this repository just now</h1><p class="error card error-card" role="alert">{{.Err}}</p>{{else}}
 {{template "statuscard" .}}
 {{template "hostlimit" .Limit}}
 {{if not (and .Top .Top.Facts .TopShown)}}{{/* The answer card says it when it says what runs; any other answer (a problem, no tasks yet) keeps the facts line. */}}
@@ -79,27 +84,33 @@
 {{end}}
 {{end}}
 
-{{/* livebody is the live cards under the status line: Needs you (one list: what is stuck and what waits for a person), Working now, Up next, Pull requests on their way. */}}
 {{/* liveloading is /live's answer while there are no cards yet: a loading row that asks again in a few seconds (#4692). */}}
 {{define "liveloading"}}<div hx-get="/r/{{.Repo}}/live" hx-trigger="load delay:3s" hx-target="#live" hx-swap="innerHTML">{{template "skeleton-live"}}</div>{{end}}
 
-{{define "livebody"}}{{with .Updated}}<p class="facts" id="live-updated" role="status">{{.}}</p>{{end}}{{$done := false}}{{$any := false}}{{if and .State .State.Action (not .TopShown)}}{{$done = true}}{{end}}
-{{if .Removed}}{{else}}
-{{if or .Limited .Err}}{{else}}
-<section class="card" id="waiting" aria-labelledby="waiting-title">
-  <h2 id="waiting-title">Needs you{{if not .PullsUnread}} <span class="count">{{.Waiting}}</span>{{end}}</h2>
+{{/* livebody is Needs you (liveData.Needs): at most three items, the rest folded, then the suggestions, folded as no rush; and Since you were last here. */}}
+{{define "livebody"}}{{if .Removed}}{{else}}
+{{if or .Limited .Err}}{{else}}{{$n := .Needs}}
+<section class="today-needs-list" id="waiting" aria-labelledby="waiting-title">
+  <h2 id="waiting-title">Needs you</h2>
   {{with .Proposals}}{{with .Note}}{{template "proposalnote" .}}{{end}}{{end}}
-  {{if .NeedRows}}{{$any = true}}
-  {{template "rows" .NeedRows}}
-  {{else}}
-  <p class="muted">Nothing needs you right now.</p>
-  {{end}}
-  {{if and (not .SetupReq) .SetupTodo}}<p class="muted suggestion">Optional: <a href="/r/{{.Repo}}/setup">{{plural .SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
+  {{if $n.All}}{{template "rows" $n.Shown}}
+  {{with $n.More}}<details class="ui-fold"><summary>{{len .}} more need{{if eq (len .) 1}}s{{end}} you</summary>{{template "rows" .}}</details>{{end}}
+  {{else}}<p class="muted">Nothing needs you right now.</p>{{end}}
+  {{with .SuggestionCount}}<details class="ui-fold"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
+  {{template "rows" $n.Suggestions}}
+  {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="/r/{{$.Repo}}/setup">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
+  </details>{{end}}
 </section>
 {{end}}
 {{if .Since}}{{template "sincelast" .Since}}{{else}}<div id="since-last" hx-preserve hidden></div>{{end}}
-<section class="card">
-  <h2>Working now</h2>
+{{end}}{{end}}
+
+{{/* livenow is Right now until the live junction (#190) replaces it: what works now, what comes next, and the pull requests on their way. */}}
+{{define "livenow"}}{{if .Removed}}{{else}}
+<section class="card" aria-labelledby="right-now-title">
+<h2 id="right-now-title">Right now</h2>
+<section>
+  <h3>Working now</h3>
   {{if or .Working .Started .Status.Taken}}
   {{template "rows" .WorkingRows}}
   {{else if .Status.MainRed}}
@@ -110,14 +121,14 @@
   <div class="empty">
     <p><strong>No agent is working here.</strong> Connect one and it asks Mergepace for its next task, so no two agents touch the same files.</p>
     {{with howStrip .Repo}}{{template "howitworks" .}}{{end}}
-    <a class="button{{if not (or $any $done)}} primary{{end}}" href="/r/{{.Repo}}/agents">Add an agent</a>
+    <a class="button{{if not (or .Needs.All (and .State .State.Action (not .TopShown)))}} primary{{end}}" href="/r/{{.Repo}}/agents">Add an agent</a>
   </div>
   {{end}}
   {{with .Next}}<p id="next-line" role="status"><strong>{{.Lead}}</strong> {{localTimes .Text}}{{with .Link}} <a href="{{.}}">{{$.Next.LinkText}}</a>{{end}}{{.After}}</p>{{end}}
 </section>
 {{if not .Err}}
-<section class="card">
-  <h2>Up next</h2>
+<section>
+  <h3>Up next</h3>
   {{if .Queue}}
   {{template "rows" .QueueRows}}
   {{else if .NoSource}}
@@ -129,8 +140,8 @@
   {{if .BuiltinOn}}<p class="hint"><a href="/r/{{.Repo}}/tasks">Mergepace's list</a>: add, edit or remove its tasks.</p>{{end}}
 </section>
 {{end}}
-<section class="card" id="prs" aria-labelledby="prs-title">
-  <h2 id="prs-title">Pull requests on their way</h2>
+<section id="prs" aria-labelledby="prs-title">
+  <h3 id="prs-title">Pull requests on their way</h3>
   {{if .Over.Pulls}}
   {{template "rows" .PullRows}}
   {{else if .Saved}}
@@ -147,8 +158,8 @@
   <p class="muted">No pull requests are on their way. When an agent opens one, it shows here with who merges it.</p>
   {{end}}
 </section>
-{{end}}
-{{end}}
+</section>
+{{end}}{{end}}
 
 {{/* agentsseen is the agents seen here, folded under the live part, with "Only known agents" for admins (#157). */}}
 {{define "agentsseen"}}
@@ -233,16 +244,17 @@
 </section>
 {{end}}
 
-{{/* thisweek is the Overview's "This week" (#281): five numbers from the stored 7-day report, the events and the stored Setup check. */}}
+{{/* thisweek is Today's "This week" (today.go weekFor): three numbers, merged per day (the bars part), and the Report. */}}
 {{define "thisweek"}}
-<section class="card" id="week" aria-labelledby="week-title">
+<section class="card today-week" id="week" aria-labelledby="week-title">
   <div class="section-head">
     <h2 id="week-title">This week</h2>
-    <a href="{{.ReportHref}}"><strong>Full report ›</strong></a>
+    <a href="{{.ReportHref}}"><strong>Full report</strong></a>
   </div>
-  <div class="tiles">
-    {{range .Tiles}}<div class="tile"><span class="num">{{.Num}}</span><span class="lbl">{{.Label}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}
+  <div class="today-nums">
+    {{range .Tiles}}<div class="today-num{{if .Bad}} bad{{end}}"><span class="num">{{.Num}}</span><span class="lbl">{{.Label}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}
   </div>
+  {{if .Bars.Label}}{{template "mp-bars" .Bars}}{{end}}
 </section>
 {{end}}
 

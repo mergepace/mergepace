@@ -27,7 +27,7 @@ func TestHeldTasksWaitForYou(t *testing.T) {
 	body = html.UnescapeString(body)
 	waiting, _, _ := strings.Cut(body[strings.Index(body, `id="waiting"`):], "</section>")
 	for _, want := range []string{
-		`Needs you <span class="count">1</span>`,
+		`<h2 id="waiting-title">Needs you</h2>`,
 		`2 tasks wait for you to allow`,
 		`#50 “CI tweak”`, "It reaches .github/workflows/ci.yml",
 		`#51 “No paths”`, heldWhyNoPaths,

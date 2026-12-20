@@ -34,12 +34,11 @@ func TestSetupAsksForLabelsInTheCard(t *testing.T) {
 	// filled) is there for when the person comes back.
 	srv, _, c := askSite(t, "write", "read")
 	_, body := get(t, c, srv+"/r/acme/app/setup")
-	// The first run's step 2 shows first, with the same permission
-	// button, filled (the page's next step); the card's is then outlined.
-	inOrder(t, body, `id="step-work" aria-current="step"`,
-		`<a class="button primary" href="`+installPage+`" rel="noopener noreferrer">Allow labels ↗</a>`,
+	// The first run's screen shows first, its buttons outlined: the card's
+	// permission button is the page's next step, filled.
+	inOrder(t, body, `id="first-run"`,
 		"Give agents something to do",
-		`<a class="button" href="`+installPage+`" rel="noopener noreferrer">Allow labels ↗</a>`,
+		`<a class="button primary" href="`+installPage+`" rel="noopener noreferrer">Allow labels ↗</a>`,
 		`action="/r/acme/app/setup/label" class="inline"><button type="submit" class="secondary">Create the label</button>`,
 		"Open issues on GitHub ↗",
 		"Creating it needs one more permission on GitHub: Issues, read and write. Accept it there, then come back and press Create the label. "+

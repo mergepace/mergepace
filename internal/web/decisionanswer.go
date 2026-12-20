@@ -198,6 +198,10 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 		if s.liveApply(w, r, repo, answeredCards(ref)) {
 			return
 		}
+		if p, ok := taskBackPath(r, repo); ok { // pressed on the task page (#192)
+			http.Redirect(w, r, p+"?answered=1", http.StatusSeeOther)
+			return
+		}
 		http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
 		return
 	case errors.Is(err, github.ErrLabelLeft):
@@ -211,7 +215,11 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 	if s.liveHXWith(w, r, repo, "", false, answerNote(ref, note)) {
 		return
 	}
-	http.Redirect(w, r, decisionsPath(repo)+"?done=answer&issue="+strconv.Itoa(issue), http.StatusSeeOther)
+	back := decisionsPath(repo)
+	if p, ok := taskBackPath(r, repo); ok { // pressed on the task page (#192)
+		back = p
+	}
+	http.Redirect(w, r, back+"?done=answer&issue="+strconv.Itoa(issue), http.StatusSeeOther)
 }
 
 // errNoPersonAnswer: the server can't post as the person at all (no

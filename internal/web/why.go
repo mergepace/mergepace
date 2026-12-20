@@ -8,25 +8,27 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/why"
 )
 
-// The "why" pages (#1024; docs/design/trust, section 6): one page per pull
-// request and per task with a timeline of what Mergepace decided about it,
-// in plain words. The words come from the why package; this file reads the
-// saved events and lays them out in the shared rows. Both pages are open to
+// The pages of a pull request and a task: since #192 both are the task
+// page (taskpage.go; docs/design/app, "Screens" › Task page), which shows
+// what Mergepace decided in plain words (the why package; #1024, trust
+// design §6), where it is now and the one action needed. Both are open to
 // whoever may open the repository's Today page (pathRepo).
 //
 //   - GET /r/{owner}/{name}/pr/{n}
 //   - GET /r/{owner}/{name}/task/{id}
+//   - GET /r/{owner}/{name}/task/{id}/held: the held part, loaded behind
+//     the page, since it reads the task's text from the code host
 //   - POST /r/{owner}/{name}/task/{id}: Accept on a task held as edited
 //     after it was labelled (whyAccept below; #5320, trust design §7)
 
-// WhyStore reads the saved events a "why" page is made from (*store.DB is
+// WhyStore reads the saved events a task page is made from (*store.DB is
 // one). Nil without a database: the pages then say so.
 type WhyStore interface {
 	WhyEventsForPR(ctx context.Context, repo string, pr int, now time.Time) ([]events.Event, error)
@@ -39,24 +41,52 @@ const whyReadWait = 10 * time.Second
 // whyTaskMax is the longest task reference a page takes.
 const whyTaskMax = 200
 
-// whyView is one "why" page.
+// whyView is the task page (taskpage.go).
 type whyView struct {
-	// Title is "Why pull request #7" or "Why task #41".
-	Title string
-	// Status is the card that opens the page.
+	Repo string
+	// Task and PR are what the page is about (either may be empty or 0
+	// when no saved event links them); Self is the page's own address.
+	Task string
+	PR   int
+	Self string
+	// Title is the task's or pull request's title (the tab's name in the
+	// repository head); Kicker the line above it ("Task #41 · Pull
+	// request #7").
+	Title, Kicker string
+	Head          ui.PageHead
+	Pill          *ui.Pill
+	Follow        *ui.Action
+	Back          *ui.Action
+	// Updated is the cards' age; Loading: no cards are saved yet, so the
+	// page says "Reading…" and asks again.
+	Updated string
+	Loading bool
+	Steps   ui.StepTrack
+	Action  *taskAction
+	// UndoLater says Undo this merge comes once merged.
+	UndoLater string
+	// Status says why the history can't be shown (no database, a read
+	// that failed, nothing saved).
 	Status *uiStatus
-	// Rows is the timeline, oldest first.
-	Rows []uiRow
+	Story  ui.Timeline
+	// Facts, HostLink and Log are the "For engineers" fold: the files,
+	// folder held and checks, the code host's page, and the raw log with
+	// exact times.
+	Facts    []taskFact
+	HostLink *ui.Action
+	Log      []uiRow
 	// Held is a task's hold for an edit after it was labelled, with its
-	// Accept; nil when the task isn't held. TaskHref is the task's page,
-	// where Accept posts.
+	// Accept; nil when the task isn't held. HeldPart is where the page
+	// loads it from; TaskHref is the task's page, where Accept posts.
 	Held     *whyHeld
+	HeldPart string
 	TaskHref string
 }
 
 func (s *Server) whyRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /r/{owner}/{name}/pr/{n}", s.ui(s.whyPR))
 	mux.Handle("GET /r/{owner}/{name}/task/{id}", s.ui(s.whyTask))
+	mux.Handle("GET /r/{owner}/{name}/task/{id}/held", s.ui(s.whyHeldPart))
 	mux.Handle("POST /r/{owner}/{name}/task/{id}", s.ui(s.whyAccept))
 }
 
@@ -74,34 +104,7 @@ func (s *Server) whyPR(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	title := "pull request #" + strconv.Itoa(n)
-	v := s.whyFacts(r.Context(), repo, title, func(ctx context.Context, st WhyStore) ([]why.Line, error) {
-		evs, err := st.WhyEventsForPR(ctx, repo, n, s.Now())
-		return why.ForPR(evs, n), err
-	})
-	s.whyUndo(r, repo, n, v)
-	s.renderWhy(w, r, repo, v)
-}
-
-// whyUndo adds "Undo this merge" to a pull request's page (#1017): the
-// button for a merge Mergepace made that nobody undid yet, to people who
-// may press it, or the revert's name once it is open. It reads only saved
-// events (undoFacts) and posts nothing: the button leads to the page that
-// asks first. A merge someone else made, or none, adds nothing.
-func (s *Server) whyUndo(r *http.Request, repo string, n int, v *whyView) {
-	if len(v.Rows) == 0 {
-		return
-	}
-	u := s.undoFacts(repo, n)
-	switch {
-	case u.Revert != 0:
-		v.Status = &uiStatus{Title: "Undone: #" + strconv.Itoa(u.Revert) + " reverts it", Text: "Mergepace asked " + u.Host + " to undo #" + strconv.Itoa(n) + ". The revert goes through the merge rules like any change.",
-			Action: &uiAction{Label: "Open #" + strconv.Itoa(u.Revert) + " on " + u.Host, Href: pullURL(s.webBase(), repo, u.Revert)}, Link: v.Status.Link}
-	case u.Refused == "":
-		if may, _, _ := s.pageAccess(r.Context(), r, repo, false); may {
-			v.Status.Action = &uiAction{Label: "Undo this merge", Href: undoMergePath(repo, n), Danger: true}
-		}
-	}
+	s.renderWhy(w, r, repo, s.taskPageFor(r.Context(), r, repo, "", n))
 }
 
 func (s *Server) whyTask(w http.ResponseWriter, r *http.Request) {
@@ -109,9 +112,19 @@ func (s *Server) whyTask(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v := s.whyTaskFacts(r.Context(), repo, id)
-	v.Held = s.taskHold(r.Context(), r, repo, id)
-	s.renderWhy(w, r, repo, v)
+	s.renderWhy(w, r, repo, s.taskPageFor(r.Context(), r, repo, id, 0))
+}
+
+// whyHeldPart is GET /r/{owner}/{name}/task/{id}/held: the held part
+// alone, empty when the task isn't held.
+func (s *Server) whyHeldPart(w http.ResponseWriter, r *http.Request) {
+	repo, id, ok := s.whyTaskTarget(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	v := &whyView{Repo: repo, Task: id, TaskHref: whyTaskPath(repo, id), Held: s.taskHold(r.Context(), r, repo, id)}
+	s.render(w, "task", "taskheld", s.page(r, pageData{Repo: repo, Tab: tabTasks, Why: v}))
 }
 
 // whyTaskTarget reads the repository and the task from the address; false
@@ -122,50 +135,11 @@ func (s *Server) whyTaskTarget(w http.ResponseWriter, r *http.Request) (string, 
 		return "", "", false
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
-	if id == "" || len(id) > whyTaskMax || !utf8.ValidString(id) || strings.ContainsFunc(id, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+	if !validTaskID(id) {
 		s.notFound(w, r)
 		return "", "", false
 	}
 	return repo, id, true
-}
-
-// whyTaskFacts is task id's timeline.
-func (s *Server) whyTaskFacts(ctx context.Context, repo, id string) *whyView {
-	v := s.whyFacts(ctx, repo, "task "+id, func(ctx context.Context, st WhyStore) ([]why.Line, error) {
-		evs, err := st.WhyEventsForTask(ctx, repo, id, s.Now())
-		return why.ForTask(evs, id), err
-	})
-	v.TaskHref = whyTaskPath(repo, id)
-	return v
-}
-
-// whyFacts reads a timeline with read and lays it out; what it is about
-// (what, such as "pull request #7") only goes into the words.
-func (s *Server) whyFacts(ctx context.Context, repo, what string, read func(context.Context, WhyStore) ([]why.Line, error)) *whyView {
-	v := &whyView{Title: "Why " + what}
-	back := &uiAction{Label: "Back to Today", Href: repoPath(repo) + "/today"}
-	if s.Why == nil {
-		v.Status = &uiStatus{Tone: toneWarn, Title: "Can't show " + what + " yet", Text: "Mergepace keeps no history without a database. Set one up, then come back.", Action: back}
-		return v
-	}
-	ctx, cancel := context.WithTimeout(ctx, whyReadWait)
-	defer cancel()
-	lines, err := read(ctx, s.Why)
-	if err != nil {
-		s.Log.Warn("why page: reading the events", "repo", repo, "err", err)
-		v.Status = &uiStatus{Tone: toneWarn, Title: "Couldn't read the history of " + what, Text: "Mergepace couldn't read what it saved. Reload the page in a minute.", Action: back}
-		return v
-	}
-	if len(lines) == 0 {
-		v.Status = &uiStatus{Title: "Nothing saved about " + what, Text: "Mergepace has nothing about it in the last 400 days.", Action: back}
-		return v
-	}
-	v.Status = &uiStatus{Title: "What Mergepace decided about " + what, Text: "Oldest first, with the reason for each step.", Link: back}
-	for _, l := range lines {
-		row := uiRow{Title: l.Title, LineHTML: whyLine(l)}
-		v.Rows = append(v.Rows, row)
-	}
-	return v
 }
 
 // whyLine is a line's reason and its time (or its first and last times
@@ -190,15 +164,16 @@ func (s *Server) renderWhy(w http.ResponseWriter, r *http.Request, repo string, 
 // the held part, swapped in place.
 func (s *Server) renderWhyCode(w http.ResponseWriter, r *http.Request, repo string, v *whyView, code int) {
 	s.rememberRepo(w, r, repo)
-	d := s.page(r, pageData{Title: v.Title + " in " + repo, Repo: repo, Tab: tabToday, Why: v})
-	if s.renderHX(w, r, "why", "whyheld", d) {
+	w.Header().Set("Cache-Control", "no-store")
+	d := s.page(r, pageData{Title: v.Title + " in " + repo, Repo: repo, Tab: tabTasks, Why: v})
+	if s.renderHX(w, r, "task", "taskheld", d) {
 		return
 	}
 	if code != http.StatusOK {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
 	}
-	s.render(w, "why", "layout.html", d)
+	s.render(w, "task", "layout.html", d)
 }
 
 // Accept on a task's "why" page (#5320; trust design §7): a task whose
@@ -338,8 +313,8 @@ func (s *Server) whyAccept(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
 	answer := func(h *whyHeld, code int) {
-		v := s.whyTaskFacts(ctx, repo, id)
-		v.Held = h
+		v := s.taskPageFor(ctx, r, repo, id, 0)
+		v.Held, v.HeldPart = h, ""
 		s.renderWhyCode(w, r, repo, v, code)
 	}
 	refuse := func(msg string, code int) {

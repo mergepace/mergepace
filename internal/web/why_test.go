@@ -69,17 +69,19 @@ func TestWhyPages(t *testing.T) {
 		{At: at, Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-a", Task: "#41", PR: 7},
 		{At: at.Add(time.Hour), Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 7},
 	}}
+	// #192: both addresses are the task page, with the task and its pull
+	// request linked by their saved events.
 	for _, path := range []string{"/r/acme/app/pr/7", "/r/acme/app/task/%2341"} {
 		code, body := whyPage(t, browser, srv.URL, path)
 		if code != http.StatusOK {
 			t.Fatalf("%s: status %d", path, code)
 		}
-		for _, want := range []string{"What Mergepace decided about", "Claimed by", "Pull request opened", "<time datetime=", "Back to Today"} {
+		for _, want := range []string{"Task #41 · Pull request #7", "What happened", "Started by octo/builder-a", "Pull request opened", "Thu 10:00 UTC", `<time datetime=`, ">Back to Work</a>", "For engineers"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: no %q in the page", path, want)
 			}
 		}
-		if strings.Index(body, "Claimed by") > strings.Index(body, "Pull request opened") {
+		if strings.Index(body, "Started by") > strings.Index(body, "Pull request opened") {
 			t.Errorf("%s: steps are not oldest first", path)
 		}
 	}
@@ -90,17 +92,17 @@ func TestWhyPageNothingSaved(t *testing.T) {
 	srv, app, _, browser := undoMergeSite(t, "write", "")
 	app.Why = fakeWhy{}
 	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
-	if code != http.StatusOK || !strings.Contains(body, "Nothing saved about pull request #7") || !strings.Contains(body, `href="/r/acme/app/today"`) {
+	if code != http.StatusOK || !strings.Contains(body, "Nothing saved about it yet") || !strings.Contains(body, `href="/r/acme/app/tasks"`) || !strings.Contains(body, "<h1>Pull request #7</h1>") {
 		t.Fatalf("empty page: %d\n%s", code, body)
 	}
 	app.Why = fakeWhy{err: errors.New("db down")}
 	_, body = whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
-	if !strings.Contains(body, "Couldn't read the history of task #41") || strings.Contains(body, "db down") {
+	if !strings.Contains(body, "Couldn't read its history") || strings.Contains(body, "db down") || !strings.Contains(body, "<h1>Task #41</h1>") {
 		t.Fatalf("read failure should be said plainly:\n%s", body)
 	}
 	app.Why = nil
 	_, body = whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
-	if !strings.Contains(body, "Can't show pull request #7 yet") {
+	if !strings.Contains(body, "Can't show its history yet") {
 		t.Fatalf("no database:\n%s", body)
 	}
 }
@@ -345,7 +347,7 @@ func TestWhyTaskAcceptReleasesAHeldTask(t *testing.T) {
 	if got := nextTask(t, app); got != "held" {
 		t.Fatalf("next_task handed out %q while #41 is held", got)
 	}
-	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
+	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341/held")
 	for _, want := range []string{
 		"Edited by mallory after it was labelled; a maintainer re-adds the label, or presses Accept on this page, to use it.",
 		"outside text", "Paths: a/** b/**", ">Accept</button>", route.TextKey(text),
@@ -357,7 +359,7 @@ func TestWhyTaskAcceptReleasesAHeldTask(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("held page: %d", code)
 	}
-	if raw := rawPage(t, browser, srv.URL+"/r/acme/app/task/%2341"); strings.Contains(raw, "<script>alert(1)") || !strings.Contains(raw, "&lt;script&gt;alert(1)") {
+	if raw := rawPage(t, browser, srv.URL+"/r/acme/app/task/%2341/held"); strings.Contains(raw, "<script>alert(1)") || !strings.Contains(raw, "&lt;script&gt;alert(1)") {
 		t.Fatal("held page: the task's text isn't escaped")
 	}
 	code, body = pressAccept(t, browser, srv.URL, srv.URL, route.TextKey(text))
@@ -380,7 +382,7 @@ func TestWhyTaskAcceptReleasesAHeldTask(t *testing.T) {
 		t.Fatalf("next_task handed out %q after Accept, want #41", got)
 	}
 	// The page no longer shows the hold; a second press changes nothing.
-	if _, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341"); strings.Contains(body, "Edited by") {
+	if _, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341/held"); strings.Contains(body, "Edited by") {
 		t.Fatalf("released page still shows the hold:\n%s", body)
 	}
 	if code, body := pressAccept(t, browser, srv.URL, srv.URL, route.TextKey(text)); code != http.StatusOK || !strings.Contains(body, "#41 isn't held") || len(texts.saved()) != 1 {
@@ -397,7 +399,7 @@ func TestWhyTaskAcceptRefused(t *testing.T) {
 	text := "Do it.\nPaths: a/** b/**"
 	{
 		srv, app, _, texts, browser := acceptSite(t, "read", text)
-		code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
+		code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341/held")
 		if code != http.StatusOK || strings.Contains(body, ">Accept</button>") || !strings.Contains(body, "Only people with write access to acme/app can accept it") {
 			t.Fatalf("reader's page: %d\n%s", code, body)
 		}
@@ -433,7 +435,7 @@ func TestWhyTaskAcceptRefused(t *testing.T) {
 	}
 	// Over htmx only the held part comes back, swapped in place.
 	code, body = pressAccept(t, browser, srv.URL, srv.URL, route.TextKey(text), true)
-	if strings.Contains(body, "<html") || !strings.HasPrefix(strings.TrimSpace(body), `<section class="card" id="held"`) || !strings.Contains(body, "Its text changed since you opened this page") {
+	if strings.Contains(body, "<html") || !strings.HasPrefix(strings.TrimSpace(body), `<section class="mp-section task-action ask" id="held"`) || !strings.Contains(body, "Its text changed since you opened this page") {
 		t.Fatalf("stale press over htmx: %d\n%s", code, body)
 	}
 	if got := texts.saved(); len(got) != 0 {
@@ -503,7 +505,7 @@ func TestWhyTaskAcceptNeedsSignIn(t *testing.T) {
 	app.UIToken = ""
 	// Without a password the pages answer only at localhost.
 	local := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
-	code, body := whyPage(t, browser, local, "/r/acme/app/task/%2341")
+	code, body := whyPage(t, browser, local, "/r/acme/app/task/%2341/held")
 	if code != http.StatusOK || strings.Contains(body, ">Accept</button>") || !strings.Contains(body, "Accept needs sign-in with GitHub") {
 		t.Fatalf("page without sign-in: %d\n%s", code, body)
 	}

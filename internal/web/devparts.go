@@ -73,11 +73,11 @@ func exampleParts() *devParts {
 			{Value: "balanced", Title: "Balanced", Line: "Risky changes get a reviewer.", On: true},
 			{Value: "fast", Title: "Fast", Line: "Green tests are enough."},
 		}},
-		Bars:    ui.Bars{Label: "Merged per day", Items: []ui.Bar{{Label: "Sun", Value: 18}, {Label: "Mon", Value: 26}, {Label: "Tue", Value: 32}, {Label: "Wed", Value: 24}, {Label: "Thu", Value: 36}, {Label: "Fri", Value: 22}, {Label: "Sat", Value: 6, Muted: true}}},
+		Bars:    ui.Bars{Label: "Merged per day", Items: []ui.Bar{{Label: "Sun", Value: 18}, {Label: "Mon", Value: 26}, {Label: "Tue", Value: 32}, {Label: "Wed", Value: 24}, {Label: "Thu", Value: 36}, {Label: "Fri", Value: 22}, {Label: "Sat", Value: 6, Muted: true}}, Ref: 19, RefLabel: "last week's daily average"},
 		Empty:   ui.Bars{Label: "Merged per day, a quiet week", Items: []ui.Bar{{Label: "Mon"}, {Label: "Tue"}, {Label: "Wed"}}},
 		Spark:   ui.Spark{Label: "Merged per day this week: rising", Values: []float64{18, 26, 32, 24, 36, 22, 6}},
 		NoSpark: ui.Spark{Label: "No merges yet"},
-		Stack:   ui.Stack{Label: "Where a change spends its time, in minutes", Items: []ui.Segment{{Label: "Writing", Value: 22, State: ui.StateDone}, {Label: "Tests", Value: 8, State: ui.StateNow}, {Label: "Review", Value: 6, State: ui.StateHold}, {Label: "Waiting in line", Value: 4}}},
+		Stack:   ui.Stack{Label: "Where a change spends its time", Unit: "min", Items: []ui.Segment{{Label: "Writing", Value: 22, State: ui.StateDone}, {Label: "Tests", Value: 8, State: ui.StateNow}, {Label: "Review", Value: 6, State: ui.StateHold}, {Label: "Waiting in line", Value: 4}}},
 		Strip: ui.Strip{Label: "Was main green", Rows: []ui.StripRow{
 			{Label: "Mon", Green: brokenHours(24, 9, 11)}, {Label: "Tue", Green: brokenHours(24, 14, 21)}, {Label: "Wed", Green: brokenHours(24, 0, 0)}}},
 		RowBars: &ui.Table{Label: "What each agent did", Head: []string{"Agent", "Merged"}, RowHead: true, Rows: [][]template.HTML{

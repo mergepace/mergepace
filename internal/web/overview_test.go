@@ -317,7 +317,7 @@ func TestRepoPageShowsLastCardsAtFirstPaint(t *testing.T) {
 	// inLive is the live part as first painted: from its div to the
 	// first card's text, or to the end when no cards are there.
 	inLive := func(body string) (string, bool) {
-		i := strings.Index(body, `id="live"`)
+		i := strings.Index(body, `id="right-now"`) // Right now, then the live part
 		j := strings.Index(body, "No agent is working here")
 		if i < 0 {
 			t.Fatalf("no live part\n%s", body)
