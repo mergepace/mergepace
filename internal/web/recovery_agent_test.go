@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/prompts"
@@ -292,5 +295,138 @@ func TestRecoveryAnswerKicksTheDispatcher(t *testing.T) {
 	defer mu.Unlock()
 	if !slices.Contains(kicked, "acme/app") {
 		t.Fatalf("kicked %v", kicked)
+	}
+}
+
+// ownAgentOrg makes acme/app organization 42's repository with ID 7, on a
+// code host that answers nothing (both kept, so nothing is read), and
+// every launcher in ls the repository's own, saved for that ID. It
+// returns the code host.
+func ownAgentOrg(t *testing.T, s *Server, ls *fakeLaunchers) string {
+	t.Helper()
+	gh := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(gh.Close)
+	s.GitHub = &github.Client{BaseURL: gh.URL, HTTP: gh.Client()}
+	host := s.GitHub.Host()
+	s.RepoIDs = &github.RepoIDs{Fetch: func(context.Context, string, string) (string, error) { return "7", nil }}
+	s.levelsRepoOf = func(_ context.Context, repo string, _ repoIDRead) (store.Repository, error) {
+		return store.Repository{Name: repo, Host: host, OwnerID: "42", RepoID: "7", OwnerLogin: "acme"}, nil
+	}
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	for id, l := range ls.saved {
+		l.Host, l.RepoID = host, "7"
+		ls.saved[id] = l
+	}
+	return host
+}
+
+// atLevelLaunchers is fakeLaunchers with launchers set at a level that
+// are in force for the repository (store.LaunchersInForce).
+type atLevelLaunchers struct {
+	*fakeLaunchers
+	above []launcher.Launcher
+}
+
+func (f atLevelLaunchers) LaunchersInForce(context.Context, store.LauncherRepo) ([]launcher.Launcher, error) {
+	return f.above, nil
+}
+
+// An agent check of acme/app (organization 42) starts and counts only a
+// connection of organization 42: the repository's own launcher or one set
+// at organization 42 starts once and counts under that organization and
+// connection. Another organization's connection (one set at organization
+// 77, or one saved for organization 77's earlier repository of the same
+// name) and a repository whose organization isn't known are never started
+// nor counted: the check closes telling a person.
+func TestRecoveryAgentOnlyTheOrganizationsOwnConnection(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		conn string
+		// change sets up the connection's organization.
+		change  func(s *Server, ls *fakeLaunchers, host string)
+		started bool
+	}{
+		"the repository's own": {conn: "l-1", started: true},
+		"set at its organization": {conn: "l-9", started: true, change: func(s *Server, ls *fakeLaunchers, host string) {
+			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{orgAgent(host, "42")}}
+		}},
+		"set at another organization": {conn: "l-9", change: func(s *Server, ls *fakeLaunchers, host string) {
+			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{orgAgent(host, "77")}}
+		}},
+		"another organization's repository of the same name": {conn: "l-1", change: func(s *Server, ls *fakeLaunchers, host string) {
+			l := ls.saved["l-1"]
+			l.RepoID = "5" // organization 77's acme/app, since replaced
+			ls.saved["l-1"] = l
+		}},
+		"saved before IDs were kept": {conn: "l-1", change: func(s *Server, ls *fakeLaunchers, host string) {
+			l := ls.saved["l-1"]
+			l.Host, l.RepoID = "", ""
+			ls.saved["l-1"] = l
+		}},
+		"organization not known": {conn: "l-1", change: func(s *Server, ls *fakeLaunchers, host string) {
+			s.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
+				return store.Repository{}, errors.New("not kept")
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+			s, db, ls, cfg := agentRecoveryServer(t, &now, recovery.ModeTell)
+			if tc.change != nil {
+				tc.change(s, ls, s.GitHub.Host())
+			}
+			cfg.Recovery.Connection = tc.conn
+			runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
+			c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
+			ask := s.takeRecoveryStart("acme/app")
+			db.mu.Lock()
+			counts := maps.Clone(db.counts)
+			db.mu.Unlock()
+			if !tc.started {
+				if ask != nil || len(counts) != 0 {
+					t.Fatalf("started %+v, counted %v: want nothing", ask, counts)
+				}
+				if c.Open() || c.Action != string(recovery.AskPerson) || c.Case != "" {
+					t.Fatalf("check: %+v", c)
+				}
+				return
+			}
+			want := modelCountKey(store.OrgKey(s.GitHub.Host(), "42"), tc.conn)
+			if ask == nil || ask.Launcher != tc.conn || !c.Open() || len(counts) != 1 || counts[want] != 1 {
+				t.Fatalf("ask %+v, check %+v, counted %v: want one start counted under %q", ask, c, counts, want)
+			}
+		})
+	}
+}
+
+// orgAgent is agent connection l-9 set at organization ownerID on host.
+func orgAgent(host, ownerID string) launcher.Launcher {
+	return launcher.Launcher{ID: "l-9", Repo: "acme", Level: launcher.LevelOrg, LevelKey: store.OrgKey(host, ownerID), Host: host,
+		Kind: "test_routine", Role: launcher.RoleBuilder, RunsAs: "octo", RunsAsID: 1}
+}
+
+// An open agent check whose connection stops being the organization's
+// own (the repository was replaced by another organization's of the same
+// name) closes telling a person, with nothing counted again.
+func TestRecoveryAgentFollowDropsAnotherOrganizationsConnection(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, ls, cfg := agentRecoveryServer(t, &now, recovery.ModeTell)
+	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
+	if c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app"); !c.Open() {
+		t.Fatalf("first check: %+v", c)
+	}
+	ls.mu.Lock()
+	l := ls.saved["l-1"]
+	l.RepoID = "5"
+	ls.saved["l-1"] = l
+	ls.mu.Unlock()
+	now = now.Add(time.Minute)
+	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
+	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
+	if c.Open() || c.Action != string(recovery.AskPerson) || !strings.Contains(c.Result, "isn't this organization's") {
+		t.Fatalf("check: %+v", c)
 	}
 }

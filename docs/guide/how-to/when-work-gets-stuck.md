@@ -87,7 +87,8 @@ cause:
 - **Your own agent**: one of your agent connections, started for one
   question; it answers once with `recovery_answer`. Set it in the
   [settings file](../reference/settings-file.md#recovery)
-  (`recovery.helper: agent`).
+  (`recovery.helper: agent`). A connection is started, and its checks
+  counted, only for the repositories of the organization it belongs to.
 
 When no helper can answer (a key that fails, no checks left, an answer that
 doesn't fit), Mergepace tells you in its own words, so stuck work is still
