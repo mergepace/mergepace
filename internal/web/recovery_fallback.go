@@ -82,35 +82,46 @@ func (s *Server) recoveryPicks(ctx context.Context, repo, helper, conn string, c
 // fails is ask_person. A count that can't be read stops at rules only
 // (fail closed: nobody else's checks are spent on it).
 func (s *Server) recoveryAskPicks(ctx context.Context, db RecoveryStore, repo string, picks []recoveryPick, why string, c recovery.Case) (recoveryPick, string, recovery.Checked) {
-	person := recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow, Refused: why}
+	p, raw, refused := s.askPicks(ctx, db, repo, picks, why, recovery.Instructions, c.Render())
+	if raw == "" {
+		return p, "", recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow, Refused: refused}
+	}
+	return p, raw, recovery.Check(c, raw)
+}
+
+// askPicks asks the first of picks with checks left this month one
+// question (system text and user text) and returns the pick used (rules
+// only when none was asked) and its raw answer. With no answer, refused
+// says why in words ("" when no helper was offered). It is every helper
+// use's way to ask, so each counts against the same monthly checks.
+func (s *Server) askPicks(ctx context.Context, db RecoveryStore, repo string, picks []recoveryPick, why, system, user string) (pick recoveryPick, raw, refused string) {
+	refused = why
 	for _, p := range picks {
 		if p.asker == nil {
-			return p, "", person
+			return p, "", refused
 		}
 		ok := false
 		if p.perMonth > 0 {
 			var err error
 			if ok, err = db.CountModelCheck(ctx, p.countKey, p.perMonth, s.Now()); err != nil {
-				person.Refused = "Mergepace couldn't count this month's checks"
-				return rulesPick, "", person
+				return rulesPick, "", "Mergepace couldn't count this month's checks"
 			}
 		}
 		if !ok {
-			person.Refused = "the month's checks are used up"
+			refused = "the month's checks are used up"
 			if p.perMonth > 0 {
 				s.recoveryToldUsedUp(ctx, repo, p.conn == "") // the admins, once for the month
 			}
 			continue
 		}
-		raw, err := p.asker.Ask(ctx, repo, p.conn, recovery.Instructions, c.Render())
+		raw, err := p.asker.Ask(ctx, repo, p.conn, system, user)
 		if err != nil {
 			s.Log.Info("recovery: the helper didn't answer; telling with the rules' words", "repo", repo, "err", err)
-			person.Refused = "the helper didn't answer"
-			return p, "", person
+			return p, "", "the helper didn't answer"
 		}
-		return p, raw, recovery.Check(c, raw)
+		return p, raw, ""
 	}
-	return rulesPick, "", person
+	return rulesPick, "", refused
 }
 
 // recoveryPickName is what people see p called.

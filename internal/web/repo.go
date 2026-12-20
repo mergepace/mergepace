@@ -3091,7 +3091,7 @@ func (s *Server) handOutAgain(w http.ResponseWriter, r *http.Request) {
 	if s.liveApply(w, r, repo, handedOutCards(ref)) {
 		return
 	}
-	http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+	http.Redirect(w, r, workBackTo(r, repo), http.StatusSeeOther) // the Work board when pressed there
 }
 
 // keepsGiveBacks says whether this server keeps the claims given back per

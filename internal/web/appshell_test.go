@@ -7,7 +7,7 @@ import (
 )
 
 // The app bar (docs/design/app, "Getting around"): Today · Work · Team ·
-// Rules, in that order; Work is the task list until the board lands (#191).
+// Rules, in that order; Work is the board (#191).
 func TestAppBarTabsInOrder(t *testing.T) {
 	t.Parallel()
 	site, _ := settingsSite(t)

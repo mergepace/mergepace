@@ -298,13 +298,35 @@ func TextRows(rows [][]string) [][]template.HTML {
 
 // HTMLList is a bulleted list of plain lines, escaped, for a row's Extra.
 func HTMLList(lines []string) template.HTML {
-	if len(lines) == 0 {
+	items := make([]string, len(lines))
+	for i, l := range lines {
+		items[i] = template.HTMLEscapeString(l)
+	}
+	return htmlItems(items)
+}
+
+// Link is one line of HTMLLinks: its words and where it goes.
+type Link struct{ Label, Href string }
+
+// HTMLLinks is HTMLList with each line a link, both parts escaped.
+func HTMLLinks(links []Link) template.HTML {
+	items := make([]string, len(links))
+	for i, l := range links {
+		items[i] = `<a href="` + template.HTMLEscapeString(l.Href) + `">` + template.HTMLEscapeString(l.Label) + `</a>`
+	}
+	return htmlItems(items)
+}
+
+// htmlItems is the shared list of HTMLList and HTMLLinks: items are
+// already escaped.
+func htmlItems(items []string) template.HTML {
+	if len(items) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(`<ul class="list">`)
-	for _, l := range lines {
-		b.WriteString("<li>" + template.HTMLEscapeString(l) + "</li>")
+	for _, it := range items {
+		b.WriteString("<li>" + it + "</li>")
 	}
 	b.WriteString("</ul>")
 	return template.HTML(b.String())

@@ -68,10 +68,12 @@ type Timeline struct {
 }
 
 // TaskCard is one task on the Work board: title, one plain note, and its
-// state on the card's edge.
+// state on the card's edge. Menu is what a person may do to it (Edit, Move
+// up, Hand out again, Remove), behind the card's ⋯ button; none when empty.
 type TaskCard struct {
 	Title, Note, Href string
 	State             string
+	Menu              []*Action
 }
 
 // Column is one column of the Work board.
@@ -374,9 +376,11 @@ type Section struct {
 }
 
 // Dialog asks one thing before an action: what happens, then Confirm or
-// Cancel.
+// Cancel. Body, when set, holds the dialog's own fields under Text (a form
+// that Confirm submits by its id, Action.Form).
 type Dialog struct {
 	ID, Title, Text string
+	Body            template.HTML
 	Confirm, Cancel *Action
 }
 
