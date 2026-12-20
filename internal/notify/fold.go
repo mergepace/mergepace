@@ -51,7 +51,11 @@ func family(it Item) (key string, problem, fix bool) {
 //   - when the newest line is the problem, still open, only it stays, and
 //     says how many times before it failed;
 //   - the folded line is New when any line it replaces is.
+//
+// Recovery notices that came within RecoveryFoldFor of each other fold
+// into one line too (foldRecovery).
 func Fold(items []Item) []Item {
+	items = foldRecovery(items)
 	type group struct {
 		first    int // index of the newest line
 		problems int

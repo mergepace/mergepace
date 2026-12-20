@@ -1,0 +1,348 @@
+package web
+
+// Telling people about stuck work (docs/design/recovery/README.md,
+// "Telling people"; #140). A told recovery check becomes:
+//   - one Needs-you item in the shared set (recoveryRow): the helper's
+//     cause as the one sentence, quoted and labelled "Suggested by …"
+//     (escaped by the templates, never a link), what Mergepace did when it
+//     acted, one button (the fix, or Undo for a paused connection), and
+//     Why with the case's stuck things and the helper's answer. It shows
+//     while the same things are stuck (the dispatcher's last stuck key on
+//     this copy; on a copy that doesn't know yet, the saved check) and at
+//     most recoveryCauseFor after the check;
+//   - one notice for the repository's admins per set of stuck things
+//     (notify.Recovery, kind recovery, kept while away), in Mergepace's
+//     own words;
+//   - a line in the alert email to the server's alert address, once per
+//     stuck thing (the alert emails' saved keys), folded: nothing is sent
+//     until the oldest unsent one is notify.RecoveryFoldFor old, and then
+//     every unsent one goes in the same email. Per-person choices come with
+//     the notifier area's next parts.
+// Everything is read from the saved check and from what the dispatcher's
+// runs keep in memory: no read of the code host.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/recovery"
+)
+
+// recoveryNeed is the Needs-you item of repo's told check.
+type recoveryNeed struct {
+	Helper string // who worked it out, in plain words ("the hosted model")
+	Cause  string // the helper's cause, display text only ("" for none)
+	Did    string // what Mergepace did ("" when it only told)
+	Tried  string // the actions already tried, as told ("" for none)
+	// Action and Target are the helper's answer as checked (ask_person
+	// when refused); Sure is how sure it said it was.
+	Action, Target, Sure string
+	// Stuck are the case's stuck things: kind (or invariant) and ref, and
+	// whether a self-heal was tried.
+	Stuck []recoveryStuck
+	// Undo is the connection Mergepace paused, by launcher ID ("" when it
+	// paused none).
+	Undo string
+	// Admin and HandOut say what the viewer may press (liveForViewer).
+	Admin, HandOut bool
+}
+
+// recoveryStuck is one stuck thing of a check.
+type recoveryStuck struct {
+	Kind, Ref string
+	Watchdog  bool
+	Tried     bool
+}
+
+// recoveryStuckOf reads a recovery.StuckKey back into its stuck things.
+func recoveryStuckOf(key string) []recoveryStuck {
+	var out []recoveryStuck
+	for _, tok := range strings.Split(key, ",") {
+		if tok == "" {
+			continue
+		}
+		var x recoveryStuck
+		tok, x.Watchdog = strings.CutPrefix(tok, "w:")
+		tok, x.Tried = strings.CutSuffix(tok, "!")
+		x.Kind, x.Ref, _ = strings.Cut(tok, "@")
+		out = append(out, x)
+	}
+	return out
+}
+
+// recoveryRefsOf are the refs of key's stuck things, each once, in order.
+func recoveryRefsOf(key string) []string {
+	var refs []string
+	for _, x := range recoveryStuckOf(key) {
+		if x.Ref != "" && !containsFold(refs, x.Ref) {
+			refs = append(refs, x.Ref)
+		}
+	}
+	return refs
+}
+
+// recoveryHelperName is who worked a check out, in plain words.
+func (s *Server) recoveryHelperName(ctx context.Context, repo, helper, conn string) string {
+	switch helper {
+	case string(recovery.HelperRules), "":
+		return "Mergepace's rules"
+	case string(recovery.HelperAgent):
+		return s.recoveryAgentName(ctx, repo, conn)
+	}
+	if a := s.recoveryAsker(helper); a != nil {
+		return a.Name(conn)
+	}
+	return "the helper"
+}
+
+// recoveryNeedFor is repo's item, from the saved check; nil when its last
+// check told nothing, is over recoveryCauseFor old, or the dispatcher has
+// since seen other stuck things (or none) on this copy.
+func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed {
+	if s.Recovery.Store == nil {
+		return nil
+	}
+	now := s.Now()
+	m := s.recoveryMemory()
+	m.mu.Lock()
+	t, known := m.told.Get(strings.ToLower(repo))
+	m.mu.Unlock()
+	rctx, cancel := context.WithTimeout(ctx, recoveryToldReadTimeout)
+	defer cancel()
+	c, found, err := s.Recovery.Store.LastRecoveryCheck(rctx, repo)
+	if err != nil || !found || c.Open() || c.Told == "" || (c.Decision != "tell" && c.Decision != "act") {
+		return nil
+	}
+	if now.Sub(c.Closed) >= recoveryCauseFor || known && t.key != c.StuckKey {
+		return nil
+	}
+	n := &recoveryNeed{Helper: s.recoveryHelperName(rctx, repo, c.Helper, c.Connection), Action: c.Action, Target: c.Target, Sure: c.Sure,
+		Stuck: recoveryStuckOf(c.StuckKey)}
+	if c.Helper != string(recovery.HelperRules) && c.Answer != "" {
+		// The cause as the check kept it: display text, never a fact.
+		n.Cause = recovery.Check(recovery.Case{}, c.Answer).Cause
+	}
+	if _, tried, ok := strings.Cut(c.Told, " Already tried: "); ok {
+		n.Tried = strings.TrimSuffix(tried, ".")
+	}
+	if c.Decision == "act" {
+		n.Did = c.Result
+		if strings.HasPrefix(c.Result, "paused ") {
+			n.Undo = s.recoveryPausedLauncher(repo, c.Opened)
+		}
+	}
+	return n
+}
+
+// recoveryPausedLauncher is the connection recovery paused for the check
+// opened at since: the newest pause recorded by recoveryWho since then.
+func (s *Server) recoveryPausedLauncher(repo string, since time.Time) string {
+	if s.Events == nil {
+		return ""
+	}
+	for _, e := range s.Events.Recent(repo, events.KeepPerRepo) { // newest first
+		if e.At.Before(since) {
+			break
+		}
+		if e.Kind == events.LauncherPaused && e.Agent == recoveryWho && e.Launcher != "" {
+			return e.Launcher
+		}
+	}
+	return ""
+}
+
+// recoveryNeedForViewer is the item with what the viewer on r may press.
+func (s *Server) recoveryNeedForViewer(ctx context.Context, r *http.Request, repo string) *recoveryNeed {
+	n := s.recoveryNeedFor(ctx, repo)
+	if n == nil {
+		return nil
+	}
+	if n.Undo != "" {
+		ok, err := s.editAccess(ctx, r, repo, false)
+		n.Admin = err == nil && ok
+	}
+	if n.Action == string(recovery.HandOutAgain) && n.Did == "" {
+		may, _ := s.allowShown(ctx, r, repo)
+		n.HandOut = may && (s.TaskRounds != nil || s.keepsGiveBacks())
+	}
+	return n
+}
+
+// recoveryActionWords is the helper's pick in plain words.
+func recoveryActionWords(action, target string) string {
+	if action == "" || action == string(recovery.AskPerson) {
+		return "ask a person"
+	}
+	return strings.TrimSpace(strings.ReplaceAll(action, "_", " ") + " " + target)
+}
+
+// recoveryRow is the item as a shared row.
+func (d liveData) recoveryRow(n recoveryNeed) uiRow {
+	r := uiRow{ID: "recovery", Pill: &uiPill{Text: "Stuck", Tone: toneWarn}}
+	switch {
+	case n.Cause != "":
+		r.Title, r.Line = "“"+n.Cause+"”", "Suggested by "+n.Helper
+	case n.Did != "":
+		r.Title, r.Line = "Mergepace "+n.Did, "Worked out by "+n.Helper
+	default:
+		r.Title, r.Line = "Work is still stuck", "Worked out by "+n.Helper
+	}
+	if n.Did != "" {
+		r.Details = append(r.Details, "What Mergepace did: "+n.Did+".")
+	}
+	if n.Tried != "" {
+		r.Details = append(r.Details, "Already tried, so not again: "+n.Tried+".")
+	}
+	var why []string
+	for _, x := range n.Stuck {
+		line := "Stuck: " + recovery.Words(x.Kind)
+		if x.Ref != "" {
+			line += " · " + x.Ref
+		}
+		if x.Tried {
+			line += " (Mergepace's own fix was tried and didn't help)"
+		}
+		why = append(why, line)
+	}
+	if n.Cause != "" {
+		answer := upperFirst(n.Helper) + " answered: “" + n.Cause + "” Picked: " + recoveryActionWords(n.Action, n.Target)
+		if n.Sure != "" {
+			answer += " (sure: " + n.Sure + ")"
+		}
+		why = append(why, answer+".")
+	}
+	why = append(why, "Mergepace checks every answer against its own facts, and only does an action from its safe list.")
+	r.Fold = &uiFold{Summary: "Why", Extra: htmlList(why)}
+	r.Action = d.recoveryButton(n)
+	return r
+}
+
+// recoveryButton is the item's one button: Undo for a paused connection,
+// the suggested fix when there is a button for it, else where to look.
+func (d liveData) recoveryButton(n recoveryNeed) *uiAction {
+	team := needLink("Open Team", teamPath(d.Repo))
+	switch {
+	case n.Undo != "" && n.Admin:
+		return uiPostAction("Undo", repoPath(d.Repo)+"/agents/resume", "launcher", n.Undo)
+	case n.Undo != "":
+		return team
+	case n.Action == string(recovery.HandOutAgain) && n.HandOut && n.Did == "":
+		return d.needPost("Hand it out again", "/tasks/hand-out-again", "task", n.Target)
+	case n.Action == string(recovery.HandOutAgain) && n.Target != "":
+		return needLink("See "+n.Target, whyTaskPath(d.Repo, n.Target))
+	}
+	refs := []string{n.Target}
+	for _, x := range n.Stuck {
+		refs = append(refs, x.Ref)
+	}
+	for _, ref := range refs {
+		if pr, ok := prOf(ref); ok {
+			return needLink("See PR #"+strconv.Itoa(pr), whyPRPath(d.Repo, pr))
+		}
+	}
+	return team
+}
+
+// recoveryNotify gives repo's admins the notice for a told check, in the
+// background (kept while away: notify.AwayKeeps).
+func (s *Server) recoveryNotify(repo, stuckKey, did string, at time.Time) {
+	if s.Notify == nil {
+		return
+	}
+	d, ok := notify.Recovery(repo, stuckKey, recoveryRefsOf(stuckKey), did, at, s.notifyLinks())
+	if !ok {
+		return
+	}
+	s.goBackground("recovery notice", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), looserDeliverTimeout)
+		defer cancel()
+		if _, err := notify.Deliver(ctx, s.Notify, d, s.notifyRecipients(), at); err != nil {
+			s.notifyErr("delivering", err)
+		}
+	})
+}
+
+// recoveryEmailProblems are the told checks of repos not yet emailed, at
+// most room of them, already claimed (keys, to give back if the send
+// fails): one per check, sent once per stuck thing. None until the oldest
+// unsent one is notify.RecoveryFoldFor old; then the younger ones go too.
+func (s *Server) recoveryEmailProblems(ctx context.Context, a *AlertEmail, repos []string, room int, now time.Time) ([]alertProblem, []string) {
+	if s.Recovery.Store == nil || room <= 0 {
+		return nil, nil
+	}
+	type told struct {
+		repo string
+		t    recoveryTold
+	}
+	var old, young []told
+	m := s.recoveryMemory()
+	m.mu.Lock()
+	for _, repo := range repos {
+		t, ok := m.told.Get(strings.ToLower(repo))
+		if !ok || t.line == "" || t.key == "" || now.Sub(t.at) >= recoveryCauseFor {
+			continue
+		}
+		if now.Sub(t.at) >= notify.RecoveryFoldFor {
+			old = append(old, told{repo, t})
+		} else {
+			young = append(young, told{repo, t})
+		}
+	}
+	m.mu.Unlock()
+	to := alertAddrKey(a.To)
+	links := s.notifyLinks()
+	var out []alertProblem
+	var keys []string
+	giveBack := func() {
+		for _, k := range keys {
+			if err := a.Keys.ForgetEventOnce(context.WithoutCancel(ctx), alertKeyRepo, k); err != nil {
+				s.Log.Warn("alert email: couldn't give back a stuck thing; it won't be sent", "err", err)
+			}
+		}
+	}
+	claim := func(list []told) bool {
+		for _, x := range list {
+			if len(out) == room {
+				return true
+			}
+			fresh := false
+			for _, tok := range strings.Split(x.t.key, ",") {
+				key := "alert_email:" + to + ":" + strings.ToLower(x.repo) + ":recovery:" + tok
+				first, err := a.Keys.ClaimEventOnce(ctx, alertKeyRepo, key, now)
+				if err != nil {
+					if !errors.Is(err, ErrNoDatabase) {
+						s.Log.Warn("alert email: couldn't check what was already sent; trying again next round", "err", err)
+					}
+					return false
+				}
+				if first {
+					fresh = true
+					keys = append(keys, key)
+				}
+			}
+			if fresh {
+				out = append(out, alertProblem{Repo: x.repo, Link: links.Repo(x.repo), Key: "recovery",
+					Text: notify.RecoveryText(x.repo, recoveryRefsOf(x.t.key), x.t.did)})
+			}
+		}
+		return true
+	}
+	if !claim(old) {
+		giveBack()
+		return nil, nil
+	}
+	if len(out) == 0 {
+		return nil, nil // nothing old enough is unsent: the young ones wait
+	}
+	if !claim(young) {
+		giveBack()
+		return nil, nil
+	}
+	return out, keys
+}

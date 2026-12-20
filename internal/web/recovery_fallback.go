@@ -1,0 +1,194 @@
+package web
+
+import (
+	"context"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/store"
+)
+
+// Who a check actually asks (docs/design/recovery/README.md, "Who works it
+// out" and "Cost"; the orgs design's "Monthly merge cap and plans"):
+//   - with nothing setting recovery.helper, the hosted model on a server
+//     that has one, rules only on any other (recoveryDefault);
+//   - the hosted model while the organization's plan has checks left this
+//     month, then the organization's own model key, counted against that
+//     key's own monthly number, then rules only;
+//   - an own key chosen as the helper, while its month lasts, then rules
+//     only (never the hosted model in its place).
+//
+// The same order decides what Rules shows as the helper in use
+// (recoveryHelperInUse), so the page says who gets a case.
+
+// recoveryPick is one helper a check may ask, in order: its helper and
+// connection, its asker (nil: rules only, asks nobody), and the monthly
+// number its checks are counted under.
+type recoveryPick struct {
+	helper, conn string
+	asker        RecoveryAsker
+	countKey     string
+	perMonth     int
+}
+
+// rulesPick is rules only: always last.
+var rulesPick = recoveryPick{helper: string(recovery.HelperRules)}
+
+// recoveryDefault is cfg with the default helper filled in when no level
+// and no file set recovery.helper: the hosted model on a server that has
+// one, rules only otherwise (config.Config.RecoveryHelper reads "" as
+// rules).
+func (s *Server) recoveryDefault(cfg config.Config) config.Config {
+	if strings.TrimSpace(cfg.Recovery.Helper) == "" && s.Recovery.Hosted != nil {
+		cfg.Recovery.Helper = string(recovery.HelperHosted)
+	}
+	return cfg
+}
+
+// recoveryPicks is who a check for repo may ask with helper and conn in
+// force (not the agent: it is started, not asked), in order, ending with
+// rules only. why says why the hosted model was left out, when it was.
+func (s *Server) recoveryPicks(ctx context.Context, repo, helper, conn string, cfg config.Config) (picks []recoveryPick, why string) {
+	switch helper {
+	case string(recovery.HelperHosted):
+		if h := s.Recovery.Hosted; h != nil {
+			// The plan's number, or the host's (an organization may set
+			// fewer); none: the hosted model isn't asked.
+			n, w := s.hostedChecksAMonth(ctx, repo, min(cfg.RecoveryChecksAMonth(), s.hostChecks()))
+			if n > 0 {
+				picks = append(picks, recoveryPick{helper: helper, asker: h, countKey: "hosted:" + strings.ToLower(ownerOf(repo)), perMonth: n})
+			} else {
+				why = w
+			}
+		}
+		if s.Recovery.Models != nil {
+			for _, k := range s.repoModelKeys(ctx, repo) {
+				picks = append(picks, recoveryPick{helper: string(recovery.HelperModel), conn: k.ID, asker: s.Recovery.Models, countKey: k.ID, perMonth: cfg.RecoveryChecksAMonth()})
+			}
+		}
+	case string(recovery.HelperModel):
+		if s.Recovery.Models != nil {
+			picks = append(picks, recoveryPick{helper: helper, conn: conn, asker: s.Recovery.Models, countKey: conn, perMonth: cfg.RecoveryChecksAMonth()})
+		}
+	}
+	return append(picks, rulesPick), why
+}
+
+// recoveryAskPicks asks the first of picks with checks left this month
+// about c, and checks the answer. It returns the pick used (rules only
+// when none was asked), the raw answer and the checked one; anything that
+// fails is ask_person. A count that can't be read stops at rules only
+// (fail closed: nobody else's checks are spent on it).
+func (s *Server) recoveryAskPicks(ctx context.Context, db RecoveryStore, repo string, picks []recoveryPick, why string, c recovery.Case) (recoveryPick, string, recovery.Checked) {
+	person := recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow, Refused: why}
+	for _, p := range picks {
+		if p.asker == nil {
+			return p, "", person
+		}
+		ok := false
+		if p.perMonth > 0 {
+			var err error
+			if ok, err = db.CountModelCheck(ctx, p.countKey, p.perMonth, s.Now()); err != nil {
+				person.Refused = "Mergepace couldn't count this month's checks"
+				return rulesPick, "", person
+			}
+		}
+		if !ok {
+			person.Refused = "the month's checks are used up"
+			if p.perMonth > 0 {
+				s.recoveryToldUsedUp(ctx, repo, p.conn == "") // the admins, once for the month
+			}
+			continue
+		}
+		raw, err := p.asker.Ask(ctx, repo, p.conn, recovery.Instructions, c.Render())
+		if err != nil {
+			s.Log.Info("recovery: the helper didn't answer; telling with the rules' words", "repo", repo, "err", err)
+			person.Refused = "the helper didn't answer"
+			return p, "", person
+		}
+		return p, raw, recovery.Check(c, raw)
+	}
+	return rulesPick, "", person
+}
+
+// recoveryPickName is what people see p called.
+func recoveryPickName(p recoveryPick) string {
+	if p.asker == nil {
+		return recoveryRulesName
+	}
+	return p.asker.Name(p.conn)
+}
+
+// modelKeysAt are the model connections saved at the organization
+// store.OrgKey(host, ownerID), by provider. None without a database or
+// when they can't be read (fail closed: rules only).
+func (s *Server) modelKeysAt(ctx context.Context, host, ownerID string) []store.Connection {
+	db := s.connectionStore()
+	if db == nil || host == "" || ownerID == "" {
+		return nil
+	}
+	all, err := db.LevelConnections(ctx, string(levels.Org), store.OrgKey(host, ownerID))
+	if err != nil {
+		return nil
+	}
+	var out []store.Connection
+	for _, conn := range all {
+		if _, ok := modelAdapter(conn.Integration); ok {
+			out = append(out, conn)
+		}
+	}
+	return out
+}
+
+// repoModelKeys are the model keys of repo's organization, from the owner
+// kept for its levels: no code host read (keptIDsOnly). An owner not kept
+// yet gives none.
+func (s *Server) repoModelKeys(ctx context.Context, repo string) []store.Connection {
+	kctx := keptIDsOnly(ctx)
+	sr, err := s.levelsRepo(kctx, repo, s.readRepoID(kctx, repo))
+	if err != nil {
+		return nil
+	}
+	return s.modelKeysAt(ctx, sr.Host, sr.OwnerID)
+}
+
+// recoveryHelperInUse is "Who works it out" as Rules shows it in the
+// normal view: the helper a check of the call's organization would ask
+// with the value v in force, as recoveryPicks orders them (the month's
+// count aside, which changes on its own).
+func (s *Server) recoveryHelperInUse(ctx context.Context, c *levelCall, v any) string {
+	val, _ := v.(string)
+	h, _ := levels.SplitHelper(val)
+	switch h {
+	case string(recovery.HelperHosted):
+		if s.Recovery.Hosted != nil {
+			if n, _ := s.hostedChecksAMonth(ctx, c.target.Owner+"/-", s.hostChecks()); n > 0 {
+				return recoveryHelperWords(val)
+			}
+		}
+		if s.Recovery.Models != nil && len(s.orgModelKeys(ctx, c)) > 0 {
+			return recoveryHelperWords(string(recovery.HelperModel) + ":-")
+		}
+		return recoveryHelperWords(string(recovery.HelperRules))
+	case string(recovery.HelperModel):
+		if s.Recovery.Models == nil {
+			return recoveryHelperWords(string(recovery.HelperRules))
+		}
+	}
+	return recoveryHelperWords(val)
+}
+
+// recoveryAsker is the asker for helper, or nil when it isn't offered here
+// (rules, the organization's own agent, which is started instead, or a
+// helper this server has no asker for).
+func (s *Server) recoveryAsker(helper string) RecoveryAsker {
+	switch helper {
+	case string(recovery.HelperHosted):
+		return s.Recovery.Hosted
+	case string(recovery.HelperModel):
+		return s.Recovery.Models
+	}
+	return nil
+}

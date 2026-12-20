@@ -289,7 +289,7 @@ tells you, or does one safe action and then tells you.
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `recovery.mode` | text | `tell` | `off` (rules only), `tell` (a Needs-you item and a message with the cause and one button; nothing is done for you) or `fix` (one safe action, then a message). Choosing `fix` asks "Looser:" first. Any value Mergepace can't read counts as `tell`, never `fix`. |
-| `recovery.helper` | text | `rules` | Who works out the cause: `rules` (the rules' own words), `hosted` (the hosted service's model, where it offers one), `model` (your own model key) or `agent` (your own agent: one of your agent connections). Any value Mergepace can't read counts as `rules`. |
+| `recovery.helper` | text | `hosted` on a server with the hosted model, `rules` on any other | Who works out the cause: `rules` (the rules' own words), `hosted` (the hosted service's model, where it offers one), `model` (your own model key) or `agent` (your own agent: one of your agent connections). Any value Mergepace can't read counts as `rules`. With `hosted` and no hosted checks left this month, your organization's own model key is used, then rules. |
 | `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use (for `agent`, the ID of an agent connection on the Team page). Without one, `rules` is used. |
 | `recovery.after_minutes` | whole number | `30` | How long work is stuck before recovery looks at it: from 10 to 1440. |
 | `recovery.actions_a_day` | whole number | `10` | The most actions recovery takes a day in one repository: from 1 to 50. |
