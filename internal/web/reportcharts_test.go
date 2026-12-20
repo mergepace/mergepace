@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"fmt"
 	"html"
 	"strings"
 	"testing"
@@ -32,11 +33,8 @@ func TestReportMergedPerDay(t *testing.T) {
 		{Repo: "acme/app", Outcome: stats.OutcomeClosed, Ended: from.Add(time.Hour)},
 	}
 	b := mergedPerDay(pulls, from, to, 14, true)
-	if len(b.Items) != 7 || b.Items[0].Label != "Sat" || b.Items[0].Value != 2 || b.Items[6].Label != "Fri" || b.Items[6].Value != 1 {
-		t.Fatalf("bars = %+v", b.Items)
-	}
-	if b.Ref != 2 {
-		t.Errorf("ref = %v, want last week's 14 over 7 days", b.Ref)
+	if got := fmt.Sprint(len(b.Items), b.Items[0], b.Items[6], b.Ref); got != "7 {Sat 2 false} {Fri 1 false} 2" {
+		t.Fatalf("bars and ref (last week's 14 over 7 days) = %s", got)
 	}
 	if got := b.Text(); got != "Changes merged per day: Sat 2, Sun 0, Mon 0, Tue 0, Wed 0, Thu 0, Fri 1. Last week's daily average 2" {
 		t.Errorf("text = %q", got)

@@ -132,8 +132,8 @@ type reportData struct {
 type periodLink struct {
 	Days  int
 	Label string
-	Href string
-	On   bool
+	Href  string
+	On    bool
 }
 
 // dayCell is one day of "Tests on main, day by day".

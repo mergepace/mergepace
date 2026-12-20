@@ -391,16 +391,7 @@ const monthDays = 30
 
 // periodLong names the days [from, to] in full: "13 to 19 December",
 // "28 November to 4 December".
-func periodLong(from, to time.Time) string {
-	from, to = from.UTC(), to.UTC()
-	switch {
-	case from.Equal(to):
-		return to.Format("2 January")
-	case from.Month() == to.Month() && from.Year() == to.Year():
-		return from.Format("2") + " to " + to.Format("2 January")
-	}
-	return from.Format("2 January") + " to " + to.Format("2 January")
-}
+func periodLong(from, to time.Time) string { return periodSpan(from, to, "2 January", " to ") }
 
 // chartsAfterMakeTask draws the charts of a ready read, once "Make one
 // task" is known (withMakeTask), so "Was main green?" can lead to it.
