@@ -103,6 +103,9 @@ type recoveryMem struct {
 	// approver is the approver summaries made on this copy
 	// (approver_summary.go), made when missing.
 	approver *approverMem
+	// taskFiles is the task-files suggestions made on this copy
+	// (taskfiles_suggest.go), made when missing.
+	taskFiles *taskFilesMem
 }
 
 type recoveryTold struct {
