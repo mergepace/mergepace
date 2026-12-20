@@ -175,7 +175,7 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, _ string, req lau
 	if err := k.CheckURL(l.URL); err != nil {
 		return fail("The launcher's workflow file can't be used: " + err.Error())
 	}
-	if req.Repo == "" || req.StartID == "" || !req.Role.Valid() {
+	if req.Repo == "" || req.StartID == "" || !req.Role.StartRole() {
 		return fail("The start is missing its repository, role or start ID; this is a bug in Mergepace.")
 	}
 	if !strings.EqualFold(req.Repo, l.Repo) {

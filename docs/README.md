@@ -34,6 +34,7 @@ repositories.
   - [Pause one agent](guide/how-to/pause-one-agent.md)
   - [Read the Report](guide/how-to/read-the-report.md)
   - [Handle tests failing on main](guide/how-to/fix-main-when-tests-fail.md)
+  - [Fix a test that fails at random](guide/how-to/fix-a-flaky-test.md)
   - [Get told on GitHub](guide/how-to/get-told-on-github.md)
   - [Rotate keys and secrets](guide/how-to/rotate-keys.md)
   - [Handle someone leaving](guide/how-to/someone-leaves.md)

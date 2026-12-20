@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -187,6 +188,11 @@ type Config struct {
 	// Leases tunes file claims.
 	Leases struct {
 		TTLMinutes int `yaml:"ttl_minutes"`
+		// QuietMinutes is how long a claim's run may go without calling
+		// Mergepace before its claim is given back (#62; QuietAfter). 0,
+		// the default, is the claim's full length: nothing is given back
+		// before the claim ends on its own.
+		QuietMinutes int `yaml:"quiet_minutes"`
 	} `yaml:"leases"`
 	// Merge decides who may merge a pull request (see internal/mergerule).
 	// Without it, low-risk changes are merged by agents.
@@ -698,6 +704,9 @@ func (c Config) Validate() error {
 	if c.Leases.TTLMinutes < 1 {
 		return errors.New("leases.ttl_minutes must be at least 1")
 	}
+	if q := c.Leases.QuietMinutes; q != 0 && q < MinQuietMinutes {
+		return fmt.Errorf("leases.quiet_minutes must be at least %d, or 0 for the claim's full length", MinQuietMinutes)
+	}
 	if c.CI.Runners < 0 {
 		return errors.New("ci.runners can't be negative")
 	}
@@ -782,4 +791,22 @@ func (c Config) OpenPerFolder() int {
 		return n
 	}
 	return MinMaxOpenPerFolder
+}
+
+// MinQuietMinutes is the shortest leases.quiet_minutes: a run that works
+// for a few minutes between calls keeps its claim.
+const MinQuietMinutes = 10
+
+// QuietAfter is how long a claim's run may go without calling Mergepace
+// before its claim is given back (leases.quiet_minutes, #62), or 0 when no
+// claim is given back before it ends on its own: the default (0), and any
+// value Mergepace can't read (below MinQuietMinutes, or longer than the
+// claim, leases.ttl_minutes) count as the claim's full length, never as a
+// shorter time (fail closed: a working run keeps its claim).
+func (c Config) QuietAfter() time.Duration {
+	q := c.Leases.QuietMinutes
+	if q < MinQuietMinutes || q >= c.Leases.TTLMinutes {
+		return 0
+	}
+	return time.Duration(q) * time.Minute
 }

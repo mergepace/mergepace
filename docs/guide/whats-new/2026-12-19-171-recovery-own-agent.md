@@ -1,0 +1,5 @@
+---
+week: 2026-12-14
+kind: You can now
+---
+- **Your own agent can work out why work is stuck.** Pick it with `recovery.helper: agent` and `recovery.connection: <connection ID>` (one of your agent connections on the Team page). When work is stuck, Mergepace starts that connection once in a recovery run; the run reads what is stuck and answers once, and Mergepace checks the answer against what is stuck by then before it tells you or does one safe action. The run's Mergepace key only reads the case and answers. A run through a person's connector session keeps that person's other rights (only the account the connection runs as gets the key to answer), and a run on a worker uses the computer's own git sign-in. A start event's workflow whose `role` input lists the roles it allows must allow `recovery`. Each check counts toward `recovery.checks_a_month`. If no answer comes within 30 minutes, or the connection is paused or gone, a person is told instead. See [the settings file](../reference/settings-file.md#recovery).

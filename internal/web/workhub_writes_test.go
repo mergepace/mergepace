@@ -115,7 +115,7 @@ func TestAccountWritesHoldTheirWorkerKeys(t *testing.T) {
 		t.Errorf("read starts since %v, want %v", store.since, want)
 	}
 	app.hub.mu.Lock()
-	got := app.hub.pickLocked("acme/app", "builder", "standard", c.now())
+	got := app.hub.pickLocked("acme/app", "builder", "standard", "", c.now())
 	held, heldOther := app.hub.hostWaits(w.Nonce, c.now()), app.hub.hostWaits(o.Nonce, c.now())
 	app.hub.mu.Unlock()
 	if !held || heldOther {
