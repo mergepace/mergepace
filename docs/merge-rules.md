@@ -1355,7 +1355,9 @@ turn it back on there.
   claimed through Mergepace with a key made by the pull request's own author.
   A pull request Mergepace's own GitHub App wrote counts too, but only one Mergepace
   opened itself for a hand-off (`handoff.open_pull_request`): a builder pushed its task's
-  own branch and gave its claim back with it. No token Mergepace gives a builder can open
+  own branch and gave its claim back with it. Mergepace remembers which pull requests it
+  opened this way for 30 days, across restarts too; an older one gets no builder and isn't
+  merged by Mergepace. No token Mergepace gives a builder can open
   a pull request. You don't need to add the App's account to `agents.authors`. Anything else the App writes, such as a revert or a setup change on a
   `mergepace/` branch, never counts: a person merges those.
   Other apps' bots (Renovate, GitHub Actions …) count as agents for the

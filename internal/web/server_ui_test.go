@@ -199,13 +199,13 @@ func TestBellUpdatesAfterMarkAllRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.orgLast.put("acme/app", orgBlankRow("acme/app"), []orgNeed{{Text: "acme/app: tests are failing on main", Link: "/r/acme/app", red: true}}, time.Now())
-	const before = `<a id="bell" class="help-link bell" href="/notifications" aria-label="Notifications: 1 open">🔔 <span class="tag">1</span></a>`
-	if _, page := get(t, c, srv.URL+"/notifications"); !strings.Contains(page, `<header class="top" hx-boost="true">`) || !strings.Contains(page, before) {
+	const before = `<a id="bell" class="needs-pill" href="/notifications" aria-label="1 thing needs you: open the list">1 needs you</a>`
+	if _, page := get(t, c, srv.URL+"/notifications"); !strings.Contains(page, `<header class="top appbar" hx-boost="true">`) || !strings.Contains(page, before) {
 		t.Fatalf("the header's bell doesn't count 1 new:\n%s", page)
 	}
 	resp, b := hxPost(t, c, srv.URL, "/notifications/read", url.Values{})
 	// Open items stay open: marking lines read leaves the count alone.
-	const after = `<template><a id="bell" hx-swap-oob="true" class="help-link bell" href="/notifications" aria-label="Notifications: 1 open">🔔 <span class="tag">1</span></a></template>`
+	const after = `<template><a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" aria-label="1 thing needs you: open the list">1 needs you</a></template>`
 	if resp.StatusCode != http.StatusOK || strings.Contains(b, "<header") || !strings.Contains(b, after) {
 		t.Fatalf("mark all read: %d, want the new bell for the header\n%s", resp.StatusCode, b)
 	}

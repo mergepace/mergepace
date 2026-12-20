@@ -78,6 +78,15 @@ func TestRecoveryNeedItem(t *testing.T) {
 			t.Errorf("did line with nothing done: %q", d)
 		}
 	}
+	// In the shared set: first, with the list's one primary button; the
+	// banner names it in fixed words, never the helper's text.
+	d := liveData{Repo: "acme/app", Recovery: n}
+	if rows := d.NeedRows(); len(rows) != 1 || rows[0].ID != "recovery" || rows[0].Action == nil || !rows[0].Action.Primary {
+		t.Errorf("need rows %+v", rows)
+	}
+	if f := d.FirstNeed(); f == nil || f.Text != "Work is stuck" || f.Href != "#waiting" {
+		t.Errorf("banner %+v", f)
+	}
 }
 
 // The item goes once the dispatcher sees other stuck things, or nothing

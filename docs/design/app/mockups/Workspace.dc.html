@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workspace</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0;background:#F2F4F3}a{color:#1F6F5C}button{cursor:pointer}</style>
+</helmet>
+<div style="font-family: Barlow, system-ui, sans-serif; color: #10241E; background: #F2F4F3; font-size: 17px; line-height: 1.5">
+
+<header style="display: flex; align-items: center; gap: 18px; padding: 10px 28px; background: #10241E; color: #fff; flex-wrap: wrap">
+<span style="font: 700 22px 'Barlow Semi Condensed', sans-serif">Mergepace</span>
+<button type="button" onclick="{{ toggleSwitcher }}" style="font: inherit; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.25); border-radius: 6px; padding: 6px 12px">Fabrikam ▾</button>
+<nav aria-label="Workspace" style="display: flex; gap: 4px">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4">
+<button type="button" onclick="{{ t.go }}" style="font: 600 16px Barlow, sans-serif; border: 0; border-radius: 6px; padding: 7px 14px; background: {{ t.bg }}; color: {{ t.fg }}">{{ t.label }}</button>
+</sc-for>
+</nav>
+<span style="margin-left: auto; background: #B8432F; color: #fff; border-radius: 99px; padding: 4px 12px; font-weight: 600; font-size: 15px">2 need you</span>
+<span style="width: 32px; height: 32px; border-radius: 50%; background: #3FBF8F; color: #10241E; display: grid; place-items: center; font-weight: 700">S</span>
+</header>
+
+<sc-if value="{{ switcherOpen }}">
+<div style="position: absolute; left: 150px; top: 54px; width: 380px; background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; box-shadow: 0 8px 24px rgba(16,36,30,.15); padding: 12px; z-index: 5">
+<input placeholder="Find a repository or project" style="font: inherit; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #CBD3CF; border-radius: 6px">
+<p style="margin: 10px 0 2px; font-size: 14px; color: #4A5E57">Workspace Fabrikam</p>
+<p style="margin: 4px 0 0; font-weight: 600">Mobile app</p>
+<p style="margin: 0 0 0 14px">fabrikam/ios · fabrikam/android</p>
+<p style="margin: 6px 0 0; font-weight: 600">Website</p>
+<p style="margin: 0 0 0 14px">fabrikam/site · fabrikam/docs</p>
+<p style="margin: 6px 0 0; font-weight: 600">Not in a project</p>
+<p style="margin: 0 0 0 14px">octo-owner/scripts</p>
+<details style="margin-top: 10px; border-top: 1px solid #E3E9E6; padding-top: 8px"><summary style="color: #4A5E57">Other workspaces (1)</summary><p style="margin: 4px 0 0">Side projects</p></details>
+</div>
+</sc-if>
+
+<main style="max-width: 1100px; margin: 0 auto; padding: 28px 28px 64px; display: grid; gap: 22px">
+
+<sc-if value="{{ isHome }}">
+<div style="display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+<div style="flex: 1 1 420px"><h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">Fabrikam</h1><p style="margin: 4px 0 0; color: #4A5E57">5 repositories from 2 connected accounts. Everyone in this workspace sees this page.</p></div>
+<button type="button" style="font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Make a project</button>
+</div>
+<section style="background: #10241E; color: #fff; border-radius: 12px; padding: 20px 24px; border-left: 6px solid #B8432F">
+<p style="margin: 0; font: 600 26px/1.2 'Barlow Semi Condensed', sans-serif">2 things need you. The other 4 repositories are moving.</p>
+</section>
+<section aria-label="Needs you" style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 18px 24px">
+<h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0 0 8px">Needs you</h2>
+<div style="display: flex; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid #E3E9E6"><span style="width: 12px; height: 12px; background: #B8432F"></span><span style="flex: 1">fabrikam/ios: an agent asks which sign-in screen to keep.</span><button type="button" style="font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Answer</button><a href="#">Why</a></div>
+<div style="display: flex; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid #E3E9E6"><span style="width: 12px; height: 12px; background: #B8432F"></span><span style="flex: 1">fabrikam/site: tests on main fail since 14:02.</span><button type="button" style="font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 6px; border: 1.5px solid #1F6F5C; background: none; color: #1F6F5C">Open</button><a href="#">Why</a></div>
+</section>
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+<section aria-label="{{ g.name }}">
+<div style="display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px"><h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0">{{ g.name }}</h2><span style="color: #4A5E57">{{ g.note }}</span><button type="button" onclick="{{ g.open }}" style="margin-left: auto; font: inherit; color: #1F6F5C; background: none; border: 0; text-decoration: underline">{{ g.link }}</button></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px">
+<sc-for list="{{ g.repos }}" as="r" hint-placeholder-count="2">
+<div style="background: #fff; border: 1px solid #CBD3CF; border-top: 4px solid {{ r.edge }}; border-radius: 10px; padding: 14px 18px">
+<p style="margin: 0; font: 700 21px 'Barlow Semi Condensed', sans-serif">{{ r.name }}</p>
+<p style="margin: 2px 0 8px; color: #33463F">{{ r.answer }}</p>
+<svg viewBox="0 0 280 36" aria-hidden="true" style="width: 100%; height: 36px"><polyline points="{{ r.spark }}" fill="none" stroke="#1F6F5C" stroke-width="2.5"></polyline></svg>
+<p style="margin: 2px 0 0; font-size: 14px; color: #4A5E57">{{ r.week }}</p>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 18px 24px; display: flex; gap: 40px; flex-wrap: wrap; align-items: center">
+<h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0; flex-basis: 100%">This week</h2>
+<div><p style="margin: 0; font: 700 34px 'Barlow Semi Condensed', sans-serif">212</p><p style="margin: 0; color: #4A5E57">merged</p></div>
+<div><p style="margin: 0; font: 700 34px 'Barlow Semi Condensed', sans-serif">2 h 40 min</p><p style="margin: 0; color: #4A5E57">task to merged</p></div>
+<div><p style="margin: 0; font: 700 34px 'Barlow Semi Condensed', sans-serif">96%</p><p style="margin: 0; color: #4A5E57">of hours main was green</p></div>
+<a href="#" style="margin-left: auto">Full report</a>
+</section>
+</sc-if>
+
+<sc-if value="{{ isProject }}">
+<p style="margin: 0; color: #4A5E57"><button type="button" onclick="{{ goHome }}" style="font: inherit; color: #1F6F5C; background: none; border: 0; padding: 0; text-decoration: underline">Fabrikam</button> › Mobile app</p>
+<div style="display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+<div style="flex: 1 1 420px"><h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">Mobile app</h1><p style="margin: 4px 0 0; color: #4A5E57">Projects group repositories. Their rules come from the workspace and each repository.</p></div>
+<button type="button" style="font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Add repositories</button>
+</div>
+<section style="background: #10241E; color: #fff; border-radius: 12px; padding: 20px 24px; border-left: 6px solid #B8432F">
+<p style="margin: 0; font: 600 26px/1.2 'Barlow Semi Condensed', sans-serif">1 thing needs you in fabrikam/ios. fabrikam/android is moving.</p>
+</section>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px">
+<sc-for list="{{ projectRepos }}" as="r" hint-placeholder-count="2">
+<div style="background: #fff; border: 1px solid #CBD3CF; border-top: 4px solid {{ r.edge }}; border-radius: 10px; padding: 14px 18px">
+<p style="margin: 0; font: 700 21px 'Barlow Semi Condensed', sans-serif">{{ r.name }}</p>
+<p style="margin: 2px 0 8px; color: #33463F">{{ r.answer }}</p>
+<p style="margin: 2px 0 0; font-size: 14px; color: #4A5E57">{{ r.week }}</p>
+</div>
+</sc-for>
+</div>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 18px 24px">
+<h2 style="font: 700 22px 'Barlow Semi Condensed', sans-serif; margin: 0 0 8px">Add repositories</h2>
+<label style="display: flex; gap: 10px; padding: 4px 0"><input type="checkbox" checked disabled> fabrikam/ios <span style="color: #4A5E57">already here</span></label>
+<label style="display: flex; gap: 10px; padding: 4px 0"><input type="checkbox" checked disabled> fabrikam/android <span style="color: #4A5E57">already here</span></label>
+<label style="display: flex; gap: 10px; padding: 4px 0"><input type="checkbox"> fabrikam/docs <span style="color: #4A5E57">now in Website</span></label>
+<label style="display: flex; gap: 10px; padding: 4px 0"><input type="checkbox"> octo-owner/scripts <span style="color: #4A5E57">not in a project</span></label>
+<p style="margin: 8px 0 0; color: #4A5E57">Adding changes no rules: only where it's grouped and counted.</p>
+</section>
+<details style="background: #E3E9E6; border-radius: 10px; padding: 12px 20px"><summary style="font-weight: 600">Rename or delete this project</summary><p style="margin: 8px 0 0">Deleting only removes the group. Its repositories and their rules stay as they are.</p></details>
+</sc-if>
+
+<sc-if value="{{ isRules }}">
+<div><h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">Rules for every repository</h1><p style="margin: 4px 0 0; color: #4A5E57">Set once for the 5 repositories in Fabrikam. A repository can change a rule unless you set it for all.</p></div>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 20px 24px">
+<h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0 0 12px">How careful</h2>
+<div style="display: flex; gap: 12px; flex-wrap: wrap">
+<div style="flex: 1 1 200px; border: 1.5px solid #CBD3CF; border-radius: 10px; padding: 12px 16px"><b>Careful</b><br><span style="color: #4A5E57">A person approves every change</span></div>
+<div style="flex: 1 1 200px; border: 2.5px solid #1F6F5C; border-radius: 10px; padding: 12px 16px; background: #E3E9E6"><b>Balanced</b><br><span style="color: #4A5E57">A reviewer agent approves; a person for risky files</span></div>
+<div style="flex: 1 1 200px; border: 1.5px solid #CBD3CF; border-radius: 10px; padding: 12px 16px"><b>Fast</b><br><span style="color: #4A5E57">Tests are enough, except risky files</span></div>
+</div>
+<p style="margin: 12px 0 0"><a href="#">Changed in 1 repository</a>: fabrikam/site uses Careful.</p>
+<details style="margin-top: 8px"><summary style="color: #4A5E57">Can repositories change this? Yes</summary>
+<label style="display: block; margin-top: 6px"><input type="radio" name="l" checked> Yes</label>
+<label style="display: block"><input type="radio" name="l"> Only to something stricter</label>
+<label style="display: block"><input type="radio" name="l"> No: set it for every repository</label></details>
+</section>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 20px 24px">
+<h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0 0 6px">Nothing merges while tests fail</h2>
+<p style="margin: 0; color: #4A5E57">Always on. Fixed on this server: whoever runs Mergepace can change it.</p>
+</section>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 20px 24px">
+<h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0 0 6px">Risky files</h2>
+<p style="margin: 0">Mergepace's list (migrations, sign-in, secrets, CI…) <a href="#">See all</a></p>
+<p style="margin: 6px 0 0; color: #4A5E57">Set for every repository: only workspace admins change it.</p>
+</section>
+</sc-if>
+
+<sc-if value="{{ isRepo }}">
+<p style="margin: 0; color: #4A5E57"><button type="button" onclick="{{ goHome }}" style="font: inherit; color: #1F6F5C; background: none; border: 0; padding: 0; text-decoration: underline">Fabrikam</button> › <button type="button" onclick="{{ goProject }}" style="font: inherit; color: #1F6F5C; background: none; border: 0; padding: 0; text-decoration: underline">Website</button> › fabrikam/site</p>
+<div><h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">Rules</h1><p style="margin: 4px 0 0; color: #4A5E57">This repository changes 1 workspace default: <a href="#">How careful</a>.</p></div>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 20px 24px">
+<div style="display: flex; align-items: baseline; gap: 12px"><h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0">How careful</h2><span style="background: #E3E9E6; border-radius: 99px; padding: 2px 10px; font-size: 14px; font-weight: 600">Changed here</span><button type="button" style="margin-left: auto; font: inherit; color: #1F6F5C; background: none; border: 0; text-decoration: underline">Use the workspace value (Balanced)</button></div>
+<p style="margin: 8px 0 0"><b>Careful</b>: a person approves every change.</p>
+</section>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 20px 24px">
+<div style="display: flex; align-items: baseline; gap: 12px"><h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0">Risky files</h2><span style="background: #E3E9E6; border-radius: 99px; padding: 2px 10px; font-size: 14px; font-weight: 600">Set by the workspace</span></div>
+<p style="margin: 8px 0 0">Mergepace's list. Only workspace admins change it: <a href="#">Rules for every repository</a>.</p>
+</section>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 20px 24px">
+<h2 style="font: 700 24px 'Barlow Semi Condensed', sans-serif; margin: 0">When a merge breaks main</h2>
+<p style="margin: 8px 0 0">Stop until a person resumes it or main is green for 30 minutes.</p>
+</section>
+</sc-if>
+
+<sc-if value="{{ isPeople }}">
+<div><h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">People</h1><p style="margin: 4px 0 0; color: #4A5E57">One role each, for the whole workspace. Opening code still follows each account's own access.</p></div>
+<section style="background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 18px 24px">
+<div style="display: flex; padding: 8px 0; border-bottom: 1px solid #E3E9E6"><span style="flex: 1">octo-owner</span><span>Owner · from GitHub</span></div>
+<div style="display: flex; padding: 8px 0; border-bottom: 1px solid #E3E9E6"><span style="flex: 1">pat-designer</span><span>Viewer</span></div>
+<div style="display: flex; padding: 8px 0"><span style="flex: 1">lee-dev</span><span>Member</span></div>
+<button type="button" style="margin-top: 10px; font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Invite someone</button>
+</section>
+<details style="background: #E3E9E6; border-radius: 10px; padding: 12px 20px"><summary style="font-weight: 600">Company sign-in</summary><p style="margin: 8px 0 0">Let people sign in with your company's own sign-in, and require it for roles given here.</p></details>
+</sc-if>
+
+<div style="display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px dashed #CBD3CF; padding-top: 14px; color: #4A5E57; font-size: 14px">Mockup states:
+<sc-for list="{{ states }}" as="s" hint-placeholder-count="5"><button type="button" onclick="{{ s.go }}" style="font: inherit; padding: 3px 10px; border-radius: 99px; border: 1px solid #CBD3CF; background: {{ s.bg }}">{{ s.label }}</button></sc-for>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+state = { view: 'home', switcher: false };
+go(v) { return () => this.setState({ view: v, switcher: false }); }
+renderVals() {
+const v = this.state.view;
+const tab = (label, key) => ({ label, go: this.go(key), bg: v === key ? '#F2F4F3' : 'transparent', fg: v === key ? '#10241E' : '#fff' });
+const st = (label, key) => ({ label, go: this.go(key), bg: v === key ? '#E3E9E6' : '#fff' });
+return {
+tabs: [tab('Home', 'home'), tab('Rules', 'rules'), tab('Team', 'team'), tab('People', 'people')],
+states: [st('Workspace home', 'home'), st('Project page', 'project'), st('Rules for every repository', 'rules'), st("A repository's Rules", 'repo'), st('People', 'people')],
+isHome: v === 'home' || v === 'team', isProject: v === 'project', isRules: v === 'rules', isRepo: v === 'repo', isPeople: v === 'people',
+switcherOpen: this.state.switcher,
+toggleSwitcher: () => this.setState({ switcher: !this.state.switcher }),
+goHome: this.go('home'), goProject: this.go('project'),
+groups: [
+{ name: 'Mobile app', note: '2 repositories', link: 'Open project', open: this.go('project'), repos: [
+{ name: 'fabrikam/ios', answer: '1 thing needs you', edge: '#B8432F', spark: '0,30 40,26 80,20 120,24 160,12 200,16 240,8 280,20', week: '64 merged this week' },
+{ name: 'fabrikam/android', answer: 'All fine. 2 agents working.', edge: '#1F6F5C', spark: '0,32 40,28 80,30 120,22 160,24 200,18 240,20 280,14', week: '58 merged this week' }] },
+{ name: 'Website', note: '2 repositories', link: 'Open project', open: this.go('project'), repos: [
+{ name: 'fabrikam/site', answer: 'Tests on main fail', edge: '#B8432F', spark: '0,20 40,22 80,18 120,26 160,30 200,32 240,34 280,34', week: '41 merged this week' },
+{ name: 'fabrikam/docs', answer: 'Waiting: 1 pull request in review', edge: '#D9961A', spark: '0,34 40,30 80,32 120,26 160,28 200,24 240,26 280,22', week: '37 merged this week' }] },
+{ name: 'Not in a project', note: '1 repository', link: 'Make a project', open: this.go('project'), repos: [
+{ name: 'octo-owner/scripts', answer: 'Resting: outside working hours', edge: '#9AAAA3', spark: '0,34 40,34 80,30 120,34 160,32 200,34 240,34 280,34', week: '12 merged this week' }] }
+],
+projectRepos: [
+{ name: 'fabrikam/ios', answer: '1 thing needs you', edge: '#B8432F', week: '64 merged this week' },
+{ name: 'fabrikam/android', answer: 'All fine. 2 agents working.', edge: '#1F6F5C', week: '58 merged this week' }]
+};
+}
+}
+</script>
+</body>
+</html>

@@ -29,7 +29,7 @@ var Allowed = []Entry{
 	{"cmd/mergepace/work.go", "runWork", "CLI command running in its own process: it reads the real clock, and nothing injects one"},
 	{"cmd/mergepace/work.go", "workCmd.pass", "CLI command running in its own process: it reads the real clock, and nothing injects one"},
 	{"cmd/mergepace/work_start.go", "workCmd.runStartWhy", "CLI command running in its own process: it reads the real clock, and nothing injects one"},
-	{"cmd/mergepace/work_start.go", "workCmd.runOne", "CLI command running in its own process: it reads the real clock, and nothing injects one"},
+	{"cmd/mergepace/work_start.go", "workCmd.runRole", "CLI command running in its own process: it reads the real clock, and nothing injects one"},
 	{"cmd/mergepace/work_wait.go", "workCmd.sendUsage", "CLI command running in its own process: it reads the real clock, and nothing injects one"},
 	{"cmd/mergepace/work_wait.go", "workCmd.takeOffer", "CLI command running in its own process: it reads the real clock, and nothing injects one"},
 	{"cmd/mergepace/work_agent.go", "printWorkJSON", "CLI command running in its own process: it reads the real clock, and nothing injects one"},

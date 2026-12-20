@@ -68,7 +68,7 @@ type RecoveryCheck struct {
 	// Told is the line shown to people for this check ("" when none).
 	Told string
 	// StartID and Case are the agent helper's recovery start and the case
-	// it was given (SetRecoveryStart); Answered is when its answer came,
+	// it was given (LinkRecoveryStart, SaveRecoveryCase); Answered is when its answer came,
 	// zero until then (AnswerRecoveryCheck).
 	StartID  string
 	Case     string

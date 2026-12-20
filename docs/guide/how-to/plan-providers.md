@@ -22,10 +22,16 @@ start-up:
   plan.
 - `Verify(request)` checks the webhook's signature and returns the change:
   the organization, its new `Plan` (name, merged pull requests a month
-  with 0 for no cap, and the checks with the hosted model included each
-  month) and when it took effect. Anything it can't verify is an error,
-  and nothing changes; a verified event that changes no plan is
-  `plans.ErrIgnored`.
+  with 0 for no cap, the checks with the hosted model included each
+  month, and `Paid` when the organization pays for it) and when it took
+  effect. Anything it can't verify is an error, and nothing changes; a
+  verified event that changes no plan is `plans.ErrIgnored`.
+- Set `Ref` to your own reference for what the plan comes from (a
+  subscription), and `Ends` on an event that ends it (cancelled, unpaid).
+  An ending applies only to the plan in force, so ending an old
+  subscription after moving to a new one changes nothing.
+- Use the organization's name in lower case when you store it with your
+  provider: Mergepace keeps it that way.
 
 Run the conformance kit in your adapter's tests: `planstest.Run(t, yourProvider)`.
 
@@ -42,6 +48,21 @@ server file, never log them, and send them only to your provider.
 
 - An organization's saved plan sets its monthly cap. The server file's
   `unlimited` for an organization always wins.
+- From 80% of the cap, All repositories shows **Upgrade** to the
+  organization's admins. An organization that pays goes to your portal,
+  never to a second checkout.
+- When a plan's cap changes, the month's grace starts afresh: an
+  organization that used its 7 days and then upgrades gets 7 more at the
+  new cap. A renewal on the same cap keeps the grace already running.
+- With a provider turned on, an organization with no saved plan has no
+  checks with the hosted model (it can add its own model key on Rules).
+  A plan's checks replace `recovery.checks_a_month` for the hosted model.
+- If Mergepace can't read an organization's plan, it holds new work for
+  that organization until it can (fail closed), and All repositories says
+  so. Merges, reviews and fixes go on.
+- Plans are kept by the organization's name. If an organization is
+  renamed on the code host, its plan stays under the old name: move it by
+  sending a plan change for the new name from your provider.
 - Each event is applied once: a resent event changes nothing, and an event
   older than the saved plan doesn't undo a newer one.
 - Merges into public repositories never count toward the cap.

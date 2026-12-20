@@ -92,8 +92,9 @@ func (d liveData) FirstNeed() *needLine {
 	case len(d.Seen.Waiting) > 0:
 		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Team", Href: repo + "/team"}
 	case d.Recovery != nil:
-		// Its button may post, so the banner goes to the item.
-		return &needLine{Text: d.recoveryRow(*d.Recovery).Title, Action: "See it", Href: "#waiting"}
+		// Its button may post, so the banner goes to the item. Fixed words:
+		// the helper's cause stays in the item, quoted and labelled.
+		return &needLine{Text: "Work is stuck", Action: "See why", Href: "#waiting"}
 	case len(d.Stuck) > 0:
 		for _, it := range d.Stuck {
 			if it.Kind == stuck.MainRed {

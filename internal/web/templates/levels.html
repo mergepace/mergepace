@@ -170,6 +170,7 @@
   </form>
   {{end}}
   {{template "rows" .StepRows}}
+  {{with .ActionLink}}<p><a href="{{.}}">{{$p.ActionText}}</a></p>{{end}}
   {{with .Budget}}
   <form method="post" action="{{$p.Post}}" hx-post="{{$p.Post}}" hx-sync="this:drop" class="usage-budget-form">
     <input type="hidden" name="setting" value="{{$p.Setting}}"><input type="hidden" name="act" value="set"><input type="hidden" name="v" value="{{$p.Version}}">

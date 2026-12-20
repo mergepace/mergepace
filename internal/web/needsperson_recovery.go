@@ -88,12 +88,12 @@ func recoveryRefsOf(key string) []string {
 }
 
 // recoveryHelperName is who worked a check out, in plain words.
-func (s *Server) recoveryHelperName(helper, conn string) string {
+func (s *Server) recoveryHelperName(ctx context.Context, repo, helper, conn string) string {
 	switch helper {
 	case string(recovery.HelperRules), "":
 		return "Mergepace's rules"
 	case string(recovery.HelperAgent):
-		return "your agent"
+		return s.recoveryAgentName(ctx, repo, conn)
 	}
 	if a := s.recoveryAsker(helper); a != nil {
 		return a.Name(conn)
@@ -122,7 +122,7 @@ func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed
 	if now.Sub(c.Closed) >= recoveryCauseFor || known && t.key != c.StuckKey {
 		return nil
 	}
-	n := &recoveryNeed{Helper: s.recoveryHelperName(c.Helper, c.Connection), Action: c.Action, Target: c.Target, Sure: c.Sure,
+	n := &recoveryNeed{Helper: s.recoveryHelperName(rctx, repo, c.Helper, c.Connection), Action: c.Action, Target: c.Target, Sure: c.Sure,
 		Stuck: recoveryStuckOf(c.StuckKey)}
 	if c.Helper != string(recovery.HelperRules) && c.Answer != "" {
 		// The cause as the check kept it: display text, never a fact.

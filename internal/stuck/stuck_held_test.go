@@ -563,3 +563,19 @@ func checkHeldFixByUntil(t *testing.T, now time.Time, fixes map[time.Time]string
 		}
 	}
 }
+
+// #228: a pull request the app opened with no hand-off on record says a
+// person pushes the fix or hands the task out again, never a builder.
+func TestHeldFixNotOwned(t *testing.T) {
+	t.Parallel()
+	if heldNotOwned != string(dispatch.HeldNotOwned) {
+		t.Fatal("stuck's not_owned code differs from the dispatcher's")
+	}
+	h := HeldReason{Why: dispatch.NotOwnedWhy(9), Since: now.Add(-time.Hour), Code: string(dispatch.HeldNotOwned), PR: "#9"}
+	want := "Push the fix to #9 yourself, or close it and hand its task out again: no builder is started for it."
+	for _, paused := range []string{PauseNone, PauseStarts} {
+		if fix := heldFixPaused(h, now, paused); fix != want {
+			t.Errorf("paused %q: fix %q, want %q", paused, fix, want)
+		}
+	}
+}

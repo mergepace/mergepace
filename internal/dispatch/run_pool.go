@@ -120,8 +120,9 @@ func (r *Runner) newPool(repo string, launchers []launcher.Launcher, starts []la
 				sentAny[s] = st.At
 			}
 		case launcher.ResultFailed:
-			// Not a waiting-worker launcher's: see start.
-			if !WaitsForWork(s.kind) {
+			// Not a waiting-worker launcher's, nor a recovery start's:
+			// see start.
+			if !WaitsForWork(s.kind) && st.Role != launcher.RoleRecovery {
 				fails[s] = append(fails[s], st.At)
 			}
 		}
@@ -572,6 +573,9 @@ func (p *pool) usableRefs(role launcher.Role, now time.Time) []LauncherRef {
 // a request that names none, pick's.
 func (p *pool) pickFor(req StartRequest, now time.Time) (*slot, bool) {
 	role := launcher.Role(req.Role)
+	if req.Role == RoleRecovery {
+		return p.pickRecovery(req.Launcher, now)
+	}
 	if req.Launcher == "" {
 		return p.pick(role, req.LauncherTier, now)
 	}
