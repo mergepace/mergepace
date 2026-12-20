@@ -12,7 +12,11 @@ button to press. This page is where you choose how.
 2. **Recovery.** If work is still stuck after **Recover after**, Mergepace
    asks a helper what is wrong and what to do first, checks the answer
    against its own facts, and then tells you or does one safe step, as your
-   mode says. Many stuck things with one cause make one check.
+   mode says. Every item in **Stuck now** counts, from when it got stuck:
+   main failing, a pull request waiting for a review, a quiet claim, and the
+   rest. The helper only sees what kind of thing is stuck, its number and for
+   how long, never titles, text or names. Many stuck things with one cause
+   make one check.
 3. **You.** When recovery may not act, can't tell, or its step didn't help,
    you get the cause and one button.
 

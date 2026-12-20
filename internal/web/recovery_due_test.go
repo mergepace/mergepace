@@ -179,7 +179,9 @@ func TestRecoveryMainRedBecomesDueWithNoEvent(t *testing.T) {
 	s.Events = &events.Log{}
 	s.Router = &route.Router{ConfigFor: func(string) (config.Config, error) { return dueCfg, nil }}
 	repo := "acme/due-main-red" // mainRedSeen is shared by the package: a repository of its own
-	run := func() { s.recoveryNote(context.Background(), repo, &dispatch.RepoFacts{MainRed: true}, nil, nil, nil) }
+	run := func() {
+		s.recoveryNote(context.Background(), repo, &dispatch.RepoFacts{MainRed: true}, nil, nil, nil, nil)
+	}
 	kicks := &kickLog{}
 	s.Launch.Kick = func(r string) { kicks.kick(r); run() } // the dispatcher's run
 	run()                                                   // first seen red: not due yet

@@ -490,12 +490,12 @@ func TestRecoveryNoteHandsTheFixerAskToTheNextRun(t *testing.T) {
 	s.Router = &route.Router{Src: &fakeSuites{}, Config: config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix)}}}
 	s.askRecoveryFix("acme/app", 5, "abc")
 	f := &dispatch.RepoFacts{}
-	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil, nil)
 	if f.RecoveryFix[5] != "abc" {
 		t.Fatalf("not handed over: %v", f.RecoveryFix)
 	}
 	f = &dispatch.RepoFacts{}
-	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil, nil)
 	if len(f.RecoveryFix) != 0 {
 		t.Fatalf("read twice: %v", f.RecoveryFix)
 	}

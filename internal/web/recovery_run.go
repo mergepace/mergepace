@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
 
@@ -149,9 +150,11 @@ func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recove
 // recoveryNote is called from the dispatcher's run (watchdogRun) with what
 // it read and the watchdog's findings. It adds the last told cause to the
 // held lines while the same things are stuck, and starts a check when one
-// is due. It never waits for the helper: in always mode the check runs in
-// the background; in requests mode it runs here, within recoveryTimeout.
-func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.RepoFacts, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start) {
+// is due. items are the Stuck panel's items the run already found
+// (stuck.Find; recoveryAddStuck). It never waits for the helper: in always
+// mode the check runs in the background; in requests mode it runs here,
+// within recoveryTimeout.
+func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.RepoFacts, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, items []stuck.Item) {
 	if s.Recovery.Store == nil || s.Router == nil {
 		return
 	}
@@ -168,6 +171,7 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	f.RecoveryStart = start
 	now := s.Now()
 	facts := recoveryFacts(*f, findings, now)
+	recoveryAddStuck(&facts, items)
 	if facts.MainRed {
 		// Since when: the log's last main_red, or when this server first saw
 		// it, so the check is due once it has lasted Recover after.

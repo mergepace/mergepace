@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // The facts the dispatcher decides from (dispatch.RepoFacts), gathered
@@ -1271,7 +1272,17 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		f.CIFailing = s.markNotMine(repo, f, s.notMineOtherPRs(ctx, repo)) // from saved facts only (#6201)
 	}
 	f.NoChanges = s.noChangesPRs(ctx, repo, owner, name, f, open, rereadCI)
-	f.CIHold = s.ciHold(ctx, repo, st, evs)
+	// Stuck now's items, read at most once for the run: the CI hold and
+	// recovery (#256) share them, so recovery adds no read.
+	var stuckItems []stuck.Item
+	stuckRead := false
+	stuckOf := func() []stuck.Item {
+		if !stuckRead {
+			stuckItems, stuckRead = s.stuckNow(ctx, repo, st, nil), true
+		}
+		return stuckItems
+	}
+	f.CIHold = s.ciHold(stuckOf, repo, evs)
 	if rereadCI {
 		if err := s.readOtherAppsPending(ctx, repo, owner, name, pending); err != nil {
 			return dispatch.RepoFacts{}, err
@@ -1282,7 +1293,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	if act && rereadCI {
 		// Only the dispatcher's own run: the no-stall rules, on what this
 		// run read (#3950).
-		s.watchdogRun(ctx, repo, &f, watched, queue)
+		s.watchdogRun(ctx, repo, &f, watched, queue, stuckOf())
 	}
 	return f, nil
 }

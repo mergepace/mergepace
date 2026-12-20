@@ -80,6 +80,15 @@ unnamed_hold|starts are held with no reason
 merge_stop_stale|merges stay stopped after main turned green
 starts_found_nothing|starts find no task
 failing_no_fixer|tests fail and no fixer is coming
+needs_answer|a question waits for a person's answer
+question_settled|a question was answered but its label stays
+paths_unread|a task's Paths line can't be read
+waiting_not_task|a task waits for issues that aren't tasks
+task_done_elsewhere|its task was already done by another pull request
+issue_done_elsewhere|already fixed by a merged pull request but still open
+abandoned_draft|an agent's draft nobody works on
+ci_not_its_own|fails only in tests that aren't its own
+no_ci|no CI runs
 `
 
 func kindText(k string) string {
