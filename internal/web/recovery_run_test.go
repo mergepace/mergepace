@@ -347,13 +347,13 @@ func TestRecoveryNoteKeepsTheFixerAskWhenSettingsFail(t *testing.T) {
 	}}
 	s.askRecoveryFix("acme/app", 5, "abc")
 	f := &dispatch.RepoFacts{}
-	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil, nil)
 	if len(f.RecoveryFix) != 0 {
 		t.Fatalf("handed over on a settings error: %v", f.RecoveryFix)
 	}
 	fail = false
 	f = &dispatch.RepoFacts{}
-	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil)
+	s.recoveryNote(context.Background(), "acme/app", f, nil, nil, nil, nil)
 	if f.RecoveryFix[5] != "abc" {
 		t.Fatalf("the ask was lost: %v", f.RecoveryFix)
 	}

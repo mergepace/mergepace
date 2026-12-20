@@ -377,3 +377,85 @@ func TestStartFixerNeedsATryLeft(t *testing.T) {
 		t.Fatalf("no tries left: %s", got)
 	}
 }
+
+// Once a check was opened, only a stuck thing that wasn't in it makes the
+// next one due, from its own since: one leaving the set never does, and
+// a new thing only a person can clear counts like any other.
+func TestDueOnlyForNewEntries(t *testing.T) {
+	t.Parallel()
+	red := Item{Kind: "main_red", Ref: "main", Since: now.Add(-3 * time.Hour)}
+	review := Item{Kind: "review_waiting", Ref: "PR #12", Since: now.Add(-2 * time.Hour)}
+	both := Facts{Now: now, Items: []Item{red, review}}
+	last := Last{Opened: now.Add(-time.Hour), Key: StuckKey(both)}
+	shrunk := Facts{Now: now, Items: []Item{red}}
+	if due, at := Due(shrunk, last, 30*time.Minute); due || !at.IsZero() {
+		t.Fatalf("a thing leaving the set: due=%v at=%v", due, at)
+	}
+	fresh := Item{Kind: "claim_quiet", Ref: "#7", Since: now.Add(-10 * time.Minute)}
+	grown := Facts{Now: now, Items: []Item{red, fresh}}
+	if due, at := Due(grown, last, 30*time.Minute); due || !at.Equal(now.Add(20*time.Minute)) {
+		t.Fatalf("a new thing counts from its own since: due=%v at=%v", due, at)
+	}
+	grown.Items[1].Since = now.Add(-40 * time.Minute)
+	if due, _ := Due(grown, last, 30*time.Minute); !due {
+		t.Fatal("a new thing past Recover after isn't due")
+	}
+	asked := Facts{Now: now, Items: []Item{red, {Kind: "needs_answer", Ref: "#9", Since: now.Add(-10 * time.Minute)}}}
+	if due, at := Due(asked, last, 30*time.Minute); due || !at.Equal(now.Add(20*time.Minute)) {
+		t.Fatalf("a new person-only thing counts from its own since: due=%v at=%v", due, at)
+	}
+	tried := Facts{Now: now, Items: []Item{red}, Findings: []Finding{{Invariant: "idle_team", Tried: true}}}
+	if due, _ := Due(tried, last, 30*time.Minute); !due {
+		t.Fatal("a newly tried finding isn't due")
+	}
+}
+
+// A told key is covered while every thing it was told for is still stuck.
+func TestKeyCovers(t *testing.T) {
+	t.Parallel()
+	told := "main_red@main,review_waiting@PR #12"
+	if !KeyCovers(told+",claim_quiet@#7", told) || !KeyCovers(told, told) {
+		t.Fatal("not covered with all told things still stuck")
+	}
+	if KeyCovers("main_red@main", told) || KeyCovers("", told) || KeyCovers(told, "") {
+		t.Fatal("covered with a told thing gone, or nothing told")
+	}
+}
+
+// Only the kinds no safe action can clear are a person's alone.
+func TestPersonOnly(t *testing.T) {
+	t.Parallel()
+	for _, k := range []string{"needs_answer", "question_settled", "paths_unread", "waiting_not_task", "issue_done_elsewhere", "task_done_elsewhere"} {
+		if !PersonOnly(k) {
+			t.Errorf("%s isn't person-only", k)
+		}
+	}
+	for _, k := range []string{"main_red", "review_waiting", "claim_quiet", "", "new_kind"} {
+		if PersonOnly(k) {
+			t.Errorf("%s is person-only", k)
+		}
+	}
+	red := Item{Kind: "main_red", Ref: "main"}
+	asked := Item{Kind: "needs_answer", Ref: "#9"}
+	none := Last{}
+	if !NewPersonOnly(Facts{Items: []Item{asked, {Kind: "paths_unread"}}}, none) {
+		t.Fatal("only person-only things, none checked yet")
+	}
+	if NewPersonOnly(Facts{}, none) || NewPersonOnly(Facts{Items: []Item{red, asked}}, none) {
+		t.Fatal("nothing stuck, or a thing a helper could help with, counts as person-only")
+	}
+	last := Last{Opened: now.Add(-time.Hour), Key: StuckKey(Facts{Items: []Item{red}})}
+	if !NewPersonOnly(Facts{Items: []Item{red, asked}}, last) {
+		t.Fatal("a new person-only thing beside one already checked")
+	}
+	fresh := Item{Kind: "claim_quiet", Ref: "#7"}
+	if NewPersonOnly(Facts{Items: []Item{red, asked, fresh}}, last) {
+		t.Fatal("a new person-only thing with another new thing: the helper is asked")
+	}
+	if NewPersonOnly(Facts{Items: []Item{red, asked}, Findings: []Finding{{Invariant: "idle_team", Tried: true}}}, last) {
+		t.Fatal("a tried watchdog finding is never person-only")
+	}
+	if !NewPersonOnly(Facts{Items: []Item{red, asked}, Findings: []Finding{{Invariant: "idle_team"}}}, last) {
+		t.Fatal("an untried watchdog finding, which makes nothing due, kept the rules from telling")
+	}
+}

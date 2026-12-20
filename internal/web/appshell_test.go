@@ -1,9 +1,14 @@
 package web
 
 import (
+	"context"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/notify"
 )
 
 // The app bar (docs/design/app, "Getting around"): Today · Work · Team ·
@@ -71,4 +76,49 @@ func TestAppBarStyles(t *testing.T) {
 			t.Errorf("app.css lacks %q", want)
 		}
 	}
+}
+
+// #260: the pill never makes a page wait on the git host. With the
+// person's list saved and the host never answering, a signed-in page shows
+// its app bar and the pill at once; the pill counts nothing from a list
+// this copy hasn't confirmed (fail closed, as Home shows names only), and
+// counts the Needs-you set once the read confirms the list.
+func TestNeedsPillDoesNotWaitOnHost(t *testing.T) {
+	t.Parallel()
+	lists, snaps := &memRepoLists{}, &MemoryPageSnaps{}
+	srv, app, c, key, held, answer := homeFastSite(t, lists, snaps)
+	app.Notify = notify.NewMemory()
+	at := time.Now().Add(-3 * time.Minute)
+	if err := lists.SaveRepoList(context.Background(), key, []string{"acme/app", "acme/web"}, at); err != nil {
+		t.Fatal(err)
+	}
+	app.orgLast.put("acme/app", orgRow{hasData: true}, []orgNeed{{Text: "Review #3"}}, time.Now())
+	app.orgLast.put("acme/web", orgRow{hasData: true}, []orgNeed{{Text: "Review #4"}}, time.Now())
+
+	code, body := fetch(t, c, srv.URL+"/")
+	if code != http.StatusOK {
+		t.Fatalf("Home = %d\n%.800s", code, body)
+	}
+	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`)
+
+	// The read confirms the list: the next page counts from it.
+	answer()
+	held.repos = []string{"acme/app", "acme/web"}
+	close(held.release)
+	settleBackground(t, app)
+	_, body = fetch(t, c, srv.URL+"/")
+	wantAll(t, body, `aria-label="2 things need you: open the list">2 need you</a>`)
+}
+
+// #260: with nothing saved for the person the page still shows its app bar
+// and the pill (empty) at once while the git host never answers.
+func TestNeedsPillWithNoSavedListDoesNotWait(t *testing.T) {
+	t.Parallel()
+	srv, app, c, _, _, _ := homeFastSite(t, &memRepoLists{}, &MemoryPageSnaps{})
+	app.Notify = notify.NewMemory()
+	code, body := fetch(t, c, srv.URL+"/")
+	if code != http.StatusOK {
+		t.Fatalf("Home = %d\n%.800s", code, body)
+	}
+	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`)
 }
