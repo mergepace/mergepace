@@ -27,6 +27,17 @@ Your code host stops starting jobs when the plan's minutes or the spending
 limit is used up. Open your account's billing page on the code host, raise the
 limit or wait for the next period, then re-run the checks.
 
+## A pull request that never got CI
+
+If Mergepace shows "no CI on its latest commit" for one pull request, no
+check ever started on it. This usually happens when the workflow that covers
+its files reached the default branch just after the branch was pushed, so the
+code host never ran it for this pull request.
+
+Update the branch from the default branch (merge it in). CI starts on the new
+commit. If it still doesn't start, add a workflow that covers the files the
+pull request changes.
+
 ## Then tell Mergepace
 
 When CI runs again, press **CI is fixed** under **Stuck now** on the
