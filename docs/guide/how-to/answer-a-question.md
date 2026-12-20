@@ -15,8 +15,12 @@ When the planner wrote the question with options, for example
 the item shows one button per option, with each option's full text. The
 one the planner recommends comes first, marked **Recommended**.
 
-1. Open the repository's **Today** page.
-2. Under **Needs you**, read the question, and press the option you pick.
+1. Open the repository's **Today** page, or the task's own page (its card
+   on **Work**, or **Why** on the item).
+2. Under **Needs you**, or under **The agent asks** on the task's page,
+   read the question, and press the option you pick. On the task's page,
+   **Write my own answer** opens the question on GitHub, to answer it in
+   your own words.
 
 Mergepace then:
 

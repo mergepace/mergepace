@@ -49,10 +49,10 @@ func TestWhyPageUndoButton(t *testing.T) {
 			if w, _ := g.snapshot(); len(w) != 0 {
 				t.Errorf("the why page wrote: %v", w)
 			}
-			// The button is the status card's own action, not a loose link.
-			card := regexp.MustCompile(`(?s)<section[^>]*class="status-card[^"]*".*?</section>`).FindString(body)
+			// #192: the button is the page's one action, not a loose link.
+			card := regexp.MustCompile(`(?s)<section[^>]*id="task-action".*?</section>`).FindString(body)
 			if got := strings.Contains(card, `class="button danger ui-act" href="/r/acme/app/undo/7"`); got != c.want {
-				t.Errorf("button in the status card = %v, want %v\n%s", got, c.want, body)
+				t.Errorf("button in the page's action = %v, want %v\n%s", got, c.want, body)
 			}
 			if strings.Contains(body, `class="actions"`) {
 				t.Errorf("a loose actions paragraph is left:\n%s", body)
