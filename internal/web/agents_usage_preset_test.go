@@ -67,7 +67,7 @@ func TestUsagePresets(t *testing.T) {
 	}
 
 	// Today's defaults are Normal.
-	if b := current("agents"); !strings.Contains(b, "How much agents may do") || !strings.Contains(b, `id="how-much"`) || !strings.Contains(b, `id="usage"`) ||
+	if b := current("agents"); !strings.Contains(b, "How many agents at once?") || !strings.Contains(b, `id="how-much"`) || !strings.Contains(b, `id="usage"`) ||
 		!strings.Contains(b, `value="medium" checked`) || !strings.Contains(b, "8 at once · 2 reviewers · 24 agent starts a day") || strings.Contains(b, "tasks a day") || strings.Contains(b, "Your own numbers, not one of") {
 		t.Fatalf("agents page:\n%s", b)
 	}

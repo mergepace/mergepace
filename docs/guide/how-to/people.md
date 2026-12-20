@@ -34,7 +34,7 @@ Under each person's row, one line says what they own at this level and in
 its repositories, for example "Added 2 launchers, made 3 access keys, 1
 connection". Open it for the list: the launchers they added, the access keys
 they made (a repository-owned key says so) and the connections they added,
-each with a link to where it is managed (**Team › How agents start**,
+each with a link to where it is managed (**Team › Each agent**,
 **Working access keys**, or **Rules**). It lists only what sits at this level
 and in its repositories: another level's or another person's isn't there. A
 list is cut at 200; it then says "and N more". Secrets and keys never show.

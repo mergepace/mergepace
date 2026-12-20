@@ -809,3 +809,22 @@ fieldset:has(> .pick-list) { min-width: 0; }
   .appbar > nav[aria-label="Repository"] a[aria-current="page"] { background: var(--neutral-bg); color: var(--accent); }
   .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--accent); }
   body:has(.appbar > nav[aria-label="Repository"]) { padding-bottom: calc(var(--sp-6) * 2); } }
+
+/* Team (docs/design/app, "Screens › Team"; #194): agent cards in a grid,
+   pictured choice cards, the number with its lane picture, and the parts
+   the Team page adds (lane picture, choice icon). Colours only from tokens. */
+.mp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--sp-3); }
+.mp-icon { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.choice.pictured { grid-template-columns: auto 1fr; }
+.choice.pictured .mp-icon { grid-column: 2; grid-row: 1; }
+.choice.pictured .choice-title { grid-row: 2; }
+.choice.pictured .choice-line { grid-row: 3; }
+.mp-lanes { flex: none; }
+.mp-lanes rect { fill: var(--neutral-bg); }
+.mp-lanes rect.now { fill: var(--state-go); }
+.mp-lanes rect.hold { fill: var(--state-hold); }
+.team-usage-block { display: grid; gap: var(--sp-5); }
+.team-howmany { display: flex; align-items: center; gap: var(--sp-5); flex-wrap: wrap; margin: var(--sp-3) 0; }
+.team-howmany > p { flex: 1 1 260px; margin: 0; }
+.team-advanced { margin-top: var(--sp-5); }
+.choice.pictured input[type="radio"] { grid-row: 1 / span 3; }

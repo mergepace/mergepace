@@ -32,6 +32,9 @@ type devParts struct {
 	Hours    ui.RangeBar
 	Budget   ui.RangeBar
 	Saved    *ui.Saved
+	AddAgent *ui.Choices
+	Lanes    ui.Lanes
+	Agents   []ui.TaskCard
 }
 
 func exampleParts() *devParts {
@@ -85,6 +88,15 @@ func exampleParts() *devParts {
 		Hours:  ui.RangeBar{Label: "Mon–Fri", From: 8, To: 22, Max: 24, Text: "08:00 to 22:00"},
 		Budget: ui.RangeBar{Label: "This week", From: 0, To: 3.1, Max: 5, Text: "3.1M of 5M used"},
 		Saved:  &ui.Saved{What: "agents at once 3 → 4", Undo: &ui.Action{Label: "Undo", Href: "#"}},
+		AddAgent: &ui.Choices{Name: "how", Label: "Add an agent", Items: []ui.Choice{
+			{Value: "connector", Title: "A chat app", Line: "An app that takes connectors.", Icon: "chat"},
+			{Value: "routine", Title: "A scheduled routine", Line: "Started when there is work.", Icon: "clock", On: true},
+			{Value: "computer", Title: "A computer or server", Line: "A worker that keeps running and takes tasks.", Icon: "server"},
+			{Value: "ci", Title: "Your CI", Line: "A workflow file starts the agent on each event.", Icon: "ci"},
+		}},
+		Lanes: ui.Lanes{N: 4, Calm: 3},
+		Agents: []ui.TaskCard{{Title: "Builder 1", Note: "Working", State: ui.StateNow}, {Title: "Builder 2", Note: "Waiting for a folder", State: ui.StateHold},
+			{Title: "Builder 3", Note: "Not seen for 2 days", State: ui.StateNext}},
 	}
 }
 
