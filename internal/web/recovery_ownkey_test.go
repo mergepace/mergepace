@@ -218,3 +218,31 @@ func TestRulesOffersOwnKeysOnlyWhenAsked(t *testing.T) {
 	wantIn(t, "rules", page, "Rules only")
 	wantNotIn(t, "rules", page, "Your own model key: small-1")
 }
+
+// With the hosted model's checks used up this month, the fallback (#263)
+// asks the organization's own key through this asker, counted under it.
+func TestRecoveryHostedFallsBackToTheOwnKey(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	o := newOwnKeySite(t, &now)
+	hosted := &fakeAsker{answer: `{"cause":"x","action":"ask_person","sure":"low"}`, perMonth: 1}
+	o.s.Recovery.Hosted = hosted
+	o.db.counts = map[string]int{"hosted:acme": 1}
+	cfg := config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted), ChecksAMonth: 5}}
+	facts := ownKeyFacts(now, watchdog.IdleTeam)
+	if err := o.s.recoveryCheckFor(context.Background(), "acme/app", cfg, facts); err != nil {
+		t.Fatal(err)
+	}
+	if len(hosted.asked) != 0 {
+		t.Fatal("the hosted model was asked past its checks")
+	}
+	if got := o.asked(); len(got) != 1 || got[0] != "Bearer "+ownKeyTestKey {
+		t.Fatalf("the provider was asked with %q", got)
+	}
+	if o.db.counts[o.conn.ID] != 1 {
+		t.Fatalf("counted %v, want 1 under the connection", o.db.counts)
+	}
+	if strings.Contains(o.logs.String(), ownKeyTestKey) {
+		t.Fatal("the key is in the logs")
+	}
+}

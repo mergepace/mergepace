@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/integration"
-	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/model"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -30,9 +29,7 @@ func (s *Server) OwnModelKeys() *OwnModelKeys { return &OwnModelKeys{s: s} }
 // Errors Ask gives, in plain words with no secret or address in them.
 var (
 	errOwnKeyNoStore = errors.New("model keys need the database and MERGEPACE_TOKEN_KEY; set them and restart Mergepace")
-	errOwnKeyOrg     = errors.New("Mergepace couldn't read the repository's organization just now; it tries again next time")
-	errOwnKeyGone    = errors.New("the model key chosen on Rules isn't saved any more; add one again on Rules, or pick another helper")
-	errOwnKeyRead    = errors.New("Mergepace couldn't read the organization's model keys just now; it tries again next time")
+	errOwnKeyGone    = errors.New("the model key chosen on Rules isn't saved any more, or couldn't be read just now; add one again on Rules, or pick another helper")
 	errOwnKeyOpen    = errors.New("the saved model key can't be opened; remove it and add it again on Rules")
 )
 
@@ -50,17 +47,12 @@ func (m *OwnModelKeys) Ask(ctx context.Context, repo, conn, system, user string)
 	if db == nil || s.Launch.Sealer == nil {
 		return "", errOwnKeyNoStore
 	}
-	sr, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
-	if err != nil || sr.Host == "" || sr.OwnerID == "" {
-		return "", errOwnKeyOrg
-	}
-	all, err := db.LevelConnections(ctx, string(levels.Org), store.OrgKey(sr.Host, sr.OwnerID))
-	if err != nil {
-		return "", errOwnKeyRead
-	}
 	var c store.Connection
 	var ad model.Model
-	for _, x := range all {
+	// Only among the repository's own organization's keys, from the owner
+	// kept for its levels (no code host read): a connection of another
+	// organization, or one that is gone, is never asked.
+	for _, x := range s.repoModelKeys(ctx, repo) {
 		if x.ID != conn {
 			continue
 		}

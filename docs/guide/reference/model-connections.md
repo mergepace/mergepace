@@ -43,8 +43,10 @@ request header to the address you gave, stored sealed with your organization's o
 - **"…answered 404"**: check the address and the model's name.
 - **"…answered with no text"**: the model name may be wrong, or the provider
   had a problem; try again later.
-- **"…the model key chosen on Rules isn't saved any more"**: the key was
-  removed. Add one again, or pick another helper under **Who works it out**.
+- **"…the model key chosen on Rules isn't saved any more, or couldn't be
+  read just now"**: the key was removed, or Mergepace couldn't read it this
+  time and tries again next time. If it was removed, add one again or pick
+  another helper under **Who works it out**.
 - **"…the saved model key can't be opened"**: remove the key and add it
   again.
 - Recovery falls back to the rules' own words whenever the model can't be

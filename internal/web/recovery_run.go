@@ -361,11 +361,15 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		s.recoveryDueAt(ctx, repo, last.Due) // the saved due time, from the setting as it was then (#137)
 		return nil
 	}
-	helper, conn := cfg.RecoveryHelper()
+	helper, conn := s.recoveryDefault(cfg).RecoveryHelper()
 	agent := helper == string(recovery.HelperAgent)
-	asker := s.recoveryAsker(helper)
-	if asker == nil && !agent {
-		helper, conn = string(recovery.HelperRules), ""
+	var picks []recoveryPick
+	why := ""
+	if !agent {
+		// Saved as the first it may ask; the told line names the one
+		// actually asked (recoveryAskPicks).
+		picks, why = s.recoveryPicks(ctx, repo, helper, conn, cfg)
+		helper, conn = picks[0].helper, picks[0].conn
 	}
 	acts := s.recoveryHistory(ctx, repo, cfg, &facts)
 	tried := recoveryAlreadyTried(facts)
@@ -378,14 +382,8 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	if agent {
 		return s.recoveryAgentAsk(ctx, repo, cfg, id, conn, c, key, tried)
 	}
-	var raw string
-	ans := recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow}
-	name := recoveryRulesName
-	if asker != nil {
-		name = asker.Name(conn)
-		raw, ans = s.recoveryAsk(ctx, db, asker, repo, conn, cfg, c)
-	}
-	return s.recoveryDecide(ctx, repo, cfg, recoveryOutcome{id: id, helper: helper, name: name, key: key, raw: raw, ans: ans, c: c, tried: tried},
+	used, raw, ans := s.recoveryAskPicks(ctx, db, repo, picks, why, c)
+	return s.recoveryDecide(ctx, repo, cfg, recoveryOutcome{id: id, helper: used.helper, name: recoveryPickName(used), key: key, raw: raw, ans: ans, c: c, tried: tried},
 		facts, refs, findings, acts)
 }
 
@@ -460,63 +458,6 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 		s.recoveryNotify(repo, o.key, done, facts.Now) // the admins' notice (needsperson_recovery.go)
 	}
 	return err
-}
-
-// recoveryAsker is the asker for helper, or nil when it isn't offered here
-// (rules, the organization's own agent, which is started instead:
-// recoveryAgentAsk, or a helper this server has no asker for).
-func (s *Server) recoveryAsker(helper string) RecoveryAsker {
-	switch helper {
-	case string(recovery.HelperHosted):
-		return s.Recovery.Hosted
-	case string(recovery.HelperModel):
-		return s.Recovery.Models
-	}
-	return nil
-}
-
-// recoveryAsk asks asker about c, within the connection's monthly checks
-// (the hosted model's are the hosted service's own, counted under ""), and
-// checks the answer. Anything that fails is ask_person.
-func (s *Server) recoveryAsk(ctx context.Context, db RecoveryStore, asker RecoveryAsker, repo, conn string, cfg config.Config, c recovery.Case) (string, recovery.Checked) {
-	person := recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow}
-	countKey, perMonth := conn, cfg.RecoveryChecksAMonth()
-	if conn == "" {
-		countKey = "hosted:" + strings.ToLower(ownerOf(repo))
-		// The hosted model: the host's number, which no setting can raise
-		// (an organization may set fewer). None given: no checks.
-		host := 0
-		if h, ok := asker.(interface{ ChecksAMonth() int }); ok {
-			host = h.ChecksAMonth()
-		}
-		// With a plan provider, the organization's plan gives the number
-		// instead (#91; docs/design/orgs, "Monthly merge cap and plans").
-		n, why := s.hostedChecksAMonth(ctx, repo, min(perMonth, host))
-		if n <= 0 && why != "" {
-			person.Refused = why
-			return "", person
-		}
-		perMonth = n
-	}
-	ok := false
-	var err error
-	if perMonth > 0 {
-		ok, err = db.CountModelCheck(ctx, countKey, perMonth, s.Now())
-	}
-	if err != nil || !ok {
-		person.Refused = "the month's checks are used up"
-		if err == nil && perMonth > 0 {
-			s.recoveryToldUsedUp(ctx, repo, conn == "") // the admins, once for the month
-		}
-		return "", person
-	}
-	raw, err := asker.Ask(ctx, repo, conn, recovery.Instructions, c.Render())
-	if err != nil {
-		s.Log.Info("recovery: the helper didn't answer; telling with the rules' words", "repo", repo, "err", err)
-		person.Refused = "the helper didn't answer"
-		return "", person
-	}
-	return raw, recovery.Check(c, raw)
 }
 
 // recoveryFacts are recovery's facts from what the dispatcher's run read
