@@ -100,21 +100,7 @@ func modelKeyEnding(conn store.Connection) string {
 // database, or when they can't be read, none (the question then offers
 // rules only: fail closed).
 func (s *Server) orgModelKeys(ctx context.Context, c *levelCall) []store.Connection {
-	db := s.connectionStore()
-	if db == nil || c.orgHost == "" || c.orgOwnerID == "" {
-		return nil
-	}
-	all, err := db.LevelConnections(ctx, string(levels.Org), store.OrgKey(c.orgHost, c.orgOwnerID))
-	if err != nil {
-		return nil
-	}
-	var out []store.Connection
-	for _, conn := range all {
-		if _, ok := modelAdapter(conn.Integration); ok {
-			out = append(out, conn)
-		}
-	}
-	return out
+	return s.modelKeysAt(ctx, c.orgHost, c.orgOwnerID)
 }
 
 // recoveryHelperChoices are "Who works it out" choices for the call's
@@ -129,11 +115,7 @@ func (s *Server) recoveryHelperChoices(ctx context.Context, c *levelCall, cur st
 	}
 	add(string(recovery.HelperRules), "Rules only", "No model: the message is Mergepace's own words for what is stuck.")
 	if s.Recovery.Hosted != nil {
-		host := 0
-		if h, ok := s.Recovery.Hosted.(interface{ ChecksAMonth() int }); ok {
-			host = h.ChecksAMonth()
-		}
-		if n, _ := s.hostedChecksAMonth(ctx, owner+"/-", host); n > 0 {
+		if n, _ := s.hostedChecksAMonth(ctx, owner+"/-", s.hostChecks()); n > 0 {
 			add(string(recovery.HelperHosted), "The hosted model", fmt.Sprintf("Up to %d checks a month on your plan.", n))
 		}
 	}

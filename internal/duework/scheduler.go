@@ -172,13 +172,23 @@ func (s *Scheduler) Register(j Job) error {
 // other repository has no saved pair, so waking it does nothing. A job's
 // repository that Sync hasn't saved yet is due when it is saved.
 func (s *Scheduler) Wake(ctx context.Context, job, repo string) error {
+	return s.WakeAt(ctx, job, repo, s.o.Now())
+}
+
+// WakeAt makes job due at at for repo, when that is sooner than it is due
+// already: the time is saved, so it holds across a restart and for every
+// server copy. It is Wake for work that becomes due at a known time (a
+// check that opens when something has been stuck long enough), so the pair
+// runs then even if no event arrives; call it again with the same time
+// and nothing changes.
+func (s *Scheduler) WakeAt(ctx context.Context, job, repo string, at time.Time) error {
 	s.mu.Lock()
 	_, ok := s.jobs[job]
 	s.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("due work: no job %q", job)
 	}
-	return s.st.WakeDueWork(ctx, job, repo, s.o.Now())
+	return s.st.WakeDueWork(ctx, job, repo, at)
 }
 
 // Sync reads every job's repositories again and saves them: a new
