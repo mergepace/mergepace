@@ -693,7 +693,19 @@ One more sits under the choices whatever you pick:
   `held` lines. Agents asking for a held task are told so. An allow counts for the
   `Paths:` line it was given for: change the line and the task is held again
   until it is allowed again. A `Paths:` line Mergepace can't read stays held
-  even when allowed, since its files can't be told: correct the line. Allows
+  even when allowed, since its files can't be told: correct the line.
+
+  Claims are held the same way. An agent that claims work itself
+  (`claim_task`) names the files it will change, and when any of them could
+  reach these files, the claim is refused unless each such file sits inside
+  the `Paths:` line of the task it claims and a person allowed that task with
+  **Allow** on Today. A claim under a name that isn't one of your ready tasks
+  has no `Paths:` line, so it is refused. A file that doesn't exist yet counts
+  too: a claim naming a new `internal/sim/AGENTS.md` under a task whose
+  `Paths:` line is `internal/sim/**` is refused, even though that task goes
+  out as usual. To let an agent change such a file, name it in the task's
+  `Paths:` line (the task is then held) and press **Allow** on Today. The
+  agent is told which file was refused and why. Allows
   are kept in the database, so they last through restarts; without a database nothing can be allowed and such tasks
   stay held. With Ask a person nothing is held this way. At merge, an agent's
   pull request for a task nobody allowed that changes any of these files

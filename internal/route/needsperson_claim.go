@@ -14,33 +14,56 @@ import (
 // also names its own paths, under any ref. A claim whose own paths could
 // reach those files (decided as for a task's Paths line: heldPath, on the
 // files of the default branch, fail closed) is refused unless each such
-// path sits inside the Paths line of the task it claims, and that task is
-// one a person allowed or that was never held. A ref that isn't one of the
-// ready tasks has no Paths line to sit inside, so such a claim under it is
-// refused.
+// path sits inside the Paths line of the task it claims, and a person
+// allowed that task (#310): a task that was never held doesn't let a claim
+// name a new rules file inside its Paths line ("internal/sim/AGENTS.md"
+// under "internal/sim/**"), since a rules file counts before it exists. A
+// ref that isn't one of the ready tasks has no Paths line to sit inside, so
+// such a claim under it is refused.
 
 // claimPathsHeld is claim_task's refusal (ok true) when paths, claimed
 // for task, could reach NeedsPersonFiles outside the Paths of t, the ready
 // task with that ref (listed false: none). The caller has already
 // refused a listed task held for a person, so a listed t here is allowed
-// or was never held.
+// or was never held; a held path inside a task that was never held is
+// refused all the same. The allows are read only when a held path sits
+// inside t's Paths line, and count as none when they can't be read (fail
+// closed).
 func (r *Router) claimPathsHeld(ctx context.Context, repo, task string, paths []string, t Task, listed bool) (Result, bool) {
 	tree := &rulesOnBranch{r: r, ctx: ctx, repo: repo}
-	var outside []string
+	var outside, notAllowed []string
+	allowRead, allowed := false, false
 	for _, p := range paths {
 		if !tree.heldPath(p) {
 			continue
 		}
-		if listed && t.PathsUnread == "" && insidePaths(p, t.Paths) {
+		if !listed || t.PathsUnread != "" || !insidePaths(p, t.Paths) {
+			outside = append(outside, strings.TrimSpace(p))
 			continue
 		}
-		outside = append(outside, strings.TrimSpace(p))
+		if !allowRead {
+			allowRead = true
+			allowed = allowedFor(t, r.allows(ctx, repo, []string{t.Ref}))
+		}
+		if !allowed {
+			notAllowed = append(notAllowed, strings.TrimSpace(p))
+		}
 	}
-	if len(outside) == 0 {
+	if len(outside) == 0 && len(notAllowed) == 0 {
 		return Result{}, false
 	}
 	asked := Task{Ref: task, Paths: paths}
-	return Result{Status: Wait, Why: NoFreeTask, Task: &asked, Reason: claimPathsReason(task, outside, listed)}, true
+	reason := claimPathsReason(task, outside, listed)
+	if len(outside) == 0 {
+		reason = claimNotAllowedReason(task, notAllowed)
+	}
+	return Result{Status: Wait, Why: NoFreeTask, Task: &asked, Reason: reason}, true
+}
+
+// claimNotAllowedReason says why a claim's own paths inside its task's
+// Paths line are refused: no person allowed that task.
+func claimNotAllowedReason(task string, files []string) string {
+	return "Not claimed: " + strings.Join(files, ", ") + " could change agent rules, .mergepace.yml or CI, and no person allowed " + task + " for it. A person with write access must name it in the task's Paths line and allow the task on the repository's Today page first. Claim without it, pick another task, or stop."
 }
 
 // claimPathsReason says why a claim's own paths are refused, and how a

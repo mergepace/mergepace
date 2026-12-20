@@ -889,30 +889,59 @@ func TestNeedsPersonClaimOwnPaths(t *testing.T) {
 }
 
 // A claim's own path into a task's Paths line that was never held (it
-// reaches no rules file on the default branch) is granted; one the tree
-// shows reaching a rules file outside it is refused.
+// reaches no rules file on the default branch) is granted when it reaches
+// no rules file either. One naming a new rules file inside it is refused
+// unless a person allowed the task (#310): a rules file counts before it
+// exists. One the tree shows reaching a rules file outside it is refused.
 func TestNeedsPersonClaimOwnPathsOnTheTree(t *testing.T) {
 	t.Parallel()
+	allowed40 := func(context.Context, string, []string) (map[string]string, error) {
+		return map[string]string{"#40": PathsKey([]string{"internal/sim/**"})}, nil
+	}
+	allowedOld := func(context.Context, string, []string) (map[string]string, error) {
+		return map[string]string{"#40": PathsKey([]string{"internal/other/**"})}, nil
+	}
+	unreadable := func(context.Context, string, []string) (map[string]string, error) {
+		return nil, errors.New("database down")
+	}
 	for _, c := range []struct {
+		name    string
+		allows  func(context.Context, string, []string) (map[string]string, error)
 		paths   []string
 		granted bool
 	}{
-		{[]string{"internal/sim/AGENTS.md"}, true},
-		{[]string{"internal/sim/**"}, true},
-		{[]string{"internal/web/**"}, false}, // internal/web/AGENTS.md, outside the task's Paths
-		{[]string{"internal/web/x.go"}, true},
+		{"new rules file, task never held", nil, []string{"internal/sim/AGENTS.md"}, false},
+		{"new rules folder, task never held", nil, []string{"internal/sim/.claude/settings.json"}, false},
+		{"new rules file with code, task never held", nil, []string{"internal/sim/sim.go", "internal/sim/CLAUDE.md"}, false},
+		{"new rules file, task allowed", allowed40, []string{"internal/sim/AGENTS.md"}, true},
+		{"new rules file, allowed for another Paths line", allowedOld, []string{"internal/sim/AGENTS.md"}, false},
+		{"new rules file, allows unreadable", unreadable, []string{"internal/sim/AGENTS.md"}, false},
+		{"folder with no rules file", nil, []string{"internal/sim/**"}, true},
+		{"outside the task's Paths", nil, []string{"internal/web/**"}, false}, // internal/web/AGENTS.md
+		{"plain code", nil, []string{"internal/web/x.go"}, true},
 	} {
 		f := ideasFake()
 		f.issues = f.issues[:1]
 		f.issues[0].Body = "Paths: internal/sim/**"
 		r, _ := listedRouter(t, f, "internal/sim/sim.go", "internal/web/AGENTS.md")
 		r.Config.Ideas = config.IdeasDecide
+		r.TaskAllows = c.allows
+		r.Log = slog.New(slog.DiscardHandler)
 		cl, err := r.Claim(context.Background(), "acme/app", "builder-1", "#40", c.paths)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", c.name, err)
 		}
 		if got := cl.Status == Assigned; got != c.granted {
-			t.Errorf("%v: %+v, want granted %v", c.paths, cl, c.granted)
+			t.Errorf("%s: %+v, want granted %v", c.name, cl, c.granted)
+		}
+		if !c.granted && cl.Lease != nil {
+			t.Errorf("%s: refused with a lease %+v", c.name, cl.Lease)
+		}
+		if !c.granted && !strings.Contains(cl.Reason, "Today page") {
+			t.Errorf("%s: reason %q doesn't say how to allow it on Today", c.name, cl.Reason)
+		}
+		if strings.HasPrefix(c.name, "new rules file, task never held") && !strings.Contains(cl.Reason, "no person allowed #40") {
+			t.Errorf("%s: reason %q, want it to say no person allowed #40", c.name, cl.Reason)
 		}
 	}
 }
