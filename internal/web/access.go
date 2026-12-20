@@ -265,9 +265,11 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 		return false, !refused, false
 	}
 	// A yes counts only if no no overtook it while it ran (a page that
-	// joined a check started before an action's no).
+	// joined a check started before an action's no). Look the entry up
+	// again: it may have been dropped past the cap, and a later no made
+	// a new one, while this page waited. No entry means no.
 	a.mu.Lock()
-	yes := run.yesLocked(e)
+	yes := run.yesLocked(a.entryLocked(key, false))
 	a.mu.Unlock()
 	return yes, false, false
 }

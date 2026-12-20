@@ -782,21 +782,7 @@ func TestJoinedCheckStaleYesRefused(t *testing.T) {
 	before := active()
 	clock.Add(int64(time.Minute))
 	host.frameHangs.Store(true)
-	type page struct {
-		code int
-		body string
-	}
-	got := make(chan page, 1)
-	go func() { // no t here: not the test's goroutine
-		resp, err := c.Get(srv.URL + "/r/acme/app/today")
-		if err != nil {
-			got <- page{0, err.Error()}
-			return
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		got <- page{resp.StatusCode, string(b)}
-	}()
+	got := fetchLater(c, srv.URL+"/r/acme/app/today")
 	select { // the third visit waits on the earlier check
 	case <-host.frameWaits:
 	case <-t.Context().Done():
@@ -805,7 +791,7 @@ func TestJoinedCheckStaleYesRefused(t *testing.T) {
 	app.App.ForgetRepo("acme", "app")
 	host.mode.Store(appInstalled)
 	host.stopHang() // the earlier check answers yes while the visit waits
-	var p page
+	var p fetchedPage
 	select {
 	case p = <-got:
 	case <-t.Context().Done():
@@ -876,4 +862,97 @@ func mainOf(body string) string {
 		return body[i:]
 	}
 	return body
+}
+
+// A visit that joined a check, whose entry was then dropped past the cap and
+// made again by a later no, must not be drawn from the check's older yes.
+func TestJoinedCheckStaleYesAfterEvictionRefused(t *testing.T) {
+	t.Parallel()
+	srv, app, c, host, clock, answer := accessSite(t)
+	answer()
+	settleBackground(t, app)
+	host.mode.Store(appHangs)
+	host.frameHangs.Store(true)
+	got := fetchLater(c, srv.URL+"/r/acme/app/today")
+	select {
+	case <-host.entered:
+	case <-t.Context().Done():
+		t.Fatal("the check behind the visit never asked")
+	}
+	select {
+	case <-host.frameWaits:
+	case <-t.Context().Done():
+		t.Fatal("the visit never waited")
+	}
+
+	// The visit's entry is dropped past the cap while it waits.
+	r := requestAs(t, srv, c)
+	key, ok := app.accessKey(r, "acme/app")
+	if !ok {
+		t.Fatal("no access key")
+	}
+	a := &app.accessSeen
+	a.mu.Lock()
+	for i := range accessSeenKept {
+		a.entryLocked("u999 acme/r"+itoa(i), true)
+	}
+	gone := a.entryLocked(key, false) == nil
+	a.mu.Unlock()
+	if !gone {
+		t.Fatal("the entry wasn't dropped past the cap")
+	}
+
+	// Access is taken away: the action's live no lands on a new entry.
+	clock.Add(int64(time.Minute))
+	app.App.ForgetRepo("acme", "app")
+	host.mode.Store(appRemoved)
+	form := url.Values{"title": {"Do it"}}
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/tasks/add", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", srv.URL)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("the action after access was taken away = %d, want 404", resp.StatusCode)
+	}
+
+	app.App.ForgetRepo("acme", "app")
+	host.mode.Store(appInstalled)
+	host.stopHang() // the older check answers yes while the visit waits
+	var p fetchedPage
+	select {
+	case p = <-got:
+	case <-t.Context().Done():
+		t.Fatal("the visit never answered")
+	}
+	settleBackground(t, app)
+	if !refusedPage(p.code, p.body) {
+		t.Errorf("a visit whose entry was dropped, then refused, drew from an older yes = %d\n%.1500s", p.code, mainOf(p.body))
+	}
+}
+
+// fetchedPage is a page fetched in the background by fetchLater.
+type fetchedPage struct {
+	code int
+	body string
+}
+
+// fetchLater fetches addr in the background; its answer comes on the
+// channel (code 0 and the error's text when the request failed).
+func fetchLater(c *http.Client, addr string) <-chan fetchedPage {
+	got := make(chan fetchedPage, 1)
+	go func() { // no t here: not the test's goroutine
+		resp, err := c.Get(addr)
+		if err != nil {
+			got <- fetchedPage{0, err.Error()}
+			return
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		got <- fetchedPage{resp.StatusCode, string(b)}
+	}()
+	return got
 }
