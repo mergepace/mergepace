@@ -845,3 +845,22 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
 .team-advanced { margin-top: var(--sp-5); }
 .choice.pictured input[type="radio"] { grid-row: 1 / span 3; }
+/* Settings (docs/design/app, "Screens › Settings"; #198): the list of
+   sections beside their cards, stacked on phones; the "Going away?" link
+   and the form inside its dialog. */
+.settings-page { display: flex; gap: var(--sp-5); flex-wrap: wrap; align-items: flex-start; }
+.settings-nav { flex: 1 1 200px; position: sticky; top: var(--sp-4); }
+.settings-nav .mp-head { margin-bottom: var(--sp-3); }
+.settings-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.settings-nav a { display: block; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); font-weight: 600; color: var(--fg); text-decoration: none; }
+.settings-nav a:hover, .settings-nav a:focus-visible { background: var(--neutral-bg); }
+.settings-sections { flex: 999 1 520px; min-width: 0; }
+.settings-sections .mp-section { scroll-margin-top: var(--sp-4); }
+.settings-sections .ui-rows { border: 0; background: none; }
+@media (max-width: 599px) { .settings-nav { position: static; } }
+.away-open { margin: 0; }
+.away-open a { font-weight: 600; }
+.away-form { display: grid; gap: var(--sp-3); }
+.away-form label:not(.inline) { display: grid; gap: var(--sp-1); font-weight: 600; }
+.away-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-2); }
+.away-form legend { font-weight: 600; margin-bottom: var(--sp-1); }

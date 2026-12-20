@@ -103,7 +103,7 @@
 
 {{define "deleteaccount"}}{{with .Account}}
 {{/* A fold in More: opening it is the asking first; it lists what goes, and the red button inside deletes. */}}
-<details class="card ask-first" id="delete-account"{{if $.Error}} open{{end}}>
+<details class="card ask-first" id="delete-account"{{if or $.Error .DeleteOpen}} open{{end}}>
   <summary>{{if .CanDelete}}<span class="ask-go"><strong>Delete my account</strong> · <span class="hint">Asks first and lists what goes</span></span><span class="ask-back"><strong>Keep my account</strong></span>{{else}}<strong>Delete my account</strong> · <span class="hint">Not on this server</span>{{end}}</summary>
   {{if $.Error}}{{template "notice" ($.Bad $.Error)}}{{end}}
   {{if .CanDelete}}

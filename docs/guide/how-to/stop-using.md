@@ -5,8 +5,8 @@ order, so merges never get stuck.
 
 ## Stop using Mergepace
 
-On the repository's **Rules** tab, open **More** at the bottom, then the **Stop using Mergepace here** fold and press **Stop using
-Mergepace** (repository admins only). The page lists only what exists in this repository, with counts
+Open **Settings** from the repository's page and press **Stop** under
+**Repository › Stop using Mergepace here** (repository admins only). The page lists only what exists in this repository, with counts
 ("Cancels 3 access keys", "Removes 5 launchers"): a check that isn't
 required, a status issue that isn't open, or no launchers leave their step
 out. Press **Stop using Mergepace** there and confirm. In this order, it:
