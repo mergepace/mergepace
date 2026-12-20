@@ -358,10 +358,10 @@ func TestSignInCompanyNoticeLinksToOrganization(t *testing.T) {
 		return b.String()
 	}
 	page := render(signinData{GitHub: true, SignedInCompany: "fabrikam"})
-	if !strings.Contains(page, `href="/o/fabrikam"`) || !strings.Contains(page, "Sign in with GitHub") {
+	if !strings.Contains(page, `href="/w/fabrikam"`) || !strings.Contains(page, "Sign in with GitHub") {
 		t.Errorf("company sign-in notice lacks the organization link:\n%s", page)
 	}
-	if page := render(signinData{GitHub: true}); strings.Contains(page, `href="/o/`) {
+	if page := render(signinData{GitHub: true}); strings.Contains(page, `href="/w/`) {
 		t.Errorf("a link to an organization with no company sign-in:\n%s", page)
 	}
 }

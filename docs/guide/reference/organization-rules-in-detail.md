@@ -8,7 +8,7 @@ Each project in the organization has a page like it, for the repositories in tha
 
 ## Open the page
 
-Open `/o/` and the organization's address on your Mergepace server, for example `https://mergepace.example.com/o/fabrikam`. An organization made from a GitHub organization or account starts with its login as its address, so `/o/acme` keeps working; the code account's login also still opens its organization's page after a rename.
+Open `/w/` and the organization's address on your Mergepace server, for example `https://mergepace.example.com/w/fabrikam` (organizations are now called workspaces; the old `/o/` addresses redirect to `/w/`). An organization made from a GitHub organization or account starts with its login as its address, so `/w/acme` keeps working; the code account's login also still opens its organization's page after a rename.
 
 You see the page when you can open at least one repository of a code account linked to that organization in Mergepace. An organization with no code account linked yet opens, on **Linked**, only for the person who made it when sign-in with GitHub is on, and without sign-in only for whoever may change repository settings. Press **Link to** next to a GitHub organization or account you own. Without sign-in, that person can also rename the organization, but can't delete it. Until then its other tabs say **Link a code account first**, and to anyone else its address answers as if no organization had it. The heading is **Organization:** and its name. It has five tabs:
 

@@ -12,7 +12,7 @@ import (
 // size, and an admin changes both (#5872).
 func TestLevelPagesMergeTrain(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"/o/acme/rules", projectPage + "/rules"} {
+	for _, path := range []string{"/w/acme/rules", projectPage + "/rules"} {
 		o, _ := newProjectPageSite(t)
 		_, page := o.get(path)
 		wantIn(t, path, page, "Merge train", `id="row-merge-train"`, `id="row-merge-train_size"`, "Most pull requests in a train",

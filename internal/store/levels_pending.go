@@ -305,7 +305,7 @@ func (db *DB) LevelsCopied(ctx context.Context) (bool, error) {
 // how many settings it wrote and the binary's version. A row written before
 // is kept as it is (first false).
 func (db *DB) MarkLevelsCopied(ctx context.Context, rows int, binaryVersion string) (first bool, err error) {
-	// Organizations made in Mergepace are there already (migration 0158).
+	// Workspaces are there already (migration 0158).
 	tag, err := db.pool.Exec(ctx, `INSERT INTO levels_migration (one, done_at, rows_copied, binary_version, orgs_moved_at) VALUES (true, now(), $1, $2, now()) ON CONFLICT DO NOTHING`,
 		rows, oneLine(binaryVersion))
 	if err != nil {

@@ -259,11 +259,21 @@ work once your server uses settings at levels (it needs a database);
 until then they answer 503 and say where to change settings instead.
 
 Name a project or a repository with exactly one of `?project={project id}`
-or `?repo={owner}/{name}`. An organization's settings are under its
-address, `/api/v1/orgs/{slug}/settings/{setting}` (its slug is in
-`GET /api/v1/orgs`), with the same methods, bodies and answers as the
+or `?repo={owner}/{name}`. Organizations are now called workspaces: a
+workspace's settings are under its address,
+`/api/v1/workspaces/{slug}/settings/{setting}` (its slug is in
+`GET /api/v1/workspaces`), with the same methods, bodies and answers as the
 `/api/v1/levels/settings/{setting}` rows below: `GET`, `PUT`, `DELETE`,
 `POST …/lock/preview`, `PUT …/lock` and `PUT …/restore`.
+
+The workspaces API's old addresses, `/api/v1/orgs`, `/api/v1/orgs/{slug}`
+and `/api/v1/orgs/{slug}/settings/{setting}`, still work: same methods,
+bodies, checks and status codes as the new ones, with a `Deprecation`
+header (the date they became old) and a `Link` to the new address
+(`rel="successor-version"`). The addresses inside their answers (each
+workspace's `settings`, and where an old `?org=` address moved to) now name
+`/api/v1/workspaces/…`. Move your calls to `/api/v1/workspaces`: the old
+addresses will be removed in a later release.
 
 The old `?org={owner}` addresses moved there: a `GET` answers 308 with the
 new address (`Location`) until 3 March 2027, and a `PUT`, `DELETE` or
@@ -273,8 +283,8 @@ it to an organization first."
 
 | Method and path | What it does | Who may call |
 |---|---|---|
-| `GET /api/v1/orgs` | The organizations you can see (those your repositories' code accounts are linked to, and those you made that have no code account linked yet): each one's `id`, `name`, `slug` and the address of its `settings`. `more: true` when you can open repositories of more than 50 code accounts, or made more than 50 organizations with no code account: open the others by slug. | People signed in on the pages. Never a key. |
-| `GET /api/v1/orgs/{slug}` | One organization: its `name`, `slug`, linked `code_accounts` (each `host` and `login`) and `projects` (each `id` and `name`). An organization with no code account linked yet answers with both lists empty; its settings can't be read until one is linked. | Anyone who can see the organization's settings; with no code account linked, its members (whoever made it). Never a key. |
+| `GET /api/v1/workspaces` | The workspaces (organizations) you can see (those your repositories' code accounts are linked to, and those you made that have no code account linked yet): each one's `id`, `name`, `slug` and the address of its `settings`. `more: true` when you can open repositories of more than 50 code accounts, or made more than 50 organizations with no code account: open the others by slug. | People signed in on the pages. Never a key. |
+| `GET /api/v1/workspaces/{slug}` | One workspace (organization): its `name`, `slug`, linked `code_accounts` (each `host` and `login`) and `projects` (each `id` and `name`). An organization with no code account linked yet answers with both lists empty; its settings can't be read until one is linked. | Anyone who can see the organization's settings; with no code account linked, its members (whoever made it). Never a key. |
 | `GET /api/v1/settings?repo=` | Every setting in force for a repository: its `value`, `from` (the level it comes from), `locked_by` (the level that locks it, with `can_unlock`) and `floors` (the "only stricter" levels above it, with their values). Each level is `{"level": "project", "id": "…", "name": "Mobile app"}`. | Anyone who can open the repository on the pages, or any key for the repository. |
 | `GET /api/v1/levels/settings/{setting}?…` | One setting at one level: its own value (`set: false` when the level uses the value above), its `lock`, its `version`, and what is in force there (`in_force`). Setting names: `label`, `agents`, `merge`, `risky_files` and the others in the server's `lock:` section. | Anyone who can open one of the level's repositories on the pages. Keys: only `?repo=` for their own repository. |
 | `PUT /api/v1/levels/settings/{setting}?…` | Sets the level's own value. Body: `{"value": …, "version": …}`, with the `version` you read. The answer is the setting as saved, with `message` (`Saved.`, and what follows) and, when the change makes anything looser, its `looser` lines (for example `Looser: mode was "Watch only" (from this repository), now "Full" (from this repository).`; for merge rules under a stricter level that can't be compared exactly, also the lines that may apply). A change that makes nothing looser has no `looser`. | People signed in on the pages who may change the level: a repository's admins, an organization's admins for the organization and its projects. Never a key. |

@@ -130,7 +130,7 @@ func (s *Server) recoveryHelperChoices(ctx context.Context, c *levelCall, cur st
 }
 
 // modelKeyPage is where an organization adds a model key.
-func modelKeyPage(owner string) string { return "/o/" + owner + "/model-key" }
+func modelKeyPage(owner string) string { return "/w/" + owner + "/model-key" }
 
 // recoveryNumberUnit is a number's words.
 func recoveryNumberUnit(s levels.Setting) func(int) string {

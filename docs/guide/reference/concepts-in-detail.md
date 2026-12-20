@@ -167,7 +167,7 @@ access to the repository; others see the numbers.
 
 A **project** groups some of an organization's repositories, so they can share
 settings and their numbers add up. A repository is in one project at most.
-Open the organization's page (`/o/<organization>`) and its **Projects** tab:
+Open the organization's page (`/w/<organization>`) and its **Projects** tab:
 each project is listed with its repositories, and the repositories that are in
 no project are under **Not in a project**. Everyone who can see a repository
 sees it in the list; only the organization's admins get the buttons.

@@ -32,10 +32,10 @@ func TestNewOrganization(t *testing.T) {
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	o.h.ServeHTTP(w, r)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/o/fresh-co/linked" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fresh-co/settings" {
 		t.Fatalf("making it: %d to %q", w.Code, w.Header().Get("Location"))
 	}
-	linked := mustGet(t, o, "/o/fresh-co/linked")
+	linked := mustGet(t, o, "/w/fresh-co/settings")
 	wantIn(t, "linked", linked, "Code and work linked to Fresh Co", "Link code", `aria-label="Link GitHub organization beta to Fresh Co"`)
 
 	// Empty, or taken (in another case too): the form again, with what to do.
@@ -62,8 +62,8 @@ func TestNewOrganizationOverTheCap(t *testing.T) {
 		t.Errorf("over the cap: %d", code)
 	}
 	wantIn(t, "cap", page, orglimits.BetaFullText, `value="Late"`)
-	if code, _ := o.get("/o/late"); code != http.StatusNotFound {
-		t.Errorf("/o/late: %d, want 404", code)
+	if code, _ := o.get("/w/late"); code != http.StatusNotFound {
+		t.Errorf("/w/late: %d, want 404", code)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestNewOrganizationWhoMay(t *testing.T) {
 	}
 	o.app.Auth = nil
 	w := send(http.MethodPost, form("name", "Open"), func(*http.Request) {})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/o/open/linked" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/open/settings" {
 		t.Errorf("without sign-in: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 }

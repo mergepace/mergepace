@@ -44,14 +44,14 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // CompanySetupStore keeps organizations' own sign-ins for their People
 // tab (store.DB).
 type CompanySetupStore interface {
-	OrgOfAccount(ctx context.Context, host, ownerID string) (orgs.Org, bool, error)
+	WorkspaceOfAccount(ctx context.Context, host, ownerID string) (workspaces.Workspace, bool, error)
 	CompanySignInOf(ctx context.Context, orgID string) (store.CompanySignIn, bool, error)
 	SaveCompanySignIn(ctx context.Context, c store.CompanySignIn) (bool, error)
 	RemoveCompanySignIn(ctx context.Context, orgID string, by store.Who, at time.Time) (bool, error)
@@ -99,7 +99,7 @@ func (s *Server) companySetupAvailable() bool {
 // level) belongs to. It answers the call itself (ok false) when there is
 // none or it can't be read; none is answered only for a change (read
 // says it in the answer instead: org nil, ok true).
-func (s *Server) companyOrg(w http.ResponseWriter, r *http.Request, lv *peopleLevel, read bool) (*orgs.Org, bool) {
+func (s *Server) companyOrg(w http.ResponseWriter, r *http.Request, lv *peopleLevel, read bool) (*workspaces.Workspace, bool) {
 	if !s.companySetupAvailable() {
 		writeProblem(w, http.StatusServiceUnavailable, companyOffText, nil)
 		return nil, false
@@ -108,7 +108,7 @@ func (s *Server) companyOrg(w http.ResponseWriter, r *http.Request, lv *peopleLe
 		writeProblem(w, http.StatusBadRequest, companyOrgOnlyText, nil)
 		return nil, false
 	}
-	o, ok, err := s.CompanySetup.OrgOfAccount(r.Context(), lv.call.orgHost, lv.call.orgOwnerID)
+	o, ok, err := s.CompanySetup.WorkspaceOfAccount(r.Context(), lv.call.orgHost, lv.call.orgOwnerID)
 	switch {
 	case err != nil:
 		s.peopleFailed(w, "company sign-in: read the organization", err, peopleReadText)
@@ -188,7 +188,7 @@ type companyOut struct {
 
 // companyRead is lv's company sign-in for p (o nil when lv belongs to no
 // organization in Mergepace).
-func (s *Server) companyRead(r *http.Request, p peopleCaller, lv *peopleLevel, o *orgs.Org) (companyOut, error) {
+func (s *Server) companyRead(r *http.Request, p peopleCaller, lv *peopleLevel, o *workspaces.Workspace) (companyOut, error) {
 	out := companyOut{Method: s.CompanyKind.Spec().Title, Options: map[string]string{},
 		ReturnAddress: s.Auth.PublicURL() + companyCallbackPath}
 	can, why, err := s.companySetupOwner(r, p, lv, false)

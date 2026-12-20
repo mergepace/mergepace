@@ -348,7 +348,7 @@ func (db *DB) AgentsByOrg(ctx context.Context, orgs []string, now time.Time) (ma
 // OrgUse's repositories compare with the cap.
 const orgReposCount = `WITH o AS (SELECT org_id_of_login($1) AS id)
 	SELECT (SELECT count(*) FROM org_repos r, o WHERE r.freed IS NULL AND (r.org = $1 OR (o.id IS NOT NULL AND r.org_id = o.id))),
-		coalesce((SELECT g.name FROM orgs g, o WHERE g.id = o.id), '')`
+		coalesce((SELECT g.name FROM workspaces g, o WHERE g.id = o.id), '')`
 
 // roomFor is nil when org's organization (orgReposCount) has fewer
 // repositories holding a place than org's cap, else

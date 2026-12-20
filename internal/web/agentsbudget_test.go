@@ -421,10 +421,10 @@ func TestAgentsBudgetChangeLinks(t *testing.T) {
 	for _, c := range b.Change {
 		got[c.From] = c.Href
 	}
-	if h := got[budgetPlace(levelsOrg)]; h != "/o/acme/how-much#row-usage_budgets" {
+	if h := got[budgetPlace(levelsOrg)]; h != "/w/acme/team#row-usage_budgets" {
 		t.Errorf("organization's Change budgets: %q (all: %v)", h, got)
 	}
-	if h := got[budgetPlace(levelsProject)]; h != "/o/acme/p/"+levelsProject.ID+"/how-much#row-usage_budgets" {
+	if h := got[budgetPlace(levelsProject)]; h != "/w/acme/p/"+levelsProject.ID+"/team#row-usage_budgets" {
 		t.Errorf("project's Change budgets: %q (all: %v)", h, got)
 	}
 	if h := budgetChangeHref("acme/app", levels.Ref{Kind: levels.Server}); h != budgetsHelp {

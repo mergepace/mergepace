@@ -27,8 +27,9 @@ func TestLevelsMigration(t *testing.T) {
 		names, _ := fs.Glob(migrations, "migrations/*.sql")
 		found := false
 		for _, n := range names {
-			// 0158 moves what the levels tables hold: it comes with them.
-			if strings.HasSuffix(n, "_levels.sql") || strings.HasSuffix(n, "_orgs_made_in_mergepace.sql") {
+			// 0158 moves what the levels tables hold: it comes with them,
+			// and 0197 (which renames what 0158 makes) with it.
+			if strings.HasSuffix(n, "_levels.sql") || strings.HasSuffix(n, "_orgs_made_in_mergepace.sql") || n == workspacesMigration {
 				found = true
 				continue
 			}

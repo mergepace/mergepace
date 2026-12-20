@@ -69,18 +69,18 @@ func levelSavedRules(t *testing.T, sv fakeSave) []agentrules.Block {
 func TestLevelAgentRulesOrganization(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	fold := agentRulesFold(t, page)
 	wantIn(t, "fold", fold, "<strong>Rules for agents</strong>", "Only the starter rules apply here.", `<a href="#new_title">Add rules here</a>`,
-		"Never push to main", `<span class="ui-pill">from this server</span>`, agentRulesOrder, `action="/o/acme/rules"`,
+		"Never push to main", `<span class="ui-pill">from this server</span>`, agentRulesOrder, `action="/w/acme/rules"`,
 		`name="setting" value="agent_rules"`, `name="v" value="0"`, "Rules set for organization acme", "Never put secrets in rules")
 	wantIn(t, "fold", fold, "Documents the rules point to", `name="rv" value="0"`, "must be in organization acme")
 	wantNotIn(t, "fold", fold, `id="more-agent-rules" open`, "references not shown")
-	if _, page := o.get("/o/acme/rules?open=agent-rules"); !strings.Contains(page, `id="more-agent-rules" open`) {
+	if _, page := o.get("/w/acme/rules?open=agent-rules"); !strings.Contains(page, `id="more-agent-rules" open`) {
 		t.Errorf("?open=agent-rules doesn't open the fold")
 	}
 
-	code, page := o.post("/o/acme/rules", levelRulesForm("0", "new_title", "No vendor names", "new_text", "Only in adapters."))
+	code, page := o.post("/w/acme/rules", levelRulesForm("0", "new_title", "No vendor names", "new_text", "Only in adapters."))
 	saves := o.fl.savesMade()
 	if code != http.StatusOK || len(saves) != 1 || saves[0].level != apiOrg || saves[0].who.Login != "octo" {
 		t.Fatalf("add: %d, %+v\n%s", code, saves, page)
@@ -95,9 +95,9 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 	// An edit stops the rule being sent as it was: asked first too, as the
 	// settings API asks.
 	edit := levelRulesForm("1", "rule_title.0", "No vendor names outside adapters", "rule_text.0", "Only in adapters.")
-	_, page = o.post("/o/acme/rules", edit)
+	_, page = o.post("/w/acme/rules", edit)
 	edit.Set("confirm", rulesConfirm(t, page))
-	code, page = o.post("/o/acme/rules", edit)
+	code, page = o.post("/w/acme/rules", edit)
 	if saves := o.fl.savesMade(); code != http.StatusOK || len(saves) != 2 || levelSavedRules(t, saves[1])[0].Title != "No vendor names outside adapters" {
 		t.Fatalf("edit: %d, %d saves\n%s", code, len(saves), page)
 	}
@@ -105,24 +105,24 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 	// A save sent with an older version saves nothing; with script it is
 	// still 200, with the section saying so.
 	stale := levelRulesForm("1", "new_title", "Late", "new_text", "x")
-	if code, page := o.post("/o/acme/rules", stale); code != http.StatusConflict || len(o.fl.savesMade()) != 2 ||
+	if code, page := o.post("/w/acme/rules", stale); code != http.StatusConflict || len(o.fl.savesMade()) != 2 ||
 		!strings.Contains(agentRulesFold(t, page), "These rules or references changed while you were looking.") {
 		t.Errorf("stale: %d, %d saves", code, len(o.fl.savesMade()))
 	}
-	if code, _ := o.post("/o/acme/rules", stale, func(r *http.Request) *http.Request { r.Header.Set("HX-Request", "true"); return r }); code != http.StatusOK {
+	if code, _ := o.post("/w/acme/rules", stale, func(r *http.Request) *http.Request { r.Header.Set("HX-Request", "true"); return r }); code != http.StatusOK {
 		t.Errorf("stale with script: %d, want 200", code)
 	}
 
 	// Removing it is looser: asked first, then Use it saves.
 	rm := levelRulesForm("2", "rule_remove.0", "1")
-	_, page = o.post("/o/acme/rules", rm)
+	_, page = o.post("/w/acme/rules", rm)
 	if len(o.fl.savesMade()) != 2 {
 		t.Fatalf("removed before Use it")
 	}
 	fold = agentRulesFold(t, page)
 	wantIn(t, "looser", fold, "Nothing is saved yet. This change is looser:", "Looser:", ">Use it<", `name="rule_remove.0" value="1" checked`)
 	rm.Set("confirm", rulesConfirm(t, page))
-	code, page = o.post("/o/acme/rules", rm)
+	code, page = o.post("/w/acme/rules", rm)
 	saves = o.fl.savesMade()
 	if code != http.StatusOK || len(saves) != 3 || levelSavedRules(t, saves[2]) != nil {
 		t.Fatalf("remove: %d, %d saves\n%s", code, len(saves), page)
@@ -136,11 +136,11 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 func TestLevelAgentRulesUseStarter(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	wantIn(t, "offer", agentRulesFold(t, page), "Use the starter rules", `value="starter"`, "They stay in force from this server either way.")
 
 	press := func(v string) url.Values { return form("setting", "agent_rules", "action", "starter", "v", v) }
-	code, page := o.post("/o/acme/rules", press("0"))
+	code, page := o.post("/w/acme/rules", press("0"))
 	saves := o.fl.savesMade()
 	if code != http.StatusOK || len(saves) != 1 || saves[0].level != apiOrg || saves[0].who.Login != "octo" {
 		t.Fatalf("press: %d, %+v\n%s", code, saves, page)
@@ -153,7 +153,7 @@ func TestLevelAgentRulesUseStarter(t *testing.T) {
 	wantNotIn(t, "saved", fold, "Use the starter rules")
 
 	// A second press, with the rules there, changes nothing.
-	if code, page := o.post("/o/acme/rules", press("1")); code != http.StatusOK || len(o.fl.savesMade()) != 1 ||
+	if code, page := o.post("/w/acme/rules", press("1")); code != http.StatusOK || len(o.fl.savesMade()) != 1 ||
 		!strings.Contains(agentRulesFold(t, page), "Nothing changed.") {
 		t.Errorf("second press: %d, %d saves", code, len(o.fl.savesMade()))
 	}
@@ -246,7 +246,7 @@ func TestLevelAgentRulesNotShown(t *testing.T) {
 	fold := agentRulesFold(t, page)
 	wantIn(t, "reader on project", fold, "From organization acme (not shown)", "From project Mobile app (not shown)", "Never push to main", agentRulesOrder)
 	wantNotIn(t, "reader on project", fold, "Org secret rule", "Org text.", "Project secret rule", "Project text.", "<form", "<input")
-	_, page = o.get("/o/acme/rules")
+	_, page = o.get("/w/acme/rules")
 	fold = agentRulesFold(t, page)
 	wantIn(t, "reader on organization", fold, "From organization acme (not shown)", "Only the admins of acme on GitHub can change them.")
 	wantNotIn(t, "reader on organization", fold, "Org secret rule", "<form")
@@ -281,14 +281,14 @@ func TestLevelAgentRulesGrantAlone(t *testing.T) {
 	if code, out := grantPut(t, ps, "owner", peopleOrg, levels.AgentRules, []agentrules.Block{{Title: "Org secret rule", Text: "Org text."}}); code != http.StatusOK {
 		t.Fatalf("owner sets acme's rules: %d %v", code, out)
 	}
-	code, page := ps.page("cat", http.MethodGet, "/o/acme/rules", nil)
+	code, page := ps.page("cat", http.MethodGet, "/w/acme/rules", nil)
 	if code != http.StatusOK {
 		t.Fatalf("cat opens acme's Rules: %d\n%s", code, page)
 	}
 	fold := agentRulesFold(t, html.UnescapeString(page))
 	wantIn(t, "grant", fold, "From organization acme (not shown)", "Only an owner of acme on GitHub can change these.")
 	wantNotIn(t, "grant", fold, "Org secret rule", "Org text.", "<form")
-	code, page = ps.page("cat", http.MethodPost, "/o/acme/rules", levelRulesForm("1", "new_title", "Sneaky", "new_text", "x"))
+	code, page = ps.page("cat", http.MethodPost, "/w/acme/rules", levelRulesForm("1", "new_title", "Sneaky", "new_text", "x"))
 	if code != http.StatusForbidden || !strings.Contains(html.UnescapeString(page), "Nothing was saved: changing rules for agents needs an owner of acme on GitHub.") {
 		t.Errorf("cat's save: %d\n%s", code, page)
 	}
@@ -303,21 +303,21 @@ func TestLevelAgentRulesGrantAlone(t *testing.T) {
 func TestLevelAgentRulesLockQuestion(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	wantNotIn(t, "no rules yet", agentRulesFold(t, page), "agent-rules-lock")
 	o.fl.put(apiOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: "Org rule", Text: "From acme."}}})
-	_, page = o.get("/o/acme/rules")
+	_, page = o.get("/w/acme/rules")
 	wantIn(t, "lock question", agentRulesFold(t, page), `id="agent-rules-lock"`, `name="act" value="lock"`,
 		"Can repositories in acme add their own rules for agents?", belowAnything, belowLocked, "Save the lock")
 
 	f := form("setting", "agent_rules", "act", "lock", "lock", "locked", "v", "1")
-	code, page := o.post("/o/acme/rules", f)
+	code, page := o.post("/w/acme/rules", f)
 	if code != http.StatusOK || len(o.fl.savesMade()) != 0 {
 		t.Fatalf("lock asked: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
 	wantIn(t, "confirm", page, ">Lock it<", "Keep it as it is", `id="more-agent-rules" open`)
 	f.Set("confirm", confirmOf(t, page))
-	code, page = o.post("/o/acme/rules", f)
+	code, page = o.post("/w/acme/rules", f)
 	saves := o.fl.savesMade()
 	if code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Setting != levels.AgentRules ||
 		saves[0].changes[0].Op != store.SetLock || saves[0].changes[0].Lock != levels.Locked {
@@ -328,9 +328,9 @@ func TestLevelAgentRulesLockQuestion(t *testing.T) {
 	m := newLevelPageSite(t)
 	m.fl.put(apiOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: "Org rule", Text: "From acme."}}})
 	m.role(`{"state":"active","role":"member","user":{"login":"octo","id":1},"organization":{"login":"acme","id":50}}`, http.StatusOK)
-	_, page = m.get("/o/acme/rules")
+	_, page = m.get("/w/acme/rules")
 	wantNotIn(t, "member", agentRulesFold(t, page), "agent-rules-lock", "Save the lock")
-	if code, _ := m.post("/o/acme/rules", f); code != http.StatusForbidden || len(m.fl.savesMade()) != 0 {
+	if code, _ := m.post("/w/acme/rules", f); code != http.StatusForbidden || len(m.fl.savesMade()) != 0 {
 		t.Errorf("member's lock: %d, %d saves", code, len(m.fl.savesMade()))
 	}
 }

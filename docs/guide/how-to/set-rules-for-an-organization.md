@@ -6,14 +6,14 @@ in [Organization rules in detail](../reference/organization-rules-in-detail.md).
 
 ## Open the page
 
-Open `/o/<organization>` on your Mergepace server, for example
-`/o/acme`. It has five tabs: **Projects**, **Linked**, **People**,
+Open `/w/<organization>` on your Mergepace server, for example
+`/w/acme`. It has five tabs: **Projects**, **Linked**, **People**,
 **Rules** and **How much**.
 
 ## Before any code is linked
 
 To make one, open `/organizations/new`, type a name and press **Make
-organization**. That is the only question: the address (`/o/<name>`) comes
+organization**. That is the only question: the address (`/w/<name>`) comes
 from the name. If the name is taken, Mergepace says so and keeps what you
 typed. A hosted server limits how many new organizations it takes a day; when
 it is full, the page says so and to try again tomorrow.

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // testGrant is an account grant of role at the organization org, made to
@@ -397,11 +397,11 @@ func TestAccountGrantsThroughTheOrganization(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
-	o, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", orgs.Person{ID: "1", Login: "owner"})
+	o, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", workspaces.Person{ID: "1", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := db.MakeOrg(ctx, "Acme", "acme", orgs.Person{ID: "1", Login: "owner"})
+	other, err := db.MakeWorkspace(ctx, "Acme", "acme", workspaces.Person{ID: "1", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestAccountGrantsThroughTheOrganization(t *testing.T) {
 	for _, l := range []struct {
 		org, host, id string
 	}{{o.ID, "github.com", "100"}, {o.ID, "gitlab.example", "7"}, {other.ID, "github.com", "300"}} {
-		if err := db.LinkOrg(ctx, l.org, orgs.Account{Host: l.host, OwnerID: l.id}, orgs.Person{ID: "1", Login: "owner"}); err != nil {
+		if err := db.LinkWorkspaceSource(ctx, l.org, workspaces.Account{Host: l.host, OwnerID: l.id}, workspaces.Person{ID: "1", Login: "owner"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -434,7 +434,7 @@ func TestAccountGrantsThroughTheOrganization(t *testing.T) {
 		}
 	}
 	// Unlinked, a code account's own grants stay its key's only.
-	if err := db.UnlinkOrg(ctx, o.ID, orgs.Account{Host: "gitlab.example", OwnerID: "7"}, orgs.Person{ID: "1", Login: "owner"}); err != nil {
+	if err := db.UnlinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "gitlab.example", OwnerID: "7"}, workspaces.Person{ID: "1", Login: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Org, ID: gh}}); len(got) != 1 || got[0].Role != GrantMember {

@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // orgsMigration is migration 0158's file name.
@@ -106,6 +106,52 @@ func TestOrgsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Up to the move (and no further: the rename to workspaces comes later,
+	// migration 0197, and running 0158 again only makes sense before it).
+	if err := db.migrateFrom(ctx, migrationsBefore(workspacesMigration)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Running it again changes nothing.
+	snapshot := func() string {
+		t.Helper()
+		var b strings.Builder
+		for _, q := range []string{
+			`SELECT id::text || name || slug FROM orgs ORDER BY id`,
+			`SELECT host || owner_id || org_id::text FROM org_links ORDER BY host, owner_id`,
+			`SELECT id::text || coalesce(org_id::text, '-') FROM projects ORDER BY id`,
+			`SELECT level_kind || level_key || setting || version FROM level_settings ORDER BY 1`,
+			`SELECT level_kind || level_key || setting || version FROM level_settings_history ORDER BY 1`,
+			`SELECT org || coalesce(org_id::text, '-') FROM org_keys ORDER BY org`,
+			`SELECT repo || coalesce(org_id::text, '-') FROM org_repos ORDER BY repo`,
+			`SELECT orgs_moved_at::text FROM levels_migration`,
+		} {
+			rows, err := db.pool.Query(ctx, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				var s string
+				if err := rows.Scan(&s); err != nil {
+					t.Fatal(err)
+				}
+				b.WriteString(s + "\n")
+			}
+			b.WriteString("--\n")
+		}
+		return b.String()
+	}
+	was := snapshot()
+	sql, err := fs.ReadFile(migrations, orgsMigration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(string(sql))
+	if now := snapshot(); now != was {
+		t.Fatalf("running the move again changed:\n%s\nto\n%s", was, now)
+	}
+
+	// Then the rest: the rename to workspaces keeps everything below.
 	if err := db.migrateFrom(ctx, migrations); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +166,7 @@ func TestOrgsMigration(t *testing.T) {
 		// Another host's account with the same login: its host after it.
 		{"gitlab.example.com", "9", "acme (gitlab.example.com 2)", "acme-2"},
 	}
-	rows, err := db.pool.Query(ctx, `SELECT l.host, l.owner_id, o.name, o.slug FROM org_links l JOIN orgs o ON o.id = l.org_id ORDER BY l.host, l.owner_id`)
+	rows, err := db.pool.Query(ctx, `SELECT l.host, l.owner_id, o.name, o.slug FROM workspace_sources l JOIN workspaces o ON o.id = l.org_id ORDER BY l.host, l.owner_id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,16 +182,16 @@ func TestOrgsMigration(t *testing.T) {
 		t.Fatalf("organizations made:\n got %v\nwant %v", got, want)
 	}
 	var n int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM orgs`).Scan(&n); err != nil || n != len(want) {
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM workspaces`).Scan(&n); err != nil || n != len(want) {
 		t.Fatalf("%d organizations, %v; want one per code account", n, err)
 	}
-	fabrikam, ok, err := db.OrgOfAccount(ctx, "github.com", "100")
+	fabrikam, ok, err := db.WorkspaceOfAccount(ctx, "github.com", "100")
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	// /o/fabrikam keeps working.
-	if o, moved, err := db.OrgBySlug(ctx, "fabrikam", time.Now()); err != nil || moved || o.ID != fabrikam.ID {
-		t.Fatalf("/o/fabrikam = %+v, %v, %v", o, moved, err)
+	// /w/fabrikam keeps working.
+	if o, moved, err := db.WorkspaceBySlug(ctx, "fabrikam", time.Now()); err != nil || moved || o.ID != fabrikam.ID {
+		t.Fatalf("/w/fabrikam = %+v, %v, %v", o, moved, err)
 	}
 	// Today's code account rows are kept, renamed.
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM host_owners`).Scan(&n); err != nil || n != 4 {
@@ -219,44 +265,6 @@ func TestOrgsMigration(t *testing.T) {
 		t.Fatalf("move recorded: %v, %v", moved, err)
 	}
 
-	// Running it again changes nothing.
-	snapshot := func() string {
-		t.Helper()
-		var b strings.Builder
-		for _, q := range []string{
-			`SELECT id::text || name || slug FROM orgs ORDER BY id`,
-			`SELECT host || owner_id || org_id::text FROM org_links ORDER BY host, owner_id`,
-			`SELECT id::text || coalesce(org_id::text, '-') FROM projects ORDER BY id`,
-			`SELECT level_kind || level_key || setting || version FROM level_settings ORDER BY 1`,
-			`SELECT level_kind || level_key || setting || version FROM level_settings_history ORDER BY 1`,
-			`SELECT org || coalesce(org_id::text, '-') FROM org_keys ORDER BY org`,
-			`SELECT repo || coalesce(org_id::text, '-') FROM org_repos ORDER BY repo`,
-			`SELECT orgs_moved_at::text FROM levels_migration`,
-		} {
-			rows, err := db.pool.Query(ctx, q)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for rows.Next() {
-				var s string
-				if err := rows.Scan(&s); err != nil {
-					t.Fatal(err)
-				}
-				b.WriteString(s + "\n")
-			}
-			b.WriteString("--\n")
-		}
-		return b.String()
-	}
-	was := snapshot()
-	sql, err := fs.ReadFile(migrations, orgsMigration)
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec(string(sql))
-	if now := snapshot(); now != was {
-		t.Fatalf("running the move again changed:\n%s\nto\n%s", was, now)
-	}
 }
 
 // A code account is linked to at most one organization: the database
@@ -265,24 +273,24 @@ func TestOrgLinkOnePerAccount(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	a, err := db.MakeOrg(ctx, "FABRIKAM", "fabrikam", orgs.Person{ID: alice.ID, Login: alice.Login})
+	a, err := db.MakeWorkspace(ctx, "FABRIKAM", "fabrikam", workspaces.Person{ID: alice.ID, Login: alice.Login})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := db.MakeOrg(ctx, "Acme", "acme", orgs.Person{ID: alice.ID, Login: alice.Login})
+	b, err := db.MakeWorkspace(ctx, "Acme", "acme", workspaces.Person{ID: alice.ID, Login: alice.Login})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO org_links (host, owner_id, org_id) VALUES ('github.com', '100', $1)`, a.ID); err != nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id) VALUES ('github.com', '100', $1)`, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.pool.Exec(ctx, `INSERT INTO org_links (host, owner_id, org_id) VALUES ('github.com', '100', $1)`, b.ID)
+	_, err = db.pool.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id) VALUES ('github.com', '100', $1)`, b.ID)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
 		t.Fatalf("a second link of one code account: %v, want a unique violation", err)
 	}
-	if err := db.LinkOrg(ctx, b.ID, orgs.Account{Host: "github.com", OwnerID: "100"}, orgs.Person{}); !errors.Is(err, orgs.ErrLinkedElsewhere) {
-		t.Fatalf("LinkOrg to a second organization: %v", err)
+	if err := db.LinkWorkspaceSource(ctx, b.ID, workspaces.Account{Host: "github.com", OwnerID: "100"}, workspaces.Person{}); !errors.Is(err, workspaces.ErrLinkedElsewhere) {
+		t.Fatalf("LinkWorkspaceSource to a second organization: %v", err)
 	}
 }
 
@@ -297,14 +305,14 @@ func TestSaveMakesOrg(t *testing.T) {
 	if err != nil || len(c.Org.Level.Settings) != 0 {
 		t.Fatalf("before any save: %+v, %v", c.Org, err)
 	}
-	if _, ok, _ := db.OrgOfAccount(ctx, appRepo.Host, appRepo.OwnerID); ok {
+	if _, ok, _ := db.WorkspaceOfAccount(ctx, appRepo.Host, appRepo.OwnerID); ok {
 		t.Fatal("reading made an organization")
 	}
 	if _, err := db.SetSetting(ctx, orgRef(appRepo), alice, levels.Label, "ready", 0, "Task label: ready."); err != nil {
 		t.Fatal(err)
 	}
-	o, ok, err := db.OrgOfAccount(ctx, appRepo.Host, appRepo.OwnerID)
-	if err != nil || !ok || o.Name != "fabrikam" || o.Slug != "fabrikam" || o.MadeBy != (orgs.Person{}) {
+	o, ok, err := db.WorkspaceOfAccount(ctx, appRepo.Host, appRepo.OwnerID)
+	if err != nil || !ok || o.Name != "fabrikam" || o.Slug != "fabrikam" || o.MadeBy != (workspaces.Person{}) {
 		t.Fatalf("organization made by the save = %+v, %v, %v", o, ok, err)
 	}
 	var n int
@@ -325,7 +333,7 @@ func TestSaveMakesOrg(t *testing.T) {
 	if _, err := db.SetSetting(ctx, other, alice, levels.Label, "x", 0, "Task label: x."); err != nil {
 		t.Fatal(err)
 	}
-	o2, _, err := db.OrgOfAccount(ctx, "gitlab.example.com", "9")
+	o2, _, err := db.WorkspaceOfAccount(ctx, "gitlab.example.com", "9")
 	if err != nil || o2.ID == o.ID || o2.Name != "fabrikam (gitlab.example.com 2)" || o2.Slug != "fabrikam-2" {
 		t.Fatalf("second organization = %+v, %v", o2, err)
 	}
@@ -347,12 +355,12 @@ func TestEnsureOrgFallbackName(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := ensureOrg(ctx, tx, c.host, "7", "")
+		id, err := ensureWorkspace(ctx, tx, c.host, "7", "")
 		if err != nil {
 			t.Fatalf("host %q: %v", c.host, err)
 		}
 		var name string
-		if err := tx.QueryRow(ctx, `SELECT name FROM orgs WHERE id = $1`, id).Scan(&name); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT name FROM workspaces WHERE id = $1`, id).Scan(&name); err != nil {
 			t.Fatal(err)
 		}
 		if name != c.want || !utf8.ValidString(name) {
@@ -370,7 +378,7 @@ func TestFreeNameTrimmed(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	if _, err := db.pool.Exec(ctx, `INSERT INTO orgs (id, name, slug) VALUES (gen_random_uuid(), 'Acme', 'acme')`); err != nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO workspaces (id, name, slug) VALUES (gen_random_uuid(), 'Acme', 'acme')`); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := db.pool.Begin(ctx)
@@ -384,17 +392,17 @@ func TestFreeNameTrimmed(t *testing.T) {
 	}
 }
 
-// OrgsMadeWithNoAccount lists, by name, the organizations one person made
+// WorkspacesMadeWithNoAccount lists, by name, the organizations one person made
 // that have no code account linked: not another person's, and one with
 // a code account only once it is unlinked.
 func TestOrgsMadeWithNoAccount(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	me := orgs.Person{ID: alice.ID, Login: alice.Login}
-	mk := func(name, slug string, by orgs.Person) orgs.Org {
+	me := workspaces.Person{ID: alice.ID, Login: alice.Login}
+	mk := func(name, slug string, by workspaces.Person) workspaces.Workspace {
 		t.Helper()
-		o, err := db.MakeOrg(ctx, name, slug, by)
+		o, err := db.MakeWorkspace(ctx, name, slug, by)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -403,14 +411,14 @@ func TestOrgsMadeWithNoAccount(t *testing.T) {
 	mk("beta", "beta", me)
 	mk("Alpha", "alpha", me)
 	linked := mk("Linked", "linked", me)
-	mk("Bob's", "bobs", orgs.Person{ID: bob.ID, Login: bob.Login})
-	acct := orgs.Account{Host: "github.com", OwnerID: "100"}
-	if err := db.LinkOrg(ctx, linked.ID, acct, orgs.Person{}); err != nil {
+	mk("Bob's", "bobs", workspaces.Person{ID: bob.ID, Login: bob.Login})
+	acct := workspaces.Account{Host: "github.com", OwnerID: "100"}
+	if err := db.LinkWorkspaceSource(ctx, linked.ID, acct, workspaces.Person{}); err != nil {
 		t.Fatal(err)
 	}
 	names := func(limit int) string {
 		t.Helper()
-		list, err := db.OrgsMadeWithNoAccount(ctx, me.ID, limit)
+		list, err := db.WorkspacesMadeWithNoAccount(ctx, me.ID, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -426,13 +434,13 @@ func TestOrgsMadeWithNoAccount(t *testing.T) {
 	if got := names(1); got != "Alpha" {
 		t.Errorf("limit 1: %q, want Alpha", got)
 	}
-	if err := db.UnlinkOrg(ctx, linked.ID, acct, orgs.Person{}); err != nil {
+	if err := db.UnlinkWorkspaceSource(ctx, linked.ID, acct, workspaces.Person{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := names(10); got != "Alpha, beta, Linked" {
 		t.Errorf("after unlinking: %q, want Alpha, beta, Linked", got)
 	}
-	if list, err := db.OrgsMadeWithNoAccount(ctx, "", 10); err != nil || len(list) != 0 {
+	if list, err := db.WorkspacesMadeWithNoAccount(ctx, "", 10); err != nil || len(list) != 0 {
 		t.Errorf("no maker: %v %v, want none", list, err)
 	}
 }

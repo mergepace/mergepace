@@ -433,7 +433,7 @@ func csvCell(v any) string {
 // audit") ----
 //
 // ?org=acme&what=audit, or ?org=acme&project=<id> (the names the level
-// pages' addresses use, /o/acme/p/<id>), downloads Rules › Everything
+// pages' addresses use, /w/acme/p/<id>), downloads Rules › Everything
 // changed here: the level's audit entries of the last store.AuditKeep,
 // newest first, in the columns of a repository's what=audit (repo, agent,
 // task and pr empty). Only from the pages: whoever may open that level's

@@ -27,7 +27,7 @@ import (
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // CompanySignInKind is the one provider kind an organization's sign-in
@@ -105,7 +105,7 @@ func issuerAndTenants(options map[string]string) (string, []string, error) {
 // same transaction.
 func (db *DB) SaveCompanySignIn(ctx context.Context, c CompanySignIn) (changed bool, err error) {
 	if !isUUID(c.Org) {
-		return false, orgs.ErrNotFound
+		return false, workspaces.ErrNotFound
 	}
 	if c.Kind != CompanySignInKind {
 		return false, fmt.Errorf("A company sign-in of kind %q can't be set up: only %q is supported.", c.Kind, CompanySignInKind)
@@ -128,9 +128,9 @@ func (db *DB) SaveCompanySignIn(ctx context.Context, c CompanySignIn) (changed b
 		if _, err := tx.Exec(ctx, companyLock, org); err != nil {
 			return err
 		}
-		o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1`, org))
+		o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1`, org))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return orgs.ErrNotFound
+			return workspaces.ErrNotFound
 		}
 		if err != nil {
 			return err
@@ -200,7 +200,7 @@ func (db *DB) CompanySignInByName(ctx context.Context, name string) (CompanySign
 }
 
 func (db *DB) companySignIn(ctx context.Context, where string, arg any) (CompanySignIn, bool, error) {
-	c, err := scanCompanySignIn(db.pool.QueryRow(ctx, `SELECT `+companyCols+` FROM company_signins c JOIN orgs o ON o.id = c.org_id WHERE `+where, arg))
+	c, err := scanCompanySignIn(db.pool.QueryRow(ctx, `SELECT `+companyCols+` FROM company_signins c JOIN workspaces o ON o.id = c.org_id WHERE `+where, arg))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CompanySignIn{}, false, nil
 	}
@@ -239,7 +239,7 @@ func (db *DB) RemoveCompanySignIn(ctx context.Context, orgID string, by Who, at 
 		if err := endGroupGrants(ctx, tx, provider, by, at); err != nil {
 			return err
 		}
-		o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1`, org))
+		o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1`, org))
 		if err != nil {
 			return err
 		}
@@ -333,7 +333,7 @@ func companyOrgID(ctx context.Context, q queryRower, org access.Level) (string, 
 		return strings.ToLower(org.ID), nil
 	}
 	var id string
-	err := q.QueryRow(ctx, `SELECT org_id::text FROM org_links WHERE host || ':' || owner_id = $1`, org.ID).Scan(&id)
+	err := q.QueryRow(ctx, `SELECT org_id::text FROM workspace_sources WHERE host || ':' || owner_id = $1`, org.ID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -422,7 +422,7 @@ func (db *DB) SaveSessionSignIn(ctx context.Context, sessionHash string, identit
 func (db *DB) SessionSignIns(ctx context.Context, sessionHash string) ([]access.SignIn, error) {
 	rows, err := db.pool.Query(ctx, `SELECT s.provider_config, coalesce(s.org_id::text, ''), coalesce(o.name, ''), s.tenant, s.signed_in_at, s.groups
 		FROM session_signins s
-		LEFT JOIN orgs o ON o.id = s.org_id
+		LEFT JOIN workspaces o ON o.id = s.org_id
 		LEFT JOIN company_signins c ON c.org_id = s.org_id AND c.provider_config = s.provider_config
 		WHERE s.session_hash = $1 AND (s.org_id IS NULL OR c.org_id IS NOT NULL)
 		ORDER BY s.signed_in_at DESC, s.identity_id DESC LIMIT $2`, sessionHash, access.MaxSignIns)

@@ -11,13 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // ---- The server file's orgs: (#5557; docs/design/orgs, "Server file, API and MCP") ----
 //
-// ApplyFileOrgs makes the organizations the file lists (or takes over the
+// ApplyFileWorkspaces makes the organizations the file lists (or takes over the
 // ones it names), links the code accounts Mergepace knows by login
 // (host_owners) and keeps the others as pending links (org_pending_links)
 // until the code host gives their owner ID: ownerSeen, which every
@@ -27,34 +27,34 @@ import (
 // repositories known (setFileProjectsTx); a repository path not known yet
 // waits, and nothing is served through it.
 
-var _ orgs.FileStore = (*DB)(nil)
+var _ workspaces.FileStore = (*DB)(nil)
 
 // fileWho is who the audit says made the file's changes.
 var fileWho = ServerWho
 
-// FileOrgError is the server file's orgs: refused by what the database
+// FileWorkspaceError is the server file's orgs: refused by what the database
 // holds, with a sentence that says what to change.
-type FileOrgError struct{ Msg string }
+type FileWorkspaceError struct{ Msg string }
 
-func (e *FileOrgError) Error() string { return e.Msg }
+func (e *FileWorkspaceError) Error() string { return e.Msg }
 
 // heldError is a code account linked to another organization that has
 // its own settings, projects or maker: the file doesn't move it, since
 // its repositories could lose rules there (nothing gets looser silently).
 type heldError struct {
 	account string
-	held    orgs.Org
+	held    workspaces.Workspace
 }
 
 func (e *heldError) Error() string {
-	return fmt.Sprintf("code account %s is linked to organization %s (/o/%s), which has its own settings, projects or a person who made it, so the file doesn't move it. Give slug: %s to take that organization over, or unlink the code account on its page first.",
+	return fmt.Sprintf("code account %s is linked to organization %s (/w/%s), which has its own settings, projects or a person who made it, so the file doesn't move it. Give slug: %s to take that organization over, or unlink the code account on its page first.",
 		e.account, e.held.Name, e.held.Slug, e.held.Slug)
 }
 
-// ApplyFileOrgs applies the server file's organizations (orgs.FileStore),
-// all or nothing, under the names' lock: list is orgs.CleanFile's. It
+// ApplyFileWorkspaces applies the server file's organizations (workspaces.FileStore),
+// all or nothing, under the names' lock: list is workspaces.CleanFile's. It
 // replaces the pending links and file projects saved before.
-func (db *DB) ApplyFileOrgs(ctx context.Context, list []orgs.FileOrg) error {
+func (db *DB) ApplyFileWorkspaces(ctx context.Context, list []workspaces.FileWorkspace) error {
 	changed := false
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		changed = false
@@ -77,10 +77,10 @@ func (db *DB) ApplyFileOrgs(ctx context.Context, list []orgs.FileOrg) error {
 		for i, fo := range list {
 			o, ok := found[i]
 			if !ok {
-				if o, err = makeOrgTx(ctx, tx, fo.Name, fo.Slug, orgs.Person{}); err != nil {
+				if o, err = makeWorkspaceTx(ctx, tx, fo.Name, fo.Slug, workspaces.Person{}); err != nil {
 					return fileErr(fo, err)
 				}
-			} else if o, err = renameMadeOrgTx(ctx, tx, o, fo.Name, fo.Slug, orgs.Person{}, now); err != nil {
+			} else if o, err = renameMadeWorkspaceTx(ctx, tx, o, fo.Name, fo.Slug, workspaces.Person{}, now); err != nil {
 				return fileErr(fo, err)
 			}
 			for _, a := range fo.Accounts {
@@ -114,20 +114,20 @@ func (db *DB) ApplyFileOrgs(ctx context.Context, list []orgs.FileOrg) error {
 }
 
 // fileErr is err from applying fo, as the log says it.
-func fileErr(fo orgs.FileOrg, err error) error {
+func fileErr(fo workspaces.FileWorkspace, err error) error {
 	var held *heldError
-	var fe *FileOrgError
+	var fe *FileWorkspaceError
 	switch {
 	case errors.As(err, &fe):
 		return err
-	case errors.As(err, &held), errors.Is(err, orgs.ErrNameTaken), errors.Is(err, orgs.ErrSlugTaken),
-		errors.Is(err, orgs.ErrTooManyAccounts):
-		return &FileOrgError{Msg: fmt.Sprintf("orgs: %s: %s", fo.Name, err.Error())}
+	case errors.As(err, &held), errors.Is(err, workspaces.ErrNameTaken), errors.Is(err, workspaces.ErrSlugTaken),
+		errors.Is(err, workspaces.ErrTooManyAccounts):
+		return &FileWorkspaceError{Msg: fmt.Sprintf("orgs: %s: %s", fo.Name, err.Error())}
 	}
 	var refused *RefusedError
 	var taken *ProjectNameTakenError
 	if errors.As(err, &refused) || errors.As(err, &taken) {
-		return &FileOrgError{Msg: fmt.Sprintf("orgs: %s: %s", fo.Name, err.Error())}
+		return &FileWorkspaceError{Msg: fmt.Sprintf("orgs: %s: %s", fo.Name, err.Error())}
 	}
 	return err
 }
@@ -141,13 +141,13 @@ func fileErr(fo orgs.FileOrg, err error) error {
 // Entries with none get a new organization. Two entries never match one
 // organization; another organization that has an entry's name refuses
 // the file.
-func matchFileOrgs(ctx context.Context, tx pgx.Tx, list []orgs.FileOrg) (map[int]orgs.Org, error) {
-	found := map[int]orgs.Org{}
+func matchFileOrgs(ctx context.Context, tx pgx.Tx, list []workspaces.FileWorkspace) (map[int]workspaces.Workspace, error) {
+	found := map[int]workspaces.Workspace{}
 	taken := map[string]bool{}
 	for i, fo := range list {
-		o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE slug = $1 FOR UPDATE`, fo.Slug))
+		o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE slug = $1 FOR UPDATE`, fo.Slug))
 		if errors.Is(err, pgx.ErrNoRows) {
-			o, err = scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE lower(name) = lower($1) FOR UPDATE`, fo.Name))
+			o, err = scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE lower(name) = lower($1) FOR UPDATE`, fo.Name))
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
@@ -156,7 +156,7 @@ func matchFileOrgs(ctx context.Context, tx pgx.Tx, list []orgs.FileOrg) (map[int
 			return nil, err
 		}
 		if taken[o.ID] {
-			return nil, &FileOrgError{Msg: fmt.Sprintf("orgs: %s: organization %s (/o/%s) is named by another entry too. Give each entry its own name and slug.", fo.Name, o.Name, o.Slug)}
+			return nil, &FileWorkspaceError{Msg: fmt.Sprintf("orgs: %s: organization %s (/w/%s) is named by another entry too. Give each entry its own name and slug.", fo.Name, o.Name, o.Slug)}
 		}
 		taken[o.ID] = true
 		found[i] = o
@@ -167,8 +167,8 @@ func matchFileOrgs(ctx context.Context, tx pgx.Tx, list []orgs.FileOrg) (map[int
 		}
 		for _, a := range fo.Accounts {
 			var id string
-			err := tx.QueryRow(ctx, `SELECT l.org_id::text FROM host_owners h JOIN org_links l ON l.host = h.host AND l.owner_id = h.owner_id
-				JOIN orgs o ON o.id = l.org_id
+			err := tx.QueryRow(ctx, `SELECT l.org_id::text FROM host_owners h JOIN workspace_sources l ON l.host = h.host AND l.owner_id = h.owner_id
+				JOIN workspaces o ON o.id = l.org_id
 				WHERE h.host = $1 AND lower(h.owner_login) = $2 AND o.made_by_id = ''
 				ORDER BY h.owner_id LIMIT 1`, a.Host, a.Owner).Scan(&id)
 			if errors.Is(err, pgx.ErrNoRows) || (err == nil && taken[id]) {
@@ -184,7 +184,7 @@ func matchFileOrgs(ctx context.Context, tx pgx.Tx, list []orgs.FileOrg) (map[int
 			if !ok {
 				continue
 			}
-			o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR UPDATE`, id))
+			o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR UPDATE`, id))
 			if err != nil {
 				return nil, err
 			}
@@ -194,9 +194,9 @@ func matchFileOrgs(ctx context.Context, tx pgx.Tx, list []orgs.FileOrg) (map[int
 		}
 	}
 	for i, fo := range list {
-		var other orgs.Org
+		var other workspaces.Workspace
 		o, ok := found[i]
-		err := tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE lower(name) = lower($1) AND id::text <> $2`, fo.Name, o.ID).
+		err := tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE lower(name) = lower($1) AND id::text <> $2`, fo.Name, o.ID).
 			Scan(&other.ID, &other.Name, &other.Slug, &other.MadeBy.ID, &other.MadeBy.Login, &other.MadeAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
@@ -205,7 +205,7 @@ func matchFileOrgs(ctx context.Context, tx pgx.Tx, list []orgs.FileOrg) (map[int
 			return nil, err
 		}
 		if !ok || !taken[other.ID] {
-			return nil, &FileOrgError{Msg: fmt.Sprintf("orgs: %s: another organization on this server, at /o/%s, has that name. Give slug: %s to take it over, or rename it on its page.", fo.Name, other.Slug, other.Slug)}
+			return nil, &FileWorkspaceError{Msg: fmt.Sprintf("orgs: %s: another organization on this server, at /w/%s, has that name. Give slug: %s to take it over, or rename it on its page.", fo.Name, other.Slug, other.Slug)}
 		}
 	}
 	return found, nil
@@ -213,14 +213,14 @@ func matchFileOrgs(ctx context.Context, tx pgx.Tx, list []orgs.FileOrg) (map[int
 
 // onlyListedLinks is true when every code account linked to organization
 // id is one of accounts (known by login).
-func onlyListedLinks(ctx context.Context, tx pgx.Tx, id string, accounts []orgs.FileAccount) (bool, error) {
-	rows, err := tx.Query(ctx, `SELECT l.host, lower(coalesce(h.owner_login, '')) FROM org_links l
-		LEFT JOIN host_owners h ON h.host = l.host AND h.owner_id = l.owner_id WHERE l.org_id = $1 LIMIT $2`, id, orgs.MaxAccounts+1)
+func onlyListedLinks(ctx context.Context, tx pgx.Tx, id string, accounts []workspaces.FileAccount) (bool, error) {
+	rows, err := tx.Query(ctx, `SELECT l.host, lower(coalesce(h.owner_login, '')) FROM workspace_sources l
+		LEFT JOIN host_owners h ON h.host = l.host AND h.owner_id = l.owner_id WHERE l.org_id = $1 LIMIT $2`, id, workspaces.MaxAccounts+1)
 	if err != nil {
 		return false, err
 	}
-	linked, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (orgs.FileAccount, error) {
-		var a orgs.FileAccount
+	linked, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (workspaces.FileAccount, error) {
+		var a workspaces.FileAccount
 		err := r.Scan(&a.Host, &a.Owner)
 		return a, err
 	})
@@ -242,7 +242,7 @@ func onlyListedLinks(ctx context.Context, tx pgx.Tx, id string, accounts []orgs.
 // linkFileAccountTx links the file's code account a to organization o
 // when Mergepace knows its owner ID (host_owners, by login), else saves
 // it as a pending link. It answers whether a link changed.
-func linkFileAccountTx(ctx context.Context, tx pgx.Tx, o orgs.Org, a orgs.FileAccount) (bool, error) {
+func linkFileAccountTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, a workspaces.FileAccount) (bool, error) {
 	var ownerID, login string
 	err := tx.QueryRow(ctx, `SELECT owner_id, owner_login FROM host_owners WHERE host = $1 AND lower(owner_login) = $2
 		ORDER BY owner_id LIMIT 1`, a.Host, a.Owner).Scan(&ownerID, &login)
@@ -254,7 +254,7 @@ func linkFileAccountTx(ctx context.Context, tx pgx.Tx, o orgs.Org, a orgs.FileAc
 	if err != nil {
 		return false, err
 	}
-	return linkKnownTx(ctx, tx, o, orgs.Account{Host: a.Host, OwnerID: ownerID, Login: login})
+	return linkKnownTx(ctx, tx, o, workspaces.Account{Host: a.Host, OwnerID: ownerID, Login: login})
 }
 
 // linkKnownTx links the code account a to o for the server file: nothing
@@ -262,8 +262,8 @@ func linkFileAccountTx(ctx context.Context, tx pgx.Tx, o orgs.Org, a orgs.FileAc
 // when Mergepace made that one and nothing is set there (no settings
 // with a value or a lock, no projects), so its repositories lose nothing;
 // otherwise *heldError.
-func linkKnownTx(ctx context.Context, tx pgx.Tx, o orgs.Org, a orgs.Account) (bool, error) {
-	held, err := linkedOrg(ctx, tx, a.Host, a.OwnerID)
+func linkKnownTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, a workspaces.Account) (bool, error) {
+	held, err := linkedWorkspace(ctx, tx, a.Host, a.OwnerID)
 	if err != nil {
 		return false, err
 	}
@@ -272,14 +272,14 @@ func linkKnownTx(ctx context.Context, tx pgx.Tx, o orgs.Org, a orgs.Account) (bo
 	}
 	// Room in o first, so a refusal leaves the code account where it is.
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM org_links WHERE org_id = $1`, o.ID).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM workspace_sources WHERE org_id = $1`, o.ID).Scan(&n); err != nil {
 		return false, err
 	}
-	if n >= orgs.MaxAccounts {
-		return false, orgs.ErrTooManyAccounts
+	if n >= workspaces.MaxAccounts {
+		return false, workspaces.ErrTooManyAccounts
 	}
 	if held != "" {
-		x, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR UPDATE`, held))
+		x, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR UPDATE`, held))
 		if err != nil {
 			return false, err
 		}
@@ -299,7 +299,7 @@ func linkKnownTx(ctx context.Context, tx pgx.Tx, o orgs.Org, a orgs.Account) (bo
 			return false, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO org_links (host, owner_id, org_id, linked_by_id, linked_by_login) VALUES ($1, $2, $3, $4, $5)`,
+	if _, err := tx.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id, linked_by_id, linked_by_login) VALUES ($1, $2, $3, $4, $5)`,
 		a.Host, a.OwnerID, o.ID, fileWho.ID, fileWho.Login); err != nil {
 		return false, err
 	}
@@ -333,13 +333,13 @@ func applyPendingLink(ctx context.Context, tx pgx.Tx, host, ownerID, login strin
 	if err != nil {
 		return err
 	}
-	o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR SHARE`, orgID))
+	o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR SHARE`, orgID))
 	if err != nil {
 		return err
 	}
-	_, err = linkKnownTx(ctx, tx, o, orgs.Account{Host: host, OwnerID: ownerID, Login: shown})
+	_, err = linkKnownTx(ctx, tx, o, workspaces.Account{Host: host, OwnerID: ownerID, Login: shown})
 	var held *heldError
-	if errors.As(err, &held) || errors.Is(err, orgs.ErrTooManyAccounts) {
+	if errors.As(err, &held) || errors.Is(err, workspaces.ErrTooManyAccounts) {
 		return nil // stays pending: the event itself goes on
 	}
 	if err != nil {
@@ -369,7 +369,7 @@ func setFileProjectsOf(ctx context.Context, tx pgx.Tx, id string) error {
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM org_file_projects WHERE org_id::text = $1)`, id).Scan(&has); err != nil || !has {
 		return err
 	}
-	o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR SHARE`, id))
+	o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR SHARE`, id))
 	if err != nil {
 		return err
 	}
@@ -392,7 +392,7 @@ type seenRepos struct {
 }
 
 // id is the ID the code host listed for path under acct, if any.
-func (s *seenRepos) id(acct orgs.Account, path string) (string, bool) {
+func (s *seenRepos) id(acct workspaces.Account, path string) (string, bool) {
 	if s == nil || acct.Host != s.host || acct.OwnerID != s.ownerID {
 		return "", false
 	}
@@ -415,7 +415,7 @@ func fileReposSeen(ctx context.Context, tx pgx.Tx, host, ownerID, login string, 
 		if len(seen.ids) >= maxSeenRepos {
 			break
 		}
-		if r.RepoID == "" || r.RepoID == settings.RepoIDGone || orgs.RepoOwner(strings.ToLower(r.Name)) != login {
+		if r.RepoID == "" || r.RepoID == settings.RepoIDGone || workspaces.RepoOwner(strings.ToLower(r.Name)) != login {
 			continue
 		}
 		seen.ids[strings.ToLower(r.Name)] = r.RepoID
@@ -423,7 +423,7 @@ func fileReposSeen(ctx context.Context, tx pgx.Tx, host, ownerID, login string, 
 	if host == "" || ownerID == "" || login == "" || len(seen.ids) == 0 {
 		return false, nil
 	}
-	id, err := linkedOrg(ctx, tx, host, ownerID)
+	id, err := linkedWorkspace(ctx, tx, host, ownerID)
 	if err != nil || id == "" {
 		return false, err
 	}
@@ -431,7 +431,7 @@ func fileReposSeen(ctx context.Context, tx pgx.Tx, host, ownerID, login string, 
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM org_file_projects WHERE org_id::text = $1)`, id).Scan(&has); err != nil || !has {
 		return false, err
 	}
-	o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR SHARE`, id))
+	o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR SHARE`, id))
 	if err != nil {
 		return false, err
 	}
@@ -440,18 +440,18 @@ func fileReposSeen(ctx context.Context, tx pgx.Tx, host, ownerID, login string, 
 
 // OrgPendingLinks lists the code accounts the server file names for the
 // organization that wait for their code host (host and login), at most
-// orgs.MaxAccounts.
-func (db *DB) OrgPendingLinks(ctx context.Context, id string) ([]orgs.FileAccount, error) {
+// workspaces.MaxAccounts.
+func (db *DB) OrgPendingLinks(ctx context.Context, id string) ([]workspaces.FileAccount, error) {
 	if !isUUID(id) {
-		return nil, orgs.ErrNotFound
+		return nil, workspaces.ErrNotFound
 	}
 	rows, err := db.pool.Query(ctx, `SELECT host, owner_login FROM org_pending_links WHERE org_id = $1
-		ORDER BY host, owner_login LIMIT $2`, id, orgs.MaxAccounts)
+		ORDER BY host, owner_login LIMIT $2`, id, workspaces.MaxAccounts)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (orgs.FileAccount, error) {
-		var a orgs.FileAccount
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (workspaces.FileAccount, error) {
+		var a workspaces.FileAccount
 		err := r.Scan(&a.Host, &a.Owner)
 		return a, err
 	})
@@ -471,7 +471,7 @@ func (db *DB) PendingLinks(ctx context.Context, max int) ([]PendingLink, bool, e
 	if max <= 0 {
 		return nil, false, nil
 	}
-	rows, err := db.pool.Query(ctx, `SELECT p.host, p.owner_login, o.name FROM org_pending_links p JOIN orgs o ON o.id = p.org_id
+	rows, err := db.pool.Query(ctx, `SELECT p.host, p.owner_login, o.name FROM org_pending_links p JOIN workspaces o ON o.id = p.org_id
 		ORDER BY lower(o.name), p.host, p.owner_login LIMIT $1`, max+1)
 	if err != nil {
 		return nil, false, err
@@ -492,7 +492,7 @@ func (db *DB) PendingLinks(ctx context.Context, max int) ([]PendingLink, bool, e
 
 // setFileProjectsTx sets organization o's projects as the server file
 // lists them (org_file_projects). A project holds one code account's
-// repositories (orgs.CleanFile keeps each file project to one): the
+// repositories (workspaces.CleanFile keeps each file project to one): the
 // file's project is o's project of that name when it is under that code
 // account, else made there; while that code account isn't linked to o
 // yet, it waits. A project with no repositories takes o's project of
@@ -506,30 +506,26 @@ func (db *DB) PendingLinks(ctx context.Context, max int) ([]PendingLink, bool, e
 // event (ownerSeen) leaves that project as it is and goes on. A path seen
 // lists (the code host's IDs, just read) takes that ID before any saved
 // one. It answers whether anything changed.
-func setFileProjectsTx(ctx context.Context, tx pgx.Tx, o orgs.Org, strict bool, seen *seenRepos) (bool, error) {
+func setFileProjectsTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, strict bool, seen *seenRepos) (bool, error) {
 	rows, err := tx.Query(ctx, `SELECT name, repos FROM org_file_projects WHERE org_id = $1 ORDER BY lower(name)`, o.ID)
 	if err != nil {
 		return false, err
 	}
-	fps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (orgs.FileProject, error) {
-		var p orgs.FileProject
+	fps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (workspaces.FileProject, error) {
+		var p workspaces.FileProject
 		err := r.Scan(&p.Name, &p.Repos)
 		return p, err
 	})
 	if err != nil || len(fps) == 0 {
 		return false, err
 	}
-	rows, err = tx.Query(ctx, `SELECT l.host, l.owner_id, lower(coalesce(h.owner_login, '')) FROM org_links l
+	rows, err = tx.Query(ctx, `SELECT l.host, l.owner_id, lower(coalesce(h.owner_login, '')) FROM workspace_sources l
 		LEFT JOIN host_owners h ON h.host = l.host AND h.owner_id = l.owner_id
-		WHERE l.org_id = $1 ORDER BY l.host, l.owner_id LIMIT $2`, o.ID, orgs.MaxAccounts)
+		WHERE l.org_id = $1 ORDER BY l.host, l.owner_id LIMIT $2`, o.ID, workspaces.MaxAccounts)
 	if err != nil {
 		return false, err
 	}
-	linked, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (orgs.Account, error) {
-		var a orgs.Account
-		err := r.Scan(&a.Host, &a.OwnerID, &a.Login)
-		return a, err
-	})
+	linked, err := pgx.CollectRows(rows, scanAccount)
 	if err != nil {
 		return false, err
 	}
@@ -543,7 +539,7 @@ func setFileProjectsTx(ctx context.Context, tx pgx.Tx, o orgs.Org, strict bool, 
 			linked[i].Login = seen.login
 		}
 	}
-	byLogin := map[string][]orgs.Account{}
+	byLogin := map[string][]workspaces.Account{}
 	for _, a := range linked {
 		if a.Login != "" {
 			byLogin[a.Login] = append(byLogin[a.Login], a)
@@ -551,11 +547,11 @@ func setFileProjectsTx(ctx context.Context, tx pgx.Tx, o orgs.Org, strict bool, 
 	}
 	changed := false
 	for _, fp := range fps {
-		var acct orgs.Account
+		var acct workspaces.Account
 		resolved := false
 		owner := ""
 		if len(fp.Repos) > 0 {
-			owner = orgs.RepoOwner(fp.Repos[0])
+			owner = workspaces.RepoOwner(fp.Repos[0])
 			if as := byLogin[owner]; len(as) == 1 {
 				acct, resolved = as[0], true
 			}
@@ -736,7 +732,7 @@ func dbNowTx(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 // makeFileProjectTx makes the server file's project name in organization
 // o, under code account (host, ownerID), by Mergepace: at most
 // MaxProjects per code account, as MakeProject.
-func makeFileProjectTx(ctx context.Context, tx pgx.Tx, o orgs.Org, host, ownerID, name string) (Project, error) {
+func makeFileProjectTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, host, ownerID, name string) (Project, error) {
 	name, err := projectName(name)
 	if err != nil {
 		return Project{}, err

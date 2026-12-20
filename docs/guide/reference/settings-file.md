@@ -946,7 +946,7 @@ pages.
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `orgs.name` | text, 1 to 60 characters | none (needed) | The organization's name, unique on the server whatever the letter case. |
-| `orgs.slug` | lower case letters, digits and single dashes | made from the name | Its address, `/o/<slug>`. Give the address of an organization that already exists to take it over: it is renamed, and keeps its settings and projects. |
+| `orgs.slug` | lower case letters, digits and single dashes | made from the name | Its address, `/w/<slug>`. Give the address of an organization that already exists to take it over: it is renamed, and keeps its settings and projects. |
 | `orgs.accounts.owner` | login | none (needed) | A code account linked to the organization: a GitHub organization or personal account, or a GitLab group. Never its ID: Mergepace learns that from the host. |
 | `orgs.accounts.host` | a host from `hosts:` (`github.com`) | the one host listed | Where the account is. Needed only when `hosts:` lists more than one. |
 | `orgs.projects.name` | text, 1 to 60 characters | none (needed) | A project in the organization. |

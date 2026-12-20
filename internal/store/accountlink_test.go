@@ -8,28 +8,28 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/auth"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // linkSetup is a database with organization fabrikam (its own sign-in
 // p-fabrikam) and organization beta, linked to the GitHub organization
 // github.com:500.
-func linkSetup(t *testing.T) (*DB, context.Context, orgs.Org, orgs.Org, time.Time) {
+func linkSetup(t *testing.T) (*DB, context.Context, workspaces.Workspace, workspaces.Workspace, time.Time) {
 	t.Helper()
 	db, ctx := testDB(t), context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
-	fabrikam, err := db.MakeOrg(ctx, "fabrikam", "fabrikam", orgs.Person{ID: "7", Login: "owner"})
+	fabrikam, err := db.MakeWorkspace(ctx, "fabrikam", "fabrikam", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	beta, err := db.MakeOrg(ctx, "beta", "beta", orgs.Person{ID: "7", Login: "owner"})
+	beta, err := db.MakeWorkspace(ctx, "beta", "beta", workspaces.Person{ID: "7", Login: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.SaveCompanySignIn(ctx, companySignIn(t, companySealer(t), fabrikam.ID, "p-fabrikam", "https://login.example.com/t1/v2.0", "t1")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO org_links (host, owner_id, org_id) VALUES ('github.com', '500', $1)`, fabrikam.ID); err != nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id) VALUES ('github.com', '500', $1)`, fabrikam.ID); err != nil {
 		t.Fatal(err)
 	}
 	return db, ctx, fabrikam, beta, now

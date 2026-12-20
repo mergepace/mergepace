@@ -13,21 +13,21 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // orgsAPIStore is the settings API's store with projects and
-// organizations made in Mergepace.
+// workspaces.
 type orgsAPIStore struct {
 	*fakeProjects
 	*orgPageStore
-	// madeErr fails OrgsMadeWithNoAccount (under orgPageStore.mu).
+	// madeErr fails WorkspacesMadeWithNoAccount (under orgPageStore.mu).
 	madeErr error
 }
 
-// OrgsMadeWithNoAccount is the store's list (orgsMadeStore): the
+// WorkspacesMadeWithNoAccount is the store's list (orgsMadeStore): the
 // organizations madeBy made with no code account linked, by name.
-func (st *orgsAPIStore) OrgsMadeWithNoAccount(_ context.Context, madeBy string, limit int) ([]orgs.Org, error) {
+func (st *orgsAPIStore) WorkspacesMadeWithNoAccount(_ context.Context, madeBy string, limit int) ([]workspaces.Workspace, error) {
 	f := st.orgPageStore
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -38,13 +38,15 @@ func (st *orgsAPIStore) OrgsMadeWithNoAccount(_ context.Context, madeBy string, 
 	for _, id := range f.links {
 		linked[id] = true
 	}
-	var out []orgs.Org
+	var out []workspaces.Workspace
 	for _, o := range f.orgs {
 		if madeBy != "" && o.MadeBy.ID == madeBy && !linked[o.ID] {
 			out = append(out, o)
 		}
 	}
-	slices.SortFunc(out, func(a, b orgs.Org) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortFunc(out, func(a, b workspaces.Workspace) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
 	if len(out) > limit {
 		out = out[:limit]
 	}
@@ -52,7 +54,7 @@ func (st *orgsAPIStore) OrgsMadeWithNoAccount(_ context.Context, madeBy string, 
 }
 
 // orgsAPISite is ownerLevelsApp with acme (github.com, 50) linked to
-// organization FABRIKAM at /api/v1/orgs/fabrikam, and octo an admin of acme.
+// organization FABRIKAM at /api/v1/workspaces/fabrikam, and octo an admin of acme.
 func orgsAPISite(t *testing.T) (app *Server, h http.Handler, fp *fakeProjects, f *orgPageStore, answer func(login, body string, status int), signedIn func(*http.Request) *http.Request) {
 	t.Helper()
 	app, h, fp, f, _, answer, signedIn = orgsAPISiteStore(t)
@@ -66,7 +68,7 @@ func orgsAPISiteStore(t *testing.T) (app *Server, h http.Handler, fp *fakeProjec
 	answer("octo", acmeAdmin, http.StatusOK)
 	fp = newFakeProjects()
 	f = newOrgPageStore()
-	f.add(orgs.Org{ID: fabrikamID, Name: "FABRIKAM", Slug: "fabrikam"}, orgs.Account{Host: "github.com", OwnerID: "50", Login: "acme"})
+	f.add(workspaces.Workspace{ID: fabrikamID, Name: "FABRIKAM", Slug: "fabrikam"}, workspaces.Account{Host: "github.com", OwnerID: "50", Login: "acme"})
 	st = &orgsAPIStore{fakeProjects: fp, orgPageStore: f}
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return st })
 	return app, h, fp, f, st, answer, signedIn
@@ -77,17 +79,17 @@ func orgsAPISiteStore(t *testing.T) (app *Server, h http.Handler, fp *fakeProjec
 func TestOrgsAPIListAndOne(t *testing.T) {
 	t.Parallel()
 	_, h, _, _, _, signedIn := orgsAPISite(t)
-	code, out, _ := levelsCall(t, h, http.MethodGet, "/api/v1/orgs", "", signedIn)
+	code, out, _ := levelsCall(t, h, http.MethodGet, "/api/v1/workspaces", "", signedIn)
 	list, _ := out["orgs"].([]any)
 	if code != http.StatusOK || len(list) != 1 {
-		t.Fatalf("GET /api/v1/orgs: %d %v", code, out)
+		t.Fatalf("GET /api/v1/workspaces: %d %v", code, out)
 	}
-	if o, _ := list[0].(map[string]any); o["id"] != fabrikamID || o["name"] != "FABRIKAM" || o["slug"] != "fabrikam" || o["settings"] != "/api/v1/orgs/fabrikam/settings/{setting}" {
+	if o, _ := list[0].(map[string]any); o["id"] != fabrikamID || o["name"] != "FABRIKAM" || o["slug"] != "fabrikam" || o["settings"] != "/api/v1/workspaces/fabrikam/settings/{setting}" {
 		t.Errorf("listed: %v", o)
 	}
-	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/orgs/fabrikam", "", signedIn)
+	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces/fabrikam", "", signedIn)
 	if code != http.StatusOK || out["name"] != "FABRIKAM" || out["slug"] != "fabrikam" {
-		t.Fatalf("GET /api/v1/orgs/fabrikam: %d %v", code, out)
+		t.Fatalf("GET /api/v1/workspaces/fabrikam: %d %v", code, out)
 	}
 	accounts, _ := out["code_accounts"].([]any)
 	if len(accounts) != 1 {
@@ -106,7 +108,7 @@ func TestOrgsAPIListAndOne(t *testing.T) {
 		t.Errorf("projects: %v", names)
 	}
 	// Not signed in: the sign-in sentence, nothing listed.
-	code, out, hd := levelsCall(t, h, http.MethodGet, "/api/v1/orgs", "")
+	code, out, hd := levelsCall(t, h, http.MethodGet, "/api/v1/workspaces", "")
 	problemOK(t, "list, not signed in", code, out, hd, http.StatusUnauthorized, levelSignInText)
 }
 
@@ -115,7 +117,7 @@ func TestOrgsAPIListAndOne(t *testing.T) {
 func TestOrgsAPISettings(t *testing.T) {
 	t.Parallel()
 	_, h, fp, _, _, signedIn := orgsAPISite(t)
-	const base = "/api/v1/orgs/fabrikam/settings/label"
+	const base = "/api/v1/workspaces/fabrikam/settings/label"
 	code, out, _ := levelsCall(t, h, http.MethodGet, base, "", signedIn)
 	lv, _ := out["level"].(map[string]any)
 	if code != http.StatusOK || out["set"] != false || lv["level"] != "org" || lv["id"] != apiOrg.ID {
@@ -160,8 +162,8 @@ func TestOrgsAPISettings(t *testing.T) {
 func TestOrgsAPIAccess(t *testing.T) {
 	t.Parallel()
 	app, h, fp, f, _, signedIn := orgsAPISite(t)
-	const base = "/api/v1/orgs/fabrikam/settings/label"
-	for _, target := range []string{"/api/v1/orgs", "/api/v1/orgs/fabrikam", base} {
+	const base = "/api/v1/workspaces/fabrikam/settings/label"
+	for _, target := range []string{"/api/v1/workspaces", "/api/v1/workspaces/fabrikam", base} {
 		code, out, hd := levelsCall(t, h, http.MethodGet, target, "", bearer("shared-token"))
 		problemOK(t, "token "+target, code, out, hd, http.StatusForbidden, orgsKeyText)
 	}
@@ -185,14 +187,14 @@ func TestOrgsAPIAccess(t *testing.T) {
 	}
 	// An organization with none of the person's code accounts, and one
 	// that doesn't exist, answer the same.
-	f.add(orgs.Org{ID: "0192f0a0-0000-7000-8000-0000000000b2", Name: "Other", Slug: "other"}, orgs.Account{Host: "github.com", OwnerID: "77", Login: "beta"})
+	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b2", Name: "Other", Slug: "other"}, workspaces.Account{Host: "github.com", OwnerID: "77", Login: "beta"})
 	for _, slug := range []string{"other", "nobody", "Not a slug!"} {
-		for _, target := range []string{"/api/v1/orgs/" + slug, "/api/v1/orgs/" + slug + "/settings/label"} {
+		for _, target := range []string{"/api/v1/workspaces/" + slug, "/api/v1/workspaces/" + slug + "/settings/label"} {
 			code, out, hd := levelsCall(t, h, http.MethodGet, strings.ReplaceAll(target, " ", "%20"), "", signedIn)
 			problemOK(t, target, code, out, hd, http.StatusNotFound, orgMissingText(slug))
 		}
 	}
-	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/orgs", "", signedIn)
+	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces", "", signedIn)
 	if list, _ := out["orgs"].([]any); code != http.StatusOK || len(list) != 1 {
 		t.Errorf("list shows an organization the person can't see: %v", out)
 	}
@@ -212,15 +214,15 @@ func TestOrgsAPIOldRoutes(t *testing.T) {
 	r.Host = "localhost"
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	if w.Code != http.StatusPermanentRedirect || w.Header().Get("Location") != "/api/v1/orgs/fabrikam/settings/label?x=1" {
-		t.Errorf("GET: %d to %q, want 308 to /api/v1/orgs/fabrikam/settings/label?x=1", w.Code, w.Header().Get("Location"))
+	if w.Code != http.StatusPermanentRedirect || w.Header().Get("Location") != "/api/v1/workspaces/fabrikam/settings/label?x=1" {
+		t.Errorf("GET: %d to %q, want 308 to /api/v1/workspaces/fabrikam/settings/label?x=1", w.Code, w.Header().Get("Location"))
 	}
 	for _, c := range []struct{ method, path, body, to string }{
-		{http.MethodPut, "/api/v1/levels/settings/label?org=acme", putBody(t, "x", 0), "/api/v1/orgs/fabrikam/settings/label"},
-		{http.MethodDelete, "/api/v1/levels/settings/label?org=acme&version=0", "", "/api/v1/orgs/fabrikam/settings/label?version=0"},
-		{http.MethodPost, "/api/v1/levels/settings/label/lock/preview?org=acme", `{"lock":"locked"}`, "/api/v1/orgs/fabrikam/settings/label/lock/preview"},
-		{http.MethodPut, "/api/v1/levels/settings/label/lock?org=acme", `{"lock":"locked","versions":[]}`, "/api/v1/orgs/fabrikam/settings/label/lock"},
-		{http.MethodPut, "/api/v1/levels/settings/label/restore?org=acme", `{"version":1}`, "/api/v1/orgs/fabrikam/settings/label/restore"},
+		{http.MethodPut, "/api/v1/levels/settings/label?org=acme", putBody(t, "x", 0), "/api/v1/workspaces/fabrikam/settings/label"},
+		{http.MethodDelete, "/api/v1/levels/settings/label?org=acme&version=0", "", "/api/v1/workspaces/fabrikam/settings/label?version=0"},
+		{http.MethodPost, "/api/v1/levels/settings/label/lock/preview?org=acme", `{"lock":"locked"}`, "/api/v1/workspaces/fabrikam/settings/label/lock/preview"},
+		{http.MethodPut, "/api/v1/levels/settings/label/lock?org=acme", `{"lock":"locked","versions":[]}`, "/api/v1/workspaces/fabrikam/settings/label/lock"},
+		{http.MethodPut, "/api/v1/levels/settings/label/restore?org=acme", `{"version":1}`, "/api/v1/workspaces/fabrikam/settings/label/restore"},
 	} {
 		code, out, hd := levelsCall(t, h, c.method, c.path, c.body, signedIn)
 		problemOK(t, c.method+" "+c.path, code, out, hd, http.StatusGone, "Organization settings moved: send this "+c.method+" to "+c.to+" instead.")
@@ -231,7 +233,7 @@ func TestOrgsAPIOldRoutes(t *testing.T) {
 	// After the window, GET is refused too.
 	now = orgRoutesMovedUntil
 	code, out, hd := levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?org=acme", "", signedIn)
-	problemOK(t, "GET after the window", code, out, hd, http.StatusGone, "Organization settings moved: send this GET to /api/v1/orgs/fabrikam/settings/label instead.")
+	problemOK(t, "GET after the window", code, out, hd, http.StatusGone, "Organization settings moved: send this GET to /api/v1/workspaces/fabrikam/settings/label instead.")
 	// Today's checks come first: a token is refused as before, without
 	// learning where the organization moved.
 	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?org=acme", "", bearer("shared-token"))
@@ -241,7 +243,7 @@ func TestOrgsAPIOldRoutes(t *testing.T) {
 		t.Errorf("?repo=: %d %v", code, out)
 	}
 	// acme in no organization: link it first, for a read and a change.
-	if err := f.UnlinkOrg(context.Background(), fabrikamID, orgs.Account{Host: "github.com", OwnerID: "50"}, orgs.Person{}); err != nil {
+	if err := f.UnlinkWorkspaceSource(context.Background(), fabrikamID, workspaces.Account{Host: "github.com", OwnerID: "50"}, workspaces.Person{}); err != nil {
 		t.Fatal(err)
 	}
 	now = orgRoutesMovedUntil.Add(-time.Hour)
@@ -259,12 +261,12 @@ func TestOrgsAPIOldRoutes(t *testing.T) {
 func TestOrgsAPINoCodeAccount(t *testing.T) {
 	t.Parallel()
 	_, h, _, f, st, _, signedIn := orgsAPISiteStore(t)
-	f.add(orgs.Org{ID: freshID, Name: "A fresh org", Slug: "fresh", MadeBy: orgs.Person{ID: "1", Login: "octo"}})
-	f.add(orgs.Org{ID: "0192f0a0-0000-7000-8000-0000000000e5", Name: "Theirs", Slug: "theirs", MadeBy: orgs.Person{ID: "2", Login: "ana"}})
+	f.add(workspaces.Workspace{ID: freshID, Name: "A fresh org", Slug: "fresh", MadeBy: workspaces.Person{ID: "1", Login: "octo"}})
+	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000e5", Name: "Theirs", Slug: "theirs", MadeBy: workspaces.Person{ID: "2", Login: "ana"}})
 
-	code, out, _ := levelsCall(t, h, http.MethodGet, "/api/v1/orgs/fresh", "", signedIn)
-	if code != http.StatusOK || out["id"] != freshID || out["name"] != "A fresh org" || out["slug"] != "fresh" || out["settings"] != "/api/v1/orgs/fresh/settings/{setting}" {
-		t.Fatalf("GET /api/v1/orgs/fresh by its maker: %d %v", code, out)
+	code, out, _ := levelsCall(t, h, http.MethodGet, "/api/v1/workspaces/fresh", "", signedIn)
+	if code != http.StatusOK || out["id"] != freshID || out["name"] != "A fresh org" || out["slug"] != "fresh" || out["settings"] != "/api/v1/workspaces/fresh/settings/{setting}" {
+		t.Fatalf("GET /api/v1/workspaces/fresh by its maker: %d %v", code, out)
 	}
 	if a, ok := out["code_accounts"].([]any); !ok || len(a) != 0 {
 		t.Errorf("code_accounts: %#v, want []", out["code_accounts"])
@@ -272,7 +274,7 @@ func TestOrgsAPINoCodeAccount(t *testing.T) {
 	if p, ok := out["projects"].([]any); !ok || len(p) != 0 {
 		t.Errorf("projects: %#v, want []", out["projects"])
 	}
-	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/orgs", "", signedIn)
+	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces", "", signedIn)
 	var slugs []string
 	list, _ := out["orgs"].([]any)
 	for _, o := range list {
@@ -280,26 +282,26 @@ func TestOrgsAPINoCodeAccount(t *testing.T) {
 		slugs = append(slugs, str(m["slug"]))
 	}
 	if code != http.StatusOK || strings.Join(slugs, ",") != "fresh,fabrikam" || out["more"] != nil {
-		t.Errorf("GET /api/v1/orgs: %d %v, want fresh,fabrikam", code, out)
+		t.Errorf("GET /api/v1/workspaces: %d %v, want fresh,fabrikam", code, out)
 	}
 
 	// Not its member: the answer for an organization that doesn't exist,
 	// and it isn't listed (above).
-	code, out, hd := levelsCall(t, h, http.MethodGet, "/api/v1/orgs/theirs", "", signedIn)
+	code, out, hd := levelsCall(t, h, http.MethodGet, "/api/v1/workspaces/theirs", "", signedIn)
 	problemOK(t, "someone else's", code, out, hd, http.StatusNotFound, orgMissingText("theirs"))
-	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/orgs/fresh", "")
+	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces/fresh", "")
 	problemOK(t, "signed out", code, out, hd, http.StatusUnauthorized, levelSignInText)
-	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/orgs/fresh", "", bearer("shared-token"))
+	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces/fresh", "", bearer("shared-token"))
 	problemOK(t, "token", code, out, hd, http.StatusForbidden, orgsKeyText)
 	// No level to read: its settings stay not found, even for its maker.
-	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/orgs/fresh/settings/label", "", signedIn)
+	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces/fresh/settings/label", "", signedIn)
 	problemOK(t, "settings", code, out, hd, http.StatusNotFound, orgMissingText("fresh"))
 
 	// A read of the list that fails is refused, not answered short.
 	f.mu.Lock()
 	st.madeErr = errors.New("down")
 	f.mu.Unlock()
-	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/orgs", "", signedIn)
+	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces", "", signedIn)
 	problemOK(t, "list read fails", code, out, hd, http.StatusServiceUnavailable, levelReadFailedText)
 	f.mu.Lock()
 	st.madeErr = nil
@@ -308,10 +310,10 @@ func TestOrgsAPINoCodeAccount(t *testing.T) {
 	// Once a code account is linked, it is read through it as before: a
 	// person who can see none of its code accounts doesn't find it, even
 	// its maker.
-	f.add(orgs.Org{ID: freshID, Name: "Fresh", Slug: "fresh", MadeBy: orgs.Person{ID: "1", Login: "octo"}}, orgs.Account{Host: "github.com", OwnerID: "77", Login: "beta"})
-	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/orgs/fresh", "", signedIn)
+	f.add(workspaces.Workspace{ID: freshID, Name: "Fresh", Slug: "fresh", MadeBy: workspaces.Person{ID: "1", Login: "octo"}}, workspaces.Account{Host: "github.com", OwnerID: "77", Login: "beta"})
+	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces/fresh", "", signedIn)
 	problemOK(t, "linked to an account octo can't see", code, out, hd, http.StatusNotFound, orgMissingText("fresh"))
-	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/orgs", "", signedIn)
+	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/workspaces", "", signedIn)
 	if list, _ := out["orgs"].([]any); code != http.StatusOK || len(list) != 1 {
 		t.Errorf("listed once linked to an account octo can't see: %d %v", code, out)
 	}

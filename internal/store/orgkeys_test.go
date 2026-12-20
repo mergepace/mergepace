@@ -11,7 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 const (
@@ -865,11 +865,11 @@ func TestResealLevelLaunchers(t *testing.T) {
 
 // testLinkedOrg makes organization name and links the code accounts logins
 // (github.com, IDs 1001, 1002, … in order) to it.
-func testLinkedOrg(t *testing.T, db *DB, name string, base int, logins ...string) orgs.Org {
+func testLinkedOrg(t *testing.T, db *DB, name string, base int, logins ...string) workspaces.Workspace {
 	t.Helper()
 	ctx := context.Background()
-	by := orgs.Person{ID: "77", Login: "alice"}
-	o, err := db.MakeOrg(ctx, name, orgs.SlugFrom(name), by)
+	by := workspaces.Person{ID: "77", Login: "alice"}
+	o, err := db.MakeWorkspace(ctx, name, workspaces.SlugFrom(name), by)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -878,7 +878,7 @@ func testLinkedOrg(t *testing.T, db *DB, name string, base int, logins ...string
 		if _, err := db.pool.Exec(ctx, `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', $1, $2)`, id, l); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.LinkOrg(ctx, o.ID, orgs.Account{Host: "github.com", OwnerID: id, Login: l}, by); err != nil {
+		if err := db.LinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "github.com", OwnerID: id, Login: l}, by); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -908,7 +908,7 @@ func TestOrgKeyPerOrganization(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT coalesce(org_id::text, '') FROM org_keys WHERE id = $1`, hexKeyID(a)).Scan(&keyOrg); err != nil || keyOrg != o.ID {
 		t.Fatalf("the key is marked %q, %v; want the organization %s", keyOrg, err, o.ID)
 	}
-	if err := db.UnlinkOrg(ctx, o.ID, orgs.Account{Host: "github.com", OwnerID: "1002", Login: "beta"}, orgs.Person{}); err != nil {
+	if err := db.UnlinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "github.com", OwnerID: "1002", Login: "beta"}, workspaces.Person{}); err != nil {
 		t.Fatal(err)
 	}
 	b2, err := hostedTestSealer(t, orgKeysTestKey, db).SealOrg(ctx, "beta", "l-b", "b")
@@ -947,7 +947,7 @@ func TestDeleteOrgWithDataDeletesItsKeyFirst(t *testing.T) {
 		}
 		sealed[login] = s
 	}
-	if _, err := db.DeleteOrgWithData(ctx, o.ID, orgs.Person{ID: "77", Login: "alice"}, time.Now()); err != nil {
+	if _, err := db.DeleteWorkspaceWithData(ctx, o.ID, workspaces.Person{ID: "77", Login: "alice"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// No batch of the deletion has run yet: the key is gone already.
@@ -979,7 +979,7 @@ func TestDeleteOrgKeepsAKeyAMovedRepositoryUses(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO connections (id, level, level_id, integration, repo, sealed_secret, added_by, at, changed) VALUES ('c-moved', 'repo', 'else/app', 'webhook', 'else/app', $1, 'alice', now(), now())`, s); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.DeleteOrg(ctx, o.ID, orgs.Person{ID: "77", Login: "alice"}); err != nil {
+	if err := db.DeleteWorkspace(ctx, o.ID, workspaces.Person{ID: "77", Login: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if plain, err := hostedTestSealer(t, orgKeysTestKey, db).OpenContext(ctx, "c-moved", s); err != nil || plain != "moved-secret" {

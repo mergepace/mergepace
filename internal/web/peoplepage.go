@@ -20,7 +20,7 @@ import (
 // (people.go), so the page and the API check the caller the same way and
 // write the same audit log; this file only asks it and shows the answer.
 //
-// The forms post without script, to /o/{owner}/people (or the project's
+// The forms post without script, to /w/{owner}/people (or the project's
 // address), and the answer is the tab again with what happened at the top.
 // The invite page (/invite) is the one place that needs script: the link's
 // token is after "#", which no server sees.
@@ -308,10 +308,10 @@ func (s *Server) renderLevelPeople(w http.ResponseWriter, r *http.Request, sp le
 // peoplePageRoutes adds the People tab and its forms (the invite page is
 // added with the organization's pages: levelPagesRoutes).
 func (s *Server) peoplePageRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /o/{owner}/people", s.orgUI(s.ownerPage(orgTabPeople)))
-	mux.Handle("GET /o/{owner}/p/{project}/people", s.orgUI(s.projectPage(orgTabPeople)))
-	mux.Handle("POST /o/{owner}/people", s.settingsUI(s.peoplePost(false)))
-	mux.Handle("POST /o/{owner}/p/{project}/people", s.settingsUI(s.peoplePost(true)))
+	mux.Handle("GET /w/{owner}/people", s.orgUI(s.ownerPage(orgTabPeople)))
+	mux.Handle("GET /w/{owner}/p/{project}/people", s.orgUI(s.projectPage(orgTabPeople)))
+	mux.Handle("POST /w/{owner}/people", s.settingsUI(s.peoplePost(false)))
+	mux.Handle("POST /w/{owner}/p/{project}/people", s.settingsUI(s.peoplePost(true)))
 }
 
 // invitePage is the page an invite link opens. It is the same for every

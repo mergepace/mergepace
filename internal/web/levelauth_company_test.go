@@ -15,9 +15,9 @@ import (
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // A save sent with a token reaches nothing, whatever the route: updateHeld
@@ -108,8 +108,8 @@ func TestOrgLooserNeedsAdminOnEveryRepository(t *testing.T) {
 	t.Parallel()
 	h, ol, answer, signedIn := orgsLevelsSite(t, "")
 	answer("octo", acmeAdmin, http.StatusOK)
-	const mergeURL = "/api/v1/orgs/fabrikam/settings/merge"
-	const perHour = "/api/v1/orgs/fabrikam/settings/merge.max_per_hour"
+	const mergeURL = "/api/v1/workspaces/fabrikam/settings/merge"
+	const perHour = "/api/v1/workspaces/fabrikam/settings/merge.max_per_hour"
 
 	// Its only code account, owned: looser and stricter as before.
 	if code, out, _ := levelsCall(t, h, http.MethodPut, mergeURL, putBody(t, answersRules(mergerule.MergeNothing), 0), signedIn); code != http.StatusOK {
@@ -123,7 +123,7 @@ func TestOrgLooserNeedsAdminOnEveryRepository(t *testing.T) {
 	}
 
 	// A GitLab group linked too: octo owns nothing there.
-	ol.link(orgs.Account{Host: "gitlab.example", OwnerID: "7", Login: "acme-gl"})
+	ol.link(workspaces.Account{Host: "gitlab.example", OwnerID: "7", Login: "acme-gl"})
 	saves := len(ol.savesMade())
 	code, out, _ := levelsCall(t, h, http.MethodPut, mergeURL, putBody(t, answersRules(mergerule.MergeEverything), 3), signedIn)
 	detail, _ := out["detail"].(string)
@@ -161,13 +161,13 @@ func TestOrgWideEdit(t *testing.T) {
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return ol })
 	ctx := context.Background()
 	org := levelTarget{Kind: levels.Org, Owner: "acme", OwnerID: 50, Repo: "acme/app", Host: "github.com", OwnerKey: "50"}
-	post := func() *http.Request { return signedIn(httptest.NewRequest(http.MethodPost, "/o/acme/rules", nil)) }
+	post := func() *http.Request { return signedIn(httptest.NewRequest(http.MethodPost, "/w/acme/rules", nil)) }
 
 	answer("octo", acmeAdmin, http.StatusOK)
 	if got := app.mayEditLevel(ctx, post(), org); !got.OK {
 		t.Fatalf("one code account, owned: %+v", got)
 	}
-	ol.link(orgs.Account{Host: "gitlab.example", OwnerID: "7", Login: "acme-gl"})
+	ol.link(workspaces.Account{Host: "gitlab.example", OwnerID: "7", Login: "acme-gl"})
 	got := app.mayEditLevel(ctx, post(), org)
 	if got.OK || !strings.Contains(got.Why, "the repositories of acme-gl") || strings.Contains(got.Why, "acme/app") {
 		t.Fatalf("two code accounts, one owned: %+v", got)
@@ -216,7 +216,7 @@ func TestCodeHostRoleWhoSeveralAccounts(t *testing.T) {
 	if got, want := who(levels.Org), "an owner of acme on GitHub"; got != want {
 		t.Errorf("one code account: %q, want %q", got, want)
 	}
-	ol.link(orgs.Account{Host: "gitlab.example", OwnerID: "7", Login: "acme-gl"})
+	ol.link(workspaces.Account{Host: "gitlab.example", OwnerID: "7", Login: "acme-gl"})
 	const every = "an admin of every repository it applies to"
 	for _, k := range []levels.Kind{levels.Org, levels.Project} {
 		if got := who(k); got != every {
@@ -248,7 +248,7 @@ func TestCompanyOnlySessionOpensItsOrganization(t *testing.T) {
 	site, c := companyLevelsSite(t, grants, false)
 
 	for _, path := range []string{
-		"/api/v1/orgs/fabrikam/settings/mode",
+		"/api/v1/workspaces/fabrikam/settings/mode",
 		"/api/v1/levels/settings/mode?project=" + apiProjectID,
 		"/api/v1/levels/settings/mode?repo=acme/app",
 		"/api/v1/levels/people?org=acme",
@@ -263,7 +263,7 @@ func TestCompanyOnlySessionOpensItsOrganization(t *testing.T) {
 	// organization of this sign-in has it.
 	for _, path := range []string{
 		"/api/v1/levels/settings/mode?org=beta",
-		"/api/v1/orgs/beta/settings/mode",
+		"/api/v1/workspaces/beta/settings/mode",
 		"/api/v1/levels/people?org=beta",
 		"/api/v1/levels/settings/mode?repo=beta/app",
 	} {
@@ -273,15 +273,15 @@ func TestCompanyOnlySessionOpensItsOrganization(t *testing.T) {
 	}
 
 	// Its organization is listed and opens by its slug.
-	if code, body := getStatus(t, c, site.URL+"/api/v1/orgs"); code != http.StatusOK || !strings.Contains(body, `"slug": "fabrikam"`) {
-		t.Errorf("GET /api/v1/orgs: %d %s, want FABRIKAM listed", code, body)
+	if code, body := getStatus(t, c, site.URL+"/api/v1/workspaces"); code != http.StatusOK || !strings.Contains(body, `"slug": "fabrikam"`) {
+		t.Errorf("GET /api/v1/workspaces: %d %s, want FABRIKAM listed", code, body)
 	}
-	if code, body := getStatus(t, c, site.URL+"/api/v1/orgs/fabrikam"); code != http.StatusOK || !strings.Contains(body, `"login": "acme"`) {
-		t.Errorf("GET /api/v1/orgs/fabrikam: %d %s", code, body)
+	if code, body := getStatus(t, c, site.URL+"/api/v1/workspaces/fabrikam"); code != http.StatusOK || !strings.Contains(body, `"login": "acme"`) {
+		t.Errorf("GET /api/v1/workspaces/fabrikam: %d %s", code, body)
 	}
 
 	// A change is refused: reading is all a company-only session does.
-	req, _ := http.NewRequest(http.MethodPut, site.URL+"/api/v1/orgs/fabrikam/settings/mode", strings.NewReader(`{"value":"watch"}`))
+	req, _ := http.NewRequest(http.MethodPut, site.URL+"/api/v1/workspaces/fabrikam/settings/mode", strings.NewReader(`{"value":"watch"}`))
 	req.Header.Set("Origin", site.URL)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.Do(req)
@@ -333,7 +333,7 @@ func TestCompanyScoped(t *testing.T) {
 		{Provider: "p-a", Org: access.Org("org-a", "A")},
 		{Provider: "p-b", Org: access.Org("org-b", "B")},
 	}}}
-	accounts := []orgs.Account{{Host: "github.com", OwnerID: "50", Login: "acme"}}
+	accounts := []workspaces.Account{{Host: "github.com", OwnerID: "50", Login: "acme"}}
 	got := companyScoped(u, "org-a", accounts)
 	if got == nil || len(got.Session.SignIns) != 1 || got.Session.SignIns[0].Org.ID != "github.com:50" || got.Session.SignIns[0].Provider != "p-a" || got.Session.CodeHost {
 		t.Fatalf("scoped: %+v", got)
@@ -354,19 +354,19 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 	t.Parallel()
 	grants := []store.Grant{{Level: levels.Org, LevelID: "github.com:50", GranteeKind: store.GranteeAccount, Grantee: "42", Role: store.GrantViewer}}
 	site, c := companyLevelsSite(t, grants, false)
-	const project = "/o/acme/p/" + apiProjectID
+	const project = "/w/acme/p/" + apiProjectID
 	for path, want := range map[string]string{
-		"/o/acme":                   "Organization: FABRIKAM",
-		"/o/acme/rules":             "Rules for every repository here",
-		"/o/fabrikam/rules":         "Rules for every repository here",
-		"/o/acme/projects":          "Mobile app",
-		"/o/acme/how-much":          "How much agents may do",
-		"/o/acme/people":            "Who has which role in organization FABRIKAM",
-		"/o/acme/linked":            "Code and work linked to FABRIKAM",
+		"/w/acme":                   "Workspace: FABRIKAM",
+		"/w/acme/rules":             "Rules for every repository here",
+		"/w/fabrikam/rules":         "Rules for every repository here",
+		"/w/acme/projects":          "Mobile app",
+		"/w/acme/team":              "How much agents may do",
+		"/w/acme/people":            "Who has which role in organization FABRIKAM",
+		"/w/acme/settings":          "Code and work linked to FABRIKAM",
 		project:                     "Project: Mobile app",
-		project + "/how-much":       "How much agents may do",
+		project + "/team":           "How much agents may do",
 		project + "/people":         "Who has which role in project Mobile app",
-		"/o/acme/rules?audit=1&x=1": "Rules for every repository here",
+		"/w/acme/rules?audit=1&x=1": "Rules for every repository here",
 	} {
 		code, body := getStatus(t, c, site.URL+path)
 		body = html.UnescapeString(body)
@@ -380,8 +380,8 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 		}
 	}
 	// The old address of the settings goes to Rules, as for everyone.
-	if code, _ := getStatus(t, c, site.URL+"/o/acme/settings"); code != http.StatusSeeOther {
-		t.Errorf("GET /o/acme/settings: %d, want 303", code)
+	if code, _ := getStatus(t, c, site.URL+"/o/acme/settings"); code != http.StatusMovedPermanently {
+		t.Errorf("GET /o/acme/settings: %d, want 301", code)
 	}
 }
 
@@ -412,21 +412,21 @@ func TestCompanyOnlySessionPagesRefused(t *testing.T) {
 	t.Run("another organization and a repository", func(t *testing.T) {
 		t.Parallel()
 		site, c := companyLevelsSite(t, viewer, false)
-		for _, path := range []string{"/o/beta", "/o/beta/people", "/o/beta/p/" + apiProjectID, "/r/acme/app"} {
+		for _, path := range []string{"/w/beta", "/w/beta/people", "/w/beta/p/" + apiProjectID, "/r/acme/app"} {
 			toSignIn(t, c, site.URL+path)
 		}
 	})
 	t.Run("signed in through another organization's provider", func(t *testing.T) {
 		t.Parallel()
 		site, c := companyLevelsSite(t, viewer, true)
-		for _, path := range []string{"/o/acme", "/o/acme/people", "/o/acme/p/" + apiProjectID} {
+		for _, path := range []string{"/w/acme", "/w/acme/people", "/w/acme/p/" + apiProjectID} {
 			toSignIn(t, c, site.URL+path)
 		}
 	})
 	t.Run("no role at its own organization", func(t *testing.T) {
 		t.Parallel()
 		site, c := companyLevelsSite(t, viewer[1:], false)
-		for _, path := range []string{"/o/acme", "/o/acme/people", "/o/acme/linked", "/o/acme/p/" + apiProjectID} {
+		for _, path := range []string{"/w/acme", "/w/acme/people", "/w/acme/settings", "/w/acme/p/" + apiProjectID} {
 			if code, body := getStatus(t, c, site.URL+path); code != http.StatusNotFound || strings.Contains(body, "FABRIKAM") {
 				t.Errorf("GET %s: %d, want 404 showing nothing of it\n%s", path, code, body)
 			}
@@ -436,7 +436,7 @@ func TestCompanyOnlySessionPagesRefused(t *testing.T) {
 		t.Parallel()
 		owner := []store.Grant{{Level: levels.Org, LevelID: "github.com:50", GranteeKind: store.GranteeAccount, Grantee: "42", Role: store.GrantOwner}}
 		site, c := companyLevelsSite(t, owner, false)
-		for _, path := range []string{"/o/acme/rules", "/o/acme/people", "/o/acme/name"} {
+		for _, path := range []string{"/w/acme/rules", "/w/acme/people", "/w/acme/name"} {
 			req, _ := http.NewRequest(http.MethodPost, site.URL+path, strings.NewReader("setting=mode&act=set&value=watch&v=0"))
 			req.Header.Set("Origin", site.URL)
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -454,7 +454,7 @@ func TestCompanyOnlySessionPagesRefused(t *testing.T) {
 		t.Parallel()
 		site, _ := companyLevelsSite(t, viewer, false)
 		c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		for _, path := range []string{"/o/acme", "/o/fabrikam/rules", "/o/acme/people", "/o/acme/p/" + apiProjectID} {
+		for _, path := range []string{"/w/acme", "/w/fabrikam/rules", "/w/acme/people", "/w/acme/p/" + apiProjectID} {
 			toSignIn(t, c, site.URL+path)
 		}
 	})

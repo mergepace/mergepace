@@ -126,7 +126,7 @@ func (l *StoredLevel) Version(s levels.Setting) int64 {
 // the settings version counter read before the rows.
 type StoredChain struct {
 	Org, Project, Repo *StoredLevel
-	// Slug is the address of the organization made in Mergepace the Org
+	// Slug is the address of the workspace the Org
 	// level's code account is linked to (#5505), read with the chain: links
 	// to the organization's pages are built from it, never from the
 	// account's login, which another organization may later be named
@@ -201,7 +201,7 @@ func readChainTx(ctx context.Context, tx pgx.Tx, repo Repository) (StoredChain, 
 	// orgSettingsKey finds no rows for it).
 	var pid, pname string
 	err = tx.QueryRow(ctx, `SELECT p.id::text, p.name FROM project_repos r JOIN projects p ON p.id = r.project_id
-		JOIN org_links l ON l.org_id = p.org_id AND l.host = $1 AND l.owner_id = $3
+		JOIN workspace_sources l ON l.org_id = p.org_id AND l.host = $1 AND l.owner_id = $3
 		WHERE r.host = $1 AND r.repo_id = $2`, repo.Host, repo.RepoID, repo.OwnerID).Scan(&pid, &pname)
 	switch {
 	case err == nil:
@@ -298,8 +298,8 @@ func orgLevel(ctx context.Context, tx pgx.Tx, host, ownerID, fallback string) (*
 	err := tx.QueryRow(ctx, `SELECT COALESCE(h.owner_login, ''), COALESCE(o.slug, '')
 		FROM (SELECT 1) x
 		LEFT JOIN host_owners h ON h.host = $1 AND h.owner_id = $2
-		LEFT JOIN org_links l ON l.host = $1 AND l.owner_id = $2
-		LEFT JOIN orgs o ON o.id = l.org_id`, host, ownerID).Scan(&login, &slug)
+		LEFT JOIN workspace_sources l ON l.host = $1 AND l.owner_id = $2
+		LEFT JOIN workspaces o ON o.id = l.org_id`, host, ownerID).Scan(&login, &slug)
 	if err != nil {
 		return nil, "", err
 	}
@@ -939,7 +939,7 @@ func (db *DB) MakeProjectWith(ctx context.Context, host, ownerID, orgName, name 
 		}
 		// In the organization the code account is linked to (one is made
 		// for it when it has none).
-		orgID, ensureErr := ensureOrg(ctx, tx, host, ownerID, orgName)
+		orgID, ensureErr := ensureWorkspace(ctx, tx, host, ownerID, orgName)
 		if ensureErr != nil {
 			return ensureErr
 		}

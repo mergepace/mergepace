@@ -79,7 +79,7 @@ for an organization](how-to/set-rules-for-an-organization.md) and
 
 ## Decisions
 
-The Rules tab's **Decisions** link (`/o/<organization>/decisions`) lists the
+The Rules tab's **Decisions** link (`/w/<organization>/decisions`) lists the
 decisions people recorded for the organization's repositories, newest first,
 with the repository and the issue each one answers. It only lists: press a
 decision to open it on its repository. See [Decisions](../decisions.md).

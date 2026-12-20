@@ -145,7 +145,7 @@ func inForceAtLevelsTx(ctx context.Context, tx pgx.Tx, r LauncherRepo) ([]launch
 	var above bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM launchers WHERE level_kind <> 'repo' AND lower(repo) = lower($1))
 		OR EXISTS (SELECT 1 FROM host_owners o JOIN level_settings ls ON ls.setting = $2 AND ls.lock <> 'open' AND (
-				(ls.level_kind = 'org' AND ls.level_key IN (SELECT l.org_id::text FROM org_links l WHERE l.host = o.host AND l.owner_id = o.owner_id))
+				(ls.level_kind = 'org' AND ls.level_key IN (SELECT l.org_id::text FROM workspace_sources l WHERE l.host = o.host AND l.owner_id = o.owner_id))
 				OR (ls.level_kind = 'project' AND ls.level_key IN (SELECT p.id::text FROM projects p WHERE p.host = o.host AND p.owner_id = o.owner_id)))
 			WHERE lower(o.owner_login) = lower($1))`, owner, LaunchersSetting).Scan(&above); err != nil {
 		return nil, "", err

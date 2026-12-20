@@ -17,9 +17,9 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // #1448: a repository the app is installed on from now on starts on
@@ -251,12 +251,12 @@ func TestWebhookAddedReposJoinFileProject(t *testing.T) {
 	defer srv.Close()
 	defer app.orgDeleter().wg.Wait()
 	ctx := context.Background()
-	list, err := orgs.CleanFile([]orgs.FileOrg{{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: client.Host(), Owner: "acme"}},
-		Projects: []orgs.FileProject{{Name: "Web", Repos: []string{"acme/site"}}}}})
+	list, err := workspaces.CleanFile([]workspaces.FileWorkspace{{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: client.Host(), Owner: "acme"}},
+		Projects: []workspaces.FileProject{{Name: "Web", Repos: []string{"acme/site"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ApplyFileOrgs(ctx, list); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, list); err != nil {
 		t.Fatal(err)
 	}
 
@@ -265,7 +265,7 @@ func TestWebhookAddedReposJoinFileProject(t *testing.T) {
 	if code, text := deliverBody(t, srv.URL, "installation_repositories", added); code != http.StatusNoContent {
 		t.Fatalf("added: %d %q", code, text)
 	}
-	o, ok, err := db.OrgOfAccount(ctx, client.Host(), "9")
+	o, ok, err := db.WorkspaceOfAccount(ctx, client.Host(), "9")
 	if err != nil || !ok || o.Name != "FABRIKAM" {
 		t.Fatalf("acme's organization: %+v %v %v; want FABRIKAM", o, ok, err)
 	}

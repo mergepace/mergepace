@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // Project is a group of repositories in one organization.
@@ -119,12 +119,12 @@ func readProject(ctx context.Context, tx pgx.Tx, id string) (Project, error) {
 // code account unlinked, or linked to another organization, gets none).
 func projectHolds(ctx context.Context, tx pgx.Tx, p Project, repo Repository) error {
 	var ok bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects p JOIN org_links l ON l.org_id = p.org_id
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects p JOIN workspace_sources l ON l.org_id = p.org_id
 		WHERE p.id = $1 AND l.host = $2 AND l.owner_id = $3)`, p.ID, repo.Host, repo.OwnerID).Scan(&ok); err != nil {
 		return err
 	}
 	if !ok {
-		return &RefusedError{Msg: repo.Name + ": " + orgs.ErrNotInOrg.Error()}
+		return &RefusedError{Msg: repo.Name + ": " + workspaces.ErrNotInWorkspace.Error()}
 	}
 	return nil
 }
@@ -137,7 +137,7 @@ func (db *DB) Projects(ctx context.Context, host, ownerID string) ([]Project, er
 	// organization").
 	rows, err := db.pool.Query(ctx, `SELECT id::text, host, owner_id, name, made_by_id, made_by_login, made_at FROM projects
 		WHERE (host = $1 AND owner_id = $2)
-			OR org_id = (SELECT org_id FROM org_links WHERE host = $1 AND owner_id = $2)
+			OR org_id = (SELECT org_id FROM workspace_sources WHERE host = $1 AND owner_id = $2)
 		ORDER BY lower(name), id LIMIT $3`, host, ownerID, MaxProjects)
 	if err != nil {
 		return nil, err
@@ -683,7 +683,7 @@ func (db *DB) UndoProjectDelete(ctx context.Context, u ProjectUndo) (Project, er
 		}
 		// It comes back into the organization its code account is linked
 		// to now.
-		orgID, err := ensureOrg(ctx, tx, p.Host, p.OwnerID, "")
+		orgID, err := ensureWorkspace(ctx, tx, p.Host, p.OwnerID, "")
 		if err != nil {
 			return err
 		}

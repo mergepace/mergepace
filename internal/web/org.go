@@ -231,7 +231,7 @@ type orgRow struct {
 // orgGroup is a set of repositories under one heading.
 type orgGroup struct {
 	Name string
-	// Link is the organization's own page (/o/{owner}) for a group named
+	// Link is the organization's own page (/w/{owner}) for a group named
 	// by its organization, so the heading leads there (projects design,
 	// "Getting around"); empty for the plain list.
 	Link string
@@ -579,7 +579,7 @@ func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData 
 		// their organization.
 		g := orgGroup{Plain: len(owners) <= 1, Name: "Repositories"}
 		if len(owners) > 1 {
-			g.Name, g.Link = o, "/o/"+o
+			g.Name, g.Link = o, "/w/"+o
 			g.Limits = limits[strings.ToLower(o)]
 		} else {
 			d.Limits = append(d.Limits, limits[strings.ToLower(o)]...)
@@ -715,7 +715,7 @@ func (s *Server) orgForView(ctx context.Context, r *http.Request, repos []string
 	s.withUsage(ctx, r, &o)
 	o.InstallURL = s.installURL(r.Context())
 	for _, owner := range o.owners {
-		l := orgLink{Text: "Projects and their limits", Href: "/o/" + owner + "/projects"}
+		l := orgLink{Text: "Projects and their limits", Href: "/w/" + owner + "/projects"}
 		if len(o.owners) > 1 {
 			l.Text += " in " + owner
 		}

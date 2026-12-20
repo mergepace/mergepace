@@ -8,14 +8,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/testdb"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // fileOrgs is a server file's orgs:, checked.
-func fileOrgs(t *testing.T, list ...orgs.FileOrg) []orgs.FileOrg {
+func fileOrgs(t *testing.T, list ...workspaces.FileWorkspace) []workspaces.FileWorkspace {
 	t.Helper()
-	list, err := orgs.CleanFile(list)
+	list, err := workspaces.CleanFile(list)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func fileOrgs(t *testing.T, list ...orgs.FileOrg) []orgs.FileOrg {
 // "" for none.
 func orgNameOf(t *testing.T, db *DB, host, ownerID string) string {
 	t.Helper()
-	o, ok, err := db.OrgOfAccount(context.Background(), host, ownerID)
+	o, ok, err := db.WorkspaceOfAccount(context.Background(), host, ownerID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,33 +63,33 @@ func TestFileOrgsPendingLink(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '100', 'Acme')`); err != nil {
 		t.Fatal(err)
 	}
-	list := fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "acme"}, {Host: "github.com", Owner: "beta"}}})
-	if err := db.ApplyFileOrgs(ctx, list); err != nil {
+	list := fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}, {Host: "github.com", Owner: "beta"}}})
+	if err := db.ApplyFileWorkspaces(ctx, list); err != nil {
 		t.Fatal(err)
 	}
-	o, _, err := db.OrgBySlug(ctx, "fabrikam", time.Now())
+	o, _, err := db.WorkspaceBySlug(ctx, "fabrikam", time.Now())
 	if err != nil || o.Name != "FABRIKAM" || o.MadeBy.ID != "" {
 		t.Fatalf("the file's organization: %+v %v", o, err)
 	}
 	if got := orgNameOf(t, db, "github.com", "100"); got != "FABRIKAM" {
 		t.Fatalf("known account linked to %q, want FABRIKAM", got)
 	}
-	accounts, err := db.OrgAccounts(ctx, o.ID)
+	accounts, err := db.WorkspaceAccounts(ctx, o.ID)
 	if err != nil || len(accounts) != 1 {
 		t.Fatalf("linked: %+v %v (the pending one isn't linked)", accounts, err)
 	}
 	// Applied again (the next start), it changes nothing.
-	if err := db.ApplyFileOrgs(ctx, list); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, list); err != nil {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM orgs`).Scan(&n); err != nil || n != 1 {
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM workspaces`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("organizations after applying twice: %d %v", n, err)
 	}
 
 	restarted := openTest(t, url)
 	pending, err := restarted.OrgPendingLinks(ctx, o.ID)
-	if err != nil || len(pending) != 1 || pending[0] != (orgs.FileAccount{Host: "github.com", Owner: "beta"}) {
+	if err != nil || len(pending) != 1 || pending[0] != (workspaces.FileAccount{Host: "github.com", Owner: "beta"}) {
 		t.Fatalf("pending after a restart: %+v %v", pending, err)
 	}
 	// The installation event brings beta's ID (Mergepace has no row for
@@ -103,7 +103,7 @@ func TestFileOrgsPendingLink(t *testing.T) {
 	if pending, err := restarted.OrgPendingLinks(ctx, o.ID); err != nil || len(pending) != 0 {
 		t.Fatalf("still pending: %+v %v", pending, err)
 	}
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM orgs`).Scan(&n); err != nil || n != 1 {
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM workspaces`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("organizations: %d %v (beta got one of its own)", n, err)
 	}
 	var summary string
@@ -113,10 +113,10 @@ func TestFileOrgsPendingLink(t *testing.T) {
 	}
 	// A file without it drops the pending link: an account the file no
 	// longer names is never linked through it.
-	if err := db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "gamma"}}})); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "gamma"}}})); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ApplyFileOrgs(ctx, nil); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if pending, err := db.OrgPendingLinks(ctx, o.ID); err != nil || len(pending) != 0 {
@@ -151,9 +151,9 @@ func TestFileOrgsProjectReplacesScreenProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := orgNameOf(t, db, "github.com", "100")
-	list := fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "acme"}},
-		Projects: []orgs.FileProject{{Name: "web", Repos: []string{"acme/app", "acme/new"}}}})
-	if err := db.ApplyFileOrgs(ctx, list); err != nil {
+	list := fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}},
+		Projects: []workspaces.FileProject{{Name: "web", Repos: []string{"acme/app", "acme/new"}}}})
+	if err := db.ApplyFileWorkspaces(ctx, list); err != nil {
 		t.Fatal(err)
 	}
 	if before != "acme" || orgNameOf(t, db, "github.com", "100") != "FABRIKAM" {
@@ -180,16 +180,16 @@ func TestFileOrgsProjectReplacesScreenProject(t *testing.T) {
 		t.Fatalf("Web holds %q after acme/new became known", got)
 	}
 	// The file stops listing Web: it stays, with its repositories.
-	if err := db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "acme"}}})); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}}})); err != nil {
 		t.Fatal(err)
 	}
 	if got := projectRepoNames(t, db, web.ID); got != "acme/app,acme/new" {
 		t.Fatalf("Web holds %q after the file dropped it", got)
 	}
 	// A file project with no screen project of its name is made.
-	list = fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "acme"}},
-		Projects: []orgs.FileProject{{Name: "Site", Repos: []string{"acme/new"}}}})
-	if err := db.ApplyFileOrgs(ctx, list); err != nil {
+	list = fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}},
+		Projects: []workspaces.FileProject{{Name: "Site", Repos: []string{"acme/new"}}}})
+	if err := db.ApplyFileWorkspaces(ctx, list); err != nil {
 		t.Fatal(err)
 	}
 	var site string
@@ -210,22 +210,22 @@ func TestFileOrgsRefusedByDatabase(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
 	testLinkedOrg(t, db, "Held", 100, "acme")
-	list := fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "acme"}, {Host: "github.com", Owner: "beta"}}})
-	err := db.ApplyFileOrgs(ctx, list)
-	var fe *FileOrgError
-	if !errors.As(err, &fe) || !strings.Contains(fe.Msg, "orgs: FABRIKAM: code account acme is linked to organization Held (/o/held)") {
+	list := fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}, {Host: "github.com", Owner: "beta"}}})
+	err := db.ApplyFileWorkspaces(ctx, list)
+	var fe *FileWorkspaceError
+	if !errors.As(err, &fe) || !strings.Contains(fe.Msg, "orgs: FABRIKAM: code account acme is linked to organization Held (/w/held)") {
 		t.Fatalf("got %v", err)
 	}
 	var n int
-	if err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM orgs) + (SELECT count(*) FROM org_pending_links)`).Scan(&n); err != nil || n != 1 {
+	if err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM workspaces) + (SELECT count(*) FROM org_pending_links)`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows after a refused file: %d %v (want only Held)", n, err)
 	}
 	if got := orgNameOf(t, db, "github.com", "100"); got != "Held" {
 		t.Fatalf("acme moved to %q", got)
 	}
 	// Its slug takes it over instead.
-	list = fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Slug: "held", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "acme"}}})
-	if err := db.ApplyFileOrgs(ctx, list); err != nil {
+	list = fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Slug: "held", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}}})
+	if err := db.ApplyFileWorkspaces(ctx, list); err != nil {
 		t.Fatal(err)
 	}
 	if got := orgNameOf(t, db, "github.com", "100"); got != "FABRIKAM" {
@@ -234,13 +234,13 @@ func TestFileOrgsRefusedByDatabase(t *testing.T) {
 	// A name another organization has (the slug names this one; a name
 	// alone would take that one over).
 	testLinkedOrg(t, db, "Other", 300, "other")
-	err = db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "other", Slug: "held"}))
-	if !errors.As(err, &fe) || !strings.Contains(fe.Msg, "another organization on this server, at /o/other, has that name") {
+	err = db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "other", Slug: "held"}))
+	if !errors.As(err, &fe) || !strings.Contains(fe.Msg, "another organization on this server, at /w/other, has that name") {
 		t.Fatalf("a taken name: %v", err)
 	}
 	// A pending link whose account turns up linked to a held organization
 	// stays pending; the event goes on.
-	if err := db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Slug: "held", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "late"}}})); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Slug: "held", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "late"}}})); err != nil {
 		t.Fatal(err)
 	}
 	testLinkedOrg(t, db, "Late", 400, "late")
@@ -250,7 +250,7 @@ func TestFileOrgsRefusedByDatabase(t *testing.T) {
 	if got := orgNameOf(t, db, "github.com", "400"); got != "Late" {
 		t.Fatalf("late moved to %q", got)
 	}
-	o, _, _ := db.OrgBySlug(ctx, "held", time.Now())
+	o, _, _ := db.WorkspaceBySlug(ctx, "held", time.Now())
 	if pending, err := db.OrgPendingLinks(ctx, o.ID); err != nil || len(pending) != 1 {
 		t.Fatalf("pending: %+v %v", pending, err)
 	}
@@ -280,10 +280,10 @@ func TestFileOrgsProjectOneCodeAccount(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO repo_settings (repo, settings, updated_at, host, repo_id) VALUES ('beta/site', '{}', now(), 'github.com', '2')`); err != nil {
 		t.Fatal(err)
 	}
-	accounts := []orgs.FileAccount{{Host: "github.com", Owner: "acme"}, {Host: "github.com", Owner: "beta"}}
-	err = db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: accounts,
-		Projects: []orgs.FileProject{{Name: "web", Repos: []string{"beta/site"}}}}))
-	var fe *FileOrgError
+	accounts := []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}, {Host: "github.com", Owner: "beta"}}
+	err = db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: accounts,
+		Projects: []workspaces.FileProject{{Name: "web", Repos: []string{"beta/site"}}}}))
+	var fe *FileWorkspaceError
 	if !errors.As(err, &fe) || !strings.Contains(fe.Msg, "orgs: FABRIKAM: its project Web is under code account acme, but the file lists beta's repositories in it") {
 		t.Fatalf("got %v", err)
 	}
@@ -296,10 +296,10 @@ func TestFileOrgsProjectOneCodeAccount(t *testing.T) {
 
 	// The same project, set by an event (the file's projects saved
 	// while beta's account was another's): Web keeps what it holds.
-	if err := db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: accounts})); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: accounts})); err != nil {
 		t.Fatal(err)
 	}
-	o, _, err := db.OrgBySlug(ctx, "fabrikam", time.Now())
+	o, _, err := db.WorkspaceBySlug(ctx, "fabrikam", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,8 +315,8 @@ func TestFileOrgsProjectOneCodeAccount(t *testing.T) {
 
 	// A file project of its own is made under beta, its repositories'
 	// code account.
-	if err := db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: accounts,
-		Projects: []orgs.FileProject{{Name: "Site", Repos: []string{"beta/site"}}}})); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: accounts,
+		Projects: []workspaces.FileProject{{Name: "Site", Repos: []string{"beta/site"}}}})); err != nil {
 		t.Fatal(err)
 	}
 	var site, owner string
@@ -335,21 +335,21 @@ func TestFileOrgsPendingLinkNoRoom(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	if err := db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "late"}}})); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "late"}}})); err != nil {
 		t.Fatal(err)
 	}
-	o, _, err := db.OrgBySlug(ctx, "fabrikam", time.Now())
+	o, _, err := db.WorkspaceBySlug(ctx, "fabrikam", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO org_links (host, owner_id, org_id) SELECT 'filler.example', g::text, $1 FROM generate_series(1, $2::int) g`, o.ID, orgs.MaxAccounts); err != nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id) SELECT 'filler.example', g::text, $1 FROM generate_series(1, $2::int) g`, o.ID, workspaces.MaxAccounts); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '400', 'late')`); err != nil {
 		t.Fatal(err)
 	}
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if _, err := ensureOrg(ctx, tx, "github.com", "400", "late"); err != nil {
+		if _, err := ensureWorkspace(ctx, tx, "github.com", "400", "late"); err != nil {
 			return err
 		}
 		return applyPendingLink(ctx, tx, "github.com", "400", "late")
@@ -378,8 +378,8 @@ func TestFileOrgsProjectSameNameTwoAccounts(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO repo_settings (repo, settings, updated_at, host, repo_id) VALUES ('beta/site', '{}', now(), 'github.com', '2')`); err != nil {
 		t.Fatal(err)
 	}
-	accounts := []orgs.FileAccount{{Host: "github.com", Owner: "acme"}, {Host: "github.com", Owner: "beta"}}
-	if err := db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: accounts})); err != nil {
+	accounts := []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}, {Host: "github.com", Owner: "beta"}}
+	if err := db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: accounts})); err != nil {
 		t.Fatal(err)
 	}
 	// acme's is made first, so it has the lower ID.
@@ -390,8 +390,8 @@ func TestFileOrgsProjectSameNameTwoAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ApplyFileOrgs(ctx, fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: accounts,
-		Projects: []orgs.FileProject{{Name: "Web", Repos: []string{"beta/site"}}}})); err != nil {
+	if err := db.ApplyFileWorkspaces(ctx, fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: accounts,
+		Projects: []workspaces.FileProject{{Name: "Web", Repos: []string{"beta/site"}}}})); err != nil {
 		t.Fatalf("strict file refused: %v", err)
 	}
 	if got := projectRepoNames(t, db, betaWeb.ID); got != "beta/site" {
@@ -408,9 +408,9 @@ func TestInstallHostOrgFileProjectRepos(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	list := fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "acme"}},
-		Projects: []orgs.FileProject{{Name: "Web", Repos: []string{"acme/app", "acme/site"}}}})
-	if err := db.ApplyFileOrgs(ctx, list); err != nil {
+	list := fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "acme"}},
+		Projects: []workspaces.FileProject{{Name: "Web", Repos: []string{"acme/app", "acme/site"}}}})
+	if err := db.ApplyFileWorkspaces(ctx, list); err != nil {
 		t.Fatal(err)
 	}
 	// A settings row saved under acme/site for an older repository of
@@ -428,7 +428,7 @@ func TestInstallHostOrgFileProjectRepos(t *testing.T) {
 	projectOf := func() string {
 		t.Helper()
 		var id string
-		if err := db.pool.QueryRow(ctx, `SELECT p.id::text FROM projects p JOIN orgs o ON o.id = p.org_id WHERE o.name = 'FABRIKAM' AND p.name = 'Web'`).Scan(&id); err != nil {
+		if err := db.pool.QueryRow(ctx, `SELECT p.id::text FROM projects p JOIN workspaces o ON o.id = p.org_id WHERE o.name = 'FABRIKAM' AND p.name = 'Web'`).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		return id
@@ -474,8 +474,8 @@ func TestPendingLinksMax(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	list := fileOrgs(t, orgs.FileOrg{Name: "FABRIKAM", Accounts: []orgs.FileAccount{{Host: "github.com", Owner: "beta"}, {Host: "github.com", Owner: "acme"}}})
-	if err := db.ApplyFileOrgs(ctx, list); err != nil {
+	list := fileOrgs(t, workspaces.FileWorkspace{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: "github.com", Owner: "beta"}, {Host: "github.com", Owner: "acme"}}})
+	if err := db.ApplyFileWorkspaces(ctx, list); err != nil {
 		t.Fatal(err)
 	}
 	got, more, err := db.PendingLinks(ctx, 1)

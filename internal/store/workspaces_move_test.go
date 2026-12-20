@@ -20,8 +20,13 @@ const orgsHistoryMigration = "migrations/0159_orgs_history_accounts.sql"
 // again changes nothing.
 func TestOrgsHistoryAccountsMigration(t *testing.T) {
 	t.Parallel()
-	db := testDB(t)
+	db := emptyDB(t)
 	ctx := context.Background()
+	// Up to the rename to workspaces (migration 0197): 0159 runs on the
+	// tables as they were named then.
+	if err := db.migrateFrom(ctx, migrationsBefore(workspacesMigration)); err != nil {
+		t.Fatal(err)
+	}
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		if _, err := db.pool.Exec(ctx, sql, args...); err != nil {
@@ -42,20 +47,6 @@ func TestOrgsHistoryAccountsMigration(t *testing.T) {
 		('org', 'github.com:700', 'label', 1, NULL, 'bob', 'Task label: ready.'),
 		('org', 'github.com:700', 'label', 2, '"ready"', 'bob', 'Task label removed.'),
 		('org', $1, 'label', 1, NULL, 'carol', 'Task label: ready.')`, longKey)
-
-	// What freeName names the long host's organization.
-	tx, err := db.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantLong, err := freeName(ctx, tx, longKey[:60], longHost)
-	tx.Rollback(ctx) //nolint:errcheck
-	if err != nil {
-		t.Fatal(err)
-	}
-	if wantLong == longKey[:60] || len([]rune(wantLong)) > 60 {
-		t.Fatalf("freeName gave %q; the test needs a suffixed name", wantLong)
-	}
 
 	sql, err := fs.ReadFile(migrations, orgsHistoryMigration)
 	if err != nil {
@@ -97,8 +88,17 @@ func TestOrgsHistoryAccountsMigration(t *testing.T) {
 		return fmt.Sprint(got, keys, n)
 	}
 	first := snapshot()
+	// Again: nothing changes.
+	exec(string(sql))
+	if again := snapshot(); again != first {
+		t.Fatalf("running it again changed:\n%s\nto\n%s", first, again)
+	}
+	// Then the rest of the migrations: the rename keeps all of it.
+	if err := db.migrateFrom(ctx, migrations); err != nil {
+		t.Fatal(err)
+	}
 
-	o700, ok, err := db.OrgOfAccount(ctx, "github.com", "700")
+	o700, ok, err := db.WorkspaceOfAccount(ctx, "github.com", "700")
 	if err != nil || !ok {
 		t.Fatalf("github.com:700 has no organization: %v, %v", ok, err)
 	}
@@ -109,9 +109,26 @@ func TestOrgsHistoryAccountsMigration(t *testing.T) {
 	if err != nil || len(h) != 2 || h[0].Version != 2 || h[0].By.Login != "bob" {
 		t.Fatalf("github.com:700's history = %+v, %v; want its 2 rows", h, err)
 	}
-	long, ok, err := db.OrgOfAccount(ctx, longHost, "1")
+	long, ok, err := db.WorkspaceOfAccount(ctx, longHost, "1")
 	if err != nil || !ok {
 		t.Fatalf("the long host's account has no organization: %v, %v", ok, err)
+	}
+	// What freeName names the long host's organization, with it not made
+	// yet (deleted in a transaction that is rolled back).
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM workspaces WHERE id = $1`, long.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantLong, err := freeName(ctx, tx, longKey[:60], longHost)
+	tx.Rollback(ctx) //nolint:errcheck
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantLong == longKey[:60] || len([]rune(wantLong)) > 60 {
+		t.Fatalf("freeName gave %q; the test needs a suffixed name", wantLong)
 	}
 	if long.Name != wantLong {
 		t.Fatalf("the long host's organization is named %q; freeName names it %q", long.Name, wantLong)
@@ -120,7 +137,7 @@ func TestOrgsHistoryAccountsMigration(t *testing.T) {
 		t.Fatalf("the long host's history = %+v, %v; want its row", h, err)
 	}
 	// fabrikam is untouched.
-	fabrikam, ok, err := db.OrgOfAccount(ctx, "github.com", "100")
+	fabrikam, ok, err := db.WorkspaceOfAccount(ctx, "github.com", "100")
 	if err != nil || !ok || fabrikam.ID != "01900000-0000-7000-8000-0000000000a1" || fabrikam.Name != "fabrikam" {
 		t.Fatalf("fabrikam's organization = %+v, %v, %v; want it unchanged", fabrikam, ok, err)
 	}
@@ -132,9 +149,4 @@ func TestOrgsHistoryAccountsMigration(t *testing.T) {
 		t.Fatalf("%d history rows still keyed by a code account, %v", left, err)
 	}
 
-	// Again: nothing changes.
-	exec(string(sql))
-	if again := snapshot(); again != first {
-		t.Fatalf("running it again changed:\n%s\nto\n%s", first, again)
-	}
 }

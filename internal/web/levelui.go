@@ -156,9 +156,9 @@ func markerLinkAt(slug, repo string, l levels.Ref, tab string) string {
 	switch {
 	case owner == "":
 	case l.Kind == levels.Org:
-		return orgPageOf(slug, owner) + "/" + tab
+		return orgPageOf(slug, owner) + "/" + workspaceTabPath(tab)
 	case l.Kind == levels.Project && projectIDShape(l.ID):
-		return orgPageOf(slug, owner) + "/p/" + l.ID + "/" + tab
+		return orgPageOf(slug, owner) + "/p/" + l.ID + "/" + workspaceTabPath(tab)
 	}
 	return ""
 }

@@ -1,4 +1,4 @@
-package orgs_test
+package workspaces_test
 
 import (
 	"context"
@@ -9,24 +9,24 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/codehosttest"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
-// hostRoles is orgs.HostRoles over code host adapters by host: each
+// hostRoles is workspaces.HostRoles over code host adapters by host: each
 // repository's role from its host's Role (codehost.Host), each code
 // account's owners from owners. It counts the reads and can fail one
 // host's.
 type hostRoles struct {
 	hosts  map[string]codehost.Host
-	owners map[orgs.Account][]string // logins
-	down   string                    // a host whose reads fail
+	owners map[workspaces.Account][]string // logins
+	down   string                          // a host whose reads fail
 	reads  int
 	fresh  []bool
 }
 
 var errDown = errors.New("the host is down")
 
-func (h *hostRoles) AccountRole(_ context.Context, a orgs.Account, who orgs.Person, fresh bool) (codehost.Role, error) {
+func (h *hostRoles) AccountRole(_ context.Context, a workspaces.Account, who workspaces.Person, fresh bool) (codehost.Role, error) {
 	h.reads++
 	h.fresh = append(h.fresh, fresh)
 	if a.Host == h.down {
@@ -44,7 +44,7 @@ func (h *hostRoles) AccountRole(_ context.Context, a orgs.Account, who orgs.Pers
 	return codehost.RoleNone, nil
 }
 
-func (h *hostRoles) RepoRole(ctx context.Context, r orgs.Repo, who orgs.Person, fresh bool) (codehost.Role, error) {
+func (h *hostRoles) RepoRole(ctx context.Context, r workspaces.Repo, who workspaces.Person, fresh bool) (codehost.Role, error) {
 	h.reads++
 	h.fresh = append(h.fresh, fresh)
 	if r.Account.Host == h.down {
@@ -74,19 +74,19 @@ func (a adminHost) Role(ctx context.Context, id, login string) (codehost.Role, e
 
 // An organization FABRIKAM with three code accounts on three hosts: a
 // host-a one, a host-b one and the made-up host.
-func threeHosts() (*hostRoles, []orgs.Account, []orgs.Repo) {
+func threeHosts() (*hostRoles, []workspaces.Account, []workspaces.Repo) {
 	gh := codehosttest.NewFake("mia")
 	gh.AddRepo("1", "fabrikam/app")
 	gl := codehosttest.NewFake()
 	gl.AddRepo("2", "fabrikam-group/api")
 	fk := codehosttest.NewFake("mia")
 	fk.AddRepo("3", "made-up/tool")
-	accounts := []orgs.Account{
+	accounts := []workspaces.Account{
 		{Host: "host-a.example", OwnerID: "100", Login: "fabrikam"},
 		{Host: "host-b.example", OwnerID: "7", Login: "fabrikam-group"},
 		{Host: codehosttest.FakeKind, OwnerID: "o-made-up", Login: "made-up"},
 	}
-	repos := []orgs.Repo{
+	repos := []workspaces.Repo{
 		{Account: accounts[0], ID: "1", Path: "fabrikam/app"},
 		{Account: accounts[1], ID: "2", Path: "fabrikam-group/api"},
 		{Account: accounts[2], ID: "3", Path: "made-up/tool"},
@@ -97,7 +97,7 @@ func threeHosts() (*hostRoles, []orgs.Account, []orgs.Repo) {
 			"host-b.example":      adminHost{Fake: gl, admins: map[string]bool{"ada": true, "bo": true}},
 			codehosttest.FakeKind: fk,
 		},
-		owners: map[orgs.Account][]string{
+		owners: map[workspaces.Account][]string{
 			{Host: "host-a.example", OwnerID: "100"}: {"olga"},
 			{Host: "host-b.example", OwnerID: "7"}:   {"olga", "gil"},
 		},
@@ -108,19 +108,19 @@ func threeHosts() (*hostRoles, []orgs.Account, []orgs.Repo) {
 func TestRoleFrom(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		f    orgs.Facts
+		f    workspaces.Facts
 		want access.Role
 	}{
-		{orgs.Facts{}, access.None},
-		{orgs.Facts{Maker: true}, access.Owner},
-		{orgs.Facts{OwnsLinked: true}, access.Owner},
-		{orgs.Facts{Best: codehost.RoleOwner}, access.Member},
-		{orgs.Facts{Best: codehost.RoleAdmin}, access.Member},
-		{orgs.Facts{Best: codehost.RoleMember}, access.Member},
-		{orgs.Facts{Best: codehost.RoleViewer}, access.Viewer},
-		{orgs.Facts{Best: "something new"}, access.None},
+		{workspaces.Facts{}, access.None},
+		{workspaces.Facts{Maker: true}, access.Owner},
+		{workspaces.Facts{OwnsLinked: true}, access.Owner},
+		{workspaces.Facts{Best: codehost.RoleOwner}, access.Member},
+		{workspaces.Facts{Best: codehost.RoleAdmin}, access.Member},
+		{workspaces.Facts{Best: codehost.RoleMember}, access.Member},
+		{workspaces.Facts{Best: codehost.RoleViewer}, access.Viewer},
+		{workspaces.Facts{Best: "something new"}, access.None},
 	} {
-		if got := orgs.RoleFrom(c.f); got != c.want {
+		if got := workspaces.RoleFrom(c.f); got != c.want {
 			t.Errorf("RoleFrom(%+v) = %v, want %v", c.f, got, c.want)
 		}
 	}
@@ -133,35 +133,35 @@ func TestRole(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h, accounts, repos := threeHosts()
-	o := orgs.Org{ID: "0190f000-0000-7000-8000-000000000001", Name: "FABRIKAM", MadeBy: orgs.Person{ID: "42", Login: "alex"}}
+	o := workspaces.Workspace{ID: "0190f000-0000-7000-8000-000000000001", Name: "FABRIKAM", MadeBy: workspaces.Person{ID: "42", Login: "alex"}}
 	for _, c := range []struct {
-		who  orgs.Person
+		who  workspaces.Person
 		want access.Role
 	}{
-		{orgs.Person{ID: "42", Login: "alex"}, access.Owner},
+		{workspaces.Person{ID: "42", Login: "alex"}, access.Owner},
 		// The maker by account ID: a renamed login is still the maker,
 		// another account under the maker's old login isn't.
-		{orgs.Person{ID: "42", Login: "alex-renamed"}, access.Owner},
-		{orgs.Person{ID: "43", Login: "alex"}, access.None},
-		{orgs.Person{ID: "5", Login: "olga"}, access.Owner}, // owner of two linked accounts
-		{orgs.Person{ID: "6", Login: "gil"}, access.Owner},  // owner of the host-b one only
-		{orgs.Person{ID: "7", Login: "ada"}, access.Member}, // admin of repositories, not owner
-		{orgs.Person{ID: "8", Login: "mia"}, access.Member}, // write on the made-up host
-		{orgs.Person{ID: "9", Login: "nobody"}, access.None},
+		{workspaces.Person{ID: "42", Login: "alex-renamed"}, access.Owner},
+		{workspaces.Person{ID: "43", Login: "alex"}, access.None},
+		{workspaces.Person{ID: "5", Login: "olga"}, access.Owner}, // owner of two linked accounts
+		{workspaces.Person{ID: "6", Login: "gil"}, access.Owner},  // owner of the host-b one only
+		{workspaces.Person{ID: "7", Login: "ada"}, access.Member}, // admin of repositories, not owner
+		{workspaces.Person{ID: "8", Login: "mia"}, access.Member}, // write on the made-up host
+		{workspaces.Person{ID: "9", Login: "nobody"}, access.None},
 	} {
-		if got := orgs.Role(ctx, o, accounts, repos, c.who, h, true); got != c.want {
+		if got := workspaces.Role(ctx, o, accounts, repos, c.who, h, true); got != c.want {
 			t.Errorf("Role(%s) = %v, want %v", c.who.Login, got, c.want)
 		}
 	}
 	// An organization Mergepace made (no maker) has no maker role.
-	if got := orgs.Role(ctx, orgs.Org{ID: o.ID}, nil, nil, orgs.Person{}, h, true); got != access.None {
+	if got := workspaces.Role(ctx, workspaces.Workspace{ID: o.ID}, nil, nil, workspaces.Person{}, h, true); got != access.None {
 		t.Errorf("no maker: %v, want none", got)
 	}
-	if got := orgs.Role(ctx, o, accounts, repos, orgs.Person{ID: "5", Login: "olga"}, nil, true); got != access.None {
+	if got := workspaces.Role(ctx, o, accounts, repos, workspaces.Person{ID: "5", Login: "olga"}, nil, true); got != access.None {
 		t.Errorf("no host roles: %v, want none", got)
 	}
 	h.down = "host-b.example"
-	if got := orgs.Role(ctx, o, accounts, repos, orgs.Person{ID: "6", Login: "gil"}, h, true); got != access.None {
+	if got := workspaces.Role(ctx, o, accounts, repos, workspaces.Person{ID: "6", Login: "gil"}, h, true); got != access.None {
 		t.Errorf("owner of a host that is down: %v, want none", got)
 	}
 }
@@ -174,8 +174,8 @@ func TestMayLoosen(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h, _, repos := threeHosts()
-	may := func(login string, rs []orgs.Repo, role access.Role) error {
-		return orgs.MayLoosen(ctx, rs, role, orgs.Person{Login: login}, h)
+	may := func(login string, rs []workspaces.Repo, role access.Role) error {
+		return workspaces.MayLoosen(ctx, rs, role, workspaces.Person{Login: login}, h)
 	}
 	if err := may("olga", repos[:2], access.Owner); err != nil {
 		t.Errorf("owner of both code accounts: %v", err)
@@ -183,7 +183,7 @@ func TestMayLoosen(t *testing.T) {
 	// Owner of both the host-a and host-b accounts, but not admin on
 	// the made-up host's repository: refused, naming only that one, even
 	// as the organization's Owner.
-	var na *orgs.NotAdminError
+	var na *workspaces.NotAdminError
 	err := may("olga", repos, access.Owner)
 	if !errors.As(err, &na) || na.Total != 1 || strings.Join(na.Repos, ",") != "made-up/tool" {
 		t.Fatalf("not admin on one: %v", err)
@@ -214,7 +214,7 @@ func TestMayLoosen(t *testing.T) {
 	if err := may("ada", repos[:2], access.Member); !errors.As(err, &na) || strings.Join(na.Repos, ",") != "fabrikam-group/api" {
 		t.Errorf("a host that is down: %v", err)
 	}
-	if err := orgs.MayLoosen(ctx, repos, access.Owner, orgs.Person{Login: "olga"}, nil); !errors.As(err, &na) || na.Total != 3 {
+	if err := workspaces.MayLoosen(ctx, repos, access.Owner, workspaces.Person{Login: "olga"}, nil); !errors.As(err, &na) || na.Total != 3 {
 		t.Errorf("no host roles: %v", err)
 	}
 
@@ -223,7 +223,7 @@ func TestMayLoosen(t *testing.T) {
 		t.Errorf("empty, Owner: %v", err)
 	}
 	for _, role := range []access.Role{access.Admin, access.Member, access.None} {
-		if err := may("anyone", nil, role); !errors.Is(err, orgs.ErrEmptyNeedsOwner) {
+		if err := may("anyone", nil, role); !errors.Is(err, workspaces.ErrEmptyNeedsOwner) {
 			t.Errorf("empty, %v: %v", role, err)
 		}
 	}
@@ -231,21 +231,21 @@ func TestMayLoosen(t *testing.T) {
 	// One read per code account the person owns, however many
 	// repositories it has; at most MaxLoosenRepos of the others.
 	h.down = ""
-	many := make([]orgs.Repo, orgs.MaxLoosenRepos+1)
+	many := make([]workspaces.Repo, workspaces.MaxLoosenRepos+1)
 	for i := range many {
-		many[i] = orgs.Repo{Account: repos[0].Account, ID: "1", Path: "fabrikam/app"}
+		many[i] = workspaces.Repo{Account: repos[0].Account, ID: "1", Path: "fabrikam/app"}
 	}
 	h.reads = 0
 	if err := may("olga", many, access.Owner); err != nil || h.reads != 1 {
 		t.Errorf("owner, %d repositories: %v, %d reads", len(many), err, h.reads)
 	}
-	if err := may("ada", many, access.Member); !errors.Is(err, orgs.ErrTooManyRepos) {
+	if err := may("ada", many, access.Member); !errors.Is(err, workspaces.ErrTooManyRepos) {
 		t.Errorf("not owner, %d repositories: %v", len(many), err)
 	}
 	// The refusal names at most five.
-	six := make([]orgs.Repo, 6)
+	six := make([]workspaces.Repo, 6)
 	for i := range six {
-		six[i] = orgs.Repo{Account: repos[2].Account, ID: "3", Path: "made-up/t" + string(rune('a'+i))}
+		six[i] = workspaces.Repo{Account: repos[2].Account, ID: "3", Path: "made-up/t" + string(rune('a'+i))}
 	}
 	err = may("nobody", six, access.Member)
 	if !errors.As(err, &na) || len(na.Repos) != 5 || na.Total != 6 || !strings.Contains(err.Error(), "and 1 more") {
@@ -262,16 +262,16 @@ func TestMayLinkAndUnlink(t *testing.T) {
 	gl := accounts[1]
 	name := "group fabrikam-group on host-b"
 	link := func(login string, role access.Role) error {
-		return orgs.MayLink(ctx, gl, name, role, orgs.Person{Login: login}, h)
+		return workspaces.MayLink(ctx, gl, name, role, workspaces.Person{Login: login}, h)
 	}
 	if err := link("gil", access.Admin); err != nil {
 		t.Errorf("owner and Admin: %v", err)
 	}
-	var owner *orgs.NeedsAccountOwnerError
+	var owner *workspaces.NeedsAccountOwnerError
 	if err := link("ada", access.Owner); !errors.As(err, &owner) || !strings.Contains(err.Error(), "Ask an owner of "+name) {
 		t.Errorf("organization Owner, not owner of the code account: %v", err)
 	}
-	if err := link("gil", access.Member); !errors.Is(err, orgs.ErrLinkNeedsAdmin) {
+	if err := link("gil", access.Member); !errors.Is(err, workspaces.ErrLinkNeedsAdmin) {
 		t.Errorf("owner of the code account, Member of the organization: %v", err)
 	}
 	h.down = gl.Host
@@ -279,12 +279,12 @@ func TestMayLinkAndUnlink(t *testing.T) {
 		t.Errorf("a host that is down: %v", err)
 	}
 	h.down = ""
-	if err := orgs.MayLink(ctx, orgs.Account{Host: gl.Host}, name, access.Owner, orgs.Person{Login: "gil"}, h); !errors.Is(err, orgs.ErrNoAccount) {
+	if err := workspaces.MayLink(ctx, workspaces.Account{Host: gl.Host}, name, access.Owner, workspaces.Person{Login: "gil"}, h); !errors.Is(err, workspaces.ErrNoAccount) {
 		t.Errorf("no owner ID: %v", err)
 	}
 
 	unlink := func(login string, role access.Role) error {
-		return orgs.MayUnlink(ctx, gl, role, orgs.Person{Login: login}, h)
+		return workspaces.MayUnlink(ctx, gl, role, workspaces.Person{Login: login}, h)
 	}
 	if err := unlink("gil", access.None); err != nil {
 		t.Errorf("owner of the code account: %v", err)
@@ -292,16 +292,16 @@ func TestMayLinkAndUnlink(t *testing.T) {
 	if err := unlink("ada", access.Admin); err != nil {
 		t.Errorf("Admin of the organization: %v", err)
 	}
-	if err := unlink("ada", access.Member); !errors.Is(err, orgs.ErrUnlinkNeedsRole) {
+	if err := unlink("ada", access.Member); !errors.Is(err, workspaces.ErrUnlinkNeedsRole) {
 		t.Errorf("neither: %v", err)
 	}
 
 	// Linked elsewhere: the other organization is named to the code
 	// account's owners only.
-	if got := orgs.LinkedElsewhereText("Acme", true); !strings.Contains(got, "Acme") {
+	if got := workspaces.LinkedElsewhereText("Acme", true); !strings.Contains(got, "Acme") {
 		t.Errorf("to an owner: %q", got)
 	}
-	if got := orgs.LinkedElsewhereText("Acme", false); strings.Contains(got, "Acme") {
+	if got := workspaces.LinkedElsewhereText("Acme", false); strings.Contains(got, "Acme") {
 		t.Errorf("to anyone else: %q", got)
 	}
 }
@@ -335,20 +335,20 @@ func TestHolds(t *testing.T) {
 			t.Errorf("%s in its own organization: %v", acc.Login, err)
 		}
 	}
-	if err := s.Holds(ctx, a.ID, accounts[2]); !errors.Is(err, orgs.ErrNotInOrg) {
+	if err := s.Holds(ctx, a.ID, accounts[2]); !errors.Is(err, workspaces.ErrNotInWorkspace) {
 		t.Errorf("another organization's code account: %v", err)
 	}
-	unlinked := orgs.Account{Host: "host-c.example", OwnerID: "9"}
-	if err := s.Holds(ctx, a.ID, unlinked); !errors.Is(err, orgs.ErrNotInOrg) {
+	unlinked := workspaces.Account{Host: "host-c.example", OwnerID: "9"}
+	if err := s.Holds(ctx, a.ID, unlinked); !errors.Is(err, workspaces.ErrNotInWorkspace) {
 		t.Errorf("an unlinked code account: %v", err)
 	}
 	if err := s.Unlink(ctx, a.ID, accounts[1], alice); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Holds(ctx, a.ID, accounts[1]); !errors.Is(err, orgs.ErrNotInOrg) {
+	if err := s.Holds(ctx, a.ID, accounts[1]); !errors.Is(err, workspaces.ErrNotInWorkspace) {
 		t.Errorf("after unlinking: %v", err)
 	}
-	if err := s.Holds(ctx, "", accounts[0]); !errors.Is(err, orgs.ErrNotInOrg) {
+	if err := s.Holds(ctx, "", accounts[0]); !errors.Is(err, workspaces.ErrNotInWorkspace) {
 		t.Errorf("no organization: %v", err)
 	}
 }

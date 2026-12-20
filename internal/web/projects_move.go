@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // movePlan is a move or a delete worked out: its preview, and what the
@@ -205,20 +205,20 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 // The store refuses it again when the move is made; without the
 // organizations' store this check is left to it.
 func (s *Server) notHeld(ctx context.Context, db LevelsStore, c *levelCall, repo store.Repository) *levelProblem {
-	ostore, ok := orgsStoreOf(db)
+	ostore, ok := workspacesStoreOf(db)
 	if !ok {
 		return nil
 	}
-	svc := orgs.Service{Store: ostore}
+	svc := workspaces.Service{Store: ostore}
 	o, linked, err := svc.ForRepo(ctx, c.orgHost, c.orgOwnerID)
 	if err != nil {
 		return problemOf(s, err)
 	}
 	if !linked {
-		return &levelProblem{code: http.StatusConflict, detail: repo.Name + ": " + orgs.ErrNotInOrg.Error()}
+		return &levelProblem{code: http.StatusConflict, detail: repo.Name + ": " + workspaces.ErrNotInWorkspace.Error()}
 	}
-	err = svc.Holds(ctx, o.ID, orgs.Account{Host: repo.Host, OwnerID: repo.OwnerID})
-	if errors.Is(err, orgs.ErrNotInOrg) {
+	err = svc.Holds(ctx, o.ID, workspaces.Account{Host: repo.Host, OwnerID: repo.OwnerID})
+	if errors.Is(err, workspaces.ErrNotInWorkspace) {
 		return &levelProblem{code: http.StatusConflict, detail: repo.Name + ": " + err.Error()}
 	}
 	if err != nil {

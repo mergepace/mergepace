@@ -60,7 +60,7 @@ func newProjectPageSite(t *testing.T) (*levelPageSite, *projectPageLevels) {
 	return o, pl
 }
 
-const projectPage = "/o/acme/p/" + apiProjectID
+const projectPage = "/w/acme/p/" + apiProjectID
 
 // rowOf is the row id on page, up to its end.
 func rowOf(t *testing.T, page, id string) string {
@@ -97,13 +97,13 @@ func TestProjectPageInherited(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("readOnly %v: GET: %d\n%s", ro, code, page)
 		}
-		wantIn(t, "inherited", page, `<a href="/o/acme/rules">Organization acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
-			"Project: Mobile app", `aria-label="Project"`, `href="`+projectPage+`/rules" aria-current="page"`, `href="`+projectPage+`/how-much"`,
+		wantIn(t, "inherited", page, `<a href="/w/acme/rules">Organization acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
+			"Project: Mobile app", `aria-label="Project"`, `href="`+projectPage+`/rules" aria-current="page"`, `href="`+projectPage+`/team"`,
 			"These settings apply to the 1 repository in Mobile app, unless it sets its own. Where nothing is set here, the organization's value applies.",
 			"Rules for every repository here", "Nothing merges while tests fail")
 		wantNotIn(t, "inherited", page, `href="`+projectPage+`/projects"`, "Set here")
 		mode := rowOf(t, page, "row-mode")
-		wantIn(t, "from organization", mode, `<a class="ui-pill" href="/o/acme/rules#row-mode">From organization acme</a>`)
+		wantIn(t, "from organization", mode, `<a class="ui-pill" href="/w/acme/rules#row-mode">From organization acme</a>`)
 		wantIn(t, "from server", rowOf(t, page, "row-reviewers"), "From this server")
 		if ro {
 			wantIn(t, "read-only", page, "Only the admins of acme on GitHub can change them.")
@@ -111,16 +111,16 @@ func TestProjectPageInherited(t *testing.T) {
 		} else {
 			wantIn(t, "admin", mode, `href="?change=mode#row-mode"`)
 		}
-		if code, page := o.get(projectPage + "/how-much"); code != http.StatusOK || !strings.Contains(page, "How much agents may do, for every repository here") {
+		if code, page := o.get(projectPage + "/team"); code != http.StatusOK || !strings.Contains(page, "How much agents may do, for every repository here") {
 			t.Errorf("how much: %d\n%s", code, page)
 		}
 	}
 	o, _ := newProjectPageSite(t)
-	if code, _ := o.get(projectPage + "/settings"); code != http.StatusSeeOther {
-		t.Errorf("GET settings: %d, want a redirect to Rules", code)
+	if code, _ := o.get("/o/acme/p/" + apiProjectID + "/settings"); code != http.StatusMovedPermanently {
+		t.Errorf("GET the old settings address: %d, want a redirect to Rules", code)
 	}
 	// The organization's Projects tab opens it.
-	_, page := o.get("/o/acme/projects")
+	_, page := o.get("/w/acme/projects")
 	wantIn(t, "projects tab", page, `<a href="`+projectPage+`/rules">Open<span class="sr-only"> project Mobile app</span></a>`)
 }
 
@@ -195,7 +195,7 @@ func TestProjectPageLockedAtOrg(t *testing.T) {
 	o.fl.put(apiProject, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
 	_, page := o.get(projectPage + "/rules?change=mode")
 	mode := rowOf(t, page, "row-mode")
-	wantIn(t, "locked", mode, `<a class="ui-pill" href="/o/acme/rules#row-mode">🔒 Locked by organization acme</a>`, "An admin of acme can unlock it.",
+	wantIn(t, "locked", mode, `<a class="ui-pill" href="/w/acme/rules#row-mode">🔒 Locked by organization acme</a>`, "An admin of acme can unlock it.",
 		"Below this level: Locked (by organization acme)", "On")
 	wantNotIn(t, "locked", mode, "?change=", "Save the lock")
 	wantIn(t, "floor", rowOf(t, page, "row-merge-stop_after_break"), "Set here",
@@ -231,7 +231,7 @@ func TestProjectPageNotFound(t *testing.T) {
 		}
 	}
 	o, pl := newProjectPageSite(t)
-	for _, target := range []string{"/o/acme/p/0190a1b2-0000-7000-8000-00000000000b", "/o/other/p/" + apiProjectID, "/o/acme/p/..%2f", "/o/acme/p/a%20b/settings"} {
+	for _, target := range []string{"/w/acme/p/0190a1b2-0000-7000-8000-00000000000b", "/w/other/p/" + apiProjectID, "/w/acme/p/..%2f", "/w/acme/p/a%20b/settings"} {
 		if code, _ := o.get(target); code != http.StatusNotFound {
 			t.Errorf("GET %s: %d, want 404", target, code)
 		}
@@ -264,8 +264,8 @@ func TestProjectOrgCrumbLink(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
 	ps.makeBlind("cat")
-	path := "/o/acme/p/" + apiProjectID + "/rules"
-	link := `href="/o/acme/rules"`
+	path := "/w/acme/p/" + apiProjectID + "/rules"
+	link := `href="/w/acme/rules"`
 	give := func(q string) {
 		t.Helper()
 		if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+q, `{"login":"cat","role":"viewer"}`); code != http.StatusOK {
@@ -285,7 +285,7 @@ func TestProjectOrgCrumbLink(t *testing.T) {
 	if !strings.Contains(body, "Organization acme") {
 		t.Errorf("the organization crumb is missing:\n%s", body)
 	}
-	if code, _ := ps.page("cat", http.MethodGet, "/o/acme/rules", nil); code != http.StatusNotFound {
+	if code, _ := ps.page("cat", http.MethodGet, "/w/acme/rules", nil); code != http.StatusNotFound {
 		t.Errorf("cat opens the organization's page: %d", code)
 	}
 

@@ -13,9 +13,9 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // AccountWritesHeld says until when the agents that run as the code host
@@ -147,7 +147,7 @@ func (s *Server) noteOrgInstall(ctx context.Context, event string, p webhookPayl
 		// uninstall, which keeps what the organization's other code
 		// accounts still use only while this one is linked.
 		if u := s.orgUnlinks(); u != nil && host != "" {
-			a := orgs.Account{Host: host, OwnerID: strconv.FormatInt(id, 10), Login: org}
+			a := workspaces.Account{Host: host, OwnerID: strconv.FormatInt(id, 10), Login: org}
 			o, unlinked, err := u.UnlinkAccountGone(ctx, a, installedAccountWords(org, p.Installation.Account.Type), "the app was removed", s.Now())
 			if err != nil {
 				return err
@@ -192,7 +192,7 @@ func (s *Server) noteOrgInstall(ctx context.Context, event string, p webhookPayl
 // OrgUnlinkStore unlinks a code account from its organization when the
 // code host says Mergepace can't reach it any more (store.DB).
 type OrgUnlinkStore interface {
-	UnlinkAccountGone(ctx context.Context, a orgs.Account, name, why string, now time.Time) (orgs.Org, bool, error)
+	UnlinkAccountGone(ctx context.Context, a workspaces.Account, name, why string, now time.Time) (workspaces.Workspace, bool, error)
 }
 
 // orgUnlinks is the levels database as an OrgUnlinkStore, or nil without
