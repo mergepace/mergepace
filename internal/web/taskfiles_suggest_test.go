@@ -7,7 +7,6 @@ import (
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/route"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -107,40 +106,6 @@ func TestTaskFilesCountsAgainstTheMonth(t *testing.T) {
 		t.Fatalf("asked %d times past the month's checks", len(asker.asked))
 	}
 }
-
-// memUses is helperuse.Store in memory (the database's stand-in).
-type memUses struct {
-	mu   sync.Mutex
-	rows []helperuse.Suggestion
-}
-
-func (m *memUses) SaveSuggestion(_ context.Context, s helperuse.Suggestion, _ time.Time) (helperuse.Suggestion, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s.ID = int64(len(m.rows) + 1)
-	m.rows = append(m.rows, s)
-	return s, nil
-}
-
-func (m *memUses) Suggestions(_ context.Context, repo string, use helperuse.Use, st helperuse.State, limit int) ([]helperuse.Suggestion, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []helperuse.Suggestion
-	for i := len(m.rows) - 1; i >= 0 && len(out) < limit; i-- {
-		if r := m.rows[i]; r.Repo == repo && r.Use == use && r.State == st {
-			out = append(out, r)
-		}
-	}
-	return out, nil
-}
-
-func (m *memUses) DecideSuggestion(context.Context, string, int64, helperuse.State, string, time.Time) (helperuse.Suggestion, error) {
-	return helperuse.Suggestion{}, helperuse.ErrDecided
-}
-func (m *memUses) LastRun(context.Context, string, helperuse.Use) (time.Time, bool, error) {
-	return time.Time{}, false, nil
-}
-func (m *memUses) MarkRun(context.Context, string, helperuse.Use, time.Time) error { return nil }
 
 // The suggestion is saved: a second server copy (empty memory, same
 // database) shows it and asks nothing, and it is kept as waiting.
