@@ -567,6 +567,7 @@ type Server struct {
 	repoLists    map[string]*repoListEntry                              // person → last list of repositories (under mu, see repos.go)
 	frameSetups  map[string]*frameSetup                                 // repo → last Setup numbers for the page frame (under mu, see hoststate.go)
 	listReposFn  func(context.Context, *http.Request) ([]string, error) // tests set it (repos.go)
+	reposOnce    sync.Map                                               // *http.Request → its list of repositories until it ends, so one page reads it once (repos.go)
 	frameAfterFn func(time.Duration) <-chan time.Time                   // tests set it (hoststate.go)
 	hostSeen     map[string]hostEntry                                   // repo → last reads of the repository itself (under mu, see hoststate.go)
 	asked        *listcache.LRU[string, string]                         // "repo#pr|agent" → last can_merge answer recorded (under mu)

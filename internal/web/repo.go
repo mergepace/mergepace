@@ -403,6 +403,9 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		// yet, the cache starts reading now and the page shows the
 		// placeholders until /live answers.
 		d.RepoPage.Cards = s.liveFirstPaint(r, repo)
+		if c := d.RepoPage.Cards; c != nil && c.pill != nil && d.Head.Bell != nil {
+			d.Head.Bell = c.pill // the pill counts the Needs you below (todayPill)
+		}
 		// Opening Today is the person's visit: it is kept, and the changes
 		// since their visit before it are shown (#3273).
 		d.RepoPage.Since = s.sinceLastFor(r, repo)
@@ -1016,9 +1019,6 @@ func (s *Server) repoLive(w http.ResponseWriter, r *http.Request) {
 	}
 	d := e.d
 	s.liveForViewer(ctx, r, &d)
-	// The pill's Today count waits on the git host's list (todayPill), so
-	// it comes with this refresh, never on the first paint (review of #249).
-	d.pill = s.todayPill(ctx, r, &d)
 	if e.updating && e.age >= time.Minute {
 		d.Updated = "Updated " + agoText(e.age) + " · updating"
 	}
@@ -1244,6 +1244,7 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 	s.waiveForViewer(ctx, r, d)
 	d.Looser = s.looserNeedRows(ctx, r, d.Repo)
 	d.Waiting += len(d.Looser)
+	d.pill = s.todayPill(ctx, r, d)
 }
 
 // withRunning adds the builder and reviewer runs Mergepace started that

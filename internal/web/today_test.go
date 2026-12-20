@@ -169,10 +169,10 @@ func TestTodayThisWeekBars(t *testing.T) {
 	wantAll(t, b.String(), `<figure class="mp-bars">`, `aria-label="Merged per day: Wed 0`, `<span class="lbl">changes merged</span>`)
 }
 
-// Today's first byte waits on the git host's list of repositories no more
-// than any other page does: once, for the app bar's pill (bellFor). The
-// pill's Today count (todayPill) comes with the live refresh, off the
-// first-byte path (AGENTS.md, "Every page shows something within 1–2
+// Today reads the git host's list of repositories once per page: the app
+// bar's pill (bellFor) and Today's own count (todayPill) share that read
+// (myReposNow keeps it for the request), so the first byte never waits on
+// the git host twice (AGENTS.md, "Every page shows something within 1–2
 // seconds"; review of #249).
 func TestTodayFirstPaintListsReposOnce(t *testing.T) {
 	t.Parallel()
@@ -192,7 +192,7 @@ func TestTodayFirstPaintListsReposOnce(t *testing.T) {
 	calls.Store(0)
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
 	if n := calls.Load(); n != 1 {
-		t.Errorf("Today's first paint listed the repositories %d times, want once (the app bar's pill)", n)
+		t.Errorf("Today's first paint listed the repositories %d times, want once", n)
 	}
 	wantAll(t, page, `need you</a>`)
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
