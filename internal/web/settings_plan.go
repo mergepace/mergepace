@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-	"html/template"
 	"net/http"
 	"net/url"
 	"sort"
@@ -112,7 +111,7 @@ func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapS
 		for _, c := range ch.Choices() {
 			// A label from the provider is button text: one short plain
 			// line, or it isn't offered.
-			if c.Key == "" || c.Label == "" || len(c.Label) > planLabelMax || !plaintext.Label(c.Label) || strings.ContainsAny(c.Label, "\r\n") {
+			if c.Key == "" || c.Label == "" || len(c.Label) > planLabelMax || !plaintext.Label(c.Label) {
 				continue
 			}
 			q := url.Values{"plan": {c.Key}, "repo": {repo}}
@@ -152,13 +151,11 @@ func planUIRows(rows []planRowView) []uiRow {
 			u.Action = &uiAction{Label: r.Choices[0].Label, Href: r.Choices[0].Link}
 		}
 		if rest := r.Choices[min(len(r.Choices), 1):]; len(rest) > 0 {
-			var b strings.Builder
-			b.WriteString(`<ul class="plain">`)
-			for _, c := range rest {
-				b.WriteString(`<li><a href="` + template.HTMLEscapeString(c.Link) + `">` + template.HTMLEscapeString(c.Label) + `</a></li>`)
+			links := make([]uiLink, len(rest))
+			for i, c := range rest {
+				links[i] = uiLink{Label: c.Label, Href: c.Link}
 			}
-			b.WriteString(`</ul>`)
-			u.Fold = &uiFold{Summary: "Other plans", Extra: template.HTML(b.String())}
+			u.Fold = &uiFold{Summary: "Other plans", Extra: htmlLinks(links)}
 		}
 		out = append(out, u)
 	}
