@@ -105,7 +105,8 @@ func (s *Server) orgModelKeys(ctx context.Context, c *levelCall) []store.Connect
 
 // recoveryHelperChoices are "Who works it out" choices for the call's
 // level: Rules only always, the hosted model only where the server has one
-// and the plan has checks, and each model key the organization saved. cur
+// and the plan has checks, and each model key the organization saved where
+// the server can ask one (Recovery.Models). cur
 // is the value in force.
 func (s *Server) recoveryHelperChoices(ctx context.Context, c *levelCall, cur string) []levelChoice {
 	owner := c.target.Owner
@@ -118,6 +119,9 @@ func (s *Server) recoveryHelperChoices(ctx context.Context, c *levelCall, cur st
 		if n, _ := s.hostedChecksAMonth(ctx, owner+"/-", s.hostChecks()); n > 0 {
 			add(string(recovery.HelperHosted), "The hosted model", fmt.Sprintf("Up to %d checks a month on your plan.", n))
 		}
+	}
+	if s.Recovery.Models == nil {
+		return out // this server can't ask a model key: none is offered
 	}
 	for _, conn := range s.orgModelKeys(ctx, c) {
 		add(levels.HelperValue(string(recovery.HelperModel), conn.ID), "Your own model key: "+conn.Options["model"], modelKeyEnding(conn)+".")
