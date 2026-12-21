@@ -441,18 +441,19 @@ func (s *Server) reportBodyPart(w http.ResponseWriter, r *http.Request, repo str
 // retryRead starts a new read of repo over days when the last one failed:
 // "Try again" doesn't wait out the minutes a visit would.
 func (s *Server) retryRead(repo string, days int) {
+	rid := s.reportRepoID(repo)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var latest *job
 	for _, j := range s.jobs {
-		if strings.EqualFold(j.Repo, repo) && j.Days == days && (latest == nil || j.Started.After(latest.Started)) {
+		if sameRepoRead(j, repo, rid) && j.Days == days && (latest == nil || j.Started.After(latest.Started)) {
 			latest = j
 		}
 	}
 	if latest == nil || !latest.Done || latest.Err == "" {
 		return
 	}
-	j := &job{ID: newID(), Repo: repo, Days: days, Started: s.Now(), Progress: "Starting"}
+	j := &job{ID: newID(), Repo: repo, Days: days, Started: s.Now(), Progress: "Starting", rid: rid}
 	if s.addJobLocked(j) {
 		go s.run(j)
 	}

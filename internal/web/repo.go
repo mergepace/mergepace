@@ -1938,14 +1938,18 @@ func (s *Server) reportPart(w http.ResponseWriter, r *http.Request) {
 // (syncShared), and a new one is claimed there (run, claimShared), so
 // polls landing on any copy see one read (#3062).
 func (s *Server) latestOrStart(repo string, n int, start bool) (c job, ok, busy bool) {
-	s.syncShared(repo, n)
+	rid := s.reportRepoID(repo)
+	s.syncShared(repo, rid, n)
 	now := s.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var latest, good, full *job
 	for _, j := range s.jobs {
-		if !strings.EqualFold(j.Repo, repo) || j.Days != n {
+		if !sameRepoRead(j, repo, rid) || j.Days != n {
 			continue
+		}
+		if reportOutdated(j, n, now) {
+			continue // never current: read again
 		}
 		if latest == nil || j.Started.After(latest.Started) {
 			latest = j
@@ -1993,7 +1997,7 @@ func (s *Server) latestOrStart(repo string, n int, start bool) (c job, ok, busy 
 		return c, ok, false
 	}
 	delete(s.dirty, keyOf(repo, n))
-	j := &job{ID: newID(), Repo: repo, Days: n, Started: now, Progress: "Starting", basis: last.Started}
+	j := &job{ID: newID(), Repo: repo, Days: n, Started: now, Progress: "Starting", basis: last.Started, rid: rid}
 	if !s.addJobLocked(j) {
 		return c, ok, true
 	}

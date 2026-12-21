@@ -366,7 +366,9 @@ func TestLiveCacheIsBounded(t *testing.T) {
 func TestOverviewOneTimeToMerge(t *testing.T) {
 	t.Parallel()
 
-	from := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	// The period ends now: a report that ended long ago isn't shown as
+	// current (#104).
+	from := time.Now().UTC().Truncate(24 * time.Hour).Add(-7 * 24 * time.Hour)
 	to := from.Add(7 * 24 * time.Hour)
 	at := func(h float64) time.Time {
 		return from.Add(24*time.Hour + time.Duration(h*float64(time.Hour)))

@@ -272,9 +272,16 @@ func (s *Server) RefreshReplays(maxAge time.Duration, limit int) int {
 // report stays until someone runs Replay.
 func (s *Server) refreshLocked(repo string, maxAge time.Duration, limit int) int {
 	latest := map[reportKey]*job{}
+	ids := map[string]string{} // each name's current ID, read once
 	for _, j := range s.jobs {
+		if _, ok := ids[strings.ToLower(j.Repo)]; !ok {
+			ids[strings.ToLower(j.Repo)] = s.reportRepoID(j.Repo)
+		}
 		if repo != "" && !strings.EqualFold(j.Repo, repo) {
 			continue
+		}
+		if !sameRepoRead(j, j.Repo, ids[strings.ToLower(j.Repo)]) {
+			continue // another repository's read (a reused name)
 		}
 		if j.Days > maxRefreshDays {
 			continue // read when someone asks (#3452)
@@ -302,7 +309,7 @@ func (s *Server) refreshLocked(repo string, maxAge time.Duration, limit int) int
 		if n >= limit {
 			break
 		}
-		j := &job{ID: newID(), Repo: o.Repo, Days: o.Days, Started: now, Progress: "Starting", basis: o.Started}
+		j := &job{ID: newID(), Repo: o.Repo, Days: o.Days, Started: now, Progress: "Starting", basis: o.Started, rid: o.rid}
 		if !s.addJobLeavingLocked(j, backgroundSlots) {
 			break
 		}
@@ -490,7 +497,7 @@ func (s *Server) claimShared(j *job) bool {
 	}
 	now := s.Now()
 	s.mu.Lock()
-	r := store.ReplayJob{ID: j.ID, Repo: j.Repo, Days: j.Days, Started: j.Started, Progress: j.Progress, Running: true, Heartbeat: now}
+	r := store.ReplayJob{ID: j.ID, Repo: sharedRepoKey(j.Repo, j.rid), Days: j.Days, Started: j.Started, Progress: j.Progress, Running: true, Heartbeat: now}
 	basis := j.basis
 	if basis.IsZero() {
 		basis = j.Started
@@ -512,7 +519,7 @@ func (s *Server) claimShared(j *job) bool {
 	s.mu.Lock()
 	delete(s.jobs, j.ID)
 	s.mu.Unlock()
-	s.syncShared(r.Repo, r.Days)
+	s.syncShared(j.Repo, j.rid, r.Days)
 	return false
 }
 
@@ -579,7 +586,7 @@ func (s *Server) share(j *job, force bool) {
 		s.mu.Unlock()
 		return
 	}
-	r := store.ReplayJob{ID: j.ID, Repo: j.Repo, Days: j.Days, Started: j.Started, Progress: j.Progress, Done: j.Done, Error: j.Err,
+	r := store.ReplayJob{ID: j.ID, Repo: sharedRepoKey(j.Repo, j.rid), Days: j.Days, Started: j.Started, Progress: j.Progress, Done: j.Done, Error: j.Err,
 		Running: !j.Done || (j.Report != nil && j.Report.FilesPending), Heartbeat: now, Ended: j.Ended}
 	rep := j.Report
 	send := rep != nil && rep != j.sharedRep
@@ -619,14 +626,14 @@ func (s *Server) share(j *job, force bool) {
 // this copy shows the read another copy runs or ran. It reads nothing
 // while this copy's own shared read of it still runs, and leaves out the
 // report when this copy has it already.
-func (s *Server) syncShared(repo string, days int) {
+func (s *Server) syncShared(repo, rid string, days int) {
 	if s.ReplayJobs == nil {
 		return
 	}
 	s.mu.Lock()
 	var newest *job
 	for _, j := range s.jobs {
-		if (j.remote || j.shared) && j.Days == days && strings.EqualFold(j.Repo, repo) && (newest == nil || j.Started.After(newest.Started)) {
+		if (j.remote || j.shared) && j.Days == days && sameRepoRead(j, repo, rid) && (newest == nil || j.Started.After(newest.Started)) {
 			newest = j
 		}
 	}
@@ -642,7 +649,7 @@ func (s *Server) syncShared(repo string, days int) {
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), replaySharedWait)
 	defer cancel()
-	r, found, err := s.ReplayJobs.ReplayJob(ctx, repo, days, id, rev)
+	r, found, err := s.ReplayJobs.ReplayJob(ctx, sharedRepoKey(repo, rid), days, id, rev)
 	if err != nil {
 		s.Log.Warn("report: couldn't read other copies' read; showing this copy's", "repo", repo, "days", days, "err", err)
 		return
@@ -681,7 +688,8 @@ func (s *Server) mirrorLocked(r store.ReplayJob, knownID string, knownRev int64)
 	case r.ID != knownID || r.Rev != knownRev:
 		rep = nil // the row has none
 	}
-	j.Repo, j.Days, j.Started, j.Progress, j.Done, j.Err, j.Ended, j.rev = r.Repo, r.Days, r.Started, r.Progress, r.Done, r.Error, r.Ended, r.Rev
+	j.Repo, j.rid = splitSharedRepoKey(r.Repo)
+	j.Days, j.Started, j.Progress, j.Done, j.Err, j.Ended, j.rev = r.Days, r.Started, r.Progress, r.Done, r.Error, r.Ended, r.Rev
 	j.Report = rep
 	if r.Running && s.Now().Sub(r.Heartbeat) > replayStaleAfter {
 		switch {
