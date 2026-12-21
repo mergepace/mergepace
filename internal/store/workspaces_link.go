@@ -11,52 +11,52 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
-// LinkOrg links the code account a to the organization (orgs.Store):
-// orgs.ErrLinkedElsewhere when another organization holds it (org_links'
+// LinkWorkspaceSource links the code account a to the organization (workspaces.Store):
+// workspaces.ErrLinkedElsewhere when another organization holds it (workspace_sources'
 // primary key is the code account), nothing when this one does already.
 // The settings version moves on: its repositories' settings come from
 // the organization now.
-func (db *DB) LinkOrg(ctx context.Context, id string, a orgs.Account, by orgs.Person) error {
+func (db *DB) LinkWorkspaceSource(ctx context.Context, id string, a workspaces.Account, by workspaces.Person) error {
 	if a.Host == "" || a.OwnerID == "" {
-		return orgs.ErrNoAccount
+		return workspaces.ErrNoAccount
 	}
 	if !isUUID(id) {
-		return orgs.ErrNotFound
+		return workspaces.ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		// The organization's row is locked, so two links at once can't pass
 		// the cap together.
-		o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR UPDATE`, id))
+		o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR UPDATE`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return orgs.ErrNotFound
+			return workspaces.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM org_links WHERE org_id = $1`, id).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM workspace_sources WHERE org_id = $1`, id).Scan(&n); err != nil {
 			return err
 		}
-		if n >= orgs.MaxAccounts {
-			return orgs.ErrTooManyAccounts
+		if n >= workspaces.MaxAccounts {
+			return workspaces.ErrTooManyAccounts
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO org_links (host, owner_id, org_id, linked_by_id, linked_by_login) VALUES ($1, $2, $3, $4, $5)
+		tag, err := tx.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id, linked_by_id, linked_by_login) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (host, owner_id) DO NOTHING`, a.Host, a.OwnerID, id, by.ID, by.Login)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			held, err := linkedOrg(ctx, tx, a.Host, a.OwnerID)
+			held, err := linkedWorkspace(ctx, tx, a.Host, a.OwnerID)
 			if err != nil {
 				return err
 			}
 			if held == strings.ToLower(id) {
 				return nil
 			}
-			return orgs.ErrLinkedElsewhere
+			return workspaces.ErrLinkedElsewhere
 		}
 		if err := fillOrgIDs(ctx, tx, a.Host, a.OwnerID); err != nil {
 			return err
@@ -69,22 +69,22 @@ func (db *DB) LinkOrg(ctx context.Context, id string, a orgs.Account, by orgs.Pe
 	})
 }
 
-// UnlinkOrg unlinks the code account a from the organization
-// (orgs.Store): orgs.ErrNotLinked when it isn't linked to it. Its
+// UnlinkWorkspaceSource unlinks the code account a from the organization
+// (workspaces.Store): workspaces.ErrNotLinked when it isn't linked to it. Its
 // projects stay in the organization, but its repositories leave the
 // organization's projects (repository-level settings stay) and no longer
 // take the organization's settings, so the settings version moves on.
-func (db *DB) UnlinkOrg(ctx context.Context, id string, a orgs.Account, by orgs.Person) error {
+func (db *DB) UnlinkWorkspaceSource(ctx context.Context, id string, a workspaces.Account, by workspaces.Person) error {
 	if a.Host == "" || a.OwnerID == "" {
-		return orgs.ErrNoAccount
+		return workspaces.ErrNoAccount
 	}
 	if !isUUID(id) {
-		return orgs.ErrNotFound
+		return workspaces.ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR SHARE`, id))
+		o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR SHARE`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return orgs.ErrNotFound
+			return workspaces.ErrNotFound
 		}
 		if err != nil {
 			return err
@@ -100,17 +100,17 @@ func (db *DB) UnlinkOrg(ctx context.Context, id string, a orgs.Account, by orgs.
 }
 
 // unlinkTx unlinks the code account a from organization o in tx
-// (UnlinkOrg): orgs.ErrNotLinked when it isn't linked to it. Its
+// (UnlinkWorkspaceSource): workspaces.ErrNotLinked when it isn't linked to it. Its
 // repositories leave o's projects, the marks of its keys and places
 // follow, the settings version moves on, and the audit entry, by who,
 // says summary(how many repositories left their projects).
-func unlinkTx(ctx context.Context, tx pgx.Tx, o orgs.Org, a orgs.Account, who Who, summary func(left int64) string) error {
-	tag, err := tx.Exec(ctx, `DELETE FROM org_links WHERE host = $1 AND owner_id = $2 AND org_id = $3`, a.Host, a.OwnerID, o.ID)
+func unlinkTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, a workspaces.Account, who Who, summary func(left int64) string) error {
+	tag, err := tx.Exec(ctx, `DELETE FROM workspace_sources WHERE host = $1 AND owner_id = $2 AND org_id = $3`, a.Host, a.OwnerID, o.ID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return orgs.ErrNotLinked
+		return workspaces.ErrNotLinked
 	}
 	// A repository belongs to the account whose login starts its name.
 	left, err := tx.Exec(ctx, `DELETE FROM project_repos r USING projects p, host_owners h
@@ -137,26 +137,26 @@ const orgUnlinkedWhat = "code account unlinked"
 // UnlinkAccountGone unlinks the code account a from the organization it
 // is linked to because its code host says Mergepace can't reach it any
 // more (docs/design/orgs, "On a shared server": the app removed from it,
-// or a lost connection): as UnlinkOrg, by the code host, so its
+// or a lost connection): as UnlinkWorkspaceSource, by the code host, so its
 // repositories stop being served and leave the organization's projects
 // while the organization keeps everything else. name is the code account
 // as people read it ("GitHub organization mergepace") and why the reason
 // ("the app was removed"); the audit entry, listed on the organization's
-// page for orgs.UnlinkedKeep (OrgUnlinked), says "<name> was unlinked on
+// page for workspaces.UnlinkedKeep (WorkspaceUnlinked), says "<name> was unlinked on
 // <date>: <why>." It answers the organization, and false when the code
 // account is linked to none (nothing changes, so a delivery sent again
 // changes nothing).
-func (db *DB) UnlinkAccountGone(ctx context.Context, a orgs.Account, name, why string, now time.Time) (orgs.Org, bool, error) {
+func (db *DB) UnlinkAccountGone(ctx context.Context, a workspaces.Account, name, why string, now time.Time) (workspaces.Workspace, bool, error) {
 	if a.Host == "" || a.OwnerID == "" {
-		return orgs.Org{}, false, orgs.ErrNoAccount
+		return workspaces.Workspace{}, false, workspaces.ErrNoAccount
 	}
-	var o orgs.Org
+	var o workspaces.Workspace
 	unlinked := false
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		unlinked = false
 		var err error
-		o, err = scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs
-			WHERE id = (SELECT org_id FROM org_links WHERE host = $1 AND owner_id = $2) FOR SHARE`, a.Host, a.OwnerID))
+		o, err = scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces
+			WHERE id = (SELECT org_id FROM workspace_sources WHERE host = $1 AND owner_id = $2) FOR SHARE`, a.Host, a.OwnerID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -166,62 +166,74 @@ func (db *DB) UnlinkAccountGone(ctx context.Context, a orgs.Account, name, why s
 		err = unlinkTx(ctx, tx, o, a, CodeHostWho, func(int64) string {
 			return fmt.Sprintf("%s was unlinked on %s: %s.", cmp.Or(strings.TrimSpace(name), accountName(a)), now.UTC().Format("2 Jan 2006"), why)
 		})
-		if errors.Is(err, orgs.ErrNotLinked) {
+		if errors.Is(err, workspaces.ErrNotLinked) {
 			return nil // unlinked meanwhile
 		}
 		unlinked = err == nil
 		return err
 	})
 	if err != nil || !unlinked {
-		return orgs.Org{}, false, err
+		return workspaces.Workspace{}, false, err
 	}
 	return o, true, nil
 }
 
-var _ orgs.UnlinkedStore = (*DB)(nil)
+var _ workspaces.UnlinkedStore = (*DB)(nil)
 
-// OrgUnlinked lists the code accounts unlinked from the organization
-// since since (orgs.UnlinkedStore), newest first: the audit entries of
-// UnlinkOrg and UnlinkAccountGone, at most orgs.MaxAccounts.
-func (db *DB) OrgUnlinked(ctx context.Context, id string, since time.Time) ([]orgs.Unlinked, error) {
+// WorkspaceUnlinked lists the code accounts unlinked from the organization
+// since since (workspaces.UnlinkedStore), newest first: the audit entries of
+// UnlinkWorkspaceSource and UnlinkAccountGone, at most workspaces.MaxAccounts.
+func (db *DB) WorkspaceUnlinked(ctx context.Context, id string, since time.Time) ([]workspaces.Unlinked, error) {
 	if !isUUID(id) {
-		return nil, orgs.ErrNotFound
+		return nil, workspaces.ErrNotFound
 	}
 	rows, err := db.pool.Query(ctx, `SELECT at, summary, by_login = $4 FROM audit
 		WHERE level_kind = 'org' AND level_key = $1 AND what = $2 AND at >= $3
-		ORDER BY at DESC, id DESC LIMIT $5`, id, orgUnlinkedWhat, since.UTC(), CodeHostWho.Login, orgs.MaxAccounts)
+		ORDER BY at DESC, id DESC LIMIT $5`, id, orgUnlinkedWhat, since.UTC(), CodeHostWho.Login, workspaces.MaxAccounts)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (orgs.Unlinked, error) {
-		var u orgs.Unlinked
-		err := r.Scan(&u.At, &u.Text, &u.ByCodeHost)
-		return u, err
-	})
+	return pgx.CollectRows(rows, scanUnlinked)
+}
+
+// scanAccount reads a code account from a row of its host, owner ID and
+// login (pgx.CollectRows).
+func scanAccount(r pgx.CollectableRow) (workspaces.Account, error) {
+	var a workspaces.Account
+	err := r.Scan(&a.Host, &a.OwnerID, &a.Login)
+	return a, err
+}
+
+// scanUnlinked reads an unlinked code account from a row of when, the
+// audit's words and whether the code host did it (pgx.CollectRows).
+func scanUnlinked(r pgx.CollectableRow) (workspaces.Unlinked, error) {
+	var u workspaces.Unlinked
+	err := r.Scan(&u.At, &u.Text, &u.ByCodeHost)
+	return u, err
 }
 
 // accountName is a code account as the audit names it: its login, else
 // its host and ID.
-func accountName(a orgs.Account) string {
+func accountName(a workspaces.Account) string {
 	if a.Login != "" {
 		return a.Login
 	}
 	return a.Host + " " + a.OwnerID
 }
 
-// DeleteOrg deletes the organization (orgs.Store): orgs.ErrHasProjects
+// DeleteWorkspace deletes the organization (workspaces.Store): workspaces.ErrHasProjects
 // while it has projects (deleted ones waiting for their 30 days count).
 // Its keys go first (deleteOrgKeys), then its settings and their history,
 // its code accounts are unlinked and its old slugs freed; its places are
 // no longer marked as its.
-func (db *DB) DeleteOrg(ctx context.Context, id string, by orgs.Person) error {
+func (db *DB) DeleteWorkspace(ctx context.Context, id string, by workspaces.Person) error {
 	if !isUUID(id) {
-		return orgs.ErrNotFound
+		return workspaces.ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR UPDATE`, id))
+		o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR UPDATE`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return orgs.ErrNotFound
+			return workspaces.ErrNotFound
 		}
 		if err != nil {
 			return err
@@ -232,10 +244,10 @@ func (db *DB) DeleteOrg(ctx context.Context, id string, by orgs.Person) error {
 			return err
 		}
 		if has {
-			return orgs.ErrHasProjects
+			return workspaces.ErrHasProjects
 		}
 		// Its key first: none of its secrets opens from here on.
-		rows, err := tx.Query(ctx, `SELECT lower(h.owner_login) FROM org_links l
+		rows, err := tx.Query(ctx, `SELECT lower(h.owner_login) FROM workspace_sources l
 			JOIN host_owners h ON h.host = l.host AND h.owner_id = l.owner_id
 			WHERE l.org_id = $1 AND h.owner_login <> ''`, id)
 		if err != nil {
@@ -252,7 +264,7 @@ func (db *DB) DeleteOrg(ctx context.Context, id string, by orgs.Person) error {
 			`DELETE FROM level_settings WHERE level_kind = 'org' AND level_key = $1`,
 			`DELETE FROM level_settings_history WHERE level_kind = 'org' AND level_key = $1`,
 			`UPDATE org_repos SET org_id = NULL WHERE org_id::text = $1`,
-			`DELETE FROM orgs WHERE id::text = $1`,
+			`DELETE FROM workspaces WHERE id::text = $1`,
 		} {
 			if _, err := tx.Exec(ctx, q, o.ID); err != nil {
 				return err
@@ -266,93 +278,89 @@ func (db *DB) DeleteOrg(ctx context.Context, id string, by orgs.Person) error {
 	})
 }
 
-// OrgByID is the organization with this ID (orgs.Store).
-func (db *DB) OrgByID(ctx context.Context, id string) (orgs.Org, error) {
+// WorkspaceByID is the organization with this ID (workspaces.Store).
+func (db *DB) WorkspaceByID(ctx context.Context, id string) (workspaces.Workspace, error) {
 	if !isUUID(id) {
-		return orgs.Org{}, orgs.ErrNotFound
+		return workspaces.Workspace{}, workspaces.ErrNotFound
 	}
-	o, err := scanOrg(db.pool.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1`, id))
+	o, err := scanWorkspace(db.pool.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return orgs.Org{}, orgs.ErrNotFound
+		return workspaces.Workspace{}, workspaces.ErrNotFound
 	}
 	return o, err
 }
 
-// OrgBySlug is the organization at slug (orgs.Store), or the one that had
-// it until a rename less than orgs.OldSlugKeep before now (moved).
-func (db *DB) OrgBySlug(ctx context.Context, slug string, now time.Time) (orgs.Org, bool, error) {
-	o, err := scanOrg(db.pool.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE slug = $1`, slug))
+// WorkspaceBySlug is the organization at slug (workspaces.Store), or the one that had
+// it until a rename less than workspaces.OldSlugKeep before now (moved).
+func (db *DB) WorkspaceBySlug(ctx context.Context, slug string, now time.Time) (workspaces.Workspace, bool, error) {
+	o, err := scanWorkspace(db.pool.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE slug = $1`, slug))
 	if err == nil {
 		return o, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return orgs.Org{}, false, err
+		return workspaces.Workspace{}, false, err
 	}
-	o, err = scanOrg(db.pool.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = (SELECT org_id FROM org_old_slugs WHERE slug = $1 AND until > $2)`, slug, now.UTC()))
+	o, err = scanWorkspace(db.pool.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = (SELECT org_id FROM org_old_slugs WHERE slug = $1 AND until > $2)`, slug, now.UTC()))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return orgs.Org{}, false, orgs.ErrNotFound
+		return workspaces.Workspace{}, false, workspaces.ErrNotFound
 	}
 	return o, err == nil, err
 }
 
-// OrgOfAccount is the organization the code account (host, ownerID) is
-// linked to (orgs.Store); ok is false when it is linked to none.
-func (db *DB) OrgOfAccount(ctx context.Context, host, ownerID string) (orgs.Org, bool, error) {
-	o, err := scanOrg(db.pool.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs
-		WHERE id = (SELECT org_id FROM org_links WHERE host = $1 AND owner_id = $2)`, host, ownerID))
+// WorkspaceOfAccount is the organization the code account (host, ownerID) is
+// linked to (workspaces.Store); ok is false when it is linked to none.
+func (db *DB) WorkspaceOfAccount(ctx context.Context, host, ownerID string) (workspaces.Workspace, bool, error) {
+	o, err := scanWorkspace(db.pool.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces
+		WHERE id = (SELECT org_id FROM workspace_sources WHERE host = $1 AND owner_id = $2)`, host, ownerID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return orgs.Org{}, false, nil
+		return workspaces.Workspace{}, false, nil
 	}
 	return o, err == nil, err
 }
 
-// OrgsMadeWithNoAccount lists, by name, up to limit organizations the
+// WorkspacesMadeWithNoAccount lists, by name, up to limit organizations the
 // person with Mergepace ID madeBy made that have no code account linked:
 // the ones whose only member is their maker (docs/design/orgs, "Roles"),
 // which no code account leads to. An empty madeBy (Mergepace itself)
 // lists none.
-func (db *DB) OrgsMadeWithNoAccount(ctx context.Context, madeBy string, limit int) ([]orgs.Org, error) {
+func (db *DB) WorkspacesMadeWithNoAccount(ctx context.Context, madeBy string, limit int) ([]workspaces.Workspace, error) {
 	if madeBy == "" || limit <= 0 {
 		return nil, nil
 	}
-	rows, err := db.pool.Query(ctx, `SELECT `+orgCols+` FROM orgs o
-		WHERE made_by_id = $1 AND NOT EXISTS (SELECT 1 FROM org_links l WHERE l.org_id = o.id)
+	rows, err := db.pool.Query(ctx, `SELECT `+workspaceCols+` FROM workspaces o
+		WHERE made_by_id = $1 AND NOT EXISTS (SELECT 1 FROM workspace_sources l WHERE l.org_id = o.id)
 		ORDER BY lower(name), id LIMIT $2`, madeBy, limit)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (orgs.Org, error) {
-		return scanOrg(r)
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (workspaces.Workspace, error) {
+		return scanWorkspace(r)
 	})
 }
 
-// OrgAccounts lists the code accounts linked to the organization
-// (orgs.Store), by host and ID.
-func (db *DB) OrgAccounts(ctx context.Context, id string) ([]orgs.Account, error) {
+// WorkspaceAccounts lists the code accounts linked to the organization
+// (workspaces.Store), by host and ID.
+func (db *DB) WorkspaceAccounts(ctx context.Context, id string) ([]workspaces.Account, error) {
 	if !isUUID(id) {
-		return nil, orgs.ErrNotFound
+		return nil, workspaces.ErrNotFound
 	}
-	rows, err := db.pool.Query(ctx, `SELECT l.host, l.owner_id, coalesce(h.owner_login, '') FROM org_links l
+	rows, err := db.pool.Query(ctx, `SELECT l.host, l.owner_id, coalesce(h.owner_login, '') FROM workspace_sources l
 		LEFT JOIN host_owners h ON h.host = l.host AND h.owner_id = l.owner_id
-		WHERE l.org_id = $1 ORDER BY l.host, l.owner_id LIMIT $2`, id, orgs.MaxAccounts)
+		WHERE l.org_id = $1 ORDER BY l.host, l.owner_id LIMIT $2`, id, workspaces.MaxAccounts)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (orgs.Account, error) {
-		var a orgs.Account
-		err := r.Scan(&a.Host, &a.OwnerID, &a.Login)
-		return a, err
-	})
+	return pgx.CollectRows(rows, scanAccount)
 }
 
-// OrgAccountDelete is one code account whose data DeleteOrgWithData
+// WorkspaceAccountDelete is one code account whose data DeleteWorkspaceWithData
 // asked to delete: its login, as org_deletes keeps it.
-type OrgAccountDelete struct {
-	Account orgs.Account
+type WorkspaceAccountDelete struct {
+	Account workspaces.Account
 	Org     string
 }
 
-// DeleteOrgWithData deletes the organization from its page (#5094;
+// DeleteWorkspaceWithData deletes the organization from its page (#5094;
 // docs/design/orgs, "On a shared server": "Deleting an organization"),
 // in one transaction: its sealing keys go first (deleteOrgKeys), so none
 // of its secrets opens from then on; then the deletion of each linked
@@ -366,31 +374,27 @@ type OrgAccountDelete struct {
 // asked by name: nothing is deleted then (ErrNoAccountLogin), so nothing
 // of it is left behind unseen. The server's audit keeps that it was
 // deleted, and by whom. It answers the deletions asked.
-func (db *DB) DeleteOrgWithData(ctx context.Context, id string, by orgs.Person, now time.Time) ([]OrgAccountDelete, error) {
+func (db *DB) DeleteWorkspaceWithData(ctx context.Context, id string, by workspaces.Person, now time.Time) ([]WorkspaceAccountDelete, error) {
 	if !isUUID(id) {
-		return nil, orgs.ErrNotFound
+		return nil, workspaces.ErrNotFound
 	}
-	var asked []OrgAccountDelete
+	var asked []WorkspaceAccountDelete
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		asked = nil
-		o, err := scanOrg(tx.QueryRow(ctx, `SELECT `+orgCols+` FROM orgs WHERE id = $1 FOR UPDATE`, id))
+		o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1 FOR UPDATE`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return orgs.ErrNotFound
+			return workspaces.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT l.host, l.owner_id, coalesce(h.owner_login, '') FROM org_links l
+		rows, err := tx.Query(ctx, `SELECT l.host, l.owner_id, coalesce(h.owner_login, '') FROM workspace_sources l
 			LEFT JOIN host_owners h ON h.host = l.host AND h.owner_id = l.owner_id
 			WHERE l.org_id = $1 ORDER BY l.host, l.owner_id`, id)
 		if err != nil {
 			return err
 		}
-		accounts, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (orgs.Account, error) {
-			var a orgs.Account
-			err := r.Scan(&a.Host, &a.OwnerID, &a.Login)
-			return a, err
-		})
+		accounts, err := pgx.CollectRows(rows, scanAccount)
 		if err != nil {
 			return err
 		}
@@ -413,7 +417,7 @@ func (db *DB) DeleteOrgWithData(ctx context.Context, id string, by orgs.Person, 
 			if err != nil {
 				return err
 			}
-			asked = append(asked, OrgAccountDelete{Account: a, Org: d.Org})
+			asked = append(asked, WorkspaceAccountDelete{Account: a, Org: d.Org})
 			keys = append(keys, a.Host+":"+a.OwnerID)
 		}
 		for _, q := range []string{
@@ -429,7 +433,7 @@ func (db *DB) DeleteOrgWithData(ctx context.Context, id string, by orgs.Person, 
 			`UPDATE projects SET org_id = NULL WHERE org_id::text = $1`,
 			`UPDATE deleted_projects SET org_id = NULL WHERE org_id::text = $1`,
 			`UPDATE org_repos SET org_id = NULL WHERE org_id::text = $1`,
-			`DELETE FROM orgs WHERE id::text = $1`,
+			`DELETE FROM workspaces WHERE id::text = $1`,
 		} {
 			if _, err := tx.Exec(ctx, q, o.ID); err != nil {
 				return err
@@ -449,17 +453,17 @@ func (db *DB) DeleteOrgWithData(ctx context.Context, id string, by orgs.Person, 
 	return asked, nil
 }
 
-// ErrNoAccountLogin is DeleteOrgWithData's refusal when a linked code
+// ErrNoAccountLogin is DeleteWorkspaceWithData's refusal when a linked code
 // account's login isn't known yet.
 var ErrNoAccountLogin = errors.New("Mergepace doesn't know the name of one of this organization's code accounts yet, so it can't delete its data. Open one of its repositories here, then try again.")
 
-// OrgProjectRepoCounts is how many repositories the organization's
+// WorkspaceProjectRepoCounts is how many repositories the organization's
 // projects hold, by the code account they're under (its login in lower
 // case, the first part of each repository's name): "3 repositories in
 // projects" on its Linked tab.
-func (db *DB) OrgProjectRepoCounts(ctx context.Context, id string) (map[string]int, error) {
+func (db *DB) WorkspaceProjectRepoCounts(ctx context.Context, id string) (map[string]int, error) {
 	if !isUUID(id) {
-		return nil, orgs.ErrNotFound
+		return nil, workspaces.ErrNotFound
 	}
 	rows, err := db.pool.Query(ctx, `SELECT lower(split_part(r.repo_name, '/', 1)), count(*) FROM project_repos r
 		JOIN projects p ON p.id = r.project_id WHERE p.org_id = $1 AND r.repo_name <> '' GROUP BY 1`, id)

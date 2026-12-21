@@ -19,8 +19,8 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // apiProject2ID is a second project of acme, "Client X".
@@ -385,9 +385,9 @@ func TestProjectsHoldOnlyTheirOrganizationsCode(t *testing.T) {
 
 	of.unlinkAll()
 	code, out, hd := levelsCall(t, h, http.MethodPost, "/api/v1/projects/preview", jsonOf(t, map[string]any{"repo": "acme/app", "to": apiProject2ID}), signedIn)
-	problemOK(t, "unlinked, preview", code, out, hd, http.StatusConflict, "acme/app: "+orgs.ErrNotInOrg.Error())
+	problemOK(t, "unlinked, preview", code, out, hd, http.StatusConflict, "acme/app: "+workspaces.ErrNotInWorkspace.Error())
 	code, out, hd = levelsCall(t, h, http.MethodPut, "/api/v1/projects/"+apiProject2ID+"/repos?repo=acme/app", `{"versions": []}`, signedIn)
-	problemOK(t, "unlinked, move", code, out, hd, http.StatusConflict, "acme/app: "+orgs.ErrNotInOrg.Error())
+	problemOK(t, "unlinked, move", code, out, hd, http.StatusConflict, "acme/app: "+workspaces.ErrNotInWorkspace.Error())
 	if _, moves, _, _ := fp.state(); len(moves) != 0 {
 		t.Fatalf("moved: %+v", moves)
 	}

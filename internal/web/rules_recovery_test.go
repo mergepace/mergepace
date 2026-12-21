@@ -12,7 +12,7 @@ import (
 // with its question and the advanced rows under it (#141).
 func TestRulesWhenWorkGetsStuck(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"/o/acme/rules", projectPage + "/rules"} {
+	for _, path := range []string{"/w/acme/rules", projectPage + "/rules"} {
 		o, _ := newProjectPageSite(t)
 		_, page := o.get(path)
 		wantIn(t, path, page, "When work gets stuck", `id="row-recovery-mode"`, "Tell me", `id="row-recovery-helper"`, "Who works it out", "Rules only",
@@ -28,7 +28,7 @@ func TestRulesWhenWorkGetsStuck(t *testing.T) {
 func TestRulesRecoveryModeLooser(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
-	path := "/o/acme/rules"
+	path := "/w/acme/rules"
 	code, page := o.post(path, form("setting", "recovery.mode", "act", "set", "value", "fix", "v", "0"))
 	if code != http.StatusOK || len(o.fl.savesMade()) != 0 {
 		t.Fatalf("fix: %d, %d saves; want a question and no save\n%s", code, len(o.fl.savesMade()), page)
@@ -67,16 +67,16 @@ func TestRulesRecoveryNumbers(t *testing.T) {
 		o, _ := newProjectPageSite(t)
 		// Stricter or not, a value saves at once or asks first: send the
 		// confirmation back when it asks.
-		code, page := o.post("/o/acme/rules", form("setting", c.setting, "act", "set", "value", c.good, "v", "0"))
+		code, page := o.post("/w/acme/rules", form("setting", c.setting, "act", "set", "value", c.good, "v", "0"))
 		if len(o.fl.savesMade()) == 0 && strings.Contains(page, "Looser:") {
-			code, page = o.post("/o/acme/rules", form("setting", c.setting, "act", "set", "value", c.good, "v", "0", "confirm", confirmOf(t, page)))
+			code, page = o.post("/w/acme/rules", form("setting", c.setting, "act", "set", "value", c.good, "v", "0", "confirm", confirmOf(t, page)))
 		}
 		saves := o.fl.savesMade()
 		if code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Value != c.want {
 			t.Errorf("%s = %s: %d, %+v\n%s", c.setting, c.good, code, saves, page)
 		}
 		o2, _ := newProjectPageSite(t)
-		code, page = o2.post("/o/acme/rules", form("setting", c.setting, "act", "set", "value", c.bad, "v", "0"))
+		code, page = o2.post("/w/acme/rules", form("setting", c.setting, "act", "set", "value", c.bad, "v", "0"))
 		if code != http.StatusUnprocessableEntity || len(o2.fl.savesMade()) != 0 || !strings.Contains(page, c.text) {
 			t.Errorf("%s = %s: %d, %d saves\n%s", c.setting, c.bad, code, len(o2.fl.savesMade()), page)
 		}
@@ -89,14 +89,14 @@ func TestRulesRecoveryNumbers(t *testing.T) {
 func TestRulesRecoveryHelper(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
-	_, page := o.get("/o/acme/rules?change=recovery.helper")
-	wantIn(t, "helper", page, "Rules only", "Add a model key", `href="/o/acme/model-key"`)
+	_, page := o.get("/w/acme/rules?change=recovery.helper")
+	wantIn(t, "helper", page, "Rules only", "Add a model key", `href="/w/acme/model-key"`)
 	wantNotIn(t, "helper", page, "The hosted model")
-	code, _ := o.post("/o/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "model:someone-elses", "v", "0"))
+	code, _ := o.post("/w/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "model:someone-elses", "v", "0"))
 	if code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 0 {
 		t.Errorf("a key that isn't here: %d, %d saves", code, len(o.fl.savesMade()))
 	}
-	code, _ = o.post("/o/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "hosted", "v", "0"))
+	code, _ = o.post("/w/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "hosted", "v", "0"))
 	if code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 0 {
 		t.Errorf("the hosted model on a server with none: %d, %d saves", code, len(o.fl.savesMade()))
 	}
@@ -108,13 +108,13 @@ func TestRulesRecoveryHostedChoice(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
 	o.app.Recovery.Hosted = &ServerModel{PerMonth: 50}
-	_, page := o.get("/o/acme/rules?change=recovery.helper")
+	_, page := o.get("/w/acme/rules?change=recovery.helper")
 	wantIn(t, "offered", page, "The hosted model", "Up to 50 checks a month on your plan.")
-	if code, page := o.post("/o/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "hosted", "v", "0")); code != http.StatusOK || len(o.fl.savesMade()) != 1 {
+	if code, page := o.post("/w/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "hosted", "v", "0")); code != http.StatusOK || len(o.fl.savesMade()) != 1 {
 		t.Errorf("choose it: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
 	o2, _ := newProjectPageSite(t)
 	o2.app.Recovery.Hosted = &ServerModel{PerMonth: 0}
-	_, page = o2.get("/o/acme/rules?change=recovery.helper")
+	_, page = o2.get("/w/acme/rules?change=recovery.helper")
 	wantNotIn(t, "no checks", page, "The hosted model")
 }

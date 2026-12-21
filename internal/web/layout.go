@@ -66,7 +66,7 @@ type header struct {
 type crumb struct{ Text, Link string }
 
 // headerOwner is the owner (organization) the page is about: its
-// repository's, the /o/{owner} address's, or the first of the person's
+// repository's, the /w/{owner} address's, or the first of the person's
 // repositories on the home page; "" when there is none.
 func headerOwner(r *http.Request, repo string, repos []string) string {
 	if repo != "" {
@@ -192,7 +192,7 @@ func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
 // waits on it.
 func (s *Server) headerMadeOrgs(r *http.Request, h *header, seen map[string]bool) {
 	u := s.orgRoleUser(r, false)
-	ostore, ok := orgsStoreOf(s.levelsStore())
+	ostore, ok := workspacesStoreOf(s.levelsStore())
 	if u == nil || !ok {
 		return
 	}
@@ -202,14 +202,14 @@ func (s *Server) headerMadeOrgs(r *http.Request, h *header, seen map[string]bool
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(levelsReadWait))
 	defer cancel()
-	list, err := lister.OrgsMadeWithNoAccount(ctx, strconv.FormatInt(u.ID, 10), headerOrgsMax)
+	list, err := lister.WorkspacesMadeWithNoAccount(ctx, strconv.FormatInt(u.ID, 10), headerOrgsMax)
 	if err != nil {
 		return
 	}
 	for _, o := range list {
 		if k := strings.ToLower(o.Name); !seen[k] {
 			seen[k] = true
-			h.Owners = append(h.Owners, crumb{o.Name, orgSlugPath(o.Slug)})
+			h.Owners = append(h.Owners, crumb{o.Name, workspaceSlugPath(o.Slug)})
 		}
 	}
 }

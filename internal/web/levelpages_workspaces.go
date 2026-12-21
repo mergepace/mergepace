@@ -14,17 +14,17 @@ import (
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/orglimits"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
-// The organization made in Mergepace on its page (#5094;
+// The workspace on its page (#5094;
 // docs/design/orgs/README.md, "The organization's page"): its address
-// /o/{slug} (the old one redirects for 90 days), the Linked tab (its code
+// /w/{slug} (the old one redirects for 90 days), the Linked tab (its code
 // accounts, Link code and Unlink), its name and address changed in place
 // by its Owner, and Delete organization at the bottom of Rules › More.
-// The pages under /o/ read a level through one code account's login
-// (levelSpot.owner); orgAddress turns the slug into the login of one of
+// The pages under /w/ read a level through one code account's login
+// (levelSpot.owner); workspaceAddress turns the slug into the login of one of
 // the organization's code accounts the person can see, and the page
 // lists the repositories of every code account linked to it.
 
@@ -41,12 +41,12 @@ const (
 	orgAccountGoneText   = "That code account isn't one Mergepace can link here. Reload the page and pick it again."
 )
 
-// orgAtKey is the context key of the organization orgAddress found at
+// workspaceAtKey is the context key of the organization workspaceAddress found at
 // the address.
-type orgAtKey struct{}
+type workspaceAtKey struct{}
 
-// orgAddress resolves the first part of an address under /o/: the slug
-// of an organization made in Mergepace is turned into the login of one
+// workspaceAddress resolves the first part of an address under /w/: the slug
+// of a workspace is turned into the login of one
 // of its code accounts the person can see (the pages read the level
 // through it), and a slug the organization had before a rename, less
 // than 90 days ago, redirects a page to its address now, for someone who
@@ -54,18 +54,18 @@ type orgAtKey struct{}
 // (a code account's login, as before organizations had slugs) goes on as
 // it is. A failed read goes on as it is too: the page then checks the
 // login as before (nothing is shown that the login wouldn't show).
-func (s *Server) orgAddress(next http.Handler) http.Handler {
+func (s *Server) workspaceAddress(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seg, tail, hasTail := strings.Cut(strings.TrimPrefix(r.URL.Path, "/o/"), "/")
-		ostore, ok := orgsStoreOf(s.levelsStore())
-		if seg == "" || !ok || !s.levelsOn(r.Context()) || orgs.CheckSlug(strings.ToLower(seg)) != nil {
+		seg, tail, hasTail := strings.Cut(strings.TrimPrefix(r.URL.Path, "/w/"), "/")
+		ostore, ok := workspacesStoreOf(s.levelsStore())
+		if seg == "" || !ok || !s.levelsOn(r.Context()) || workspaces.CheckSlug(strings.ToLower(seg)) != nil {
 			next.ServeHTTP(w, r)
 			return
 		}
-		svc := orgs.Service{Store: ostore, Now: s.Now}
+		svc := workspaces.Service{Store: ostore, Now: s.Now}
 		o, moved, err := svc.BySlug(r.Context(), seg)
 		if err != nil {
-			if !errors.Is(err, orgs.ErrNotFound) {
+			if !errors.Is(err, workspaces.ErrNotFound) {
 				s.Log.Warn("organization page: couldn't read the address", "err", err)
 			}
 			next.ServeHTTP(w, r)
@@ -82,12 +82,12 @@ func (s *Server) orgAddress(next http.Handler) http.Handler {
 			return
 		}
 		if len(accounts) == 0 {
-			s.noCodeOrgAddress(w, r, next, &levelOrg{org: o, svc: svc}, seg, moved, rest)
+			s.noCodeWorkspaceAddress(w, r, next, &levelWorkspace{org: o, svc: svc}, seg, moved, rest)
 			return
 		}
 		// Only for someone who can see it: nobody else learns that the
 		// address is an organization's, or where it went.
-		login := s.orgAnchorIn(r, accounts)
+		login := s.workspaceAnchorIn(r, accounts)
 		if login == "" {
 			next.ServeHTTP(w, r)
 			return
@@ -95,28 +95,28 @@ func (s *Server) orgAddress(next http.Handler) http.Handler {
 		if (moved || seg != o.Slug) && orgRead(r) {
 			// An old slug, or this one in another letter case: one
 			// address answers, the other redirects to it.
-			orgMoved(w, r, o, rest)
+			workspaceMoved(w, r, o, rest)
 			return
 		}
-		r2 := r.Clone(context.WithValue(r.Context(), orgAtKey{}, o))
+		r2 := r.Clone(context.WithValue(r.Context(), workspaceAtKey{}, o))
 		r2.URL.Path, r2.URL.RawPath = orgPageOf("", login)+rest, ""
 		next.ServeHTTP(w, r2)
 	})
 }
 
-// orgAnchor is the login of the first of o's code accounts the person on
+// workspaceAnchor is the login of the first of o's code accounts the person on
 // r can see (ownerSeen), "" when none.
-func (s *Server) orgAnchor(r *http.Request, svc orgs.Service, o orgs.Org) string {
+func (s *Server) workspaceAnchor(r *http.Request, svc workspaces.Service, o workspaces.Workspace) string {
 	accounts, err := svc.Accounts(r.Context(), o.ID)
 	if err != nil {
 		s.Log.Warn("organization page: couldn't list its code accounts", "err", err)
 		return ""
 	}
-	return s.orgAnchorIn(r, accounts)
+	return s.workspaceAnchorIn(r, accounts)
 }
 
-// orgAnchorIn is orgAnchor with the organization's code accounts read.
-func (s *Server) orgAnchorIn(r *http.Request, accounts []orgs.Account) string {
+// workspaceAnchorIn is workspaceAnchor with the organization's code accounts read.
+func (s *Server) workspaceAnchorIn(r *http.Request, accounts []workspaces.Account) string {
 	mine := map[string]string{}
 	for _, repo := range s.levelRepos(r, s.myRepos(r)) {
 		if owner, _, _ := strings.Cut(repo, "/"); mine[strings.ToLower(owner)] == "" {
@@ -148,10 +148,10 @@ func orgRead(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
 }
 
-// orgMoved redirects a page at an organization's old slug to the same
+// workspaceMoved redirects a page at an organization's old slug to the same
 // page (rest, query kept) at its slug now.
-func orgMoved(w http.ResponseWriter, r *http.Request, o orgs.Org, rest string) {
-	to := orgSlugPath(o.Slug) + rest
+func workspaceMoved(w http.ResponseWriter, r *http.Request, o workspaces.Workspace, rest string) {
+	to := workspaceSlugPath(o.Slug) + rest
 	if r.URL.RawQuery != "" {
 		to += "?" + r.URL.RawQuery
 	}
@@ -174,44 +174,44 @@ func orgMoved(w http.ResponseWriter, r *http.Request, o orgs.Org, rest string) {
 // settings without a code account.
 
 // noCodeOrgKey is the context key of the organization with no code
-// account orgAddress opened for one of its members.
+// account workspaceAddress opened for one of its members.
 type noCodeOrgKey struct{}
 
 // noCodeOrgOf is the organization with no code account at r's address,
-// as orgAddress found it for one of its members; nil for any other.
-func noCodeOrgOf(r *http.Request) *levelOrg {
-	mo, _ := r.Context().Value(noCodeOrgKey{}).(*levelOrg)
+// as workspaceAddress found it for one of its members; nil for any other.
+func noCodeOrgOf(r *http.Request) *levelWorkspace {
+	mo, _ := r.Context().Value(noCodeOrgKey{}).(*levelWorkspace)
 	return mo
 }
 
 // noCodeOrgReads are the pages of an organization with no code account
-// (what follows /o/{slug}; "" is the page itself), and noCodeOrgForms its
+// (what follows /w/{slug}; "" is the page itself), and noCodeOrgForms its
 // forms.
 var (
-	noCodeOrgReads = []string{"", "/" + orgTabProjects, "/" + orgTabLinked, "/" + orgTabPeople, "/" + orgTabRules, "/" + orgTabHowMuch}
-	noCodeOrgForms = []string{"/" + orgTabLinked, "/name", "/delete"}
+	noCodeOrgReads = []string{"", "/" + orgTabProjects, "/" + workspaceTabPath(orgTabLinked), "/" + orgTabPeople, "/" + orgTabRules, "/" + workspaceTabPath(orgTabHowMuch)}
+	noCodeOrgForms = []string{"/" + workspaceTabPath(orgTabLinked), "/name", "/delete"}
 )
 
-// noCodeOrgAddress is orgAddress for mo, an organization with no code
+// noCodeWorkspaceAddress is workspaceAddress for mo, an organization with no code
 // account linked: for one of its members, its pages and forms go on to
 // next with mo kept (noCodeOrgOf) and the address as it is, a page at an
 // old slug redirects, and anything else under it is not found; for anyone
 // else the address goes on as it is.
-func (s *Server) noCodeOrgAddress(w http.ResponseWriter, r *http.Request, next http.Handler, mo *levelOrg, seg string, moved bool, rest string) {
+func (s *Server) noCodeWorkspaceAddress(w http.ResponseWriter, r *http.Request, next http.Handler, mo *levelWorkspace, seg string, moved bool, rest string) {
 	if s.orgPageRole(r.Context(), r, nil, mo, false) == access.None {
 		next.ServeHTTP(w, r)
 		return
 	}
 	switch {
 	case (moved || seg != mo.org.Slug) && orgRead(r):
-		orgMoved(w, r, mo.org, rest)
+		workspaceMoved(w, r, mo.org, rest)
 		return
 	case orgRead(r) && slices.Contains(noCodeOrgReads, rest), r.Method == http.MethodPost && slices.Contains(noCodeOrgForms, rest):
 	default:
 		s.notFound(w, r)
 		return
 	}
-	ctx := context.WithValue(context.WithValue(r.Context(), orgAtKey{}, mo.org), noCodeOrgKey{}, mo)
+	ctx := context.WithValue(context.WithValue(r.Context(), workspaceAtKey{}, mo.org), noCodeOrgKey{}, mo)
 	next.ServeHTTP(w, r.Clone(ctx))
 }
 
@@ -223,10 +223,10 @@ const noCodeOrgText = "Its projects, people, rules and limits are for the reposi
 // account, on tab with what a change to it did (res): Linked lists what
 // Link code offers; every other tab says to link a code account first,
 // with the one button that goes there.
-func (s *Server) renderNoCodeOrg(w http.ResponseWriter, r *http.Request, mo *levelOrg, tab string, code int, res *orgResult) {
+func (s *Server) renderNoCodeOrg(w http.ResponseWriter, r *http.Request, mo *levelWorkspace, tab string, code int, res *orgResult) {
 	ctx := r.Context()
 	sp := levelSpot{owner: mo.org.Slug, slug: mo.org.Slug}
-	v := &levelPage{Owner: mo.org.Name, Tab: tab, Nav: "Organization", Heading: "Organization: " + mo.org.Name, Place: "organization " + mo.org.Name}
+	v := &levelPage{Owner: mo.org.Name, Tab: tab, Nav: "Organization", Heading: "Workspace: " + mo.org.Name, Place: "organization " + mo.org.Name}
 	v.Page, v.Post = sp.base()+"/rules", sp.base()+"/rules"
 	v.Tabs = orgTabs(sp, tab, true)
 	if tab == orgTabLinked {
@@ -234,7 +234,7 @@ func (s *Server) renderNoCodeOrg(w http.ResponseWriter, r *http.Request, mo *lev
 		v.Answer = v.Linked.Answer
 	} else {
 		v.Answer = "Link a code account first"
-		v.State = &levelState{Text: noCodeOrgText, Link: sp.base() + "/linked", LinkText: "Link code"}
+		v.State = &levelState{Text: noCodeOrgText, Link: sp.base() + "/" + workspaceTabPath(orgTabLinked), LinkText: "Link code"}
 	}
 	s.fillOrgOwn(ctx, r, v, nil, mo, sp, tab, res)
 	if code != http.StatusOK {
@@ -245,7 +245,7 @@ func (s *Server) renderNoCodeOrg(w http.ResponseWriter, r *http.Request, mo *lev
 
 // renderOrgOwn answers a form of the organization itself (Linked, its
 // name, Delete organization) with its page on tab and what it did (res).
-func (s *Server) renderOrgOwn(w http.ResponseWriter, r *http.Request, mo *levelOrg, sp levelSpot, tab string, code int, res *orgResult) {
+func (s *Server) renderOrgOwn(w http.ResponseWriter, r *http.Request, mo *levelWorkspace, sp levelSpot, tab string, code int, res *orgResult) {
 	if noCodeOrgOf(r) != nil {
 		s.renderNoCodeOrg(w, r, mo, tab, code, res)
 		return
@@ -262,24 +262,24 @@ func orgServed(c *levelCall, fallback string) string {
 	return c.orgHost
 }
 
-// levelOrg is the organization made in Mergepace a page's level is in,
+// levelWorkspace is the workspace a page's level is in,
 // with its code accounts.
-type levelOrg struct {
-	org      orgs.Org
-	accounts []orgs.Account
-	svc      orgs.Service
+type levelWorkspace struct {
+	org      workspaces.Workspace
+	accounts []workspaces.Account
+	svc      workspaces.Service
 }
 
-// levelOrgOf is the organization c's code account is linked to, nil when
+// levelWorkspaceOf is the organization c's code account is linked to, nil when
 // it is linked to none, there's no organizations' store, or it can't be
 // read (the page then shows as before organizations were made in
 // Mergepace, with nothing of the organization's own).
-func (s *Server) levelOrgOf(ctx context.Context, c *levelCall) *levelOrg {
-	ostore, ok := orgsStoreOf(c.db)
+func (s *Server) levelWorkspaceOf(ctx context.Context, c *levelCall) *levelWorkspace {
+	ostore, ok := workspacesStoreOf(c.db)
 	if !ok || c.orgHost == "" || c.orgOwnerID == "" {
 		return nil
 	}
-	svc := orgs.Service{Store: ostore, Now: s.Now}
+	svc := workspaces.Service{Store: ostore, Now: s.Now}
 	o, linked, err := svc.ForRepo(ctx, c.orgHost, c.orgOwnerID)
 	if err != nil {
 		s.Log.Warn("organization page: couldn't read the organization", "err", err)
@@ -293,7 +293,7 @@ func (s *Server) levelOrgOf(ctx context.Context, c *levelCall) *levelOrg {
 		s.Log.Warn("organization page: couldn't list its code accounts", "err", err)
 		return nil
 	}
-	return &levelOrg{org: o, accounts: accounts, svc: svc}
+	return &levelWorkspace{org: o, accounts: accounts, svc: svc}
 }
 
 // orgPageRepos is the repositories of c's organization the person can
@@ -301,7 +301,7 @@ func (s *Server) levelOrgOf(ctx context.Context, c *levelCall) *levelOrg {
 // organization may hold several), or of c's own when it is linked to
 // none.
 func (s *Server) orgPageRepos(ctx context.Context, r *http.Request, c *levelCall) []string {
-	mo := s.levelOrgOf(ctx, c)
+	mo := s.levelWorkspaceOf(ctx, c)
 	if mo == nil || len(mo.accounts) < 2 {
 		return s.ownerRepos(r, c.target.Owner)
 	}
@@ -325,7 +325,7 @@ func (s *Server) orgPageRepos(ctx context.Context, r *http.Request, c *levelCall
 // the same organization as c's: a project of the organization is found
 // under any of its code accounts' addresses.
 func (s *Server) sameOrg(ctx context.Context, c *levelCall, owner string) bool {
-	mo := s.levelOrgOf(ctx, c)
+	mo := s.levelWorkspaceOf(ctx, c)
 	if mo == nil {
 		return false
 	}
@@ -337,11 +337,11 @@ func (s *Server) sameOrg(ctx context.Context, c *levelCall, owner string) bool {
 	return false
 }
 
-// orgHostRoles is orgs.HostRoles for the person u on r, through c's code
+// orgHostRoles is workspaces.HostRoles for the person u on r, through c's code
 // account and one repository of each other code account of mo.
-func (s *Server) orgHostRoles(ctx context.Context, r *http.Request, u *auth.User, c *levelCall, mo *levelOrg) webHostRoles {
-	target := orgs.Account{Host: c.orgHost, OwnerID: c.orgOwnerID, Login: c.target.Owner}
-	h := webHostRoles{s: s, r: r, u: u, host: c.orgHost, via: map[orgs.Account]string{}, known: map[orgs.Account]bool{}}
+func (s *Server) orgHostRoles(ctx context.Context, r *http.Request, u *auth.User, c *levelCall, mo *levelWorkspace) webHostRoles {
+	target := workspaces.Account{Host: c.orgHost, OwnerID: c.orgOwnerID, Login: c.target.Owner}
+	h := webHostRoles{s: s, r: r, u: u, host: c.orgHost, via: map[workspaces.Account]string{}, known: map[workspaces.Account]bool{}}
 	if validRepo(c.target.Repo) {
 		h.via[accountKey(target)] = c.target.Repo
 	}
@@ -379,7 +379,7 @@ func (s *Server) orgHostRoles(ctx context.Context, r *http.Request, u *auth.User
 // Without sign-in nobody is its maker, so there whoever may edit
 // repository settings (noSignInEditor) is its Owner (docs/design/orgs,
 // "Server file": they may make organizations and link code accounts).
-func (s *Server) orgPageRole(ctx context.Context, r *http.Request, c *levelCall, mo *levelOrg, fresh bool) access.Role {
+func (s *Server) orgPageRole(ctx context.Context, r *http.Request, c *levelCall, mo *levelWorkspace, fresh bool) access.Role {
 	if c == nil && s.noSignInEditor(ctx, r, fresh) {
 		return access.Owner
 	}
@@ -387,14 +387,14 @@ func (s *Server) orgPageRole(ctx context.Context, r *http.Request, c *levelCall,
 	if u == nil {
 		return access.None
 	}
-	who := orgs.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}
+	who := workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}
 	if c == nil {
-		return orgs.Role(ctx, mo.org, nil, nil, who, nil, fresh)
+		return workspaces.Role(ctx, mo.org, nil, nil, who, nil, fresh)
 	}
 	role := access.None
 	if len(mo.accounts) <= maxOrgListed {
-		role = orgs.Role(ctx, mo.org, mo.accounts, nil, who, s.orgHostRoles(ctx, r, u, c, mo), fresh)
-	} else if orgs.IsMaker(mo.org, who) {
+		role = workspaces.Role(ctx, mo.org, mo.accounts, nil, who, s.orgHostRoles(ctx, r, u, c, mo), fresh)
+	} else if workspaces.IsMaker(mo.org, who) {
 		role = access.Owner
 	}
 	if role >= access.Owner {
@@ -430,17 +430,17 @@ func (s *Server) noSignInEditor(ctx context.Context, r *http.Request, fresh bool
 
 // orgPerson is u as internal/orgs records who made a change: nobody (the
 // zero Person) without sign-in.
-func orgPerson(u *auth.User) orgs.Person {
+func orgPerson(u *auth.User) workspaces.Person {
 	if u == nil {
-		return orgs.Person{}
+		return workspaces.Person{}
 	}
-	return orgs.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}
+	return workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}
 }
 
 // ownsEveryAccount says whether the person on r owns every code account
 // linked to mo on its host, asked fresh: what deleting the organization
 // (which deletes each one's data) needs. One that can't be read is no.
-func (s *Server) ownsEveryAccount(ctx context.Context, r *http.Request, c *levelCall, mo *levelOrg) bool {
+func (s *Server) ownsEveryAccount(ctx context.Context, r *http.Request, c *levelCall, mo *levelWorkspace) bool {
 	u := s.orgRoleUser(r, true)
 	if u == nil || len(mo.accounts) > maxOrgListed {
 		return false
@@ -448,7 +448,7 @@ func (s *Server) ownsEveryAccount(ctx context.Context, r *http.Request, c *level
 	if len(mo.accounts) == 0 {
 		return true // none to own
 	}
-	who := orgs.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}
+	who := workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}
 	h := s.orgHostRoles(ctx, r, u, c, mo)
 	for _, a := range mo.accounts {
 		got, err := h.AccountRole(ctx, a, who, true)
@@ -465,7 +465,7 @@ func (s *Server) ownsEveryAccount(ctx context.Context, r *http.Request, c *level
 // screen"). served is the code host this server serves (the host of the
 // code account the page reads through); a code account of another host
 // is named by its host.
-func accountWords(a orgs.Account, served string, userID int64) string {
+func accountWords(a workspaces.Account, served string, userID int64) string {
 	login := cmp.Or(a.Login, a.OwnerID)
 	if a.Host != served {
 		return a.Host + " account " + login
@@ -490,7 +490,7 @@ type orgResult struct {
 
 // orgUnlinkAsk is Unlink's question.
 type orgUnlinkAsk struct {
-	Account orgs.Account
+	Account workspaces.Account
 	Title   string
 	Lines   []string
 }
@@ -545,17 +545,17 @@ type orgDeleteOwnView struct {
 
 // orgPageRoutes adds the organization's own tab and forms.
 func (s *Server) orgPageRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /o/{owner}/linked", s.orgUI(s.ownerPage(orgTabLinked)))
-	mux.Handle("POST /o/{owner}/linked", s.settingsUI(s.orgLinkedPost))
-	mux.Handle("POST /o/{owner}/name", s.settingsUI(s.orgNamePost))
-	mux.Handle("POST /o/{owner}/delete", s.settingsUI(s.orgDeletePost))
+	mux.Handle("GET /w/{owner}/settings", s.orgUI(s.ownerPage(orgTabLinked)))
+	mux.Handle("POST /w/{owner}/settings", s.settingsUI(s.workspaceSettingsPost))
+	mux.Handle("POST /w/{owner}/name", s.settingsUI(s.workspaceNamePost))
+	mux.Handle("POST /w/{owner}/delete", s.settingsUI(s.workspaceDeletePost))
 }
 
 // fillOrgOwn fills what the organization's own page shows on every tab
 // (its name and address, for its Owner to change) and, on Rules, Delete
 // organization for its Owner. c is nil for an organization with no code
 // account (orgPageRole).
-func (s *Server) fillOrgOwn(ctx context.Context, r *http.Request, v *levelPage, c *levelCall, mo *levelOrg, sp levelSpot, tab string, res *orgResult) {
+func (s *Server) fillOrgOwn(ctx context.Context, r *http.Request, v *levelPage, c *levelCall, mo *levelWorkspace, sp levelSpot, tab string, res *orgResult) {
 	role := s.orgPageRole(ctx, r, c, mo, false)
 	if role < access.Owner {
 		return
@@ -585,8 +585,8 @@ func (s *Server) fillOrgOwn(ctx context.Context, r *http.Request, v *levelPage, 
 
 // buildLinked is the Linked tab; c is nil for an organization with no
 // code account (#5507), which has none to list and nothing to count.
-func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall, mo *levelOrg, sp levelSpot, res *orgResult) *linkedView {
-	lv := &linkedView{Answer: "Code and work linked to " + mo.org.Name, Post: sp.base() + "/linked"}
+func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, res *orgResult) *linkedView {
+	lv := &linkedView{Answer: "Code and work linked to " + mo.org.Name, Post: sp.base() + "/" + workspaceTabPath(orgTabLinked)}
 	if res != nil {
 		lv.Done, lv.Failed = res.done, res.failed
 	}
@@ -596,7 +596,7 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	if c == nil {
 		// Nothing linked to count.
 	} else if rc, ok := unkept(c.db).(orgRepoCounter); ok {
-		if got, err := rc.OrgProjectRepoCounts(ctx, mo.org.ID); err == nil {
+		if got, err := rc.WorkspaceProjectRepoCounts(ctx, mo.org.ID); err == nil {
 			counts = got
 		} else {
 			s.Log.Warn("organization page: couldn't count the repositories in projects", "err", err)
@@ -607,13 +607,13 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	if u != nil && c != nil {
 		h = s.orgHostRoles(ctx, r, u, c, mo)
 	}
-	linked := map[orgs.Account]bool{}
+	linked := map[workspaces.Account]bool{}
 	for _, a := range mo.accounts {
 		linked[accountKey(a)] = true
 		row := uiRow{Title: accountWords(a, orgServed(c, a.Host), uid), Line: plural(counts[strings.ToLower(a.Login)], "repository in projects", "repositories in projects")}
 		may := role >= access.Admin
 		if !may && u != nil {
-			got, err := h.AccountRole(ctx, a, orgs.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, false)
+			got, err := h.AccountRole(ctx, a, workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, false)
 			may = err == nil && got == codehost.RoleOwner
 		}
 		if may {
@@ -657,10 +657,10 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 // last 30 days (docs/design/orgs, "On a shared server"), one row each in
 // the audit entry's words, with the one next step. A list that can't be
 // read shows nothing (the page works without it).
-func (s *Server) unlinkedRows(ctx context.Context, mo *levelOrg) []uiRow {
+func (s *Server) unlinkedRows(ctx context.Context, mo *levelWorkspace) []uiRow {
 	list, err := mo.svc.Unlinked(ctx, mo.org.ID)
 	if err != nil {
-		if !errors.Is(err, orgs.ErrNoUnlinkedList) {
+		if !errors.Is(err, workspaces.ErrNoUnlinkedList) {
 			s.Log.Warn("organization page: couldn't read the unlinked code accounts", "err", err)
 		}
 		return nil
@@ -688,7 +688,7 @@ func unkept(db LevelsStore) LevelsStore {
 // orgRepoCounter counts the repositories of an organization's projects
 // by code account (store.DB).
 type orgRepoCounter interface {
-	OrgProjectRepoCounts(ctx context.Context, id string) (map[string]int, error)
+	WorkspaceProjectRepoCounts(ctx context.Context, id string) (map[string]int, error)
 }
 
 // maxLinkCandidates is the most code accounts Link code lists.
@@ -697,14 +697,14 @@ const maxLinkCandidates = 20
 // linkCandidate is a code account Link code may offer, with one of the
 // person's repositories under it to ask its owners through.
 type linkCandidate struct {
-	a    orgs.Account
+	a    workspaces.Account
 	repo string
 }
 
 // linkCandidatesOf is the code accounts of the person's repositories
 // (as the level reads them) not linked to the organization yet, at most
 // maxLinkCandidates, by login.
-func (s *Server) linkCandidatesOf(ctx context.Context, r *http.Request, linked map[orgs.Account]bool) []linkCandidate {
+func (s *Server) linkCandidatesOf(ctx context.Context, r *http.Request, linked map[workspaces.Account]bool) []linkCandidate {
 	seen := map[string]bool{}
 	var out []linkCandidate
 	for _, repo := range s.levelRepos(r, s.myRepos(r)) {
@@ -717,7 +717,7 @@ func (s *Server) linkCandidatesOf(ctx context.Context, r *http.Request, linked m
 		if err != nil || sr.Host == "" || sr.OwnerID == "" {
 			continue
 		}
-		a := orgs.Account{Host: sr.Host, OwnerID: sr.OwnerID, Login: cmp.Or(sr.OwnerLogin, owner)}
+		a := workspaces.Account{Host: sr.Host, OwnerID: sr.OwnerID, Login: cmp.Or(sr.OwnerLogin, owner)}
 		if linked[accountKey(a)] {
 			continue
 		}
@@ -736,7 +736,7 @@ func (s *Server) linkCandidatesOf(ctx context.Context, r *http.Request, linked m
 // organization says so, naming it only to its owners. served is the code
 // host the page reads through; "" (no code account linked yet) names each
 // by its own.
-func (s *Server) linkCandidates(ctx context.Context, r *http.Request, mo *levelOrg, role access.Role, linked map[orgs.Account]bool, served string, uid int64, post string) []uiRow {
+func (s *Server) linkCandidates(ctx context.Context, r *http.Request, mo *levelWorkspace, role access.Role, linked map[workspaces.Account]bool, served string, uid int64, post string) []uiRow {
 	u := s.orgRoleUser(r, false)
 	// Without sign-in, whoever may edit repository settings links them.
 	noSignIn := u == nil && s.noSignInEditor(ctx, r, false)
@@ -746,8 +746,8 @@ func (s *Server) linkCandidates(ctx context.Context, r *http.Request, mo *levelO
 		row := uiRow{Title: name}
 		owner := noSignIn
 		if u != nil {
-			h := webHostRoles{s: s, r: r, u: u, host: lc.a.Host, via: map[orgs.Account]string{accountKey(lc.a): lc.repo}, known: map[orgs.Account]bool{}}
-			got, err := h.AccountRole(ctx, lc.a, orgs.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, false)
+			h := webHostRoles{s: s, r: r, u: u, host: lc.a.Host, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
+			got, err := h.AccountRole(ctx, lc.a, workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, false)
 			owner = err == nil && got == codehost.RoleOwner
 		}
 		other, elsewhere, err := mo.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
@@ -756,11 +756,11 @@ func (s *Server) linkCandidates(ctx context.Context, r *http.Request, mo *levelO
 			s.Log.Warn("organization page: couldn't read a code account's organization", "err", err)
 			row.Line = orgChangeFailedText
 		case elsewhere:
-			row.Line = orgs.LinkedElsewhereText(other.Name, owner)
+			row.Line = workspaces.LinkedElsewhereText(other.Name, owner)
 		case !owner:
 			row.Line = "Ask an owner of " + name + " to link it."
 		case role < access.Admin:
-			row.Line = orgs.ErrLinkNeedsAdmin.Error()
+			row.Line = workspaces.ErrLinkNeedsAdmin.Error()
 		default:
 			row.Action = &uiAction{Label: "Link to " + mo.org.Name, Post: post, Plain: true, Primary: true,
 				Aria:   "Link " + name + " to " + mo.org.Name,
@@ -773,9 +773,9 @@ func (s *Server) linkCandidates(ctx context.Context, r *http.Request, mo *levelO
 
 // orgPost reads the level an organization's form posts to, as its page
 // does: false, after answering, when it can't be read or isn't an
-// organization made in Mergepace. An organization with no code account
+// workspace. An organization with no code account
 // (#5507) has no level: c is nil and each form checks the role itself.
-func (s *Server) orgPost(w http.ResponseWriter, r *http.Request) (*levelCall, *levelOrg, levelSpot, bool) {
+func (s *Server) orgPost(w http.ResponseWriter, r *http.Request) (*levelCall, *levelWorkspace, levelSpot, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "This form is too large to read.", http.StatusRequestEntityTooLarge)
@@ -799,7 +799,7 @@ func (s *Server) orgPost(w http.ResponseWriter, r *http.Request) (*levelCall, *l
 		http.Error(w, state.Text, http.StatusServiceUnavailable)
 		return nil, nil, sp, false
 	}
-	mo := s.levelOrgOf(r.Context(), c)
+	mo := s.levelWorkspaceOf(r.Context(), c)
 	if mo == nil {
 		s.notFound(w, r)
 		return nil, nil, sp, false
@@ -808,12 +808,12 @@ func (s *Server) orgPost(w http.ResponseWriter, r *http.Request) (*levelCall, *l
 	return c, mo, sp, true
 }
 
-// orgLinkedPost is POST /o/{slug}/linked: Link to FABRIKAM (act=link) for an
+// workspaceSettingsPost is POST /w/{slug}/settings: Link to FABRIKAM (act=link) for an
 // owner of the code account on its host who is Admin of the
 // organization, both read fresh; Unlink (act=unlink) for either, asked
 // first with what it does (confirm=yes then unlinks). The answer is the
 // Linked tab with what happened.
-func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
+func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 	c, mo, sp, ok := s.orgPost(w, r)
 	if !ok {
 		return
@@ -833,7 +833,7 @@ func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := orgPerson(u)
-	a := orgs.Account{Host: r.PostFormValue("host"), OwnerID: r.PostFormValue("owner_id")}
+	a := workspaces.Account{Host: r.PostFormValue("host"), OwnerID: r.PostFormValue("owner_id")}
 	_, uid := s.userID(r)
 	switch r.PostFormValue("act") {
 	case "link":
@@ -841,7 +841,7 @@ func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
 		// code listed it: its login and a repository to ask its owners
 		// through come from there, never from the form.
 		var lc *linkCandidate
-		linked := map[orgs.Account]bool{}
+		linked := map[workspaces.Account]bool{}
 		for _, l := range mo.accounts {
 			linked[accountKey(l)] = true
 		}
@@ -860,13 +860,13 @@ func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
 		var may error
 		switch {
 		case noSignIn && role < access.Admin:
-			may = orgs.ErrLinkNeedsAdmin
+			may = workspaces.ErrLinkNeedsAdmin
 		case noSignIn:
 			// Nobody to ask the code host about: whoever may edit
 			// repository settings links any code account listed.
 		default:
-			h := webHostRoles{s: s, r: r, u: u, host: lc.a.Host, via: map[orgs.Account]string{accountKey(lc.a): lc.repo}, known: map[orgs.Account]bool{}}
-			may = orgs.MayLink(ctx, lc.a, name, role, who, h)
+			h := webHostRoles{s: s, r: r, u: u, host: lc.a.Host, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
+			may = workspaces.MayLink(ctx, lc.a, name, role, who, h)
 		}
 		if may != nil {
 			show(http.StatusForbidden, orgResult{failed: may.Error()})
@@ -874,11 +874,11 @@ func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
 		}
 		err := mo.svc.Link(ctx, mo.org.ID, lc.a, who)
 		switch {
-		case errors.Is(err, orgs.ErrLinkedElsewhere):
+		case errors.Is(err, workspaces.ErrLinkedElsewhere):
 			other, _, _ := mo.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
-			show(http.StatusConflict, orgResult{failed: orgs.LinkedElsewhereText(other.Name, true)})
+			show(http.StatusConflict, orgResult{failed: workspaces.LinkedElsewhereText(other.Name, true)})
 			return
-		case errors.Is(err, orgs.ErrTooManyAccounts):
+		case errors.Is(err, workspaces.ErrTooManyAccounts):
 			show(http.StatusConflict, orgResult{failed: err.Error()})
 			return
 		case err != nil:
@@ -890,12 +890,12 @@ func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
 		if c == nil {
 			// Its first code account: its page reads through it now, so
 			// it opens again at the same address (Post/Redirect/Get).
-			http.Redirect(w, r, sp.base()+"/"+orgTabLinked, http.StatusSeeOther)
+			http.Redirect(w, r, sp.base()+"/"+workspaceTabPath(orgTabLinked), http.StatusSeeOther)
 			return
 		}
 		show(http.StatusOK, orgResult{done: "Linked " + name + " to " + mo.org.Name + ". Its repositories take " + mo.org.Name + "'s rules now."})
 	case "unlink":
-		var held *orgs.Account
+		var held *workspaces.Account
 		for _, l := range mo.accounts {
 			if accountKey(l) == accountKey(a) {
 				held = &l
@@ -903,12 +903,12 @@ func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if held == nil {
-			show(http.StatusConflict, orgResult{failed: orgs.ErrNotLinked.Error()})
+			show(http.StatusConflict, orgResult{failed: workspaces.ErrNotLinked.Error()})
 			return
 		}
 		name := accountWords(*held, orgServed(c, held.Host), uid)
 		h := s.orgHostRoles(ctx, r, u, c, mo)
-		if err := orgs.MayUnlink(ctx, *held, s.orgPageRole(ctx, r, c, mo, true), who, h); err != nil {
+		if err := workspaces.MayUnlink(ctx, *held, s.orgPageRole(ctx, r, c, mo, true), who, h); err != nil {
 			show(http.StatusForbidden, orgResult{failed: err.Error()})
 			return
 		}
@@ -924,7 +924,7 @@ func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
 		}
 		err := mo.svc.Unlink(ctx, mo.org.ID, *held, who)
 		switch {
-		case errors.Is(err, orgs.ErrNotLinked):
+		case errors.Is(err, workspaces.ErrNotLinked):
 			show(http.StatusConflict, orgResult{failed: err.Error()})
 			return
 		case err != nil:
@@ -945,10 +945,10 @@ func (s *Server) orgLinkedPost(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// orgNamePost is POST /o/{slug}/name: the organization's Owner changes
+// workspaceNamePost is POST /w/{slug}/name: the organization's Owner changes
 // its name and address in place. The old address redirects for 90 days
-// (RenameOrg keeps it), and the answer goes to the new one.
-func (s *Server) orgNamePost(w http.ResponseWriter, r *http.Request) {
+// (RenameWorkspace keeps it), and the answer goes to the new one.
+func (s *Server) workspaceNamePost(w http.ResponseWriter, r *http.Request) {
 	c, mo, sp, ok := s.orgPost(w, r)
 	if !ok {
 		return
@@ -970,19 +970,19 @@ func (s *Server) orgNamePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if slug == "" {
-		slug = orgs.SlugFrom(name)
+		slug = workspaces.SlugFrom(name)
 	}
-	if _, err := orgs.CheckName(name); err != nil {
+	if _, err := workspaces.CheckName(name); err != nil {
 		refuse(http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := orgs.CheckSlug(slug); err != nil {
+	if err := workspaces.CheckSlug(slug); err != nil {
 		refuse(http.StatusBadRequest, err.Error())
 		return
 	}
-	o, err := mo.svc.Store.RenameOrg(ctx, mo.org.ID, name, slug, orgPerson(u), s.Now())
+	o, err := mo.svc.Store.RenameWorkspace(ctx, mo.org.ID, name, slug, orgPerson(u), s.Now())
 	switch {
-	case errors.Is(err, orgs.ErrNameTaken), errors.Is(err, orgs.ErrSlugTaken):
+	case errors.Is(err, workspaces.ErrNameTaken), errors.Is(err, workspaces.ErrSlugTaken):
 		refuse(http.StatusConflict, err.Error())
 		return
 	case err != nil:
@@ -992,21 +992,21 @@ func (s *Server) orgNamePost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.Info("organization: renamed", "org", o.ID, "by", orgPerson(u).Login)
 	// The page again at its new address (Post/Redirect/Get).
-	http.Redirect(w, r, levelSpot{owner: sp.owner, slug: o.Slug}.base()+"/"+tab, http.StatusSeeOther)
+	http.Redirect(w, r, levelSpot{owner: sp.owner, slug: o.Slug}.base()+"/"+workspaceTabPath(tab), http.StatusSeeOther)
 }
 
 // orgDeleteStore is what Delete organization needs (store.DB).
 type orgDeleteStore interface {
-	DeleteOrgWithData(ctx context.Context, id string, by orgs.Person, now time.Time) ([]store.OrgAccountDelete, error)
+	DeleteWorkspaceWithData(ctx context.Context, id string, by workspaces.Person, now time.Time) ([]store.WorkspaceAccountDelete, error)
 }
 
-// orgDeletePost is POST /o/{slug}/delete: Delete organization, for its
+// workspaceDeletePost is POST /w/{slug}/delete: Delete organization, for its
 // Owner who owns every code account linked to it on the code host (each
 // one's data is deleted), read fresh with the session the database
 // confirms, after typing its name. Its code accounts' data is deleted in
 // batches as "Delete this organization's data" does; the organization
 // itself goes at once. The answer is the home page.
-func (s *Server) orgDeletePost(w http.ResponseWriter, r *http.Request) {
+func (s *Server) workspaceDeletePost(w http.ResponseWriter, r *http.Request) {
 	c, mo, sp, ok := s.orgPost(w, r)
 	if !ok {
 		return
@@ -1037,7 +1037,7 @@ func (s *Server) orgDeletePost(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusServiceUnavailable, orgDeleteNoDBText)
 		return
 	}
-	asked, err := db.DeleteOrgWithData(ctx, mo.org.ID, orgs.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, s.Now())
+	asked, err := db.DeleteWorkspaceWithData(ctx, mo.org.ID, workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, s.Now())
 	switch {
 	case errors.Is(err, store.ErrNoAccountLogin):
 		refuse(http.StatusConflict, err.Error())
@@ -1053,7 +1053,7 @@ func (s *Server) orgDeletePost(w http.ResponseWriter, r *http.Request) {
 }
 
 // newOrgPath is New organization (#5095; docs/design/orgs, "First run and
-// New project"): one field, its name. It is not under /o/ so that no
+// New project"): one field, its name. It is not under /w/ so that no
 // organization's address can take its place.
 const newOrgPath = "/organizations/new"
 
@@ -1075,12 +1075,12 @@ const (
 // whether they may: a person signed in; without sign-in, whoever may
 // edit repository settings (docs/design/orgs, "Server file, API and
 // MCP"). Access keys never make one.
-func (s *Server) newOrgMaker(r *http.Request) (orgs.Person, bool) {
+func (s *Server) newOrgMaker(r *http.Request) (workspaces.Person, bool) {
 	if agentCall(r) {
-		return orgs.Person{}, false
+		return workspaces.Person{}, false
 	}
 	if s.Auth == nil {
-		return orgs.Person{}, s.noSignInEditor(r.Context(), r, true)
+		return workspaces.Person{}, s.noSignInEditor(r.Context(), r, true)
 	}
 	u := s.orgRoleUser(r, true)
 	return orgPerson(u), u != nil
@@ -1098,8 +1098,8 @@ func (s *Server) renderNewOrg(w http.ResponseWriter, r *http.Request, code int, 
 	s.render(w, "levels", "layout.html", s.page(r, pageData{Title: "New organization", Level: &levelPage{NewOrg: v}}))
 }
 
-// newOrgPage is GET /organizations/new.
-func (s *Server) newOrgPage(w http.ResponseWriter, r *http.Request) {
+// newWorkspacePage is GET /organizations/new.
+func (s *Server) newWorkspacePage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.newOrgMaker(r); !ok {
 		text := newOrgNotAllowedText
 		if s.Auth != nil && s.orgRoleUser(r, false) == nil {
@@ -1108,19 +1108,19 @@ func (s *Server) newOrgPage(w http.ResponseWriter, r *http.Request) {
 		s.renderNewOrg(w, r, http.StatusForbidden, &newOrgView{Failed: text})
 		return
 	}
-	if _, ok := orgsStoreOf(s.levelsStore()); !ok || !s.levelsOn(r.Context()) {
+	if _, ok := workspacesStoreOf(s.levelsStore()); !ok || !s.levelsOn(r.Context()) {
 		s.renderNewOrg(w, r, http.StatusNotFound, &newOrgView{Failed: newOrgOffText})
 		return
 	}
 	s.renderNewOrg(w, r, http.StatusOK, &newOrgView{CanMake: true})
 }
 
-// newOrgPost is POST /organizations/new: it makes the organization with
+// newWorkspacePost is POST /organizations/new: it makes the organization with
 // the name (its address from the name; the daily cap and the cap per
 // person apply, refused with what to do) and opens its Linked tab, where
 // Link code is filled. A name that is empty or taken shows the form
 // again with what to change.
-func (s *Server) newOrgPost(w http.ResponseWriter, r *http.Request) {
+func (s *Server) newWorkspacePost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "This form is too large to read.", http.StatusRequestEntityTooLarge)
@@ -1131,7 +1131,7 @@ func (s *Server) newOrgPost(w http.ResponseWriter, r *http.Request) {
 		s.renderNewOrg(w, r, http.StatusForbidden, &newOrgView{Failed: newOrgNotAllowedText})
 		return
 	}
-	ostore, ok := orgsStoreOf(s.levelsStore())
+	ostore, ok := workspacesStoreOf(s.levelsStore())
 	if !ok || !s.levelsOn(r.Context()) {
 		s.renderNewOrg(w, r, http.StatusNotFound, &newOrgView{Failed: newOrgOffText})
 		return
@@ -1140,14 +1140,14 @@ func (s *Server) newOrgPost(w http.ResponseWriter, r *http.Request) {
 	refuse := func(code int, why string) {
 		s.renderNewOrg(w, r, code, &newOrgView{CanMake: true, Name: name, Failed: why})
 	}
-	if _, err := orgs.CheckName(name); err != nil {
+	if _, err := workspaces.CheckName(name); err != nil {
 		refuse(http.StatusBadRequest, err.Error())
 		return
 	}
-	o, err := orgs.Service{Store: ostore, Now: s.Now}.Make(r.Context(), name, by)
+	o, err := workspaces.Service{Store: ostore, Now: s.Now}.Make(r.Context(), name, by)
 	var full *orglimits.FullError
 	switch {
-	case errors.Is(err, orgs.ErrNameTaken), errors.Is(err, orgs.ErrSlugTaken):
+	case errors.Is(err, workspaces.ErrNameTaken), errors.Is(err, workspaces.ErrSlugTaken):
 		refuse(http.StatusConflict, err.Error())
 		return
 	case errors.As(err, &full):
@@ -1159,5 +1159,5 @@ func (s *Server) newOrgPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Info("organization: made", "org", o.ID, "by", by.Login)
-	http.Redirect(w, r, orgSlugPath(o.Slug)+"/linked", http.StatusSeeOther)
+	http.Redirect(w, r, workspaceSlugPath(o.Slug)+"/"+workspaceTabPath(orgTabLinked), http.StatusSeeOther)
 }

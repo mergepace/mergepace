@@ -43,7 +43,7 @@ var Allowed = []Entry{
 	{"internal/route/savedsnapshot.go", "Router.queueSavedLocked", "real timer (time.AfterFunc) and when it fires: they run on the wall clock"},
 	{"internal/store/approvalcarry.go", "ApprovalRows.NewestApproved", "needs a clock on store.DB (a field in store.go, held by #5442): moves with the store.go task"},
 	{"internal/store/levels.go", "DB.MakeProjectWith", "needs a clock on store.DB (a field in store.go, held by #5442): moves with the store.go task"},
-	{"internal/store/orgs.go", "makeOrgTx", "needs a clock on store.DB (a field in store.go, held by #5442): moves with the store.go task"},
+	{"internal/store/workspaces.go", "makeWorkspaceTx", "needs a clock on store.DB (a field in store.go, held by #5442): moves with the store.go task"},
 	{"internal/store/settingsrows.go", "DB.PatchSettingsSafety", "needs a clock on store.DB (a field in store.go, held by #5442): moves with the store.go task"},
 	{"internal/store/store.go", "ApprovalRows.Add", "to move onto the server's clock (follow-up task, no issue yet)"},
 	{"internal/store/store.go", "ApprovalRows.For", "to move onto the server's clock (follow-up task, no issue yet)"},

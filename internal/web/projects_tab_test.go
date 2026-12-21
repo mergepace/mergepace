@@ -9,14 +9,14 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 func TestProjectsTabListsProjectsForAdmins(t *testing.T) {
 	t.Parallel()
 	o, _ := projectsPageSite(t)
-	code, page := o.get("/o/acme/projects")
+	code, page := o.get("/w/acme/projects")
 	if code != http.StatusOK {
 		t.Fatalf("status %d:\n%s", code, page)
 	}
@@ -31,7 +31,7 @@ func TestProjectsTabWithNoProject(t *testing.T) {
 	o, fp := projectsPageSite(t)
 	fp.projects = map[string]store.Project{}
 	fp.in = ""
-	_, page := o.get("/o/acme/projects")
+	_, page := o.get("/w/acme/projects")
 	wantIn(t, "no_projects", page, "No projects yet. A project groups repositories, so they share settings and their numbers add up. Make one, then move repositories into it.",
 		"Make a project", "Not in a project", "acme/app")
 }
@@ -40,7 +40,7 @@ func TestProjectsTabNonAdminsSeeNoButtons(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	o.role(acmeMember, http.StatusOK)
-	_, page := o.get("/o/acme/projects")
+	_, page := o.get("/w/acme/projects")
 	wantIn(t, "member", page, "Mobile app", "acme/app", "Only the admins")
 	wantNotIn(t, "member", page, "Make a project", "Rename", ">Delete<", ">Move<", "Move to", "Undo the delete")
 	for _, f := range []map[string]string{
@@ -53,7 +53,7 @@ func TestProjectsTabNonAdminsSeeNoButtons(t *testing.T) {
 		for k, v := range f {
 			kv = append(kv, k, v)
 		}
-		code, _ := o.post("/o/acme/projects", form(kv...))
+		code, _ := o.post("/w/acme/projects", form(kv...))
 		if code != http.StatusForbidden {
 			t.Errorf("member's %s: %d, want 403", f["act"], code)
 		}
@@ -68,7 +68,7 @@ func TestProjectsMoveShowsPreviewThenMoves(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	// Moving out of Mobile app, which has a looser rule than the org's.
-	code, page := o.post("/o/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProject2ID))
+	code, page := o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProject2ID))
 	if code != http.StatusOK {
 		t.Fatalf("preview: %d\n%s", code, page)
 	}
@@ -78,11 +78,11 @@ func TestProjectsMoveShowsPreviewThenMoves(t *testing.T) {
 	}
 	versions := versionsOfPage(t, page)
 	// A "Move it" with no preview behind it only shows the preview.
-	code, page = o.post("/o/acme/projects", form("act", "move", "repo", "acme/app", "to", apiProject2ID))
+	code, page = o.post("/w/acme/projects", form("act", "move", "repo", "acme/app", "to", apiProject2ID))
 	if _, moves, _, _ := fp.state(); code != http.StatusOK || len(moves) != 0 || !strings.Contains(page, "Nothing changes until you move it.") {
 		t.Fatalf("move without a preview: %d, %d moves\n%s", code, len(moves), page)
 	}
-	code, page = o.post("/o/acme/projects", form("act", "move", "repo", "acme/app", "to", apiProject2ID, "versions", versions))
+	code, page = o.post("/w/acme/projects", form("act", "move", "repo", "acme/app", "to", apiProject2ID, "versions", versions))
 	if code != http.StatusOK {
 		t.Fatalf("move: %d\n%s", code, page)
 	}
@@ -97,7 +97,7 @@ func TestProjectsMoveOutAndLooserLinesFirst(t *testing.T) {
 	o, fp := projectsPageSite(t)
 	// The project asks for a reviewer agent; the organization asks for nobody.
 	fp.put(levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}, levels.Reviewers, levels.Entry{Value: map[string]any{"mode": "agent"}})
-	_, page := o.post("/o/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", ""))
+	_, page := o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", ""))
 	wantIn(t, "out", page, "Moving acme/app from project Mobile app to", "Nothing changes until you move it.")
 	if i, j := strings.Index(page, "Looser:"), strings.Index(page, "Nothing changes until"); strings.Contains(page, "Looser:") && i > j {
 		t.Errorf("a looser line comes after the end of the preview:\n%s", page)
@@ -107,11 +107,11 @@ func TestProjectsMoveOutAndLooserLinesFirst(t *testing.T) {
 func TestProjectsStalePreviewShowsTheNewOne(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
-	_, page := o.post("/o/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProject2ID))
+	_, page := o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProject2ID))
 	versions := versionsOfPage(t, page)
 	// The organization changed a setting after the preview.
 	fp.put(apiOrg, levels.Label, levels.Entry{Value: "agents"})
-	code, page := o.post("/o/acme/projects", form("act", "move", "repo", "acme/app", "to", apiProject2ID, "versions", versions))
+	code, page := o.post("/w/acme/projects", form("act", "move", "repo", "acme/app", "to", apiProject2ID, "versions", versions))
 	if code != http.StatusConflict {
 		t.Errorf("stale move: %d, want 409", code)
 	}
@@ -120,7 +120,7 @@ func TestProjectsStalePreviewShowsTheNewOne(t *testing.T) {
 		t.Errorf("a stale preview moved it: in %q, %d moves", in, len(moves))
 	}
 	// The new preview's own versions go through.
-	code, _ = o.post("/o/acme/projects", form("act", "move", "repo", "acme/app", "to", apiProject2ID, "versions", versionsOfPage(t, page)))
+	code, _ = o.post("/w/acme/projects", form("act", "move", "repo", "acme/app", "to", apiProject2ID, "versions", versionsOfPage(t, page)))
 	if in, _, _, _ := fp.state(); code != http.StatusOK || in != apiProject2ID {
 		t.Errorf("the new preview didn't move it: %d, in %q", code, in)
 	}
@@ -129,11 +129,11 @@ func TestProjectsStalePreviewShowsTheNewOne(t *testing.T) {
 func TestProjectsMoveRefusesWithoutAChoiceOrAnotherOrg(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
-	code, page := o.post("/o/acme/projects", form("act", "move-preview", "repo", "acme/app"))
+	code, page := o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app"))
 	if code != http.StatusUnprocessableEntity || !strings.Contains(page, projectsNoPick) {
 		t.Errorf("no choice: %d\n%s", code, page)
 	}
-	code, page = o.post("/o/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProjectID))
+	code, page = o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProjectID))
 	if code != http.StatusConflict || !strings.Contains(page, "already in project Mobile app") {
 		t.Errorf("same project: %d\n%s", code, page)
 	}
@@ -145,30 +145,30 @@ func TestProjectsMoveRefusesWithoutAChoiceOrAnotherOrg(t *testing.T) {
 func TestProjectsDeleteAndUndoOnlyAfterConfirming(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
-	_, page := o.post("/o/acme/projects", form("act", "delete-preview", "project", apiProjectID))
+	_, page := o.post("/w/acme/projects", form("act", "delete-preview", "project", apiProjectID))
 	wantIn(t, "delete preview", page, "Deleting project Mobile app moves its 1 repository", "Nothing changes until you delete it.", ">Delete it<", "Cancel", "data-focus")
 	if _, _, deletes, _ := fp.state(); len(deletes) != 0 {
 		t.Fatalf("the preview deleted it")
 	}
 	versions := versionsOfPage(t, page)
 	// Without its preview's versions a delete only shows the preview.
-	code, _ := o.post("/o/acme/projects", form("act", "delete", "project", apiProjectID))
+	code, _ := o.post("/w/acme/projects", form("act", "delete", "project", apiProjectID))
 	if _, _, deletes, _ := fp.state(); code != http.StatusOK || len(deletes) != 0 {
 		t.Fatalf("delete without a preview: %d, %d deletes", code, len(deletes))
 	}
-	code, page = o.post("/o/acme/projects", form("act", "delete", "project", apiProjectID, "versions", versions))
+	code, page = o.post("/w/acme/projects", form("act", "delete", "project", apiProjectID, "versions", versions))
 	if _, _, deletes, _ := fp.state(); code != http.StatusOK || len(deletes) != 1 {
 		t.Fatalf("delete: %d, %d deletes\n%s", code, len(deletes), page)
 	}
 	wantIn(t, "deleted", page, "Deleted project Mobile app. It is kept 30 days, so you can undo the delete.", "Deleted in the last 30 days", "Undo the delete")
 	wantNotIn(t, "deleted", page, `id="project-`+apiProjectID+`"`)
 	// Undo: its own preview first.
-	_, page = o.post("/o/acme/projects", form("act", "undo-preview", "project", apiProjectID))
+	_, page = o.post("/w/acme/projects", form("act", "undo-preview", "project", apiProjectID))
 	wantIn(t, "undo preview", page, "Undoing the delete brings back project Mobile app", "Nothing changes until you undo the delete.", ">Undo the delete<")
 	if len(fp.undos) != 0 {
 		t.Fatalf("the undo's preview undid it")
 	}
-	code, page = o.post("/o/acme/projects", form("act", "undo", "project", apiProjectID, "versions", versionsOfPage(t, page)))
+	code, page = o.post("/w/acme/projects", form("act", "undo", "project", apiProjectID, "versions", versionsOfPage(t, page)))
 	if code != http.StatusOK || len(fp.undos) != 1 {
 		t.Fatalf("undo: %d, %d undos\n%s", code, len(fp.undos), page)
 	}
@@ -178,10 +178,10 @@ func TestProjectsDeleteAndUndoOnlyAfterConfirming(t *testing.T) {
 func TestProjectsStaleDeleteShowsTheNewPreview(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
-	_, page := o.post("/o/acme/projects", form("act", "delete-preview", "project", apiProjectID))
+	_, page := o.post("/w/acme/projects", form("act", "delete-preview", "project", apiProjectID))
 	versions := versionsOfPage(t, page)
 	fp.put(apiOrg, levels.Label, levels.Entry{Value: "agents"})
-	code, page := o.post("/o/acme/projects", form("act", "delete", "project", apiProjectID, "versions", versions))
+	code, page := o.post("/w/acme/projects", form("act", "delete", "project", apiProjectID, "versions", versions))
 	if _, _, deletes, _ := fp.state(); code != http.StatusConflict || len(deletes) != 0 {
 		t.Fatalf("stale delete: %d, %d deletes", code, len(deletes))
 	}
@@ -191,26 +191,26 @@ func TestProjectsStaleDeleteShowsTheNewPreview(t *testing.T) {
 func TestProjectsMakeAndRename(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
-	code, page := o.post("/o/acme/projects", form("act", "make", "name", "  "))
+	code, page := o.post("/w/acme/projects", form("act", "make", "name", "  "))
 	if code != http.StatusUnprocessableEntity || !strings.Contains(page, projectsNotNamed) {
 		t.Errorf("no name: %d\n%s", code, page)
 	}
-	code, page = o.post("/o/acme/projects", form("act", "make", "name", "client x"))
+	code, page = o.post("/w/acme/projects", form("act", "make", "name", "client x"))
 	if code != http.StatusConflict || !strings.Contains(page, "Nothing changed.") || !strings.Contains(page, `value="client x"`) {
 		t.Errorf("a name in use: %d\n%s", code, page)
 	}
-	code, page = o.post("/o/acme/projects", form("act", "make", "name", "Web"))
+	code, page = o.post("/w/acme/projects", form("act", "make", "name", "Web"))
 	wantIn(t, "made", page, "Made project Web. Move repositories into it next.")
 	if code != http.StatusOK || len(fp.projects) != 3 {
 		t.Errorf("make: %d, %d projects", code, len(fp.projects))
 	}
-	code, page = o.post("/o/acme/projects", form("act", "rename", "project", apiProject2ID, "name", "Client Y"))
+	code, page = o.post("/w/acme/projects", form("act", "rename", "project", apiProject2ID, "name", "Client Y"))
 	wantIn(t, "renamed", page, "Renamed project Client X to Client Y.")
 	if code != http.StatusOK || fp.projects[apiProject2ID].Name != "Client Y" {
 		t.Errorf("rename: %d, %q", code, fp.projects[apiProject2ID].Name)
 	}
 	// A project of another organization is not found here.
-	code, _ = o.post("/o/acme/projects", form("act", "delete-preview", "project", "0190a1b2-0000-7000-8000-0000000000ff"))
+	code, _ = o.post("/w/acme/projects", form("act", "delete-preview", "project", "0190a1b2-0000-7000-8000-0000000000ff"))
 	if code != http.StatusNotFound {
 		t.Errorf("unknown project: %d, want 404", code)
 	}
@@ -220,13 +220,13 @@ func TestProjectsFormsAnswerHtmxWithTheBlockAlone(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	hx := func(r *http.Request) *http.Request { r.Header.Set("HX-Request", "true"); return r }
-	code, page := o.post("/o/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProject2ID), hx)
+	code, page := o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProject2ID), hx)
 	if code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(page), "<section") || strings.Contains(page, "<html") {
 		t.Fatalf("htmx preview: %d, want the Projects block alone:\n%s", code, page)
 	}
-	wantIn(t, "htmx preview", page, `id="projects"`, "Nothing changes until you move it.", `hx-post="/o/acme/projects"`)
+	wantIn(t, "htmx preview", page, `id="projects"`, "Nothing changes until you move it.", `hx-post="/w/acme/projects"`)
 	// A problem is said inside the block, with a 200 htmx swaps in.
-	code, page = o.post("/o/acme/projects", form("act", "make", "name", ""), hx)
+	code, page = o.post("/w/acme/projects", form("act", "make", "name", ""), hx)
 	if code != http.StatusOK || !strings.Contains(page, projectsNotNamed) {
 		t.Errorf("htmx problem: %d\n%s", code, page)
 	}
@@ -242,7 +242,7 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	withWebRepo(o)
-	_, page := o.get("/o/acme/projects")
+	_, page := o.get("/w/acme/projects")
 	wantIn(t, "checklist", page, `name="repo" value="acme/app"`, `name="repo" value="acme/web"`, "now in Mobile app", "not in a project", "Add repositories")
 	// "Add repositories" of Mobile app doesn't offer acme/app, already there.
 	i := strings.Index(page, `id="project-`+apiProjectID+`"`)
@@ -254,7 +254,7 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 		t.Errorf("Mobile app's Add repositories lists the wrong repositories:\n%s", mine)
 	}
 	// Make: the name and two repositories: the preview, nothing made yet.
-	code, page := o.post("/o/acme/projects", url.Values{"act": {"make"}, "name": {"Website"}, "repo": {"acme/app", "acme/web"}})
+	code, page := o.post("/w/acme/projects", url.Values{"act": {"make"}, "name": {"Website"}, "repo": {"acme/app", "acme/web"}})
 	if code != http.StatusOK {
 		t.Fatalf("make preview: %d\n%s", code, page)
 	}
@@ -265,12 +265,12 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 	versions := versionsOfPage(t, page)
 	// A change since the preview shows the new one.
 	fp.put(apiRepo, levels.Label, levels.Entry{Value: "later"})
-	code, page = o.post("/o/acme/projects", url.Values{"act": {"make"}, "name": {"Website"}, "repo": {"acme/app", "acme/web"}, "versions": {versions}})
+	code, page = o.post("/w/acme/projects", url.Values{"act": {"make"}, "name": {"Website"}, "repo": {"acme/app", "acme/web"}, "versions": {versions}})
 	if code != http.StatusConflict || !strings.Contains(page, "Something changed since this preview. Here is the new one.") || len(fp.made) != 0 {
 		t.Fatalf("stale make: %d, %d made\n%s", code, len(fp.made), page)
 	}
 	versions = versionsOfPage(t, page)
-	code, page = o.post("/o/acme/projects", url.Values{"act": {"make"}, "name": {"Website"}, "repo": {"acme/app", "acme/web"}, "versions": {versions}})
+	code, page = o.post("/w/acme/projects", url.Values{"act": {"make"}, "name": {"Website"}, "repo": {"acme/app", "acme/web"}, "versions": {versions}})
 	if code != http.StatusOK {
 		t.Fatalf("make: %d\n%s", code, page)
 	}
@@ -280,28 +280,28 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 	}
 	// Add repositories to Client X: tick none and it asks; tick one and it
 	// shows the preview, then moves.
-	code, page = o.post("/o/acme/projects", form("act", "add-preview", "project", apiProject2ID))
+	code, page = o.post("/w/acme/projects", form("act", "add-preview", "project", apiProject2ID))
 	if code != http.StatusUnprocessableEntity || !strings.Contains(page, projectsNoneTicked) {
 		t.Fatalf("none ticked: %d\n%s", code, page)
 	}
-	code, page = o.post("/o/acme/projects", url.Values{"act": {"add-preview"}, "project": {apiProject2ID}, "repo": {"acme/web"}})
+	code, page = o.post("/w/acme/projects", url.Values{"act": {"add-preview"}, "project": {apiProject2ID}, "repo": {"acme/web"}})
 	wantIn(t, "add preview", page, "Moving 1 repository into project Client X changes:", ">Move here<", "Cancel")
 	if fp.webIn != fp.made[0] {
 		t.Fatal("the preview moved a repository")
 	}
 	versions = versionsOfPage(t, page)
-	code, page = o.post("/o/acme/projects", url.Values{"act": {"add"}, "project": {apiProject2ID}, "repo": {"acme/web"}, "versions": {versions}})
+	code, page = o.post("/w/acme/projects", url.Values{"act": {"add"}, "project": {apiProject2ID}, "repo": {"acme/web"}, "versions": {versions}})
 	wantIn(t, "added", page, "Moved 1 repository to project Client X.")
 	if fp.webIn != apiProject2ID {
 		t.Errorf("acme/web is in %q", fp.webIn)
 	}
 	// A name left empty keeps the form open with the ticks; no repository
 	// still makes an empty project at once.
-	code, page = o.post("/o/acme/projects", url.Values{"act": {"make"}, "name": {" "}, "repo": {"acme/app"}})
+	code, page = o.post("/w/acme/projects", url.Values{"act": {"make"}, "name": {" "}, "repo": {"acme/app"}})
 	if code != http.StatusUnprocessableEntity || !strings.Contains(page, projectsNotNamed) || !strings.Contains(page, `value="acme/app" checked`) {
 		t.Errorf("no name: %d\n%s", code, page)
 	}
-	code, page = o.post("/o/acme/projects", form("act", "make", "name", "Empty"))
+	code, page = o.post("/w/acme/projects", form("act", "make", "name", "Empty"))
 	wantIn(t, "empty", page, "Made project Empty. Move repositories into it next.")
 }
 
@@ -313,12 +313,12 @@ func TestProjectsTabListsEveryLinkedAccountsProjects(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	of := fabrikamOrgs("")
-	of.link(orgs.Account{Host: "gitlab.example", OwnerID: "77", Login: "beta"})
+	of.link(workspaces.Account{Host: "gitlab.example", OwnerID: "77", Login: "beta"})
 	o.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return orgsProjects{fp, of} })
 	fp.pmu.Lock()
 	fp.projects[apiProject2ID] = store.Project{ID: apiProject2ID, Host: "gitlab.example", OwnerID: "77", Name: "Client X"}
 	fp.pmu.Unlock()
-	code, page := o.get("/o/acme/projects")
+	code, page := o.get("/w/acme/projects")
 	if code != http.StatusOK {
 		t.Fatalf("status %d:\n%s", code, page)
 	}
@@ -329,7 +329,7 @@ func TestProjectsTabListsEveryLinkedAccountsProjects(t *testing.T) {
 	fp.projects = map[string]store.Project{}
 	fp.in = ""
 	fp.pmu.Unlock()
-	_, page = o.get("/o/acme/projects")
+	_, page = o.get("/w/acme/projects")
 	wantIn(t, "none", page, "No projects yet.")
 }
 
@@ -345,13 +345,13 @@ func TestProjectsTabDeletedAcrossAccountsDedupedAndSorted(t *testing.T) {
 	fp.deleted[idZ] = store.DeletedProject{Project: store.Project{ID: idZ, Host: "github.com", OwnerID: "50", Name: "Zebra site"}, DeletedAt: time.Now()}
 	fp.deleted[idA] = store.DeletedProject{Project: store.Project{ID: idA, Host: "github.com", OwnerID: "50", Name: "alpha site"}, DeletedAt: time.Now()}
 	fp.pmu.Unlock()
-	_, one := o.get("/o/acme/projects")
+	_, one := o.get("/w/acme/projects")
 	want := strings.Count(one, "Zebra site")
 	if want == 0 {
 		t.Fatalf("with one account, Zebra site isn't listed:\n%s", one)
 	}
-	of.link(orgs.Account{Host: "github.com", OwnerID: "51", Login: "acme"})
-	code, page := o.get("/o/acme/projects")
+	of.link(workspaces.Account{Host: "github.com", OwnerID: "51", Login: "acme"})
+	code, page := o.get("/w/acme/projects")
 	if code != http.StatusOK {
 		t.Fatalf("status %d:\n%s", code, page)
 	}
@@ -373,12 +373,12 @@ func TestProjectsTabListsProblemsFirst(t *testing.T) {
 	order := func(page string) (int, int) {
 		return strings.Index(page, "<h3>Client X "), strings.Index(page, "<h3>Mobile app ")
 	}
-	_, page := o.get("/o/acme/projects")
+	_, page := o.get("/w/acme/projects")
 	if x, m := order(page); x < 0 || m < 0 || x > m {
 		t.Fatalf("with nothing known, want Client X then Mobile app (by name), got %d, %d:\n%s", x, m, page)
 	}
 	o.app.orgLast.put("acme/app", orgRow{hasData: true, red: true}, nil, o.app.Now())
-	_, page = o.get("/o/acme/projects")
+	_, page = o.get("/w/acme/projects")
 	if x, m := order(page); x < 0 || m < 0 || m > x {
 		t.Fatalf("with acme/app's tests failing, want Mobile app first, got %d, %d:\n%s", x, m, page)
 	}

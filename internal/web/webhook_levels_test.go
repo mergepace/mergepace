@@ -15,8 +15,8 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // levelsOn gives app a real database for settings at levels, with
@@ -185,12 +185,12 @@ func TestWebhookUninstallKeepsOrgLevel(t *testing.T) {
 	if _, err := db.SetSetting(ctx, org, store.Who{ID: "1", Login: "octo"}, levels.RiskyFiles, []string{"**/auth/**"}, 0, "Risky files: 1 pattern."); err != nil {
 		t.Fatal(err)
 	}
-	svc := orgs.Service{Store: db}
+	svc := workspaces.Service{Store: db}
 	made, linked, err := svc.ForRepo(ctx, client.Host(), "9")
 	if err != nil || !linked {
 		t.Fatalf("acme's organization: %v, %v", linked, err)
 	}
-	if err := svc.Link(ctx, made.ID, orgs.Account{Host: client.Host(), OwnerID: "10"}, orgs.Person{ID: "1", Login: "octo"}); err != nil {
+	if err := svc.Link(ctx, made.ID, workspaces.Account{Host: client.Host(), OwnerID: "10"}, workspaces.Person{ID: "1", Login: "octo"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -254,14 +254,14 @@ func TestWebhookAppRemovalUnlinksOneAccount(t *testing.T) {
 	srv := serveApp(t, app)
 	defer app.orgDeleter().wg.Wait()
 	ctx := context.Background()
-	by := orgs.Person{ID: "1", Login: "octo"}
-	svc := orgs.Service{Store: db, Now: func() time.Time { return now }}
+	by := workspaces.Person{ID: "1", Login: "octo"}
+	svc := workspaces.Service{Store: db, Now: func() time.Time { return now }}
 	o, err := svc.Make(ctx, "FABRIKAM", by)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"9", "10"} {
-		if err := svc.Link(ctx, o.ID, orgs.Account{Host: client.Host(), OwnerID: id}, by); err != nil {
+		if err := svc.Link(ctx, o.ID, workspaces.Account{Host: client.Host(), OwnerID: id}, by); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -114,7 +114,7 @@ func TestRepeatedFound(t *testing.T) {
 		},
 		"acme/d": func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{styleRef} },
 	})
-	code, page := o.get("/o/acme/rules")
+	code, page := o.get("/w/acme/rules")
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, page)
 	}
@@ -126,7 +126,7 @@ func TestRepeatedFound(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, page = o.get("/o/acme/rules")
+	_, page = o.get("/w/acme/rules")
 	wantIn(t, "reference", page, "The same reference is set in 3 repositories of acme. Move it to the organization?", "“Style”")
 }
 
@@ -164,12 +164,12 @@ func TestRepeatedMove(t *testing.T) {
 		"acme/b":   rules(smallRule),
 		"acme/c":   rules(smallRule),
 	})
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	m := repeatedItem.FindStringSubmatch(page)
 	if m == nil {
 		t.Fatalf("no Move it:\n%s", page)
 	}
-	code, page := o.post("/o/acme/rules", url.Values{"setting": {"agent_rules"}, "repeated": {"1"}, "act": {"preview"}, "item": {m[1]}})
+	code, page := o.post("/w/acme/rules", url.Values{"setting": {"agent_rules"}, "repeated": {"1"}, "act": {"preview"}, "item": {m[1]}})
 	if code != http.StatusOK {
 		t.Fatalf("preview: %d\n%s", code, page)
 	}
@@ -177,7 +177,7 @@ func TestRepeatedMove(t *testing.T) {
 	if len(ml.moved()) != 0 {
 		t.Fatal("the preview moved something")
 	}
-	code, page = o.post("/o/acme/rules", previewForm(t, page))
+	code, page = o.post("/w/acme/rules", previewForm(t, page))
 	if code != http.StatusOK {
 		t.Fatalf("move: %d\n%s", code, page)
 	}
@@ -195,7 +195,7 @@ func TestRepeatedMove(t *testing.T) {
 	if st, _ := o.app.Settings.Get("acme/b"); len(st.AgentRules) != 0 {
 		t.Errorf("acme/b keeps: %+v", st.AgentRules)
 	}
-	_, page = o.get("/o/acme/rules")
+	_, page = o.get("/w/acme/rules")
 	wantNotIn(t, "after", page, "The same rule is set")
 }
 
@@ -207,36 +207,36 @@ func TestRepeatedMoveRefusedWhenChanged(t *testing.T) {
 	o, ml := repeatedSite(t, map[string]func(*settings.Settings){
 		"acme/app": rules(smallRule), "acme/b": rules(smallRule), "acme/c": rules(smallRule),
 	})
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	item := repeatedItem.FindStringSubmatch(page)[1]
 	preview := url.Values{"setting": {"agent_rules"}, "repeated": {"1"}, "act": {"preview"}, "item": {item}}
-	_, page = o.post("/o/acme/rules", preview)
+	_, page = o.post("/w/acme/rules", preview)
 	form := previewForm(t, page)
 	if _, _, err := o.app.Settings.Update("acme/b", rules(smallRule, agentrules.Block{Title: "New", Text: "Meanwhile."})); err != nil {
 		t.Fatal(err)
 	}
-	code, page := o.post("/o/acme/rules", form)
+	code, page := o.post("/w/acme/rules", form)
 	if code != http.StatusConflict {
 		t.Fatalf("changed repository: %d\n%s", code, page)
 	}
 	wantIn(t, "changed", page, "The rules of acme/b changed since this preview, so nothing was moved.", `id="repeated-preview"`)
 	// A fourth repository with the rule: the list changed.
-	_, page = o.post("/o/acme/rules", preview)
+	_, page = o.post("/w/acme/rules", preview)
 	form = previewForm(t, page)
 	if _, _, err := o.app.Settings.Update("acme/d", rules(smallRule)); err != nil {
 		t.Fatal(err)
 	}
-	if code, page = o.post("/o/acme/rules", form); code != http.StatusConflict {
+	if code, page = o.post("/w/acme/rules", form); code != http.StatusConflict {
 		t.Fatalf("joined meanwhile: %d\n%s", code, page)
 	}
 	wantIn(t, "joined", page, repeatedChangedText)
 	// The level's rules changed meanwhile.
-	_, page = o.post("/o/acme/rules", preview)
+	_, page = o.post("/w/acme/rules", preview)
 	form = previewForm(t, page)
-	if code, page := o.post("/o/acme/rules", levelRulesForm("0", "new_title", "T", "new_text", "x")); code != http.StatusOK {
+	if code, page := o.post("/w/acme/rules", levelRulesForm("0", "new_title", "T", "new_text", "x")); code != http.StatusOK {
 		t.Fatalf("saving a rule: %d\n%s", code, page)
 	}
-	if code, page = o.post("/o/acme/rules", form); code != http.StatusConflict {
+	if code, page = o.post("/w/acme/rules", form); code != http.StatusConflict {
 		t.Fatalf("level changed: %d\n%s", code, page)
 	}
 	wantIn(t, "level", page, repeatedStaleText)
@@ -264,17 +264,17 @@ func TestRepeatedOnlyAdminsMove(t *testing.T) {
 	}
 	// Write on acme/app only: the rule isn't repeated among those.
 	o, _ := site()
-	_, page := o.get("/o/acme/rules")
+	_, page := o.get("/w/acme/rules")
 	wantNotIn(t, "one repository", page, "The same rule is set")
 	o, ml := site("b", "c")
-	_, page = o.get("/o/acme/rules")
+	_, page = o.get("/w/acme/rules")
 	wantIn(t, "writer", page, "The same rule is set in 3 repositories of acme.", "Only an owner of acme on GitHub can move rules here.")
 	if sec := page[strings.Index(page, `id="repeated"`):]; strings.Contains(sec[:strings.Index(sec, "</section>")], "acme/d") {
 		t.Error("a repository the writer can't push to is listed")
 	}
 	wantNotIn(t, "writer", page, `name="act" value="preview"`)
 	item := repeatedFind{key: ruleKey(smallRule)}.id()
-	code, page := o.post("/o/acme/rules", url.Values{"setting": {"agent_rules"}, "repeated": {"1"}, "act": {"preview"}, "item": {item}})
+	code, page := o.post("/w/acme/rules", url.Values{"setting": {"agent_rules"}, "repeated": {"1"}, "act": {"preview"}, "item": {item}})
 	if code != http.StatusForbidden {
 		t.Fatalf("a writer's Move it: %d\n%s", code, page)
 	}
@@ -332,12 +332,12 @@ func TestRepeatedPreviewPublicNote(t *testing.T) {
 			for repo, private := range tc.private {
 				o.app.keepVisibility(repo, private)
 			}
-			_, page := o.get("/o/acme/rules")
+			_, page := o.get("/w/acme/rules")
 			m := repeatedItem.FindStringSubmatch(page)
 			if m == nil {
 				t.Fatalf("no Move it:\n%s", page)
 			}
-			code, page := o.post("/o/acme/rules", url.Values{"setting": {"agent_rules"}, "repeated": {"1"}, "act": {"preview"}, "item": {m[1]}})
+			code, page := o.post("/w/acme/rules", url.Values{"setting": {"agent_rules"}, "repeated": {"1"}, "act": {"preview"}, "item": {m[1]}})
 			if code != http.StatusOK {
 				t.Fatalf("preview: %d\n%s", code, page)
 			}

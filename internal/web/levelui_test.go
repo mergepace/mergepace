@@ -30,9 +30,9 @@ func TestLevelAndUsageTemplatesUseSharedPieces(t *testing.T) {
 
 func TestLevelResultSharedPieces(t *testing.T) {
 	t.Parallel()
-	saved := &levelResult{Saved: "Saved: Merges an hour: 30 → 10", Post: "/o/acme/rules", Target: "#rules",
+	saved := &levelResult{Saved: "Saved: Merges an hour: 30 → 10", Post: "/w/acme/rules", Target: "#rules",
 		Undo: []levelField{{"setting", "merge"}, {"act", "restore"}}}
-	if s := saved.SavedUI(); s == nil || s.What != "Merges an hour: 30 → 10" || s.Undo == nil || s.Undo.Post != "/o/acme/rules" || len(s.Undo.Fields) != 2 {
+	if s := saved.SavedUI(); s == nil || s.What != "Merges an hour: 30 → 10" || s.Undo == nil || s.Undo.Post != "/w/acme/rules" || len(s.Undo.Fields) != 2 {
 		t.Errorf("saved: %+v", s)
 	}
 	if saved.NoticeUI() != nil || saved.LooserUI() != nil {
@@ -50,9 +50,9 @@ func TestLevelResultSharedPieces(t *testing.T) {
 	if n := bad.NoticeUI(); n == nil || n.Tone != toneBad {
 		t.Errorf("problem: %+v", n)
 	}
-	ask := &levelResult{Post: "/o/acme/rules", Page: "/o/acme/rules", Target: "#rules",
+	ask := &levelResult{Post: "/w/acme/rules", Page: "/w/acme/rules", Target: "#rules",
 		Ask: &levelAsk{Lines: []string{"a"}, Looser: true, Button: "Use it", Keep: "Keep it", Fields: []levelField{{"confirm", "k"}}}}
-	if l := ask.LooserUI(); l == nil || l.Title != "" || l.Use.Fields[0].Value != "k" || l.Keep.Href != "/o/acme/rules" {
+	if l := ask.LooserUI(); l == nil || l.Title != "" || l.Use.Fields[0].Value != "k" || l.Keep.Href != "/w/acme/rules" {
 		t.Errorf("ask: %+v", l)
 	}
 	ask.Ask.Looser = false
@@ -68,9 +68,9 @@ func TestLevelResultSharedPieces(t *testing.T) {
 func TestLevelRowIsOneSharedRow(t *testing.T) {
 	t.Parallel()
 	r := levelRow{ID: "row-mode", Title: "Mode", Hint: "How far agents go", Value: "Watch only", Change: "?change=mode", Lines: []string{"<b>x</b>"},
-		Marker: levelMarker{From: "Locked by organization acme", Locked: true, Link: "/o/acme/rules", Below: "Locked", BelowNote: "by organization acme"}}
+		Marker: levelMarker{From: "Locked by organization acme", Locked: true, Link: "/w/acme/rules", Below: "Locked", BelowNote: "by organization acme"}}
 	u := r.UI()
-	if u.Value != "Watch only" || u.Pill == nil || u.Pill.Href != "/o/acme/rules" || !strings.HasPrefix(u.Pill.Text, "🔒") ||
+	if u.Value != "Watch only" || u.Pill == nil || u.Pill.Href != "/w/acme/rules" || !strings.HasPrefix(u.Pill.Text, "🔒") ||
 		u.Line != "How far agents go · Below this level: Locked (by organization acme)" || u.Action == nil || u.Action.Href != "?change=mode" {
 		t.Errorf("row: %+v", u)
 	}
@@ -117,10 +117,10 @@ func TestRepoMarker(t *testing.T) {
 		{"set here", levels.Ref{Kind: levels.Repo}, nil, "Set here", "", "", false},
 		{"server", levels.Ref{}, nil, "From server", "", "", false},
 		{"server by name", server, nil, "From server", "", "", false},
-		{"project", proj, nil, "From project Mobile app", "/o/acme/p/p1/how-much", "", false},
-		{"organization", org, nil, "From organization acme", "/o/acme/how-much", "", false},
-		{"locked by organization", org, &org, "Locked by organization acme", "/o/acme/how-much", "An admin of acme can unlock it.", true},
-		{"locked by project", proj, &proj, "Locked by project Mobile app", "/o/acme/p/p1/how-much", "", true},
+		{"project", proj, nil, "From project Mobile app", "/w/acme/p/p1/team", "", false},
+		{"organization", org, nil, "From organization acme", "/w/acme/team", "", false},
+		{"locked by organization", org, &org, "Locked by organization acme", "/w/acme/team", "An admin of acme can unlock it.", true},
+		{"locked by project", proj, &proj, "Locked by project Mobile app", "/w/acme/p/p1/team", "", true},
 		{"locked by server", server, &server, "Locked by this server's settings", "", "Whoever runs the server can change it.", true},
 		{"a lock at the repository's own level is no lock", levels.Ref{Kind: levels.Repo}, &levels.Ref{Kind: levels.Repo}, "Set here", "", "", false},
 	} {
@@ -133,10 +133,10 @@ func TestRepoMarker(t *testing.T) {
 		}
 	}
 	// #5087: on Rules, the same marker links to the level's Rules tab.
-	if m := repoMarkerOn("acme/app", orgTabRules, proj, nil); m.Link != "/o/acme/p/p1/rules" {
+	if m := repoMarkerOn("acme/app", orgTabRules, proj, nil); m.Link != "/w/acme/p/p1/rules" {
 		t.Errorf("project on Rules links to %q", m.Link)
 	}
-	if m := repoMarkerOn("acme/app", orgTabRules, org, &org); m.Link != "/o/acme/rules" || !m.Locked {
+	if m := repoMarkerOn("acme/app", orgTabRules, org, &org); m.Link != "/w/acme/rules" || !m.Locked {
 		t.Errorf("organization's lock on Rules: %+v", m)
 	}
 }

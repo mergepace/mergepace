@@ -94,7 +94,7 @@ type LinkedIdentity struct {
 // methodSQL is the SQL for an identity's Method, with i the identities
 // row (or any row with its provider_config).
 const methodSQL = `CASE WHEN i.provider_config = '` + auth.ProviderGitHub + `' THEN 'GitHub'
-	ELSE COALESCE((SELECT o.name || '''s company sign-in' FROM company_signins c JOIN orgs o ON o.id = c.org_id
+	ELSE COALESCE((SELECT o.name || '''s company sign-in' FROM company_signins c JOIN workspaces o ON o.id = c.org_id
 		WHERE c.provider_config = i.provider_config), 'Company sign-in') END`
 
 // AccountIdentities lists account's identities, oldest first (at most
@@ -379,7 +379,7 @@ func companyAccountMade(ctx context.Context, tx pgx.Tx, account int64) (bool, er
 // counts as outside (fail closed).
 func grantsOutside(ctx context.Context, tx pgx.Tx, account int64, org string) (int, error) {
 	var n int
-	err := tx.QueryRow(ctx, `WITH linked AS (SELECT host || ':' || owner_id AS k FROM org_links WHERE org_id::text = lower($3))
+	err := tx.QueryRow(ctx, `WITH linked AS (SELECT host || ':' || owner_id AS k FROM workspace_sources WHERE org_id::text = lower($3))
 		SELECT count(*) FROM grants g WHERE g.grantee_kind = $1 AND g.grantee = $2::bigint::text AND NOT (
 			(g.level = 'org' AND (lower(g.level_id) = lower($3) OR g.level_id IN (SELECT k FROM linked)))
 			OR (g.level = 'project' AND g.level_id IN (SELECT p.id::text FROM projects p

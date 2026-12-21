@@ -359,11 +359,11 @@ func TestRulesMarkersFromLevels(t *testing.T) {
 		{"organization", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs})
 			fl.set(&fl.org, levelsOrg, levels.Reviewers, levels.Entry{Value: []string{"review-bot[bot]"}})
-		}, `<a href="/o/acme/rules">From organization acme</a>`, `<a class="ui-pill" href="/o/acme/rules">From organization acme</a>`},
+		}, `<a href="/w/acme/rules">From organization acme</a>`, `<a class="ui-pill" href="/w/acme/rules">From organization acme</a>`},
 		{"project", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs})
 			fl.set(&fl.project, levelsProject, levels.Merge, levels.Entry{Value: people})
-		}, `<a href="/o/acme/p/p1/rules">From project Mobile app</a>`, "From server"},
+		}, `<a href="/w/acme/p/p1/rules">From project Mobile app</a>`, "From server"},
 		{"own, under only stricter", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs, Lock: levels.Stricter})
 			fl.set(&fl.repo, levelsRepo, levels.Merge, levels.Entry{Value: people})
@@ -461,7 +461,7 @@ func TestChangeMergeOnlyStricterRefused(t *testing.T) {
 	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs, Lock: levels.Stricter})
 	app.LevelsChanged()
 	page := getPage(t, srv.URL)
-	if !strings.Contains(page, `<a href="/o/acme/rules">From organization acme · only stricter</a>`) {
+	if !strings.Contains(page, `<a href="/w/acme/rules">From organization acme · only stricter</a>`) {
 		t.Fatalf("no only-stricter marker:\n%s", page)
 	}
 	v := rulesVersionOn(t, page)

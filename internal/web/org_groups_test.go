@@ -194,8 +194,8 @@ func TestOrgPagesKeepGroupHeadings(t *testing.T) {
 		t.Errorf("a: %d rows of %d (%q); b: %d rows of %d", len(a.Rows), a.Total, a.Summary, len(b.Rows), b.Total)
 	}
 	body := renderOrg(t, s, o)
-	for _, want := range []string{`<a href="/o/a">a</a>`, `<a href="/o/b">b</a>`, "Showing 26–40 of 40",
-		`href="/o/a/projects">Projects and their limits in a</a>`, `href="/o/b/projects">Projects and their limits in b</a>`} {
+	for _, want := range []string{`<a href="/w/a">a</a>`, `<a href="/w/b">b</a>`, "Showing 26–40 of 40",
+		`href="/w/a/projects">Projects and their limits in a</a>`, `href="/w/b/projects">Projects and their limits in b</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page 2 lacks %q", want)
 		}
@@ -322,7 +322,7 @@ func TestOrgFindHandlers(t *testing.T) {
 	w = httptest.NewRecorder()
 	s.home(w, httptest.NewRequest("GET", "/?page=2", nil))
 	body = w.Body.String()
-	for _, want := range []string{"Showing 26–30 of 30", `href="/" hx-get="/home/part" hx-target="#org-list" hx-select="#org-list" hx-swap="outerHTML show:#repos-title:top">Previous 25</a>`, `>acme/r029</a>`, `href="/o/acme/projects">Projects and their limits</a>`} {
+	for _, want := range []string{"Showing 26–30 of 30", `href="/" hx-get="/home/part" hx-target="#org-list" hx-select="#org-list" hx-swap="outerHTML show:#repos-title:top">Previous 25</a>`, `>acme/r029</a>`, `href="/w/acme/projects">Projects and their limits</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("GET /?page=2 lacks %q", want)
 		}

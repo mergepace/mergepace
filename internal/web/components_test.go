@@ -244,8 +244,8 @@ func TestUIHelpers(t *testing.T) {
 func TestRowValueStepperAndChoices(t *testing.T) {
 	t.Parallel()
 	st := intStepper("most", "Most agents", 4, 1, 10)
-	got := renderPart(t, "row", uiRow{Title: "Agents", Value: "Most 4", Stepper: &st, Pill: &uiPill{Text: "From organization acme", Href: "/o/acme/rules"}})
-	wantAll(t, got, `<strong>Most 4</strong>`, `class="stepper"`, `<a class="ui-pill" href="/o/acme/rules">From organization acme</a>`)
+	got := renderPart(t, "row", uiRow{Title: "Agents", Value: "Most 4", Stepper: &st, Pill: &uiPill{Text: "From organization acme", Href: "/w/acme/rules"}})
+	wantAll(t, got, `<strong>Most 4</strong>`, `class="stepper"`, `<a class="ui-pill" href="/w/acme/rules">From organization acme</a>`)
 	got = renderPart(t, "choices", &uiChoices{Name: "preset", Label: "Size", Items: []uiChoice{
 		{Value: "small", Title: "Small", Line: "Few agents"}, {Value: "custom", Title: "Custom", On: true, Disabled: true}}})
 	wantAll(t, got, `role="radiogroup" aria-label="Size"`, `name="preset" value="small"><span class="choice-title">Small</span><span class="choice-line">Few agents</span>`,

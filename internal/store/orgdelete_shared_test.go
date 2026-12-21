@@ -5,14 +5,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // sharedDeleteSetup makes an organization with the code accounts logins
 // (IDs from 1001), a project made under the first one with a repository
 // of each, a grant and a deleted project of the first one, and unlinks
 // the first account, as the app's removal does (#5096).
-func sharedDeleteSetup(t *testing.T, db *DB, logins ...string) (o orgs.Org, projectID, deletedID string) {
+func sharedDeleteSetup(t *testing.T, db *DB, logins ...string) (o workspaces.Workspace, projectID, deletedID string) {
 	t.Helper()
 	ctx := context.Background()
 	o = testLinkedOrg(t, db, "FABRIKAM", 1001, logins...)
@@ -41,7 +41,7 @@ func sharedDeleteSetup(t *testing.T, db *DB, logins ...string) (o orgs.Org, proj
 	if _, err := db.pool.Exec(ctx, `UPDATE deleted_projects SET org_id = $1 WHERE id = $2`, o.ID, d.ID); err != nil {
 		t.Fatal(err)
 	}
-	acct := orgs.Account{Host: "github.com", OwnerID: "1001", Login: logins[0]}
+	acct := workspaces.Account{Host: "github.com", OwnerID: "1001", Login: logins[0]}
 	if _, _, err := db.UnlinkAccountGone(ctx, acct, "GitHub organization "+logins[0], "the app was removed", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestOrgDeleteRemovesUnsharedOrgProjects(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	_, p, d := sharedDeleteSetup(t, db, "acme", "beta")
-	if _, err := db.pool.Exec(context.Background(), `DELETE FROM org_links`); err != nil {
+	if _, err := db.pool.Exec(context.Background(), `DELETE FROM workspace_sources`); err != nil {
 		t.Fatal(err)
 	}
 	deleteAccountData(t, db, "acme")

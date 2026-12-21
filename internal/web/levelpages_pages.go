@@ -9,40 +9,31 @@ import (
 
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // levelPagesRoutes adds the organization's page and its projects' pages.
 func (s *Server) levelPagesRoutes(top *http.ServeMux) {
-	// Every address under /o/ goes through orgAddress first: an
-	// organization's slug (#5094) is turned into the login of one of its
-	// code accounts, which the pages below read the level through.
+	// Every address under /w/ goes through workspaceAddress first: a
+	// workspace's slug (#5094) is turned into the login of one of its
+	// code accounts, which the pages below read the level through. The
+	// old addresses under /o/ redirect here (oldOrgAddress, #231).
 	mux := http.NewServeMux()
-	top.Handle("/o/", s.orgAddress(mux))
+	top.Handle("/w/", s.workspaceAddress(mux))
+	top.Handle("/o/", http.HandlerFunc(s.oldOrgAddress))
 	top.Handle("GET "+invitePath, http.HandlerFunc(s.invitePage))
-	top.Handle("GET "+newOrgPath, s.settingsUI(s.newOrgPage))
-	top.Handle("POST "+newOrgPath, s.settingsUI(s.newOrgPost))
-	mux.Handle("GET /o/{owner}", s.orgUI(s.ownerHome))
+	top.Handle("GET "+newOrgPath, s.settingsUI(s.newWorkspacePage))
+	top.Handle("POST "+newOrgPath, s.settingsUI(s.newWorkspacePost))
+	mux.Handle("GET /w/{owner}", s.orgUI(s.ownerHome))
 	s.modelKeyRoutes(mux) // Add a model key (team_modelkey.go)
-	mux.Handle("GET /o/{owner}/rules", s.orgUI(s.ownerPage(orgTabRules)))
-	mux.Handle("GET /o/{owner}/projects", s.orgUI(s.ownerPage(orgTabProjects)))
-	mux.Handle("GET /o/{owner}/how-much", s.orgUI(s.ownerPage(orgTabHowMuch)))
-	// The projects design's first address for these settings.
-	mux.Handle("GET /o/{owner}/settings", s.orgUI(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, orgPageAt(r)+"/rules", http.StatusSeeOther)
-	}))
-	mux.Handle("POST /o/{owner}/rules", s.settingsUI(s.levelRulesPost(false)))
-	mux.Handle("GET /o/{owner}/p/{project}", s.orgUI(s.projectPage(orgTabRules)))
-	mux.Handle("GET /o/{owner}/p/{project}/rules", s.orgUI(s.projectPage(orgTabRules)))
-	mux.Handle("GET /o/{owner}/p/{project}/how-much", s.orgUI(s.projectPage(orgTabHowMuch)))
-	mux.Handle("GET /o/{owner}/p/{project}/settings", s.orgUI(func(w http.ResponseWriter, r *http.Request) {
-		if !github.ValidRepo(r.PathValue("owner"), "x") || !projectIDShape(r.PathValue("project")) {
-			s.notFound(w, r)
-			return
-		}
-		http.Redirect(w, r, orgPageAt(r)+"/p/"+r.PathValue("project")+"/rules", http.StatusSeeOther)
-	}))
-	mux.Handle("POST /o/{owner}/p/{project}/rules", s.settingsUI(s.levelRulesPost(true)))
+	mux.Handle("GET /w/{owner}/rules", s.orgUI(s.ownerPage(orgTabRules)))
+	mux.Handle("GET /w/{owner}/projects", s.orgUI(s.ownerPage(orgTabProjects)))
+	mux.Handle("GET /w/{owner}/team", s.orgUI(s.ownerPage(orgTabHowMuch)))
+	mux.Handle("POST /w/{owner}/rules", s.settingsUI(s.levelRulesPost(false)))
+	mux.Handle("GET /w/{owner}/p/{project}", s.orgUI(s.projectPage(orgTabRules)))
+	mux.Handle("GET /w/{owner}/p/{project}/rules", s.orgUI(s.projectPage(orgTabRules)))
+	mux.Handle("GET /w/{owner}/p/{project}/team", s.orgUI(s.projectPage(orgTabHowMuch)))
+	mux.Handle("POST /w/{owner}/p/{project}/rules", s.settingsUI(s.levelRulesPost(true)))
 	s.orgPageRoutes(mux)
 	s.orgDecisionsRoutes(mux)
 	s.peoplePageRoutes(mux)
@@ -75,11 +66,11 @@ func (s *Server) orgUI(h http.HandlerFunc) http.Handler {
 // redirected to the same address with that spelling, query kept. An owner
 // the person can't see (ownerSeen is "") goes on to h and its not-found
 // answer, so a redirect never tells whether an organization exists.
-// Addresses orgAddress turned into a login (orgAtKey) go on as they are.
+// Addresses workspaceAddress turned into a login (workspaceAtKey) go on as they are.
 func (s *Server) oneSpelling(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		owner := r.PathValue("owner")
-		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Context().Value(orgAtKey{}) == nil {
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Context().Value(workspaceAtKey{}) == nil {
 			if seen := s.ownerSeen(r, owner); seen != "" && seen != owner {
 				to := orgPageOf("", seen) + strings.TrimPrefix(r.URL.Path, orgPageOf("", owner))
 				if r.URL.RawQuery != "" {
@@ -100,7 +91,7 @@ func (s *Server) companyOwner(r *http.Request, u *auth.User, owner string) strin
 	if !github.ValidRepo(owner, "x") {
 		return ""
 	}
-	a, ok := s.companyAccount(r.Context(), u, func(a orgs.Account) bool { return a.Login != "" && strings.EqualFold(a.Login, owner) })
+	a, ok := s.companyAccount(r.Context(), u, func(a workspaces.Account) bool { return a.Login != "" && strings.EqualFold(a.Login, owner) })
 	if !ok {
 		return ""
 	}
@@ -132,17 +123,17 @@ func projectIDShape(id string) bool {
 	return true
 }
 
-// orgSlugPath is the page of the organization with this slug. Never pass
+// workspaceSlugPath is the page of the organization with this slug. Never pass
 // a code account's login: a login can later be another organization's
 // slug (#5505); orgPageOf takes both.
-func orgSlugPath(slug string) string { return "/o/" + slug }
+func workspaceSlugPath(slug string) string { return "/w/" + slug }
 
 // orgPageAt is the page of the organization r is at: built from its slug
-// when orgAddress found the organization (orgAtKey), else from the owner
+// when workspaceAddress found the organization (workspaceAtKey), else from the owner
 // in the address.
 func orgPageAt(r *http.Request) string {
 	slug := ""
-	if o, ok := r.Context().Value(orgAtKey{}).(orgs.Org); ok {
+	if o, ok := r.Context().Value(workspaceAtKey{}).(workspaces.Workspace); ok {
 		slug = o.Slug
 	}
 	return orgPageOf(slug, r.PathValue("owner"))
@@ -155,9 +146,9 @@ func orgPageAt(r *http.Request) string {
 // organization (slug ""), as before.
 func orgPageOf(slug, owner string) string {
 	if slug != "" {
-		return orgSlugPath(slug)
+		return workspaceSlugPath(slug)
 	}
-	return "/o/" + owner
+	return "/w/" + owner
 }
 
 // orgPageKept is the page of repo's organization, built from the slug of
@@ -184,7 +175,7 @@ func (s *Server) ownerPage(tab string) http.HandlerFunc {
 	}
 }
 
-// ownerHome is /o/{owner}: the organization's page on Rules, or on
+// ownerHome is /w/{owner}: the organization's page on Rules, or on
 // Linked for one with no code account linked yet (#5507), which has no
 // rules to show until it has.
 func (s *Server) ownerHome(w http.ResponseWriter, r *http.Request) {

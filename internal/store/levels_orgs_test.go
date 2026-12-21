@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // One parent per level (docs/design/orgs, "Levels and values"): two code
@@ -19,14 +19,14 @@ func TestChainThroughTheOrganization(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
-	svc := orgs.Service{Store: db}
-	o, err := svc.Make(ctx, "FABRIKAM", orgs.Person(alice))
+	svc := workspaces.Service{Store: db}
+	o, err := svc.Make(ctx, "FABRIKAM", workspaces.Person(alice))
 	if err != nil {
 		t.Fatal(err)
 	}
 	gl := Repository{Host: "gitlab.example", OwnerID: "7", RepoID: "9", OwnerLogin: "fabrikam-group", Name: "fabrikam-group/api"}
 	for _, r := range []Repository{appRepo, gl} {
-		if err := svc.Link(ctx, o.ID, orgs.Account{Host: r.Host, OwnerID: r.OwnerID, Login: r.OwnerLogin}, orgs.Person(alice)); err != nil {
+		if err := svc.Link(ctx, o.ID, workspaces.Account{Host: r.Host, OwnerID: r.OwnerID, Login: r.OwnerLogin}, workspaces.Person(alice)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,7 +64,7 @@ func TestChainThroughTheOrganization(t *testing.T) {
 	}
 
 	// Unlinked: nothing from the organization or the project.
-	if err := svc.Unlink(ctx, o.ID, orgs.Account{Host: appRepo.Host, OwnerID: appRepo.OwnerID}, orgs.Person(alice)); err != nil {
+	if err := svc.Unlink(ctx, o.ID, workspaces.Account{Host: appRepo.Host, OwnerID: appRepo.OwnerID}, workspaces.Person(alice)); err != nil {
 		t.Fatal(err)
 	}
 	c, err := db.ReadChain(ctx, appRepo)
@@ -86,11 +86,11 @@ func TestChainThroughTheOrganization(t *testing.T) {
 		t.Fatalf("remove: %v, %v", ok, err)
 	}
 	err = db.AddRepo(ctx, p.ID, appRepo, alice)
-	if err == nil || !strings.Contains(err.Error(), orgs.ErrNotInOrg.Error()) {
+	if err == nil || !strings.Contains(err.Error(), workspaces.ErrNotInWorkspace.Error()) {
 		t.Fatalf("add from an unlinked code account: %v", err)
 	}
 	err = db.MoveProjectRepos(ctx, RepoMoves{Repos: []MovedRepo{{Repo: webRepo}}, To: p.ID, Who: alice})
-	if err == nil || !strings.Contains(err.Error(), orgs.ErrNotInOrg.Error()) {
+	if err == nil || !strings.Contains(err.Error(), workspaces.ErrNotInWorkspace.Error()) {
 		t.Fatalf("move from an unlinked code account: %v", err)
 	}
 }

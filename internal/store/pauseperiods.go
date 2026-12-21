@@ -43,7 +43,7 @@ func (db *DB) PauseEvents(ctx context.Context, repo string, from, to time.Time) 
 // overlapping, a pause still on ending at to. A pause at a level stops
 // everything below it, so merge time leaves those hours out as it does the
 // repository's own pause. The levels are found by repo's name: its project
-// (project_repos) and its owner's organization (org_links, or the owner's
+// (project_repos) and its owner's organization (workspace_sources, or the owner's
 // own key from before organizations). Names match without case.
 func (db *DB) LevelPausePeriods(ctx context.Context, repo string, from, to time.Time) ([]events.StopPeriod, error) {
 	rows, err := db.pool.Query(ctx, `WITH owners AS (
@@ -53,7 +53,7 @@ func (db *DB) LevelPausePeriods(ctx context.Context, repo string, from, to time.
 		WHERE from_at <= $3 AND (to_at IS NULL OR to_at >= $2) AND (
 			(level_kind = 'project' AND level_key IN (SELECT project_id::text FROM project_repos WHERE repo_name <> '' AND lower(repo_name) = lower($1)))
 			OR (level_kind = 'org' AND level_key IN (
-				SELECT l.org_id::text FROM org_links l JOIN owners o ON o.host = l.host AND o.owner_id = l.owner_id
+				SELECT l.org_id::text FROM workspace_sources l JOIN owners o ON o.host = l.host AND o.owner_id = l.owner_id
 				UNION ALL SELECT host || ':' || owner_id FROM owners)))
 		ORDER BY from_at LIMIT 1000`, repo, from, to)
 	if err != nil {

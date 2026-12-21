@@ -203,7 +203,7 @@ func TestRulesShowsHelperInUse(t *testing.T) {
 					t.Fatalf("add a key: %d\n%s", code, page)
 				}
 			}
-			_, page := o.get("/o/acme/rules")
+			_, page := o.get("/w/acme/rules")
 			row := rowOf(t, page, "row-recovery-helper")
 			wantIn(t, tc.name, row, tc.want)
 			wantNotIn(t, tc.name, row, tc.notWant)

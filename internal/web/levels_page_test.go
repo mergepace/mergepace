@@ -37,7 +37,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	}
 	post := func(form url.Values) string {
 		t.Helper()
-		code, body := ps.page("cat", http.MethodPost, "/o/acme/rules", form)
+		code, body := ps.page("cat", http.MethodPost, "/w/acme/rules", form)
 		if code != http.StatusOK && code != http.StatusForbidden {
 			t.Fatalf("cat posts %v: %d\n%s", form, code, body)
 		}
@@ -50,7 +50,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 			t.Errorf("cat, no role, reads %s: %d %v", q, code, out)
 		}
 	}
-	if code, _ := ps.page("cat", http.MethodGet, "/o/acme/rules", nil); code != http.StatusNotFound {
+	if code, _ := ps.page("cat", http.MethodGet, "/w/acme/rules", nil); code != http.StatusNotFound {
 		t.Errorf("cat, no role, opens acme's page: %d", code)
 	}
 
@@ -61,7 +61,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 			t.Errorf("cat, Viewer, reads %s: %d %v", q, code, out)
 		}
 	}
-	for _, path := range []string{"/o/acme/rules", "/o/acme/how-much", "/o/acme/people", "/o/acme/p/" + apiProjectID + "/rules"} {
+	for _, path := range []string{"/w/acme/rules", "/w/acme/team", "/w/acme/people", "/w/acme/p/" + apiProjectID + "/rules"} {
 		code, body := ps.page("cat", http.MethodGet, path, nil)
 		if code != http.StatusOK {
 			t.Fatalf("cat, Viewer, opens %s: %d\n%s", path, code, body)
@@ -78,9 +78,9 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	if code, out := grantPut(t, ps, "owner", org, levels.Agents, levels.AgentRange{Fewest: 1, Most: 6}); code != http.StatusOK {
 		t.Fatalf("owner sets agents: %d %v", code, out)
 	}
-	_, body := ps.page("cat", http.MethodGet, "/o/acme/how-much", nil)
+	_, body := ps.page("cat", http.MethodGet, "/w/acme/team", nil)
 	mustHave(t, "Admin's How much", body, "You can make these rules stricter. Making them looser needs an owner of acme on GitHub.", "?change=agents")
-	_, body = ps.page("cat", http.MethodGet, "/o/acme/rules", nil)
+	_, body = ps.page("cat", http.MethodGet, "/w/acme/rules", nil)
 	mustHave(t, "Admin's Rules", body, "?change=merge")
 	mustNot(t, "Admin's Rules", body, "?change=reviewers")
 
@@ -117,7 +117,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	if code, out := ps.call("owner", http.MethodGet, "/api/v1/levels/settings/agents?"+org, ""); code != http.StatusOK || out["lock"] != "stricter" {
 		t.Fatalf("lock after cat's only stricter: %d %v\n%s", code, out, body)
 	}
-	_, body = ps.page("cat", http.MethodGet, "/o/acme/how-much?change=agents", nil)
+	_, body = ps.page("cat", http.MethodGet, "/w/acme/team?change=agents", nil)
 	mustHave(t, "lock question", body, `value="locked"`)
 	mustNot(t, "lock question", body, `value="open"`)
 	mustHave(t, "unlock", lock("open"), "Nothing was changed: Only an owner of acme on GitHub can make this change.")

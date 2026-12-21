@@ -379,8 +379,8 @@ func TestLauncherSecretsMigration(t *testing.T) {
 	for _, n := range names {
 		// The setup below runs today's code, which needs organizations
 		// made in Mergepace (0158, which reads only tables from before
-		// 0114).
-		if n >= "migrations/0114" && !strings.HasSuffix(n, "_orgs_made_in_mergepace.sql") {
+		// 0114), named workspaces (0197, which reads only 0158's).
+		if n >= "migrations/0114" && !strings.HasSuffix(n, "_orgs_made_in_mergepace.sql") && n != workspacesMigration {
 			continue
 		}
 		b, _ := fs.ReadFile(migrations, n)

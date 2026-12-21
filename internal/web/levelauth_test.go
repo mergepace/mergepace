@@ -25,8 +25,8 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // ownerAdminSite is a Server whose code host answers acme's (account ID
@@ -120,12 +120,12 @@ func levelSite(t *testing.T) (app *Server, answer func(login, body string, statu
 	return app, answer, signedIn
 }
 
-// orgsFake is organizations made in Mergepace for the levels' fakes
-// (orgs.Store): org, with the code accounts linked to it.
+// orgsFake is workspaces for the levels' fakes
+// (workspaces.Store): org, with the code accounts linked to it.
 type orgsFake struct {
 	omu      sync.Mutex
-	org      orgs.Org
-	accounts []orgs.Account
+	org      workspaces.Workspace
+	accounts []workspaces.Account
 }
 
 // orgsLevels is apiLevels with organizations.
@@ -136,7 +136,7 @@ type orgsLevels struct {
 
 var errNotInFake = errors.New("not in this fake")
 
-func (o *orgsFake) link(a orgs.Account) {
+func (o *orgsFake) link(a workspaces.Account) {
 	o.omu.Lock()
 	defer o.omu.Unlock()
 	o.accounts = append(o.accounts, a)
@@ -148,7 +148,7 @@ func (o *orgsFake) unlinkAll() {
 	o.accounts = nil
 }
 
-func (o *orgsFake) OrgOfAccount(_ context.Context, host, ownerID string) (orgs.Org, bool, error) {
+func (o *orgsFake) WorkspaceOfAccount(_ context.Context, host, ownerID string) (workspaces.Workspace, bool, error) {
 	o.omu.Lock()
 	defer o.omu.Unlock()
 	for _, a := range o.accounts {
@@ -156,35 +156,39 @@ func (o *orgsFake) OrgOfAccount(_ context.Context, host, ownerID string) (orgs.O
 			return o.org, true, nil
 		}
 	}
-	return orgs.Org{}, false, nil
+	return workspaces.Workspace{}, false, nil
 }
 
-func (o *orgsFake) OrgAccounts(_ context.Context, id string) ([]orgs.Account, error) {
+func (o *orgsFake) WorkspaceAccounts(_ context.Context, id string) ([]workspaces.Account, error) {
 	o.omu.Lock()
 	defer o.omu.Unlock()
 	if id != o.org.ID {
-		return nil, orgs.ErrNotFound
+		return nil, workspaces.ErrNotFound
 	}
-	return append([]orgs.Account(nil), o.accounts...), nil
+	return append([]workspaces.Account(nil), o.accounts...), nil
 }
 
-func (o *orgsFake) MakeOrg(context.Context, string, string, orgs.Person) (orgs.Org, error) {
-	return orgs.Org{}, errNotInFake
+func (o *orgsFake) MakeWorkspace(context.Context, string, string, workspaces.Person) (workspaces.Workspace, error) {
+	return workspaces.Workspace{}, errNotInFake
 }
-func (o *orgsFake) RenameOrg(context.Context, string, string, string, orgs.Person, time.Time) (orgs.Org, error) {
-	return orgs.Org{}, errNotInFake
+func (o *orgsFake) RenameWorkspace(context.Context, string, string, string, workspaces.Person, time.Time) (workspaces.Workspace, error) {
+	return workspaces.Workspace{}, errNotInFake
 }
-func (o *orgsFake) LinkOrg(context.Context, string, orgs.Account, orgs.Person) error {
+func (o *orgsFake) LinkWorkspaceSource(context.Context, string, workspaces.Account, workspaces.Person) error {
 	return errNotInFake
 }
-func (o *orgsFake) UnlinkOrg(context.Context, string, orgs.Account, orgs.Person) error {
+func (o *orgsFake) UnlinkWorkspaceSource(context.Context, string, workspaces.Account, workspaces.Person) error {
 	return errNotInFake
 }
-func (o *orgsFake) DeleteOrg(context.Context, string, orgs.Person) error { return errNotInFake }
-func (o *orgsFake) OrgByID(context.Context, string) (orgs.Org, error)    { return o.org, nil }
-func (o *orgsFake) OrgBySlug(_ context.Context, slug string, _ time.Time) (orgs.Org, bool, error) {
+func (o *orgsFake) DeleteWorkspace(context.Context, string, workspaces.Person) error {
+	return errNotInFake
+}
+func (o *orgsFake) WorkspaceByID(context.Context, string) (workspaces.Workspace, error) {
+	return o.org, nil
+}
+func (o *orgsFake) WorkspaceBySlug(_ context.Context, slug string, _ time.Time) (workspaces.Workspace, bool, error) {
 	if !strings.EqualFold(slug, o.org.Slug) {
-		return orgs.Org{}, false, orgs.ErrNotFound
+		return workspaces.Workspace{}, false, workspaces.ErrNotFound
 	}
 	return o.org, false, nil
 }
@@ -192,8 +196,8 @@ func (o *orgsFake) OrgBySlug(_ context.Context, slug string, _ time.Time) (orgs.
 // fabrikamOrgs is organization FABRIKAM (made by the account ID maker; "" for
 // none) with acme (github.com, 50) linked to it.
 func fabrikamOrgs(maker string) *orgsFake {
-	o := &orgsFake{org: orgs.Org{ID: "0192f0a0-0000-7000-8000-0000000000a1", Name: "FABRIKAM", Slug: "fabrikam", MadeBy: orgs.Person{ID: maker}}}
-	o.link(orgs.Account{Host: "github.com", OwnerID: "50", Login: "acme"})
+	o := &orgsFake{org: workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000a1", Name: "FABRIKAM", Slug: "fabrikam", MadeBy: workspaces.Person{ID: maker}}}
+	o.link(workspaces.Account{Host: "github.com", OwnerID: "50", Login: "acme"})
 	return o
 }
 

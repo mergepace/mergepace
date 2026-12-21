@@ -1048,7 +1048,7 @@ func TestCustomizeOldRiskyCopyFromAbove(t *testing.T) {
 			app.Settings.Base.Merge = riskyRules(old)
 			return srv.URL, app, func() *mergerule.Policy { return savedMerge(app) }
 		}},
-		{"organization", "organization acme", `href="/o/acme/rules"`, func(t *testing.T) (string, *Server, func() *mergerule.Policy) {
+		{"organization", "organization acme", `href="/w/acme/rules"`, func(t *testing.T) (string, *Server, func() *mergerule.Policy) {
 			site, app, fl := foundLevelsSite(t)
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: riskyRules(old)})
 			app.LevelsChanged()

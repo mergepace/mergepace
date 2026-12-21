@@ -428,9 +428,9 @@ func (s *Server) budgetBlockFor(ctx context.Context, repo string, v budgetViewer
 func budgetChangeHref(org string, l levels.Ref) string {
 	switch {
 	case l.Kind == levels.Org:
-		return org + "/how-much#row-usage_budgets"
+		return org + "/" + workspaceTabPath(orgTabHowMuch) + "#row-usage_budgets"
 	case l.Kind == levels.Project && projectIDShape(l.ID):
-		return org + "/p/" + l.ID + "/how-much#row-usage_budgets"
+		return org + "/p/" + l.ID + "/" + workspaceTabPath(orgTabHowMuch) + "#row-usage_budgets"
 	}
 	return budgetsHelp
 }

@@ -162,7 +162,7 @@ func (db *DB) AskOrgDelete(ctx context.Context, d OrgDelete, now time.Time) (Org
 }
 
 // orgDeleteQ is what askOrgDelete runs on: the pool, or a transaction
-// (DeleteOrgWithData asks one deletion for each code account).
+// (DeleteWorkspaceWithData asks one deletion for each code account).
 type orgDeleteQ interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
@@ -551,8 +551,8 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "audit", only: levelBelowOrg, key: "level_key", keys: orgLevelKeys, keep: keepLevel("audit")},
 	// The organization's own audit rows kept under its code account's key
 	// (host:ID, from before organizations were made in Mergepace; #5094).
-	// Those under the ID of an organization made in Mergepace go when it
-	// is deleted (DeleteOrgWithData).
+	// Those under the ID of a workspace go when it
+	// is deleted (DeleteWorkspaceWithData).
 	{table: "audit", only: levelOrg, key: "level_key", keys: orgGrantKeys},
 	// Budget buckets name a repository by its level key (store.RepoKey,
 	// #2899) or, when its key wasn't known, its name (kept 8 days), the

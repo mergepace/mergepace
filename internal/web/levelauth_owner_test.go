@@ -175,7 +175,7 @@ func TestCanEditLevel(t *testing.T) {
 	project := org
 	project.Kind = levels.Project
 	post := func() *http.Request {
-		return signedIn(httptest.NewRequest(http.MethodPost, "/o/acme/rules", nil))
+		return signedIn(httptest.NewRequest(http.MethodPost, "/w/acme/rules", nil))
 	}
 	check := func(name string, got levelEdit, ok bool, why string) {
 		t.Helper()
@@ -233,7 +233,7 @@ func TestCanEditLevel(t *testing.T) {
 		}
 	}
 	check("the server's file", app.mayEditLevel(ctx, post(), levelTarget{Kind: levels.Server}), false, serverLevelText)
-	check("not signed in", app.mayEditLevel(ctx, httptest.NewRequest(http.MethodPost, "/o/acme/rules", nil), org), false, signInToChangeText)
+	check("not signed in", app.mayEditLevel(ctx, httptest.NewRequest(http.MethodPost, "/w/acme/rules", nil), org), false, signInToChangeText)
 
 	// Every kind of token is refused, even with the admin's session.
 	for _, token := range []string{"Bearer mpt_abc", "Bearer shared-server-token", "Bearer mcp-sign-in-token", "token ghu_x"} {
@@ -254,7 +254,7 @@ func TestCanEditLevelWithoutSignIn(t *testing.T) {
 	app, answer, _, _ := ownerAdminSite(t)
 	answer("octo", acmeAdmin, http.StatusOK)
 	ctx := context.Background()
-	r := httptest.NewRequest(http.MethodPost, "/o/acme/rules", nil)
+	r := httptest.NewRequest(http.MethodPost, "/w/acme/rules", nil)
 	for _, kind := range []levels.Kind{levels.Org, levels.Project} {
 		got := app.mayEditLevel(ctx, r, levelTarget{Kind: kind, Owner: "acme", OwnerID: 50, Repo: "acme/app"})
 		if got.OK || got.Why != "Organization and project settings can't be changed without sign-in with GitHub. Whoever runs this server turns it on (docs/github-app.md)." {
@@ -281,15 +281,15 @@ func TestLevelReposOnlyVisible(t *testing.T) {
 	t.Parallel()
 	app, _, signedIn := levelSite(t)
 	all := []string{"acme/app", "acme/secret"}
-	got := app.levelRepos(signedIn(httptest.NewRequest(http.MethodGet, "/o/acme", nil)), all)
+	got := app.levelRepos(signedIn(httptest.NewRequest(http.MethodGet, "/w/acme", nil)), all)
 	if len(got) != 1 || got[0] != "acme/app" {
 		t.Errorf("signed in: %v; want only acme/app", got)
 	}
-	if got := app.levelRepos(httptest.NewRequest(http.MethodGet, "/o/acme", nil), all); len(got) != 0 {
+	if got := app.levelRepos(httptest.NewRequest(http.MethodGet, "/w/acme", nil), all); len(got) != 0 {
 		t.Errorf("not signed in: %v; want none", got)
 	}
 	app.Auth = nil
-	if got := app.levelRepos(httptest.NewRequest(http.MethodGet, "/o/acme", nil), all); len(got) != 2 {
+	if got := app.levelRepos(httptest.NewRequest(http.MethodGet, "/w/acme", nil), all); len(got) != 2 {
 		t.Errorf("without sign-in: %v; want every one, as canSee", got)
 	}
 }

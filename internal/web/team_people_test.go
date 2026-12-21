@@ -20,10 +20,10 @@ func TestTeamPeopleSection(t *testing.T) {
 		t.Fatalf("team: %d %s", code, body)
 	}
 	mustHave(t, "empty", body, `id="people-title">People`, "The owners of acme on GitHub", "Nobody has been given a role in Mergepace here yet.",
-		`href="/o/acme/people"`, `href="`+projectPage+`/people"`)
+		`href="/w/acme/people"`, `href="`+projectPage+`/people"`)
 
 	// A grant from the organization and one from the project.
-	if c, b := ps.page("owner", "POST", "/o/acme/people", url.Values{"act": {"grant"}, "login": {"ana"}, "role": {"admin"}}); c != 200 {
+	if c, b := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"ana"}, "role": {"admin"}}); c != 200 {
 		t.Fatalf("org grant: %d %s", c, b)
 	}
 	if c, b := ps.page("owner", "POST", projectPage+"/people", url.Values{"act": {"grant"}, "login": {"bob"}, "role": {"member"}}); c != 200 {

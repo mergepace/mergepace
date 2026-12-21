@@ -13,8 +13,8 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/orglimits"
-	"github.com/mergepace/mergepace/internal/orgs"
 	"github.com/mergepace/mergepace/internal/testdb"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 func capOf(n int) *int { return &n }
@@ -438,10 +438,10 @@ func TestOrgsPerAccount(t *testing.T) {
 	db := testDB(t)
 	db.SetOrgLimits(orglimits.ForServer(config.OrgLimits{}, true))
 	ctx := context.Background()
-	alice := orgs.Person{ID: "77", Login: "alice"}
-	var first orgs.Org
+	alice := workspaces.Person{ID: "77", Login: "alice"}
+	var first workspaces.Workspace
 	for i := range 5 {
-		o, err := db.MakeOrg(ctx, fmt.Sprintf("Org %d", i), fmt.Sprintf("org-%d", i), alice)
+		o, err := db.MakeWorkspace(ctx, fmt.Sprintf("Org %d", i), fmt.Sprintf("org-%d", i), alice)
 		if err != nil {
 			t.Fatalf("organization %d: %v", i+1, err)
 		}
@@ -449,7 +449,7 @@ func TestOrgsPerAccount(t *testing.T) {
 			first = o
 		}
 	}
-	_, err := db.MakeOrg(ctx, "Sixth", "sixth", alice)
+	_, err := db.MakeWorkspace(ctx, "Sixth", "sixth", alice)
 	fe := fullOf(err)
 	if fe == nil || fe.Kind != orglimits.OrgsPerAccount || fe.Cap != 5 {
 		t.Fatalf("the sixth organization: %v, want refused at 5", err)
@@ -458,26 +458,26 @@ func TestOrgsPerAccount(t *testing.T) {
 		t.Errorf("refusal: %q", err)
 	}
 	var n int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM orgs WHERE lower(name) = 'sixth'`).Scan(&n); err != nil || n != 0 {
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE lower(name) = 'sixth'`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("the refused organization was made: %d, %v", n, err)
 	}
-	if _, err := db.MakeOrg(ctx, "Bob's", "bobs", orgs.Person{ID: "78", Login: "bob"}); err != nil {
+	if _, err := db.MakeWorkspace(ctx, "Bob's", "bobs", workspaces.Person{ID: "78", Login: "bob"}); err != nil {
 		t.Errorf("another person: %v", err)
 	}
-	if _, err := db.MakeOrg(ctx, "From the server file", "from-file", orgs.Person{}); err != nil {
+	if _, err := db.MakeWorkspace(ctx, "From the server file", "from-file", workspaces.Person{}); err != nil {
 		t.Errorf("Mergepace itself: %v", err)
 	}
-	if err := db.DeleteOrg(ctx, first.ID, alice); err != nil {
+	if err := db.DeleteWorkspace(ctx, first.ID, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.MakeOrg(ctx, "Sixth", "sixth", alice); err != nil {
+	if _, err := db.MakeWorkspace(ctx, "Sixth", "sixth", alice); err != nil {
 		t.Errorf("after deleting one: %v", err)
 	}
 	// A server people run for themselves has no cap.
 	self := testDB(t)
 	self.SetOrgLimits(orglimits.ForServer(config.OrgLimits{}, false))
 	for i := range 6 {
-		if _, err := self.MakeOrg(ctx, fmt.Sprintf("Org %d", i), fmt.Sprintf("org-%d", i), alice); err != nil {
+		if _, err := self.MakeWorkspace(ctx, fmt.Sprintf("Org %d", i), fmt.Sprintf("org-%d", i), alice); err != nil {
 			t.Fatalf("self-hosted, organization %d: %v", i+1, err)
 		}
 	}

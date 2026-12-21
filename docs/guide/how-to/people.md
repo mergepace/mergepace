@@ -135,7 +135,7 @@ alone: use **Sign in with GitHub** for that. After a company sign-in, the
 Sign in page links to your organization's page. On a project whose
 repositories you can't see, the page says to ask an admin of the
 organization for access, instead of saying the project is empty. In the browser, open your
-organization's page (`/o/` and its name, for example `/o/fabrikam`): its tabs
+organization's page (`/w/` and its name, for example `/w/fabrikam`): its tabs
 and its projects' pages show what your role there allows, read-only, and
 say **Sign in with GitHub to change them**. Another organization's pages
 and repository pages still ask you to sign in with GitHub.

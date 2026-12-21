@@ -485,11 +485,11 @@ func (db *DB) AccountGrants(ctx context.Context, account int64, refs []levels.Re
 		kinds[i], ids[i] = string(r.Kind), r.ID
 	}
 	rows, err := db.pool.Query(ctx, `WITH asked AS (SELECT * FROM unnest($2::text[], $3::text[]) AS a(kind, id)),
-		org_of AS (SELECT a.id AS asked, coalesce((SELECT l.org_id::text FROM org_links l WHERE l.host || ':' || l.owner_id = a.id),
-				(SELECT o.id::text FROM orgs o WHERE o.id::text = lower(a.id))) AS org
+		org_of AS (SELECT a.id AS asked, coalesce((SELECT l.org_id::text FROM workspace_sources l WHERE l.host || ':' || l.owner_id = a.id),
+				(SELECT o.id::text FROM workspaces o WHERE o.id::text = lower(a.id))) AS org
 			FROM asked a WHERE a.kind = 'org'),
 		keys AS (SELECT kind, id AS asked, id AS key FROM asked
-			UNION SELECT 'org', o.asked, l.host || ':' || l.owner_id FROM org_of o JOIN org_links l ON l.org_id::text = o.org
+			UNION SELECT 'org', o.asked, l.host || ':' || l.owner_id FROM org_of o JOIN workspace_sources l ON l.org_id::text = o.org
 			UNION SELECT 'org', o.asked, o.org FROM org_of o WHERE o.org IS NOT NULL)
 		SELECT `+prefixed("g", grantCols)+`, k.asked FROM grants g JOIN keys k ON g.level = k.kind AND g.level_id = k.key
 		WHERE g.grantee_kind = 'account' AND g.grantee = $1

@@ -199,7 +199,7 @@ func TestBudgetFormLocks(t *testing.T) {
 	e := budgetEnvOf(t, "admin", &budgetDB{})
 	e.fl.set(&e.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(9_000_000), Lock: levels.Locked})
 	body := e.page()
-	if !strings.Contains(body, "Locked by organization acme") || !strings.Contains(body, `href="/o/acme/how-much"`) || strings.Contains(body, `class="usage-budget-form"`) {
+	if !strings.Contains(body, "Locked by organization acme") || !strings.Contains(body, `href="/w/acme/team"`) || strings.Contains(body, `class="usage-budget-form"`) {
 		t.Errorf("a locked budget:\n%s", budgetSection(t, body))
 	}
 	_, card := e.postHX(budgetForm("1M", "week", "0"))

@@ -2,7 +2,7 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/orgs"
+	"github.com/mergepace/mergepace/internal/workspaces"
 	"html"
 	htmltemplate "html/template"
 	"io"
@@ -261,8 +261,8 @@ func TestOrgSlugCaseRedirectAndLinks(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", nil, nil)
 	for _, tc := range []struct{ from, to string }{
-		{"/o/FABRIKAM", "/o/fabrikam"},
-		{"/o/Fabrikam/rules?change=mode", "/o/fabrikam/rules?change=mode"},
+		{"/w/FABRIKAM", "/w/fabrikam"},
+		{"/w/Fabrikam/rules?change=mode", "/w/fabrikam/rules?change=mode"},
 	} {
 		r := o.signedIn(httptest.NewRequest(http.MethodGet, tc.from, nil))
 		w := httptest.NewRecorder()
@@ -271,24 +271,24 @@ func TestOrgSlugCaseRedirectAndLinks(t *testing.T) {
 			t.Errorf("%s: %d to %q, want a redirect to %s", tc.from, w.Code, w.Header().Get("Location"), tc.to)
 		}
 	}
-	if code, _ := o.get("/o/fabrikam"); code != http.StatusOK {
-		t.Errorf("/o/fabrikam: %d, want the page itself", code)
+	if code, _ := o.get("/w/fabrikam"); code != http.StatusOK {
+		t.Errorf("/w/fabrikam: %d, want the page itself", code)
 	}
 
 	// FABRIKAM is renamed; another organization takes its old slug.
 	ctx := context.Background()
-	if _, err := f.RenameOrg(ctx, fabrikamID, "Fabrikam Inc", "fabrikam-inc", orgs.Person{}, time.Time{}); err != nil {
+	if _, err := f.RenameWorkspace(ctx, fabrikamID, "Fabrikam Inc", "fabrikam-inc", workspaces.Person{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	f.add(orgs.Org{ID: "0192f0a0-0000-7000-8000-0000000000b3", Name: "Fabrikam", Slug: "fabrikam"})
+	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b3", Name: "Fabrikam", Slug: "fabrikam"})
 	o.app.levels.cache.Changed()
-	if got := o.app.orgPageKept(ctx, "acme/app"); got != "/o/fabrikam-inc" {
-		t.Errorf("the organization's page from its chain: %q, want /o/fabrikam-inc", got)
+	if got := o.app.orgPageKept(ctx, "acme/app"); got != "/w/fabrikam-inc" {
+		t.Errorf("the organization's page from its chain: %q, want /w/fabrikam-inc", got)
 	}
-	if got := o.app.refLevelPage(ctx, "acme/app", refLevel{level: store.RefLevelOrganization}); got != "/o/fabrikam-inc/rules" {
-		t.Errorf("a reference's Rules page: %q, want /o/fabrikam-inc/rules", got)
+	if got := o.app.refLevelPage(ctx, "acme/app", refLevel{level: store.RefLevelOrganization}); got != "/w/fabrikam-inc/rules" {
+		t.Errorf("a reference's Rules page: %q, want /w/fabrikam-inc/rules", got)
 	}
-	if got := budgetChangeHref("/o/fabrikam-inc", levels.Ref{Kind: levels.Org}); got != "/o/fabrikam-inc/how-much#row-usage_budgets" {
+	if got := budgetChangeHref("/w/fabrikam-inc", levels.Ref{Kind: levels.Org}); got != "/w/fabrikam-inc/team#row-usage_budgets" {
 		t.Errorf("a budget's change link: %q", got)
 	}
 }

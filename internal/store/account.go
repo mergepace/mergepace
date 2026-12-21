@@ -281,8 +281,8 @@ var accountRenames = []string{
 	`UPDATE deleted_projects SET made_by_login = @gone WHERE made_by_id = @id_text AND made_by_login <> @gone`,
 	`UPDATE deleted_projects SET deleted_by_login = @gone WHERE deleted_by_id = @id_text AND deleted_by_login <> @gone`,
 	// Who made an organization, and who linked a code account to one.
-	`UPDATE orgs SET made_by_login = @gone WHERE made_by_id = @id_text AND made_by_login <> @gone`,
-	`UPDATE org_links SET linked_by_login = @gone WHERE linked_by_id = @id_text AND linked_by_login <> @gone`,
+	`UPDATE workspaces SET made_by_login = @gone WHERE made_by_id = @id_text AND made_by_login <> @gone`,
+	`UPDATE workspace_sources SET linked_by_login = @gone WHERE linked_by_id = @id_text AND linked_by_login <> @gone`,
 	// Usage they sent or ignored. The starts their connector called in on
 	// keep the login (launcher_starts.mcp_login): StartsKeepOtherAccount
 	// compares it with a launcher's runs_as to catch a login that changed

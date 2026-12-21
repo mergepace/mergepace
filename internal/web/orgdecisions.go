@@ -14,7 +14,7 @@ import (
 
 // The organization's Decisions page (#859; docs/design/launch/README.md,
 // "A ready-made team" part 3, Decisions, and its Screens: "Decisions also
-// under the organization"): /o/{slug}/decisions, linked from the
+// under the organization"): /w/{slug}/decisions, linked from the
 // organization's Rules tab as the repository's page is from Rules › More.
 // It lists, newest first, the decisions of the organization's repositories
 // the viewer can read (the repositories the organization's page already
@@ -57,7 +57,7 @@ type orgDecisionsView struct {
 
 // orgDecisionsRoutes adds the page.
 func (s *Server) orgDecisionsRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /o/{owner}/"+orgTabDecisions, s.orgUI(s.ownerPage(orgTabDecisions)))
+	mux.Handle("GET /w/{owner}/"+orgTabDecisions, s.orgUI(s.ownerPage(orgTabDecisions)))
 }
 
 // OrgDecisions lists up to limit of the decisions of repos together,
