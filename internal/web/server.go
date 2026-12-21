@@ -862,6 +862,10 @@ type job struct {
 	Err      string
 	Report   *replay.Report
 	saved    bool // written to the database
+	// rid is the ID of the repository the read is of, when it was known
+	// (reportRepoID): a new repository with a reused name has another ID,
+	// and never shows this read (#104). "" when unknown.
+	rid string
 
 	// remote: a read another server copy runs, shown here from the shared
 	// row (ReplayJobs); never run, counted or saved here. shared: this

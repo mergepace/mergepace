@@ -22,7 +22,9 @@ import (
 func TestReportTestsOnMain(t *testing.T) {
 	t.Parallel()
 
-	from := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	// The period ends now: a report that ended long ago isn't shown as
+	// current (#104).
+	from := time.Now().UTC().Truncate(24 * time.Hour).Add(-3 * 24 * time.Hour)
 	rep := &replay.Report{DefaultBranch: "main", From: from, To: from.Add(3 * 24 * time.Hour),
 		RedMain: []replay.Window{{Workflow: "tests", From: from.Add(30 * time.Hour), To: from.Add(31 * time.Hour)}, {Workflow: "lint", From: from.Add(60 * time.Hour), To: from.Add(70 * time.Hour), Ongoing: true}}}
 	base, _ := reportSite(t, readyJob(rep))

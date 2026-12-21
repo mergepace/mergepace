@@ -44,11 +44,12 @@ func orgRank(going string) int {
 // storedReport is repo's newest finished report over days, from memory:
 // it never starts a read.
 func (s *Server) storedReport(repo string, days int) *replay.Report {
+	rid := s.reportRepoID(repo)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var best *job
 	for _, j := range s.jobs {
-		if j.Days != days || !j.Done || j.Err != "" || j.Report == nil || !strings.EqualFold(j.Repo, repo) {
+		if j.Days != days || !j.Done || j.Err != "" || j.Report == nil || !sameRepoRead(j, repo, rid) {
 			continue
 		}
 		if best == nil || j.Started.After(best.Started) {
