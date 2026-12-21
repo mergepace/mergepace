@@ -237,3 +237,32 @@ func TestNoNewHandWrittenGitHubRoutes(t *testing.T) {
 		}
 	}
 }
+
+// ownAppServer is a test serving a *Server's Handler on a site of its own,
+// which serveApp and mountApp do (#129).
+var ownAppServer = regexp.MustCompile(`httptest\.New(?:TLS|Unstarted)?Server\(\s*\w+\.Handler\(\)\s*\)|Config\.Handler\s*=\s*\w+\.Handler\(\)`)
+
+func TestAppSitesUseServeApp(t *testing.T) {
+	t.Parallel()
+	if !ownAppServer.MatchString("srv := httptest.NewServer(app.Handler())") || !ownAppServer.MatchString("site.Config.Handler = app.Handler()") {
+		t.Fatal("ownAppServer misses a test building its own site")
+	}
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if f == "webtest_test.go" {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if ownAppServer.MatchString(line) {
+				t.Errorf("%s:%d serves an app on a site of its own. Use serveApp (or mountApp for a site you started), so get can settle its background work.", f, i+1)
+			}
+		}
+	}
+}
