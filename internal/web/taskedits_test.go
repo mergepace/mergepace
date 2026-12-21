@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
@@ -102,8 +101,7 @@ func textsServer(t *testing.T, texts route.TaskTextStore) string {
 	leases, _ := lease.Open("")
 	app.Router = &route.Router{Src: client, Leases: leases, Config: cfg, Now: time.Now, TaskTexts: texts}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return srv.URL
 }
 

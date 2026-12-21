@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
@@ -162,8 +161,7 @@ func TestReplayStatusRefreshesWhileFilesLoad(t *testing.T) {
 	gh := fakeGitHub(t)
 	defer gh.Close()
 	app := newReplayApp(t, gh)
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	set := func(pending bool) {
 		app.mu.Lock()
 		app.jobs["j"] = &job{ID: "j", Repo: "acme/app", Days: 7, Started: app.Now(), Done: true, Progress: "Done", Report: &replay.Report{DefaultBranch: "main", FilesPending: pending}}
@@ -393,8 +391,7 @@ func TestReplayKeepsPullRequestsForTheNextRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	c := srv.Client()
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := c.PostForm(srv.URL+"/replay", url.Values{"repo": {"https://github.com/acme/app"}, "days": {"7"}})

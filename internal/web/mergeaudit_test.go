@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -54,8 +53,7 @@ func TestMergeRecordedByMergepace(t *testing.T) {
 		t.Fatal("no kept decision to record from")
 	}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 
 	deliverOK(t, srv.URL, "pull_request", mergedBody(42, "abc123", "octo", "claude/x", "mergepace[bot]", "Fixes #6. Rule: everything merges"))
 	got := mergeRecords(app)
@@ -205,7 +203,7 @@ func TestMergeRecordedThroughTheQueue(t *testing.T) {
 		later := time.Now().Add(mergeQueuedFor + mergeRetryAfter)
 		app.Now = func() time.Time { return later }
 		app.WebhookSecret = "s3cret"
-		srv := httptest.NewServer(app.Handler())
+		srv := serveApp(t, app)
 		deliverOK(t, srv.URL, "pull_request", mergedBody(42, "abc123", "octo", "claude/x", c.mergedBy, ""))
 		srv.Close()
 		got := mergeRecords(app)

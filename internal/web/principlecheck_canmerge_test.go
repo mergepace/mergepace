@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -59,8 +58,7 @@ func TestCanMergePrinciples(t *testing.T) {
 func TestCanMergeAPIPrinciples(t *testing.T) {
 	t.Parallel()
 	app, _, _, _, _ := principleSite(t, reviewerBlocks())
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	code, out := canMerge(t, srv.URL, 42)
 	list, _ := out["principles"].([]any)
 	if code != http.StatusOK || len(list) != 2 || out["allowed"] == true {

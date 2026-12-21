@@ -109,8 +109,7 @@ func TestPushAsksForReferenceReads(t *testing.T) {
 	}}
 	s.Launch.Store = db
 	s.WebhookSecret = "s3"
-	site := httptest.NewServer(s.Handler())
-	t.Cleanup(site.Close)
+	site := serveApp(t, s)
 	push := func(id, ref, sender string, want int) {
 		t.Helper()
 		body := `{"ref":"` + ref + `","after":"c2","repository":{"id":` + id + `,"full_name":"acme/handbook","default_branch":"main"},` +

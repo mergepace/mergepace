@@ -60,7 +60,7 @@ func TestRunningCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		app.Commit, app.DocsBase = commit, c.docs
-		srv := httptest.NewServer(app.Handler())
+		srv := serveApp(t, app)
 		_, body := get(t, srv.Client(), srv.URL+"/healthz")
 		if strings.TrimSpace(body) != c.health {
 			t.Errorf("healthz for %q: got %q, want %q", commit, body, c.health)

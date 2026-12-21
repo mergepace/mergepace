@@ -48,8 +48,7 @@ func boardServerOn(t *testing.T, gh *httptest.Server) (*Server, *httptest.Server
 	}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return app, srv
 }
 

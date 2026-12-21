@@ -22,8 +22,7 @@ func gitAccessSite(t *testing.T) (*httptest.Server, *Server, string, string) {
 	h := newDispatchHost(t)
 	app := h.app
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	tok, c, err := app.Tokens.MakeWorker([]string{"acme/app", "acme/other"}, agenttoken.RoleBuilder, "", 0, app.Now())
 	if err != nil {
 		t.Fatal(err)

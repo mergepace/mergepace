@@ -272,8 +272,7 @@ func TestWebhookRemovalConfirmedWithGitHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	removed := func() bool { _, ok := app.removedAt("acme/app"); return ok }
 	set := func(g, b bool) { mu.Lock(); gone, broken = g, b; mu.Unlock() }
 

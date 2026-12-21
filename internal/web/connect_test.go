@@ -4,7 +4,6 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"io"
 	"log/slog"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +32,7 @@ func TestConnectCloudSectionNeedsAPI(t *testing.T) {
 			app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 			app.APIToken = "shared"
 		}
-		srv := httptest.NewServer(app.Handler())
+		srv := serveApp(t, app)
 		code, body := get(t, srv.Client(), srv.URL+"/r/acme/app/team")
 		srv.Close()
 		if code != 200 {

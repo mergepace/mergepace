@@ -35,8 +35,7 @@ func TestWebhookRepositoryDeletedStillServedFreesNothing(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	db := newOrgReposDB(3, "acme/app")
 	app.Launch.Store = db
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	body := `{"action":"deleted","repository":{"full_name":"acme/app"}}`
 	if code, text := deliverBody(t, srv.URL, "repository", body); code != http.StatusOK || text != "GitHub doesn't confirm this change; nothing changed." {
 		t.Fatalf("deleted, still served: %d %q", code, text)
@@ -73,8 +72,7 @@ func TestWebhookReplayedOldRunRecordsNothing(t *testing.T) {
 	}
 	app.Router = &route.Router{Src: client, Leases: leases, Config: cfg, Now: time.Now}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	repo := `"repository":{"full_name":"acme/app","default_branch":"main"}`
 	red := `{"action":"completed",` + repo + `,"workflow_run":{"id":4,"name":"ci","head_branch":"main","event":"push","head_sha":"c417c0a0000000000000","conclusion":"failure","created_at":"2026-11-01T13:41:00Z","run_attempt":1}}`
@@ -149,8 +147,7 @@ func TestWebhookRedeliveredRemovalSkipsRemoved(t *testing.T) {
 	app.Launch.Store = db
 	// Suspended only: still read.
 	app.markSuspended("acme/sus")
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	var refs []string
 	for _, r := range list {
@@ -223,8 +220,7 @@ func TestWebhookRemovalOlderMarkReads(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	db := newOrgReposDB(100, "acme/back", "acme/gone")
 	app.Launch.Store = db
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	// An earlier removal of acme/back, confirmed by another delivery;
 	// its "added" delivery then reached another copy.
@@ -389,8 +385,7 @@ func (rc *removalCopies) copy(t *testing.T, store LauncherStore) (*Server, strin
 	}
 	app.WebhookSecret = "s3cret"
 	app.Launch.Store = store
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return app, srv.URL
 }
 

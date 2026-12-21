@@ -405,8 +405,7 @@ func TestPhaseFromCanMergeAndCheck(t *testing.T) {
 	t.Parallel()
 
 	app, _ := checkSite(t, "", "")
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	if code, _ := canMerge(t, srv.URL, 42); code != http.StatusOK {
 		t.Fatalf("can merge: %d", code)
 	}
@@ -425,8 +424,7 @@ func TestPhaseFromCanMergeAndCheck(t *testing.T) {
 
 	// The other way round: the check first, then can_merge.
 	app2, _ := checkSite(t, "", "")
-	srv2 := httptest.NewServer(app2.Handler())
-	t.Cleanup(srv2.Close)
+	srv2 := serveApp(t, app2)
 	if wait := app2.runCheck(context.Background(), "acme/app", 42, 0); wait != 0 {
 		t.Fatalf("not posted (wait %v)", wait)
 	}

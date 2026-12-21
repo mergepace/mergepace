@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -322,8 +321,7 @@ func TestPeekSaysWhichTasksPullsClose(t *testing.T) {
 	h := newDispatchHost(t)
 	app := h.app
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	now := app.Now()
 	tok, c, _ := app.Tokens.MakeWorker([]string{"acme/app"}, agenttoken.RoleReviewer, "", 0, now)
 	app.Issued.Add(c, now)

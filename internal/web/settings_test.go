@@ -49,8 +49,7 @@ func settingsSite(t *testing.T) (*httptest.Server, *Server) {
 	app.APIToken = "tok"
 	app.rulesFlights.keep = -1  // these tests change settings directly, not through a save (#4200)
 	app.rulesWait = time.Minute // the first visit is the whole build: a slow runner must not get the quick fallback page
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return srv, app
 }
 

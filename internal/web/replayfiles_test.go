@@ -78,8 +78,7 @@ func TestNumbersShowBeforeChangedFiles(t *testing.T) {
 	if rs := app.UnsavedReplays(); len(rs) != 0 {
 		t.Fatalf("a report without its files was saved: %d", len(rs))
 	}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/report/part?days=7&full=1")
 	if !strings.Contains(body, "Numbers") || !strings.Contains(body, "Reading the changed files") || strings.Contains(body, "api/openapi.yaml") {
 		t.Errorf("while files load:\n%s", body)

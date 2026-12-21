@@ -4,7 +4,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -51,7 +50,7 @@ func TestWebhookStoppedPullRunRerunOnce(t *testing.T) {
 		app.WebhookSecret = "s3cret"
 		db := &savedOnce{}
 		app.EventOnce = db
-		srv := httptest.NewServer(app.Handler())
+		srv := serveApp(t, app)
 		send := func(id, sha, conclusion string, attempt string) {
 			t.Helper()
 			body := `{"action":"completed","repository":{"full_name":"acme/app","default_branch":"main"},"workflow_run":{"id":` + id +

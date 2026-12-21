@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -309,8 +308,7 @@ func TestPrinciplesPublicReadOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	rules := []agentrules.Rule{{From: agentrules.From{Level: agentrules.LevelOrganization, Name: "fabrikam"}}}
 	ctx := context.Background()
 	if app.principlesPublic(ctx, "acme/app", rules) || app.principlesPublic(ctx, "acme/app", rules) {

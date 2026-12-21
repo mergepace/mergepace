@@ -518,7 +518,7 @@ func TestStatsSaysWhenAccessCantBeChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.App, app.Auth = nil, a
-	site.Config.Handler = app.Handler()
+	mountApp(t, site, app)
 	site.Start()
 	t.Cleanup(site.Close)
 	c, _ := signIn(t, site, "good")

@@ -77,8 +77,7 @@ func TestUrgentLabelShowsInUpNext(t *testing.T) {
 	store, _ := lease.Open("")
 	app.Settings = &settings.Store{Base: cfg}
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, ConfigFor: byName(app.Settings), Now: time.Now}
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	c := noFollow()
 
 	form := goodForm()

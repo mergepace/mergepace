@@ -84,7 +84,7 @@ func sharedCopy(t *testing.T, db *store.DB, now func() time.Time) (*httptest.Ser
 	}
 	a.UseDatabase(func() auth.Backend { return db }, app.Launch.Sealer)
 	app.Auth = a
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	return srv, app
 }
 
@@ -231,7 +231,7 @@ func TestPasswordAcrossCopies(t *testing.T) {
 		app.UIToken = "s3cret"
 		app.Launch.Sealer, _ = secret.NewSealer(testKey)
 		app.SignIns = func() SignInStore { return db }
-		srv.Config.Handler = app.Handler()
+		mountApp(t, srv, app)
 		return srv, app
 	}
 	srvA, _ := copyWith()
@@ -435,7 +435,7 @@ func TestPasswordLogoutFailsClosed(t *testing.T) {
 			}
 			return db
 		}
-		srv.Config.Handler = app.Handler()
+		mountApp(t, srv, app)
 		return srv
 	}
 	srvA, srvB := copyWith(), copyWith()

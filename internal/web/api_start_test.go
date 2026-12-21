@@ -58,8 +58,7 @@ func TestWorkPeekNoFixMainWhileRunnerLost(t *testing.T) {
 	h := newDispatchHost(t)
 	app := h.app
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	tok, c, _ := app.Tokens.MakeWorker([]string{"acme/app"}, "builder", "", 0, app.Now())
 	app.Issued.Add(c, app.Now())
 	peek := func() any {
@@ -270,8 +269,7 @@ func TestWorkPeekPlanner(t *testing.T) {
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
 	db := &fakeLaunchers{saved: map[string]launcher.Launcher{}}
 	app.Launch.Store = db
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	tok, c, _ := app.Tokens.MakeWorker([]string{"acme/app"}, "planner", "", 0, app.Now())
 	app.Issued.Add(c, app.Now())
 	peek := func(tier string) (int, any) {
@@ -334,8 +332,7 @@ func TestWorkPeekPlannerLabels(t *testing.T) {
 	app := h.app
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
 	app.Launch.Store = &fakeLaunchers{saved: map[string]launcher.Launcher{}}
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	key := func(role string) string {
 		tok, c, _ := app.Tokens.MakeWorker([]string{"acme/app"}, role, "", 0, app.Now())
 		app.Issued.Add(c, app.Now())
@@ -371,8 +368,7 @@ func TestWorkPeekImprover(t *testing.T) {
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
 	db := &fakeLaunchers{saved: map[string]launcher.Launcher{}}
 	app.Launch.Store = db
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	tok, c, _ := app.Tokens.MakeWorker([]string{"acme/app"}, "improver", "", 0, app.Now())
 	app.Issued.Add(c, app.Now())
 	peek := func() any {

@@ -280,7 +280,7 @@ func acceptSite(t *testing.T, perm, text string) (*httptest.Server, *Server, *ac
 		t.Fatal(err)
 	}
 	app.Auth = a
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	browser, _ := signIn(t, srv, "good")
 	return srv, app, g, texts, browser
 }

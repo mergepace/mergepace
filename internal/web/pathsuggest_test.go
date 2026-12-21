@@ -341,7 +341,7 @@ func TestUseTheseOnAHeldTask(t *testing.T) {
 		t.Parallel()
 		srv, app, _, book := suggestSiteIdeas(t, "write", config.IdeasDecide, true)
 		app.Auth = nil
-		srv.Config.Handler = app.Handler()
+		mountApp(t, srv, app)
 		c := srv.Client()
 		card := upNext(t, c, srv)
 		if !strings.Contains(card, "Suggested files:") || strings.Contains(card, useFilesForm) {

@@ -175,8 +175,7 @@ func claimedBeforeHandled(t *testing.T, st1, st2 LauncherStore) {
 		}
 		app.WebhookSecret = "s3cret"
 		app.Launch.Store = st
-		srv := httptest.NewServer(app.Handler())
-		t.Cleanup(srv.Close)
+		srv := serveApp(t, app)
 		return srv
 	}
 	srv1, srv2 := copyOn(st1), copyOn(st2)
@@ -329,8 +328,7 @@ func TestWebhookInstallationConfirmsEachRepository(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	db := newOrgReposDB(10, "acme/gone", "acme/app", "acme/flaky")
 	app.Launch.Store = db
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	removed := func(repo string) bool { _, ok := app.removedAt(repo); return ok }
 
 	body := `{"action":"deleted","installation":{"id":5},"repositories":[{"full_name":"acme/gone"},{"full_name":"acme/app"}]}`

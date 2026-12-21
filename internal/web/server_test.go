@@ -50,19 +50,32 @@ func newTestServer(t *testing.T, gh *httptest.Server) *httptest.Server {
 func get(t *testing.T, c *http.Client, u string) (int, string) {
 	t.Helper()
 	// /live answers at once, with a loading row while the first read of the
-	// cards runs (#4692): ask again until the cards are there.
-	for try := 0; ; try++ {
-		resp, err := c.Get(u)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if !strings.HasSuffix(u, "/live") || !strings.Contains(string(b), liveLoadingMark) || try >= 2000 {
-			return resp.StatusCode, string(b)
-		}
-		time.Sleep(5 * time.Millisecond)
+	// cards runs (#4692). The server that serves u (serveApp keeps it) settles
+	// its background work, so one more ask has the cards.
+	if !strings.HasSuffix(u, "/live") {
+		return getOnce(t, c, u)
 	}
+	code, body := getOnce(t, c, u)
+	if !strings.Contains(body, liveLoadingMark) {
+		return code, body
+	}
+	if pu, err := url.Parse(u); err == nil {
+		if app, ok := servedApps.Load(pu.Host); ok {
+			settleBackground(t, app.(*Server))
+		}
+	}
+	return getOnce(t, c, u)
+}
+
+func getOnce(t *testing.T, c *http.Client, u string) (int, string) {
+	t.Helper()
+	resp, err := c.Get(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode, string(b)
 }
 
 // liveLoadingMark is in /live's answer while there are no cards yet.

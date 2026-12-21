@@ -2,7 +2,6 @@ package web
 
 import (
 	"errors"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -12,8 +11,7 @@ import (
 func askingCanMerge(t *testing.T, partOf bool) (func() map[string]any, func(asked []string, err error)) {
 	t.Helper()
 	app, _, set := askingSite(t, partOf)
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	ask := func() map[string]any {
 		t.Helper()
 		code, out := canMerge(t, srv.URL, 42)

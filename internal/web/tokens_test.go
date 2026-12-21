@@ -78,7 +78,7 @@ func keySite(t *testing.T) (app *Server, site *httptest.Server, c *http.Client, 
 		t.Fatal(err)
 	}
 	app.Auth = a
-	site.Config.Handler = app.Handler()
+	mountApp(t, site, app)
 	site.Start()
 	t.Cleanup(site.Close)
 	c, _ = signIn(t, site, "good")

@@ -139,7 +139,7 @@ func taskSiteOn(t *testing.T, h *prHost, perm, issues, ideas string) (*httptest.
 		t.Fatal(err)
 	}
 	app.Auth = a
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	c, _ := signIn(t, srv, "good")
 	return srv, app, c, book
 }

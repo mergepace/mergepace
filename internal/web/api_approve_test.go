@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -76,8 +75,7 @@ func TestKeyApprovePRPrincipleAnswers(t *testing.T) {
 	_, app, _ := mergeSite(t)
 	app.AgentClaimed = func(context.Context, string, string) (bool, error) { return false, nil }
 	app.Tokens, _ = agenttoken.NewSigner(testKey) // /mcp takes keys once they can be made
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	key, _, err := listed(t, app)(app.Tokens.MakeBy("acme/app", "rev", 5, time.Now()))
 	if err != nil {
 		t.Fatal(err)

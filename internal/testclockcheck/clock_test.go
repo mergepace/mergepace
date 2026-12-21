@@ -441,12 +441,15 @@ func TestAllowListCanOnlyShrink(t *testing.T) {
 	if strings.Contains(bad[0], "add a line") {
 		t.Fatalf("one line added: %q still suggests adding a line", bad[0])
 	}
-	removed := Allowed[1:]
-	if bad := checkCap(removed, maxAllowed-1); len(bad) != 0 {
-		t.Fatalf("one line removed and maxAllowed lowered: %v", bad)
-	}
-	if bad := checkCap(removed, maxAllowed); len(bad) != 0 {
-		t.Fatalf("one line removed, maxAllowed not lowered yet: %v", bad)
+	// Removing a line needs a line to remove: with the allow files empty
+	// there is none, and the one-line-more case above is the whole check.
+	if len(Allowed) > 0 {
+		if bad := checkCap(Allowed[1:], maxAllowed-1); len(bad) != 0 {
+			t.Fatalf("one line removed and maxAllowed lowered: %v", bad)
+		}
+		if bad := checkCap(Allowed[1:], maxAllowed); len(bad) != 0 {
+			t.Fatalf("one line removed, maxAllowed not lowered yet: %v", bad)
+		}
 	}
 }
 

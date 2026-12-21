@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -359,8 +358,7 @@ func TestReferencesThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	app, _ := refsApp(t, "write")
 	app.APIToken = "shared-secret"
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 
 	code, body := call(t, "GET", srv.URL+"/api/v1/references/7?repo=acme/app", "shared-secret", "")
 	if code != http.StatusForbidden || !strings.Contains(body, "MERGEPACE_API_TOKEN") {

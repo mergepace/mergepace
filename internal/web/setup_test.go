@@ -231,7 +231,7 @@ func setupSite(t *testing.T, f *refreshingSetup) (*httptest.Server, *Server, *se
 	t.Cleanup(gh.Close)
 	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 	app.Setup = f
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	return srv, app, h, browser
 }
 

@@ -213,8 +213,7 @@ func rateAPIServer(t *testing.T) (*Server, *httptest.Server, *rateClock, *atomic
 	app.Router = &route.Router{Src: client, Leases: store, Config: cfg, Now: time.Now}
 	app.APIToken = "shared-secret"
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return app, srv, clock, &hits
 }
 

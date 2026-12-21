@@ -366,7 +366,7 @@ func TestAnswersFromFile(t *testing.T) {
 
 	srv, app, _ := mergeSite(t)
 	app.Settings = nil
-	srv.Config.Handler = app.Handler()
+	mountApp(t, srv, app)
 	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules/merge")
 	if !strings.Contains(b, "These rules come from the server&#39;s .mergepace.yml") || !pressed(b, "only_docs") ||
 		!strings.Contains(b, `<fieldset class="answer-list" disabled>`) || strings.Contains(b, "Nobody has saved rules") {

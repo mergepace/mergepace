@@ -189,8 +189,7 @@ func workHubServerWith(t *testing.T, wrap func(*stateLaunchers) LauncherStore) (
 		app.Launch.Store = wrap(db)
 	}
 	app.WaitLength = 300 * time.Millisecond
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return app, srv, db
 }
 

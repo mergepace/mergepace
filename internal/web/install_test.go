@@ -61,8 +61,7 @@ func TestDownloadBuildsAndSums(t *testing.T) {
 	t.Parallel()
 
 	app := installApp(t, allPlatforms())
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	c := srv.Client()
 	for _, p := range installPlatforms {
 		code, body := get(t, c, srv.URL+"/download/mergepace-"+p)
@@ -264,8 +263,7 @@ func TestInstallScriptRuns(t *testing.T) {
 	builds := allPlatforms()
 	builds[own] = "#!/bin/sh\necho \"fake mergepace $*\"\n"
 	app := installApp(t, builds)
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	r := httptest.NewRequest("GET", srv.URL+"/r/acme/app/agents", nil)
 	r.Host = strings.TrimPrefix(srv.URL, "http://")
 
@@ -482,8 +480,7 @@ func TestDownloadStreamsBigBuild(t *testing.T) {
 
 	big := strings.Repeat("0123456789abcdef", (33<<20)/16)
 	app := installApp(t, map[string]string{"linux-amd64": big})
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	resp, err := srv.Client().Get(srv.URL + "/download/mergepace-linux-amd64")
 	if err != nil {
 		t.Fatal(err)

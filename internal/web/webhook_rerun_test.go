@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -36,8 +35,7 @@ func TestInstallationAcceptedClearsRerunRefused(t *testing.T) {
 	app.WebhookSecret = "s3cret"
 	runner := &setupcheck.Runner{Now: app.Now}
 	app.Setup = runner
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	ctx := context.Background()
 	refusedAt := now.Add(-time.Hour)
 	app.RerunRefused(ctx, "acme/app", true, refusedAt)
@@ -94,8 +92,7 @@ func TestWebhookRerunAllowedWithoutRepositories(t *testing.T) {
 	app.pickerHost = &pickerFake{head: "h1"}
 	app.WebhookSecret = "s3cret"
 	app.Setup = listedRunner{&setupcheck.Runner{Now: app.Now}, []string{"acme/app", "acme/other", "zed/app"}}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	ctx := context.Background()
 	at := now.Add(-time.Hour)
 	app.RerunRefused(ctx, "acme/app", true, at)

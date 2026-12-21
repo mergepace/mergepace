@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -37,8 +36,7 @@ func TestInstallationStartsNewReposOnSmall(t *testing.T) {
 	app.pickerHost = &pickerFake{head: "h1"} // the found entries read no real host
 	app.Settings = &settings.Store{Base: config.Default()}
 	app.WebhookSecret = "s3cret"
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	send := func(event, body string) {
 		t.Helper()
 		if code := deliver(t, srv.URL, event, body, sign("s3cret", body)); code != http.StatusNoContent {
@@ -139,8 +137,7 @@ func TestWebhookBadSignaturesHoldTheAddress(t *testing.T) {
 	app.ClientIPHeader = "X-Forwarded-For"
 	clock := &firstClock{}
 	app.Now = clock.now
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 
 	send := func(from, body, sig string) (int, string, string) {
 		t.Helper()
@@ -247,8 +244,7 @@ func TestWebhookAddedReposJoinFileProject(t *testing.T) {
 	app.Launch.Store = orgDeleteLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, od}
 	db := sharedDB(t)
 	app.LevelsDB = func() LevelsStore { return db }
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	defer app.orgDeleter().wg.Wait()
 	ctx := context.Background()
 	list, err := workspaces.CleanFile([]workspaces.FileWorkspace{{Name: "FABRIKAM", Accounts: []workspaces.FileAccount{{Host: client.Host(), Owner: "acme"}},

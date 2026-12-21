@@ -88,8 +88,7 @@ func ciLoginSite(t *testing.T) (*httptest.Server, *Server, *fakeCIJobs, *fakeCIS
 			Workflow: "mergepace.yml", Tier: "strong", Host: "github.com", RepoID: "4242"}},
 	}}
 	app.CIJobs, app.CILogins = jobs, st
-	srv := httptest.NewServer(app.Handler())
-	t.Cleanup(srv.Close)
+	srv := serveApp(t, app)
 	return srv, app, jobs, st
 }
 
@@ -285,8 +284,7 @@ func TestCILoginOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(app.Handler())
-	defer srv.Close()
+	srv := serveApp(t, app)
 	if code, out := ciLogin(t, srv, "good"); code != http.StatusServiceUnavailable || !strings.Contains(out["error"].(string), "CI sign-in is off") {
 		t.Fatalf("off: %d %v", code, out)
 	}
