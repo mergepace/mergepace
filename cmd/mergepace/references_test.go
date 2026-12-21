@@ -61,7 +61,15 @@ func (d *testDocs) readsOf(address string) int {
 var (
 	docsOnce sync.Once
 	docs     = &testDocs{texts: map[string]string{}, reads: map[string]int{}}
+	docsSeq  atomic.Int64 // makes each address unique, see fresh
 )
+
+// fresh is an address no earlier run has read: docs is shared by the
+// whole process, so a test that counts reads names its own address each
+// run (go test -count runs it again with the counts kept).
+func (*testDocs) fresh(name string) string {
+	return fmt.Sprintf("%s-%d", name, docsSeq.Add(1))
+}
 
 func useTestDocs() *testDocs {
 	docsOnce.Do(func() { sources.Default.Register(docs) })
@@ -75,7 +83,8 @@ func useTestDocs() *testDocs {
 func TestReferencesSavedAndRead(t *testing.T) {
 	t.Parallel()
 	d := useTestDocs()
-	d.set("handbook-1", "one")
+	handbook := d.fresh("handbook")
+	d.set(handbook, "one")
 	d.set("server-guide", "guide")
 	db := levelsDB(t, 1)[0]
 	ctx := context.Background()
@@ -86,7 +95,7 @@ func TestReferencesSavedAndRead(t *testing.T) {
 	rr.now = func() time.Time { return now }
 	p := &persister{log: log, now: func() time.Time { return now }, refs: rr}
 
-	st := settings.Settings{Repo: "acme/app", AgentReferences: []agentrules.Reference{{Source: testDocsName, Address: "handbook-1", Title: "Handbook", AddedBy: "42"}}}
+	st := settings.Settings{Repo: "acme/app", AgentReferences: []agentrules.Reference{{Source: testDocsName, Address: handbook, Title: "Handbook", AddedBy: "42"}}}
 	p.saveReferences(ctx, db, settings.Change{Key: "acme/app", Settings: st, Saved: true})
 	select {
 	case <-rr.kicks:
@@ -108,12 +117,12 @@ func TestReferencesSavedAndRead(t *testing.T) {
 		t.Fatalf("the server's references: %+v; want saved and pinned", srv)
 	}
 	rr.look(ctx)
-	if n := d.readsOf("handbook-1"); n != 1 {
+	if n := d.readsOf(handbook); n != 1 {
 		t.Fatalf("read %d times by two looks; want once (the second has nothing due)", n)
 	}
 
 	// A day later a newer version is held, and the pin kept.
-	d.set("handbook-1", "two")
+	d.set(handbook, "two")
 	now = now.Add(25 * time.Hour)
 	rr.look(ctx)
 	refs, _ = db.References(ctx, store.RefLevelRepository, "acme/app")
