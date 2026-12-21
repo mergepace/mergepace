@@ -23,7 +23,7 @@ import (
 //     repository, with where it comes from (from), the level that locks it
 //     (locked_by) and the "only stricter" levels above it (floors);
 //   - GET|PUT|DELETE /api/v1/levels/settings/{setting}?project={id} (or
-//     ?repo={owner}/{name}; an organization's is in orgsapi.go): one
+//     ?repo={owner}/{name}; an organization's is in workspacesapi.go): one
 //     setting's own value at one level, read, set or removed ("Use the [parent] value"), each change
 //     against the version it was read at;
 //   - POST /api/v1/levels/settings/{setting}/lock/preview?… and PUT
@@ -112,7 +112,7 @@ type ownerLevelsStore interface {
 func (s *Server) levelsRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/settings", s.levelsAPI(false, s.apiEffectiveSettings))
 	// One setting's own value at a level, by ?org=, ?project= or ?repo=.
-	// An organization's moved to /api/v1/orgs/{slug}/settings (orgsapi.go,
+	// An organization's moved to /api/v1/workspaces/{slug}/settings (workspacesapi.go,
 	// #5558): with ?org= these answer workspaceMoved's redirect or refusal.
 	for _, rt := range levelSettingRoutes {
 		mux.Handle(rt.method+" /api/v1/levels/settings/{setting}"+rt.tail, s.levelsAPI(rt.write, s.workspaceMoved(rt.handler(s))))
@@ -124,7 +124,7 @@ func (s *Server) levelsRoutes(mux *http.ServeMux) {
 
 // levelSettingRoute is one route of a setting at one level: its method,
 // what follows /settings/{setting} and its handler. The same routes are
-// under /api/v1/levels (by query) and /api/v1/orgs/{slug} (orgsapi.go).
+// under /api/v1/levels (by query) and /api/v1/workspaces/{slug} (workspacesapi.go).
 type levelSettingRoute struct {
 	method, tail string
 	write        bool

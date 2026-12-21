@@ -16,13 +16,13 @@ import (
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
-// The organizations API (docs/design/orgs/README.md, "Server file, API and
+// The workspaces API (old name: organizations; docs/design/orgs/README.md, "Server file, API and
 // MCP"; #5558):
 //
-//   - GET /api/v1/orgs: the organizations the caller can see;
-//   - GET /api/v1/orgs/{slug}: one organization's name, slug, linked code
+//   - GET /api/v1/workspaces (old address /api/v1/orgs): the organizations the caller can see;
+//   - GET /api/v1/workspaces/{slug}: one organization's name, slug, linked code
 //     accounts and projects;
-//   - GET|PUT|DELETE /api/v1/orgs/{slug}/settings/{setting}, POST
+//   - GET|PUT|DELETE /api/v1/workspaces/{slug}/settings/{setting}, POST
 //     …/lock/preview, PUT …/lock and PUT …/restore: one setting at the
 //     organization's level, with the same bodies, answers and checks as
 //     /api/v1/levels/settings/{setting}?org={owner} had (levels.go). The

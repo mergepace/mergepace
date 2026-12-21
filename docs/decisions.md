@@ -8,7 +8,7 @@ Open it from **Rules › More › Decisions**, or at
 `/r/<owner>/<repo>/decisions`.
 
 To see the decisions of every repository of an organization at once, open
-**Decisions** on the organization's Rules tab (`/o/<organization>/decisions`).
+**Decisions** on the organization's Rules tab (`/w/<organization>/decisions`).
 
 ## Who can do what
 
