@@ -204,7 +204,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	// Only the file landed: it waits.
 	files.set("h2", map[string]string{".github/workflows/mergepace-launcher.yml": file})
 	app.checkCIOffer(ctx, "acme/app")
-	if len(db.saved) != 0 {
+	if db.count() != 0 {
 		t.Fatal("added before the start event is on")
 	}
 	// Both landed: one launcher per role, by the admin who asked.
@@ -218,7 +218,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 		t.Error("adding the launchers kept the reviewer-hold answer")
 	}
 	var roles []string
-	for _, l := range db.saved {
+	for _, l := range db.snapshot() {
 		if l.Kind != launcher.KindStartEvent || l.URL != "mergepace-launcher.yml" || l.Tier != "strong" || l.CreatedBy != o.Login || l.CreatedByID != o.AccountID || l.CreatedByID == 0 || len(l.Sealed) == 0 {
 			t.Errorf("launcher %+v", l)
 		}
@@ -235,7 +235,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	for _, e := range app.Events.Recent("acme/app", 100) {
 		if e.Kind == events.LauncherAdded && e.Agent == o.Login {
 			added++
-			if _, ok := db.saved[e.Launcher]; !ok { // #2182
+			if !db.has(e.Launcher) { // #2182
 				t.Errorf("launcher_added names launcher %q, not one saved", e.Launcher)
 			}
 		}
@@ -244,19 +244,17 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 		t.Errorf("%d launcher_added events by %s", added, o.Login)
 	}
 	app.checkCIOffer(ctx, "acme/app") // nothing left to add
-	if len(db.saved) != 2 {
-		t.Fatalf("%d launchers", len(db.saved))
+	if db.count() != 2 {
+		t.Fatalf("%d launchers", db.count())
 	}
 
 	// The merged file isn't the one offered: Setup asks an admin.
-	for id := range db.saved {
-		delete(db.saved, id)
-	}
+	db.clear()
 	file = open()
 	files.set("h4", map[string]string{".mergepace.yml": on[".mergepace.yml"], ".github/workflows/mergepace-launcher.yml": file + "# changed\n"})
 	app.checkCIOffer(ctx, "acme/app")
-	if o, _ := db.offer(); !strings.Contains(o.Failed, "isn't the file Mergepace made") || len(db.saved) != 0 {
-		t.Fatalf("changed file: %+v, %d launchers", o, len(db.saved))
+	if o, _ := db.offer(); !strings.Contains(o.Failed, "isn't the file Mergepace made") || db.count() != 0 {
+		t.Fatalf("changed file: %+v, %d launchers", o, db.count())
 	}
 	_, b = get(t, c, srv.URL+"/r/acme/app/setup")
 	for _, w := range []string{"Add the launcher", "isn&#39;t the file Mergepace made", "/r/acme/app/setup/add-launcher", "Don&#39;t add it"} {
@@ -271,23 +269,21 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	if resp, body := press("/r/acme/app/setup/add-launcher", nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("add: %d %s", resp.StatusCode, body)
 	}
-	if len(db.saved) != 2 {
-		t.Fatalf("%d launchers after Add the launcher", len(db.saved))
+	if db.count() != 2 {
+		t.Fatalf("%d launchers after Add the launcher", db.count())
 	}
 	if _, ok := db.offer(); ok {
 		t.Fatal("offer kept")
 	}
 
 	// No longer an admin when it lands: nothing is added.
-	for id := range db.saved {
-		delete(db.saved, id)
-	}
+	db.clear()
 	file = open()
 	setPerm("write")
 	files.set("h5", map[string]string{".mergepace.yml": on[".mergepace.yml"], ".github/workflows/mergepace-launcher.yml": file})
 	app.checkCIOffer(ctx, "acme/app")
-	if o, _ := db.offer(); !strings.Contains(o.Failed, "is no longer an admin") || len(db.saved) != 0 {
-		t.Fatalf("not admin: %+v, %d launchers", o, len(db.saved))
+	if o, _ := db.offer(); !strings.Contains(o.Failed, "is no longer an admin") || db.count() != 0 {
+		t.Fatalf("not admin: %+v, %d launchers", o, db.count())
 	}
 	// Only an admin may press the Setup buttons.
 	if resp, _ := press("/r/acme/app/setup/drop-launcher", nil); resp.StatusCode != http.StatusForbidden {
@@ -300,7 +296,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	if resp, body := press("/r/acme/app/setup/drop-launcher", nil); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("drop: %d %s", resp.StatusCode, body)
 	}
-	if _, ok := db.offer(); ok || len(db.saved) != 0 {
+	if _, ok := db.offer(); ok || db.count() != 0 {
 		t.Fatal("dropped offer kept, or a launcher added")
 	}
 
@@ -320,11 +316,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	repoID := func(id string) *github.RepoIDs {
 		return &github.RepoIDs{Fetch: func(context.Context, string, string) (string, error) { return id, nil }}
 	}
-	db.mu.Lock()
-	for id := range db.saved {
-		delete(db.saved, id)
-	}
-	db.mu.Unlock()
+	db.clear()
 	app.RepoIDs = repoID("7")
 	file = open()
 	if o, _ := db.offer(); o.RepoID != "7" || o.RepoHost == "" {
@@ -333,8 +325,8 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	app.RepoIDs = repoID("8")
 	files.set("h7", map[string]string{".mergepace.yml": on[".mergepace.yml"], ".github/workflows/mergepace-launcher.yml": file})
 	app.checkCIOffer(ctx, "acme/app")
-	if o, _ := db.offer(); !strings.Contains(o.Failed, "was replaced by another") || len(db.saved) != 0 {
-		t.Fatalf("replaced repository: %+v, %d launchers", o, len(db.saved))
+	if o, _ := db.offer(); !strings.Contains(o.Failed, "was replaced by another") || db.count() != 0 {
+		t.Fatalf("replaced repository: %+v, %d launchers", o, db.count())
 	}
 	_, b = get(t, c, srv.URL+"/r/acme/app/setup")
 	for _, w := range []string{"Add the launcher", "was replaced by another"} {
@@ -400,6 +392,31 @@ func (f *offerLaunchers) put(o store.CIOffer) {
 	f.om.Lock()
 	defer f.om.Unlock()
 	f.offers[strings.ToLower(o.Repo)] = o
+}
+
+// snapshot, has and clear touch the saved launchers under the lock: a
+// background page read lists them at the same time.
+func (f *offerLaunchers) snapshot() []launcher.Launcher {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]launcher.Launcher, 0, len(f.saved))
+	for _, l := range f.saved {
+		out = append(out, l)
+	}
+	return out
+}
+
+func (f *offerLaunchers) has(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.saved[id]
+	return ok
+}
+
+func (f *offerLaunchers) clear() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.saved)
 }
 
 func (f *offerLaunchers) count() int {

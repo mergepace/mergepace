@@ -33,7 +33,14 @@ func TestCSPEvalNoEvaluatedText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m := evalPatterns.FindString(string(b)); m != "" {
+		// Most files hold none of the words the pattern looks for: a plain
+		// substring check first keeps this scan of every file cheap under
+		// -race, so it doesn't starve the tests running beside it.
+		text := string(b)
+		if !strings.Contains(text, "hx-") && !strings.Contains(text, "eval") && !strings.Contains(text, "Function") {
+			continue
+		}
+		if m := evalPatterns.FindString(text); m != "" {
 			t.Errorf("%s makes the page evaluate text, which the CSP blocks (no unsafe-eval): %s. Use data attributes or plain code instead.", f, m)
 		}
 	}
