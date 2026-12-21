@@ -886,11 +886,22 @@ uses a second host yet.
 
 ## Upgrade notes
 
+### Organizations become workspaces (migration 0197)
+
+The first start of this release moves each organization to a workspace,
+and the tables `orgs` and `org_links` no longer exist afterwards. Stop every
+old server copy before you start the new one: an old binary (a second copy
+still running, or a rollback to the previous release) queries those tables
+and fails. To roll back, restore the database from before the upgrade too.
+The pages are now at `/w/<name>`, and the API at `/api/v1/workspaces`; the
+old `/o/<name>` pages and `/api/v1/orgs` addresses still work through
+redirects and the old API until a later release removes them.
+
 ### Organizations are made in Mergepace
 
 The first start of this release gives each GitHub organization or account
 your server knows an organization of Mergepace's own, named after its login
-(so `/o/<login>` keeps working), and moves its projects and settings there:
+(so its address is `/w/<login>`; the old `/o/<login>` redirects there), and moves its projects and settings there:
 every setting, lock, version and change history stays as it was, and every
 secret still opens. Nothing changes on the pages yet, and you don't need to
 do anything. Two accounts with the same login on different GitHub servers

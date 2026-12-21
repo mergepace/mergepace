@@ -275,7 +275,8 @@ workspace's `settings`, and where an old `?org=` address moved to) now name
 `/api/v1/workspaces/…`. Move your calls to `/api/v1/workspaces`: the old
 addresses will be removed in a later release.
 
-The old `?org={owner}` addresses moved there: a `GET` answers 308 with the
+The old `?org={owner}` addresses of `/api/v1/levels/settings/{setting}`
+(not of `/api/v1/orgs`) moved there: a `GET` answers 308 with the
 new address (`Location`) until 3 March 2027, and a `PUT`, `DELETE` or
 `POST` is refused (410) with a sentence naming the new address. If the
 code account isn't in an organization in Mergepace, they answer 404, "Link
