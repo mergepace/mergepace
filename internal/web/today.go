@@ -3,12 +3,10 @@ package web
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/notify"
-	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
@@ -129,7 +127,7 @@ func (s *Server) todayPill(ctx context.Context, r *http.Request, d *liveData) *b
 	return b
 }
 
-// weekView is Today's "This week": three numbers, merged per day, and the
+// weekView is Today's "This week": six numbers, merged per day, and the
 // link to the Report.
 type weekView struct {
 	ReportHref string
@@ -145,30 +143,24 @@ type weekTile struct {
 	Label string
 	Hint  string
 	Bad   bool
+	// Href is the part of the Report the number opens.
+	Href string
 }
 
-// weekFor is "This week": merged, the typical wait to merge and how long
-// main was broken, with the merges of each of the 7 days, from the stored
-// statistics; until something is counted, GitHub's count of merged pull
-// requests stands in, as on the Report's Merged tile (#3266). It reads
-// nothing from the code host, and starts no read.
+// weekFor is "This week": the six headline numbers (stats.Headline, the
+// same the digest shows) each with last week's, and the merges of each of
+// the 7 days, from the stored statistics. It reads nothing from the code
+// host, and starts no read. Until something is counted every number reads
+// "–", never a "0".
 func (s *Server) weekFor(ctx context.Context, repo string) *weekView {
-	const dash = "–"
-	merged, usual, broken := dash, dash, dash
 	counted, now := false, s.Now()
 	from, to := statsPeriod(weekDays, now)
 	perDay := make([]int, weekDays)
 	if x := s.statsStore(); x != nil {
 		repos := []string{repo}
 		if rows, err := readStatsRows(ctx, x, repos, from, to, now); err == nil {
-			a := sumStats(repos, weekDays, now, rows, statsFacts{})
-			if a.State != statsNoDataYet {
+			if a := sumStats(repos, weekDays, now, rows, statsFacts{}); a.State != statsNoDataYet {
 				counted = true
-				m := mergedNumbersOf(rows.pulls, from, to)
-				merged = strconv.Itoa(m.N)
-				if m.N > 0 {
-					usual = replay.FormatHours(m.Usual.Hours())
-				}
 				for _, p := range mergedIn(rows.pulls, from, to) {
 					if i := int(p.Ended.UTC().Sub(from).Hours() / 24); i >= 0 && i < weekDays {
 						perDay[i]++
@@ -177,20 +169,15 @@ func (s *Server) weekFor(ctx context.Context, repo string) *weekView {
 			}
 		}
 	}
-	if c, ok, _ := s.latestOrStart(repo, weekDays, false); ok && c.Done && c.Err == "" && c.Report != nil && !counted {
-		merged = strconv.Itoa(c.Report.PullsMerged)
+	w := &weekView{ReportHref: repoPath(repo) + "/report?days=7"}
+	if h, ok := s.headlineFor(ctx, repo, now); ok && counted {
+		w.Tiles = headlineTiles(repo, h)
+	} else {
+		w.Tiles = headlineTiles(repo, stats.HeadlineNumbers{})
+		for i := range w.Tiles {
+			w.Tiles[i].Num, w.Tiles[i].Hint, w.Tiles[i].Bad = "–", "", false
+		}
 	}
-	// The one total of how long main's tests failed (#2923), from the same
-	// stored days as the Report's.
-	brokenTile := weekTile{Label: "main was broken"}
-	if t, ok := s.mainTotalsFor(ctx, repo, weekDays); ok {
-		broken = t.Failing()
-		brokenTile.Hint, brokenTile.Bad = stats.MainTotalsHint, t.RedAfterMerge > 0
-	}
-	brokenTile.Num = broken
-	w := &weekView{ReportHref: repoPath(repo) + "/report?days=7", Tiles: []weekTile{
-		{Num: merged, Label: "changes merged"}, {Num: usual, Label: "typical wait to merge"}, brokenTile,
-	}}
 	if counted {
 		w.Bars.Label = "Merged per day"
 		for i, n := range perDay {

@@ -166,7 +166,7 @@ func TestTodayThisWeekBars(t *testing.T) {
 	if err := app.pageTemplates("repo").ExecuteTemplate(&b, "thisweek", w); err != nil {
 		t.Fatal(err)
 	}
-	wantAll(t, b.String(), `<figure class="mp-bars">`, `aria-label="Merged per day: Wed 0`, `<span class="lbl">changes merged</span>`)
+	wantAll(t, b.String(), `<figure class="mp-bars">`, `aria-label="Merged per day: Wed 0`, `>Merged a day</a></span>`)
 }
 
 // Today's first paint waits on no read of the git host's list of
