@@ -524,27 +524,34 @@ func (s *Server) setInstructions(ctx context.Context, r *http.Request, repo, rol
 			stale = true
 			return
 		}
-		switch {
-		case text == "" && i >= 0:
-			blocks = slices.Delete(blocks, i, i+1)
-		case text == "":
-		case i >= 0:
-			blocks[i].Text = text
-		default:
-			blocks = append(blocks, agentrules.Block{Title: instructionsTitle(role), Text: text, Roles: []string{role}})
-		}
 		next := *st
-		next.AgentRules = blocks
+		next.AgentRules = setRoleBlock(blocks, i, role, text)
 		// An instruction block isn't a principle, so nothing gets looser;
 		// should that ever change, nothing is saved without a person
 		// confirming it on the Rules page (fail closed).
 		if looser = settings.AgentRulesLooser(*st, next); len(looser) > 0 {
 			return
 		}
-		st.AgentRules = blocks
+		st.AgentRules = next.AgentRules
 		st.UpdatedBy, st.UpdatedAt = s.user(r), s.Now().UTC()
 	})
 	return was, stale, looser, err
+}
+
+// setRoleBlock is blocks (the caller's own copy) with role's
+// instruction block, at i (instructionsBlock; negative: none yet), set to
+// text; "" takes it out.
+func setRoleBlock(blocks []agentrules.Block, i int, role, text string) []agentrules.Block {
+	switch {
+	case text == "" && i >= 0:
+		return slices.Delete(blocks, i, i+1)
+	case text == "":
+		return blocks
+	case i >= 0:
+		blocks[i].Text = text
+		return blocks
+	}
+	return append(blocks, agentrules.Block{Title: instructionsTitle(role), Text: text, Roles: []string{role}})
 }
 
 // instructionsSaveProblem is why setting an instruction block saved

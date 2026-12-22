@@ -113,6 +113,7 @@ type tokenAnswer struct {
 		Setting string             `json:"setting"`
 		Value   any                `json:"value"`
 		Role    string             `json:"role"`
+		Title   string             `json:"title"`
 		Text    *string            `json:"text"`
 		Numbers []helperuse.Number `json:"numbers"`
 	} `json:"suggestions"`
@@ -130,18 +131,8 @@ var TokenRoles = []string{"builder", "reviewer", "planner", "improver"}
 // An answer that is too long, isn't the JSON asked for, or has more
 // than helperuse.MaxPerRun suggestions gives none (fail closed).
 func CheckTokenReport(raw string, validSetting func(setting string, value any) bool) []helperuse.Change {
-	if len(raw) > MaxTokenAnswerBytes || !utf8.ValidString(raw) {
-		return nil
-	}
-	raw = strings.TrimSpace(raw)
-	// A fenced answer is read as the JSON inside it.
-	if rest, ok := strings.CutPrefix(raw, "```"); ok {
-		rest = strings.TrimPrefix(rest, "json")
-		raw = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "```"))
-	}
 	var a tokenAnswer
-	dec := json.NewDecoder(strings.NewReader(raw))
-	if dec.Decode(&a) != nil || len(a.Suggestions) > helperuse.MaxPerRun {
+	if !readSuggestions(raw, &a) || len(a.Suggestions) > helperuse.MaxPerRun {
 		return nil
 	}
 	var out []helperuse.Change
@@ -164,12 +155,32 @@ func CheckTokenReport(raw string, validSetting func(setting string, value any) b
 		default:
 			continue
 		}
-		if !tokenNumbersOK(c.Numbers) || tokenHasLink(c) || helperuse.Check(helperuse.TokenReport, c) != nil {
-			continue
+		if suggestionOK(helperuse.TokenReport, c) {
+			out = append(out, c)
 		}
-		out = append(out, c)
 	}
 	return out
+}
+
+// readSuggestions reads a helper's raw JSON answer into a; false when it is
+// too long or isn't the JSON asked for. A fenced answer is read as the JSON
+// inside it.
+func readSuggestions(raw string, a *tokenAnswer) bool {
+	if len(raw) > MaxTokenAnswerBytes || !utf8.ValidString(raw) {
+		return false
+	}
+	raw = strings.TrimSpace(raw)
+	if rest, ok := strings.CutPrefix(raw, "```"); ok {
+		rest = strings.TrimPrefix(rest, "json")
+		raw = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "```"))
+	}
+	return json.NewDecoder(strings.NewReader(raw)).Decode(a) == nil
+}
+
+// suggestionOK says whether c may be kept for use: finite numbers, no link
+// and what helperuse.Check asks.
+func suggestionOK(use helperuse.Use, c helperuse.Change) bool {
+	return tokenNumbersOK(c.Numbers) && !tokenHasLink(c) && helperuse.Check(use, c) == nil
 }
 
 func containsString(list []string, s string) bool {
@@ -194,7 +205,7 @@ func tokenNumbersOK(list []helperuse.Number) bool {
 // tokenHasLink says whether any text of c holds a link (the report is
 // plain words; a link is the helper's own and never shown).
 func tokenHasLink(c helperuse.Change) bool {
-	texts := []string{c.Text, c.Role}
+	texts := []string{c.Text, c.Role, c.Title}
 	for _, n := range c.Numbers {
 		texts = append(texts, n.Label)
 	}

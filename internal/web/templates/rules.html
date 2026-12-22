@@ -479,6 +479,12 @@
 {{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
 <p class="hint"><strong>{{.Warning}}</strong> Rules add up: every agent gets the server's rules first, then the organization's, the project's and the repository's. A rule can't change or hide one from above.</p>
 {{if .Starter}}<p id="rules-starter">{{.Starter}}{{if and .CanEdit .RoomRule (not .LockNote)}} <a href="#new_title">Add rules here</a>{{end}}</p>{{end}}
+{{if .Suggested}}
+<h4>Suggested edits</h4>
+<p class="hint">Suggested by {{.SuggestedBy}} from how this repository's runs went, once a week. Nothing changes until an admin applies it.</p>
+{{template "looser" .SuggestedLooser}}
+<div id="rules-suggested">{{template "rows" .Suggested}}</div>
+{{end}}
 {{if .Above}}
 <h4>From above</h4>
 <div id="rules-above">{{template "rows" .Above}}</div>

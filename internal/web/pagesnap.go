@@ -160,6 +160,9 @@ func (p *snapPage[T]) save(s *Server, repo string, d T, unreadable bool, at time
 	p.on().Save(snapHost{s}, repo, d, unreadable, at)
 }
 
+// kept is snap.Page.Kept.
+func (p *snapPage[T]) kept(s *Server, repo string) (T, bool) { return p.on().Kept(snapHost{s}, repo) }
+
 // known is snap.Page.Known.
 func (p *snapPage[T]) known(s *Server, repo string) bool { return p.on().Known(snapHost{s}, repo) }
 

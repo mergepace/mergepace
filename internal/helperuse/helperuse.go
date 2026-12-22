@@ -77,6 +77,14 @@ func (u Use) Title() string {
 // request.
 func (u Use) Weekly() bool { return u == TokenReport || u == PromptSuggestions }
 
+// MaxWaiting is the most waiting suggestions of u kept per repository.
+func (u Use) MaxWaiting() int {
+	if u.Weekly() {
+		return MaxWaiting
+	}
+	return MaxWaitingEach
+}
+
 // Week is how often a weekly use runs per repository.
 const Week = 7 * 24 * time.Hour
 
@@ -122,8 +130,12 @@ const (
 	// "up to 3").
 	MaxPerRun = 3
 	// MaxWaiting is the most waiting suggestions kept per repository and
-	// use: past it the oldest drops.
+	// use (Use.MaxWaiting): past it the oldest drops.
 	MaxWaiting = 20
+	// MaxWaitingEach is MaxWaiting for a use made once per task or pull
+	// request. One dropped is asked for again and spends another of the
+	// month's checks, so there is room for every one that waits.
+	MaxWaitingEach = 200
 	// KeepDecided is how long an applied or skipped suggestion is kept.
 	KeepDecided = 90 * 24 * time.Hour
 	// SummaryLines is the most lines of an approver summary.
@@ -184,7 +196,7 @@ type Suggestion struct {
 // the database (internal/store, helper_uses).
 type Store interface {
 	// SaveSuggestion keeps s as a new waiting suggestion, dropping the
-	// oldest waiting ones of its repository and use past MaxWaiting and
+	// oldest waiting ones of its repository and use past Use.MaxWaiting and
 	// pruning applied or skipped ones older than KeepDecided.
 	SaveSuggestion(ctx context.Context, s Suggestion, now time.Time) (Suggestion, error)
 	// Suggestions lists repo's suggestions for use in state, newest first.
@@ -273,7 +285,7 @@ func (k Keeper) Waiting(ctx context.Context, repo string, use Use) ([]Suggestion
 	if !Known(use) {
 		return nil, ErrUnknownUse
 	}
-	return k.Store.Suggestions(ctx, strings.ToLower(strings.TrimSpace(repo)), use, StateWaiting, MaxWaiting)
+	return k.Store.Suggestions(ctx, strings.ToLower(strings.TrimSpace(repo)), use, StateWaiting, use.MaxWaiting())
 }
 
 // Apply marks a waiting suggestion applied by the person by and hands it
