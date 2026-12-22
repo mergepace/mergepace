@@ -118,12 +118,12 @@ func TestDeleteOrgDataNeedsARecordedID(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
-			if page := rec.Body.String(); !strings.Contains(page, "Remove the Mergepace app from this account: Mergepace deletes its data 30 days later.") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) || strings.Contains(page, `name="delete"`) {
+			if page := rec.Body.String(); !strings.Contains(page, "The next push or pull request in this account records it") || !strings.Contains(page, "remove the Mergepace app from this account and add it again") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) || strings.Contains(page, `name="delete"`) {
 				t.Errorf("page:\n%s", page)
 			}
 			rec = httptest.NewRecorder()
 			app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
-			if page := rec.Body.String(); rec.Code != http.StatusForbidden || !strings.Contains(page, "Remove the Mergepace app from this account") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) {
+			if page := rec.Body.String(); rec.Code != http.StatusForbidden || !strings.Contains(page, "remove the Mergepace app from this account and add it again") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) {
 				t.Errorf("pressed: %d\n%s", rec.Code, rec.Body.String())
 			}
 			od.mu.Lock()
