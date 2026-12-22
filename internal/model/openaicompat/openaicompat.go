@@ -110,5 +110,5 @@ func (k *Kind) client() *integration.Client {
 	if k.Client != nil {
 		return k.Client
 	}
-	return &integration.Client{Name: Name, Title: k.Spec().Title}
+	return model.NewClient(Name, k.Spec().Title)
 }

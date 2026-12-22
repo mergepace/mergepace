@@ -26,6 +26,8 @@ type questionsSource struct {
 	list []route.Question
 }
 
+func (*questionsSource) Name() string { return "github" }
+
 func (q *questionsSource) Tasks(context.Context, string) ([]route.Task, error) { return nil, nil }
 
 func (q *questionsSource) AskedSince(context.Context, string, string) ([]route.Question, error) {

@@ -68,6 +68,9 @@ type Recovery struct {
 const (
 	// recoveryTimeout bounds one check, the helper's answer included.
 	recoveryTimeout = 30 * time.Second
+	// recoveryAskTimeout bounds the helper's answer within it, so a helper
+	// that never answers leaves time to decide, tell and close the check.
+	recoveryAskTimeout = recoveryTimeout - 5*time.Second
 	// recoveryRepos bounds the repositories whose last cause is kept in
 	// memory for the held line.
 	recoveryRepos = 5000

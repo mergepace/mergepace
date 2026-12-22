@@ -145,11 +145,108 @@ func TestRecoveryAskedReadOnActivityOnceAMinute(t *testing.T) {
 	later := dispatchNow.Add(time.Minute)
 	h.clock = func() time.Time { return later }
 	h.app.Now, h.app.Router.Now = h.clock, h.clock
-	h.app.noteAskedEvent(context.Background(), "issue_comment", "acme/app", &webhookPayload{Issue: &webhookIssue{Number: 12}})
-	h.app.mainFollowing().Wait()
-	settleBackground(t, h.app)
+	// Once something is kept, a comment reads only on a question (#297):
+	// not on #12; any issues delivery reads, once a minute.
+	note := func(event string, p *webhookPayload) {
+		h.app.noteAskedEvent(context.Background(), event, "acme/app", p)
+		h.app.mainFollowing().Wait()
+		settleBackground(t, h.app)
+	}
+	note("issue_comment", &webhookPayload{Action: "created", Issue: &webhookIssue{Number: 12, State: "open"}})
+	if h.read("questions") != 1 {
+		t.Fatalf("a minute on, a comment on another issue: %d reads, want still 1", h.read("questions"))
+	}
+	note("issues", &webhookPayload{Action: "edited", Issue: &webhookIssue{Number: 12, State: "open"}})
 	if h.read("questions") != 2 {
-		t.Fatalf("a minute on: %d reads, want 2", h.read("questions"))
+		t.Fatalf("a minute on, another issue edited: %d reads, want 2", h.read("questions"))
+	}
+	later = later.Add(time.Minute)
+	note("issues", &webhookPayload{Action: "edited", Issue: &webhookIssue{Number: 11, State: "open", Labels: []webhookLabel{{Name: "needs-answer"}}}})
+	if h.read("questions") != 3 {
+		t.Fatalf("another minute on, the question edited: %d reads, want 3", h.read("questions"))
+	}
+}
+
+// While the kept answer is unread (a source failed and its last list
+// stands in), a comment on any issue tries again, once a minute (#297).
+func TestRecoveryAskedUnreadRetriedOnActivity(t *testing.T) {
+	t.Parallel()
+	h, _ := askedHost(t)
+	note := func(event string, p *webhookPayload) {
+		h.app.noteAskedEvent(context.Background(), event, "acme/app", p)
+		h.app.mainFollowing().Wait()
+		settleBackground(t, h.app)
+	}
+	labelled := &webhookPayload{Action: "labeled", Label: &webhookLabel{Name: "needs-answer"}, Issue: &webhookIssue{Number: 11, State: "open", Labels: []webhookLabel{{Name: "needs-answer"}}}}
+	note("issues", labelled) // read: #11
+	h.set(func() { h.failing["questions"] = true })
+	note("issues", labelled) // fails: #11 kept, unread
+	if refs, unread := askedKept(h); len(refs) != 1 || !unread {
+		t.Fatalf("failed read: kept %v, unread %v", refs, unread)
+	}
+	reads := h.read("questions") // the failed read may be tried more than once
+	comment := &webhookPayload{Action: "created", Issue: &webhookIssue{Number: 12, State: "open"}}
+	note("issue_comment", comment)
+	if h.read("questions") != reads {
+		t.Fatalf("within the minute: %d reads, want still %d", h.read("questions"), reads)
+	}
+	later := dispatchNow.Add(time.Minute)
+	h.clock = func() time.Time { return later }
+	h.app.Now, h.app.Router.Now = h.clock, h.clock
+	h.set(func() { h.failing["questions"] = false })
+	note("issue_comment", comment)
+	if refs, unread := askedKept(h); h.read("questions") != reads+1 || unread || len(refs) != 1 {
+		t.Fatalf("a minute on: %d reads, kept %v, unread %v; want tried again and read", h.read("questions"), refs, unread)
+	}
+	// Read again: a comment on another issue no longer reads.
+	later = later.Add(time.Minute)
+	note("issue_comment", comment)
+	if h.read("questions") != reads+1 {
+		t.Fatalf("read, a minute on: %d reads, want still %d", h.read("questions"), reads+1)
+	}
+}
+
+// The read volume of activity on a busy repository (#297), measured: an
+// hour with pull request comments and comments on other issues every
+// minute, and one edit to the question halfway. Every delivery was due
+// once a minute before, so the hour made about 60 reads of the list, each
+// with its calls per question; now only the first issue comment (nothing
+// kept yet) and the question's own edit read.
+func TestRecoveryAskedReadVolumeOnABusyHour(t *testing.T) {
+	t.Parallel()
+	h, _ := askedHost(t)
+	calls := func() (n int) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, c := range h.reads {
+			n += c
+		}
+		return n
+	}
+	prComment := &webhookPayload{Action: "created", Issue: &webhookIssue{Number: 40, State: "open", PullRequest: &struct{}{}}}
+	other := &webhookPayload{Action: "created", Issue: &webhookIssue{Number: 12, State: "open", Labels: []webhookLabel{{Name: "bug"}}}}
+	question := &webhookPayload{Action: "edited", Issue: &webhookIssue{Number: 11, State: "open", Labels: []webhookLabel{{Name: "needs-answer"}}}}
+	deliveries := 0
+	for minute := range 60 {
+		at := dispatchNow.Add(time.Duration(minute) * time.Minute)
+		h.clock = func() time.Time { return at }
+		h.app.Now, h.app.Router.Now = h.clock, h.clock
+		for range 5 {
+			h.app.noteAskedEvent(context.Background(), "issue_comment", "acme/app", prComment)
+		}
+		h.app.noteAskedEvent(context.Background(), "issue_comment", "acme/app", other)
+		h.app.noteAskedEvent(context.Background(), "issue_comment", "acme/app", other)
+		deliveries += 7
+		if minute == 30 {
+			h.app.noteAskedEvent(context.Background(), "issues", "acme/app", question)
+			deliveries++
+		}
+		h.app.mainFollowing().Wait()
+		settleBackground(t, h.app)
+	}
+	t.Logf("a busy hour: %d deliveries, %d reads of the questions list, %d calls", deliveries, h.read("questions"), calls())
+	if got := h.read("questions"); got != 2 {
+		t.Fatalf("%d reads of the questions list in the hour; want 2 (the first comment, and the question's edit)", got)
 	}
 }
 
