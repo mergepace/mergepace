@@ -308,7 +308,7 @@ func TestOrgFindHandlers(t *testing.T) {
 		`<form id="org-find" class="org-find" role="search" method="get" action="/"`,
 		`<label for="find-repo">Find a repository</label>`,
 		`<input id="find-repo" type="search" name="q" value="r0"`,
-		`<div id="org-show"><div class="choices" role="radiogroup" aria-label="Show">`,
+		`<div id="org-show" class="org-show"><div class="choices" role="radiogroup" aria-label="Show">`,
 		`<input type="radio" name="show" value="slowest" checked>`,
 		`<input type="radio" name="show" value="all">`,
 		`<button type="submit" class="secondary">Find</button>`,

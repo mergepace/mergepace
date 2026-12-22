@@ -94,7 +94,7 @@
 {{else if .Form}}{{if .Looser}}
 <div class="ui-notice" role="status" id="away-back"><p>You're back. Nothing is looser until you say so.{{range .Looser}}<br>{{.}}{{end}}</p>
   <form method="post" action="/r/{{.Repo}}/away/use" class="ui-act" hx-post="/r/{{.Repo}}/away/use" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Use it</button></form></div>
-{{end}}{{if .Open}}{{template "mp-dialog" .Dialog}}{{else}}<p class="away-open"><a href="{{.OpenHref}}">Going away?</a></p>{{end}}
+{{end}}{{if .Open}}{{template "mp-dialog" .Dialog}}{{else if not .NoLink}}<p class="away-open"><a href="{{.OpenHref}}">Going away?</a></p>{{end}}
 {{end}}{{end}}</div>{{end}}
 {{/* awayfields is the "Going away?" dialog's form (away.go awayDialog): the day and the two choices, each only stricter; the dialog's "Start away mode" submits it. */}}
 {{define "awayfields"}}<form id="away-form" method="post" action="/r/{{.Repo}}/away" class="away-form" aria-describedby="away-hint" hx-post="/r/{{.Repo}}/away" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop">

@@ -103,7 +103,7 @@
 <form id="org-find" class="org-find" role="search" method="get" action="/" hx-get="/home/part" hx-trigger="submit, input changed delay:300ms from:#find-repo, change from:#org-show" hx-target="#org-list" hx-select="#org-list" hx-swap="outerHTML" hx-sync="this:replace">
   <p class="org-find-field"><label for="find-repo">Find a repository</label>
   <input id="find-repo" type="search" name="q" value="{{.View.Q}}" maxlength="100" autocomplete="off"></p>
-  <div id="org-show">{{template "choices" .ShowChoices}}</div>
+  <div id="org-show" class="org-show">{{template "choices" .ShowChoices}}</div>
   <p><button type="submit" class="secondary">Find</button></p>
 </form>
 <div id="org-list">

@@ -351,7 +351,7 @@ func addMethods(d *pageData, a *addAgentsData, q url.Values) (*uiChoices, string
 		add(howCI, "Your CI", "A workflow file starts the agent on each event.", "ci")
 	}
 	for _, f := range a.Forms {
-		add(f.ID, f.Tile(), "", "")
+		add(f.ID, f.Tile(), "Another service starts the agent when Mergepace calls it.", "link")
 	}
 	pick := cmp.Or(q.Get("how"), q.Get("where"))
 	// A refused Save, or Set up again, shows its own form.

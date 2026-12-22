@@ -132,6 +132,25 @@ async function checkPage(page, p, width, scheme) {
   });
   if (wide) fail(where, `scrolls sideways: ${wide.scroll}px wide in ${wide.width}px; ${wide.culprits.join("; ")}`);
 
+  // No text runs out of its box: a line that can't wrap ends up under the
+  // button or card beside it.
+  const spills = await page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll("main p, main h1, main h2, main h3, main strong, main span, main a, main button, main summary")) {
+      if (!visible(el) || inScroller(el) || el.closest("svg, .sr-only")) continue;
+      const box = el.parentElement.closest("section, details, li, p, div, a");
+      if (!box) continue;
+      const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+      const over = Math.max(r.right - b.right, el.scrollWidth - el.clientWidth > 1 && el.clientWidth ? el.scrollWidth - el.clientWidth : 0);
+      if (over > 2 && getComputedStyle(el).position !== "absolute") {
+        out.push(`${describe(el)} by ${Math.round(over)}px`);
+        if (out.length >= 5) break;
+      }
+    }
+    return out;
+  });
+  for (const s of spills) fail(where, `text runs out of its box: ${s}`);
+
   if (width === phone) {
     // 44 px targets on phones: buttons, fields, folds and links that stand on
     // their own (a link inside a sentence is exempt, as in WCAG 2.5.8).

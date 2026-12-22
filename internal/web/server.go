@@ -2060,6 +2060,9 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 		} else {
 			d.Pause = s.pauseBannerFor(r, d.Repo, d.Tab == tabToday)
 			d.Away = s.awayBlockFor(r, d.Repo)
+			if d.Away != nil {
+				d.Away.NoLink = d.Tab != tabToday
+			}
 			s.noteView(r, d.Repo) // alerts reach people who look here
 		}
 	}

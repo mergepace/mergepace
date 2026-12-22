@@ -43,6 +43,9 @@ type awayBlock struct {
 	// ahead) and Max (60 days ahead) as dates.
 	Form         bool
 	Default, Max string
+	// NoLink leaves the "Going away?" link out: it lives on Today and in
+	// Settings (docs/design/app), not above every page's content.
+	NoLink bool
 	// Looser: what an admin loosens by pressing "Use it" after away mode
 	// ended (only for an admin).
 	Looser []string

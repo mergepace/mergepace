@@ -2,7 +2,7 @@
 {{define "content"}}{{with .TaskList}}
 {{template "mp-head" (.Head $.Repo)}}
 {{if .NoDB}}<p class="error card error-card" role="alert">Mergepace's list is kept in the database, and this server has none, so tasks can't be added here. Whoever runs it sets DATABASE_URL and restarts Mergepace.</p>
-{{else if .Off}}<p class="card warn" role="status">Mergepace's list is off for this repository; turn it on in <a href="/r/{{$.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.</p>
+{{else if .Off}}<p class="hint" role="status">Tasks come from {{hostName}} issues here. To add tasks on this page too, turn on Mergepace's own list in <a href="/r/{{$.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.</p>
 {{else if and .Why (not .CanWrite)}}<p class="hint">{{.Why}}</p>{{end}}
 {{with .Notice}}<p class="card" role="status">{{.}}</p>{{end}}
 {{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}

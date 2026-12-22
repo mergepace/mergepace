@@ -8,13 +8,17 @@ dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
 - no sideways scroll on the page (wide boards scroll inside their own box);
 - on a phone, 44 px targets (links inside a sentence are exempt) and the
   repository tabs as a bar at the bottom;
+- no text runs out of its box, under the button or card beside it;
 - a visible focus ring on the first Tab stops;
 - an accessibility scan (axe-core, WCAG 2.2 A and AA, contrast included)
   with no serious or critical findings.
 
 The pages come from `internal/web`'s test site: `TestPhonePassBrowser`
 (`internal/web/phone_test.go`) starts it and runs this script. The page list
-is `phonePages` there; add a new app page to it.
+is `phonePages` there; add a new app page to it. `TestFilledPagesBrowser`
+(`internal/web/filled_browser_test.go`) runs the same checks on a busy
+repository, with long names and many tasks: text that runs out of its box
+only shows there.
 
 ## Run it
 
