@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/events"
 )
 
@@ -99,8 +100,20 @@ func build(evs []events.Event, about func(events.Event) bool, pr int) []Line {
 			continue
 		}
 		l.At = e.At
-		if n := len(out); n > 0 && out[n-1].Title == l.Title && out[n-1].Reason == l.Reason {
-			out[n-1].Until = e.At
+		// The same step again: the line it had, not another. A task held by
+		// two others is held by each in turn, so a hold looks back over the
+		// holds just before it.
+		again := false
+		for n := len(out) - 1; n >= 0 && out[n].Title == l.Title; n-- {
+			if out[n].Reason == l.Reason {
+				out[n].Until, again = e.At, true
+				break
+			}
+			if e.Kind != events.TaskHeld {
+				break
+			}
+		}
+		if again {
 			continue
 		}
 		out = append(out, l)
@@ -292,7 +305,8 @@ func taskHeld(detail string) string {
 // name is an agent or account name made safe to show: no underscores, so a
 // stored word can't show through, and no longer than a name needs to be.
 func name(s string) string {
-	s = strings.TrimSpace(s)
+	// Without the launcher and the start ID, as every page shows agents.
+	s = agentname.Base(agentname.Plain(strings.TrimSpace(s)))
 	if s == "" {
 		return "an agent"
 	}

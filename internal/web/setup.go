@@ -1766,7 +1766,7 @@ func (st setupStep) StatePill() *uiPill {
 	case st.Done:
 		return &uiPill{Text: "✓ Done", Tone: toneOK}
 	}
-	return &uiPill{Text: "! To do", Tone: toneWarn}
+	return &uiPill{Text: "To do", Tone: toneWarn}
 }
 
 // Actions are the step's links as buttons, the first filled when it is

@@ -132,7 +132,7 @@ func TestNotificationsOpenWithAnAnswer(t *testing.T) {
 	// Nothing in Needs you: the same lines say Resolved and the answer is
 	// "Nothing needs you.", even for a kind that can need a person.
 	_, quiet := get(t, c, srv.URL+"/notifications")
-	if !strings.Contains(quiet, "Nothing needs you") || strings.Contains(quiet, "! Needs you") {
+	if !strings.Contains(quiet, "Nothing needs you") || strings.Contains(quiet, ">Needs you</span>") {
 		t.Fatalf("no Needs-you item, but the page says one does:\n%s", quiet)
 	}
 	// Two Needs-you lines for acme/app: the answer says 2, as Your
@@ -143,7 +143,7 @@ func TestNotificationsOpenWithAnAnswer(t *testing.T) {
 	}, now)
 	_, page := get(t, c, srv.URL+"/notifications")
 	for _, want := range []string{
-		"2 need you", "! Needs you", "✓ Resolved",
+		"2 need you", ">Needs you</span>", "✓ Resolved",
 		"The same items as Today › Needs you",
 		`href="/r/acme/app/team#how-much"`, ">Team › How much<", `href="/r/acme/app/team#launcher-l1"`,
 		`href="https://github.com/acme/app/pull/7"`, `/docs/how-to/get-told-on-github`, "Mark all read",

@@ -916,6 +916,9 @@ func TestSetupDoneFoldFollowsStepsLeft(t *testing.T) {
 			if got := strings.Contains(body, "Get started: every step is done"); got != c.fold {
 				t.Fatalf("fold shown %v, want %v\n%s", got, c.fold, body)
 			}
+			if !c.fold && strings.Contains(body, "Every step is done") {
+				t.Fatalf("says every step is done with one left:\n%s", body)
+			}
 		})
 	}
 }

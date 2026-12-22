@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Parts the app design adds (docs/design/app/README.md, "Shared parts"):
@@ -27,7 +28,8 @@ const (
 // Step is one stop on a step track.
 type Step struct {
 	Label string
-	When  string // "Mon 09:12", "took 26 min"; may be empty
+	When  string    // "Mon 09:12", "took 26 min"; may be empty
+	At    time.Time // draws When in the reader's own time zone; zero: When as it is
 	State string
 }
 
@@ -59,12 +61,25 @@ func NewStepTrack(labels []string, current int, stopped bool) StepTrack {
 // Event is one line of a timeline: when, what, and why in plain words.
 type Event struct {
 	When, What, Why string
-	State           string
+	// At draws When in the reader's own time zone; zero: When as it is.
+	At    time.Time
+	State string
 }
 
 // Timeline is what happened to one task, oldest first.
 type Timeline struct {
 	Events []Event
+	// Earlier are the steps before Events, folded above them.
+	Earlier []Event
+}
+
+// Fold keeps the newest n events open and folds the ones before them. One
+// event is never folded alone.
+func (t Timeline) Fold(n int) Timeline {
+	if cut := len(t.Events) - n; cut > 1 {
+		t.Earlier, t.Events = t.Events[:cut:cut], t.Events[cut:]
+	}
+	return t
 }
 
 // TaskCard is one task on the Work board: title, one plain note, and its

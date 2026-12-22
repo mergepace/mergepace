@@ -102,17 +102,22 @@ func TestPhonePassBrowser(t *testing.T) {
 	}
 	t.Parallel()
 
+	browserPass(t, appServer(t, "mergepace-x").URL, phonePages)
+}
+
+// browserPass runs e2e/phone.mjs on pages of the test site at base.
+func browserPass(t *testing.T, base string, pages []phonePage) {
+	t.Helper()
 	script, err := filepath.Abs(filepath.Join("..", "..", "e2e", "phone.mjs"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := appServer(t, "mergepace-x")
-	pagesJSON, _ := json.Marshal(phonePages)
+	pagesJSON, _ := json.Marshal(pages)
 
 	cmd := exec.CommandContext(t.Context(), "node", script)
 	cmd.Dir = filepath.Dir(script)
 	cmd.Env = append(os.Environ(),
-		"E2E_BASE="+srv.URL,
+		"E2E_BASE="+base,
 		"E2E_PAGES="+string(pagesJSON),
 	)
 	out, err := cmd.CombinedOutput()

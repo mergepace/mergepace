@@ -10,7 +10,7 @@
   <ol class="rows">{{range .Steps}}
     <li>{{.Text}}</li>{{end}}
   </ol>
-</section>{{end}}{{end}}{{if and .First.Done (eq .First.Left 0)}}<details class="card"><summary><strong>Get started: every step is done</strong></summary>{{template "firstrun" .}}</details>{{else}}{{template "firstrun" .}}{{end}}{{end}}
+</section>{{end}}{{end}}{{if .First.Done}}{{/* With a Setup step left, "Every step is done" would contradict the list below: nothing shows. */}}{{if eq .First.Left 0}}<details class="card"><summary><strong>Get started: every step is done</strong></summary>{{template "firstrun" .}}</details>{{end}}{{else}}{{template "firstrun" .}}{{end}}{{end}}
 {{with .SetupPage}}
 {{if .Reading}}<div{{if .Refresh}} hx-get="/r/{{.Repo}}/setup?refreshed=1" hx-trigger="load delay:3s" hx-target="#setup-part" hx-select="#setup-part" hx-swap="outerHTML"{{end}}>{{template "notice" .ReadingNotice}}</div>
 {{else if .Failed}}{{template "notice" (.FailedNotice)}}{{end}}
@@ -19,7 +19,7 @@
   <h2 id="org-limits-title">Organizations near this server's limits</h2>
   {{template "rows" .OrgLimitRows}}
 </section>{{end}}
-{{with $.Usage}}<p class="hint">How much agents may use is set on <a href="/r/{{.Repo}}/agents#usage">Agents</a>.</p>{{end}}
+{{with $.Usage}}<p class="hint">How much agents may use is set on <a href="/r/{{.Repo}}/team#how-much">Team</a>.</p>{{end}}
 {{if .NoApp}}
 {{template "statuscard" .NoAppCard}}
 {{else if not .Ready}}
@@ -72,7 +72,7 @@
 {{define "setupstep"}}<li class="setup-step" id="setup-step-{{.N}}">
   <p class="step-head"><strong>{{.N}}. {{.Title}}</strong>{{if .Optional}} {{template "pill" .OptionalPill}}{{end}} {{template "pill" .StatePill}}</p>
   {{if .Row}}{{if eq .Row.State "done"}}{{template "rows" (.Row.UIOne "done")}}{{else if eq .Row.State "optional"}}{{template "rows" (.Row.UIOne "optional")}}{{else}}{{template "setuptodo" .Row}}{{end}}
-  {{else}}{{template "empty" ($.Empty .Detail)}}{{end}}
+  {{else if not .Done}}{{template "empty" ($.Empty .Detail)}}{{end}}
   {{range .Actions}}{{template "ui-action" .}} {{end}}
 </li>{{end}}
 

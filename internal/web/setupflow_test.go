@@ -173,10 +173,10 @@ func TestSetupFlowPage(t *testing.T) {
 	// Step 1 is done; step 2's check couldn't be read, so it is to do.
 	one := between(body, `id="setup-step-1"`, `id="setup-step-2"`)
 	two := between(body, `id="setup-step-2"`, `id="setup-step-3"`)
-	if !strings.Contains(one, "✓ Done") || strings.Contains(one, "! To do") {
+	if !strings.Contains(one, "✓ Done") || strings.Contains(one, ">To do<") {
 		t.Errorf("step 1:\n%s", one)
 	}
-	if !strings.Contains(two, "! To do") || strings.Contains(two, "✓ Done") {
+	if !strings.Contains(two, ">To do<") || strings.Contains(two, "✓ Done") {
 		t.Errorf("an unread check is shown as done:\n%s", two)
 	}
 	// No step is waiting on a button here (the label's card has none for

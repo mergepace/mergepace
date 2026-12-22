@@ -44,8 +44,12 @@ func TestAwaySheetForAdminsOnly(t *testing.T) {
 		}
 	}
 
-	// Both folds sit in one group, the pause block first, on every tab.
-	for _, path := range []string{"/rules", "/today"} {
+	// Both folds sit in one group on Today, the pause block first; the other
+	// tabs leave the link out (docs/design/app: Today and Settings).
+	if _, rb := get(t, c, site+"/r/acme/app/rules"); strings.Contains(rb, "Going away?") {
+		t.Fatal("Rules shows the Going away? link")
+	}
+	for _, path := range []string{"/today"} {
 		_, pb := get(t, c, site+"/r/acme/app"+path)
 		grp := pb[strings.Index(pb, `class="head-folds"`):]
 		pause, away := strings.Index(grp, `id="pause-block"`), strings.Index(grp, "Going away?")
@@ -124,7 +128,7 @@ func TestAwayNoticeAndImBack(t *testing.T) {
 	if awaySaved(app).AwayOn(app.Now()) != nil {
 		t.Fatal("away mode still on after I'm back")
 	}
-	if _, b := get(t, c, site+"/r/acme/app/rules"); strings.Contains(b, "Away until") || !strings.Contains(b, "Going away?") {
+	if _, b := get(t, c, site+"/r/acme/app/today"); strings.Contains(b, "Away until") || !strings.Contains(b, "Going away?") {
 		t.Fatal("after I'm back: want no notice and the sheet again")
 	}
 }
