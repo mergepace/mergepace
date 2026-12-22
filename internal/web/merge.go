@@ -548,7 +548,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		return mergerule.Facts{}, time.Time{}, prClosed(pr)
 	}
 	who.said = prchecks.SaidIn(pr.Body)
-	f := mergerule.Facts{Number: number, Head: pr.Head.SHA, Lines: pr.Additions + pr.Deletions, Draft: pr.Draft, Alerts: -1}
+	f := mergerule.Facts{Number: number, Head: pr.Head.SHA, Lines: pr.Additions + pr.Deletions, Added: pr.Additions, Draft: pr.Draft, Alerts: -1}
 	// The head's age, for "Needs no tests" (#3435): a push moves the pull
 	// request's updated_at, so the time since it is at most the time since
 	// the push (other changes only make it younger, which is stricter). The

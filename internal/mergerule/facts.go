@@ -26,6 +26,7 @@ type Facts struct {
 	// risky-files list does) holds, and "only touches" never holds.
 	Submodules []string
 	Lines      int // added + deleted
+	Added      int // the added ones of Lines, for people to read; no rule does
 	Labels     []string
 	// RiskyFiles is the risky-files list in force for the set of rules
 	// deciding (levels.MergeSet.RiskyFiles): what RiskyMarker matches.

@@ -3,6 +3,7 @@ package recovery
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -37,12 +38,6 @@ const (
 	MaxSummaryChecks = 30
 )
 
-// ApproverFile is one changed file: its path and line counts.
-type ApproverFile struct {
-	Path           string
-	Added, Deleted int
-}
-
 // ApproverCheck is one check that ran, by its name, and whether it
 // passed.
 type ApproverCheck struct {
@@ -53,15 +48,23 @@ type ApproverCheck struct {
 // ApproverFacts is what Mergepace knows about a pull request that waits
 // for a person's approval. It holds no title, body, comment or diff.
 type ApproverFacts struct {
-	PR    int
-	Head  string // the commit; part of the key, never sent to the helper
-	Files []ApproverFile
+	PR   int
+	Head string // the commit; part of the key, never sent to the helper
+	// Files are the changed files' paths; Partial: the code host listed
+	// fewer than it changes.
+	Files   []string
+	Partial bool
+	// Added and Deleted are its lines in all, as saved with the decision;
+	// there are no counts for each file.
+	Added, Deleted int
 	// Checks are the checks that ran on Head.
 	Checks []ApproverCheck
 	// Rule is the merge rule that waits for the person, as a plain token
-	// (for example "needs_person"); Risk is "low", "medium" or "high".
+	// (for example "needs_person"); Risk is "high" (a file or an alert the
+	// rules watch closely) or "normal".
 	Rule, Risk string
-	// Rounds is how many times reviewers sent it back.
+	// Rounds is how many times reviewers sent it back; negative when that
+	// isn't known.
 	Rounds int
 }
 
@@ -83,16 +86,15 @@ var checkNameRe = regexp.MustCompile(`^[A-Za-z0-9._/ +()-]{1,60}$`)
 func ApproverCase(f ApproverFacts) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Pull request #%d\n", max(f.PR, 0))
-	var add, del int
-	for _, x := range f.Files {
-		add += max(x.Added, 0)
-		del += max(x.Deleted, 0)
+	least := ""
+	if f.Partial {
+		least = "at least "
 	}
-	fmt.Fprintf(&b, "Changes: %d files, %d lines added, %d lines deleted\n", len(f.Files), add, del)
+	fmt.Fprintf(&b, "Changes: %s%d files, %d lines added, %d lines deleted\n", least, len(f.Files), max(f.Added, 0), max(f.Deleted, 0))
 	b.WriteString("\nFiles:\n")
 	shown, odd := 0, 0
 	for _, x := range f.Files {
-		if !pathRe.MatchString(x.Path) {
+		if !pathRe.MatchString(x) {
 			odd++
 			continue
 		}
@@ -100,7 +102,7 @@ func ApproverCase(f ApproverFacts) string {
 			continue
 		}
 		shown++
-		fmt.Fprintf(&b, "- %s (+%d -%d)\n", x.Path, max(x.Added, 0), max(x.Deleted, 0))
+		fmt.Fprintf(&b, "- %s\n", x)
 	}
 	if shown == 0 {
 		b.WriteString("- none listed\n")
@@ -136,7 +138,11 @@ func ApproverCase(f ApproverFacts) string {
 	if risk == "" {
 		risk = "unknown"
 	}
-	fmt.Fprintf(&b, "\nMerge rule waiting: %s\nRisk: %s\nReview rounds: %d\n", rule, risk, max(f.Rounds, 0))
+	rounds := "unknown"
+	if f.Rounds >= 0 {
+		rounds = strconv.Itoa(f.Rounds)
+	}
+	fmt.Fprintf(&b, "\nMerge rule waiting: %s\nRisk: %s\nReview rounds: %s\n", rule, risk, rounds)
 	return b.String()
 }
 

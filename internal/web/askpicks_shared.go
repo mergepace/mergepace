@@ -68,6 +68,19 @@ func helperMakeOnce[S any](s *Server, memory func(*recoveryMem) *helperMem[helpe
 	return e.sum, e.made
 }
 
+// helperTried says whether this copy asked for key already, or is asking,
+// and it isn't time to try again (retry): a caller that would start work in
+// the background for it then starts none. It asks and reads nothing.
+func helperTried[S any](s *Server, memory func(*recoveryMem) *helperMem[helperEntry[S]], key string, retry time.Duration) bool {
+	now := s.Now()
+	rm := s.recoveryMemory()
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	m := memory(rm)
+	e, ok := m.cache.Get(key)
+	return m.making[key] || ok && (e.made || e.final || now.Sub(e.at) < retry)
+}
+
 // helperMemoryOf returns *slot, making it (holding at most size answers)
 // when missing. The caller holds recoveryMemory().mu.
 func helperMemoryOf[E any](slot **helperMem[E], size int) *helperMem[E] {
