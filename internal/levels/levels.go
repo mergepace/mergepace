@@ -706,6 +706,10 @@ func Lookup(s Setting) (Def, bool) {
 type Entry struct {
 	Value any  `json:"value,omitempty"`
 	Lock  Lock `json:"lock,omitempty"`
+	// Workspace is, at a repository only, the value and lock the workspace
+	// set on it, kept next to the repository's own (workspace.go); nil when
+	// it set none.
+	Workspace *FromWorkspace `json:"workspace,omitempty"`
 }
 
 // IsSet reports whether the level sets its own value.
@@ -720,7 +724,9 @@ type Level struct {
 
 // Chain is a repository's levels below the server. A nil level is missing
 // (no project, or a project or organization that was deleted) and resolves
-// as if it set nothing.
+// as if it set nothing. The values the workspace set on the repository are
+// in Repo's entries (Entry.Workspace); Resolve walks them in the project's
+// place (workspace.go).
 type Chain struct {
 	Org     *Level
 	Project *Level
@@ -776,6 +782,9 @@ func (l Level) Validate() error {
 				return fmt.Errorf("The value of %s at %s can't be saved: %s Set it again.", s, where(l.Ref), err.Error())
 			}
 		}
+	}
+	if err := checkWorkspaceValues(l); err != nil {
+		return err
 	}
 	if err := checkPrincipleReferences(l); err != nil {
 		return err
@@ -875,8 +884,8 @@ func (e Effective) Get(s Setting) Resolved { return e.Settings[s] }
 // Resolve works out each setting in force for a repository from its chain
 // and the server:
 //  1. the highest locked level wins (LockedBy);
-//  2. otherwise the nearest set value: repository, project, organization,
-//     server;
+//  2. otherwise the nearest set value: repository, the values the
+//     workspace set on it (Entry.Workspace), project, organization, server;
 //  3. every "stricter" level above From (the level whose value is in force)
 //     is recorded in Floors and combined: the lowest most agents, risky
 //     files and agent detection added, trusted reviewers intersected; the
@@ -902,13 +911,17 @@ func (e Effective) Get(s Setting) Resolved { return e.Settings[s] }
 //     would lock or floor with is the dropped one, not an older one higher
 //     up). The error names the level whose value can't be used.
 //
+// A value the workspace set on the repository is walked as a level of its
+// own between the project and the repository (walk), named after the
+// organization: a setter Mergepace doesn't know counts as locked there.
+//
 // The levels' places come from the chain's fields (Org, Project, Repo), not
 // from Ref.Kind; Chain.Validate checks that they agree.
 //
 // Run Chain.Validate to report such input when it is saved. Effective shares
 // values with the chain: don't change them.
 func Resolve(chain Chain, server Level) (Effective, error) {
-	top := []*Level{&server, chain.Org, chain.Project, chain.Repo}
+	top := walk(chain, &server)
 	eff := Effective{Settings: make(map[Setting]Resolved, len(defs))}
 	var errs []error
 	var merge place
@@ -935,7 +948,8 @@ func Resolve(chain Chain, server Level) (Effective, error) {
 }
 
 // place says where a resolved setting's rules come from, as indexes in the
-// levels Resolve walks (server 0, organization 1, project 2, repository 3).
+// levels Resolve walks (server 0, organization 1, project 2, then the values
+// the workspace set on the repository when it has any, then the repository).
 type place struct {
 	// inForce is the level whose rules decide (LockedBy, else From); -1 when
 	// the setting is set nowhere.
