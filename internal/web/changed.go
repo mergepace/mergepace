@@ -114,6 +114,7 @@ func (s *Server) eventChanged(e events.Event) {
 		return
 	}
 	s.homeStale(e.Repo)
+	s.needLinesStale(e.Repo)
 	teamSnap.stale(s, e.Repo)  // Team's "Needs you" is read again (teamsnap.go)
 	rulesSnap.stale(s, e.Repo) // Rules' pull request list too (rulessnap.go)
 	if !s.liveStale(e.Repo) {

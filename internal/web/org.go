@@ -302,6 +302,9 @@ func (g orgGroup) Table() orgTable {
 type orgNeed struct {
 	Text, Link string
 	red        bool
+	// shared: repositories of one installation have the same one (GitHub
+	// calls running low), so the pill counts it once (viewerNeeds).
+	shared bool
 }
 
 // orgData is what All repositories shows.
@@ -796,7 +799,15 @@ func (s *Server) orgBuildAt(ctx context.Context, repos []string, rows []orgBuilt
 // groups (orgPageOf), the person's alerts and conflicts, each row's Needs
 // you and the answer, over every repository.
 func (s *Server) orgAssemble(r *http.Request, repos []string, rows []orgBuilt, x orgReads) orgData {
-	o := s.orgPageOf(repos, rows, x)
+	// Today's lines, worked out in parallel for the pill just before (kept);
+	// past 2 seconds the rest count their rows' own.
+	nctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	built := make([]orgBuilt, len(rows))
+	for i, b := range rows {
+		built[i] = s.withNeedLines(nctx, r, repos[i], b)
+	}
+	o := s.orgPageOf(repos, built, x)
 	s.withAlerts(r, &o)
 	s.withConflicts(&o)
 	withLooser(&o, x.looser)

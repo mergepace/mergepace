@@ -421,7 +421,7 @@ func TestMenuStatusLabels(t *testing.T) {
 		"acme/blank":   {},
 		"acme/unknown": {},
 	} {
-		if got := s.menuStatus(repo); got != want {
+		if got := s.menuStatus(nil, repo, 0); got != want {
 			t.Errorf("menuStatus(%q) = %+v, want %+v", repo, got, want)
 		}
 	}
