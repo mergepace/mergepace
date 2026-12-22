@@ -171,7 +171,7 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 	}
 
 	// What the bell counts (bellFor) and All repositories list: one item.
-	if n, _ := app.needsNow(context.Background(), []string{"acme/app"}); n != 1 {
+	if n, _ := app.needsNow(context.Background(), httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"}); n != 1 {
 		t.Errorf("the bell counts %d items, want 1", n)
 	}
 	o := app.orgPage(context.Background(), []string{"acme/app"})

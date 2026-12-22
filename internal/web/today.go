@@ -104,26 +104,19 @@ func (s *Server) todayPill(ctx context.Context, r *http.Request, d *liveData) *b
 	// page frame's), never a second read of the git host; a saved list this
 	// copy hasn't read again yet counts nothing, so the pill never counts a
 	// repository the person may have lost (as bellFor, #260).
-	var others []string
-	list := s.repoListOf(r, true)
-	if list.saved {
-		list.repos = nil
-	}
-	for _, repo := range list.repos {
-		if !strings.EqualFold(repo, d.Repo) {
-			others = append(others, repo)
+	repos := []string{d.Repo}
+	if list := s.repoListOf(r, true); !list.saved {
+		for _, repo := range list.repos {
+			if !strings.EqualFold(repo, d.Repo) {
+				repos = append(repos, repo)
+			}
 		}
 	}
 	b := &bell{}
 	uctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
 	b.Unread, _ = notify.Unread(uctx, s.Notify, person, s.Now())
-	cancel()
-	b.Open, _ = s.needsNow(ctx, others)
-	b.Open += s.viewerNeeds(ctx, r, others) + len(d.Needs().All)
-	if d.Rotation != "" {
-		b.Open-- // the server's own item: viewerNeeds counted it, and so does this list
-	}
-	b.Open = max(b.Open, 0)
+	b.Open = s.needsOpen(uctx, r, repos, d)
 	return b
 }
 

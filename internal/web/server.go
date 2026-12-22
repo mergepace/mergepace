@@ -582,12 +582,14 @@ type Server struct {
 	firstLabels  labelTried                                                 // the first run's label tries and install cache resets (firstrun.go)
 	statusIssue  statusIssueState                                           // each repository's .mergepace.yml alerts and status issue (statusissue.go)
 	ciChecks     ciOfferChecks                                              // "Add agents › CI" offers being checked (cioffer.go)
-	orgLast      orgKept                                                    // repo → its last row on All repositories (org.go)
-	started      time.Time                                                  // when New made this copy (young, org.go)
-	orgReportAt  time.Time                                                  // when All repositories last started a missing 7-day report (under mu, org.go)
-	heldSent     heldSent                                                   // limit alerts delivered lately (notify.go)
-	newSeen      newSeen                                                    // repositories checked for starting on Small without the app (newrepo.go)
-	watchdogMem  watchdogState                                              // the watchdog's memory per repository (watchdog.go)
+	needLinesMu  sync.Mutex
+	needLinesLRU *listcache.LRU[string, needLinesKept] // person|repo → Needs you lines (needscount.go)
+	orgLast      orgKept                               // repo → its last row on All repositories (org.go)
+	started      time.Time                             // when New made this copy (young, org.go)
+	orgReportAt  time.Time                             // when All repositories last started a missing 7-day report (under mu, org.go)
+	heldSent     heldSent                              // limit alerts delivered lately (notify.go)
+	newSeen      newSeen                               // repositories checked for starting on Small without the app (newrepo.go)
+	watchdogMem  watchdogState                         // the watchdog's memory per repository (watchdog.go)
 
 	// undoing: "repo#pr" of the merges being undone right now (under mu),
 	// so a second press while the first waits on the code host opens no
@@ -2043,7 +2045,7 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 			d.Head.SettingsURL = l.URL
 		}
 	}
-	d.Head.Labels = s.menuLabels(d.Repos)
+	d.Head.Labels = s.menuLabels(r, d.Repos)
 	d.Head.Report = s.reportURL(r.URL.Path)
 	s.headerPlaces(r, d, &d.Head)
 	if d.Tab != "" && validRepo(d.Repo) {

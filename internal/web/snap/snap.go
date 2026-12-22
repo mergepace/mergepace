@@ -620,6 +620,27 @@ func (p *Page[H, T]) Known(h H, repo string) bool {
 	return sl != nil && sl.Has
 }
 
+// Held is repo's data in memory or saved, without starting a read and
+// without counting as a visit. Saved data is loaded only while the cache has
+// room to spare, so counting over many repositories never pushes out the
+// ones people have open.
+func (p *Page[H, T]) Held(h H, repo string) (d T, ok bool) {
+	c := p.Cache(h)
+	c.Mu.Lock()
+	sl := c.M[strings.ToLower(repo)]
+	load := (sl == nil || !sl.Has) && (sl != nil || len(c.M) < MaxRepos/2)
+	c.Mu.Unlock()
+	if load {
+		p.loadSaved(h, repo)
+	}
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	if sl = c.M[strings.ToLower(repo)]; sl == nil || !sl.Has || sl.Unreadable {
+		return d, false
+	}
+	return sl.D, true
+}
+
 // Put keeps data the page itself just built as repo's data, read now, and
 // saves it for the other copies, so the page's own build and the snapshot
 // are one read, not two.

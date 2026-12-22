@@ -207,8 +207,7 @@ func (s *Server) bellFor(r *http.Request) *bell {
 		return b
 	}
 	repos := l.repos
-	b.Open, _ = s.needsNow(ctx, repos)
-	b.Open += s.viewerNeeds(ctx, r, repos)
+	b.Open = s.needsOpen(ctx, r, repos, nil)
 	return b
 }
 
@@ -992,20 +991,30 @@ var noteOpen = map[string]bool{
 	notify.KindSecurity: true,
 }
 
-// needsNow reads the Needs-you lines of repos, the same lines Overview and
-// All repositories show (orgRowFor), and returns how many there are in
+// needsNow reads the Needs-you lines of repos for the person on r, the same
+// lines Today and All repositories show (needLines, homeRows), and returns how many there are in
 // all and which repositories have any.
-func (s *Server) needsNow(ctx context.Context, repos []string) (total int, by map[string]bool) {
+func (s *Server) needsNow(ctx context.Context, r *http.Request, repos []string) (total int, by map[string]bool) {
 	by = map[string]bool{}
 	if len(repos) > orgReposMax {
 		repos = repos[:orgReposMax]
 	}
 	ctx = keptIDsOnly(ctx)
+	h := s.homeRowsFor(r) // the rows saved for this copy too, as on All repositories
 	rows := buildOrgRows(repos, func(repo string) orgBuilt {
-		return s.orgRowSafe(ctx, repo, s.orgRowFor)
+		if lines, ok := s.needLines(ctx, r, repo); ok {
+			return orgBuilt{needs: lines}
+		}
+		return s.orgRowSafe(ctx, repo, h.build)
 	})
 	for i, b := range rows {
-		if n := len(b.needs); n > 0 {
+		n := 0
+		for _, l := range b.needs {
+			if !l.shared {
+				n++
+			}
+		}
+		if n > 0 {
 			total += n
 			by[strings.ToLower(repos[i])] = true
 		}
@@ -1189,7 +1198,7 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 	items, err := notify.List(r.Context(), s.Notify, person, notifyShown, now)
 	if err == nil {
 		d.Notes.Items = items
-		open, needy := s.needsNow(r.Context(), s.myReposNow(r))
+		open, needy := s.needsNow(r.Context(), r, s.myReposNow(r))
 		d.Notes.Rows = noteRows(items, needy, now)
 		s.noteWhyLinks(d.Notes.Rows)
 		d.Notes.Open = open
