@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"html"
 	"io"
 	"log/slog"
 	"slices"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/replay"
-	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -73,7 +71,9 @@ func TestOverviewMainFailingOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	week := b.String()
-	if !strings.Contains(week, `<div class="today-num bad"><span class="num">4.2 h</span><span class="lbl">main was broken</span><span class="sub">`+html.EscapeString(stats.MainTotalsHint)+`</span>`) {
+	// Main's tests are one headline number, "Main green", that opens the
+	// Report's part on main; the hours stay on the Report.
+	if !strings.Contains(week, `<a href="/r/acme/app/report?days=7#mainred">Main green</a>`) || strings.Contains(week, "main was broken") {
 		t.Errorf("This week:\n%s", week)
 	}
 	// The Report's Wasted work says the same time, from the same numbers.
