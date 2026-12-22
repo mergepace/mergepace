@@ -128,6 +128,10 @@ type questionsRead struct {
 	label  string
 	list   []Question
 	unread bool
+	// bySource is the answer of each source (sourceKey) that gave it, for
+	// the questions waiting for an answer (asked) only: a source that
+	// fails keeps its own last answer, never another's (#297).
+	bySource map[string][]Question
 	// stale: an event may have changed the list (RefreshAsked), so the
 	// next read asks the sources whatever the answer's age; the answer
 	// is still given meanwhile.
@@ -311,10 +315,13 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 	if label == "" {
 		return nil, false
 	}
-	var srcs []lister
-	for _, src := range r.sources(cfg) {
+	var (
+		srcs []lister
+		keys []string // each one's sourceKey
+	)
+	for i, src := range r.sources(cfg) {
 		if l := listerOf(src); l != nil {
-			srcs = append(srcs, l)
+			srcs, keys = append(srcs, l), append(keys, sourceKey(i, src))
 		}
 	}
 	if len(srcs) == 0 {
@@ -351,10 +358,11 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 		q.mu.Unlock()
 		return c.list, c.unread
 	}
-	// The last answer for this label, kept by a failed read of the
-	// questions waiting for an answer (asked): one failed refresh mustn't
-	// drop every question from recovery (#284).
-	prev, hasPrev := c.list, found && kind == "asked" && !c.at.IsZero()
+	// The last answer for this label of each source, kept by a failed
+	// read of the questions waiting for an answer (asked): one failed
+	// refresh mustn't drop that source's questions from recovery (#284),
+	// nor keep another source's old ones in place of its fresh ones (#297).
+	prev, hasPrev := c.bySource, found && kind == "asked" && !c.at.IsZero()
 	if !found {
 		// Nothing to answer with while this read runs: can't tell.
 		c = questionsRead{label: label, unread: true}
@@ -368,10 +376,14 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 	// that gives up doesn't leave the others with "unread", and its answer
 	// is kept either way.
 	var (
-		got2   []Question
-		unr    bool
-		stored bool // set before done is closed
+		got2     []Question
+		unr      bool
+		bySource map[string][]Question // asked only
+		stored   bool                  // set before done is closed
 	)
+	if kind == "asked" {
+		bySource = make(map[string][]Question, len(srcs))
+	}
 	go func() {
 		defer func() {
 			if !stored {
@@ -389,23 +401,27 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 		}()
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), questionsReadFor)
 		defer cancel()
-		for _, read := range srcs {
+		for i, read := range srcs {
 			got, err := read(rctx, repo, label)
 			if err != nil {
 				// Kept like a list for questionsFor, so this warns as rarely.
 				r.logger().Warn(kind+" waiting for the planner: couldn't read them; the planner isn't started for them until they can be read", "repo", repo, "label", label, "err", err)
 				unr = true
-				continue
+				if old, ok := prev[keys[i]]; ok && hasPrev {
+					got = old // this source's last answer, still unread
+				} else {
+					continue
+				}
+			}
+			if bySource != nil {
+				bySource[keys[i]] = got
 			}
 			got2 = append(got2, got...)
-		}
-		if unr && hasPrev {
-			got2 = slices.Clone(prev)
 		}
 		slices.SortStableFunc(got2, func(a, b Question) int { return b.At.Compare(a.At) })
 		got2 = got2[:min(len(got2), maxQuestions):min(len(got2), maxQuestions)]
 		q.mu.Lock()
-		q.cache().Put(key, questionsRead{at: now, label: label, list: got2, unread: unr})
+		q.cache().Put(key, questionsRead{at: now, label: label, list: got2, unread: unr, bySource: bySource})
 		stored = true
 		q.mu.Unlock()
 	}()

@@ -7,7 +7,8 @@ package web
 // check's answer again, with who gave it and, when the earlier check
 // acted, what Mergepace did then and when that check opened (for Undo),
 // all in its Result: its own helper stays the rules, and nothing is
-// counted. An action already done is never copied as a fresh suggestion.
+// counted. An action already done keeps its pick for the Why (#297), and
+// is never offered again: what was done (Did) stops its button.
 
 import (
 	"context"
@@ -35,7 +36,9 @@ const recoveryKeptBy = "the earlier cause kept, suggested by "
 
 // recoveryKeptCause is last's cause to keep on a person check: its own
 // when a helper gave it, or the one it kept itself; zero for none. An
-// action last ran is kept as done, never as one to do again.
+// action last ran is kept as done, with the helper's own pick: Did stops
+// its button (recoveryButton, recoveryNeedForViewer), so the Why still
+// says what was picked (#297).
 func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.RecoveryCheck) recoveryEarlier {
 	if last.Answer == "" {
 		return recoveryEarlier{}
@@ -51,7 +54,6 @@ func (s *Server) recoveryKeptCause(ctx context.Context, repo string, last store.
 	}
 	if d := recoveryDidOf(last); d.did != "" {
 		k.did, k.at = d.did, d.at
-		k.action, k.target = string(recovery.AskPerson), "" // done already: no button to do it again
 	}
 	return k
 }

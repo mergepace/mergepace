@@ -18,7 +18,7 @@ import (
 // Fix mode: after a check that acted, a person-only check keeps the cause
 // and what Mergepace did, never the action as one to do again (#284): no
 // Hand it out again button for what was handed out, and Undo stays for a
-// paused connection.
+// paused connection. The Why still says what the helper picked (#297).
 func TestRecoveryKeptCauseKeepsWhatWasDone(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -58,11 +58,16 @@ func TestRecoveryKeptCauseKeepsWhatWasDone(t *testing.T) {
 				t.Fatalf("asked %d, checks %+v: want one person check by the rules", len(asker.asked), db.checks)
 			}
 			n := s.recoveryNeedFor(context.Background(), repo)
-			if n == nil || n.Cause != "The builder keeps failing." || n.Did != c.did || n.Undo != c.undo || n.Action == c.action {
-				t.Fatalf("Needs-you item %+v: want the cause, did %q, undo %q, and not %s again", n, c.did, c.undo, c.action)
+			if n == nil || n.Cause != "The builder keeps failing." || n.Did != c.did || n.Undo != c.undo || n.Action != c.action || n.Target != c.target {
+				t.Fatalf("Needs-you item %+v: want the cause, did %q, undo %q, and the pick %s %s", n, c.did, c.undo, c.action, c.target)
 			}
+			n.HandOut = true // as a viewer who may hand out would see it: Did still stops it
 			if b := (liveData{Repo: repo}).recoveryButton(*n); b != nil && strings.Contains(b.Label, "Hand it out again") {
 				t.Fatalf("button %q for what was done already", b.Label)
+			}
+			row := (liveData{Repo: repo}).recoveryRow(*n)
+			if why := string(row.Fold.Extra); !strings.Contains(why, "Picked: "+recoveryActionWords(c.action, c.target)) || strings.Contains(why, "Picked: ask a person") {
+				t.Fatalf("Why %q: want the helper's own pick", why)
 			}
 			// The told line on another copy reads what was done, not the
 			// kept-cause record.

@@ -142,3 +142,77 @@ func TestRefreshAskedReadsWithinTheMinute(t *testing.T) {
 		t.Fatalf("kept after the refresh: %+v, unread %v", list, unread)
 	}
 }
+
+// namedAsked is a task source of its own name whose AskedSince answers
+// refs, or fails while fail is set.
+type namedAsked struct {
+	TaskSource
+	name string
+	mu   sync.Mutex
+	refs []string
+	fail bool
+}
+
+func (n *namedAsked) Name() string { return n.name }
+
+func (n *namedAsked) set(fail bool, refs ...string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.fail, n.refs = fail, refs
+}
+
+func (n *namedAsked) AskedSince(context.Context, string, string) ([]Question, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.fail {
+		return nil, errors.New("unavailable")
+	}
+	var out []Question
+	for _, ref := range n.refs {
+		out = append(out, Question{Ref: ref, At: questionBase})
+	}
+	return out, nil
+}
+
+// With several task sources, one that fails keeps its own last answer,
+// and the others' fresh answers count (#297): never the whole last list.
+// A source never read adds nothing, and the answer is unread either way.
+func TestAskedFailedSourceKeepsOnlyItsOwnList(t *testing.T) {
+	t.Parallel()
+	gh := &namedAsked{name: "github", refs: []string{"#9"}}
+	lin := &namedAsked{name: "linear", refs: []string{"LIN-1"}}
+	cfg := config.Default()
+	cfg.Tasks.QuestionLabel = "needs-answer"
+	r := &Router{Config: cfg, TaskSources: []TaskSource{gh, lin}, Now: func() time.Time { return questionBase }}
+	q := &Questions{Router: r}
+	refsOf := func(list []Question) map[string]bool {
+		m := map[string]bool{}
+		for _, x := range list {
+			m[x.Ref] = true
+		}
+		return m
+	}
+	if list, unread := q.AskedSince(context.Background(), "acme/app"); unread || len(list) != 2 {
+		t.Fatalf("first read: %+v, unread %v", list, unread)
+	}
+	gh.set(true)
+	lin.set(false, "LIN-2") // LIN-1 answered, LIN-2 asked
+	list, unread := q.RefreshAsked(context.Background(), "acme/app")
+	if got := refsOf(list); !unread || len(got) != 2 || !got["#9"] || !got["LIN-2"] {
+		t.Fatalf("github failing: %+v, unread %v; want #9 kept from github and LIN-2 fresh from linear", list, unread)
+	}
+	// Still failing: github's kept answer carries on, linear's follows it.
+	lin.set(false)
+	list, unread = q.RefreshAsked(context.Background(), "acme/app")
+	if got := refsOf(list); !unread || len(got) != 1 || !got["#9"] {
+		t.Fatalf("github still failing: %+v, unread %v; want only #9", list, unread)
+	}
+	// A new source that never answered keeps nothing of another's.
+	jira := &namedAsked{name: "jira", fail: true}
+	r.TaskSources = append(r.TaskSources, jira)
+	gh.set(false, "#10")
+	list, unread = q.RefreshAsked(context.Background(), "acme/app")
+	if got := refsOf(list); !unread || len(got) != 1 || !got["#10"] {
+		t.Fatalf("jira never read: %+v, unread %v; want #10 only, unread", list, unread)
+	}
+}
