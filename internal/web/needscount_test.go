@@ -29,6 +29,15 @@ func pillOf(t *testing.T, page string) int {
 	return n
 }
 
+// addLooserChange gives person 1 one "Looser:" change on acme/app.
+func addLooserChange(t *testing.T, st *notify.Memory) {
+	t.Helper()
+	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser,
+		Text: "Looser: change 1", Key: "settings_looser:acme/app:s:1", At: time.Now().Add(-time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // stuckNeedsSite is a signed-in person with two repositories, one of which, acme/app,
 // has stuck work and one "Looser:" change: what only Today used to count.
 func stuckNeedsSite(t *testing.T, stuckItems int) (*httptest.Server, *Server, *http.Client) {
@@ -37,10 +46,7 @@ func stuckNeedsSite(t *testing.T, stuckItems int) (*httptest.Server, *Server, *h
 	app.mu.Lock()
 	app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app", "acme/web"}, nil }
 	app.mu.Unlock()
-	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser,
-		Text: "Looser: change 1", Key: "settings_looser:acme/app:s:1", At: time.Now().Add(-time.Minute)}}); err != nil {
-		t.Fatal(err)
-	}
+	addLooserChange(t, st)
 	app.firstLabels.noteDone("acme/app") // past the first run, so / is All repositories
 	get(t, c, srv.URL+"/r/acme/app/live")
 	seedStuck(app, stuckItems)
@@ -74,7 +80,7 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 		t.Errorf("Today's pill says %d, its list has %d", n, want)
 	}
 	get(t, c, srv.URL+"/") // the menu labels only repositories All repositories has a row for
-	if l := app.menuLabels(signedRequest(t, c, srv), []string{"acme/app"})["acme/app"]; l.Text != strconv.Itoa(want)+" need you" {
+	if l := app.menuLabels(asSignedIn(t, srv, c), []string{"acme/app"})["acme/app"]; l.Text != strconv.Itoa(want)+" need you" {
 		t.Errorf("the repository menu says %q, want %d", l.Text, want)
 	}
 	// Each page works it out from the kept cards, not from what Today left.
@@ -90,16 +96,6 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 			}
 		}
 	}
-}
-
-// signedRequest is a request with c's sign-in to srv.
-func signedRequest(t *testing.T, c *http.Client, srv *httptest.Server) *http.Request {
-	t.Helper()
-	r := httptest.NewRequest(http.MethodGet, srv.URL+"/", nil)
-	for _, k := range c.Jar.Cookies(r.URL) {
-		r.AddCookie(k)
-	}
-	return r
 }
 
 // Something solved leaves the count at the next event, not after a wait.
