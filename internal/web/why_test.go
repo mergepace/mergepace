@@ -273,7 +273,7 @@ func acceptSite(t *testing.T, perm, text string) (*httptest.Server, *Server, *ac
 	leases, _ := lease.Open("")
 	app.Router = &route.Router{Src: client, Leases: leases, Config: cfg, Now: time.Now, TaskTexts: texts, Log: slog.New(slog.DiscardHandler)}
 	app.Why = fakeWhy{}
-	srv := httptest.NewServer(nil)
+	srv := newSite()
 	t.Cleanup(srv.Close)
 	a, err := auth.New(auth.Config{ClientID: "cid", ClientSecret: "sec", PublicURL: srv.URL, GitHubURL: gh.URL, APIURL: gh.URL, HTTP: client.HTTP})
 	if err != nil {

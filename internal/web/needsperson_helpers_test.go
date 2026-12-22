@@ -129,7 +129,7 @@ func taskSiteOn(t *testing.T, h *prHost, perm, issues, ideas string) (*httptest.
 	app.Settings = &settings.Store{Base: cfg}
 	app.Router = &route.Router{Src: client, Leases: leases, Config: cfg, ConfigFor: byName(app.Settings), Now: time.Now, TaskAllows: book.read}
 	app.AllowTask = book.allow
-	srv := httptest.NewServer(nil)
+	srv := newSite()
 	t.Cleanup(srv.Close)
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	app.App = ghapp.New(99, key, gh.URL)
