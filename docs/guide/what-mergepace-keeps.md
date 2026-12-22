@@ -51,6 +51,7 @@ from your code host as it needs them.
 | Roles given at an organization or a project, to a person or a group of the organization's sign-in provider, and who gave each one and when | Showing who can see and change what at that level | Until the role is removed or replaced. At most 200 per level |
 | Review rounds of a task (each "changes asked" that Mergepace acts on), and the **Hand it out again** marks with the login of who pressed it | Setting a task aside after too many review rounds, until a person hands it out again | Rounds: at most 5,000 per repository, the oldest removed first. Marks: at most 1,000 per repository, the oldest removed first |
 | Files a person kept for a task with **Use these** on Today (for a task with no Paths line) | Handing the task out with those files | Until the task gets a Paths line, which wins: at most 500 per repository |
+| What the helper suggested (a task's files, lines for the person who approves a pull request, changes from the token report, edits to what agents are told), and who applied or skipped it and when | Showing a suggestion until a person decides, and never asking the helper twice | Waiting: the newest 20 of each weekly kind and the newest 200 of the others, per repository. Applied or skipped: 90 days. Deleted with the organization's data |
 | A deleted project | "Undo the delete" | 30 days, then it is removed |
 
 ## Sign-in and access

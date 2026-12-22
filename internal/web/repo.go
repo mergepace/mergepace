@@ -651,6 +651,8 @@ type liveData struct {
 	// the same order; nil entries (or none) for tasks with a Paths line or
 	// nothing found. CanUseFiles: the viewer may press "Use these".
 	Suggested [][]string
+	// SuggestedBy is who suggested each (SuggestedFilesBy), in the same order.
+	SuggestedBy []string
 	// Problems is each Queue task's "Needs a look" lines (taskproblems.go).
 	Problems    [][]*uiNotice
 	CanUseFiles bool
@@ -1095,7 +1097,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 		q, err = s.Router.Queue(ctx, repo)
 	}
 	d.Queue, d.Ready = q.Tasks, q.Ready
-	d.Suggested = s.suggestFiles(repo, q.Tasks)
+	d.Suggested, d.SuggestedBy = s.suggestFiles(repo, q.Tasks)
 	d.Problems = s.taskProblems(repo, q.Tasks, d.Suggested)
 	if len(q.Tasks) > 0 {
 		tasks := make([]route.Task, len(q.Tasks))
@@ -3319,13 +3321,14 @@ func (d liveData) QueueRows() []uiRow {
 			r.Note = p[0]
 		}
 		if sf := d.SuggestedFiles(i); len(sf) > 0 {
-			r.Details = []string{"Suggested files: " + strings.Join(sf, ", "), d.TaskSourceName(i), d.EstimateText(i)}
+			r.Details = []string{d.suggestedLine(i), d.TaskSourceName(i), d.EstimateText(i)}
 			if d.UseFilesShown(i) {
 				fields := []uiField{{Name: "task", Value: t.Ref}}
 				for _, f := range sf {
 					fields = append(fields, uiField{Name: "file", Value: f})
 				}
 				r.Action = &uiAction{Label: "Use these", Post: d.UseFilesAction(), Fields: fields, Target: "#live", Swap: "innerHTML"}
+				r.Also = d.skipFilesAction(i)
 			}
 		}
 		if r.Action == nil {
