@@ -10,8 +10,8 @@ the first problem of the repository. You don't need to switch anything on:
   main** (**Tests are failing on main** when the run has no name): since
   when, after which merge, and that merges wait for the fix.
 - **The fix comes first.** The next free task is the fix for main, named
-  for the run that failed, such as `Fix "ci" on main`. An agent takes it, changes only what the fix needs, and opens a pull request
-  like any other, which goes through the usual merge rules. If main has a
+  for the run that failed, such as `Fix "ci" on main`. An agent takes it,
+  changes only what the fix needs, and opens a pull request like any other, which goes through the usual merge rules. If main has a
   newer commit (or a re-run of the failed run) whose tests are still running,
   Mergepace waits for that run first, and starts the fixer only if it fails
   too. It waits only while those tests started less than two hours ago; after
@@ -69,7 +69,7 @@ fail and re-run it on main; merges go on once it passes.
 1. Open the repository's **Today** and press **See the failing run ↗** in
    the answer card (or open the repository's "failed on main"
    line under **Needs you** on **All repositories**, which names the failing
-   run too). It shows which test failed.
+   run too). It shows what failed.
 2. If the fix is small, make it yourself on a branch and open a pull
    request. It's the same as any change.
 3. If you want no more merges until main is green, pause everything

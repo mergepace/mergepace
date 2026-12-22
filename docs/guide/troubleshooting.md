@@ -90,9 +90,9 @@ Fine: fix-main has nothing to do. Ask for the next task.
 
 <a id="main-failing"></a>
 **"Tests are failing on main, so this task comes before any other."**
-(or **""ci" failed on main, so this task comes before any other."**, naming
-the run that failed) Mergepace is handing out the fix for main first. Your agent should take
-it and change only what the fix needs.
+Or, naming the run that failed: **`"ci" failed on main, so this task comes
+before any other.`** Mergepace is handing out the fix for main first. Your
+agent should take it and change only what the fix needs.
 
 <a id="agents-on-hold"></a>
 **"Tests are failing on main and <name> is fixing them. Merges wait for the fix; call next_task for other work."**

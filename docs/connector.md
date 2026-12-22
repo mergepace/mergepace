@@ -799,11 +799,12 @@ is handed out before anything else:
   that an agent already holding another task gets the fix-main task as well
   and holds both. While main passes, it answers `empty`: there is nothing to
   fix.
-- Its `body` says what to do ("Find why "ci" fails on main, fix it in one
+- Its `body` says what to do (`Find why "ci" fails on main, fix it in one
   small pull request, and say which run you fixed. Write "Fixes
   mergepace:fix-main" in the pull request's description. Push the fix to the
-  branch <branch> and open the pull request from it: while main fails, only a pull request from that branch may merge, and while it is open
-  no one else is given this task.") and lists the failing runs: workflow
+  branch <branch> and open the pull request from it: while main fails,
+  only a pull request from that branch may merge, and while it is open no
+  one else is given this task.`) and lists the failing runs: workflow
   name, run number, commit and time. The text is the same for every agent,
   except that `<branch>` is the branch this task names. The "Fixes" line in
   the body doesn't keep the task taken: only the pull request on that branch
