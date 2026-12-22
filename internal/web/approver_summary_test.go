@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -19,7 +20,7 @@ func approverFacts(head string) recovery.ApproverFacts {
 		Checks: []recovery.ApproverCheck{{Name: "test", Passed: true}}}
 }
 
-func approverServer(t *testing.T, now *time.Time, asker RecoveryAsker, helper string) (*Server, *fakeRecoveryStore) {
+func approverServer(t *testing.T, now *time.Time, asker askwho.Asker, helper string) (*Server, *fakeRecoveryStore) {
 	t.Helper()
 	s, db := recoveryServer(t, now, asker)
 	s.Recovery.Uses = helperuse.Keeper{Store: &helperuse.Memory{}}

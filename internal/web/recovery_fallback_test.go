@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/plans/planstest"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
@@ -29,7 +30,7 @@ const (
 )
 
 // fallbackCount is what the fallback key's checks are counted under.
-var fallbackCount = recoveryCountKey(countModel, store.OrgKey(fallbackHost, fallbackOwnerID), fallbackKeyID)
+var fallbackCount = askwho.CountKey(askwho.CountModel, store.OrgKey(fallbackHost, fallbackOwnerID), fallbackKeyID)
 
 // fallbackServer is a hosted server (its model, the plan provider with
 // plan p) whose organization acme has the own model key fallbackKeyID
@@ -196,7 +197,7 @@ func TestRulesShowsHelperInUse(t *testing.T) {
 			t.Parallel()
 			o, _ := modelKeySite(t)
 			o.app.Config.Recovery.Helper = ""
-			o.app.Recovery.Hosted = &ServerModel{PerMonth: 50}
+			o.app.Recovery.Hosted = &askwho.ServerModel{PerMonth: 50}
 			o.app.Recovery.Models = &ownKeyAsker{}
 			o.app.Plans = Plans{Provider: planstest.NewFake("whsec"), Store: checkPlans{plan: tc.plan, has: true}}
 			if tc.withKey {

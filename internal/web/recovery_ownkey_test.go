@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/model"
 	"github.com/mergepace/mergepace/internal/model/openaicompat"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
@@ -120,7 +121,7 @@ func TestRecoveryAsksTheOrganizationsOwnKey(t *testing.T) {
 	if line != `Stuck. Suggested by your model key: "The builder's sign-in expired."` {
 		t.Fatalf("held line %q", line)
 	}
-	if o.db.counts[recoveryCountKey(countModel, store.OrgKey("github.com", "42"), o.conn.ID)] != 1 {
+	if o.db.counts[askwho.CountKey(askwho.CountModel, store.OrgKey("github.com", "42"), o.conn.ID)] != 1 {
 		t.Fatalf("counted %v, want 1 under the connection", o.db.counts)
 	}
 	// Other stuck things the same month: its one check is used up.
@@ -242,7 +243,7 @@ func TestRecoveryHostedFallsBackToTheOwnKey(t *testing.T) {
 	if got := o.asked(); len(got) != 1 || got[0] != "Bearer "+ownKeyTestKey {
 		t.Fatalf("the provider was asked with %q", got)
 	}
-	if o.db.counts[recoveryCountKey(countModel, store.OrgKey("github.com", "42"), o.conn.ID)] != 1 {
+	if o.db.counts[askwho.CountKey(askwho.CountModel, store.OrgKey("github.com", "42"), o.conn.ID)] != 1 {
 		t.Fatalf("counted %v, want 1 under the connection", o.db.counts)
 	}
 	if strings.Contains(o.logs.String(), ownKeyTestKey) {
