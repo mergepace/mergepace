@@ -1,0 +1,54 @@
+package digest
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/stats"
+)
+
+func TestHeadlineRows(t *testing.T) {
+	t.Parallel()
+	h := stats.HeadlineNumbers{
+		This:   stats.HeadlinePeriod{Ended: 8, Merged: 7, MergedPerDay: 1, ReadyMedian: 3 * time.Hour, ReadySlowest: 9 * time.Hour, FirstTime: 0.71, RunsWasted: 9, Runs: 50, MainGreen: 0.96, MainBreaks: 1},
+		Before: stats.HeadlinePeriod{Ended: 6, Merged: 5, MergedPerDay: 0.7, ReadyMedian: 2 * time.Hour, FirstTime: 0.8, RunsWasted: 5, Runs: 40, MainGreen: 1},
+		Merged: stats.HeadlineChange{Verdict: stats.VerdictBetter, Up: true},
+		Ready:  stats.HeadlineChange{Verdict: stats.VerdictWorse, Up: true},
+		Wasted: stats.HeadlineChange{Verdict: stats.VerdictSame},
+		Wait:   &stats.BiggestWait{Sentence: "Waiting for the reviewer agent: 41% of waiting"},
+	}
+	rows := HeadlineRows(h)
+	want := []string{"1 a day|↑ better", "3.0 h usual|↑ worse", "71%|", "18%|about the same", "96%|", "Waiting for the reviewer agent: 41% of waiting|"}
+	if len(rows) != len(want) {
+		t.Fatalf("%d rows", len(rows))
+	}
+	for i, r := range rows {
+		if got := r.Value + "|" + r.Change; got != want[i] {
+			t.Errorf("row %d (%s): %q, want %q", i, r.Label, got, want[i])
+		}
+	}
+	if rows[1].Sub != "slowest 10%: 9.0 h" || rows[3].Sub != "9 of 50 runs" || rows[4].Sub != "1 break" || rows[0].Last != "0.7 a day" {
+		t.Errorf("rows %+v", rows)
+	}
+	if rows[5].Last != "" || strings.Contains(lastWeek(WeekRows(rows)[5]), "last week") {
+		t.Errorf("the biggest wait has nothing to compare: %+v", rows[5])
+	}
+}
+
+func TestHeadlineRowsTooFew(t *testing.T) {
+	t.Parallel()
+	h := stats.HeadlineNumbers{This: stats.HeadlinePeriod{Ended: 3, Merged: 3, Few: true, MergedPerDay: 0.4}, Before: stats.HeadlinePeriod{Ended: 9}}
+	rows := HeadlineRows(h)
+	if rows[0].Value != "0.4 a day" {
+		t.Errorf("merged a day: %q", rows[0].Value)
+	}
+	for _, r := range rows[1:5] {
+		if r.Value != "Too few yet (3)" || r.Change != "" || r.Sub != "" {
+			t.Errorf("%s: %+v", r.Label, r)
+		}
+	}
+	if rows[5].Value != "–" {
+		t.Errorf("no wait: %q", rows[5].Value)
+	}
+}

@@ -249,7 +249,7 @@
 </section>
 {{end}}
 
-{{/* thisweek is Today's "This week" (today.go weekFor): three numbers, merged per day (the bars part), and the Report. */}}
+{{/* thisweek is Today's "This week" (today.go weekFor): the six headline numbers, merged per day (the bars part), and the Report. */}}
 {{define "thisweek"}}
 <section class="card today-week" id="week" aria-labelledby="week-title">
   <div class="section-head">
@@ -257,7 +257,7 @@
     <a href="{{.ReportHref}}"><strong>Full report</strong></a>
   </div>
   <div class="today-nums">
-    {{range .Tiles}}<div class="today-num{{if .Bad}} bad{{end}}"><span class="num">{{.Num}}</span><span class="lbl">{{.Label}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}
+    {{range .Tiles}}<div class="today-num{{if .Bad}} bad{{end}}"><span class="num">{{.Num}}</span><span class="lbl">{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}
   </div>
   {{if .Bars.Label}}{{template "mp-bars" .Bars}}{{end}}
 </section>
