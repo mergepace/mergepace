@@ -785,7 +785,10 @@ their agent still keeps them alive for the length they were last given.
 
 **Fixing a broken main.** While the newest finished CI run of any workflow
 on the default branch has failed, Mergepace makes one task itself, with the
-ref `mergepace:fix-main` and the title "Fix the failing tests on main". It
+ref `mergepace:fix-main`, titled with the runs that fail, such as
+`Fix "ci" on main` or `Fix "deploy" on main` ("Fix the failing tests on
+main" when no failing run has a name). Mergepace can't tell a test run from
+any other run, so the task names the run instead of saying tests fail. It
 is handed out before anything else:
 
 - `next_task` gives it to the first agent that asks (whatever the pace
@@ -796,11 +799,10 @@ is handed out before anything else:
   that an agent already holding another task gets the fix-main task as well
   and holds both. While main passes, it answers `empty`: there is nothing to
   fix.
-- Its `body` says what to do ("Find why tests fail on main, fix it in one
+- Its `body` says what to do ("Find why "ci" fails on main, fix it in one
   small pull request, and say which run you fixed. Write "Fixes
   mergepace:fix-main" in the pull request's description. Push the fix to the
-  branch <branch> and open the pull request from it: while tests fail on
-  main, only a pull request from that branch may merge, and while it is open
+  branch <branch> and open the pull request from it: while main fails, only a pull request from that branch may merge, and while it is open
   no one else is given this task.") and lists the failing runs: workflow
   name, run number, commit and time. The text is the same for every agent,
   except that `<branch>` is the branch this task names. The "Fixes" line in

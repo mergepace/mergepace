@@ -6,10 +6,11 @@ the first problem of the repository. You don't need to switch anything on:
 - **Merges wait, work goes on.** While main is red, agents keep taking
   tasks, and Mergepace keeps starting reviewers and builders by the usual
   rules, but it doesn't add more agents for new work until main passes.
-  Today's answer card says **Tests are failing on main**: since when, after
-  which merge, and that merges wait for the fix.
-- **The fix comes first.** The next free task is the fix for main. An
-  agent takes it, changes only what the fix needs, and opens a pull request
+  Today's answer card names the run that failed, such as **"ci" failed on
+  main** (**Tests are failing on main** when the run has no name): since
+  when, after which merge, and that merges wait for the fix.
+- **The fix comes first.** The next free task is the fix for main, named
+  for the run that failed, such as `Fix "ci" on main`. An agent takes it, changes only what the fix needs, and opens a pull request
   like any other, which goes through the usual merge rules. If main has a
   newer commit (or a re-run of the failed run) whose tests are still running,
   Mergepace waits for that run first, and starts the fixer only if it fails
@@ -57,15 +58,18 @@ can't tell for sure that a run doesn't check the code, so it holds rather
 than merge on a red main. When the run that failed is a deploy (or another
 run that isn't a test), the merge rules check and `can_merge` name it:
 `Waiting: "deploy" failed on main (since 02:55)`, while your tests may be
-green. Fix what made it fail (often its runner or its settings, not the
-code) and re-run it on main; merges go on once it passes.
+green. Today's answer card says **"deploy" failed on main**, and the fix
+task an agent gets is `Fix "deploy" on main`, not "fix the tests":
+Mergepace can't tell a test run from any other, so it names the run. If no
+code change can fix it (often its runner or its settings), fix what made it
+fail and re-run it on main; merges go on once it passes.
 
 ## What you do
 
 1. Open the repository's **Today** and press **See the failing run ↗** in
-   the answer card (or open the repository's "tests are failing on main"
-   line under **Needs you** on **All repositories**). It shows which test
-   failed.
+   the answer card (or open the repository's "failed on main"
+   line under **Needs you** on **All repositories**, which names the failing
+   run too). It shows which test failed.
 2. If the fix is small, make it yourself on a branch and open a pull
    request. It's the same as any change.
 3. If you want no more merges until main is green, pause everything

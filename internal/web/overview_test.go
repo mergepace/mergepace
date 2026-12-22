@@ -169,7 +169,7 @@ func TestOverviewMainRed(t *testing.T) {
 	s.Events.Add(events.Event{At: overviewNow.Add(-5 * time.Hour), Repo: overviewRepo, Kind: events.MainRed, Detail: "aaaaaaaaaaaa"})
 	s.Events.Add(events.Event{At: at, Repo: overviewRepo, Kind: events.MainRed, PR: 33, Detail: "bbbbbbbbbbbb"})
 	called := 0
-	link := func(context.Context) string { called++; return "https://ci.example/run/9" }
+	link := func(context.Context) (string, []string) { called++; return "https://ci.example/run/9", nil }
 
 	o := s.overviewOf(context.Background(), overviewRepo, nil, true, link)
 	if o.MainRed == nil || !o.MainRed.Since.Equal(at) || o.MainRed.PR != 33 || o.MainRed.RunLink != "https://ci.example/run/9" {
@@ -179,7 +179,7 @@ func TestOverviewMainRed(t *testing.T) {
 	// No pull request named, and no link known.
 	s2 := overviewServer(t)
 	s2.Events.Add(events.Event{At: at, Repo: overviewRepo, Kind: events.MainRed, Detail: "cccccccccccc"})
-	o = s2.overviewOf(context.Background(), overviewRepo, nil, true, func(context.Context) string { return "" })
+	o = s2.overviewOf(context.Background(), overviewRepo, nil, true, func(context.Context) (string, []string) { return "", nil })
 	if o.MainRed == nil || o.MainRed.PR != 0 || o.MainRed.RunLink != "" || !o.MainRed.Since.Equal(at) {
 		t.Fatalf("MainRed without a pull request = %+v", o.MainRed)
 	}

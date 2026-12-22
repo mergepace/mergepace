@@ -56,6 +56,11 @@ type Status struct {
 	// main is red, from the runs the router already read for its signals
 	// (the Overview links it); "" when main is green or it isn't known.
 	MainFailingLink string `json:"-"`
+	// MainFailing names main's failing runs while main is red, as
+	// MainState.Failing does (newest first, cleaned, at most 3), so Today
+	// says which one failed (#309); nil while main is green or when no
+	// failing run has a name.
+	MainFailing []string `json:"-"`
 	// MainHead is the commit of the newest failing run on main while main
 	// is red (#6581); "" when main is green or it isn't known.
 	MainHead string `json:"-"`
@@ -153,9 +158,17 @@ func (r *Router) Status(ctx context.Context, repo string) (Status, error) {
 	waiting := asideAgentPulls(snap, r.openWaiting(repo, snap, aside))
 	return Status{Repo: repo, At: snap.at, Agents: agents, Claims: agents, Running: RunningAgents(leases, nil, now),
 		Target: d.Agents, PaceReason: d.Reason, MergesPerHour: d.MergesPerHour, OpenLimit: ol.Limit, OpenLimitPerHour: ol.PerHour, TargetUnknown: unknown, FixPaceReached: fixPace,
-		MainRed: snap.signals.MainRed, MainRunnerLost: lostRun(snap), MainFailingLink: failingLink(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
+		MainRed: snap.signals.MainRed, MainRunnerLost: lostRun(snap), MainFailingLink: failingLink(snap), MainFailing: failingOnMain(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
 		CIQueue: snap.signals.CIQueue, RunnerWaitMinutes: snap.runnerWaitMinutes(), InFlight: markAside(stillHolding(snap.inFlight), aside), DoneElsewhere: doneElsewhere(snap.inFlight), Leases: leases,
 		Taken: r.takenTasks(repo)}, nil
+}
+
+// failingOnMain is Status.MainFailing: nil while main is green.
+func failingOnMain(snap *snapshot) []string {
+	if snap == nil || !snap.signals.MainRed {
+		return nil
+	}
+	return failingNames(snap.failing)
 }
 
 // failingLink is Status.MainFailingLink: the link of the newest failing
