@@ -165,3 +165,61 @@ func TestNeedLinesMarkTheSharedLimit(t *testing.T) {
 		t.Error("counting changed the page's data")
 	}
 }
+
+// Conflicts are one line on Today's list, and count as one thing on every
+// page (alerts: TestOrgSecurityAlertsColumn, TestRepoFindingsRows).
+func TestConflictsAndAlertsAreOneCount(t *testing.T) {
+	t.Parallel()
+	srv, app, c := stuckNeedsSite(t, 2)
+	_, before := get(t, c, srv.URL+"/r/acme/app/today")
+	base := pillOf(t, before)
+	app.Setup = alertsSetup{"acme/app": conflictRows(3, false)} // acme/web has none
+	seedStuck(app, 2)
+	r := asSignedIn(t, srv, c)
+	f := app.repoFindingsFor(r, "acme/app")
+	if f.Conflicts != "3" || f.count() != 1 {
+		t.Fatalf("findings %+v", f)
+	}
+	_, today := get(t, c, srv.URL+"/r/acme/app/today")
+	list := between(today, `id="waiting-title"`, `id="week-title"`)
+	wantAll(t, list, "3 pull requests have merge conflicts", `/acme/app/pulls`)
+	want := strings.Count(list, `<li class="ui-row"`)
+	if want != base+1 {
+		t.Fatalf("Today lists %d, had %d before, want one more", want, base)
+	}
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/tasks", "/"} {
+		_, body := get(t, c, srv.URL+path)
+		if n := pillOf(t, body); n != want {
+			t.Errorf("%s: the pill says %d, Today's list has %d", path, n, want)
+		}
+		if path == "/" && !strings.Contains(body, "acme/app: "+strconv.Itoa(want)+" things.") {
+			t.Errorf("All repositories doesn't say %d things for acme/app", want)
+		}
+	}
+}
+
+// Who may not see a repository's alerts on the code host gets no item and
+// no count for them; the words follow the number.
+func TestRepoFindingsRows(t *testing.T) {
+	t.Parallel()
+	f := repoFindings{Conflicts: "1", Alerts: "100+", Host: "GitHub", Web: "https://github.com/acme/app"}
+	rows := f.rows()
+	if f.count() != 2 || len(rows) != 2 || rows[0].Title != "100+ security alerts are open" || rows[1].Title != "1 pull request has a merge conflict" {
+		t.Errorf("rows %+v", rows)
+	}
+	if rows[0].Action.Href != "https://github.com/acme/app/security" || rows[1].Action.Href != "https://github.com/acme/app/pulls" {
+		t.Errorf("links %q %q", rows[0].Action.Href, rows[1].Action.Href)
+	}
+	f.Fixing = true
+	if l := f.rows()[1].Line; !strings.Contains(l, "Mergepace starts an agent") {
+		t.Errorf("with conflict fixes on, the line is %q", l)
+	}
+	if (repoFindings{}).count() != 0 || len((repoFindings{}).rows()) != 0 {
+		t.Error("nothing found, but there are items")
+	}
+	_, app, _ := stuckNeedsSite(t, 0)
+	app.Setup = alertsRows // acme/app has 3 open
+	if f := app.repoFindingsFor(httptest.NewRequest(http.MethodGet, "/", nil), "acme/app"); f.Alerts != "" {
+		t.Errorf("signed out: alerts %q, want none", f.Alerts)
+	}
+}

@@ -26,8 +26,10 @@ at most once a minute. The lists behind it (working now, up next, pull
 requests) are folded under the picture. **Needs you** lists the
 first three things that need you, each with one button and a **Why** where
 there is one; the rest are folded under "N more need you", and suggestions
-that can wait fold under "N suggestions, no rush". The **need you** button in
-the top bar counts the same things. **This week** has three numbers
+that can wait fold under "N suggestions, no rush". Pull requests with merge
+conflicts are one of those things, and so are open security alerts, for
+people with write access. The **need you** button in the top bar and
+**All repositories** count the same things. **This week** has three numbers
 (changes merged, the typical wait to merge, how long main was broken) and
 the merges of each day, with a link to the **Full report**. Rows have a
 title and one short line; files and agent names are folded under

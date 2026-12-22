@@ -38,8 +38,8 @@ func TestOrgConflictsColumn(t *testing.T) {
 	if strings.Contains(body, "Conflicts") {
 		t.Errorf("conflicts have a column of their own:\n%s", body)
 	}
-	// Conflicts count in Needs you, as Today counts them.
-	want := map[string]string{"acme/app": "3", "acme/clean": "—", "acme/many": "30", "acme/unread": "—", "acme/new": "—"}
+	// Conflicts count in Needs you as one thing, as on Today.
+	want := map[string]string{"acme/app": "1", "acme/clean": "—", "acme/many": "1", "acme/unread": "—", "acme/new": "—"}
 	if got := needsCells(body); !maps.Equal(got, want) {
 		t.Errorf("cells %v, want %v", got, want)
 	}

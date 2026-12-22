@@ -787,6 +787,10 @@ type liveData struct {
 	// the viewer may let merge (liveForViewer), the only ones shown.
 	Waivable []waiveRow
 	Waive    []waiveRow
+	// Findings are the items for pull requests with conflicts and open
+	// security alerts (needsperson_repo.go), for who may see them. Never
+	// saved: liveForViewer adds them.
+	Findings repoFindings
 	// Looser are the viewer's own unconfirmed "Looser:" changes of this
 	// repository, the same lines /notifications lists under Needs you
 	// (looserNeedRows). Never saved: liveForViewer adds them.
@@ -1305,6 +1309,8 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		d.Waiting += len(n.Notes) + n.More
 	}
 	s.waiveForViewer(ctx, r, d)
+	d.Findings = s.repoFindingsFor(r, d.Repo)
+	d.needsMore(d.Findings.count())
 	if !count { // counted once for all repositories (needsOpen, withLooser)
 		d.Looser = s.looserNeedRows(ctx, r, d.Repo)
 		d.Waiting += len(d.Looser)

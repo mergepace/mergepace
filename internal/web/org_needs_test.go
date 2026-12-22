@@ -70,7 +70,8 @@ func TestOrgNeedsYouLinksAreNoopener(t *testing.T) {
 }
 
 // #4128: the table's Needs you counts what Today lists for the repository
-// (including its Setup steps) plus its conflicts and alerts; the cell is
+// (including its Setup steps) plus its conflicts and
+// alerts, one thing each and once (listed); the cell is
 // "—" for nothing.
 func TestOrgNeedsCell(t *testing.T) {
 	t.Parallel()
@@ -81,9 +82,10 @@ func TestOrgNeedsCell(t *testing.T) {
 	}{
 		{orgRow{}, "—"},
 		{orgRow{needs: 2}, "2"},
-		{orgRow{needs: 2, conflictN: 1, alertN: 4}, "7"},
-		{orgRow{conflictN: 3}, "3"},
-		{orgRow{alertN: 5}, "5"},
+		{orgRow{needs: 2, conflictN: 1, alertN: 4}, "4"},
+		{orgRow{conflictN: 3}, "1"},
+		{orgRow{alertN: 5}, "1"},
+		{orgRow{needs: 4, conflictN: 3, alertN: 5, listed: true}, "4"},
 	} {
 		if got := orgNeedsCell(c.row); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.row, got, c.want)

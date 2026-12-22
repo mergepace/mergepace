@@ -35,11 +35,18 @@ func TestOrgSecurityAlertsColumn(t *testing.T) {
 	if strings.Contains(body, "Security alerts") {
 		t.Fatalf("security alerts have a column of their own:\n%s", body)
 	}
-	// Alerts count in Needs you for people with write access; the
-	// read-only repository's 7 never show.
-	want := map[string]string{"acme/app": "3", "acme/full": "100", "acme/off": "—", "acme/none": "—", "acme/new": "—", "acme/public": "—"}
+	// Alerts count in Needs you as one thing for people with write access; the
+	// read-only repository's never do.
+	want := map[string]string{"acme/app": "1", "acme/full": "1", "acme/off": "—", "acme/none": "—", "acme/new": "—", "acme/public": "—"}
 	if got := needsCells(body); !maps.Equal(got, want) {
 		t.Errorf("cells %v, want %v", got, want)
+	}
+	// Today has the line for the same people.
+	r := asSignedIn(t, site, browser)
+	for repo, want := range map[string]string{"acme/app": "3", "acme/full": "100+", "acme/none": "", "acme/public": ""} {
+		if f := app.repoFindingsFor(r, repo); f.Alerts != want {
+			t.Errorf("%s: Today's alerts %q, want %q", repo, f.Alerts, want)
+		}
 	}
 	// Once the list is read, a visit asks the code host nothing more.
 	before := calls.Load()
@@ -111,7 +118,7 @@ func TestOrgAlertsCellAndWithoutSignIn(t *testing.T) {
 	if want := []int{0, 0, 3}; !slices.Equal(counts, want) {
 		t.Errorf("without sign-in: alerts counted %v, want %v", counts, want)
 	}
-	if got := orgNeedsCell(orgRow{alertN: 3}); got != "3" {
+	if got := orgNeedsCell(orgRow{alertN: 3}); got != "1" {
 		t.Errorf("Needs you with 3 alerts: %q", got)
 	}
 	// The rows kept for every visit never hold a person's cells.

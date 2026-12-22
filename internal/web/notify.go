@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1005,7 +1006,12 @@ func (s *Server) needsNow(ctx context.Context, r *http.Request, repos []string) 
 		if lines, ok := s.needLines(ctx, r, repo); ok {
 			return orgBuilt{needs: lines}
 		}
-		return s.orgRowSafe(ctx, repo, h.build)
+		b := s.orgRowSafe(ctx, repo, h.build)
+		if n := s.repoFindingsFor(r, repo).count(); n > 0 {
+			// As its row on All repositories; a copy, so the kept row stays.
+			b.needs = append(slices.Clone(b.needs), make([]orgNeed, n)...)
+		}
+		return b
 	})
 	for i, b := range rows {
 		n := 0
