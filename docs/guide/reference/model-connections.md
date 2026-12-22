@@ -1,10 +1,12 @@
 # Model connections
 
 A model connection lets Mergepace ask a language model why work is stuck
-and which safe action would fix it first. It is used only by recovery
-([How to choose what happens when work gets stuck](../how-to/when-work-gets-stuck.md)),
-only if your organization picks
-**Your own model key** there, and never to merge, approve, or change a rule,
+and which safe action would fix it first, and make
+[suggestions](../how-to/when-work-gets-stuck.md#what-else-the-helper-may-do)
+that a person applies. It is used only if your organization picks
+**Your own model key** under
+[How to choose what happens when work gets stuck](../how-to/when-work-gets-stuck.md),
+and never to merge, approve, or change a rule,
 limit or permission.
 
 ## What you need
@@ -23,10 +25,19 @@ limit or permission.
 
 ## What Mergepace sends
 
-Only a short case built from Mergepace's own facts: kinds of stuck work,
-numbers of pull requests and tasks, how long, how agents' recent starts
-ended, and the actions that apply. Never issue or pull request text,
-comments, CI logs, code, people's names, email addresses or secrets.
+Only a short case for each question, built from what Mergepace has:
+
+| Question | What is sent |
+|---|---|
+| Why work is stuck | Kinds of stuck work, numbers of pull requests and tasks, how long, how agents' recent starts ended, and the actions that apply |
+| Approver summary | The pull request's number, the paths of the files it changes, lines added and deleted in all, names and results of its checks, the merge rule, a risk level, and how often it was sent back |
+| Prompt suggestions | The repository's name, what each role is told, this repository's rules for agents, and counts of how runs and tasks went |
+| Token report | Counts of tokens, runs, tasks and pull requests |
+| Task files | The task's number and labels, and paths of files in the repository, such as ones that changed together in recent merges |
+
+Never issue or pull request text, comments, CI logs, code or secrets.
+Mergepace adds no people's names or email addresses. If your admins wrote one
+in the rules for agents, prompt suggestions send it with those rules.
 
 Each question asks for a short answer and gives up after 60 seconds. Each
 key has a monthly limit (300 unless you change it,
