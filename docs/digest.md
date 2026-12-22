@@ -56,10 +56,13 @@ top 3 are the first three of the [Report](guide/how-to/read-the-report.md)'s
 **What to change**; the numbers are worked out from the same stored numbers as the
 Report's **This week in one line**.
 
-- The numbers: pull requests merged, time to merge (the usual), the share of
-  pull requests that needed changes after review, how long tests failed on
-  main, runs that did nothing, and tasks dropped. A number that can't be worked
-  out yet (nothing merged, nothing reviewed) shows "–".
+- The numbers are the six headline numbers, the same as **This week** on
+  Today: merged a day, ready to merged (the usual time and the slowest 10%),
+  merged first time, runs wasted, main green, and the biggest wait. Each has
+  last week's value and, only when it changed by 20% or more, an arrow with
+  "better" or "worse". Under 5 pull requests from agents ended in a week, the
+  numbers other than merged a day read "Too few yet (N)". A number that can't
+  be worked out yet (nothing merged) shows "–".
 - The suggestions are in the order of the Org page's "What to change", each
   with its numbers and at most one link. It says "Nothing to change this
   week." when none holds, and that it needs at least 5 pull requests from

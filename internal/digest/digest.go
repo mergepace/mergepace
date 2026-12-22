@@ -507,6 +507,9 @@ func (d Digest) Text() string {
 
 // lastWeek is a week row's " (last week …, change)", as Text says it.
 func lastWeek(r stats.WeekRow) string {
+	if r.Last == "" { // a number with nothing to compare (the biggest wait)
+		return ""
+	}
 	s := " (last week " + r.Last
 	if r.Change != "" {
 		s += ", " + r.Change

@@ -327,17 +327,17 @@ func TestPeriodWords(t *testing.T) {
 	}
 }
 
-// The Overview's "This week: N merged" is the Report's Merged tile at 7
+// The Overview's "This week" merged count is the Report's Merged tile at 7
 // days (#3266): mergedIn's count once anything is stored, never GitHub's
-// count of all pull requests beside it; GitHub's only while nothing is
-// counted, as the tile then shows it.
+// count of all pull requests; nothing is shown while nothing is counted.
 func TestWeekMergedIsTheReportsTile(t *testing.T) {
 	t.Parallel()
 	merged := func(app *Server) string {
 		t.Helper()
 		for _, tl := range app.weekFor(context.Background(), "acme/app").Tiles {
-			if tl.Label == "changes merged" {
-				return tl.Num
+			if tl.Label == "Merged a day" { // N merged, under the rate
+				n, _, _ := strings.Cut(tl.Hint, " ")
+				return n
 			}
 		}
 		t.Fatal("no merged tile")
@@ -374,11 +374,12 @@ func TestWeekMergedIsTheReportsTile(t *testing.T) {
 		t.Errorf("nothing merged: This week %q, the Report's tile %q; want both 0", w, r)
 	}
 
-	// Nothing counted yet: GitHub's count, on both.
-	baseG, appG := reportSite(t, readyJob(rep()))
+	// Nothing counted yet: Today has no merged number (the Report's tile
+	// shows GitHub's count, 603, while nothing is counted).
+	_, appG := reportSite(t, readyJob(rep()))
 	appG.Now = func() time.Time { return statsNow }
-	if w, r := merged(appG), tile(baseG); w != "603" || w != r {
-		t.Errorf("nothing counted: This week %q, the Report's tile %q; want both 603", w, r)
+	if w := merged(appG); w != "" {
+		t.Errorf("nothing counted: This week %q, want no count", w)
 	}
 }
 
