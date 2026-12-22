@@ -644,7 +644,7 @@ label > .pill { flex: none; white-space: nowrap; }
 .ui-table caption { text-align: left; font-weight: 600; padding: var(--sp-3) var(--sp-4) 0; }
 .ui-table th, .ui-table td { text-align: left; padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--line); vertical-align: top; }
 .ui-table th { font-weight: 500; color: var(--muted); }
-.ui-table tr:last-child td { border-bottom: 0; }
+.ui-table tbody tr:last-child td, .ui-table tbody tr:last-child th { border-bottom: 0; }
 .ui-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ui-table .path { font-family: var(--mono); font-size: var(--fs-sm); word-break: break-all; }
 .ui-table .n { white-space: nowrap; }
@@ -1044,7 +1044,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .work-filters a { min-width: 44px; justify-content: center; }
 .settings-nav a { min-height: 44px; display: flex; align-items: center; }
 @media (max-width: 599px) {
-  .section-head > a, #more p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
+  .section-head > a, [id="more"] p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .appbar .brand { min-height: 44px; }
   .appbar .crumbs a { line-height: 44px; min-width: 44px; }
   .task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
