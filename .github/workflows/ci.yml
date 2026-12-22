@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   # The tests run as jobs side by side on GitHub's runners (owner,
-  # 2026-12-18): internal/web in two parts (four on main), sim, the rest.
+  # 2026-12-18): internal/web in two parts (four on main), sim, the rest, and on pull
+  # requests the checks that aren't tests.
   # The hosted deploy ships main only when all six `test (...)` jobs of its
   # push run pass.
   test:
@@ -28,7 +29,7 @@ jobs:
       matrix:
         # Main's -race run splits internal/web four ways: one process with half
         # its tests reached ~5.5 GB (owner, 2026-11-21).
-        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '["web-1", "web-2", "web-3", "web-4", "sim", "rest"]' || '["web-1", "web-2", "sim", "rest"]') }}
+        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '["web-1", "web-2", "web-3", "web-4", "sim", "rest"]' || '["web-1", "web-2", "sim", "rest", "checks"]') }}
     # Always GitHub's runners: a fresh VM per job, so no pull request code can
     # leave anything behind for main's run (#6757).
     runs-on: ubuntu-latest
@@ -115,18 +116,22 @@ jobs:
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           if [ "$docs_only" = true ]; then echo "Docs-only change: skipping format, vet, tests and build."; fi
 
-      # Format, vet and build run once, in the shard with the shortest tests.
+      # Format, vet and build run once: in `rest` on main, whose job names the
+      # hosted deploy waits for, and in a job of their own (`checks`) on pull
+      # requests and merge trains, with the copied-code and stress steps. In
+      # `rest` those steps took longer than its tests, and every pull request
+      # waited ~7 minutes for a job when the others took ~3 (22 Dec).
       - name: Format
-        if: matrix.shard == 'rest' && steps.changes.outputs.docs_only != 'true'
+        if: matrix.shard == (github.ref == 'refs/heads/main' && 'rest' || 'checks') && steps.changes.outputs.docs_only != 'true'
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - name: Vet
-        if: matrix.shard == 'rest' && steps.changes.outputs.docs_only != 'true'
+        if: matrix.shard == (github.ref == 'refs/heads/main' && 'rest' || 'checks') && steps.changes.outputs.docs_only != 'true'
         run: go vet ./...
       # No new copied Go code (#4157): fails a pull request that adds a
       # clone of 50 tokens or more, naming both places. Only the job's two
       # commits are fetched, so the base is the merge commit's first parent.
       - name: No new copied code
-        if: github.event_name == 'pull_request' && matrix.shard == 'rest' && steps.changes.outputs.docs_only != 'true'
+        if: github.event_name == 'pull_request' && matrix.shard == 'checks' && steps.changes.outputs.docs_only != 'true'
         env:
           DUPCHECK_BASE: HEAD^1
         run: scripts/dupcheck.sh
@@ -134,7 +139,7 @@ jobs:
       # survive a crash: turn off Postgres's waits for the disk (#6004: the
       # database tests ran ~10x slower with them).
       - name: Fast test database
-        if: steps.changes.outputs.docs_only != 'true'
+        if: matrix.shard != 'checks' && steps.changes.outputs.docs_only != 'true'
         run: |
           docker exec "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 \
             -c "ALTER SYSTEM SET fsync = off" \
@@ -142,7 +147,7 @@ jobs:
             -c "ALTER SYSTEM SET full_page_writes = off" \
             -c "SELECT pg_reload_conf()"
       - name: Test
-        if: steps.changes.outputs.docs_only != 'true'
+        if: matrix.shard != 'checks' && steps.changes.outputs.docs_only != 'true'
         # -race on everything on main only: it makes the tests several times
         # slower. Pull requests run -race on what they change (below), and
         # AGENTS.md has builders run it before every pull request.
@@ -232,11 +237,11 @@ jobs:
       # a flaky test fails its own pull request instead of turning main red
       # (owner, 2026-12-14: three flaky tests reached main that day).
       - name: Stress new or changed tests
-        if: github.event_name == 'pull_request' && matrix.shard == 'rest' && steps.changes.outputs.docs_only != 'true'
+        if: github.event_name == 'pull_request' && matrix.shard == 'checks' && steps.changes.outputs.docs_only != 'true'
         timeout-minutes: 15
         env:
           STRESS_BASE: HEAD^1
         run: scripts/stress-changed.sh
       - name: Build
-        if: matrix.shard == 'rest' && steps.changes.outputs.docs_only != 'true'
+        if: matrix.shard == (github.ref == 'refs/heads/main' && 'rest' || 'checks') && steps.changes.outputs.docs_only != 'true'
         run: go build ./cmd/mergepace
