@@ -470,6 +470,10 @@ type roleScope struct {
 }
 
 func (c codeHostRoles) Role(ctx context.Context, who access.Who, level access.Level, fresh bool) (access.Role, error) {
+	if keptHost(ctx) && !fresh && c.only == nil {
+		// Built from kept state alone: never a call to the code host.
+		return keptRoles{c.s}.Role(ctx, who, level, false)
+	}
 	if o := c.only; o != nil {
 		if who.AccountID <= 0 || who.AccountID != o.accountID || level.Kind != access.Organization || level.ID == "" || level.ID != o.orgID {
 			return access.None, nil

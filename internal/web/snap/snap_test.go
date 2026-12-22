@@ -168,3 +168,36 @@ func TestMemoryBounded(t *testing.T) {
 		t.Fatal("the latest was dropped")
 	}
 }
+
+// Held answers from memory or the saved data and starts no read; with the
+// cache half full it loads nothing more, so counting over many repositories
+// pushes out none that are open.
+func TestHeldNeverReadsOrEvicts(t *testing.T) {
+	t.Parallel()
+	st := &MemoryStore{}
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	for _, repo := range []string{"acme/old", "acme/late"} {
+		st.SavePageSnap(context.Background(), repo, "home", []byte("saved"), now.Add(-24*time.Hour))
+	}
+	c := newCopy(t, "home", st, &now)
+	if d, ok := c.page.Held(c.h, "acme/old"); !ok || d != "saved" {
+		t.Errorf("old saved data: %q, %v; want it as it is", d, ok)
+	}
+	if _, ok := c.page.Held(c.h, "acme/none"); ok {
+		t.Error("nothing saved, but Held has data")
+	}
+	c.cache.Mu.Lock()
+	for i := len(c.cache.M); i < MaxRepos/2; i++ {
+		c.cache.SlotLocked("acme/r" + strconv.Itoa(i))
+	}
+	c.cache.Mu.Unlock()
+	if _, ok := c.page.Held(c.h, "acme/late"); ok {
+		t.Error("a cache half full loaded one more for a count")
+	}
+	if _, ok := c.page.Held(c.h, "acme/old"); !ok {
+		t.Error("what is in memory isn't answered")
+	}
+	if n := c.started(); n != 0 {
+		t.Errorf("%d reads, want none", n)
+	}
+}

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -82,8 +84,12 @@ type WorkflowEvents struct {
 	// the head moved (the push webhook says so) or nothing is kept.
 	Tree func(ctx context.Context, repo string) (*codehost.Tree, bool)
 
-	mu  sync.Mutex
-	mem map[string]workflowEventKept // lower-case repo + "|" + event
+	// Now is the clock; nil is time.Now.
+	Now func() time.Time
+
+	mu      sync.Mutex
+	mem     map[string]workflowEventKept // lower-case repo + "|" + event
+	reading map[string]time.Time         // Ensure's reads: when each may start again
 }
 
 type workflowEventKept struct {
@@ -202,8 +208,75 @@ func (w *WorkflowEvents) Check(ctx context.Context, repo, event string) (setupch
 	return a.check(), nil
 }
 
+// Carry keeps the answer read at commit before for commit after, when files
+// (every file changed between the two, as a push event lists them) holds no
+// workflow file: the answer can't differ then, so nothing is read. It does
+// nothing when a workflow file changed, or the saved answer isn't before's.
+func (w *WorkflowEvents) Carry(ctx context.Context, repo, event, before, after string, files []string) {
+	if w == nil || before == "" || after == "" || slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, workflowsDir) }) {
+		return
+	}
+	a, ok := w.savedAt(ctx, repo, before, event)
+	if !ok {
+		return
+	}
+	w.keep(repo, after, event, a)
+	if w.Saved != nil {
+		// Not saved: the next check reads the files at after.
+		_ = w.Saved.SaveWorkflowEvent(ctx, repo, after, event, a)
+	}
+}
+
+const (
+	// workflowEventRetry is how long Ensure waits before it starts another
+	// read of one repository's event.
+	workflowEventRetry = time.Minute
+	// workflowEventTimeout bounds one read Ensure starts.
+	workflowEventTimeout = 30 * time.Second
+)
+
+// Ensure starts Check for repo and event in the background, for a caller
+// that found NotRead and must not wait: at most one a minute for each, so a
+// read that fails isn't tried on every ask. ctx gives the read its caller
+// and priority; its end doesn't stop the read.
+func (w *WorkflowEvents) Ensure(ctx context.Context, repo, event string) {
+	if w == nil || strings.TrimSpace(event) == "" {
+		return
+	}
+	now := time.Now
+	if w.Now != nil {
+		now = w.Now
+	}
+	key, at := workflowEventKey(repo, event), now()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if at.Before(w.reading[key]) {
+		return
+	}
+	for k, next := range w.reading {
+		if !at.Before(next) {
+			delete(w.reading, k)
+		}
+	}
+	if len(w.reading) >= workflowEventsKept {
+		return // the next ask tries again
+	}
+	if w.reading == nil {
+		w.reading = map[string]time.Time{}
+	}
+	w.reading[key] = at.Add(workflowEventRetry)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowEventTimeout)
+		defer cancel()
+		_, _ = w.Check(ctx, repo, event) // not read: NotRead stays, asked again
+	}()
+}
+
 // workflowFiles are t's workflow files; complete is false when the list
 // may leave some out (cut short), or there are more than workflowFilesMax.
+// A list cut at codehost.MaxTreeEntries keeps the shallower files first, so
+// it holds every workflow file once it holds a file in a deeper folder: a
+// large repository is no reason not to know.
 func workflowFiles(t *codehost.Tree) (files []string, complete bool) {
 	for _, f := range t.Files {
 		rest, ok := strings.CutPrefix(f, workflowsDir)
@@ -214,7 +287,10 @@ func workflowFiles(t *codehost.Tree) (files []string, complete bool) {
 			files = append(files, f)
 		}
 	}
-	complete = t.Complete && t.AllFiles <= len(t.Files) && len(files) <= workflowFilesMax
+	whole := t.AllFiles <= len(t.Files) || slices.ContainsFunc(t.Files, func(f string) bool {
+		return strings.Count(f, "/") > strings.Count(workflowsDir, "/")
+	})
+	complete = t.Complete && whole && len(files) <= workflowFilesMax
 	if len(files) > workflowFilesMax {
 		files = nil
 	}

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/mergequeue"
@@ -94,19 +95,55 @@ func (s *Server) trainFacts(ctx context.Context, repo string) mergequeue.TrainFa
 	return f
 }
 
+// SetupTrainCI keeps whether CI runs on train branches known while main
+// moves, so the train doesn't wait for the next Setup round after every
+// merge. A SetupSource without it leaves that to the Setup round.
+type SetupTrainCI interface {
+	// EnsureCI starts the read of whether repo's CI runs on event in the
+	// background, when it isn't known at the default branch's head. It
+	// never waits.
+	EnsureCI(ctx context.Context, repo, event string)
+	// CarryCI keeps the answer known at commit before for commit after
+	// when none of files, all that changed between them, can change it.
+	CarryCI(ctx context.Context, repo, event, before, after string, files []string)
+}
+
+// trainCIAfterPush keeps the train's CI fact through a push to repo's
+// default branch that changed no CI file, with no read. A forced push, or
+// one whose commits may be cut short, may have changed more than it lists:
+// the next merge decision reads the fact then (TrainAllowed).
+func (s *Server) trainCIAfterPush(ctx context.Context, repo string, p *webhookPayload) {
+	ci, ok := s.Setup.(SetupTrainCI)
+	if !ok || p.Forced || len(p.Commits) == 0 || len(p.Commits) >= webhookCommitsCap {
+		return
+	}
+	if possible, _ := s.trainPossible(repo); !possible {
+		return
+	}
+	var files []string
+	for _, c := range p.Commits {
+		files = slices.Concat(files, c.Added, c.Modified, c.Removed)
+	}
+	ci.CarryCI(ctx, repo, mergequeue.TrainCIEvent, p.Before, p.After, files)
+}
+
 // TrainAllowed says whether a train may be built for repo now: merge.train
 // is on, the host's queue is off, CI runs on train branches and the host
 // doesn't ask for branches up to date. Anything not known says no. Like the
 // Setup round, it starts the background read of the up-to-date rule when the
-// kept answer is older than 10 minutes, so the train doesn't wait for someone
-// to open Setup after a restart (that answer is only kept in memory). It
-// never waits on that read.
+// kept answer is older than 10 minutes, and of the CI fact when it isn't
+// known at main's head, so the train doesn't wait for someone to open Setup
+// after a restart or a merge. It never waits on those reads.
 func (s *Server) TrainAllowed(ctx context.Context, repo string) bool {
 	if possible, _ := s.trainPossible(repo); !possible {
 		return false
 	}
 	s.ensureUpToDate(repo)
-	return s.trainFacts(ctx, repo).Allowed()
+	f := s.trainFacts(ctx, repo)
+	if ci, ok := s.Setup.(SetupTrainCI); ok && f.CI == setupcheck.NotRead {
+		ci.EnsureCI(ctx, repo, mergequeue.TrainCIEvent)
+	}
+	return f.Allowed()
 }
 
 // trainRow is the train's Setup row, only while a train could run and this

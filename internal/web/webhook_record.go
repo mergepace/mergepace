@@ -547,6 +547,7 @@ type webhookPayload struct {
 	// dequeued): only matched against known reasons, never shown.
 	Reason              string          `json:"reason"`
 	Ref                 string          `json:"ref"`     // push events: "refs/heads/main"
+	Before              string          `json:"before"`  // push events: the branch's head before the push
 	After               string          `json:"after"`   // push events: the branch's new head
 	Forced              bool            `json:"forced"`  // push events: the branch was force-pushed
 	Deleted             bool            `json:"deleted"` // push events: the branch was deleted

@@ -1202,6 +1202,14 @@ func (d *liveData) needsMore(n int) {
 // liveForViewer adds to a cached d what depends on who looks: the agents
 // seen (and whether their fold is open) and whether "Allow" shows.
 func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData) {
+	s.itemsForViewer(ctx, r, d, false)
+	d.pill = s.todayPill(ctx, r, d)
+}
+
+// itemsForViewer is liveForViewer without the pill. With count, only what
+// counts as Needs you matters (needLines): the improvement proposals, which
+// are suggestions, aren't read.
+func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveData, count bool) {
 	d.agoWords(s.Now())
 	// Agents not accepted yet and Watching only are Needs you items that
 	// depend on the viewer, so the count, the answer card and the state card
@@ -1266,9 +1274,11 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 		d.Rotation = name
 		d.needsMore(1)
 	}
-	if n := s.proposalsNeedFor(ctx, r, d); n != nil {
-		d.Proposals = n
-		d.Waiting += len(n.Rows)
+	if !count {
+		if n := s.proposalsNeedFor(ctx, r, d); n != nil {
+			d.Proposals = n
+			d.Waiting += len(n.Rows)
+		}
 	}
 	if n := s.testFilesNeedFor(ctx, r, d.Repo); n != nil {
 		d.TestFiles = n
@@ -1295,9 +1305,10 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 		d.Waiting += len(n.Notes) + n.More
 	}
 	s.waiveForViewer(ctx, r, d)
-	d.Looser = s.looserNeedRows(ctx, r, d.Repo)
-	d.Waiting += len(d.Looser)
-	d.pill = s.todayPill(ctx, r, d)
+	if !count { // counted once for all repositories (needsOpen, withLooser)
+		d.Looser = s.looserNeedRows(ctx, r, d.Repo)
+		d.Waiting += len(d.Looser)
+	}
 }
 
 // withRunning adds the builder and reviewer runs Mergepace started that

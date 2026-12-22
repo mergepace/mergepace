@@ -18,10 +18,16 @@ type menuLabel struct{ Text, Tone string }
 // failing", "N need you" or "All good", from the row All repositories kept
 // for it. A menu never reads the code host, so a repository without a kept
 // row, or one built without numbers, has no label (the zero menuLabel).
-func (s *Server) menuStatus(repo string) menuLabel {
+// looser is the person's unconfirmed "Looser:" changes there; with r, the
+// rest is Today's list (needLines).
+func (s *Server) menuStatus(r *http.Request, repo string, looser int) menuLabel {
 	k, ok := s.orgLast.get(repo, s.Now())
 	if !ok || !k.row.hasData {
 		return menuLabel{}
+	}
+	k.row.looserN += looser
+	if r != nil {
+		k.row = s.withNeedLines(r.Context(), r, repo, orgBuilt{row: k.row}).row
 	}
 	if k.row.red {
 		return menuLabel{"Tests failing", toneRed}
