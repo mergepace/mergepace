@@ -44,8 +44,8 @@ func TestTodayAndDigestShowTheSameHeadline(t *testing.T) {
 		t.Fatalf("tiles %d, rows %d, want 6 each", len(w.Tiles), len(rows))
 	}
 	for i, r := range rows {
-		if w.Tiles[i].Num != r.Value || w.Tiles[i].Label != r.Label {
-			t.Errorf("tile %d is %q %q, the digest's is %q %q", i, w.Tiles[i].Label, w.Tiles[i].Num, r.Label, r.Value)
+		if got, want := w.Tiles[i].Label+": "+w.Tiles[i].Num, r.Label+": "+r.Value; got != want {
+			t.Errorf("tile %d is %q, the digest's is %q", i, got, want)
 		}
 		if !strings.HasPrefix(w.Tiles[i].Href, "/r/acme/app/report?days=7#") {
 			t.Errorf("tile %d opens %q", i, w.Tiles[i].Href)
