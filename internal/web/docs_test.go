@@ -185,6 +185,7 @@ func TestErrorsLinkTroubleshooting(t *testing.T) {
 	}
 	for msg, want := range map[string]string{
 		"Tests are failing on main, so this task comes before any other. Fix it first.":                                              "main-failing",
+		"\"deploy\" failed on main, so this task comes before any other. It holds no files: change whatever the fix needs.":          "main-failing",
 		"Tests are failing on main and octo is fixing them. Merges wait for the fix; call next_task for other work.":                 "agents-on-hold",
 		"Couldn't reach Mergepace at https://mp.example.com. What to do: https://mp.example.com/docs/troubleshooting#cli-cant-reach": "cli-cant-reach",
 		mergerule.NeedsTests: "tests-not-passing", // can_merge while tests run (#3105)

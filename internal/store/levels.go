@@ -390,7 +390,8 @@ func readKept(ctx context.Context, tx pgx.Tx, repo Repository) (*KeptRow, error)
 	return &KeptRow{Name: name, SavedSettings: SavedSettings{Settings: st, Version: v}}, nil
 }
 
-// readLevel fills l's settings and versions from level_settings. A setting
+// readLevel fills l's settings and versions from level_settings, with the
+// values the workspace set on a repository (readWorkspaceValue). A setting
 // this binary doesn't know (written by a newer one) is left out; a value
 // that can't be read is an error, never dropped (dropping it could loosen a
 // rule).
@@ -399,7 +400,8 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT setting, value, lock, version FROM level_settings WHERE level_kind = $1 AND level_key = $2`,
+	rows, err := tx.Query(ctx, `SELECT setting, value, lock, version, workspace_set_by, workspace_value, workspace_lock
+		FROM level_settings WHERE level_kind = $1 AND level_key = $2`,
 		string(l.Level.Ref.Kind), key)
 	if err != nil {
 		return err
@@ -408,10 +410,10 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 	l.Level.Settings = map[levels.Setting]levels.Entry{}
 	l.Versions = map[levels.Setting]int64{}
 	for rows.Next() {
-		var name, lock string
-		var raw []byte
+		var name, lock, wsBy, wsLock string
+		var raw, wsRaw []byte
 		var version int64
-		if err := rows.Scan(&name, &raw, &lock, &version); err != nil {
+		if err := rows.Scan(&name, &raw, &lock, &version, &wsBy, &wsRaw, &wsLock); err != nil {
 			return err
 		}
 		s := levels.Setting(name)
@@ -427,8 +429,11 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 			}
 			e.Value = v
 		}
+		if e.Workspace, err = readWorkspaceValue(l.Level.Ref, d, wsBy, wsRaw, wsLock); err != nil {
+			return err
+		}
 		l.Versions[s] = version
-		if e.IsSet() || (e.Lock != "" && e.Lock != levels.Open) {
+		if e.IsSet() || (e.Lock != "" && e.Lock != levels.Open) || e.Workspace != nil {
 			l.Level.Settings[s] = e
 		}
 	}

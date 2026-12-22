@@ -304,6 +304,8 @@ From the group: the median (shown as "about"), the 20th and 80th percentiles (th
 
 Shown on tasks: "about 120k tokens (usually 80k to 200k, from 14 similar tasks)"; with a guess: "about 200k tokens (a guess: no history yet)".
 
+> **Amended 2026-12-22** (owner): on a page, a task's estimate is only its usual range, each end rounded to two significant digits: "usually 270k to 900k tokens", not "about 463k tokens (usually 268k to 903k, from 411 similar tasks)". Tasks of one size share one estimate, so the middle value and the sample count read as more exact than they are. A guess reads as before. The API's and the agents' answers (`sentence` and the numbers), the size limits, reservations and "Big task: about 900k tokens. Split it." don't change.
+
 ### Learning and accuracy
 
 - `usage_estimates` is recomputed by the stats worker for a repository when it refreshes (every 15 minutes while active).
@@ -477,7 +479,7 @@ The UI rules apply: plain words, one main button, problems first, tables scroll 
 
 - **Report** (Report.dc.html, amended): "Download everything" next to the report download; usage suggestions and alerts in "What to change"; a "Usage" line in Wasted work; a new **Usage** section (`#usage`) after Wasted work: the explanation line, four numbers (usage in all, per merged pull request, on work thrown away, runs not known), the budget lines with their forecast, "By kind of work", the **tier comparison** table, estimate accuracy, limits reached by hour; the Agents table gains "Usage" (total and per merged). New states: `no_usage_reports` (steps to set up a reporter), `budget_held`.
 - **Your repositories** (Org.dc.html, amended): a fifth total "Usage, last 7 days" with the tightest budget's state and forecast; a status banner while starts are held by a budget; each project group's summary gains its usage; the table gains "Usage per merged". New state: `budget_held`.
-- **Overview** (Main.dc.html, amended): each "Up next" task shows its estimate ("about 120k tokens"); a big task shows "Big task: about 900k tokens. Split it."; a set-aside task shows "Needs a person or a split" with "Hand it out again" (write access, web sign-in only).
+- **Overview** (Main.dc.html, amended): each "Up next" task shows its estimate ("usually 80k to 200k tokens", amended 2026-12-22); a big task shows "Big task: about 900k tokens. Split it."; a set-aside task shows "Needs a person or a split" with "Hand it out again" (write access, web sign-in only).
 
 **Boards still to draw** (by the planning session, before U16; described here so they can be drawn):
 - **Setup › "Agents report their usage"** (`#usage-report`). Done when 90% of the last 20 runs started by Mergepace reported, and, once a usage budget is set, sent a snapshot before each Mergepace call. Otherwise a problem card: "Mergepace doesn't know how much [8 of 20] runs used. Set up the usage report for each agent." Then one tab per platform with numbered steps (Claude Code option A: add the host to the environment's allowed domains, add the access key as a network secret for it, copy the hook and the settings snippet; option B: copy the hook only; `mergepace work`; Codex filter; "Other agents: send usage with `POST /api/v1/usage` or the `report_usage` tool (see the usage docs)" (amended 2026-11-21, #3014)). A "Test" button shows the last report: "Last report: 4 min ago from builder-a, run s-7f3c, about 180k tokens."

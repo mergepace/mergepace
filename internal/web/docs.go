@@ -1202,6 +1202,7 @@ var troubleshooting = []struct{ text, id string }{
 	{"Tests pass on main, so there is nothing to fix", "main-passes"},
 	{"is fixing them. Merges wait for the fix", "agents-on-hold"},
 	{"Tests are failing on main", "main-failing"},
+	{" failed on main", "main-failing"}, // a named run (#309): "\"deploy\" failed on main, so this task …"
 	{"Mergepace is installed on many repositories", "say-which-repository"},
 	{"You have no repository with the Mergepace app installed", "no-repository"},
 	{"No active claim with that ID", "claim-expired"},

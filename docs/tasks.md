@@ -7,7 +7,7 @@ through `next_task`.
 
 | Task | When | Who gets it |
 |---|---|---|
-| Fix the failing tests on main (`mergepace:fix-main`) | Tests fail on the default branch | The first builder that asks, before any other task |
+| Fix the failing run on main (`mergepace:fix-main`), titled with the run, such as `Fix "ci" on main` | A run fails on the default branch | The first builder that asks, before any other task |
 | Docs for #N (`mergepace:docs-N`) | A pull request merged with changes to watched files and none to the docs | Any builder, light ones included, after every other task |
 | Release notes since a date (`mergepace:release-notes`) | Weekly, or every N merges | Any builder, light ones included, after every other task |
 
