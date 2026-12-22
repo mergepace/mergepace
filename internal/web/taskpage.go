@@ -80,6 +80,8 @@ type taskAction struct {
 	// answer".
 	Buttons []*ui.Action
 	Own     *ui.Action
+	// Fold is the helper's lines for the person who must approve.
+	Fold *ui.Fold
 	// Note says what a press did (after a press came back here).
 	Note *uiNotice
 }
@@ -682,7 +684,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		}
 		return a
 	case p.Pull != nil && p.Pull.AllowTask != "":
-		a := &taskAction{Ask: true, Title: "Waits for you to allow its task", Line: sentenceOf(p.Pull.Facts)}
+		a := &taskAction{Ask: true, Title: "Waits for you to allow its task", Line: sentenceOf(p.Pull.Facts), Fold: approverFold(p.Pull.Summary)}
 		if d.CanAllow {
 			b := taskPost(v.Self, "Allow", repo, "/tasks/allow", "task", p.Pull.AllowTask, "pr", strconv.Itoa(v.PR))
 			b.Primary = true
@@ -692,7 +694,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		}
 		return a
 	case p.Pull != nil && p.State == ui.StateStop:
-		a := &taskAction{Ask: true, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: sentenceOf(p.Pull.Facts)}
+		a := &taskAction{Ask: true, Title: sentenceOf(cmpOr(p.Pull.Needs, p.Note)), Line: sentenceOf(p.Pull.Facts), Fold: approverFold(p.Pull.Summary)}
 		if p.Pull.Link != "" {
 			a.Buttons = []*ui.Action{{Label: "Review it on " + s.hostTitle(), Href: p.Pull.Link}}
 		}

@@ -99,6 +99,9 @@ type overviewPull struct {
 	// words with the next step (#6112), each line once; the agent that
 	// opened it is the one to act. Empty once it is fixed or says why.
 	Checklist []string
+	// Summary is the helper's short lines for the person who must approve
+	// (approver_summary.go); nil for none.
+	Summary *ApproverSummary
 }
 
 // overviewMainRed says main's tests are failing and what is known about it.
@@ -220,6 +223,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []github.Pull
 			item.People = ans.Outcome.PeopleNeeded()
 			item.Needs = "needs " + people(item.People)
 			item.Facts = overviewFacts(ph, ans)
+			item.Summary = s.approverSummaryFor(repo, approverFactsOf(p.Number, ph, ans), ans.facts.Task)
 			if ans.facts.NeedsPerson && ans.Rule == 0 && ans.Name == mergerule.NeedsPersonLine {
 				if ans.noTask || ans.facts.Task == "" {
 					item.NoTask = true

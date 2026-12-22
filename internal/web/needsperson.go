@@ -362,7 +362,7 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 
 // pullNeedRow is a pull request that waits for a person as a row.
 func (d liveData) pullNeedRow(p overviewPull) uiRow {
-	r := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: p.Link, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}}
+	r := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: p.Link, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
 	case p.AllowTask != "":

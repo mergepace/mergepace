@@ -176,8 +176,10 @@ set its switch already.
 - **Token report**: once a week, up to 3 changes to a setting or to what a
   role is told, with the numbers behind each.
 - **Task files**: the files a task will probably touch.
-- **Approver summary**: five short lines for the person who must approve a
-  pull request.
+- **Approver summary**: up to five short lines for the person who must
+  approve a pull request, under **What to look at** on its **Needs you** item
+  and on the task's page. Made once for each new push, in the background, so
+  they can take a few minutes to show.
 - **Prompt suggestions**: once a week, one change to what a role is told or
   to one rule for agents, with the numbers behind it.
 
