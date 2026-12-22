@@ -2371,6 +2371,7 @@ func (l launcherDB) StartLogs(ctx context.Context, repo, head string) ([]store.S
 type noRunAppsDB struct {
 	conn func() *store.DB
 	host string
+	now  func() time.Time // the server's clock: when an app is noted
 }
 
 var _ github.NoRunNotes = noRunAppsDB{}
@@ -2400,7 +2401,7 @@ func (n noRunAppsDB) NoteNoRunApps(ctx context.Context, repo string, apps []gith
 	for _, a := range apps {
 		list = append(list, store.NoRunApp{ID: a.ID, Slug: a.Slug, Name: a.Name})
 	}
-	return db.NoteNoRunApps(ctx, n.host, repo, list, time.Now())
+	return db.NoteNoRunApps(ctx, n.host, repo, list, n.now())
 }
 
 func (n noRunAppsDB) ClearNoRunApps(ctx context.Context, repo string, apps []int64) error {

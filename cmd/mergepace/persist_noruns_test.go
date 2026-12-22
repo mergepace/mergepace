@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/store"
@@ -40,9 +41,11 @@ func TestNoRunAppsDBAcrossCopies(t *testing.T) {
 	}
 	t.Cleanup(db.Close)
 	conn := func() *store.DB { return db }
-	first := noRunAppsDB{conn: conn, host: "github.com"}
-	second := noRunAppsDB{conn: conn, host: "github.com"}
-	other := noRunAppsDB{conn: conn, host: "ghe.example.com"}
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	clock := func() time.Time { return at }
+	first := noRunAppsDB{conn: conn, host: "github.com", now: clock}
+	second := noRunAppsDB{conn: conn, host: "github.com", now: clock}
+	other := noRunAppsDB{conn: conn, host: "ghe.example.com", now: clock}
 	if err := first.NoteNoRunApps(ctx, "o/r", []github.NoRunApp{{ID: 7, Slug: "pages", Name: "Cloudflare Pages"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +55,11 @@ func TestNoRunAppsDBAcrossCopies(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != (github.NoRunApp{ID: 7, Slug: "pages", Name: "Cloudflare Pages"}) {
 		t.Fatalf("another copy read %+v, want Cloudflare Pages (7)", got)
+	}
+	// The note is made at the server's clock, not the machine's.
+	saved, err := db.NoRunApps(ctx, "github.com", "o/r")
+	if err != nil || len(saved) != 1 || !saved[0].At.Equal(at) {
+		t.Fatalf("saved %+v, %v; want one note at %v", saved, err, at)
 	}
 	if got, err := other.NoRunApps(ctx, "o/r"); err != nil || len(got) != 0 {
 		t.Fatalf("another host read %+v, %v; want none", got, err)
