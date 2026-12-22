@@ -436,7 +436,8 @@ func TestFixMainOfferedFirstToTheAgentThatBrokeMain(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.Status != Assigned || res.Task == nil || res.Task.Ref != FixMainRef || res.Task.Title != "Fix #41: it broke main" ||
-		!strings.HasPrefix(res.Task.Body, "Mergepace opened #51 to undo #41, whose merge made tests fail on main. Find why #41 broke them") {
+		!strings.HasPrefix(res.Task.Body, "Mergepace opened #51 to undo #41, whose merge made tests fail on main. Find why #41 broke them") ||
+		strings.Count(res.Task.Body, "fix it in one small pull request") != 1 {
 		t.Fatalf("the agent that made #41: %+v", res)
 	}
 }
@@ -481,7 +482,7 @@ func TestFixMainWithoutOwnRevertGoesToTheFirst(t *testing.T) {
 			r := revertRouter(t, "")
 			setup(r)
 			res, err := r.Claim(context.Background(), "acme/app", "octo/builder-b", FixMainRef, nil)
-			if err != nil || res.Status != Assigned || res.Task == nil || res.Task.Title != fixMainTitle || !strings.HasPrefix(res.Task.Body, fixMainSteps) {
+			if err != nil || res.Status != Assigned || res.Task == nil || res.Task.Title != `Fix "ci" on main` || !strings.HasPrefix(res.Task.Body, `Find why "ci" fails on main`) {
 				t.Fatalf("%+v %v, want the task as before", res, err)
 			}
 		})

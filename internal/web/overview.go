@@ -109,6 +109,9 @@ type overviewMainRed struct {
 	PR int
 	// RunLink is the failing run's page; "" when it isn't known.
 	RunLink string
+	// Failing names the failing runs (route.Status.MainFailing), so the
+	// card says which one failed (#309); empty when none has a name.
+	Failing []string
 }
 
 // overview is what the Overview and All repositories need to know about
@@ -145,14 +148,20 @@ func (s *Server) overviewFor(ctx context.Context, repo string) (overview, error)
 	if err != nil {
 		return overview{}, err
 	}
-	failing := func(context.Context) string { return st.MainFailingLink }
-	return s.overviewOf(ctx, repo, open, st.MainRed, failing), nil
+	return s.overviewOf(ctx, repo, open, st.MainRed, mainFailingOf(st)), nil
+}
+
+// mainFailingOf is overviewOf's failing for st, the router's status: the
+// failing run's link and the failing runs' names, read nothing of their
+// own (#2320).
+func mainFailingOf(st route.Status) func(context.Context) (string, []string) {
+	return func(context.Context) (string, []string) { return st.MainFailingLink, st.MainFailing }
 }
 
 // overviewOf is overviewFor for the open pull requests and main's state
-// already read. failing gives the failing run's link and is called only
-// when main is red.
-func (s *Server) overviewOf(ctx context.Context, repo string, open []github.PullRequest, red bool, failing func(context.Context) string) overview {
+// already read. failing gives the failing run's link and the failing
+// runs' names, and is called only when main is red.
+func (s *Server) overviewOf(ctx context.Context, repo string, open []github.PullRequest, red bool, failing func(context.Context) (string, []string)) overview {
 	var o overview
 	if len(open) > overviewMax {
 		open = open[:overviewMax]
@@ -249,7 +258,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []github.Pull
 			}
 		}
 		if failing != nil {
-			m.RunLink = failing(ctx)
+			m.RunLink, m.Failing = failing(ctx)
 		}
 		o.MainRed = m
 	}
@@ -549,7 +558,8 @@ func overviewStatus(in overviewIn) overviewCard {
 		return overviewCard{Tone: "warn", Title: agentsOffTitle, Text: agentsOffText, Link: agentsOffLink, LinkText: "How ↗"}
 	}
 	if m := in.Over.MainRed; m != nil {
-		text := "Mergepace stopped merging here: only the fix for main may merge. Agents keep working; merges wait for the fix. When tests pass again, this turns green and merging starts again by itself."
+		w := mainFailingWords(m.Failing)
+		text := "Mergepace stopped merging here: only the fix for main may merge. Agents keep working; merges wait for the fix. When " + w.passes + " again, this turns green and merging starts again by itself."
 		if !m.Since.IsZero() {
 			since := "Since " + m.Since.UTC().Format("15:04") + " UTC"
 			if m.PR > 0 {
@@ -557,7 +567,7 @@ func overviewStatus(in overviewIn) overviewCard {
 			}
 			text = since + ". " + text
 		}
-		c := overviewCard{Tone: "bad", Title: "Tests are failing on main", Text: text}
+		c := overviewCard{Tone: "bad", Title: w.What + " on main", Text: text}
 		if m.RunLink != "" {
 			c.Link, c.LinkText = m.RunLink, "See the failing run ↗"
 		}

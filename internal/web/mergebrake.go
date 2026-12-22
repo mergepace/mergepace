@@ -243,7 +243,7 @@ func (s *Server) mainHoldState(ans *mergeAnswer, paused bool, ms route.MainState
 		w := mainFailingWords(ms.Failing)
 		title = "Waiting: " + w.what + " on main (since " + since + ")"
 		why = w.What + " on main (since " + since + "), so nothing merges but the fix for main."
-		needs = w.again + w.notTest + " Meanwhile only the pull request of the claimed fix-main task may merge."
+		needs = w.again + w.hint + " Meanwhile only the pull request of the claimed fix-main task may merge."
 		if slices.Contains(ms.Unrecognised, ans.PR) {
 			// It says it fixes main, but Mergepace's records don't make it
 			// the fix (#3061): say why it waits, and what would let it go.
@@ -258,35 +258,31 @@ func (s *Server) mainHoldState(ans *mergeAnswer, paused bool, ms route.MainState
 
 // failingWords is how the main-red hold names what fails on main
 // (mainFailingWords): what (lower case, for the check's title), What (for a
-// sentence's start), again (what lets merges go on) and notTest (the hint
-// for a failing run that isn't a test; empty when nothing is named).
-type failingWords struct{ what, What, again, notTest string }
+// sentence's start), passes ("tests pass", "\"deploy\" passes"), again
+// (what lets merges go on) and hint (what to do when no code change can
+// fix it; empty when nothing is named).
+type failingWords struct{ what, What, passes, again, hint string }
 
 // mainFailingWords names main's failing workflows (route.MainState.Failing)
-// in the main-red hold (#270): a failing deploy says "deploy" failed on
-// main, not that tests fail, so a person can tell the two apart. With no
-// names (an older saved read, or runs without names) it says what it always
-// said. Wording only: the hold starts and ends as before.
+// in the main-red hold (#270) and on Today (#309): a failing deploy says
+// "deploy" failed on main, not that tests fail, so a person can tell the
+// two apart. Mergepace can't tell a test run from any other run on main,
+// so the hint never calls a run a test or not one: it fits a failing
+// test and a failing deploy alike. With no names (an older saved read, or
+// runs without names) it says what it always said. Wording only: the hold
+// starts and ends as before.
 func mainFailingWords(names []string) failingWords {
 	if len(names) == 0 {
-		return failingWords{what: "tests are failing", What: "Tests are failing", again: "Tests pass on main again."}
+		return failingWords{what: "tests are failing", What: "Tests are failing", passes: "tests pass", again: "Tests pass on main again."}
 	}
-	quoted := make([]string, len(names))
-	for i, n := range names {
-		quoted[i] = strconv.Quote(n)
+	list := route.FailingList(names)
+	w := failingWords{what: list + " failed", What: list + " failed", passes: list + " passes",
+		hint: " If no code change can fix it (a deploy's settings, say), fix what made it fail and re-run it on main."}
+	if len(names) > 1 {
+		w.passes = list + " pass"
+		w.hint = " If no code change can fix one (a deploy's settings, say), fix what made it fail and re-run it on main."
 	}
-	list := quoted[0]
-	if n := len(quoted); n > 1 {
-		list = strings.Join(quoted[:n-1], ", ") + " and " + quoted[n-1]
-	}
-	w := failingWords{what: list + " failed", What: list + " failed"}
-	if len(names) == 1 {
-		w.again = list + " passes on main again."
-		w.notTest = " If it isn't a test (a deploy, say), fix what made it fail and re-run it on main."
-	} else {
-		w.again = list + " pass on main again."
-		w.notTest = " If one isn't a test (a deploy, say), fix what made it fail and re-run it on main."
-	}
+	w.again = w.passes + " on main again."
 	return w
 }
 

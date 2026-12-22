@@ -311,8 +311,7 @@ func (s *Server) orgSnapshotRow(ctx context.Context, repo string, row orgRow) (o
 	}
 	// The failing run's link is on the router's status, as on the
 	// Overview (overviewFor): no code-host read for it (#2320).
-	failing := func(context.Context) string { return st.MainFailingLink }
-	ov := s.overviewOf(ctx, repo, s.withKeptCheckHeld(ctx, repo, open), st.MainRed, failing)
+	ov := s.overviewOf(ctx, repo, s.withKeptCheckHeld(ctx, repo, open), st.MainRed, mainFailingOf(st))
 	// The same agents as the Overview's "agents working" tile: claims and
 	// the runs Mergepace started that still run (#1879). One number, no
 	// "of up to": the pace target counts builders on new tasks only, so
@@ -342,11 +341,7 @@ func (s *Server) orgSnapshotRow(ctx context.Context, repo string, row orgRow) (o
 
 	var needs []orgNeed
 	if ov.MainRed != nil {
-		link := ov.MainRed.RunLink
-		if link == "" {
-			link = repoPath(repo)
-		}
-		needs = append(needs, orgNeed{Text: repo + ": tests are failing on main", Link: link, red: true})
+		needs = append(needs, mainRedNeed(repo, ov.MainRed))
 	}
 	for _, p := range ov.ForYou {
 		needs = append(needs, orgNeed{Text: repo + " #" + strconv.Itoa(p.Number) + " " + p.Title + ": " + p.Needs, Link: p.Link})
@@ -385,4 +380,15 @@ func (s *Server) orgSnapshotRow(ctx context.Context, repo string, row orgRow) (o
 	}
 	s.orgLast.put(repo, row, needs, now)
 	return row, needs, now
+}
+
+// mainRedNeed is All repositories' Needs you line while repo's main is
+// red (m): it names the failing runs as Today does (#309) and links the
+// failing run, or the repository when that isn't known.
+func mainRedNeed(repo string, m *overviewMainRed) orgNeed {
+	link := m.RunLink
+	if link == "" {
+		link = repoPath(repo)
+	}
+	return orgNeed{Text: repo + ": " + mainFailingWords(m.Failing).what + " on main", Link: link, red: true}
 }

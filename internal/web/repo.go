@@ -2639,7 +2639,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	// The overview couldn't be read, but the router's status says main is
 	// red: the card must not say "All good" over a "Failing" tile.
 	if st.MainRed && d.Over.MainRed == nil {
-		d.Over.MainRed = &overviewMainRed{RunLink: st.MainFailingLink}
+		d.Over.MainRed = &overviewMainRed{RunLink: st.MainFailingLink, Failing: st.MainFailing}
 	}
 	d.SetupTodo, d.SetupOptional = d.Over.SetupTodo, d.Over.SetupTodo-d.Over.SetupReq
 	// Tasks held for a person come from the queue, so they show even

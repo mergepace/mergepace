@@ -116,7 +116,7 @@ func TestFixMainOfferedOnlyWhileMainIsRed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(q.Tasks) == 0 || q.Tasks[0].Ref != FixMainRef || q.Tasks[0].WaitsFor != "" || q.Tasks[0].PathsNeedLook || q.Titles[FixMainRef] != "Fix the failing tests on main" {
+	if len(q.Tasks) == 0 || q.Tasks[0].Ref != FixMainRef || q.Tasks[0].WaitsFor != "" || q.Tasks[0].PathsNeedLook || q.Titles[FixMainRef] != `Fix "test" and "lint" on main` {
 		t.Fatalf("red main: queue = %+v, want the fix-main task first and free", q.Tasks)
 	}
 	// Taken: no longer listed as free.
@@ -146,11 +146,11 @@ func TestFixMainHandedOutFirst(t *testing.T) {
 		t.Fatalf("got %+v, want the fix-main task", res)
 	}
 	task := res.Task
-	if task.Ref != FixMainRef || task.Title != "Fix the failing tests on main" || len(task.Paths) != 0 || len(res.Lease.Paths) != 0 || task.Number != 0 {
+	if task.Ref != FixMainRef || task.Title != `Fix "test" and "lint" on main` || len(task.Paths) != 0 || len(res.Lease.Paths) != 0 || task.Number != 0 {
 		t.Fatalf("task = %+v, lease paths %v: want fix-main with no files", task, res.Lease.Paths)
 	}
-	want := "Find why tests fail on main, fix it in one small pull request, and say which run you fixed.\n\n" +
-		"Push the fix to the branch " + r.fixBranch("acme/app", res.Lease.ID) + " and open the pull request from it: while tests fail on main, only a pull request from that branch may merge, and while it is open no one else is given this task.\n\n" +
+	want := "Find why \"test\" and \"lint\" fail on main, fix it in one small pull request, and say which run you fixed.\n\n" +
+		"Push the fix to the branch " + r.fixBranch("acme/app", res.Lease.ID) + " and open the pull request from it: while main fails, only a pull request from that branch may merge, and while it is open no one else is given this task.\n\n" +
 		"Failing runs on main:\n" +
 		"- test: run 42, commit fedcba9, 2026-10-31 14:59 UTC\n" +
 		"- lint: run 41, commit 0123456, 2026-10-31 14:57 UTC"
@@ -206,7 +206,7 @@ func TestFixMainClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != Assigned || res.Task.Ref != FixMainRef || res.Task.Title != "Fix the failing tests on main" || len(res.Lease.Paths) != 0 {
+	if res.Status != Assigned || res.Task.Ref != FixMainRef || res.Task.Title != `Fix "ci" on main` || len(res.Lease.Paths) != 0 {
 		t.Fatalf("got %+v, want the fix-main task with no files", res)
 	}
 	// Its files stay free: PR #7's files don't clash with it, and nobody's
