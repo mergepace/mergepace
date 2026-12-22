@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -26,7 +27,7 @@ func recoveryToldFor(t *testing.T, s *Server, repo string) recovery.Facts {
 	now := s.Now()
 	cfg := config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted)}}
 	findings := []watchdog.Finding{{Invariant: watchdog.IdleTeam, PR: 12, Since: now.Add(-time.Hour), NeedsYou: "Needs you: ready tasks wait"}}
-	facts := recoveryFacts(dispatch.RepoFacts{PaceTarget: 3, DailyStarts: 24, MainRed: true}, findings, now)
+	facts := savedfacts.From(dispatch.RepoFacts{PaceTarget: 3, DailyStarts: 24, MainRed: true}, findings, now)
 	if err := s.recoveryCheckFor(context.Background(), repo, cfg, facts); err != nil {
 		t.Fatal(err)
 	}

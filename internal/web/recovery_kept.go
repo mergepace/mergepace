@@ -2,7 +2,7 @@ package web
 
 // A person check keeps the earlier cause (#284). When only a person can
 // clear what is newly stuck, the rules tell, and the earlier told line
-// stays while all it was about is still stuck (recoveryPersonTold). So
+// stays while all it was about is still stuck (recovery.PersonTold). So
 // that the Needs-you item keeps it too, that check saves the earlier
 // check's answer again, with who gave it and, when the earlier check
 // acted, what Mergepace did then and when that check opened (for Undo),

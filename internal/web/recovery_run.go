@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/watchdog"
@@ -145,14 +145,17 @@ func (s *Server) recoveryMemory() *recoveryMem {
 // dispatcher's run read: the launchers are read from saved data only, and
 // only when starts were read (no code host read; with levels unknown, no
 // connections are named: fail closed).
-func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recovery.Facts, held []dispatch.HeldReason, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, now time.Time) recoveryRefs {
-	in := recoveryInputs{held: held, findings: findings, starts: starts, pulls: pulls, now: now}
+func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recovery.Facts, held []dispatch.HeldReason, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, now time.Time) savedfacts.Refs {
+	in := savedfacts.Inputs{Held: held, Findings: findings, Starts: starts, Now: now}
+	for _, p := range pulls {
+		in.Pulls = append(in.Pulls, savedfacts.Pull{PR: p.pr, Head: p.head})
+	}
 	if len(starts) > 0 && s.Launch.Store != nil {
 		if ls, err := s.launchersOf(ctx, repo, false); err == nil {
-			in.launchers = ls
+			in.Launchers = ls
 		}
 	}
-	return recoveryTargets(facts, in, func(pr int) bool {
+	return savedfacts.Targets(facts, in, func(pr int) bool {
 		if s.rerunner() == nil {
 			return false
 		}
@@ -165,7 +168,7 @@ func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recove
 // it read and the watchdog's findings. It adds the last told cause to the
 // held lines while the same things are stuck, and starts a check when one
 // is due. stuckOf gives Stuck now's items (stuckLists.Full; nil: none), read
-// only once recovery is on (recoveryAddStuck). It never waits for the
+// only once recovery is on (savedfacts.AddStuck). It never waits for the
 // helper: in always mode the check runs in the background; in requests
 // mode it runs here, within recoveryTimeout.
 func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.RepoFacts, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, stuckOf func() []stuck.Item) {
@@ -184,9 +187,9 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	f.RecoveryFix = asked // for the dispatcher's decision right after this
 	f.RecoveryStart = start
 	now := s.Now()
-	facts := recoveryFacts(*f, findings, now)
+	facts := savedfacts.From(*f, findings, now)
 	if stuckOf != nil {
-		recoveryAddStuck(&facts, stuckOf())
+		savedfacts.AddStuck(&facts, stuckOf())
 	}
 	if facts.MainRed {
 		// Since when: the log's last main_red, or when this server first saw
@@ -290,66 +293,9 @@ func (s *Server) recoveryRemember(repo string, t recoveryTold) {
 	m.mu.Unlock()
 }
 
-// recoveryToldLine is what people see: the helper's cause, quoted and
-// labelled as its suggestion (the design's "The answer"), and apart from
-// it what Mergepace did, when it acted ("Telling people"). Templates escape
-// it; no link is made from it.
-func recoveryToldLine(helper, cause, did string, tried []recovery.Candidate) string {
-	line := "Stuck."
-	if cause != "" {
-		line += fmt.Sprintf(" Suggested by %s: %q", helper, cause)
-	}
-	if did != "" {
-		line += " Mergepace did: " + did + "."
-	}
-	if len(tried) > 0 {
-		names := make([]string, len(tried))
-		for i, c := range tried {
-			names[i] = c.String()
-		}
-		line += " Already tried: " + strings.Join(names, ", ") + "."
-	}
-	return line
-}
-
-// recoveryTriedFor is whether do is for a stuck thing one of tried was
-// already for (its For, or its Target when it has none).
-func recoveryTriedFor(tried []recovery.Candidate, do recovery.Candidate) bool {
-	of := func(c recovery.Candidate) string {
-		if c.For != "" {
-			return c.For
-		}
-		return c.Target
-	}
-	for _, t := range tried {
-		if of(t) == of(do) {
-			return true
-		}
-	}
-	return false
-}
-
-// recoveryAlreadyTried is the safe actions that apply to the stuck things
-// but were tried before: SafeActions with nothing tried and the day's cap
-// ignored, kept when f.Tried has them. ask_person is never one.
-func recoveryAlreadyTried(f recovery.Facts) []recovery.Candidate {
-	if len(f.Tried) == 0 {
-		return nil
-	}
-	g := f
-	g.Tried, g.ActionsToday = nil, 0
-	var out []recovery.Candidate
-	for _, c := range recovery.SafeActions(g) {
-		if c.Action != recovery.AskPerson && f.Tried[f.Key(c)] {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 // recoveryCheck runs one check for repo when one is due, or follows up
 // an open check of the organization's own agent (recoveryAgentFollow).
-func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts, refs recoveryRefs, findings []watchdog.Finding) error {
+func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts, refs savedfacts.Refs, findings []watchdog.Finding) error {
 	db := s.Recovery.Store
 	after := time.Duration(cfg.RecoveryAfterMinutes()) * time.Minute
 	last, found, err := db.LastRecoveryCheck(ctx, repo)
@@ -401,7 +347,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		helper, conn = picks[0].helper, picks[0].conn
 	}
 	acts := s.recoveryHistory(ctx, repo, cfg, &facts)
-	tried := recoveryAlreadyTried(facts)
+	tried := recovery.AlreadyTried(facts)
 	key := recovery.StuckKey(facts)
 	id, opened, err := db.OpenRecoveryCheck(ctx, repo, key, helper, conn, now.Add(after), now)
 	if err != nil || !opened {
@@ -454,7 +400,7 @@ type recoveryOutcome struct {
 	c                 recovery.Case
 	tried             []recovery.Candidate
 	// person: only a person can clear all that is newly stuck, so the
-	// rules tell even with no cause (recoveryPersonTold); earlier is the
+	// rules tell even with no cause (recovery.PersonTold); earlier is the
 	// line told before it, while everything it was told for is still
 	// stuck.
 	person  bool
@@ -464,36 +410,14 @@ type recoveryOutcome struct {
 	kept recoveryEarlier
 }
 
-// recoveryPersonLine is the told line when only a person can clear all
-// that is newly stuck: the Needs-you item names the stuck things, and
-// Stuck now says what to do for each.
-const recoveryPersonLine = "Stuck. Only a person can clear this: Stuck now says what to do."
-
-// recoveryPersonRest is added to an earlier told line that still holds,
-// so a helper's cause for what is still stuck isn't lost.
-const recoveryPersonRest = "Only a person can clear the rest: Stuck now says what to do."
-
-// recoveryPersonTold is the told line of a check by the rules for things
-// only a person can clear: earlier, still true, with recoveryPersonRest
-// added once, or recoveryPersonLine.
-func recoveryPersonTold(earlier string) string {
-	switch {
-	case earlier == "":
-		return recoveryPersonLine
-	case earlier == recoveryPersonLine || strings.HasSuffix(earlier, recoveryPersonRest):
-		return earlier
-	}
-	return earlier + " " + recoveryPersonRest
-}
-
 // recoveryDecide decides on o, acts when it should, tells, and closes the
 // check.
-func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Config, o recoveryOutcome, facts recovery.Facts, refs recoveryRefs, findings []watchdog.Finding, acts RecoveryActions) error {
+func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Config, o recoveryOutcome, facts recovery.Facts, refs savedfacts.Refs, findings []watchdog.Finding, acts RecoveryActions) error {
 	ans, tried := o.ans, o.tried
 	d := recovery.Decide(recovery.ParseMode(cfg.RecoveryMode()), recovery.Helper(o.helper), o.c, ans)
 	decision, result, done := "none", "", ""
 	switch {
-	case d.Act && recoveryTriedFor(tried, d.Do):
+	case d.Act && recovery.TriedFor(tried, d.Do):
 		// The thing Mergepace already acted on is back: say so, run nothing.
 		decision, result = "tell", "already tried; told, nothing run again"
 	case d.Act && acts != nil:
@@ -511,7 +435,7 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 	}
 	line, keep := "", false
 	if decision != "none" && o.person && ans.Cause == "" && done == "" && len(tried) == 0 {
-		line = recoveryPersonTold(o.earlier)
+		line = recovery.PersonTold(o.earlier)
 		// Only here, and only while the earlier line still holds, is its
 		// cause kept (#284).
 		keep = o.earlier != "" && o.kept.answer != ""
@@ -521,7 +445,7 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 		}
 		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, did: did, at: facts.Now})
 	} else if decision != "none" && (ans.Cause != "" || done != "" || len(tried) > 0) {
-		line = recoveryToldLine(o.name, ans.Cause, done, tried)
+		line = recovery.ToldLine(o.name, ans.Cause, done, tried)
 		s.recoveryRemember(repo, recoveryTold{key: o.key, line: line, did: done, at: facts.Now})
 	}
 	end := store.RecoveryEnd{Answer: o.raw, Action: string(ans.Action), Target: ans.Target,
@@ -540,24 +464,6 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 		s.recoveryNotify(repo, o.key, done, facts.Now) // the admins' notice (needsperson_recovery.go)
 	}
 	return err
-}
-
-// recoveryFacts are recovery's facts from what the dispatcher's run read
-// and the watchdog found: Mergepace's own, nothing from outside text.
-func recoveryFacts(f dispatch.RepoFacts, findings []watchdog.Finding, now time.Time) recovery.Facts {
-	out := recovery.Facts{Now: now, Target: f.PaceTarget, Working: f.ActiveAgents, StartBudget: f.DailyStarts}
-	if f.MainRed {
-		out.MainRed = true
-		out.Items = append(out.Items, recovery.Item{Kind: "main_red", Ref: "main"})
-	}
-	for _, x := range findings {
-		ref := ""
-		if x.PR > 0 {
-			ref = fmt.Sprintf("PR #%d", x.PR)
-		}
-		out.Findings = append(out.Findings, recovery.Finding{Invariant: string(x.Invariant), Ref: ref, Since: x.Since, Tried: x.NeedsYou != ""})
-	}
-	return out
 }
 
 // recoveryAbandonAfter is how long a check by helper may stay open before
