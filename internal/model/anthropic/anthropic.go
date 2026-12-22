@@ -20,6 +20,12 @@ const DefaultURL = "https://api.anthropic.com"
 // apiVersion is the messages API version this adapter speaks.
 const apiVersion = "2023-06-01"
 
+// thinkingRoom is added to max_tokens: newer models think before they
+// answer, some can't be told not to, and thinking counts toward the limit,
+// so a limit sized for the answer alone can end before any text. It is a
+// ceiling, not a spend: only the tokens used are billed.
+const thinkingRoom = 4000
+
 // Kind is the adapter. Client makes every call; a zero Client is used when
 // nil (production sets one with Health).
 type Kind struct {
@@ -52,12 +58,12 @@ type message struct {
 	Content string `json:"content"`
 }
 
+// request sets no temperature, top_p or top_k: newer models refuse them.
 type request struct {
-	Model       string    `json:"model"`
-	MaxTokens   int       `json:"max_tokens"`
-	System      string    `json:"system,omitempty"`
-	Messages    []message `json:"messages"`
-	Temperature float64   `json:"temperature"`
+	Model     string    `json:"model"`
+	MaxTokens int       `json:"max_tokens"`
+	System    string    `json:"system,omitempty"`
+	Messages  []message `json:"messages"`
 }
 
 type reply struct {
@@ -91,7 +97,7 @@ func (k *Kind) ask(ctx context.Context, cfg model.Config, system, user string, m
 	}
 	ctx, cancel := context.WithTimeout(ctx, model.Timeout)
 	defer cancel()
-	in := request{Model: cfg.Model, MaxTokens: maxTokens, System: system, Messages: []message{{Role: "user", Content: user}}}
+	in := request{Model: cfg.Model, MaxTokens: maxTokens + thinkingRoom, System: system, Messages: []message{{Role: "user", Content: user}}}
 	h := http.Header{}
 	h.Set("x-api-key", cfg.Key)
 	h.Set("anthropic-version", apiVersion)
@@ -117,5 +123,5 @@ func (k *Kind) client() *integration.Client {
 	if k.Client != nil {
 		return k.Client
 	}
-	return &integration.Client{Name: Name, Title: k.Spec().Title}
+	return model.NewClient(Name, k.Spec().Title)
 }

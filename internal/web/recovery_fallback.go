@@ -96,6 +96,8 @@ func (s *Server) recoveryPicks(ctx context.Context, repo, helper, conn string, c
 // fails is ask_person. A count that can't be read stops at rules only
 // (fail closed: nobody else's checks are spent on it).
 func (s *Server) recoveryAskPicks(ctx context.Context, db RecoveryStore, repo string, picks []recoveryPick, why string, c recovery.Case) (recoveryPick, string, recovery.Checked) {
+	ctx, cancel := context.WithTimeout(ctx, recoveryAskTimeout)
+	defer cancel()
 	p, raw, refused := s.askPicks(ctx, db, repo, picks, why, recovery.Instructions, c.Render())
 	if raw == "" {
 		return p, "", recovery.Checked{Action: recovery.AskPerson, Sure: recovery.SureLow, Refused: refused}
