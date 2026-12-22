@@ -1156,11 +1156,20 @@ type setupWithQueue struct {
 
 var (
 	_ web.SetupMergeQueueCI = setupWithQueue{}
+	_ web.SetupTrainCI      = setupWithQueue{}
 	_ web.SetupOwnCheck     = setupWithQueue{}
 )
 
 func (s setupWithQueue) MergeQueueCI(ctx context.Context, repo, event string) setupcheck.Check {
 	return s.ci.Known(ctx, repo, event)
+}
+
+func (s setupWithQueue) EnsureCI(ctx context.Context, repo, event string) {
+	s.ci.Ensure(integration.WithPriority(integration.WithCaller(ctx, "setup checks"), integration.Background), repo, event)
+}
+
+func (s setupWithQueue) CarryCI(ctx context.Context, repo, event, before, after string, files []string) {
+	s.ci.Carry(ctx, repo, event, before, after, files)
 }
 
 func (s setupWithQueue) OwnCheckEvent(ctx context.Context, event string) setupcheck.Check {
