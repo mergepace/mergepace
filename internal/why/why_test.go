@@ -216,3 +216,28 @@ func TestWaitsMarksHoldsAndFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestHoldsFromTwoHoldersReadOnce(t *testing.T) {
+	t.Parallel()
+	evs := []events.Event{
+		ev(0, events.TaskHeld, 0, "#1", "", "files #12"),
+		ev(1, events.TaskHeld, 0, "#1", "", "files #13"),
+		ev(2, events.TaskHeld, 0, "#1", "", "files #12"),
+		ev(3, events.TaskHeld, 0, "#1", "", "files #13"),
+	}
+	got := ForTask(evs, "#1")
+	if len(got) != 2 {
+		t.Fatalf("got %d lines, want 2 (one per holder): %+v", len(got), got)
+	}
+	if !got[0].Until.Equal(t0.Add(2*time.Minute)) || !got[1].Until.Equal(t0.Add(3*time.Minute)) {
+		t.Errorf("holds not collapsed to their last time: %v, %v", got[0].Until, got[1].Until)
+	}
+}
+
+func TestAgentNameWithoutStartID(t *testing.T) {
+	t.Parallel()
+	got := ForTask([]events.Event{ev(0, events.ClaimGranted, 0, "#1", "builder-a-s-4cd9c771b2", "")}, "#1")
+	if len(got) != 1 || got[0].Title != "Started by builder-a" {
+		t.Fatalf("got %+v, want one line \"Started by builder-a\"", got)
+	}
+}

@@ -175,3 +175,21 @@ func TestLanesShowAgentsAtOnce(t *testing.T) {
 		t.Errorf("no agents: no lane in use, got %+v", z[0])
 	}
 }
+
+func TestTimelineFoldNeverFoldsOneEvent(t *testing.T) {
+	t.Parallel()
+	mk := func(n int) Timeline {
+		var tl Timeline
+		for i := 0; i < n; i++ {
+			tl.Events = append(tl.Events, Event{What: string(rune('a' + i))})
+		}
+		return tl
+	}
+	if got := mk(9).Fold(8); len(got.Earlier) != 0 || len(got.Events) != 9 {
+		t.Errorf("n+1 events: earlier %d, open %d; want 0 and 9", len(got.Earlier), len(got.Events))
+	}
+	got := mk(10).Fold(8)
+	if len(got.Earlier) != 2 || len(got.Events) != 8 || got.Earlier[0].What != "a" || got.Events[0].What != "c" {
+		t.Errorf("n+2 events: earlier %d, open %d; want 2 and 8, oldest first", len(got.Earlier), len(got.Events))
+	}
+}
