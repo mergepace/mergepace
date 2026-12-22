@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -41,8 +42,8 @@ func approvedNotMerged(pr int, now time.Time) []watchdog.Finding {
 // runAgentCheck is one recovery check with these findings at now.
 func runAgentCheck(t *testing.T, s *Server, cfg config.Config, findings []watchdog.Finding, now time.Time) recovery.Facts {
 	t.Helper()
-	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-	refs := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
+	facts := savedfacts.From(dispatch.RepoFacts{}, findings, now)
+	refs := savedfacts.Targets(&facts, savedfacts.Inputs{Findings: findings}, nil)
 	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, refs, findings); err != nil {
 		t.Fatal(err)
 	}

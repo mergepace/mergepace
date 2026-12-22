@@ -418,6 +418,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 					s.mainHeads().reset(repo)
 				}
 				s.mainHeads().note(repo, p.After)
+				s.trainCIAfterPush(r.Context(), repo, &p)
 				// tasks.create_label may have just landed (first run).
 				s.labelAfterPush(repo, p.Commits)
 				// An "Add agents › CI" launcher may be due (cioffer.go).
