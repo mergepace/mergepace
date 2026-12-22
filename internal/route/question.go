@@ -35,8 +35,8 @@ type askedList struct {
 	// (fail closed) from it until the cache time ends, so a repository
 	// whose issues can't be read isn't read on every claim.
 	unread bool
-	// bySource is each source's last list read (by its place and name in
-	// the sources), so a source that fails falls back on its own last
+	// bySource is each source's last list read (by sourceKey: its kind and name,
+	// never its place, which moves when a source is turned on or off), so a source that fails falls back on its own last
 	// list while the others' fresh lists count; a source with no list
 	// ever read isn't in it.
 	bySource map[string]map[string]bool
@@ -125,19 +125,20 @@ func (r *Router) Asked(ctx context.Context, repo string) (refs map[string]bool, 
 	if label == "" {
 		return nil, false, ""
 	}
-	type lister struct {
-		labelLister
-		key string // its place and name among the sources
-	}
-	var listers []lister
-	for i, src := range r.sources(cfg) {
+	var (
+		listers []labelLister
+		keys    []string // each one's sourceKey, "" when two share it
+	)
+	for _, src := range r.sources(cfg) {
 		if l, ok := src.(labelLister); ok {
-			listers = append(listers, lister{l, fmt.Sprintf("%d/%s", i, src.Name())})
+			listers = append(listers, l)
+			keys = append(keys, sourceKey(src))
 		}
 	}
 	if len(listers) == 0 {
 		return nil, false, label
 	}
+	keys = uniqueKeys(keys)
 	key := strings.ToLower(repo)
 	now := r.now()
 	r.mu.Lock()
@@ -150,12 +151,13 @@ func (r *Router) Asked(ctx context.Context, repo string) (refs map[string]bool, 
 	gen := r.gen[key]
 	r.mu.Unlock()
 	set, bySource := map[string]bool{}, map[string]map[string]bool{}
-	for _, l := range listers {
+	for i, l := range listers {
+		skey := keys[i]
 		list, err := l.Labelled(ctx, repo, label)
 		if err != nil {
 			// Read at most once per task cache time per repository (the
 			// failure is kept like a list), so this warns as rarely.
-			r.logger().Warn("question label: couldn't read which tasks carry it; its last list answers, or claims wait if it was never read", "repo", repo, "source", l.key, "label", label, "err", err)
+			r.logger().Warn("question label: couldn't read which tasks carry it; its last list answers, or claims wait if it was never read", "repo", repo, "source", skey, "label", label, "err", err)
 		}
 		var refs map[string]bool
 		if err == nil {
@@ -163,7 +165,7 @@ func (r *Router) Asked(ctx context.Context, repo string) (refs map[string]bool, 
 			for _, ref := range list {
 				refs[ref] = true
 			}
-		} else if old, ok := c.bySource[l.key]; cached && ok {
+		} else if old, ok := c.bySource[skey]; cached && ok && skey != "" {
 			// This source's last list answers, and is used until the
 			// cache time ends, so a source that can't be read isn't read
 			// on every call.
@@ -173,7 +175,9 @@ func (r *Router) Asked(ctx context.Context, repo string) (refs map[string]bool, 
 			unread = true
 			continue
 		}
-		bySource[l.key] = refs
+		if skey != "" {
+			bySource[skey] = refs
+		}
 		for ref := range refs {
 			set[ref] = true
 		}
