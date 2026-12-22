@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
@@ -41,11 +42,11 @@ func TestRecoveryFromEnv(t *testing.T) {
 			if (r.Hosted != nil) != tc.on {
 				t.Fatalf("hosted model on = %v, want %v", r.Hosted != nil, tc.on)
 			}
-			if tc.on && r.Hosted.(*web.ServerModel).Name("") != "the hosted model" {
+			if tc.on && r.Hosted.(*askwho.ServerModel).Name("") != "the hosted model" {
 				t.Fatal("name")
 			}
-			if tc.on && r.Hosted.(*web.ServerModel).ChecksAMonth() != tc.per {
-				t.Fatalf("checks a month %d, want %d", r.Hosted.(*web.ServerModel).ChecksAMonth(), tc.per)
+			if tc.on && r.Hosted.(*askwho.ServerModel).ChecksAMonth() != tc.per {
+				t.Fatalf("checks a month %d, want %d", r.Hosted.(*askwho.ServerModel).ChecksAMonth(), tc.per)
 			}
 			if tc.says != "" && !strings.Contains(logs.String(), tc.says) {
 				t.Fatalf("log %q lacks %q", logs.String(), tc.says)
@@ -69,7 +70,7 @@ func TestUseRecoveryAsksOwnModelKeys(t *testing.T) {
 	app := &web.Server{Log: slog.New(slog.DiscardHandler)}
 	app.Launch.Sealer = sealer
 	useRecovery(app, none, &persister{}, app.Log)
-	if m, ok := app.Recovery.Models.(*web.OwnModelKeys); !ok || !m.On(app) || app.Recovery.Store == nil {
+	if m, ok := app.Recovery.Models.(*askwho.OwnKeys); !ok || !m.SameHost(app.OwnModelKeys()) || app.Recovery.Store == nil {
 		t.Fatalf("recovery %+v: want this server's organizations' own model keys", app.Recovery)
 	}
 	if app.Recovery.Models.Name("c-1") != "your model key" {

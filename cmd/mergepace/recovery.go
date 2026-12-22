@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/model"
 	_ "github.com/mergepace/mergepace/internal/model/anthropic"    // registers the adapter
 	_ "github.com/mergepace/mergepace/internal/model/openaicompat" // registers the adapter
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 )
@@ -65,7 +66,7 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 		log.Warn("recovery: the server's model gets no checks: set " + EnvRecoveryModelPerMonth + " to the most checks a month each organization may use, and restart Mergepace.")
 		per = 0
 	}
-	r.Hosted = &web.ServerModel{Model: m, Config: cfg, Title: strings.TrimSpace(getenv(EnvRecoveryModelTitle)), PerMonth: per}
+	r.Hosted = &askwho.ServerModel{Model: m, Config: cfg, Title: strings.TrimSpace(getenv(EnvRecoveryModelTitle)), PerMonth: per}
 	return r
 }
 

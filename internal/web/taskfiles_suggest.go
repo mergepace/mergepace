@@ -8,6 +8,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 )
 
 // Task files suggestions in the server (docs/design/recovery/README.md,
@@ -18,7 +19,7 @@ import (
 // body). Only paths that exist in the repository are kept. It is made
 // once per task and file list: a page that shows it again, or another
 // run, never asks again. It counts against the same monthly checks as
-// recovery (askPicks), is a suggestion a person accepts and is never
+// recovery (askwho.Chooser.Ask), is a suggestion a person accepts and is never
 // written by Mergepace itself. With rules only (or an agent helper)
 // nothing is made.
 
@@ -99,15 +100,15 @@ func (s *Server) askTaskFiles(ctx context.Context, repo string, f recovery.TaskF
 		// asked again. Only a suggestion still waiting is shown.
 		return taskFilesEntry{made: saved.sum.Files != nil, final: true, sum: saved.sum}
 	}
-	helper, conn := s.recoveryDefault(cfg).RecoveryHelper()
-	picks, why := s.recoveryPicks(ctx, repo, helper, conn, cfg)
+	helper, conn := s.asking().Default(cfg).RecoveryHelper()
+	picks, why := s.asking().Picks(ctx, repo, helper, conn, cfg)
 	picks = picks[:len(picks)-1] // not rules only: a suggestion has no rules' words
 	if len(picks) == 0 {
 		return taskFilesEntry{final: why == ""}
 	}
 	ctx, cancel := context.WithTimeout(ctx, taskFilesTimeout)
 	defer cancel()
-	pick, raw, _ := s.askPicks(ctx, s.Recovery.Store, repo, picks, why, recovery.TaskFilesInstructions, recovery.TaskFilesCase(f))
+	pick, raw, _ := s.asking().Ask(ctx, s.Recovery.Store, repo, picks, why, recovery.TaskFilesInstructions, recovery.TaskFilesCase(f))
 	if raw == "" {
 		return taskFilesEntry{} // no answer or no checks left: tried again later
 	}
@@ -115,7 +116,7 @@ func (s *Server) askTaskFiles(ctx context.Context, repo string, f recovery.TaskF
 	if len(files) == 0 {
 		return taskFilesEntry{final: true} // nothing usable: not asked again for this list
 	}
-	sum := TaskFilesSuggestion{Files: files, By: recoveryPickName(pick)}
+	sum := TaskFilesSuggestion{Files: files, By: askwho.PickName(pick)}
 	// Keep it before showing it: a restart or another copy reads it back.
 	// The name of who suggested it is the helper's, kept in the first
 	// number's label so it can be shown again.

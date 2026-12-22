@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
@@ -95,7 +96,7 @@ func (a *fakeAsker) Ask(_ context.Context, _, _, system, user string) (string, e
 
 func (a *fakeAsker) Name(string) string { return "the test model" }
 
-func recoveryServer(t *testing.T, now *time.Time, asker RecoveryAsker) (*Server, *fakeRecoveryStore) {
+func recoveryServer(t *testing.T, now *time.Time, asker askwho.Asker) (*Server, *fakeRecoveryStore) {
 	t.Helper()
 	db := &fakeRecoveryStore{}
 	s := &Server{Recovery: Recovery{Store: db, Hosted: asker}, Log: slog.New(slog.DiscardHandler)}

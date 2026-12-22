@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 )
 
 // The organization's and a project's Rules show "When work gets stuck"
@@ -107,14 +108,14 @@ func TestRulesRecoveryHelper(t *testing.T) {
 func TestRulesRecoveryHostedChoice(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
-	o.app.Recovery.Hosted = &ServerModel{PerMonth: 50}
+	o.app.Recovery.Hosted = &askwho.ServerModel{PerMonth: 50}
 	_, page := o.get("/w/acme/rules?change=recovery.helper")
 	wantIn(t, "offered", page, "The hosted model", "Up to 50 checks a month on your plan.")
 	if code, page := o.post("/w/acme/rules", form("setting", "recovery.helper", "act", "set", "value", "hosted", "v", "0")); code != http.StatusOK || len(o.fl.savesMade()) != 1 {
 		t.Errorf("choose it: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
 	}
 	o2, _ := newProjectPageSite(t)
-	o2.app.Recovery.Hosted = &ServerModel{PerMonth: 0}
+	o2.app.Recovery.Hosted = &askwho.ServerModel{PerMonth: 0}
 	_, page = o2.get("/w/acme/rules?change=recovery.helper")
 	wantNotIn(t, "no checks", page, "The hosted model")
 }

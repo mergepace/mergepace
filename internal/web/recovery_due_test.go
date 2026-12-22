@@ -244,8 +244,8 @@ func TestRecoveryToldOnceWhenChecksAreUsedUp(t *testing.T) {
 	cfg := config.Config{Recovery: config.Recovery{Helper: string(recovery.HelperHosted), ChecksAMonth: 2}}
 	ask := func() {
 		t.Helper()
-		picks, why := s.recoveryPicks(ctx, "acme/app", string(recovery.HelperHosted), "", cfg)
-		_, _, ans := s.recoveryAskPicks(ctx, db, "acme/app", picks, why, recovery.BuildCase(recovery.Facts{Now: now}))
+		picks, why := s.asking().Picks(ctx, "acme/app", string(recovery.HelperHosted), "", cfg)
+		_, _, ans := s.asking().AskCase(ctx, db, "acme/app", picks, why, recovery.BuildCase(recovery.Facts{Now: now}))
 		if ans.Refused == "" || len(asker.asked) != 0 {
 			t.Fatalf("asked with no checks left: %+v, %d asks", ans, len(asker.asked))
 		}
@@ -275,8 +275,8 @@ func TestRecoveryToldOnceWhenChecksAreUsedUp(t *testing.T) {
 	s.heldSent = heldSent{}
 	hostless := hostless{&fakeAsker{}}
 	s.Recovery.Hosted = hostless
-	picks, why := s.recoveryPicks(ctx, "acme/app", string(recovery.HelperHosted), "", cfg)
-	if pick, raw, _ := s.recoveryAskPicks(ctx, db2, "acme/app", picks, why, recovery.BuildCase(recovery.Facts{Now: now})); raw != "" || pick.helper != string(recovery.HelperRules) {
+	picks, why := s.asking().Picks(ctx, "acme/app", string(recovery.HelperHosted), "", cfg)
+	if pick, raw, _ := s.asking().AskCase(ctx, db2, "acme/app", picks, why, recovery.BuildCase(recovery.Facts{Now: now})); raw != "" || pick.Helper != string(recovery.HelperRules) {
 		t.Fatalf("asked with no checks at all: %+v %q", pick, raw)
 	}
 	if items, _ := st2.Items(ctx, 1, time.Time{}, 10); len(items) != 0 {

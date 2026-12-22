@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/model"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -69,17 +70,6 @@ type modelKeyRow struct {
 	ID, Provider, Model, Ending string
 }
 
-// modelDefaultURL is the adapter's own address, from its Spec ("" when it
-// has none and a person gives one).
-func modelDefaultURL(m model.Model) string {
-	for _, o := range m.Spec().Options {
-		if o.Key == "url" {
-			return o.Default
-		}
-	}
-	return ""
-}
-
 // modelKeyRoutes registers the page (called from the server's routes).
 func (s *Server) modelKeyRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /w/{owner}/model-key", s.orgUI(s.modelKeyShow))
@@ -108,7 +98,7 @@ func (s *Server) modelKeyViewFor(ctx context.Context, c *levelCall, ed levelEdit
 	for _, name := range model.Registry.Names() {
 		if m, ok := modelAdapter(name); ok {
 			sp := m.Spec()
-			v.Providers = append(v.Providers, modelKeyProvider{Name: name, Title: sp.Title, Tagline: sp.Tagline, NeedsURL: modelDefaultURL(m) == ""})
+			v.Providers = append(v.Providers, modelKeyProvider{Name: name, Title: sp.Title, Tagline: sp.Tagline, NeedsURL: askwho.DefaultURL(m) == ""})
 		}
 	}
 	for _, conn := range s.orgModelKeys(ctx, c) {
@@ -215,7 +205,7 @@ func (s *Server) modelKeySave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := model.Config{URL: v.URL, Model: v.Model, Key: key}
-	if err := model.Check(cfg, modelDefaultURL(m)); err != nil {
+	if err := model.Check(cfg, askwho.DefaultURL(m)); err != nil {
 		refuse(http.StatusUnprocessableEntity, "Nothing was saved. "+err.Error())
 		return
 	}

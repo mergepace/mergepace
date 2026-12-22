@@ -21,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -403,7 +404,7 @@ func TestRecoveryAgentOnlyTheOrganizationsOwnConnection(t *testing.T) {
 				}
 				return
 			}
-			want := recoveryCountKey(countAgent, store.OrgKey(s.GitHub.Host(), "42"), tc.conn)
+			want := askwho.CountKey(askwho.CountAgent, store.OrgKey(s.GitHub.Host(), "42"), tc.conn)
 			if ask == nil || ask.Launcher != tc.conn || !c.Open() || len(counts) != 1 || counts[want] != 1 {
 				t.Fatalf("ask %+v, check %+v, counted %v: want one start counted under %q", ask, c, counts, want)
 			}
@@ -509,8 +510,8 @@ func TestRecoveryAgentFollowDropsAnotherOrganizationsConnection(t *testing.T) {
 func TestRecoveryCountKeyKeepsKindsApart(t *testing.T) {
 	t.Parallel()
 	org := store.OrgKey("github.com", "42")
-	agent, model := recoveryCountKey(countAgent, org, "x-1"), recoveryCountKey(countModel, org, "x-1")
-	if agent == model || agent == recoveryCountKey(countAgent, store.OrgKey("github.com", "77"), "x-1") {
+	agent, model := askwho.CountKey(askwho.CountAgent, org, "x-1"), askwho.CountKey(askwho.CountModel, org, "x-1")
+	if agent == model || agent == askwho.CountKey(askwho.CountAgent, store.OrgKey("github.com", "77"), "x-1") {
 		t.Fatalf("agent %q, model %q", agent, model)
 	}
 }

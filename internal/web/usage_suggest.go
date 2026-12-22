@@ -15,7 +15,7 @@ package web
 //
 // Nothing here reads the code host: the job reads the database, the page
 // reads the saved suggestions. The ask counts against the same monthly
-// checks as recovery (askPicks).
+// checks as recovery (askwho.Chooser.Ask).
 
 import (
 	"cmp"
@@ -35,6 +35,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/proposals"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -167,8 +168,8 @@ func (s *Server) weeklyHelperRun(ctx context.Context, repo string, now time.Time
 	if found && now.Before(tokenReportAt(repo, at)) {
 		return tokenReportAt(repo, at), nil
 	}
-	helper, conn := s.recoveryDefault(cfg).RecoveryHelper()
-	picks, why := s.recoveryPicks(ctx, repo, helper, conn, cfg)
+	helper, conn := s.asking().Default(cfg).RecoveryHelper()
+	picks, why := s.asking().Picks(ctx, repo, helper, conn, cfg)
 	picks = picks[:len(picks)-1] // not rules only: a suggestion has no rules' words
 	if len(picks) == 0 {
 		return wait, nil
@@ -182,7 +183,7 @@ func (s *Server) weeklyHelperRun(ctx context.Context, repo string, now time.Time
 	}
 	actx, cancel := context.WithTimeout(ctx, tokenReportTimeout)
 	defer cancel()
-	pick, raw, _ := s.askPicks(actx, s.Recovery.Store, repo, picks, why, instructions, ask.text)
+	pick, raw, _ := s.asking().Ask(actx, s.Recovery.Store, repo, picks, why, instructions, ask.text)
 	if raw == "" {
 		return now.Add(tokenReportRetryFor), nil // no answer or no checks left: tried again later
 	}
@@ -190,7 +191,7 @@ func (s *Server) weeklyHelperRun(ctx context.Context, repo string, now time.Time
 	if _, err := s.HelperUses.Keep(ctx, repo, use, changes, now); err != nil {
 		return time.Time{}, err
 	}
-	s.Log.Info(strings.ToLower(use.Title())+" made", "repo", repo, "suggestions", len(changes), "by", recoveryPickName(pick))
+	s.Log.Info(strings.ToLower(use.Title())+" made", "repo", repo, "suggestions", len(changes), "by", askwho.PickName(pick))
 	return tokenReportAt(repo, now), nil
 }
 

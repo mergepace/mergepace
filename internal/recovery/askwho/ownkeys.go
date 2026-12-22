@@ -1,4 +1,4 @@
-package web
+package askwho
 
 import (
 	"context"
@@ -9,22 +9,19 @@ import (
 	"github.com/mergepace/mergepace/internal/model"
 )
 
-// OwnModelKeys is the RecoveryAsker for an organization's own model keys
+// OwnKeys is the Asker for an organization's own model keys
 // (docs/design/recovery/README.md, "Your own keys"; #264): the
 // connections saved on Add a model key (team_modelkey.go). Each Ask reads
 // the connection fresh, only among the repository's own organization's,
 // opens its sealed key for that one call and drops it. The key is never
 // logged, returned or put in an error; anything missing or unreadable is
 // an error, so recovery uses the rules (fail closed).
-type OwnModelKeys struct {
-	s *Server
-	// Adapter finds the model adapter by name; nil: modelAdapter, as the
+type OwnKeys struct {
+	Host Host
+	// Adapter finds the model adapter by name; nil: model.Registry, as the
 	// page that saves the keys does.
 	Adapter func(name string) (model.Model, bool)
 }
-
-// OwnModelKeys is the asker for organizations' own model keys on s.
-func (s *Server) OwnModelKeys() *OwnModelKeys { return &OwnModelKeys{s: s} }
 
 // Errors Ask gives, in plain words with no secret or address in them.
 var (
@@ -36,24 +33,25 @@ var (
 	errOwnKeyOpen         = errors.New("the saved model key can't be opened; remove it and add it again on Rules")
 )
 
-func (m *OwnModelKeys) adapter(name string) (model.Model, bool) {
+func (m *OwnKeys) adapter(name string) (model.Model, bool) {
 	if m.Adapter != nil {
 		return m.Adapter(name)
 	}
-	return modelAdapter(name)
+	return model.Registry.Lookup(name)
 }
 
-// On reports whether m asks for server s (the wiring's check).
-func (m *OwnModelKeys) On(s *Server) bool { return m != nil && m.s == s }
+// SameHost reports whether m and other ask for the same server (the
+// wiring's check).
+func (m *OwnKeys) SameHost(other *OwnKeys) bool {
+	return m != nil && other != nil && m.Host == other.Host
+}
 
 // Ask asks repo's organization's model connection conn.
-func (m *OwnModelKeys) Ask(ctx context.Context, repo, conn, system, user string) (string, error) {
-	s := m.s
-	db := s.connectionStore()
-	if db == nil || s.Launch.Sealer == nil {
+func (m *OwnKeys) Ask(ctx context.Context, repo, conn, system, user string) (string, error) {
+	if !m.Host.CanOpenKeys() {
 		return "", errOwnKeyNoStore
 	}
-	_, c, found := s.repoModelKey(ctx, repo, conn)
+	_, c, found := (Chooser{Host: m.Host}).repoModelKey(ctx, repo, conn)
 	var ad model.Model
 	if found == keyFound {
 		ad, _ = m.adapter(c.Integration)
@@ -64,24 +62,35 @@ func (m *OwnModelKeys) Ask(ctx context.Context, repo, conn, system, user string)
 	case ad == nil:
 		return "", errOwnKeyGone
 	}
-	secrets, err := openSecrets(ctx, s.Launch.Sealer, c)
+	secrets, err := m.Host.OpenSecrets(ctx, c)
 	key := strings.TrimSpace(secrets["key"])
 	if err != nil || key == "" {
 		return "", errOwnKeyOpen
 	}
 	secrets["key (trimmed)"] = key
 	cfg := model.Config{URL: c.Options["url"], Model: c.Options["model"], Key: key}
-	if err := model.Check(cfg, modelDefaultURL(ad)); err != nil {
+	if err := model.Check(cfg, DefaultURL(ad)); err != nil {
 		return "", errOwnKeyOpen
 	}
 	ans, err := ad.Ask(integration.WithCaller(ctx, "recovery"), cfg, system, user)
 	if err != nil {
 		// The adapter keeps the key out of its errors; hide it again in
 		// case a service quoted it back.
-		return "", errors.New(hideSecrets(err.Error(), secrets))
+		return "", errors.New(m.Host.HideSecrets(err.Error(), secrets))
 	}
 	return ans.Text, nil
 }
 
 // Name is what people see it called.
-func (m *OwnModelKeys) Name(string) string { return "your model key" }
+func (m *OwnKeys) Name(string) string { return "your model key" }
+
+// DefaultURL is the adapter's own address, from its Spec ("" when it has
+// none and a person gives one).
+func DefaultURL(m model.Model) string {
+	for _, o := range m.Spec().Options {
+		if o.Key == "url" {
+			return o.Default
+		}
+	}
+	return ""
+}
