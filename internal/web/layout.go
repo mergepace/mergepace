@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/notify"
 )
 
 // header is what the shared header and its two menus show (#32).
@@ -307,10 +308,14 @@ const menuLimit = 200
 
 // menuLabels is the status label of each of the first menuLimit of repos, the
 // ones the repository menu lists.
-func (s *Server) menuLabels(repos []string) map[string]menuLabel {
+func (s *Server) menuLabels(r *http.Request, repos []string) map[string]menuLabel {
 	out := map[string]menuLabel{}
+	looser := map[string]int{} // the person's, read once for all
+	for _, it := range s.looserRows(r.Context(), r, func(notify.Item) bool { return true }) {
+		looser[strings.ToLower(it.Repo)]++
+	}
 	for _, repo := range repos[:min(menuLimit, len(repos))] {
-		if l := s.menuStatus(repo); l.Text != "" {
+		if l := s.menuStatus(r, repo, looser[strings.ToLower(repo)]); l.Text != "" {
 			out[repo] = l
 		}
 	}

@@ -138,10 +138,10 @@ func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed
 		n.Cause = recovery.Check(recovery.Case{}, c.Answer).Cause
 	}
 	switch {
-	case c.Told == recoveryPersonLine:
-		n.Person = strings.TrimPrefix(recoveryPersonLine, "Stuck. ")
-	case strings.HasSuffix(c.Told, recoveryPersonRest):
-		n.Person = recoveryPersonRest
+	case c.Told == recovery.PersonLine:
+		n.Person = strings.TrimPrefix(recovery.PersonLine, "Stuck. ")
+	case strings.HasSuffix(c.Told, recovery.PersonRest):
+		n.Person = recovery.PersonRest
 	}
 	if _, tried, ok := strings.Cut(c.Told, " Already tried: "); ok {
 		n.Tried = strings.TrimSuffix(tried, ".")

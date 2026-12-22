@@ -274,8 +274,10 @@ requests merge one by one as before, and the row says which is missing:
    ```
 
    Setup reads your workflow files on the default branch, as it does for the
-   merge queue (once for each new commit, saved, no calls when you open the
-   page), and counts a `push` with no branch filter, or a filter that lets
+   merge queue (saved, no calls when you open the page). A push that changes no
+   workflow file keeps the answer without reading anything, and a merge
+   decision that finds none starts the read by itself, so a train doesn't wait
+   for Setup after each merge. Mergepace counts a `push` with no branch filter, or a filter that lets
    `mergepace/train/1` through. A `push` limited by `paths` or `paths-ignore`,
    a branch pattern with `[`, `]`, `?` or `+`, or a workflow file Mergepace
    can't read counts as "no": the row says it, and so does the train.

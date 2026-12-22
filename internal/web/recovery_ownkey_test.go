@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/model"
 	"github.com/mergepace/mergepace/internal/model/openaicompat"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -92,7 +93,7 @@ func ownKeyCfg(conn string, perMonth int) config.Config {
 }
 
 func ownKeyFacts(now time.Time, inv watchdog.Invariant) recovery.Facts {
-	return recoveryFacts(dispatch.RepoFacts{}, []watchdog.Finding{{Invariant: inv, Since: now.Add(-time.Hour), NeedsYou: "x"}}, now)
+	return savedfacts.From(dispatch.RepoFacts{}, []watchdog.Finding{{Invariant: inv, Since: now.Add(-time.Hour), NeedsYou: "x"}}, now)
 }
 
 // An organization's own model key is asked: the provider gets the key in
