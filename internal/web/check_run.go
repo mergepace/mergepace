@@ -118,6 +118,7 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		}
 		held = s.checkHeld(ans) // once: the summary and the key below agree
 		run = s.checkRunHeld(ans, held)
+		s.notWaitedFor(&run, repo) // apps that build nothing here (check_cifinish.go)
 		applyPrinciples(&run, &ans, prin)
 		// Watch only (mode.go): the check is neutral, never holding a
 		// merge. A mode that can't be read keeps the check as it is.
@@ -143,6 +144,11 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 	// it changes, so it is decided again if none comes (recheckCIWaits).
 	ciWait := undecided == nil && ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI &&
 		(ans.CI == github.ChecksPending || ans.CI == github.ChecksNone)
+	if ciWait && ans.CI == github.ChecksPending {
+		// Only an empty check suite left: decided again when it stops
+		// counting (check_cifinish.go, #169).
+		s.suiteWaitWake(ctx, repo, pr, ans.Head)
+	}
 	now := s.Now()
 	s.loadPostedCheck(ctx, key, repo, pr)
 	q.mu.Lock()

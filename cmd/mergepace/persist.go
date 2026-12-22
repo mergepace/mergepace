@@ -2363,3 +2363,50 @@ func (l launcherDB) StartLogs(ctx context.Context, repo, head string) ([]store.S
 	}
 	return db.StartLogs(ctx, repo, head)
 }
+
+// noRunAppsDB keeps, per repository, the apps whose check suites stay
+// queued with no check runs (github.NoRunNotes, #169), keyed by the git
+// host as alertMarksDB. Until the database is connected every call fails:
+// no app is noted, so every empty suite is waited for as before.
+type noRunAppsDB struct {
+	conn func() *store.DB
+	host string
+}
+
+var _ github.NoRunNotes = noRunAppsDB{}
+
+func (n noRunAppsDB) NoRunApps(ctx context.Context, repo string) ([]github.NoRunApp, error) {
+	db := n.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	list, err := db.NoRunApps(ctx, n.host, repo)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]github.NoRunApp, 0, len(list))
+	for _, a := range list {
+		out = append(out, github.NoRunApp{ID: a.ID, Slug: a.Slug, Name: a.Name})
+	}
+	return out, nil
+}
+
+func (n noRunAppsDB) NoteNoRunApps(ctx context.Context, repo string, apps []github.NoRunApp) error {
+	db := n.conn()
+	if db == nil {
+		return errNoDB
+	}
+	list := make([]store.NoRunApp, 0, len(apps))
+	for _, a := range apps {
+		list = append(list, store.NoRunApp{ID: a.ID, Slug: a.Slug, Name: a.Name})
+	}
+	return db.NoteNoRunApps(ctx, n.host, repo, list, time.Now())
+}
+
+func (n noRunAppsDB) ClearNoRunApps(ctx context.Context, repo string, apps []int64) error {
+	db := n.conn()
+	if db == nil {
+		return errNoDB
+	}
+	return db.ClearNoRunApps(ctx, n.host, repo, apps)
+}
