@@ -62,3 +62,12 @@ func TestHTTPSOnly(t *testing.T) {
 		t.Fatal("EmptyAnswer")
 	}
 }
+
+// A slow answer isn't cut off at the shared client's shorter default.
+func TestOneAttemptMayTakeTheWholeTimeout(t *testing.T) {
+	t.Parallel()
+	c := NewClient("a-model", "A model")
+	if c.Timeout != Timeout || c.HTTP == nil || c.HTTP.Timeout != Timeout {
+		t.Fatalf("the call may take %v and one attempt %+v, want %v for both", c.Timeout, c.HTTP, Timeout)
+	}
+}
