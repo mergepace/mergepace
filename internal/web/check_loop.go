@@ -494,8 +494,11 @@ func (s *Server) CheckJobs(repos func(context.Context) ([]string, error)) []duew
 	}
 }
 
-// wakeChecks makes the queue job due when a check is queued for at, sooner
-// than this copy last asked for it to run: a burst of events asks once.
+// wakeChecks makes the queue job due at at, when a check is queued for
+// then, sooner than this copy last asked for it to run: a burst of events
+// asks once. The time is saved (Scheduler.WakeAt), so a check queued for
+// later (the end of a CI wait, a retry) runs then with no event and no
+// earlier run that finds nothing due.
 func (s *Server) wakeChecks(at time.Time) {
 	if !s.requestsMode() || s.Due == nil {
 		return
@@ -508,7 +511,14 @@ func (s *Server) wakeChecks(at time.Time) {
 	}
 	q.queueNext = at
 	q.mu.Unlock()
-	s.wakeJob(checkQueueJob, "")
+	if now := s.Now(); at.Before(now) {
+		at = now
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Due.WakeAt(ctx, checkQueueJob, "", at); err != nil {
+		s.Log.Debug("merge check: couldn't wake the check queue; the next tick runs it", "err", err)
+	}
 }
 
 // wakeSweep makes repo's sweep job due on an event, an agent call or a
