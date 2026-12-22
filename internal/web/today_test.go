@@ -187,10 +187,7 @@ func TestTodayFirstPaintWaitsOnNoRepoList(t *testing.T) {
 		return []string{"acme/app"}, nil
 	}
 	app.mu.Unlock()
-	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser,
-		Text: "Looser: change 1", Key: "settings_looser:acme/app:setting0:1", At: time.Now().Add(-time.Minute)}}); err != nil {
-		t.Fatal(err)
-	}
+	addLooserChange(t, st)
 	get(t, c, srv.URL+"/r/acme/app/live")  // the cards are read once, as a first visit does
 	get(t, c, srv.URL+"/r/acme/app/today") // and the switcher's saved list is filled
 	calls.Store(0)
