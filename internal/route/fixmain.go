@@ -25,12 +25,63 @@ import (
 // for a broken main"). It is the same as dispatch.FixMainTask.
 const FixMainRef = "mergepace:fix-main"
 
-// The fix-main task's text: the same for every agent.
+// The fix-main task's text when no failing run has a name (or the runs
+// couldn't be listed): the same for every agent. With names, the task
+// names the runs that failed instead (fixMainWords, #309).
 const (
 	fixMainTitle = "Fix the failing tests on main"
 	fixMainSteps = "Find why tests fail on main, fix it in one small pull request, and say which run you fixed."
 	fixMainDone  = "Tests pass on main again. The task then ends by itself, whoever fixed it."
 )
+
+// fixMainWords are the fix-main task's title, steps and done-when for
+// failing (newest first): they name the runs that failed (failingNames,
+// quoted), so a failing deploy with the tests green isn't handed out as
+// "fix the tests" (#309). Mergepace can't tell a test run from any other
+// run on main (a run's name, file or event doesn't say), so the words
+// never guess which one is a test. With no names, the old words.
+func fixMainWords(failing []github.Run) (title, steps, done string) {
+	names := failingNames(failing)
+	if len(names) == 0 {
+		return fixMainTitle, fixMainSteps, fixMainDone
+	}
+	list, verb, verbs := FailingList(names), "fails", "passes"
+	if len(names) > 1 {
+		verb, verbs = "fail", "pass"
+	}
+	return "Fix " + list + " on main",
+		"Find why " + list + " " + verb + " on main, fix it in one small pull request, and say which run you fixed.",
+		list + " " + verbs + " on main again. The task then ends by itself, whoever fixed it."
+}
+
+// fixMainFailing is snap's default branch and failing runs, as the
+// fix-main task names them: "main" and none without a snapshot.
+func fixMainFailing(snap *snapshot) (branch string, failing []github.Run) {
+	branch = "main"
+	if snap != nil {
+		if snap.branch != "" {
+			branch = snap.branch
+		}
+		failing = snap.failing
+	}
+	return branch, failing
+}
+
+// fixMainGranted is the reason given with the fix-main task: what failed
+// on main (fixMainWords' names; "Tests are failing" with none) and, when
+// own (the claimer's own pull request fixing it) isn't nil, that it is
+// theirs again.
+func fixMainGranted(snap *snapshot, own *OwnPull) string {
+	_, failing := fixMainFailing(snap)
+	what, them := "Tests are failing on main", "them"
+	if names := failingNames(failing); len(names) > 0 {
+		what, them = FailingList(names)+" failed on main", "it"
+	}
+	if own != nil {
+		return fmt.Sprintf("%s and pull request #%d is fixing %s, so the task is yours again. It holds no files: change whatever the fix needs.", what, own.Number, them)
+	}
+	return what + ", so this task comes before any other. It holds no files: change whatever the fix needs."
+}
 
 // fixBranchName starts the last part of the branch Mergepace names for
 // each fix-main claim (FixMainBranch).
@@ -186,14 +237,9 @@ func cleanLine(s string) string {
 // With no claim ("", e.g. in the queue) it names none. It has no files, so it
 // never blocks other work.
 func fixMainTask(snap *snapshot, fixBranch string) *Task {
-	branch, failing := "main", []github.Run(nil)
-	if snap != nil {
-		if snap.branch != "" {
-			branch = snap.branch
-		}
-		failing = snap.failing
-	}
-	return &Task{Ref: FixMainRef, Title: fixMainTitle, Body: fixMainBody(branch, fixBranch, failing), DoneWhen: fixMainDone,
+	branch, failing := fixMainFailing(snap)
+	title, _, done := fixMainWords(failing)
+	return &Task{Ref: FixMainRef, Title: title, Body: fixMainBody(branch, fixBranch, failing), DoneWhen: done,
 		Paths: []string{}, Priority: UrgentPriority, SourceName: "mergepace"}
 }
 
@@ -305,7 +351,9 @@ func (r *Router) fixMainTaskFor(repo string, snap *snapshot, fixBranch string) *
 	t := fixMainTask(snap, fixBranch)
 	if rf, ok := r.revertFixOf(repo, snap); ok {
 		t.Title = fmt.Sprintf("Fix #%d: it broke main", rf.PR)
-		t.Body = fmt.Sprintf(revertFixSteps, rf.Revert, rf.PR, rf.PR) + strings.TrimPrefix(t.Body, fixMainSteps)
+		_, failing := fixMainFailing(snap)
+		_, steps, _ := fixMainWords(failing)
+		t.Body = fmt.Sprintf(revertFixSteps, rf.Revert, rf.PR, rf.PR) + strings.TrimPrefix(t.Body, steps)
 	}
 	return t
 }
@@ -334,14 +382,15 @@ func rerunFailedTwice(failing []github.Run) bool {
 // left out when ""), and which runs fail on branch, newest first.
 func fixMainBody(branch, fixBranch string, failing []github.Run) string {
 	var b strings.Builder
-	b.WriteString(fixMainSteps)
+	_, steps, _ := fixMainWords(failing)
+	b.WriteString(steps)
 	b.WriteString("\n\n")
 	if rerunFailedTwice(failing) {
 		b.WriteString(failedTwiceNote)
 		b.WriteString("\n\n")
 	}
 	if fixBranch != "" {
-		fmt.Fprintf(&b, "Push the fix to the branch %s and open the pull request from it: while tests fail on main, only a pull request from that branch may merge, and while it is open no one else is given this task.\n\n", fixBranch)
+		fmt.Fprintf(&b, "Push the fix to the branch %s and open the pull request from it: while main fails, only a pull request from that branch may merge, and while it is open no one else is given this task.\n\n", fixBranch)
 	}
 	if len(failing) == 0 {
 		fmt.Fprintf(&b, "Mergepace couldn't list the failing runs just now. Look at the newest CI runs on %s to find the one that fails.", branch)
@@ -815,11 +864,7 @@ func (r *Router) grantFixMain(repo, agent, holder string, snap *snapshot, now ti
 	if err != nil {
 		return Result{}, err
 	}
-	reason := "Tests are failing on main, so this task comes before any other. It holds no files: change whatever the fix needs."
-	if p := firstOwn(own); p != nil {
-		reason = fmt.Sprintf("Tests are failing on main and pull request #%d is fixing them, so the task is yours again. It holds no files: change whatever the fix needs.", p.Number)
-	}
-	return Result{Status: Assigned, Reason: reason, Task: r.fixMainTaskFor(repo, snap, r.fixBranch(repo, l.ID)), Lease: &l, Own: firstOwn(own)}, nil
+	return Result{Status: Assigned, Reason: fixMainGranted(snap, firstOwn(own)), Task: r.fixMainTaskFor(repo, snap, r.fixBranch(repo, l.ID)), Lease: &l, Own: firstOwn(own)}, nil
 }
 
 // noteMain remembers whether repo's default branch is red. When it is
