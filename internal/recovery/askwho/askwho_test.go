@@ -58,7 +58,7 @@ func (c counts) CountModelCheck(_ context.Context, key string, _ int, _ time.Tim
 func TestAskInOrder(t *testing.T) {
 	t.Parallel()
 	const hostedKey = "hosted:acme"
-	ownKey := CountKey(CountModel, "github.com:42", "k1")
+	ownKey := CountKey(CountModel, "host.example:42", "k1")
 	for _, tc := range []struct {
 		name   string
 		org    string
@@ -67,12 +67,12 @@ func TestAskInOrder(t *testing.T) {
 		want   string // who was asked
 		told   int
 	}{
-		{"hosted model first", "github.com:42", 5, counts{hostedKey: 1, ownKey: 1}, "hosted", 0},
-		{"hosted month used up", "github.com:42", 5, counts{ownKey: 1}, "own", 1},
-		{"plan without hosted checks", "github.com:42", 0, counts{ownKey: 1}, "own", 0},
-		{"both used up", "github.com:42", 5, counts{}, RulesName, 2},
+		{"hosted model first", "host.example:42", 5, counts{hostedKey: 1, ownKey: 1}, "hosted", 0},
+		{"hosted month used up", "host.example:42", 5, counts{ownKey: 1}, "own", 1},
+		{"plan without hosted checks", "host.example:42", 0, counts{ownKey: 1}, "own", 0},
+		{"both used up", "host.example:42", 5, counts{}, RulesName, 2},
 		{"organization not known", "", 0, counts{ownKey: 1}, RulesName, 0},
-		{"count can't be read", "github.com:42", 5, nil, RulesName, 0},
+		{"count can't be read", "host.example:42", 5, nil, RulesName, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
