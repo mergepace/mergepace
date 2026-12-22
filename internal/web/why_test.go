@@ -76,7 +76,7 @@ func TestWhyPages(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("%s: status %d", path, code)
 		}
-		for _, want := range []string{"Task #41 · Pull request #7", "What happened", "Started by octo/builder-a", "Pull request opened", "Thu 10:00 UTC", `<time datetime=`, ">Back to Work</a>", "For engineers"} {
+		for _, want := range []string{"Task #41 · Pull request #7", "What happened", "Started by octo/builder-a", "Pull request opened", `<time datetime="2026-11-26T10:00:00Z">`, ">Back to Work</a>", "For engineers"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: no %q in the page", path, want)
 			}

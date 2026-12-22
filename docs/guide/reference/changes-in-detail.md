@@ -50,7 +50,7 @@ Every task and its pull request have one **task page**. Open it from the task's 
 - the title, its state (**Needs you**, **Waiting**, **Moving**, **Up next**, **Merged** or **Closed**) and **Follow**, which sends you a notification on each change to its pull request (**Following ✓** stops it);
 - the steps it goes through, the columns of **Work** (Up next → Working → Pull request → Review → Merging → Merged), with when each was reached and how long the current one has taken;
 - the one thing it needs from you, if any: the agent's question with one button per option and **Write my own answer**, **Allow**, **Hand out again**, or, once merged, **Undo this merge** (see [How to undo a merge](../how-to/undo-a-merge.md)). Each button does what it does on Today, with the same checks, and brings you back to the page;
-- **What happened**: what Mergepace decided about it, oldest first, each step with the reason in plain words;
+- **What happened**: what Mergepace decided about it, oldest first, each step with the reason in plain words and its time on your own clock; with a long history the newest steps show and the earlier ones are folded;
 - **For engineers**, folded: the task and pull request numbers, its files and the folder its agent holds, the checks, the link to GitHub, and the raw log with exact times.
 
 - Anyone who can open the repository's **Today** page can open it. Everyone else gets the same answer as for Today.

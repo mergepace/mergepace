@@ -52,6 +52,10 @@ const (
 	taskNoNews      = "It isn't on the board right now: it may be done, closed or not handed out yet."
 )
 
+// taskStoryShown is how many of the newest steps "What happened" shows
+// open; the ones before are folded.
+const taskStoryShown = 8
+
 // taskStepLabels are the step track's steps: the Work board's columns,
 // with "Merged" for "Merged today".
 func taskStepLabels() []string {
@@ -420,9 +424,10 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		if l.Waits {
 			state = ui.StateHold
 		}
-		v.Story.Events = append(v.Story.Events, ui.Event{When: stepWhen(l.At), What: l.Title, Why: l.Reason, State: state})
+		v.Story.Events = append(v.Story.Events, ui.Event{When: stepWhen(l.At), At: l.At, What: l.Title, Why: l.Reason, State: state})
 		v.Log = append(v.Log, uiRow{Title: l.Title, LineHTML: whyLine(l)})
 	}
+	v.Story = v.Story.Fold(taskStoryShown)
 	if v.Status == nil && len(lines) == 0 {
 		v.Status = &uiStatus{Title: "Nothing saved about it yet", Text: "Mergepace has nothing about it in the last 400 days."}
 	}
@@ -476,7 +481,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		st := &v.Steps.Steps[i]
 		switch {
 		case st.State == ui.StateDone:
-			st.When = stepWhen(starts[i])
+			st.When, st.At = stepWhen(starts[i]), starts[i]
 		case place.Found && i == place.Step:
 			since := place.Since
 			if since.IsZero() {
@@ -498,6 +503,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	if place.Pull != nil {
 		title = cmpOr(title, place.Pull.Title)
 	}
+	if title == "" && place.Ask != nil {
+		title = place.Ask.Title
+	}
 	switch {
 	case title != "":
 	case task != "":
@@ -516,6 +524,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		kicker = append(kicker, "Pull request #"+strconv.Itoa(pr))
 	}
 	v.Kicker = strings.Join(kicker, " · ")
+	if v.Kicker == title {
+		v.Kicker = "" // the title says it already
+	}
 	line := ""
 	switch {
 	case merged:

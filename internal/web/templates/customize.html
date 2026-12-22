@@ -92,13 +92,13 @@
   </li>
   {{end}}
   </ol>
-  <p class="custom-else" id="line-else">
+  <div class="custom-else" id="line-else">
     <span class="hint">Everything else</span> <span>→</span>
     {{if .CanEdit}}<select name="default_then" aria-label="What happens to everything else">{{range .Picks}}<option value="{{.Value}}"{{if eq .Value $v.DefaultPick}} selected{{end}}>{{.Title}}</option>{{end}}</select>
     {{with .DefaultCount}}{{template "stepper" .}}{{if .Err}}<span class="error" id="{{.Err}}" role="alert">Use a number from {{.Min}} to {{.Max}}.</span>{{end}}{{end}}
     {{else}}{{range .Outcomes}}{{if eq .Value $v.Default}}<strong>{{.Title}}</strong>{{end}}{{end}}{{end}}
     {{if .ElseCount}}<span class="hint">{{.ElseCount}} open pull request{{if ne .ElseCount 1}}s{{end}}</span>{{end}}
-  </p>
+  </div>
   {{with .DefaultShort}}<p class="hint warn" id="short-else">Your agents can give 1 review that counts here. With {{.}}, these pull requests wait for a person. <a href="{{$v.ReviewersFix}}">Fix it</a></p>{{end}}
   {{if .CanEdit}}
   {{if .Full}}<p class="hint">That's the most rules a repository can have. Remove one to add another.</p>

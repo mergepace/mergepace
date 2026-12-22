@@ -293,3 +293,18 @@ func TestRulesLinksToDecisions(t *testing.T) {
 		t.Errorf("Rules › More doesn't link to Decisions")
 	}
 }
+
+func TestShownDecisionDropsMarksOnlyOnThePage(t *testing.T) {
+	t.Parallel()
+	saved := "Keep `both`, re-run only when it is on (my recommendation);"
+	if got, want := shownDecision(saved), "Keep both, re-run only when it is on"; got != want {
+		t.Errorf("shownDecision = %q, want %q", got, want)
+	}
+	row := decisionRow("o/r", decisions.Decision{ID: 1, Text: saved, Who: "w"}, false)
+	if row.Title != "Keep both, re-run only when it is on" {
+		t.Errorf("row title = %q", row.Title)
+	}
+	if saved != "Keep `both`, re-run only when it is on (my recommendation);" {
+		t.Error("saved text changed")
+	}
+}

@@ -133,7 +133,7 @@ func TestReportAgentBars(t *testing.T) {
 	if string(tb.Rows[0][0]) != "builder-a" || !strings.Contains(string(tb.Rows[0][1]), `width="100.0%"`) || !strings.Contains(string(tb.Rows[1][1]), `width="40.0%"`) {
 		t.Errorf("rows %v", tb.Rows)
 	}
-	if tb.Label != "What each agent did, pull requests merged: builder-a 5, builder-b 2, builder-c 0" {
+	if tb.Label != "What each agent did, pull requests merged: builder-a 5, builder-b 2, 1 more agent merged nothing" {
 		t.Errorf("label %q", tb.Label)
 	}
 	if agentBarsOf([]reportAgent{{Name: "reviewer", reviewer: true}}) != nil {

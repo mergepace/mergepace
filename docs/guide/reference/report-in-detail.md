@@ -48,7 +48,8 @@ folded away. It shows, in this order:
     failing runs read from GitHub. The line under it links to **Make one
     task** when a suggestion has one, else to **Flaky tests**.
   - **What each agent did**: one bar per agent that writes code, the most
-    pull requests merged first (reviewers are in the **Agents** table).
+    pull requests merged first (reviewers are in the **Agents** table). Agents
+    that merged nothing share one line.
 - **For engineers**: one fold with the detail below: the flow, **Numbers**
   and every part listed under "The parts under **More**".
 - **Flow**: the steps a pull request from an agent goes through, in order

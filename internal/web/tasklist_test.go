@@ -313,7 +313,7 @@ func TestTaskListPageListOff(t *testing.T) {
 	tp := newTaskPageTest(t, "admin")
 	tp.listOn(false)
 	b := tp.page()
-	if !strings.Contains(b, "Mergepace's list is off for this repository; turn it on in <a href=\"/r/acme/app/rules?open=tasks#more-tasks\">Rules › Where tasks come from</a>.") {
+	if !strings.Contains(b, "Tasks come from GitHub issues here. To add tasks on this page too, turn on Mergepace's own list in <a href=\"/r/acme/app/rules?open=tasks#more-tasks\">Rules › Where tasks come from</a>.") {
 		t.Fatalf("no list-off message:\n%s", b)
 	}
 	if strings.Contains(b, "tasks/add") || strings.Contains(b, "add=1") {

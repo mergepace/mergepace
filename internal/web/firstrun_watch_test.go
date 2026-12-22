@@ -108,7 +108,7 @@ func TestFirstRunEndsOnWouldHaveGiven(t *testing.T) {
 	if body := page("/start?repo=acme/app&step=tour"); !strings.Contains(body, "Would have given #12 to a builder. Mergepace is only watching") {
 		t.Fatalf("the tour in Watch only\n%s", body)
 	}
-	if body := page("/r/acme/app/setup"); !strings.Contains(body, firstDoneLine) {
+	if body := page("/r/acme/app/setup"); firstRunOpen(body) {
 		t.Fatalf("setup once done\n%s", body)
 	}
 }

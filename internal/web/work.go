@@ -33,9 +33,10 @@ import (
 
 // Words of the board (the mockup's).
 const (
-	workTitle  = "Work"
-	workLine   = "Every task, left to right, from idea to merged. Click a card to see its whole story."
-	workLegend = "Colour on a card's top edge is its state: green moving, amber waiting, red needs you, grey not started. Each card's ⋯ menu: Edit, Move up, Hand out again, Remove."
+	workTitle      = "Work"
+	workLine       = "Every task, left to right, from idea to merged. Click a card to see its whole story."
+	workLegend     = "Colour on a card's top edge is its state: green moving, amber waiting, red needs you, grey not started."
+	workLegendMenu = " A card's ⋯ menu is what you can do with it."
 	// workBack is the form field value that sends an action pressed on the
 	// board back to the board (workBackTo).
 	workBack = "work"
@@ -203,9 +204,6 @@ func buildWorkBoard(in workIn) workBoard {
 		note := shownName(w.Agent)
 		if !w.Granted.IsZero() {
 			note += " · " + workFor(in.now.Sub(w.Granted))
-		}
-		if len(w.Paths) > 0 {
-			note += " · " + w.Paths[0]
 		}
 		state := ui.StateNow
 		if q := quietText(w.LastNews(), in.now); q != "" {
@@ -523,7 +521,19 @@ func (v *taskListView) Head(repo string) ui.PageHead {
 }
 
 // Legend is the line under the board.
-func (v *taskListView) Legend() string { return workLegend }
+// It names the cards' menu only when a card on the board has one.
+func (v *taskListView) Legend() string {
+	if v.Board != nil {
+		for _, c := range v.Board.Columns {
+			for _, t := range c.Cards {
+				if len(t.Menu) > 0 {
+					return workLegend + workLegendMenu
+				}
+			}
+		}
+	}
+	return workLegend
+}
 
 // fillTaskList is renderTaskList's reads without the page: the list, and
 // what the viewer may do.

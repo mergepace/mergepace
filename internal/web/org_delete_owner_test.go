@@ -210,7 +210,7 @@ func TestDeleteOrgDataOwnerRecordedAtTakeOn(t *testing.T) {
 					t.Fatalf("pressed: %d, asked %+v", rec.Code, asked)
 				}
 			case errOwnerUnrecorded:
-				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Remove the Mergepace app from this account") || len(asked) != 0 {
+				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "remove the Mergepace app from this account and add it again") || len(asked) != 0 {
 					t.Fatalf("pressed: %d, asked %+v\n%s", rec.Code, asked, rec.Body.String())
 				}
 			default:

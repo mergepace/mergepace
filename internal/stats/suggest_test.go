@@ -952,3 +952,20 @@ func TestLightFirstStepActionIsPullRequest(t *testing.T) {
 		t.Errorf("the other tests_wait variant: action %q, open %v", o.Action(), o.OpenPullRequest)
 	}
 }
+
+func TestDurationReadsLongWaitsInDays(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		d    time.Duration
+		want string
+	}{
+		{95*hrs + 30*mins, "95.5 h"},
+		{4 * 24 * hrs, "4 days"},
+		{1025 * hrs, "43 days"},
+	}
+	for _, c := range cases {
+		if got := Duration(c.d); got != c.want {
+			t.Errorf("Duration(%v) = %q, want %q", c.d, got, c.want)
+		}
+	}
+}

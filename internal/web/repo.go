@@ -2806,6 +2806,12 @@ func (d liveData) WaitText(w string) string {
 	if i := strings.LastIndex(w, " on #"); i > 0 && !strings.ContainsAny(w[:i], " \t") {
 		w = shownName(w[:i]) + w[i:]
 	}
+	// A busy folder is held as "folder_busy: internal/web (2 open): …",
+	// words for agents: a person reads which work it waits behind.
+	if rest, ok := strings.CutPrefix(w, route.SkipFolderBusy+": "); ok {
+		folder, _, _ := strings.Cut(rest, " (")
+		return "Waits for other work in " + folder + " to merge"
+	}
 	// An edited-after-label wait already reads as a sentence.
 	if strings.HasPrefix(w, "Edited by ") && strings.Contains(w, " after it was labelled") {
 		return w
