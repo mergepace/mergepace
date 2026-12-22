@@ -490,6 +490,9 @@ func (d liveData) NeedRows() []uiRow {
 			add(r)
 		}
 	}
+	for _, r := range d.Findings.rows() {
+		add(r)
+	}
 	if d.TurnOn != "" {
 		add(uiRow{Title: "Watching only", Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: needLink("Turn on", d.TurnOn)})
 	}

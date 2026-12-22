@@ -240,9 +240,16 @@ type orgAnswer struct {
 // orgNeedsOf is what one row's Needs you counts: what Today lists for the
 // repository (pull requests waiting for a person, tests failing on main,
 // held tasks, Setup steps, the person's unconfirmed Looser changes), plus
-// its pull requests with conflicts and its security alerts (the person's
-// own view: withAlerts counts none the person may not see).
-func orgNeedsOf(r orgRow) int { return r.needs + r.looserN + r.conflictN + r.alertN }
+// its conflicts and its security alerts, one thing each (the person's own
+// view: withAlerts counts none the person may not see). A row that counts
+// Today's own lines (listed) has both in them already.
+func orgNeedsOf(r orgRow) int {
+	n := r.needs + r.looserN
+	if !r.listed {
+		n += findingsCount(r)
+	}
+	return n
+}
 
 // orgNeedsCell is the "Needs you" cell: the count, "—" when nothing needs
 // anyone or the repository has no numbers yet.
