@@ -3,19 +3,19 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/helperuse"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
 func approverFacts(head string) recovery.ApproverFacts {
-	return recovery.ApproverFacts{PR: 7, Head: head, Rule: "needs_person", Risk: "low", Rounds: 1,
-		Files:  []recovery.ApproverFile{{Path: "internal/web/page.go", Added: 10, Deleted: 2}},
+	return recovery.ApproverFacts{PR: 7, Head: head, Rule: "needs_a_person", Risk: "normal", Rounds: 1,
+		Files: []string{"internal/web/page.go"}, Added: 10, Deleted: 2,
 		Checks: []recovery.ApproverCheck{{Name: "test", Passed: true}}}
 }
 
@@ -50,7 +50,7 @@ func TestApproverSummaryMadeOncePerHead(t *testing.T) {
 	if got := strings.Join(sum.Lines, "|"); got != "Small change: 12 lines in one file.|All checks passed. more|It waits for a person." {
 		t.Fatalf("lines %q", got)
 	}
-	if len(asker.asked) != 1 || !strings.Contains(asker.asked[0], "internal/web/page.go (+10 -2)") || !strings.Contains(asker.asked[0], recovery.ApproverInstructions) {
+	if len(asker.asked) != 1 || !strings.Contains(asker.asked[0], "1 files, 10 lines added, 2 lines deleted") || !strings.Contains(asker.asked[0], recovery.ApproverInstructions) {
 		t.Fatalf("asked %q", asker.asked)
 	}
 	again, ok := s.MakeApproverSummary(ctx, "acme/app", approverFacts("abc"))
