@@ -170,7 +170,7 @@ func TestOverviewThisWeek(t *testing.T) {
 		return out
 	}
 	// Nothing stored yet: nothing is known, so no "0".
-	if g := strings.Join(nums(), " "); g != "– – –" {
+	if g := strings.Join(nums(), " "); g != "– – – – – –" {
 		t.Fatalf("nothing stored: %s", g)
 	}
 
@@ -192,13 +192,14 @@ func TestOverviewThisWeek(t *testing.T) {
 	}
 	app.Usage = f
 	app.Setup = &fakeSetup{ok: true, checked: now, rows: []setupcheck.Row{{Key: setupcheck.KeyAlerts, State: setupcheck.Done, Count: 3}}}
-	if g := strings.Join(nums(), " "); g != "4 1 h 2.0 h" {
-		t.Errorf("with data: %s, want merged 4, typical wait 1 h, main broken 2.0 h", g)
+	// Four pull requests merged in the 7 days: 0.6 a day; too few ended for
+	// the numbers that need 5 (design, "Never a number from too little").
+	got := app.weekFor(context.Background(), "acme/app").Tiles
+	if got[0].Num != "0.6 a day" || got[1].Num != "Too few yet (4)" || got[4].Num != "Too few yet (4)" {
+		t.Errorf("with data: %+v", got)
 	}
-	// The time is main's, not the pull requests' failed tests: the three
-	// CI failures above don't change it (#2757).
-	if tl := app.weekFor(context.Background(), "acme/app").Tiles[2]; tl.Label != "main was broken" || !tl.Bad {
-		t.Errorf("main tile %+v", tl)
+	if got[5].Label != "Biggest wait" || !strings.HasSuffix(got[4].Href, "#mainred") {
+		t.Errorf("tiles %+v", got)
 	}
 
 	w := app.weekFor(context.Background(), "acme/app")
@@ -258,9 +259,9 @@ func TestOverviewOneColumnOrder(t *testing.T) {
 			t.Errorf("the Overview still has %q", gone)
 		}
 	}
-	// Each number once: the week's block has merged, typical time to merge
-	// and main failing, once, and a link to the Report.
-	if strings.Count(page, `id="week-title"`) != 1 || !strings.Contains(page, "Full report</strong>") || strings.Count(page, "changes merged") != 1 {
+	// Each number once: the week's block has the six headline numbers, once,
+	// and a link to the Report.
+	if strings.Count(page, `id="week-title"`) != 1 || !strings.Contains(page, "Full report</strong>") || strings.Count(page, "Merged a day") != 1 {
 		t.Errorf("This week isn't one block with one merged number:\n%s", page)
 	}
 	// What happened keeps a space between the text and its time.

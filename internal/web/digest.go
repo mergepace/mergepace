@@ -312,7 +312,7 @@ func (s *Server) digestFacts(ctx context.Context, repo string, since, until time
 		f.Deploy = dp
 	}
 	if weekly && s.statsStore() != nil {
-		if w, ok := s.weeklyReview(ctx, repo, usageInDigest(ctx), func(href string) string { return s.mergepaceLink(href) }); ok {
+		if w, ok := s.digestWeek(ctx, repo, usageInDigest(ctx), func(href string) string { return s.mergepaceLink(href) }); ok {
 			f.Week = w
 		} else {
 			unread("week")

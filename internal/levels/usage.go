@@ -299,7 +299,7 @@ func checkRunUsage(l Level) error {
 // make a run usage limit that any level turned off, as the setting in force,
 // a refusal.
 func checkRunUsageChain(c Chain, server Level) error {
-	top := []*Level{&server, c.Org, c.Project, c.Repo}
+	top := walk(c, &server)
 	var budgets, ru *Resolved
 	for _, d := range defs {
 		switch d.Setting {
