@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/safehttp"
 )
 
 // Config is one model connection: where to send the question, which model
@@ -58,7 +59,8 @@ const (
 	// Timeout is how long one question may take, retries included.
 	Timeout = 60 * time.Second
 	// MaxOutputTokens is the most a reply may be: a JSON object with a
-	// two-sentence cause fits well within it.
+	// two-sentence cause fits well within it. An adapter whose models
+	// think before they answer may allow more, as room for that.
 	MaxOutputTokens = 400
 	// MaxAnswerBytes is the most of a reply kept (recovery reads less).
 	MaxAnswerBytes = 8000
@@ -77,6 +79,14 @@ var (
 	// ErrNoURL: the adapter has no default address and none was given.
 	ErrNoURL = errors.New("this model connection has no address: give your provider's API address (https://…) and save it again")
 )
+
+// NewClient is the client an adapter calls its service with when it is
+// given none. A model writes its whole answer before it sends any of it, so
+// one attempt may take as long as the whole question (Timeout), not the
+// shared client's shorter default; a caller's own deadline still applies.
+func NewClient(name, title string) *integration.Client {
+	return &integration.Client{Name: name, Title: title, Timeout: Timeout, HTTP: &safehttp.Client{Timeout: Timeout}}
+}
 
 // EmptyAnswer is the error for a reply with no text in it.
 func EmptyAnswer(title string) error {
