@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -82,6 +83,16 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		v.mainRed = mainRedIn(rows.days)
 		if red := v.mainRed; red > 0 {
 			v.MainRed = stats.Duration(red) + " failing"
+		}
+	}
+	if h, ok := s.headlineOver(ctx, repo, days, now); ok {
+		v.HeadlineBefore = "the " + strconv.Itoa(days) + " days before"
+		tiles := headlineTilesFor(h, v.HeadlineBefore, func(key string) string { return "#" + headlineAnchor(key) })
+		for i, r := range digest.HeadlineRows(h) {
+			v.Headline = append(v.Headline, reportHeadline{weekTile: tiles[i], Key: r.Key})
+			if r.Key == digest.HeadlineReady && r.Sub != "" {
+				v.ReadyToMerged = r.Value + ", " + r.Sub
+			}
 		}
 	}
 	if err := v.agents(ctx, x, repos, from, to); err != nil {
@@ -226,7 +237,6 @@ func (v *reportStatsView) suggestions(s *Server, repo string, a statsAnswer) {
 	}
 	shown := append(todo, done...)
 	v.NotHere = notHere
-	defer func() { v.tileLinks(a) }()
 	if len(shown) == 0 {
 		// Nothing to do here: the ones this server can't open stay folded.
 		if len(applied) > 0 {
@@ -243,68 +253,9 @@ func (v *reportStatsView) suggestions(s *Server, repo string, a statsAnswer) {
 	v.Count = plural(len(shown), "suggestion", "suggestions")
 }
 
-// reportTile is what a Numbers tile says under its number: a link to the
-// suggestion that fixes it, or (no Href) "On track".
-type reportTile struct{ Href, Label, Name string }
-
-// reportTileNames is each tile's title, for the link's aria-label: three
-// tiles say "See what to change" and a screen reader needs to tell them apart.
-var reportTileNames = map[string]string{
-	stats.TileMainRed:     "Main was red",
-	stats.TileTimeToMerge: "Typical time to merge",
-	stats.TileMerged:      "Merged",
-	stats.TileCancelled:   "Test runs cancelled",
-}
-
-// reportTileLabel is the link under a tile's number.
-const reportTileLabel = "See what to change"
-
 // Anchor is the id of this suggestion in What to change, where its tile
 // links to.
 func (r reportSuggestion) Anchor() string { return "suggestion-" + r.id }
-
-// tileLinks works out each tile's link from the suggestions already
-// worked out, and opens the fold a linked suggestion is in.
-func (v *reportStatsView) tileLinks(a statsAnswer) {
-	list := make([]stats.Suggestion, 0, len(a.Suggestions))
-	for _, sg := range a.Suggestions {
-		list = append(list, stats.Suggestion{ID: sg.ID, Kind: stats.Kind(sg.Kind), TimeInvolved: sg.TimeInvolved})
-	}
-	in := func(rows []reportSuggestion, id string) bool {
-		for _, r := range rows {
-			if r.id == id {
-				return true
-			}
-		}
-		return false
-	}
-	v.tiles = map[string]*reportTile{}
-	for _, tile := range []string{stats.TileMainRed, stats.TileTimeToMerge, stats.TileMerged, stats.TileCancelled} {
-		id := stats.TileSuggestion(tile, list)
-		switch {
-		case id == "":
-			v.tiles[tile] = &reportTile{}
-		case in(v.Suggestions, id):
-			v.tiles[tile] = &reportTile{Href: "#suggestion-" + id, Label: reportTileLabel, Name: reportTileNames[tile]}
-		case in(v.More, id):
-			v.MoreOpen = true
-			v.tiles[tile] = &reportTile{Href: "#suggestion-" + id, Label: reportTileLabel, Name: reportTileNames[tile]}
-		case in(v.NotHere, id):
-			v.NotHereOpen = true
-			v.tiles[tile] = &reportTile{Href: "#suggestion-" + id, Label: reportTileLabel, Name: reportTileNames[tile]}
-		}
-	}
-}
-
-// Tile is a Numbers tile's link, or nil when the suggestions weren't
-// worked out (too few pull requests, no database): the tile then says
-// nothing rather than "On track".
-func (v *reportStatsView) Tile(name string) *reportTile {
-	if v == nil {
-		return nil
-	}
-	return v.tiles[name]
-}
 
 // reportTopOpen is how many suggestions What to change shows open; the
 // rest fold under "More suggestions (N)".

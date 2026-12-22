@@ -125,10 +125,9 @@ func TestReportUsageSection(t *testing.T) {
 		"Runs not known", "2 of 12", "These agents don't report usage",
 		"Light, standard and strong agents compared", `Usage per merged</th><th scope="col">Usual time to merge`,
 		`<span id="agents-title">Agents`)
-	// Numbers has the tokens per merged pull request, once: from the same
-	// pull requests as Merged (#3221).
-	if !strings.Contains(body, `data-number="tokens"><span class="lbl">Tokens per merged pull request</span><span class="num">about 300k</span><span class="sub">Usually about 200k · from 3 of 4 merged`) {
-		t.Errorf("Numbers lacks the tokens per merged pull request:\n%s", body)
+	// The six headline numbers have no tokens: they stay in Usage.
+	if strings.Contains(body, `data-number="tokens"`) {
+		t.Errorf("Numbers still has the tokens per merged pull request:\n%s", body)
 	}
 	for _, want := range []string{
 		// Standard: 3 tasks taken, 3 merged, (0+1+2)/3 rounds, 300k each, 20 min usually.

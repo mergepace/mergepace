@@ -131,8 +131,9 @@ The Report's **This week in one line** and the Monday digest's **This week** (se
 
 The Report shows these numbers, each once:
 
-- **Merged** and **Typical time to merge**: the pull requests from agents merged in the period, and the middle time from opening to merge of those pull requests. "1 in 10 took over" gives the slowest 1 in 10. The **Merged** number counts them the same way for its period.
-- **Tokens per merged pull request** (for people who may see usage): the mean usage of the merged pull requests whose runs all reported, "from 3 of 4 merged". It says "not known" when none of them has its usage known. It is the same number as the Report's Usage part.
+- **Numbers**: the six headline numbers (merged a day, ready to merged, merged first time, runs wasted, main green, biggest wait), each against the same number of days before. They are the numbers Today's **This week** and the digest show, from the same function, so the same days read the same everywhere.
+- **Open to merged** (in **Where the time went**, beside **Ready to merged**): the middle time from opening to merge of the pull requests from agents merged in the period; "slowest 10%" gives the slowest 1 in 10.
+- **Tokens per merged pull request** (for people who may see usage): the mean usage of the merged pull requests whose runs all reported, "from 3 of 4 merged". It says "not known" when none of them has its usage known. It is in the Report's Usage part, not in Numbers.
 - **Wasted work** (under **More**): runs that did nothing, tasks given back or run out without a pull request, test runs stopped by a newer push, pull requests redone, and merges that broke main with how long main's tests failed after them. These are the counts described under `wasted` above, so they match everywhere.
 
 The digest's **This week** also shows:

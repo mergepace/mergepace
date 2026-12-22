@@ -330,10 +330,6 @@ func TestReportStates(t *testing.T) {
 		// Without stored numbers, all cancelled runs keep their own label
 		// and nothing calls them stopped by a newer push (#3221).
 		for _, want := range []string{"Updated ", "Pull requests from agents: 4 of 9.",
-			// The Overview's words for the time to merge (#3266).
-			`<span class="lbl">Typical time to merge</span><span class="num">2 h</span><span class="sub">1 in 10 took over 7 h; all pull requests, `,
-			`<div class="tile" data-number="cancelled"><span class="lbl">Test runs cancelled</span><span class="num">3</span>`,
-			`<span class="lbl">Merged</span><span class="num">6</span><span class="sub">All pull requests, `,
 			`data-fold="files-changed-together"`, `<span class="hint">5</span>`,
 			"No single file stood out"} {
 			if !strings.Contains(body, want) {

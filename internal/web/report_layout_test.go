@@ -38,19 +38,15 @@ func TestReportLayoutNumbersShowOnce(t *testing.T) {
 	t.Parallel()
 
 	body := usageReport(t, usageRows())
-	for _, key := range []string{"merged", "time-to-merge", "reviews", "cancelled", "tokens"} {
+	for _, key := range []string{"merged", "ready", "first", "wasted", "main", "wait"} {
 		if n := strings.Count(body, `data-number="`+key+`"`); n != 1 {
 			t.Errorf("number %q shows %d times, want once", key, n)
 		}
 	}
-	inBodyOrder(t, body, `data-number="merged"`, `data-number="time-to-merge"`, `data-number="reviews"`, `data-number="cancelled"`, `data-number="tokens"`)
-	// Usage's own section doesn't say the tokens per merged pull request again.
-	if strings.Count(body, "Usually about 200k") != 1 {
-		t.Errorf("the tokens per merged pull request show more than once")
-	}
+	inBodyOrder(t, body, `data-number="merged"`, `data-number="ready"`, `data-number="first"`, `data-number="wasted"`, `data-number="main"`, `data-number="wait"`)
 	// The answer and Numbers count the same merged pull requests.
 	line := regexp.MustCompile(`Agents merged (\d+) change`).FindStringSubmatch(body)
-	tile := regexp.MustCompile(`data-number="merged">.*?<span class="num">(\d+)</span>`).FindStringSubmatch(body)
+	tile := regexp.MustCompile(`data-number="merged">.*?<span class="sub">(\d+) merged`).FindStringSubmatch(body)
 	if line == nil || tile == nil || line[1] != tile[1] {
 		t.Errorf("one line %v, Numbers tile %v: want the same count", line, tile)
 	}

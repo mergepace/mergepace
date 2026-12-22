@@ -510,12 +510,14 @@ type reportStatsView struct {
 	Made []reportMade
 	// inWindow are the suggestions Applied stands for (suggestShown).
 	inWindow map[int]bool
-	// MoreOpen and NotHereOpen: a tile links to a suggestion folded there,
-	// so the fold shows open (#4195).
-	MoreOpen, NotHereOpen bool
-	// tiles is each Numbers tile's link to the suggestion that fixes it
-	// (reportTiles); nil until the suggestions are worked out.
-	tiles map[string]*reportTile
+	// Headline is Numbers: the six headline numbers of the period against
+	// the days before (headlineOver, the same function Today and the digest
+	// use); HeadlineBefore names those days. Nil when they can't be read.
+	Headline       []reportHeadline
+	HeadlineBefore string
+	// ReadyToMerged is "Ready to merged" for the details beside "Open to
+	// merged" (MergeUsual, MergeSlow): "usual 3 h, slowest 10%: 9 h", or "".
+	ReadyToMerged string
 
 	// Where the time went.
 	NoData  bool   // no_data_yet
@@ -1111,4 +1113,11 @@ func replayHotTable(r *replay.Report) *uiTable {
 			cellBar(h.AvgOverlap, max, fmt.Sprintf("%.1f (up to %d)", h.AvgOverlap, h.MaxOverlap), false)})
 	}
 	return t
+}
+
+// reportHeadline is one of Numbers' six tiles: Today's tile and the key that
+// names it.
+type reportHeadline struct {
+	weekTile
+	Key string
 }

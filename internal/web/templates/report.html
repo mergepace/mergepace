@@ -189,21 +189,9 @@
 {{define "report-numbers"}}
 <section class="card" id="numbers" aria-labelledby="numbers-title">
   <h3 id="numbers-title">Numbers</h3>
-  <section class="tiles" aria-label="Numbers">
-  {{with .Rep}}{{$st := $.Stats}}
-    {{if and $st $st.Counted}}
-    <div class="tile" data-number="merged"><span class="lbl">Merged</span><span class="num">{{$st.Merged}}</span><span class="sub">Pull requests from agents, {{$.Window}}{{if $st.MayBeLow}} (may be low){{end}}</span>{{template "tile-fix" ($st.Tile "merged")}}</div>
-    <div class="tile" data-number="time-to-merge"><span class="lbl">Typical time to merge</span><span class="num">{{if $st.MergeUsual}}{{$st.MergeUsual}}{{else}}—{{end}}</span><span class="sub">{{if $st.MergeUsual}}1 in 10 took over {{$st.MergeSlow}}; pull requests from agents, {{$.Window}}{{if $st.MayBeLow}} (may be low){{end}}{{else}}No pull request from agents merged, {{$.Window}}{{end}}</span>{{template "tile-fix" ($st.Tile "time_to_merge")}}</div>
-    {{else}}
-    <div class="tile" data-number="merged"><span class="lbl">Merged</span><span class="num">{{.PullsMerged}}</span><span class="sub">All pull requests, {{$.RepWindow}}</span>{{template "tile-fix" ($st.Tile "merged")}}</div>
-    <div class="tile" data-number="time-to-merge"><span class="lbl">Typical time to merge</span><span class="num">{{hours .MergeHoursMedian}}</span><span class="sub">1 in 10 took over {{hours .MergeHoursP90}}; all pull requests, {{$.RepWindow}}</span>{{template "tile-fix" ($st.Tile "time_to_merge")}}</div>
-    {{end}}
-    {{if and $st $st.Counted (not $st.NoAgents)}}<div class="tile" data-number="reviews"><span class="lbl">Reviews</span><span class="num">{{$st.Reviews}}</span><span class="sub">Approvals made through Mergepace, {{$.Window}}</span></div>{{end}}
-    {{if and $st $st.Counted}}<div class="tile" data-number="cancelled"><span class="lbl">Test runs cancelled</span><span class="num">{{$st.Stopped}}</span><span class="sub">Stopped by a newer push, {{$.Window}}{{if $st.Stopped}}; the tests had run up to {{plural $st.StoppedMinutes "minute" "minutes"}}{{end}}</span>{{template "tile-fix" ($st.Tile "cancelled")}}</div>
-    {{else}}<div class="tile" data-number="cancelled"><span class="lbl">Test runs cancelled</span><span class="num">{{.RunsCancelled}}</span><span class="sub">of {{.Runs}}, {{$.RepWindow}}</span>{{template "tile-fix" ($st.Tile "cancelled")}}</div>{{end}}
-    {{with $st}}{{with .Usage}}{{if not .Hidden}}<div class="tile" data-number="tokens"><span class="lbl">Tokens per merged pull request</span><span class="num">{{if or .Failed .NoReports}}not known{{else}}{{.PerMerged}}{{end}}</span><span class="sub">{{if or .Failed .NoReports}}No usage reported yet{{else}}{{.MergedOf}}{{end}}</span></div>{{end}}{{end}}{{end}}
-  {{end}}
-  </section>
+  {{with $.Stats}}{{if .Headline}}<section class="tiles" aria-label="Numbers">
+  {{range .Headline}}<div class="tile{{if .Bad}} bad{{end}}" data-number="{{.Key}}"><span class="lbl">{{.Label}}</span><span class="num">{{.Num}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}{{if .Href}}<span class="sub"><a href="{{.Href}}" aria-label="Open the part about {{.Label}}">See the part</a></span>{{end}}</div>{{end}}
+  </section>{{else}}<p class="hint">The numbers show once Mergepace has saved some days of work.</p>{{end}}{{end}}
   <p class="hint">Each number comes from one place. Updated {{when $.Updated}}. Each day runs midnight to midnight UTC.{{with $.Saved}} {{.}}.{{end}}{{with .Rep}}{{if .PullsOpened}} Pull requests from agents: {{.AgentPulls}} of {{.PullsOpened}}.{{end}}{{end}}</p>
 </section>
 {{end}}
@@ -252,11 +240,11 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{with .Nothing}}<p>{{.}}</p>{{end}}
   {{with .TooFew}}<p>{{.}}</p>{{end}}
   {{with .Suggestions}}<ol class="rows">{{range .}}{{template "report-suggestion" .}}{{end}}</ol>{{end}}
-  {{with .More}}<details class="more-suggestions"{{if $.MoreOpen}} open{{end}}>
+  {{with .More}}<details class="more-suggestions">
     <summary>More suggestions ({{len .}})</summary>
     <ol class="rows">{{range .}}{{template "report-suggestion" .}}{{end}}</ol>
   </details>{{end}}
-  {{with .NotHere}}<details class="more-suggestions" id="not-here"{{if $.NotHereOpen}} open{{end}}>
+  {{with .NotHere}}<details class="more-suggestions" id="not-here">
     <summary>Suggestions not available here ({{len .}})</summary>
     <p class="hint">This server has no page to make these changes yet.</p>
     <ol class="rows">{{range .}}{{template "report-suggestion" .}}{{end}}</ol>
@@ -275,9 +263,6 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{with .MakeTask}}<p><a class="button" href="{{.}}">Make one task</a></p>{{end}}
 </li>{{end}}
 
-{{/* tile-fix is the line under a Numbers tile's number: a link to the suggestion that fixes it, or "On track" (#4195). Nothing when the suggestions weren't worked out. */}}
-{{define "tile-fix"}}{{with .}}{{if .Href}}<span class="sub"><a href="{{.Href}}" aria-label="{{.Label}}: {{.Name}}">{{.Label}}</a></span>{{else}}<span class="sub">On track</span>{{end}}{{end}}{{end}}
-
 {{/* report-time is "Where the time went". */}}
 {{define "report-time"}}{{if not (or .NoDatabase .Failed)}}
 <details class="card fold" id="time-fold" data-fold="where-the-time-went">
@@ -286,6 +271,8 @@ ones this server can't open a page for fold apart (#2929). */}}
   <p role="status">Wait times start counting now. The first numbers show within 15 minutes of the first pull request from an agent; until then, the numbers above come from GitHub's history.</p>
   {{else}}
   {{if .NoCheck}}{{template "notice" .NoCheckNotice}}{{end}}
+  {{if or .ReadyToMerged .MergeUsual}}<p>{{if .ReadyToMerged}}<strong>Ready to merged:</strong> {{.ReadyToMerged}}.{{end}}{{if .MergeUsual}} <strong>Open to merged:</strong> {{.MergeUsual}} usual, slowest 10%: {{.MergeSlow}}.{{end}}</p>
+  <p class="hint">Ready to merged starts when the task was ready; Open to merged starts when the pull request opened.</p>{{end}}
   {{if .SinkTitle}}<p><strong>{{.SinkTitle}}</strong> {{.SinkText}}</p>{{end}}
   {{if .Parts}}{{template "table" .TimeTable}}{{end}}
   {{with .NotKnown}}<p>{{.}}</p>{{end}}
