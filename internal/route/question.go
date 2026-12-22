@@ -197,8 +197,9 @@ func (r *Router) Asked(ctx context.Context, repo string) (refs map[string]bool, 
 
 // sourceKey names the source src, at place i among the sources read, for
 // a list kept per source (Asked, the questions waiting for an answer): a
-// source that fails falls back on its own last list only.
-func sourceKey(i int, src TaskSource) string { return fmt.Sprintf("%d/%s", i, src.Name()) }
+// source that fails falls back on its own last list only. Its place and
+// kind, so naming it calls nothing of the source's own.
+func sourceKey(i int, src TaskSource) string { return fmt.Sprintf("%d/%T", i, src) }
 
 // questionUnread is the answer to a new claim when the tasks carrying the
 // question label couldn't be read and never were.
