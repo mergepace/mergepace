@@ -340,6 +340,8 @@ type askedFake struct {
 	labels []string
 }
 
+func (*askedFake) Name() string { return "github" }
+
 func (a *askedFake) AskedSince(_ context.Context, _, label string) ([]Question, error) {
 	a.labels = append(a.labels, label)
 	return a.list, nil
