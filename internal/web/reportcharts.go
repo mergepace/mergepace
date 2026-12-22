@@ -209,6 +209,15 @@ func agentBarsOf(agents []reportAgent) *uiTable {
 		return strings.Compare(a.Name, b.Name)
 	})
 	top := float64(max(rows[0].merged, 1))
+	// Agents that merged nothing are rows of empty bars: the label counts
+	// them, and every agent stays under For engineers.
+	idle := 0
+	if rows[0].merged > 0 {
+		n := slices.IndexFunc(rows, func(a reportAgent) bool { return a.merged == 0 })
+		if n > 0 {
+			idle, rows = len(rows)-n, rows[:n]
+		}
+	}
 	t := &uiTable{RowHead: true, Head: []string{"Agent", "Pull requests merged"}}
 	words := make([]string, 0, len(rows))
 	for _, a := range rows {
@@ -217,6 +226,11 @@ func agentBarsOf(agents []reportAgent) *uiTable {
 		words = append(words, a.Name+" "+n)
 	}
 	t.Label = "What each agent did, pull requests merged: " + strings.Join(words, ", ")
+	if idle > 0 {
+		more := plural(idle, "more agent", "more agents") + " merged nothing"
+		t.Rows = append(t.Rows, []template.HTML{cellText(more), ""})
+		t.Label += ", " + more
+	}
 	return t
 }
 

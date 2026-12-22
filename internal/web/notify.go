@@ -942,7 +942,7 @@ func noteUIRows(rows []noteRow) []uiRow {
 	for _, r := range rows {
 		pill := &uiPill{Text: "✓ Resolved", Tone: toneOK}
 		if r.Open {
-			pill = &uiPill{Text: "! Needs you", Tone: toneWarn}
+			pill = &uiPill{Text: "Needs you", Tone: toneWarn}
 		}
 		u := uiRow{
 			Title: r.Text, Times: true, New: r.New, Pill: pill,

@@ -355,6 +355,16 @@ func (s *Server) renderDecisions(w http.ResponseWriter, r *http.Request, repo st
 	s.render(w, "decisions", "layout.html", d)
 }
 
+// shownDecision is a decision's text as pages show it: rows are plain text,
+// so the marks around code are left out, and so is what an answer's option
+// ended with ("(my recommendation);"). What is saved, and what agents read,
+// stays as it was written.
+func shownDecision(text string) string {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "`", ""))
+	text = strings.TrimSpace(strings.TrimRight(text, ";"))
+	return strings.TrimSpace(strings.TrimSuffix(text, "(my recommendation)"))
+}
+
 // decisionRow is one decision as a row: its text, who and when, the issue
 // it answers, and Strike while it stands.
 func decisionRow(repo string, d decisions.Decision, canWrite bool) uiRow {
@@ -362,7 +372,7 @@ func decisionRow(repo string, d decisions.Decision, canWrite bool) uiRow {
 	if d.Issue > 0 {
 		line += cellText(fmt.Sprintf(" · answers #%d", d.Issue))
 	}
-	row := uiRow{Title: d.Text, LineHTML: template.HTML(line), ID: "decision-" + strconv.FormatInt(d.ID, 10)}
+	row := uiRow{Title: shownDecision(d.Text), LineHTML: template.HTML(line), ID: "decision-" + strconv.FormatInt(d.ID, 10)}
 	if d.Struck != nil {
 		row.Pill = &uiPill{Text: d.Label()}
 		return row

@@ -642,14 +642,14 @@ func TestFirstRunStepsStayDone(t *testing.T) {
 	setup.set(labelThereRow)
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
-	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, firstDoneLine) {
+	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); firstRunOpen(body) {
 		t.Fatalf("done\n%s", body)
 	}
 	s.Events = &events.Log{}
 	setup.set(labelMissingRow)
 	for _, p := range []string{"/r/acme/app/setup", "/r/acme/app/today"} {
 		body := pageOK(t, browser, site.URL+p)
-		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup" && !strings.Contains(body, firstDoneLine)) {
+		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup" && firstRunOpen(body)) {
 			t.Fatalf("%s: a first run seen done came back\n%s", p, body)
 		}
 	}
@@ -673,7 +673,7 @@ func TestFirstRunTaskTakenFromTheSavedLog(t *testing.T) {
 	var asked atomic.Value
 	s.RepoClaimed = func(_ context.Context, repo string) (bool, error) { asked.Store(repo); return true, nil }
 	body := pageOK(t, browser, site.URL+"/r/acme/app/setup")
-	if !strings.Contains(body, firstDoneLine) || asked.Load() != "acme/app" {
+	if firstRunOpen(body) || asked.Load() != "acme/app" {
 		t.Fatalf("a saved claim: asked %v\n%s", asked.Load(), body)
 	}
 }
@@ -690,7 +690,7 @@ func TestFirstRunFirstMergeRecorded(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-1", Task: "#12"})
-	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, firstDoneLine) {
+	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); firstRunOpen(body) {
 		t.Fatalf("not done\n%s", body)
 	}
 	if onboarding(s)[events.OnboardingFirstMerge] {
@@ -805,7 +805,7 @@ func TestFirstRunDoneKeptAfterRestart(t *testing.T) {
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.WorkerKeyMade, Agent: "octo", Detail: "builder"})
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
 	for range 2 {
-		if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, firstDoneLine) {
+		if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); firstRunOpen(body) {
 			t.Fatalf("done\n%s", body)
 		}
 	}
@@ -821,7 +821,7 @@ func TestFirstRunDoneKeptAfterRestart(t *testing.T) {
 	s.Setup = firstNotes{setup, &setupcheck.Runner{Saved: db}}
 	for _, p := range []string{"/r/acme/app/setup", "/r/acme/app/today"} {
 		body := pageOK(t, browser, site.URL+p)
-		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup" && !strings.Contains(body, firstDoneLine)) {
+		if strings.Contains(body, "Get started, step") || (p == "/r/acme/app/setup" && firstRunOpen(body)) {
 			t.Fatalf("%s: a first run done came back after a restart\n%s", p, body)
 		}
 	}
@@ -887,6 +887,12 @@ func TestFirstRunTaskLabelByProblemName(t *testing.T) {
 	}
 }
 
+// firstRunOpen says a page shows a step of the first run still to do; once it
+// is done, Setup shows it folded, or not at all while a Setup step is left.
+func firstRunOpen(body string) bool { return firstOpenStep.MatchString(body) }
+
+var firstOpenStep = regexp.MustCompile(`data-step="[a-z]`)
+
 // #3536: the Setup tab's "Get started: every step is done" fold shows only
 // when no Setup step is left, the same count the headline and the other
 // pages give: a first run seen done doesn't hide a step still to do.
@@ -915,6 +921,9 @@ func TestSetupDoneFoldFollowsStepsLeft(t *testing.T) {
 			}
 			if got := strings.Contains(body, "Get started: every step is done"); got != c.fold {
 				t.Fatalf("fold shown %v, want %v\n%s", got, c.fold, body)
+			}
+			if !c.fold && strings.Contains(body, "Every step is done") {
+				t.Fatalf("says every step is done with one left:\n%s", body)
 			}
 		})
 	}
@@ -963,7 +972,6 @@ func TestStartPicksByHowManyRepositories(t *testing.T) {
 // Words the first run's screens show, for the tests.
 const (
 	firstPickTitle = "Pick the repository your agents work in"
-	firstDoneLine  = "Agents take tasks here and Mergepace keeps them apart."
 )
 
 // screenOf is the first run's screen a page shows (its data-step), "" for
