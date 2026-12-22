@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -40,7 +41,7 @@ func TestRecoveryKeptCauseKeepsWhatWasDone(t *testing.T) {
 			repo := "acme/kept-act"
 			review := stuck.Item{Kind: stuck.ReviewWaiting, Ref: "PR #12", Since: now.Add(-2 * time.Hour)}
 			var earlier recovery.Facts
-			recoveryAddStuck(&earlier, []stuck.Item{review})
+			savedfacts.AddStuck(&earlier, []stuck.Item{review})
 			opened := now.Add(-40 * time.Minute)
 			if c.undo != "" {
 				s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherPaused, Agent: recoveryWho, Launcher: c.undo, At: opened.Add(time.Second)})

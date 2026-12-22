@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -290,7 +291,7 @@ func (s *Server) recoveryCountConn(ctx context.Context, org, conn string, cfg co
 // stuck is refused) and decided on like a model's; no answer within
 // agenttoken.RecoveryLifetime, or its connection paused, gone or held,
 // closes it as ask_person. Otherwise it keeps waiting.
-func (s *Server) recoveryAgentFollow(ctx context.Context, repo string, cfg config.Config, last store.RecoveryCheck, facts recovery.Facts, refs recoveryRefs, findings []watchdog.Finding) error {
+func (s *Server) recoveryAgentFollow(ctx context.Context, repo string, cfg config.Config, last store.RecoveryCheck, facts recovery.Facts, refs savedfacts.Refs, findings []watchdog.Finding) error {
 	now := facts.Now
 	key := recovery.StuckKey(facts)
 	// An answer saved after the run's key ended counts as none: it came
@@ -305,7 +306,7 @@ func (s *Server) recoveryAgentFollow(ctx context.Context, repo string, cfg confi
 		acts := s.recoveryHistory(ctx, repo, cfg, &facts)
 		c := recovery.BuildCase(facts)
 		return s.recoveryDecide(ctx, repo, cfg, recoveryOutcome{id: last.ID, helper: string(recovery.HelperAgent), name: s.recoveryAgentName(ctx, repo, last.Connection),
-			key: key, raw: last.Answer, ans: recovery.Check(c, last.Answer), c: c, tried: recoveryAlreadyTried(facts)}, facts, refs, findings, acts)
+			key: key, raw: last.Answer, ans: recovery.Check(c, last.Answer), c: c, tried: recovery.AlreadyTried(facts)}, facts, refs, findings, acts)
 	case now.Sub(last.Opened) >= agenttoken.RecoveryLifetime:
 		return s.recoveryAgentPersonFresh(ctx, repo, cfg, last.ID, facts, "no answer in time")
 	}
@@ -322,7 +323,7 @@ func (s *Server) recoveryAgentFollow(ctx context.Context, repo string, cfg confi
 // with the tries read fresh.
 func (s *Server) recoveryAgentPersonFresh(ctx context.Context, repo string, cfg config.Config, id int64, facts recovery.Facts, why string) error {
 	s.recoveryHistory(ctx, repo, cfg, &facts)
-	return s.recoveryAgentPerson(ctx, repo, id, recovery.StuckKey(facts), why, recoveryAlreadyTried(facts))
+	return s.recoveryAgentPerson(ctx, repo, id, recovery.StuckKey(facts), why, recovery.AlreadyTried(facts))
 }
 
 // recoveryAgentPerson closes agent check id as ask_person, saying why: the
@@ -332,7 +333,7 @@ func (s *Server) recoveryAgentPerson(ctx context.Context, repo string, id int64,
 	s.recoveryAgentEnded(repo)
 	line := ""
 	if len(tried) > 0 && key != "" {
-		line = recoveryToldLine(recoveryRulesName, "", "", tried)
+		line = recovery.ToldLine(recoveryRulesName, "", "", tried)
 		s.recoveryRemember(repo, recoveryTold{key: key, line: line, at: s.Now()})
 	}
 	s.Log.Info("recovery: the agent check tells a person", "repo", repo, "check", id, "why", why)

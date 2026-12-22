@@ -9,6 +9,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -45,7 +46,7 @@ func TestRecoverySilentHelperStillClosesTheCheck(t *testing.T) {
 		findings := []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour), NeedsYou: "x"}}
 		ctx, cancel := context.WithTimeout(t.Context(), recoveryTimeout) // as recoveryNote runs it
 		defer cancel()
-		if err := s.recoveryCheckFor(ctx, "acme/app", cfg, recoveryFacts(dispatch.RepoFacts{}, findings, now)); err != nil {
+		if err := s.recoveryCheckFor(ctx, "acme/app", cfg, savedfacts.From(dispatch.RepoFacts{}, findings, now)); err != nil {
 			t.Fatalf("the check couldn't finish: %v", err)
 		}
 		c, found, _ := db.LastRecoveryCheck(t.Context(), "acme/app")

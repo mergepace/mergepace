@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
@@ -20,7 +22,7 @@ import (
 
 // recoveryCheckFor runs a check as the watchdog does, with no targets.
 func (s *Server) recoveryCheckFor(ctx context.Context, repo string, cfg config.Config, facts recovery.Facts) error {
-	return s.recoveryCheck(ctx, repo, cfg, facts, recoveryRefs{}, nil)
+	return s.recoveryCheck(ctx, repo, cfg, facts, savedfacts.Refs{}, nil)
 }
 
 // fakeActionStore adds saved tries and the day's count, as the database
@@ -80,8 +82,8 @@ func TestRecoveryFixRunsTheActionOnce(t *testing.T) {
 	s, db := actionServer(t, &now, asker)
 	cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
 	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}}
-	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-	heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
+	facts := savedfacts.From(dispatch.RepoFacts{}, findings, now)
+	heads := savedfacts.Targets(&facts, savedfacts.Inputs{Findings: findings}, nil)
 
 	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
 		t.Fatal(err)
@@ -128,8 +130,8 @@ func TestRecoveryActsOnlyInFixAndUnderTheCap(t *testing.T) {
 			s, db := actionServer(t, &now, &fakeAsker{answer: answer})
 			db.today = tc.today
 			cfg := config.Config{Recovery: config.Recovery{Mode: string(tc.mode), Helper: string(recovery.HelperHosted)}}
-			facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-			heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
+			facts := savedfacts.From(dispatch.RepoFacts{}, findings, now)
+			heads := savedfacts.Targets(&facts, savedfacts.Inputs{Findings: findings}, nil)
 			if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
 				t.Fatal(err)
 			}
@@ -148,149 +150,16 @@ func TestRecoveryActChecksTheTargetStillApplies(t *testing.T) {
 	s, db := actionServer(t, &now, nil)
 	facts := recovery.Facts{Now: now}
 	c := recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #9"}
-	did, ok := s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, recoveryRefs{}, s.recoveryStillFn("acme/app", nil))
+	did, ok := s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, savedfacts.Refs{}, s.recoveryStillFn("acme/app", nil))
 	if ok || !strings.Contains(did, "no longer applies") || len(db.tried) != 0 {
 		t.Fatalf("%q %v %v", did, ok, db.tried)
 	}
 	// update_branch with no known head never runs.
 	findings := []watchdog.Finding{{Invariant: watchdog.FailingNoFixer, PR: 9, NeedsYou: "x"}}
 	c = recovery.Candidate{Action: recovery.UpdateBranch, Target: "PR #9"}
-	did, ok = s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, recoveryRefs{}, s.recoveryStillFn("acme/app", findings))
+	did, ok = s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, savedfacts.Refs{}, s.recoveryStillFn("acme/app", findings))
 	if ok || !strings.Contains(did, "head isn't known") {
 		t.Fatalf("%q %v", did, ok)
-	}
-}
-
-// Targets come only from saved facts: tasks the dispatcher holds for
-// rounds or a person, failing pull requests with no fixer whose self-heal
-// was tried (with their head), and a fixer try left on each such head.
-func TestRecoveryTargetsFromSavedFacts(t *testing.T) {
-	t.Parallel()
-	held := []dispatch.HeldReason{
-		{Code: dispatch.HeldReviewRounds, Task: "T-3"},
-		{Code: dispatch.HeldWaiting, Task: "T-4"},
-		{Code: dispatch.HeldNeedsPerson, PR: 7},
-	}
-	findings := []watchdog.Finding{
-		{Invariant: watchdog.FailingNoFixer, PR: 5, Head: "abc", NeedsYou: "x"},
-		{Invariant: watchdog.FailingNoFixer, PR: 6, Head: "def"},
-	}
-	facts := recovery.Facts{}
-	refs := recoveryTargets(&facts, recoveryInputs{held: held, findings: findings}, nil)
-	if len(facts.SetAside) != 1 || facts.SetAside[0] != "T-3" {
-		t.Fatalf("set aside %v", facts.SetAside)
-	}
-	if len(facts.Behind) != 1 || facts.Behind[0] != "PR #5" || refs.heads["PR #5"] != "abc" || facts.Conds["PR #5"] != "abc" {
-		t.Fatalf("behind %v heads %v", facts.Behind, refs.heads)
-	}
-	// With no starts saved, the head of PR #5 has a fixer try left.
-	if !facts.FixerLeft["PR #5"] || facts.FixerLeft["PR #6"] {
-		t.Fatalf("fixer left %v", facts.FixerLeft)
-	}
-}
-
-func TestStartEnd(t *testing.T) {
-	t.Parallel()
-	at := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	for name, tc := range map[string]struct {
-		st   launcher.Start
-		now  time.Time
-		want recovery.End
-	}{
-		"failed":                   {launcher.Start{At: at, Result: launcher.ResultFailed}, at.Add(time.Minute), recovery.EndRefused},
-		"limited":                  {launcher.Start{At: at, Result: launcher.ResultLimited}, at.Add(time.Minute), recovery.EndRefused},
-		"no call-in at 9m":         {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(9 * time.Minute), recovery.EndRunning},
-		"no call-in at 11m":        {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(11 * time.Minute), recovery.EndNoCallIn},
-		"called in, running":       {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndRunning},
-		"ended in 90s":             {launcher.Start{At: at, Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndFast},
-		"ended in 10m, no call-in": {launcher.Start{At: at, Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndNoCallIn},
-		"ended in 10m":             {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndDone},
-	} {
-		if got := startEnd(tc.st, tc.now); got != tc.want {
-			t.Errorf("%s: %q, want %q", name, got, tc.want)
-		}
-	}
-}
-
-func fastStart(l string, at time.Time) launcher.Start {
-	return launcher.Start{LauncherID: l, At: at, Ended: at.Add(30 * time.Second), Result: launcher.ResultSent}
-}
-
-func okStart(l string, at time.Time) launcher.Start {
-	return launcher.Start{LauncherID: l, At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(20 * time.Minute), Result: launcher.ResultSent}
-}
-
-func safeOffered(facts recovery.Facts, a recovery.Action, target string) bool {
-	for _, c := range recovery.SafeActions(facts) {
-		if c.Action == a && c.Target == target {
-			return true
-		}
-	}
-	return false
-}
-
-func TestRecoveryConnectionsFromStarts(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	at := now.Add(-time.Hour)
-	ls := []launcher.Launcher{{ID: "b-2", Kind: "webhook", Paused: true}, {ID: "a-1", Kind: "Web Hook!"}, {ID: "c-3", Kind: "webhook"}}
-	starts := []launcher.Start{
-		fastStart("a-1", at), fastStart("a-1", at.Add(-time.Minute)), fastStart("a-1", at.Add(-2*time.Minute)),
-		fastStart("b-2", at), fastStart("b-2", at.Add(-time.Minute)), fastStart("b-2", at.Add(-2*time.Minute)),
-		fastStart("c-3", at), fastStart("c-3", at.Add(-time.Minute)), okStart("c-3", at.Add(-2*time.Minute)),
-	}
-	facts := recovery.Facts{Now: now}
-	refs := recoveryTargets(&facts, recoveryInputs{starts: starts, launchers: ls, now: now}, nil)
-	if refs.conns["connection 1"] != "a-1" || refs.conns["connection 2"] != "b-2" || refs.conns["connection 3"] != "c-3" {
-		t.Fatalf("conns %v", refs.conns)
-	}
-	if facts.Connections[0].Kind != "" || facts.Connections[1].Kind != "webhook" || !facts.Connections[1].Paused {
-		t.Fatalf("connections %+v", facts.Connections)
-	}
-	if !safeOffered(facts, recovery.PauseConnection, "connection 1") {
-		t.Fatal("three fast ends: not offered")
-	}
-	if safeOffered(facts, recovery.PauseConnection, "connection 2") {
-		t.Fatal("paused: offered")
-	}
-	if safeOffered(facts, recovery.PauseConnection, "connection 3") {
-		t.Fatal("a normal run among the last three: offered")
-	}
-}
-
-func TestRecoveryRunAgainTargets(t *testing.T) {
-	t.Parallel()
-	facts := recovery.Facts{}
-	pulls := []watchdogPull{{pr: 3, head: "h3"}, {pr: 4, head: "h4"}}
-	refs := recoveryTargets(&facts, recoveryInputs{pulls: pulls}, func(pr int) bool { return pr == 4 })
-	if len(facts.RunAgainOn) != 1 || facts.RunAgainOn[0] != "PR #4" || facts.Conds["PR #4"] != "h4" || refs.heads["PR #4"] != "h4" {
-		t.Fatalf("run again %v conds %v", facts.RunAgainOn, facts.Conds)
-	}
-	if !safeOffered(facts, recovery.RunAgain, "PR #4") || safeOffered(facts, recovery.RunAgain, "PR #3") {
-		t.Fatal("offered wrongly")
-	}
-}
-
-func TestRecoveryFixerLeftCountsClaimedTries(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	findings := []watchdog.Finding{{Invariant: watchdog.FailingNoFixer, PR: 5, Head: "abc", NeedsYou: "x"}}
-	try := func(granted bool) launcher.Start {
-		return launcher.Start{Role: launcher.RoleBuilder, Rule: string(dispatch.RuleCIFailing), PR: 5, Head: "abc", ClaimGranted: granted}
-	}
-	for name, tc := range map[string]struct {
-		starts []launcher.Start
-		want   bool
-	}{
-		"3 claimed":                    {[]launcher.Start{try(true), try(true), try(true)}, true},
-		"4 claimed":                    {[]launcher.Start{try(true), try(true), try(true), try(true)}, false},
-		"unclaimed starts don't count": {[]launcher.Start{try(true), try(true), try(true), try(false), try(false)}, true},
-	} {
-		facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-		recoveryTargets(&facts, recoveryInputs{findings: findings, starts: tc.starts, now: now}, nil)
-		if got := safeOffered(facts, recovery.StartFixer, "PR #5"); got != tc.want {
-			t.Errorf("%s: offered %v, want %v", name, got, tc.want)
-		}
 	}
 }
 
@@ -321,7 +190,7 @@ func (l *launchStore) LaunchersInForce(_ context.Context, r store.LauncherRepo) 
 	return nil, nil
 }
 
-// The wiring around recoveryTargets: starts and launchers read from saved
+// The wiring around savedfacts.Targets: starts and launchers read from saved
 // data reach the facts (pause_connection offered); launchers are not read
 // without starts or a store; with levels unknown, no connection is named
 // and the repository's ID is never asked for.
@@ -329,8 +198,17 @@ func TestRecoveryRefsForReadsLaunchersFromSavedData(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	at := now.Add(-time.Hour)
-	starts := []launcher.Start{fastStart("a-1", at), fastStart("a-1", at.Add(-time.Minute)), fastStart("a-1", at.Add(-2*time.Minute))}
-	run := func(st *launchStore, starts []launcher.Start) (recovery.Facts, recoveryRefs) {
+	var starts []launcher.Start // three that ended at once
+	for i := range 3 {
+		began := at.Add(-time.Duration(i) * time.Minute)
+		starts = append(starts, launcher.Start{LauncherID: "a-1", At: began, Ended: began.Add(30 * time.Second), Result: launcher.ResultSent})
+	}
+	pauseOffered := func(facts recovery.Facts) bool {
+		return slices.ContainsFunc(recovery.SafeActions(facts), func(c recovery.Candidate) bool {
+			return c.Action == recovery.PauseConnection && c.Target == "connection 1"
+		})
+	}
+	run := func(st *launchStore, starts []launcher.Start) (recovery.Facts, savedfacts.Refs) {
 		s := &Server{}
 		s.Now = func() time.Time { return now }
 		if st != nil {
@@ -343,8 +221,8 @@ func TestRecoveryRefsForReadsLaunchersFromSavedData(t *testing.T) {
 
 	st := &launchStore{ls: []launcher.Launcher{{ID: "a-1", Kind: "webhook"}}}
 	facts, refs := run(st, starts)
-	if !safeOffered(facts, recovery.PauseConnection, "connection 1") || refs.conns["connection 1"] != "a-1" {
-		t.Fatalf("not offered: %+v %v", facts.Connections, refs.conns)
+	if !pauseOffered(facts) || refs.Conns["connection 1"] != "a-1" {
+		t.Fatalf("not offered: %+v %v", facts.Connections, refs.Conns)
 	}
 
 	st = &launchStore{ls: []launcher.Launcher{{ID: "a-1"}}}
@@ -358,7 +236,7 @@ func TestRecoveryRefsForReadsLaunchersFromSavedData(t *testing.T) {
 
 	st = &launchStore{ls: []launcher.Launcher{{ID: "a-1"}}, unknown: true}
 	facts, refs = run(st, starts)
-	if len(facts.Connections) != 0 || len(refs.conns) != 0 || safeOffered(facts, recovery.PauseConnection, "connection 1") {
+	if len(facts.Connections) != 0 || len(refs.Conns) != 0 || pauseOffered(facts) {
 		t.Fatalf("named connections with the levels unknown: %+v", facts.Connections)
 	}
 	if len(st.forceCalls) != 1 || st.forceCalls[0].RepoID != "" || st.forceCalls[0].Host != "" {
@@ -368,7 +246,7 @@ func TestRecoveryRefsForReadsLaunchersFromSavedData(t *testing.T) {
 
 // threeActionServer is a server with one connection, a source that can ask
 // for a check to run again, and the other-app check of PR #9 pending at h9.
-func threeActionServer(t *testing.T, now time.Time, paused bool) (*Server, *fakeActionStore, *fakeLaunchers, *fakeSuites, recoveryRefs) {
+func threeActionServer(t *testing.T, now time.Time, paused bool) (*Server, *fakeActionStore, *fakeLaunchers, *fakeSuites, savedfacts.Refs) {
 	t.Helper()
 	s := &Server{Log: slog.New(slog.DiscardHandler)}
 	s.Now = func() time.Time { return now }
@@ -379,14 +257,14 @@ func threeActionServer(t *testing.T, now time.Time, paused bool) (*Server, *fake
 	su := &fakeSuites{suites: []github.PendingSuite{{ID: 31, App: "cf-pages", AppName: "Cloudflare Pages"}}}
 	s.Router = &route.Router{Src: su}
 	s.noteCI("acme/app", 9, "h9", cleanupMark{kind: otherAppPending, app: "Cloudflare Pages", since: now.Add(-time.Hour), read: now})
-	refs := recoveryRefs{
-		heads: map[string]string{"PR #9": "h9", "PR #5": "abc"},
-		conns: map[string]string{"connection 1": "a-1"},
+	refs := savedfacts.Refs{
+		Heads: map[string]string{"PR #9": "h9", "PR #5": "abc"},
+		Conns: map[string]string{"connection 1": "a-1"},
 	}
 	return s, db, ls, su, refs
 }
 
-func actTry(t *testing.T, s *Server, db *fakeActionStore, c recovery.Candidate, refs recoveryRefs, findings []watchdog.Finding) (string, bool) {
+func actTry(t *testing.T, s *Server, db *fakeActionStore, c recovery.Candidate, refs savedfacts.Refs, findings []watchdog.Finding) (string, bool) {
 	t.Helper()
 	facts := recovery.Facts{Now: s.Now()}
 	return s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, refs, s.recoveryStillFn("acme/app", findings))
@@ -469,7 +347,7 @@ func TestRecoveryActionNoLongerApplies(t *testing.T) {
 				s.noteCI("acme/app", 9, "h9", cleanupMark{kind: needsNothing})
 			}
 			if name == "other head pending" {
-				refs.heads["PR #9"] = "h8"
+				refs.Heads["PR #9"] = "h8"
 			}
 			did, ok := actTry(t, s, db, tc.c, refs, tc.findings)
 			if ok || !strings.Contains(did, "no longer applies") && !strings.Contains(did, "head isn't known") {
@@ -510,8 +388,8 @@ func TestRecoveryTellsWhatWasTried(t *testing.T) {
 	s, db := actionServer(t, &now, asker)
 	cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
 	findings := []watchdog.Finding{{Invariant: watchdog.ApprovedNotMerged, PR: 4, Since: now.Add(-time.Hour), NeedsYou: "x"}}
-	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-	heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
+	facts := savedfacts.From(dispatch.RepoFacts{}, findings, now)
+	heads := savedfacts.Targets(&facts, savedfacts.Inputs{Findings: findings}, nil)
 	if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
 		t.Fatal(err)
 	}
@@ -553,8 +431,8 @@ func TestRecoveryActsForAnotherStuckThing(t *testing.T) {
 			asker := &fakeAsker{answer: `{"cause":"x","action":"recheck_merge","target":"` + tc.target + `","sure":"high"}`}
 			s, db := actionServer(t, &now, asker)
 			cfg := config.Config{Recovery: config.Recovery{Mode: string(recovery.ModeFix), Helper: string(recovery.HelperHosted)}}
-			facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-			heads := recoveryTargets(&facts, recoveryInputs{findings: findings}, nil)
+			facts := savedfacts.From(dispatch.RepoFacts{}, findings, now)
+			heads := savedfacts.Targets(&facts, savedfacts.Inputs{Findings: findings}, nil)
 			probe := recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #4", For: "PR #4"}
 			db.tried = map[string]bool{facts.Key(probe): true}
 			if err := s.recoveryCheck(context.Background(), "acme/app", cfg, facts, heads, findings); err != nil {
@@ -571,21 +449,6 @@ func TestRecoveryActsForAnotherStuckThing(t *testing.T) {
 	}
 }
 
-// recoveryAlreadyTried lists only what was tried, read from facts.Tried.
-func TestRecoveryAlreadyTriedListsOnlyTried(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	findings := twoApprovedNotMerged(now)
-	facts := recoveryFacts(dispatch.RepoFacts{}, findings, now)
-	if got := recoveryAlreadyTried(facts); len(got) != 0 {
-		t.Fatalf("nothing tried yet: %v", got)
-	}
-	facts.Tried = map[string]bool{facts.Key(recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #4", For: "PR #4"}): true}
-	if got := recoveryAlreadyTried(facts); len(got) != 1 || got[0].String() != "recheck_merge PR #4" {
-		t.Fatalf("already tried: %v", got)
-	}
-}
-
 // twoApprovedNotMerged is findings for pull requests 4 and 6, approved
 // and not merged for an hour.
 func twoApprovedNotMerged(now time.Time) []watchdog.Finding {
@@ -593,38 +456,6 @@ func twoApprovedNotMerged(now time.Time) []watchdog.Finding {
 		return watchdog.Finding{Invariant: watchdog.ApprovedNotMerged, PR: pr, Since: now.Add(-time.Hour), NeedsYou: "x"}
 	}
 	return []watchdog.Finding{f(4), f(6)}
-}
-
-// A connection's try follows its launcher, not its number: a launcher added
-// ahead of it renumbers it, and the resumed one isn't paused again.
-func TestRecoveryConnectionTryFollowsTheLauncher(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	at := now.Add(-time.Hour)
-	starts := func(ids ...string) []launcher.Start {
-		var out []launcher.Start
-		for _, id := range ids {
-			out = append(out, fastStart(id, at), fastStart(id, at.Add(-time.Minute)), fastStart(id, at.Add(-2*time.Minute)))
-		}
-		return out
-	}
-	before := recovery.Facts{Now: now}
-	recoveryTargets(&before, recoveryInputs{starts: starts("b-2"), launchers: []launcher.Launcher{{ID: "b-2", Kind: "webhook"}}, now: now}, nil)
-	paused := recovery.Candidate{Action: recovery.PauseConnection, Target: "connection 1"}
-	if !safeOffered(before, recovery.PauseConnection, "connection 1") {
-		t.Fatal("not offered at first")
-	}
-	tried := map[string]bool{before.Key(paused): true} // b-2 was paused, then resumed by a person
-
-	after := recovery.Facts{Now: now, Tried: tried}
-	ls := []launcher.Launcher{{ID: "a-1", Kind: "webhook"}, {ID: "b-2", Kind: "webhook"}}
-	recoveryTargets(&after, recoveryInputs{starts: starts("a-1", "b-2"), launchers: ls, now: now}, nil)
-	if safeOffered(after, recovery.PauseConnection, "connection 2") {
-		t.Fatal("the resumed launcher (now connection 2) is offered again")
-	}
-	if !safeOffered(after, recovery.PauseConnection, "connection 1") {
-		t.Fatal("the other launcher (now connection 1) was refused by the old try")
-	}
 }
 
 // The check is only offered when this server can ask for a check to run

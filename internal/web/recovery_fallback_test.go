@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/plans/planstest"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -54,7 +55,7 @@ func fallbackServer(t *testing.T, now *time.Time, p plans.Plan, hasPlan, withKey
 
 func fallbackFacts(now time.Time) recovery.Facts {
 	findings := []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour), NeedsYou: "x"}}
-	return recoveryFacts(dispatch.RepoFacts{}, findings, now)
+	return savedfacts.From(dispatch.RepoFacts{}, findings, now)
 }
 
 // The hosted model with no checks left falls back to the organization's

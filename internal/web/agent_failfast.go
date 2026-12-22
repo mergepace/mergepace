@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 )
 
 // A worker whose agent ends within agentFailFast of its start, with its
@@ -17,7 +18,7 @@ import (
 
 // agentFailFast is how soon after its start an agent's end counts as
 // "ended at once" (the worker uses the same time).
-const agentFailFast = 2 * time.Minute
+const agentFailFast = savedfacts.FastEnd
 
 // fastEndGrace is how far past agentFailFast a claim may be and still have
 // its give-back believed: the worker's clock and a slow call make up the
