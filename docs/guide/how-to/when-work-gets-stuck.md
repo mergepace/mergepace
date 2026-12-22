@@ -174,7 +174,9 @@ runs.
 
 - **Token report**: once a week, up to 3 changes to a setting or to what a
   role is told, with the numbers behind each.
-- **Task files**: the files a task will probably touch.
+- **Task files**: the files a task will probably touch, for a task with no
+  Paths line whose text names no file. They show on the task's row under
+  **Up next**: **Use these** or **Skip**.
 - **Approver summary**: up to five short lines for the person who must
   approve a pull request, under **What to look at** on its **Needs you** item
   and on the task's page. Made once for each new push, in the background, so
@@ -187,7 +189,7 @@ runs.
   gets looser first.
 
 Each one is only a suggestion. Nothing changes until a person presses
-**Apply**; Mergepace never applies one itself, even with
+**Apply** (or **Use these**); Mergepace never applies one itself, even with
 `suggestions.apply: auto`. **Skip** drops it. The helper sees only
 Mergepace's own numbers and file paths, never the text of issues, pull
 requests, comments or code. For prompt suggestions it also reads what each

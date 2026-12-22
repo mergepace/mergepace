@@ -149,15 +149,25 @@ func (s *Server) savedTaskFiles(ctx context.Context, repo, target string) (saved
 			if r.Change.Kind != helperuse.KindFiles || r.Change.Target != target {
 				continue
 			}
-			if st != helperuse.StateWaiting || helperuse.Check(helperuse.TaskFiles, r.Change) != nil {
+			if st != helperuse.StateWaiting {
 				return savedTaskFilesRow{found: true}, nil
 			}
-			by := "the helper"
-			if len(r.Change.Numbers) > 0 {
-				by = strings.TrimPrefix(r.Change.Numbers[0].Label, "Suggested by ")
-			}
-			return savedTaskFilesRow{found: true, sum: TaskFilesSuggestion{Files: r.Change.Files, By: by}}, nil
+			sum, _ := taskFilesOf(r)
+			return savedTaskFilesRow{found: true, sum: sum}, nil
 		}
 	}
 	return savedTaskFilesRow{}, nil
+}
+
+// taskFilesOf reads a kept suggestion back, its files shaped again as when
+// it was made; ok is false for one that can't be shown.
+func taskFilesOf(x helperuse.Suggestion) (TaskFilesSuggestion, bool) {
+	if helperuse.Check(helperuse.TaskFiles, x.Change) != nil {
+		return TaskFilesSuggestion{}, false
+	}
+	by := "the helper"
+	if len(x.Change.Numbers) > 0 {
+		by = strings.TrimPrefix(x.Change.Numbers[0].Label, "Suggested by ")
+	}
+	return TaskFilesSuggestion{Files: x.Change.Files, By: by}, true
 }

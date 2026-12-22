@@ -76,7 +76,13 @@ func suggestSite(t *testing.T, perm string, tree bool) (*httptest.Server, *Serve
 // suggestSiteIdeas is suggestSite with the ideas setting ideas.
 func suggestSiteIdeas(t *testing.T, perm, ideas string, tree bool) (*httptest.Server, *Server, *http.Client, *keptBook) {
 	t.Helper()
-	srv, app, c, _ := taskSite(t, perm, filesIssues, ideas)
+	return suggestSiteIssues(t, perm, ideas, filesIssues, tree)
+}
+
+// suggestSiteIssues is suggestSiteIdeas with the issues issues.
+func suggestSiteIssues(t *testing.T, perm, ideas, issues string, tree bool) (*httptest.Server, *Server, *http.Client, *keptBook) {
+	t.Helper()
+	srv, app, c, _ := taskSite(t, perm, issues, ideas)
 	book := &keptBook{rows: map[string]string{}}
 	app.Router.KeptPaths = book
 	if tree {
@@ -104,7 +110,13 @@ func upNext(t *testing.T, c *http.Client, srv *httptest.Server) string {
 // pressUseFiles posts the Use these form for task with files from origin.
 func pressUseFiles(t *testing.T, c *http.Client, srv *httptest.Server, origin, task string, files ...string) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app"+useFilesPath, strings.NewReader(url.Values{"task": {task}, "file": files}.Encode()))
+	return postUseFiles(t, c, srv, origin, url.Values{"task": {task}, "file": files})
+}
+
+// postUseFiles posts fields to the Use these address from origin.
+func postUseFiles(t *testing.T, c *http.Client, srv *httptest.Server, origin string, fields url.Values) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app"+useFilesPath, strings.NewReader(fields.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", origin)
 	resp, err := c.Do(req)

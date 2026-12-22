@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/pathsuggest"
 	"github.com/mergepace/mergepace/internal/route"
 )
@@ -71,11 +73,20 @@ func suggestedPicks(t route.Queued, tree *codehost.Tree, merges []pathsuggest.Me
 
 // suggestFiles is each of queue's tasks' suggested files, in the same
 // order (nil where there is none: a Paths line, kept paths, nothing found,
-// or no tree kept for repo), or nil when none has any.
-func (s *Server) suggestFiles(repo string, queue []route.Queued) [][]string {
+// or no tree kept for repo), or nil when none has any; and who suggested
+// them ("" for Mergepace's own, from the task's text). A task whose text
+// names nothing shows the helper's waiting suggestion, and with none the
+// helper is asked in the background (taskfiles_today.go).
+func (s *Server) suggestFiles(repo string, queue []route.Queued) (out [][]string, by []string) {
 	var tree *codehost.Tree
 	var merges []pathsuggest.Merge
-	var out [][]string
+	var none []int // tasks whose own text names nothing
+	put := func(i int, files []string, who string) {
+		if out == nil {
+			out, by = make([][]string, len(queue)), make([]string, len(queue))
+		}
+		out[i], by[i] = files, who
+	}
 	for i, t := range queue {
 		if !t.NoPathsLine() {
 			continue
@@ -83,21 +94,36 @@ func (s *Server) suggestFiles(repo string, queue []route.Queued) [][]string {
 		if tree == nil {
 			c, ok := s.trees().Cached(repo)
 			if !ok {
-				return nil
+				return nil, nil
 			}
 			tree = c
 			merges = s.savedMerges(context.Background(), repo)
 		}
 		p := pathsuggest.PickPaths(suggestedPicks(t, tree, merges))
 		if len(p) == 0 {
+			none = append(none, i)
 			continue
 		}
-		if out == nil {
-			out = make([][]string, len(queue))
-		}
-		out[i] = p
+		put(i, p, "")
 	}
-	return out
+	if len(none) == 0 || !s.taskFilesOn(repo) {
+		return out, by
+	}
+	waiting, ok := s.waitingTaskFiles(context.Background(), repo)
+	if !ok {
+		return out, by // not known what was suggested before: ask nothing
+	}
+	var ask []route.Queued
+	for _, i := range none {
+		t := queue[i]
+		if files, who := helperFiles(waiting[t.Ref], tree); len(files) > 0 {
+			put(i, files, who)
+		} else if len(waiting[t.Ref]) == 0 {
+			ask = append(ask, t)
+		}
+	}
+	s.askTaskFilesSoon(repo, ask, tree, merges)
+	return out, by
 }
 
 // SuggestedFiles is Up next task i's suggested files; nil for none.
@@ -106,6 +132,33 @@ func (d liveData) SuggestedFiles(i int) []string {
 		return nil
 	}
 	return d.Suggested[i]
+}
+
+// SuggestedFilesBy is who suggested task i's files ("the hosted model"); ""
+// when Mergepace found them in the task's own text.
+func (d liveData) SuggestedFilesBy(i int) string {
+	if i < 0 || i >= len(d.SuggestedBy) {
+		return ""
+	}
+	return d.SuggestedBy[i]
+}
+
+// suggestedLine is task i's "Suggested files" line.
+func (d liveData) suggestedLine(i int) string {
+	line := "Suggested files: " + strings.Join(d.SuggestedFiles(i), ", ")
+	if by := d.SuggestedFilesBy(i); by != "" {
+		line = "Files suggested by " + by + ": " + strings.Join(d.SuggestedFiles(i), ", ")
+	}
+	return line
+}
+
+// skipFilesAction is Skip beside "Use these" for the helper's files, on the
+// same address and row; none for Mergepace's own.
+func (d liveData) skipFilesAction(i int) []*uiAction {
+	if d.SuggestedFilesBy(i) == "" {
+		return nil
+	}
+	return []*uiAction{{Label: "Skip", Post: d.UseFilesAction(), Fields: []uiField{{Name: "task", Value: d.Queue[i].Ref}, {Name: "skip", Value: "1"}}, Target: "#live", Swap: "innerHTML"}}
 }
 
 // UseFilesShown says whether Up next task i shows the "Use these" button:
@@ -139,7 +192,9 @@ func (s *Server) mayUseFiles(ctx context.Context, r *http.Request, repo string) 
 // Allow asks, allowedBy, as the kept files release it); the task is found again in
 // Mergepace's own queue, still with no Paths line, and its suggestion
 // worked out again from the cached tree must be the files shown. Anything
-// that can't be checked or saved refuses (fail closed).
+// that can't be checked or saved refuses (fail closed). With the field skip
+// it is Skip instead: the helper's suggestion for the task isn't shown again
+// and the task is as it was.
 func (s *Server) useFiles(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
 		http.Error(w, useFilesKeys, http.StatusForbidden)
@@ -169,6 +224,10 @@ func (s *Server) useFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := strings.TrimSpace(r.PostFormValue("task"))
+	if r.PostFormValue("skip") != "" {
+		s.skipFiles(w, r, repo, ref, by)
+		return
+	}
 	q, err := s.Router.Queue(r.Context(), repo)
 	if err != nil {
 		s.Log.Warn("use suggested files: the queue", "repo", repo, "err", err)
@@ -194,7 +253,15 @@ func (s *Server) useFiles(w http.ResponseWriter, r *http.Request) {
 		s.liveFail(w, r, repo, useFilesNoTree, http.StatusServiceUnavailable)
 		return
 	}
-	paths := pathsuggest.PickPaths(suggestedPicks(task, tree, s.savedMerges(r.Context(), repo)))
+	paths, helper := pathsuggest.PickPaths(suggestedPicks(task, tree, s.savedMerges(r.Context(), repo))), false
+	if len(paths) == 0 && s.taskFilesOn(repo) {
+		// Its text names nothing: what the person saw is the helper's, read
+		// again from the database (another server copy may have made it).
+		if waiting, ok := s.waitingTaskFiles(r.Context(), repo); ok {
+			paths, _ = helperFiles(waiting[task.Ref], tree)
+			helper = len(paths) > 0
+		}
+	}
 	if len(paths) == 0 || !slices.Equal(paths, r.PostForm["file"]) {
 		s.liveFail(w, r, repo, useFilesChanged, http.StatusConflict)
 		return
@@ -205,11 +272,44 @@ func (s *Server) useFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Info("suggested files kept", "repo", repo, "task", task.Ref, "by", by)
+	if helper {
+		// The files are kept either way: a suggestion left waiting only
+		// isn't shown any more, as the task has files now.
+		if err := s.decideTaskFiles(r.Context(), repo, task.Ref, by, true); err != nil {
+			s.Log.Warn("use suggested files: marking the suggestion", "repo", repo, "task", task.Ref, "err", err)
+		}
+	}
 	s.Launch.kick(repo)
 	if s.liveApply(w, r, repo, usedFilesCards(task.Ref)) {
 		return
 	}
 	http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+}
+
+// skipFiles is useFiles' Skip, after its access checks.
+func (s *Server) skipFiles(w http.ResponseWriter, r *http.Request, repo, ref, by string) {
+	switch err := s.decideTaskFiles(r.Context(), repo, ref, by, false); {
+	case errors.Is(err, helperuse.ErrDecided):
+		s.liveFail(w, r, repo, skipFilesGone, http.StatusConflict)
+		return
+	case err != nil:
+		s.Log.Warn("skip suggested files", "repo", repo, "task", ref, "err", err)
+		s.liveFail(w, r, repo, skipFilesFailed, http.StatusServiceUnavailable)
+		return
+	}
+	s.Log.Info("suggested files skipped", "repo", repo, "task", ref, "by", by)
+	if s.liveApply(w, r, repo, func(d *liveData) { d.afterChange(func(d *liveData) { d.dropSuggested(ref) }) }) {
+		return
+	}
+	http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+}
+
+// dropSuggested takes task ref's suggested files off the cards.
+func (d *liveData) dropSuggested(ref string) {
+	if i := slices.IndexFunc(d.Queue, func(t route.Queued) bool { return t.Ref == ref }); i >= 0 && i < len(d.Suggested) {
+		d.Suggested = slices.Clone(d.Suggested)
+		d.Suggested[i] = nil
+	}
 }
 
 // usedFilesCards is the change "Use these" makes to the cards: task ref
@@ -218,10 +318,7 @@ func (s *Server) useFiles(w http.ResponseWriter, r *http.Request) {
 func usedFilesCards(ref string) func(*liveData) {
 	return func(d *liveData) {
 		d.afterChange(func(d *liveData) {
-			if i := slices.IndexFunc(d.Queue, func(t route.Queued) bool { return t.Ref == ref }); i >= 0 && i < len(d.Suggested) {
-				d.Suggested = slices.Clone(d.Suggested)
-				d.Suggested[i] = nil
-			}
+			d.dropSuggested(ref)
 			d.Held = slices.DeleteFunc(slices.Clone(d.Held), func(h heldRow) bool { return h.Ref == ref })
 		})
 	}
