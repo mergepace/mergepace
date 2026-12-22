@@ -272,18 +272,15 @@ func TestReportShowsEachMeasureOnce(t *testing.T) {
 	_, raw := get(t, noFollow(), base+"/r/acme/app/report?days=7")
 	body := html.UnescapeString(raw)
 	for _, want := range []string{
-		// Merged: the agents' pull requests of 7-13 Nov, "may be low" on
-		// the tile and in the week's row alike (12 Nov lost events).
-		`<span class="lbl">Merged</span><span class="num">4</span><span class="sub">Pull requests from agents, 7–13 Nov (may be low)</span>`,
-		// Test runs stopped by a newer push: the tile and Wasted work.
-		`<span class="lbl">Test runs cancelled</span><span class="num">1</span><span class="sub">Stopped by a newer push, 7–13 Nov; the tests had run up to 4 minutes</span>`,
+		// Merged a day: the agents' pull requests of 7-13 Nov.
+		`data-number="merged"><span class="lbl">Merged a day</span>`,
 		"Test runs stopped by a newer push: 1; the tests had run up to 4 minutes.",
 		// Runs that did nothing: Wasted work, the week's row and the Agents table.
 		"Runs that did nothing: 3 of 4.",
 		"<td><strong>3 of 4</strong></td>",
-		// Time to merge: the same 4 pull requests as Merged, as the week's
-		// row says it (#3266), not GitHub's all pull requests.
-		`<span class="lbl">Typical time to merge</span><span class="num">60 min</span><span class="sub">1 in 10 took over 60 min; pull requests from agents, 7–13 Nov (may be low)</span>`,
+		// Open to merged: the same 4 pull requests as Merged, in the details
+		// beside Ready to merged, not GitHub's all pull requests.
+		`<strong>Open to merged:</strong> 60 min usual, slowest 10%: 60 min.`,
 		// The same file: the fold's one count, and no "never" sentence
 		// beside it.
 		`data-fold="files-changed-together"`, `<span class="hint">12</span>`,
@@ -346,11 +343,12 @@ func TestWeekMergedIsTheReportsTile(t *testing.T) {
 	tile := func(base string) string {
 		t.Helper()
 		_, raw := get(t, noFollow(), base+"/r/acme/app/report?days=7")
-		_, rest, ok := strings.Cut(html.UnescapeString(raw), `<span class="lbl">Merged</span><span class="num">`)
+		_, rest, ok := strings.Cut(html.UnescapeString(raw), `data-number="merged"><span class="lbl">Merged a day</span>`)
 		if !ok {
 			t.Fatalf("no Merged tile in:\n%s", raw)
 		}
-		n, _, _ := strings.Cut(rest, "</span>")
+		_, rest, _ = strings.Cut(rest, `<span class="sub">`) // "N merged", under the rate
+		n, _, _ := strings.Cut(rest, " ")
 		return n
 	}
 	rep := func() *replay.Report {
@@ -461,5 +459,49 @@ func TestSelfHealedOfNothingAndUnknown(t *testing.T) {
 	v := selfHealedOf(map[string]int{"new_rule": 1, "idle_team": 1}, 30)
 	if v.Hint != "2 in the last 30 days" || len(v.Lines) != 2 || !strings.HasPrefix(v.Lines[1], "1 new rule") {
 		t.Fatalf("unknown kind last: %+v", v)
+	}
+}
+
+// Numbers are the six headline numbers, from the function Today uses: the
+// same period shows the same value on both, each against the days before,
+// and the numbers that left the headline are not tiles (reviews and
+// cancelled runs stay in the details; open to merged sits beside ready to
+// merged).
+func TestReportNumbersAreTheSixHeadline(t *testing.T) {
+	t.Parallel()
+	base, app := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main", From: statsNow.AddDate(0, 0, -7), To: statsNow}))
+	app.Now = func() time.Time { return statsNow }
+	app.Usage = twoReposTwoDays()
+	_, raw := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	body := html.UnescapeString(raw)
+
+	today := app.weekFor(context.Background(), "acme/app").Tiles
+	if len(today) != 6 {
+		t.Fatalf("Today has %d tiles, want 6", len(today))
+	}
+	keys := []string{"merged", "ready", "first", "wasted", "main", "wait"}
+	for i, tl := range today {
+		_, rest, ok := strings.Cut(body, `data-number="`+keys[i]+`"><span class="lbl">`+tl.Label+`</span><span class="num">`+html.EscapeString(tl.Num)+`</span>`)
+		if !ok {
+			t.Errorf("Report has no %q tile with Today's value %q", tl.Label, tl.Num)
+			continue
+		}
+		tileHTML, _, _ := strings.Cut(rest, "</div>")
+		if keys[i] != "wait" && !strings.Contains(tileHTML, "vs. the 7 days before: ") {
+			t.Errorf("tile %q doesn't say what it is against: %s", keys[i], tileHTML)
+		}
+		if !strings.Contains(tileHTML, `href="#`+headlineAnchor(keys[i])+`"`) {
+			t.Errorf("tile %q doesn't open its part: %s", keys[i], tileHTML)
+		}
+	}
+	for _, key := range []string{"reviews", "cancelled", "tokens", "time-to-merge"} {
+		if strings.Contains(body, `data-number="`+key+`"`) {
+			t.Errorf("%q is still a headline tile", key)
+		}
+	}
+	for _, want := range []string{"<strong>Ready to merged:</strong>", "<strong>Open to merged:</strong>", "Test runs stopped by a newer push: 1;", "Reviews"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("details lack %q in:\n%s", want, body)
+		}
 	}
 }

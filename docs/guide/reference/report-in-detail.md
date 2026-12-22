@@ -119,40 +119,37 @@ folded away. It shows, in this order:
   "Nothing to change right now" when there is nothing you can change here
   (Mergepace checks again every 15 minutes), and "Not enough yet" until the
   repository has at least 5 pull requests from agents in the period.
-- **Numbers**: the totals for the period, each shown once and naming its
-  days ("7–13 Nov"). Each number comes from one place, so the line at the
-  top and the sections below always agree. A number counted from GitHub
-  names the days that read covered, which can start a day earlier than the
-  period's (a 7-day read made at 15:00 on 13 Nov covers "6–13 Nov").
-  Under **Merged**, **Typical time to merge** and **Test runs cancelled**,
-  **See what to change** jumps to the suggestion in What to change that
-  fixes that number (and opens "More suggestions" when it is folded there),
-  or the tile says **On track** when none applies this period. Merge time
-  links to its biggest wait (reviewer, people, merging or tests), Merged to
-  the files changed together, else to how work is handed out, and
-  cancelled runs to the wait for tests. Until there are enough pull
-  requests for suggestions, the tiles say neither.
-  - **Merged**: the pull requests from agents merged in the period, marked
-    "(may be low)" when a day lost events (the Report says "Some events
-    from … were lost" and names the days; since this server started it also
-    says how many events were dropped, which it leaves out when none were).
-    Without a database it counts every pull request merged, read from
-    GitHub, and says "All pull requests". Today's **This week** block says
-    the same number.
-  - **Typical time to merge**: how long those same merged pull requests
-    took, the middle one, and "1 in 10 took over" for the slowest. Without
-    a database it is every merged pull request's, read from GitHub. Hours
-    when nothing could merge don't count: time while everything was paused,
-    and while Mergepace held merges after a bad merge. It is the same time
-    that sets how many agents Mergepace starts (`merge_hours`).
-  - **Reviews**: the approvals agents made through Mergepace in the period,
-    the same count as the **Reviews** column of **Agents**.
-  - **Test runs cancelled**: test runs stopped by a newer push, the same
-    count as **Wasted work**, with how long the tests had run. Without a
-    database it is the cancelled runs among all CI runs, read from GitHub.
-  - **Tokens per merged pull request**: for people who may see usage, from
-    the merged pull requests whose runs all reported, with "from 3 of 4
-    merged", or "not known" when no agent reports its usage yet.
+- **Numbers**: the six headline numbers for the period, the same ones
+  **This week** on Today and the Monday digest show, worked out by the same
+  function from the same saved rows, so the same days give the same values
+  everywhere. Each shows the period and the days before it ("vs. the 7 days
+  before"), and **See the part** opens the part of the Report that explains
+  it. An arrow and "better" or "worse" show only when the change is at
+  least 20% and both periods have at least 5 finished pull requests from
+  agents; under 5, the numbers read "Too few yet (N)". Without saved days
+  (no database, or nothing counted yet) the tiles wait and the page says so.
+  - **Merged a day**: pull requests from agents merged in the period,
+    divided by its days, with the count under it. Opens the numbers.
+  - **Ready to merged**: the middle time, and the slowest 10%, from when a
+    task was ready to the merge. Opens **Where the time went**.
+  - **Merged first time**: the share merged with no changes asked and no
+    failed commit. Opens **What to change**.
+  - **Runs wasted**: runs that did nothing, ended without saying anything,
+    or whose pull request closed unmerged, out of all runs. Opens
+    **Wasted work**.
+  - **Main green**: the share of the period main's tests passed, with the
+    number of breaks. Opens **Tests on main**.
+  - **Biggest wait**: where waiting went most, in a sentence. Opens the
+    suggestion at the top.
+- **Where the time went** has, above its table, **Ready to merged** (from
+  the task's start) beside **Open to merged** (from when the pull request
+  opened), so you can tell waiting before the pull request from waiting
+  after it. **Open to merged** counts the merged pull requests from agents
+  of the period, with "slowest 10%". Hours when nothing could merge don't
+  count: time while everything was paused, and while Mergepace held merges
+  after a bad merge (the same time that sets how many agents Mergepace
+  starts, `merge_hours`). **Reviews** are in the **Agents** table, and test
+  runs stopped by a newer push in **Wasted work**.
 - **How fresh the Report is**: opening a Report shows the last one saved
   at once. If it is over an hour old, Mergepace reads GitHub again behind it
   and the page updates when that finishes. The 3- and 7-day Reports are also

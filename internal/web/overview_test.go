@@ -383,7 +383,6 @@ func TestOverviewOneTimeToMerge(t *testing.T) {
 	c := noFollow()
 
 	_, part := get(t, c, base+"/r/acme/app/report/part?days=7")
-	_, report := get(t, c, base+"/r/acme/app/report?days=7")
 	num := func(body, before string) string {
 		t.Helper()
 		_, rest, ok := strings.Cut(body, before)
@@ -394,9 +393,9 @@ func TestOverviewOneTimeToMerge(t *testing.T) {
 		n, _, _ := strings.Cut(rest, "</span>")
 		return n
 	}
-	over, rpt := num(part, `id="time-to-merge"`), num(report, "Typical time to merge</span>")
-	if over != "1 h" || over != rpt {
-		t.Errorf("Overview %q, Report %q: want both 1 h", over, rpt)
+	over := num(part, `id="time-to-merge"`)
+	if over != "1 h" {
+		t.Errorf("Overview %q: want 1 h", over)
 	}
 	if n := strings.Count(strings.ToLower(part), "time to merge"); n != 1 {
 		t.Errorf("time to merge named %d times, want once:\n%s", n, part)

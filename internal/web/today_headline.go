@@ -17,13 +17,21 @@ import (
 // It reads nothing from the code host. ok is false without a database or
 // when the rows can't be read.
 func (s *Server) headlineFor(ctx context.Context, repo string, now time.Time) (stats.HeadlineNumbers, bool) {
+	return s.headlineOver(ctx, repo, weekDays, now)
+}
+
+// headlineOver is the six headline numbers of a repository's last days
+// days against the same number of days before: Today and the digest ask for
+// a week, the Report for the period its person picked, and the same days
+// give the same numbers on each.
+func (s *Server) headlineOver(ctx context.Context, repo string, days int, now time.Time) (stats.HeadlineNumbers, bool) {
 	x := s.statsStore()
 	if x == nil {
 		return stats.HeadlineNumbers{}, false
 	}
-	from, to := statsPeriod(weekDays, now)
-	end := to.AddDate(0, 0, 1) // the 7 days end with today
-	rows, err := readStatsRows(ctx, x, []string{repo}, from.AddDate(0, 0, -weekDays), to, now)
+	from, to := statsPeriod(days, now)
+	end := to.AddDate(0, 0, 1) // the period ends with today
+	rows, err := readStatsRows(ctx, x, []string{repo}, from.AddDate(0, 0, -days), to, now)
 	if err != nil {
 		s.Log.Warn("headline numbers", "repo", repo, "err", err)
 		return stats.HeadlineNumbers{}, false
@@ -78,25 +86,36 @@ func headlineRuns(agents []store.StatsDay) []stats.Run {
 // design: 1 the merged list, 2 where the time went, 3 review rounds, 4
 // wasted work, 5 tests on main, 6 the suggestion).
 func headlineHref(repo, key string) string {
-	anchor := map[string]string{
+	return repoPath(repo) + "/report?days=7#" + headlineAnchor(key)
+}
+
+// headlineAnchor is the id of the Report's part a headline number opens.
+func headlineAnchor(key string) string {
+	return map[string]string{
 		digest.HeadlineMerged: "numbers", digest.HeadlineReady: "time", digest.HeadlineFirst: "change",
 		digest.HeadlineWasted: "waste", digest.HeadlineMain: "mainred", digest.HeadlineWait: "suggestion-card",
 	}[key]
-	return repoPath(repo) + "/report?days=7#" + anchor
 }
 
 // headlineTiles are the six rows as Today's tiles. A tile says what is
 // under its number, then last week's value and the change.
 func headlineTiles(repo string, h stats.HeadlineNumbers) []weekTile {
+	return headlineTilesFor(h, "last week", func(key string) string { return headlineHref(repo, key) })
+}
+
+// headlineTilesFor is the six rows as tiles, each against the period named
+// by before ("last week", "the 7 days before") and opening href(key): the
+// one place Today and the Report make their tiles.
+func headlineTilesFor(h stats.HeadlineNumbers, before string, href func(key string) string) []weekTile {
 	var out []weekTile
 	for _, r := range digest.HeadlineRows(h) {
-		t := weekTile{Num: r.Value, Label: r.Label, Href: headlineHref(repo, r.Key), Bad: strings.HasSuffix(r.Change, "worse")}
+		t := weekTile{Num: r.Value, Label: r.Label, Href: href(r.Key), Bad: strings.HasSuffix(r.Change, "worse")}
 		sub := []string{}
 		if r.Sub != "" {
 			sub = append(sub, r.Sub)
 		}
 		if r.Last != "" {
-			sub = append(sub, "vs. last week: "+r.Last)
+			sub = append(sub, "vs. "+before+": "+r.Last)
 		}
 		if r.Change != "" {
 			sub = append(sub, r.Change)
