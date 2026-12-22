@@ -104,13 +104,14 @@ func TestResumeMergingAStopOnlyShown(t *testing.T) {
 	}
 }
 
-// With the default (until_green) the card says it ends by itself too.
+// With the default (until_green) the card says it ends by itself too, and
+// when, as main is green here.
 func TestResumeMergingUntilGreen(t *testing.T) {
 	t.Parallel()
 
 	srv, _, c := stoppedRulesSite(t, "admin", mergerule.StopUntilGreen)
 	_, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(b, "It merges again by itself once main has been green for 30 minutes, or when an admin resumes it.") ||
+	if !strings.Contains(b, "Tests pass on main again, so it merges again by itself at about ") ||
 		!strings.Contains(b, `value="resume_merging"`) {
 		t.Fatalf("page: %s", b)
 	}
