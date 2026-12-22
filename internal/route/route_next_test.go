@@ -764,3 +764,66 @@ func TestTaskLabelsIsACopy(t *testing.T) {
 		t.Error("Labels shares the task's slice")
 	}
 }
+
+// heldQueueFake has free tasks first and then tasks held for a person's
+// Allow (their Paths reach CI files), oldest first.
+func heldQueueFake(free, held int) *fake {
+	f := baseFake()
+	f.open = nil
+	f.issues = nil
+	n := 0
+	add := func(body string) {
+		n++
+		f.issues = append(f.issues, github.Issue{Number: n, Title: "t", Body: body, CreatedAt: now.Add(time.Duration(n-1000) * time.Minute)})
+	}
+	for i := 0; i < free; i++ {
+		add(fmt.Sprintf("Paths: internal/x%d/x.go", i))
+	}
+	for i := 0; i < held; i++ {
+		add("Paths: .github/**")
+	}
+	f.recent = []github.PullRequest{merged(1), merged(1.5), merged(2)}
+	return f
+}
+
+// A task held for a person past the MaxQueue cut is still listed, still held.
+func TestQueueListsHeldTaskPastTheCut(t *testing.T) {
+	t.Parallel()
+	r := ideasRouter(t, heldQueueFake(MaxQueue+5, 1), config.IdeasDecide)
+	q, err := r.Queue(context.Background(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Tasks) != MaxQueue+1 {
+		t.Fatalf("listed %d, want %d", len(q.Tasks), MaxQueue+1)
+	}
+	last := q.Tasks[len(q.Tasks)-1]
+	if last.Ref != fmt.Sprintf("#%d", MaxQueue+6) || last.WaitsFor != NeedsPersonWaits {
+		t.Fatalf("last listed %s waits for %q, want the held task waiting for a person", last.Ref, last.WaitsFor)
+	}
+	if q.Ready != MaxQueue+5 {
+		t.Fatalf("ready %d, want %d: a held task isn't ready", q.Ready, MaxQueue+5)
+	}
+}
+
+// Held tasks past the cut stop at MaxHeldQueue, so Tasks stays bounded.
+func TestQueueCapsHeldTasks(t *testing.T) {
+	t.Parallel()
+	r := ideasRouter(t, heldQueueFake(MaxQueue, MaxHeldQueue+10), config.IdeasDecide)
+	q, err := r.Queue(context.Background(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Tasks) != MaxQueue+MaxHeldQueue {
+		t.Fatalf("listed %d, want %d", len(q.Tasks), MaxQueue+MaxHeldQueue)
+	}
+	held := 0
+	for _, x := range q.Tasks {
+		if x.WaitsFor == NeedsPersonWaits {
+			held++
+		}
+	}
+	if held != MaxHeldQueue || q.Tasks[len(q.Tasks)-1].Ref != fmt.Sprintf("#%d", MaxQueue+MaxHeldQueue) {
+		t.Fatalf("held listed %d, last %s", held, q.Tasks[len(q.Tasks)-1].Ref)
+	}
+}

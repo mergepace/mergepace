@@ -186,6 +186,16 @@ type Queued struct {
 // MaxQueue is the most queued tasks Queue lists.
 const MaxQueue = 20
 
+// MaxHeldQueue is the most tasks held for a person (NeedsPersonWaits,
+// NeedsFixWaits, GivenBackWaits) Queue lists, also past the MaxQueue cut,
+// so each one can be allowed wherever it sits in the queue.
+const MaxHeldQueue = 50
+
+// waitsForPerson says a task waits for a person to act on it.
+func waitsForPerson(waitsFor string) bool {
+	return waitsFor == NeedsPersonWaits || waitsFor == NeedsFixWaits || waitsFor == GivenBackWaits
+}
+
 // Queue is what comes next in a repository.
 type Queue struct {
 	// IssuesDoneElsewhere lists the open issues a merged pull request
@@ -193,7 +203,7 @@ type Queue struct {
 	// merge first, at most MaxDoneElsewhere, from the task list just read
 	// and the merged list: no extra reads.
 	IssuesDoneElsewhere []IssueDoneElsewhere
-	Tasks               []Queued // up to MaxQueue, in the order agents get them
+	Tasks               []Queued // up to MaxQueue, plus held ones up to MaxHeldQueue, in the order agents get them
 	// Ready counts the free tasks no agent holds that could all be claimed
 	// at once: in hand-out order, a task whose Paths overlap one already
 	// counted is listed but not counted.
@@ -360,6 +370,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 	// Paths of the free tasks counted so far: once one is claimed, a later
 	// free task that shares a file waits for it, so it isn't counted (#3981).
 	var counted []string
+	heldListed := 0
 	// The tasks held for live starts, as next_task reads them (#6034). When
 	// they can't be read the queue fails (fail closed): a start made on a
 	// count that includes them could find nothing.
@@ -410,7 +421,11 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 				q.Ready++
 			}
 		}
-		if len(q.Tasks) < MaxQueue {
+		held := waitsForPerson(t.WaitsFor)
+		if len(q.Tasks) < MaxQueue || (held && heldListed < MaxHeldQueue) {
+			if held {
+				heldListed++
+			}
 			t.PathsNeedLook = len(t.Paths) == 0 || (filesOK && len(unmatched(t.Paths, files)) > 0)
 			t.Check = checkTask(task)
 			t.AfterMissing = detail[task.Number].missing
