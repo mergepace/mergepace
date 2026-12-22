@@ -1044,6 +1044,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .work-filters a { min-width: 44px; justify-content: center; }
 .settings-nav a { min-height: 44px; display: flex; align-items: center; }
 @media (max-width: 599px) {
+  .today-num .lbl a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .section-head > a, [id="more"] p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .appbar .brand { min-height: 44px; }
   .appbar .crumbs a { line-height: 44px; min-width: 44px; }
