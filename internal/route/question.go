@@ -127,12 +127,12 @@ func (r *Router) Asked(ctx context.Context, repo string) (refs map[string]bool, 
 	}
 	type lister struct {
 		labelLister
-		key string // its sourceKey
+		key string // its place and name among the sources
 	}
 	var listers []lister
 	for i, src := range r.sources(cfg) {
 		if l, ok := src.(labelLister); ok {
-			listers = append(listers, lister{l, sourceKey(i, src)})
+			listers = append(listers, lister{l, fmt.Sprintf("%d/%s", i, src.Name())})
 		}
 	}
 	if len(listers) == 0 {
@@ -194,12 +194,6 @@ func (r *Router) Asked(ctx context.Context, repo string) (refs map[string]bool, 
 	r.mu.Unlock()
 	return set, unread, label
 }
-
-// sourceKey names the source src, at place i among the sources read, for
-// a list kept per source (Asked, the questions waiting for an answer): a
-// source that fails falls back on its own last list only. Its place and
-// kind, so naming it calls nothing of the source's own.
-func sourceKey(i int, src TaskSource) string { return fmt.Sprintf("%d/%T", i, src) }
 
 // questionUnread is the answer to a new claim when the tasks carrying the
 // question label couldn't be read and never were.

@@ -216,3 +216,42 @@ func TestAskedFailedSourceKeepsOnlyItsOwnList(t *testing.T) {
 		t.Fatalf("jira never read: %+v, unread %v; want #10 only, unread", list, unread)
 	}
 }
+
+// A source is known by its kind and name, never its place (#297): with
+// two sources of one kind, the first turned off and the second failing,
+// the second keeps its own last questions and never the first's.
+func TestAskedFailedSourceKeepsNoOtherSourcesList(t *testing.T) {
+	t.Parallel()
+	gh := &namedAsked{name: "github", refs: []string{"#9"}}
+	lin := &namedAsked{name: "linear", refs: []string{"LIN-1"}}
+	cfg := config.Default()
+	cfg.Tasks.QuestionLabel = "needs-answer"
+	r := &Router{Config: cfg, TaskSources: []TaskSource{gh, lin}, Now: func() time.Time { return questionBase }}
+	q := &Questions{Router: r}
+	q.AskedSince(context.Background(), "acme/app")
+	r.TaskSources = []TaskSource{lin} // github removed
+	lin.set(true)
+	list, unread := q.RefreshAsked(context.Background(), "acme/app")
+	if !unread || len(list) != 1 || list[0].Ref != "LIN-1" {
+		t.Fatalf("github removed, linear failing: %+v, unread %v; want only linear's own LIN-1", list, unread)
+	}
+}
+
+// Two sources that can't be told apart (one kind, one name) never fall
+// back on a kept answer: a failing one adds nothing (fail closed).
+func TestAskedSourcesOfOneKeyKeepNothing(t *testing.T) {
+	t.Parallel()
+	a := &namedAsked{name: "tracker", refs: []string{"T-1"}}
+	b := &namedAsked{name: "tracker", refs: []string{"T-2"}}
+	cfg := config.Default()
+	cfg.Tasks.QuestionLabel = "needs-answer"
+	q := &Questions{Router: &Router{Config: cfg, TaskSources: []TaskSource{a, b}, Now: func() time.Time { return questionBase }}}
+	if list, _ := q.AskedSince(context.Background(), "acme/app"); len(list) != 2 {
+		t.Fatalf("first read: %+v", list)
+	}
+	a.set(true)
+	list, unread := q.RefreshAsked(context.Background(), "acme/app")
+	if !unread || len(list) != 1 || list[0].Ref != "T-2" {
+		t.Fatalf("one of two alike failing: %+v, unread %v; want T-2 only, unread", list, unread)
+	}
+}

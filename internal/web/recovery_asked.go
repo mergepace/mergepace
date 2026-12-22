@@ -8,13 +8,16 @@ package web
 //   - a delivery that may change it (the question label added or taken
 //     off; an issue carrying it closed, reopened, deleted or transferred,
 //     or commented on) reads it again at once;
-//   - any other delivery about an issue that is a question, or was one in
-//     the kept answer, reads it again when the kept answer is a minute old
-//     or more (AskedDue), so a missed change to that issue is put right by
-//     its next activity. With nothing kept yet, any issue's activity
-//     does. Activity on pull requests and on other issues reads nothing
-//     (#297): on a busy repository it made up to one read a minute (one
-//     list and a few calls per question) for changes it couldn't see.
+//   - any other issues delivery, and a comment on an issue that is a
+//     question or was one in the kept answer, reads it again when the kept
+//     answer is a minute old or more (AskedDue), so a missed change is put
+//     right by the repository's next issue activity. While the kept answer
+//     is unread (none yet, or a source failed), a comment on any issue
+//     does too, so a failing source is tried again as activity comes.
+//     Pull request activity never reads, nor do comments on other issues
+//     otherwise (#297): on a busy repository they made up to one read a
+//     minute (one list and a few calls per question) for changes they
+//     couldn't show.
 //
 // Each is webhook work under its own key, so in always mode a burst makes
 // one read, plus at most one after it. In requests mode the work runs in
@@ -62,7 +65,7 @@ func (s *Server) noteAskedEvent(ctx context.Context, event, repo string, p *webh
 		// Other activity on a question: read again only once the answer
 		// is a minute old (askedFacts checks again when it runs).
 		lists := questionsOf(s.Router)
-		if askedConcerns(lists, repo, p, label) && lists.q.AskedDue(repo) {
+		if askedConcerns(lists, event, repo, p, label) && lists.q.AskedDue(repo) {
 			s.addHookWork(ctx, hookWork{Repo: repo, Key: "asked-due|" + strings.ToLower(repo), Kind: "asked", Facts: &askedFacts{IfDue: true}})
 		}
 		return
@@ -90,18 +93,22 @@ func askedChanges(event string, p *webhookPayload, label string) bool {
 	return event == "issue_comment" && p.fits(event) && carries
 }
 
-// askedConcerns says whether other activity on the delivery's issue may
-// put right a missed change to the questions waiting for an answer: the
-// issue is an open one carrying label, or is in the kept answer, or
-// nothing is kept yet. Never a pull request: they aren't listed. It reads
+// askedConcerns says whether other activity may put right a missed change
+// to the questions waiting for an answer: any issues delivery; a comment
+// while the kept answer is unread (none yet, or a source failed: tried
+// again); or a comment on an open issue carrying label, or on one in the
+// kept answer. Never a pull request: they aren't listed. It reads
 // nothing.
-func askedConcerns(lists *plannerLists, repo string, p *webhookPayload, label string) bool {
+func askedConcerns(lists *plannerLists, event, repo string, p *webhookPayload, label string) bool {
 	if p.Issue.PullRequest != nil {
 		return false
 	}
+	if event == "issues" {
+		return true // rare next to comments: a missed settle is put right
+	}
 	kept, unread := lists.AskedKept(repo)
-	if unread && len(kept) == 0 {
-		return true // nothing kept: any activity fills it
+	if unread {
+		return true
 	}
 	ref := "#" + strconv.Itoa(p.Issue.Number)
 	if slices.ContainsFunc(kept, func(q route.Question) bool { return q.Ref == ref }) {

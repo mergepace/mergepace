@@ -167,6 +167,8 @@ type askedSource struct {
 	list []route.Question
 }
 
+func (askedSource) Name() string { return "github" }
+
 // Tasks lists none: stuckNow also reads the task list for Paths lines that
 // can't be read (#3562).
 func (a askedSource) Tasks(context.Context, string) ([]route.Task, error) { return nil, nil }

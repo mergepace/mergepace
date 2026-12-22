@@ -27,10 +27,11 @@ button to press. This page is where you choose how.
    counts once Mergepace reads it: at once when the question label is
    added or taken off, or when an issue carrying it gets a comment, is
    closed, reopened, deleted or moved; at most once a minute on any other
-   activity on an issue that is a question, or was one when Mergepace last
-   read them (activity on pull requests and other issues doesn't count,
-   except for the first read after Mergepace starts); and when someone
-   opens the repository. Mergepace never reads questions on a timer for
+   change to an issue, or a comment on an issue that is a question or was
+   one when Mergepace last read them (comments on other issues count only
+   while Mergepace has no list for the repository yet, after a start, or a
+   read that failed; pull requests never count); and when someone opens
+   the repository. Mergepace never reads questions on a timer for
    this, and what it read last counts until the next read. When one of
    several task sources can't be read, its own last questions count and
    the others' new ones do too.

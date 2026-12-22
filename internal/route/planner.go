@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -91,7 +92,7 @@ const (
 	// doesn't spoil the answer for the others waiting on it.
 	questionsReadFor = 30 * time.Second
 	// maxQuestionRepos bounds the lists kept; at the cap, the busiest
-	// organization's least recently used one is evicted (#3508).
+	// workspace's least recently used one is evicted (#3508).
 	maxQuestionRepos = 10000
 )
 
@@ -107,7 +108,7 @@ type Questions struct {
 	m  *listcache.LRU[string, questionsRead] // list kind and lower-case repo → its last read; made on first use
 }
 
-// questionKeyOwner is the organization of a cache key (kind, a NUL, then
+// questionKeyOwner is the workspace of a cache key (kind, a NUL, then
 // the repository).
 func questionKeyOwner(key string) string {
 	_, repo, _ := strings.Cut(key, "\x00")
@@ -129,9 +130,12 @@ type questionsRead struct {
 	list   []Question
 	unread bool
 	// bySource is the answer of each source (sourceKey) that gave it, for
-	// the questions waiting for an answer (asked) only: a source that
-	// fails keeps its own last answer, never another's (#297).
+	// the questions waiting for an answer (asked) read from several
+	// sources: a source that fails keeps its own last answer, never
+	// another's (#297). With one source, sole is its key and list is its
+	// answer, so nothing is kept twice.
 	bySource map[string][]Question
+	sole     string
 	// stale: an event may have changed the list (RefreshAsked), so the
 	// next read asks the sources whatever the answer's age; the answer
 	// is still given meanwhile.
@@ -317,16 +321,20 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 	}
 	var (
 		srcs []lister
-		keys []string // each one's sourceKey
+		keys []string // asked: each one's sourceKey, "" when two share it
 	)
-	for i, src := range r.sources(cfg) {
+	for _, src := range r.sources(cfg) {
 		if l := listerOf(src); l != nil {
-			srcs, keys = append(srcs, l), append(keys, sourceKey(i, src))
+			srcs = append(srcs, l)
+			if kind == "asked" {
+				keys = append(keys, sourceKey(src))
+			}
 		}
 	}
 	if len(srcs) == 0 {
 		return nil, false
 	}
+	keys = uniqueKeys(keys)
 	key := kind + "\x00" + strings.ToLower(repo)
 	now := r.now()
 	q.mu.Lock()
@@ -362,7 +370,7 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 	// read of the questions waiting for an answer (asked): one failed
 	// refresh mustn't drop that source's questions from recovery (#284),
 	// nor keep another source's old ones in place of its fresh ones (#297).
-	prev, hasPrev := c.bySource, found && kind == "asked" && !c.at.IsZero()
+	prev, hasPrev := c, found && kind == "asked" && !c.at.IsZero()
 	if !found {
 		// Nothing to answer with while this read runs: can't tell.
 		c = questionsRead{label: label, unread: true}
@@ -378,10 +386,14 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 	var (
 		got2     []Question
 		unr      bool
-		bySource map[string][]Question // asked only
+		bySource map[string][]Question // asked from several sources only
+		sole     string                // asked from one source: its key
 		stored   bool                  // set before done is closed
 	)
-	if kind == "asked" {
+	switch {
+	case kind == "asked" && len(srcs) == 1:
+		sole = keys[0]
+	case kind == "asked":
 		bySource = make(map[string][]Question, len(srcs))
 	}
 	go func() {
@@ -407,13 +419,13 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 				// Kept like a list for questionsFor, so this warns as rarely.
 				r.logger().Warn(kind+" waiting for the planner: couldn't read them; the planner isn't started for them until they can be read", "repo", repo, "label", label, "err", err)
 				unr = true
-				if old, ok := prev[keys[i]]; ok && hasPrev {
-					got = old // this source's last answer, still unread
-				} else {
+				old, ok := prev.answerOf(keys, i)
+				if !ok || !hasPrev {
 					continue
 				}
+				got = old // this source's last answer, still unread
 			}
-			if bySource != nil {
+			if bySource != nil && keys[i] != "" {
 				bySource[keys[i]] = got
 			}
 			got2 = append(got2, got...)
@@ -421,7 +433,7 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 		slices.SortStableFunc(got2, func(a, b Question) int { return b.At.Compare(a.At) })
 		got2 = got2[:min(len(got2), maxQuestions):min(len(got2), maxQuestions)]
 		q.mu.Lock()
-		q.cache().Put(key, questionsRead{at: now, label: label, list: got2, unread: unr, bySource: bySource})
+		q.cache().Put(key, questionsRead{at: now, label: label, list: got2, unread: unr, bySource: bySource, sole: sole})
 		stored = true
 		q.mu.Unlock()
 	}()
@@ -434,6 +446,43 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 	case <-ctx.Done():
 		return nil, true // gave up waiting: the read goes on and is kept
 	}
+}
+
+// sourceKey names a task source for a list kept per source: its kind and
+// its name, never its place among the sources, which moves when one is
+// turned on or off.
+func sourceKey(src TaskSource) string { return fmt.Sprintf("%T/%s", src, src.Name()) }
+
+// uniqueKeys is keys with every key that more than one source gives made
+// "": such sources can't be told apart, so none of them falls back on a
+// kept answer (fail closed).
+func uniqueKeys(keys []string) []string {
+	seen := make(map[string]int, len(keys))
+	for _, k := range keys {
+		seen[k]++
+	}
+	for i, k := range keys {
+		if seen[k] > 1 {
+			keys[i] = ""
+		}
+	}
+	return keys
+}
+
+// answerOf is c's kept answer of the source keys[i]: from bySource, or the
+// whole list when that source was c's only one; ok false for none (or a
+// source that can't be told apart).
+func (c questionsRead) answerOf(keys []string, i int) (list []Question, ok bool) {
+	if i >= len(keys) || keys[i] == "" {
+		return nil, false
+	}
+	if list, ok := c.bySource[keys[i]]; ok {
+		return list, true
+	}
+	if c.sole != "" && c.sole == keys[i] {
+		return c.list, true
+	}
+	return nil, false
 }
 
 // Forget drops repo's kept lists, so the next read asks the sources again
