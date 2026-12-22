@@ -191,7 +191,10 @@
   <h3 id="numbers-title">Numbers</h3>
   {{with $.Stats}}{{if .Headline}}<section class="tiles" aria-label="Numbers">
   {{range .Headline}}<div class="tile{{if .Bad}} bad{{end}}" data-number="{{.Key}}"><span class="lbl">{{.Label}}</span><span class="num">{{.Num}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}{{if .Href}}<span class="sub"><a href="{{.Href}}" aria-label="Open the part about {{.Label}}">See the part</a></span>{{end}}</div>{{end}}
-  </section>{{else}}<p class="hint">The numbers show once Mergepace has saved some days of work.</p>{{end}}{{end}}
+  </section>{{else}}<p class="hint">The numbers show once Mergepace has saved some days of work.</p>{{end}}
+  {{if .MoreLines}}<ul class="more" aria-label="More numbers">
+  {{range .MoreLines}}<li data-more="{{.Key}}"><strong>{{.Label}}:</strong> {{.Value}}{{with .Of}} <span class="hint">{{.}}</span>{{end}}{{if .SetupButton}}{{if $.Stats.MoreSetupAt}} <a class="btn" href="{{$.Stats.MoreSetupAt}}">Set up usage reports</a>{{end}}{{end}}<details><summary class="hint">Why</summary><p class="hint">{{.Why}}</p></details></li>{{end}}
+  </ul>{{end}}{{end}}
   <p class="hint">Each number comes from one place. Updated {{when $.Updated}}. Each day runs midnight to midnight UTC.{{with $.Saved}} {{.}}.{{end}}{{with .Rep}}{{if .PullsOpened}} Pull requests from agents: {{.AgentPulls}} of {{.PullsOpened}}.{{end}}{{end}}</p>
 </section>
 {{end}}

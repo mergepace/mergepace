@@ -102,6 +102,9 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	if err := v.usageOf(ctx, s, s.reportUsageReader(), repo, rows, from, to, seeUsage); err != nil {
 		s.Log.Warn("report usage", "repo", repo, "err", err)
 	}
+	if !v.NoData {
+		v.moreOf(ctx, s, repo, rows, from, to)
+	}
 	v.preventedOf(ctx, s, repo, from, to, days)
 	v.Trains = s.reportTrainsFor(ctx, repo, from, to)
 	if v.NoData {
