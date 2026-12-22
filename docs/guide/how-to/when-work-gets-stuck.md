@@ -170,8 +170,7 @@ The same helper can also suggest things outside stuck work. Each is one
 switch, set in the settings file under
 [`helper_uses`](../reference/settings-file.md#helper_uses), and all are on
 once a helper works things out for you. With **Rules only**, none of them
-runs. Each use shows up where you work as it is added to Mergepace; you can
-set its switch already.
+runs.
 
 - **Token report**: once a week, up to 3 changes to a setting or to what a
   role is told, with the numbers behind each.
@@ -180,14 +179,19 @@ set its switch already.
   approve a pull request, under **What to look at** on its **Needs you** item
   and on the task's page. Made once for each new push, in the background, so
   they can take a few minutes to show.
-- **Prompt suggestions**: once a week, one change to what a role is told or
-  to one rule for agents, with the numbers behind it.
+- **Prompt suggestions**: once a week, up to 2 changes to what a role is told
+  or to one of this repository's rules for agents. They show under
+  **Suggested edits** in **Rules** › **Rules for agents**, each with the text
+  now, the new text and the numbers behind it. Only an admin can press
+  **Apply** or **Skip**. A change to a text that is there already shows what
+  gets looser first.
 
 Each one is only a suggestion. Nothing changes until a person presses
 **Apply**; Mergepace never applies one itself, even with
 `suggestions.apply: auto`. **Skip** drops it. The helper sees only
 Mergepace's own numbers and file paths, never the text of issues, pull
-requests, comments or code. To stop one, turn its switch off: it stays off
+requests, comments or code. For prompt suggestions it also reads what each
+role is told and this repository's rules for agents. To stop one, turn its switch off: it stays off
 even if you change the helper later.
 
 ## The Stuck line

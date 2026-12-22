@@ -64,6 +64,37 @@ func TestApproverSummaryMadeOncePerHead(t *testing.T) {
 	}
 }
 
+// With more pull requests waiting than a weekly use keeps suggestions, a
+// copy that starts fresh still reads each summary back and asks nothing.
+func TestApproverSummaryKeptForEveryWaitingPull(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	kept := helperuse.Keeper{Store: &helperuse.Memory{}}
+	const pulls = helperuse.MaxWaiting + 5
+	for i := range pulls {
+		f := approverFacts("abc")
+		f.PR = i + 1
+		if _, err := kept.Keep(ctx, "acme/app", helperuse.ApproverSummary, []helperuse.Change{{Kind: helperuse.KindSummary, Target: approverTarget(f),
+			Lines: []string{"Small change."}, Numbers: []helperuse.Number{{Label: suggestedByLabel + "a model"}, {Label: approverHeadLabel + f.Head}}}}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asker := &fakeAsker{answer: "Small change."}
+	s, _ := approverServer(t, &now, asker, string(recovery.HelperHosted))
+	s.Recovery.Uses = kept
+	for i := range pulls {
+		f := approverFacts("abc")
+		f.PR = i + 1
+		if _, ok := s.MakeApproverSummary(ctx, "acme/app", f); !ok {
+			t.Fatalf("#%d: no summary", f.PR)
+		}
+	}
+	if len(asker.asked) != 0 {
+		t.Fatalf("asked again for %d pull requests", len(asker.asked))
+	}
+}
+
 // With rules only nothing is asked or shown; a helper that fails is tried
 // again after the retry wait, not before; an answer that can't be shown
 // (too many lines) is never asked for again for that head.

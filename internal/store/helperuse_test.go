@@ -99,6 +99,17 @@ func TestHelperSuggestionsBounded(t *testing.T) {
 	if len(skipped) != 1 || skipped[0].ID != recent.ID {
 		t.Fatalf("skipped kept: %+v, want only the recent one", skipped)
 	}
+	// A use made once per pull request keeps more, and all of them are read back.
+	for i := 1; i <= helperuse.MaxWaitingEach+2; i++ {
+		sum := helperuse.Suggestion{Repo: "acme/app", Use: helperuse.ApproverSummary, State: helperuse.StateWaiting, Made: now,
+			Change: helperuse.Change{Kind: helperuse.KindSummary, Target: fmt.Sprintf("#%d", i), Lines: []string{"Small change."}}}
+		if _, err := db.SaveHelperSuggestion(ctx, sum, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sums, err := db.HelperSuggestions(ctx, "acme/app", helperuse.ApproverSummary, helperuse.StateWaiting, helperuse.MaxWaitingEach); err != nil || len(sums) != helperuse.MaxWaitingEach {
+		t.Fatalf("summaries: %v, %d kept", err, len(sums))
+	}
 	// Too long to keep.
 	big := helperSetting(1)
 	big.Change.Value = fmt.Sprintf("%070000d", 1)

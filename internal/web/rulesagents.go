@@ -143,6 +143,12 @@ type agentRulesView struct {
 	// Here names this level's own rules, None says there are none yet and
 	// EditWho who can change them, for someone who can't.
 	Here, None, EditWho string
+	// Suggested are the helper's edits waiting for an admin, and SuggestedBy
+	// who made them (agentrules_suggest.go); on a repository's page only.
+	// SuggestedLooser is what applying one makes looser, asked first.
+	Suggested       []uiRow
+	SuggestedBy     string
+	SuggestedLooser *uiLooser
 	// StarterOffer shows Use the starter rules (#5347).
 	StarterOffer bool
 	// Above is the rules (and on a repository's page the server's
@@ -466,6 +472,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 		v.RefsHidden = s.refsHiddenCount(r.Context(), repo, base.AgentReferences)
 	}
 	v.fillReadOnly()
+	s.fillPromptSuggestions(r.Context(), v, st.AgentRules)
 	return v
 }
 
@@ -948,6 +955,8 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 		s.acceptReference(w, r, repo, f)
 	case agentRulesSave:
 		s.saveAgentRulesForm(w, r, repo, f, problem)
+	case promptApply, promptSkip:
+		s.decidePrompt(w, r, repo, action == promptApply, problem)
 	default:
 		problem(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
 	}
@@ -1095,14 +1104,20 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		s.Log.Info("settings change", "repo", repo, "by", by, "change", l)
 	}
 	s.Log.Info("settings saved", "repo", repo, "by", by, "setting", "agent rules")
-	s.forgetMerge(repo)
-	s.forgetRulesFacts(repo)
-	s.queueRepoChecks(repo)
-	s.afterSettings(repo)
+	s.afterAgentRules(repo)
 	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
 		v.Saved = "Saved. Agents get the new rules from their next request."
 		v.Version = agentRulesVersion(after)
 	})
+}
+
+// afterAgentRules is what follows a save of repo's rules for agents: its
+// pull requests are decided and checked again with them.
+func (s *Server) afterAgentRules(repo string) {
+	s.forgetMerge(repo)
+	s.forgetRulesFacts(repo)
+	s.queueRepoChecks(repo)
+	s.afterSettings(repo)
 }
 
 // gitRepoOf is the repository a git reference's address names

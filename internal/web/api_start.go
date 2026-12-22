@@ -695,11 +695,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	case launcher.RoleReviewer:
 		text = s.reviewerText(ctx, st.Repo)
 	case launcher.RolePlanner:
-		l, _ := s.plannerLabelSet(st.Repo)
-		pl := l.skipLimit()
-		pl.Question, pl.Task, pl.Plan, pl.Strong, pl.Light = s.questionLabel(st.Repo), l.Task, l.Plan, l.Strong, l.Light
-		text = prompts.PlannerFor(st.Repo, pl,
-			s.awayEnds(st.Repo), s.designPaths(ctx, st.Repo))
+		text = s.plannerText(ctx, st.Repo)
 	case launcher.RoleImprover:
 		text = prompts.Improving(st.Repo, st.Rule)
 	case launcher.RoleQA:
@@ -1076,6 +1072,15 @@ func (s *Server) designPaths(ctx context.Context, repo string) []string {
 		return config.Default().DesignPaths()
 	}
 	return c.DesignPaths()
+}
+
+// plannerText is the planner role text start_info gives for repo, with its
+// labels, skip limit, away date and design paths.
+func (s *Server) plannerText(ctx context.Context, repo string) string {
+	l, _ := s.plannerLabelSet(repo)
+	pl := l.skipLimit()
+	pl.Question, pl.Task, pl.Plan, pl.Strong, pl.Light = s.questionLabel(repo), l.Task, l.Plan, l.Strong, l.Light
+	return prompts.PlannerFor(repo, pl, s.awayEnds(repo), s.designPaths(ctx, repo))
 }
 
 // plannerLabels are repo's task and plan labels, for the planner's role
