@@ -77,8 +77,8 @@ type tokenReportReader interface {
 	StatsPulls(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsPull, error)
 }
 
-// KeepTokenReports gives each installed repository its weekly token
-// report, until ctx ends. It needs the due-work scheduler, the saved
+// KeepTokenReports gives each installed repository its weekly token report
+// and prompt suggestions (agentrules_suggest.go), until ctx ends. It needs the due-work scheduler, the saved
 // suggestions and the saved usage; without them it does nothing.
 func (s *Server) KeepTokenReports(ctx context.Context) {
 	ctx = background(ctx, "token report")
@@ -86,17 +86,22 @@ func (s *Server) KeepTokenReports(ctx context.Context) {
 	if s.Due == nil || s.HelperUses.Store == nil || list == nil {
 		return
 	}
-	err := s.Due.Register(duework.Job{
-		Name:  tokenReportJob,
-		Repos: list,
-		Run: func(rctx context.Context, repo string, now time.Time) (next time.Time, err error) {
-			safe.Step(rctx, "token report", func() { next, err = s.tokenReportRun(rctx, repo, now) })
-			return next, err
-		},
-	})
-	if err != nil {
-		s.Log.Warn("token report: couldn't register its job", "err", err)
-		return
+	for _, j := range []struct {
+		name string
+		run  func(context.Context, string, time.Time) (time.Time, error)
+	}{{tokenReportJob, s.tokenReportRun}, {promptSuggestJob, s.promptSuggestRun}} {
+		err := s.Due.Register(duework.Job{
+			Name:  j.name,
+			Repos: list,
+			Run: func(rctx context.Context, repo string, now time.Time) (next time.Time, err error) {
+				safe.Step(rctx, j.name, func() { next, err = j.run(rctx, repo, now) })
+				return next, err
+			},
+		})
+		if err != nil {
+			s.Log.Warn(j.name+": couldn't register its job", "err", err)
+			return
+		}
 	}
 	<-ctx.Done()
 }
@@ -114,6 +119,37 @@ func tokenReportAt(repo string, last time.Time) time.Time {
 // tokenReportRun is one run of the job for repo: it says when it is next
 // due. Nothing it reads is another service.
 func (s *Server) tokenReportRun(ctx context.Context, repo string, now time.Time) (time.Time, error) {
+	return s.weeklyHelperRun(ctx, repo, now, helperuse.TokenReport, recovery.TokenInstructions, weeklyAskOf(s.tokenReportFacts, recovery.TokenCase,
+		func(raw string, _ recovery.TokenFacts) []helperuse.Change {
+			return recovery.CheckTokenReport(raw, tokenSettingOK)
+		}))
+}
+
+// weeklyAsk is what a weekly use asks the helper ("": nothing to read yet)
+// and how its answer is checked.
+type weeklyAsk struct {
+	text  string
+	check func(raw string) []helperuse.Change
+}
+
+// weeklyAskOf makes a use's ask from its facts, how they are put to the
+// helper and how its answer is checked against them.
+func weeklyAskOf[F interface{ Empty() bool }](read func(ctx context.Context, repo string, now time.Time) (F, error), text func(F) string, check func(raw string, f F) []helperuse.Change) func(context.Context, string, time.Time) (weeklyAsk, error) {
+	return func(ctx context.Context, repo string, now time.Time) (weeklyAsk, error) {
+		facts, err := read(ctx, repo, now)
+		if err != nil || facts.Empty() {
+			return weeklyAsk{}, err
+		}
+		return weeklyAsk{text(facts), func(raw string) []helperuse.Change { return check(raw, facts) }}, nil
+	}
+}
+
+// weeklyHelperRun is one run of a weekly use of the helper for repo, shared
+// by the token report and the prompt suggestions: when the use is on, a
+// week has passed and there is a model to ask, it asks once with what
+// build makes (nothing to read yet spends no check), checks the answer and
+// keeps what is left waiting for a person. It says when the use is next due.
+func (s *Server) weeklyHelperRun(ctx context.Context, repo string, now time.Time, use helperuse.Use, instructions string, build func(context.Context, string, time.Time) (weeklyAsk, error)) (time.Time, error) {
 	wait := now.Add(tokenReportWaitFor)
 	if s.Router == nil || s.Recovery.Store == nil {
 		return wait, nil
@@ -122,10 +158,10 @@ func (s *Server) tokenReportRun(ctx context.Context, repo string, now time.Time)
 	if err != nil {
 		return time.Time{}, err // settings unreadable: nothing asked (fail closed), tried again with a back-off
 	}
-	if !cfg.HelperUse(helperuse.TokenReport) {
+	if !cfg.HelperUse(use) {
 		return wait, nil
 	}
-	at, found, err := s.HelperUses.Store.LastRun(ctx, repo, helperuse.TokenReport)
+	at, found, err := s.HelperUses.Store.LastRun(ctx, repo, use)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -134,28 +170,28 @@ func (s *Server) tokenReportRun(ctx context.Context, repo string, now time.Time)
 	}
 	helper, conn := s.asking().Default(cfg).RecoveryHelper()
 	picks, why := s.asking().Picks(ctx, repo, helper, conn, cfg)
-	picks = picks[:len(picks)-1] // not rules only: a report has no rules' words
+	picks = picks[:len(picks)-1] // not rules only: a suggestion has no rules' words
 	if len(picks) == 0 {
 		return wait, nil
 	}
-	facts, err := s.tokenReportFacts(ctx, repo, now)
+	ask, err := build(ctx, repo, now)
 	if err != nil {
 		return time.Time{}, err
 	}
-	if facts.Empty() {
-		return wait, nil // no usage yet: no check is spent
+	if ask.text == "" {
+		return wait, nil
 	}
 	actx, cancel := context.WithTimeout(ctx, tokenReportTimeout)
 	defer cancel()
-	pick, raw, _ := s.asking().Ask(actx, s.Recovery.Store, repo, picks, why, recovery.TokenInstructions, recovery.TokenCase(facts))
+	pick, raw, _ := s.asking().Ask(actx, s.Recovery.Store, repo, picks, why, instructions, ask.text)
 	if raw == "" {
 		return now.Add(tokenReportRetryFor), nil // no answer or no checks left: tried again later
 	}
-	changes := recovery.CheckTokenReport(raw, tokenSettingOK)
-	if _, err := s.HelperUses.Keep(ctx, repo, helperuse.TokenReport, changes, now); err != nil {
+	changes := ask.check(raw)
+	if _, err := s.HelperUses.Keep(ctx, repo, use, changes, now); err != nil {
 		return time.Time{}, err
 	}
-	s.Log.Info("token report made", "repo", repo, "suggestions", len(changes), "by", askwho.PickName(pick))
+	s.Log.Info(strings.ToLower(use.Title())+" made", "repo", repo, "suggestions", len(changes), "by", askwho.PickName(pick))
 	return tokenReportAt(repo, now), nil
 }
 
@@ -397,14 +433,19 @@ func tokenNumbers(sg helperuse.Suggestion) []string {
 // (a run's first is the helper's most important), at most tokenShown; nil
 // when none are kept here or they can't be read.
 func (s *Server) tokenWaiting(ctx context.Context, repo string) []helperuse.Suggestion {
+	return s.helperWaiting(ctx, repo, helperuse.TokenReport)
+}
+
+// helperWaiting is tokenWaiting for any weekly use of the helper.
+func (s *Server) helperWaiting(ctx context.Context, repo string, use helperuse.Use) []helperuse.Suggestion {
 	if s.HelperUses.Store == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, tokenReadWait)
 	defer cancel()
-	list, err := s.HelperUses.Waiting(ctx, repo, helperuse.TokenReport)
+	list, err := s.HelperUses.Waiting(ctx, repo, use)
 	if err != nil {
-		s.Log.Warn("token report: reading the waiting suggestions", "repo", repo, "err", err)
+		s.Log.Warn("helper: reading the waiting suggestions", "repo", repo, "use", use, "err", err)
 		return nil
 	}
 	slices.SortFunc(list, func(a, b helperuse.Suggestion) int { return cmp.Compare(a.ID, b.ID) })
@@ -496,6 +537,12 @@ func (s *Server) skipTokenSuggestion(w http.ResponseWriter, r *http.Request) {
 // tokenDecided marks sg applied or skipped by the person on r, once, and
 // adds the What happened line.
 func (s *Server) tokenDecided(ctx context.Context, r *http.Request, repo string, sg helperuse.Suggestion, applied bool) error {
+	return s.helperDecided(ctx, r, repo, sg, tokenTitle(sg), applied)
+}
+
+// helperDecided is tokenDecided for a suggestion of any weekly use, named
+// title in What happened.
+func (s *Server) helperDecided(ctx context.Context, r *http.Request, repo string, sg helperuse.Suggestion, title string, applied bool) error {
 	login, id := s.userID(r)
 	by := pagePauseBy(login)
 	var err error
@@ -509,13 +556,13 @@ func (s *Server) tokenDecided(ctx context.Context, r *http.Request, repo string,
 	if err != nil {
 		// Applied: the change is made either way (another admin pressed
 		// meanwhile), so only log it.
-		s.Log.Warn("token report: marking a suggestion decided", "repo", repo, "suggestion", sg.ID, "applied", applied, "err", err)
+		s.Log.Warn("helper: marking a suggestion decided", "repo", repo, "suggestion", sg.ID, "applied", applied, "err", err)
 		return err
 	}
-	s.Log.Info("token report suggestion decided", "repo", repo, "suggestion", sg.ID, "applied", applied, "by", by)
+	s.Log.Info("helper suggestion decided", "use", sg.Use, "repo", repo, "suggestion", sg.ID, "applied", applied, "by", by)
 	if s.Events != nil {
 		s.Events.Add(events.Event{At: s.now(), Repo: repo, Kind: kind, Agent: by, AccountID: id,
-			Detail: events.ProposalDetail(sg.ID, "Token report: "+tokenTitle(sg))})
+			Detail: events.ProposalDetail(sg.ID, sg.Use.Title()+": "+title)})
 	}
 	return nil
 }

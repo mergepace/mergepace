@@ -59,7 +59,7 @@ func scanHelperSuggestion(row pgx.Row) (helperuse.Suggestion, error) {
 // SaveHelperSuggestion keeps s as a new suggestion for s.Repo and s.Use,
 // always waiting for a person whatever s.State says (Mergepace never
 // applies one itself). In the same transaction it drops the oldest waiting
-// suggestions of that repository and use past helperuse.MaxWaiting, and
+// suggestions of that repository and use past Use.MaxWaiting, and
 // deletes up to helperCleanMax applied or skipped rows older than
 // helperuse.KeepDecided, so the table stays bounded.
 func (db *DB) SaveHelperSuggestion(ctx context.Context, s helperuse.Suggestion, now time.Time) (helperuse.Suggestion, error) {
@@ -87,7 +87,7 @@ func (db *DB) SaveHelperSuggestion(ctx context.Context, s helperuse.Suggestion, 
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM helper_uses WHERE id IN (SELECT id FROM helper_uses
 		WHERE repo = $1 AND use = $2 AND state = $3 ORDER BY made DESC, id DESC OFFSET $4)`,
-		s.Repo, string(s.Use), string(helperuse.StateWaiting), helperuse.MaxWaiting); err != nil {
+		s.Repo, string(s.Use), string(helperuse.StateWaiting), s.Use.MaxWaiting()); err != nil {
 		return helperuse.Suggestion{}, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM helper_uses WHERE id IN (SELECT id FROM helper_uses
@@ -98,9 +98,9 @@ func (db *DB) SaveHelperSuggestion(ctx context.Context, s helperuse.Suggestion, 
 }
 
 // HelperSuggestions lists repo's suggestions for use in state, newest
-// first, at most limit (1 to 100).
+// first, at most limit (1 to helperuse.MaxWaitingEach).
 func (db *DB) HelperSuggestions(ctx context.Context, repo string, use helperuse.Use, state helperuse.State, limit int) ([]helperuse.Suggestion, error) {
-	limit = min(max(limit, 1), 100)
+	limit = min(max(limit, 1), helperuse.MaxWaitingEach)
 	rows, err := db.pool.Query(ctx, `SELECT `+helperCols+` FROM helper_uses
 		WHERE repo = $1 AND use = $2 AND state = $3 ORDER BY made DESC, id DESC LIMIT $4`,
 		strings.ToLower(strings.TrimSpace(repo)), string(use), string(state), limit)

@@ -608,6 +608,18 @@ func (p *Page[H, T]) Save(h H, repo string, d T, unreadable bool, at time.Time) 
 	}
 }
 
+// Kept is repo's data as last read, however old, for work nobody waits on:
+// it never starts a read, not even of the saved copy.
+func (p *Page[H, T]) Kept(h H, repo string) (d T, ok bool) {
+	c := p.Cache(h)
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	if sl := c.M[strings.ToLower(repo)]; sl != nil && sl.Has && !sl.Unreadable {
+		return sl.D, true
+	}
+	return d, false
+}
+
 // Known reports whether repo has data to show (a finished read in memory,
 // or saved in the database), without starting a read: a page that builds
 // its own data when there is none asks this first.
