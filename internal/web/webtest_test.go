@@ -3,6 +3,7 @@ package web
 import (
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -123,14 +125,42 @@ var servedApps sync.Map
 // the *Server, so get can settle its background work before a /live read.
 func serveApp(t *testing.T, app *Server) *httptest.Server {
 	t.Helper()
-	return mountApp(t, httptest.NewServer(nil), app)
+	return mountApp(t, newSite(), app)
 }
 
+// siteHandler serves the app mounted on a test site last. The switch is
+// atomic, so a request that arrives while an app is mounted (another test's
+// late one, on a reused port) is never a data race (#377).
+type siteHandler struct{ app atomic.Pointer[http.Handler] }
+
+func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	app := h.app.Load()
+	if app == nil {
+		http.Error(w, "no app is mounted on this test site yet", http.StatusServiceUnavailable)
+		return
+	}
+	(*app).ServeHTTP(w, r)
+}
+
+// newSite is a started site with no app yet, for a test that needs its
+// address to build the app: mountApp then serves the app on it.
+func newSite() *httptest.Server { return httptest.NewServer(&siteHandler{}) }
+
 // mountApp is serveApp for a site a test started itself (to know its address
-// before the app is built, or to serve over TLS): it serves app on srv.
+// before the app is built, or to serve over TLS): it serves app on srv, in
+// place of any app mounted before. A started site must come from newSite.
 func mountApp(t *testing.T, srv *httptest.Server, app *Server) *httptest.Server {
 	t.Helper()
-	srv.Config.Handler = app.Handler()
+	site, ok := srv.Config.Handler.(*siteHandler)
+	if !ok {
+		if srv.URL != "" { // set by Start
+			t.Fatal("mountApp: start the site with newSite, so an app can be mounted while it serves")
+		}
+		site = &siteHandler{}
+		srv.Config.Handler = site
+	}
+	h := app.Handler()
+	site.app.Store(&h)
 	addr := srv.Listener.Addr().String() // known before an unstarted site starts
 	servedApps.Store(addr, app)
 	t.Cleanup(func() {
@@ -265,4 +295,32 @@ func TestAppSitesUseServeApp(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A site may get requests while its app is mounted or replaced: another
+// test's late request can reach it on a reused port. Under -race this
+// failed every test running beside it (#377).
+func TestMountAppWhileServing(t *testing.T) {
+	t.Parallel()
+	site := newWebTest(t)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				if resp, err := site.Srv.Client().Get(site.Srv.URL + "/healthz"); err == nil {
+					resp.Body.Close()
+				}
+			}
+		}
+	}()
+	for range 20 {
+		mountApp(t, site.Srv, site.App)
+	}
+	close(stop)
+	<-done
 }
