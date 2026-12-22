@@ -12,52 +12,11 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
-
-// The Stuck panel's items become recovery items with their kind, a
-// numbered ref and since only: an item with no since-time, a second
-// main_red (recovery has its own) and a ref that isn't a number are left
-// as the case would read them, and no Why or Fix is kept.
-func TestRecoveryStuckItemsAreFacts(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	since := now.Add(-time.Hour)
-	facts := recoveryFacts(dispatch.RepoFacts{MainRed: true}, nil, now)
-	recoveryAddStuck(&facts, []stuck.Item{
-		{Kind: stuck.MainRed, Ref: "main", Since: since, Why: "main fails"},
-		{Kind: stuck.ReviewWaiting, Ref: "PR #12", Since: since, Why: "Secret title waits", Fix: "Ask alice"},
-		{Kind: stuck.FlakyTest, Ref: "TestSecretName", Since: since},
-		{Kind: stuck.ClaimQuiet, Ref: "#7"}, // no since-time
-	})
-	var got []string
-	for _, it := range facts.Items {
-		got = append(got, it.Kind+"@"+it.Ref+"@"+it.Since.Format(time.RFC3339))
-	}
-	want := []string{
-		"main_red@main@0001-01-01T00:00:00Z", // recoveryNote sets its since
-		"review_waiting@PR #12@" + since.Format(time.RFC3339),
-		"flaky_test@@" + since.Format(time.RFC3339),
-	}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Fatalf("items %q, want %q", got, want)
-	}
-	// The dispatcher says main is green: Stuck now's main_red isn't added
-	// either, so the case never says both.
-	green := recoveryFacts(dispatch.RepoFacts{}, nil, now)
-	recoveryAddStuck(&green, []stuck.Item{{Kind: stuck.MainRed, Ref: "main", Since: since}})
-	if len(green.Items) != 0 {
-		t.Fatalf("main_red added while main is green: %+v", green.Items)
-	}
-	c := recovery.BuildCase(facts).Render()
-	for _, bad := range []string{"Secret", "alice", "TestSecretName"} {
-		if strings.Contains(c, bad) {
-			t.Fatalf("the case carries outside text %q:\n%s", bad, c)
-		}
-	}
-}
 
 // Through the dispatcher's own path: a stuck item from the Stuck panel
 // opens a check at since + Recover after with nothing else happening but
@@ -155,8 +114,8 @@ func TestRecoveryStuckListsShareOneList(t *testing.T) {
 	if n := src.reads(); n != 1 {
 		t.Fatalf("the questions were read %d times, want once", n)
 	}
-	facts := recoveryFacts(dispatch.RepoFacts{}, nil, app.Now())
-	recoveryAddStuck(&facts, items)
+	facts := savedfacts.From(dispatch.RepoFacts{}, nil, app.Now())
+	savedfacts.AddStuck(&facts, items)
 	if len(facts.Items) != 1 || facts.Items[0].Kind != stuck.NeedsAnswer || facts.Items[0].Ref != "#448" {
 		t.Fatalf("recovery items %+v", facts.Items)
 	}
@@ -230,11 +189,11 @@ func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 	if len(asker.asked) != 0 || counted() != 0 || strings.Join(helpers(), ",") != "rules" {
 		t.Fatalf("asked %d, counted %d, checks %v: want one by the rules, nothing asked or counted", len(asker.asked), counted(), helpers())
 	}
-	if f := run(); len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != recoveryPersonLine {
-		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, recoveryPersonLine)
+	if f := run(); len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != recovery.PersonLine {
+		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, recovery.PersonLine)
 	}
 	// The Needs-you item says only a person can clear it (#284).
-	if n := s.recoveryNeedFor(ctx, repo); n == nil || n.Cause != "" || n.Person != strings.TrimPrefix(recoveryPersonLine, "Stuck. ") {
+	if n := s.recoveryNeedFor(ctx, repo); n == nil || n.Cause != "" || n.Person != strings.TrimPrefix(recovery.PersonLine, "Stuck. ") {
 		t.Fatalf("Needs-you item %+v: want no cause and the person sentence", n)
 	}
 
@@ -257,7 +216,7 @@ func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 	if len(asker.asked) != 1 || counted() != 1 || strings.Join(helpers(), ",") != "rules,hosted,rules" {
 		t.Fatalf("asked %d, counted %d, checks %v: want a second check by the rules", len(asker.asked), counted(), helpers())
 	}
-	want := `Stuck. Suggested by the test model: "Nobody reviews it." ` + recoveryPersonRest
+	want := `Stuck. Suggested by the test model: "Nobody reviews it." ` + recovery.PersonRest
 	f = &dispatch.RepoFacts{}
 	s.recoveryNote(ctx, repo, f, []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour)}}, nil, nil, func() []stuck.Item { return items })
 	settleBackground(t, s)
@@ -268,10 +227,10 @@ func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 	// the told line does, with the person sentence among its details
 	// (#284); nothing more is counted.
 	n := s.recoveryNeedFor(ctx, repo)
-	if n == nil || n.Cause != "Nobody reviews it." || n.Helper != "the test model" || n.Person != recoveryPersonRest || counted() != 1 {
+	if n == nil || n.Cause != "Nobody reviews it." || n.Helper != "the test model" || n.Person != recovery.PersonRest || counted() != 1 {
 		t.Fatalf("Needs-you item %+v, counted %d: want the earlier cause by the test model, the person sentence, nothing more counted", n, counted())
 	}
-	if row := (liveData{Repo: repo}).recoveryRow(*n); row.Title != "“Nobody reviews it.”" || !slices.Contains(row.Details, recoveryPersonRest) {
+	if row := (liveData{Repo: repo}).recoveryRow(*n); row.Title != "“Nobody reviews it.”" || !slices.Contains(row.Details, recovery.PersonRest) {
 		t.Fatalf("row %q, details %q", row.Title, row.Details)
 	}
 	// Another person-only thing alone keeps it still.
