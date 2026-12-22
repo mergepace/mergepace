@@ -1251,7 +1251,7 @@ func compareSets(b, a MergeSet, bFrom, aFrom, aReviewers string, said listsSaid)
 // list in force at that level). It answers "" when it can't tell, so a line
 // names no level rather than a wrong one.
 func reviewersFrom(chain Chain, server Level) func(Ref) string {
-	top := []*Level{&server, chain.Org, chain.Project, chain.Repo}
+	top := walk(chain, &server)
 	return func(at Ref) string {
 		for i, l := range top {
 			if l == nil || l.Ref != at {

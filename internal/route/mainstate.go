@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -295,6 +296,20 @@ func ciRunningCapped(runs, failing []github.Run, capped map[int64]time.Time, now
 		}
 	}
 	return false
+}
+
+// FailingList is names (MainState.Failing) for a sentence, each quoted
+// (they come from the git host: data, never words of Mergepace's own):
+// "ci", "ci" and "deploy", "a", "b" and "c". "" for none.
+func FailingList(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = strconv.Quote(n)
+	}
+	if n := len(quoted); n > 1 {
+		return strings.Join(quoted[:n-1], ", ") + " and " + quoted[n-1]
+	}
+	return strings.Join(quoted, "")
 }
 
 // failingNames is MainState.Failing for failing, newest first.

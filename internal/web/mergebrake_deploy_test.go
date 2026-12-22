@@ -41,8 +41,9 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 		},
 		title:    `in_progress  Waiting: "deploy" failed on main (since `,
 		why:      `"deploy" failed on main (since `,
-		needs:    `"deploy" passes on main again. If it isn't a test (a deploy, say), fix what made it fail and re-run it on main.`,
+		needs:    `"deploy" passes on main again. If no code change can fix it (a deploy's settings, say), fix what made it fail and re-run it on main.`,
 		notTitle: "tests are failing",
+		notNeeds: "isn't a test",
 	}, {
 		name: "ci fails",
 		runs: []github.Run{
@@ -54,15 +55,19 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 		why:      `"ci" failed on main (since `,
 		needs:    `"ci" passes on main again.`,
 		notTitle: "deploy",
+		// Mergepace can't tell whether "ci" is a test (#309): the hint
+		// doesn't call it one that might not be.
+		notNeeds: "isn't a test",
 	}, {
 		name: "both fail",
 		runs: []github.Run{
 			run("ci", "failure", "bad0bad0bad0", time.Minute),
 			run("deploy", "failure", "bad0bad0bad0", 2*time.Minute),
 		},
-		title: `in_progress  Waiting: "ci" and "deploy" failed on main (since `,
-		why:   `"ci" and "deploy" failed on main (since `,
-		needs: `"ci" and "deploy" pass on main again. If one isn't a test`,
+		title:    `in_progress  Waiting: "ci" and "deploy" failed on main (since `,
+		why:      `"ci" and "deploy" failed on main (since `,
+		needs:    `"ci" and "deploy" pass on main again. If no code change can fix one`,
+		notNeeds: "isn't a test",
 	}, {
 		name: "no names",
 		runs: []github.Run{

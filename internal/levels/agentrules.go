@@ -160,10 +160,8 @@ func BelowLock(chain Chain, server Level, at Ref, s Setting, was, now any) error
 	if !ok || !d.keepBelow {
 		return fmt.Errorf("%s isn't a setting that adds up: its lock stops every change below it.", s)
 	}
-	top := []*Level{&server, chain.Org, chain.Project, chain.Repo}
-	pos := map[Kind]int{Server: 0, Org: 1, Project: 2, Repo: 3}[at.Kind]
 	var by *Ref
-	for _, l := range top[:pos] {
+	for _, l := range above(walk(chain, &server), at.Kind) {
 		if l == nil {
 			continue
 		}
