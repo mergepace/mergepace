@@ -182,7 +182,7 @@ Titles, today and new. The check's status and conclusion stay exactly as they ar
 | Waiting: #12 merges first | Waiting: #12 merges first |
 | Waiting: in merge train #7 | Waiting: being tested together with 3 others |
 | Waiting: tests are failing on main (since 14:05 UTC) | Waiting: main is broken since 14:05 UTC |
-| Waiting: merging is paused here; … | Waiting: merging is paused |
+| Waiting: merging is paused here; … | Waiting: merging is paused until 14:00 UTC; with no end set, Needs a person: merging is paused |
 | Waiting: can't tell yet whether tests pass on main | Can't tell: main's tests couldn't be read |
 | Waiting: can't tell yet whether another pull request goes first | Can't tell: which one merges first |
 | Not decided: more than 1,000 reviews | Can't tell: too many reviews to read |
@@ -445,7 +445,7 @@ Read: every text in the Go code (about 6,700) and the page templates (about 970)
 
 | # | Finding | Evidence |
 | --- | --- | --- |
-| 1 | **The last word on a merged pull request is often wrong.** The check is never updated once a pull request is merged or closed | 14 of the last 40 merged ones still say "Waiting for CI to finish" (8), "Waiting: reviewer agent approves" (2), "Waiting: main moved…" (2) or "The rules changed, checking again" (2) |
+| 1 | **The last word on a merged pull request is often wrong.** Nothing finishes the check when a pull request is merged or closed | 14 of the last 40 merged ones still say "Waiting for CI to finish" (8), "Waiting: reviewer agent approves" (2), "Waiting: main moved…" (2) or "The rules changed, checking again" (2) |
 | 2 | **The check explains the rule engine, not the state** | "Rule 1 (Tests not passing) matches: if CI isn't green. Don't merge. It can't be merged yet. Line 1 (Tests not passing), from this server's minimum, which every repository's own rules are decided with." All of it means: tests are still running |
 | 3 | **Approved ones still name the rule as if it were open** | Title "Can be merged: reviewer agent approves" after the approval |
 | 4 | **Internal IDs on public pull requests** | "Approved by reviewer-a@l-…-s-… (through an access key made by …)" on every approved pull request |
@@ -497,10 +497,10 @@ One pull request each, in this order. Wording only, unless it says otherwise: no
 4. **Comments, issues, pull requests and the status issue** (10, 11).
 5. **Notifications, email and digest** (11).
 6. **Needs you, Stuck now and why work waits** (5, 12).
-7. **Errors** (8).
-8. **Old page names and words left in Go text** (7).
-9. **Role texts for agents' comments** (13).
-10. **Docs**: every guide page that quotes a message.
+7. **Errors, old page names and old words** (7, 8), in three parts by area: Team and connections; Rules and the workspace pages; sign-in, account, setup, Settings and the terminal.
+8. **Role texts for agents' comments** (13).
+
+Each one updates the guide pages that quote its messages.
 
 Tests that compare whole sentences change with them; tests of what a message decides don't.
 
