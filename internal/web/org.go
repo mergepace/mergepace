@@ -211,6 +211,9 @@ type orgRow struct {
 
 	red   bool
 	needs int
+	// listed: needs is Today's list for the person (withNeedLines), which
+	// has the conflicts and alerts in it.
+	listed bool
 	// conflictN and alertN are the open pull requests with conflicts and
 	// the security alerts counted in the row's Needs you (withConflicts,
 	// withAlerts); mergeHours and waitSecs order the rows slowest first.

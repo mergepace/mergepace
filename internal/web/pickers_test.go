@@ -722,7 +722,7 @@ func TestMenuStatusCountsWhatHomeCounts(t *testing.T) {
 	s, _, clock := pwServer(t)
 	s.orgLast.put("acme/busy", orgRow{hasData: true, needs: 2, looserN: 1, conflictN: 1, alertN: 3}, nil, clock.Now())
 	s.orgLast.put("acme/looser", orgRow{hasData: true, looserN: 1}, nil, clock.Now())
-	if got, want := s.menuStatus(nil, "acme/busy", 0), (menuLabel{"7 need you", toneAmber}); got != want {
+	if got, want := s.menuStatus(nil, "acme/busy", 0), (menuLabel{"5 need you", toneAmber}); got != want {
 		t.Errorf("busy = %+v, want %+v", got, want)
 	}
 	if got := s.menuStatus(nil, "acme/looser", 0); got.Text == "All good" {

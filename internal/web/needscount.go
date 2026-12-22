@@ -127,7 +127,7 @@ func (s *Server) withNeedLines(ctx context.Context, r *http.Request, repo string
 	if !ok {
 		return b
 	}
-	b.needs, b.row.needs = lines, len(lines)
+	b.needs, b.row.needs, b.row.listed = lines, len(lines), true
 	return b
 }
 

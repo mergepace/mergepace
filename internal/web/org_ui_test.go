@@ -74,7 +74,7 @@ func TestOrgAnswerWords(t *testing.T) {
 	}{
 		{"one", orgData{}, []orgRow{row("a/b", 5, 0, 0), row("c/d", 0, 0, 0)}, "1 repository needs you a/b: 5 things. The others run fine.", "a/b", true},
 		{"one thing", orgData{}, []orgRow{row("a/b", 1, 0, 0)}, "1 repository needs you a/b: 1 thing. The others run fine.", "a/b", true},
-		{"conflicts and alerts count", orgData{}, []orgRow{row("a/b", 1, 2, 3)}, "1 repository needs you a/b: 6 things. The others run fine.", "a/b", true},
+		{"conflicts and alerts count", orgData{}, []orgRow{row("a/b", 1, 2, 3)}, "1 repository needs you a/b: 3 things. The others run fine.", "a/b", true},
 		{"several: the most first", orgData{}, []orgRow{row("a/b", 1, 0, 0), row("c/d", 4, 0, 0)}, "2 repositories need you c/d: 4 things.", "c/d", true},
 		{"nothing", orgData{}, []orgRow{row("a/b", 0, 0, 0)}, "Nothing needs you", "", false},
 		{"loading, nothing yet", orgData{Loading: 1}, []orgRow{row("a/b", 0, 0, 0)}, "Nothing needs you so far", "", false},
