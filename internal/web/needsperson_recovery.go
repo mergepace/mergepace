@@ -98,7 +98,7 @@ func (s *Server) recoveryHelperName(ctx context.Context, repo, helper, conn stri
 	case string(recovery.HelperAgent):
 		return s.recoveryAgentName(ctx, repo, conn)
 	}
-	if a := s.recoveryAsker(helper); a != nil {
+	if a := s.asking().Asker(helper); a != nil {
 		return a.Name(conn)
 	}
 	return "the helper"

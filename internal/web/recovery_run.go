@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -44,21 +45,12 @@ type RecoveryStore interface {
 	CountModelCheck(ctx context.Context, conn string, perMonth int, now time.Time) (bool, error)
 }
 
-// RecoveryAsker asks a model helper one question: the hosted service's
-// model (connection "") or an organization's model connection. It returns
-// the raw answer; errors are plain words with no secret in them.
-type RecoveryAsker interface {
-	Ask(ctx context.Context, repo, connection, system, user string) (string, error)
-	// Name is what people see the helper called ("the hosted model").
-	Name(connection string) string
-}
-
 // Recovery is what the server needs for recovery: its saved state and the
 // helpers it may ask (nil: that helper isn't offered, and rules are used).
 type Recovery struct {
 	Store  RecoveryStore
-	Hosted RecoveryAsker // the hosted service's model, a hosted server only
-	Models RecoveryAsker // organizations' own model connections
+	Hosted askwho.Asker // the hosted service's model, a hosted server only
+	Models askwho.Asker // organizations' own model connections
 	// Uses keeps what the helper's other uses made (task files
 	// suggestions, ...) in the database, so a restart or another server
 	// copy never asks again. Without a store those uses ask nothing.
@@ -66,11 +58,9 @@ type Recovery struct {
 }
 
 const (
-	// recoveryTimeout bounds one check, the helper's answer included.
+	// recoveryTimeout bounds one check, the helper's answer (askwho.AskTimeout)
+	// included.
 	recoveryTimeout = 30 * time.Second
-	// recoveryAskTimeout bounds the helper's answer within it, so a helper
-	// that never answers leaves time to decide, tell and close the check.
-	recoveryAskTimeout = recoveryTimeout - 5*time.Second
 	// recoveryRepos bounds the repositories whose last cause is kept in
 	// memory for the held line.
 	recoveryRepos = 5000
@@ -87,6 +77,10 @@ const (
 	// the stuck things haven't changed.
 	recoveryCauseFor = 24 * time.Hour
 )
+
+// A helper's answer must fit in its check: this line doesn't compile when
+// askwho.AskTimeout is the longer one.
+const _ = uint64(recoveryTimeout - askwho.AskTimeout)
 
 // recoveryMem keeps each repository's last told cause and the stuck key it
 // was told for, so each dispatcher run can show it without a database
@@ -328,7 +322,7 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		s.recoveryDueAt(ctx, repo, last.Due) // the saved due time, from the setting as it was then (#137)
 		return nil
 	}
-	helper, conn := s.recoveryDefault(cfg).RecoveryHelper()
+	helper, conn := s.asking().Default(cfg).RecoveryHelper()
 	person := recovery.NewPersonOnly(facts, l)
 	if person {
 		// All that is newly stuck only a person can clear: the rules tell,
@@ -336,15 +330,15 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 		helper, conn = string(recovery.HelperRules), ""
 	}
 	agent := helper == string(recovery.HelperAgent)
-	var picks []recoveryPick
+	var picks []askwho.Pick
 	why := ""
 	if person {
-		picks = []recoveryPick{rulesPick}
+		picks = []askwho.Pick{askwho.Rules}
 	} else if !agent {
 		// Saved as the first it may ask; the told line names the one
-		// actually asked (recoveryAskPicks).
-		picks, why = s.recoveryPicks(ctx, repo, helper, conn, cfg)
-		helper, conn = picks[0].helper, picks[0].conn
+		// actually asked (askwho.Chooser.AskCase).
+		picks, why = s.asking().Picks(ctx, repo, helper, conn, cfg)
+		helper, conn = picks[0].Helper, picks[0].Conn
 	}
 	acts := s.recoveryHistory(ctx, repo, cfg, &facts)
 	tried := recovery.AlreadyTried(facts)
@@ -357,8 +351,8 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	if agent {
 		return s.recoveryAgentAsk(ctx, repo, cfg, id, conn, c, key, tried)
 	}
-	used, raw, ans := s.recoveryAskPicks(ctx, db, repo, picks, why, c)
-	o := recoveryOutcome{id: id, helper: used.helper, name: recoveryPickName(used), key: key, raw: raw, ans: ans, c: c, tried: tried, person: person}
+	used, raw, ans := s.asking().AskCase(ctx, db, repo, picks, why, c)
+	o := recoveryOutcome{id: id, helper: used.Helper, name: askwho.PickName(used), key: key, raw: raw, ans: ans, c: c, tried: tried, person: person}
 	if person && found && !last.Open() && last.Told != "" && now.Sub(last.Closed) < recoveryCauseFor && recovery.KeyCovers(key, last.StuckKey) {
 		o.earlier = last.Told // still true: kept, the person line added
 		o.kept = s.recoveryKeptCause(ctx, repo, last)
@@ -366,9 +360,6 @@ func (s *Server) recoveryCheck(ctx context.Context, repo string, cfg config.Conf
 	return s.recoveryDecide(ctx, repo, cfg, o,
 		facts, refs, findings, acts)
 }
-
-// recoveryRulesName is what people see the rules called.
-const recoveryRulesName = "Mergepace's rules"
 
 // recoveryHistory adds the saved tries and the day's count to facts, and
 // returns the store that keeps them (nil without one). Unreadable, or

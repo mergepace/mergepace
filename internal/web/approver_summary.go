@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/stats"
 )
 
@@ -19,7 +20,7 @@ import (
 // body, comment or diff). It is made once per head: the answer is kept
 // for that key, in the database too, so a page that shows it again, a
 // restart or another run never asks again and spends no second check. It counts against the same monthly
-// checks as recovery (askPicks), is plain text a page escapes, and never
+// checks as recovery (askwho.Chooser.Ask), is plain text a page escapes, and never
 // approves or changes a decision. Only the hosted model and an
 // organization's own model key are asked; with rules only (or an agent
 // helper) there is no summary and nothing is shown.
@@ -92,7 +93,7 @@ func (s *Server) askApprover(ctx context.Context, repo string, f recovery.Approv
 	if err != nil {
 		return approverEntry{} // settings unreadable: nothing asked (fail closed), tried again later
 	}
-	if !s.recoveryDefault(cfg).HelperUse(helperuse.ApproverSummary) || s.Recovery.Uses.Store == nil {
+	if !s.asking().Default(cfg).HelperUse(helperuse.ApproverSummary) || s.Recovery.Uses.Store == nil {
 		return approverEntry{} // switched off, or nowhere to keep it: nothing asked, looked at again later
 	}
 	if sum, found, err := s.savedApproverSummary(ctx, repo, f); err != nil {
@@ -100,15 +101,15 @@ func (s *Server) askApprover(ctx context.Context, repo string, f recovery.Approv
 	} else if found {
 		return approverEntry{made: true, final: true, sum: sum}
 	}
-	helper, conn := s.recoveryDefault(cfg).RecoveryHelper()
-	picks, why := s.recoveryPicks(ctx, repo, helper, conn, cfg)
+	helper, conn := s.asking().Default(cfg).RecoveryHelper()
+	picks, why := s.asking().Picks(ctx, repo, helper, conn, cfg)
 	picks = picks[:len(picks)-1] // not rules only: a summary has no rules' words
 	if len(picks) == 0 {
 		return approverEntry{final: why == ""}
 	}
 	ctx, cancel := context.WithTimeout(ctx, approverTimeout)
 	defer cancel()
-	pick, raw, _ := s.askPicks(ctx, s.Recovery.Store, repo, picks, why, recovery.ApproverInstructions, recovery.ApproverCase(f))
+	pick, raw, _ := s.asking().Ask(ctx, s.Recovery.Store, repo, picks, why, recovery.ApproverInstructions, recovery.ApproverCase(f))
 	if raw == "" {
 		return approverEntry{} // no answer or no checks left: tried again later
 	}
@@ -116,7 +117,7 @@ func (s *Server) askApprover(ctx context.Context, repo string, f recovery.Approv
 	if len(lines) == 0 {
 		return approverEntry{final: true} // an answer that can't be shown: not asked again for this head
 	}
-	sum := ApproverSummary{Lines: lines, By: recoveryPickName(pick)}
+	sum := ApproverSummary{Lines: lines, By: askwho.PickName(pick)}
 	// Kept before it is shown, so a restart or another copy reads it back
 	// rather than ask again. Who wrote it and the head it is about are kept
 	// as the labels of its first two numbers.

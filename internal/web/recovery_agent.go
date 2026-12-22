@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/watchdog"
@@ -238,7 +239,7 @@ func (s *Server) recoveryAgentEnded(repo string) {
 // paused on the repository) closes the check at once as ask_person: no
 // start, nothing counted. The check counts against the connection's
 // monthly checks within its organization, kept apart from model keys'
-// (recoveryCountKey, countAgent); with the month's used up, a person is told with the
+// (askwho.CountKey, askwho.CountAgent); with the month's used up, a person is told with the
 // rules' words, and nothing is started.
 func (s *Server) recoveryAgentAsk(ctx context.Context, repo string, cfg config.Config, id int64, conn string, c recovery.Case, key string, tried []recovery.Candidate) error {
 	why, org, _ := s.recoveryAgentConnWhy(ctx, repo, conn, id, true)
@@ -269,7 +270,7 @@ const recoveryMonthUsed = "the month's checks are used up"
 
 // recoveryCountConn counts one check against connection conn's monthly
 // checks within organization org (the repository's recovery
-// checks_a_month, under recoveryCountKey with countAgent), and says
+// checks_a_month, under askwho.CountKey with askwho.CountAgent), and says
 // whether it fits. None allowed, no organization or connection, or a
 // count that can't be made, doesn't fit (fail closed).
 func (s *Server) recoveryCountConn(ctx context.Context, org, conn string, cfg config.Config) bool {
@@ -277,7 +278,7 @@ func (s *Server) recoveryCountConn(ctx context.Context, org, conn string, cfg co
 	if perMonth <= 0 || org == "" || conn == "" {
 		return false
 	}
-	ok, err := s.Recovery.Store.CountModelCheck(ctx, recoveryCountKey(countAgent, org, conn), perMonth, s.Now())
+	ok, err := s.Recovery.Store.CountModelCheck(ctx, askwho.CountKey(askwho.CountAgent, org, conn), perMonth, s.Now())
 	if err != nil {
 		s.Log.Warn("recovery: counting the agent's check", "connection", conn, "err", err)
 		return false
@@ -333,7 +334,7 @@ func (s *Server) recoveryAgentPerson(ctx context.Context, repo string, id int64,
 	s.recoveryAgentEnded(repo)
 	line := ""
 	if len(tried) > 0 && key != "" {
-		line = recovery.ToldLine(recoveryRulesName, "", "", tried)
+		line = recovery.ToldLine(askwho.RulesName, "", "", tried)
 		s.recoveryRemember(repo, recoveryTold{key: key, line: line, at: s.Now()})
 	}
 	s.Log.Info("recovery: the agent check tells a person", "repo", repo, "check", id, "why", why)
@@ -408,7 +409,7 @@ var (
 // (repoOrgRepo), only when conn is that organization's own
 // (launcherOfOrg): another organization's connection, or one that is
 // gone, is never started nor counted, as a model key isn't
-// (repoModelKey). The error says why not.
+// (askwho.OwnKeys). The error says why not.
 func (s *Server) recoveryAgentConn(ctx context.Context, repo, conn string, fresh bool) (org string, l launcher.Launcher, err error) {
 	org, sr := s.repoOrgRepo(ctx, repo)
 	if org == "" {

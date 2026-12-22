@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
@@ -64,7 +65,7 @@ func (f *fakeActionStore) TryRecoveryAction(_ context.Context, _, key string, pe
 	return true, nil
 }
 
-func actionServer(t *testing.T, now *time.Time, asker RecoveryAsker) (*Server, *fakeActionStore) {
+func actionServer(t *testing.T, now *time.Time, asker askwho.Asker) (*Server, *fakeActionStore) {
 	t.Helper()
 	s, _ := recoveryServer(t, now, asker)
 	db := &fakeActionStore{}

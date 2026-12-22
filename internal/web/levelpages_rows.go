@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -315,7 +316,7 @@ func levelValueText(s levels.Setting, v any) (string, []string) {
 	case levels.RecoveryMode:
 		return recoveryModeTitle(v), nil
 	case levels.RecoveryHelper:
-		return recoveryHelperWords(v), nil
+		return askwho.HelperWords(v), nil
 	case levels.StopAfterBreak:
 		cur, _ := v.(string)
 		for _, ch := range stopChoices {

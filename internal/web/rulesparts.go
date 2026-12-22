@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -217,7 +218,7 @@ func (s *Server) rulesTopFor(ctx context.Context, repo string, f *mergeForm) *ru
 	if known {
 		mode = cfg.RecoveryMode()
 		h, _ := cfg.RecoveryHelper()
-		t.Helper = strings.ToLower(recoveryHelperWords(h))
+		t.Helper = strings.ToLower(askwho.HelperWords(h))
 	} else {
 		t.StuckUnknown = true
 	}

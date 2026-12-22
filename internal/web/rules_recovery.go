@@ -9,6 +9,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -65,23 +66,6 @@ func recoveryModeTitle(v any) string {
 	return recoveryModeChoices[0].Title
 }
 
-// recoveryHelperWords is the helper's value in words: "Rules only", "The
-// hosted model", "Your own model key" or "Your own agent". A value that
-// can't be read counts as rules only.
-func recoveryHelperWords(v any) string {
-	s, _ := v.(string)
-	h, _ := levels.SplitHelper(s)
-	switch h {
-	case string(recovery.HelperHosted):
-		return "The hosted model"
-	case string(recovery.HelperModel):
-		return "Your own model key"
-	case string(recovery.HelperAgent):
-		return "Your own agent"
-	}
-	return "Rules only"
-}
-
 // modelKeyEndOption is the connection option that keeps the last four
 // characters of a key, for "Key ending …abcd". Never more than four.
 const modelKeyEndOption = "key_end"
@@ -116,7 +100,7 @@ func (s *Server) recoveryHelperChoices(ctx context.Context, c *levelCall, cur st
 	}
 	add(string(recovery.HelperRules), "Rules only", "No model: the message is Mergepace's own words for what is stuck.")
 	if s.Recovery.Hosted != nil {
-		if n, _ := s.hostedChecksAMonth(ctx, owner+"/-", s.hostChecks()); n > 0 {
+		if n, _ := s.hostedChecksAMonth(ctx, owner+"/-", askwho.ChecksAMonth(s.Recovery.Hosted)); n > 0 {
 			add(string(recovery.HelperHosted), "The hosted model", fmt.Sprintf("Up to %d checks a month on your plan.", n))
 		}
 	}

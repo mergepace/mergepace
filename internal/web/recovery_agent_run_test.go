@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/watchdog"
@@ -249,7 +250,7 @@ func TestRecoveryAgentMonthlyChecks(t *testing.T) {
 	cfg.Recovery.ChecksAMonth = 1
 	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
 	db.mu.Lock()
-	counted := db.counts[recoveryCountKey(countAgent, s.repoOrg(context.Background(), "acme/app"), "l-1")]
+	counted := db.counts[askwho.CountKey(askwho.CountAgent, s.repoOrg(context.Background(), "acme/app"), "l-1")]
 	db.mu.Unlock()
 	if c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app"); !c.Open() || counted != 1 || s.takeRecoveryStart("acme/app") == nil {
 		t.Fatalf("first check: %+v, counted %d", c, counted)

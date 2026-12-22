@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -136,7 +137,7 @@ func someUsage(now time.Time) *tokenUsage {
 	}
 }
 
-func reportServer(t *testing.T, now *time.Time, asker RecoveryAsker, helper string, uses config.HelperUses) (*Server, *fakeRecoveryStore, *memHelperStore, *tokenUsage) {
+func reportServer(t *testing.T, now *time.Time, asker askwho.Asker, helper string, uses config.HelperUses) (*Server, *fakeRecoveryStore, *memHelperStore, *tokenUsage) {
 	t.Helper()
 	s, db := recoveryServer(t, now, asker)
 	s.Router = &route.Router{ConfigFor: func(string) (config.Config, error) {

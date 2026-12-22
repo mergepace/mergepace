@@ -51,7 +51,7 @@ func (s *Server) tokenBy(ctx context.Context, repo string) string {
 	if err != nil {
 		return "the helper"
 	}
-	helper, conn := s.recoveryDefault(cfg).RecoveryHelper()
+	helper, conn := s.asking().Default(cfg).RecoveryHelper()
 	return s.recoveryHelperName(ctx, repo, helper, conn)
 }
 

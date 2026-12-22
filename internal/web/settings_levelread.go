@@ -773,8 +773,8 @@ func (s *Server) serverLevel() (levels.Level, string) {
 	st := &s.levels
 	st.serverOnce.Do(func() {
 		// recovery.helper not set in the file: the hosted model on a
-		// server that has one (recoveryDefault).
-		st.server = serverLevelOf(s.recoveryDefault(s.Config))
+		// server that has one (askwho.Chooser.Default).
+		st.server = serverLevelOf(s.asking().Default(s.Config))
 		b, _ := json.Marshal(st.server)
 		sum := sha256.Sum256(b)
 		st.serverKey = "server:" + hex.EncodeToString(sum[:8])
