@@ -140,7 +140,7 @@ type savedTaskFilesRow struct {
 func (s *Server) savedTaskFiles(ctx context.Context, repo, target string) (savedTaskFilesRow, error) {
 	repo = strings.ToLower(repo)
 	for _, st := range []helperuse.State{helperuse.StateWaiting, helperuse.StateApplied, helperuse.StateSkipped} {
-		rows, err := s.Recovery.Uses.Store.Suggestions(ctx, repo, helperuse.TaskFiles, st, helperuse.MaxWaiting)
+		rows, err := s.Recovery.Uses.Store.Suggestions(ctx, repo, helperuse.TaskFiles, st, helperuse.TaskFiles.MaxWaiting())
 		if err != nil {
 			return savedTaskFilesRow{}, err
 		}

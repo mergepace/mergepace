@@ -13,7 +13,7 @@
   <h2 id="task-action-title">{{.Title}}</h2>
   {{with .Words}}<p class="task-words">“{{.}}”</p>{{end}}
   {{with .Line}}<p>{{.}}</p>{{end}}
-  {{with .Fold}}<details class="ui-fold"><summary>{{.Summary}}</summary>{{.Extra}}</details>{{end}}
+  {{template "fold" .Fold}}
   {{if or .Buttons .Own}}<div class="task-buttons">{{range .Buttons}}{{template "ui-action" .}}{{end}}{{with .Own}}{{template "ui-action" .}}{{end}}</div>{{end}}
   {{template "notice" .Note}}
 </section>{{end}}
