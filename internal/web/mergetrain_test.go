@@ -463,7 +463,11 @@ func TestTrainNewPushTakesItOut(t *testing.T) {
 		t.Fatalf("an ended train merged %v", landed)
 	}
 
-	// Changes asked on a pull request in a new train end it too.
+	// Changes asked on a pull request in a new train, whose CI still runs,
+	// end it too.
+	ops.mu.Lock()
+	ops.ciState = github.ChecksPending
+	ops.mu.Unlock()
 	ready(app, 1, 3)
 	r = running(t, mem)
 	body = `{"action":"submitted","repository":{"full_name":"acme/app"},"review":{"state":"changes_requested"},"pull_request":{"number":3,"state":"open","head":{"sha":"` + trainSHA("3") + `"}}}`
