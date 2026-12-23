@@ -101,3 +101,28 @@ func TestRunnerChecksRepoFilesOncePerCheckAndReadsNothingElse(t *testing.T) {
 		t.Errorf("host read %d times with the files check, %d without", len(h.reads), len(h2.reads))
 	}
 }
+
+// #609: only two known facts together say that a repository runs no tests.
+func TestNoTestRun(t *testing.T) {
+	t.Parallel()
+	unseen := Row{Key: KeyTests, State: Problem, Problem: "no_tests"}
+	files := func(kind, status string) Row {
+		return Row{Key: KeyRepoFiles, State: Optional, Files: &RepoFilesFound{Kinds: []RepoFile{{Kind: kind, Status: status}}}}
+	}
+	for name, c := range map[string]struct {
+		rows []Row
+		want bool
+	}{
+		"both known":         {[]Row{unseen, files("ci_tests", FileMissing)}, true},
+		"nothing checked":    {nil, false},
+		"only the pulls":     {[]Row{unseen}, false},
+		"only the branch":    {[]Row{files("ci_tests", FileMissing)}, false},
+		"branch not known":   {[]Row{unseen, files("ci_tests", FileCantCheck)}, false},
+		"another file":       {[]Row{unseen, files("readme", FileMissing)}, false},
+		"files row is empty": {[]Row{unseen, {Key: KeyRepoFiles}}, false},
+	} {
+		if got := NoTestRun(c.rows); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

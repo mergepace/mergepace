@@ -29,7 +29,12 @@ second reviewer account say **Optional** and never hold it. The page counts
 the steps once, in one line such as "8 of 8 needed · 2 optional": optional
 steps, and a step your GitHub plan can't do, are named there and never
 counted as needed. "Setup is done" shows only when that line says every
-needed step is done. Once Mergepace has
+needed step is done. A repository that runs no tests has one more needed
+step, **Run your tests on pull requests**, because nothing merges until tests
+run. It shows when Mergepace saw no test results on recent pull requests and
+no test run on the default branch in the last 30 days. Press **Open a pull
+request with a test run**, then merge that pull request on GitHub yourself:
+Mergepace never does. The step goes away once tests run. Once Mergepace has
 looked at the repository, an optional step **Repository files** joins them,
 before the last one. It says which of the files agents and people rely on
 (AGENTS.md, README, CONTRIBUTING and so on) are missing, which of them an
