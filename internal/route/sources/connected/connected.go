@@ -24,6 +24,9 @@ const (
 	// readWait bounds one read or write of a tracker, so one that doesn't
 	// answer never holds up the tasks of the others for long.
 	readWait = 10 * time.Second
+	// maxPage is the most bytes read of one page of tasks: a hundred with
+	// long descriptions pass the client's usual 1 MB.
+	maxPage = 8 << 20
 	// maxKept bounds the connections whose client and state are kept in
 	// memory, and maxKeptOrg those of one organization.
 	maxKept, maxKeptOrg = 10000, 1000
@@ -73,12 +76,16 @@ func (c connectable) Test(ctx context.Context, conn integration.Connection) (str
 // a rate limit and an outage are remembered per host, and one customer's key
 // at its limit must not stop another's on the same service.
 func newClient(k sources.Source) *integration.Client {
-	return &integration.Client{Name: k.Spec.Name, Title: k.Spec.Title, Health: &integration.Health{}}
+	return &integration.Client{Name: k.Spec.Name, Title: k.Spec.Title, MaxBody: maxPage, Health: &integration.Health{}}
 }
 
-// Opened is a repository's connection, opened for one call.
+// Opened is a repository's connection, for one call.
 type Opened struct {
 	integration.Connection
+	// Unseal opens the connection's secrets, for a call that needs them:
+	// saying whether a repository is connected doesn't. Nil when Secrets
+	// holds them already.
+	Unseal func(context.Context) (map[string]string, error)
 	// Version changes when the connection is made again or changed, so what
 	// is remembered of the old one (a refused key, an outage) is dropped.
 	Version string
@@ -86,7 +93,7 @@ type Opened struct {
 	Guard *integration.Guard
 }
 
-// Open finds repo's connection to the named tracker and opens its secrets;
+// Open finds repo's connection to the named tracker, its secrets still sealed;
 // found is false when it has none.
 type Open func(ctx context.Context, repo, name string) (c Opened, found bool, err error)
 
@@ -173,6 +180,9 @@ func (s *Source) Connected(ctx context.Context, repo string) (bool, error) {
 	return found, err
 }
 
+// State is how repo's last read went (Set.StateOf).
+func (s *Source) State(repo string) (State, bool) { return s.set.StateOf(repo, s.Name()) }
+
 // with calls do with the source of repo's connection, its calls checked by
 // the connection's guard; it does nothing when repo has none.
 func (s *Source) with(ctx context.Context, repo string, do func(context.Context, route.TaskSource) error) error {
@@ -181,6 +191,11 @@ func (s *Source) with(ctx context.Context, repo string, do func(context.Context,
 	c, found, err := s.set.open(ctx, repo, s.Name())
 	if err != nil || !found {
 		return err
+	}
+	if c.Unseal != nil {
+		if c.Secrets, err = c.Unseal(ctx); err != nil {
+			return err
+		}
 	}
 	src, err := s.kind.New(c.Options, c.Secrets, s.client(repo, c.Version))
 	if err != nil {
