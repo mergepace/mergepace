@@ -34,13 +34,15 @@ jobs:
     # leave anything behind for main's run (#6757).
     runs-on: ubuntu-latest
     # Postgres for the database tests, on a fixed port: the URL is part of
-    # Go's test cache key, so a fixed one lets pull requests reuse results.
+    # Go's test cache key, so a changing one means no result is ever reused
+    # (#292). Keep it below 32768: Linux hands out the ports from there up to
+    # any program, and one of those once held 55432.
     services:
       postgres:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: test
-        ports: ["5432"] # a free host port, read below: a fixed one clashed when another job on the runner held it
+        ports: ["15432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
@@ -64,6 +66,7 @@ jobs:
           echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
           echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' || matrix.shard != 'rest'
         with:
           path: |
             ${{ steps.gocache.outputs.mod }}
@@ -72,6 +75,23 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-
+      # `rest` on a pull request starts from the results main saved today
+      # (test-results.yml), so it runs only the packages the pull request
+      # affects. It never saves: what it restores is always main's.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref != 'refs/heads/main' && matrix.shard == 'rest'
+        with:
+          path: |
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.build }}
+          key: results-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.day }}
+          restore-keys: |
+            results-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
+      - name: Date files by their content
+        if: github.ref != 'refs/heads/main' && matrix.shard == 'rest'
+        run: python3 scripts/stable-mtimes.py
 
       # Pull requests only. Main always runs everything: each merge is tested
       # before the hosted deploy ships it, so the docs-only skip below must
@@ -232,7 +252,7 @@ jobs:
           WEB_SHARDS: '4'
           ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
           RACE: ${{ (github.ref == 'refs/heads/main' || startsWith(matrix.shard, 'web-')) && '-race' || '' }}
-          MERGEPACE_TEST_DATABASE_URL: postgresql://postgres:test@localhost:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
+          MERGEPACE_TEST_DATABASE_URL: postgresql://postgres:test@localhost:15432/postgres?sslmode=disable
       # Each test a pull request adds or changes runs 5 times under -race (#6508), so
       # a flaky test fails its own pull request instead of turning main red
       # (owner, 2026-12-14: three flaky tests reached main that day).
