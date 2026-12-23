@@ -17,8 +17,8 @@ concurrency:
 
 jobs:
   # The tests run as jobs side by side on GitHub's runners (owner,
-  # 2026-12-18): internal/web in two parts (four on main), sim, the rest, and on pull
-  # requests the checks that aren't tests.
+  # 2026-12-18): internal/web in four parts, sim, the rest, and on pull requests the
+  # checks that aren't tests.
   # The hosted deploy ships main only when all six `test (...)` jobs of its
   # push run pass.
   test:
@@ -27,9 +27,9 @@ jobs:
     strategy:
       fail-fast: true # one failed shard fails the run; don't pay for the others
       matrix:
-        # Main's -race run splits internal/web four ways: one process with half
-        # its tests reached ~5.5 GB (owner, 2026-11-21).
-        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '["web-1", "web-2", "web-3", "web-4", "sim", "rest"]' || '["web-1", "web-2", "sim", "rest", "checks"]') }}
+        # -race splits internal/web four ways: one process with half its tests
+        # reached ~5.5 GB (owner, 2026-11-21).
+        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '["web-1", "web-2", "web-3", "web-4", "sim", "rest"]' || '["web-1", "web-2", "web-3", "web-4", "sim", "rest", "checks"]') }}
     # Always GitHub's runners: a fresh VM per job, so no pull request code can
     # leave anything behind for main's run (#6757).
     runs-on: ubuntu-latest
@@ -148,9 +148,10 @@ jobs:
             -c "SELECT pg_reload_conf()"
       - name: Test
         if: matrix.shard != 'checks' && steps.changes.outputs.docs_only != 'true'
-        # -race on everything on main only: it makes the tests several times
-        # slower. Pull requests run -race on what they change (below), and
-        # AGENTS.md has builders run it before every pull request.
+        # Main runs everything with -race. Pull requests run internal/web with
+        # it (owner, 2026-12-22: 7 of main's 18 failed jobs from 18 to 22 Dec
+        # were races there or in a test helper, seen only after the merge) and
+        # the other packages they change (below).
         # Main: -count=1, every test runs on every merge (deploy.yml trusts it).
         # Pull requests reuse Go's test cache: a package whose code, test data,
         # embedded files and environment are unchanged since an earlier run
@@ -158,7 +159,7 @@ jobs:
         # mostly runs the tests of what it changes and what depends on it.
         # The cache is keyed on file contents, not names, so nothing is
         # skipped by a guess; main's full run stays the backstop.
-        # Pull requests (no -race) also check each test's time against a
+        # Pull requests also check each test's time against a
         # budget (internal/testbudget), so a slow new test is caught before it
         # lands. Main's -race run stops a package after 10 minutes instead.
         run: |
@@ -180,11 +181,11 @@ jobs:
               sim) pkgs=./internal/sim ;;
               *) pkgs=$(go list ./... | grep -v -x -e "$(go list -m)/internal/web" -e "$(go list -m)/internal/sim") ;;
             esac
-            if [ -n "$RACE" ]; then
+            if [ "$ON_MAIN" = true ]; then
               # 20m: on a busy runner internal/sim under -race
               # took 8.5 minutes and twice hit 10m (12 Dec), turning main red
               # with no code at fault (3.5 minutes on an idle 2-core machine).
-              go test $RACE -count=1 -timeout 20m -run "$run" $pkgs
+              go test -race -count=1 -timeout 20m -run "$run" $pkgs
             else
               # Budgets: 60s per test. A test's time includes waiting for a CPU
               # while other packages run on the same 2 cores, so CI times run
@@ -195,24 +196,22 @@ jobs:
               # (t.Parallel) on 2 cores, so each one's time is mostly waiting
               # for a CPU: on 12 Dec eight of them took 61-77s and failed
               # pull requests that changed nothing in internal/sim. Its part
-              # gets 120s per test; every other part keeps 60s.
+              # gets 120s per test. internal/web runs with -race here, several
+              # times slower, so its parts get 180s. Every other part keeps 60s.
               limit=60s
-              [ "$SHARD" = sim ] && limit=120s
-              go test -json -run "$run" $pkgs | go run ./internal/testbudget -limit "$limit" \
+              case "$SHARD" in sim) limit=120s ;; web-*) limit=180s ;; esac
+              go test $RACE -json -timeout 20m -run "$run" $pkgs | go run ./internal/testbudget -limit "$limit" \
                 -allow sim.TestNoisyShort=180s
               # Then -race on what this pull request changes (#3758), so a race
               # fails the pull request that adds it instead of turning main red
               # for everyone. Main still runs everything with -race.
-              # - internal/web: not on pull requests (owner, 2026-12-11). Even a
-              #   few of its tests need the whole package built again with
-              #   -race, ~2.6 of a ~9.5-minute test step on the pull request
-              #   runner. Main's -race run still covers all of it;
+              # - internal/web: all of it ran with -race just above;
               # - internal/sim: all of it, only when it changed;
               # - every other changed package: all of it.
               changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- '*.go')
               race_pkgs= race_run=.
               case "$SHARD" in
-                web-*) ;; # see above: main's -race run covers internal/web
+                web-*) ;; # it ran with -race above
                 sim)
                   if echo "$changed" | grep -q '^internal/sim/'; then race_pkgs=./internal/sim; fi ;;
                 *)
@@ -230,8 +229,9 @@ jobs:
           part "$SHARD"
         env:
           SHARD: ${{ matrix.shard }}
-          WEB_SHARDS: ${{ github.ref == 'refs/heads/main' && '4' || '2' }}
-          RACE: ${{ github.ref == 'refs/heads/main' && '-race' || '' }}
+          WEB_SHARDS: '4'
+          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          RACE: ${{ (github.ref == 'refs/heads/main' || startsWith(matrix.shard, 'web-')) && '-race' || '' }}
           MERGEPACE_TEST_DATABASE_URL: postgresql://postgres:test@localhost:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
       # Each test a pull request adds or changes runs 5 times under -race (#6508), so
       # a flaky test fails its own pull request instead of turning main red
