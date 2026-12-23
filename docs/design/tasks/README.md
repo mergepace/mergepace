@@ -175,8 +175,9 @@ It is the same in every language: the labels are English because Mergepace reads
 
 Both live in `internal/taskform`, with no vendor name in it. They replace the three readers of "Done when" that exist (`taskhelp`, `taskcheck`, `taskbrief`) and use `ParsePaths` and `ParseAfter`.
 
-- **The writer refuses what the reader would misread:** a field with a line that starts with one of the labels (a "Not in this task" line saying `Paths: b.go` would otherwise become the task's files), and a path with a space in it. The answer names the field and the fix.
-- **"Done when" ends at the next label.** Today it runs on until `Paths:` or a heading, so it would swallow "How to check".
+- **The writer refuses what the reader would misread:** a field with a line the parsers take for one of theirs (`Paths:`, `Files:`, `After`, `Depends on` and the other labels), and a path that doesn't read back the same, such as one with a space or a comma. The answer names the field and the fix.
+- **The reader takes no files or refs from "Not in this task" and "How to check".** Today a "Not in this task" line saying `Paths: b.go` becomes the task's files when it comes last.
+- **"Done when" ends at the next label**, or at the first line after a blank one that isn't a list item. Today it runs on until `Paths:` or a heading, so it would swallow "How to check".
 - **The reader stays forgiving**, because people write tasks too: a heading with a list under it (`## Paths`), lists with `*`, paths in code marks. Each adapter first turns its platform's markup into plain text (Jira's `h2.` and `{{ }}`, HTML).
 - **Text it can't place is kept, word for word.** Changing a task a person wrote changes or adds single lines; Mergepace never writes the whole text again.
 - **Proof:** what the writer writes, the reader reads back the same, through every adapter's fake. An adapter that loses a field fails the build.
@@ -194,7 +195,9 @@ It is all outside text. "How to check" is a suggestion: it never replaces the re
 The planner sends fields with `add_task` and its start ID, and Mergepace writes the task. The planner needs to know no platform.
 
 - **Where:** an admin picks one place, in Rules › More › Where tasks come from: "Who writes the planner's tasks" · *The planner* (default, as today) · *Mergepace, in [GitHub issues]*. With one source on, it is filled in. With several, the admin picks; Mergepace never guesses. The pick asks first: "Looser: Mergepace may create tasks in …, and agents may build them without a person adding the label."
-- **Trust is a new rule, so it is said there.** Today a task opened by Mergepace's own account is never handed out unless a person with write access approved that text. The new rule: Mergepace saves the start, the ref and a hash of the text. The task counts while all three hold: the start was a planner's, Mergepace wrote the task for it, and the text is still the same. Any edit by someone else puts it back under the rule for edited tasks. A saved row that can't be read counts as no trust.
+- **Trust is a new rule, so it is said there.** Today a task opened by Mergepace's own account is never handed out unless a person with write access approved that text. The new rule: Mergepace saves the start, the ref and a hash of the text. The task counts while all three hold: the start was a planner's, Mergepace wrote the task for it, and the text is still the same. Any edit by someone else puts it back under the rule for edited tasks. When Mergepace itself edits a task that still counts, it saves the new hash first. A saved row that can't be read counts as no trust.
+- **Only that run can use its start ID.** The ID is part of the agent's name, so it is no secret: the call must come with the start's own key, or from the account whose session called in, while the run is open.
+- **A planner reads outside text, so its tasks have a limit.** A task that counts only this way waits for a person when its Paths are missing, can't be read, or could reach the agent rules, `.mergepace.yml` or CI, whatever the ideas setting says. On a public repository the "Looser:" line adds: "Text from strangers can influence what the planner writes."
 - **Edits on a tracker:** the rule for edited tasks works on GitHub only today. A tracker gets this choice only once its adapter gives the text's hash too.
 - **Written once:** the row is saved first, then the task is written. A retry finds the row, looks on the platform for the task, and only then writes. The same title with other fields is refused and names the task that exists.
 - **At most 5 tasks for one start**, counted by Mergepace, not by the planner's instructions.
@@ -202,7 +205,7 @@ The planner sends fields with `add_task` and its start ID, and Mergepace writes 
 - **A tracker that asks for more** (Jira projects can need their own fields): Mergepace reads what is needed when the admin picks the place, and says "Can't create tasks here: this project also needs …".
 - **Private never reaches public** (access design). A repository whose visibility can't be read counts as public.
 - **What stays with the planner for now:** comments, labels on existing tasks, follow-ups and closing.
-- The other places that write a task (Apply split, Make one task, an unreliable test, a server error, a repository's missing files) use the same writer. Tasks from an app's errors keep their own choice of place (errors design).
+- The other places that write a task (Apply split, Make one task, an unreliable test, a server error, a repository's missing files) use the same writer. The two a person presses save the text as approved by that person; the ones Mergepace makes itself count by their own saved row and hash. Tasks from an app's errors keep their own choice of place (errors design).
 
 ### After, on every platform
 
