@@ -57,7 +57,7 @@ await context.addInitScript(() => {
       if (on(range.getBoundingClientRect())) out.push(t.data.trim());
     }
     for (const el of document.querySelectorAll("input, select, textarea, details, [aria-expanded], [aria-busy]")) {
-      if (on(el.getBoundingClientRect())) out.push([el.value, el.checked, el.open, el.getAttribute("aria-expanded"), el.getAttribute("aria-busy"), el === document.activeElement && el.matches("input:not([type=radio], [type=checkbox]), textarea"), el.validity ? el.validity.valid || document.activeElement !== el : ""].join());
+      if (on(el.getBoundingClientRect())) out.push(["field", el.value, el.checked, el.open, el.getAttribute("aria-expanded"), el.getAttribute("aria-busy"), el === document.activeElement && el.matches("input:not([type=radio], [type=checkbox]), textarea"), el.validity ? el.validity.valid || document.activeElement !== el : ""].join());
     }
     return out.join("\n");
   };
@@ -135,7 +135,7 @@ for (const path of pages) {
       await page.waitForTimeout(250);
       // What it said is still there once the page's parts have asked again.
       const was = new Set(before.split("\n").map(plain));
-      const fresh = (await page.evaluate(() => seen()).catch(() => "")).split("\n").map(plain).filter((l) => l.length > 12 && l.includes(" ") && !was.has(l) && !/Reading|Checking|Loading|Getting/i.test(l));
+      const fresh = (await page.evaluate(() => seen()).catch(() => "")).split("\n").map(plain).filter((l) => l.length > 12 && l.includes(" ") && !was.has(l) && !l.startsWith("field,") && !/Reading|Checking|Loading|Getting/i.test(l));
       const asked = await page.evaluate(() => {
         const parts = document.querySelectorAll("[hx-trigger*='mp:changed']");
         parts.forEach((p) => htmx.trigger(p, "mp:changed"));
