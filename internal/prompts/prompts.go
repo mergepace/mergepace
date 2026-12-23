@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 //go:embed builder.txt reviewer.txt planner.txt improver.txt setup.txt qa.txt security.txt triage.txt shared.txt
@@ -180,7 +181,7 @@ func PlannerFor(repo string, l PlannerLabels, awayEnds time.Time, designPaths []
 	return render(planner, "planner.txt", data{Repo: repo, QuestionLabel: or(l.Question, DefaultQuestionLabel),
 		TaskLabel: or(l.Task, DefaultTaskLabel), PlanLabel: or(l.Plan, DefaultPlanLabel),
 		StrongLabel: or(l.Strong, DefaultStrongLabel), LightLabel: or(l.Light, DefaultLightLabel), AwayUntil: awayDay(awayEnds),
-		SkipLimit:   skipLimit(l),
+		SkipLimit: skipLimit(l), TaskExample: taskExample(),
 		DesignPaths: or(strings.Join(designPaths, ", "), strings.Join(config.DefaultDesignPaths, ", "))})
 }
 
@@ -227,6 +228,7 @@ type data struct {
 	StrongLabel, LightLabel string
 	AwayUntil               string // the day away mode ends, "4 December"; "" when it's off
 	DesignPaths             string // the design globs, comma separated (planner)
+	TaskExample             string // one task in the layout internal/taskform writes (planner)
 	SkipLimit               int    // the planner skip limit; 0: the rule is off
 	Address                 string // the app's address (QA tester)
 	PeopleMerge             bool
@@ -247,4 +249,26 @@ func render(t *template.Template, name string, d data) string {
 	// them can't fail.
 	_ = t.ExecuteTemplate(&b, name, d)
 	return strings.TrimSpace(b.String())
+}
+
+// taskExample is one filled-in task in the layout taskform.Write gives, so
+// the planner's text and the task check read the same format. It is written
+// once and never changes with the repository.
+func taskExample() string {
+	text, err := taskform.Write(taskform.Task{
+		Title:      "Say why a pull request cannot merge yet",
+		What:       "Say in plain words why a pull request can't merge yet. The page shows only a code today.",
+		DoneWhen:   []string{"The page names the missing approval in a sentence", "The user docs that describe this are updated"},
+		HowToCheck: "go test ./internal/mergehelp",
+		NotInTask:  "the merge rules themselves.",
+		After:      []string{"#12"},
+		Paths:      []taskform.Path{{Name: "internal/mergehelp/why.go"}, {Name: "internal/mergehelp/why_test.go", New: true}},
+		Design:     "docs/design/messages/README.md (Checks)",
+		Extra:      []string{"Home: Overview › Pull requests", "Parts: status card"},
+	})
+	if err != nil {
+		// A fixed example: taskform's own tests and this package's keep it valid.
+		return ""
+	}
+	return strings.TrimSpace(text)
 }
