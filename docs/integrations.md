@@ -313,7 +313,7 @@ steps yet.
 ## Add a task source
 
 A task source is where Mergepace reads its tasks from: GitHub issues, its own
-list, and the trackers a repository connects (Linear, Jira, GitLab issues). Adding one is the same
+list, and the trackers a repository connects (Linear, Jira, ClickUp, GitLab issues). Adding one is the same
 four pieces as any integration, with a ready-made kit for the task parts.
 
 1. **One small package** in `internal/route/sources/<name>` (a vendor's
