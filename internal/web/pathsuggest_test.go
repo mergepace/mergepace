@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/pathsuggest"
 	"github.com/mergepace/mergepace/internal/route"
@@ -154,8 +156,9 @@ func TestSuggestedFilesOnToday(t *testing.T) {
 
 	srv, _, c, _ := suggestSite(t, "write", true)
 	card := upNext(t, c, srv)
-	if !strings.Contains(card, "Suggested files: web/page.go, web/page_test.go</span>") {
-		t.Fatalf("Up next lacks the suggested files under Details:\n%s", card)
+	row, folded, _ := strings.Cut(card, "<details")
+	if !strings.Contains(row, "Suggested files: web/page.go, web/page_test.go</span>") || strings.Contains(folded, "Suggested files:") {
+		t.Fatalf("the suggested files aren't on the row itself, before Details:\n%s", card)
 	}
 	want := useFilesForm + `#55"><input type="hidden" name="file" value="web/page.go"><input type="hidden" name="file" value="web/page_test.go"><button type="submit">Use these</button></form>`
 	if !strings.Contains(card, want) {
@@ -169,9 +172,8 @@ func TestSuggestedFilesOnToday(t *testing.T) {
 	}
 }
 
-// No tree kept for the repository: nothing is suggested, and none is read
-// for it.
-func TestSuggestedFilesNeedTheCachedTree(t *testing.T) {
+// A tree that can't be read: nothing is suggested, and a press says why.
+func TestSuggestedFilesNeedATree(t *testing.T) {
 	t.Parallel()
 
 	srv, app, c, _ := suggestSite(t, "write", false)
@@ -183,6 +185,42 @@ func TestSuggestedFilesNeedTheCachedTree(t *testing.T) {
 	}
 	if code, msg := pressUseFiles(t, c, srv, srv.URL, "#55", "web/page.go", "web/page_test.go"); code != http.StatusServiceUnavailable || !strings.Contains(msg, useFilesNoTree) {
 		t.Fatalf("press without a tree: %d %q", code, msg)
+	}
+}
+
+// After a push the kept tree is out of date: the background read of the
+// cards reads it again, once for that head, and a press works too when
+// nothing is kept (#632).
+func TestSuggestedFilesReadTheTreeAgain(t *testing.T) {
+	t.Parallel()
+
+	srv, app, c, book := suggestSite(t, "write", false)
+	app.WaitLiveReads()
+	app.waitBackground()
+	host := &pickerFake{head: "h1", paths: []string{"web/page.go", "web/page_test.go", "README.md"}}
+	app.pickerHost = host
+	// The router reads the same cache through the site's own code host, which
+	// has no tree: each look is past the wait after such a failed read.
+	start, looks := time.Now(), atomic.Int64{}
+	app.trees().Now = func() time.Time { return start.Add(time.Duration(looks.Add(1)) * 2 * codehost.FailTTL) }
+	for range 2 {
+		if d := computed(t, app); !slices.Equal(d.SuggestedFiles(0), []string{"web/page.go", "web/page_test.go"}) {
+			t.Fatalf("suggested %v", d.Suggested)
+		}
+	}
+	if n := host.trees; n != 1 {
+		t.Fatalf("the tree was read %d times for one head, want 1", n)
+	}
+	host.head = "h2"
+	app.trees().Pushed("acme/app", "refs/heads/main", "main", "h2", app.trees().Now())
+	if _, ok := app.trees().Cached("acme/app"); ok {
+		t.Fatal("the tree is still trusted after a push")
+	}
+	if code, msg := pressUseFiles(t, c, srv, srv.URL, "#55", "web/page.go", "web/page_test.go"); code != http.StatusSeeOther {
+		t.Fatalf("press after a push: %d %q", code, msg)
+	}
+	if got := book.saved()["#55"]; !strings.HasPrefix(got, "web/page.go, web/page_test.go") {
+		t.Fatalf("saved %q", got)
 	}
 }
 
