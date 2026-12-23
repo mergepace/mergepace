@@ -61,6 +61,9 @@ type whyView struct {
 	// page says "Reading…" and asks again.
 	Updated string
 	Loading bool
+	// Unknown: a finished read found nothing about this number, in the
+	// history or on the board. The page still shows, with a 404.
+	Unknown bool
 	Steps   ui.StepTrack
 	Action  *taskAction
 	// UndoLater says Undo this merge comes once merged.
@@ -104,7 +107,12 @@ func (s *Server) whyPR(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	s.renderWhy(w, r, repo, s.taskPageFor(r.Context(), r, repo, "", n))
+	v := s.taskPageFor(r.Context(), r, repo, "", n)
+	code := http.StatusOK
+	if v.Unknown {
+		code = http.StatusNotFound
+	}
+	s.renderWhyCode(w, r, repo, v, code)
 }
 
 func (s *Server) whyTask(w http.ResponseWriter, r *http.Request) {

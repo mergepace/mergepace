@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // FlakyIssues is the optional part of a code host's adapter that keeps one
@@ -89,49 +91,75 @@ func SafeFlakyName(n string) string {
 // FlakyIssueTitle is the title of the task issue for the test (or job) name.
 func FlakyIssueTitle(name string) string { return FlakyIssueTitlePrefix + name }
 
-// FlakyIssueBody is the first text of a flaky test's issue: what happened,
-// and the task. run is a link to (or the ID of) the run that passed, or
-// empty. Only names and commit IDs from the event go in, as data.
-// file is the test's file when the code host said it: only a plain
-// repository-relative path (events.SafeRepoFile) is written, as a Paths
-// line; otherwise there is none and whoever fixes it adds one.
+// flakyTurnOff is the engineers' line every flaky issue and comment ends
+// with: why Mergepace wrote it and how to stop it.
+const flakyTurnOff = "Opened because `flaky.issues` is on in `.mergepace.yml`. Turn it off there. Mergepace adds at most one comment a day."
+
+// flakyRunLine is the line that points at the run that passed (or failed): a
+// link when run is an address, else its ID. Empty when there is none.
+func flakyRunLine(label, run string) string {
+	switch {
+	case run == "":
+		return ""
+	case strings.HasPrefix(run, "http://") || strings.HasPrefix(run, "https://"):
+		return "[" + label + "](" + run + ")"
+	}
+	return label + ": " + run
+}
+
+// flakyRunLinks is flakyRunLine for a comment: the link goes in its small
+// last line; an ID that isn't an address stays in the text (the second
+// result).
+func flakyRunLinks(label, run string) (links []message.Action, text string) {
+	if strings.HasPrefix(run, "http://") || strings.HasPrefix(run, "https://") {
+		return []message.Action{{Label: label, URL: run}}, ""
+	}
+	return nil, flakyRunLine(label, run)
+}
+
+// flakyShort is the commit as people read it: 7 characters.
+func flakyShort(commit string) string { return wording.ShortSHA(commit, 7) }
+
+// FlakyIssueBody is the first text of a flaky test's issue (design, "Issue
+// opened by Mergepace"): what happened, the proof, what to do, then the
+// lines the task list reads (Paths, Done when). run is a link to (or the
+// ID of) the run that passed, or empty. Only names and commit IDs from the
+// event go in, as data. file is the test's file when the code host said
+// it: only a plain repository-relative path (events.SafeRepoFile) is
+// written, as a Paths line; otherwise there is none and whoever fixes it
+// adds one.
 func FlakyIssueBody(name string, jobOnly bool, detail, run, file string) string {
 	commit, job, _ := events.ParseFlaky(detail)
 	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
-	var b strings.Builder
-	fmt.Fprintf(&b, "Mergepace saw this fail and then pass on the same commit, with no change in between. That is a flaky test.\n\n")
+	why := "`" + name + "` failed and then passed on the same commit, `" + flakyShort(commit) + "`. Nothing changed in between, so the test is unreliable."
+	next := "find why it fails at random and fix that. Don't skip it or add retries."
+	done := "Done when: the test passes 50 times in a row under the repository's own stress check."
+	detailLines := []string{"Test job: `" + job + "`. Commit: `" + commit + "`.", flakyTurnOff}
 	if jobOnly {
-		fmt.Fprintf(&b, "The CI job `%s` failed and then passed on commit `%s`. The code host named no tests, so this is matched by job only: look at the job's failed runs to find the test.\n\n", name, commit)
-	} else {
-		fmt.Fprintf(&b, "The test `%s` (CI job `%s`) failed and then passed on commit `%s`.\n\n", name, job, commit)
+		why = "The test job `" + name + "` failed and then passed on the same commit, `" + flakyShort(commit) + "`. No test names were reported, so it is matched by job only. Nothing changed in between, so it is unreliable."
+		next = "look at the job's failed runs to find the test, then fix why it fails at random. Don't skip it or add retries."
+		detailLines[0] = "Commit: `" + commit + "`."
 	}
-	if run != "" {
-		fmt.Fprintf(&b, "The run that passed: %s\n\n", run)
+	if r := flakyRunLine("See the run that passed", run); r != "" {
+		why += "\n\n" + r
 	}
 	if file = events.SafeRepoFile(file); file != "" {
-		fmt.Fprintf(&b, "Paths: %s\n\n", file)
+		next += "\n\nPaths: " + file
 	}
-	b.WriteString("Find why it is not reliable and fix that. Don't skip it or add retries.\n\n")
-	b.WriteString("Done when: the test passes 50 times in a row under the repository's own stress check.\n\n")
-	b.WriteString("_Opened by Mergepace because `flaky.issues` is on in `.mergepace.yml`. It adds at most one comment a day when this happens again._")
-	return b.String()
+	next += "\n\n" + done
+	return message.Issue(message.Message{Why: why, Next: next, Detail: detailLines}).Body
 }
 
 // FlakyIssueComment is a later comment on a flaky test's issue.
 func FlakyIssueComment(name string, jobOnly bool, detail, run string) string {
-	commit, job, _ := events.ParseFlaky(detail)
-	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
-	what := "The test `" + name + "` (CI job `" + job + "`)"
+	commit, _, _ := events.ParseFlaky(detail)
+	commit = SafeFlakyName(commit)
+	what := "`" + name + "` failed at random again, on `" + flakyShort(commit) + "`."
 	if jobOnly {
-		what = "The CI job `" + name + "`"
+		what = "The test job `" + name + "` failed at random again, on `" + flakyShort(commit) + "`. No test names were reported, so it is matched by job only."
 	}
-	if run != "" {
-		run = " Run that passed: " + run + "."
-	}
-	if jobOnly {
-		what += " (the code host named no tests, so this is matched by job only)"
-	}
-	return fmt.Sprintf("%s failed and then passed again on the same commit `%s`.%s Mergepace comments at most once a day.", what, commit, run)
+	links, why := flakyRunLinks("See the run that passed", run)
+	return message.Comment(message.Message{What: what, Why: why, Links: links, Next: "nothing new to do; this task is still open.", Detail: []string{"Commit: `" + commit + "`.", flakyTurnOff}}).Body
 }
 
 // FlakyTogether is how many flaky tests one CI job must name at once for
@@ -161,28 +189,26 @@ func FlakyGroupTitle(job string, names []string) string {
 func FlakyGroupBody(job string, names []string, total int, detail, run string) string {
 	commit, _, _ := events.ParseFlaky(detail)
 	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
-	var b strings.Builder
-	fmt.Fprintf(&b, "Mergepace saw %d tests of the CI job `%s` fail and then pass on the same commit `%s`, with no change in between. That is flaky. So many at once likely share one cause, such as a data race, so this is one issue and not one per test.\n\n", total, job, commit)
-	b.WriteString("The tests:\n\n")
-	b.WriteString(flakyNameList(names, total))
-	b.WriteString("\n")
-	if run != "" {
-		fmt.Fprintf(&b, "The run that passed: %s\n\n", run)
+	why := wording.Count(total, "test", "tests") + " of the test job `" + job + "` failed and then passed on the same commit, `" + flakyShort(commit) + "`. Nothing changed in between, so they are unreliable. So many at once likely share one cause, such as a data race, so this is one issue and not one per test.\n\nThe tests:\n\n" + strings.TrimRight(flakyNameList(names, total), "\n")
+	if r := flakyRunLine("See the run that passed", run); r != "" {
+		why += "\n\n" + r
 	}
-	b.WriteString("Find the shared cause and fix that. Don't skip the tests or add retries.\n\n")
-	b.WriteString("Done when: the job's tests pass 50 times in a row under the repository's own stress check.\n\n")
-	b.WriteString("_Opened by Mergepace because `flaky.issues` is on in `.mergepace.yml`. It adds at most one comment a day when this happens again. Close it when the cause is fixed._")
-	return b.String()
+	next := "find the shared cause and fix that. Don't skip the tests or add retries.\n\n" +
+		"Done when: the job's tests pass 50 times in a row under the repository's own stress check."
+	return message.Issue(message.Message{Why: why, Next: next, Detail: []string{"Commit: `" + commit + "`.", flakyTurnOff + " Close it when the cause is fixed."}}).Body
 }
 
 // FlakyGroupComment is a later comment on a grouped issue.
 func FlakyGroupComment(job string, names []string, total int, detail, run string) string {
 	commit, _, _ := events.ParseFlaky(detail)
 	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
-	if run != "" {
-		run = " Run that passed: " + run + "."
+	links, text := flakyRunLinks("See the run that passed", run)
+	why := "The tests:\n\n" + strings.TrimRight(flakyNameList(names, total), "\n")
+	if text != "" {
+		why += "\n\n" + text
 	}
-	return fmt.Sprintf("%d tests of the CI job `%s` failed and then passed again on the same commit `%s`.%s Mergepace comments at most once a day.\n\n%s", total, job, commit, run, flakyNameList(names, total))
+	what := wording.Count(total, "test", "tests") + " of the test job `" + job + "` failed at random again, on `" + flakyShort(commit) + "`."
+	return message.Comment(message.Message{What: what, Why: why, Links: links, Next: "nothing new to do; this task is still open.", Detail: []string{"Commit: `" + commit + "`.", flakyTurnOff}}).Body
 }
 
 func flakyNameList(names []string, total int) string {

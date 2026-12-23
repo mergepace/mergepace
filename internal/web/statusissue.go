@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // The status issue (docs/design/ui, "When you're away"): with
@@ -354,6 +355,9 @@ func (s *Server) repoAlertsFor(ctx context.Context, repo string, fresh time.Dura
 // waitingLine is one line of the status issue.
 type waitingLine struct {
 	Text, Link string
+	// Action is the link's text: it names where it goes ("See what
+	// failed"). Empty reads "See details".
+	Action string
 }
 
 // waitingLines is repo's Waiting-for-you list as the status issue shows
@@ -444,17 +448,17 @@ func stallLines(items []stuck.Item, now time.Time, page string) []waitingLine {
 			if it.Since.IsZero() || now.Sub(it.Since) <= mainRedAlertAfter {
 				continue
 			}
-			out = append(out, waitingLine{Text: "Tests have been failing on main for over 30 minutes.", Link: page})
+			out = append(out, waitingLine{Text: "`main` is broken: tests have failed for over 30 min.", Link: page, Action: "See what failed"})
 		case stuck.CINotStarted:
-			out = append(out, waitingLine{Text: "CI is not starting on pull requests. Check the CI runners.", Link: page})
+			out = append(out, waitingLine{Text: "Tests aren't starting on pull requests.", Link: page, Action: "See why"})
 		case stuck.StartBlocked:
-			out = append(out, waitingLine{Text: "Mergepace can't start an agent: no launcher can serve it. Check the Agents page.", Link: page})
+			out = append(out, waitingLine{Text: "No agent can start: no connection fits the waiting work.", Link: page, Action: "Fix it on Team"})
 		case stuck.MergeFailed:
 			ref := strings.TrimPrefix(it.Ref, "PR ")
 			if !strings.HasPrefix(ref, "#") {
 				continue
 			}
-			out = append(out, waitingLine{Text: ref + " could not be merged. The code host refused it.", Link: page})
+			out = append(out, waitingLine{Text: ref + " couldn't merge: " + hostName + " refused it.", Link: page, Action: "See why"})
 		}
 	}
 	return out
@@ -468,12 +472,12 @@ var limitLineText = []struct {
 	code dispatch.HoldCode
 	text string
 }{
-	{dispatch.HoldBudget, "The agent starts a day are used up, so no agent starts. To allow more, raise “Agent starts a day”."},
-	{dispatch.HeldBudgetNear, "Most of the agent starts a day are used."},
-	{dispatch.HeldMostAgents, "Work is waiting: as many agents are working as “Most agents at once” allows."},
-	{dispatch.HoldReviewParallel, "Work is waiting for a reviewer: as many are at work as “Reviewers at once” allows."},
-	{dispatch.HoldHourlyLimit, "Work is waiting: the launchers are near their hourly limit."},
-	{dispatch.HoldCodeHostLimit, "Work is waiting for the code host's API limit to reset."},
+	{dispatch.HoldBudget, "All agent starts of the day are used, so no agent starts. To allow more, raise “Agent starts a day”."},
+	{dispatch.HeldBudgetNear, "Most of the agent starts of the day are used."},
+	{dispatch.HeldMostAgents, "Work is waiting for a free agent: as many are working as “Most agents at once” allows."},
+	{dispatch.HoldReviewParallel, "Work is waiting for a free reviewer: as many are working as “Reviewers at once” allows."},
+	{dispatch.HoldHourlyLimit, "Work is waiting: the connections are near their hourly limit."},
+	{dispatch.HoldCodeHostLimit, "Work is waiting for " + hostName + "'s request limit to reset."},
 }
 
 // limitLines are the status issue's lines for holds, the limits holding
@@ -486,7 +490,7 @@ func limitLines(holds []limitHold, page string) []waitingLine {
 	var out []waitingLine
 	for _, l := range limitLineText {
 		if slices.ContainsFunc(holds, func(h limitHold) bool { return h.Code == l.code }) {
-			out = append(out, waitingLine{Text: l.text, Link: page})
+			out = append(out, waitingLine{Text: l.text, Link: page, Action: "See why"})
 		}
 	}
 	return out
@@ -502,18 +506,25 @@ func (s *Server) mergepaceLink(path string) string {
 	return base + path
 }
 
-// statusIssueBody is the issue's body for lines (none: nothing waits).
+// statusIssueBody is the issue's body for lines (none: nothing waits), as
+// the design's "Status issue" has it: a bold first line, one line per
+// thing that needs a person with a link that names the action, and how to
+// turn it off for engineers.
 func statusIssueBody(lines []waitingLine, overview string) string {
 	var b strings.Builder
 	b.WriteString(statusIssueMarker + "\n")
 	if len(lines) == 0 {
-		b.WriteString("Nothing needs you now. Mergepace reopens this issue when something does.\n")
+		b.WriteString("**Nothing needs a person now.** Mergepace reopens this issue when something does.\n")
 	} else {
-		b.WriteString("Mergepace keeps this list of what needs a person here up to date, and closes this issue when nothing does.\n\n")
+		b.WriteString("**" + wording.Count(len(lines), "thing needs", "things need") + " a person.** Mergepace updates this list and closes the issue when nothing is left.\n\n")
 		for _, l := range lines {
 			b.WriteString("- " + l.Text)
 			if l.Link != "" {
-				b.WriteString(" [Open](" + l.Link + ")")
+				action := l.Action
+				if action == "" {
+					action = "See details"
+				}
+				b.WriteString(" [" + action + "](" + l.Link + ")")
 			}
 			b.WriteString("\n")
 		}
@@ -521,7 +532,7 @@ func statusIssueBody(lines []waitingLine, overview string) string {
 	if overview != "" {
 		b.WriteString("\n[Open Mergepace](" + overview + ")\n")
 	}
-	b.WriteString("\nTo stop these updates, remove `alerts` from `.mergepace.yml`.\n")
+	b.WriteString("\n<details><summary>For engineers</summary>\n\nTo stop these updates, remove `alerts` from `.mergepace.yml`.\n\n</details>\n")
 	return b.String()
 }
 
@@ -533,7 +544,7 @@ func sameBody(a, b string) bool {
 
 // offIssueBody is the status issue's body when it is closed because the
 // repository's file turned it off.
-const offIssueBody = "Mergepace closed this issue because the status issue is turned off in `.mergepace.yml`. To get it again, add `alerts: {issue: true}` there."
+const offIssueBody = "**Mergepace closed this issue.** The status issue is turned off.\n\n**Next:** to get it again, add `alerts: {issue: true}` to `.mergepace.yml`."
 
 // syncStatusIssue brings repo's status issue up to date: with the
 // repository's own file turning it on, it opens the issue when something

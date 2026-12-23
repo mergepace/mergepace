@@ -147,7 +147,7 @@ func TestNoteSilentEnd(t *testing.T) {
 		t.Fatalf("silent end: saved %d, posted %q, kicks %d: want one each", got.saved, got.posted, got.kicks)
 	}
 	body := got.posted[0]
-	for _, want := range []string{"A builder ended without a fix or an answer. Its last words:\n\n````text\n", "token: [hidden]", "builder on the strong tier"} {
+	for _, want := range []string{"**An agent stopped without fixing this.** The agent's last words:\n\n````text\n", "token: [hidden]", "Mergepace starts a stronger agent"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("comment %q: want %q", body, want)
 		}
@@ -255,8 +255,8 @@ func TestSilentEndCommentSaysWhatComesNext(t *testing.T) {
 		review, strong bool
 		want, not      string
 	}{
-		{"review, light builder", true, false, "Next, Mergepace starts a builder on the strong tier for this review.", "waits for a person"},
-		{"review, strong builder", true, true, "If two strong builders end this way, Mergepace holds the pull request for a person.", "starts a builder on the strong tier"},
+		{"review, light builder", true, false, "Mergepace starts a stronger agent.", "another strong agent"},
+		{"review, strong builder", true, true, "Mergepace starts another strong agent. If two stop this way", "starts a stronger agent"},
 		{"CI fixer", false, false, "", "strong"},
 	} {
 		body := silentEndComment("I couldn't run the tests.", tc.review, tc.strong)

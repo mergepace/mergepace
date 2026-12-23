@@ -160,7 +160,7 @@ type leaveLeft struct {
 const leftTaskLabel = "task-label"
 
 // stopIssueBody is the status issue's body when Mergepace stops.
-const stopIssueBody = "Mergepace was stopped on this repository, so this issue is closed and no longer kept up to date."
+const stopIssueBody = "**Mergepace was stopped on this repository.** This issue is closed and no longer kept up to date.\n\n**Next:** nothing to do. To get it again, start Mergepace on this repository."
 
 // stopPage is GET /r/{owner}/{name}/stop.
 func (s *Server) stopPage(w http.ResponseWriter, r *http.Request) {
