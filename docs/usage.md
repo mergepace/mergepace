@@ -79,6 +79,10 @@ The steps name this Mergepace server's own address (`MERGEPACE_PUBLIC_URL`, or t
 
 **Test** (on the same row, for people who may change the setup) shows the last report stored for the repository, for example "Last report: 4 minutes ago from builder-a, run s-7f3c, about 180k tokens." When none has arrived, it reads `.claude/hooks/mergepace-usage.sh` and `.claude/settings.json` on the default branch and says which step is missing: the hook isn't there, the settings don't run it, they don't set `MERGEPACE_URL` or send to another address, or, when both are in place, the network (the host in the allowed domains and the access key as a network secret). If the code host can't be read, it asks you to check each step.
 
+### When a connection's reports stop
+
+A connection that has sent reports before, and then finishes 10 runs in a row without one, makes one item in **Needs you**: "Token reports stopped", with the date its last silent stretch began and a link to the usage step in Set up. The next report from that connection closes it. A connection that never reported makes no item (Set up's row covers it). Mergepace decides from the saved starts and reports of the last 7 days only; runs that never called in and runs too recent for their report to be here yet aren't counted.
+
 ## Estimates on ready tasks
 
 Today's "Up next" shows a task's size only when it matters: a task whose estimate is over the repository's `biggest_task` setting (see Big tasks below) gets one line, "Big task: about 900k tokens. Split it." (its own estimate; "Split it" opens the task on its source). Every task's tier and estimate, for example "Standard task · usually 270k to 900k tokens" (the usual range, rounded; a task with no history reads "about 200k tokens (a guess: no history yet)"), sit behind "Details" on its row. The same list, for a planner or a script, is `GET /api/v1/tasks?repo=owner/name` (see `docs/connector.md`); `too_big=1` lists only the tasks above the repository's `biggest_task` setting, and is empty while that setting is off.
