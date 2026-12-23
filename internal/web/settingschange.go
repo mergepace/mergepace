@@ -88,12 +88,12 @@ func settingSetText(st config.Setting, now string) string {
 
 // change makes the pull request's content.
 func (c settingsChange) change(who string) repoChange {
-	by := ""
+	why := c.Why
 	if who != "" {
-		by = " " + who + " pressed the button on Mergepace."
+		why += " " + who + " asked for it on Mergepace."
 	}
-	body := "This turns on `" + c.Setting.Dotted() + "` in `" + config.FileName + "`." + by + " " + c.Why + "\n\n" +
-		"Only that line is added: everything else in the file stays as it is. Merge it to turn it on. Mergepace never merges this pull request itself.\n"
+	body := openedPullBody(why, "", "", "", "Merge it to turn it on.",
+		"Turns on `"+c.Setting.Dotted()+"` in `"+config.FileName+"`. Only that line is added: everything else in the file stays as it is.")
 	return repoChange{
 		Name:  c.Name,
 		Title: c.Title,

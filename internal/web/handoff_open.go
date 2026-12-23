@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -227,8 +228,8 @@ func (s *Server) openHandoffPull(ctx context.Context, host changeHost, repo stri
 // handoffIssue is a task ref that is an issue.
 var handoffIssue = regexp.MustCompile(`^#[1-9][0-9]{0,9}$`)
 
-// handoffOpenedLine is the body's line saying who opened it.
-const handoffOpenedLine = "Mergepace opened this pull request for the builder that pushed this branch but couldn't open it (handoff.open_pull_request)."
+// handoffOpenedLine is the body's line saying why Mergepace opened it.
+const handoffOpenedLine = "An agent finished this task but isn't allowed to open pull requests, so Mergepace opened it."
 
 // maxHandoffTitle is the longest title taken from the task.
 const maxHandoffTitle = 200
@@ -255,5 +256,10 @@ func (s *Server) handoffPullText(repo, task, title string) (string, string) {
 	if handoffIssue.MatchString(ref) {
 		link = "Fixes " + ref
 	}
-	return title, link + "\n\n" + handoffOpenedLine + "\n"
+	m := message.Message{
+		Why:    handoffOpenedLine,
+		Next:   "it needs the same checks and review as any other pull request.",
+		Detail: []string{"Opened from the branch the agent pushed. Setting: `handoff.open_pull_request`."},
+	}
+	return title, link + "\n\n" + message.PullRequest(m).Body + "\n"
 }

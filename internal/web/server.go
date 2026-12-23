@@ -55,6 +55,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
+	"github.com/mergepace/mergepace/internal/web/compress"
 )
 
 //go:embed templates/*.html
@@ -1388,8 +1389,10 @@ func (s *Server) Routes() (http.Handler, error) {
 	// panic is answered 500 in plain words (errcount.go). Pages asked for
 	// on another address than MERGEPACE_PUBLIC_URL go there
 	// (canonicalhost.go). In requests mode each request runs a slice of
-	// due work before it returns (tick.go).
-	return s.countInFlight(s.securityHeaders(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(mux)))))), nil
+	// due work before it returns (tick.go). Pages, styles and scripts go
+	// out gzipped when the browser asks, answers that can show a secret
+	// never (internal/web/compress).
+	return s.countInFlight(compress.Handler(s.securityHeaders(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(mux))))))), nil
 }
 
 // msgSessionUnconfirmed is the answer to a form whose session can't be
@@ -2163,6 +2166,7 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	repo := strings.TrimSpace(r.FormValue("repo"))
 	w.Header().Set("Cache-Control", "no-store")
+	compress.Off(w) // the new key can be in this answer
 	d := pageData{Repo: repo}
 	status := http.StatusUnprocessableEntity
 	keyName, nameErr := agenttoken.CleanName(r.FormValue("name"))

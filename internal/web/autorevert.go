@@ -67,8 +67,9 @@ func (s *Server) autoRevertMemory() *listcache.LRU[autoRevertMem, bool] {
 	return s.autoReverted
 }
 
-// autoRevertLast is the last line of the revert's body (undoBody).
-const autoRevertLast = "Opened by Mergepace because main's tests failed on this merge (merge.auto_revert)."
+// autoRevertLast is the engineers' line of the revert's body that names the
+// setting (undoBody).
+const autoRevertLast = "Setting: `merge.auto_revert`."
 
 // autoRevert opens the revert of the merge red (a main_red event just
 // recorded) names, when merge.auto_revert is on for repo and every fact
@@ -153,7 +154,7 @@ func (s *Server) autoRevert(ctx context.Context, repo string, red events.Event) 
 	if !first {
 		return // this or another server copy took it already
 	}
-	revert, err := s.openRevert(ctx, host, rv, info.ID, repo, n, undoBody(n, v, autoRevertLast))
+	revert, err := s.openRevert(ctx, host, rv, info.ID, repo, n, undoBody(n, v, ""))
 	if err != nil {
 		// The commit stays taken: an answer that was lost may still have
 		// opened the revert, so it is never tried again by itself.
