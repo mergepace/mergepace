@@ -23,7 +23,7 @@ func TestResumeMergingFromToday(t *testing.T) {
 		t.Fatal(err)
 	}
 	button := `<input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button>`
-	if _, b := get(t, c, srv.URL+"/r/acme/app/live"); !strings.Contains(b, "Mergepace stopped merging here") || !strings.Contains(b, button) {
+	if _, b := get(t, c, srv.URL+"/r/acme/app/live"); !strings.Contains(b, "Merging is paused until about") || !strings.Contains(b, button) {
 		t.Fatalf("Today with the stop on:\n%s", b)
 	}
 
@@ -58,7 +58,7 @@ func TestResumeMergingFromToday(t *testing.T) {
 	defer lr.Body.Close()
 	raw, _ := io.ReadAll(lr.Body)
 	b = string(raw)
-	if !strings.Contains(b, "Merging resumed.") || strings.Contains(b, button) || strings.Contains(b, "Mergepace stopped merging here") {
+	if !strings.Contains(b, "Merging resumed.") || strings.Contains(b, button) || strings.Contains(b, "Merging is paused") {
 		t.Fatalf("Today after resume:\n%s", b)
 	}
 }
