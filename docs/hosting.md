@@ -1545,3 +1545,20 @@ never treats an unknown as "nothing waits" or "all clear".
   stops the service's billing; delete the Cloud SQL instance
   (`gcloud sql instances delete mergepace-db`) for the database's, or the
   whole project to remove everything.
+
+## Finding the slow pages
+
+Every page should show something within 1 to 2 seconds. When an answer takes
+1 second or more, the server writes one line to its log, at warning level,
+with the message `slow page`. On Cloud Run, find them in Logs Explorer with:
+
+```
+textPayload:"slow page" OR jsonPayload.msg="slow page"
+```
+
+Each line has `route` (the page's pattern, for example `GET /r/{owner}/{name}`:
+never the real address, so no repository, person or query is in it), `ms`,
+`bytes` and `status`. A route writes at most one line a minute: `slow_answers`
+says how many slow answers the line stands for, and `slowest_ms` the slowest
+of them. The live updates, the connector (`/mcp`) and the worker's wait are
+left out, because they stay open on purpose.

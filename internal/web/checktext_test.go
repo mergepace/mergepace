@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/principles"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Every title of the design's table (docs/design/messages, "Check on a
@@ -125,7 +126,7 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		{"in a merge train", app, braked(checkmsg.Train(3, "main", true)), nil, "Waiting: being tested together with 3 others", "in_progress", "", ""},
 		{"main broken", app, braked(checkmsg.MainRed(`"ci" failed`, "14:05 UTC", false)), nil, "Waiting: main is broken since 14:05 UTC", "in_progress", "", ""},
 		{"paused, no end", paused, pausedBrake(paused), nil, "Needs a person: merging is paused", "in_progress", "", "An admin resumes merging."},
-		{"paused until", until, pausedBrake(until), nil, "Waiting: merging is paused until " + untilAt.UTC().Format("15:04") + " UTC", "in_progress", "", ""},
+		{"paused until", until, pausedBrake(until), nil, "Waiting: merging is paused until " + wording.Time(until.Now(), untilAt), "in_progress", "", ""},
 		{"main unread", app, braked(checkmsg.MainUnread), nil, "Can't tell: main's tests couldn't be read", "in_progress", "", ""},
 		{"which first unread", app, braked(checkmsg.FreshUnread), nil, "Can't tell: which one merges first", "in_progress", "", ""},
 		{"settings unread", app, braked(checkmsg.SettingsUnread), nil, "Can't tell: the settings couldn't be read", "in_progress", "", ""},
