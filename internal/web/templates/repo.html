@@ -256,7 +256,7 @@
     <a href="{{.ReportHref}}"><strong>Full report</strong></a>
   </div>
   <div class="today-nums">
-    {{range .Tiles}}<div class="today-num{{if .Bad}} bad{{end}}"><span class="num">{{.Num}}</span><span class="lbl">{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}
+    {{range .Tiles}}<div class="today-num{{if .Bad}} bad{{end}}"><span class="num{{if .Words}} words{{end}}">{{.Num}}</span><span class="lbl">{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}
   </div>
   {{if .Bars.Label}}{{template "mp-bars" .Bars}}{{end}}
 </section>
