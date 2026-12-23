@@ -33,7 +33,7 @@ func flakyRun(id int64, conclusion string, attempt int) codehost.Run {
 
 func flakyRouter(t *testing.T, on bool, runs ...codehost.Run) (*Router, *flakyRerunFake) {
 	t.Helper()
-	f := &flakyRerunFake{pullRerunFake: &pullRerunFake{fake: baseFake(), result: codehost.RerunStarted}, runs: runs}
+	f := &flakyRerunFake{pullRerunFake: &pullRerunFake{fake: baseFake(), rerunCalls: rerunCalls{result: codehost.RerunStarted}}, runs: runs}
 	r := newRouter(t, f.fake)
 	r.Src = f
 	r.Config.CI.RerunReportedFlakyOnPulls = on
@@ -101,7 +101,7 @@ func TestRerunReportedFlakyOwnFileAndSource(t *testing.T) {
 		t.Fatalf("own file on: got %q err %v calls %d", got, err, len(f.ids()))
 	}
 	plain, _ := flakyRouter(t, true, flakyRun(1, "failure", 1))
-	plain.Src = &pullRerunFake{fake: baseFake(), result: codehost.RerunStarted}
+	plain.Src = &pullRerunFake{fake: baseFake(), rerunCalls: rerunCalls{result: codehost.RerunStarted}}
 	if got, _ := plain.RerunReportedFlaky(context.Background(), "acme/app", 5, rerunSHA, nil, yes); got != FlakyRerunOff {
 		t.Fatalf("a source without CommitRuns: got %q, want off", got)
 	}

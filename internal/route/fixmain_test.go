@@ -372,8 +372,8 @@ func TestMainFailingHead(t *testing.T) {
 		t.Errorf("green main: %q, want none", sha)
 	}
 	one := []codehost.Run{
-		{ID: "2", Name: "test", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "abc123", Created: now.Add(-time.Minute)},
-		{ID: "1", Name: "test", Result: codehost.RunPassed, SHA: "000aaa", Created: now.Add(-time.Hour)},
+		ended(codehost.Run{ID: "2", Name: "test", SHA: "abc123", Created: now.Add(-time.Minute)}, "failure"),
+		ended(codehost.Run{ID: "1", Name: "test", SHA: "000aaa", Created: now.Add(-time.Hour)}, "success"),
 	}
 	if sha := head(one); sha != "abc123" {
 		t.Errorf("red on one commit: %q, want abc123", sha)

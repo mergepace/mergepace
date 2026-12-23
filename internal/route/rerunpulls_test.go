@@ -7,7 +7,6 @@ import (
 
 	"context"
 	"errors"
-	"sync"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -19,36 +18,22 @@ import (
 // request, counting the re-run calls.
 type pullRerunFake struct {
 	*fake
-	mu     sync.Mutex
-	calls  []int64
-	result codehost.RerunResult
+	rerunCalls
 	pull   github.PullDetail
 	getErr error
 }
 
 func (f *pullRerunFake) RerunCI(_ context.Context, _ string, runID string) (codehost.RerunResult, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, runNumber(runID))
-	if f.result == codehost.RerunStarted {
-		return f.result, nil
-	}
-	return f.result, errors.New("refused")
+	return f.ask(runID)
 }
 
 func (f *pullRerunFake) GetPull(context.Context, string, string, int) (github.PullDetail, error) {
 	return f.pull, f.getErr
 }
 
-func (f *pullRerunFake) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.calls)
-}
-
 func stoppedPull(t *testing.T, on bool) (*Router, *pullRerunFake) {
 	t.Helper()
-	f := &pullRerunFake{fake: baseFake(), result: codehost.RerunStarted}
+	f := &pullRerunFake{fake: baseFake(), rerunCalls: rerunCalls{result: codehost.RerunStarted}}
 	f.pull.State = "open"
 	f.pull.Head.SHA = rerunSHA
 	r := newRouter(t, f.fake)

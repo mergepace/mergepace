@@ -127,7 +127,7 @@ func TestMainStateFixPullFromAClaimEvent(t *testing.T) {
 // break.
 func TestMainStateFixPullWithoutGreenAtUsesMainGreen(t *testing.T) {
 	f := baseFake()
-	f.runs = []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-time.Minute))}
 	branch := FixMainBranch("claude/", "lease-1")
 	f.open = append(f.open, samePull(20, branch, "octo"))
 	r := newRouter(t, f)
@@ -166,7 +166,7 @@ func TestMainStateFixPullWithoutGreenAtUsesMainGreen(t *testing.T) {
 // hold a claim made in between (#1338).
 func TestMainStateFixPullWithoutBreakStartFailsClosed(t *testing.T) {
 	f := baseFake()
-	f.runs = []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-3 * time.Hour)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-3*time.Hour))}
 	branch := FixMainBranch("claude/", "lease-1")
 	f.open = append(f.open, samePull(20, branch, "octo"))
 	r := newRouter(t, f)
@@ -200,7 +200,7 @@ func TestMainStateFixPullWithoutBreakStartFailsClosed(t *testing.T) {
 	// main fails again after that claim: its newest failing run is now
 	// later than the claim, so the fix is held (fail closed) and a person
 	// merges it.
-	f.runs = []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-time.Minute))}
 	r.Invalidate("acme/app")
 	if ms := readMainState(t, r); !ms.Red || len(ms.FixPulls) != 0 {
 		t.Fatalf("a claim from before main's newest failing run: %+v, want held", ms)
@@ -208,18 +208,18 @@ func TestMainStateFixPullWithoutBreakStartFailsClosed(t *testing.T) {
 	// A cancelled run between the failures may have been the fix (its run
 	// cut short by the next push): it ends the streak, so the claim from
 	// before it is held (fail closed).
-	f.runs = []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)},
-		{Name: "ci", Result: codehost.RunCancelled, Created: now.Add(-2 * time.Hour)},
-		{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-3 * time.Hour)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-time.Minute)),
+		ran("ci", "cancelled", now.Add(-2*time.Hour)),
+		ran("ci", "failure", now.Add(-3*time.Hour))}
 	r.Invalidate("acme/app")
 	if ms := readMainState(t, r); !ms.Red || len(ms.FixPulls) != 0 {
 		t.Fatalf("a claim from before a cancelled run: %+v, want held", ms)
 	}
 	// With only a run still going in between, main has failed without a
 	// break since then: the claim counts again.
-	f.runs = []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)},
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-time.Minute)),
 		{Name: "ci", Status: codehost.RunRunning, Created: now.Add(-2 * time.Hour)},
-		{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-3 * time.Hour)}}
+		ran("ci", "failure", now.Add(-3*time.Hour))}
 	r.Invalidate("acme/app")
 	if ms := readMainState(t, r); !slices.Equal(ms.FixPulls, []int{20}) {
 		t.Fatalf("a claim within one failing streak: %+v, want [20]", ms)
@@ -255,9 +255,9 @@ func TestMainStateNewestCancelledStillHoldsOldFix(t *testing.T) {
 		f := baseFake()
 		f.runs = []codehost.Run{
 			ended(codehost.Run{Name: "ci", Created: now.Add(-time.Minute)}, newest),
-			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-2 * time.Hour)},
-			{Name: "ci", Result: codehost.RunCancelled, Created: now.Add(-3 * time.Hour)},
-			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-5 * time.Hour)},
+			ran("ci", "failure", now.Add(-2*time.Hour)),
+			ran("ci", "cancelled", now.Add(-3*time.Hour)),
+			ran("ci", "failure", now.Add(-5*time.Hour)),
 		}
 		branch := FixMainBranch("claude/", "lease-1")
 		f.open = append(f.open, samePull(20, branch, "octo"))
@@ -345,26 +345,26 @@ func TestRedStart(t *testing.T) {
 		runs []codehost.Run
 		want time.Time
 	}{
-		{"nothing fails", []codehost.Run{{Name: "ci", Result: codehost.RunPassed, Created: at(1)}}, time.Time{}},
-		{"one failing run", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(1)}}, at(1)},
-		{"a streak", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(1)}, {Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(3)}}, at(3)},
-		{"a pass ends it", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(1)}, {Name: "ci", Result: codehost.RunPassed, Created: at(2)},
-			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(3)}}, at(1)},
-		{"cancelled ends it too", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(1)}, {Name: "ci", Result: codehost.RunCancelled, Created: at(2)},
-			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(3)}}, at(1)},
-		{"skipped ends it too", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(1)}, {Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureOther, Created: at(2)},
-			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(3)}}, at(1)},
-		{"newest cancelled: still failing", []codehost.Run{{Name: "ci", Result: codehost.RunCancelled, Created: at(1)}, {Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(2)}}, at(2)},
-		{"newest skipped, then a pass: not failing", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureOther, Created: at(1)}, {Name: "ci", Result: codehost.RunPassed, Created: at(2)},
-			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(3)}}, time.Time{}},
-		{"newest cancelled, a cancelled one below the failure ends it", []codehost.Run{{Name: "ci", Result: codehost.RunCancelled, Created: at(1)}, {Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(2)},
-			{Name: "ci", Result: codehost.RunCancelled, Created: at(3)}, {Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(5)}}, at(2)},
-		{"not finished doesn't", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(1)}, {Name: "ci", Status: codehost.RunRunning, Created: at(2)},
-			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(3)}}, at(3)},
+		{"nothing fails", []codehost.Run{ran("ci", "success", at(1))}, time.Time{}},
+		{"one failing run", []codehost.Run{ran("ci", "failure", at(1))}, at(1)},
+		{"a streak", []codehost.Run{ran("ci", "failure", at(1)), ran("ci", "failure", at(3))}, at(3)},
+		{"a pass ends it", []codehost.Run{ran("ci", "failure", at(1)), ran("ci", "success", at(2)),
+			ran("ci", "failure", at(3))}, at(1)},
+		{"cancelled ends it too", []codehost.Run{ran("ci", "failure", at(1)), ran("ci", "cancelled", at(2)),
+			ran("ci", "failure", at(3))}, at(1)},
+		{"skipped ends it too", []codehost.Run{ran("ci", "failure", at(1)), ran("ci", "skipped", at(2)),
+			ran("ci", "failure", at(3))}, at(1)},
+		{"newest cancelled: still failing", []codehost.Run{ran("ci", "cancelled", at(1)), ran("ci", "failure", at(2))}, at(2)},
+		{"newest skipped, then a pass: not failing", []codehost.Run{ran("ci", "skipped", at(1)), ran("ci", "success", at(2)),
+			ran("ci", "failure", at(3))}, time.Time{}},
+		{"newest cancelled, a cancelled one below the failure ends it", []codehost.Run{ran("ci", "cancelled", at(1)), ran("ci", "failure", at(2)),
+			ran("ci", "cancelled", at(3)), ran("ci", "failure", at(5))}, at(2)},
+		{"not finished doesn't", []codehost.Run{ran("ci", "failure", at(1)), {Name: "ci", Status: codehost.RunRunning, Created: at(2)},
+			ran("ci", "failure", at(3))}, at(3)},
 		{"the finish", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(3), Updated: at(2)}}, at(2)},
-		{"passing workflows don't count", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(1)}, {Name: "lint", Result: codehost.RunPassed, Created: at(1)},
-			{Name: "lint", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(5)}}, at(1)},
-		{"the earliest workflow", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(1)}, {Name: "lint", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(4)}}, at(4)},
+		{"passing workflows don't count", []codehost.Run{ran("ci", "failure", at(1)), ran("lint", "success", at(1)),
+			ran("lint", "failure", at(5))}, at(1)},
+		{"the earliest workflow", []codehost.Run{ran("ci", "failure", at(1)), ran("lint", "failure", at(4))}, at(4)},
 		{"no times", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests}}, time.Time{}},
 	} {
 		if got := redStart(tc.runs); !got.Equal(tc.want) {

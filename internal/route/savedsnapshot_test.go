@@ -116,13 +116,13 @@ func (c *countHost) QueuedRuns(ctx context.Context, o, n string) (int, error) {
 	c.add(&c.queue)
 	return c.fake.QueuedRuns(ctx, o, n)
 }
-func (c *countHost) CIRuns(ctx context.Context, o, n, b string, most int) ([]codehost.Run, error) {
-	c.add(&c.main)
-	return c.fake.CIRuns(ctx, o, n, b, most)
-}
 func (c *countHost) PullFiles(ctx context.Context, o, n string, num int) ([]string, error) {
 	c.add(&c.file)
 	return c.fake.PullFiles(ctx, o, n, num)
+}
+func (c *countHost) CIRuns(ctx context.Context, o, n, b string, most int) ([]codehost.Run, error) {
+	c.add(&c.main)
+	return c.fake.CIRuns(ctx, o, n, b, most)
 }
 
 // reads is info, pulls, recent, queue, main and file reads so far, then

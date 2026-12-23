@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"errors"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"io"
 	"net/http"
 	"reflect"
@@ -10,8 +11,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"

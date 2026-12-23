@@ -18,31 +18,17 @@ import (
 // branch's head, counting the re-run calls.
 type rerunFake struct {
 	*fake
-	mu      sync.Mutex
-	calls   []int64
-	result  codehost.RerunResult
+	rerunCalls
 	head    string
 	headErr error
 }
 
 func (f *rerunFake) RerunCI(_ context.Context, repo string, runID string) (codehost.RerunResult, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, runNumber(runID))
-	if f.result == codehost.RerunStarted {
-		return f.result, nil
-	}
-	return f.result, errors.New("refused")
+	return f.ask(runID)
 }
 
 func (f *rerunFake) BranchHead(context.Context, string, string, string) (string, error) {
 	return f.head, f.headErr
-}
-
-func (f *rerunFake) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.calls)
 }
 
 const (
@@ -63,7 +49,7 @@ func failedMain() []codehost.Run {
 // ci.rerun_failed_on_main set to on.
 func rerunRouter(t *testing.T, on bool) (*Router, *rerunFake, *time.Time) {
 	t.Helper()
-	f := &rerunFake{fake: baseFake(), result: codehost.RerunStarted, head: rerunSHA}
+	f := &rerunFake{fake: baseFake(), rerunCalls: rerunCalls{result: codehost.RerunStarted}, head: rerunSHA}
 	f.runs = failedMain()
 	r := newRouter(t, f.fake)
 	r.Src = f

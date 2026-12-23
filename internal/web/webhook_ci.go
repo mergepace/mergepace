@@ -321,6 +321,7 @@ func hookRunOf(r github.Run) hookRun {
 
 // run is r as the router reads it.
 func (r hookRun) run() codehost.Run {
-	return github.Run{ID: r.ID, Kind: r.Kind, Name: r.Name, HeadBranch: r.HeadBranch, HeadSHA: r.HeadSHA, Event: r.Event,
-		Status: r.Status, Conclusion: r.Conclusion, CreatedAt: r.CreatedAt, RunAttempt: r.RunAttempt}.Neutral()
+	raw := github.Run{ID: r.ID, Kind: r.Kind, Name: r.Name, HeadBranch: r.HeadBranch, HeadSHA: r.HeadSHA}
+	raw.Event, raw.Status, raw.Conclusion, raw.CreatedAt, raw.RunAttempt = r.Event, r.Status, r.Conclusion, r.CreatedAt, r.RunAttempt
+	return raw.Neutral()
 }
