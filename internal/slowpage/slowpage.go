@@ -1,6 +1,8 @@
-package web
+// Package slowpage logs the answers that take a second or more (#404).
+package slowpage
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -68,36 +70,56 @@ func slowExempt(route string) bool {
 	return path == "/mcp" || path == "/api/v1/work/wait" || strings.HasSuffix(path, "/changes")
 }
 
-// timePages logs the answers that take slowPage or more. Put it directly
-// around the mux, so r.Pattern is set when the answer ends.
-func (s *Server) timePages(next http.Handler) http.Handler {
+// Handler logs the answers of next that take slowPage or more, on the clock
+// now gives. Put it directly around the mux, so r.Pattern is set when the
+// answer ends. Each Handler keeps its own log, so servers never share one.
+func Handler(next http.Handler, now func() time.Time, log *slog.Logger) http.Handler {
+	var slow slowLog
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := s.Now()
-		sw := &sizeWriter{statusWriter: statusWriter{ResponseWriter: w}}
+		start := now()
+		sw := &sizeWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
-		took := s.Now().Sub(start)
+		took := now().Sub(start)
 		if took < slowPage || r.Pattern == "" || slowExempt(r.Pattern) {
 			return
 		}
-		count, slowest, write := s.slow.note(r.Pattern, took, s.Now())
-		if !write || s.Log == nil {
+		count, slowest, write := slow.note(r.Pattern, took, now())
+		if !write || log == nil {
 			return
 		}
-		s.Log.Warn("slow page", "route", r.Pattern, "ms", took.Milliseconds(),
+		log.Warn("slow page", "route", r.Pattern, "ms", took.Milliseconds(),
 			"bytes", sw.bytes, "status", cmpStatus(sw.status), "slow_answers", count, "slowest_ms", slowest.Milliseconds())
 	})
 }
 
-// sizeWriter also counts the bytes written.
+// sizeWriter counts the bytes written and keeps the first status.
 type sizeWriter struct {
-	statusWriter
-	bytes int
+	http.ResponseWriter
+	status int // 0 until the answer starts
+	bytes  int
+}
+
+func (w *sizeWriter) WriteHeader(code int) {
+	if w.status == 0 && code >= 200 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *sizeWriter) Write(b []byte) (int, error) {
-	n, err := w.statusWriter.Write(b)
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := w.ResponseWriter.Write(b)
 	w.bytes += n
 	return n, err
+}
+
+// Flush lets streams keep flushing through the wrapper.
+func (w *sizeWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 func cmpStatus(code int) int {

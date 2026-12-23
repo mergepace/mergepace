@@ -1,4 +1,4 @@
-package web
+package slowpage
 
 import (
 	"bytes"
@@ -35,7 +35,6 @@ func slowServer(t *testing.T) (http.Handler, *slowClock, *bytes.Buffer) {
 	t.Helper()
 	clock := &slowClock{t: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
 	buf := &bytes.Buffer{}
-	s := &Server{Now: clock.now, Log: slog.New(slog.NewTextHandler(buf, nil))}
 	took := func(w http.ResponseWriter, r *http.Request) {
 		var ms int
 		for _, c := range r.URL.Query().Get("ms") {
@@ -49,14 +48,14 @@ func slowServer(t *testing.T) (http.Handler, *slowClock, *bytes.Buffer) {
 	mux.HandleFunc("GET /r/{owner}/{name}/changes", took)
 	mux.HandleFunc("/mcp", took)
 	mux.HandleFunc("GET /api/v1/work/wait", took)
-	return s.timePages(mux), clock, buf
+	return Handler(mux, clock.now, slog.New(slog.NewTextHandler(buf, nil))), clock, buf
 }
 
 func getSlow(h http.Handler, target string) {
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", target, nil))
 }
 
-func TestTimePagesLogsOnlyFromOneSecond(t *testing.T) {
+func TestHandlerLogsOnlyFromOneSecond(t *testing.T) {
 	t.Parallel()
 	h, _, buf := slowServer(t)
 	getSlow(h, "/r/acme/app/page?ms=900")
@@ -70,7 +69,7 @@ func TestTimePagesLogsOnlyFromOneSecond(t *testing.T) {
 	}
 }
 
-func TestTimePagesLogsPatternNeverAddress(t *testing.T) {
+func TestHandlerLogsPatternNeverAddress(t *testing.T) {
 	t.Parallel()
 	h, _, buf := slowServer(t)
 	getSlow(h, "/r/secretowner/secretrepo/page?ms=1500&token=abc123")
@@ -85,7 +84,7 @@ func TestTimePagesLogsPatternNeverAddress(t *testing.T) {
 	}
 }
 
-func TestTimePagesOneLinePerRouteAMinute(t *testing.T) {
+func TestHandlerOneLinePerRouteAMinute(t *testing.T) {
 	t.Parallel()
 	h, clock, buf := slowServer(t)
 	for range 100 {
@@ -111,7 +110,7 @@ func TestTimePagesOneLinePerRouteAMinute(t *testing.T) {
 	}
 }
 
-func TestTimePagesLeavesOutStreamsAndWaits(t *testing.T) {
+func TestHandlerLeavesOutStreamsAndWaits(t *testing.T) {
 	t.Parallel()
 	h, _, buf := slowServer(t)
 	for _, target := range []string{"/r/acme/app/changes?ms=60000", "/mcp?ms=60000", "/api/v1/work/wait?ms=60000"} {
