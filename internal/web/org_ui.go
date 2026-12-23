@@ -198,7 +198,7 @@ func (s *Server) orgGroupWritable(ctx context.Context, repos []string, login str
 }
 
 // orgRulesCell is what repo gets, by level: "Org 3 · Project 1 · Here 2",
-// "Starter only" (or "Server rules only" when the server's own are
+// "Basic rules only" (or "Server rules only" when the server's own are
 // changed), "—" when its rules can't be read. It mirrors the viewer's
 // read-level answer: on a repository that isn't private, the organization's
 // and project's rules count only for a viewer with live write there.
@@ -219,7 +219,7 @@ func (s *Server) orgRulesCell(ctx context.Context, repo string, server agentrule
 	}
 	if text, only := onlyServerRules(rules); only {
 		if strings.HasPrefix(text, "Only the basic rules") || text == "No rules apply here yet." {
-			return "Starter only"
+			return "Basic rules only"
 		}
 		return "Server rules only"
 	}
@@ -244,7 +244,7 @@ func (s *Server) orgRulesCell(ctx context.Context, repo string, server agentrule
 		}
 	}
 	if len(parts) == 0 {
-		return "Starter only"
+		return "Basic rules only"
 	}
 	return strings.Join(parts, " · ")
 }
