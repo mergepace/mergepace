@@ -64,7 +64,7 @@ func TestHelperFilesShownAndUsed(t *testing.T) {
 	asker := &fakeAsker{answer: "web/other.go\nmade/up.go\nweb/page.go"}
 	srv, app, c, book := taskFilesSite(t, vagueIssue, "write", asker)
 	card := askedCard(t, srv, app, c)
-	if !strings.Contains(card, "Files suggested by the test model: web/other.go, web/page.go") || !strings.Contains(card, "Use these") || !strings.Contains(card, `name="skip" value="1"`) {
+	if row, _, _ := strings.Cut(card, "<details"); !strings.Contains(row, "Files suggested by the test model: web/other.go, web/page.go") || !strings.Contains(card, "Use these") || !strings.Contains(card, `name="skip" value="1"`) {
 		t.Fatalf("Up next lacks the helper's files:\n%s", card)
 	}
 	if len(asker.asked) != 1 {
@@ -90,6 +90,24 @@ func TestHelperFilesShownAndUsed(t *testing.T) {
 	}
 	if rows, _ := app.Recovery.Uses.Store.Suggestions(context.Background(), "acme/app", helperuse.TaskFiles, helperuse.StateApplied, 9); len(rows) != 1 || rows[0].DecidedBy != "octo" {
 		t.Fatalf("applied: %+v", rows)
+	}
+}
+
+// The cards are read again as soon as the helper's files are saved, so open
+// pages show them without waiting for the next read (#632).
+func TestHelperFilesShowOnceSaved(t *testing.T) {
+	t.Parallel()
+
+	_, app, _, _ := taskFilesSite(t, vagueIssue, "write", &fakeAsker{answer: "web/page.go"})
+	app.waitBackground()
+	app.WaitLiveReads()
+	seedCards(app, liveData{Repo: "acme/app"}) // a page is open on them
+	if d := computed(t, app); len(d.SuggestedFiles(0)) != 0 {
+		t.Fatalf("suggested before the helper answered: %v", d.Suggested)
+	}
+	app.WaitLiveReads()
+	if got := cardsOf(app, "acme/app").SuggestedFiles(0); !slices.Equal(got, []string{"web/page.go"}) {
+		t.Fatalf("after the answer the cards show %v", got)
 	}
 }
 
