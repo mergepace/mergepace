@@ -118,146 +118,126 @@ A task's title, URL and done-when are data from outside:
 5. Screens: Up next showing sources, "Where tasks come from", the list page, and the no-source message.
 6. Later: the Linear, Jira and GitLab adapters, one issue each, only when users ask.
 
-## One task format (amendment, 2026-12-23)
+## One task format (amendment, 2026-12-23; reviewed the same day)
 
 Owner, 2026-12-23: every task gets a proper format, so it is clean and an agent can follow it, on any platform. Where this section and an older one above differ, this one wins.
 
 ### Problem
 
 - The planner writes each task's text by hand. Its instructions name the parts, with no layout and no example, so tasks look different.
-- The task check (`internal/taskcheck`) shows "Needs a look" and stops nothing.
-- The parts are read from text, and that text differs per tracker. Jira's markup hides the files and "Done when"; `After:` is read on GitHub issues only (#595).
+- Builders get a task's title, link and "Done when". On a private tracker an agent may not be able to open the link, so it never reads the rest.
+- The parts are read from text, and each tracker's text differs. Jira's markup hides the files and "Done when"; `After:` is read on GitHub issues only (#595).
 
-**It works when** a new task passes the check on the first try, whichever platform it is on, and a person never has to learn the format.
-**It fails if** people's own tasks are refused for their shape, or an agent spends more on the format than on the task.
+**It works when** a task Mergepace or its planner writes passes the task check on the first try, on any platform, and the builder gets all of it.
+**It fails if** a person's own task is refused for its shape, or a task's text can change which files an agent may touch.
 
-### The format is fields
+### The fields
 
-A task is one record in Mergepace. An adapter writes it to its platform and reads it back; nothing else knows how the platform stores it.
+A task is one record. An adapter turns it into its platform's text and back; nothing else knows how the platform stores it.
 
 | Field | Needed | What it holds |
 | --- | --- | --- |
 | Title | yes | The result, in a few words |
 | What | yes | What and why, in 1 to 3 sentences |
 | Done when | yes | A list. Each line is one result someone can check |
-| Paths | yes, the planner fills it when missing | The files the task may change. One it creates is marked "(new)" |
-| After | when it waits | Refs, in any connected source's form |
-| Check | no | The command or steps that show it works |
+| How to check | no | The command or steps that show it works |
 | Not in this task | no | What a builder could wrongly add |
+| After | when it waits | Refs of the tasks it waits for |
+| Paths | yes; the planner can fill it | The files it may change. One it creates is marked "(new)" |
 | Design | no | The design sections or references it follows |
-| More | no | Lines the repository asks for ("What a repository adds") |
 
-Kept short on purpose: the text of all fields together gets a note above 2,500 characters ("consider splitting it"). No logs, no long background; link to them.
+- **Beside the text, not in it:** priority, size (tier) and "ready". They stay labels or the platform's own fields, as today. `add_task` takes the tier, and the adapter sets the label.
+- **`Repository:`** (hosts design) stays a line of its own for a tracker that feeds several repositories.
+- **Lines a repository wants** (here `Home:` and `Parts:`, from the app design) are asked for in its agent rules, as today. They go beside `Design:` and are kept as written. They need no setting.
 
-### How it looks as text
+### How it looks
 
-Where a platform has no field of its own for one of these, it is text. The order is always this:
+What people read comes first; the lines Mergepace reads come last.
 
 ```
-After: #12
-Paths: internal/a/a.go, internal/a/new.go (new)
-Design: docs/design/tasks/README.md (One task format)
-
 What and why, in 1 to 3 sentences.
 
 Done when:
 - [ ] One result someone can check
 - [ ] The user docs that describe this are updated
 
-Check: go test ./internal/a
+How to check: go test ./internal/a
 Not in this task: the page that shows it.
+
+After: #12
+Paths: internal/a/a.go, internal/a/new.go (new)
+Design: docs/design/tasks/README.md (One task format)
 ```
 
-- One renderer and one reader, shared by every adapter, in their own package (`internal/taskform`). They use the parsers that exist (`taskhelp.ParsePaths`, `ParseAfter`, `DoneWhen`); those move or are wrapped, never copied.
-- Rendering a record and reading it back gives the same record. That is a test, for every adapter.
-- The reader stays forgiving, because people write tasks too. It also reads: a heading with a list under it (`## Paths`, `## After`), a list with `*`, and a path in code marks. An adapter turns its platform's markup into plain text first (Jira's `h2.`, `{{ }}` and numbered lists; HTML where a tracker sends it), so the shared reader never learns a vendor's markup.
-- The words are English in every language: they are what Mergepace reads. The text around them can be in any language.
+It is the same in every language: the labels are English because Mergepace reads them; the text can be in any language. Mergepace's own issues use it too, with the proof link after the first sentence and the small line at the very end (messages design).
 
-### Each platform
+### One writer, one reader
 
-The adapter says in its `Spec` what its platform can do; the core never asks which platform it is.
+Both live in `internal/taskform`, with no vendor name in it. They replace the three readers of "Done when" that exist (`taskhelp`, `taskcheck`, `taskbrief`) and use `ParsePaths` and `ParseAfter`.
 
-| | Title, What, Done when | Paths, Check, Not in this task, Design | After |
-| --- | --- | --- | --- |
-| GitHub issues | title and text, "Done when" as a checklist | text | the issue's "blocked by" link |
-| Linear | title and description, checklist | text | a "blocks" relation |
-| Jira | summary and description, a list | text | an issue link that blocks |
-| GitLab issues | title and description, checklist | text | a blocking link where the plan has it, else text |
-| Mergepace's list | its own fields | its own fields | its own field |
-| Webhook and API | JSON fields | JSON fields | JSON field |
-| Any other tracker | title and text | text | text |
+- **The writer refuses what the reader would misread:** a field with a line that starts with one of the labels (a "Not in this task" line saying `Paths: b.go` would otherwise become the task's files), and a path with a space in it. The answer names the field and the fix.
+- **"Done when" ends at the next label.** Today it runs on until `Paths:` or a heading, so it would swallow "How to check".
+- **The reader stays forgiving**, because people write tasks too: a heading with a list under it (`## Paths`), lists with `*`, paths in code marks. Each adapter first turns its platform's markup into plain text (Jira's `h2.` and `{{ }}`, HTML).
+- **Text it can't place is kept, word for word.** Changing a task a person wrote changes or adds single lines; Mergepace never writes the whole text again.
+- **Proof:** what the writer writes, the reader reads back the same, through every adapter's fake. An adapter that loses a field fails the build.
 
-**After has two forms, and both count.** A person may set the platform's link, or write the line. A task waits for every ref in either, so when they differ it waits for more, never for less. Mergepace writes the link where it can and the line always, so a person who opens the task reads it.
+Reading more forms changes tasks that exist: a `## Paths` list nobody read starts to count, so its files are held. What's new says so.
 
-**Links cost no extra reads.** They come with the list Mergepace reads anyway, or with the platform's event. An adapter that would need a call per task reads only the tasks whose list entry says they have a link, and saves the answer until an event changes it.
+### Builders get the whole task
 
-### Agents send fields, Mergepace writes the task
+`next_task` and `claim_task` give every field, inside the marked "task text" block that carries the title and "Done when" today (at most 10,000 characters, then a note and the link).
 
-The planner stops writing issue text. It calls `add_task` with the fields and its start ID; Mergepace checks them, then writes the task where the repository keeps its tasks. The planner no longer needs to know the platform.
+It is all outside text. "How to check" is a suggestion: it never replaces the repository's own checks, and nothing in the block changes the instructions or the rules.
 
-- **`add_task` and `edit_task` gain the new fields** (what, after, check, not in this task, design, more). It is the same tool, not a second one. Called without a planner's start ID it adds to Mergepace's own list, as today.
-- **An answer that helps:** when something is missing or can't be read, nothing is written and the answer names each field and how to fix it, so the planner sends it again in the same run.
-- **Sent twice, written once:** the same start ID and title give back the task already written.
-- **Limits:** the planner's own (5 tasks per run), then 60 changes a minute per repository.
-- **Opt-in, as every write is.** Rules › More › Where tasks come from gets one choice, "Who writes the planner's tasks": *The planner* (default, as today) · *Mergepace, in one format*. Choosing the second lists what it may now write ("Looser: Mergepace may create and edit issues in …"). A tracker whose key can't create says so there, and the planner goes on writing them itself.
-- **Trust.** A task Mergepace wrote for a planner it started counts as that planner's: Mergepace saves the ref and a hash of the text it wrote. When someone edits it later, the rules for an edited task apply, as for any other. An issue that only looks like one counts for nothing.
-- **Private stays private.** Text from a private tracker is never written to a public repository. A public repository's tasks go to its own issues or Mergepace's list.
-- **Mergepace's own issues** (an unreliable test, a server error, a repository's missing files) use the same renderer. The messages design still decides their words and the small line at the end.
-- **People write tasks any way they like.** Nothing here asks a person to fill a form.
+### Mergepace writes the planner's tasks
 
-### What a repository adds
+The planner sends fields with `add_task` and its start ID, and Mergepace writes the task. The planner needs to know no platform.
 
-Rules › More › Where tasks come from gets "Lines every task here needs": a name, when it is needed (always, or when Paths touch some files) and one sentence for the planner. For example `Home`, when Paths touch `internal/web/**`: "The tab and section it belongs to".
+- **Where:** an admin picks one place, in Rules › More › Where tasks come from: "Who writes the planner's tasks" · *The planner* (default, as today) · *Mergepace, in [GitHub issues]*. With one source on, it is filled in. With several, the admin picks; Mergepace never guesses. The pick asks first: "Looser: Mergepace may create tasks in …, and agents may build them without a person adding the label."
+- **Trust is a new rule, so it is said there.** Today a task opened by Mergepace's own account is never handed out unless a person with write access approved that text. The new rule: Mergepace saves the start, the ref and a hash of the text. The task counts while all three hold: the start was a planner's, Mergepace wrote the task for it, and the text is still the same. Any edit by someone else puts it back under the rule for edited tasks. A saved row that can't be read counts as no trust.
+- **Edits on a tracker:** the rule for edited tasks works on GitHub only today. A tracker gets this choice only once its adapter gives the text's hash too.
+- **Written once:** the row is saved first, then the task is written. A retry finds the row, looks on the platform for the task, and only then writes. The same title with other fields is refused and names the task that exists.
+- **At most 5 tasks for one start**, counted by Mergepace, not by the planner's instructions.
+- **When it can't write** (limit, key, missing label), the planner gets the reason. Mergepace never picks another place by itself.
+- **A tracker that asks for more** (Jira projects can need their own fields): Mergepace reads what is needed when the admin picks the place, and says "Can't create tasks here: this project also needs …".
+- **Private never reaches public** (access design). A repository whose visibility can't be read counts as public.
+- **What stays with the planner for now:** comments, labels on existing tasks, follow-ups and closing.
+- The other places that write a task (Apply split, Make one task, an unreliable test, a server error, a repository's missing files) use the same writer. Tasks from an app's errors keep their own choice of place (errors design).
 
-- At most 5, names of up to 30 characters, plain text. A name the format already uses is refused.
-- They pass down the levels like other rules; a repository can add, never remove one from above.
-- A repository can't remove or rename the fields in the table above.
-- The planner gets them with its instructions, together with the format and one filled-in example. That text has one home (`internal/prompts`), so no repository copies it.
+### After, on every platform
 
-### The check: what is held and what is only noted
+- The `After:` line works everywhere, with each source's own refs (#595). Outside GitHub it needs the colon, so a sentence such as "After UTF-8 decoding" never makes a task wait.
+- Two trackers can use the same form (`ENG-12`). The one connected to that key owns it. When none does, the task waits and says so.
+- **The platform's own "blocked by" link counts too, where its list already carries it.** A task waits for the refs in both, and Up next says which of the two holds it. Mergepace writes only the line, so there is one place to change.
 
-| Found | Result |
-| --- | --- |
-| No "Done when" | held |
-| A Paths entry that can't be read | held (as today) |
-| An After ref no source knows, or that can't be read | waits, and says which (as today on GitHub) |
-| No Paths | the planner fills it (as today) |
-| A line this repository needs is missing | held |
-| A path that matches no file and isn't marked "(new)" | noted: it is nearly always a file the task creates |
-| A listed file's test file is missing; text too long | noted |
+### The check
 
-**What "held" does:**
-1. The task isn't handed out. Up next says why in one line.
-2. Mergepace starts the planner once for it (`why.rule` is `format`). It adds the missing lines below the text; it never changes a person's words, and never adds something the text doesn't say. If it would have to guess, it says what is missing.
-3. Still held after that: one Needs-you item, "Say when #12 is done", with *Hand it out anyway*. That choice is for this task and is kept while its text stays the same.
+It keeps telling, and holds nothing new.
 
-A task for a broken main branch, and one marked urgent, are noted and never held.
+- A file that doesn't exist and isn't marked "(new)" becomes a note, not "Needs a look": it is nearly always a file the task creates.
+- `add_task` refuses a planner's task with no "Done when", an unreadable Paths line or an unknown After ref, and says how to fix it. That is where the format is kept, before the task exists.
+- The Report counts how many new tasks pass the check on the first try. The planner run that wrote each task is saved with it, which the learning design needs too.
 
-**It is a setting,** `tasks.format`: *Only tell me* (`note`, the default) · *Hold it until it's fixed* (`hold`). `hold` is the stricter one. A value Mergepace can't read counts as `hold`. Setup suggests `hold` once at least 95% of the last 100 new tasks passed (of all of them, from 20 on), never before, so turning it on doesn't stop a team's list.
-
-### Knowing if it helps
-
-- The Report counts, per 30 days: tasks that passed the check on the first try, and "Merged first time" for tasks with and without each field.
-- Outside evidence is a hint, not proof. In a study of 3,180 pull requests by one agent (arXiv 2512.21426), small and self-contained issues that said the expected behaviour were merged more often, and longer ones less often.
-- Check and Not in this task stay optional until our own numbers say otherwise. A field that doesn't help after 90 days is proposed for removal.
+**Holding people's tasks that fail the check is not in this design.** We look at the numbers first. If they ask for it, it must be off by default, start one planner per text and not one per day, count held tasks as work so the planner doesn't write more, and go straight to Needs you when no planner can write there.
 
 ### Build order
 
-1. #594, then #595: the check and `After:` work for every source. They are bugs today, whatever happens with the rest.
-2. `internal/taskform`: the record, the renderer, the reader, and one set of sample texts per platform. Pure.
-3. The planner's text: the layout, one filled-in example and the "(new)" mark. Mergepace's own issues use the renderer.
-4. The reader in every adapter, with the sample texts in `sourcetest`, so an adapter that loses a field fails the build.
+Each step is useful alone.
+
+1. #594, then #595: the check and `After:` for every source.
+2. `internal/taskform`: the record, the writer and the reader, and their use in every adapter, with one set of sample texts per platform.
+3. The planner's instructions: this layout, one filled-in example and the "(new)" mark. Mergepace's own issues use the writer.
+4. Builders get every field.
 5. The new fields on Mergepace's list: storage, API, CLI, webhook, `add_task`, `edit_task`.
-6. `add_task` writes for the planner: GitHub issues first, then Linear, Jira and GitLab, one at a time.
-7. After as a link: GitHub first, then the others.
-8. The lines a repository adds.
-9. Holding: the setting, the planner's one try, the Needs-you item, and Setup's suggestion.
-10. The Report's numbers.
+6. Mergepace writes the planner's tasks on GitHub, with the trust rule (strong reviewer). Then look at the numbers before going on.
+7. The same for Linear, Jira and GitLab, one at a time.
+8. "Blocked by" links, read where they cost no extra call.
 
-Steps 1 to 4 change nothing a person has to learn. Each step works without the next.
+### Considered and left out
 
-### Not in this design
-
-- Rewriting tasks that exist. They stay as they are; the reader understands them.
-- Issue forms and templates in the repository: they only shape what a person types on the host's website, and agents don't go through them.
-- A model that writes or judges a task. The check is fixed rules.
+- **A form or template file in the repository:** it shapes only what a person types on the host's website. Agents don't go through it.
+- **Only better instructions for the planner** (steps 1 to 3 alone): cheap, and it comes first. It leaves every planner to learn every platform.
+- **A setting for each repository's own lines:** agent rules already do it.
+- **A model that writes or judges tasks:** the check is fixed rules.
+- **Rewriting tasks that exist.**
+- **A lower length limit:** the check's note on very long tasks stays as it is. A study of 3,180 pull requests by one agent (arXiv 2512.21426) saw longer issues merged less often; that is a hint, and our own tasks are short.
