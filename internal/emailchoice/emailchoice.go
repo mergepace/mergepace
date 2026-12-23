@@ -13,7 +13,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,19 +56,27 @@ const (
 // the answer.
 const SendWithin = 8 * time.Second
 
-// What a person reads when it can't be done: what happened and what next.
-var (
-	ErrOff        = errors.New("Email isn't set up on this server.")
-	ErrChoice     = errors.New("Pick one of the three choices.")
-	ErrNoAddress  = errors.New("Type the email address to send them to.")
-	ErrAddress    = errors.New("That isn't one email address. Type it as name@example.com.")
-	ErrTooSoon    = errors.New("Mergepace sent you a link less than a minute ago. Check your inbox and spam folder, or try again in a minute.")
-	ErrTooMany    = errors.New("Mergepace already sent you 5 links today. Use the newest one, or try again tomorrow.")
-	ErrBusy       = errors.New("Mergepace can't send a link to that address today. Use another address, or try again tomorrow.")
-	ErrNotSent    = errors.New("Mergepace couldn't send the link. Press Send again in a minute.")
-	ErrLink       = errors.New("This link doesn't work any more: each works once, for a day, and only for the person who asked for it. Press Send again to get a new one.")
-	ErrNothingOut = errors.New("No address is waiting to be confirmed.")
+// Refusal is why something can't be done, in words for the person: what
+// happened and what next. They can act on it, so it isn't logged.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
+// The refusals.
+const (
+	ErrOff        Refusal = "Email isn't set up on this server."
+	ErrChoice     Refusal = "Pick one of the three choices."
+	ErrNoAddress  Refusal = "Type the email address to send them to."
+	ErrAddress    Refusal = "That isn't one email address. Type it as name@example.com."
+	ErrTooSoon    Refusal = "Mergepace sent you a link less than a minute ago. Check your inbox and spam folder, or try again in a minute."
+	ErrTooMany    Refusal = "Mergepace already sent you 5 links today. Use the newest one, or try again tomorrow."
+	ErrBusy       Refusal = "Mergepace can't send a link to that address today. Use another address, or try again tomorrow."
+	ErrLink       Refusal = "This link doesn't work any more: each works once, for a day, and only for the person who asked for it. Press Send again to get a new one."
+	ErrNothingOut Refusal = "No address is waiting to be confirmed."
 )
+
+// ErrNotSent is a link the mail server didn't take: a failure to log.
+var ErrNotSent = errors.New("Mergepace couldn't send the link. Press Send again in a minute.")
 
 // Saved is a person's choice as saved. Address is the confirmed address
 // ("" before the first one); Pending is an address whose link was sent and
@@ -256,23 +263,21 @@ func hashOf(token string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// refusals are the errors a person can act on.
-func refusals() []error {
-	return []error{ErrOff, ErrChoice, ErrNoAddress, ErrAddress, ErrTooSoon, ErrTooMany, ErrBusy, ErrLink, ErrNothingOut}
-}
-
 // Known says err is a refusal a person can act on, not a failure to log.
 func Known(err error) bool {
-	return slices.ContainsFunc(refusals(), func(e error) bool { return errors.Is(err, e) })
+	var r Refusal
+	return errors.As(err, &r)
 }
 
-// Text is the plain words for err: its own when a person can act on it, or
-// a general line.
+// Text is the plain words for err: a refusal's own, or a general line that
+// never shows what failed inside.
 func Text(err error) string {
-	for _, e := range append(refusals(), ErrNotSent) {
-		if errors.Is(err, e) {
-			return e.Error()
-		}
+	var r Refusal
+	switch {
+	case errors.As(err, &r):
+		return r.Error()
+	case errors.Is(err, ErrNotSent):
+		return ErrNotSent.Error()
 	}
 	return "Couldn't save that. Try again in a minute."
 }
