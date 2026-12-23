@@ -12,8 +12,11 @@ When the planner wrote the question with options, for example
 
 > Needs a person: which way? Options: (1) keep it (2) drop it Recommended: (2)
 
-the item shows one button per option, with each option's full text. The
-one the planner recommends comes first, marked **Recommended**.
+the item shows one button per option, with its number from the question
+and its full text, for example "(2) drop it". The one the planner
+recommends comes first, marked **Recommended**. A note that only repeats the
+recommendation at the end of an option, such as "(my recommendation)", isn't
+shown and isn't posted; other text in brackets stays.
 
 1. Open the repository's **Today** page, or the task's own page (its card
    on **Work**, or **Why** on the item).

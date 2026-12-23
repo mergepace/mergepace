@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -359,7 +360,7 @@ func ParseOptions(line string) (options []string, recommended int) {
 		if next >= 0 {
 			end = start + next
 		}
-		o := strings.TrimSpace(rest[start:end])
+		o := stripRecommendTail(strings.TrimSpace(rest[start:end]))
 		if o == "" || utf8.RuneCountInString(o) > maxOptionLength {
 			return nil, 0
 		}
@@ -388,6 +389,17 @@ func ParseOptions(line string) (options []string, recommended int) {
 		return nil, 0
 	}
 	return opts, n
+}
+
+// recommendTail matches an option's own note that only repeats the
+// recommendation, at its end: "(my recommendation)" or "(recommended)".
+var recommendTail = regexp.MustCompile(`(?i)\s*\((?:my recommendation|recommended)\)[\s.]*$`)
+
+// stripRecommendTail drops such a note from option o: the recommendation is
+// said once, in "Recommended: (<n>)". Other text in brackets stays; an
+// option that is nothing but the note comes back empty.
+func stripRecommendTail(o string) string {
+	return strings.TrimSpace(recommendTail.ReplaceAllString(o, ""))
 }
 
 // openQuestion finds the newest question line written by an account with
