@@ -28,6 +28,7 @@ import (
 type statsDB struct{ db func() *store.DB }
 
 var _ stats.WorkerStore = statsDB{}
+var _ stats.HistoryStore = statsDB{}
 
 func (s statsDB) get() (*store.DB, error) {
 	if db := s.db(); db != nil {
@@ -85,6 +86,16 @@ func (s statsDB) Save(ctx context.Context, rows stats.Rows) error {
 		return err
 	}
 	return db.SaveStats(ctx, rows.Repo, statsRows(rows))
+}
+
+// DeleteBefore deletes repo's saved rows from before since (an older
+// repository's with the same name).
+func (s statsDB) DeleteBefore(ctx context.Context, repo string, since time.Time) error {
+	db, err := s.get()
+	if err != nil {
+		return err
+	}
+	return db.DeleteStatsBefore(ctx, repo, since)
 }
 
 // Marks gives the worker what earlier refreshes saved: the days marked
