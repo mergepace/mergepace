@@ -240,8 +240,10 @@ func task(ref string, it item) route.Task {
 		prio = priority(it.Priority.Name)
 	}
 	paths, unread := taskhelp.ParsePathsChecked(it.Description)
-	return route.Task{Ref: ref, Title: title, URL: "https://app.clickup.com/t/" + it.ID, DoneWhen: taskhelp.DoneWhen(it.Description, route.BuiltinDoneWhenMax),
+	t := route.Task{Ref: ref, Title: title, URL: "https://app.clickup.com/t/" + it.ID, DoneWhen: taskhelp.DoneWhen(it.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(it.Description),
 		Paths: paths, PathsUnread: unread, Order: created, Priority: prio, SourceName: Name}
+	t.SetAfter(it.Description)
+	return t
 }
 
 // priority maps ClickUp's four priorities to 0 to 3. Low, none and a name
@@ -287,6 +289,28 @@ func (t *Tracker) Done(ctx context.Context, repo, ref string) error {
 		return fmt.Errorf("the ClickUp list has no finished status that means the work was done, so Mergepace can't finish %s: move it yourself, or add a Complete status to the list", ref)
 	}
 	return t.call(ctx, http.MethodPut, path, map[string]string{"status": to}, nil)
+}
+
+// RefState says whether the task ref names is finished. A task of another
+// list than the one set is not this source's.
+func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error) {
+	if !t.Owns(ref) {
+		return "", route.ErrRefNotHere
+	}
+	var it item
+	switch err := t.call(ctx, http.MethodGet, "/task/"+strings.TrimPrefix(ref, refPrefix), nil, &it); {
+	case gone(err):
+		return "", route.ErrRefMissing
+	case err != nil:
+		return "", err
+	}
+	switch {
+	case refPrefix+it.ID != ref || it.List.ID != t.list:
+		return "", route.ErrRefNotHere
+	case it.Status.finished():
+		return "closed", nil
+	}
+	return "open", nil
 }
 
 // gone says whether err is ClickUp's answer for a task that isn't there.

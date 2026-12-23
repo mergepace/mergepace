@@ -1,10 +1,10 @@
 package route
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -236,25 +236,25 @@ func (r *Router) orderWaitsDetail(ctx context.Context, repo string, snap *snapsh
 // cycleOf is the tasks that wait for each other with n (n included), in
 // number order, or nil when n is in no cycle. Only ready tasks are
 // followed: the router has not read the others' text.
-func cycleOf(n int, deps map[int][]int, ready map[int]bool) []int {
+func cycleOf[K cmp.Ordered](n K, deps map[K][]K, ready map[K]bool) []K {
 	from := reach(n, deps, ready)
 	if !from[n] {
 		return nil
 	}
-	var c []int
+	var c []K
 	for m := range from {
 		if reach(m, deps, ready)[n] {
 			c = append(c, m)
 		}
 	}
-	sort.Ints(c)
+	slices.Sort(c)
 	return c
 }
 
 // reach is every ready task n waits for, directly or through others.
-func reach(n int, deps map[int][]int, ready map[int]bool) map[int]bool {
-	seen := map[int]bool{}
-	stack := []int{n}
+func reach[K comparable](n K, deps map[K][]K, ready map[K]bool) map[K]bool {
+	seen := map[K]bool{}
+	stack := []K{n}
 	for len(stack) > 0 {
 		m := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]

@@ -920,9 +920,14 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 /* Someone who may do neither sees no empty row under the answer. */
 .today-answer .head-folds:not(:has(p, section, details, form, dialog)) { display: none; }
 .today-answer .head-folds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
-.today-answer .pause-fold > summary { list-style: none; cursor: pointer; font-weight: 600; padding: var(--sp-2) var(--sp-4); min-height: 44px; display: inline-flex; align-items: center; border: 1.5px solid var(--fg); border-radius: var(--r-sm); }
+.today-answer .pause-fold > summary { list-style: none; cursor: pointer; font-weight: 600; padding: var(--sp-2) var(--sp-4); min-height: 44px; display: inline-flex; align-items: center; border: 1.5px solid var(--fg); border-radius: var(--r-sm); color: var(--fg); }
 .today-answer .pause-fold > summary::-webkit-details-marker { display: none; }
 .today-answer .pause-fold[open] { flex-basis: 100%; }
+/* An open fold or dialog makes the column tall: keep the buttons at the top, not halfway down. */
+.today-answer:has(.pause-fold[open], dialog[open]) { align-items: flex-start; }
+/* The picker, its label and the button share one height, so they sit on one line. */
+.pause-form > label, form[role="search"] > label { display: inline-flex; align-items: center; gap: .5rem; }
+.pause-form select, form[role="search"] input[type="search"] { min-height: 44px; box-sizing: border-box; }
 .today-now > .card h3 { margin: var(--sp-4) 0 var(--sp-2); }
 .today-grid { display: flex; flex-wrap: wrap; gap: var(--sp-5); align-items: flex-start; }
 .today-needs { flex: 3 1 560px; min-width: 0; }

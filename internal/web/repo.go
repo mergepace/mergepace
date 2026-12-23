@@ -1103,7 +1103,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 		q, err = s.Router.Queue(ctx, repo)
 	}
 	d.Queue, d.Ready = q.Tasks, q.Ready
-	d.Suggested, d.SuggestedBy = s.suggestFiles(repo, q.Tasks)
+	d.Suggested, d.SuggestedBy = s.suggestFiles(ctx, repo, q.Tasks)
 	d.Problems = s.taskProblems(repo, q.Tasks, d.Suggested)
 	if len(q.Tasks) > 0 {
 		tasks := make([]route.Task, len(q.Tasks))
@@ -1313,7 +1313,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if n := s.tokenNeedFor(ctx, r, d.Repo); n != nil {
 		d.TokenReport = n
-		d.Waiting++
+		d.Waiting += n.Items()
 	}
 	if n := s.skillNeedsFor(ctx, r, d.Repo); len(n) > 0 {
 		d.Skills = n
@@ -3340,7 +3340,8 @@ func (d liveData) PullRows() []uiRow {
 }
 
 // QueueRows is Up next as shared rows: the task and one line (ready, or
-// what it waits for); its source, files and size are folded under Details.
+// what it waits for), and the files suggested for it; its source, files and
+// size are folded under Details.
 func (d liveData) QueueRows() []uiRow {
 	var out []uiRow
 	for i, t := range d.Queue {
@@ -3370,7 +3371,9 @@ func (d liveData) QueueRows() []uiRow {
 			r.Note = p[0]
 		}
 		if sf := d.SuggestedFiles(i); len(sf) > 0 {
-			r.Details = []string{d.suggestedLine(i), d.TaskSourceName(i), d.EstimateText(i)}
+			// On the row itself, not under Details: nobody should press Use
+			// these without seeing which files (#632).
+			r.Extra = template.HTML(`<span class="ui-row-line">` + template.HTMLEscapeString(d.suggestedLine(i)) + `</span>`)
 			if d.UseFilesShown(i) {
 				fields := []uiField{{Name: "task", Value: t.Ref}}
 				for _, f := range sf {

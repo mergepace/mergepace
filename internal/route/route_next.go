@@ -130,6 +130,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 	// (handoff.go).
 	reserved := r.heldFor(repo, ws)
 	maxTier := MaxTierFrom(ctx)
+	tasks = r.markAfterRefs(ctx, repo, snap, tasks)
 	waits := r.orderWaits(ctx, repo, snap, tasks)
 	if reader, ok := r.Src.(taskReader); ok {
 		return r.nextChecked(ctx, repo, agent, holder, snap, tasks, waits, reserved, reader, h)
@@ -161,6 +162,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 		return holdsUnread(), nil
 	}
 	fresh = markStartHolds(ctx, r.markPathsWait(ctx, repo, markReserved(markPRWaits(fresh, ws.waits), ws.reserved, ws.since)))
+	fresh = r.markAfterRefs(ctx, repo, snap, fresh)
 	res, _, err = r.pick(repo, agent, holder, snap, fresh, r.orderWaits(ctx, repo, snap, fresh), reserved, func(int) bool { return true }, pulled, maxTier, h)
 	if err != nil {
 		return res, err
@@ -536,6 +538,9 @@ func (c *holdCtx) holdOf(t Task) hold {
 	}
 	if t.afterMany {
 		return hold{class: heldAfter, skip: Skip{Task: ref, With: afterManyReason}, waits: afterManyReason}
+	}
+	if t.afterWait != "" {
+		return hold{class: heldAfter, skip: Skip{Task: ref, With: "waits for " + t.afterWait, Kind: SkipAfter, Blockers: t.afterBlockers}, waits: t.afterWait}
 	}
 	if w, ok := c.waits[t.Number]; ok && t.Number > 0 {
 		return hold{class: heldAfter, skip: Skip{Task: ref, With: "waits for " + w, Kind: SkipAfter, Blockers: afterRefs(w)}, waits: w, missing: missingWaits(w)}

@@ -177,6 +177,7 @@ func (f *fakeLinear) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
+		body += it.DoneWhenText() + it.AfterText()
 		p := 0
 		if it.Urgent {
 			p = 1
@@ -204,7 +205,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
-			Source: tr, Repo: "acme/app", DoneCloses: true, Seed: f.seed, Closed: f.isClosed,
+			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, Seed: f.seed, Closed: f.isClosed,
 			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "abc-12", "ABC-0", "ABC-", "ABC 12"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptTeam: team}, map[string]string{SecKey: k.Secret}, k.Client)
@@ -243,7 +244,7 @@ func TestTasksReadsTheTeamAndMapsTheFields(t *testing.T) {
 		t.Fatalf("tasks %v, err %v; want only the open issue of the team with the label", tasks, err)
 	}
 	want := route.Task{Ref: "ABC-7", Title: "Add export", URL: "https://linear.app/acme/issue/ABC-7",
-		DoneWhen: "- the export works\n- it is documented", Paths: []string{"api/export.go", "docs/export.md"},
+		DoneWhen: "- the export works\n- it is documented", CheckText: "Intro.\n\n## Done when\n- the export works\n- it is documented\n\nPaths: api/export.go, docs/export.md\n", Paths: []string{"api/export.go", "docs/export.md"},
 		Order: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC), Priority: 2, SourceName: "linear"}
 	if fmt.Sprint(tasks[0]) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", tasks[0], want)

@@ -743,6 +743,9 @@ func SecurityFindingEvent(repo, severity string, at time.Time) Event {
 // Detail fits what an event keeps (300 bytes) with its ID.
 const proposalTitleMax = 260
 
+// TitleMax bounds Event.Title.
+const TitleMax = 200
+
 // ProposalDetail is a proposal event's Detail: the proposal's ID, a space,
 // then its title on one line, cut to fit with "…".
 func ProposalDetail(id int64, title string) string {
@@ -1103,6 +1106,10 @@ type Event struct {
 	Task   string    `json:"task,omitempty"`
 	PR     int       `json:"pr,omitempty"`
 	Detail string    `json:"detail,omitempty"`
+	// Title, on pr_merged, is the pull request's title as the delivery said
+	// it (cut to titleMax), so Work › Merged today names the card without a
+	// read of the code host. Outside text: shown, never acted on.
+	Title string `json:"title,omitempty"`
 	// RepoPublic, on pr_merged, is true when the delivery said the
 	// repository is public: the monthly merge cap leaves the merge out.
 	// False when it said private or internal, or nothing (fail closed).

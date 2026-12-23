@@ -227,12 +227,12 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 			URL:        is.HTMLURL,
 			Order:      is.CreatedAt,
 			SourceName: "github",
-			after:      ParseAfter(is.Body),
-			afterMany:  tooManyAfter(is.Body),
+			after:      ParseAfterRefs(is.Body),
+			afterMany:  tooManyAfterRefs(is.Body),
 		}
 		t.Paths, t.PathsUnread = ParsePathsChecked(is.Body)
 		t.text = suggestText(is.Body, t.Paths, t.PathsUnread)
-		t.checkText = cutCheckText(is.Body)
+		t.CheckText = CutCheckText(is.Body)
 		// The whole text, hashed: an edit after it was labelled is told
 		// from it (editedafterlabel.go).
 		t.textKey = TextKey(is.Body)
