@@ -359,9 +359,12 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-said-close]");
-    if (!b || !said()) return;
+    if (!b) return;
     e.preventDefault();
-    said().replaceChildren();
+    if (said() && said().contains(b)) { said().replaceChildren(); return; }
+    // The same message drawn in the page itself: that one goes.
+    var own = b.closest("[role=alert], [role=status]");
+    if (own) own.remove();
   });
   document.addEventListener("htmx:afterSettle", function () {
     var q = said() && said().querySelector("[data-focus]");
