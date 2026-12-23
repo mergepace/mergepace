@@ -42,12 +42,11 @@ func para(text string) string { return `<w:p><w:r><w:t>` + text + `</w:t></w:r><
 // graph plays Microsoft: the sign-in and Graph. Items are keyed by the
 // address their share id names.
 type graph struct {
-	base    string // the fake's address
-	t       *testing.T
-	tokens  atomic.Int32
-	items   map[string]gItem
-	drive   map[string][]byte // download path -> bytes
-	secrets []string
+	base   string // the fake's address
+	t      *testing.T
+	tokens atomic.Int32
+	items  map[string]gItem
+	drive  map[string][]byte // download path -> bytes
 }
 
 type gItem struct {

@@ -711,7 +711,7 @@ func TestIdleReservationEndsWhenFileLeavesPaths(t *testing.T) {
 	t.Parallel()
 	at := now
 	w := &memWaits{}
-	r, nr := idleReserved(t, w, &at, "Paths: web/src/settings/**")
+	r, _ := idleReserved(t, w, &at, "Paths: web/src/settings/**")
 	got := next(t, r, "octo/b1")
 	if got.Status != Assigned || got.Task.Ref != "#10" || skipOf(got, "#10") != nil {
 		t.Fatalf("next: %+v, want #10 handed out", got)
@@ -721,7 +721,7 @@ func TestIdleReservationEndsWhenFileLeavesPaths(t *testing.T) {
 	}
 
 	w = &memWaits{}
-	r, nr = idleReserved(t, w, &at, "Paths: backend/api/**")
+	r, nr := idleReserved(t, w, &at, "Paths: backend/api/**")
 	got = next(t, r, "octo/b1")
 	if s := skipOf(got, "#10"); s == nil || s.With != reservedWith {
 		t.Fatalf("#10 skipped %+v, want held for #11", got.Skipped)

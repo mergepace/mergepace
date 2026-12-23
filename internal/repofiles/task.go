@@ -73,10 +73,6 @@ type TaskText struct {
 	Open []Question
 }
 
-type entry struct {
-	kind, file, done string
-}
-
 // Task builds the one task from Check's results and the answers. It returns
 // false when no file is to be written; Open then still names any question
 // that is waiting.

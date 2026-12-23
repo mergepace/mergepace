@@ -24,7 +24,8 @@ func TestFairSlotsFewestRunsGoingFirst(t *testing.T) {
 	t.Parallel()
 	f := newFairSlots(2)
 	ctx := context.Background()
-	if !f.acquire(ctx, "big") || !f.acquire(ctx, "big") {
+	first, second := f.acquire(ctx, "big"), f.acquire(ctx, "big")
+	if !first || !second {
 		t.Fatal("free slots weren't given at once")
 	}
 	got := make(chan string, 10)

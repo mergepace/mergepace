@@ -11,12 +11,10 @@ import (
 )
 
 // cutStore answers RecentStarts as the database does: the newest
-// launcher.MaxStartsRead only. With count set it also counts the whole day
-// (launcher.StartCounter).
+// launcher.MaxStartsRead only.
 type cutStore struct {
 	Store
-	h     *harness
-	count bool
+	h *harness
 }
 
 func (c cutStore) RecentStarts(ctx context.Context, repo string, since time.Time) ([]launcher.Start, error) {

@@ -144,7 +144,7 @@ func TestDeleteOrgBatch(t *testing.T) {
 	// A launcher saved after its stage passed goes in the last pass.
 	late := false
 	for range 200 {
-		d, ok, err = db.DeleteOrgBatch(ctx, now, 5)
+		d, _, err = db.DeleteOrgBatch(ctx, now, 5)
 		if err != nil {
 			t.Fatal(err)
 		}

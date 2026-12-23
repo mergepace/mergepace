@@ -30,7 +30,7 @@ func TestTrialDue(t *testing.T) {
 			t.Errorf("%s: TrialDue = %v, want %v", c.name, got, c.want)
 		}
 	}
-	if trialOffset("l-1") >= trialSpread || trialOffset("l-1") != trialOffset("l-1") {
+	if first, again := trialOffset("l-1"), trialOffset("l-1"); first >= trialSpread || first != again {
 		t.Errorf("trialOffset = %s, want the same each time and under %s", trialOffset("l-1"), trialSpread)
 	}
 }
