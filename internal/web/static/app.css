@@ -339,7 +339,13 @@ body.plain label.choice { display: grid; margin: 0; font-size: inherit; font-wei
 
 /* All repositories (UI design, build order 3). A word with every colour. */
 .org-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.org-head h1 { flex: 1; margin: 0; }
+.org-head h1 { flex: 1; margin: 0; font-size: var(--fs-2xl); line-height: 1.05; font-weight: 700; } /* as every page's */
+/* A project's own buttons, side by side; an open one takes the line. */
+.project > .inline { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.project > .inline button, .project > .inline .button { margin: 0; }
+.project > .inline details[open] { flex: 1 1 100%; }
+.project > h3 { font-size: var(--fs-lg); }
+.project + .project { margin-top: var(--sp-5); padding-top: var(--sp-5); border-top: 1px solid var(--line); }
 /* All repositories, part 2 (#4129): Find a repository and Show above the
    list, then "Showing 25 of 312", Previous/Next 25 and the links. Every
    control is at least 44px tall. */
@@ -783,6 +789,8 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .mp-card { position: relative; display: flex; flex-direction: column; text-decoration: none; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--state-idle); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .mp-card:hover { border-color: var(--ctl); }
 .mp-card > span:not(.mp-card-title) { font-size: var(--fs-sm); color: var(--muted); }
+/* A long reason keeps to three lines on the board; the task's page has it whole. */
+.mp-card > span:not(.mp-card-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .mp-card > span, .mp-card-title strong { min-width: 0; overflow-wrap: anywhere; }
 .mp-card-title { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: 1.35; }
 .mp-card-title .mp-mark { margin-top: 2px; }

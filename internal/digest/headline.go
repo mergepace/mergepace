@@ -3,6 +3,7 @@ package digest
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/stats"
 )
@@ -106,7 +107,10 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 	}
 	wait := HeadlineRow{Key: HeadlineWait, Label: "Biggest wait", Value: headlineDash}
 	if h.Wait != nil {
-		wait.Value = h.Wait.Sentence
+		// A number like the others, with what the wait was for under it:
+		// the whole sentence in the number's place filled four lines.
+		label, _, _ := strings.Cut(h.Wait.Sentence, ":")
+		wait.Value, wait.Sub = strconv.Itoa(h.Wait.Share)+"%", strings.ToLower(label[:1])+label[1:]
 	}
 	return append(rows, wait)
 }
