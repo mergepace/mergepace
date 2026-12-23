@@ -91,6 +91,28 @@ func TestPhoneTargetsInCSS(t *testing.T) {
 	}
 }
 
+// The rules behind what the browser pass found on 23 December: each is the
+// one line that keeps its bug away, so dropping it fails without a browser.
+func TestPhoneLayoutInCSS(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("static", "app.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ rule, keeps string }{
+		{`label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding:`, "a choice card's own padding"},
+		{".mp-step { min-width: 0;", "a task's six step labels from running into each other"},
+		{".mp-board { grid-auto-columns: min(84%, 340px);", "Work's columns wide enough to read"},
+		{".top.appbar { flex-wrap: nowrap; }", "the app bar on one line"},
+		{"body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; }", "the sign-in card as tall as what is in it"},
+	} {
+		if !strings.Contains(string(b), c.rule) {
+			t.Errorf("app.css lacks %q, which keeps %s", c.rule, c.keeps)
+		}
+	}
+}
+
 // TestPhonePassBrowser opens every app page in a real browser in light and
 // dark at 390 and 1280 px (e2e/phone.mjs): no sideways scroll, 44 px targets
 // and the bottom tab bar on phones, visible focus, and an accessibility scan

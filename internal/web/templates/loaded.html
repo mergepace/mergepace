@@ -1,7 +1,7 @@
 {{define "content"}}
 {{template "repohead" .}}
 {{with .Loaded}}
-<p><a href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
+<p><a class="back" href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
 <h2 class="page-title">Loaded rules</h2>
 <p class="lede">Which settings file this server read, and the merge rules {{.Repo}} uses now. This page only shows them.</p>
 <section class="card" aria-labelledby="file">

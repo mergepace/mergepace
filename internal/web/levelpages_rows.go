@@ -45,6 +45,7 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 	for _, x := range orgRuleSettings {
 		d, _ := levels.Lookup(x.setting)
 		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
+		row.saysBelowOnlyWhenDifferent()
 		if d.Setting == levels.RecoveryHelper && row.Open {
 			cur, _ := eff.Get(d.Setting).Value.(string)
 			if cur == "" {

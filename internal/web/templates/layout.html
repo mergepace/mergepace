@@ -10,7 +10,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top appbar" hx-boost="true">
-  <a class="brand" href="/"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"> Mergepace</a>
+  <a class="brand" href="/"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>
   {{with .Head.Path}}<div class="crumbs" role="navigation" aria-label="Where you are"><ol>{{range $i, $c := .}}<li><a href="{{$c.Link}}">{{$c.Text}}</a></li>{{end}}</ol></div>{{end}}
   {{if or .Repo .Head.NewProject}}
   <div class="menu-wrap">
@@ -47,7 +47,7 @@
   {{$inMenu := and .Head.Who .Repo .Tab}}
   {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
   {{with .Head.Report}}<a class="help-link{{if $.Head.Who}} wide-only{{end}}" href="{{.}}" rel="noopener noreferrer">Report a problem</a>{{end}}{{end}}
-  <a class="help-link" href="{{settingsHref .Repo}}"{{if .SettingsView}} aria-current="page"{{end}}>Settings</a>
+  <a class="help-link settings-link" href="{{settingsHref .Repo}}"{{if .SettingsView}} aria-current="page"{{end}}>Settings</a>
   {{if .Head.Who}}
   <div class="menu-wrap">
     <button type="button" class="menu-button account-button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" aria-label="Account: {{.Head.Who}}">{{.Head.Initial}}</button>
@@ -57,6 +57,7 @@
         {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
         {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
+        <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
         {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
         <li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.Help}}">Help</a></li>
