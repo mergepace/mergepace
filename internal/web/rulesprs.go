@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/stats"
 )
 
@@ -503,7 +504,7 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []github.PullR
 		sem := make(chan struct{}, atOnce)
 		for k, rd := range reads {
 			wg.Add(1)
-			go func() {
+			safe.Go("rules page read", func() {
 				defer wg.Done()
 				e := entries[k]
 				if !mine[k] {
@@ -518,7 +519,7 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []github.PullR
 				}
 				f, ok := s.finishRulesFacts(rctx, repo, rd.p.Number, e)
 				results <- result{rd.i, f, ok}
-			}()
+			})
 		}
 		wg.Wait()
 	})
@@ -812,6 +813,10 @@ func waitRulesFacts(ctx context.Context, e *rulesFactsEntry) (heldFact, bool) {
 	}
 }
 
+// errReadPanicked is a rules page read that panicked: shown as not
+// checked, as for a failed read.
+var errReadPanicked = errors.New("the read panicked")
+
 // finishRulesFacts reads pull request pr's facts into e (from
 // startRulesFacts, mine) and ends the read. A read whose time ran out
 // before it began (it waited for a slot) is dropped unread, so the next
@@ -828,7 +833,12 @@ func (s *Server) finishRulesFacts(ctx context.Context, repo string, pr int, e *r
 		close(e.done)
 		return heldFact{}, false
 	}
-	f, err := s.rulesPageFacts(integration.WithPriority(ctx, integration.Normal), repo, pr)
+	var f mergerule.Facts
+	err := errReadPanicked
+	// A read that panics ends as a failed one, so its waiters are let go.
+	safe.Do("rules page read", func() {
+		f, err = s.rulesPageFacts(integration.WithPriority(ctx, integration.Normal), repo, pr)
+	})
 	if err != nil && !errors.Is(err, errClosed) && ctx.Err() == nil {
 		s.Log.Warn("rules page: couldn't read a pull request; it shows as not checked", "repo", repo, "pr", pr, "err", err)
 	}

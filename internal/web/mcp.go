@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/ownrepos"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -163,7 +164,7 @@ func (s *Server) visibleRepos(ctx context.Context) ([]map[string]string, int, er
 	var wg sync.WaitGroup
 	for i, repo := range all {
 		wg.Add(1)
-		go func(i int, repo string) {
+		safe.Go("my repos: permission", func() { // a panic leaves the repository out
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
@@ -171,7 +172,7 @@ func (s *Server) visibleRepos(ctx context.Context) ([]map[string]string, int, er
 			if err == nil && ownrepos.Theirs(repo, p, mine, func() bool { return isPrivate(ctx, s, repo) }) {
 				perms[i] = p
 			}
-		}(i, repo)
+		})
 	}
 	wg.Wait()
 	out := []map[string]string{}

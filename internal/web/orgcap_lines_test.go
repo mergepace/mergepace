@@ -98,6 +98,18 @@ func TestPlanUpgradeWithoutRepository(t *testing.T) {
 	}
 }
 
+// Without a plan provider and without a repository the address still opens
+// Settings › Plan, never a bare 404.
+func TestPlanUpgradeWithoutRepositoryOrProvider(t *testing.T) {
+	t.Parallel()
+	s := &Server{}
+	w := httptest.NewRecorder()
+	s.planUpgrade(w, httptest.NewRequest(http.MethodGet, "/plans/upgrade", nil))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings#plan" {
+		t.Fatalf("status %d to %q, want Settings › Plan", w.Code, w.Header().Get("Location"))
+	}
+}
+
 type noPlans struct{ PlansStore }
 
 func (noPlans) PlanOf(context.Context, string) (plans.Plan, bool, error) {

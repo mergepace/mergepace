@@ -283,8 +283,8 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 			}
 			out = append(out, route.Task{
 				Ref: is.Key, Title: title, URL: t.site + "/browse/" + is.Key,
-				DoneWhen: taskhelp.DoneWhen(is.Fields.Description, route.BuiltinDoneWhenMax),
-				Paths:    paths, PathsUnread: unread, Order: is.Fields.Created.Time, Priority: priority(pr), SourceName: Name,
+				DoneWhen: taskhelp.DoneWhen(is.Fields.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(is.Fields.Description),
+				Paths: paths, PathsUnread: unread, Order: is.Fields.Created.Time, Priority: priority(pr), SourceName: Name,
 			})
 		}
 		if resp.IsLast || resp.NextPageToken == "" || resp.NextPageToken == token {

@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/pace"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -371,10 +372,10 @@ func (s *Server) readSeeableStatsEach(ctx context.Context, repos []string, days 
 		}
 		wg.Add(1)
 		slots <- struct{}{}
-		go func() {
+		safe.Go("stats facts", func() { // a panic keeps the summary without its facts
 			defer func() { <-slots; wg.Done() }()
 			out[i] = sumStats(one, days, now, r, s.statsFacts(ctx, one))
-		}()
+		})
 	}
 	wg.Wait()
 	return out, nil

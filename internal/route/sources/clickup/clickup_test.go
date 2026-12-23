@@ -130,6 +130,7 @@ func (f *fakeClickUp) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			t.desc += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
+		t.desc += it.DoneWhenText()
 		if it.Urgent {
 			t.priority = "urgent"
 		}
@@ -184,7 +185,7 @@ func TestTasksChecksWhatClickUpAnswers(t *testing.T) {
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks %v, err %v; want only the first", tasks, err)
 	}
-	want := route.Task{Ref: "CU-86a1", Title: "Add export", URL: "https://app.clickup.com/t/86a1", DoneWhen: "the export works", Paths: []string{"api/**", "docs/export.md"},
+	want := route.Task{Ref: "CU-86a1", Title: "Add export", URL: "https://app.clickup.com/t/86a1", DoneWhen: "the export works", CheckText: f.tasks[0].desc, Paths: []string{"api/**", "docs/export.md"},
 		Order: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), Priority: 2, SourceName: "clickup"}
 	if fmt.Sprint(tasks[0]) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", tasks[0], want)

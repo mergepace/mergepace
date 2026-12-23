@@ -229,7 +229,7 @@ func (s *Server) StartChecks(ctx context.Context) {
 	defer tick.Stop()
 	timers := newCheckTimers(s.Now())
 	if !s.NoStartupChecks {
-		go s.startupChecks(ctx)
+		safe.Go("merge check: startup", func() { s.startupChecks(ctx) })
 	}
 	for {
 		select {
@@ -247,11 +247,11 @@ func (s *Server) StartChecks(ctx context.Context) {
 				return
 			}
 			workers.Add(1)
-			go func(j checkJob) {
+			safe.Go("merge check worker", func() {
 				defer workers.Done()
 				defer func() { <-slots }()
 				s.checkWorker(ctx, j)
-			}(j)
+			})
 		}
 	}
 }
@@ -327,27 +327,20 @@ func (s *Server) takeReady(now time.Time) []checkJob {
 // checkWorker makes one check j that takeReady took, and queues it again
 // when it must be tried later.
 func (s *Server) checkWorker(ctx context.Context, j checkJob) {
-	c, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	// Decided only on the repository's leader (leader.go):
-	// another copy's check is passed to it; while who leads
-	// can't be told, it waits (fail closed).
-	lead := s.leadOf(c, j.repo)
-	if lead == leadElsewhere && s.passCheck(c, j) {
-		cancel()
-		s.checkDone(j)
+	// Its turn in the queue ends even when the check panics, so a
+	// pull request is never left marked running and those waiting for
+	// it (waitChecked) are let go.
+	defer s.checkDone(j)
+	var passed, mine bool
+	var retry time.Duration
+	if safe.Do("merge check", func() { passed, mine, retry = s.checkTurn(ctx, j) }) {
+		// Nothing was merged on a check that panicked (fail closed):
+		// it is tried again later, counted as a failure.
+		mine, retry = true, s.backoff(j.tries+1)
+	}
+	if passed {
 		return
 	}
-	var unlock func()
-	mine := false
-	if lead == leadHere {
-		unlock, mine = s.checkLocked(c, j)
-	}
-	var retry time.Duration
-	if mine {
-		safe.Step(ctx, "merge check", func() { retry = s.runCheck(c, j.repo, j.pr, j.tries) })
-		unlock()
-	}
-	cancel()
 	// Queued again (if it is) before it stops running, so
 	// one waiting for it (waitChecked) never sees it gone in
 	// between.
@@ -365,7 +358,29 @@ func (s *Server) checkWorker(ctx context.Context, j checkJob) {
 		j.at = s.Now().Add(retry)
 		s.scheduleRetry(j)
 	}
-	s.checkDone(j)
+}
+
+// checkTurn is one try of j's check: passed when it was passed to the
+// server copy that leads j's repository, mine when it ran here, and retry
+// when it should run again after that wait. Decided only on the
+// repository's leader (leader.go): another copy's check is passed to it;
+// while who leads can't be told, it waits (fail closed).
+func (s *Server) checkTurn(ctx context.Context, j checkJob) (passed, mine bool, retry time.Duration) {
+	c, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	lead := s.leadOf(c, j.repo)
+	if lead == leadElsewhere && s.passCheck(c, j) {
+		return true, false, 0
+	}
+	if lead != leadHere {
+		return false, false, 0
+	}
+	unlock, mine := s.checkLocked(c, j)
+	if !mine {
+		return false, false, 0
+	}
+	defer unlock()
+	return false, true, s.runCheck(c, j.repo, j.pr, j.tries)
 }
 
 // checkDone is the end of j's turn in the check queue: it no longer runs,
@@ -600,10 +615,10 @@ func (s *Server) runDueChecks(ctx context.Context) {
 		var workers sync.WaitGroup
 		for _, j := range ready {
 			workers.Add(1)
-			go func(j checkJob) {
+			safe.Go("merge check worker", func() {
 				defer workers.Done()
 				s.checkWorker(ctx, j)
-			}(j)
+			})
 		}
 		workers.Wait()
 	}

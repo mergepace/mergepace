@@ -440,7 +440,12 @@ func (d liveData) NeedRows() []uiRow {
 		add(d.recoveryRow(*n))
 	}
 	if n := d.TokenReport; n != nil {
-		add(d.tokenRow(*n))
+		if len(n.List) > 0 {
+			add(d.tokenRow(*n))
+		}
+		for _, r := range d.silentRows(*n) {
+			add(r)
+		}
 	}
 	for i, l := range d.Stuck {
 		add(d.stuckRow(i, l))
