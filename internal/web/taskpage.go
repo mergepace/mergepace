@@ -205,12 +205,12 @@ func (s *Server) taskEvents(ctx context.Context, repo string, task *string, pr *
 	var evs []events.Event
 	readTask := func() error {
 		got, err := s.Why.WhyEventsForTask(ctx, repo, *task, s.Now())
-		evs = append(evs, ownEvents(got, since)...)
+		evs = append(evs, events.Since(got, since)...)
 		return err
 	}
 	readPR := func() error {
 		got, err := s.Why.WhyEventsForPR(ctx, repo, *pr, s.Now())
-		evs = append(evs, ownEvents(got, since)...)
+		evs = append(evs, events.Since(got, since)...)
 		return err
 	}
 	if *task != "" {
@@ -404,7 +404,7 @@ func taskPost(back, label, repo, path string, pairs ...string) *ui.Action {
 func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task string, pr int) *whyView {
 	v := &whyView{Repo: repo, Task: task, PR: pr, Back: &ui.Action{Label: taskBackLabel, Href: repoPath(repo) + "/tasks"}}
 	var evs []events.Event
-	since, sinceKnown := historySince(s.RepoIDs, repo)
+	since, sinceKnown := s.RepoIDs.HistorySince(repo)
 	switch {
 	case s.Why == nil:
 		v.Status = &uiStatus{Tone: toneWarn, Title: "Can't show its history yet", Text: "Mergepace keeps no history without a database. Set one up, then come back."}
@@ -715,3 +715,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 func validTaskID(id string) bool {
 	return id != "" && len(id) <= whyTaskMax && utf8.ValidString(id) && !strings.ContainsFunc(id, func(c rune) bool { return c < ' ' || c == 0x7f })
 }
+
+// historyReading is what a page says while the repository's creation time
+// isn't kept yet (#346).
+const historyReading = "Mergepace is still reading when this repository was created, so it shows no history yet. This page checks again in a few seconds."

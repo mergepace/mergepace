@@ -894,3 +894,11 @@ func TestRepoIDsCreated(t *testing.T) {
 		t.Errorf("without FetchCreated nothing is compared: %v, %v", got, ok)
 	}
 }
+
+func TestHistorySinceWithoutIDs(t *testing.T) {
+	t.Parallel()
+	var none *RepoIDs
+	if since, known := none.HistorySince("acme/app"); !since.IsZero() || !known {
+		t.Errorf("no RepoIDs means nothing to cut: %v %v", since, known)
+	}
+}

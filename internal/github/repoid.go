@@ -446,6 +446,17 @@ func (r *RepoIDs) Created(repo string) (created time.Time, known bool) {
 	return time.Time{}, false
 }
 
+// HistorySince is the earliest time a saved event can be repo's own (#346).
+// known is false while its creation time isn't kept yet (a read of it has
+// started): a page then shows no history, as none of it can be told from
+// another repository's. A nil r, or a zero time with known: nothing to cut.
+func (r *RepoIDs) HistorySince(repo string) (since time.Time, known bool) {
+	if r == nil {
+		return time.Time{}, true
+	}
+	return r.Created(repo)
+}
+
 // staleLocked marks a read of k running now as older than what was just
 // said about k.
 func (r *RepoIDs) staleLocked(k string) {

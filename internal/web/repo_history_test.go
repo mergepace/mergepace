@@ -39,18 +39,6 @@ func createdAt(t *testing.T, created time.Time) *github.RepoIDs {
 	return ids
 }
 
-func TestOwnEvents(t *testing.T) {
-	t.Parallel()
-	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
-	evs := []events.Event{{At: at.Add(-time.Hour)}, {At: at}, {At: at.Add(time.Hour)}}
-	if got := ownEvents(evs, at); len(got) != 2 || !got[0].At.Equal(at) {
-		t.Errorf("events from the creation time on are kept, earlier ones dropped: %v", got)
-	}
-	if got := ownEvents(evs, time.Time{}); len(got) != 3 {
-		t.Errorf("no creation time keeps everything: %v", got)
-	}
-}
-
 // #346: a new repository that took an old repository's name shows nothing
 // of the old one's task #41 and pull request #7, and a renamed repository
 // (created before its events) keeps its history.
