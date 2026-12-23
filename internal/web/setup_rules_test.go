@@ -29,7 +29,7 @@ func setupRulesPage(t *testing.T, c *http.Client, srv *httptest.Server, app *Ser
 	return body
 }
 
-const starterRow = "Only the starter rules apply here"
+const starterRow = "Only the basic rules from this server apply here"
 
 // With no organization, project or repository rules, Setup says only the
 // starter rules apply and offers adding rules here; the row is a warning
@@ -171,7 +171,7 @@ func TestOnlyServerRules(t *testing.T) {
 		only  bool
 	}{
 		{nil, "No rules apply here yet.", true},
-		{[]agentrules.Rule{server}, "Only the starter rules apply here.", true},
+		{[]agentrules.Rule{server}, "Only the basic rules from this server apply here.", true},
 		{[]agentrules.Rule{server, custom}, "Only this server's rules apply here.", true},
 		{[]agentrules.Rule{server, below}, "", false},
 	} {

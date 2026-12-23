@@ -17,29 +17,65 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
-// starterOffer says whether the merge step offers Security basics + Tests
-// with code: an admin sees it, settings are kept here, and the two packs
-// aren't both on the repository yet.
-func (s *Server) starterOffer(repo string, can setupCan) bool {
+// missingStarterPacks are the packs of Security basics + Tests with code
+// the repository doesn't have yet, in order: empty when the person can't
+// change settings, settings aren't kept here, or both are on.
+func (s *Server) missingStarterPacks(repo string, can setupCan) []packLine {
 	if s.Settings == nil || !can.Edit {
-		return false
+		return nil
 	}
 	st, _ := s.Settings.Get(repo) // none saved yet: the packs aren't on
+	var out []packLine
 	for _, l := range packLines(st.AgentRules) {
 		if slices.Contains(agentrules.SetupPacks, l.ID) && !l.Added {
-			return true
+			out = append(out, l)
 		}
 	}
-	return false
+	return out
 }
 
-// addStarter adds the two starter packs for the merge step's ticked choice:
+// starterNames says the missing packs in words: "Security basics + Tests
+// with code", or the one that is missing.
+func starterNames(missing []packLine) string {
+	names := make([]string, len(missing))
+	for i, l := range missing {
+		names[i] = l.Title
+	}
+	return strings.Join(names, " + ")
+}
+
+// starterHints says what the missing packs do, for the hint under the
+// checkbox: only the ones that are missing.
+func starterHints(missing []packLine) string {
+	var out []string
+	for _, l := range missing {
+		switch l.ID {
+		case agentrules.PackSecurity:
+			out = append(out, "No secret-looking text added (blocks the merge), risky files need the strong reviewer")
+		case agentrules.PackTests:
+			out = append(out, "code without tests is sent back")
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.ToUpper(out[0][:1]) + strings.Join(out, ", ")[1:] + ". You can change each on the Rules page."
+}
+
+// addStarter adds the starter packs still missing for the merge step's ticked choice:
 // the same save as Add from a pack on Rules (the limits apply; the risky
 // files rule turns on, a stricter change).
 func (s *Server) addStarter(r *http.Request, repo string) (status int, problem string) {
 	var addErr error
+	var missing []packLine
 	by, at := s.user(r), s.Now().UTC()
 	_, _, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
+		missing = nil
+		for _, l := range packLines(st.AgentRules) {
+			if slices.Contains(agentrules.SetupPacks, l.ID) && !l.Added {
+				missing = append(missing, l)
+			}
+		}
 		next, _, err := applyPacks(*st, agentrules.SetupPacks)
 		if addErr = err; err != nil {
 			return
@@ -62,7 +98,7 @@ func (s *Server) addStarter(r *http.Request, repo string) (status int, problem s
 	if addErr == nil {
 		addErr = err
 	}
-	return http.StatusUnprocessableEntity, "Mergepace's check is required now, but Security basics and Tests with code weren't added: " + addErr.Error() + " Add them on the Rules page, under Principles."
+	return http.StatusUnprocessableEntity, "Mergepace's check is required now, but " + starterRefused(missing) + ": " + addErr.Error() + " Add them on the Rules page, under Principles."
 }
 
 // setupAction is one of the Setup page's buttons (POST
@@ -724,4 +760,21 @@ func (s *Server) takeTasksPress(r *http.Request, repo, action string) (status in
 		return me.code, me.msg
 	}
 	return http.StatusInternalServerError, "Nothing was changed: " + err.Error()
+}
+
+// starterRefused says which packs weren't added, naming only the ones that
+// were missing ("Security basics and Tests with code weren't added").
+func starterRefused(missing []packLine) string {
+	if len(missing) == 0 {
+		missing = []packLine{{Title: "Security basics"}, {Title: "Tests with code"}}
+	}
+	names := make([]string, len(missing))
+	for i, l := range missing {
+		names[i] = l.Title
+	}
+	verb := " weren't added"
+	if len(names) == 1 {
+		verb = " wasn't added"
+	}
+	return strings.Join(names, " and ") + verb
 }
