@@ -15,12 +15,12 @@ func TestHandler(t *testing.T) {
 		want     int
 		left     bool
 	}{
-		{"a press to another site", "https://github.com/login/oauth/authorize?state=x", true, 303, 200, true},
-		{"a link to another site", "//github.com/x", true, 302, 200, true},
-		{"without script", "https://github.com/login/oauth/authorize", false, 303, 303, false},
+		{"a press to another site", "https://host.example/login/oauth/authorize?state=x", true, 303, 200, true},
+		{"a link to another site", "//host.example/x", true, 302, 200, true},
+		{"without script", "https://host.example/login/oauth/authorize", false, 303, 303, false},
 		{"within this site", "/account?done=1", true, 303, 303, false},
 		{"this site by its whole address", "http://app.example/account", true, 303, 303, false},
-		{"a repeated form", "https://github.com/x", true, 308, 308, false},
+		{"a repeated form", "https://host.example/x", true, 308, 308, false},
 		{"no redirect", "", true, 422, 422, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

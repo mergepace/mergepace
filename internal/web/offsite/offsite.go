@@ -1,4 +1,4 @@
-// Package offsite lets a press that leads to another site (GitHub's or a
+// Package offsite lets a press that leads to another site (the code host's or a
 // company's sign-in) go there. htmx sends a boosted form or link itself, in
 // the background, and would follow a redirect the same way; the browser
 // blocks that for another site (Content-Security-Policy, CORS), and the
