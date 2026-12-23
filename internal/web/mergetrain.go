@@ -737,9 +737,32 @@ func (s *Server) trainUnreadyUnless(repo string, pr int, head string) {
 	}
 }
 
+// trainNotWaiting takes pull request pr off the ones ready for a train, on
+// any copy, whether it is in the running train or waits for the next one
+// (#426: a merged pull request went into the next train). One that is still
+// ready joins again with its next check; a closed one is forgotten.
+func (s *Server) trainNotWaiting(ctx context.Context, repo string, pr int, closed bool) {
+	if s.trainStore() == nil {
+		return
+	}
+	if possible, known := s.trainPossible(repo); known && !possible {
+		return // no train runs here: nothing is marked
+	}
+	if !closed {
+		s.trainUnready(repo, pr)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	defer cancel()
+	if err := s.trainMarkStore().DropTrainMarks(ctx, repo, []int{pr}); err != nil {
+		s.trainMarksWarn(repo, "merge train: couldn't forget a closed pull request; the next train may still hold it", err)
+	}
+}
+
 // noteTrainEvent acts on a delivery about a train: CI finishing on a train
 // branch (read once the burst settles: trainCISoon), and a pull request in
-// the running train that moved on, closed, or lost its approval (trainOut).
+// the running train, or waiting for the next one, that moved on, closed, or
+// lost its approval (trainOut, trainNotWaiting).
 func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPayload) {
 	repo := repoName(p.Repository)
 	if !validRepo(repo) {
@@ -772,6 +795,7 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 				}
 			}
 		case "closed", "converted_to_draft":
+			s.trainNotWaiting(ctx, repo, pr.Number, p.Action == "closed")
 			if run, ok := s.trainKnownOf(repo); ok {
 				if _, in := trainHas(run, pr.Number); in {
 					s.trainOut(ctx, repo, pr.Number, "it was "+strings.ReplaceAll(p.Action, "_", " "))
@@ -784,6 +808,7 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 			return
 		}
 		if (p.Action == "submitted" && strings.EqualFold(rv.State, "changes_requested")) || p.Action == "dismissed" {
+			s.trainNotWaiting(ctx, repo, pr.Number, false)
 			if run, ok := s.trainKnownOf(repo); ok {
 				if _, in := trainHas(run, pr.Number); in {
 					s.trainOut(ctx, repo, pr.Number, "a review asked for changes or was dismissed")
