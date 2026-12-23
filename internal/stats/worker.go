@@ -218,6 +218,12 @@ type Worker struct {
 	// events log dropped them unsaved, or the Setup checker saw webhook
 	// deliveries fail.
 	LostDays func(repo string) []time.Time
+	// HistorySince is the earliest time an event can be repo's own: when
+	// the repository was created (known false while that isn't kept yet).
+	// Events from before it are an older repository's with the same name
+	// and are left out of every number (#481). Without it, or while the
+	// time isn't known, nothing is dropped.
+	HistorySince func(repo string) (since time.Time, known bool)
 	// Hook runs every HookEvery on the worker's timer (it must return
 	// soon or run its work itself in the background; one runs at a time).
 	Hook func()
@@ -252,6 +258,7 @@ type Worker struct {
 	fails    map[string]int             // lower-case repo → refreshes failed in a row
 	seen     map[string]map[string]bool // lower-case repo → tasks task_seen was recorded for
 	seenAt   map[string]time.Time       // lower-case repo → the ready list read already looked at
+	cleaned  map[string]time.Time       // lower-case repo → the creation time its older rows were deleted for
 	known    []string
 	knownAt  time.Time
 	active   []string // EventRepos since ActiveWindow, read at activeAt
