@@ -207,3 +207,19 @@ func optionsNamed(args []string, names ...string) []string {
 	}
 	return out
 }
+
+// SharedSkillsFolder is where skills go for an agent whose Spec names no
+// folder of its own: the shared Agent Skills folder.
+const SharedSkillsFolder = ".agents/skills"
+
+// SkillsFolder is the folder, from the repository root, where a's run
+// looks for skills: its Spec's SkillsFolder, else SharedSkillsFolder (also
+// for a nil a).
+func SkillsFolder(a Adapter) string {
+	if a != nil {
+		if f := strings.Trim(a.Spec().SkillsFolder, "/"); f != "" {
+			return f
+		}
+	}
+	return SharedSkillsFolder
+}
