@@ -57,7 +57,7 @@ func TestWatcherAway(t *testing.T) {
 	for _, it := range items {
 		if it.Kind == notify.KindAwayBack {
 			back++
-			if it.Text != "You're back. Looser: resume new work / agents merge again." {
+			if it.Text != "Welcome back. Away mode in acme/app is over. Choose what resumes." {
 				t.Errorf("text %q", it.Text)
 			}
 		}
