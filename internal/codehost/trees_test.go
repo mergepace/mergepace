@@ -604,3 +604,24 @@ func TestTreesCachedMakesNoEntry(t *testing.T) {
 		}
 	}
 }
+
+// ReadFound reads once through any TreeReader, at the places the host
+// names for CODEOWNERS, and keeps nothing: a tree that can't be read gives
+// none.
+func TestReadFoundThroughAnyReader(t *testing.T) {
+	t.Parallel()
+	h := fileHost{&treeHost{head: "c1",
+		paths: []string{"web/app.ts", "docs/OWNERS-FILE", "api/gen.go", ".gitattributes"},
+		files: map[string]string{".gitattributes": "api/gen.go linguist-generated\n"}}}
+	got := ReadFound(context.Background(), h, []string{"docs/OWNERS-FILE"}, "group/sub/app")
+	if !got.Saved || got.CantRead || !has(got.Lists.Generated, "api/gen.go", ".gitattributes") {
+		t.Fatalf("found %+v", got)
+	}
+	if !slices.Contains(h.fileReads, "docs/OWNERS-FILE") || slices.Contains(h.fileReads, "CODEOWNERS") {
+		t.Errorf("read %v; want only the host's CODEOWNERS place", h.fileReads)
+	}
+	down := ReadFound(context.Background(), &treeHost{fail: true}, nil, "group/app")
+	if !down.CantRead || len(down.Lists.Generated)+len(down.Lists.Risky) != 0 {
+		t.Errorf("an unreadable tree gave %+v; want none", down)
+	}
+}

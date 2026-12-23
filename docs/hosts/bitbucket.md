@@ -93,3 +93,7 @@ merges whatever the pull request's newest commit is when the merge arrives.
 Checking the commit first and merging after would leave a moment in which a
 push gets in, so Mergepace doesn't merge on Bitbucket: merge the pull requests
 yourself in Bitbucket when Mergepace says they may merge.
+
+## Reading history from the command line
+
+`mergepace replay --host bitbucket --repo <repository>` reports on the last days of pull requests and CI runs with no server. See [Replay](../replay.md) and the [command line reference](../guide/reference/command-line.md#replay).
