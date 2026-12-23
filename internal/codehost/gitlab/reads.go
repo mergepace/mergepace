@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -98,13 +97,13 @@ func (m mergeRequest) change(a *Adapter) codehost.Change {
 // list reads every page of a list (GitLab's Link header), up to the
 // client's cap. More says there was more than that.
 func list[T any](ctx context.Context, a *Adapter, path string) (integration.Page[T], error) {
-	tok, err := a.token(ctx)
-	if err != nil || tok == "" {
-		return integration.Page[T]{}, errToken
+	h, err := a.auth(ctx)
+	if err != nil {
+		return integration.Page[T]{}, err
 	}
 	first := integration.Request{
 		URL:    a.api + path,
-		Header: http.Header{"Authorization": {"Bearer " + tok}},
+		Header: h,
 	}
 	page, err := integration.Pages(ctx, a.http, first, func(r *integration.Response) ([]T, string, error) {
 		var items []T
@@ -199,6 +198,7 @@ type pipeline struct {
 	Ref       string    `json:"ref"`
 	Status    string    `json:"status"`
 	Source    string    `json:"source"`
+	Name      string    `json:"name"` // the pipeline's own name (workflow:name); empty when it has none
 	WebURL    string    `json:"web_url"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -221,12 +221,18 @@ func runStatus(s string) (codehost.RunStatus, codehost.RunResult) {
 	return codehost.RunFinished, codehost.RunFailed
 }
 
+// run turns a pipeline into a Run. Every pipeline of a project shares one
+// name, so a pass ends the red stretch the failure before it began: names
+// tell workflows apart, not runs.
 func (p pipeline) run(a *Adapter) codehost.Run {
 	status, result := runStatus(p.Status)
 	r := codehost.Run{
-		ID: strconv.FormatInt(p.ID, 10), Name: "Pipeline #" + strconv.FormatInt(p.ID, 10),
+		ID: strconv.FormatInt(p.ID, 10), Name: "Pipeline",
 		SHA: p.SHA, Branch: p.Ref, Status: status, Result: result,
-		Started: p.CreatedAt, Kind: codehost.KindCI, Event: p.Source, Attempt: 1, Updated: p.UpdatedAt,
+		Started: p.CreatedAt, Created: p.CreatedAt, Kind: codehost.KindCI, Event: p.Source, Attempt: 1, Updated: p.UpdatedAt,
+	}
+	if p.Name != "" {
+		r.Name = p.Name
 	}
 	if status == codehost.RunFinished {
 		r.Finished = p.UpdatedAt

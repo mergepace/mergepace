@@ -46,6 +46,9 @@ type Config struct {
 	// token or a group or project access token. It is sent only to
 	// BaseURL and never put in an error or a log line.
 	Token func(ctx context.Context) (string, error)
+	// Anonymous makes every call without a token, for reading a public
+	// project from the command line. Token isn't used then.
+	Anonymous bool
 	// TLS adds to the system's TLS settings, e.g. the root certificate of
 	// a self-managed server; nil for the system's.
 	TLS *tls.Config
@@ -61,9 +64,9 @@ type Adapter struct {
 	codehost.NoTrain
 
 	id    string
-	base  string // web address, no closing slash
-	api   string // base + "/api/v4"
-	token func(ctx context.Context) (string, error)
+	base  string                                    // web address, no closing slash
+	api   string                                    // base + "/api/v4"
+	token func(ctx context.Context) (string, error) // nil: calls carry none (Config.Anonymous)
 	http  *integration.Client
 	perms accessCache // what each repository allows, for Setup (permissions.go)
 }
@@ -78,7 +81,7 @@ func New(c Config) (*Adapter, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("the GitLab address must start with https:// and name the server, e.g. https://gitlab.com: check the hosts list in the server's file")
 	}
-	if c.Token == nil {
+	if c.Token == nil && !c.Anonymous {
 		return nil, errors.New("the GitLab host has no connection to call it with: connect a group first")
 	}
 	a := &Adapter{
@@ -90,6 +93,9 @@ func New(c Config) (*Adapter, error) {
 			// hosts").
 			HTTP: &safehttp.Client{TLS: c.TLS, ConfiguredHost: true},
 		},
+	}
+	if c.Anonymous {
+		a.token = nil
 	}
 	a.http.MaxItems = maxFiles // the most one list reads; a change's files are the longest
 	return a, nil
@@ -122,6 +128,19 @@ func (*Adapter) Caps() codehost.Caps {
 // nothing of why, so no part of a token can reach it.
 var errToken = errors.New("Mergepace has no working GitLab connection for this: connect the group again")
 
+// auth is the headers a call carries: the connection's token, or none when
+// the adapter reads anonymously.
+func (a *Adapter) auth(ctx context.Context) (http.Header, error) {
+	if a.token == nil {
+		return http.Header{}, nil
+	}
+	tok, err := a.token(ctx)
+	if err != nil || tok == "" {
+		return nil, errToken
+	}
+	return http.Header{"Authorization": {"Bearer " + tok}}, nil
+}
+
 // get reads one API path (already escaped) into out.
 func (a *Adapter) get(ctx context.Context, path string, out any) error {
 	return a.call(ctx, http.MethodGet, path, nil, out)
@@ -137,14 +156,14 @@ func (a *Adapter) call(ctx context.Context, method, path string, in, out any) er
 // callURL is call for a full address on the configured server (one outside
 // the API, such as GitLab's OAuth token information).
 func (a *Adapter) callURL(ctx context.Context, method, address string, in, out any) error {
-	tok, err := a.token(ctx)
-	if err != nil || tok == "" {
-		return errToken
+	h, err := a.auth(ctx)
+	if err != nil {
+		return err
 	}
 	_, err = a.http.JSON(ctx, integration.Request{
 		Method: method,
 		URL:    address,
-		Header: http.Header{"Authorization": {"Bearer " + tok}},
+		Header: h,
 	}, in, out)
 	return err
 }
@@ -272,7 +291,13 @@ func (a *Adapter) Owner(ctx context.Context, path string) (codehost.Owner, error
 // namespace reads a top-level namespace by ID or escaped path.
 func (a *Adapter) namespace(ctx context.Context, key string) (namespace, error) {
 	var ns namespace
-	if err := a.get(ctx, "/namespaces/"+key, &ns); err != nil {
+	p := "/namespaces/" + key
+	if a.token == nil {
+		// GitLab lists namespaces only to people signed in. A public group
+		// reads under the same ID as its namespace.
+		p, ns.Kind = "/groups/"+key+"?with_projects=false", "group"
+	}
+	if err := a.get(ctx, p, &ns); err != nil {
 		return namespace{}, fail(err)
 	}
 	if ns.ID <= 0 || ns.ParentID != nil || (ns.Kind != "group" && ns.Kind != "user") {
