@@ -71,3 +71,20 @@ func TestEachStopsWhenDone(t *testing.T) {
 		}
 	}
 }
+
+// A panic in a background read used to stop the whole server.
+func TestPanicIsTheReadsError(t *testing.T) {
+	t.Parallel()
+	if v, err := Go(context.Background(), func(context.Context) (int, error) { panic("bad row") }).Wait(); v != 0 || !errors.Is(err, ErrPanic) {
+		t.Errorf("Go: %v %v, want 0 and ErrPanic", v, err)
+	}
+	errs := Each(context.Background(), 3, 1, func(_ context.Context, i int) error {
+		if i == 1 {
+			panic("bad row")
+		}
+		return nil
+	})
+	if errs[0] != nil || !errors.Is(errs[1], ErrPanic) || errs[2] != nil {
+		t.Errorf("Each: %v, want only the second to be ErrPanic", errs)
+	}
+}

@@ -85,6 +85,11 @@ it:
 3. Merge that pull request. Mergepace sees it as a normal pull request and
    applies the usual merge rules to it.
 
+Mergepace offers Undo only for a merge it saw in this repository: if a new
+repository took an old one's name, merges from before it was created are not
+its own, and a page that is still reading when the repository was created
+offers nothing yet.
+
 Before you revert, pause everything (see
 [How to pause everything](pause-everything.md)) if an agent might start
 work on top of the change while you do it. Resume once main is green again.
