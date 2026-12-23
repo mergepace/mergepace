@@ -20,6 +20,7 @@ import (
 	tasksources "github.com/mergepace/mergepace/internal/route/sources"
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	_ "github.com/mergepace/mergepace/internal/route/sources/gitlab" // task trackers, one import each
+	_ "github.com/mergepace/mergepace/internal/route/sources/jira"
 	_ "github.com/mergepace/mergepace/internal/route/sources/linear"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"

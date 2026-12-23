@@ -24,6 +24,9 @@ const (
 	// readWait bounds one read or write of a tracker, so one that doesn't
 	// answer never holds up the tasks of the others for long.
 	readWait = 10 * time.Second
+	// maxPage is the most bytes read of one page of tasks: a hundred with
+	// long descriptions pass the client's usual 1 MB.
+	maxPage = 8 << 20
 	// maxKept bounds the connections whose client and state are kept in
 	// memory, and maxKeptOrg those of one organization.
 	maxKept, maxKeptOrg = 10000, 1000
@@ -73,7 +76,7 @@ func (c connectable) Test(ctx context.Context, conn integration.Connection) (str
 // a rate limit and an outage are remembered per host, and one customer's key
 // at its limit must not stop another's on the same service.
 func newClient(k sources.Source) *integration.Client {
-	return &integration.Client{Name: k.Spec.Name, Title: k.Spec.Title, Health: &integration.Health{}}
+	return &integration.Client{Name: k.Spec.Name, Title: k.Spec.Title, MaxBody: maxPage, Health: &integration.Health{}}
 }
 
 // Opened is a repository's connection, opened for one call.
