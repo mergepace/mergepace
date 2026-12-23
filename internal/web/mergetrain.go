@@ -80,10 +80,13 @@ const (
 	// for the next train without word from a new check: its next check
 	// marks it again.
 	trainReadyFor = 30 * time.Minute
-	// trainStaleFor is how long a running train may go unsaved before the
-	// next start ends it (a copy that stopped mid-train, or CI that never
-	// reported): longer than a train's CI takes.
+	// trainStaleFor is how long a train whose CI runs may go unsaved before
+	// it ends (CI never reported): longer than a train's CI takes.
 	trainStaleFor = 6 * time.Hour
+	// trainAbandonedFor is the same for a train being built or landed: one
+	// copy does that within trainWorkFor, so past this that copy stopped
+	// (a deploy, a restart) and nobody goes on with it (#602).
+	trainAbandonedFor = 3 * trainWorkFor
 	// trainCIDelay gathers a burst of CI events on a train's branch (each
 	// job finishing) into one read of its CI.
 	trainCIDelay = 15 * time.Second
@@ -389,9 +392,10 @@ func trainWake(s *Server, repo string, run mergequeue.Running) {
 
 // trainRunning reads repo's running train from the store (never from this
 // copy's memory) and keeps it for trainKnown. A train nobody saved for
-// trainStaleFor (its CI never reported, or a copy stopped while building or
-// landing it) ends here, unmerged, and its pull requests are checked
-// again: a lost event never keeps trains off.
+// too long (trainStale: its CI never reported, or a copy stopped while
+// building or landing it) ends here, unmerged, and its pull requests are
+// checked again: a lost event or a deploy never keeps trains off. trainJoin
+// reads it here before it builds the next one.
 func (s *Server) trainRunning(ctx context.Context, repo string) (mergequeue.Running, string, bool, error) {
 	ts := s.trainStore()
 	if ts == nil {
@@ -404,8 +408,11 @@ func (s *Server) trainRunning(ctx context.Context, repo string) (mergequeue.Runn
 		return mergequeue.Running{}, "", false, err
 	}
 	run := runningOf(t)
-	if ok && s.Now().Sub(t.Updated) >= trainStaleFor {
-		s.Log.Info("merge train: nothing heard from it for hours, so it ends unmerged", "repo", repo, "train", t.Number, "state", t.State)
+	if ok && s.Now().Sub(t.Updated) >= trainStale(t.State) {
+		s.Log.Info("merge train: nothing heard from it for too long, so it ends unmerged", "repo", repo, "train", t.Number, "state", t.State)
+		if run.Branch == "" {
+			run.Branch = mergequeue.TrainBranch(run.Number) // made before the train was saved with it
+		}
 		s.trainEnd(ctx, repo, run, "stale")
 		s.trainRequeue(repo, run.AllPulls())
 		return mergequeue.Running{}, "", false, nil
@@ -415,6 +422,14 @@ func (s *Server) trainRunning(ctx context.Context, repo string) (mergequeue.Runn
 	st.known.Put(strings.ToLower(repo), trainKnown{run: run, state: t.State, running: ok, at: s.Now()})
 	st.mu.Unlock()
 	return run, t.State, ok, nil
+}
+
+// trainStale is how long a train in state may go unsaved before it ends.
+func trainStale(state string) time.Duration {
+	if state == store.MergeTrainTesting {
+		return trainStaleFor
+	}
+	return trainAbandonedFor
 }
 
 // trainKnownOf is repo's running train as this copy read it in the last
