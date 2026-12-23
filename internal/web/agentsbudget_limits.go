@@ -372,7 +372,7 @@ func (s *Server) limitsViewFor(r *http.Request, repo string, res *limitsResult) 
 	}
 	f, err := s.limitFactsFor(ctx, repo)
 	if err != nil {
-		v.Unknown = "The limits can't be read just now, so none can be changed. Try again in a minute."
+		v.Unknown = "Couldn't read the limits, so none can be changed. Reload the page in 1 minute."
 		v.CanEdit = false
 		v.Open = v.Res.Problem != ""
 		return v
@@ -412,7 +412,7 @@ func (s *Server) limitsBack(w http.ResponseWriter, r *http.Request, repo string,
 // it" (confirm). The admin check is made again here.
 func (s *Server) saveLimits(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Change the limits on the repository's Agents page.", http.StatusForbidden)
+		http.Error(w, "Change the limits on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -494,7 +494,7 @@ func (s *Server) limitsReady(w http.ResponseWriter, r *http.Request, repo string
 	if err != nil {
 		cancel()
 		w.Header().Set("Retry-After", "60")
-		fail(http.StatusServiceUnavailable, "Nothing was saved: the limits in force can't be read just now. Try again in a minute.")
+		fail(http.StatusServiceUnavailable, "Nothing was saved: Mergepace couldn't read the limits in force. Try again in 1 minute.")
 		return nil, nil, limitFacts{}, false
 	}
 	return ctx, cancel, f, true

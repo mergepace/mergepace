@@ -133,7 +133,7 @@ func (e *errKind) Unwrap() error { return e.kind }
 func (k *Kind) off(ctx context.Context, repo string) string {
 	switch {
 	case k.Host == nil:
-		return "This server isn't connected to a code host that can start workflows, so start event launchers can't be used. Use another launcher kind."
+		return "This server isn't connected to a host that can start workflows, so start event connections can't be used. Pick another kind of connection."
 	case k.Enabled == nil || !k.Enabled(ctx, repo):
 		return fmt.Sprintf("The start event is off for %s. Turn it on in .mergepace.yml (launch: start_event: true), then try again.", repo)
 	}
@@ -157,7 +157,7 @@ func (k *Kind) CheckTarget(ctx context.Context, repo, file string) error {
 		return &errKind{fmt.Sprintf("Mergepace couldn't check that the workflow %s is on %s's default branch. Check that Mergepace can read the repository, then try again.", file, repo), ErrUnchecked}
 	}
 	if !ok {
-		return &errKind{fmt.Sprintf("The workflow %s isn't on %s's default branch. Add it there first (see %s), then add the launcher.", file, repo, Docs), ErrNoWorkflow}
+		return &errKind{fmt.Sprintf("The workflow %s isn't on %s's default branch. Add it there first (see %s), then add the connection.", file, repo, Docs), ErrNoWorkflow}
 	}
 	return nil
 }
@@ -173,13 +173,13 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, _ string, req lau
 		return fail(msg)
 	}
 	if err := k.CheckURL(l.URL); err != nil {
-		return fail("The launcher's workflow file can't be used: " + err.Error())
+		return fail("The connection's workflow file can't be used: " + err.Error())
 	}
 	if req.Repo == "" || req.StartID == "" || !req.Role.StartRole() {
 		return fail("The start is missing its repository, role or start ID; this is a bug in Mergepace.")
 	}
 	if !strings.EqualFold(req.Repo, l.Repo) {
-		return fail("The start is for another repository than its launcher; this is a bug in Mergepace.")
+		return fail("Something broke in Mergepace: the start is for another repository than its connection. Nothing was started.")
 	}
 	inputs := map[string]string{
 		InputRole:    string(req.Role),

@@ -22,11 +22,11 @@ import (
 const WhyAgentPaused = "agent_paused"
 
 // agentPausedMsg is next_task's and claim_task's answer to a paused agent.
-const agentPausedMsg = "This agent is paused on Mergepace's Agents page. Ask someone with write access to resume it."
+const agentPausedMsg = "Stop here: this agent is paused on Team in Mergepace. Someone with write access resumes it there."
 
 // keyPausedMsg is that answer to an agent whose access key is paused with
 // another agent (%s: that agent's name).
-const keyPausedMsg = "This agent's access key is paused on Mergepace's Agents page, with the agent %s. Ask someone with write access to resume it."
+const keyPausedMsg = "Stop here: this agent's access key is paused on Team in Mergepace, with the agent %s. Someone with write access resumes it there."
 
 // agentPausedIn is the answer to agent, calling with the access key whose
 // ID is key ("" for none), when st, read without error, has it paused by
@@ -56,11 +56,11 @@ func callKeyID(ctx context.Context) string {
 
 // launcherPausedMsg is that answer to a run of a launcher a pause holds,
 // calling under another name (%s: the paused agent's name).
-const launcherPausedMsg = "The launcher that started this agent is paused on Mergepace's Agents page, with the agent %s. Ask someone with write access to resume it."
+const launcherPausedMsg = "Stop here: the connection that started this agent is paused on Team in Mergepace, with the agent %s. Someone with write access resumes it there."
 
 // launcherUnreadMsg is that answer while the launcher of a run's start
 // can't be read and a pause holds a launcher (fail closed).
-const launcherUnreadMsg = "Mergepace can't check whether this agent's launcher is paused just now. Ask again in a few minutes."
+const launcherUnreadMsg = "Mergepace couldn't check whether this agent's connection is paused, so it hands out no work. Try again in 1 minute."
 
 // handoutHeldBy is the answer when nothing may be handed out to agent in
 // repo now, for a next_task or claim_task call with ctx: everything paused,
@@ -235,7 +235,7 @@ func (s *Server) agentsNeedsPart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) agentPausePage(pause bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
-			http.Error(w, "This address is for the pages. Pause or resume an agent on the repository's Agents page.", http.StatusForbidden)
+			http.Error(w, "Pause or resume an agent on Team.", http.StatusForbidden)
 			return
 		}
 		repo, ok := s.pathRepo(w, r)
@@ -249,7 +249,7 @@ func (s *Server) agentPausePage(pause bool) http.HandlerFunc {
 		}
 		agent := strings.TrimSpace(r.PostFormValue("agent"))
 		if agent == "" || len(agent) > settings.MaxPausedAgentName || notPlain(agent) {
-			http.Error(w, "Pick the agent to pause or resume from the list on the Agents page, then try again.", http.StatusUnprocessableEntity)
+			http.Error(w, "Pick the agent to pause or resume from the list on Team, then try again.", http.StatusUnprocessableEntity)
 			return
 		}
 		// A name folded into another's row (RanAs) answers with that row.
@@ -307,7 +307,7 @@ func (s *Server) setAgentPause(repo, agent, who string, pause bool) error {
 	key, launcherID, err := s.agentIdentity(ctx, repo, agent)
 	if err != nil {
 		s.Log.Warn("reading an agent's key and launcher", "repo", repo, "err", err)
-		return &pauseErr{http.StatusServiceUnavailable, what + "Mergepace can't read this agent's access key and launcher just now. Try again in a minute."}
+		return &pauseErr{http.StatusServiceUnavailable, tryAgainText("Couldn't read this agent's access key and connection", what)}
 	}
 	// Read the settings fresh, so a pause another server copy saved
 	// seconds ago counts.
@@ -331,7 +331,7 @@ func (s *Server) setAgentPause(repo, agent, who string, pause bool) error {
 	changedLauncher, err := s.pauseAgentLauncher(ctx, repo, launcherID, who)
 	if err != nil {
 		s.Log.Warn("pausing an agent's launcher", "repo", repo, "err", err)
-		return &pauseErr{http.StatusServiceUnavailable, what + "Mergepace couldn't pause this agent's launcher just now. Try again in a minute."}
+		return &pauseErr{http.StatusServiceUnavailable, tryAgainText("Couldn't pause this agent's connection", what)}
 	}
 	var refused error
 	changed, held := false, false
@@ -430,7 +430,7 @@ func (s *Server) resumeAgent(ctx context.Context, repo, agent, key, who string, 
 		var err error
 		if launchers, err = ls.AgentLaunchers(ctx, repo); err != nil {
 			s.Log.Warn("reading the agents' launchers", "repo", repo, "err", err)
-			return &pauseErr{http.StatusServiceUnavailable, what + "Mergepace can't read this agent's launcher just now. Try again in a minute."}
+			return &pauseErr{http.StatusServiceUnavailable, tryAgainText("Couldn't read this agent's connection", what)}
 		}
 	}
 	now := s.Now().UTC()
@@ -462,7 +462,7 @@ func (s *Server) resumeAgent(ctx context.Context, repo, agent, key, who string, 
 				s.Log.Warn("putting an agent's pause back", "repo", repo, "err", rerr)
 				s.Events.Add(events.Event{Repo: repo, Kind: events.AgentResumed, Agent: who, Detail: was.Name})
 				s.afterSettings(repo)
-				return &pauseErr{http.StatusServiceUnavailable, "The agent is resumed, but Mergepace couldn't resume its launcher just now. Pause the agent, then resume it again in a minute."}
+				return &pauseErr{http.StatusServiceUnavailable, "Couldn't resume this agent's connection. The agent is resumed and its connection stays paused. Pause the agent, then resume it again in 1 minute."}
 			}
 			s.afterSettings(repo)
 			if !restored {
@@ -472,7 +472,7 @@ func (s *Server) resumeAgent(ctx context.Context, repo, agent, key, who string, 
 				s.Log.Info("agent pause", "repo", repo, "by", who, "agent", was.Name, "change", "paused again before the resume finished")
 				return nil
 			}
-			return &pauseErr{http.StatusServiceUnavailable, what + "Mergepace couldn't resume this agent's launcher just now. Try again in a minute."}
+			return &pauseErr{http.StatusServiceUnavailable, tryAgainText("Couldn't resume this agent's connection", what)}
 		}
 	}
 	s.Events.Add(events.Event{Repo: repo, Kind: events.AgentResumed, Agent: who, Detail: was.Name})
@@ -553,7 +553,7 @@ func (s *Server) launcherPausePage(paused bool) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
-			http.Error(w, "This address is for the pages. Use the launcher API's /"+verb+" instead.", http.StatusForbidden)
+			http.Error(w, "Use POST /api/v1/launchers/{id}/"+verb+" instead.", http.StatusForbidden)
 			return
 		}
 		repo, ok := s.pathRepo(w, r)
@@ -567,7 +567,7 @@ func (s *Server) launcherPausePage(paused bool) http.HandlerFunc {
 		}
 		id := strings.TrimSpace(r.PostFormValue("launcher"))
 		if id == "" || len(id) > 64 || notPlain(id) {
-			http.Error(w, "Pick the launcher to "+verb+" from the list on the Agents page, then try again.", http.StatusUnprocessableEntity)
+			http.Error(w, "Pick the connection to "+verb+" from the list on Team, then try again.", http.StatusUnprocessableEntity)
 			return
 		}
 		ctx := r.Context()
@@ -578,7 +578,7 @@ func (s *Server) launcherPausePage(paused bool) http.HandlerFunc {
 			s.rowFail(w, r, repo, match, problem, http.StatusServiceUnavailable)
 			return
 		case !may:
-			s.rowFail(w, r, repo, match, "Only the admins of "+repo+" can "+verb+" its launchers. Ask one of them.", http.StatusForbidden)
+			s.rowFail(w, r, repo, match, "Only the admins of "+repo+" can "+verb+" its connections. Ask one of them.", http.StatusForbidden)
 			return
 		}
 		if s.Launch.Store == nil {
@@ -589,10 +589,10 @@ func (s *Server) launcherPausePage(paused bool) http.HandlerFunc {
 		switch {
 		case err != nil:
 			s.Log.Warn("launchers: reading a launcher to "+verb, "repo", repo, "err", err)
-			s.rowFail(w, r, repo, match, "Mergepace can't read this launcher just now. Try again in a minute.", http.StatusServiceUnavailable)
+			s.rowFail(w, r, repo, match, tryAgainText("Couldn't read this connection", "Nothing changed"), http.StatusServiceUnavailable)
 			return
 		case !found:
-			s.rowFail(w, r, repo, match, "This launcher isn't one of "+repo+"'s any more. Reload the Agents page.", http.StatusNotFound)
+			s.rowFail(w, r, repo, match, launcherGone(repo), http.StatusNotFound)
 			return
 		}
 		if l.Paused != paused {
@@ -605,7 +605,7 @@ func (s *Server) launcherPausePage(paused bool) http.HandlerFunc {
 			login, _ := s.userID(r)
 			if err := s.setLauncherPausedBy(ctx, l, paused, pagePauseBy(login)); err != nil {
 				s.Log.Warn("launchers: page "+verb, "repo", repo, "launcher", id, "err", err)
-				s.rowFail(w, r, repo, match, "Mergepace couldn't "+verb+" this launcher just now. Try again in a minute.", http.StatusServiceUnavailable)
+				s.rowFail(w, r, repo, match, tryAgainText("Couldn't "+verb+" this connection", "Nothing changed"), http.StatusServiceUnavailable)
 				return
 			}
 		}
@@ -628,9 +628,9 @@ func (s *Server) launcherPausePage(paused bool) http.HandlerFunc {
 // role is the launcher's role ("" when it has none).
 func launcherRemovedNotice(role string) string {
 	if role == "" {
-		return "Removed. Mergepace stops starting agents through this launcher."
+		return "Removed. Mergepace stops starting agents through this connection."
 	}
-	return "Removed. Mergepace stops starting " + role + " agents through this launcher."
+	return "Removed. Mergepace stops starting " + role + " agents through this connection."
 }
 
 // launcherRemoveLooser is the answer to a Remove that wasn't removed
@@ -650,7 +650,7 @@ func launcherRemoveLooser(looser []string) string {
 // page does. Keys can't use this page address.
 func (s *Server) launcherRemovePage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Use DELETE /api/v1/launchers/{id} instead.", http.StatusForbidden)
+		http.Error(w, "Use DELETE /api/v1/launchers/{id} instead.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -664,7 +664,7 @@ func (s *Server) launcherRemovePage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PostFormValue("launcher"))
 	if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-		http.Error(w, "Pick the launcher to remove from the list on the Agents page, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the connection to remove from the list on Team, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	ctx := r.Context()
@@ -675,7 +675,7 @@ func (s *Server) launcherRemovePage(w http.ResponseWriter, r *http.Request) {
 		s.rowFail(w, r, repo, match, problem, http.StatusServiceUnavailable)
 		return
 	case !may:
-		s.rowFail(w, r, repo, match, "Only the admins of "+repo+" can remove its launchers. Ask one of them.", http.StatusForbidden)
+		s.rowFail(w, r, repo, match, "Only the admins of "+repo+" can remove its connections. Ask one of them.", http.StatusForbidden)
 		return
 	}
 	if s.Launch.Store == nil {
@@ -690,7 +690,7 @@ func (s *Server) launcherRemovePage(w http.ResponseWriter, r *http.Request) {
 		s.rowFail(w, r, repo, match, f.msg, f.status)
 		return
 	case !found:
-		s.rowFail(w, r, repo, match, "This launcher isn't one of "+repo+"'s any more. Reload the Agents page.", http.StatusNotFound)
+		s.rowFail(w, r, repo, match, launcherGone(repo), http.StatusNotFound)
 		return
 	case len(looser) > 0:
 		// The Change form showed other "Looser:" lines, or none: the
