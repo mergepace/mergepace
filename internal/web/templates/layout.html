@@ -42,7 +42,7 @@
   {{if and .Repo .Tab}}{{template "repotabs" .}}{{end}}
   <div class="spacer"></div>
   {{template "bell" .}}
-  {{if and .Admin .Head.Orgs}}<a class="help-link" href="/admin"{{if .AdminPage}} aria-current="page"{{end}}>Organizations</a>{{end}}
+  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if .AdminPage}} aria-current="page"{{end}}>Organizations</a>{{end}}
   {{if and (not .Head.Who) .Repo .Tab}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
   {{$inMenu := and .Head.Who .Repo .Tab}}
   {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
@@ -57,6 +57,7 @@
         {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
         {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
+        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Organizations</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
         {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>

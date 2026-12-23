@@ -98,7 +98,8 @@ func (s *Server) mayPayFor(r *http.Request, repo string) bool {
 // planUpgrade is GET /plans/upgrade?repo=owner/name[&plan=]: for an admin
 // of repo's owner, it sends them to the plan provider (its checkout, or its
 // portal when the organization already pays), read only on this press,
-// never while a page draws. With no repo it opens Settings › Plan. 404 without a provider, 403 for anyone else.
+// never while a page draws. With no repo it opens Settings › Plan. 404
+// without a provider, 403 for anyone else.
 func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	repo := strings.TrimSpace(r.URL.Query().Get("repo"))
 	if repo == "" && s.Plans.Provider != nil {
