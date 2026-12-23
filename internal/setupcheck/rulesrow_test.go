@@ -6,8 +6,8 @@ import "testing"
 // against "Setup is done".
 func TestRulesRowIsOptional(t *testing.T) {
 	t.Parallel()
-	r := RulesRow("Only the starter rules apply here.")
-	if r.Key != KeyRules || r.State != Optional || r.Title != "Only the starter rules apply here." || r.Detail == "" {
+	r := RulesRow("Only the basic rules from this server apply here.")
+	if r.Key != KeyRules || r.State != Optional || r.Title != "Only the basic rules from this server apply here." || r.Detail == "" {
 		t.Fatalf("row %+v", r)
 	}
 }

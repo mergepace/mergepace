@@ -304,7 +304,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	if starter && c.ref.Kind != levels.Org {
-		problem(http.StatusUnprocessableEntity, "Nothing was saved. Starter rules are for an organization's own rules.")
+		problem(http.StatusUnprocessableEntity, "Nothing was saved. Copying the server's rules is for an organization's own rules.")
 		return
 	}
 	version, err := strconv.ParseInt(f.sentVersion, 10, 64)
