@@ -69,6 +69,8 @@ type rulesFlightSet struct {
 	// below 0 nothing finished is kept (tests that change what the page
 	// reads without an event set it).
 	keep time.Duration
+	// soons are every page's builds behind their frame (soon.go).
+	soons soonSet
 }
 
 // keepFor is how long a finished build is kept. Under set.mu.
