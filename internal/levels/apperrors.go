@@ -12,7 +12,7 @@ import (
 // counts as the strictest (off, names, list), never as not set:
 //   - AppErrorsAct: off, then ask, then fix;
 //   - AppErrorsHelperSees: names, then text. Only an organization admin
-//     sets text (AppErrorsChangeError);
+//     sets text (AppErrorsChangeError); not registered yet (appErrorsDefs);
 //   - AppErrorsTasksIn: list, then issues.
 //
 // Who is offered the choice at all is the server file's app_errors.orgs
@@ -25,11 +25,17 @@ const (
 
 // appErrorsDefs are the app_errors settings, added to defs after the
 // others.
+//
+// AppErrorsHelperSees isn't among them yet (#568's review): once a setting
+// is in defs, every level save path (the settings API, the Settings pages,
+// an organization's and a project's) takes it, and none of them asks
+// AppErrorsChangeError yet, so a repository admin who isn't an
+// organization admin could save text. Until the step that wires that check
+// into the save paths registers it, the setting is unknown: a level that
+// sets it fails Validate and the settings API answers it isn't a setting.
 var appErrorsDefs = []Def{
 	rankedDef(AppErrorsAct, "Errors from your app", "none: new", "off, ask or fix",
 		"off, then ask, then fix: lower levels can only move towards off", config.AppErrorsActs, config.CleanAppErrorsAct),
-	rankedDef(AppErrorsHelperSees, "What the helper may see of an error", "none: new", "names or text",
-		"names, then text: lower levels can only move towards names", config.AppErrorsSees, config.CleanAppErrorsSees),
 	rankedDef(AppErrorsTasksIn, "Where error tasks go", "none: new", "list or issues",
 		"list, then issues: lower levels can only move towards list", config.AppErrorsTasksIn, config.CleanAppErrorsTasksIn),
 }

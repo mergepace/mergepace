@@ -8,12 +8,12 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 )
 
-// #568: for each app_errors setting, a stricter level above keeps a level
+// #568: for each registered app_errors setting, a stricter level above keeps a level
 // below from moving looser but lets it move stricter, a lock holds, and a
 // value Mergepace can't read counts as the strictest, never as not set.
 func TestAppErrorsLevels(t *testing.T) {
 	t.Parallel()
-	for _, s := range []Setting{AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn} {
+	for _, s := range []Setting{AppErrorsAct, AppErrorsTasksIn} {
 		order := appErrorsOrder(s)
 		strictest, loosest := order[0], order[len(order)-1]
 		if d, ok := Lookup(s); !ok || !d.CanBeStricter() {
@@ -70,12 +70,12 @@ func TestAppErrorsLooserPreview(t *testing.T) {
 		Org:  level(orgRef, nil),
 		Repo: level(repoRef, nil),
 		Project: level(clientXRef, map[Setting]Entry{
-			AppErrorsAct: set(config.AppErrorsAsk), AppErrorsHelperSees: set(config.AppErrorsNames), AppErrorsTasksIn: set(config.AppErrorsList),
+			AppErrorsAct: set(config.AppErrorsAsk), AppErrorsTasksIn: set(config.AppErrorsList),
 		}),
 	}
 	after := before
 	after.Project = level(projectRef, map[Setting]Entry{
-		AppErrorsAct: set(config.AppErrorsFix), AppErrorsHelperSees: set(config.AppErrorsText), AppErrorsTasksIn: set(config.AppErrorsIssues),
+		AppErrorsAct: set(config.AppErrorsFix), AppErrorsTasksIn: set(config.AppErrorsIssues),
 	})
 	p, err := MovePreview(Move{Repo: "fabrikam/app", Before: before, After: after}, server())
 	if err != nil {
@@ -83,7 +83,6 @@ func TestAppErrorsLooserPreview(t *testing.T) {
 	}
 	for _, want := range []string{
 		`Looser: errors from your app was "ask" (from project Client X), now "fix" (from project Mobile app).`,
-		`Looser: what the helper may see of an error was "names" (from project Client X), now "text" (from project Mobile app).`,
 		`Looser: where error tasks go was "list" (from project Client X), now "issues" (from project Mobile app).`,
 	} {
 		if !slices.Contains(p.Lines, want) {
@@ -121,5 +120,31 @@ func TestAppErrorsTextNeedsOrgAdmin(t *testing.T) {
 		if err := AppErrorsChangeError(tc.s, tc.v, false); err != nil {
 			t.Errorf("%s = %v by a repository admin: %v", tc.s, tc.v, err)
 		}
+	}
+}
+
+// #568's review: until the save paths ask AppErrorsChangeError,
+// helper_sees isn't a setting at any level, so no save path (the settings
+// API looks it up by name; every save validates the level) can store text
+// for a repository admin who isn't an organization admin.
+func TestAppErrorsHelperSeesNotSettableYet(t *testing.T) {
+	t.Parallel()
+	if _, ok := Lookup(AppErrorsHelperSees); ok {
+		t.Fatalf("%s is a setting, but no save path asks AppErrorsChangeError yet", AppErrorsHelperSees)
+	}
+	for _, d := range Defs() {
+		if d.Setting == AppErrorsHelperSees {
+			t.Fatalf("Defs lists %s", AppErrorsHelperSees)
+		}
+	}
+	for _, ref := range []Ref{orgRef, projectRef, repoRef} {
+		l := Level{Ref: ref, Settings: one(AppErrorsHelperSees, set(config.AppErrorsText))}
+		if err := l.Validate(); err == nil || !strings.Contains(err.Error(), "Unknown setting") {
+			t.Errorf("%s = text at %v: Validate %v, want it refused", AppErrorsHelperSees, ref, err)
+		}
+	}
+	c := Chain{Repo: level(repoRef, one(AppErrorsHelperSees, set(config.AppErrorsText)))}
+	if err := c.Validate(server()); err == nil {
+		t.Errorf("a chain with %s = text validated", AppErrorsHelperSees)
 	}
 }
