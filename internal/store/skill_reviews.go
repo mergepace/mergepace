@@ -109,17 +109,12 @@ func (db *DB) SkillReviews(ctx context.Context, level, at string) ([]SkillReview
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []SkillReview
-	for rows.Next() {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SkillReview, error) {
 		var r SkillReview
-		if err := rows.Scan(&r.ID, &r.Level, &r.At, &r.Name, &r.RefKey, &r.Roles, &r.Change, &r.By, &r.Made); err != nil {
-			return nil, err
-		}
+		err := row.Scan(&r.ID, &r.Level, &r.At, &r.Name, &r.RefKey, &r.Roles, &r.Change, &r.By, &r.Made)
 		r.Made = r.Made.UTC()
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return r, err
+	})
 }
 
 // AuditSkillKept and AuditSkillRemoved are the audit's "what" for a
