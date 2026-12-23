@@ -1,6 +1,7 @@
 package route
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -69,5 +70,21 @@ func TestFlakyIssuePathsLine(t *testing.T) {
 		if b := FlakyIssueBody("TestA", false, d, "", bad); strings.Contains(b, "Paths:") {
 			t.Errorf("file %q gave a Paths line:\n%s", bad, b)
 		}
+	}
+}
+
+func TestFlakyGroupBodyListsTwentyAndIsSafe(t *testing.T) {
+	t.Parallel()
+	var names []string
+	for i := 0; i < 30; i++ {
+		names = append(names, fmt.Sprintf("T%02d", i))
+	}
+	detail := events.FlakyDetail("abc123", "unit", names)
+	b := FlakyGroupBody("un`it@", names, 30, detail, "")
+	if !strings.Contains(b, "`T19`") || strings.Contains(b, "`T20`") || !strings.Contains(b, "and 10 more") || strings.ContainsAny(strings.SplitN(b, "\n", 2)[0], "@") {
+		t.Errorf("body:\n%s", b)
+	}
+	if FlakyTogether != 3 {
+		t.Errorf("FlakyTogether = %d", FlakyTogether)
 	}
 }

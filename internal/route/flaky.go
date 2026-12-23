@@ -320,6 +320,13 @@ func (r *Router) quarantineFlaky(ctx context.Context, repo string, run github.Ru
 	}
 	sha := run.HeadSHA[:min(len(run.HeadSHA), 12)]
 	for _, e := range list {
+		if all, _, _ := FlakyUnitFiles(e.Detail, FlakyTogether); len(all) >= FlakyTogether {
+			// Tests that fail together get one issue for the job, not one
+			// each (#401), so none of them is quarantined: main counts as
+			// red when they fail, and they don't take the places of
+			// single tests.
+			continue
+		}
 		names, _, jobOnly := FlakyUnitFiles(e.Detail, QuarantineMax)
 		if jobOnly {
 			continue

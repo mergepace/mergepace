@@ -341,9 +341,9 @@ func TestFlakyIssuesOpenCap(t *testing.T) {
 	t.Parallel()
 	host := newFakeFlakyHost()
 	s := flakyServer(config.FlakyIssuesLines, host)
-	for e := 0; e < 3; e++ { // 15 different tests
+	for e := 0; e < 8; e++ { // 16 different tests, 2 an event: too few to group
 		var tests []string
-		for i := 0; i < flakyUnitsPerEvent; i++ {
+		for i := 0; i < route.FlakyTogether-1; i++ {
 			tests = append(tests, fmt.Sprintf("Test%d_%d", e, i))
 		}
 		s.writeFlakyIssues(context.Background(), "acme/app", flakyWrite(tests...), flakyRun)

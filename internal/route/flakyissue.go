@@ -133,3 +133,68 @@ func FlakyIssueComment(name string, jobOnly bool, detail, run string) string {
 	}
 	return fmt.Sprintf("%s failed and then passed again on the same commit `%s`.%s Mergepace comments at most once a day.", what, commit, run)
 }
+
+// FlakyTogether is how many flaky tests one CI job must name at once for
+// Mergepace to open one issue for the job instead of one per test: tests
+// that fail together usually share one cause (a data race, a full disk).
+// It counts names only, so it holds for any language and any CI.
+const FlakyTogether = 3
+
+// FlakyGroupListMax is the most test names a grouped issue lists.
+const FlakyGroupListMax = 20
+
+// FlakyGroupTitle is the title of the one issue for the job's tests that
+// failed together. It is the same each time for one job, so the same job
+// failing again finds the same issue. names are only used to name the
+// issue when the job's own name is empty.
+func FlakyGroupTitle(job string, names []string) string {
+	job = SafeFlakyName(job)
+	if job == "" && len(names) > 0 {
+		job = SafeFlakyName(names[0])
+	}
+	return "Flaky tests: " + job
+}
+
+// FlakyGroupBody is the first text of a grouped issue: names (already
+// through SafeFlakyName) lists up to FlakyGroupListMax of the total tests.
+// Only names and commit IDs from the event go in, as data.
+func FlakyGroupBody(job string, names []string, total int, detail, run string) string {
+	commit, _, _ := events.ParseFlaky(detail)
+	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Mergepace saw %d tests of the CI job `%s` fail and then pass on the same commit `%s`, with no change in between. That is flaky. So many at once likely share one cause, such as a data race, so this is one issue and not one per test.\n\n", total, job, commit)
+	b.WriteString("The tests:\n\n")
+	b.WriteString(flakyNameList(names, total))
+	b.WriteString("\n")
+	if run != "" {
+		fmt.Fprintf(&b, "The run that passed: %s\n\n", run)
+	}
+	b.WriteString("Find the shared cause and fix that. Don't skip the tests or add retries.\n\n")
+	b.WriteString("Done when: the job's tests pass 50 times in a row under the repository's own stress check.\n\n")
+	b.WriteString("_Opened by Mergepace because `flaky.issues` is on in `.mergepace.yml`. It adds at most one comment a day when this happens again. Close it when the cause is fixed._")
+	return b.String()
+}
+
+// FlakyGroupComment is a later comment on a grouped issue.
+func FlakyGroupComment(job string, names []string, total int, detail, run string) string {
+	commit, _, _ := events.ParseFlaky(detail)
+	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
+	if run != "" {
+		run = " Run that passed: " + run + "."
+	}
+	return fmt.Sprintf("%d tests of the CI job `%s` failed and then passed again on the same commit `%s`.%s Mergepace comments at most once a day.\n\n%s", total, job, commit, run, flakyNameList(names, total))
+}
+
+func flakyNameList(names []string, total int) string {
+	var b strings.Builder
+	for i, n := range names {
+		if i == FlakyGroupListMax {
+			break
+		}
+		fmt.Fprintf(&b, "- `%s`\n", n)
+	}
+	if total > len(names) || len(names) > FlakyGroupListMax {
+		fmt.Fprintf(&b, "- and %d more\n", total-min(len(names), FlakyGroupListMax))
+	}
+	return b.String()
+}
