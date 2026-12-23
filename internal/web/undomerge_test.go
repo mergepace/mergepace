@@ -176,7 +176,7 @@ func TestUndoMergeOpensTheRevert(t *testing.T) {
 				t.Fatalf("revert asked as %v", v)
 			}
 			body, _ = v["body"].(string)
-			for _, want := range []string{"Undoes #7, merged by Mergepace at Thu Nov 26, 10:00 UTC under rule Docs.", "Asked for by octo"} {
+			for _, want := range []string{"Undoes #7, merged by Mergepace. octo asked for it with Undo this merge on Mergepace.", "**Next:** merge this to undo it", "Merged by Mergepace on Thu 26 Nov, 10:00 UTC under \"Docs\"."} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("body %q lacks %q", body, want)
 				}
@@ -305,7 +305,7 @@ func TestUndoMergeLabelsWhereOn(t *testing.T) {
 // the body names "someone on the pages".
 func TestUndoBodyWithoutRule(t *testing.T) {
 	t.Parallel()
-	if got := undoBody(7, &undoView{Merged: time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)}, undoAskedBy("someone on the pages")); !strings.Contains(got, "under rule not kept.") || !strings.Contains(got, "Asked for by someone on the pages") {
+	if got := undoBody(7, &undoView{Merged: time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)}, undoAskedBy("someone on the pages")); !strings.Contains(got, "under \"not kept\".") || !strings.Contains(got, "someone on the pages asked for it with Undo this merge") {
 		t.Fatalf("body %q", got)
 	}
 }

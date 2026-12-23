@@ -2,7 +2,6 @@ package route
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/stats"
 )
 
@@ -824,8 +824,13 @@ func (r *Router) onlyQuarantinedFailed(ctx context.Context, repo string, run git
 // (built from the code host's address and the run's ID), or empty. Only
 // names and commit IDs go in, as data.
 func QuarantinedFailureComment(name, sha, run string) string {
-	if run != "" {
-		run = " The failed run: " + run + "."
-	}
-	return fmt.Sprintf("The quarantined test `%s` failed on main at commit `%s`.%s Main still counts as green while this issue is open. Mergepace comments at most once a day.", SafeFlakyName(name), SafeFlakyName(sha[:min(len(sha), 12)]), run)
+	commit := SafeFlakyName(sha[:min(len(sha), 12)])
+	links, why := flakyRunLinks("See the failed run", run)
+	return message.Comment(message.Message{
+		What:   "The quarantined test `" + SafeFlakyName(name) + "` failed on `main`, on `" + flakyShort(commit) + "`.",
+		Why:    why,
+		Links:  links,
+		Next:   "nothing to do. `main` still counts as green while this issue is open.",
+		Detail: []string{"Commit: `" + commit + "`.", "Mergepace adds at most one comment a day."},
+	}).Body
 }

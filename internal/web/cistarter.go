@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
@@ -112,7 +113,7 @@ func (s *Server) starterHandLink(ctx context.Context, repo, path, content string
 // A file already there is kept as it is, so a person's edits on an open
 // pull request survive pressing the button again.
 func starterTestsChange(path, content, who string) repoChange {
-	body := pressedBody("Mergepace saw no tests run on this repository's recent pull requests, so this adds a test run.", who, starterButton, "Setup",
+	body := pressedBody("Mergepace saw no tests run on this repository's recent pull requests, so this adds a test run.", who, starterButton, "Set up",
 		"`"+path+"`: runs the tests on every pull request. It picks how from the files in the repository; if yours isn't covered, put your own test command in its \"Run the tests\" step.",
 		"Merge it to start running tests.")
 	return newFileChange(starterChangeName, "Add a test run for pull requests", body, path, content)
@@ -122,11 +123,23 @@ func starterTestsChange(path, content, who string) repoChange {
 // Mergepace saw, who pressed it (when known), the one file it adds and what
 // to do next. It says Mergepace never merges it itself.
 func pressedBody(saw, who, button, page, fileLine, next string) string {
+	return openedPullBody(saw, who, button, page, next, fileLine)
+}
+
+// openedPullBody is pressedBody with any number of lines for engineers (the
+// files it adds and what each does): the design's "Pull request opened by
+// Mergepace", what changes and why, who asked, Next, then the fold.
+func openedPullBody(saw, who, button, page, next string, details ...string) string {
 	by := ""
 	if who != "" {
 		by = " " + who + " pressed **" + button + "** on Mergepace's " + page + " page."
 	}
-	return saw + by + "\n\n- " + fileLine + "\n\n" + next + " Mergepace never merges this pull request itself.\n"
+	lines := make([]string, len(details))
+	for i, d := range details {
+		lines[i] = "- " + d
+	}
+	m := message.Message{Why: saw + by, Next: next + " Mergepace never merges this pull request itself.", Detail: lines}
+	return message.PullRequest(m).Body + "\n"
 }
 
 // newFileChange is a pull request that adds one file as the host gives it.
