@@ -39,21 +39,28 @@ func HostOf(apiURL string) string {
 // settings, launchers and access keys). A repository GitHub doesn't show (deleted,
 // or the app isn't installed on it) gives ErrNoRepo.
 func (c *Client) RepoID(ctx context.Context, owner, name string) (string, error) {
+	id, _, err := c.RepoIDCreated(ctx, owner, name)
+	return id, err
+}
+
+// RepoIDCreated is RepoID with the repository's creation time from the same
+// answer (zero when GitHub gave none).
+func (c *Client) RepoIDCreated(ctx context.Context, owner, name string) (string, time.Time, error) {
 	if !ValidRepo(owner, name) {
-		return "", ErrNoRepo
+		return "", time.Time{}, ErrNoRepo
 	}
 	r, err := c.GetRepo(ctx, owner, name)
 	var ge *Error
 	if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
-		return "", ErrNoRepo
+		return "", time.Time{}, ErrNoRepo
 	}
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	if r.ID <= 0 {
-		return "", errors.New("github: the repository's ID was missing from GitHub's answer; try again later")
+		return "", time.Time{}, errors.New("github: the repository's ID was missing from GitHub's answer; try again later")
 	}
-	return strconv.FormatInt(r.ID, 10), nil
+	return strconv.FormatInt(r.ID, 10), r.CreatedAt, nil
 }
 
 // RepoByID reads the repository with id (as RepoID gives it) by its ID,
@@ -180,6 +187,10 @@ type RepoIDDropStore interface {
 type RepoIDs struct {
 	// Fetch reads a repository's current ID (Client.RepoID).
 	Fetch func(ctx context.Context, owner, name string) (string, error)
+	// FetchCreated, when set, is used instead of Fetch and also gives the
+	// repository's creation time (zero when the host gives none), kept with
+	// the ID for Created. Nil: no creation time is known.
+	FetchCreated func(ctx context.Context, owner, name string) (string, time.Time, error)
 	// Now is the clock (time.Now when nil).
 	Now func() time.Time
 	// Shared, when set (several server copies share a database), carries
@@ -219,6 +230,10 @@ type repoIDEntry struct {
 	id   string    // "" for "no such repository" (ErrNoRepo)
 	name string    // as GitHub writes it
 	at   time.Time // when it was read
+	// created is the repository's creation time, known only when
+	// createdKnown (read with the ID; zero then means the host gave none).
+	created      time.Time
+	createdKnown bool
 	// exp is when it is read again: RepoIDTTL after at, less up to a fifth
 	// at random, so names read together aren't all read again at once.
 	exp time.Time
@@ -322,8 +337,9 @@ func (r *RepoIDs) Cached(repo string) (string, error) {
 func (r *RepoIDs) load(k, owner, name string, l *repoIDLoad) {
 	defer close(l.done)
 	var id string
+	var created time.Time
 	err := errors.New("github: no way to read repository IDs is set")
-	if r.Fetch != nil {
+	if r.Fetch != nil || r.FetchCreated != nil {
 		// Its own time limit, so one caller giving up doesn't fail the
 		// others waiting on the same answer.
 		// Waiting for a free slot counts towards it.
@@ -333,7 +349,11 @@ func (r *RepoIDs) load(k, owner, name string, l *repoIDLoad) {
 		ctx, cancel := context.WithTimeout(integration.WithPriority(context.Background(), integration.Urgent), time.Minute)
 		select {
 		case r.slots <- struct{}{}:
-			id, err = r.Fetch(ctx, owner, name)
+			if r.FetchCreated != nil {
+				id, created, err = r.FetchCreated(ctx, owner, name)
+			} else {
+				id, err = r.Fetch(ctx, owner, name)
+			}
 			<-r.slots
 		case <-ctx.Done():
 			err = ctx.Err()
@@ -362,6 +382,11 @@ func (r *RepoIDs) load(k, owner, name string, l *repoIDLoad) {
 		// Other names with this ID stay: GitHub answers for an old name
 		// of a renamed repository too, and both are that repository.
 		r.setLocked(k, owner+"/"+name, id, false)
+		if r.FetchCreated != nil {
+			e := r.byName[k]
+			e.created, e.createdKnown = created, true
+			r.byName[k] = e
+		}
 		l.id = id
 	}
 }
@@ -377,7 +402,56 @@ func (r *RepoIDs) Set(repo, id string) {
 	defer r.mu.Unlock()
 	k := strings.ToLower(repo)
 	r.staleLocked(k)
+	// The creation time read for this ID stays: it is the same repository.
+	prev := r.byName[k]
 	r.setLocked(k, repo, id, true)
+	if prev.id == id && prev.createdKnown {
+		e := r.byName[k]
+		e.created, e.createdKnown = prev.created, true
+		r.byName[k] = e
+	}
+}
+
+// Created is when repo was created, from what is kept (never a wait on the
+// code host): known is false while it isn't kept, and a read of it then
+// starts in the background, so a later call knows. Without FetchCreated no
+// creation time is ever known, and it answers (zero, true): nothing to
+// compare with, as before. A zero time with known true: the host gave none.
+func (r *RepoIDs) Created(repo string) (created time.Time, known bool) {
+	if r.FetchCreated == nil {
+		return time.Time{}, true
+	}
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok || !ValidRepo(owner, name) {
+		return time.Time{}, false
+	}
+	k := strings.ToLower(repo)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.byName[k]; ok && e.id != "" && e.createdKnown && r.usableLocked(e, r.now()) {
+		return e.created, true
+	}
+	if _, waiting := r.loading[k]; !waiting {
+		if r.loading == nil {
+			r.loading = map[string]*repoIDLoad{}
+			r.slots = make(chan struct{}, maxRepoIDLoads)
+		}
+		l := &repoIDLoad{done: make(chan struct{})}
+		r.loading[k] = l
+		go r.load(k, owner, name, l)
+	}
+	return time.Time{}, false
+}
+
+// HistorySince is the earliest time a saved event can be repo's own (#346).
+// known is false while its creation time isn't kept yet (a read of it has
+// started): a page then shows no history, as none of it can be told from
+// another repository's. A nil r, or a zero time with known: nothing to cut.
+func (r *RepoIDs) HistorySince(repo string) (since time.Time, known bool) {
+	if r == nil {
+		return time.Time{}, true
+	}
+	return r.Created(repo)
 }
 
 // staleLocked marks a read of k running now as older than what was just
