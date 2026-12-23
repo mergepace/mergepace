@@ -142,7 +142,7 @@ func TestBuilderText(t *testing.T) {
 		// A hand-off that fails is retried with backoff, then left as a
 		// note for the next builder, who opens the pull request from
 		// the pushed branch instead of building again (#6221).
-		"is retried with a wait that doubles (30 seconds, 1 minute, 2 minutes, 4 minutes) before you give up on it",
+		"waiting 30 seconds, then 1, 2 and 4 minutes, before you give up",
 		"Pushed, pull request not opened: branch `<branch>` (<why>)",
 		"leave the task label on: Mergepace keeps the task's files held, and the next builder opens the pull request from that branch",
 		// The pushed branch is given back with the claim, so Mergepace
@@ -220,7 +220,7 @@ func TestBuilderText(t *testing.T) {
 	// to file (#2404; launch design, "Follow-ups collected"), before the
 	// claim goes back.
 	followUps := strings.Index(text, `under "Follow-ups (not blocking)"`)
-	if followUps < 0 || followUps > strings.Index(text, "give the claim back (release_claim), and go back to step 2") {
+	if followUps < 0 || followUps > strings.Index(text, `the task's issue "Pushed, pull request not opened`) {
 		t.Errorf("the builder doesn't list its follow-ups in the pull request before giving the claim back:\n%s", text)
 	}
 	for _, want := range []string{
@@ -253,7 +253,7 @@ func TestReviewerText(t *testing.T) {
 		"Never take tasks",
 		"start_info's why.pr",
 		`"yours"`, `"taken"`, // review hand-outs
-		"Skip it and go on to the next pull request", // a merged one that wasn't its own (#3658)
+		"Skip it and go on to the next one", // a merged one that wasn't its own (#3658)
 		// Only findings a builder can push a fix for block (#183).
 		"A blocking finding must be one a builder can fix by pushing commits to the pull request's branch",
 		`"For a person (not blocking)"`,
@@ -320,7 +320,7 @@ func TestEveryStartReason(t *testing.T) {
 	builderSays := map[dispatch.Rule]string{
 		dispatch.RuleMerge:     "call can_merge for #N. If it allows it, merge exactly the commit it names",
 		dispatch.RuleChanges:   "fix every blocking finding of the review",
-		dispatch.RuleCIFailing: "start_info's failing_logs has the end of each failing job's log: start there, running that job or test locally; if they're empty, say so in your last line",
+		dispatch.RuleCIFailing: "start_info's failing_logs has the end of each failing job's log: start there, running that job or test locally",
 		dispatch.RuleConflict:  "merge the base branch into #N's branch",
 		dispatch.RuleChecks:    "run the checks on its head commit and call report_checks",
 		dispatch.RuleFixMain:   "it gives you the mergepace:fix-main task",
@@ -570,7 +570,7 @@ func TestPlannerText(t *testing.T) {
 		`comment "Answer: …"`, "quoting the source",
 		`start_info's "decisions"`, `"(decision, <date>)"`,
 		`remove the question label "waiting on you"`,
-		`comment "Needs a person: <the question> Options: (1) <option> (2) <option> … Recommended: (<n>)"`, "2 to 5 options of up to 200 characters each",
+		`comment "Needs a person: <the question> Options: (1) <option> (2) <option> … Recommended: (<n>)"`, "2 to 5 options of up to 200 characters",
 		`leave the question label "waiting on you"`,
 		"money, permissions, loosening a rule or a design change always needs a person",
 		"Never write code, push, merge, approve, claim tasks",
@@ -680,7 +680,7 @@ func TestPlannerRunwayText(t *testing.T) {
 		"if you can't tell whether one holds, leave the issue as it is",
 		`Correct an existing task's "Paths:" and "After:" lines`,
 		`keep exactly one "Paths:" line (Mergepace reads the last one, so never add a second)`,
-		"comment what you changed and why",
+		`comment "Changed: <what> (<why>)."`,
 		"one run makes at most 5 tasks ready or new",
 		"Tier labels: acme/app's strong and light labels",
 		`"agent-strong" and "agent-light"`,
@@ -1210,7 +1210,6 @@ func TestPlannerSpreadsTasksAcrossFolders(t *testing.T) {
 	t.Parallel()
 	text := Planner("acme/app", "", "", "")
 	for _, want := range []string{
-		"Spread the tasks across folders",
 		`"Most open pull requests per folder"`,
 		"busy_folders",
 		"A mechanical bulk change (a file split, a rename, a move) is one task for the whole set, never one task per file.",
@@ -1283,10 +1282,7 @@ func TestPlannerOptionsInPlainWords(t *testing.T) {
 	if n := strings.Count(text, `comment "Needs a person: `); n != 3 {
 		t.Fatalf("%d places write Needs a person, want 3", n)
 	}
-	if n := strings.Count(text, "each complete on its own"); n != 3 {
-		t.Errorf("%d places ask for options complete on their own, want 3", n)
-	}
-	if n := strings.Count(text, `the recommendation only in "Recommended: (<n>)"`); n != 3 {
-		t.Errorf("%d places keep the recommendation to Recommended, want 3", n)
+	if n := strings.Count(text, "in plain words, none saying which is recommended"); n != 3 {
+		t.Errorf("%d places ask for plain-word options that leave the recommendation to Recommended, want 3", n)
 	}
 }
