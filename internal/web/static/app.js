@@ -401,7 +401,7 @@ document.addEventListener("htmx:configRequest", function (e) {
   function ownWords(el) { return el.tagName + (el.getAttribute("aria-label") || words(el)); }
   var scrolls = "[role=region][tabindex], pre", focusable = "summary, a, button";
   function keep(d) {
-    var b = { folds: {}, scrolls: {}, focus: null, mine: null, old: new Set(), byItself: byItself(d) };
+    var b = { folds: {}, scrolls: {}, focus: null, mine: null, said: null, old: new Set(), byItself: byItself(d) };
     each("details", foldWords, function (k, el) {
       b.folds[k] = { open: el.open, touched: !!el._mpTouched };
       b.old.add(el);
@@ -410,6 +410,7 @@ document.addEventListener("htmx:configRequest", function (e) {
       if (el.scrollLeft || el.scrollTop) b.scrolls[k] = [el.scrollLeft, el.scrollTop];
       b.old.add(el);
     });
+    if (!b.byItself) b.said = answerLines().map(function (a) { return a[0]; });
     var at = document.activeElement;
     if (at && at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
     if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
@@ -485,9 +486,34 @@ document.addEventListener("htmx:configRequest", function (e) {
     }
     before = keep(d);
   });
+  // What a press answers with is brought on screen when it was drawn above or
+  // below it: a long form's Save is often far from where the page says so.
+  var answers = "[role=alert], .ui-notice, .ui-looser, .ui-saved, .saved-line, .error, .ok[role=status]";
+  function shown(el) { return el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null; }
+  function answerLines() {
+    var out = [];
+    document.querySelectorAll(answers).forEach(function (el) {
+      var t = shown(el) && !el.closest("#said") ? words(el) : "";
+      if (t) out.push([t, el]);
+    });
+    return out;
+  }
+  function bringAnswer() {
+    var b = before;
+    if (!b || b.byItself || !b.said) return;
+    var had = b.said, box = document.getElementById("said");
+    b.said = null;
+    if (box && box.firstElementChild) return;
+    var fresh = answerLines().filter(function (a) { return had.indexOf(a[0]) < 0; })[0];
+    if (!fresh) return;
+    var r = fresh[1].getBoundingClientRect(), head = document.querySelector(".appbar > nav");
+    var bottom = innerHeight;
+    if (head && getComputedStyle(head).position === "fixed") bottom = head.getBoundingClientRect().top;
+    if (r.top < 0 || r.bottom > bottom) fresh[1].scrollIntoView({ block: "center" });
+  }
   document.addEventListener("htmx:oobAfterSwap", function () { back(false); });
   document.addEventListener("htmx:afterSwap", function () { back(false); });
-  document.addEventListener("htmx:afterSettle", function () { back(true); });
+  document.addEventListener("htmx:afterSettle", function () { back(true); bringAnswer(); });
 })();
 
 // A page swapped in whole (boosted) brings its own look: the Sign in and
