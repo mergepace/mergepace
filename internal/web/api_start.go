@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -764,8 +765,15 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	if prompts.IsTaskRef(st.ReviewID) {
 		why.ReviewID = st.ReviewID
 	}
+	// Which instructions the run gets is saved, the first answer's kept
+	// (#549); storeparts_test checks the database keeps it.
+	saver, _ := s.Launch.Store.(StartTextSaver)
 	if st.Role == launcher.RoleRecovery {
-		return s.recoveryStartInfo(ctx, st, startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier}, login)
+		ans, err := s.recoveryStartInfo(ctx, st, startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier}, login)
+		if err == nil {
+			saveStartText(ctx, saver, s.Log, st, ans.RoleTextVersion)
+		}
+		return ans, err
 	}
 	if why.PR > 0 {
 		why.PRTasks = s.reviewTasks(ctx, st) // reviewer starts only: a builder's needs no git host read
@@ -785,6 +793,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
 		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo)}
+	saveStartText(ctx, saver, s.Log, st, ans.RoleTextVersion)
 	if login != "" && st.Role == launcher.RoleReviewer {
 		// Through the connector only: a run through the API already
 		// approves with its own start key.
@@ -817,6 +826,26 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	ans.ReviewFindings = s.startFixFindings(ctx, st)
 	ans.Decisions = s.startDecisions(ctx, st.Repo)
 	return ans, nil
+}
+
+// StartTextSaver saves which instructions a start's run was given: the
+// role_text_version start_info answered it with, the first one kept
+// (store.DB.SaveStartText, #549). Never the text itself. Without it on the
+// launcher store, nothing is saved and start_info answers as before.
+type StartTextSaver interface {
+	SaveStartText(ctx context.Context, repo, startID, version string) error
+}
+
+// saveStartText saves version as st's role_text_version through sv (nil:
+// the launcher store keeps none). A failed save is logged, without the text,
+// and the run still gets its answer.
+func saveStartText(ctx context.Context, sv StartTextSaver, log *slog.Logger, st launcher.Start, version string) {
+	if sv == nil || version == "" {
+		return
+	}
+	if err := sv.SaveStartText(ctx, st.Repo, st.ID, version); err != nil {
+		log.Warn("start_info: couldn't save which instructions a start got; its run got its answer anyway", "repo", st.Repo, "start", st.ID, "err", err)
+	}
 }
 
 // startDecisions is repo's decisions block for start_info (decisions.Block),
