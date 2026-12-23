@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 //go:embed builder.txt reviewer.txt planner.txt improver.txt setup.txt qa.txt security.txt triage.txt shared.txt
@@ -181,7 +180,7 @@ func PlannerFor(repo string, l PlannerLabels, awayEnds time.Time, designPaths []
 	return render(planner, "planner.txt", data{Repo: repo, QuestionLabel: or(l.Question, DefaultQuestionLabel),
 		TaskLabel: or(l.Task, DefaultTaskLabel), PlanLabel: or(l.Plan, DefaultPlanLabel),
 		StrongLabel: or(l.Strong, DefaultStrongLabel), LightLabel: or(l.Light, DefaultLightLabel), AwayUntil: awayDay(awayEnds),
-		SkipLimit: skipLimit(l), TaskExample: taskExample(),
+		SkipLimit: skipLimit(l), TaskExample: taskExample,
 		DesignPaths: or(strings.Join(designPaths, ", "), strings.Join(config.DefaultDesignPaths, ", "))})
 }
 
@@ -251,24 +250,21 @@ func render(t *template.Template, name string, d data) string {
 	return strings.TrimSpace(b.String())
 }
 
-// taskExample is one filled-in task in the layout taskform.Write gives, so
-// the planner's text and the task check read the same format. It is written
-// once and never changes with the repository.
-func taskExample() string {
-	text, err := taskform.Write(taskform.Task{
-		Title:      "Say why a pull request cannot merge yet",
-		What:       "Say in plain words why a pull request can't merge yet. The page shows only a code today.",
-		DoneWhen:   []string{"The page names the missing approval in a sentence", "The user docs that describe this are updated"},
-		HowToCheck: "go test ./internal/mergehelp",
-		NotInTask:  "the merge rules themselves.",
-		After:      []string{"#12"},
-		Paths:      []taskform.Path{{Name: "internal/mergehelp/why.go"}, {Name: "internal/mergehelp/why_test.go", New: true}},
-		Design:     "docs/design/messages/README.md (Checks)",
-		Extra:      []string{"Home: Overview › Pull requests", "Parts: status card"},
-	})
-	if err != nil {
-		// A fixed example: taskform's own tests and this package's keep it valid.
-		return ""
-	}
-	return strings.TrimSpace(text)
-}
+// taskExample is one filled-in task in the layout internal/taskform writes.
+// It is a fixed text, not written by taskform here, because taskform imports
+// route and route's tests reach this package: TestPlannerTaskExampleMatchesTaskform
+// keeps it equal to what taskform.Write gives, so it can't drift.
+const taskExample = `Say in plain words why a pull request can't merge yet. The page shows only a code today.
+
+Done when:
+- [ ] The page names the missing approval in a sentence
+- [ ] The user docs that describe this are updated
+
+How to check: go test ./internal/mergehelp
+Not in this task: the merge rules themselves.
+
+After: #12
+Paths: internal/mergehelp/why.go, internal/mergehelp/why_test.go (new)
+Design: docs/design/messages/README.md (Checks)
+Home: Overview › Pull requests
+Parts: status card`
