@@ -52,3 +52,13 @@ func TestHeadlineRowsTooFew(t *testing.T) {
 		t.Errorf("no wait: %q", rows[5].Value)
 	}
 }
+
+// Main that failed for 6 minutes in a week isn't "100%" green (#478).
+func TestMainGreenNeverRoundsUpToAll(t *testing.T) {
+	t.Parallel()
+	for x, want := range map[float64]string{1: "100%", 1 - 6.0/(7*24*60): "99.9%", 0.99999: "99.9%", 0.996: "99.6%", 0.96: "96%", 0: "0%"} {
+		if got := greenPercent(x); got != want {
+			t.Errorf("greenPercent(%v) = %s, want %s", x, got, want)
+		}
+	}
+}
