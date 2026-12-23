@@ -29,8 +29,12 @@ func TestRepoFilesServerDefault(t *testing.T) {
 		t.Fatalf("server default %v, want every kind", got)
 	}
 	for k, v := range got {
-		if v != config.RepoFileRecommended {
-			t.Errorf("%s is %q by default, want recommended", k, v)
+		want := config.RepoFileRecommended
+		if k == "skills" {
+			want = config.RepoFileOff // most repositories need no skills
+		}
+		if v != want {
+			t.Errorf("%s is %q by default, want %s", k, v, want)
 		}
 	}
 	if err := srv.Validate(); err != nil {
@@ -165,5 +169,17 @@ func TestRepoFilesStoredUnreadableCountsAsRequired(t *testing.T) {
 	c = Chain{Repo: level(repoRef, one(RepoFiles, set("required")))}
 	if _, err := Resolve(c, srv); err == nil {
 		t.Error("a value of the wrong type should be refused")
+	}
+}
+
+// A kind that is off by default reads as off when no level sets it, so a
+// change from off to recommended is a plain line and the reverse is looser.
+func TestRepoFilesSkillsOffByDefault(t *testing.T) {
+	t.Parallel()
+	if got := repoFileValue(nil, "skills"); got != config.RepoFileOff {
+		t.Errorf("skills unset = %q, want off", got)
+	}
+	if got := repoFileValue(nil, "readme"); got != config.RepoFileRecommended {
+		t.Errorf("readme unset = %q, want recommended", got)
 	}
 }

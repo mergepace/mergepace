@@ -144,6 +144,8 @@ func (in TaskInput) task(results []Result) (TaskText, bool) {
 			} else {
 				done = file + " exists and ignores .env* and private keys (*.pem, *.key)."
 			}
+		case "skills":
+			done = file + " is a one-line README that says skills go in this folder. No skill content is written."
 		case "agents":
 			hasAgnt = true
 			done = file + " is written from the repository itself and says Mergepace sends the rules with each task."

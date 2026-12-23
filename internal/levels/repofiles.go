@@ -95,7 +95,8 @@ func repoFileLabel(kind string) string {
 // repoFilesLines adds the lines for a change of repo_files, kind by kind: a
 // "Looser:" line for each kind that moves back in the strict order (off,
 // recommended, required), and a plain line for each that gets stricter. A
-// side that isn't set counts as the default, recommended.
+// side that isn't set counts as the default, recommended (off for a kind
+// that is off by default).
 func repoFilesLines(c *change, d Def, b, a Resolved) {
 	was, now := repoFilesIn(b), repoFilesIn(a)
 	kinds := make([]string, 0, len(was)+len(now))
@@ -131,6 +132,11 @@ func repoFilesIn(r Resolved) map[string]string {
 func repoFileValue(m map[string]string, kind string) string {
 	if v, ok := m[kind]; ok {
 		return config.CleanRepoFile(v)
+	}
+	for _, k := range repofiles.Default().Kinds() {
+		if k.Name == kind && k.DefaultOff {
+			return config.RepoFileOff
+		}
 	}
 	return config.RepoFileRecommended
 }
