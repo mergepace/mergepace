@@ -1,0 +1,143 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/store"
+)
+
+// noHostCalls is a transport that fails the test on any call: the trial
+// job reads saved facts only, never the code host.
+type noHostCalls struct{ t *testing.T }
+
+func (n noHostCalls) RoundTrip(r *http.Request) (*http.Response, error) {
+	n.t.Errorf("the trial job called the code host: %s %s", r.Method, r.URL.Path)
+	return nil, http.ErrHandlerTimeout
+}
+
+// newLearnSite is an apply site set to try reviewers at once from 1 to 4
+// in organization acme, with no code host to call.
+func newLearnSite(t *testing.T) (*applySite, learnSource) {
+	t.Helper()
+	x := newApplySite(t)
+	x.app.Config.Suggestions.Apply = config.SuggestionsTry
+	x.app.Config.Suggestions.Ranges.ReviewParallel = config.TrialRange{Fewest: 1, Most: 4}
+	x.app.Config.Suggestions.TryOrgs = []string{"Acme"}
+	x.app.Settings.Base = x.app.Config
+	x.app.GitHub.HTTP = &http.Client{Transport: noHostCalls{t}}
+	return x, learnSource{x.app}
+}
+
+func TestLearnSourceFacts(t *testing.T) {
+	t.Parallel()
+	x, src := newLearnSite(t)
+	ctx := context.Background()
+	f, err := src.Facts(ctx, "acme/app", x.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Apply != config.SuggestionsTry || !f.Offered || !f.RangeOK || f.Range != (config.TrialRange{Fewest: 1, Most: 4}) ||
+		f.LockedAbove || f.Paused || f.Saved != settings.DefaultReviewParallel || !f.ByHand.IsZero() {
+		t.Fatalf("facts %+v", f)
+	}
+	if f, _ := src.Facts(ctx, "other/app", x.now); f.Offered {
+		t.Fatal("offered to an organization the server doesn't list")
+	}
+	if _, _, err := x.app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.Paused = &settings.Pause{By: "octo", Since: x.now}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	x.fl.set(&x.fl.org, levelsOrg, levels.ReviewParallel, levels.Entry{Value: 2, Lock: levels.Locked})
+	if f, err := src.Facts(ctx, "acme/app", x.now); err != nil || !f.Paused || !f.LockedAbove {
+		t.Fatalf("paused and locked: %+v %v", f, err)
+	}
+	if err := src.SaveKept(ctx, "acme/app", 3, "kept after a trial"); err == nil {
+		t.Fatal("saved under a lock above")
+	}
+	if got := heldWritten(x.fl); len(got) != 0 {
+		t.Fatalf("saved %v under a lock", got)
+	}
+}
+
+func TestLearnSourceSaveKept(t *testing.T) {
+	t.Parallel()
+	x, src := newLearnSite(t)
+	ctx := context.Background()
+	if err := src.SaveKept(ctx, "acme/app", 3, "kept after a trial: 3 reviewers at once instead of 2."); err != nil {
+		t.Fatal(err)
+	}
+	saves := x.fl.savesMade()
+	if len(saves) != 1 || !saves[0].who.IsServer() || heldWritten(x.fl)[levels.ReviewParallel] != 3 {
+		t.Fatalf("saves %+v", saves)
+	}
+	// Mergepace's own save is no person's change: the trial isn't ended
+	// by it.
+	if f, err := src.Facts(ctx, "acme/app", x.now); err != nil || !f.ByHand.IsZero() {
+		t.Fatalf("by hand %v %v", f.ByHand, err)
+	}
+	// The same value again saves nothing.
+	if err := src.SaveKept(ctx, "acme/app", 3, "again"); err != nil || len(x.fl.savesMade()) != 1 {
+		t.Fatalf("saved twice: %v, %d saves", err, len(x.fl.savesMade()))
+	}
+}
+
+func TestLearnSourceDays(t *testing.T) {
+	t.Parallel()
+	x, src := newLearnSite(t)
+	day0 := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	fs := newFakeStats()
+	fs.days = []store.StatsDay{
+		{Repo: "acme/app", Day: day0, Parts: map[string]store.StatsDayPart{stats.PartReviewAgent: {Seconds: 600, Starts: 2}},
+			MainBreaks: 1, PRsReviewed: 3, PRsChangesAsked: 1},
+		{Repo: "acme/app", Day: day0.Add(24 * time.Hour)},
+	}
+	fs.days = append(fs.days, store.StatsDay{Repo: "acme/app", Day: day0, Agent: "octo/builder", Merged: 2},
+		store.StatsDay{Repo: "acme/app", Day: day0, Agent: "person", Account: true, Merged: 5})
+	x.app.Usage = fs
+	at := day0.Add(2 * time.Hour)
+	x.app.Events.Add(events.Event{At: at, Repo: "acme/app", Kind: events.PRMerged, PR: 41})
+	x.app.Events.Add(events.Event{At: at.Add(time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 42})
+	// Mergepace's own revert of #41 counts on #41's day; #42's, 8 days
+	// after it merged, is past the 7 days and doesn't.
+	x.app.Events.Add(events.Event{At: at.Add(2 * time.Hour), Repo: "acme/app", Kind: events.AutoReverted, PR: 41})
+	x.app.Events.Add(events.Event{At: at.Add(8 * 24 * time.Hour), Repo: "acme/app", Kind: events.AutoReverted, PR: 42})
+	days, err := src.Days(context.Background(), "acme/app", day0, day0.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(days) != 2 || !days[0].Day.Equal(day0) {
+		t.Fatalf("days %+v", days)
+	}
+	d := days[0]
+	if d.Waits != 2 || d.WaitSeconds != 600 || d.Breaks != 1 || d.Reviewed != 3 || d.Asked != 1 || d.Merged != 2 || d.Undone != 1 {
+		t.Fatalf("day 0 %+v", d)
+	}
+	x.app.Usage = nil
+	if _, err := src.Days(context.Background(), "acme/app", day0, day0); err == nil {
+		t.Fatal("no stats kept, but days read")
+	}
+}
+
+func TestReviewersWouldHelp(t *testing.T) {
+	t.Parallel()
+	if !reviewersWouldHelp(stats.Suggestion{ID: stats.SuggestReviewerWait, Kind: stats.KindDone}) {
+		t.Fatal("the variant where more reviewers help")
+	}
+	for _, sg := range []stats.Suggestion{
+		{ID: stats.SuggestReviewerWait, Kind: stats.KindAsk, Anchor: stats.AnchorBudget},
+		{ID: stats.SuggestMergeWait, Kind: stats.KindDone},
+	} {
+		if reviewersWouldHelp(sg) {
+			t.Errorf("%+v", sg)
+		}
+	}
+}

@@ -704,6 +704,12 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	if keeper != nil {
 		loops.alone(ctx, "token reports", keeper.conn.Load, app.KeepTokenReports, log)
 	}
+	// Trials of "Mergepace tries changes and keeps what helps" (#553): a
+	// job per repository on the due-work scheduler, reading saved facts
+	// only; the trials live in the database, so none without one.
+	if keeper != nil {
+		loops.alone(ctx, "learning trials", keeper.conn.Load, app.KeepLearning(learnTrials(keeper.conn.Load)), log)
+	}
 	// Repository-owned keys whose maker lost admin start their grace
 	// even when nobody uses them (#388): with a database, on one server
 	// copy at a time (#920).
