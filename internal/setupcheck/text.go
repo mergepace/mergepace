@@ -71,6 +71,8 @@ var text = map[string]string{
 	"merge_train_ci.title": "The merge train is off until your CI runs on its branches",
 	"merge_train_ci.detail": "A train tests ready pull requests together on a branch named {prefix}<number>. Your CI doesn't run on pushes to those branches yet (or Mergepace couldn't read it), so each pull request still merges on its own. " +
 		"Add {glob} to the push branches of the CI workflow that runs your tests{example}. Or set merge.train to off.",
+	"merge_train_paused.title":     "The merge train is paused: a required check never ran on its last one",
+	"merge_train_paused.detail":    "A check {branch} requires never ran on the last train, so pull requests merge one by one for now.",
 	"merge_train_up_to_date.title": "The merge train is off while {host} wants branches up to date",
 	"merge_train_up_to_date.detail": "{host} makes every pull request be up to date with {branch} before it merges, so each merge after the first would need a new run and a train couldn't save any. " +
 		"Turn off \"Require branches to be up to date before merging\" for {branch} on {host}, then check again. Until then each pull request merges on its own.",

@@ -111,6 +111,9 @@ type settingsForm struct {
 	RerunGrantURL string
 	// OneAtATime is "One pull request at a time" (routing.one_at_a_time).
 	OneAtATime *oneAtATimeView
+	// TrainPause is why merge trains are paused, for Rules' merge train
+	// part (trainPauseShown); "" when they aren't.
+	TrainPause string
 	// First is "Handed out first" (routing.first).
 	First *firstView
 }

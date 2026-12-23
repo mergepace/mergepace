@@ -350,6 +350,9 @@ type Router struct {
 	// issue says (its Paths and After lines), for tasks not in the ready
 	// list (addfiles_wait.go, #5112), evicted per organization.
 	resTexts *listcache.LRU[stateKey, resText]
+	// followUps: repo (lower case) → its unlabeled "Follow-ups from" issues
+	// seen in a list of open issues (followups.go), evicted per owner.
+	followUps *listcache.LRU[string, followUpList]
 	// unforgotten: repo (lower case) → when deleting a reopened issue's
 	// saved closed state failed: saved states read at or before it aren't
 	// used for closedFor after it (after.go, savedClosed).

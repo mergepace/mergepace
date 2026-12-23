@@ -127,17 +127,19 @@
   {{end}}
   </details>
   <details class="more-item" id="more-train"{{if or .MoreOpen (eq $.Merge.Jump "train")}} open{{end}}>
-  <summary><strong>Merge train</strong> <span class="hint">{{.MoreValue "more-train"}}</span></summary>
+  <summary><strong>Merge train</strong> <span class="hint">{{if .TrainPause}}Paused{{else}}{{.MoreValue "more-train"}}{{end}}</span></summary>
   {{if not .CanEdit}}
   <section class="card settings" id="train" aria-labelledby="train-ro-title">
     <h3 id="train-ro-title">Merge train</h3>
     <p>{{if eq .Train "auto"}}Automatic: up to {{plural .TrainSize "pull request" "pull requests"}} are tested together and merged.{{else}}Off: each pull request merges on its own.{{end}}</p>
+    {{with .TrainPause}}<p>{{.}}</p>{{end}}
     <p class="hint">Only the repository's admins can change this.</p>
   </section>
   {{else}}
   <fieldset class="card settings" id="train" {{if or .Loading .Moving}}disabled{{end}}>
     <legend>Merge train</legend>
     <p class="hint">Where the code host has no merge queue, Mergepace can test ready pull requests together and merge them one run later. This saves CI runs.</p>
+    {{with .TrainPause}}<p><strong>Paused.</strong> {{.}}</p>{{end}}
     <label class="inline"><input type="radio" name="train" value="auto"{{if eq .Train "auto"}} checked{{end}} form="rules-form"> Automatic: when two or more pull requests are ready, they are tested together.</label>
     <label class="inline"><input type="radio" name="train" value="off"{{if ne .Train "auto"}} checked{{end}} form="rules-form"> Off: each pull request merges on its own.</label>
     <details id="train-more">

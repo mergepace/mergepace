@@ -284,9 +284,10 @@ func TestIdeasSetting(t *testing.T) {
 	}
 }
 
-// suggestions.apply is auto by default, loads from the file, refuses a
-// value it doesn't know (naming the key), counts one it can't read as ask,
-// and lock: takes it as open or locked only (it has no stricter direction).
+// suggestions.apply is auto by default, loads from the file (try too),
+// refuses a value it doesn't know (naming the key), counts one it can't
+// read as ask, and lock: takes it as open, locked or stricter (ask, then
+// auto, then try).
 func TestSuggestionsApply(t *testing.T) {
 	t.Parallel()
 
@@ -333,8 +334,24 @@ func TestSuggestionsApply(t *testing.T) {
 	if got := l.Lock.Mode("suggestions.apply"); got != LockLocked {
 		t.Fatalf("lock mode %q, want locked", got)
 	}
-	if err := yaml.Unmarshal([]byte("lock:\n  suggestions.apply: {mode: stricter}\n"), &l); err == nil {
-		t.Error("lock.suggestions.apply took stricter")
+	for _, name := range []string{"suggestions.apply", "suggestions.ranges"} {
+		if err := yaml.Unmarshal([]byte("lock:\n  "+name+": {mode: stricter}\n"), &l); err != nil || l.Lock.Mode(name) != LockStricter {
+			t.Errorf("lock.%s stricter: %v, mode %q", name, err, l.Lock.Mode(name))
+		}
+	}
+	if err := os.WriteFile(p, []byte("suggestions:\n  apply: try\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Load(p); err != nil || c.SuggestionsApply() != SuggestionsTry {
+		t.Errorf("file with try: %q, %v", c.SuggestionsApply(), err)
+	}
+	if !slices.Equal(SuggestionsLevels, []string{SuggestionsAsk, SuggestionsAuto, SuggestionsTry}) {
+		t.Errorf("order %v, want ask, auto, try (strictest first)", SuggestionsLevels)
+	}
+	for v, want := range map[string]bool{"ask": false, "auto": true, "try": true, " Try ": true, "always": false, "": false} {
+		if got := SuggestionsAct(v); got != want {
+			t.Errorf("SuggestionsAct(%q) = %v, want %v", v, got, want)
+		}
 	}
 }
 

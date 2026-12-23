@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -476,6 +479,69 @@ func TestTeamReportWithoutDatabase(t *testing.T) {
 	for _, part := range []string{teamPartEvents, teamPartStarts, teamPartUsage} {
 		if !slicesHas(rep.Unread, part) {
 			t.Errorf("%s not named as unread: %v", part, rep.Unread)
+		}
+	}
+}
+
+// openListSource is a git host that lists the same open issues for any
+// label and has no single-issue read, so a task's After: line makes the
+// router read the list of every open issue.
+type openListSource struct {
+	route.Source
+	issues []github.Issue
+}
+
+func (o openListSource) OpenIssues(context.Context, string, string, string) ([]github.Issue, error) {
+	return o.issues, nil
+}
+
+// A planner start on Everything names the follow-up issues with no label
+// open over 48 hours, from the list the router already read; other roles,
+// other levels and a repository nobody read a list for get none (#482).
+func TestPlannerWaitingFollowUps(t *testing.T) {
+	t.Parallel()
+	app, _ := orgSite(t)
+	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	app.Now = func() time.Time { return at }
+	app.Router.Now = func() time.Time { return at }
+	level := config.PlannerAll
+	app.Router.ConfigFor = func(string) (config.Config, error) {
+		c := config.Default()
+		c.Planner = level
+		return c, nil
+	}
+	ctx := context.Background()
+	planner := launcher.Start{ID: "s-0000000001", Repo: "acme/app", Role: launcher.RolePlanner}
+	for _, role := range []launcher.Role{launcher.RoleBuilder, launcher.RoleImprover} {
+		if got := app.plannerWaitingFollowUps(launcher.Start{Repo: "acme/app", Role: role}); got != nil {
+			t.Errorf("%s start got %+v", role, got)
+		}
+	}
+	if got := app.plannerWaitingFollowUps(planner); got != nil {
+		t.Fatalf("before any list was read: %+v", got)
+	}
+
+	app.Router.Src = openListSource{Source: app.Router.Src, issues: []github.Issue{
+		{Number: 5, Title: "Follow-ups from #4", CreatedAt: at.Add(-72 * time.Hour)},
+		{Number: 6, Title: "Follow-ups from #5", CreatedAt: at.Add(-1 * time.Hour)},
+		{Number: 7, Title: "Follow-ups from #6", CreatedAt: at.Add(-90 * time.Hour), Labels: []github.Label{{Name: "x"}}},
+		{Number: 8, Title: "Task", Body: "Paths: a/b.go\nAfter: #99", CreatedAt: at.Add(-90 * time.Hour)},
+	}}
+	if _, err := app.Router.Next(ctx, "acme/app", "octo/b1"); err != nil {
+		t.Fatal(err)
+	}
+	got := app.plannerWaitingFollowUps(planner)
+	if len(got) != 1 || got[0].Number != 5 {
+		t.Fatalf("waiting %+v, want #5 only", got)
+	}
+	d := app.startDataFor(ctx, planner)
+	if d == nil || len(d.WaitingFollowUps) != 1 || d.WaitingFollowUpsNote != waitingFollowUpsNote {
+		t.Fatalf("start data %+v", d)
+	}
+	for _, l := range []string{config.PlannerOff, config.PlannerQuestions, config.PlannerQuestionsAndPlans} {
+		level = l
+		if got := app.plannerWaitingFollowUps(planner); got != nil {
+			t.Errorf("planner %s got %+v", l, got)
 		}
 	}
 }
