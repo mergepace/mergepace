@@ -1,13 +1,21 @@
 // Package par runs reads that don't wait on each other at the same time:
 // a value read in the background (Later) and a bounded loop (Each). It
 // never decides anything: each caller still takes the answers in its own
-// order, so a read that fails fails the caller as it did one at a time.
+// order, so a read that fails fails the caller as it did one at a time. A
+// read that panics fails the same way (ErrPanic): it never stops the server.
 package par
 
 import (
 	"context"
+	"errors"
 	"sync"
+
+	"github.com/mergepace/mergepace/internal/safe"
 )
+
+// ErrPanic is the error of a read that panicked. The panic itself is logged
+// with its stack (safe.Do), never put in the error.
+var ErrPanic = errors.New("the read stopped unexpectedly")
 
 // Later is a value being read in the background (Go).
 type Later[T any] struct {
@@ -22,7 +30,9 @@ func Go[T any](ctx context.Context, read func(context.Context) (T, error)) *Late
 	l := &Later[T]{done: make(chan struct{})}
 	go func() {
 		defer close(l.done)
-		l.v, l.err = read(ctx)
+		if safe.Do("background read", func() { l.v, l.err = read(ctx) }) {
+			l.err = ErrPanic
+		}
 	}()
 	return l
 }
@@ -62,7 +72,9 @@ func Each(ctx context.Context, n, limit int, do func(ctx context.Context, i int)
 		wg.Add(1)
 		go func() {
 			defer func() { <-sem; wg.Done() }()
-			errs[i] = do(ctx, i)
+			if safe.Do("background read", func() { errs[i] = do(ctx, i) }) {
+				errs[i] = ErrPanic
+			}
 		}()
 	}
 	wg.Wait()
