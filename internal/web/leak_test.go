@@ -3,7 +3,6 @@ package web
 import (
 	"runtime"
 	"testing"
-	"time"
 )
 
 // TestSignedInSiteIsFreed: a signed-in test site (and the Router and Server
@@ -18,9 +17,11 @@ func TestSignedInSiteIsFreed(t *testing.T) {
 			runtime.AddCleanup(app, func(struct{}) { freed <- struct{}{} }, struct{}{})
 		})
 	}
+	// The cleanups run on their own goroutine after a collection, so collect
+	// and yield until every one has reported. No clock: a broken run stops
+	// after a fixed number of collections instead.
 	got := 0
-	deadline := time.Now().Add(30 * time.Second)
-	for got < sites && time.Now().Before(deadline) {
+	for tries := 0; got < sites && tries < 5000; tries++ {
 		runtime.GC()
 		for drained := false; !drained; {
 			select {
@@ -30,9 +31,7 @@ func TestSignedInSiteIsFreed(t *testing.T) {
 				drained = true
 			}
 		}
-		if got < sites {
-			time.Sleep(10 * time.Millisecond)
-		}
+		runtime.Gosched()
 	}
 	if got != sites {
 		t.Fatalf("%d of %d signed-in sites were freed", got, sites)
