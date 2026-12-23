@@ -104,8 +104,9 @@ The same helper, the same connection, the same monthly checks and the same rule:
 | **Task files** | A task's number, its labels, the files that changed together in the last merged pull requests near the files it names | A suggested file list for the task | The task's row on Today: Use these files / Skip (the planner may also accept it, as with `add_files`) |
 | **Approver summary** | The pull request's number, changed file paths and line counts, which checks ran and passed, its merge rule and risk, review rounds | Five short lines for the person who must approve | The pull request's page and its Needs-you item |
 | **Prompt suggestions** | Each role's text as Mergepace sends it, the repository's rules for agents (written by its admins), and per role: give-backs by reason kind, review rounds, runs that ended with no work, stuck kinds | A suggested edit to one role's text or one rule for agents, with the numbers that led to it | Rules › Rules for agents: Apply / Skip. A suggestion that would make a rule looser shows "Looser:" first; only admins apply |
+| **Errors** (owner, 2026-12-23; docs/design/errors) | A new kind of error from the team's app: its type, file, function, version and counts, and the same for open error tasks. Its text, cleaned, only where an organization admin allowed it | A title, the likely cause, files to look at, how bad, and "same cause as" another error task, which makes this one wait | The task's page. The only use whose answer changes something by itself: the wait, which facts end |
 
-Not for: reviews, security findings, anything that needs code, issue or pull request text, or logs. Those stay full agent runs (the reviewer and security roles), which already run on the organization's own agent connection.
+Not for: reviews, security findings, anything that needs code, issue or pull request text, or logs. (Errors has the one exception in its row.) Those stay full agent runs (the reviewer and security roles), which already run on the organization's own agent connection.
 
 ## Your own keys
 
