@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -344,8 +345,8 @@ func (s *Server) emptyStartsHeld(ctx context.Context, repo string) string {
 		start = "start"
 	}
 	line := fmt.Sprintf("%d agent %s in the last 24 hours found no task (%s). Check that a free task fits the agent's tier and files.", n, start, why)
-	if es.TopWhy != "" {
-		line += " Most common answer: " + emptyWhyWords(es.TopWhy) + "."
+	if whys := emptyWhysText(stats.EmptyStartsByReason(groups)["new_work"]); whys != "" {
+		line += " Answers they got: " + whys + "."
 	}
 	if es.Other > 0 {
 		line += fmt.Sprintf(" %d finished runs asked for new work at the end and found none (that costs one call each).", es.Other)
@@ -497,4 +498,15 @@ func emptyWhyWords(code string) string {
 		return "the free tasks' files are in use"
 	}
 	return strings.ReplaceAll(code, "_", " ")
+}
+
+// emptyWhysText lists the answers that starts for new work got instead of a
+// task, most often first, each with its count ("" when none was saved).
+func emptyWhysText(whys map[string]int) string {
+	codes := slices.DeleteFunc(slices.Sorted(maps.Keys(whys)), func(c string) bool { return c == "" })
+	slices.SortStableFunc(codes, func(a, b string) int { return whys[b] - whys[a] })
+	for i, c := range codes {
+		codes[i] = fmt.Sprintf("%s: %d", emptyWhyWords(c), whys[c])
+	}
+	return strings.Join(codes, "; ")
 }

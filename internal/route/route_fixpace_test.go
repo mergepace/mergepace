@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/lease"
 )
 
 // #5720: a fix that can start takes the next free place of the pace target
@@ -19,7 +20,7 @@ func TestNewWorkLeavesTheFreePlaceToAFix(t *testing.T) {
 	r.Config.Pace.MaxAgents = 1
 	ctx := WithHolder(context.Background(), "token:A")
 
-	r.NoteFixersReady("acme/app", 1)
+	r.NoteFixersReady("acme/app", []string{"feat/fix-branch"})
 	res, err := r.Next(ctx, "acme/app", "builder-1")
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +30,7 @@ func TestNewWorkLeavesTheFreePlaceToAFix(t *testing.T) {
 	}
 
 	// No fix waits any more: the same call gets the task.
-	r.NoteFixersReady("acme/app", 0)
+	r.NoteFixersReady("acme/app", nil)
 	res, err = r.Next(ctx, "acme/app", "builder-1")
 	if err != nil || res.Status != Assigned {
 		t.Fatalf("new work with no fix waiting: %+v %v, want assigned", res, err)
@@ -39,13 +40,13 @@ func TestNewWorkLeavesTheFreePlaceToAFix(t *testing.T) {
 // A note the dispatcher stopped refreshing reserves nothing.
 func TestStaleFixNoteReservesNothing(t *testing.T) {
 	r := newRouter(t, baseFake())
-	r.NoteFixersReady("acme/app", 1)
-	if got := r.fixSlots("acme/app"); got != 1 {
+	r.NoteFixersReady("acme/app", []string{"feat/fix-branch"})
+	if got := r.fixSlots("acme/app", nil); got != 1 {
 		t.Fatalf("fresh note keeps %d places, want 1", got)
 	}
 	later := r.now().Add(fixersWaitingFor + time.Minute)
 	r.Now = func() time.Time { return later }
-	if got := r.fixSlots("acme/app"); got != 0 {
+	if got := r.fixSlots("acme/app", nil); got != 0 {
 		t.Fatalf("stale note keeps %d places, want 0", got)
 	}
 }
@@ -62,7 +63,7 @@ func TestFixClaimTakesTheKeptPlace(t *testing.T) {
 	r.Config.Pace.MaxAgents = 1
 	ctx := WithHolder(context.Background(), "token:A")
 
-	r.NoteFixersReady("acme/app", 1)
+	r.NoteFixersReady("acme/app", []string{"feat/fix-branch"})
 	res, err := r.Claim(ctx, "acme/app", "octo/fixer-1", "feat/fix-branch", []string{"b/x.go"})
 	if err != nil || res.Status != Assigned {
 		t.Fatalf("fix claim with a place kept for it: %+v %v, want assigned", res, err)
@@ -76,5 +77,23 @@ func TestFixClaimTakesTheKeptPlace(t *testing.T) {
 	res, err = r.Claim(ctx, "acme/app", "octo/fixer-2", "feat/other-branch", []string{"c/y.go"})
 	if err != nil || res.Status == Assigned {
 		t.Fatalf("second claim beyond the target: %+v %v, want refused", res, err)
+	}
+}
+
+// The place is kept until the fix has its claim, not until the dispatcher
+// runs again: with room for one more after it, new work goes on at once.
+func TestKeptPlaceEndsWithTheFixsClaim(t *testing.T) {
+	t.Parallel()
+	r := newRouter(t, baseFake())
+	r.NoteFixersReady("acme/app", []string{"#70"})
+	if got := r.fixSlots("acme/app", []lease.Lease{{Task: "#12"}}); got != 1 {
+		t.Errorf("another task claimed: %d places kept, want 1", got)
+	}
+	if got := r.fixSlots("acme/app", []lease.Lease{{Task: "#12"}, {Task: "#70"}}); got != 0 {
+		t.Errorf("the fix claimed: %d places kept, want 0", got)
+	}
+	r.NoteFixersReady("acme/app", []string{"#70", "#71"})
+	if got := r.fixSlots("acme/app", []lease.Lease{{Task: "#70"}}); got != 1 {
+		t.Errorf("a second fix still waits: %d places kept, want 1", got)
 	}
 }

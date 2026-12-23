@@ -279,6 +279,9 @@ func TestNoDispatcherWithoutKeyOrDatabase(t *testing.T) {
 	}
 	// The runner reads what holds starts from the server's one read.
 	k := newDispatcher(app, &fakeDispatchDB{}, log)
+	if k.runner.NoteFixWaits == nil {
+		t.Error("the router isn't told which fixes keep a place")
+	}
 	if k.runner.Hold == nil {
 		t.Fatal("the runner has no Hold: pauses and Watch only would not stop starts")
 	}

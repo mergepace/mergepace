@@ -1121,6 +1121,10 @@ type Decision struct {
 	// Held lists why work that is waiting was not started: a sentence for
 	// people and, for a start held back, a fixed code for the stats.
 	Held []Hold
+	// FixWaits are the tasks of the fixes for open pull requests that will
+	// take a place of the pace target as soon as they can (fixwaits.go):
+	// next_task keeps one place for them.
+	FixWaits []string
 	// WakeAt is the earliest of the usage budgets' FreesAt, QuietUntil and
 	// PlanHeldUntil still ahead: when the caller should decide again besides
 	// its usual tick. Zero when there is none.
@@ -1403,7 +1407,9 @@ func (h Hold) Key() string {
 // make: at most one per rule.
 func Decide(f Facts) Decision {
 	d := &decider{f: f, noLauncher: map[Role]bool{}, askedHeld: map[int]bool{}, filesHeld: map[int]bool{}, emptyHeld: map[int]bool{}}
-	return d.run()
+	out := d.run()
+	out.FixWaits = d.fixWaits()
+	return out
 }
 
 type decider struct {
@@ -1420,6 +1426,9 @@ type decider struct {
 	filesHeld map[int]bool
 	// emptyHeld: pull requests already given a "changes no files" hold.
 	emptyHeld map[int]bool
+	// fixHeld: tasks of the fixes held this run only because enough agents
+	// are working (fixWaits).
+	fixHeld []string
 	// usageAdded is, per Usage.Budgets entry, what this run's starts
 	// reserved so far, so the next start counts them.
 	usageAdded []int64
