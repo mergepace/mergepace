@@ -19,9 +19,9 @@ func TestFlakyFixed(t *testing.T) {
 		fix  *FlakyFixFact
 		want string // a word the comment has; "" for not fixed
 	}{
-		"names the test":             {q, pr("fix: make TestRace/sub wait for its server"), "Pull request #50 merged"},
-		"names the issue":            {q, pr("Fixes #41."), "Pull request #50 merged"},
-		"closed issue names it":      {q, &FlakyFixFact{Kind: "issue", Number: 60, Text: "TestRace/sub was racy"}, "Issue #60 was closed as done"},
+		"names the test":             {q, pr("fix: make TestRace/sub wait for its server"), "pull request #50 merged"},
+		"names the issue":            {q, pr("Fixes #41."), "pull request #50 merged"},
+		"closed issue names it":      {q, &FlakyFixFact{Kind: "issue", Number: 60, Text: "TestRace/sub was racy"}, "issue #60 was closed as done"},
 		"a longer test name":         {q, pr("fix TestRace/subtest"), ""},
 		"another issue number":       {q, pr("see #410 and #4"), ""},
 		"another repository's issue": {q, pr("acme/web#41"), ""},
@@ -29,7 +29,7 @@ func TestFlakyFixed(t *testing.T) {
 		"the issue itself":           {q, &FlakyFixFact{Kind: "issue", Number: 41, Text: "TestRace/sub"}, ""},
 		"no fact, not quiet":         {q, nil, ""},
 		"quiet runs and days": {FlakyQuiet{Test: "TestRace/sub", Job: "test (web)", Issue: 41, Since: now.Add(-FlakyQuietDays * 24 * time.Hour), Runs: FlakyQuietRuns},
-			nil, "passed 20 times on main"},
+			nil, "hasn't failed on `main` for"},
 		"runs but not the days": {FlakyQuiet{Test: "TestRace/sub", Issue: 41, Since: now.Add(-FlakyQuietDays*24*time.Hour + time.Minute), Runs: 100}, nil, ""},
 		"days but not the runs": {FlakyQuiet{Test: "TestRace/sub", Issue: 41, Since: now.Add(-30 * 24 * time.Hour), Runs: FlakyQuietRuns - 1}, nil, ""},
 		"no since saved":        {FlakyQuiet{Test: "TestRace/sub", Issue: 41, Runs: 100}, nil, ""},

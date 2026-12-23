@@ -218,16 +218,18 @@ alerts:
 
 The stalls it tells you about, one line each, for as long as they last:
 
-- tests failing on main for more than 30 minutes;
-- CI not starting on pull requests;
-- agents that can't be started because no launcher can serve them (none
-  set up, one broken or paused);
-- a pull request the rules allow but the code host refused to merge;
+- `main` is broken: tests have failed for more than 30 minutes (**See what
+  failed**);
+- tests aren't starting on pull requests (**See why**);
+- no agent can start: no connection fits the waiting work (none set up,
+  one broken or paused; **Fix it on Team**);
+- a pull request the rules allow but GitHub refused to merge: "#42
+  couldn't merge" (**See why**);
 - the limits holding work back that the repository's Today tab shows at the
   top, one line per limit: the **Agent starts a day** (the last 24 hours)
   used up or mostly used, and, after 30 minutes of holding waiting work, **Most agents at
   once**, **Reviewers at once**, a launcher's hourly limit or the code
-  host's API limit. **Open** on the start-budget and limit alerts leads to
+  host's request limit. **See why** on the start-budget and limit lines leads to
   **Team › How much agents may do**, where admins change the limit;
 - a setting Mergepace changed by itself for a suggestion, for 7 days, while Undo works (after that the button reads **Open**): "Mergepace added `go.sum` to “One pull request at a time”
   because Most pull requests at once: 4. Undo it on the Report."
@@ -236,7 +238,9 @@ The stalls it tells you about, one line each, for as long as they last:
 Each line stays word for word until it clears, so the issue is written once
 when it appears and once when it clears. Each line's **Open** link leads to
 the repository's page on Mergepace (not to a test run, which changes with
-each new failing run). The lines hold only Mergepace's own words and pull
+each new failing run). The issue starts with a bold line ("**2 things need a
+person.**"), and the file and setting names for engineers sit in a "For
+engineers" fold at its end. The lines hold only Mergepace's own words and pull
 request numbers, never the code host's answer or any text people wrote.
 
 The 30 minutes count from when the work first started being held, as

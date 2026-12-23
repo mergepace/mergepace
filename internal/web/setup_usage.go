@@ -1106,14 +1106,11 @@ func usageReportChange(server string, agent bool, who string) repoChange {
 	if !agent {
 		how = "The hook sends each report to " + server + ", which your runs already reach with an access key."
 	}
-	by := ""
-	if who != "" {
-		by = " " + who + " pressed **Add the usage report** on Mergepace's Setup page."
-	}
-	body := "This adds Mergepace's usage report for Claude Code, so Mergepace knows how much each agent run used (for budgets and the Report)." + by + "\n\n" +
-		"- `" + usageHookPath + "`: the hook. It reads token numbers from the run's transcript and sends numbers only, never message text.\n" +
-		"- `" + usageSettingsPath + "`: runs the hook. Everything already in the file stays; the hook is added once.\n\n" +
-		how + "\n\nMerge it to turn the usage report on. Mergepace never merges this pull request itself.\n"
+	body := openedPullBody("This adds Mergepace's usage report for Claude Code, so Mergepace knows how much each agent run used (for budgets and the Report).", who, "Add the usage report", "Set up",
+		"Merge it to turn the usage report on.",
+		"`"+usageHookPath+"`: the hook. It reads token numbers from the run's transcript and sends numbers only, never message text.",
+		"`"+usageSettingsPath+"`: runs the hook. Everything already in the file stays; the hook is added once.",
+		how)
 	return repoChange{
 		Name:  usageChangeName,
 		Title: "Add Mergepace's usage report for Claude Code",

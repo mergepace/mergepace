@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/message"
 )
 
 // "Undo this merge" (#1017; docs/design/trust, section 2): on a merge
@@ -403,21 +404,32 @@ func (s *Server) undoTitle(ctx context.Context, repo string, n int) string {
 	return title + ": " + t
 }
 
-// undoBody is the revert's body: which merge it undoes, when Mergepace
-// merged it and under which rule (the design's line), then last: who
-// asked, or why Mergepace opened it by itself.
-func undoBody(n int, v *undoView, last string) string {
+// undoBody is the revert's body (design, "Pull request opened by
+// Mergepace"): which merge it undoes and why, what to do with it, and for
+// engineers when Mergepace merged it and under which rule. by is who asked
+// (undoAskedBy); empty when Mergepace opened it by itself, which adds
+// autoRevertLast to the engineers' lines.
+func undoBody(n int, v *undoView, by string) string {
 	rule := v.Rule
 	if rule == "" {
 		rule = "not kept"
 	}
-	return "Undoes #" + strconv.Itoa(n) + ", merged by Mergepace at " + whenText(v.Merged) + " under rule " + rule + ".\n\n" + last
+	m := message.Message{
+		Why:    "Undoes #" + strconv.Itoa(n) + ", which broke `main`: tests passed before it merged and failed after.",
+		Next:   "merge this to get `main` working again, or close it if you fix it another way.",
+		Detail: []string{"Merged by Mergepace on " + v.Merged.UTC().Format("Mon 2 Jan, 15:04") + " UTC under \"" + rule + "\".", autoRevertLast},
+	}
+	if by != "" {
+		m.Why = "Undoes #" + strconv.Itoa(n) + ", merged by Mergepace. " + by + "."
+		m.Next = "merge this to undo it, or close it to keep the change."
+		m.Detail = m.Detail[:1]
+	}
+	return message.PullRequest(m).Body + "\n"
 }
 
-// undoAskedBy is undoBody's last line for a press of Undo this merge by
-// by.
+// undoAskedBy is the who of undoBody for a press of Undo this merge by by.
 func undoAskedBy(by string) string {
-	return "Asked for by " + by + " with Undo this merge on Mergepace."
+	return by + " asked for it with Undo this merge on Mergepace"
 }
 
 // labelRevert adds undoLabel to the revert. A refusal (no "Issues:
