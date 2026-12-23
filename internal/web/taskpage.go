@@ -415,6 +415,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		}
 		evs = got
 	}
+	histRead := s.Why != nil && v.Status == nil // read, and read well
 	task, pr = v.Task, v.PR
 	v.Self = whyPRPath(repo, pr)
 	if task != "" {
@@ -445,7 +446,6 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	// Where it is, from Today's cards as kept: never a wait for a read.
 	var d liveData
 	var place taskPlace
-	histRead := s.Why != nil && v.Status == nil
 	if s.Router != nil {
 		res, has := todaySnap.entryFor(s, r, repo)
 		if has && !res.unreadable {
