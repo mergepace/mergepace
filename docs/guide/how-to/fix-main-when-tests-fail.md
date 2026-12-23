@@ -38,7 +38,8 @@ the first problem of the repository. You don't need to switch anything on:
 - **Merging goes on by itself.** If Mergepace stopped merging after a bad
   merge, it merges again once main has been green for 30 minutes (unless
   the repository waits for a person to press **Resume merging**), also when
-  Mergepace restarted in between.
+  Mergepace restarted in between. Once main is green, **Today** and **Rules**
+  say at about what time that is.
 
 ## When the test machine was lost
 

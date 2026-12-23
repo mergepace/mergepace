@@ -1128,6 +1128,46 @@ func (s *Server) stopWords(repo string, stop *settings.MergeStop) (before, after
 	return fmt.Sprintf("tests started failing on main (since %s) right after ", since), " merged."
 }
 
+// stopEnds is when stop ends by itself under policy if main stays green, or
+// the zero time while no such time is known: main isn't green, or only a
+// person ends it.
+func stopEnds(stop *settings.MergeStop, policy mergerule.Policy) time.Time {
+	if policy.StopAfter() != mergerule.StopUntilGreen || stop.GreenSince.IsZero() {
+		return time.Time{}
+	}
+	return stop.GreenSince.Add(mergerule.BreakGreenFor)
+}
+
+// stopLine is Today's line about stop: what is true now, then how it ends.
+// Once main is green again it says until when, never that tests fail.
+func (s *Server) stopLine(repo string, stop *settings.MergeStop, policy mergerule.Policy) *brakeLine {
+	l := &brakeLine{PR: stop.PR, URL: pullURL(s.webBase(), repo, stop.PR), Rules: true}
+	now := s.Now()
+	if ends := stopEnds(stop, policy); !ends.IsZero() {
+		if !ends.After(now) {
+			// The time is over and the stop isn't: main can't be read
+			// (stopNow holds, fail closed).
+			l.Before = "Merging is paused until Mergepace can read main's tests again. They failed right after "
+			l.After = " merged."
+			return l
+		}
+		l.Before = "Merging is paused until about " + sinceText(ends, now) + ". Tests failed on main right after "
+		l.After = " merged, and pass again (since " + sinceText(stop.GreenSince, now) + "). Merging starts again by itself if they keep passing."
+		return l
+	}
+	before, after := s.stopWords(repo, stop)
+	l.Before, l.After = "Mergepace stopped merging here: "+before, after
+	switch {
+	case policy.StopAfter() == mergerule.StopUntilGreen:
+		l.After += " Merging starts again by itself once tests have passed on main for 30 minutes."
+	case s.Settings == nil:
+		l.After += " It stays stopped until the server restarts."
+	default:
+		l.After += " It stays stopped until an admin resumes it."
+	}
+	return l
+}
+
 // mainRunnerLost is the newest failing run on repo's main when main is red
 // only because CI lost its runners, or nil: also when main is green, the
 // router is missing or main can't be read (a page's read: the last
