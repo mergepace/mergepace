@@ -470,6 +470,10 @@
 </details>{{end}}
 
 {{/* agent-rules is the section (rulesagents.go): the rules from the levels above read only, each with where it comes from, then this level's own (and on a repository's page its references), saved together. Saves swap the Rules body on a repository's page, and the fold itself on an organization's or project's. */}}
+{{define "role-choices"}}<fieldset><legend>For{{with .Text}} <span class="pill">{{.}}</span>{{end}}</legend>
+  {{range .Choices}}<label class="inline"><input type="checkbox" name="{{$.Name}}" value="{{.Role}}"{{if .On}} checked{{end}}> {{.Title}}</label>{{end}}
+  <span class="hint">Nothing ticked is every role.</span>
+</fieldset>{{end}}
 {{define "agent-rules"}}<section id="agent-rules" aria-labelledby="agent-rules-title">
 <h3 id="agent-rules-title" class="sr-only">Rules for agents</h3>
 {{if .Note}}<p class="hint" role="status">{{.Note}}</p>{{end}}
@@ -521,13 +525,15 @@
 {{if .Rules}}<ul class="ui-rows">
 {{range .Rules}}<li class="ui-row ui-row-wrap" id="rule-{{.At}}"><div class="ui-row-body">
   {{if .BeforeLock}}
-  <p><span class="ui-row-title">{{.Title}}</span><br><span class="ui-row-line">{{.Text}}</span></p>
+  <p><span class="ui-row-title">{{.Title}}</span> <span class="pill">For {{.RolesText}}</span><br><span class="ui-row-line">{{.Text}}</span></p>
   <p class="hint">{{.BeforeLock}}: you can remove it, not change it.</p>
   {{else}}
   <label for="rule_title_{{.At}}">Title</label>
   <input type="text" id="rule_title_{{.At}}" name="rule_title.{{.At}}" value="{{.Title}}" maxlength="120">
   <label for="rule_text_{{.At}}">Rule</label>
   <textarea id="rule_text_{{.At}}" name="rule_text.{{.At}}" rows="3">{{.Text}}</textarea>
+  <input type="hidden" name="rule_roles.{{.At}}" value="1">
+  {{template "role-choices" (dict "Name" (printf "rule_role.%d" .At) "Choices" .Roles "Text" .RolesText)}}
   {{end}}
   <label class="inline"><input type="checkbox" name="rule_remove.{{.At}}" value="1"{{if .Removed}} checked{{end}}> Remove this rule</label>
 </div></li>{{end}}
@@ -539,6 +545,7 @@
   <input type="text" id="new_title" name="new_title" value="{{.NewTitle}}" maxlength="120" placeholder="No vendor names outside adapters">
   <label for="new_text">Rule</label>
   <textarea id="new_text" name="new_text" rows="3">{{.NewText}}</textarea>
+  {{template "role-choices" (dict "Name" "new_role" "Choices" .NewRoles)}}
 </div>
 {{else}}<p class="hint">{{.MaxRules}} rules is the most. Remove one to add another.</p>{{end}}
 <p class="hint">Each rule is at most {{.MaxBlockChars}} characters and the rules set here at most {{.MaxChars}} in all ({{.Chars}} so far).</p>
@@ -588,9 +595,7 @@
   <input type="text" id="new_skill_name" name="new_skill_name" value="{{.NewSkillName}}" maxlength="64" placeholder="systematic-debugging">
   <label for="new_skill_when">When agents use it</label>
   <input type="text" id="new_skill_when" name="new_skill_when" value="{{.NewSkillWhen}}" maxlength="200" placeholder="Before fixing any bug or failing test">
-  <fieldset><legend>For</legend>
-  {{range .SkillRoles}}<label class="inline"><input type="checkbox" name="new_skill_role" value="{{.Role}}"{{if .On}} checked{{end}}> {{.Title}}</label>{{end}}
-  </fieldset>
+  {{template "role-choices" (dict "Name" "new_skill_role" "Choices" .SkillRoles)}}
   <label for="new_skill_address">Folder</label>
   <input type="text" id="new_skill_address" name="new_skill_address" value="{{.NewSkillAddress}}" maxlength="1000" placeholder="acme/skills:systematic-debugging">
   <p class="hint">A skill is a folder with a SKILL.md at its top, in {{.RefsOrg}} or in any public repository. Leave the name empty to use the folder's, and every role unticked for all of them. Each skill added waits for an admin to keep it.</p>
