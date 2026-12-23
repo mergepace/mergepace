@@ -11,6 +11,12 @@ import (
 // logEnv names the setting that picks the log's format.
 const logEnv = "MERGEPACE_LOG"
 
+// severityKey and messageKey are the names log services expect.
+const (
+	severityKey = "severity"
+	messageKey  = "message"
+)
+
 // newLogger reads MERGEPACE_LOG (v) and returns the server's logger. Unset or
 // "text" is plain text; "json" is one JSON object per line that log services
 // can filter and alert on. Anything else is an error that says what to write.
@@ -44,10 +50,10 @@ func jsonLogKeys(groups []string, a slog.Attr) slog.Attr {
 			if s == "WARN" {
 				s = "WARNING"
 			}
-			return slog.String("severity", s)
+			return slog.Attr{Key: severityKey, Value: slog.StringValue(s)}
 		}
 	case slog.MessageKey:
-		return slog.Attr{Key: "message", Value: a.Value}
+		return slog.Attr{Key: messageKey, Value: a.Value}
 	}
 	return a
 }
