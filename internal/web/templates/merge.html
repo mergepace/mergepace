@@ -355,7 +355,22 @@
       </form>
       {{if .Tested}}<p role="status" id="hook-test">{{localTimes .TestText}}</p>{{end}}
       {{end}}</li>
+    {{range .Trackers}}
+    <li id="source-{{.Name}}"><span><strong>{{.Title}}</strong></span>
+      {{if .Notice}}<p{{if .NoticeBad}} class="error" role="alert"{{else}} role="status"{{end}}>{{.Notice}}</p>{{end}}
+      {{if .Connected}}<p class="{{if .Bad}}error{{else}}hint{{end}}">{{localTimes .Status}}</p>{{else if not $t.CanEdit}}<p class="hint">Not connected.</p>{{end}}
+      {{if $t.CanEdit}}
+      <details{{if .Open}} open{{end}}><summary aria-label="{{if .Connected}}{{.Title}} settings{{else}}Connect {{.Title}}{{end}}">{{if .Connected}}Settings{{else}}Connect{{end}}</summary>
+      <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
+        <input type="hidden" name="source" value="{{.Name}}">
+        {{template "integration-fields" .Fields}}
+        <p class="actions"><button type="submit" name="action" value="sources_connect" class="primary">{{if .Connected}}Save{{else}}Connect{{end}}</button>
+        {{if .Connected}}<button type="submit" name="action" value="sources_disconnect" class="secondary" formnovalidate>Disconnect</button>{{end}}</p>
+      </form></details>
+      {{end}}</li>
+    {{end}}
   </ul>
+  {{with .TrackersNote}}<p class="hint">Task trackers can't be connected just now. {{.}}</p>{{end}}
   {{if not .CanEdit}}<p class="hint">{{if .EditNote}}{{.EditNote}}{{else}}Only the repository's admins can change where tasks come from.{{end}}</p>{{end}}
   {{end}}
   </div>

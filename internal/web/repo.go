@@ -36,6 +36,7 @@ import (
 	"github.com/mergepace/mergepace/internal/pace"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
+	tasksources "github.com/mergepace/mergepace/internal/route/sources"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -1090,7 +1091,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 	if s.Router == nil {
 	} else if cfg, err := s.Router.ConfigOf(repo); err == nil {
 		d.Label = cfg.Tasks.Label
-		d.NoSource = len(cfg.Tasks.Sources) == 0 && cfg.Tasks.Sources != nil
+		d.NoSource = s.Router.NoSourceOn(ctx, repo, cfg)
 		d.BuiltinOn = cfg.SourceOn(config.SourceBuiltin)
 	}
 	st, err := s.Router.Status(ctx, repo)
@@ -1778,7 +1779,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		return &nextLine{Lead: "Next:", Text: "the next agent fixes main first; new tasks wait until main's tests pass."}
 	}
 	if q.Ready == 0 {
-		if cfg, err := s.Router.ConfigOf(repo); err == nil && len(cfg.Tasks.Sources) == 0 && cfg.Tasks.Sources != nil {
+		if cfg, err := s.Router.ConfigOf(repo); err == nil && s.Router.NoSourceOn(ctx, repo, cfg) {
 			// The same words as Up next says for no source on.
 			return &nextLine{Lead: "Next:", Text: "nothing until you turn on a task source.", Link: "/r/" + repo + "/rules?open=tasks#more-tasks", LinkText: "Rules › Where tasks come from"}
 		}
@@ -2803,6 +2804,9 @@ func (d liveData) TaskSourceName(i int) string {
 	case "mergepace":
 		return "Mergepace"
 	default:
+		if k, ok := tasksources.Default.Lookup(n); ok {
+			return k.Spec.Title // a connected tracker
+		}
 		return n
 	}
 }

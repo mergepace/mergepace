@@ -1,6 +1,6 @@
 # Linear issues as tasks
 
-**Not available yet.** Linear can't be turned on in Where tasks come from yet, so the settings below have nowhere to go. To send its issues to agents meanwhile, use the [webhook](../tasks.md#from-a-webhook).
+An admin of the repository connects it in **Rules › More › Where tasks come from**: press **Connect** on the Linear row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
 
 If your team keeps its work in Linear, Mergepace can hand out your Linear issues to agents. It reads the open issues of one team that carry a label, and when a pull request that names an issue merges, it moves that issue to the team's "done" state.
 
@@ -49,4 +49,7 @@ Fixes ENG-123
 
 - Free text from Linear (titles, descriptions) is only data for the agent: it never changes Mergepace's rules or permissions. Only the label, the `Paths:` line, the `Done when` text and the priority are read as facts.
 - The key is only sent to Linear's API address.
-- If your issue IDs look like Mergepace's own task refs (`ENG-12`), the Linear source owns them while it is on, and Mergepace's own list refuses a ref Linear owns.
+- If a task with the same ID is on Mergepace's own list too (`ENG-12`, sent by the webhook before you connected Linear), agents get it once, from Linear, and a merge ends both.
+- **Private repositories only.** Agents' work on a public repository is public, so Mergepace doesn't hand out Linear tasks there.
+- **When Linear doesn't answer,** or refuses the key, its tasks wait and the row says why and since when. Tasks from other places go on.
+- Mergepace reads the list when an agent asks for work or a page shows the tasks, at most about once a minute.

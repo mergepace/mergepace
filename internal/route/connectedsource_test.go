@@ -75,6 +75,13 @@ func TestNoSourceOn(t *testing.T) {
 		if got := r.NoSourceOn(context.Background(), "acme/app", r.Config); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
+		want := NoTrackerTasks
+		if c.want {
+			want = NoSourceReason
+		}
+		if res := next(t, r, "builder-1"); res.Status != Empty || res.Reason != want {
+			t.Errorf("%s: %+v, want %q", name, res, want)
+		}
 	}
 }
 

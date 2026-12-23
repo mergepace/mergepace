@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -1069,6 +1070,56 @@ func (s *Server) connectionGuard(repo string, spec integration.Spec, conn store.
 		}
 	}
 	return g
+}
+
+// integrationAnswer is what an integrations API handler answered a page's
+// press. Error is why it was refused, "" when it wasn't.
+type integrationAnswer struct {
+	Code    int               `json:"-"`
+	Error   string            `json:"error"`
+	OK      *bool             `json:"ok"`
+	Message string            `json:"message"`
+	Made    map[string]string `json:"made"`
+}
+
+// callIntegration makes a page's press through the integrations API's own
+// handler h, so the checks are the same. call is the method and what comes
+// after the integration's name in the path ("PUT /secret").
+func callIntegration(s *Server, r *http.Request, repo, name, call string, body any, adds bool, action access.Action, h func(http.ResponseWriter, *http.Request, integrationCall)) integrationAnswer {
+	b, _ := json.Marshal(body)
+	req := r.Clone(r.Context())
+	method, suffix, _ := strings.Cut(call, " ")
+	req.Method, req.Body, req.ContentLength = method, io.NopCloser(bytes.NewReader(b)), int64(len(b))
+	req.URL.Path = "/api/v1/repos/" + repo + "/integrations/" + name + suffix
+	req.SetPathValue("integration", name)
+	rec := &recorded{header: http.Header{}}
+	s.integrationAPI(adds, action, h)(rec, req)
+	ans := integrationAnswer{Code: rec.code}
+	_ = json.Unmarshal(rec.body.Bytes(), &ans)
+	if rec.code >= 300 && ans.Error == "" {
+		ans.Error = integrationsCantDo
+	}
+	return ans
+}
+
+// recorded keeps what an integrations API handler answered, for the page.
+type recorded struct {
+	header http.Header
+	code   int
+	body   bytes.Buffer
+}
+
+func (r *recorded) Header() http.Header { return r.header }
+func (r *recorded) WriteHeader(code int) {
+	if r.code == 0 {
+		r.code = code
+	}
+}
+func (r *recorded) Write(b []byte) (int, error) {
+	if r.code == 0 {
+		r.code = http.StatusOK
+	}
+	return r.body.Write(b)
 }
 
 // TrackerConnections finds and opens the connections repositories keep to

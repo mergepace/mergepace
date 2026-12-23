@@ -152,6 +152,10 @@ func (r *Router) trackerConnected(ctx context.Context, repo string) bool {
 // (tasks design, "When no source is on").
 const NoSourceReason = "No task sources are on for this repository; turn one on in Rules"
 
+// NoTrackerTasks is the answer when the only sources are connected trackers
+// and they have nothing ready.
+const NoTrackerTasks = "This repository's connected task tracker has no task ready for an agent."
+
 // readSources reads every source for repo and merges their tasks into the
 // order agents get them (mergeTasks). A source that fails fails the read,
 // except a ConnectedSource, whose tasks then wait while the others go on. A

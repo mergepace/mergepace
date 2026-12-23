@@ -1,6 +1,6 @@
 # GitLab issues as tasks
 
-**Not available yet.** GitLab can't be turned on in Where tasks come from yet, so the settings below have nowhere to go. To send its issues to agents meanwhile, use the [webhook](../tasks.md#from-a-webhook).
+An admin of the repository connects it in **Rules › More › Where tasks come from**: press **Connect** on the GitLab row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
 
 If your team keeps its work in GitLab, Mergepace can hand out your GitLab issues to agents. It reads the open issues of one project that carry a label, and when a pull request that names an issue merges, it closes that issue.
 
@@ -55,3 +55,6 @@ Fixes my-group/my-project#12
 - Free text from GitLab (titles, descriptions) is only data for the agent: it never changes Mergepace's rules or permissions. Only the label, the `Paths:` line, the `Done when` text and the priority label are read as facts.
 - If GitLab says its call limit is used up, Mergepace waits until it resets and says so.
 - The token is only sent to the GitLab address you gave.
+- **Private repositories only.** Agents' work on a public repository is public, so Mergepace doesn't hand out GitLab tasks there.
+- **When GitLab doesn't answer,** or refuses the key, its tasks wait and the row says why and since when. Tasks from other places go on.
+- Mergepace reads the list when an agent asks for work or a page shows the tasks, at most about once a minute.

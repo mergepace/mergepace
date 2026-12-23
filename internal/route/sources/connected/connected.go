@@ -176,6 +176,9 @@ func (s *Source) Connected(ctx context.Context, repo string) (bool, error) {
 	return found, err
 }
 
+// State is how repo's last read went (Set.StateOf).
+func (s *Source) State(repo string) (State, bool) { return s.set.StateOf(repo, s.Name()) }
+
 // with calls do with the source of repo's connection, its calls checked by
 // the connection's guard; it does nothing when repo has none.
 func (s *Source) with(ctx context.Context, repo string, do func(context.Context, route.TaskSource) error) error {
