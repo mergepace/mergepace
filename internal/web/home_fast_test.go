@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"errors"
 	"io"
 	"net/http"
@@ -105,7 +103,7 @@ func homeFastSite(t *testing.T, lists *memRepoLists, snaps *MemoryPageSnaps) (sr
 
 	hang := &github.Client{BaseURL: never.URL, HTTP: githubtest.HTTP(never)}
 	app.Router.Src = hang
-	pk, _ := rsa.GenerateKey(rand.Reader, 2048)
+	pk := testAppKey(t)
 	app.App = ghapp.New(99, pk, never.URL)
 	app.App.HTTP = hang.HTTP
 	app.frameAfterFn = firedAfter

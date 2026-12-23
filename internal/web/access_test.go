@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"errors"
 	"io"
 	"net/http"
@@ -160,7 +158,7 @@ func accessSite(t *testing.T) (srv *httptest.Server, app *Server, c *http.Client
 		}
 		return firedAfter(0)
 	}
-	pk, _ := rsa.GenerateKey(rand.Reader, 2048)
+	pk := testAppKey(t)
 	app.App = ghapp.New(99, pk, gh.URL)
 	base := githubtest.HTTP(gh)
 	app.App.HTTP = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {

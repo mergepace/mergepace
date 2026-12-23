@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"fmt"
 	"github.com/mergepace/mergepace/internal/agenttoken"
@@ -163,7 +161,7 @@ func signedInMergeSite(t *testing.T) (*httptest.Server, *Server, *prHost, *http.
 	t.Helper()
 	srv, app, h := mergeSite(t)
 	gh := app.GitHub.BaseURL
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, gh)
 	app.App.HTTP = app.GitHub.HTTP
 	a, err := auth.New(auth.Config{ClientID: "cid", ClientSecret: "sec", PublicURL: srv.URL, GitHubURL: gh, APIURL: gh, HTTP: app.GitHub.HTTP})
@@ -307,7 +305,7 @@ func reviewerSite(t *testing.T) (*httptest.Server, *Server, *prHost, func(agent 
 		}
 	}))
 	t.Cleanup(gh.Close)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(1, key, gh.URL)
 	app.App.HTTP = githubtest.HTTP(gh)
 	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
