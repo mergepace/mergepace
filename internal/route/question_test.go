@@ -463,6 +463,9 @@ func TestParseOptions(t *testing.T) {
 		{"not a question line", "Options: (1) a (2) b", nil, 0},
 		{"later marker twice", "Question: q? Options: (1) like (2) above (2) b", nil, 0},
 		{"third marker twice", "Question: q? Options: (1) a (2) b (3) c, see (3)", nil, 0},
+		{"tail recommendation dropped", "Needs a person: q? Options: (1) keep it (my recommendation) (2) drop it (Recommended). Recommended: (1)", []string{"keep it", "drop it"}, 1},
+		{"other brackets stay", "Needs a person: q? Options: (1) keep it (for now) (2) drop it", []string{"keep it (for now)", "drop it"}, 0},
+		{"only a tail is empty", "Needs a person: q? Options: (1) (my recommendation) (2) b", nil, 0},
 		{"two Options", "Question: q? Options: (1) a (2) b Options: (1) c (2) d", nil, 0},
 	} {
 		got, rec := ParseOptions(tc.line)

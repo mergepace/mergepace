@@ -122,7 +122,7 @@ func TestAnswerButtonsOnlyForWriteAccess(t *testing.T) {
 	t.Parallel()
 	srv, _, c, _, _, _ := answerSite(t, "write", optionsLine)
 	body := needsYou(t, c, srv)
-	inOrder(t, body, "A question waits for you #448", "Recommended: drop it", "keep it", "See all decisions")
+	inOrder(t, body, "A question waits for you #448", "Recommended: (2) drop it", "(1) keep it", "See all decisions")
 	if !strings.Contains(body, `action="/r/acme/app/questions/answer"`) || !strings.Contains(body, `name="text" value="drop it"`) {
 		t.Fatalf("no answer buttons for a writer:\n%s", body)
 	}

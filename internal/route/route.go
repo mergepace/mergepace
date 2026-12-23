@@ -277,6 +277,10 @@ type Router struct {
 	// tests doesn't count main as red. nil keeps no list: every failure
 	// counts, as before.
 	Quarantine QuarantineStore
+	// PullWorkflows says which workflow files run on pull requests (kept
+	// CI runs), to tell a deploy from a test run on main. Nil: every
+	// failing run counts as a test run.
+	PullWorkflows PullWorkflowStore
 	// FlakyIssues, when set, finds the flaky test issue Mergepace opened
 	// for a quarantined test (FlakyIssues.FindTitledIssue). nil finds
 	// none, so no test is quarantined (fail closed).
@@ -477,6 +481,10 @@ type snapshot struct {
 	// run, on a newer commit or as a re-run on its own commit, started less
 	// than two hours ago (mainstate.go, ciRunning).
 	mainFixRunning bool
+	// deployOnly: every failing run on main is a deploy workflow (deployOnly
+	// in fixmain.go), so no fixer is started; merges still wait. False when
+	// in doubt.
+	deployOnly bool
 	// mainKnown: the default branch's runs could be read, so signals.MainRed
 	// says whether its tests fail (false: it can't be told; MainState).
 	mainKnown bool

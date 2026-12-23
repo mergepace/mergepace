@@ -97,6 +97,8 @@ After an action, recovery waits for the item to clear (the next dispatcher run o
 ## Other uses of the helper (owner, 2026-12-19)
 
 > **Amended 2026-12-23** (owner; docs/design/learning): one exception to "never applied by Mergepace itself". Where an admin picked *Try changes and keep what helps*, a prompt suggestion that only adds text for builders or planners may be tried on half the starts. It stays only if the numbers say it helped. Changes to existing text, and any text for the reviewer or security reviewer, still wait for a person.
+>
+> **Amended 2026-12-23** (owner; docs/design/errors): two exceptions for the **Errors** use, both in its row below. It may read an error's cleaned text where an organization admin allowed it, and its "same cause" makes a task wait by itself until facts end the wait.
 
 The same helper, the same connection, the same monthly checks and the same rule: only Mergepace's own facts go in, and what comes back is a **suggestion a person applies**, never applied by Mergepace itself, whatever `suggestions.apply` says. Each use is one switch under Rules › Advanced › "What the helper may do" (all on where a helper is set; Rules only does none of them).
 
@@ -106,8 +108,9 @@ The same helper, the same connection, the same monthly checks and the same rule:
 | **Task files** | A task's number, its labels, the files that changed together in the last merged pull requests near the files it names | A suggested file list for the task | The task's row on Today: Use these files / Skip (the planner may also accept it, as with `add_files`) |
 | **Approver summary** | The pull request's number, changed file paths and line counts, which checks ran and passed, its merge rule and risk, review rounds | Five short lines for the person who must approve | The pull request's page and its Needs-you item |
 | **Prompt suggestions** | Each role's text as Mergepace sends it, the repository's rules for agents (written by its admins), and per role: give-backs by reason kind, review rounds, runs that ended with no work, stuck kinds | A suggested edit to one role's text or one rule for agents, with the numbers that led to it | Rules › Rules for agents: Apply / Skip. A suggestion that would make a rule looser shows "Looser:" first; only admins apply |
+| **Errors** (owner, 2026-12-23; docs/design/errors) | A new kind of error from the team's app: its type, file, function, version and counts, and the same for open error tasks. Its text, cleaned, only where an organization admin allowed it | A title, the likely cause, files to look at, how bad, and "same cause as" another error task, which makes this one wait | The task's page. The only use whose answer changes something by itself: the wait, which facts end |
 
-Not for: reviews, security findings, anything that needs code, issue or pull request text, or logs. Those stay full agent runs (the reviewer and security roles), which already run on the organization's own agent connection.
+Not for: reviews, security findings, anything that needs code, issue or pull request text, or logs. (Errors has the one exception in its row.) Those stay full agent runs (the reviewer and security roles), which already run on the organization's own agent connection.
 
 ## Your own keys
 

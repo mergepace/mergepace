@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/par"
 	"net/http"
 	"net/url"
+	"slices"
 )
 
 // Check states.
@@ -105,8 +106,9 @@ type CI struct {
 	HeadSuite
 }
 
-// HeadSuite is what a strict CI read (CommitCIFor) found of a head's check
-// suites that are queued with no check runs (#169).
+// HeadSuite is what a strict CI read (CommitCIFor) found keeping a head's
+// CI from being decided: check suites queued with no check runs (#169), and
+// required checks that never reported (#418).
 type HeadSuite struct {
 	// SuiteWaitUntil is when the last such suite that still counts as
 	// running stops counting (suiteWait after it was made), when nothing
@@ -124,6 +126,12 @@ type HeadSuite struct {
 	// the merge check can name them. It only reports: the wait and its end
 	// (SuiteWaitUntil) are the same with or without it.
 	WaitingFor []NoRunApp
+	// Missing names, sorted, the required checks that never reported on the
+	// head (#418; a pinned check: not from its app), set only when they are
+	// all CI still waits for: something ran there, and all that did passed.
+	// A green status left out for who posted it did report. It only
+	// reports: a missing check never counts as passed.
+	Missing []string
 }
 
 // NoRunApp is an app whose check suites stay queued with no check runs
@@ -550,6 +558,9 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 				out.RequiredUnread = true
 			}
 		}
+		// Only required checks left to wait for: something ran, and nothing
+		// else keeps CI pending (HeadSuite.Missing).
+		onlyRequired := seen && !pending && !emptyWait
 		var waits []PinnedWait
 		for check, apps := range required {
 			for app := range apps {
@@ -576,6 +587,9 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 					continue
 				}
 				pending = true // not on the head yet, or not green
+				if onlyRequired && !slices.Contains(out.Missing, check) {
+					out.Missing = append(out.Missing, check)
+				}
 				if app != anyApp {
 					in := appInfo[app]
 					waits = append(waits, PinnedWait{Check: check, AppID: app, App: in.App, AppName: in.AppName})
@@ -592,6 +606,10 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 			waits, out.WaitsOnAppMore = waits[:maxFailedChecks], true
 		}
 		out.WaitsOnApp = waits
+		sort.Strings(out.Missing)
+		if slices.ContainsFunc(out.DroppedStatuses, func(d StatusAccount) bool { return slices.Contains(out.Missing, d.Name) }) {
+			out.Missing = nil // one did report: that isn't "never ran"
+		}
 	} else if err := c.combinedStatus(ctx, owner, name, sha, &seen, &actions, &pending, &failing, &out, greenStatusAt); err != nil {
 		return CI{}, err
 	}
@@ -605,6 +623,9 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 			out.WaitingFor = nil
 		}
 		pending = true
+	}
+	if failing || stopped {
+		out.Missing = nil
 	}
 	if keepSuites {
 		c.keepHeadSuite(owner, name, sha, out.HeadSuite)
@@ -974,4 +995,14 @@ func (c *Client) HeadRuns(ctx context.Context, owner, name, sha string) (Actions
 		return ActionsRuns{}, err
 	}
 	return runs, nil
+}
+
+// StillRequired says whether branch of owner/name still requires one of
+// checks, from what CommitCIFor reads (kept for a minute).
+func (c *Client) StillRequired(ctx context.Context, owner, name, branch string, checks []string) (bool, error) {
+	required, err := c.requiredCheckApps(ctx, owner, name, branch)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(checks, func(check string) bool { return len(required[check]) > 0 }), nil
 }

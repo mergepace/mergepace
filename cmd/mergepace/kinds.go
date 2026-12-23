@@ -18,8 +18,10 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	tasksources "github.com/mergepace/mergepace/internal/route/sources"
+	_ "github.com/mergepace/mergepace/internal/route/sources/clickup" // task trackers, one import each
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
-	_ "github.com/mergepace/mergepace/internal/route/sources/gitlab" // task trackers, one import each
+	_ "github.com/mergepace/mergepace/internal/route/sources/gitlab"
+	_ "github.com/mergepace/mergepace/internal/route/sources/jira"
 	_ "github.com/mergepace/mergepace/internal/route/sources/linear"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"

@@ -215,6 +215,8 @@ GitLab and Jira are the first examples, not the target. The core must work the s
 | Tracker: groups (components, labels, lists, teams, sections) | the mapping in section 2 | `Repository:` line or "Needs a repository" only |
 | Tracker: a "done" state it can set | `Done` moves it | Mergepace records it as done (by source and ref) and never hands it out again; the tracker is left as is, with one plain log line |
 | Tracker: priority | mapped to 0–3 by the adapter | 0 |
+| Tracker: a "blocked by" link (2026-12-23) | read beside the `After:` line, where the list already carries it; a task waits for every ref in either | the `After:` line only |
+| Tracker: creating a task (2026-12-23) | Mergepace writes the planner's tasks there, where an admin picked it (tasks design, "One task format") | it isn't offered as a place; the planner writes them itself |
 | Tracker: webhooks | refresh at once | read on the 60-second cache |
 | Sign-in (OAuth / OIDC) | "Sign in with [name]" and linked identities | connection by a pasted token in the server file only; nobody's role there can be read, so its repositories work as in "Without sign-in" (section 3): projects and links from the server file, levels read-only, repository settings by `canEdit` |
 

@@ -128,9 +128,33 @@ func (r *Router) withConfig(s TaskSource, cfg config.Config) TaskSource {
 	return g
 }
 
+// NoSourceOn says no task source is on for repo: every switch in cfg is off
+// and no tracker is connected. One whose connection can't be looked up
+// counts as connected, so nobody is told to turn on what may be on.
+func (r *Router) NoSourceOn(ctx context.Context, repo string, cfg config.Config) bool {
+	return len(r.sources(cfg)) == 0 && !r.trackerConnected(ctx, repo)
+}
+
+// trackerConnected says whether repo is connected to a ConnectedSource, or
+// that can't be looked up.
+func (r *Router) trackerConnected(ctx context.Context, repo string) bool {
+	for _, s := range r.TaskSources {
+		if c, ok := s.(ConnectedSource); ok {
+			if on, err := c.Connected(ctx, repo); on || err != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // NoSourceReason is the answer when no task source is on for a repository
 // (tasks design, "When no source is on").
 const NoSourceReason = "No task sources are on for this repository; turn one on in Rules"
+
+// NoTrackerTasks is the answer when the only sources are connected trackers
+// and they have nothing ready.
+const NoTrackerTasks = "This repository's connected task tracker has no task ready for an agent."
 
 // readSources reads every source for repo and merges their tasks into the
 // order agents get them (mergeTasks). A source that fails fails the read,

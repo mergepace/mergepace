@@ -46,6 +46,7 @@ type firstHost struct {
 	apps      atomic.Int32 // reads of the App's own permissions
 	lookups   atomic.Int32 // reads of acme/app's installation
 	rules     atomic.Bool  // acme/app's branch rules can be read (none require Mergepace's check)
+	solo      atomic.Bool  // the person is the only one with write access to acme/app
 }
 
 func (h *firstHost) serve(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +110,8 @@ func (h *firstHost) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case p == "/app/installations/7/access_tokens":
 		io.WriteString(w, `{"token":"ghs_x","expires_at":"2099-01-01T00:00:00Z"}`)
+	case p == "/repos/acme/app/collaborators" && h.solo.Load():
+		io.WriteString(w, `[{"login":"octo","type":"User"}]`)
 	case p == "/repos/acme/app/collaborators/octo/permission":
 		io.WriteString(w, `{"permission":"`+h.perm.Load().(string)+`","user":{"id":1}}`)
 	case p == "/repos/acme/app" && r.Method == http.MethodGet:
@@ -1185,6 +1188,57 @@ func TestFirstRunCarefulLooserAsksFirst(t *testing.T) {
 	// Change who may merge itself is unchanged: its picks stay there.
 	if _, body := sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {"stale"}, "page": {changeMergePage}}); strings.Contains(body, `name="page" value="first"`) {
 		t.Fatalf("a pick from Change who may merge kept to the first run\n%s", body)
+	}
+}
+
+// #543: alone on a repository, "Use this" on the choice in force goes on to
+// the tour and saves nothing. Another choice nobody can meet still warns,
+// with a way on that keeps the choice in force and a way back to setup;
+// Change who may merge itself still warns on the choice in force.
+func TestFirstRunCarefulAlone(t *testing.T) {
+	t.Parallel()
+
+	site, s, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	h.solo.Store(true)
+	browser, _ := signIn(t, site, "good")
+	c := keepJar(browser)
+	body := pageOK(t, browser, site.URL+"/start?repo=acme/app&step=careful")
+	v := carefulVersion(t, body)
+	if !strings.Contains(body, `value="answer:only_docs" checked`) {
+		t.Fatalf("Careful isn't the choice in force\n%s", body)
+	}
+	resp, body := sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {v}, "page": {firstRunPage}})
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || loc != "/start?repo=acme%2Fapp&step=tour&saved=answer&unchanged=1" {
+		t.Fatalf("Use this on the choice in force: %d to %q\n%s", resp.StatusCode, loc, body)
+	}
+	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
+		t.Fatal("the choice in force saved something")
+	}
+
+	// Another choice that needs a person nobody can give still says so.
+	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:small_changes"}, "v": {v}, "page": {firstRunPage}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="answers-warn"`) ||
+		!strings.Contains(body, htmlText("Nothing is saved yet. Only you can approve")) {
+		t.Fatalf("a choice nobody can meet: %d\n%s", resp.StatusCode, body)
+	}
+	warn := body[strings.Index(body, `id="answers-warn"`):]
+	warn = warn[:strings.Index(warn, `id="merge-choices"`)]
+	inOrder(t, warn, ">Use a reviewer agent for risky files</button>", `href="/r/acme/app/agents">Add a reviewer account</a>`,
+		`href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`)
+	if !strings.Contains(body, `<a class="back" href="/start?repo=acme%2Fapp&amp;step=careful">‹ Back to setup</a>`) {
+		t.Fatalf("no way back to setup\n%s", body)
+	}
+	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
+		t.Fatal("the warning saved something")
+	}
+
+	// Change who may merge itself is unchanged: the choice in force warns
+	// there, with no first-run links.
+	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {v}, "page": {changeMergePage}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="answers-warn"`) || strings.Contains(body, ">Keep Careful<") ||
+		strings.Contains(body, "Back to setup") || !strings.Contains(body, `<a class="back" href="/r/acme/app/rules">‹ Back to Rules</a>`) {
+		t.Fatalf("Change who may merge: %d\n%s", resp.StatusCode, body)
 	}
 }
 

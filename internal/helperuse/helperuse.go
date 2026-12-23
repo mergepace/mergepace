@@ -49,10 +49,15 @@ const (
 	TaskFiles         Use = "task_files"
 	ApproverSummary   Use = "approver_summary"
 	PromptSuggestions Use = "prompt_suggestions"
+	// Errors adds notes to a task made from an error in the team's own
+	// app (docs/design/errors/README.md, "What the helper does"). Its
+	// notes are shown on the task, never kept as a suggestion to apply,
+	// so it gives no Kind here and Keep refuses it.
+	Errors Use = "errors"
 )
 
 // Uses lists every use, in the order Rules lists them.
-var Uses = []Use{TokenReport, TaskFiles, ApproverSummary, PromptSuggestions}
+var Uses = []Use{TokenReport, TaskFiles, ApproverSummary, PromptSuggestions, Errors}
 
 // Known reports whether u is one of Uses.
 func Known(u Use) bool { return slices.Contains(Uses, u) }
@@ -68,6 +73,8 @@ func (u Use) Title() string {
 		return "Approver summary"
 	case PromptSuggestions:
 		return "Prompt suggestions"
+	case Errors:
+		return "Errors"
 	}
 	return ""
 }
@@ -326,6 +333,9 @@ func Person(by string) bool {
 // Check says what is wrong with c as a suggestion for use, or nil.
 func Check(use Use, c Change) error {
 	allowed, ok := kinds[use]
+	if !ok && Known(use) {
+		return fmt.Errorf("the helper's %s use gives notes, not suggestions to apply", strings.ToLower(use.Title()))
+	}
 	if !ok {
 		return ErrUnknownUse
 	}

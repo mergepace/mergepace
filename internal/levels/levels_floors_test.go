@@ -177,6 +177,9 @@ func TestStricterWithoutDirection(t *testing.T) {
 		if d.Setting == RecoveryActions || d.Setting == RecoveryChecks {
 			l.Settings[d.Setting] = setLock(1, Stricter)
 		}
+		if order := appErrorsOrder(d.Setting); order != nil {
+			l.Settings[d.Setting] = setLock(order[0], Stricter)
+		}
 		if v, ok := usageSample[d.Setting]; ok {
 			l.Settings[d.Setting] = setLock(v, Stricter)
 		}

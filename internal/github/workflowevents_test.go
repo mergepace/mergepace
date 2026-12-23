@@ -339,3 +339,42 @@ func TestWorkflowEventsNoWorkflows(t *testing.T) {
 		t.Fatalf("got %v %v, %d reads", got, err, h.count())
 	}
 }
+
+// #418: a carried answer says so, and which commit the known answer stands
+// for tells a carried one from one read again.
+func TestWorkflowEventsKnownCommitAndCarried(t *testing.T) {
+	t.Parallel()
+	h := &workflowHost{files: map[string]string{
+		"c1:.github/workflows/ci.yml": "on: merge_group\n",
+		"c3:.github/workflows/ci.yml": "on: merge_group\n",
+	}}
+	ctx := context.Background()
+	db := &memEvents{}
+	head := treeAt("c1", ".github/workflows/ci.yml")
+	w := h.events(t, db, &head)
+	if got := w.KnownCommit(ctx, "acme/app", queueEvent); got != "" {
+		t.Fatalf("known at %q before any read", got)
+	}
+	if _, err := w.Check(ctx, "acme/app", queueEvent); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.KnownCommit(ctx, "acme/app", queueEvent); got != "c1" {
+		t.Fatalf("known at %q, want c1", got)
+	}
+	head = treeAt("c2", ".github/workflows/ci.yml")
+	if got := w.KnownCommit(ctx, "acme/app", queueEvent); got != "" {
+		t.Fatalf("known at %q while the new head isn't checked", got)
+	}
+	if !w.Carry(ctx, "acme/app", queueEvent, "c1", "c2", []string{"a.go"}) {
+		t.Error("a push that changed no workflow file wasn't carried")
+	}
+	if got := w.KnownCommit(ctx, "acme/app", queueEvent); got != "c2" {
+		t.Fatalf("known at %q, want c2", got)
+	}
+	if w.Carry(ctx, "acme/app", queueEvent, "c2", "c3", []string{".github/workflows/ci.yml"}) {
+		t.Error("a push that changed a workflow file was carried")
+	}
+	if w.Carry(ctx, "acme/app", queueEvent, "c0", "c3", []string{"a.go"}) {
+		t.Error("carried from a commit nothing is known for")
+	}
+}

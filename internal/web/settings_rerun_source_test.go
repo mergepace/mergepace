@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -32,4 +33,18 @@ func TestRulesRerunFailedOnMainSource(t *testing.T) {
 	if strings.Contains(body[i:i+900], `name="rerun_failed_on_main"`) {
 		t.Errorf("file on: the box would save a value")
 	}
+}
+
+// When the settings can't be read the page says off, with the reason, even
+// for a file that turns it on: the router counts them as off (#73).
+func TestRulesRerunUnreadableLevelsSaysOff(t *testing.T) {
+	t.Parallel()
+	site, app, fl := levelsOnSite(t)
+	app.statusIssue.putAlerts("acme/app", repoAlerts{RerunFailedOnMain: true, at: app.Now()})
+	fl.setFail(true)
+	src := app.rerunSourceFor(context.Background(), "acme/app")
+	if src.On || src.FromFile || !strings.Contains(src.Text, "couldn't be read") {
+		t.Fatalf("unreadable settings, file on: %+v", src)
+	}
+	_ = site
 }

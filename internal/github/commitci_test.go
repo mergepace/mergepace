@@ -359,3 +359,90 @@ func TestHeadSuitesEvictsOnlyTheOldestHead(t *testing.T) {
 		}
 	}
 }
+
+// #418: a required check that never reported on the head is named
+// (HeadSuite.Missing, kept for the head too) only when nothing else keeps
+// CI from being decided. It counts as missing either way: CI stays pending.
+func TestCommitCIForNamesRequiredChecksThatNeverReported(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	run := func(name, status, conclusion string) string {
+		return fmt.Sprintf(`{"name":%q,"status":%q,"conclusion":%q,"app":{"id":2,"slug":"github-actions"}}`, name, status, conclusion)
+	}
+	runs := func(all ...string) string {
+		return fmt.Sprintf(`{"total_count":%d,"check_runs":[%s]}`, len(all), strings.Join(all, ","))
+	}
+	green := run("test", "completed", "success")
+	suite := func(status string, count int) string {
+		return fmt.Sprintf(`{"total_count":1,"check_suites":[{"status":%q,"created_at":%q,"latest_check_runs_count":%d,"app":{"id":4,"slug":"buildkite"}}]}`,
+			status, now.Add(-time.Minute).Format(time.RFC3339), count)
+	}
+	cases := []struct {
+		name    string
+		host    ciForHost
+		state   string
+		missing []string
+	}{
+		{"never reported", ciForHost{runs: runs(green), rules: requires("test", "title", "cla")}, ChecksPending, []string{"cla", "title"}},
+		{"reported by another app than the pinned one", ciForHost{runs: runs(green), rules: pinned("test", 9)}, ChecksPending, []string{"test"}},
+		{"Mergepace's own check", ciForHost{runs: runs(green), rules: requires("test", "ci-0")}, ChecksPassing, nil},
+		{"own check and another", ciForHost{runs: runs(green), rules: requires("ci-0", "cla")}, ChecksPending, []string{"cla"}},
+		{"nothing has run yet", ciForHost{rules: requires("cla")}, ChecksPending, nil},
+		{"a check still running", ciForHost{runs: runs(green, run("lint", "in_progress", "")), rules: requires("cla")}, ChecksPending, nil},
+		{"a check failed", ciForHost{runs: runs(green, run("lint", "completed", "failure")), rules: requires("cla")}, ChecksFailing, nil},
+		{"a check stopped", ciForHost{runs: runs(green, run("lint", "completed", "cancelled")), rules: requires("cla")}, ChecksPending, nil},
+		{"a suite still running", ciForHost{runs: runs(green), suites: suite("in_progress", 1), rules: requires("cla")}, ChecksPending, nil},
+		{"an empty suite still counts", ciForHost{runs: runs(green), suites: suite("queued", 0), rules: requires("cla")}, ChecksPending, nil},
+		{"statuses can't be read", ciForHost{runs: runs(green), statuses: "500", rules: requires("cla")}, ChecksFailing, nil},
+		{"what is required can't be read", ciForHost{runs: runs(green), rules: "500"}, ChecksPending, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := tc.host.client(t, now)
+			got, err := c.CommitCIFor(context.Background(), "o", "r", "abc", "ci-0", 1, "main", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.State != tc.state || !slices.Equal(got.Missing, tc.missing) {
+				t.Fatalf("CI = %s, missing %q; want %s, missing %q", got.State, got.Missing, tc.state, tc.missing)
+			}
+			if kept, _ := c.HeadSuites("o", "r", "abc"); !slices.Equal(kept.Missing, tc.missing) {
+				t.Fatalf("kept for the head: missing %q, want %q", kept.Missing, tc.missing)
+			}
+		})
+	}
+}
+
+// A green status dropped for who posted it did report: the check isn't
+// named as never reported, though CI still waits for one that counts.
+func TestCommitCIForDroppedStatusIsNotMissing(t *testing.T) {
+	t.Parallel()
+	h := ciForHost{
+		runs:     `{"total_count":1,"check_runs":[{"name":"test","status":"completed","conclusion":"success","app":{"id":2,"slug":"github-actions"}}]}`,
+		statuses: `[{"state":"success","context":"cla","created_at":"2026-12-23T00:50:00Z","creator":{"login":"octo","id":5}}]`,
+		rules:    requires("cla"),
+	}
+	got, err := h.client(t, time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)).CommitCIFor(context.Background(), "o", "r", "abc", "ci-0", 1, "main", []string{"octo"}, nil)
+	if err != nil || got.State != ChecksPending || len(got.Missing) != 0 {
+		t.Fatalf("CI = %s, missing %q (%v), want pending with none named", got.State, got.Missing, err)
+	}
+}
+
+func TestStillRequired(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, rules string
+		want, fails bool
+	}{
+		{"one of them still is", requires("test", "title"), true, false},
+		{"none is", requires("test"), false, false},
+		{"can't be read", "500", false, true},
+	} {
+		got, err := ciForHost{rules: tc.rules}.client(t, now).StillRequired(context.Background(), "o", "r", "main", []string{"cla", "title"})
+		if got != tc.want || (err != nil) != tc.fails {
+			t.Errorf("%s: %v %v", tc.name, got, err)
+		}
+	}
+}

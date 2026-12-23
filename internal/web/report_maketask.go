@@ -74,6 +74,7 @@ const (
 	msgMakeTaskNotSaved = "The new task %s is made, but Mergepace couldn't save it for Undo. Close it by hand if you want it gone."
 	msgMakeTaskUndoGone = "Undo isn't offered for this task any more: it was undone already, or it is more than 7 days old."
 	msgMakeTaskUndoFail = "Couldn't undo that just now, so nothing changed. Try again in a minute."
+	msgMakeTaskUndoOpen = "The old tasks are back, but GitHub didn't close the new issue %s, so it can still be handed out. Close it on GitHub to finish the undo."
 )
 
 // makeTaskOld is one old task on the confirm page.
@@ -591,17 +592,22 @@ func (s *Server) reportMakeTaskUndo(w http.ResponseWriter, r *http.Request) {
 	}
 	owner, name, _ := strings.Cut(repo, "/")
 	iw := s.joinIssues()
-	// The new task closes.
+	// The new task closes. If its issue can't be closed, it stays handed
+	// out and the person is told which one it is.
+	stillOpen := false
 	if n := issueOf(m.Ref); n > 0 {
-		if iw != nil {
+		if iw == nil {
+			stillOpen = true
+		} else {
 			if err := iw.AddComment(ctx, owner, name, n, "Undone in Mergepace by "+pagePauseBy(who.Login)+": the tasks it joined are back."); err != nil {
 				s.Log.Warn("make one task: undo comment", "repo", repo, "issue", n, "err", err)
 			}
 			if err := iw.CloseIssue(ctx, owner, name, n); err != nil {
 				s.Log.Warn("make one task: undo closing the new issue", "repo", repo, "issue", n, "err", err)
+				stillOpen = true
 			}
 		}
-		if s.Router != nil {
+		if s.Router != nil && !stillOpen {
 			s.Router.DropTask(repo, n)
 		}
 	} else if b := s.ownList(); b != nil {
@@ -639,6 +645,11 @@ func (s *Server) reportMakeTaskUndo(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Router != nil {
 		s.Router.Invalidate(repo)
+	}
+	if stillOpen {
+		s.Log.Warn("make one task undone, new issue still open", "repo", repo, "by", who.Login, "ref", m.Ref)
+		http.Error(w, fmt.Sprintf(msgMakeTaskUndoOpen, m.Ref), http.StatusBadGateway)
+		return
 	}
 	s.Log.Info("make one task undone", "repo", repo, "by", who.Login, "ref", m.Ref)
 	http.Redirect(w, r, repoPath(repo)+"/report?undone=1#change", http.StatusSeeOther)

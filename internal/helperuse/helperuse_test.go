@@ -185,3 +185,29 @@ func TestUses(t *testing.T) {
 		}
 	}
 }
+
+// #568: errors is a fifth use, known and titled, whose notes are shown on
+// the task: it gives no suggestion to apply, so Keep saves nothing for it.
+func TestErrorsUseKeepsNoSuggestion(t *testing.T) {
+	t.Parallel()
+	if !Known(Errors) || Errors.Title() != "Errors" || Errors.Weekly() {
+		t.Fatalf("errors: known %v, title %q, weekly %v", Known(Errors), Errors.Title(), Errors.Weekly())
+	}
+	m := &Memory{}
+	k := Keeper{Store: m}
+	for _, kind := range []Kind{KindSetting, KindRoleText, KindRule, KindFiles, KindSummary} {
+		c := Change{Kind: kind, Setting: "app_errors.act", Value: "fix", Role: "builder", Title: "t", Text: "x", Target: "#1", Files: []string{"a.go"}, Lines: []string{"l"}}
+		if err := Check(Errors, c); err == nil || errors.Is(err, ErrUnknownUse) || !strings.Contains(err.Error(), "notes, not suggestions") {
+			t.Errorf("check %s: %v", kind, err)
+		}
+		if kept, err := k.Keep(context.Background(), "acme/app", Errors, []Change{c}, now); err == nil || len(kept) != 0 {
+			t.Errorf("keep %s: %v %+v", kind, err, kept)
+		}
+	}
+	if waiting, err := k.Waiting(context.Background(), "acme/app", Errors); err != nil || len(waiting) != 0 {
+		t.Fatalf("waiting: %v %+v", err, waiting)
+	}
+	if err := Check("reviews", Change{Kind: KindSetting}); !errors.Is(err, ErrUnknownUse) {
+		t.Errorf("an unknown use: %v", err)
+	}
+}
