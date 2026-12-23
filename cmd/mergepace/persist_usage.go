@@ -493,36 +493,34 @@ func handOutPlanHold(repo string, c dispatch.UsageChain, reports []store.UsageRe
 	return until, window
 }
 
-func (u usageDB) UsageRuns(ctx context.Context, repos []string, from, to time.Time) ([]store.UsageRun, error) {
+// readDB runs one read on the saved database, or says there is none.
+func readDB[T any](u usageDB, read func(*store.DB) (T, error)) (T, error) {
 	db, err := u.statsDB()
 	if err != nil {
-		return nil, err
+		var zero T
+		return zero, err
 	}
-	return db.UsageRuns(ctx, repos, from, to)
+	return read(db)
 }
 
-func (u usageDB) UsageTasks(ctx context.Context, repos []string, from, to time.Time) ([]store.UsageTask, error) {
+func (u usageDB) UsageRuns(ctx context.Context, repos []string, from, to time.Time) ([]store.UsageRun, error) {
+	return readDB(u, func(db *store.DB) ([]store.UsageRun, error) { return db.UsageRuns(ctx, repos, from, to) })
+}
+
+func (u usageDB) UsageTasks(ctx context.Context, repos []string, from, to time.Time) (t []store.UsageTask, err error) {
 	db, err := u.statsDB()
-	if err != nil {
-		return nil, err
+	if err == nil {
+		t, err = db.UsageTasks(ctx, repos, from, to)
 	}
-	return db.UsageTasks(ctx, repos, from, to)
+	return t, err
 }
 
 func (u usageDB) UsagePulls(ctx context.Context, repo string, prs []int) ([]store.UsagePull, error) {
-	db, err := u.statsDB()
-	if err != nil {
-		return nil, err
-	}
-	return db.UsagePulls(ctx, repo, prs)
+	return readDB(u, func(db *store.DB) ([]store.UsagePull, error) { return db.UsagePulls(ctx, repo, prs) })
 }
 
 func (u usageDB) StartReports(ctx context.Context, repo, startID string) ([]store.UsageReport, error) {
-	db, err := u.statsDB()
-	if err != nil {
-		return nil, err
-	}
-	return db.StartReports(ctx, repo, startID)
+	return readDB(u, func(db *store.DB) ([]store.UsageReport, error) { return db.StartReports(ctx, repo, startID) })
 }
 
 func (u usageDB) OnboardingTimes(ctx context.Context, repo string) (code, taken, firstMerge time.Time, err error) {
