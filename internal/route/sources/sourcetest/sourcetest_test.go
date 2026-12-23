@@ -76,7 +76,7 @@ func (m *madeUp) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
 			continue
 		}
 		paths, _ := taskhelp.ParsePathsChecked(it.Body)
-		out = append(out, route.Task{Ref: it.Key, Title: it.Title, Paths: paths, SourceName: "trackly",
+		out = append(out, route.Task{Ref: it.Key, Title: it.Title, Paths: paths, CheckText: route.CutCheckText(it.Body), SourceName: "trackly",
 			Priority: taskhelp.Priority(it.Priority, 1, 4, true), Order: time.Unix(int64(i), 0).UTC()})
 	}
 	return out, nil
@@ -177,6 +177,7 @@ func (s *tracklyServer) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
+		body += it.DoneWhenText()
 		prio := 3
 		if it.Urgent {
 			prio = 1
@@ -222,6 +223,16 @@ func (f flatPriority) Tasks(ctx context.Context, repo string) ([]route.Task, err
 	return tasks, err
 }
 
+type dropsText struct{ *madeUp }
+
+func (d dropsText) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
+	tasks, err := d.madeUp.Tasks(ctx, repo)
+	for i := range tasks {
+		tasks[i].CheckText = ""
+	}
+	return tasks, err
+}
+
 type hidesNoPaths struct{ *madeUp }
 
 func (h hidesNoPaths) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
@@ -252,6 +263,7 @@ func TestKitCatchesBrokenSources(t *testing.T) {
 		{"ends a ref that isn't its own", "done", func(m *madeUp) route.TaskSource { return closesAny{m} }},
 		{"reads only the first page", "paging", func(m *madeUp) route.TaskSource { return firstPage{m} }},
 		{"hides an item with no Paths line", "no Paths line", func(m *madeUp) route.TaskSource { return hidesNoPaths{m} }},
+		{"leaves the task text out", "task text", func(m *madeUp) route.TaskSource { return dropsText{m} }},
 		{"gives urgent no higher priority", "mapping", func(m *madeUp) route.TaskSource { return flatPriority{m} }},
 		{"names itself differently from its Spec", "spec", func(m *madeUp) route.TaskSource { return wrongName{m} }},
 	}

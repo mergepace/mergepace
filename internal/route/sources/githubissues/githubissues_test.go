@@ -85,6 +85,7 @@ func TestGitHubPassesTheKit(t *testing.T) {
 					if len(it.Paths) > 0 {
 						body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 					}
+					body += it.DoneWhenText()
 					f.issues = append(f.issues, github.Issue{Number: i + 1, Title: it.Title, Body: body})
 					f.urgent[i+1] = it.Urgent
 					refs = append(refs, fmt.Sprintf("#%d", i+1))

@@ -240,7 +240,7 @@ func task(ref string, it item) route.Task {
 		prio = priority(it.Priority.Name)
 	}
 	paths, unread := taskhelp.ParsePathsChecked(it.Description)
-	return route.Task{Ref: ref, Title: title, URL: "https://app.clickup.com/t/" + it.ID, DoneWhen: taskhelp.DoneWhen(it.Description, route.BuiltinDoneWhenMax),
+	return route.Task{Ref: ref, Title: title, URL: "https://app.clickup.com/t/" + it.ID, DoneWhen: taskhelp.DoneWhen(it.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(it.Description),
 		Paths: paths, PathsUnread: unread, Order: created, Priority: prio, SourceName: Name}
 }
 
