@@ -32,8 +32,21 @@ type Source struct {
 	// New makes the source from the options and secrets a person gave,
 	// keyed as the Spec names them. It fails, in plain words, when one is
 	// missing or wrong. It reaches nothing yet: calls happen in Tasks and
-	// Done.
-	New func(opts, secrets map[string]string) (route.TaskSource, error)
+	// Done, through client (the connection's own; nil for a source that
+	// calls no service).
+	New func(opts, secrets map[string]string, client *integration.Client) (route.TaskSource, error)
+}
+
+// Tracker is the Source of a tracker reached through a client, made by its
+// package's own constructor.
+func Tracker[T route.TaskSource](spec integration.Spec, ref taskhelp.Pattern, examples []string, make func(opts, secrets map[string]string, client *integration.Client) (T, error)) Source {
+	return Source{Spec: spec, Ref: ref, Examples: examples, New: func(opts, secrets map[string]string, client *integration.Client) (route.TaskSource, error) {
+		t, err := make(opts, secrets, client)
+		if err != nil {
+			return nil, err // never a nil *T in a non-nil interface
+		}
+		return t, nil
+	}}
 }
 
 // Name is the Spec's name, which makes a Source an integration.Named.

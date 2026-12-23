@@ -21,7 +21,9 @@ func TestServerKeepsOwnTasks(t *testing.T) {
 	app.Router = &route.Router{Src: &github.Client{}, Leases: leases, Config: config.Default(), Now: time.Now}
 	useDatabase(app, p)
 	srcs := app.Router.TaskSources
-	if len(srcs) != 2 || srcs[0].Name() != "github" {
+	// GitHub's issues, then the own list, then the connected trackers
+	// (Linear, GitLab: one per registered kind).
+	if len(srcs) < 2 || srcs[0].Name() != "github" {
 		t.Fatalf("sources = %+v", srcs)
 	}
 	b, ok := srcs[1].(*route.Builtin)

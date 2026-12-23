@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -95,7 +97,11 @@ const (
 	integrationsNoPublic  = "Mergepace can't check on this server whether %s is public, and never serves a public repository, so it can't serve it. Send \"may_serve\" as [] for now; whoever runs the server can turn the check on."
 	integrationsPublicNow = "Couldn't check with GitHub whether %s is public. Try again in a minute."
 	integrationsPublic    = "%s is public, and a connection never serves a public repository: what it reads would be shown to everyone. Send \"may_serve\" as []."
-	integrationBodyMax    = 64 << 10
+	// trackerPublic and trackerUnchecked: a tracker's tasks are never handed
+	// out for a public repository, where anyone could read them.
+	trackerPublic      = "%s is public, so Mergepace doesn't hand out its %s tasks: anyone could read them. Make the repository private, or remove the connection."
+	trackerUnchecked   = "Mergepace can't check on this server whether %s is public, so it doesn't hand out its connected tasks. Whoever runs the server can turn the check on."
+	integrationBodyMax = 64 << 10
 	// madeSecretBytes is the size of a secret Mergepace makes, before hex.
 	madeSecretBytes = 32
 	// integrationTestWait bounds a Test call.
@@ -325,6 +331,9 @@ func (s *Server) dbProblem(w http.ResponseWriter, c integrationCall, what string
 func (s *Server) integrationEvent(c integrationCall, kind, detail string) {
 	if s.Events != nil {
 		s.Events.Add(events.Event{Repo: c.repo, Kind: kind, Agent: c.who, Detail: c.spec.Title + ": " + detail})
+	}
+	if c.spec.Area == integration.AreaTaskSource && kind != eventIntegrationTested && s.Router != nil {
+		s.Router.Invalidate(c.repo) // its tasks come, change or go now, not in a minute
 	}
 }
 
@@ -1060,6 +1069,56 @@ func (s *Server) connectionGuard(repo string, spec integration.Spec, conn store.
 		}
 	}
 	return g
+}
+
+// TrackerConnections finds and opens the connections repositories keep to
+// task trackers, for connected.New: each call checked and logged by the
+// connection's guard. It fails closed: a repository that is public, or that
+// can't be checked, is refused, also when it became public after an admin
+// connected it.
+func TrackerConnections(s *Server) connected.Open {
+	return func(ctx context.Context, repo, name string) (connected.Opened, bool, error) {
+		none := connected.Opened{}
+		db, kind := s.connectionStore(), (integration.Connectable)(nil)
+		if k, ok := s.connectables().Lookup(name); ok {
+			kind = k
+		}
+		if db == nil || kind == nil || s.Launch.Sealer == nil {
+			return none, false, nil
+		}
+		ref, ok := s.repoRef(ctx, repo)
+		if !ok {
+			return none, false, errors.New(errRepoIDNow)
+		}
+		conn, found, err := db.LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), name)
+		if err != nil {
+			s.Log.Debug("task sources: reading a connection", "repo", repo, "integration", name, "err", err)
+			return none, false, errors.New(integrationsNoDBNow)
+		}
+		if !found {
+			return none, false, nil
+		}
+		spec := kind.Spec()
+		if s.RepoPublic == nil {
+			return none, true, fmt.Errorf(trackerUnchecked, repo)
+		}
+		if public, err := s.RepoPublic(ctx, repo); err != nil {
+			return none, true, fmt.Errorf(integrationsPublicNow, repo)
+		} else if public {
+			return none, true, fmt.Errorf(trackerPublic, repo, spec.Title)
+		}
+		secrets, err := openSecrets(ctx, s.Launch.Sealer, conn)
+		if err != nil {
+			s.Log.Debug("task sources: opening a connection's secrets", "repo", repo, "integration", name, "err", err)
+			return none, true, fmt.Errorf("The saved key for %s can't be opened. Paste it again.", spec.Title)
+		}
+		return connected.Opened{
+			Connection: integration.Connection{Options: conn.Options, Scope: conn.Scope, Secrets: secrets},
+			// The sealed secrets differ each time they are saved.
+			Version: fmt.Sprintf("%s@%d@%x", conn.ID, conn.Changed.UnixNano(), sha256.Sum256(conn.SealedSecret)),
+			Guard:   s.connectionGuard(repo, spec, conn, repo, ""),
+		}, true, nil
+	}
 }
 
 // hideSecrets replaces every secret in msg and cuts it to maxTestMessage
