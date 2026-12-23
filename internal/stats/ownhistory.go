@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/events"
 )
 
 // HistoryStore is what a WorkerStore may also offer: deleting repo's saved
@@ -32,16 +34,7 @@ func (w *Worker) ownSince(repo string) time.Time {
 // ownEvents keeps the events at or after since (all of them when since is
 // zero).
 func ownEvents(evs []Event, since time.Time) []Event {
-	if since.IsZero() {
-		return evs
-	}
-	out := make([]Event, 0, len(evs))
-	for _, e := range evs {
-		if !e.At.Before(since) {
-			out = append(out, e)
-		}
-	}
-	return out
+	return events.KeepSince(evs, func(e Event) time.Time { return e.At }, since)
 }
 
 // forgetOlder deletes the rows saved from events before since, once for each
