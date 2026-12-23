@@ -135,18 +135,17 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 			d.Link += "/agents"
 		}
 		d.Key = KindLauncherFixed + ":" + strings.ToLower(cmp.Or(e.Launcher, launcherID(which), e.Agent)) + ":" + e.At.UTC().Format(time.RFC3339Nano)
-	case events.MainGreen:
-		d.To, d.Kind, d.PR, d.Link = Writers, KindMainGreen, 0, l.repo(e.Repo)
-		d.Text = "Tests pass again on main in " + e.Repo + "."
-		d.Key = KindMainGreen + ":" + cmpOr(e.Detail, e.At.UTC().Format(time.RFC3339))
-	case events.MainFixed:
-		// The fix-main flow saw main pass again. It reads the same as
-		// main_green, so it ends the "failing" line even when no main_green
+	case events.MainGreen, events.MainFixed:
+		// main_fixed: the fix-main flow saw main pass again. It reads the same
+		// as main_green, so it ends the "failing" line even when no main_green
 		// was recorded (#2926). Its key is its own: the caller gives it only
 		// when no main_green came with it (MainFixedAlone).
 		d.To, d.Kind, d.PR, d.Link = Writers, KindMainGreen, 0, l.repo(e.Repo)
 		d.Text = "Tests pass again on main in " + e.Repo + "."
-		d.Key = KindMainGreen + ":fixed:" + e.At.UTC().Format(time.RFC3339Nano)
+		d.Key = KindMainGreen + ":" + cmpOr(e.Detail, e.At.UTC().Format(time.RFC3339))
+		if e.Kind == events.MainFixed {
+			d.Key = KindMainGreen + ":fixed:" + e.At.UTC().Format(time.RFC3339Nano)
+		}
 	case events.CIHoldStarted:
 		d.To, d.Kind, d.PR, d.Link = Writers, KindCINotStarted, 0, l.repo(e.Repo)
 		d.Text = "Tests aren't starting in " + e.Repo + ", so new work waits."
