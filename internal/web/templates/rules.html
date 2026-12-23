@@ -490,6 +490,11 @@
 <div id="rules-above">{{template "rows" .Above}}</div>
 {{end}}
 {{with .LockNote}}<p class="hint" id="rules-lock">{{.}}</p>{{end}}
+{{if .SkillReviews}}
+<h4>Skills waiting for you</h4>
+<p class="hint">Agents act on a skill's text, so each skill added, changed or updated here waits for an admin to keep it.</p>
+<div id="skill-reviews">{{template "rows" .SkillReviews}}</div>
+{{end}}
 {{if .RefsHidden}}<p class="hint" id="refs-hidden">{{if eq .RefsHidden 1}}1 reference not shown{{else}}{{.RefsHidden}} references not shown{{end}}: {{.RefsHiddenWho}}.</p>{{end}}
 {{if .HiddenHere}}
 <h4>{{.Here}}</h4>
@@ -544,12 +549,15 @@
 {{with .RefsLocked}}<p class="hint" id="refs-lock">{{.}}</p>{{end}}
 {{if .Refs}}<ul class="ui-rows">
 {{range .Refs}}<li class="ui-row ui-row-wrap" id="ref-{{.At}}"><div class="ui-row-body">
-  <p><span class="ui-row-title">{{.Title}}</span><br><span class="ui-row-line">{{.SourceTitle}}: {{.Address}}</span></p>
+  <p><span class="ui-row-title">{{.Title}}</span><br><span class="ui-row-line">{{if .Skill}}Skill {{.Name}} · for {{.RolesText}} · {{end}}{{.SourceTitle}}: {{.Address}}</span></p>
+  {{if .Skill}}<p class="hint">Use it: {{.When}}</p>{{end}}
   <p class="hint">{{if .NotRead}}Not read yet. Mergepace reads it soon.{{else}}Pinned version {{.PinShown}}, last read {{when .LastRead}}.{{end}}</p>
+  {{with .Scripts}}<p class="hint skill-scripts"><strong>Has scripts:</strong> {{join . ", "}}</p>{{end}}
   {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{if .Held}}
   <div class="status-card warn" role="status">
     <p><strong>New version of {{.Title}} waiting</strong> (read {{when .HeldRead}}). Agents keep getting the pinned version until you accept it.</p>
+    {{with .HeldScripts}}<p class="skill-scripts"><strong>Has scripts:</strong> {{join . ", "}}</p>{{end}}
     {{if .ShowChanges}}
       <p class="hint">This is the document's own text, shown as it is. It never changes your rules.</p>
       {{if .Changes}}<pre class="code">{{range .Changes}}{{.Mark}} {{.Text}}
@@ -574,6 +582,18 @@
   <label for="new_ref_title">Title</label>
   <input type="text" id="new_ref_title" name="new_ref_title" value="{{.NewRefTitle}}" maxlength="120" placeholder="Engineering handbook">
   <p class="hint">A document in a repository must be in {{.RefsOrg}}, and one you can read yourself. Mergepace reads it soon and pins the version; newer versions wait for you to accept them.</p>
+</div>
+<div id="skill-new">
+  <label for="new_skill_name">Add a skill: name</label>
+  <input type="text" id="new_skill_name" name="new_skill_name" value="{{.NewSkillName}}" maxlength="64" placeholder="systematic-debugging">
+  <label for="new_skill_when">When agents use it</label>
+  <input type="text" id="new_skill_when" name="new_skill_when" value="{{.NewSkillWhen}}" maxlength="200" placeholder="Before fixing any bug or failing test">
+  <fieldset><legend>For</legend>
+  {{range .SkillRoles}}<label class="inline"><input type="checkbox" name="new_skill_role" value="{{.Role}}"{{if .On}} checked{{end}}> {{.Title}}</label>{{end}}
+  </fieldset>
+  <label for="new_skill_address">Folder</label>
+  <input type="text" id="new_skill_address" name="new_skill_address" value="{{.NewSkillAddress}}" maxlength="1000" placeholder="acme/skills:systematic-debugging">
+  <p class="hint">A skill is a folder with a SKILL.md at its top, in {{.RefsOrg}} or in any public repository. Leave the name empty to use the folder's, and every role unticked for all of them. Each skill added waits for an admin to keep it.</p>
 </div>{{end}}{{else if not (or .RefsHidden .RefsLocked)}}<p class="hint">{{.MaxRefs}} documents is the most. Remove one to add another.</p>{{end}}
 </fieldset>
 {{end}}

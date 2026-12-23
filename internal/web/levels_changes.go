@@ -363,6 +363,7 @@ func (s *Server) saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall
 	}
 	s.LevelsChanged()
 	s.saveLevelReferences(ctx, c, changes)
+	s.levelSkillsChanged(ctx, by, c, changes)
 	return nil, false
 }
 

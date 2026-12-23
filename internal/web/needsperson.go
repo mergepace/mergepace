@@ -535,6 +535,9 @@ func (d liveData) NeedRows() []uiRow {
 	for _, n := range d.Joined {
 		add(d.joinedRow(n))
 	}
+	for _, rv := range d.Skills {
+		add(d.skillNeedRow(rv))
+	}
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)
 		use := d.needPost("Let it merge", "/principles/let-merge", "pr", strconv.Itoa(w.PR), "head", w.Head, "principle", w.Principle, "looser", "yes")

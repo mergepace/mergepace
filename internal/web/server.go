@@ -1269,6 +1269,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// Add them and Not these on new risky-file patterns in Needs you
 	// (needsperson.go).
 	mux.Handle("POST /r/{owner}/{name}"+riskyNewAddPath, s.ui(s.riskyNewAdd))
+	mux.Handle("POST /r/{owner}/{name}"+skillReviewPath, s.ui(s.skillReviewDecide))
 	mux.Handle("POST /r/{owner}/{name}"+riskyNewHidePath, s.ui(s.riskyNewHide))
 	// Let it merge on a failing principle in Needs you (principlewaive.go).
 	mux.Handle("POST /r/{owner}/{name}"+letMergePath, s.ui(s.letMerge))
