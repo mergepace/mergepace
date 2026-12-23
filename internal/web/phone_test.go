@@ -128,10 +128,10 @@ func TestPhonePassBrowser(t *testing.T) {
 }
 
 // browserPass runs e2e/phone.mjs on pages of the test site at base.
-func browserPass(t *testing.T, base string, pages []phonePage) {
+func browserPass(t *testing.T, base string, pages []phonePage, env ...string) {
 	t.Helper()
 	pagesJSON, _ := json.Marshal(pages)
-	runE2E(t, "phone.mjs", "E2E_BASE="+base, "E2E_PAGES="+string(pagesJSON))
+	runE2E(t, "phone.mjs", append(env, "E2E_BASE="+base, "E2E_PAGES="+string(pagesJSON))...)
 }
 
 // runE2E runs a script of e2e/ with env added to the environment. It fails
