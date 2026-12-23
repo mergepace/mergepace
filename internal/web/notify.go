@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/safe"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // Notifications (#858; docs/design/launch, "A ready-made team", part 3,
@@ -892,7 +893,6 @@ func (s *Server) followedIn(r *http.Request, repo string) map[int]bool {
 type notesPage struct {
 	Items []notify.Item
 	Rows  []noteRow
-	Open  int
 	// NeedRows are the rows that need the person, FixedRows the rest (news
 	// and fixed items, folded under More); Fixed counts the latter and
 	// FixedFirst names the first few, for the fold's one line.
@@ -1079,6 +1079,40 @@ func noteRows(items []notify.Item, needy map[string]bool, now time.Time) []noteR
 	return out
 }
 
+// closeOver closes the rows (noteRows' of items, in the same order) whose
+// problem ended, and login's own "Looser:" changes once they asked long
+// enough: they show under More, with "Undo" still on a looser change.
+func closeOver(rows []noteRow, items []notify.Item, login string, now time.Time, facts func(repo string) notify.Facts) {
+	over := notify.Over(items, now, facts)
+	for i := range rows {
+		if over[i] {
+			rows[i].Open = false
+		}
+		if notify.OwnLooserOver(items[i], login, now) {
+			rows[i].Open, rows[i].Keep = false, false
+		}
+	}
+}
+
+// noteFacts is what repo's alerts are about, from what is kept or saved:
+// the pause, Today's cards, the deploy fact and the events. It never reads
+// the code host; what isn't known keeps its alert open.
+func noteFacts(ctx context.Context, s *Server, repo string) notify.Facts {
+	f := notify.Facts{Ended: notify.EndedPulls(slices.Concat(s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo)))}
+	if st, ok := s.settingsShown(ctx, repo); ok {
+		f.Paused = notify.Known(st.PausedAt(s.Now()) != nil, true)
+	}
+	if d, has := todaySnap.held(s, repo); has && d.Err == "" && !d.Limited && !d.Removed {
+		f.CIBlocked = notify.Known(slices.ContainsFunc(d.Stuck, func(l stuckLine) bool { return l.Kind == stuck.CINotStarted }), true)
+	}
+	if s.Deploys != nil {
+		if d, found, err := s.Deploys.DeployFact(ctx, repo); err == nil && found {
+			f.Deployed = d.LastDeploy
+		}
+	}
+	return f
+}
+
 // noteWhyLinks adds to each line about a pull request its why page, and to
 // a merge Mergepace made that nobody undid "Undo this merge" (which asks
 // first). It reads only saved events (undoFacts) and posts nothing.
@@ -1109,7 +1143,7 @@ func (s *Server) looserNeedRows(ctx context.Context, r *http.Request, repo strin
 // that keep says to, as looserNeedRows makes them: one read for every
 // repository (All repositories counts them per row, withLooser).
 func (s *Server) looserRows(ctx context.Context, r *http.Request, keep func(notify.Item) bool) []noteRow {
-	_, person := s.notifyPerson(r)
+	login, person := s.notifyPerson(r)
 	if person == 0 {
 		return nil
 	}
@@ -1120,7 +1154,7 @@ func (s *Server) looserRows(ctx context.Context, r *http.Request, keep func(noti
 	}
 	var mine []notify.Item
 	for _, it := range items {
-		if it.Kind == notify.KindSettingsLooser && keep(it) {
+		if it.Kind == notify.KindSettingsLooser && keep(it) && !notify.OwnLooserOver(it, login, now) {
 			mine = append(mine, it)
 		}
 	}
@@ -1188,7 +1222,7 @@ func (s *Server) notificationsPage(w http.ResponseWriter, r *http.Request) {
 // renderNotes answers with the whole page, or, for an htmx press (Mark all
 // read, Unfollow), with the notes block only. problem is said at its top.
 func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem string) {
-	_, person := s.notifyPerson(r)
+	login, person := s.notifyPerson(r)
 	d := pageData{Title: "Notifications", Notes: &notesPage{Most: notify.MaxFollows, Problem: problem}}
 	if person == 0 {
 		d.Notes.Err = "Notifications need sign-in with GitHub and Mergepace's database. Ask whoever runs this server to turn them on."
@@ -1204,10 +1238,10 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 	items, err := notify.List(r.Context(), s.Notify, person, notifyShown, now)
 	if err == nil {
 		d.Notes.Items = items
-		open, needy := s.needsNow(r.Context(), r, s.myReposNow(r))
+		_, needy := s.needsNow(r.Context(), r, s.myReposNow(r))
 		d.Notes.Rows = noteRows(items, needy, now)
+		closeOver(d.Notes.Rows, items, login, now, func(repo string) notify.Facts { return noteFacts(r.Context(), s, repo) })
 		s.noteWhyLinks(d.Notes.Rows)
-		d.Notes.Open = open
 		d.Notes.NeedRows, d.Notes.FixedRows, d.Notes.FixedFirst = foldNoteRows(d.Notes.Rows)
 		// The heading counts the lines listed under it, never another count.
 		d.Notes.Answer = noteAnswer(len(d.Notes.NeedRows))
@@ -1229,10 +1263,6 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		d.Notes.Err = "Mergepace can't read your notifications right now. Reload in a minute."
 	}
 	pd := s.page(r, d)
-	if pd.Head.Bell != nil && d.Notes.Err == "" {
-		// The bell says what the card says, from the same reading.
-		pd.Head.Bell.Open = d.Notes.Open
-	}
 	if !s.renderHX(w, r, "notifications", "notes", pd) {
 		s.render(w, "notifications", "layout.html", pd)
 	}
