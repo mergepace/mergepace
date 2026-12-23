@@ -41,9 +41,9 @@ Mergepace reads and decides everything, and acts on nothing:
   calling Mergepace stay held while the repository is in Watch only. They are
   released once it leaves Watch only.
 - **The check is neutral.** The merge rules check still runs on every pull
-  request, but its result is *neutral*, titled "Mergepace is watching: it
-  would allow this change" or "… it would hold this change", with what it
-  would decide below. GitHub counts a neutral check as passing, so it never
+  request, but its result is *neutral*, titled "Watching only: it would
+  merge" or "Watching only: it would wait", with what it would say otherwise
+  under **For engineers**. GitHub counts a neutral check as passing, so it never
   holds a merge.
 - **"Would have" events.** Each decision Mergepace would have acted on is
   recorded once each day (UTC) as a "Would have" event: "Would have merged #12 (rule:

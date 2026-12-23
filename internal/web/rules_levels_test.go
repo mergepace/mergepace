@@ -312,7 +312,7 @@ func TestPrincipleCheckUsesRepositoryOverride(t *testing.T) {
 		rulePrinciple("p1", "Small pull requests", agentrules.Warn, principles.Check{Kind: principles.MaxLines, Max: 1}))
 	app.forgetMerge("acme/app")
 	run42(t, app)
-	if got := lastOf(t, posted(h)); got != "POST in_progress  Waiting: reviewer agent approves" {
+	if got := lastOf(t, posted(h)); got != "POST in_progress  Needs a person: start a reviewer" {
 		t.Fatalf("Warn: posted %q", got)
 	}
 
@@ -323,7 +323,7 @@ func TestPrincipleCheckUsesRepositoryOverride(t *testing.T) {
 	}
 	app.forgetMerge("acme/app")
 	run42(t, app)
-	if got := lastOf(t, posted(h)); got != "POST completed failure A principle fails: Small pull requests" {
+	if got := lastOf(t, posted(h)); got != "POST completed failure Blocked: fails “Small pull requests”" {
 		t.Fatalf("with the override: posted %q", got)
 	}
 

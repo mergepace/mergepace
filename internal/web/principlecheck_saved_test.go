@@ -45,7 +45,7 @@ func TestPrinciplesReuseSavedResults(t *testing.T) {
 	if db.saves != 2 || strings.Contains(sum, "net/http") || !strings.Contains(sum, "- ✓ No secrets") || !strings.Contains(sum, "- ✓ Small pull requests") {
 		t.Fatalf("not decided again (saves %d):\n%s", db.saves, sum)
 	}
-	if got := lastOf(t, posted(h)); got != "PATCH in_progress  Waiting: reviewer agent approves" && got != "POST in_progress  Waiting: reviewer agent approves" {
+	if got := lastOf(t, posted(h)); got != "PATCH in_progress  Needs a person: start a reviewer" && got != "POST in_progress  Needs a person: start a reviewer" {
 		t.Fatalf("posted %q", got)
 	}
 }

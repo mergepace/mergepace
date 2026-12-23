@@ -548,7 +548,7 @@ Then one outcome:
     off. Like the session check, it needs the server's database: while who
     built a pull request can't be read, nothing is decided for it. On a
     server without a database, Only another person decides nothing at all
-    ("Not decided: This Mergepace server runs without a database, …"): ask whoever runs
+    ("Can't tell: Mergepace's database is down"): ask whoever runs
     Mergepace to set up its database (`DATABASE_URL`), or turn Only another
     person off on the Rules tab. The
     same if more than 1,000 claims on its files (or 50,000 claims in all)
@@ -640,14 +640,14 @@ Then one outcome:
   newer "changes requested" could be among them), so no review counts and
   Mergepace doesn't merge it: open a new pull request, or have someone who
   can bypass the branch's rules merge it by hand. Its merge rules check
-  fails, titled "Not decided: more than 1,000 reviews", so while the check
+  fails, titled "Can't tell: too many reviews to read", so while the check
   is required GitHub refuses the merge too; `can_merge` gives the same
   reason (the API answers `409`). The same goes for a pull request whose
   builder Mergepace can't tell (too many claims while it was open, with
-  Only another person on): "Not decided: can't tell who built it". And
+  Only another person on): "Can't tell: who built it". And
   with Only another person on, a server running without a database
-  decides nothing, since it keeps no record of who claimed what: "Not
-  decided: needs the server's database". Ask whoever runs Mergepace to
+  decides nothing, since it keeps no record of who claimed what: "Can't
+  tell: Mergepace's database is down". Ask whoever runs Mergepace to
   set up its database (`DATABASE_URL`), or turn Only another person off
   on the Rules tab and have a person approve on GitHub. In Watch only
   the check stays neutral, as it always is there.
@@ -958,14 +958,15 @@ GitHub can't be read, it tries again after 30 seconds, then longer.
 
 When Mergepace has a public address, the check's **Details** link opens the
 pull request's why page (what happened to it, and why it can or can't merge),
-and the check's text has a "Why:" line with the same link before the "See or
-change the rules" line. Pull requests that are already open get the link the
-next time their check is posted; Mergepace doesn't post them again just for it.
+and the check's text ends with the same link ("Why it waits", or "See it on
+Mergepace" once it is ready) and "See the rules". Pull requests that are
+already open get the link the next time their check is posted; Mergepace
+doesn't post them again just for it.
 
 When a change can change what may merge (the merge rules, risky files,
 reviewers, how agents are told apart, a lock, a repository moved into or out
 of a project, a project deleted), Mergepace first turns each **Success** it
-posted there to **In progress**, titled "The rules changed, checking again",
+posted there to **In progress**, titled "Waiting: rules changed, checking again",
 so nothing merges on the old answer; then it checks each open pull request
 there again (up to 1,000 a repository), those it turned to **In progress**
 first, as fast as GitHub allows. A change to an organization's settings
@@ -984,16 +985,31 @@ well as agents'. Each
 copy also looks every minute for a **Success** decided on settings
 older than those in force, and checks that pull request again.
 
-- **Success:** the rules allow merging it now.
-- **In progress:** it waits (for CI to finish, approvals, or a ready-for-review
-  draft). The title says for what.
-- **Failure:** the rules don't allow merging it. When CI is what stands in
-  the way first, the title says so and names the check that failed, with its
-  link in the summary ("CI failed: test (rest)"); when the failed check isn't
-  known it says "CI failed: fix it or run it again".
+- **Success:** the rules allow merging it now: "Ready to merge".
+- **In progress:** it waits for tests, an approval, a ready-for-review draft
+  or a hold. The title says for what, and whether a person has to act:
+  "Waiting: tests are running", "Waiting: a reviewer agent must approve"
+  (where Mergepace can start a reviewer; elsewhere "Needs a person: start a
+  reviewer"), "Needs a person: approve it", "Needs a person: 1 of 2
+  approved", "Waiting: main is broken since 14:05 UTC", "Can't tell: main's
+  tests couldn't be read".
+- **Failure:** the rules don't allow merging it as it is. When tests are what
+  stand in the way first, the title says so ("Blocked: tests failed",
+  "Blocked: tests didn't finish", "Blocked: tests were stopped") and the text
+  names the check that failed, with a "See what failed" link; a rule that
+  lets nothing merge says "Blocked: your rules say nobody merges this".
 
-The "The rules changed, checking again" check links to the pull request's why
-page too.
+The check's text says why in a sentence or two, then **Next:** (what
+happens next, and who does it: "Nothing to do. Mergepace merges it.", or "A
+person with write access merges it." where people merge), then a list of
+the facts (tests, approvals, changes asked, the pull request checklist's
+reminders). The rule that decided, where it comes from, the commit, the
+rules' own words and the principles are folded under **For engineers**. It
+never names who approved: the check is public, so it says "a reviewer
+agent". `can_merge` still says who approved, for those who may ask it.
+
+The "Waiting: rules changed, checking again" check links to the pull
+request's why page too.
 
 When a pull request is merged or closed, by Mergepace, an agent or a person,
 its check ends once with its last word, so it never stays on "Waiting":
@@ -1026,7 +1042,7 @@ the check lists each one that isn't Advise, one line each, under
   fails. The line shows; the merge goes ahead.
 - ✗ **Outside calls through internal/integration: `net/http` added in
   internal/web/foo.go:12**: a **Block merge** or **Send back** principle
-  fails. The check is **Failure** ("A principle fails: …") and Mergepace
+  fails. The check is **Failure** ("Blocked: fails “…”") and Mergepace
   doesn't merge that commit. Push a commit that passes.
 - … **Clean code: waiting for review**: a principle the reviewer checks
   has no answer on this commit yet. A **Block merge** or **Send back** one
@@ -1134,8 +1150,8 @@ When something can't be read, the principle fails rather than passes:
   line counts for the first 300 files only.
 - "Code without tests" fails while neither the repository's files nor the
   code and test files Mergepace found there before can be read.
-- If the principles themselves can't be read, the check waits ("Waiting: the
-  rules for agents couldn't be read just now") and nothing merges.
+- If the principles themselves can't be read, the check waits ("Can't tell:
+  the rules for agents couldn't be read") and nothing merges.
 
 Under **Watch only** the check stays **Neutral** and its title says what
 Mergepace would do ("it would hold this change"), with the same lines. On a
@@ -1586,8 +1602,9 @@ Mergepace looks at what changed on its base branch (main) since then:
 - Main hasn't moved, or its new commits change none of the pull request's
   folders: it merges at once.
 - Main's new commits change a folder the pull request changes too: it
-  waits. The merge rules check and `can_merge` say "Waiting: main moved
-  under this pull request" and name the commits. **Update branch** on
+  waits. The merge rules check says "Waiting: tests must run with the latest
+  main" and `can_merge` says "Waiting: main moved under this pull request";
+  both name the folders, and `can_merge` the commits. **Update branch** on
   GitHub (or merge main into the branch and push) so CI runs on the merged
   result; it merges once that passes. For an agent's pull request Mergepace
   starts one builder to do this (once per commit, under the same limits and

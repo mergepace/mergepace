@@ -280,7 +280,7 @@ func TestLevelsNotYetUntilRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if run := app.checkRun(ans); run.Status != "in_progress" || run.Conclusion != "" || run.Output.Title != route.SettingsUnavailableReason || !strings.Contains(run.Output.Summary, route.SettingsUnavailableReason) {
+		if run := app.checkRun(ans); run.Status != "in_progress" || run.Conclusion != "" || run.Output.Title != "Can't tell: the settings couldn't be read" || !strings.Contains(run.Output.Summary, route.SettingsUnavailableReason) {
 			t.Fatalf("merge check %s: %+v, want in progress", when, run)
 		}
 		res, err := app.Router.Next(context.Background(), "acme/app", "builder-1")

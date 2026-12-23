@@ -48,11 +48,11 @@ type message struct {
 	Content string `json:"content"`
 }
 
+// request sets no temperature: newer models refuse any request that does.
 type request struct {
-	Model       string    `json:"model"`
-	Messages    []message `json:"messages"`
-	MaxTokens   int       `json:"max_tokens"`
-	Temperature float64   `json:"temperature"`
+	Model     string    `json:"model"`
+	Messages  []message `json:"messages"`
+	MaxTokens int       `json:"max_tokens"`
 }
 
 type reply struct {
@@ -87,7 +87,7 @@ func (k *Kind) ask(ctx context.Context, cfg model.Config, system, user string, m
 	}
 	ctx, cancel := context.WithTimeout(ctx, model.Timeout)
 	defer cancel()
-	in := request{Model: cfg.Model, MaxTokens: maxTokens}
+	in := request{Model: cfg.Model, MaxTokens: maxTokens + model.ThinkingRoom}
 	if system != "" {
 		in.Messages = append(in.Messages, message{Role: "system", Content: system})
 	}

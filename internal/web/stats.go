@@ -836,15 +836,13 @@ func sumStats(repos []string, days int, now time.Time, rows statsRows, f statsFa
 		}
 	}
 	in.MainTotals = mainTotalsOf(d)
+	breaks := make([]stats.SavedBreak, 0, len(rows.breaks))
 	for _, b := range rows.breaks {
-		end := b.FailingTo
-		if end.IsZero() {
-			end = now
-		}
-		in.MainBreaks = append(in.MainBreaks, stats.MainBreak{Pull: b.PR, Failed: end.Sub(b.FailingFrom)})
+		breaks = append(breaks, stats.SavedBreak{Repo: b.Repo, Pull: b.PR, From: b.FailingFrom, To: b.FailingTo})
 	}
+	in.MainBreaks = stats.BreaksIn(breaks, from, now)
 	in.Files = fileUses(rows.files, len(repos) > 1)
-	in.Blockers = blockers(rows.blockers, rows.tasks, len(repos) > 1, f.BlockerRoots)
+	in.Blockers = blockers(rows.blockers, rows.tasks, endedPulls(rows.pulls), len(repos) > 1, f.BlockerRoots)
 	for _, k := range agentOrder {
 		in.Agents = append(in.Agents, *agents[k])
 	}
@@ -1106,10 +1104,23 @@ func fileUses(rows []store.StatsFile, several bool) []stats.FileUse {
 	return out
 }
 
-// blockers sums what tasks waited on over the period. Each blocker lists
+// endedPulls is the pull requests of the period that merged or closed, by
+// blockers' key. One still open, reopened, or not among them isn't in it.
+func endedPulls(pulls []store.StatsPull) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range pulls {
+		if p.Outcome == stats.OutcomeMerged || p.Outcome == stats.OutcomeClosed {
+			out[strings.ToLower(p.Repo)+"\x00pr:"+strconv.Itoa(p.PR)] = true
+		}
+	}
+	return out
+}
+
+// blockers sums what tasks waited on over the period. A pull request in
+// ended is gone: it is never named as the thing to merge first. Each blocker lists
 // the task rounds that named it, sharing its time equally (stats_blockers
 // keeps the time per blocker, not per task).
-func blockers(rows []store.StatsBlocker, tasks []store.StatsTask, several bool, roots func(map[string][]string) map[string]route.BlockerRoot) []stats.Blocker {
+func blockers(rows []store.StatsBlocker, tasks []store.StatsTask, ended map[string]bool, several bool, roots func(map[string][]string) map[string]route.BlockerRoot) []stats.Blocker {
 	type sum struct {
 		repo, name string
 		waited     int64
@@ -1152,7 +1163,7 @@ func blockers(rows []store.StatsBlocker, tasks []store.StatsTask, several bool, 
 		if isPull {
 			ref = "#" + strings.TrimPrefix(ref, "pr:")
 		}
-		b := stats.Blocker{Ref: refIn(x.repo, ref, several), IsPull: isPull}
+		b := stats.Blocker{Ref: refIn(x.repo, ref, several), IsPull: isPull, Gone: isPull && ended[k]}
 		if root, ok := found[x.name]; ok && !isPull {
 			b.Root, b.NotTask, b.Gone = root.Ref, root.NotTask, root.Gone
 		}
