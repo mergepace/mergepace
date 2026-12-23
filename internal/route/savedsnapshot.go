@@ -170,14 +170,15 @@ type savedChangedFiles struct {
 }
 
 type savedRepo struct {
-	ID            int64  `json:"id,omitempty"`
-	FullName      string `json:"full_name,omitempty"`
-	DefaultBranch string `json:"default_branch,omitempty"`
-	OwnerLogin    string `json:"owner_login,omitempty"`
-	OwnerID       int64  `json:"owner_id,omitempty"`
-	OwnerType     string `json:"owner_type,omitempty"`
-	Private       bool   `json:"private,omitempty"`
-	Visibility    string `json:"visibility,omitempty"`
+	ID            int64     `json:"id,omitempty"`
+	FullName      string    `json:"full_name,omitempty"`
+	DefaultBranch string    `json:"default_branch,omitempty"`
+	OwnerLogin    string    `json:"owner_login,omitempty"`
+	OwnerID       int64     `json:"owner_id,omitempty"`
+	OwnerType     string    `json:"owner_type,omitempty"`
+	Private       bool      `json:"private,omitempty"`
+	Visibility    string    `json:"visibility,omitempty"`
+	CreatedAt     time.Time `json:"created_at,omitzero"`
 }
 
 type savedLabel struct {
@@ -229,7 +230,7 @@ func toSavedRepo(r *github.Repo) *savedRepo {
 		return nil
 	}
 	return &savedRepo{ID: r.ID, FullName: r.FullName, DefaultBranch: r.DefaultBranch,
-		OwnerLogin: r.Owner.Login, OwnerID: r.Owner.ID, OwnerType: r.Owner.Type, Private: r.Private, Visibility: r.Visibility}
+		OwnerLogin: r.Owner.Login, OwnerID: r.Owner.ID, OwnerType: r.Owner.Type, Private: r.Private, Visibility: r.Visibility, CreatedAt: r.CreatedAt}
 }
 
 func (s *savedRepo) repo() *github.Repo {
@@ -237,7 +238,7 @@ func (s *savedRepo) repo() *github.Repo {
 		return nil
 	}
 	return &github.Repo{ID: s.ID, FullName: s.FullName, DefaultBranch: s.DefaultBranch,
-		Owner: github.RepoOwner{Login: s.OwnerLogin, ID: s.OwnerID, Type: s.OwnerType}, Private: s.Private, Visibility: s.Visibility}
+		Owner: github.RepoOwner{Login: s.OwnerLogin, ID: s.OwnerID, Type: s.OwnerType}, Private: s.Private, Visibility: s.Visibility, CreatedAt: s.CreatedAt}
 }
 
 func toSavedPull(p github.PullRequest) savedPull {
