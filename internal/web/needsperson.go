@@ -260,7 +260,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		}
 	}
 	if l.Note != "" && l.Kind != stuck.NeedsAnswer {
-		// What a press on this row just did (startBuilderCards).
+		// What a press on this row just did (pressNotes).
 		r.Note = &uiNotice{Tone: toneOK, Text: l.Note}
 	}
 	if l.Kind == stuck.NeedsAnswer {

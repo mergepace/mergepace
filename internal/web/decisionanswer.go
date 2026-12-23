@@ -114,6 +114,12 @@ func answerThere(shown string) string {
 	return "Decision recorded. Answer there and remove the label " + shown + " to hand the task out again."
 }
 
+// answerRecorded is the line of a question whose answer is recorded while
+// its label is still on.
+func answerRecorded(shown string) string {
+	return "This answer is already recorded. Answer there and remove the label " + shown + " to hand the task out again."
+}
+
 // shownLabel is repo's question label as a sentence names it.
 func (s *Server) shownLabel(repo string) (label, shown string) {
 	if cfg, err := s.Router.ConfigOf(repo); err == nil {
@@ -187,7 +193,7 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 
 	note := answerThere(shown)
 	if again {
-		note = "This answer is already recorded. Answer there and remove the label " + shown + " to hand the task out again."
+		note = answerRecorded(shown)
 	}
 	switch err := s.answerAsPerson(ctx, r, repo, issue, text, label); {
 	case err == nil:
