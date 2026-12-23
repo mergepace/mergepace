@@ -513,7 +513,7 @@ func TestLoginWithCodeCancelledOrNotChecked(t *testing.T) {
 		// to this CLI's own words.
 		{http.StatusBadRequest, `{"error":"access_denied","error_description":" \u001b\n\u200b "}`, "this sign-in was cancelled. Run mergepace login --code again"},
 		// An unknown error code is cleaned too.
-		{http.StatusBadRequest, `{"error":"odd\u001b[2J\nthing"}`, "signing in failed (400 odd thing)"},
+		{http.StatusBadRequest, `{"error":"odd\u001b[2J\nthing"}`, "Couldn't sign in (the server answered 400 odd thing). Nothing changed. Run mergepace login again in 1 minute."},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -606,7 +606,7 @@ func TestLoginWithCodeStartCleaned(t *testing.T) {
 			{`{"error":"Sign-in is off.","help":"/docs/troubleshooting#x"}`,
 				"sign-in is off. What to do: " + srv.URL + "/docs/troubleshooting#x"},
 			{`{"error":"Sign-in is off.","help":"https://elsewhere.example/docs/x"}`, "sign-in is off"},
-			{`{"error":"\u001b\t \u200b","help":"/docs/troubleshooting#x"}`, "asking for a sign-in code failed (403)"},
+			{`{"error":"\u001b\t \u200b","help":"/docs/troubleshooting#x"}`, "Couldn't ask for a sign-in code (the server answered 403). Nothing changed. Run mergepace login again in 1 minute."},
 		} {
 			mu.Lock()
 			body = c.body
@@ -658,7 +658,7 @@ func TestLoginServerErrorStyle(t *testing.T) {
 			"GitHub isn't answering. What to do: " + srv.URL + "/docs/troubleshooting#host-not-answering"},
 		{`{"error":"Nope.","help":"https://elsewhere.example/docs/x"}`, "nope"},
 		{`{"error":"Nope.","help":"/docs/x\u001b[2J"}`, "nope"},
-		{`{"error":" \u001b\n\t​ "}`, "signing in failed (503)"},
+		{`{"error":" \u001b\n\t​ "}`, "Couldn't sign in (the server answered 503). Nothing changed. Run mergepace login again in 1 minute."},
 		// A cut sentence is followed by the help after a space, not ". ".
 		{`{"error":"` + strings.Repeat("a", serverSaysMax+5) + `","help":"/docs/troubleshooting#x"}`,
 			strings.Repeat("a", serverSaysMax) + "… What to do: " + srv.URL + "/docs/troubleshooting#x"},

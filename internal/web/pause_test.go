@@ -58,7 +58,7 @@ func TestPauseEverythingAPI(t *testing.T) {
 	if code, body := call(t, "POST", api+"/pause", key, `{"repo":"acme/app","until":"`+later+`"}`); code != http.StatusForbidden || !strings.Contains(body, "Only an admin") {
 		t.Fatalf("key changing until: %d %s", code, body)
 	}
-	if code, body := call(t, "POST", api+"/resume", key, `{"repo":"acme/app"}`); code != http.StatusForbidden || !strings.Contains(body, "Keys can't resume") {
+	if code, body := call(t, "POST", api+"/resume", key, `{"repo":"acme/app"}`); code != http.StatusForbidden || !strings.Contains(body, "Only a person can resume, not an access key") {
 		t.Fatalf("key resuming: %d %s", code, body)
 	}
 	if code, body := call(t, "POST", api+"/pause", sharedToken, `{"repo":"acme/app","until":"`+later+`"}`); code != http.StatusOK || !strings.Contains(body, `"until"`) {
