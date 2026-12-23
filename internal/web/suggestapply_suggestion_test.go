@@ -235,10 +235,13 @@ func TestSuggestionAppliedTellsAdmins(t *testing.T) {
 	if appliedText(*row) != want {
 		t.Fatalf("the digest's and the status issue's line %q, want %q", appliedText(*row), want)
 	}
+	// The notice is one short sentence with the repository's name; the
+	// digest's line keeps the reason.
+	notice := "Mergepace added internal/web/server.go to “One pull request at a time” in acme/app."
 	for _, person := range []int64{1, 2} {
 		got, _ := st.Items(ctx, person, time.Time{}, 10)
-		if len(got) != 1 || got[0].Kind != notify.KindSuggestionApplied || got[0].Text != want {
-			t.Fatalf("person %d: %+v, want one notice %q, the same as the digest's line", person, got, want)
+		if len(got) != 1 || got[0].Kind != notify.KindSuggestionApplied || got[0].Text != notice {
+			t.Fatalf("person %d: %+v, want one notice %q", person, got, notice)
 		}
 		rows := noteRows(got, nil, now)
 		if rows[0].Label != "Undo" || !strings.HasSuffix(rows[0].Home, "/r/acme/app/report#applied") || rows[0].Open {
@@ -306,7 +309,7 @@ func TestSuggestionNoticeDeliveredNextTick(t *testing.T) {
 	}
 	fn.fail.Store(false)
 	x.refresh(t, w, 2*stats.ApplyHeldFor)
-	want := appliedText(rows[i])
+	want := strings.TrimSuffix(strings.SplitN(appliedText(rows[i]), " because ", 2)[0], ".") + " in acme/app."
 	for _, person := range []int64{1, 2} {
 		got, _ := st.Items(ctx, person, time.Time{}, 10)
 		if len(got) != 1 || got[0].Text != want {

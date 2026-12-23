@@ -31,7 +31,7 @@ var (
 type winFake struct {
 	base    *fake
 	mu      sync.Mutex
-	prs     map[string][]map[string]any // by state in the query: "OPEN" or "CLOSED"
+	prs     map[string][]map[string]any // by state in the q: "OPEN" or "CLOSED"
 	runs    []map[string]any
 	queries []string
 	status  int
@@ -74,7 +74,7 @@ func (w *winFake) serve(rw http.ResponseWriter, r *http.Request) {
 	switch {
 	case rest == "/pipelines":
 		f.page(rw, r, w.runs)
-	case r.URL.Query().Get("state") == "OPEN":
+	case strings.HasPrefix(r.URL.Query().Get("q"), `state = "OPEN" `): // Bitbucket ignores ?state= beside a q
 		f.page(rw, r, w.prs["OPEN"])
 	default:
 		f.page(rw, r, w.prs["CLOSED"])
@@ -254,11 +254,35 @@ func TestRunsBetween(t *testing.T) {
 		t.Errorf("main = %v, %v; want p1 p5", runNumbers(main), err)
 	}
 	qs := w.seen()
-	if last := qs[len(qs)-1]; !strings.Contains(last, "target.ref_name") || !strings.Contains(last, "created_on") {
-		t.Errorf("last query %q doesn't filter on the branch and the time", last)
+	if last := qs[len(qs)-1]; !strings.Contains(last, "target.ref_name=main") || strings.Contains(last, "q=") {
+		t.Errorf("last query %q doesn't filter on the branch the way Bitbucket reads (it ignores a q here)", last)
 	}
 	if first := qs[0]; strings.Contains(first, "target.ref_name") {
 		t.Errorf("query %q filters on a branch when none was asked", first)
+	}
+}
+
+// Bitbucket can't filter pipelines by time: reading stops at the page that
+// reaches back before the window, not at the start of the history.
+func TestRunsBetweenStopsReadingAtTheWindow(t *testing.T) {
+	t.Parallel()
+	w := &winFake{pageLen: 2, runs: []map[string]any{
+		winRun(5, "main", day(3)), winRun(4, "main", day(2)),
+		winRun(3, "main", day(1)), winRun(2, "main", day(-1)),
+		winRun(1, "main", day(-2)), winRun(0, "main", day(-3)),
+	}}
+	a, id, _ := winSetup(t, w, 0)
+	got, err := a.RunsBetween(context.Background(), id, "", winFrom, winTo)
+	if err != nil || !slices.Equal(runNumbers(got), []string{"{p3}", "{p4}", "{p5}"}) {
+		t.Errorf("runs = %v, %v; want p3 p4 p5", runNumbers(got), err)
+	}
+	if n := len(w.seen()); n != 2 {
+		t.Errorf("%d reads, want 2: the third page is all before the window", n)
+	}
+	for _, r := range got {
+		if r.Name != "Pipeline" || r.Created.IsZero() {
+			t.Errorf("run %s: name %q, created %v; want one name for every run, and a time", r.ID, r.Name, r.Created)
+		}
 	}
 }
 

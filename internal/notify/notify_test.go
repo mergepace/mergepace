@@ -29,15 +29,15 @@ func TestFromEvent(t *testing.T) {
 		text string
 		ends bool
 	}{
-		{events.Event{Kind: events.PRMerged, PR: 7}, KindMerged, Followers, "#7 was merged.", true},
-		{events.Event{Kind: events.PRClosed, PR: 7}, KindClosed, Followers, "#7 was closed without merging.", true},
-		{events.Event{Kind: events.Review, PR: 7, Agent: "rev", Detail: "changes_asked abc123"}, KindChangesAsked, Followers, "Changes asked on #7 by rev.", false},
-		{events.Event{Kind: events.CIFailed, PR: 7, Detail: "tests"}, KindCIRed, Followers, "Tests failed on #7.", false},
-		{events.Event{Kind: events.MainRed, Detail: "abc"}, KindMainRed, Writers, "Tests are failing on main in acme/app. Merges wait.", false},
-		{events.Event{Kind: events.PausedEverything, Agent: "octo"}, KindPaused, Writers, "Everything is paused in acme/app by octo.", false},
+		{events.Event{Kind: events.PRMerged, PR: 7}, KindMerged, Followers, "#7 in acme/app was merged.", true},
+		{events.Event{Kind: events.PRClosed, PR: 7}, KindClosed, Followers, "#7 in acme/app was closed without merging.", true},
+		{events.Event{Kind: events.Review, PR: 7, Agent: "rev", Detail: "changes_asked abc123"}, KindChangesAsked, Followers, "rev asked for changes on #7 in acme/app.", false},
+		{events.Event{Kind: events.CIFailed, PR: 7, Detail: "tests"}, KindCIRed, Followers, "Tests failed on #7 in acme/app.", false},
+		{events.Event{Kind: events.MainRed, Detail: "abc"}, KindMainRed, Writers, "Tests are failing on main in acme/app. Nothing merges until they pass.", false},
+		{events.Event{Kind: events.PausedEverything, Agent: "octo"}, KindPaused, Writers, "octo paused everything in acme/app.", false},
 		{events.Event{Kind: events.LauncherBroken, Agent: "builder"}, KindLauncherBroken, Writers, "Mergepace stopped starting agents in acme/app.", false},
 		{events.Event{Kind: events.CIHoldStarted}, KindCINotStarted, Writers, "", false},
-		{events.Event{Kind: events.AgentMergedInHandOut, PR: 7, Agent: "bot"}, KindAgentMerged, Writers, "An agent merged #7 in acme/app. People merge here.", false},
+		{events.Event{Kind: events.AgentMergedInHandOut, PR: 7, Agent: "bot"}, KindAgentMerged, Writers, "An agent merged #7 in acme/app, where people merge.", false},
 	} {
 		c.e.Repo, c.e.At = "acme/app", t0
 		d, ok := FromEvent(c.e, "head1", links)
@@ -93,7 +93,7 @@ func TestCIRedOncePerHead(t *testing.T) {
 func TestFromStuck(t *testing.T) {
 	it := Stuck{Kind: "review_waiting", Ref: "PR #12", Since: t0, Why: "PR #12 has waited 3 h for a review."}
 	d, ok := FromStuck("acme/app", it, links)
-	if !ok || d.PR != 12 || d.Kind != KindStuck || d.To != Followers || !strings.HasPrefix(d.Text, "#12 is stuck: ") {
+	if !ok || d.PR != 12 || d.Kind != KindStuck || d.To != Followers || !strings.HasPrefix(d.Text, "#12 is stuck in acme/app: ") {
 		t.Fatalf("got %+v %v", d, ok)
 	}
 	again, _ := FromStuck("acme/app", it, links)
@@ -122,7 +122,7 @@ func TestFromStuckNoRunner(t *testing.T) {
 	it := Stuck{Kind: items[0].Kind, Ref: items[0].Ref, Why: items[0].Why, Since: items[0].Since, NoRunner: items[0].NoRunner}
 	d, ok := FromStuck("acme/app", it, links)
 	if !ok || d.Kind != KindCINotRun || d.PR != 8 || d.To != Followers || d.Link != "https://host/acme/app/pull/8" ||
-		d.Text != "CI didn't run on #8: no job got a runner." {
+		d.Text != "Tests didn't run on #8 in acme/app: no machine was free." {
 		t.Fatalf("got %+v %v", d, ok)
 	}
 	if again, _ := FromStuck("acme/app", it, links); again.Key != d.Key {
@@ -135,7 +135,7 @@ func TestFromStuckNoRunner(t *testing.T) {
 		t.Fatalf("clean-up items: %+v", items)
 	}
 	d, ok = FromStuck("acme/app", Stuck{Kind: items[0].Kind, Ref: items[0].Ref, Why: items[0].Why, Since: items[0].Since}, links)
-	if !ok || d.Kind != KindStuck || !strings.HasPrefix(d.Text, "#8 is stuck: ") {
+	if !ok || d.Kind != KindStuck || !strings.HasPrefix(d.Text, "#8 is stuck in acme/app: ") {
 		t.Fatalf("clean-up: %+v %v", d, ok)
 	}
 	// Words alone don't make it one: only the item's NoRunner does.
@@ -156,7 +156,7 @@ func TestFromStuckOtherApp(t *testing.T) {
 	it := Stuck{Kind: items[0].Kind, Ref: items[0].Ref, Why: items[0].Why, Since: items[0].Since, OtherApp: items[0].OtherApp}
 	d, ok := FromStuck("acme/app", it, links)
 	if !ok || d.Kind != KindOtherCheckFailed || d.PR != 8 || d.To != Followers || d.Link != "https://host/acme/app/pull/8" ||
-		d.Text != "A check from Cloudflare Pages failed on #8. Mergepace can't fix it." {
+		d.Text != "A check from Cloudflare Pages failed on #8 in acme/app. Mergepace can't fix it." {
 		t.Fatalf("got %+v %v", d, ok)
 	}
 	if again, _ := FromStuck("acme/app", it, links); again.Key != d.Key {
@@ -176,7 +176,7 @@ func TestLauncherBrokenPlainWords(t *testing.T) {
 	e := events.Event{Repo: "acme/app", At: t0, Kind: events.LauncherBroken, Launcher: "l-ac8512e1fad4",
 		Detail: "l-ac8512e1fad4 (claude_code_task reviewer, api.anthropic.com): Its last 3 starts never called Mergepace."}
 	d, ok := FromEvent(e, "", links)
-	want := "The reviewer agent stopped starting in acme/app: its last 3 runs never called Mergepace."
+	want := "The reviewer agent stopped starting in acme/app."
 	if !ok || d.Text != want || d.Link != "/r/acme/app/agents#launcher-l-ac8512e1fad4" {
 		t.Fatalf("got %q (%q), want %q", d.Text, d.Link, want)
 	}
@@ -202,7 +202,7 @@ func TestFoldPairsProblemsWithFixes(t *testing.T) {
 	green := func(h int) Item {
 		return Item{Repo: "acme/app", Kind: KindMainGreen, Text: "Tests pass again on main in acme/app.", At: at(h), Key: fmt.Sprint("main_green:", h)}
 	}
-	other := Item{Repo: "acme/app", Kind: KindMerged, Text: "#7 was merged.", At: at(4), PR: 7}
+	other := Item{Repo: "acme/app", Kind: KindMerged, Text: "#7 in acme/app was merged.", At: at(4), PR: 7}
 	// newest first: fixed three times over
 	items := []Item{green(6), red(5), other, green(3), red(2), green(1), red(0)}
 	items[3].New = true
@@ -268,7 +268,7 @@ func TestDeployMissing(t *testing.T) {
 	if !ok || d.To != Writers || d.Kind != KindDeployMissing || d.Link != "/r/acme/app" || d.PR != 0 || !d.Happened.IsZero() {
 		t.Fatalf("draft: %+v %v", d, ok)
 	}
-	if want := "The newest commit on main in acme/app (abcdef012345) isn't deployed: its tests passed over an hour ago, and a deploy usually follows by now. Check your deploy."; d.Text != want {
+	if want := "The latest commit on main in acme/app isn't deployed yet. Check your deploy."; d.Text != want {
 		t.Fatalf("text: %q", d.Text)
 	}
 	if d.Key != "deploy_missing:abcdef012345" {
@@ -383,7 +383,7 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 	}
 	got := list(1)
 	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/r/acme/app/rules#recent-changes" ||
-		got[0].Text != "Looser: maker Agent starts a day: 200 → 1,000 (20 Nov 15:03 UTC)." {
+		got[0].Text != "maker made this looser in acme/app: Agent starts a day: 200 → 1,000." {
 		t.Fatalf("maker's list: %+v", got)
 	}
 	if len(list(3)) != 0 {
@@ -490,7 +490,7 @@ func TestSecurityFindingAdminsOnly(t *testing.T) {
 	if !ok {
 		t.Fatal("no draft")
 	}
-	if d.Text != "Security finding in acme/app: open Mergepace" || d.Link != "/r/acme/app/security" || d.To != Admins || d.Kind != KindSecurity {
+	if d.Text != "A security reviewer found something in acme/app. Open it to read more." || d.Link != "/r/acme/app/security" || d.To != Admins || d.Kind != KindSecurity {
 		t.Fatalf("draft: %+v", d)
 	}
 	for range 2 { // a second delivery (another server copy) adds nothing

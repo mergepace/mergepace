@@ -34,6 +34,10 @@ const (
 // maxKnown bounds the repository ID → workspace ID memory.
 const maxKnown = 10000
 
+// maxListed is the most one list reads: a busy month of pipelines, for
+// replay.
+const maxListed = 5000
+
 // Config makes an Adapter.
 type Config struct {
 	// ID is the host's config ID: the first half of every stored key.
@@ -78,7 +82,7 @@ func New(cfg Config) *Adapter {
 	}
 	c := cfg.Client
 	if c == nil {
-		c = &integration.Client{Name: Name, Title: "Bitbucket", HTTP: &safehttp.Client{ConfiguredHost: true}}
+		c = &integration.Client{Name: Name, Title: "Bitbucket", MaxItems: maxListed, HTTP: &safehttp.Client{ConfiguredHost: true}}
 	}
 	return &Adapter{id: cfg.ID, api: api, web: web, client: c, token: cfg.Token, workspace: map[string]string{}}
 }
