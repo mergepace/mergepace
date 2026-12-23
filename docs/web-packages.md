@@ -2,6 +2,20 @@
 
 A map of `internal/web` for whoever splits it into packages (#6337). It says which files make each area, what each area takes from the rest of the package, what to pull out first, and an order for the moves. It is a developer note, not a design: the planner turns each step into a task.
 
+## Where new code goes
+
+`internal/web` holds routes, pages and wiring, and it only gets smaller. A test (`internal/archcheck`) fails a pull request that takes it, `Server`, the package variables that are a `sync.Map`, or the number of functions over 150 lines past the limits in `internal/archcheck/max.go`.
+
+| You are adding | Put it in |
+|---|---|
+| A rule or a decision from facts | The package that owns the rule (`dispatch`, `mergerule`, `stuck`, `recovery`, …), as a function of those facts |
+| Logic that needs a few things from the server | Its own package, with a small interface for them, as `internal/recovery/askwho` has |
+| Something a page shows, worked out from saved facts | Its own package; the page only draws it |
+| State kept between calls | A field of the value it is about, in the package that uses it, never a package variable |
+| A route, a template, or the call that joins the two | `internal/web` |
+
+A pull request that moves code out may lower the limits, but doesn't have to. Raising one is a rule change a person approves.
+
 ## How it was made
 
 - Files: every non-test `.go` file in `internal/web` is in exactly one area below (312 files). The check is at the end of this note.
