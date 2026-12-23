@@ -81,15 +81,7 @@ func cleanProject(v string) (string, error) {
 // cleanSite checks the site address a person typed: a public https address
 // with nothing after the name. It returns it as "https://host".
 func cleanSite(v string) (string, error) {
-	v = strings.TrimSpace(v)
-	if err := integration.CheckPublicURLAs(v, integration.URLWords{Address: "the Jira site address", Example: "https://acme.atlassian.net", Sentence: true}); err != nil {
-		return "", err
-	}
-	u, _ := url.Parse(v) // CheckPublicURLAs read it
-	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery {
-		return "", fmt.Errorf("Give the address of your Jira site, like https://acme.atlassian.net, with nothing after the name.")
-	}
-	return "https://" + u.Host, nil
+	return integration.CleanSiteRoot(v, "your Jira site", integration.URLWords{Address: "the Jira site address", Example: "https://acme.atlassian.net"})
 }
 
 // cleanLabel checks a label: Jira labels hold no spaces.
@@ -140,14 +132,9 @@ func checkEmail(v string) error {
 
 // Source is the registered kind of this source.
 func Source() sources.Source {
-	return sources.Source{
-		Spec:     Spec(),
-		Ref:      refOwn,
-		Examples: []string{"MOB-123", "WEB_2-1"},
-		New: func(opts, secrets map[string]string) (route.TaskSource, error) {
-			return New(opts, secrets, &integration.Client{Name: Name, Title: "Jira"})
-		},
-	}
+	return sources.Kind(Spec(), refOwn, []string{"MOB-123", "WEB_2-1"}, func(opts, secrets map[string]string, c *integration.Client) (route.TaskSource, error) {
+		return New(opts, secrets, c)
+	})
 }
 
 func init() { sources.Default.Register(Source()) }

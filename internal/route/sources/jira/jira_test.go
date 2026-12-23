@@ -242,11 +242,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 				}
 				return func(ctx context.Context) (string, error) {
 					tasks, err := tr.Tasks(ctx, "acme/app")
-					var titles []string
-					for _, tk := range tasks {
-						titles = append(titles, tk.Title)
-					}
-					return strings.Join(titles, ", "), err
+					return titlesOf(tasks), err
 				}
 			},
 		}
@@ -382,8 +378,13 @@ func TestErrorsDontShowTheTokenOrJirasText(t *testing.T) {
 	tr, f := newFake(t)
 	tr.auth = "Basic d3Jvbmc6d3Jvbmc="
 	_, err := tr.Tasks(context.Background(), "")
-	if err == nil || strings.Contains(err.Error(), "d3Jvbmc6") || strings.Contains(err.Error(), "secret-detail") {
-		t.Fatalf("error %v: want a refusal in plain words, with no token and no Jira text", err)
+	if err == nil {
+		t.Fatal("a wrong token was accepted")
+	}
+	for _, leak := range []string{"d3Jvbmc6", "secret-detail"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Fatalf("error %v shows %q: want a refusal in plain words", err, leak)
+		}
 	}
 	if f.badAuth == 0 {
 		t.Error("the fake never saw the call")
@@ -422,12 +423,7 @@ func TestNewChecksWhatPeopleGive(t *testing.T) {
 	}
 	for _, c := range cases {
 		tr, err := New(c.opts, c.sec, &integration.Client{})
-		switch {
-		case c.err == "" && err != nil:
-			t.Errorf("%s: %v", c.name, err)
-		case c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)):
-			t.Errorf("%s: error %v, want one saying %q", c.name, err, c.err)
-		}
+		wantError(t, c.name, err, c.err)
 		if c.name == "defaults" && err == nil && (tr.label != DefaultLabel || tr.site != "https://acme.atlassian.net") {
 			t.Errorf("defaults are %q and %q", tr.label, tr.site)
 		}
@@ -496,5 +492,28 @@ func TestTasksPassOnAnUnreadablePathsEntry(t *testing.T) {
 	tasks, err := tr.Tasks(context.Background(), "acme/app")
 	if err != nil || len(tasks) != 1 || tasks[0].PathsUnread != "and their _test.go files" {
 		t.Fatalf("tasks %+v, err %v; want the unreadable entry passed on", tasks, err)
+	}
+}
+
+// titlesOf is the titles of tasks, joined.
+func titlesOf(tasks []route.Task) string {
+	var titles []string
+	for _, tk := range tasks {
+		titles = append(titles, tk.Title)
+	}
+	return strings.Join(titles, ", ")
+}
+
+// wantError checks err says want, or is nil when want is empty.
+func wantError(t *testing.T, name string, err error, want string) {
+	t.Helper()
+	if want == "" {
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("%s: error %v, want one saying %q", name, err, want)
 	}
 }
