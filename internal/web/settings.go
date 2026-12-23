@@ -414,9 +414,10 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 			w.s.rulesPage(w.ResponseWriter, next)
 			return
 		}
-	case code >= 400 && !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain"):
+	case code == http.StatusOK && w.Header().Get("Content-Type") == "",
+		code >= 400 && !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain"):
 		// Not sent: the body that follows (renderHX) sets its headers
-		// first and answers 200.
+		// first (no-store among them) and answers 200.
 		return
 	}
 	w.ResponseWriter.WriteHeader(code)
