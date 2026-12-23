@@ -70,7 +70,7 @@ func TestTaskPageAnswersAQuestion(t *testing.T) {
 	_, body := get(t, c, srv.URL+"/r/acme/app/task/%23448")
 	body = html.UnescapeString(body)
 	inOrder(t, body, `class="ui-pill bad">Needs you`, `id="task-action"`, "The agent asks", "“which way?”",
-		"Recommended: drop it", "keep it", `href="https://github.com/acme/app/issues/448#issuecomment-1" rel="noopener noreferrer">Write my own answer</a>`)
+		"Recommended: (2) drop it", "(1) keep it", `href="https://github.com/acme/app/issues/448#issuecomment-1" rel="noopener noreferrer">Write my own answer</a>`)
 	form := strings.Index(body, `<form method="post" action="/r/acme/app/questions/answer" class="ui-act">`)
 	if form < 0 || !strings.Contains(body[form:], `name="back" value="/r/acme/app/task/%23448"`) {
 		t.Fatalf("no answer form coming back to the page:\n%s", body)

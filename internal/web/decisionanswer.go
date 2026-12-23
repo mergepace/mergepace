@@ -89,12 +89,12 @@ func (d liveData) answerButtons(l stuckLine) []*uiAction {
 	var out []*uiAction
 	add := func(i int) {
 		o := l.Options[i]
-		label := o
+		label := "(" + strconv.Itoa(i+1) + ") " + o
 		if i+1 == l.Recommended {
-			label = "Recommended: " + o
+			label = "Recommended: " + label
 		}
 		a := d.needPost(label, answerPath, "ref", l.Ref, "option", strconv.Itoa(i+1), "text", o)
-		a.Aria = "Answer " + l.Ref + ": " + o
+		a.Aria = "Answer " + l.Ref + ": option " + strconv.Itoa(i+1) + ", " + o
 		out = append(out, a)
 	}
 	if l.Recommended > 0 && l.Recommended <= len(l.Options) {

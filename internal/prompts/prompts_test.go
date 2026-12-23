@@ -1273,3 +1273,20 @@ func TestBuilderFixStartsAllowOwnBranchAndSayWhy(t *testing.T) {
 		}
 	}
 }
+
+// Every place the planner writes "Needs a person" asks for plain-word
+// options, complete on their own, with the recommendation only in
+// "Recommended: (<n>)".
+func TestPlannerOptionsInPlainWords(t *testing.T) {
+	t.Parallel()
+	text := Planner("acme/app", "", "", "")
+	if n := strings.Count(text, `comment "Needs a person: `); n != 3 {
+		t.Fatalf("%d places write Needs a person, want 3", n)
+	}
+	if n := strings.Count(text, "each complete on its own"); n != 3 {
+		t.Errorf("%d places ask for options complete on their own, want 3", n)
+	}
+	if n := strings.Count(text, `the recommendation only in "Recommended: (<n>)"`); n != 3 {
+		t.Errorf("%d places keep the recommendation to Recommended, want 3", n)
+	}
+}
