@@ -22,8 +22,8 @@ func (f *flakyRerunFake) CICommitRuns(context.Context, string, string, string, i
 }
 
 func (f *flakyRerunFake) ids() []int64 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.rerunCalls.mu.Lock()
+	defer f.rerunCalls.mu.Unlock()
 	return append([]int64(nil), f.calls...)
 }
 

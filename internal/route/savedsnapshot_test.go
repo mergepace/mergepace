@@ -121,8 +121,9 @@ func (c *countHost) PullFiles(ctx context.Context, o, n string, num int) ([]stri
 	return c.fake.PullFiles(ctx, o, n, num)
 }
 func (c *countHost) CIRuns(ctx context.Context, o, n, b string, most int) ([]codehost.Run, error) {
+	runs, err := c.fake.CIRuns(ctx, o, n, b, most)
 	c.add(&c.main)
-	return c.fake.CIRuns(ctx, o, n, b, most)
+	return runs, err
 }
 
 // reads is info, pulls, recent, queue, main and file reads so far, then
