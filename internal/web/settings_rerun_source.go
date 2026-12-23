@@ -38,12 +38,13 @@ func (s *Server) rerunSourceFor(ctx context.Context, repo string) rerunSource {
 
 // rerunLevelValue is the value the Rules settings give (the repository's,
 // project's, organization's and server's), where it is from in words, and
-// whether a lock or a stricter off holds it off for the file too.
+// whether a lock, a stricter off or settings that can't be read hold it off
+// for the file too (the router counts them as off).
 func (s *Server) rerunLevelValue(ctx context.Context, repo string) (on bool, text string, held bool) {
 	if s.levelsOn(ctx) {
-		lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+		lv, err := s.readLevels(ctx, repo, s.readRepoID(keptIDsOnly(ctx), repo))
 		if err != nil || lv == nil {
-			return false, "Off: the settings couldn't be read just now, so it stays off. Reload in a minute.", false
+			return false, "Off: the settings couldn't be read just now, so it stays off. Reload in a minute.", true
 		}
 		r := lv.eff.Get(levels.RerunFailedOnMain)
 		v, ok := r.Value.(bool)
