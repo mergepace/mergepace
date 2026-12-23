@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -24,12 +23,6 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/pipetest"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 )
-
-type oneAddr struct{ a netip.Addr }
-
-func (r oneAddr) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
-	return []netip.Addr{r.a}, nil
-}
 
 var clock = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 

@@ -21,10 +21,6 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 )
 
-// tries is how many times a read GitHub answers with a 5xx is sent: once,
-// and again after each of the shared client's retries.
-const tries = 1 + integration.DefaultRetries
-
 // sharedFake is a fake GitHub that answers each request with h (given
 // the request's number, from 1), in-process, and counts them; its client
 // logs to the returned buffer. With no listener, a test using it can run in

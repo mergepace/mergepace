@@ -15,8 +15,7 @@ import (
 
 var t0 = time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)
 
-func at(h float64) time.Time     { return t0.Add(time.Duration(h * float64(time.Hour))) }
-func ptr(t time.Time) *time.Time { return &t }
+func at(h float64) time.Time { return t0.Add(time.Duration(h * float64(time.Hour))) }
 
 func pr(n int, open, merged float64, branch string, files ...string) Pull {
 	p := Pull{Change: codehost.Change{Number: n, Created: at(open), Head: branch}, Files: files}

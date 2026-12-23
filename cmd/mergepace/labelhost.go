@@ -64,10 +64,6 @@ func (h labelHost) AddLabel(ctx context.Context, repo string, issue int, name st
 	return err
 }
 
-// connectLabelHost gives the label kind its task queue and code host. Call
-// it once, before serving.
-func connectLabelHost(h label.Host) { labelKind.Host = h }
-
 // launcherLabels is repo's label launchers' labels, for route.Router's
 // LauncherLabels: from the launchers of repo that exist (paused and broken
 // ones too: the label is still on its issues).
