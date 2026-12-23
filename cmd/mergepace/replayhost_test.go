@@ -76,7 +76,7 @@ func TestSplitHostRepo(t *testing.T) {
 func TestReplaySourceErrorsNameTheVariable(t *testing.T) {
 	t.Parallel()
 	anon, _ := newReplaySource("gitlab", "", envOf(nil), time.Now)
-	withTok, _ := newReplaySource("gitlab", "", envOf(map[string]string{"GITLAB_TOKEN": "s3cret-value"}), time.Now)
+	withTok, _ := newReplaySource("gitlab", "", envOf(map[string]string{"GITLAB_TOKEN": "tok-123"}), time.Now)
 	limit := &integration.Error{Status: http.StatusTooManyRequests, RateLimited: true, Until: time.Now().Add(10 * time.Minute)}
 	for _, c := range []struct {
 		name string
@@ -91,7 +91,7 @@ func TestReplaySourceErrorsNameTheVariable(t *testing.T) {
 		{"limit, token", withTok, limit, "fewer --days"},
 	} {
 		got := c.s.error("top/sub/app", c.err)
-		if got == nil || !strings.Contains(got.Error(), c.want) || strings.Contains(got.Error(), "s3cret") {
+		if got == nil || !strings.Contains(got.Error(), c.want) || strings.Contains(got.Error(), "tok-123") {
 			t.Errorf("%s: %v; want %q", c.name, got, c.want)
 		}
 	}
