@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
@@ -260,5 +261,41 @@ func TestTokenReportsStoppedRows(t *testing.T) {
 	n.List = []helperuse.Suggestion{{}}
 	if n.Items() != 2 {
 		t.Errorf("Items with a suggestion = %d, want 2", n.Items())
+	}
+}
+
+// Runs that did nothing (#22): the row names the most common answer and
+// its one fix, counts as an item, and shows only over the limit, read from
+// the saved starts and start_empty events.
+func TestEmptyRunsRowAndNeed(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app"}
+	n := tokenNeed{Empty: &stats.EmptyRuns{Starts: 767, Empty: 120, TopWhy: "pace_reached", TopCount: 80}}
+	rows := d.silentRows(n)
+	if len(rows) != 1 || rows[0].Title != "Many runs did nothing" || n.Items() != 1 ||
+		!strings.Contains(rows[0].Line, "120 of 767 in the last 7 days") ||
+		!strings.Contains(rows[0].Line, "enough agents are working (pace reached) (80)") ||
+		!strings.Contains(rows[0].Line, "start fewer agents") || rows[0].Action == nil {
+		t.Fatalf("rows = %+v items %d", rows, n.Items())
+	}
+
+	now := tokenNow
+	mk := func(sent int, groups ...stats.PreventedGroup) *stats.EmptyRuns {
+		var starts []launcher.Start
+		for i := 0; i < sent; i++ {
+			starts = append(starts, launcher.Start{ID: "s-" + strconv.Itoa(i), Result: launcher.ResultSent, At: now.Add(-time.Hour)})
+		}
+		return emptyRunsOf(starts, groups)
+	}
+	grp := stats.PreventedGroup{Kind: events.StartEmpty, Detail: events.StartEmptyDetailFor("-", "-", nil, "new_work", "no_free_task"), Events: 10}
+	if e := mk(50, grp); e == nil || e.Empty != 10 || e.TopWhy != "no_free_task" {
+		t.Fatalf("10 of 50 = %+v, want an item", e)
+	}
+	if e := mk(100, grp); e != nil {
+		t.Fatalf("10 of 100 = %+v, want none (not over 10%%)", e)
+	}
+	grp.Events = 9
+	if e := mk(20, grp); e != nil {
+		t.Fatalf("9 empty = %+v, want none (under the minimum)", e)
 	}
 }
