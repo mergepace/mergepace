@@ -142,7 +142,7 @@ func TestBuilderText(t *testing.T) {
 		// A hand-off that fails is retried with backoff, then left as a
 		// note for the next builder, who opens the pull request from
 		// the pushed branch instead of building again (#6221).
-		"is retried with a wait that doubles (30 seconds, 1 minute, 2 minutes, 4 minutes) before you give up on it",
+		"waiting 30 seconds, then 1, 2 and 4 minutes, before you give up",
 		"Pushed, pull request not opened: branch `<branch>` (<why>)",
 		"leave the task label on: Mergepace keeps the task's files held, and the next builder opens the pull request from that branch",
 		// The pushed branch is given back with the claim, so Mergepace
@@ -680,7 +680,7 @@ func TestPlannerRunwayText(t *testing.T) {
 		"if you can't tell whether one holds, leave the issue as it is",
 		`Correct an existing task's "Paths:" and "After:" lines`,
 		`keep exactly one "Paths:" line (Mergepace reads the last one, so never add a second)`,
-		"comment what you changed and why",
+		`comment "Changed: <what> (<why>)."`,
 		"one run makes at most 5 tasks ready or new",
 		"Tier labels: acme/app's strong and light labels",
 		`"agent-strong" and "agent-light"`,
