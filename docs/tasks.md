@@ -15,13 +15,13 @@ A builder's pull request for one of these says `Fixes mergepace:docs-12` (or
 the task's own name) in its description. While it is open, no one else gets the
 task. When it merges, the task is done.
 
-## From Linear or GitLab
+## From Linear, Jira or GitLab
 
 A repository's admin connects a task tracker in **Rules › More › Where tasks
 come from**. Connecting it turns it on: its open issues with your label are
 handed out beside the repository's other tasks, and a merged pull request that
 names one finishes it there. What to fill in, and what Mergepace reads and
-writes: [Linear](tasks/linear.md),
+writes: [Linear](tasks/linear.md), [Jira](tasks/jira.md),
 [GitLab](tasks/gitlab.md). For any other tracker, use the
 [webhook](#from-a-webhook).
 
@@ -137,14 +137,6 @@ curl -X DELETE "$MERGEPACE_URL/api/v1/tasks" -H "Authorization: Bearer $MERGEPAC
   name if you send one.
 - A pull request that says `Fixes LIN-482` marks the task done when it merges
   (see below).
-
-### From Jira
-
-If your team plans in Jira Cloud, Mergepace can hand out the open issues of one
-project that carry a label, and move an issue to done when a pull request that
-says `Fixes MOB-123` merges. It can't be turned on in Where tasks come from yet;
-until then, use the webhook below. What to set, what it reads and writes, and
-how to write an issue: [Jira issues as tasks](tasks/jira.md).
 
 ### From a webhook
 

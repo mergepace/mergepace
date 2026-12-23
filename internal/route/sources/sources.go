@@ -29,6 +29,9 @@ type Source struct {
 	// Examples are refs of that form, so the registry can check no other
 	// source claims one of them (taskhelp.Conflicts).
 	Examples []string
+	// Keyed says its refs start with the key of the project it is set to
+	// (taskhelp.Claim.Keyed).
+	Keyed bool
 	// New makes the source from the options and secrets a person gave,
 	// keyed as the Spec names them. It fails, in plain words, when one is
 	// missing or wrong. It reaches nothing yet: calls happen in Tasks and
@@ -94,7 +97,7 @@ func (s Source) check() error {
 }
 
 func (s Source) claim() taskhelp.Claim {
-	return taskhelp.Claim{Name: s.Spec.Name, Pattern: s.Ref, Examples: s.Examples}
+	return taskhelp.Claim{Name: s.Spec.Name, Pattern: s.Ref, Examples: s.Examples, Keyed: s.Keyed}
 }
 
 // checkClaims is taskhelp.Conflicts, except that the built-in source's form

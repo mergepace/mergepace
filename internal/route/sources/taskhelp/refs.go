@@ -66,12 +66,16 @@ type Claim struct {
 	Name     string
 	Pattern  Pattern
 	Examples []string // refs the source says it owns
+	// Keyed says a ref starts with the key of the one project the source is
+	// set to ("ENG-12"), so two such sources may share the form: a ref
+	// belongs to the one that has it among its tasks.
+	Keyed bool
 }
 
 // Conflicts checks that no ref belongs to two sources. Patterns can't be
 // compared directly, so each source gives example refs of its form: it is
 // an error when a source doesn't own one of its own examples, or when
-// another source's pattern owns it too. It says which two sources and which
+// another source's pattern owns it too (two Keyed ones aside). It says which two sources and which
 // ref, in plain words.
 func Conflicts(claims []Claim) error {
 	var problems []string
@@ -87,7 +91,7 @@ func Conflicts(claims []Claim) error {
 				continue
 			}
 			for _, o := range sorted {
-				if o.Name != c.Name && o.Pattern.Owns(ex) {
+				if o.Name != c.Name && !(o.Keyed && c.Keyed) && o.Pattern.Owns(ex) {
 					problems = append(problems, fmt.Sprintf("%s and %s both own the ref %q: each source must own its own form of ref", c.Name, o.Name, ex))
 				}
 			}
