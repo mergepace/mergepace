@@ -192,7 +192,7 @@ ul.rows .when, ol.rows .when { white-space: nowrap; font-size: .9rem; }
 ul.rows .path, ol.rows .path { font-family: var(--mono); font-size: .8rem; }
 .working-details, .ui-fold { margin-top: .25rem; font-size: .85rem; color: var(--muted); }
 .working-details summary, .ui-fold summary { cursor: pointer; }
-.working-details .path { display: block; margin-top: .25rem; word-break: break-all; }
+.working-details .path { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
 .warn { color: var(--warn); }
 .empty { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
 .empty p { flex: 1; min-width: 16rem; margin: 0; }
@@ -791,6 +791,10 @@ details.card:not([open]) > summary { display: flex; flex-wrap: wrap; align-items
 details.card:not([open]) > summary::-webkit-details-marker { display: none; }
 details.card:not(.org-group):not([open]) > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
 .mp-dialog { position: static; display: grid; gap: var(--sp-3); max-width: 520px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-5); margin: 0 0 var(--sp-4); }
+.mp-said { position: fixed; z-index: 21; left: var(--sp-4); right: var(--sp-4); bottom: var(--sp-4); max-width: 560px; max-height: 60vh; overflow: auto; margin: 0 auto; }
+.mp-said.in-page { position: static; margin: 0; }
+.mp-said > * { margin: 0; border-color: var(--ctl); box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 25%, transparent); }
+@media (max-width: 599px) { body:has(.appbar > nav[aria-label="Repository"]) .mp-said { bottom: calc(var(--sp-6) * 2 + var(--sp-4)); } }
 .mp-dialog h2 { margin: 0; }
 .mp-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
 .devparts > h2 { font-family: var(--display); margin: var(--sp-6) 0 var(--sp-3); }

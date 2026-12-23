@@ -73,6 +73,8 @@
 {{range .KeyNotices}}<p role="alert" class="error">{{localTimes .}}</p>{{end}}
 {{template "content" .}}
 </main>
+{{/* said is what a press did, or why it didn't (the design's toast): fixed on screen, outside every part that refreshes (app.js). */}}
+<div id="said" class="mp-said" aria-live="polite"></div>
 <footer class="hint running">Running {{if .Head.CommitURL}}<a href="{{.Head.CommitURL}}" rel="noopener noreferrer">{{.Head.CommitShort}}</a>{{else}}{{.Head.CommitShort}}{{end}}{{if legalOn "privacy"}} · <a href="/privacy">Privacy</a>{{end}}{{if legalOn "terms"}} · <a href="/terms">Terms</a>{{end}}</footer>
 <script>{{timeScript}}</script>
 </body>
@@ -119,6 +121,7 @@
 {{define "rows"}}{{if .}}<ul class="ui-rows">{{range .}}{{template "row" .}}{{end}}</ul>{{end}}{{end}}
 {{/* Shared components, part 2 (#4146). */}}
 {{define "notice"}}{{with .}}<div class="ui-notice{{with .Tone}} {{.}}{{end}}" role="{{if eq .Tone "bad"}}alert{{else}}status{{end}}"><p>{{localTimes .Text}}</p>{{with .Action}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
+{{define "said-close"}}<button type="button" class="secondary" data-said-close>Close</button>{{end}}
 {{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"><p class="ui-looser-title" id="{{.ID}}-title">{{or .Title "Looser:"}}</p><ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul><div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div></div>{{end}}{{end}}
 {{define "saved"}}{{with .}}<div class="ui-saved" role="status"><span>Saved: {{.What}}</span>{{with .Undo}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{define "savebar"}}{{with .}}<section class="card save-bar" id="{{.ID}}" aria-label="Save or discard changes">

@@ -8,12 +8,14 @@ document.addEventListener("htmx:beforeSwap", function (e) {
   var form = id && document.getElementById(id);
   if (!form) return;
   var busy = form.contains(document.activeElement) && document.activeElement !== form;
-  if (!busy) {
-    var fields = form.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea");
-    for (var i = 0; i < fields.length; i++) if (fields[i].value !== fields[i].defaultValue) busy = true;
-  }
-  if (busy) e.detail.shouldSwap = false;
+  if (busy || mpTyped(form)) e.detail.shouldSwap = false;
 });
+// mpTyped says whether some text in root was changed and not sent yet.
+function mpTyped(root) {
+  var fields = root.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea");
+  for (var i = 0; i < fields.length; i++) if (fields[i].value !== fields[i].defaultValue) return true;
+  return false;
+}
 
 // Copy buttons: <button data-copy="input-id">.
 document.addEventListener("click", function (e) {
@@ -303,6 +305,191 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
 })();
 
+// What a press did (#said, in the layout): it stays on screen, wherever the
+// page is scrolled to and whatever refreshes, until it is closed or the next
+// press is answered. A press that fails says so there too: htmx shows
+// nothing for an error, so the button would look dead.
+(function () {
+  function said() { return document.getElementById("said"); }
+  function press(d) {
+    var c = d && d.requestConfig;
+    return !!c && !d.boosted && String(c.verb).toLowerCase() !== "get";
+  }
+  function tell(text) {
+    var box = said();
+    if (!box) return;
+    var p = document.createElement("p");
+    p.className = "error card error-card";
+    p.setAttribute("role", "alert");
+    p.textContent = text + " ";
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "secondary";
+    b.setAttribute("data-said-close", "");
+    b.textContent = "Close";
+    p.appendChild(b);
+    box.replaceChildren(p);
+  }
+  document.addEventListener("htmx:responseError", function (e) {
+    var d = e.detail, x = d && d.xhr;
+    if (!press(d) || !x || x.status === 401) return; // 401: said at the top (above)
+    var plain = (x.getResponseHeader("Content-Type") || "").indexOf("text/plain") === 0;
+    var text = plain ? (x.responseText || "").trim() : "";
+    tell(text && text.length <= 600 ? text : "Something went wrong. Reload the page and try again.");
+  });
+  var noAnswer = function (e) { if (press(e.detail)) tell("Mergepace didn't answer. Check your connection, then press the button again."); };
+  document.addEventListener("htmx:sendError", noAnswer);
+  document.addEventListener("htmx:timeout", noAnswer);
+  // The next press is answered: what the last one said goes. An answer with
+  // something to say puts it there itself (out of band).
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    if (press(e.detail) && e.detail.shouldSwap && said()) said().replaceChildren();
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-said-close]");
+    if (!b || !said()) return;
+    e.preventDefault();
+    said().replaceChildren();
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    var q = said() && said().querySelector("[data-focus]");
+    if (q && !said().contains(document.activeElement)) q.focus({ preventScroll: true });
+  });
+})();
+
+// A refresh never undoes what a person did on the page. For every part of
+// every page, with no mark needed on any of them:
+// - a fold they opened stays open, and one they closed stays closed;
+// - a list they scrolled sideways stays there, and the focus stays put;
+// - a part they are typing in, or pressing on, waits to be redrawn.
+// An answer to their own press keeps the other folds too, but may close or
+// open the one the press came from (a form that saved).
+(function () {
+  var folds = ".ui-fold, .more-item, .card, .fold";
+  var before = null, down = 0, up = 0, presses = 0, waiting = 0;
+  function press(d) { return !!d.requestConfig && String(d.requestConfig.verb).toLowerCase() !== "get"; }
+  // byItself: a refresh nobody pressed for (a timer, an event, a load).
+  function byItself(d) {
+    var ev = d.requestConfig && d.requestConfig.triggeringEvent;
+    return !press(d) && !(ev && /^(click|submit|change|input|key|toggle)/.test(ev.type));
+  }
+  function repeats(el) { return /every |mp:changed/.test((el && el.getAttribute && el.getAttribute("hx-trigger")) || ""); }
+  function words(el) {
+    if (!el) return "";
+    var c = el.cloneNode(true);
+    c.querySelectorAll("time").forEach(function (t) { t.remove(); });
+    return c.textContent.trim().replace(/\s+/g, " ");
+  }
+  // place names an element by where it is, so the one drawn in its stead is
+  // found again: its id, or the part and the row it is in, and its words
+  // (less their numbers, which a refresh changes).
+  function place(el, label) {
+    if (el.id) return "#" + el.id;
+    var up = el.parentElement, part = up && up.closest("[id]"), row = up && up.closest("li, tr");
+    return [part ? part.id : "", row ? words(row.querySelector(".ui-row-title, a, strong") || row.firstElementChild) : "",
+      label.replace(/\d+/g, "#")].join("|");
+  }
+  function each(sel, label, fn) {
+    var seen = {};
+    document.querySelectorAll(sel).forEach(function (el) {
+      var k = place(el, label(el));
+      seen[k] = (seen[k] || 0) + 1;
+      fn(k + "|" + seen[k], el);
+    });
+  }
+  function foldWords(d) { var s = d.querySelector("summary"); return s ? s.getAttribute("aria-label") || words(s) : ""; }
+  function ownWords(el) { return el.tagName + (el.getAttribute("aria-label") || words(el)); }
+  var scrolls = "[role=region][tabindex], pre", focusable = "summary, a, button";
+  function keep(d) {
+    var b = { folds: {}, scrolls: {}, focus: null, mine: null, old: new Set(), byItself: byItself(d) };
+    each("details", foldWords, function (k, el) {
+      b.folds[k] = { open: el.open, touched: !!el._mpTouched };
+      b.old.add(el);
+    });
+    each(scrolls, function (el) { return el.getAttribute("aria-label") || ""; }, function (k, el) {
+      if (el.scrollLeft || el.scrollTop) b.scrolls[k] = [el.scrollLeft, el.scrollTop];
+      b.old.add(el);
+    });
+    var at = document.activeElement;
+    if (at && at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
+    if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
+      var own = d.requestConfig.elt.closest("details");
+      if (own && (!own.matches(folds) || own.closest(".ui-row"))) each("details", foldWords, function (k, el) { if (el === own) b.mine = k; });
+    }
+    return b;
+  }
+  // back puts it all back on what was drawn. A fold that asks for its body
+  // when it opens waits until htmx has set it up (settled).
+  function back(settled) {
+    var b = before;
+    if (!b) return;
+    each("details", foldWords, function (k, el) {
+      var was = b.folds[k];
+      if (!was || b.old.has(el) || k === b.mine) return;
+      if (el.hasAttribute("hx-get") && !settled) return;
+      b.old.add(el);
+      if (was.touched) el._mpTouched = true;
+      if (was.open && !el.open) el.open = true;
+      else if (!was.open && was.touched && b.byItself && el.open) el.open = false;
+    });
+    each(scrolls, function (el) { return el.getAttribute("aria-label") || ""; }, function (k, el) {
+      if (!b.scrolls[k] || b.old.has(el)) return;
+      b.old.add(el);
+      el.scrollLeft = b.scrolls[k][0];
+      el.scrollTop = b.scrolls[k][1];
+    });
+    if (b.focus && (!document.activeElement || document.activeElement === document.body)) {
+      each(focusable, ownWords, function (k, el) { if (k === b.focus) el.focus({ preventScroll: true }); });
+      b.focus = null;
+    }
+  }
+  function editing(part) {
+    var at = document.activeElement;
+    return (at && part.contains(at) && at.matches("input:not([readonly]):not([type=checkbox]):not([type=radio]), textarea:not([readonly]), select")) || mpTyped(part);
+  }
+  document.addEventListener("click", function (e) {
+    var s = e.target.closest && e.target.closest("summary");
+    if (s && s.parentElement) s.parentElement._mpTouched = true;
+  }, true);
+  // A tap is a press and a release: redrawn in between, the button under the
+  // finger is gone and the tap does nothing.
+  document.addEventListener("pointerdown", function () { down = Date.now(); }, true);
+  ["pointerup", "pointercancel"].forEach(function (n) {
+    document.addEventListener(n, function () { down = 0; up = Date.now(); }, true);
+  });
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var d = e.detail;
+    if (!d || !d.elt) return;
+    if (press(d)) presses++;
+    d.elt._mpPresses = presses;
+  });
+  document.addEventListener("htmx:beforeSend", function (e) { if (press(e.detail)) waiting++; });
+  document.addEventListener("htmx:afterRequest", function (e) { if (press(e.detail) && waiting) waiting--; });
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var d = e.detail;
+    before = null;
+    if (d && d.boosted) mpHashOpened = null; // another page: its #part opens
+    if (!d || d.boosted || !d.shouldSwap) return;
+    var el = d.requestConfig && d.requestConfig.elt;
+    if (byItself(d) && repeats(el)) {
+      // Asked before a press that has been sent since, or while one waits
+      // for its answer: it shows the page as it was before that press.
+      var old = waiting > 0 || el._mpPresses !== presses;
+      // A release outside the window is never told: 5 s is no tap.
+      var tapping = (down && Date.now() - down < 5000) || Date.now() - up < 400;
+      if (old || tapping || (d.target && editing(d.target))) {
+        d.shouldSwap = false;
+        if (old || tapping) setTimeout(function () { if (el.isConnected && window.htmx) htmx.trigger(el, "mp:changed"); }, 600);
+        return;
+      }
+    }
+    before = keep(d);
+  });
+  document.addEventListener("htmx:oobAfterSwap", function () { back(false); });
+  document.addEventListener("htmx:afterSwap", function () { back(false); });
+  document.addEventListener("htmx:afterSettle", function () { back(true); });
+})();
+
 // A page swapped in whole (boosted) brings its own look: the Sign in and
 // CLI pages are plain pages (<body class="plain">), the others aren't.
 // htmx swaps only what is inside <body>, so its class is copied over.
@@ -581,9 +768,12 @@ document.addEventListener("htmx:afterSettle", function (e) {
 // A link to #something opens every closed fold around it and scrolls to it,
 // on a full load, on a page reached without a reload (htmx) and when only
 // the #part of the address changes.
+// Each address is opened once: a part of the page that refreshes later
+// leaves the folds and the scroll position as the person has them.
+var mpHashOpened = null;
 function mpOpenHash() {
   var id = location.hash.slice(1);
-  if (!id) return;
+  if (!id || mpHashOpened === location.href) return;
   try { id = decodeURIComponent(id); } catch (err) { return; }
   var el = document.getElementById(id);
   if (!el) {
@@ -597,6 +787,7 @@ function mpOpenHash() {
     if (d.tagName === "DETAILS" && !d.open) d.open = true;
   }
   el.scrollIntoView();
+  mpHashOpened = location.href;
 }
 mpOpenHash();
 window.addEventListener("hashchange", mpOpenHash);
@@ -733,8 +924,7 @@ document.addEventListener("change", function (e) {
 // events; this reads its summary (data-say) out from the page's one polite
 // region (#junction-news), at most once a minute: a change inside the minute
 // waits and only the newest is said. A new merge (data-merged changed) slides
-// into main; under reduced motion the CSS stops it. A fold marked
-// data-keep-open stays open when a refresh redraws it.
+// into main; under reduced motion the CSS stops it.
 (function () {
   var junctionSayEvery = 60000;
   var lastSaid = 0, said = null, wait = null, merged = null;
@@ -763,19 +953,7 @@ document.addEventListener("change", function (e) {
     }
     merged = m;
   }
-  var open = {};
-  document.addEventListener("toggle", function (e) {
-    var d = e.target;
-    if (d && d.id && d.hasAttribute && d.hasAttribute("data-keep-open")) open[d.id] = d.open;
-  }, true);
-  function reopen() {
-    Object.keys(open).forEach(function (id) {
-      var d = document.getElementById(id);
-      if (d && open[id] && !d.open) d.open = true;
-    });
-  }
-  document.addEventListener("htmx:afterSettle", function () { reopen(); arrived(); say(); });
-  document.addEventListener("htmx:oobAfterSwap", reopen);
+  document.addEventListener("htmx:afterSettle", function () { arrived(); say(); });
   // The first summary is the page's own: it was there before anything changed.
   var j = document.getElementById("junction");
   if (j) { said = j.getAttribute("data-say"); merged = j.getAttribute("data-merged"); }

@@ -52,8 +52,8 @@
 {{end}}
 {{end}}
 
-{{/* liveanswer is an Overview action's answer to an htmx post (needsperson.go liveHX): a problem, if any, above the live cards, which replace the live part's content; the agents-seen card is swapped out of band, as it sits outside the live part. */}}
-{{define "liveanswer"}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{template "live" .}}{{with .SeenCard}}{{template "agentsseen" .}}{{end}}{{end}}
+{{/* liveanswer is an Overview action's answer to an htmx post (needsperson.go liveHX): what the press did or why it didn't, out of band in the layout's #said, so it is on screen and no refresh takes it away; the live cards, which replace the live part's content; the agents-seen card is swapped out of band, as it sits outside the live part. */}}
+{{define "liveanswer"}}<div id="said" hx-swap-oob="innerHTML">{{with .Problem}}<p class="error card error-card" role="alert">{{.}} {{template "said-close"}}</p>{{end}}{{with .Proposals}}{{with .Note}}{{template "proposalnote" .}}{{end}}{{end}}</div>{{template "live" .}}{{with .SeenCard}}{{template "agentsseen" .}}{{end}}{{end}}
 
 {{/* statuscard is Today's answer card: the one sentence as the page's h1 (Answer: its count is Needs you's), what follows it, and a state card that stands in for it (TopShown), or under it with an h2. */}}
 {{define "statuscard"}}{{if .TopShown}}{{with $.Answer}}
@@ -97,11 +97,10 @@
 {{if or .Limited .Err}}{{else}}{{$n := .Needs}}
 <section class="today-needs-list" id="waiting" aria-labelledby="waiting-title">
   <h2 id="waiting-title">Needs you</h2>
-  {{with .Proposals}}{{with .Note}}{{template "proposalnote" .}}{{end}}{{end}}
   {{if $n.All}}{{template "rows" $n.Shown}}
-  {{with $n.More}}<details class="ui-fold"><summary>{{len .}} more need{{if eq (len .) 1}}s{{end}} you</summary>{{template "rows" .}}</details>{{end}}
+  {{with $n.More}}<details class="ui-fold" id="needs-more"><summary>{{len .}} more need{{if eq (len .) 1}}s{{end}} you</summary>{{template "rows" .}}</details>{{end}}
   {{else}}<p class="muted">Nothing needs you right now.</p>{{end}}
-  {{with .SuggestionCount}}<details class="ui-fold"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
+  {{with .SuggestionCount}}<details class="ui-fold" id="needs-suggestions"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
   {{template "rows" $n.Suggestions}}
   {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="/r/{{$.Repo}}/setup">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
   </details>{{end}}
@@ -110,9 +109,9 @@
 {{if .Since}}{{template "sincelast" .Since}}{{else}}<div id="since-last" hx-preserve hidden></div>{{end}}
 {{end}}{{end}}
 
-{{/* livenow is the lists behind Right now's junction, folded: what works now, what comes next, and the pull requests on their way. The fold stays open across refreshes (data-keep-open, app.js). */}}
+{{/* livenow is the lists behind Right now's junction, folded: what works now, what comes next, and the pull requests on their way. */}}
 {{define "livenow"}}{{if .Removed}}{{else}}
-<details class="ui-fold today-lists" id="right-now-lists" data-keep-open>
+<details class="ui-fold today-lists" id="right-now-lists">
 <summary>Working now, up next and pull requests</summary>
 <section>
   <h3>Working now</h3>
@@ -273,13 +272,13 @@
 </section>
 {{end}}
 
-{{/* proposalnote is the answer to Apply or Skip on a proposal (proposalsui.go), at the top of Needs you: what was saved with Undo, why nothing was, or the "Looser:" lines with Use it and Keep. */}}
+{{/* proposalnote is the answer to Apply or Skip on a proposal (proposalsui.go), in #said: what was saved with Undo, why nothing was, or the "Looser:" lines with Use it and Keep. */}}
 {{define "proposalnote"}}{{$repo := .Repo}}
-{{if .Problem}}<p class="error" role="alert" id="proposal-note">{{.Problem}}</p>{{end}}
-{{with .Ask}}<div class="card warn" role="status" id="proposal-note">
+{{if .Problem}}<p class="error card error-card" role="alert" id="proposal-note">{{.Problem}} {{template "said-close"}}</p>{{end}}
+{{with .Ask}}<div class="card warn" role="status" id="proposal-note" tabindex="-1" data-focus>
   <p><strong>Before you apply “{{.Title}}”</strong></p>
   <ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>
-  <div class="actions"><form method="post" action="/r/{{$repo}}/proposals/{{.ID}}/apply" hx-post="/r/{{$repo}}/proposals/{{.ID}}/apply" hx-target="#live" hx-swap="innerHTML" hx-sync="this:drop" class="inline"><input type="hidden" name="confirm" value="{{.Confirm}}"><button type="submit" class="primary">Use it</button></form> <a class="button" href="/r/{{$repo}}#waiting">{{.Keep}}</a></div>
+  <div class="actions"><form method="post" action="/r/{{$repo}}/proposals/{{.ID}}/apply" hx-post="/r/{{$repo}}/proposals/{{.ID}}/apply" hx-target="#live" hx-swap="innerHTML" hx-sync="this:drop" class="inline"><input type="hidden" name="confirm" value="{{.Confirm}}"><button type="submit" class="primary">Use it</button></form> <a class="button" href="/r/{{$repo}}#waiting" data-said-close>{{.Keep}}</a></div>
 </div>{{end}}
-{{if .Saved}}<div class="saved" role="status" id="proposal-note">{{.Saved}}{{with .Link}} <a href="{{.}}">{{$.LinkText}}</a>{{end}}{{with .Undo}} · <form method="post" action="{{.Action}}"{{if .HX}} hx-post="{{.Action}}" hx-target="#live" hx-swap="innerHTML" hx-sync="this:drop"{{end}} class="inline">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit" class="link">Undo</button></form>{{end}}</div>{{end}}
+{{if .Saved}}<div class="card" role="status" id="proposal-note">{{.Saved}}{{with .Link}} <a href="{{.}}">{{$.LinkText}}</a>{{end}}{{with .Undo}} · <form method="post" action="{{.Action}}"{{if .HX}} hx-post="{{.Action}}" hx-target="#live" hx-swap="innerHTML" hx-sync="this:drop"{{end}} class="inline">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit" class="link">Undo</button></form>{{end}} {{template "said-close"}}</div>{{end}}
 {{end}}

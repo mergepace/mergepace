@@ -1,0 +1,128 @@
+// Refreshes and presses on Today (internal/web's TestRefreshKeepsStateBrowser
+// starts the site and runs this; see README.md). A refresh keeps what a
+// person did, and a press answers where they can see it, also when it fails.
+//
+// Input (environment): E2E_BASE, the site's address; E2E_COOKIE, the signed-in
+// person's cookies; E2E_CHANNEL and E2E_SHOTS as in phone.mjs.
+import { chromium } from "playwright";
+
+const base = process.env.E2E_BASE;
+const failures = [];
+const check = (ok, what) => { if (!ok) failures.push(what); };
+
+const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || undefined });
+for (const width of [390, 1280]) {
+  const at = (what) => `${width} px: ${what}`;
+  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width === 390 });
+  await context.addCookies(process.env.E2E_COOKIE.split("; ").map((c) => {
+    const i = c.indexOf("=");
+    return { name: c.slice(0, i), value: c.slice(i + 1), url: base };
+  }));
+  const page = await context.newPage();
+  page.on("pageerror", (e) => failures.push(at("script error: " + e.message)));
+  const open = async (hash = "") => {
+    await page.goto(base + "/r/acme/app/today" + hash);
+    await page.waitForSelector("#needs-suggestions");
+    // Today asks once when it opens: let that refresh end.
+    await page.waitForTimeout(700);
+  };
+  // A refresh as an event makes one: #live asks again and is redrawn.
+  const refresh = async () => {
+    await page.evaluate(() => new Promise((done) => {
+      const el = document.getElementById("live");
+      el.addEventListener("htmx:afterRequest", () => setTimeout(done, 100), { once: true });
+      htmx.trigger(el, "mp:changed");
+    }));
+  };
+  const onScreen = (sel) => page.evaluate((s) => {
+    const el = document.querySelector(s);
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.top < 0 || r.bottom > innerHeight) return false;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 20));
+    return !!hit && el.contains(hit);
+  }, sel);
+  const isOpen = (sel) => page.locator(sel).evaluate((d) => d.open);
+
+  // Folds, opened and closed by hand, and the page's own scroll.
+  await open();
+  if (await page.locator("#needs-more").count()) {
+    await page.locator("#needs-more > summary").click();
+    await refresh();
+    check(await isOpen("#needs-more"), at("a refresh closed “more need you”"));
+    await page.locator("#needs-more > summary").click();
+    await refresh();
+    check(!(await isOpen("#needs-more")), at("a refresh opened a fold that was closed by hand"));
+  }
+  await page.locator("#right-now-lists > summary").click();
+  await page.locator("#needs-suggestions > summary").click();
+  await page.locator("#needs-suggestions details > summary").first().click();
+  await page.locator("#needs-suggestions > summary").focus();
+  await refresh();
+  check(await isOpen("#right-now-lists"), at("a refresh closed the lists under Right now"));
+  check(await isOpen("#needs-suggestions"), at("a refresh closed the suggestions"));
+  check(await page.locator("#needs-suggestions details").first().evaluate((d) => d.open), at("a refresh closed a row's details"));
+  check(await page.evaluate(() => document.activeElement?.parentElement?.id === "needs-suggestions"), at("a refresh dropped the focus"));
+
+  // A press while a refresh lands: the tap still counts, once.
+  let posts = 0;
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/apply")) posts++; });
+  const turnOn = page.locator("#needs-suggestions button", { hasText: "Turn on" });
+  await turnOn.scrollIntoViewIfNeeded();
+  const box = await turnOn.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await refresh();
+  await page.mouse.up();
+  await page.waitForTimeout(1200);
+  check(posts === 1, at(`a press during a refresh was sent ${posts} times, want 1`));
+  check(await onScreen("#proposal-note"), at("the question after Turn on isn't on screen"));
+  await refresh();
+  await refresh();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/said-${width}.png` });
+  check(await onScreen("#proposal-note"), at("a refresh took the question away"));
+  check(await isOpen("#needs-suggestions"), at("the press closed the fold it was in"));
+
+  // Keep closes the question and saves nothing.
+  await page.locator("#said [data-said-close]").click();
+  check((await page.locator("#proposal-note").count()) === 0, at("Keep didn't close the question"));
+
+  // A press that fails says so.
+  for (const [name, answer] of [
+    ["an error", (r) => r.fulfill({ status: 500, contentType: "text/html", body: "<p>no</p>" })],
+    ["a refusal in words", (r) => r.fulfill({ status: 409, contentType: "text/plain", body: "Someone else changed this." })],
+    ["no answer", (r) => r.abort()],
+  ]) {
+    await page.route("**/apply", answer);
+    await turnOn.click();
+    await page.waitForTimeout(300);
+    check(await onScreen("#said .error"), at(`nothing on screen after ${name}`));
+    check(await turnOn.isEnabled(), at(`the button stays off after ${name}`));
+    if (name === "a refusal in words") check((await page.locator("#said").innerText()).includes("Someone else changed this."), at("the refusal's words aren't shown"));
+    await page.unroute("**/apply");
+  }
+
+  // An address with a #part scrolls there once, not on each refresh.
+  await open("#waiting");
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  const y = await page.evaluate(() => scrollY);
+  await refresh();
+  check(Math.abs((await page.evaluate(() => scrollY)) - y) < 40, at("a refresh scrolled back to the address's part"));
+
+  // The last width says yes, so the change is saved: Undo stays too.
+  if (width === 1280) {
+    await page.locator("#needs-suggestions > summary").click().catch(() => {});
+    if (!(await isOpen("#needs-suggestions"))) await page.locator("#needs-suggestions > summary").click();
+    await turnOn.click();
+    await page.locator("#proposal-note button", { hasText: "Use it" }).click();
+    await page.waitForFunction(() => document.getElementById("said").innerText.includes("Saved"));
+    await refresh();
+    check(await onScreen("#proposal-note"), at("“Saved” with Undo isn't on screen after a refresh"));
+    check((await page.locator("#said button", { hasText: "Undo" }).count()) === 1, at("no Undo after saving"));
+  }
+  await context.close();
+}
+await browser.close();
+for (const f of failures) console.log(f);
+console.log(failures.length ? `${failures.length} problems` : "All kept.");
+process.exit(failures.length ? 1 : 0);
