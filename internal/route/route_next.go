@@ -73,6 +73,9 @@ func (r *Router) nextTask(ctx context.Context, repo, agent string) (Result, erro
 	}
 	ctx = context.WithValue(ctx, startHoldsKey{}, sh)
 	res, err := r.nextOn(ctx, repo, agent, holder, snap, h)
+	if err == nil && res.Reason == NoSourceReason && r.trackerConnected(ctx, repo) {
+		res.Reason = NoTrackerTasks
+	}
 	if errors.Is(err, errReleaseDue) {
 		// A release's grace ended since snap was read: decide again on a
 		// read made after it (heldAfterRelease).
