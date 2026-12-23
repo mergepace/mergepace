@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	isign "github.com/mergepace/mergepace/internal/integration/sign"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
 
@@ -499,5 +500,31 @@ func TestDigestPageLinksBackToToday(t *testing.T) {
 	}
 	if code, page := get(t, c, srv.URL+"/r/acme/app/digest"); code != http.StatusOK || !strings.Contains(page, `<a href="/r/acme/app">Back to acme/app Today</a>`) {
 		t.Errorf("no way back: %d %s", code, page)
+	}
+}
+
+// The digest page says "1 idea", shows the short version and no
+// suggestion line that leads nowhere (#542).
+func TestDigestPageLinesLeadSomewhere(t *testing.T) {
+	t.Parallel()
+	srv, app, _, c, _, _ := digestSite(t)
+	app.digests.facts = func(repo string, since, until time.Time, _ bool) digest.Facts {
+		return digest.Facts{Repo: repo, Since: since, Until: until, Running: "0123456789abcdef0123456789abcdef01234567",
+			Improvements: &digest.Improvements{Ideas: 1},
+			Week: &digest.Week{Numbers: []stats.WeekRow{{Label: "Pull requests merged", This: "6", Last: "4"}},
+				Suggestions: []digest.WeekSuggestion{{Sentence: "Turn on routing.", Action: stats.NotAvailable}}}}
+	}
+	code, page := getHX(t, c, srv.URL+"/r/acme/app/digest/part")
+	if code != http.StatusOK || !strings.Contains(page, "Turn on routing.") {
+		t.Fatalf("page: %d %s", code, page)
+	}
+	if !strings.Contains(page, "Improvements: 1 idea, 0 accepted, 0 not taken") || strings.Contains(page, "1 ideas") {
+		t.Errorf("page should say 1 idea: %s", page)
+	}
+	if strings.Contains(page, stats.NotAvailable) {
+		t.Errorf("page shows a line that leads nowhere: %s", page)
+	}
+	if !strings.Contains(page, "Mergepace version: <code>0123456</code>") {
+		t.Errorf("page should show the short version: %s", page)
 	}
 }

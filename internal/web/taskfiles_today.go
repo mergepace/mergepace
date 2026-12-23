@@ -21,8 +21,9 @@ import (
 // helper: made in the background after the cards were read (never on a
 // page's request path), kept waiting in the database, and shown on the
 // same row with the same "Use these" button, and Skip. The facts are the
-// task's number and labels and the saved merges' file lists; nothing here
-// reads the code host. A person's press decides it, once.
+// task's number and labels and the saved merges' file lists, checked
+// against the repository's tree (pathsuggest.go). A person's press decides
+// it, once.
 
 const (
 	// taskFilesAsks bounds the tasks one read of the cards asks about, so
@@ -132,7 +133,7 @@ func taskFilesFactsOf(t route.Queued, steering []string, merges []pathsuggest.Me
 
 // askTaskFilesSoon asks repo's helper in the background about the first of
 // tasks it wasn't asked about yet, at most taskFilesAsks of them. What it
-// suggests is saved, and shows the next time the cards are read.
+// suggests is saved, and the cards are read again so open pages show it.
 func (s *Server) askTaskFilesSoon(repo string, tasks []route.Queued, tree *codehost.Tree, merges []pathsuggest.Merge) {
 	cfg, err := s.Router.ConfigOf(repo)
 	if err != nil {
@@ -154,10 +155,25 @@ func (s *Server) askTaskFilesSoon(repo string, tasks []route.Queued, tree *codeh
 		return
 	}
 	s.goBackground("task files", func() {
+		made := false
 		for _, f := range ask {
-			s.MakeTaskFiles(background(context.Background(), "task files"), repo, f, exists)
+			_, ok := s.MakeTaskFiles(background(context.Background(), "task files"), repo, f, exists)
+			made = made || ok
+		}
+		if made {
+			cardsAgain(s, s.changes.notify, repo)
 		}
 	})
+}
+
+// cardsAgain has repo's cards read again and its open pages told, as after
+// an event (eventChanged). The cards come as an interface because their own
+// read is what asks the helper: named directly, Go sees an endless loop
+// between the two.
+func cardsAgain(cards interface{ liveStale(repo string) bool }, notify func(repo string), repo string) {
+	if !cards.liveStale(repo) {
+		notify(repo)
+	}
 }
 
 // decideTaskFiles marks every waiting suggestion for task applied or
