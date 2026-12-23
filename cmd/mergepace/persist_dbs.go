@@ -84,6 +84,7 @@ var (
 	_ web.MergeHoldStore   = mergeHoldsDB{}
 	_ web.MergeQueuedStore = mergeHoldsDB{}
 	_ web.MergeTrainStore  = mergeHoldsDB{}
+	_ web.TrainPauser      = mergeHoldsDB{}
 )
 
 // The merge train's saved state (web.MergeTrainStore, #5870, #5975). Without
@@ -136,6 +137,15 @@ func (d mergeHoldsDB) EndMergeTrain(ctx context.Context, repo string, n int, why
 		return errNoDB
 	}
 	return db.EndMergeTrain(ctx, repo, n, why, at)
+}
+
+// TrainPauses is the database itself: trains paused because a required
+// check never ran on one (#418).
+func (d mergeHoldsDB) TrainPauses() (web.TrainPauseStore, error) {
+	if db := d.conn(); db != nil {
+		return db, nil
+	}
+	return nil, errNoDB
 }
 
 func (d mergeHoldsDB) NextMergeTrain(ctx context.Context, repo string, n int, why string, next store.MergeTrain, at time.Time) (int, error) {
@@ -1168,8 +1178,12 @@ func (s setupWithQueue) EnsureCI(ctx context.Context, repo, event string) {
 	s.ci.Ensure(integration.WithPriority(integration.WithCaller(ctx, "setup checks"), integration.Background), repo, event)
 }
 
-func (s setupWithQueue) CarryCI(ctx context.Context, repo, event, before, after string, files []string) {
-	s.ci.Carry(ctx, repo, event, before, after, files)
+func (s setupWithQueue) CarryCI(ctx context.Context, repo, event, before, after string, files []string) bool {
+	return s.ci.Carry(ctx, repo, event, before, after, files)
+}
+
+func (s setupWithQueue) CICommit(ctx context.Context, repo, event string) string {
+	return s.ci.KnownCommit(ctx, repo, event)
 }
 
 func (s setupWithQueue) OwnCheckEvent(ctx context.Context, event string) setupcheck.Check {
