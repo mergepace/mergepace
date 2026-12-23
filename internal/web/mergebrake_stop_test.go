@@ -481,7 +481,7 @@ func TestStopKeepsTestFailureWords(t *testing.T) {
 			t.Fatalf("%s: can_merge: %q", name, why)
 		}
 		l := h.app.brakeLineOn(context.Background(), "acme/app", nil)
-		if l == nil || !strings.HasPrefix(l.Before, "Mergepace stopped merging here: tests started failing on main (since ") || l.After != " merged." {
+		if l == nil || !strings.HasPrefix(l.Before, "Mergepace stopped merging here: tests started failing on main (since ") || l.After != " merged. Merging starts again by itself once tests have passed on main for 30 minutes." {
 			t.Fatalf("%s: Today: %+v", name, l)
 		}
 		v := h.app.stopViewFor("acme/app", policy, true)
