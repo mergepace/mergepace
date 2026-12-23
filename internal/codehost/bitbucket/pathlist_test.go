@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 )
 
+// One read of the list, after the redirect Bitbucket answers with first.
 func TestChangedPathsIsOneRead(t *testing.T) {
 	t.Parallel()
 	f := &fake{}
@@ -24,8 +25,8 @@ func TestChangedPathsIsOneRead(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("paths = %v, want %v", got, want)
 	}
-	if n := f.callCount() - before; n != 1 {
-		t.Errorf("made %d reads, want 1", n)
+	if n := f.callCount() - before; n != 2 {
+		t.Errorf("made %d calls, want 2: the redirect and one page", n)
 	}
 	if q := f.queries[len(f.queries)-1]; !strings.Contains(q, "pagelen=500") {
 		t.Errorf("query %q doesn't ask for the largest page", q)
@@ -45,8 +46,8 @@ func TestChangedPathsNeverReadsASecondPage(t *testing.T) {
 	if want := []string{"a.go", "old/b.go", "new/b.go"}; !slices.Equal(got, want) {
 		t.Errorf("paths = %v, want %v", got, want)
 	}
-	if n := f.callCount() - before; n != 1 {
-		t.Errorf("made %d reads, want 1", n)
+	if n := f.callCount() - before; n != 2 {
+		t.Errorf("made %d calls, want 2: the redirect and one page", n)
 	}
 }
 

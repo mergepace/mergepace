@@ -7,13 +7,18 @@ import "time"
 // events from before it was created can't be its own (a new repository can
 // take an old one's name), so pages cut at the creation time.
 func Since(evs []Event, since time.Time) []Event {
+	return KeepSince(evs, func(e Event) time.Time { return e.At }, since)
+}
+
+// KeepSince is Since for any list whose items have a time (at gives it).
+func KeepSince[T any](items []T, at func(T) time.Time, since time.Time) []T {
 	if since.IsZero() {
-		return evs
+		return items
 	}
-	out := make([]Event, 0, len(evs))
-	for _, e := range evs {
-		if !e.At.Before(since) {
-			out = append(out, e)
+	out := make([]T, 0, len(items))
+	for _, it := range items {
+		if !at(it).Before(since) {
+			out = append(out, it)
 		}
 	}
 	return out
