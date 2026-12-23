@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/mcp"
 	"github.com/mergepace/mergepace/internal/oauth"
@@ -214,18 +215,38 @@ func (s *Server) addPlace(ctx context.Context, one map[string]string) {
 	}
 }
 
-// pickRepo resolves the "repo" argument. Left out, it is the repository
-// this agent (account plus agent name) used last, or the caller's only one;
-// otherwise the answer lists the choices.
+// repoOfStart is the repository of the start whose ID ends agent's name, when
+// the caller can write to it. It is "" for any other name, and when the
+// start can't be found or read: the caller then falls back to the agent's
+// own last repository, never to another session's (#614).
+func (s *Server) repoOfStart(ctx context.Context, agent string) string {
+	_, id, ok := launcher.StartIDFromAgent(agent)
+	if !ok {
+		return ""
+	}
+	st, err := s.lookupStart(ctx, "", id, s.mcpStartWriter(ctx, mcpUser(ctx)))
+	if err != nil {
+		return ""
+	}
+	return st.Repo
+}
+
+// pickRepo resolves the "repo" argument. Left out, it is the repository of
+// the start this agent's name ends with (repoOfStart), the one this agent
+// (account plus agent name) used last, or the caller's only one; otherwise
+// the answer lists the choices.
 func (s *Server) pickRepo(ctx context.Context, given, agent string, write bool) (string, error) {
 	u := mcpUser(ctx)
 	key := fmt.Sprintf("%d/%s", u.ID, agent)
-	// Tools without an agent name (can_merge, repo_status) use the
-	// repository this person used last, through any of their sessions:
-	// with agent "", key is anyKey. Tools with an agent name only use that
-	// agent's own last repository, so a new session never lands in another
-	// session's repository without saying so.
+	// A call without an agent name (it is optional in can_merge,
+	// repo_status and follow_pr) uses the repository this person used
+	// last, through any of their sessions: with agent "", key is anyKey.
+	// A call with one only uses that agent's own repository, so a session
+	// never lands in another session's without saying so (#614).
 	anyKey := fmt.Sprintf("%d/", u.ID)
+	if given == "" {
+		given = s.repoOfStart(ctx, agent)
+	}
 	if given == "" {
 		s.permMu.Lock()
 		given = s.lastMCP[key]
@@ -333,7 +354,7 @@ var (
 	// removeRepoProp is remove_task's repo: required, never the one used
 	// last, since removing can't be undone.
 	removeRepoProp = map[string]any{"type": "string", "description": "Repository as owner/name, e.g. acme/app (see my_repos). Required: removing never uses the repository you used last.", "maxLength": 201}
-	repoProp       = map[string]any{"type": "string", "description": "Repository as owner/name, e.g. acme/app. Optional: defaults to the one you used last, or your only one (see my_repos).", "maxLength": 201}
+	repoProp       = map[string]any{"type": "string", "description": "Repository as owner/name, e.g. acme/app. Optional: defaults to your start's, the one this agent used last, or your only one (see my_repos).", "maxLength": 201}
 	// approvalKeyProp is a reviewer run's approval key (#2375).
 	approvalKeyProp = map[string]any{"type": "string", "maxLength": 2000, "description": "Only for a reviewer run whose start_info answer had approval_key: send it here. It is a secret: never write it anywhere else."}
 	// rulesVersionProp is the optional rules_version of the tools whose answers carry the rules.
@@ -862,12 +883,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				if err != nil {
 					return nil, err
 				}
-				if agent == "" {
-					agent = mcpUser(ctx).Login
-				}
-				repo, err := s.pickRepo(ctx, a.Repo, "", false)
+				repo, err := s.pickRepo(ctx, a.Repo, agent, false)
 				if err != nil {
 					return nil, err
+				}
+				if agent == "" {
+					agent = mcpUser(ctx).Login
 				}
 				if err := s.mcpStopped(ctx, repo, agent); err != nil {
 					return nil, err
@@ -904,12 +925,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				if err != nil {
 					var ge *github.Error
 					if errors.Is(err, errClosed) || (errors.As(err, &ge) && ge.Status == http.StatusNotFound) {
-						return nil, &mcp.UserError{Msg: mergeFail(err)}
+						return nil, &mcp.UserError{Msg: mergeFailIn(repo, err)}
 					}
 					if !undecidable(err) { // asking again gets the same answer (#2029)
 						s.Log.Warn("can merge", "repo", repo, "pr", a.PR, "err", err)
 					}
-					return nil, &mcp.UserError{Msg: mergeFail(err)}
+					return nil, &mcp.UserError{Msg: mergeFailIn(repo, err)}
 				}
 				// Before the pause and the holds, as the API (apiCanMerge).
 				s.notePhase(ans.Repo, ans.PR, ans.Head, ans.phase)
@@ -1030,7 +1051,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 					ap, rules, err = s.approveConnector(ctx, repo, a.PR, agent, a.Head, answers)
 				}
 				if err != nil {
-					msg, code := approveFail(err)
+					msg, code := approveFail(repo, err)
 					if code == http.StatusBadGateway {
 						s.Log.Warn("approve", "repo", repo, "pr", a.PR, "err", err)
 					}
@@ -1336,7 +1357,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				if err != nil {
 					return nil, err
 				}
-				repo, err := s.pickRepo(ctx, a.Repo, "", false)
+				repo, err := s.pickRepo(ctx, a.Repo, agent, false)
 				if err != nil {
 					return nil, err
 				}
