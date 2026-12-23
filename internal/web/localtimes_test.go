@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // Mergepace's own UTC times in a page's message are put in <time> tags, so
@@ -348,5 +349,34 @@ func TestTemplatesWriteNoUTC(t *testing.T) {
 				t.Errorf("%s:%d writes UTC itself; use when or localTimes: %s", f, i+1, strings.TrimSpace(line))
 			}
 		}
+	}
+}
+
+// Work's cards, the task page's head and history, and the card for failing
+// tests on main show the viewer's own time, as Today's other lines do; a
+// failure from an earlier day names its day (#526).
+func TestLocalTimesOnCardsAndHeads(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tokenServer(t)
+	now := app.Now().UTC()
+	held := "waits for a free place. It merges again from " + now.Add(20*time.Minute).Format("15:04") + " UTC."
+	render := func(page, name string, data any) string {
+		rec := httptest.NewRecorder()
+		app.render(rec, page, name, data)
+		return rec.Body.String()
+	}
+
+	timeTagIn(t, render("work", "mp-card", &ui.TaskCard{Title: "Dark mode", Note: held, Href: "/x"}), "It merges again from ")
+	timeTagIn(t, render("work", "mp-head", &ui.PageHead{Title: "Dark mode", Line: held}), "It merges again from ")
+	timeTagIn(t, render("work", "mp-events", []ui.Event{{What: "Waiting", Why: held}}), "It merges again from ")
+
+	since := now.Add(-5 * 24 * time.Hour).Truncate(time.Minute)
+	d := liveData{Repo: "acme/app", Over: overview{MainRed: &overviewMainRed{Since: since, PR: 33}}}
+	top := overviewStatus(overviewIn{Over: d.Over})
+	d.Top = &top
+	body := render("repo", "live", d)
+	if want := `Since <time datetime="` + since.Format(time.RFC3339) + `">` + whenText(since) + `</time>, after #33 merged.`; !strings.Contains(body, want) {
+		t.Fatalf("the card for main lacks %q:\n%s", want, body)
 	}
 }
