@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -311,6 +312,7 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 	v := freshBase(ans.Head, moved, ans.dirs, ans.dirsAll)
 	if v.wait {
 		title, why, needs := freshWords(v, ans.base)
+		ans.hold = checkmsg.FreshBase(v.unknown, ans.base, foldersText(v.dirs, v.all), len(v.dirs) == 0 && v.all)
 		moved := !v.unknown
 		if moved {
 			// In the running merge train on this head: the train's tests
@@ -342,11 +344,13 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 		ans.brake = "Waiting: can't tell yet whether another pull request goes first"
 		why := "Mergepace couldn't read which pull requests changing the same folders it let through lately, so it doesn't merge until it can."
 		needs := "Nothing to do: Mergepace reads it again within a minute."
+		ans.hold = checkmsg.FreshUnread
 		if errors.Is(err, store.ErrFreshFull) {
 			// Too many let through lately to note one more: it waits
 			// rather than going through unnoted (#4511).
 			why = fmt.Sprintf("Mergepace let through %d pull requests in this repository in the last %d minutes and keeps track of no more, so this one waits until one of them merges or its turn ends.", store.MaxFreshPerRepo, int(freshPassFor/time.Minute))
 			needs = "Nothing to do: Mergepace looks again within a minute."
+			ans.hold = checkmsg.FreshFull(store.MaxFreshPerRepo, freshPassFor)
 		}
 		holdAnswerBy(ans, why, needs, paused, s.mergesItselfFor(ans))
 		s.noteFreshHeld(ans, ans.brake, why, needs, false)
@@ -357,6 +361,7 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 		title := fmt.Sprintf("Waiting: #%d merges first", other)
 		why := fmt.Sprintf("#%d changes the same %s and may merge now, so this one waits for it: two pull requests in one folder never merge on the same tests.", other, foldersText(dirs, all))
 		needs := fmt.Sprintf("Nothing to do yet: once #%d merges, update this branch with %s so CI runs on the result.", other, branchName(ans.base))
+		ans.hold = checkmsg.FreshFirst(other, foldersText(dirs, all))
 		title, why, needs, _ = s.trainHoldWords(ans, title, why, needs)
 		ans.brake = title
 		holdAnswerBy(ans, why, needs, paused, s.mergesItselfFor(ans))

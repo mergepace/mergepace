@@ -5,16 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Posting the merge rules check run for one pull request.
@@ -68,6 +75,7 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		run  github.CheckRun
 		held bool
 		prin principleReport
+		next string // the check's Next, which its title doesn't always change with
 	)
 	if undecided == nil {
 		// The rule-checked principles on the head (principlecheck.go),
@@ -92,15 +100,16 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		// try again; the next push or review queues it again. Nothing
 		// merges: there is no decision to merge.
 		merge = false
-		run = s.undecidedRun(repo, pr, undecided)
+		d := undecidedDraft(undecided)
 		// Watch only holds nothing, this check included.
 		if m, known := s.modeOf(repo); known && m == settings.ModeWatch {
-			watchCheck(&run, mergeAnswer{})
+			checkmsg.Watch(&d.Check, false)
 			// For the Report's "What Mergepace would have done" (#2029).
 			// A draft is skipped, as on the decided path (#2100): the
 			// draft flag was read with the head, so no other read.
 			s.wouldHold(mergeAnswer{Repo: repo, PR: pr, Head: undecided.head, Why: mergeFail(undecided), Draft: undecided.draft})
 		}
+		run = s.renderCheck(d, repo, pr)
 	} else {
 		s.keepAnswer(ans)
 		s.notePhase(repo, pr, ans.Head, ans.phase) // right after the decision, before posting
@@ -117,15 +126,16 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 			s.mergeStop(repo, policy)
 		}
 		held = s.checkHeld(ans) // once: the summary and the key below agree
-		run = s.checkRunHeld(ans, held)
-		s.notWaitedFor(&run, repo) // apps that build nothing here (check_cifinish.go)
-		applyPrinciples(&run, &ans, prin)
+		d := s.checkDraftOf(ans, held)
+		applyPrinciples(&d, &ans, prin)
 		// Watch only (mode.go): the check is neutral, never holding a
 		// merge. A mode that can't be read keeps the check as it is.
 		if m, known := s.modeOf(repo); known && m == settings.ModeWatch {
-			watchCheck(&run, ans)
+			checkmsg.Watch(&d.Check, ans.Allowed && ans.brake == "")
 			s.wouldHold(ans) // for the Report's "What Mergepace would have done"
 		}
+		run, next = s.renderCheck(d, repo, pr), d.Message.Next
+		s.notWaitedFor(&run, repo) // apps that build nothing here (check_cifinish.go)
 	}
 	key := checkKey(repo, pr)
 	// The settings version is part of what was posted, so a change at any
@@ -133,6 +143,9 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 	sig := run.HeadSHA + "|" + run.Status + "|" + run.Conclusion + "|" + run.Output.Title + "|" + ans.settingsKey
 	if held {
 		sig += "|held" // the summary changed: post it again
+	}
+	if next != "" {
+		sig += "|next:" + next // who merges it, say: post it again
 	}
 	if ps := principleSig(prin); ps != "" {
 		sig += "|principles:" + ps // a principle's line changed: post it again
@@ -268,20 +281,22 @@ func (s *Server) mergeIfShared(ctx context.Context, ans mergeAnswer) {
 	s.mergeAllowed(ctx, ans)
 }
 
-// pausedTitle names the pause in the check's title too, in one line, when
-// the repository is paused and the merge brake holds ans (mainHold: tests
-// failing on main, or that can't be told), so both reasons nothing merges
-// show at once. Only a pause that is read counts: one that can't be read
-// changes nothing here (the brake's title already holds the check).
+// pausedTitle names the pause in the check's title, when the repository
+// is paused and the merge brake holds ans (mainHold: tests failing on
+// main, or that can't be told): the pause comes first, as nothing merges
+// before the resume, and the brake's reason follows in the text. Only a
+// pause that is read counts: one that can't be read changes nothing here
+// (the brake's title already holds the check).
 func (s *Server) pausedTitle(ans *mergeAnswer) {
 	if ans.brake == "" {
 		return
 	}
-	if p, _, err := s.pauseChecked(ans.Repo); err != nil || p == nil {
+	p, _, err := s.pauseChecked(ans.Repo)
+	if err != nil || p == nil {
 		return
 	}
-	rest := strings.TrimPrefix(ans.brake, "Waiting: ")
-	ans.brake = "Waiting: merging is paused here; " + rest
+	ans.hold = checkmsg.Paused(p.Until, s.Now(), ans.hold)
+	ans.brake = ans.hold.Title()
 }
 
 // rateLimited tells GitHub's rate-limit and abuse refusals from missing
@@ -291,156 +306,46 @@ func rateLimited(ge *github.Error) bool {
 	return strings.Contains(b, "rate limit") || strings.Contains(b, "abuse") || strings.Contains(b, "secondary")
 }
 
-// ciDidNotFinish is the merge check's title for CI where a job was cancelled
-// or timed out and nothing failed a test (#84).
-const ciDidNotFinish = "CI didn't finish: re-run once"
-
 // checkRun turns a decision into the check GitHub shows.
 func (s *Server) checkRun(ans mergeAnswer) github.CheckRun {
-	return s.checkRunHeld(ans, s.checkHeld(ans))
+	return s.renderCheck(s.checkDraftOf(ans, s.checkHeld(ans)), ans.Repo, ans.PR)
 }
 
-// checkRunHeld is checkRun with held, whether it is on hold (checkHeld),
-// worked out by the caller.
-func (s *Server) checkRunHeld(ans mergeAnswer, held bool) github.CheckRun {
-	run := github.CheckRun{Name: CheckName, HeadSHA: ans.Head}
-	// failedNote names the failed CI check in the summary (#328).
-	var failedNote string
-	switch {
-	case ans.Allowed:
-		run.Status, run.Conclusion = "completed", "success"
-		run.Output.Title = "Can be merged: " + lowerFirst(ans.Outcome.Describe())
-	case ans.Draft:
-		run.Status = "in_progress"
-		run.Output.Title = "Waiting: mark it ready for review"
-	case ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI && ans.CI == github.ChecksPending:
-		run.Status = "in_progress"
-		run.Output.Title = "Waiting for CI to finish"
-		if t := s.emptySuitesTitle(ans.Repo, ans.Head); t != "" {
-			run.Output.Title = t
-		}
-	case ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI && ans.CI == github.ChecksStopped:
-		run.Status, run.Conclusion = "completed", "failure"
-		run.Output.Title = ciStopped
-	case ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI && ans.CI == github.ChecksFailing:
-		// Still a failure (it mustn't read as green or waiting), but named
-		// for its cause, so it isn't taken for a second failure (#910).
-		run.Status, run.Conclusion = "completed", "failure"
-		run.Output.Title = "CI failed: fix it or run it again"
-		if job, url := failedJob(ans.ciFailed, ans.ciFailedMore); job != "" {
-			run.Output.Title = "CI failed: " + job
-			failedNote = "The CI check that failed: " + job + "." + linkNote(url) + " Fix it or run it again."
-		}
-		if s.cleanupHead(ans.Repo, ans.PR, ans.Head) == notFinished {
-			// A job was cancelled or timed out: nothing failed a test (#84).
-			run.Output.Title, failedNote = ciDidNotFinish, ""
-		}
-	case ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI && ans.CI == github.ChecksNone:
-		run.Status = "in_progress"
-		run.Output.Title = "Waiting: no CI checks on this commit yet"
-	case ans.Outcome.Kind == mergerule.Never:
-		run.Status, run.Conclusion = "completed", "failure"
-		run.Output.Title = "The merge rules don't allow merging this"
-	case ans.brake != "":
-		run.Status = "in_progress"
-		run.Output.Title = ans.brake
-	default:
-		run.Status = "in_progress"
-		run.Output.Title = "Waiting: " + lowerFirst(ans.Outcome.Describe())
-	}
-	run.Output.Summary = ans.Why
-	if failedNote != "" {
-		run.Output.Summary += "\n\n" + failedNote
-	}
-	if ans.Needs != "" {
-		run.Output.Summary += "\n\n**Needs:** " + ans.Needs
-	}
-	if held {
-		// The rules allow it, and the check says so (Decide never reads
-		// Facts.ChangesAsked), but neither Mergepace nor can_merge merges
-		// it while changes are asked (#881): say so.
-		run.Output.Summary += "\n\n**On hold:** " + changesAskedWhy(ans.Head) + " Until then Mergepace doesn't merge it."
-	}
-	run.Output.Summary += checklistText(ans.checklist)
-	s.addCheckLinks(&run, ans.Repo, ans.PR)
-	return run
-}
-
-// emptySuitesTitle is the merge check's title while CI waits only for
-// apps whose check suites on head have no checks yet (#270), naming them
-// from the last CI read of head (HeadSuite.WaitingFor): no other read is
-// made. "" when that isn't all CI waits for, or the head wasn't read here
-// lately: the title then stays "Waiting for CI to finish".
-func (s *Server) emptySuitesTitle(repo, head string) string {
-	if s.GitHub == nil || head == "" {
-		return ""
-	}
-	owner, name, _ := strings.Cut(repo, "/")
-	hs, ok := s.GitHub.HeadSuites(owner, name, head)
-	if !ok {
-		return ""
-	}
-	var names []string
-	for _, a := range hs.WaitingFor {
-		if l := a.Label(); l != "" {
-			names = append(names, l)
-		}
-	}
-	if len(names) == 0 || len(names) != len(hs.WaitingFor) {
-		return "" // an app with no name: say nothing rather than half
-	}
-	them := "it"
-	if len(names) > 1 {
-		them = "them"
-	}
-	return fmt.Sprintf("Waiting up to %d min for %s to start (no checks from %s yet)",
-		int(github.SuiteWait/time.Minute), strings.Join(names, ", "), them)
-}
-
-// undecidedRun is the check for a head the rules can't be applied to
+// undecidedDraft is the check for a head the rules can't be applied to
 // until something on it changes (undecidable), saying why and what to
 // do. It fails (fail closed): GitHub counts a neutral check as passing
 // when it is required, so neutral would let anyone merge past it. A
 // failure is also settled, so sweep doesn't re-read it every round.
-func (s *Server) undecidedRun(repo string, pr int, u *undecidedError) github.CheckRun {
-	run := github.CheckRun{Name: CheckName, HeadSHA: u.head, Status: "completed", Conclusion: "failure"}
-	run.Output.Title = "Not decided: Mergepace doesn't merge this"
+func undecidedDraft(u *undecidedError) checkDraft {
+	why := checkmsg.UndecidedOther
 	switch {
 	case errors.Is(u, github.ErrTooManyReviews):
-		run.Output.Title = "Not decided: more than 1,000 reviews"
+		why = checkmsg.TooManyReviews
 	case errors.Is(u, errTooManyClaims):
-		run.Output.Title = "Not decided: can't tell who built it"
+		why = checkmsg.TooManyClaims
 	case errors.Is(u, errNoDatabase):
-		run.Output.Title = "Not decided: needs the server's database"
+		why = checkmsg.NoDatabase
 	}
-	run.Output.Summary = mergeFail(u)
-	s.addCheckLinks(&run, repo, pr)
-	return run
+	return checkDraft{head: u.head, Check: checkmsg.Check{Status: "completed", Conclusion: "failure", Message: checkmsg.Undecided(why, u.head, mergeFail(u))}}
 }
 
-// addCheckLinks gives the check its links, when Mergepace has a public
-// address: the details link goes to the pull request's why page, and the
-// summary names it ("Why:") before the rules link, one explains and one
-// changes (#1024). Neither goes into the posted-check comparison, so a
-// check isn't posted again only for a link.
+// addCheckLinks gives a check made without a message (a closed pull
+// request's last one) its links (checkLinks), which the posted-check
+// comparison leaves out, so a check isn't posted again only for a link.
 func (s *Server) addCheckLinks(run *github.CheckRun, repo string, pr int) {
-	if s.Auth == nil {
+	details, links := s.checkLinks(repo, pr, message.None)
+	if details == "" {
 		return
 	}
-	base := s.Auth.PublicURL()
-	run.DetailsURL = base + whyPRPath(repo, pr)
-	run.Output.Summary += checkWhyLabel + run.DetailsURL +
-		"\n\nSee or change the rules: " + fmt.Sprintf("%s%s/rules?pr=%d", base, repoPath(repo), pr)
+	run.DetailsURL = details
+	run.Output.Summary += "\n\n" + message.Check(message.Message{Links: links}).Body
 }
 
-// checkWhyLabel starts the links block addCheckLinks adds to a summary.
-const checkWhyLabel = "\n\nWhy: "
-
-// splitCheckLinks cuts the links block addCheckLinks added off the end of
-// run's summary, so text can go before it. links is empty when there is none.
+// splitCheckLinks cuts the links line off the end of run's summary, so
+// text can go before it. links is empty when there is none.
 func splitCheckLinks(run *github.CheckRun) (body, links string) {
 	if run.DetailsURL != "" {
-		if i := strings.LastIndex(run.Output.Summary, checkWhyLabel+run.DetailsURL+"\n\n"); i >= 0 {
+		if i := strings.LastIndex(run.Output.Summary, "\n\n["); i >= 0 && strings.Contains(run.Output.Summary[i:], "]("+run.DetailsURL+")") {
 			return run.Output.Summary[:i], run.Output.Summary[i:]
 		}
 	}
@@ -461,21 +366,6 @@ func lowerFirst(s string) string {
 	return strings.ToLower(s[:1]) + s[1:]
 }
 
-// checklistText is the pull request checklist's part of the check's
-// summary (#6108): one line for each thing missing, or "" when nothing is.
-// It only reports, and says so: it never changes the check's result.
-func checklistText(items []prchecks.Item) string {
-	if len(items) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("\n\n**Pull request checklist** (a reminder only: it doesn't hold the merge):")
-	for _, it := range items {
-		b.WriteString("\n- " + it.Text)
-	}
-	return b.String()
-}
-
 // checklistSig is the checklist's lines for the posted-check comparison, so
 // a change posts the check again.
 func checklistSig(items []prchecks.Item) string {
@@ -484,4 +374,129 @@ func checklistSig(items []prchecks.Item) string {
 		keys[i] = string(it.Line)
 	}
 	return strings.Join(keys, ",")
+}
+
+// checkDraft is the check on head while the principles and Watch only
+// change its words (internal/checkmsg); renderCheck writes it out once.
+type checkDraft struct {
+	head string
+	checkmsg.Check
+}
+
+// ciDidNotFinish is the check's title where no test failed but a job didn't finish (#84).
+var ciDidNotFinish = checkmsg.DidNotFinish.Title()
+
+// checkLinks are the check's links, when Mergepace has a public address:
+// the pull request's page (also the check's details link), which explains,
+// and its rules, which change (#1024).
+func (s *Server) checkLinks(repo string, pr int, st message.State) (details string, links []message.Action) {
+	if s.Auth == nil {
+		return "", nil
+	}
+	base := s.Auth.PublicURL()
+	details = base + whyPRPath(repo, pr)
+	return details, []message.Action{
+		{Label: checkmsg.LinkLabel(st), URL: details},
+		{Label: "See the rules", URL: fmt.Sprintf("%s%s/rules?pr=%d", base, repoPath(repo), pr)},
+	}
+}
+
+// renderCheck writes d's message into its check run: the title, the text
+// and the links.
+func (s *Server) renderCheck(d checkDraft, repo string, pr int) github.CheckRun {
+	run := github.CheckRun{Name: CheckName, HeadSHA: d.head, Status: d.Status, Conclusion: d.Conclusion}
+	m := d.Message
+	run.DetailsURL, m.Links = s.checkLinks(repo, pr, m.State)
+	if m.Action != nil {
+		// The one link that does Next goes first.
+		m.Links = append([]message.Action{*m.Action}, m.Links...)
+	}
+	out := message.Check(m)
+	run.Output.Title, run.Output.Summary = out.Title, out.Body
+	return run
+}
+
+// checkDraftOf is the check for ans (held: changes asked hold it), worded
+// by checkmsg.Build. Who merges a ready one is Mergepace's own merge
+// decision (mergesItself), never a second guess.
+func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
+	in := checkmsg.Input{Head: ans.Head, Allowed: ans.Allowed, Held: held, Draft: ans.Draft,
+		WaitsForCI: ans.WaitsForCI, Tests: checkTests(ans.CI), SuiteWait: github.SuiteWait,
+		Brake: ans.brake, Hold: ans.hold, ChecksOnly: ans.ChecksOnly, Outcome: ans.Outcome,
+		Reviewers: ans.facts.ReviewerCount(), Approvals: ans.facts.Approvals,
+		RuleName: ans.Name, RuleLevel: ruleLevelName(ans), Why: ans.Why, Approved: ans.Approved, Needs: ans.Needs}
+	for _, it := range ans.checklist {
+		in.Checklist = append(in.Checklist, it.Text)
+	}
+	switch {
+	case ans.Allowed && !held:
+		in.MergesItself = s.mergesItselfFor(&ans)()
+	case ans.Allowed:
+	case ans.CI == github.ChecksPending:
+		in.NotStartedApps = s.emptySuites(ans.Repo, ans.Head)
+	case ans.CI == github.ChecksFailing:
+		in.FailedJob, in.FailedURL = failedJob(ans.ciFailed, ans.ciFailedMore)
+		in.DidNotFinish = s.cleanupHead(ans.Repo, ans.PR, ans.Head) == notFinished
+	}
+	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent {
+		in.ReviewerStarts = s.reviewerStarts(ans.Repo)
+	}
+	return checkDraft{head: ans.Head, Check: checkmsg.Build(in)}
+}
+
+// checkTests is ci, a code host's sum of the checks on a head, as the
+// check words it: TestsUnknown for one it doesn't know.
+func checkTests(ci string) checkmsg.Tests {
+	return map[string]checkmsg.Tests{github.ChecksNone: checkmsg.TestsNone, github.ChecksPending: checkmsg.TestsRunning,
+		github.ChecksPassing: checkmsg.TestsPassed, github.ChecksFailing: checkmsg.TestsFailed, github.ChecksStopped: checkmsg.TestsStopped}[ci]
+}
+
+// ruleLevelName is where the rule that decided ans comes from: "this
+// repository", "this server's minimum", "organization Acme".
+func ruleLevelName(ans mergeAnswer) string {
+	switch {
+	case ans.DecidedByFloor != nil:
+		return levels.SetName(ans.DecidedByFloor.ref)
+	case ans.RulesFrom != nil && ans.RulesFrom.Level != string(levels.Repo):
+		return levels.SetName(ans.RulesFrom.ref)
+	}
+	return "this repository"
+}
+
+// reviewerStarts says whether Mergepace can start a reviewer agent in
+// repo: a connection that isn't paused serves reviewers there. Anything it
+// can't read says no, so the check asks a person.
+func (s *Server) reviewerStarts(repo string) bool {
+	if s.Launch.Store == nil || repo == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(integration.WithCaller(context.Background(), "merge check"), brakeReadFor)
+	defer cancel()
+	all, err := s.Launch.Store.RepoLaunchers(ctx, repo)
+	return err == nil && slices.ContainsFunc(all, func(l launcher.Launcher) bool { return !l.Paused && l.ServesRole(launcher.RoleReviewer) })
+}
+
+// emptySuites names the apps whose check suites on head have no checks
+// yet, when that is all tests wait for (#270), from the last read of head
+// (HeadSuite.WaitingFor): no other read is made. "" when that isn't all
+// they wait for, or the head wasn't read here lately.
+func (s *Server) emptySuites(repo, head string) string {
+	if s.GitHub == nil || head == "" {
+		return ""
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	hs, ok := s.GitHub.HeadSuites(owner, name, head)
+	if !ok {
+		return ""
+	}
+	var names []string
+	for _, a := range hs.WaitingFor {
+		if l := a.Label(); l != "" {
+			names = append(names, message.Quote(l, 40))
+		}
+	}
+	if len(names) == 0 || len(names) != len(hs.WaitingFor) {
+		return "" // an app with no name: say nothing rather than half
+	}
+	return wording.AndList(names)
 }

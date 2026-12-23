@@ -5,11 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/notify"
 )
@@ -250,5 +252,48 @@ func TestNotificationsLinksDigestWhenOn(t *testing.T) {
 	_, page = get(t, c, srv.URL+"/notifications")
 	if !strings.Contains(page, `<a href="/account/digest">See the daily digest</a>`) {
 		t.Errorf("the digest is on but the page doesn't link it:\n%s", page)
+	}
+}
+
+// An alert whose problem ended says Resolved even while its repository
+// needs something else, and your own old "Looser:" change stops asking you,
+// here and in the pill (#476).
+func TestNotificationsEndedAlertsAreResolved(t *testing.T) {
+	t.Parallel()
+
+	srv, app, c, st := notifySite(t)
+	withMyRepos(t, app)
+	now := time.Now()
+	looser := func(who string, days int) notify.Item {
+		return notify.Item{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser, Text: "Looser: " + who + " Agent starts a day: 24 → 1,000.",
+			Key: "settings_looser:acme/app:" + who + "-setting:" + strconv.Itoa(days), At: now.AddDate(0, 0, -days)}
+	}
+	if _, err := st.AddItems(context.Background(), []notify.Item{
+		{Person: 1, Repo: "acme/app", Kind: notify.KindPaused, Text: "Everything is paused in acme/app by octo.", Key: "p", At: now.Add(-48 * time.Hour)},
+		{Person: 1, Repo: "acme/app", Kind: notify.KindCIRed, PR: 7, Text: "Tests failed on #7.", Key: "c7", At: now.Add(-3 * time.Hour)},
+		{Person: 1, Repo: "acme/app", Kind: notify.KindCIRed, PR: 8, Text: "Tests failed on #8.", Key: "c8", At: now.Add(-3 * time.Hour)},
+		looser("octo", 8), looser("dev", 8),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.PRMerged, PR: 7, At: now.Add(-time.Hour)})
+	app.orgLast.put("acme/app", orgBlankRow("acme/app"), []orgNeed{{Text: "acme/app #8 Fix: waiting for you", Link: "/r/acme/app"}}, now)
+
+	_, page := get(t, c, srv.URL+"/notifications")
+	need, more, ok := strings.Cut(page, "Earlier, fixed")
+	if !ok {
+		t.Fatalf("nothing under Earlier, fixed:\n%s", page)
+	}
+	for text, open := range map[string]bool{
+		"Everything is paused in acme/app by octo.": false, "Tests failed on #7.": false, "Tests failed on #8.": true,
+		"Looser: octo Agent starts": false, "Looser: dev Agent starts": true,
+	} {
+		if strings.Contains(need, text) != open || strings.Contains(more, text) == open {
+			t.Errorf("%q: needs the person %v, want %v", text, strings.Contains(need, text), open)
+		}
+	}
+	// The pill: #8 and the change dev made.
+	if !strings.Contains(page, ">2 need you</a>") {
+		t.Errorf("the pill doesn't say 2:\n%s", need)
 	}
 }
