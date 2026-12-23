@@ -230,7 +230,7 @@ An agent working on this task needs the answer to go on.
 ### Issue opened by Mergepace
 
 - **Title**: kind and name: "Flaky test: TestLogin".
-- **Body**: what was seen, the proof (one link), what to do, "Done when:", then the small line. Lines the task list reads (`Paths:`, `After:`, `Done when:`) stay on their own line, spelled exactly so.
+- **Body**: what was seen, the proof (one link), what to do, "Done when:", then `After:` and `Paths:`, then the small line: the layout of every task (tasks design, "One task format"). Lines the task list reads stay on their own line, spelled exactly so.
 
 ```markdown
 `TestLogin` failed and then passed on the same commit, `d603c74`. Nothing changed in between, so the test is unreliable.
@@ -239,9 +239,10 @@ An agent working on this task needs the answer to go on.
 
 **Next:** find why it fails at random and fix that. Don't skip it or add retries.
 
-Paths: internal/web/login_test.go
+Done when:
+- [ ] It passes 50 times in a row.
 
-Done when: it passes 50 times in a row.
+Paths: internal/web/login_test.go
 
 <sub>Opened by Mergepace · [How to turn this off](…)</sub>
 ```
@@ -408,7 +409,7 @@ These are data, not prose. Don't reword, translate or decorate them; a change ne
 - `Review on <full SHA>: Approve` / `Request changes`, `Principle <id>: Pass` / `Fail: …`
 - `Question:`, `Owner?`, `Needs a person:`, `Options:`, `Recommended:`, `Answer`, `Accepted:`, `Not taken:`, `Decision:`
 - `Planner run:`, `Builder run:`, `Reviewer run:`, `Improver run:`, `Giving this task back`
-- `Paths:`, `After:`, `Done when:`, `Docs:`, "Follow-ups (not blocking)", "Pushed, pull request not opened"
+- `Paths:`, `After:`, `Done when:`, `How to check:`, `Not in this task:`, `Design:`, `Docs:`, "Follow-ups (not blocking)", "Pushed, pull request not opened"
 - `Fixes #N`, `Closes #N`, `Part of #N`
 - The titles "Mergepace: waiting for you" and "Flaky test: …", the check's name "Mergepace merge rules", and hidden markers (`<!-- … -->`)
 
