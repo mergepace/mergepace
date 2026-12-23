@@ -4,13 +4,13 @@
 //
 // Input (environment): E2E_BASE, the site's address; E2E_COOKIE, the signed-in
 // person's cookies; E2E_CHANNEL and E2E_SHOTS as in phone.mjs.
-import { chromium } from "playwright";
+import * as playwright from "playwright";
 
 const base = process.env.E2E_BASE;
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
 
-const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || undefined });
+const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
 for (const width of [390, 1280]) {
   const at = (what) => `${width} px: ${what}`;
   const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width === 390 });

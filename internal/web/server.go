@@ -56,6 +56,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/compress"
+	"github.com/mergepace/mergepace/internal/web/offsite"
 )
 
 //go:embed templates/*.html
@@ -1391,8 +1392,9 @@ func (s *Server) Routes() (http.Handler, error) {
 	// (canonicalhost.go). In requests mode each request runs a slice of
 	// due work before it returns (tick.go). Pages, styles and scripts go
 	// out gzipped when the browser asks, answers that can show a secret
-	// never (internal/web/compress).
-	return s.countInFlight(compress.Handler(s.securityHeaders(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(mux))))))), nil
+	// never (internal/web/compress). A press that leads to another site
+	// opens it (internal/web/offsite).
+	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(mux)))))))), nil
 }
 
 // msgSessionUnconfirmed is the answer to a form whose session can't be

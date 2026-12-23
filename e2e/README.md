@@ -41,7 +41,7 @@ Once, from the repository's root:
 
 ```sh
 npm ci --prefix e2e
-npx --prefix e2e playwright install --with-deps chromium
+npx --prefix e2e playwright install --with-deps chromium webkit
 ```
 
 Then:
@@ -51,6 +51,6 @@ MERGEPACE_E2E=1 go test -run TestPhonePassBrowser ./internal/web
 ```
 
 Without `MERGEPACE_E2E=1` the test skips, so `go test ./...` needs no Node.
-Options: `E2E_CHANNEL=chrome` uses an installed Chrome instead of
-Playwright's Chromium; `E2E_SHOTS=<folder>` saves a screenshot of each page
+Options: `E2E_BROWSER=webkit` runs in Safari's engine; `E2E_CHANNEL=chrome`
+uses an installed Chrome instead of Playwright's Chromium; `E2E_SHOTS=<folder>` saves a screenshot of each page
 and size, to compare with `docs/design/app/mockups/`.

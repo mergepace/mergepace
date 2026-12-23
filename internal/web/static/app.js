@@ -938,6 +938,14 @@ mpRefreshAgo(document);
 setInterval(function () { if (!document.hidden) mpRefreshAgo(document); }, 30000);
 document.addEventListener("visibilitychange", function () { if (!document.hidden) mpRefreshAgo(document); });
 
+// "Find" with nothing typed puts the person in the box, so the press has an
+// answer; the list below shows everything meanwhile, as asked.
+document.addEventListener("submit", function (e) {
+  if (!e.target.matches || !e.target.matches("form[role=search]")) return;
+  var box = e.target.querySelector("input[type=search]");
+  if (box && !box.value.trim()) box.focus();
+});
+
 // A choice group that loads the page for its pick (Team's "How should
 // agents start?"): <form data-autosubmit>. Without script, its button does.
 document.addEventListener("change", function (e) {

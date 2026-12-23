@@ -6,8 +6,8 @@
 //
 // Input (environment): E2E_BASE, the site's address; E2E_COOKIE, the
 // person's cookies ("" for nobody); E2E_PAGES, a JSON list of paths;
-// E2E_WIDTH (390); E2E_CHANNEL as in phone.mjs.
-import { chromium } from "playwright";
+// E2E_WIDTH (390); E2E_BROWSER and E2E_CHANNEL as in README.md.
+import * as playwright from "playwright";
 
 const base = process.env.E2E_BASE;
 const pages = JSON.parse(process.env.E2E_PAGES || "[]");
@@ -17,8 +17,8 @@ const last = /^(sign out|delete my account|log out)/i;
 const failures = new Set();
 let pressed = 0;
 
-const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || undefined });
-const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 600 });
+const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
+const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 600, isMobile: width < 600 });
 if (process.env.E2E_COOKIE) {
   await context.addCookies(process.env.E2E_COOKIE.split("; ").map((c) => {
     const i = c.indexOf("=");
@@ -57,7 +57,7 @@ await context.addInitScript(() => {
       if (on(range.getBoundingClientRect())) out.push(t.data.trim());
     }
     for (const el of document.querySelectorAll("input, select, textarea, details, [aria-expanded], [aria-busy]")) {
-      if (on(el.getBoundingClientRect())) out.push([el.value, el.checked, el.open, el.getAttribute("aria-expanded"), el.getAttribute("aria-busy"), el.validity ? el.validity.valid || document.activeElement !== el : ""].join());
+      if (on(el.getBoundingClientRect())) out.push([el.value, el.checked, el.open, el.getAttribute("aria-expanded"), el.getAttribute("aria-busy"), el === document.activeElement && el.matches("input:not([type=radio], [type=checkbox]), textarea"), el.validity ? el.validity.valid || document.activeElement !== el : ""].join());
     }
     return out.join("\n");
   };
@@ -66,7 +66,11 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 page.on("dialog", (d) => d.dismiss());
 let where = "";
-page.on("pageerror", (e) => failures.add(`${where}: script error: ${e.message.slice(0, 160)}`));
+page.on("pageerror", (e) => /due to access control checks/.test(e.message) && e.message.includes(new URL(base).host + "/") && !e.message.includes("redirect_uri") ? 0 : failures.add(`${where}: script error: ${e.message.slice(0, 160)}`));
+// A request the browser itself refuses: the press goes nowhere.
+page.on("console", (m) => {
+  if (m.type() === "error" && /Content Security Policy|blocked by CORS/i.test(m.text())) failures.add(`${where}: blocked by the browser: ${m.text().slice(0, 200)}`);
+});
 page.on("response", (r) => {
   const p = new URL(r.url());
   if (p.origin !== new URL(base).origin) return;
