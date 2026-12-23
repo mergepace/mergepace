@@ -483,6 +483,10 @@ a.chip[aria-current="true"] { font-weight: 600; }
 /* A button that posts without a reload, waiting for its answer (app.js):
    disabled and shown busy, so a second tap doesn't post twice. */
 button[aria-busy="true"], input[type="submit"][aria-busy="true"], form.htmx-request button[type="submit"]:disabled { cursor: progress; opacity: 0.6; }
+/* A press on its way: a turning ring beside its words, so a slow answer never looks like a dead button. */
+button[aria-busy="true"]::after { content: ""; display: inline-block; width: .8em; height: .8em; margin-left: .5em; vertical-align: -.1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) { button[aria-busy="true"]::after { animation: busy-turn .8s linear infinite; } }
+@keyframes busy-turn { to { transform: rotate(360deg); } }
 
 /* Tap targets (UI design, "Patterns for every page" item 8; #3040): every
    control is at least 44px to tap, at every width and on every page. A

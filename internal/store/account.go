@@ -262,6 +262,10 @@ var accountRenames = []string{
 	// Who moved a reference's pin by a push (shown on Report only; no
 	// merge rule or access check reads it).
 	`UPDATE agent_references SET push_by = @gone WHERE lower(push_by) = lower(@login) AND push_by <> ''`,
+	// Who added or changed a skill, and who kept or removed it, in its
+	// Needs-you item (skill_reviews, #179; logins only).
+	`UPDATE skill_reviews SET by_login = @gone WHERE lower(by_login) = lower(@login) AND by_login <> ''`,
+	`UPDATE skill_reviews SET decided_by = @gone WHERE lower(decided_by) = lower(@login) AND decided_by <> ''`,
 	// Who tested a connection, in its read and write log (#980).
 	`UPDATE connection_log SET by_login = @gone WHERE lower(by_login) = lower(@login) AND by_login <> ''`,
 	`UPDATE connections SET secrets_set = (SELECT jsonb_object_agg(k, CASE WHEN lower(v->>'by') = lower(@login) THEN jsonb_set(v, '{by}', to_jsonb(@gone::text)) ELSE v END) FROM jsonb_each(secrets_set) AS e(k, v))

@@ -55,6 +55,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
+	"github.com/mergepace/mergepace/internal/web/compress"
 )
 
 //go:embed templates/*.html
@@ -1066,6 +1067,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"admin":           nil,
 	"settingspage":    nil,
 	"devparts":        nil,
+	"devmessages":     nil,
 	"rules":           {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
 	"digest":          nil,
 	"loaded":          nil,
@@ -1073,7 +1075,8 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"changemerge":     nil,
 	"invite":          nil,
 	"levels":          {"templates/people.html", "templates/integration_fields.html"},
-	"checking":        nil}
+	"checking":        nil,
+	"soon":            nil}
 
 // pageTemplates returns a page's templates, parsing them the first time the page is
 // shown: parsing all of them for every Server cost about a megabyte each,
@@ -1269,6 +1272,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// Add them and Not these on new risky-file patterns in Needs you
 	// (needsperson.go).
 	mux.Handle("POST /r/{owner}/{name}"+riskyNewAddPath, s.ui(s.riskyNewAdd))
+	mux.Handle("POST /r/{owner}/{name}"+skillReviewPath, s.ui(s.skillReviewDecide))
 	mux.Handle("POST /r/{owner}/{name}"+riskyNewHidePath, s.ui(s.riskyNewHide))
 	// Let it merge on a failing principle in Needs you (principlewaive.go).
 	mux.Handle("POST /r/{owner}/{name}"+letMergePath, s.ui(s.letMerge))
@@ -1299,6 +1303,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET "+signOutEverywherePath, s.ui(s.finishSignOutEverywhere))
 	s.registerAdmin(mux)
 	mux.HandleFunc("GET /dev/parts", s.devPartsPage)
+	mux.HandleFunc("GET /dev/messages", s.devMessagesPage)
 	mux.HandleFunc("GET "+accountDeletedPath, s.accountDeleted)
 	mux.Handle("POST /r/{owner}/{name}/follow", s.ui(s.followPage))
 	mux.Handle("POST /r/{owner}/{name}/unfollow", s.ui(s.followPage))
@@ -1384,8 +1389,10 @@ func (s *Server) Routes() (http.Handler, error) {
 	// panic is answered 500 in plain words (errcount.go). Pages asked for
 	// on another address than MERGEPACE_PUBLIC_URL go there
 	// (canonicalhost.go). In requests mode each request runs a slice of
-	// due work before it returns (tick.go).
-	return s.countInFlight(s.securityHeaders(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(mux)))))), nil
+	// due work before it returns (tick.go). Pages, styles and scripts go
+	// out gzipped when the browser asks, answers that can show a secret
+	// never (internal/web/compress).
+	return s.countInFlight(compress.Handler(s.securityHeaders(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(mux))))))), nil
 }
 
 // msgSessionUnconfirmed is the answer to a form whose session can't be
@@ -1395,6 +1402,7 @@ const msgSessionUnconfirmed = "Mergepace can't reach its database right now. Try
 // ui protects a page: with GitHub sign-in when it is on, otherwise with the
 // web password when one is set (see passwordGate).
 func (s *Server) ui(h http.HandlerFunc) http.Handler {
+	h = s.soon(h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Auth != nil {
 			if r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
@@ -2009,6 +2017,8 @@ type pageData struct {
 	AdminPage *admin.View
 	// Parts is the parts gallery (devparts.go).
 	Parts *devParts
+	// MessagesGallery is the messages gallery (devmessages.go).
+	MessagesGallery *devMessages
 	// Level is an organization's page (levelpages.go).
 	Level *levelPage
 	// Invite is the page an invite link opens (peoplepage.go).
@@ -2156,6 +2166,7 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	repo := strings.TrimSpace(r.FormValue("repo"))
 	w.Header().Set("Cache-Control", "no-store")
+	compress.Off(w) // the new key can be in this answer
 	d := pageData{Repo: repo}
 	status := http.StatusUnprocessableEntity
 	keyName, nameErr := agenttoken.CleanName(r.FormValue("name"))

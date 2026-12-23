@@ -27,7 +27,7 @@ Mergepace then:
 - records your pick as a decision, so agents read it the next time they
   start and don't ask again (see **See all decisions** on the item, or
   **Rules › What agents should know**);
-- posts `Answer: <your option>` on the issue as you, and removes the
+- posts `Answer (owner, <date>): <your option>` on the issue as you (without your name), and removes the
   question label, so the task is handed out again.
 
 Posting as you needs your GitHub sign-in to allow writing issues on the

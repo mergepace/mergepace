@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -85,6 +86,10 @@ type ruleRow struct {
 	Title, Text string
 	Chars       int
 	Removed     bool // Remove this rule was ticked in a form shown again
+	// Roles are the roles the rule is for, ticked (none ticked: every
+	// role), and RolesText says it in words.
+	Roles     []skillRoleChoice
+	RolesText string
 	// BeforeLock marks a rule set before a level above locked rules
 	// ("Added before acme locked rules"): it can only be removed.
 	BeforeLock string
@@ -115,6 +120,15 @@ type refRow struct {
 	ChangesNote string
 	NotRead     bool // nothing read yet
 	Removed     bool // Remove this document was ticked in a form shown again
+	// Skill is set for a skill (skills.go): its name, when, the roles it
+	// is for in words, and its files that aren't SKILL.md or Markdown, in
+	// the pinned version (Scripts) and in the held one (HeldScripts):
+	// "Has scripts: …", so an admin sees code before it reaches an agent.
+	Skill       bool
+	Name, When  string
+	RolesText   string
+	Scripts     []string
+	HeldScripts []string
 }
 
 // sourceChoice is one place documents come from, for the picker.
@@ -151,6 +165,10 @@ type agentRulesView struct {
 	SuggestedLooser *uiLooser
 	// StarterOffer shows Use the starter rules (#5347).
 	StarterOffer bool
+	// SkillReviews are the skills of this level waiting for its admins
+	// (needsperson_skills.go), with Keep and Remove; on an organization's
+	// or project's page, for its admins only.
+	SkillReviews []uiRow
 	// Above is the rules (and on a repository's page the server's
 	// references) from the levels above, read only, each with where it
 	// comes from; an organization or project whose rules the viewer may
@@ -191,6 +209,7 @@ type agentRulesView struct {
 	RoomRule, RoomRef bool
 	// What the form posted again when it was refused, so nothing typed is lost.
 	NewTitle, NewText                        string
+	NewRoles                                 []skillRoleChoice // Add a rule's "For", as posted
 	NewRefSource, NewRefAddress, NewRefTitle string
 	Problem                                  string
 	Saved                                    string
@@ -203,6 +222,10 @@ type agentRulesView struct {
 	MaxRules, MaxRefs                        int
 	MaxChars, MaxBlockChars                  int
 	Chars                                    int // the level's characters so far
+
+	// Add a skill (#179): its folder, name, when and roles, as posted.
+	NewSkillAddress, NewSkillName, NewSkillWhen string
+	SkillRoles                                  []skillRoleChoice
 }
 
 // agentRulesVersion is the version a save sends back: a hash of the rules
@@ -231,7 +254,8 @@ func ownRules(blocks []agentrules.Block) []ruleRow {
 	var out []ruleRow
 	for i, b := range blocks {
 		if !b.IsPrinciple() {
-			out = append(out, ruleRow{At: i, Title: b.Title, Text: b.Text, Chars: b.Chars()})
+			out = append(out, ruleRow{At: i, Title: b.Title, Text: b.Text, Chars: b.Chars(),
+				Roles: skillRoleChoices(b.Roles), RolesText: skillRolesText(b.Roles)})
 		}
 	}
 	return out
@@ -260,6 +284,9 @@ func refRows(refs []agentrules.Reference, saved []store.StoredReference, showID 
 	var out []refRow
 	for i, r := range refs {
 		row := refRow{At: i, Source: r.Source, Address: r.Address, Title: r.Title, NotRead: true}
+		if r.IsSkill() {
+			row.Skill, row.Name, row.When, row.RolesText = true, r.Name, r.When, skillRolesText(r.Roles)
+		}
 		if src, ok := sources.Default.Lookup(r.Source); ok {
 			row.SourceTitle = src.Spec().Title
 		} else {
@@ -269,9 +296,15 @@ func refRows(refs []agentrules.Reference, saved []store.StoredReference, showID 
 			row.ID, row.Pin, row.PinShown, row.LastRead = st.ID, st.Pin, shortPin(st.Pin), st.LastRead
 			row.NotRead = st.Pin == ""
 			row.Problem = st.Problem
+			if row.Skill {
+				row.Scripts = skillScripts(st.PinnedText)
+			}
 			if st.HeldPin != "" {
 				row.Held, row.HeldPin = true, st.HeldPin
 				row.HeldRead = st.LastRead
+				if row.Skill {
+					row.HeldScripts = skillScripts(st.HeldText)
+				}
 				if showID != 0 && st.ID == showID {
 					row.ShowChanges = true
 					row.Changes, row.ChangesCut, row.ChangesNote = lineDiff(st.PinnedText, st.HeldText)
@@ -367,7 +400,35 @@ func editedBlock(b agentrules.Block, i int, f agentRulesForm) agentrules.Block {
 	if t, ok := f.text[i]; ok {
 		b.Text = strings.TrimSpace(strings.ReplaceAll(t, "\r\n", "\n"))
 	}
+	if f.rolesSent[i] {
+		b.Roles = postedRoles(f.roles[i])
+	}
 	return b
+}
+
+// postedRoles are the roles ticked in "For", in the order agentrules lists
+// them. None ticked, or all four, is every role (no roles saved). A name
+// that isn't a role is kept after them, so the save is refused in words
+// (agentrules.Check) and never widens a rule to every role.
+func postedRoles(ticked []string) []string {
+	var out, unknown []string
+	for _, role := range agentrules.Roles {
+		for _, t := range ticked {
+			if strings.EqualFold(strings.TrimSpace(t), role) {
+				out = append(out, role)
+				break
+			}
+		}
+	}
+	for _, t := range ticked {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(agentrules.Roles, strings.ToLower(t)) {
+			unknown = append(unknown, t)
+		}
+	}
+	if len(unknown) == 0 && len(out) == len(agentrules.Roles) {
+		return nil
+	}
+	return append(out, unknown...)
 }
 
 // removedReferences is the titles of the references the form takes out
@@ -398,7 +459,7 @@ const (
 func newAgentRulesView(r *http.Request) *agentRulesView {
 	return &agentRulesView{Open: rulesJump(r) == agentRulesJump, Warning: agentRulesWarning, Order: agentRulesOrder,
 		MaxRules: agentrules.MaxBlocks, MaxRefs: agentrules.MaxReferences,
-		MaxChars: agentrules.MaxLevelChars, MaxBlockChars: agentrules.MaxBlockChars}
+		MaxChars: agentrules.MaxLevelChars, MaxBlockChars: agentrules.MaxBlockChars, SkillRoles: skillRoleChoices(nil), NewRoles: skillRoleChoices(nil)}
 }
 
 // agentRulesViewFor is the section for the Rules form sf as saved.
@@ -651,6 +712,12 @@ func (v *agentRulesView) fillAbove(rules []agentrules.Rule, own, lockedBy string
 // line is a reference's place and its pin, in a row's line.
 func (r refRow) line() string {
 	out := r.SourceTitle + ": " + r.Address
+	if r.Skill {
+		out = "Skill for " + r.RolesText + ": " + r.When + " · " + out
+		if len(r.Scripts) > 0 {
+			out += " · Has scripts: " + strings.Join(r.Scripts, ", ")
+		}
+	}
 	switch {
 	case r.Problem != "":
 		out += " · " + r.Problem
@@ -701,6 +768,17 @@ type agentRulesForm struct {
 	acceptID    int64
 	acceptPin   string
 	confirm     string
+
+	// Add a skill: its folder (a git address), name, when and roles.
+	newSkillAddress, newSkillName, newSkillWhen string
+	newSkillRoles                               []string
+
+	// The roles each rule is for (rule_role.3, with rule_roles.3 saying the
+	// form showed them: a rule it didn't show keeps its roles) and the new
+	// rule's (new_role).
+	roles     map[int][]string
+	rolesSent map[int]bool
+	newRoles  []string
 }
 
 // readAgentRulesForm reads the posted form: rule fields are named by their
@@ -708,10 +786,13 @@ type agentRulesForm struct {
 // never mixes them up (the version catches a list that changed).
 func readAgentRulesForm(r *http.Request) agentRulesForm {
 	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, remove: map[int]bool{},
+		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: r.PostForm["new_role"],
 		refTitle: map[int]string{}, refRemove: map[int]bool{},
 		newTitle: r.PostFormValue("new_title"), newText: r.PostFormValue("new_text"),
 		newSource: r.PostFormValue("new_ref_source"), newAddress: strings.TrimSpace(r.PostFormValue("new_ref_address")),
-		newRefTitle: r.PostFormValue("new_ref_title"), sentVersion: r.PostFormValue("v"), confirm: postedConfirm(r)}
+		newRefTitle: r.PostFormValue("new_ref_title"), sentVersion: r.PostFormValue("v"), confirm: postedConfirm(r),
+		newSkillAddress: strings.TrimSpace(r.PostFormValue("new_skill_address")), newSkillName: r.PostFormValue("new_skill_name"),
+		newSkillWhen: r.PostFormValue("new_skill_when"), newSkillRoles: r.PostForm["new_skill_role"]}
 	// The Accept button's value is the reference's ID and the version shown.
 	if id, pin, ok := strings.Cut(r.PostFormValue("accept"), ":"); ok {
 		f.acceptID, _ = strconv.ParseInt(id, 10, 64)
@@ -736,6 +817,10 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 			f.text[n] = vals[0]
 		case "rule_remove":
 			f.remove[n] = true
+		case "rule_roles":
+			f.rolesSent[n] = true
+		case "rule_role":
+			f.roles[n] = vals
 		case "ref_title":
 			f.refTitle[n] = vals[0]
 		case "ref_remove":
@@ -782,6 +867,12 @@ func formReferences(refs []agentrules.Reference, f agentRulesForm, owner, addedB
 		}
 		out = append(out, ref)
 	}
+	if ref, ok := f.newSkill(addedBy); ok {
+		if why := newReferenceRefused(ref, owner, signedIn); why != "" {
+			return nil, why
+		}
+		out = append(out, ref)
+	}
 	return agentrules.CleanReferences(out), ""
 }
 
@@ -796,7 +887,7 @@ func newReferenceRefused(ref agentrules.Reference, owner string, signedIn bool) 
 	if !strings.EqualFold(strings.TrimSpace(ref.Source), "git") {
 		return ""
 	}
-	if other, same := sameOrg(ref.Address, owner); !same {
+	if other, same := sameOrg(ref.Address, owner); !same && !isSkillRef(ref) {
 		if other == "" {
 			other = "that repository"
 		}
@@ -846,7 +937,7 @@ func nextBlocks(blocks []agentrules.Block, f agentRulesForm) []agentrules.Block 
 		out = append(out, editedBlock(b, i, f))
 	}
 	if title, text := cleanLine(f.newTitle), strings.TrimSpace(strings.ReplaceAll(f.newText, "\r\n", "\n")); title != "" || text != "" {
-		out = append(out, agentrules.Block{Title: title, Text: text})
+		out = append(out, agentrules.Block{Title: title, Text: text, Roles: postedRoles(f.newRoles)})
 	}
 	return agentrules.Clean(out)
 }
@@ -865,6 +956,9 @@ func (v *agentRulesView) keepPosted(f agentRulesForm) {
 			v.Rules[i].Text = t
 		}
 		v.Rules[i].Removed = f.remove[at]
+		if f.rolesSent[at] {
+			v.Rules[i].Roles = skillRoleChoices(postedRoles(f.roles[at]))
+		}
 	}
 	for i := range v.Refs {
 		at := v.Refs[i].At
@@ -874,6 +968,9 @@ func (v *agentRulesView) keepPosted(f agentRulesForm) {
 		v.Refs[i].Removed = f.refRemove[at]
 	}
 	v.NewTitle, v.NewText, v.NewRefSource, v.NewRefAddress, v.NewRefTitle = f.newTitle, f.newText, f.newSource, f.newAddress, f.newRefTitle
+	v.NewSkillAddress, v.NewSkillName, v.NewSkillWhen = f.newSkillAddress, f.newSkillName, f.newSkillWhen
+	v.SkillRoles = skillRoleChoices(f.newSkillRoles)
+	v.NewRoles = skillRoleChoices(f.newRoles)
 }
 
 // agentRulesShow answers with the Rules page opened on this section, as
@@ -1007,6 +1104,7 @@ func (s *Server) acceptReference(w http.ResponseWriter, r *http.Request, repo st
 	default:
 		// In the audit (AcceptReference); the log line says the same.
 		s.Log.Info("reference accepted", "repo", repo, "by", by, "reference", was.Ref(), "from", was.Pin, "to", got.Pin)
+		s.askSkillAccepted(r.Context(), store.RefLevelRepository, repo, s.heldByOf(r).who().Login, was.Reference)
 		s.forgetMerge(repo)
 		s.afterSettings(repo)
 		s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
@@ -1024,7 +1122,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	}
 	signedIn := s.Auth != nil
 	// A new reference past the cap is refused before anything is saved.
-	if f.newAddress != "" {
+	if _, skill := f.newSkill(""); f.newAddress != "" || skill {
 		if db := s.referenceStore(); db != nil {
 			held, holder, err := db.ReferencesHeld(r.Context(), store.RefLevelRepository, repo)
 			if err == nil && held >= agentrules.MaxReferenceBytes {
@@ -1048,9 +1146,10 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		refused
 	)
 	var (
-		out   int
-		msg   string
-		lines []string
+		out                int
+		msg                string
+		lines              []string
+		wasRefs, savedRefs []agentrules.Reference // the references before and after a save
 	)
 	_, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
 		lines = nil
@@ -1073,6 +1172,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			return
 		}
 		out = saved
+		wasRefs, savedRefs = st.AgentReferences, next.AgentReferences
 		st.AgentRules, st.AgentReferences = next.AgentRules, next.AgentReferences
 		st.UpdatedBy, st.UpdatedAt = by, at
 	})
@@ -1104,6 +1204,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		s.Log.Info("settings change", "repo", repo, "by", by, "change", l)
 	}
 	s.Log.Info("settings saved", "repo", repo, "by", by, "setting", "agent rules")
+	s.askSkillReviews(r.Context(), store.RefLevelRepository, repo, s.heldByOf(r).who().Login, skillChanges(wasRefs, savedRefs))
 	s.afterAgentRules(repo)
 	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
 		v.Saved = "Saved. Agents get the new rules from their next request."
@@ -1138,10 +1239,15 @@ func gitRepoOf(address string) string {
 // f posts on repo's page, with its status, or "" when they can
 // (mayReadNewReference).
 func (s *Server) mayReadReference(r *http.Request, repo string, f agentRulesForm) (string, int) {
-	if f.newAddress == "" {
-		return "", 0
+	if f.newAddress != "" {
+		if why, code := s.mayReadNewReference(r, ownerOf(repo), agentrules.Reference{Source: f.newSource, Address: f.newAddress}); why != "" {
+			return why, code
+		}
 	}
-	return s.mayReadNewReference(r, ownerOf(repo), agentrules.Reference{Source: f.newSource, Address: f.newAddress})
+	if ref, ok := f.newSkill(""); ok {
+		return s.mayReadNewReference(r, ownerOf(repo), ref)
+	}
+	return "", 0
 }
 
 // mayReadNewReference is why the person on r can't add ref at a level of
@@ -1155,7 +1261,7 @@ func (s *Server) mayReadNewReference(r *http.Request, owner string, ref agentrul
 		return "", 0
 	}
 	if _, same := sameOrg(ref.Address, owner); !same {
-		return "", 0 // refused as another organization's
+		return "", 0 // refused as another organization's, or a skill read only while public
 	}
 	name := agentrules.Reference{Source: "git", Address: strings.TrimSpace(ref.Address)}.Ref()
 	target := gitRepoOf(ref.Address)
@@ -1177,4 +1283,90 @@ func (s *Server) mayReadNewReference(r *http.Request, owner string, ref agentrul
 		return cantRead, http.StatusForbidden
 	}
 	return "", 0
+}
+
+// skillRoleChoice is one role of Add a skill's roles, ticked or not.
+type skillRoleChoice struct {
+	Role, Title string
+	On          bool
+}
+
+// skillRoleChoices are the roles a skill can be for, those in on ticked.
+// None ticked means every role, as for rules blocks.
+func skillRoleChoices(on []string) []skillRoleChoice {
+	var out []skillRoleChoice
+	for _, role := range agentrules.Roles {
+		out = append(out, skillRoleChoice{Role: role, Title: capitalize(role) + "s", On: slices.Contains(on, role)})
+	}
+	return out
+}
+
+// skillRolesText is who a skill is for, in words: "builders", "builders
+// and reviewers", "every role" when it names none.
+func skillRolesText(roles []string) string {
+	if len(roles) == 0 {
+		return "every role"
+	}
+	words := make([]string, len(roles))
+	for i, r := range roles {
+		words[i] = r + "s"
+	}
+	if len(words) == 1 {
+		return words[0]
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
+}
+
+// skillScripts are the files of a skill's saved text (its folder's
+// documents, referenceDocs) that aren't its SKILL.md or Markdown
+// (agentrules.HasScripts); nil when there are none or nothing was read.
+func skillScripts(text string) []string {
+	names, _, ok := referenceDocs(text)
+	if !ok {
+		return nil
+	}
+	return agentrules.HasScripts(names)
+}
+
+// isSkillRef is whether ref, as typed, is a skill.
+func isSkillRef(ref agentrules.Reference) bool {
+	return strings.EqualFold(strings.TrimSpace(ref.Kind), agentrules.KindSkill)
+}
+
+// newSkill is the skill Add a skill posts, added by addedBy, and whether
+// one was posted (any of its fields typed). A skill is a folder in a
+// repository, so its source is git; its title is its name.
+func (f agentRulesForm) newSkill(addedBy string) (agentrules.Reference, bool) {
+	if f.newSkillAddress == "" && cleanLine(f.newSkillName) == "" && cleanLine(f.newSkillWhen) == "" {
+		return agentrules.Reference{}, false
+	}
+	var roles []string
+	for _, role := range f.newSkillRoles {
+		if role = strings.TrimSpace(role); role != "" {
+			roles = append(roles, role)
+		}
+	}
+	name := cleanLine(f.newSkillName)
+	if name == "" {
+		name = skillFolderName(f.newSkillAddress)
+	}
+	return agentrules.Reference{Source: "git", Address: f.newSkillAddress, Kind: agentrules.KindSkill,
+		Name: name, When: cleanLine(f.newSkillWhen), Roles: roles, AddedBy: addedBy}, true
+}
+
+// skillFolderName is the name of the folder a skill's address points to
+// (acme/skills:tools/systematic-debugging@main → systematic-debugging), in
+// lower case: the name a skill takes when none is typed. "" when the
+// address names no folder.
+func skillFolderName(address string) string {
+	_, place, ok := strings.Cut(strings.TrimSpace(address), ":")
+	if !ok {
+		return ""
+	}
+	place, _, _ = strings.Cut(place, "@")
+	place = strings.Trim(place, "/")
+	if place == "" {
+		return ""
+	}
+	return strings.ToLower(path.Base(place))
 }

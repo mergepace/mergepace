@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"errors"
 	"html"
 	"io"
@@ -131,8 +129,7 @@ func taskSiteOn(t *testing.T, h *prHost, perm, issues, ideas string) (*httptest.
 	app.AllowTask = book.allow
 	srv := newSite()
 	t.Cleanup(srv.Close)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	app.App = ghapp.New(99, key, gh.URL)
+	app.App = ghapp.New(99, testAppKey(t), gh.URL)
 	app.App.HTTP = githubtest.HTTP(gh)
 	a, err := auth.New(auth.Config{ClientID: "cid", ClientSecret: "sec", PublicURL: srv.URL, GitHubURL: gh.URL, APIURL: gh.URL, HTTP: githubtest.HTTP(gh)})
 	if err != nil {

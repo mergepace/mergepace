@@ -43,14 +43,14 @@ func TestDuration(t *testing.T) {
 		0:                         "0 min",
 		-5 * mins:                 "0 min",
 		40 * mins:                 "40 min",
-		119 * mins:                "119 min",
-		119*mins + 29*time.Second: "119 min",
-		119*mins + 30*time.Second: "2.0 h",
-		2 * hrs:                   "2.0 h",
-		108 * mins:                "108 min",
-		3*hrs + 6*mins:            "3.1 h",
-		150 * mins:                "2.5 h",
-		25 * hrs:                  "25.0 h",
+		119 * mins:                "1 h 59 min",
+		119*mins + 29*time.Second: "1 h 59 min",
+		119*mins + 30*time.Second: "1 h 59 min",
+		2 * hrs:                   "2 h",
+		108 * mins:                "1 h 48 min",
+		3*hrs + 6*mins:            "3 h 6 min",
+		150 * mins:                "2 h 30 min",
+		25 * hrs:                  "25 h",
 	} {
 		if got := Duration(d); got != want {
 			t.Errorf("Duration(%v) = %q, want %q", d, got, want)
@@ -67,19 +67,19 @@ func TestMainBreaks(t *testing.T) {
 		hostLink string
 	}{
 		"check not required, two merges": {SuggestInput{MainBreaks: two, MainTotals: totals(two)},
-			"2 merges broke the tests on main (2.3 h failing in total): make Mergepace's check required, so nothing merges while its tests fail.",
+			"2 merges broke the tests on main (2 h 18 min failing in total): make Mergepace's check required, so nothing merges while its tests fail.",
 			AnchorRequireCheck, ""},
 		"check not required, one merge": {SuggestInput{MainBreaks: []MainBreak{{Pull: 212, Failed: 55 * mins}}, MainTotals: MainTotals{Merges: 1, RedAfterMerge: 55 * mins}},
 			"1 merge broke the tests on main (55 min failing): make Mergepace's check required, so nothing merges while its tests fail.",
 			AnchorRequireCheck, ""},
 		"check required, two merges": {SuggestInput{MainBreaks: two, MainTotals: totals(two), CheckRequired: true},
-			"2 merges broke the tests on main (2.3 h failing) though their own tests passed: have the code host test pull requests on the newest main before they merge.",
+			"2 merges broke the tests on main (2 h 18 min failing) though their own tests passed: have the code host test pull requests on the newest main before they merge.",
 			"", HostBranchSettings},
 		"check required, one merge": {SuggestInput{MainBreaks: []MainBreak{{Pull: 3, Failed: 30 * mins}}, MainTotals: MainTotals{Merges: 1, RedAfterMerge: 30 * mins}, CheckRequired: true},
 			"1 merge broke the tests on main (30 min failing) though its own tests passed: have the code host test pull requests on the newest main before they merge.",
 			"", HostBranchSettings},
 		"shown where the check is off": {SuggestInput{MainBreaks: two, MainTotals: totals(two), CheckOff: true},
-			"2 merges broke the tests on main (2.3 h failing in total): make Mergepace's check required, so nothing merges while its tests fail.",
+			"2 merges broke the tests on main (2 h 18 min failing in total): make Mergepace's check required, so nothing merges while its tests fail.",
 			AnchorRequireCheck, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -97,7 +97,7 @@ func TestMainBreaks(t *testing.T) {
 	}
 
 	s := only(t, SuggestInput{MainBreaks: two, MainTotals: totals(two)}, SuggestMainBreaks)
-	wantNums := []Number{{"Main failed after #12", "48 min"}, {"Main failed after #15", "90 min"}}
+	wantNums := []Number{{"Main failed after #12", "48 min"}, {"Main failed after #15", "1 h 30 min"}}
 	if !reflect.DeepEqual(s.Numbers, wantNums) {
 		t.Errorf("numbers = %v, want %v", s.Numbers, wantNums)
 	}
@@ -116,10 +116,10 @@ func TestPeopleWait(t *testing.T) {
 	}
 	shown := Wait{Times: 3, Total: 9*hrs + 36*mins, Longest: 5 * hrs} // 3.2 h on average
 	s := only(t, waits(LineDefault, shown), SuggestPeopleWait)
-	if want := "Pull requests wait 3.2 h on average for a person to approve: let a reviewer agent approve them (question 2), and keep people for risky files."; s.Sentence != want {
+	if want := "Pull requests wait 3 h 12 min on average for a person to approve: let a reviewer agent approve them (question 2), and keep people for risky files."; s.Sentence != want {
 		t.Errorf("sentence\n got %q\nwant %q", s.Sentence, want)
 	}
-	if want := []Number{{"Times waited", "3"}, {"Average wait", "3.2 h"}, {"Longest wait", "5.0 h"}}; !reflect.DeepEqual(s.Numbers, want) {
+	if want := []Number{{"Times waited", "3"}, {"Average wait", "3 h 12 min"}, {"Longest wait", "5 h"}}; !reflect.DeepEqual(s.Numbers, want) {
 		t.Errorf("numbers = %v, want %v", s.Numbers, want)
 	}
 	if s.Anchor != AnchorWho || s.TimeInvolved != shown.Total {
@@ -143,10 +143,10 @@ func TestPeopleWait(t *testing.T) {
 
 func TestTestsFail(t *testing.T) {
 	s := only(t, SuggestInput{CommitsWithResults: 20, CommitsFailed: 8, FixTests: 3*hrs + 6*mins}, SuggestTestsFail)
-	if want := "Tests failed on 8 of 20 commits, then took 3.1 h to fix: tell builders to run the tests before they push."; s.Sentence != want {
+	if want := "Tests failed on 8 of 20 commits, then took 3 h 6 min to fix: tell builders to run the tests before they push."; s.Sentence != want {
 		t.Errorf("sentence\n got %q\nwant %q", s.Sentence, want)
 	}
-	if want := []Number{{"Commits with test results", "20"}, {"Failed", "8"}, {"Time fixing", "3.1 h"}}; !reflect.DeepEqual(s.Numbers, want) {
+	if want := []Number{{"Commits with test results", "20"}, {"Failed", "8"}, {"Time fixing", "3 h 6 min"}}; !reflect.DeepEqual(s.Numbers, want) {
 		t.Errorf("numbers = %v, want %v", s.Numbers, want)
 	}
 	if s.Anchor != AnchorInstructions || s.Why != "Shown when at least 10 commits got test results and 30% or more failed." {
@@ -162,10 +162,10 @@ func TestTestsFail(t *testing.T) {
 
 func TestChangesAsked(t *testing.T) {
 	s := only(t, SuggestInput{PullsReviewed: 10, PullsChangesAsked: 4, FixReview: 150 * mins, ChangesAskedRounds: 5}, SuggestChangesAsked)
-	if want := "4 of 10 pull requests needed changes after review (2.5 h of fixing): add what the reviewer usually asks for to what agents are told with each task."; s.Sentence != want {
+	if want := "4 of 10 pull requests needed changes after review (2 h 30 min of fixing): add what the reviewer usually asks for to what agents are told with each task."; s.Sentence != want {
 		t.Errorf("sentence\n got %q\nwant %q", s.Sentence, want)
 	}
-	want := []Number{{"Pull requests reviewed", "10"}, {"With changes asked", "4"}, {"Time fixing", "2.5 h"}, {"Times changes were asked", "5"}}
+	want := []Number{{"Pull requests reviewed", "10"}, {"With changes asked", "4"}, {"Time fixing", "2 h 30 min"}, {"Times changes were asked", "5"}}
 	if !reflect.DeepEqual(s.Numbers, want) {
 		t.Errorf("numbers = %v, want %v", s.Numbers, want)
 	}
@@ -197,7 +197,7 @@ func TestTestsWait(t *testing.T) {
 		t.Errorf("sentence\n got %q\nwant %q", s.Sentence, want)
 	}
 	want := []Number{{"Commits with test results", "30"}, {"Usual wait for tests", "12 min"}, {"Slowest wait for tests", "41 min"},
-		{"Runs stopped by a newer push", "9 of 30"}, {"Time those runs ran", "63 min"}}
+		{"Runs stopped by a newer push", "9 of 30"}, {"Time those runs ran", "1 h 3 min"}}
 	if !reflect.DeepEqual(s.Numbers, want) {
 		t.Errorf("numbers = %v, want %v", s.Numbers, want)
 	}
@@ -286,9 +286,9 @@ func TestFileClash(t *testing.T) {
 
 	s := only(t, SuggestInput{Files: []FileUse{{Path: "api/openapi.yaml", MostAtOnce: 6, AverageAtOnce: 3.25, TasksWaited: 3, Waited: 150 * mins}}}, SuggestFileClash)
 	want := []Number{{"File", "api/openapi.yaml"}, {"Most pull requests at once", "6"}, {"Average pull requests at once", "3.2"},
-		{"Tasks that waited for it", "3"}, {"Time they waited", "2.5 h"}}
+		{"Tasks that waited for it", "3"}, {"Time they waited", "2 h 30 min"}}
 	if !reflect.DeepEqual(s.Numbers, want) || s.TimeInvolved != 150*mins {
-		t.Errorf("numbers = %v, time %v; want %v, 2.5 h", s.Numbers, s.TimeInvolved, want)
+		t.Errorf("numbers = %v, time %v; want %v, 2 h 30 min", s.Numbers, s.TimeInvolved, want)
 	}
 	if s.Why != "Shown when a file was changed by 4 or more open pull requests at once, or 3 or more tasks waited for it." {
 		t.Errorf("why = %q", s.Why)
@@ -359,7 +359,7 @@ func TestReviewerWait(t *testing.T) {
 		anchor   string
 	}{
 		{"no launcher", func(in *SuggestInput) { in.ReviewerLauncherWorks = false },
-			"Reviews wait 40 min on average and the reviewer runs about every 60 min: let Mergepace start it when a pull request is ready, or run it every 30 min.", "#start-reviewer"},
+			"Reviews wait 40 min on average and the reviewer runs about every 1 h: let Mergepace start it when a pull request is ready, or run it every 30 min.", "#start-reviewer"},
 		{"budget", func(in *SuggestInput) { in.StartsHeldBudget = 6 },
 			"Reviews wait 40 min on average: Mergepace couldn't start the reviewer 6 times because today's start budget was used up. Raise the daily budget.", AnchorBudget},
 		{"hourly limit", func(in *SuggestInput) { in.StartsHeldLimit = 6 },
@@ -455,7 +455,7 @@ func TestMergeWait(t *testing.T) {
 	if want := "Approved pull requests wait 45 min before they're merged: let Mergepace start a builder to merge them."; s.Sentence != want || s.Anchor != "#start-builder" {
 		t.Errorf("no launcher: %q, %q", s.Sentence, s.Anchor)
 	}
-	if len(s.Numbers) != 3 || s.Numbers[2].Value != "2.0 h" {
+	if len(s.Numbers) != 3 || s.Numbers[2].Value != "2 h" {
 		t.Errorf("numbers = %v", s.Numbers)
 	}
 	base.BuilderLauncherWorks = true
@@ -479,13 +479,13 @@ func TestWaitsOnTask(t *testing.T) {
 	tasks := []BlockedTask{{"#1", 2 * hrs}, {"#2", 3 * hrs}, {"#3", 30 * mins}} // 5.5 h
 	task := SuggestInput{Blockers: []Blocker{{Ref: "#44", Tasks: tasks}}}
 	s := only(t, task, SuggestWaitsOnTask)
-	if want := "3 tasks waited on #44 for 5.5 h in total: get #44 done first."; s.Sentence != want ||
+	if want := "3 tasks waited on #44 for 5 h 30 min in total: get #44 done first."; s.Sentence != want ||
 		s.HostLink != HostTask || s.HostRef != "#44" || s.Anchor != "" || len(s.Numbers) != 3 || s.TimeInvolved != 330*mins {
 		t.Errorf("task: %+v", s)
 	}
 	pull := SuggestInput{Blockers: []Blocker{{Ref: "#44", IsPull: true, Tasks: tasks}}}
 	s = only(t, pull, SuggestWaitsOnTask)
-	if want := "3 tasks waited on pull request #44 for 5.5 h in total: get it reviewed and merged first."; s.Sentence != want || s.HostLink != HostPull {
+	if want := "3 tasks waited on pull request #44 for 5 h 30 min in total: get it reviewed and merged first."; s.Sentence != want || s.HostLink != HostPull {
 		t.Errorf("pull: %+v", s)
 	}
 	// Under 3 tasks: not shown.
@@ -629,7 +629,7 @@ func TestRoomForMore(t *testing.T) {
 		}
 	}
 	s := only(t, ok(), SuggestRoomForMore)
-	if want := "Tasks waited 2.1 h on average for an agent while work merged in 20 min: allow up to 3 agents at the same time."; s.Sentence != want || s.Anchor != AnchorPace {
+	if want := "Tasks waited 2 h 6 min on average for an agent while work merged in 20 min: allow up to 3 agents at the same time."; s.Sentence != want || s.Anchor != AnchorPace {
 		t.Errorf("got %q (%q), want %q", s.Sentence, s.Anchor, want)
 	}
 	for name, change := range map[string]func(*SuggestInput){
@@ -852,7 +852,7 @@ func TestMainTotalsSentence(t *testing.T) {
 		t.Errorf("none = %q", got)
 	}
 	got := MainTotals{Merges: 14, RedAfterMerge: 324 * mins}.Sentence()
-	if want := "14 merges broke the tests on main; main's tests failed for 5.4 h after them."; got != want {
+	if want := "14 merges broke the tests on main; main's tests failed for 5 h 24 min after them."; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -918,7 +918,7 @@ func TestWaitsOnTaskRoot(t *testing.T) {
 	tasks := []BlockedTask{{"#1", 2 * hrs}, {"#2", 3 * hrs}, {"#3", 30 * mins}}
 	in := SuggestInput{Blockers: []Blocker{{Ref: "#4134", Root: "#5577", NotTask: true, Tasks: tasks}}}
 	s := only(t, in, SuggestWaitsOnTask)
-	want := "3 tasks waited on #4134 for 5.5 h in total, and #5577 isn't a task for agents. Do #5577, make it a task, or remove it from the After: line."
+	want := "3 tasks waited on #4134 for 5 h 30 min in total, and #5577 isn't a task for agents. Do #5577, make it a task, or remove it from the After: line."
 	if s.Sentence != want || s.HostRef != "#5577" {
 		t.Errorf("got %q (ref %s)", s.Sentence, s.HostRef)
 	}
@@ -959,9 +959,9 @@ func TestDurationReadsLongWaitsInDays(t *testing.T) {
 		d    time.Duration
 		want string
 	}{
-		{95*hrs + 30*mins, "95.5 h"},
+		{95*hrs + 30*mins, "3 days"},
 		{4 * 24 * hrs, "4 days"},
-		{1025 * hrs, "43 days"},
+		{1025 * hrs, "42 days"},
 	}
 	for _, c := range cases {
 		if got := Duration(c.d); got != c.want {

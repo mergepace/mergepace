@@ -1,9 +1,13 @@
 package web
 
 import (
+	"html"
 	"html/template"
 	"net/http"
+	"strconv"
+	"strings"
 
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -127,13 +131,57 @@ func brokenHours(n, broken, back int) []bool {
 // devPartsPage shows the parts gallery to server admins; everyone else gets
 // a 404, as if it weren't there.
 func (s *Server) devPartsPage(w http.ResponseWriter, r *http.Request) {
+	s.devGallery(w, r, "devparts", pageData{Title: "Parts", Parts: exampleParts()})
+}
+
+// devGallery is every dev gallery's page: server admins see the template
+// with its data, everyone else gets a 404, as if it weren't there.
+func (s *Server) devGallery(w http.ResponseWriter, r *http.Request, tmpl string, data pageData) {
 	if !s.serverAdmin(r) {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "devparts", "layout.html", s.page(r, pageData{Title: "Parts", Parts: exampleParts()}))
+	s.render(w, tmpl, "layout.html", s.page(r, data))
 }
 
 // stateWord is ui.StateWord for the templates (server.go has no ui import).
 var stateWord = ui.StateWord
+
+// devMessages is the messages gallery's data: every message of the
+// catalogue (internal/message), in each place it appears, with example
+// data, so all of them can be read in one sitting (docs/design/messages,
+// "How it stays this way").
+type devMessages struct {
+	Head     ui.PageHead
+	Sections []ui.Section
+}
+
+func exampleMessages() *devMessages {
+	d := &devMessages{Head: ui.PageHead{Title: "Messages", Line: "Every message Mergepace writes, in each place it appears. The examples are made up."}}
+	for i, e := range message.Catalogue() {
+		var b strings.Builder
+		for _, p := range e.Places {
+			r := message.Render(p, e.Message)
+			if p == message.PlaceEmail {
+				r = message.Email(e.Message, e.Reason)
+			}
+			b.WriteString("<h3>" + html.EscapeString(string(p)) + "</h3><pre>")
+			if r.Title != "" {
+				b.WriteString("<strong>" + html.EscapeString(r.Title) + "</strong>\n\n")
+			}
+			b.WriteString(html.EscapeString(r.Body) + "</pre>")
+		}
+		if probs := message.Problems(e); len(probs) > 0 {
+			b.WriteString("<p class=\"hint\">Still to fix: " + html.EscapeString(strings.Join(probs, "; ")) + "</p>")
+		}
+		d.Sections = append(d.Sections, ui.Section{ID: "msg-" + strconv.Itoa(i), Title: e.Name, Body: template.HTML(b.String())})
+	}
+	return d
+}
+
+// devMessagesPage shows the messages gallery to server admins; everyone
+// else gets a 404, as if it weren't there.
+func (s *Server) devMessagesPage(w http.ResponseWriter, r *http.Request) {
+	s.devGallery(w, r, "devmessages", pageData{Title: "Messages", MessagesGallery: exampleMessages()})
+}

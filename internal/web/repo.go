@@ -800,6 +800,10 @@ type liveData struct {
 	// repository, the same lines /notifications lists under Needs you
 	// (looserNeedRows). Never saved: liveForViewer adds them.
 	Looser []noteRow
+	// Skills are the repository's skills waiting for its admins
+	// (needsperson_skills.go, #179): Keep or Remove. Only for its admins;
+	// never saved: liveForViewer adds them.
+	Skills []skillNeed
 	// Proposals are the improvement proposals waiting for an admin
 	// (proposalsui.go, #3409), for every viewer, with Apply and Skip for
 	// admins; nil when there are none.
@@ -1309,6 +1313,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	if n := s.tokenNeedFor(ctx, r, d.Repo); n != nil {
 		d.TokenReport = n
 		d.Waiting++
+	}
+	if n := s.skillNeedsFor(ctx, r, d.Repo); len(n) > 0 {
+		d.Skills = n
+		d.Waiting += len(n)
 	}
 	if n := s.joinedNeedsFor(ctx, r, d.Repo); len(n) > 0 {
 		d.Joined = n
@@ -2841,6 +2849,11 @@ func (d liveData) WaitText(w string) string {
 	}
 	// An edited-after-label wait already reads as a sentence.
 	if strings.HasPrefix(w, "Edited by ") && strings.Contains(w, " after it was labelled") {
+		return w
+	}
+	// A reason that already reads as a sentence ("Waits on more than 10
+	// tasks: …") is shown once, as it is.
+	if strings.HasPrefix(w, "Waits on ") {
 		return w
 	}
 	return "Waits for " + w

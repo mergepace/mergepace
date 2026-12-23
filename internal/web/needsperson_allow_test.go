@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agents"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -358,3 +360,52 @@ func TestHeldTaskLinesNameTheFile(t *testing.T) {
 
 // giveBackBook is route.GiveBackStore in memory: the claims given back
 // per task, as the database keeps them. err, when set, fails every call.
+
+// deepHeldIssues has more free tasks than route.MaxQueue ahead of the one
+// held for a person (#356): the held one is #90, the free ones #60 on.
+func deepHeldIssues() string {
+	var parts []string
+	for i := 0; i < route.MaxQueue+5; i++ {
+		parts = append(parts, fmt.Sprintf(`{"number":%d,"title":"Free %d","body":"Paths: web/f%d.ts","author_association":"MEMBER"}`, 60+i, i, i))
+	}
+	parts = append(parts, `{"number":90,"title":"CI tweak","body":"Paths: .github/workflows/ci.yml","author_association":"MEMBER"}`)
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+// A held task past the first route.MaxQueue free ones is shown under
+// Needs you, Allow releases it (also by POST /tasks/allow), and its task
+// page offers Allow (#356).
+func TestHeldTaskPastTheQueueCutCanBeAllowed(t *testing.T) {
+	t.Parallel()
+
+	srv, app, c, book := taskSite(t, "write", deepHeldIssues(), config.IdeasDecide)
+	q, err := app.Router.Queue(t.Context(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := -1
+	for i, task := range q.Tasks {
+		if task.Ref == "#90" {
+			at = i
+		}
+	}
+	if at < route.MaxQueue {
+		t.Fatalf("#90 is at %d of %d, want it past the first %d", at, len(q.Tasks), route.MaxQueue)
+	}
+	_, body := get(t, c, srv.URL+"/r/acme/app/live")
+	body = html.UnescapeString(body)
+	if !strings.Contains(body, `<h2 id="waiting-title">Needs you</h2>`) || !strings.Contains(body, `value="#90"`) {
+		t.Fatalf("Needs you lacks #90's Allow:\n%s", body)
+	}
+	_, page := get(t, c, srv.URL+"/r/acme/app/task/%2390")
+	page = html.UnescapeString(page)
+	if strings.Contains(page, taskNoNews) || !strings.Contains(page, `value="#90"`) {
+		t.Fatalf("task page lacks Allow:\n%s", page)
+	}
+	if code, msg := pressAllow(t, c, srv, srv.URL, "#90"); code != http.StatusSeeOther {
+		t.Fatalf("allow: %d %q", code, msg)
+	}
+	if got := book.saved(); len(got) != 1 || got["#90"] == "" {
+		t.Fatalf("saved %v, want #90", got)
+	}
+}

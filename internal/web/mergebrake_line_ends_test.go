@@ -73,7 +73,7 @@ func TestFlakyRowsNameTheTest(t *testing.T) {
 	for i, l := range d.Stuck {
 		got = append(got, d.stuckRow(i, l).Title)
 	}
-	if want := "Flaky test: TestLogin|Flaky test: test (web-1)|A test fails at random"; strings.Join(got, "|") != want {
+	if want := "A test fails at random: TestLogin|A test fails at random: test (web-1)|A test fails at random"; strings.Join(got, "|") != want {
 		t.Errorf("titles %q, want %q", strings.Join(got, "|"), want)
 	}
 }

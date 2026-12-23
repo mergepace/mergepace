@@ -137,7 +137,7 @@ const (
 // this is a page form.
 func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Test a launcher on the repository's Agents page.", http.StatusForbidden)
+		http.Error(w, "Test a connection on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -151,7 +151,7 @@ func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PostFormValue("launcher"))
 	if id == "" || len(id) > 64 || notPlain(id) {
-		http.Error(w, "Pick the launcher to test from the list on the Agents page, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the connection to test from the list on Team, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	match := func(a agentRow) bool { return a.Name == id && a.IsLauncher }
@@ -161,7 +161,7 @@ func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 		s.rowFail(w, r, repo, match, problem, http.StatusServiceUnavailable)
 		return
 	case !may:
-		s.rowFail(w, r, repo, match, "Only the admins of "+repo+" can test its launchers. Ask one of them.", http.StatusForbidden)
+		s.rowFail(w, r, repo, match, "Only the admins of "+repo+" can test its connections. Ask one of them.", http.StatusForbidden)
 		return
 	}
 	if s.Launch.Store == nil {
@@ -172,10 +172,10 @@ func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		s.Log.Warn("launchers: reading a launcher to test", "repo", repo, "err", err)
-		s.rowFail(w, r, repo, match, "Mergepace can't read this launcher just now. Try again in a minute.", http.StatusServiceUnavailable)
+		s.rowFail(w, r, repo, match, tryAgainText("Couldn't read this connection", "Nothing changed"), http.StatusServiceUnavailable)
 		return
 	case !found:
-		s.rowFail(w, r, repo, match, "This launcher isn't one of "+repo+"'s any more. Reload the Agents page.", http.StatusNotFound)
+		s.rowFail(w, r, repo, match, launcherGone(repo), http.StatusNotFound)
 		return
 	}
 	if !s.startsAllowed(repo) {
@@ -191,7 +191,7 @@ func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 		msg, status := terr.msg, terr.status
 		if terr.err != nil {
 			s.Log.Warn("launchers: page test", "repo", repo, "err", terr.Error())
-			msg, status = "Mergepace can't start the test just now. Try again in a minute.", http.StatusServiceUnavailable
+			msg, status = tryAgainText("Couldn't start the test", "Nothing changed"), http.StatusServiceUnavailable
 		}
 		s.rowFail(w, r, repo, match, msg, status)
 		return
@@ -201,7 +201,7 @@ func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 	if out.Result == launcher.ResultFailed || out.Result == launcher.ResultLimited {
 		// The launcher refused the run: say so, with what it answered, so
 		// no one waits for a call-in that won't come.
-		msg := "The launcher didn't start the test run"
+		msg := "The connection didn't start the test run"
 		if d := launcher.CleanReason(out.Detail); d != "" {
 			msg += ": " + d
 		}

@@ -126,19 +126,19 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, _ string, req lau
 	}
 	switch {
 	case k.Host == nil:
-		return fail("This server isn't connected to a code host that can add labels, so label launchers can't be used. Use another launcher kind.")
+		return fail("This server isn't connected to a host that can add labels, so label connections can't be used. Pick another kind of connection.")
 	case req.Role != launcher.RoleBuilder:
-		return fail("A label launcher starts builders only: an agent started by a label takes tasks, never reviews.")
+		return fail("A label connection starts builders only: an agent started by a label takes tasks, never reviews.")
 	case !strings.EqualFold(req.Repo, l.Repo):
-		return fail("The start is for another repository than its launcher; this is a bug in Mergepace.")
+		return fail("Something broke in Mergepace: the start is for another repository than its connection. Nothing was started.")
 	case k.CheckLabel(l.URL) != nil:
-		return fail("The launcher's label can't be used: " + k.CheckLabel(l.URL).Error())
+		return fail("The connection's label can't be used: " + k.CheckLabel(l.URL).Error())
 	}
 	agent := AgentName(l.URL)
 	a, ok, err := k.Host.Assign(ctx, l.Repo, agent)
 	if err != nil {
 		// The task queue's answer stays out: it is outside text.
-		return fail("Mergepace couldn't pick a task to label just now. It tries again on the next start.")
+		return fail("Couldn't pick a task to label. Mergepace tries again on the next start.")
 	}
 	if !ok {
 		return fail("There is no free task to start " + l.URL + " on, so no label was added.")
@@ -153,7 +153,7 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, _ string, req lau
 		if errors.Is(err, ErrNoAccess) {
 			return launcher.Outcome{Result: launcher.ResultFailed, Detail: NoLabelAccess, Broken: NoLabelAccess}, errors.New(NoLabelAccess)
 		}
-		return fail("Mergepace couldn't add the label " + l.URL + " to " + a.Ref + " just now. It tries again on the next start.")
+		return fail("Couldn't add the label " + l.URL + " to " + a.Ref + ". Mergepace tries again on the next start.")
 	}
 	return launcher.Outcome{Result: launcher.ResultSent, Detail: "Added the label " + l.URL + " to " + a.Ref + "."}, nil
 }

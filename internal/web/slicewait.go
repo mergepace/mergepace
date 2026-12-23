@@ -10,18 +10,19 @@ import "context"
 func (s *Server) WaitBackground(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() {
-		s.background.Wait()
-		s.Launch.kicks.Wait()
-		// The saved-page reads (Rules, Report, Team) run beside them: a view
-		// that started one leaves it running, and it can still save a list
-		// the next view then shows.
-		s.rulesSnapFacts.WG.Wait()
-		s.reportFacts.WG.Wait()
-		s.teamFacts.WG.Wait()
-		// Today's and Home's reads too: they run the stuck and check work
-		// that reads the server's mode (a race on main otherwise).
-		s.live.WG.Wait()
-		s.orgLast.snap.WG.Wait()
+		// The jobs that start others wait first: a saved-page read starts
+		// background jobs (task files, access checks), and a WaitGroup
+		// whose count is zero must not get its first Add while another
+		// goroutine is already in Wait (a race on main otherwise).
+		for range 2 {
+			s.rulesSnapFacts.WG.Wait()
+			s.reportFacts.WG.Wait()
+			s.teamFacts.WG.Wait()
+			s.live.WG.Wait()
+			s.orgLast.snap.WG.Wait()
+			s.background.Wait()
+			s.Launch.kicks.Wait()
+		}
 		close(done)
 	}()
 	select {

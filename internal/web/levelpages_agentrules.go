@@ -73,6 +73,9 @@ func (s *Server) levelAgentRules(ctx context.Context, r *http.Request, v *levelP
 	rules := append(agentrules.Stack(agentrules.Server(s.serverAgentRules())), eff.Rules()...)
 	a.fillAbove(rules, ownLevel, levelRulesLockName(c, eff, levels.AgentRules), see, see)
 	s.levelReferences(ctx, r, a, c, eff, repos)
+	if a.CanEdit {
+		a.SkillReviews = s.levelSkillRows(ctx, a, c)
+	}
 	a.fillReadOnly()
 	if v.Res != nil && v.Res.agentRules != nil {
 		a.Open = true
@@ -294,6 +297,10 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		problem(http.StatusForbidden, "Nothing was saved: changing rules for agents needs "+codeHostRoleWho(c)+".")
 		return
 	}
+	if act := r.PostFormValue("action"); act == skillKeepAction || act == skillRemoveAction {
+		s.levelSkillDecide(ctx, r, c, act == skillRemoveAction, show)
+		return
+	}
 	if f.acceptID != 0 {
 		s.levelAcceptReference(ctx, r, c, f, show)
 		return
@@ -322,23 +329,8 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		}
 	}
 	var cks []*checkedChange
-	// add checks the change of setting to next (n items; empty is its
-	// empty value, which a lock at this level needs) at version v.
 	add := func(setting levels.Setting, next any, n int, empty any, v int64) *levelProblem {
-		d, _ := levels.Lookup(setting)
-		entry := c.own.Level.Settings[setting]
-		change := store.Change{Setting: d.Setting, Op: store.SetValue, Value: next, Version: v}
-		switch {
-		case n == 0 && (entry.Lock == "" || entry.Lock == levels.Open):
-			// Nothing left here: the level sets none, as before any was added.
-			change = store.Change{Setting: d.Setting, Op: store.UseParent, Version: v}
-		case n == 0:
-			change.Value = empty // a lock needs a value at its level
-		}
-		ck, p := s.checkLevelChange(ctx, c, d, change)
-		if p == nil {
-			p = s.checkLevelReferences(r, c, ck)
-		}
+		ck, p := s.levelRulesChange(ctx, r, c, setting, next, n, empty, v)
 		if p == nil {
 			cks = append(cks, ck)
 		}
@@ -410,6 +402,29 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 	show(http.StatusOK, func(a *agentRulesView) { a.Saved = "Saved. Agents get the new rules from their next request." })
 }
 
+// levelRulesChange checks the change of setting (rules for agents, or
+// references) at the call's level to next (n items; empty is its empty
+// value, which a lock at this level needs) at version v: the settings
+// API's checks (checkLevelChange), then who may add a reference
+// (checkLevelReferences).
+func (s *Server) levelRulesChange(ctx context.Context, r *http.Request, c *levelCall, setting levels.Setting, next any, n int, empty any, v int64) (*checkedChange, *levelProblem) {
+	d, _ := levels.Lookup(setting)
+	entry := c.own.Level.Settings[setting]
+	change := store.Change{Setting: d.Setting, Op: store.SetValue, Value: next, Version: v}
+	switch {
+	case n == 0 && (entry.Lock == "" || entry.Lock == levels.Open):
+		// Nothing left here: the level sets none, as before any was added.
+		change = store.Change{Setting: d.Setting, Op: store.UseParent, Version: v}
+	case n == 0:
+		change.Value = empty // a lock needs a value at its level
+	}
+	ck, p := s.checkLevelChange(ctx, c, d, change)
+	if p == nil {
+		p = s.checkLevelReferences(r, c, ck)
+	}
+	return ck, p
+}
+
 // starterOffered reports whether the server's own rules are the starter
 // set: only then does "Use the starter rules" make sense to offer, as the
 // page says those are the rules in force.
@@ -449,6 +464,7 @@ func (s *Server) levelAcceptReference(ctx context.Context, r *http.Request, c *l
 		show(http.StatusConflict, func(a *agentRulesView) { a.Stale = true })
 	default:
 		s.Log.Info("reference accepted", "owner", c.target.Owner, "by", s.user(r), "reference", was.Ref(), "from", was.Pin, "to", got.Pin)
+		s.askSkillAccepted(ctx, level, at, s.heldByOf(r).who().Login, was.Reference)
 		s.LevelsChanged()
 		show(http.StatusOK, func(a *agentRulesView) {
 			a.Saved = "Accepted: “" + was.Title + "” now uses the new version. Agents get it from their next request."

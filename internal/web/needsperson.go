@@ -306,7 +306,7 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		} else if ref := strings.TrimSpace(l.Ref); l.Kind == stuck.FlakyTest && ref != "" {
 			// Which test, as its issue's title says it: several of these
 			// rows would otherwise read the same.
-			r.Title = "Flaky test: " + ref
+			r.Title = r.Title + ": " + cutRunes(ref, 80)
 		}
 		fix := l.Fix
 		if l.URL != "" || l.RulesPage() != "" || l.AgentsPage() != "" || l.Copy != "" {
@@ -534,6 +534,9 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, n := range d.Joined {
 		add(d.joinedRow(n))
+	}
+	for _, rv := range d.Skills {
+		add(d.skillNeedRow(rv))
 	}
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)

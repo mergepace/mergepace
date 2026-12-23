@@ -83,7 +83,7 @@ func TestOverviewMainFailingOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	wasted := reportWastedLines(sumStats([]string{"acme/app"}, weekDays, now, rows, statsFacts{}).Wasted, 0, 0)
-	if !slices.Contains(wasted, "10 merges broke the tests on main; main's tests failed for 4.2 h after them.") {
+	if !slices.Contains(wasted, "10 merges broke the tests on main; main's tests failed for 4 h 12 min after them.") {
 		t.Errorf("Wasted work: %v", wasted)
 	}
 
@@ -149,14 +149,14 @@ func TestReportMainFailingAndUpdated(t *testing.T) {
 	}
 	app.Usage = f
 	_, body := get(t, noFollow(), base+"/r/acme/app/report")
-	if !strings.Contains(body, "3.6 h failing") || strings.Contains(body, "10 h failing") {
+	if !strings.Contains(body, "3 h 36 min failing") || strings.Contains(body, "10 h failing") {
 		t.Errorf("tests on main total:\n%s", body)
 	}
 	if want := `datetime="` + statsNow.Format(time.RFC3339) + `">` + whenText(statsNow); !strings.Contains(body, want) {
 		t.Errorf("want %q in:\n%s", want, body)
 	}
 	if got := mainRedIn(f.days); got != 216*time.Minute {
-		// 7200 + 5760 seconds = 3.6 h.
+		// 7200 + 5760 seconds = 3 h 36 min.
 		t.Errorf("mainRedIn = %v", got)
 	}
 }

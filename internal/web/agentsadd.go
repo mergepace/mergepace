@@ -762,8 +762,8 @@ type madeSecret struct {
 // Messages of the launcher forms.
 const (
 	routineNoStore = "This server can't keep launchers yet. Ask whoever runs Mergepace to set DATABASE_URL and MERGEPACE_TOKEN_KEY."
-	routineNoKind  = "This server has no routine to connect. Reload the Agents page."
-	launcherNoKind = "This kind of agent can't be added on this page. Reload the Agents page and pick one from Add an agent."
+	routineNoKind  = "This server has no routine to connect. Reload Team."
+	launcherNoKind = "This kind of agent can't be added on this page. Reload Team and pick one from Add an agent."
 	// savedTested and savedUntested are the "Saved." notices after a
 	// Save that added a launcher.
 	savedTested   = "Saved. Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix."
@@ -793,9 +793,9 @@ func routineSignIn(noun string) string { return "Sign in with GitHub to connect 
 func routineAlready(k formKind) string {
 	n := noun(k)
 	if k.PastedSecret() {
-		return "This " + n + " is already connected: it's under Your agents. To use a new token, remove that launcher first, then connect the " + n + " again."
+		return "This " + n + " is already connected: it's under Your agents. To use a new token, remove that connection first, then connect the " + n + " again."
 	}
-	return "This " + n + " is already connected: it's under Your agents. To get a new secret, remove that launcher first, then connect the " + n + " again."
+	return "This " + n + " is already connected: it's under Your agents. To get a new secret, remove that connection first, then connect the " + n + " again."
 }
 
 // routineAdminsOnly is the refusal for someone who isn't an admin of repo.
@@ -1019,7 +1019,7 @@ func (s *Server) addLauncherPage(w http.ResponseWriter, r *http.Request) {
 // when it gives none.
 func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func(*http.Request) (formKind, bool), noKind string) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Add the agent on the repository's Agents page.", http.StatusForbidden)
+		http.Error(w, "Add the agent on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)

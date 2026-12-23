@@ -56,7 +56,7 @@ func TestReportFirstMerge(t *testing.T) {
 		if got := strings.Contains(body, `data-line="first-merge"`); got != tt.want {
 			t.Errorf("%s: line shown = %v, want %v", tt.name, got, tt.want)
 		}
-		if tt.want && !strings.Contains(body, "2.2 h after the first run") {
+		if tt.want && !strings.Contains(body, "2 h 10 min after the first run") {
 			t.Errorf("%s: the time is missing:\n%s", tt.name, body)
 		}
 	}

@@ -1,0 +1,456 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/store"
+)
+
+// Skills waiting for an admin (#179; docs/design/projects, "Skills:
+// references agents follow", "Who changes them"): adding a skill, changing
+// its when or roles, or accepting a new version of one is a Needs-you item
+// for every admin of the skill's level, since a skill's text is
+// instructions agents act on: "Skill systematic-debugging added for
+// builders by octo", with Keep and Remove. Keep closes the item; Remove
+// takes the skill out of the level's references (a "Looser:" change, its
+// line shown before the press) and closes the item. Both go in the level's
+// audit (store.DB.DecideSkillReview). The items are saved, so a restart or
+// another server copy shows the same ones. A repository's show in Today's
+// Needs you for its admins; an organization's or a project's in its Rules
+// for agents section, for its admins. Only a code host role decides, from
+// a web sign-in, as for adding a reference: a role given in Mergepace alone
+// never does, and neither does an access key.
+
+// The actions of a skill review: the level pages post them to their Rules
+// for agents section, a repository's Today to skillReviewPath.
+const (
+	skillKeepAction   = "skill_keep"
+	skillRemoveAction = "skill_remove"
+)
+
+// skillReviewPath is, under a repository's path, where Today's Keep and
+// Remove post.
+const skillReviewPath = "/skills/review"
+
+// skillReviewFormMax bounds the form Keep or Remove posts.
+const skillReviewFormMax = 8 << 10
+
+const (
+	skillReviewGone     = "That skill isn't waiting any more. The list below is as it is now."
+	skillReviewNoDB     = "This server keeps no database, so skills can't be kept or removed here. Whoever runs it sets DATABASE_URL."
+	skillReviewProblem  = "Nothing changed: the skill couldn't be kept or removed just now. Try again in a minute."
+	skillReviewRefused  = "Only an admin of this repository can keep or remove its skills. Ask one of them."
+	skillReviewNoLooser = "Nothing was removed: the change it makes looser wasn't confirmed. Open Remove and press Remove it."
+)
+
+// skillNeed is one skill waiting for an admin, as Today keeps it.
+type skillNeed = store.SkillReview
+
+// SkillReviewStore keeps the skills waiting for an admin (*store.DB),
+// found on the launcher store by type assertion as ReferenceStore is.
+type SkillReviewStore interface {
+	AskSkillReview(ctx context.Context, r store.SkillReview) error
+	SkillReviews(ctx context.Context, level, at string) ([]store.SkillReview, error)
+	DecideSkillReview(ctx context.Context, level, at string, id int64, decision string, by store.Who, levelRef levels.Ref, now time.Time) (store.SkillReview, bool, error)
+}
+
+var _ SkillReviewStore = (*store.DB)(nil)
+
+// skillReviewStore is the store skill reviews use, or nil.
+func (s *Server) skillReviewStore() SkillReviewStore {
+	if s.Launch.Store != nil {
+		if rs, ok := s.Launch.Store.(SkillReviewStore); ok {
+			return rs
+		}
+	}
+	return nil
+}
+
+// skillChanges are the reviews a save of a level's references from was to
+// next asks for: a skill that wasn't there (added, or renamed), and one
+// whose when or roles changed. A document, a skill removed and a skill
+// whose title alone changed ask for none. Level, At and By are the
+// caller's.
+func skillChanges(was, next []agentrules.Reference) []store.SkillReview {
+	before := map[string]agentrules.Reference{}
+	for _, r := range agentrules.CleanReferences(was) {
+		if r.IsSkill() {
+			before[r.Key()] = r
+		}
+	}
+	var out []store.SkillReview
+	for _, r := range agentrules.CleanReferences(next) {
+		if !r.IsSkill() {
+			continue
+		}
+		change := store.SkillAdded
+		if old, ok := before[r.Key()]; ok && old.Name == r.Name {
+			if old.When == r.When && slices.Equal(old.Roles, r.Roles) {
+				continue
+			}
+			change = store.SkillChanged
+		}
+		out = append(out, store.SkillReview{Name: r.Name, RefKey: r.Key(), Roles: r.Roles, Change: change})
+	}
+	return out
+}
+
+// askSkillReviews saves reviews for the level (level, at) as done by by,
+// now. A review that can't be saved is logged: the save it follows is
+// made already, and the audit has it.
+func (s *Server) askSkillReviews(ctx context.Context, level, at, by string, reviews []store.SkillReview) {
+	if len(reviews) == 0 {
+		return
+	}
+	db := s.skillReviewStore()
+	if db == nil {
+		return
+	}
+	for _, rv := range reviews {
+		rv.Level, rv.At, rv.By, rv.Made = level, at, by, s.Now()
+		if err := db.AskSkillReview(ctx, rv); err != nil {
+			s.Log.Warn("skills: couldn't save the item for the level's admins", "level", level, "at", at, "skill", rv.Name, "err", err)
+		}
+	}
+}
+
+// levelSkillsChanged asks for the reviews a saved change of the call's
+// organization's or project's references makes (skillChanges, from the
+// references the level had before), done by by: every save of a level's
+// references comes here (saveLevelChangesAs), the Rules page's and the
+// settings API's alike.
+func (s *Server) levelSkillsChanged(ctx context.Context, by heldBy, c *levelCall, changes []store.Change) {
+	i := slices.IndexFunc(changes, func(ch store.Change) bool { return ch.Setting == levels.References })
+	level, at, ok := levelRefSpot(c)
+	if i < 0 || !ok || by.server {
+		return
+	}
+	var was, next []agentrules.Reference
+	if c.own != nil {
+		was, _ = c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
+	}
+	if changes[i].Op == store.SetValue {
+		next, _ = changes[i].Value.([]agentrules.Reference)
+	}
+	s.askSkillReviews(ctx, level, at, by.who().Login, skillChanges(was, next))
+}
+
+// askSkillAccepted asks for the review of ref's new version, accepted by
+// by, when ref is a skill.
+func (s *Server) askSkillAccepted(ctx context.Context, level, at, by string, ref agentrules.Reference) {
+	if !ref.IsSkill() {
+		return
+	}
+	s.askSkillReviews(ctx, level, at, by, []store.SkillReview{{Name: ref.Name, RefKey: ref.Key(), Roles: ref.Roles, Change: store.SkillAccepted}})
+}
+
+// skillReviewTitle is a review's sentence: "Skill debugging added for
+// builders by octo".
+func skillReviewTitle(r store.SkillReview) string {
+	what := "added"
+	switch r.Change {
+	case store.SkillChanged:
+		what = "changed"
+	case store.SkillAccepted:
+		what = "updated to a new version"
+	}
+	out := "Skill " + r.Name + " " + what + " for " + skillRolesText(r.Roles)
+	if by := strings.TrimSpace(r.By); by != "" {
+		out += " by " + by
+	}
+	return out
+}
+
+// skillRemoveLooser is the "Looser:" line Remove makes: the skill is no
+// longer sent, from where ("this repository", "organization acme").
+func skillRemoveLooser(where, name string) []string {
+	return []string{settings.ReferencesNotSentLine(where, []string{name})}
+}
+
+// skillReviewRow is one review as a Needs-you row: Keep (filled) posts
+// keep, and Remove folds the "Looser:" line over remove's button. keep
+// and remove are the two buttons, built by the page that shows the row.
+func skillReviewRow(r store.SkillReview, where string, keep, remove *uiAction) uiRow {
+	id := "skill-review-" + strconv.FormatInt(r.ID, 10)
+	ask := uiLooserAsk(id+"-ask", remove, nil, skillRemoveLooser(where, r.Name)...)
+	ask.Title = "Nothing is removed yet. Removing it is looser:"
+	return uiRow{ID: id, Title: skillReviewTitle(r), Line: "Agents act on a skill's text. Keep it, or remove it from " + where + ".",
+		Pill:   &uiPill{Text: "Skill", Tone: toneWarn},
+		Fold:   &uiFold{Summary: "Remove", Looser: ask},
+		Action: keep}
+}
+
+// skillReviewsOf are the open reviews of a level; nil without a database,
+// or when they can't be read (logged).
+func (s *Server) skillReviewsOf(ctx context.Context, level, at string) []store.SkillReview {
+	db := s.skillReviewStore()
+	if db == nil {
+		return nil
+	}
+	got, err := db.SkillReviews(ctx, level, at)
+	if err != nil {
+		s.Log.Warn("skills: couldn't read the items waiting for the level's admins", "level", level, "at", at, "err", err)
+		return nil
+	}
+	return got
+}
+
+// skillNeedsFor are repo's skills waiting for its admins, for Today's
+// Needs you: only for a viewer who may change its settings (an access
+// answer from the pages, never an agent), read from the database only.
+func (s *Server) skillNeedsFor(ctx context.Context, r *http.Request, repo string) []store.SkillReview {
+	if agentCall(r) || s.skillReviewStore() == nil {
+		return nil
+	}
+	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		return nil
+	}
+	return s.skillReviewsOf(ctx, store.RefLevelRepository, strings.ToLower(repo))
+}
+
+// skillNeedRow is one of repo's skills waiting, as Today's Needs-you row.
+func (d liveData) skillNeedRow(rv store.SkillReview) uiRow {
+	id := strconv.FormatInt(rv.ID, 10)
+	lines := skillRemoveLooser("this repository", rv.Name)
+	return skillReviewRow(rv, "this repository",
+		d.needPost("Keep", skillReviewPath, "skill", id, "decision", "keep"),
+		d.needPost("Remove it", skillReviewPath, "skill", id, "decision", "remove", "confirm", looserKey(lines)))
+}
+
+// skillReviewDecide is POST /r/{owner}/{name}/skills/review: Keep or
+// Remove (form fields skill, its ID, and decision, keep or remove) on one
+// of the repository's skills waiting. Only a person on the pages who may
+// change the repository's settings, asked fresh from the code host; an
+// access key, the shared token or the connector never. Remove takes the
+// skill out of the repository's references only with its "Looser:" line
+// confirmed (confirm), saved through the settings lock, then closes the
+// item; Keep only closes it. Anything that can't be checked or saved
+// changes nothing (fail closed).
+func (s *Server) skillReviewDecide(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "" {
+		http.Error(w, "Only a person on Mergepace's pages can keep or remove a skill: access keys, the server-wide access key and the connector can't. Open the repository's Today page and press Keep or Remove under Needs you.", http.StatusForbidden)
+		return
+	}
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, skillReviewFormMax)
+	if err := r.ParseForm(); err != nil {
+		s.liveFail(w, r, repo, formTooLarge, http.StatusRequestEntityTooLarge)
+		return
+	}
+	if agentCall(r) {
+		s.liveFail(w, r, repo, msgAgentsCantChangeSettings, http.StatusForbidden)
+		return
+	}
+	switch may, problem := s.mayEdit(r.Context(), r, repo); {
+	case problem != "":
+		w.Header().Set("Retry-After", "60")
+		s.liveFail(w, r, repo, problem, http.StatusServiceUnavailable)
+		return
+	case !may:
+		s.liveFail(w, r, repo, skillReviewRefused, http.StatusForbidden)
+		return
+	}
+	db := s.skillReviewStore()
+	if db == nil || s.Settings == nil {
+		s.liveFail(w, r, repo, skillReviewNoDB, http.StatusServiceUnavailable)
+		return
+	}
+	remove := r.PostFormValue("decision") == "remove"
+	if !remove && r.PostFormValue("decision") != "keep" {
+		s.liveFail(w, r, repo, "Nothing changed. Reload the page and try again.", http.StatusUnprocessableEntity)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	at := strings.ToLower(repo)
+	id, _ := strconv.ParseInt(r.PostFormValue("skill"), 10, 64)
+	rv, found := findSkillReview(s.skillReviewsOf(ctx, store.RefLevelRepository, at), id)
+	if !found {
+		s.liveFail(w, r, repo, skillReviewGone, http.StatusConflict)
+		return
+	}
+	// The decision goes in the repository's audit, so its level is needed
+	// first: without it nothing changes.
+	sr, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
+	if err != nil {
+		s.Log.Warn("skills: couldn't read the repository for the audit, so nothing changed", "repo", repo, "err", err)
+		w.Header().Set("Retry-After", "60")
+		s.liveFail(w, r, repo, "Nothing changed: the repository can't be read from the code host just now. Try again in a minute.", http.StatusServiceUnavailable)
+		return
+	}
+	by := s.heldByOf(r)
+	decision := store.SkillKept
+	if remove {
+		decision = store.SkillRemoved
+		if postedConfirm(r) != looserKey(skillRemoveLooser("this repository", rv.Name)) {
+			s.liveFail(w, r, repo, skillReviewNoLooser, http.StatusConflict)
+			return
+		}
+		removed := false
+		if _, _, err := s.updateHeld(ctx, by, repo, func(st *settings.Settings) {
+			next, gone := withoutSkill(st.AgentReferences, rv.Name)
+			if removed = gone; gone {
+				st.AgentReferences = next
+				st.UpdatedBy, st.UpdatedAt = s.user(r), s.Now().UTC()
+			}
+		}); err != nil {
+			code, msg, held := heldRefused(err, saveErrCode(w, err))
+			if !held {
+				msg = "Nothing was removed: " + msg
+			}
+			s.liveFail(w, r, repo, msg, code)
+			return
+		}
+		if removed {
+			s.Log.Info("settings change", "repo", repo, "by", s.user(r), "change", skillRemoveLooser("this repository", rv.Name)[0])
+			s.afterAgentRules(repo)
+		}
+	}
+	level := levels.Ref{Kind: levels.Repo, ID: store.RepoKey(sr.Host, sr.RepoID), Name: sr.Name}
+	if _, done, err := db.DecideSkillReview(ctx, store.RefLevelRepository, at, rv.ID, decision, by.who(), level, s.Now()); err != nil {
+		s.Log.Warn("skills: couldn't close the item", "repo", repo, "skill", rv.Name, "err", err)
+		w.Header().Set("Retry-After", "60")
+		s.liveFail(w, r, repo, skillReviewProblem, http.StatusServiceUnavailable)
+		return
+	} else if !done && !remove {
+		s.liveFail(w, r, repo, skillReviewGone, http.StatusConflict)
+		return
+	}
+	s.Log.Info("skill "+decision, "repo", repo, "skill", rv.Name, "by", s.user(r))
+	if s.liveApply(w, r, repo, func(d *liveData) {
+		d.Skills = slices.DeleteFunc(d.Skills, func(x store.SkillReview) bool { return x.ID == rv.ID })
+	}) {
+		return
+	}
+	http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
+}
+
+// findSkillReview is the review with id among reviews.
+func findSkillReview(reviews []store.SkillReview, id int64) (store.SkillReview, bool) {
+	i := slices.IndexFunc(reviews, func(x store.SkillReview) bool { return x.ID == id })
+	if id <= 0 || i < 0 {
+		return store.SkillReview{}, false
+	}
+	return reviews[i], true
+}
+
+// withoutSkill is refs without the skill named name, and whether it was
+// there.
+func withoutSkill(refs []agentrules.Reference, name string) ([]agentrules.Reference, bool) {
+	out := slices.DeleteFunc(slices.Clone(refs), func(x agentrules.Reference) bool {
+		return isSkillRef(x) && strings.EqualFold(strings.TrimSpace(x.Name), name)
+	})
+	return out, len(out) != len(refs)
+}
+
+// levelWhere names the call's level as a "Looser:" line says it:
+// "organization acme", "project Mobile app".
+func levelWhere(c *levelCall) string {
+	if c.ref.Kind == levels.Project {
+		return "project " + cmpOr(c.project.Name, c.ref.Name)
+	}
+	return "organization " + c.target.Owner
+}
+
+// levelSkillRows are the call's level's skills waiting, as rows of its
+// Rules for agents section a (for its admins): Keep and Remove post to the
+// section's own form handler (levelSkillDecide), as whole-page posts.
+func (s *Server) levelSkillRows(ctx context.Context, a *agentRulesView, c *levelCall) []uiRow {
+	level, at, ok := levelRefSpot(c)
+	if !ok {
+		return nil
+	}
+	where := levelWhere(c)
+	var out []uiRow
+	for _, rv := range s.skillReviewsOf(ctx, level, at) {
+		id := strconv.FormatInt(rv.ID, 10)
+		post := func(label, action string, pairs ...string) *uiAction {
+			p := uiPostAction(label, a.Post, append([]string{"setting", a.Setting, "action", action, "skill", id}, pairs...)...)
+			p.Plain = true
+			return p
+		}
+		keep := post("Keep", skillKeepAction)
+		keep.Primary = true
+		out = append(out, skillReviewRow(rv, where, keep,
+			post("Remove it", skillRemoveAction, "rv", a.RefsVersion, "confirm", looserKey(skillRemoveLooser(where, rv.Name)))))
+	}
+	return out
+}
+
+// levelSkillDecide is Keep or Remove (remove) on one of the call's level's
+// skills waiting, posted to its Rules for agents section. The admin check
+// is made already, fresh, with a role given in Mergepace alone refused.
+// Remove takes the skill out of the level's references through the
+// settings API's checks, only with its "Looser:" line confirmed, then
+// closes the item; Keep only closes it. The decision is in the level's
+// audit.
+func (s *Server) levelSkillDecide(ctx context.Context, r *http.Request, c *levelCall, remove bool, show func(int, func(*agentRulesView))) {
+	problem := func(code int, msg string) {
+		show(code, func(a *agentRulesView) { a.Problem = msg })
+	}
+	db := s.skillReviewStore()
+	level, at, ok := levelRefSpot(c)
+	if db == nil || !ok {
+		problem(http.StatusServiceUnavailable, skillReviewNoDB)
+		return
+	}
+	id, _ := strconv.ParseInt(r.PostFormValue("skill"), 10, 64)
+	rv, found := findSkillReview(s.skillReviewsOf(ctx, level, at), id)
+	if !found {
+		show(http.StatusConflict, func(a *agentRulesView) { a.Problem = skillReviewGone })
+		return
+	}
+	decision := store.SkillKept
+	if remove {
+		decision = store.SkillRemoved
+		where := levelWhere(c)
+		if postedConfirm(r) != looserKey(skillRemoveLooser(where, rv.Name)) {
+			problem(http.StatusConflict, skillReviewNoLooser)
+			return
+		}
+		own, _ := c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
+		if next, gone := withoutSkill(own, rv.Name); gone {
+			version := c.own.Version(levels.References)
+			if v, err := strconv.ParseInt(r.PostFormValue("rv"), 10, 64); err != nil || v != version {
+				show(http.StatusConflict, func(a *agentRulesView) { a.Stale = true })
+				return
+			}
+			ck, p := s.levelRulesChange(ctx, r, c, levels.References, next, len(next), []agentrules.Reference{}, version)
+			if p == nil {
+				p, _ = s.saveLevelChangesAs(ctx, s.heldByOf(r), c, ck)
+			}
+			if p != nil {
+				problem(p.code, "Nothing was removed. "+p.detail)
+				return
+			}
+			s.Log.Info("settings change", "owner", c.target.Owner, "by", s.user(r), "change", skillRemoveLooser(where, rv.Name)[0])
+		}
+	}
+	if _, done, err := db.DecideSkillReview(ctx, level, at, rv.ID, decision, s.heldByOf(r).who(), c.ref, s.Now()); err != nil {
+		s.Log.Warn("skills: couldn't close the item", "owner", c.target.Owner, "skill", rv.Name, "err", err)
+		problem(http.StatusServiceUnavailable, skillReviewProblem)
+		return
+	} else if !done && !remove {
+		show(http.StatusConflict, func(a *agentRulesView) { a.Problem = skillReviewGone })
+		return
+	}
+	s.Log.Info("skill "+decision, "owner", c.target.Owner, "skill", rv.Name, "by", s.user(r))
+	show(http.StatusOK, func(a *agentRulesView) {
+		if remove {
+			a.Saved = "Removed: agents no longer get the skill " + rv.Name + "."
+		} else {
+			a.Saved = "Kept: agents keep getting the skill " + rv.Name + "."
+		}
+	})
+}

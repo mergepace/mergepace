@@ -120,8 +120,20 @@ document.addEventListener("htmx:responseError", function (e) {
     el.querySelectorAll("[data-load-failed]").forEach(function (x) { x.hidden = false; });
     el.querySelectorAll("[aria-busy]").forEach(function (x) { x.removeAttribute("aria-busy"); });
   }
+  // A fold that loads when it opens (lazyfold) says so in its place.
+  function foldFailed(e) {
+    var el = e.detail && e.detail.elt;
+    var body = el && el.matches && el.matches("details[hx-get]") && el.querySelector(".fold-body");
+    if (!body) return;
+    var p = document.createElement("p");
+    p.className = "error";
+    p.setAttribute("role", "alert");
+    p.textContent = "Couldn't read this just now. Reload the page in a minute.";
+    body.replaceChildren(p);
+  }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
     document.addEventListener(name, failed);
+    document.addEventListener(name, foldFailed);
   });
 })();
 
@@ -401,7 +413,7 @@ document.addEventListener("htmx:configRequest", function (e) {
   function ownWords(el) { return el.tagName + (el.getAttribute("aria-label") || words(el)); }
   var scrolls = "[role=region][tabindex], pre", focusable = "summary, a, button";
   function keep(d) {
-    var b = { folds: {}, scrolls: {}, focus: null, mine: null, old: new Set(), byItself: byItself(d) };
+    var b = { folds: {}, scrolls: {}, focus: null, mine: null, said: null, old: new Set(), byItself: byItself(d) };
     each("details", foldWords, function (k, el) {
       b.folds[k] = { open: el.open, touched: !!el._mpTouched };
       b.old.add(el);
@@ -410,6 +422,7 @@ document.addEventListener("htmx:configRequest", function (e) {
       if (el.scrollLeft || el.scrollTop) b.scrolls[k] = [el.scrollLeft, el.scrollTop];
       b.old.add(el);
     });
+    if (!b.byItself) b.said = answerLines().map(function (a) { return a[0]; });
     var at = document.activeElement;
     if (at && at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
     if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
@@ -485,10 +498,63 @@ document.addEventListener("htmx:configRequest", function (e) {
     }
     before = keep(d);
   });
+  // What a press answers with is brought on screen when it was drawn above or
+  // below it: a long form's Save is often far from where the page says so.
+  var answers = "[role=alert], .ui-notice, .ui-looser, .ui-saved, .saved-line, .error, .ok[role=status]";
+  function shown(el) { return el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null; }
+  function answerLines() {
+    var out = [];
+    document.querySelectorAll(answers).forEach(function (el) {
+      var t = shown(el) && !el.closest("#said") ? words(el) : "";
+      if (t) out.push([t, el]);
+    });
+    return out;
+  }
+  function bringAnswer() {
+    var b = before;
+    if (!b || b.byItself || !b.said) return;
+    var had = b.said, box = document.getElementById("said");
+    b.said = null;
+    if (box && box.firstElementChild) return;
+    var fresh = answerLines().filter(function (a) { return had.indexOf(a[0]) < 0; })[0];
+    if (!fresh) return;
+    var r = fresh[1].getBoundingClientRect(), head = document.querySelector(".appbar > nav");
+    var bottom = innerHeight;
+    if (head && getComputedStyle(head).position === "fixed") bottom = head.getBoundingClientRect().top;
+    if (r.top < 0 || r.bottom > bottom) fresh[1].scrollIntoView({ block: "center" });
+  }
   document.addEventListener("htmx:oobAfterSwap", function () { back(false); });
   document.addEventListener("htmx:afterSwap", function () { back(false); });
-  document.addEventListener("htmx:afterSettle", function () { back(true); });
+  document.addEventListener("htmx:afterSettle", function () { back(true); bringAnswer(); });
 })();
+
+// A page that couldn't be built at once shows its frame (data-page-soon,
+// soon.go): it asks for the page itself, which waits for the build under
+// way, and shows it in place, as a link would.
+mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
+  var url = el.getAttribute("data-page-soon");
+  function failed() {
+    if (!el.isConnected) return;
+    el.querySelectorAll("[data-loading], .ui-skeleton").forEach(function (x) { x.remove(); });
+    el.querySelectorAll("[data-load-failed]").forEach(function (x) { x.hidden = false; });
+  }
+  function ask(left) {
+    fetch(url, { headers: { "Mp-Page-Soon": "1" }, credentials: "same-origin" }).then(function (r) {
+      if (r.status === 202) return left > 0 && el.isConnected ? ask(left - 1) : failed();
+      return r.text().then(function (html) {
+        if (!el.isConnected) return; // they went elsewhere meanwhile
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        if (!doc.querySelector("main") || !window.htmx) { window.location.reload(); return; }
+        if (r.redirected) history.replaceState(history.state, "", r.url + location.hash);
+        document.title = doc.title;
+        document.body.className = doc.body.className;
+        mpHashOpened = null;
+        htmx.swap(document.body, html, { swapStyle: "innerHTML" });
+      });
+    }).catch(failed);
+  }
+  ask(3);
+}); });
 
 // A page swapped in whole (boosted) brings its own look: the Sign in and
 // CLI pages are plain pages (<body class="plain">), the others aren't.

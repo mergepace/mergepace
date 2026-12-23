@@ -26,6 +26,15 @@ the folds, the focus and the scroll position, that a press counts when a
 refresh lands in the middle of it, and that what a press did, or why it
 failed, is on screen and stays there.
 
+`press.mjs` (`TestPressEverythingBrowser`, `internal/web/pressall_browser_test.go`)
+presses every button, fold and choice on every page, at phone width, in each
+of `TestPressEverything`'s worlds (an admin, a writer, a reader, nobody
+signed in, the code host down, …). A press fails the test when nothing on
+screen changes, something covers the control, a script fails, a request
+answers 404 or 500, or the next refresh takes away what the press said.
+Pick a world with `-run 'TestPressEverythingBrowser/^admin$'`: each takes a
+few minutes.
+
 ## Run it
 
 Once, from the repository's root:

@@ -25,6 +25,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -42,7 +43,6 @@ const (
 	budgetReportsShown = usageRunsShown
 
 	budgetHiddenText = "Usage is shown to people with write access."
-	budgetUnreadText = "Couldn't read the usage budgets just now. Reload in a minute."
 	budgetNoDBText   = "Usage budgets need a database. Whoever runs this server sets DATABASE_URL."
 	// budgetsHelp is where the server's budgets are changed: the settings
 	// API (an organization's and a project's are on their How much tab,
@@ -519,3 +519,8 @@ func withArticle(w string) string {
 	}
 	return "a " + w
 }
+
+// Errors made from internal/message's shared sentences.
+var (
+	budgetUnreadText = message.CouldntRead("the usage budgets").Text()
+)

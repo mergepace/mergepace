@@ -94,7 +94,7 @@ func TestFlowRulesSentences(t *testing.T) {
 		has    []string
 	}{
 		{"catch_up, train off", flowWith(catchBase), SuggestCatchUp, KindAsk, ActionOpen, AnchorTrain,
-			[]string{"caught up with main 3.1 times each", "(41.0 h of test machine time)", "merge train"}},
+			[]string{"caught up with main 3.1 times each", "(41 h of test machine time)", "merge train"}},
 		{"catch_up, train forming", flowWith(func(f *FlowInput) {
 			catchBase(f)
 			f.TrainOn, f.TrainForming = true, true
