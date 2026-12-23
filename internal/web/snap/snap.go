@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/safe"
 )
 
 // MaxRepos caps the repositories each page keeps in memory (the least
@@ -304,7 +305,7 @@ func (p *Page[H, T]) Stale(h H, repo string) (held bool) {
 			sl.Stale = true
 			sl.Warming = true
 			c.WG.Add(1)
-			go p.warm(h, repo, sl)
+			safe.Go("page saved data "+p.Name, func() { p.warm(h, repo, sl) })
 		}
 		c.Mu.Unlock()
 		return false
@@ -330,7 +331,16 @@ func (p *Page[H, T]) Stale(h H, repo string) (held bool) {
 func (p *Page[H, T]) warm(h H, repo string, sl *Slot[T]) {
 	c := p.Cache(h)
 	defer c.WG.Done()
+	loaded := false
+	defer func() {
+		if !loaded { // it panicked: a later event looks again
+			c.Mu.Lock()
+			sl.Warming = false
+			c.Mu.Unlock()
+		}
+	}()
 	p.loadSaved(h, repo)
+	loaded = true
 	c.Mu.Lock()
 	sl.Warming = false
 	if c.M[strings.ToLower(repo)] != sl {
@@ -507,7 +517,7 @@ func (p *Page[H, T]) startLocked(h H, base context.Context, repo string, sl *Slo
 	sl.Wake = wake
 	c.Reads++
 	c.WG.Add(1)
-	go p.runRead(h, base, repo, sl, done)
+	safe.Go("page read "+p.Name, func() { p.runRead(h, base, repo, sl, done) })
 }
 
 // runRead reads repo's data in the background and stores it in sl. When
@@ -518,9 +528,22 @@ func (p *Page[H, T]) runRead(h H, base context.Context, repo string, sl *Slot[T]
 	defer c.WG.Done()
 	ctx, cancel := context.WithTimeout(integration.WithCaller(base, "page"), p.Timeout)
 	defer cancel()
+	ended := false
+	defer func() {
+		if ended {
+			return
+		}
+		// The read panicked (safe.Go logs it): the last data stays, out of
+		// date, whoever waits is let go, and the next visit reads again.
+		c.Mu.Lock()
+		sl.Loading, sl.Wake, sl.Stale = nil, false, true
+		c.Mu.Unlock()
+		close(done)
+	}()
 	d, unreadable := p.Read(h, ctx, repo)
 	listen := h.Listening(repo)
 	at := h.Now()
+	ended = true
 	c.Mu.Lock()
 	sl.D, sl.Unreadable, sl.At, sl.Has, sl.Saved = d, unreadable, at, true, false
 	sl.Loading = nil
