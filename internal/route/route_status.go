@@ -52,6 +52,9 @@ type Status struct {
 	// only because CI runners were lost (no fix-main task then); nil
 	// otherwise.
 	MainRunnerLost *LostRun `json:"main_runner_lost,omitempty"`
+	// MainDeployOnly is true while main is red and every failing run is a
+	// deploy workflow (no test run): no fixer is started, merges still wait.
+	MainDeployOnly bool `json:"main_deploy_only,omitempty"`
 	// MainFailingLink is the page of the newest failing run on main while
 	// main is red, from the runs the router already read for its signals
 	// (the Overview links it); "" when main is green or it isn't known.
@@ -158,7 +161,7 @@ func (r *Router) Status(ctx context.Context, repo string) (Status, error) {
 	waiting := asideAgentPulls(snap, r.openWaiting(repo, snap, aside))
 	return Status{Repo: repo, At: snap.at, Agents: agents, Claims: agents, Running: RunningAgents(leases, nil, now),
 		Target: d.Agents, PaceReason: d.Reason, MergesPerHour: d.MergesPerHour, OpenLimit: ol.Limit, OpenLimitPerHour: ol.PerHour, TargetUnknown: unknown, FixPaceReached: fixPace,
-		MainRed: snap.signals.MainRed, MainRunnerLost: lostRun(snap), MainFailingLink: failingLink(snap), MainFailing: failingOnMain(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
+		MainRed: snap.signals.MainRed, MainRunnerLost: lostRun(snap), MainDeployOnly: snap.signals.MainRed && snap.deployOnly, MainFailingLink: failingLink(snap), MainFailing: failingOnMain(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
 		CIQueue: snap.signals.CIQueue, RunnerWaitMinutes: snap.runnerWaitMinutes(), InFlight: markAside(stillHolding(snap.inFlight), aside), DoneElsewhere: doneElsewhere(snap.inFlight), Leases: leases,
 		Taken: r.takenTasks(repo)}, nil
 }

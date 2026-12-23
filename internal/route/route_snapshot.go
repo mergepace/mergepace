@@ -1011,6 +1011,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 			snap.mainKnown = true
 			snap.lost = r.runnerLost(ctx, repo, snap.failing)
 			snap.mainFixRunning = mainFixRunning(runs, snap.failing, going, rerunOn, now)
+			snap.deployOnly = r.onlyDeploys(ctx, repo, snap.failing)
 			r.noteMain(repo, snap.branch, snap.signals.MainRed, now)
 			fresh[partMain] = true
 		}
@@ -1019,6 +1020,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 		snap.failing, snap.greenAt, snap.redFrom = base.failing, base.greenAt, base.redFrom
 		snap.signals.MainRed, snap.mainKnown, snap.lost = base.signals.MainRed, base.mainKnown, base.lost
 		snap.mainFixRunning, snap.partAt[partMain] = base.mainFixRunning, base.partAt[partMain]
+		snap.deployOnly = base.deployOnly
 	}
 	snap.at = snap.partAt[0]
 	for _, at := range snap.partAt[1:] {

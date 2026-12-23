@@ -222,7 +222,7 @@ func (s *Server) apiWorkPeek(w http.ResponseWriter, r *http.Request) {
 		}
 		// Main red only because CI lost its runners isn't work: a person
 		// re-runs the run (#957).
-		fix := st.MainRed && st.MainRunnerLost == nil && !held
+		fix := st.MainRed && st.MainRunnerLost == nil && !st.MainDeployOnly && !held
 		out["work"] = (q.Ready > 0 && dispatch.TierAtMost(dispatch.ParseTier(q.FreeTier), max)) || fix
 		writeJSON(w, http.StatusOK, out)
 		return

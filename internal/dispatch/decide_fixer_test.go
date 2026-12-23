@@ -244,3 +244,31 @@ func TestDecideMainRedNamesStalledFixMainPR(t *testing.T) {
 		}
 	}
 }
+
+// Main red only because a deploy failed (#304): the code may be fine, so no
+// fixer is started, the hold says so, and a test run failing still starts one.
+func TestDecideDeployOnlyStartsNoFixer(t *testing.T) {
+	f := base()
+	f.MainRed = true
+	f.MainFailed = mainsTestA
+	f.MainDeployOnly = true
+	got := Decide(f)
+	for _, s := range got.Starts {
+		if s.Rule == RuleFixMain {
+			t.Fatalf("starts = %+v, want no fixer for a failing deploy", got.Starts)
+		}
+	}
+	found := false
+	for _, h := range got.Held {
+		found = found || strings.Contains(h.Why, "Only a deploy failed on main")
+	}
+	if !found {
+		t.Fatalf("held = %+v, want a hold that says only a deploy failed", got.Held)
+	}
+
+	f.MainDeployOnly = false
+	got = Decide(f)
+	if !slices.ContainsFunc(got.Starts, func(s StartRequest) bool { return s.Rule == RuleFixMain }) {
+		t.Fatalf("starts = %+v, want a fixer when a test run fails", got.Starts)
+	}
+}

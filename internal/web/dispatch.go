@@ -682,6 +682,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// Main is red only because CI lost its runners (#957): no fixer,
 		// the hold says to re-run the run.
 		f.MainRunnerLost = st.MainRunnerLost.Ref()
+		// Only a deploy failed: it may not be the code, so no fixer (#304).
+		f.MainDeployOnly = st.MainDeployOnly
 		f.MainCIRunning = st.MainCIRunning
 		f.MainHead = st.MainHead
 	}
@@ -1262,7 +1264,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	// requests' failures are matched against: one failing only in tests
 	// that fail on main too waits for main to be fixed (#4738).
 	f.Flaky = flakyKnown(evs, s.Now())
-	if rereadCI && f.MainRed && f.MainRunnerLost == "" && !f.MainCIRunning {
+	if rereadCI && f.MainRed && f.MainRunnerLost == "" && !f.MainDeployOnly && !f.MainCIRunning {
 		switch {
 		case othersFailing(f):
 			f.MainFailed = s.mainFailures(ctx, repo, owner, name, st.DefaultBranch)
