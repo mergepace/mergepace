@@ -519,14 +519,23 @@ func reviewNotStartedFix(starting bool) string {
 	return "Mergepace starts no agents for this repository: add a reviewer connection on the Team page, or start a reviewer yourself."
 }
 
-// failingWhy says that tests fail on ref, and since when nobody has been
+// failingWhy says that CI fails on ref, and since when nobody has been
 // on it: since failing, or since tried, when a builder was started to fix
-// it after that.
-func failingWhy(ref, failing, tried string) string {
-	if tried == "" {
-		return fmt.Sprintf("Tests have been failing on %s for %s, and no agent is fixing them.", ref, failing)
+// it after that. With job (the failed job's name) and url (its page) it
+// names the job; without one it says "a CI check", never "tests", since
+// a failed check is often not a test (#328).
+func failingWhy(ref, failing, tried, job, url string) string {
+	what, them := "A CI check has been failing", "it"
+	if job != "" {
+		what = "The CI check " + job + " has been failing"
 	}
-	return fmt.Sprintf("Tests have been failing on %s for %s. A builder tried to fix them %s ago and stopped without a fix; no agent is on it now.", ref, failing, tried)
+	if url != "" {
+		failing += " (" + url + ")"
+	}
+	if tried == "" {
+		return fmt.Sprintf("%s on %s for %s, and no agent is fixing %s.", what, ref, failing, them)
+	}
+	return fmt.Sprintf("%s on %s for %s. A builder tried to fix %s %s ago and stopped without a fix; no agent is on it now.", what, ref, failing, them, tried)
 }
 
 // failingFix is what to do about tests failing on a pull request nobody

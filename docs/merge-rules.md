@@ -988,7 +988,9 @@ older than those in force, and checks that pull request again.
 - **In progress:** it waits (for CI to finish, approvals, or a ready-for-review
   draft). The title says for what.
 - **Failure:** the rules don't allow merging it. When CI is what stands in
-  the way first, the title says so: "CI failed: fix it or run it again".
+  the way first, the title says so and names the check that failed, with its
+  link in the summary ("CI failed: test (rest)"); when the failed check isn't
+  known it says "CI failed: fix it or run it again".
 
 ### Principles on the check
 
