@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -200,11 +201,11 @@ func (s *Scheduler) Sync(ctx context.Context) error {
 
 // sync reads the repositories of the jobs not read for SyncEvery (all of
 // them when all is true).
-func (s *Scheduler) sync(ctx context.Context, all bool) error {
+func (s *Scheduler) sync(ctx context.Context, all bool, only ...string) error {
 	now := s.o.Now()
 	s.mu.Lock()
 	var due []Job
-	for _, name := range s.names {
+	for _, name := range s.named(only) {
 		if at, ok := s.synced[name]; all || !ok || now.Sub(at) >= s.o.SyncEvery {
 			due = append(due, s.jobs[name])
 		}
@@ -284,16 +285,30 @@ type Report struct {
 // repository only. The error is a failure to read or save the rows, or to
 // list a job's repositories; the report is filled either way.
 func (s *Scheduler) RunDue(ctx context.Context, budget time.Duration) (Report, error) {
+	return s.run(ctx, budget, nil)
+}
+
+// RunJobs is RunDue for the named jobs only: for a server that runs its
+// other background work on timers, where nothing calls RunDue.
+func (s *Scheduler) RunJobs(ctx context.Context, budget time.Duration, names ...string) (Report, error) {
+	if len(names) == 0 {
+		return Report{Stopped: StopDone}, nil
+	}
+	return s.run(ctx, budget, names)
+}
+
+// run is one run of what is due among only (nil: every job).
+func (s *Scheduler) run(ctx context.Context, budget time.Duration, only []string) (Report, error) {
 	if ctx.Err() != nil {
 		return Report{Stopped: StopContext}, nil
 	}
 	start := s.o.Now()
 	var errs []error
-	if err := s.sync(ctx, false); err != nil {
+	if err := s.sync(ctx, false, only...); err != nil {
 		errs = append(errs, err)
 	}
 	s.mu.Lock()
-	names := append([]string(nil), s.names...)
+	names := s.named(only)
 	s.mu.Unlock()
 	rep := Report{Stopped: StopDone}
 	if len(names) == 0 {
@@ -330,6 +345,18 @@ func (s *Scheduler) RunDue(ctx context.Context, budget time.Duration) (Report, e
 		}
 	}
 	return rep, errors.Join(errs...)
+}
+
+// named is the registered jobs' names, or those of only when it isn't nil
+// (s.mu held).
+func (s *Scheduler) named(only []string) []string {
+	var out []string
+	for _, n := range s.names {
+		if only == nil || slices.Contains(only, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // runPair takes p's lease and runs it; ran is false when another copy has
