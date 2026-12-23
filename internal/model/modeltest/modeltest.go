@@ -4,11 +4,13 @@
 // limits, rate limits, outages, a sound Spec) and then the model checks:
 // the reply's text and usage are read, the key travels only in a header,
 // a refused key says so without the key, an empty reply is an error,
-// nothing is sent without a key or a model, and a long reply is cut.
+// nothing is sent without a key or a model, a long reply is cut, and the
+// request is one newer models accept.
 package modeltest
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -121,6 +123,12 @@ func Run(t *testing.T, a Adapter) {
 		}
 	})
 
+	t.Run("request newer models accept", func(t *testing.T) {
+		newerModelsAccept(t, a, func(t *testing.T) (model.Model, *integrationtest.Fake, *seen) {
+			return start(t, ok("fine", 1, 1))
+		})
+	})
+
 	t.Run("refused key", func(t *testing.T) {
 		m, f, _ := start(t, func(s *seen) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) {
@@ -172,4 +180,39 @@ func Run(t *testing.T, a Adapter) {
 			t.Fatalf("%d calls sent for connections that can't work", s.n)
 		}
 	})
+}
+
+// Newer models refuse any request that sets temperature, and think
+// before they answer, which counts toward max_tokens: neither may stop
+// an answer.
+func newerModelsAccept(t *testing.T, a Adapter, start func(*testing.T) (model.Model, *integrationtest.Fake, *seen)) {
+	t.Helper()
+	for name, text := range map[string]int{"ask": model.MaxOutputTokens, "test": model.TestOutputTokens} {
+		m, f, s := start(t)
+		cfg := a.Config(f.URL, f.Secret)
+		var err error
+		if name == "ask" {
+			_, err = m.Ask(context.Background(), cfg, "s", "u")
+		} else {
+			err = m.Test(context.Background(), cfg)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		s.mu.Lock()
+		var sent map[string]any
+		err = json.Unmarshal([]byte(s.body), &sent)
+		s.mu.Unlock()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, field := range []string{"temperature", "top_p", "top_k"} {
+			if v, set := sent[field]; set {
+				t.Errorf("%s: the request sets %s to %v", name, field, v)
+			}
+		}
+		if got, want := sent["max_tokens"], float64(text+model.ThinkingRoom); got != want {
+			t.Errorf("%s: max_tokens = %v, want %v", name, got, want)
+		}
+	}
 }
