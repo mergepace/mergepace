@@ -27,6 +27,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -373,7 +374,11 @@ func (s *Server) callInWorker() {
 	for {
 		select {
 		case ci := <-c.queue:
-			s.saveCallIn(ci)
+			// One that panics is saved on the run's next call, like one
+			// that fails; the worker and the count of those under way go on.
+			if safe.Do("start call-in", func() { s.saveCallIn(ci) }) {
+				c.forget(ci.repo, ci.mark)
+			}
 			if c.handled != nil {
 				c.handled(ci.repo, ci.startID)
 			}
