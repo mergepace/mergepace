@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
@@ -220,34 +221,73 @@ func TestWebhookSlowUnsignedTakesNoSlot(t *testing.T) {
 	}
 }
 
-// A signed delivery dropped because every slot is busy holds the
+// busyApp is an app whose every webhook slot is taken, and a delivery sent
+// straight to its handler, for tests on fake time (synctest).
+func busyApp() (app *Server, send func(event, body, sig string) int) {
+	app, _ = New(&github.Client{BaseURL: "http://unused.invalid"}, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	app.WebhookSecret = "s3cret"
+	for range cap(app.hooks) {
+		app.hooks <- struct{}{}
+	}
+	h := app.Handler()
+	return app, func(event, body, sig string) int {
+		r := httptest.NewRequest(http.MethodPost, "/webhooks/github", strings.NewReader(body))
+		r.Header.Set("X-GitHub-Event", event)
+		r.Header.Set("X-Hub-Signature-256", sig)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+}
+
+// A signed delivery dropped because every slot stayed busy holds the
 // merges-per-hour brake for its repository only (#1629).
 func TestWebhookDroppedDeliveryHoldsBrake(t *testing.T) {
 	t.Parallel()
 
-	gh := fakeHost(t)
-	defer gh.Close()
-	app, _ := New(&github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	app.WebhookSecret = "s3cret"
-	srv := serveApp(t, app)
-	for range cap(app.hooks) {
-		app.hooks <- struct{}{}
-	}
+	synctest.Test(t, func(t *testing.T) {
+		app, send := busyApp()
+		body := `{"action":"closed","repository":{"full_name":"acme/app"}}`
+		if code := send("pull_request", "not signed", sign("nope", "not signed")); code != http.StatusUnauthorized {
+			t.Fatalf("unsigned while busy: got %d, want 401", code)
+		}
+		if _, held := app.deliveryHold("acme/app"); held {
+			t.Fatal("an unsigned request holds the brake")
+		}
+		began := time.Now()
+		if code := send("pull_request", body, sign("s3cret", body)); code != http.StatusServiceUnavailable {
+			t.Fatalf("signed while busy: got %d, want 503", code)
+		}
+		if d := time.Since(began); d != webhookSlotWait {
+			t.Fatalf("waited %v for a slot, want %v", d, webhookSlotWait)
+		}
+		if until, held := app.deliveryHold("Acme/App"); !held || until.Before(time.Now().Add(dropHeldFor-time.Minute)) {
+			t.Fatalf("dropped delivery: hold %v until %v, want about an hour", held, until)
+		}
+		if _, held := app.deliveryHold("acme/other"); held {
+			t.Fatal("another repository is held")
+		}
+	})
+}
 
-	body := `{"action":"closed","repository":{"full_name":"acme/app"}}`
-	if code := deliver(t, srv.URL, "pull_request", "not signed", sign("nope", "not signed")); code != http.StatusUnauthorized {
-		t.Fatalf("unsigned while busy: got %d, want 401", code)
-	}
-	if _, held := app.deliveryHold("acme/app"); held {
-		t.Fatal("an unsigned request holds the brake")
-	}
-	if code := deliver(t, srv.URL, "pull_request", body, sign("s3cret", body)); code != http.StatusServiceUnavailable {
-		t.Fatalf("signed while busy: got %d, want 503", code)
-	}
-	if until, held := app.deliveryHold("Acme/App"); !held || until.Before(time.Now().Add(dropHeldFor-time.Minute)) {
-		t.Fatalf("dropped delivery: hold %v until %v, want about an hour", held, until)
-	}
-	if _, held := app.deliveryHold("acme/other"); held {
-		t.Fatal("another repository is held")
-	}
+// A signed delivery that finds every slot busy waits for one, so a burst
+// of updates isn't turned away and merging isn't held for an hour.
+func TestWebhookWaitsForSlot(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		app, send := busyApp()
+		time.AfterFunc(webhookSlotWait-time.Second, func() { <-app.hooks }) // work in a slot ends
+
+		body := `{"zen":"hi","repository":{"full_name":"acme/app"}}`
+		if code := send("ping", body, sign("s3cret", body)); code != http.StatusNoContent {
+			t.Fatalf("signed while busy for a moment: got %d, want 204", code)
+		}
+		if _, held := app.deliveryHold("acme/app"); held {
+			t.Fatal("a delivery that waited for its slot holds the brake")
+		}
+		if len(app.hooks) != cap(app.hooks)-1 {
+			t.Fatal("the delivery kept its slot")
+		}
+	})
 }
