@@ -33,6 +33,15 @@ const headlineDash = "–"
 
 func percent(x float64) string { return strconv.Itoa(int(math.Round(x*100))) + "%" }
 
+// greenPercent is percent for "Main green", except that any red time shows:
+// a share under 1 never rounds up to 100%.
+func greenPercent(x float64) string {
+	if s := percent(x); x >= 1 || s != "100%" {
+		return s
+	}
+	return strconv.FormatFloat(math.Floor(x*1000)/10, 'f', 1, 64) + "%"
+}
+
 func perDay(p stats.HeadlinePeriod) string {
 	return strconv.FormatFloat(p.MergedPerDay, 'f', -1, 64) + " a day"
 }
@@ -92,7 +101,7 @@ func HeadlineRows(h stats.HeadlineNumbers) []HeadlineRow {
 			if p.MainBreaks == 1 {
 				sub = "1 break"
 			}
-			return percent(p.MainGreen), sub
+			return greenPercent(p.MainGreen), sub
 		}),
 	}
 	wait := HeadlineRow{Key: HeadlineWait, Label: "Biggest wait", Value: headlineDash}
