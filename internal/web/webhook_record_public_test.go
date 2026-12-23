@@ -36,3 +36,24 @@ func TestRecordMergeMarksPublic(t *testing.T) {
 		}
 	}
 }
+
+// A merge keeps the pull request's title (one line, cut) for Merged today.
+func TestRecordMergeKeepsTitle(t *testing.T) {
+	t.Parallel()
+	s := &Server{Events: &events.Log{}, Log: slog.New(slog.DiscardHandler), Now: time.Now}
+	pr := &webhookPR{Number: 9, Merged: true, Title: "Add  dark\nmode"}
+	pr.User.Login = "builder[bot]"
+	pr.Head.Ref = "feat/9"
+	pr.Head.Repo, pr.Base.Repo = &github.Repo{FullName: "acme/app"}, &github.Repo{FullName: "acme/app"}
+	s.recordEvents("pull_request", "closed", "acme/app", "main", pr, nil, nil)
+	list, _ := s.Events.Pending()
+	for _, e := range list {
+		if e.Kind == events.PRMerged && e.PR == 9 {
+			if e.Title != "Add dark mode" {
+				t.Fatalf("title %q, want %q", e.Title, "Add dark mode")
+			}
+			return
+		}
+	}
+	t.Fatal("no merge event")
+}

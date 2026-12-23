@@ -293,7 +293,11 @@ func buildWorkBoard(in workIn) workBoard {
 		}
 		seen[e.PR] = true
 		n := strconv.Itoa(e.PR)
-		cols[colMerged] = append(cols[colMerged], workCard{TaskCard: ui.TaskCard{Title: "Pull request #" + n, Href: whyPRPath(repo, e.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(e.At)), State: ui.StateDone}})
+		title := "Pull request #" + n // no title saved (an older merge): the number
+		if e.Title != "" {
+			title = e.Title
+		}
+		cols[colMerged] = append(cols[colMerged], workCard{TaskCard: ui.TaskCard{Title: title, Href: whyPRPath(repo, e.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(e.At)), State: ui.StateDone}})
 	}
 
 	total := workFillColumns(&b, cols, in)
