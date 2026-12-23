@@ -387,8 +387,12 @@ func runnerWait(in SuggestInput) (Suggestion, bool) {
 			"cancel replaced runs, so the machines test only the newest commit.", Duration(avg), pct)
 		s.DocLink, s.OpenPullRequest = DocCI, true
 	} else {
-		s.Sentence = fmt.Sprintf("Test runs waited %s for a free test machine (%d queued at the busiest): "+
-			"add a test machine, or run fewer test jobs per pull request.", Duration(avg), f.QueuedMost)
+		busiest := ""
+		if f.QueuedMost > 0 { // not every source saves it
+			busiest = fmt.Sprintf(" (%d queued at the busiest)", f.QueuedMost)
+		}
+		s.Sentence = fmt.Sprintf("Test runs waited %s for a free test machine%s: "+
+			"add a test machine, or run fewer test jobs per pull request.", Duration(avg), busiest)
 		s.HostLink = HostTestRuns
 	}
 	return s, true

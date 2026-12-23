@@ -102,6 +102,15 @@ signs in once with `mergepace login` and runs agents with `mergepace work`
   agents, a merge queue tests and merges. They fit together
   ([comparison](https://mergepace.com/compare)).
 
+## Help with setup
+
+Mergepace is built and maintained by
+[SJN Solutions](https://sjnsols.com/?utm_source=mergepace&utm_medium=readme&utm_campaign=coding-agents).
+You can set it up yourself with the guides above. If you'd like help, SJN
+Solutions also [sets up coding agents for software
+teams](https://sjnsols.com/services/coding-agent-setup?utm_source=mergepace&utm_medium=readme&utm_campaign=coding-agents);
+the first call is free.
+
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
