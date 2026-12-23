@@ -113,7 +113,7 @@ func TestReadKeepsWhatItCannotPlace(t *testing.T) {
 	}
 }
 
-func TestReadAfterNeedsColonOutsideGitHub(t *testing.T) {
+func TestReadAfterNeedsColonOutsideCodeHost(t *testing.T) {
 	t.Parallel()
 	if got := Read("Why.\n\nAfter UTF-8 decoding it runs.\n"); len(got.After) != 0 {
 		t.Errorf("got %v", got.After)
