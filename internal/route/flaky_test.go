@@ -451,6 +451,35 @@ func TestNoteFlakyQuarantinesMainTests(t *testing.T) {
 	}
 }
 
+// #401: tests that fail together (FlakyTogether or more in one job) get one
+// issue for the job and are never quarantined, so main counts as red when
+// they fail and they take no place from single tests. Two still are.
+func TestNoteFlakyDoesNotQuarantineTestsThatFailTogether(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{FlakyTogether - 1, FlakyTogether, 12} {
+		r, src, q := quarantineRouter(t)
+		q.list = nil
+		readMainState(t, r)
+		src.attempts["0123456789abcdef"] = []github.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}
+		var found []events.FailedTest
+		for i := range n {
+			found = append(found, events.FailedTest{Name: fmt.Sprintf("TestT%02d", i)})
+		}
+		src.failed[1] = found
+		run := github.Run{HeadSHA: "0123456789abcdef", HeadBranch: "main", Event: "push", Conclusion: "success", RunAttempt: 2}
+		if _, err := r.NoteFlaky(context.Background(), "acme/app", run, 0); err != nil {
+			t.Fatal(err)
+		}
+		want := n
+		if n >= FlakyTogether {
+			want = 0
+		}
+		if got := q.tests(); len(got) != want {
+			t.Errorf("%d tests failed together: quarantined %v, want %d", n, got, want)
+		}
+	}
+}
+
 // The list is capped: past QuarantineMax a new test isn't listed, unless
 // a listed test's issue closed (it leaves, and the new one takes its
 // place) or one has had no issue for a day.

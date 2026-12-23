@@ -160,6 +160,7 @@ func TestAnswerButtonsNotGuessed(t *testing.T) {
 func TestAnswerRecordsAndPostsAsThePerson(t *testing.T) {
 	t.Parallel()
 	srv, app, c, fake, qs, host := answerSite(t, "write", optionsLine)
+	app.Now = func() time.Time { return time.Date(2026, 12, 22, 23, 30, 0, 0, time.UTC) }
 	needsYou(t, c, srv) // the page the button is on
 	code, body := pressAnswer(t, c, srv, "#448", 2, "drop it")
 	if code != http.StatusOK {
@@ -168,7 +169,7 @@ func TestAnswerRecordsAndPostsAsThePerson(t *testing.T) {
 	if fake.count() != 1 || fake.rows[0].Issue != 448 || fake.rows[0].Text != "drop it" || fake.rows[0].Who != "octo" {
 		t.Fatalf("recorded %+v", fake.rows)
 	}
-	if got := host.took(); len(got) != 1 || got[0] != "acme/app|448|Answer: drop it|needs-answer|octo|token" {
+	if got := host.took(); len(got) != 1 || got[0] != "acme/app|448|Answer (owner, 2026-12-22): drop it|needs-answer|octo|token" {
 		t.Fatalf("answer calls: %q, want one as octo with their token", got)
 	}
 	if ev := app.Events.Recent("acme/app", 10); len(ev) != 1 || ev[0].Kind != events.SettingChanged || !strings.Contains(ev[0].Detail, "Decision recorded: drop it (answers #448)") {

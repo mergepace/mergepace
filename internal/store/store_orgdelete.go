@@ -702,6 +702,8 @@ var orgDeleteStages = []orgDeleteStage{
 	// Repositories' references and the text read for them, by the
 	// repository in lower case (#4540); the server's (repo '') stay.
 	{table: "agent_references", key: "repo"},
+	// Skills waiting for an admin, keyed as agent_references (#179).
+	{table: "skill_reviews", key: "repo"},
 	// Quarantined flaky tests and the failed tests read for them keep
 	// their repository in lower case (#3940).
 	{table: "quarantine", key: "repo"},

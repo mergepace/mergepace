@@ -17,7 +17,9 @@ import (
 // attempts, the tests a failed attempt names, the re-run's webhook); the
 // quarantine itself is Mergepace's own code (internal/route/flaky.go).
 
-// flakyConfig is a run on one repository where 3 tests turn flaky on main's
+// flakyConfig is a run on one repository where 2 tests (one fewer than
+// route.FlakyTogether: 3 or more get one grouped issue and no quarantine,
+// #401) turn flaky on main's
 // 2nd run, and fail once more from 3 hours on, for 45 minutes of main's
 // runs.
 func flakyConfig() Config {
@@ -26,7 +28,7 @@ func flakyConfig() Config {
 	cfg.Checks = true
 	// The only failures are the flaky tests'.
 	cfg.FailRate, cfg.CI.FailRate, cfg.CI.FlakyRate = 0, 0, 0
-	cfg.FlakyMain = FlakyMain{Tests: 3, AgainAt: 3 * time.Hour}
+	cfg.FlakyMain = FlakyMain{Tests: route.FlakyTogether - 1, AgainAt: 3 * time.Hour}
 	return cfg
 }
 
@@ -40,7 +42,7 @@ func TestFlakyTestOnMainDoesNotStopHandOuts(t *testing.T) {
 	t.Parallel()
 	rep := runScenario(t, flakyConfig())
 	f := onlyFlaky(t, rep)
-	wantTests := []string{"TestFlaky01", "TestFlaky02", "TestFlaky03"}
+	wantTests := []string{"TestFlaky01", "TestFlaky02"}
 	if !slices.Equal(f.Quarantined, wantTests) {
 		t.Errorf("quarantine list %v, want %v:\n%s", f.Quarantined, wantTests, rep.Text())
 	}
@@ -63,23 +65,24 @@ func TestFlakyTestOnMainDoesNotStopHandOuts(t *testing.T) {
 	}
 }
 
-// Past the list's limit (10 tests) the tests that don't fit aren't
-// quarantined, and when they fail main counts as red as before: a fixer
-// starts.
-func TestFlakyTestsPastTheQuarantineLimitCountMainAsRed(t *testing.T) {
+// Tests that fail together (route.FlakyTogether or more in one job) get one
+// issue for the job and are not quarantined (#401): none of them is on the
+// list, and when they fail again main counts as red, so a fixer starts.
+// Quarantining them again (route.Router.quarantineFlaky) makes this fail.
+func TestFlakyTestsThatFailTogetherAreNotQuarantined(t *testing.T) {
 	t.Parallel()
 	cfg := flakyConfig()
-	cfg.FlakyMain = FlakyMain{Tests: route.QuarantineMax + 1, AgainAt: 3 * time.Hour}
+	cfg.FlakyMain = FlakyMain{Tests: route.FlakyTogether, AgainAt: 3 * time.Hour}
 	rep := runScenario(t, cfg)
 	f := onlyFlaky(t, rep)
-	if len(f.Quarantined) != route.QuarantineMax || slices.Contains(f.Quarantined, flakyTestName(route.QuarantineMax+1)) {
-		t.Errorf("quarantine list %v, want the first %d tests and not the %dth:\n%s", f.Quarantined, route.QuarantineMax, route.QuarantineMax+1, rep.Text())
+	if len(f.Quarantined) != 0 {
+		t.Errorf("quarantine list %v, want none for %d tests that failed together:\n%s", f.Quarantined, route.FlakyTogether, rep.Text())
 	}
 	if f.AgainAt == 0 {
-		t.Fatalf("the last test never failed again on main:\n%s", rep.Text())
+		t.Fatalf("the tests never failed again on main:\n%s", rep.Text())
 	}
 	if f.FixMainAfter == 0 {
-		t.Errorf("no fix-main pull request after a test off the list failed on main: main wasn't counted as red:\n%s", rep.Text())
+		t.Errorf("no fix-main pull request after tests that failed together failed on main: main wasn't counted as red:\n%s", rep.Text())
 	}
 }
 
