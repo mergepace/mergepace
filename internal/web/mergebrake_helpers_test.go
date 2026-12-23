@@ -53,6 +53,16 @@ func lastPosted(h *prHost) string {
 	return h.posted[len(h.posted)-1]
 }
 
+// postedSummary is the text of the check run written last.
+func postedSummary(h *prHost) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.summaries) == 0 {
+		return ""
+	}
+	return h.summaries[len(h.summaries)-1]
+}
+
 // canMergeNow is can_merge's answer for #42 as the API and MCP give it.
 func canMergeNow(t *testing.T, app *Server) (mergeAnswer, bool) {
 	t.Helper()

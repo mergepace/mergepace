@@ -26,8 +26,11 @@ func TestMainRedHoldsMerges(t *testing.T) {
 	if got := merges(h); len(got) != 0 {
 		t.Fatalf("merged while main is red: %v", got)
 	}
-	if got := lastPosted(h); !strings.Contains(got, `in_progress  Waiting: "ci" failed on main (since `) {
+	if got := lastPosted(h); !strings.Contains(got, "in_progress  Waiting: main is broken since ") {
 		t.Fatalf("check: %q", got)
+	}
+	if got := postedSummary(h); !strings.HasPrefix(got, "\"ci\" failed on `main`, so only the fix for `main` merges.") {
+		t.Fatalf("check's text: %q", got)
 	}
 	ans, held := canMergeNow(t, app)
 	if ans.Allowed || ans.MergeWith != "" || !held || !strings.HasPrefix(ans.Why, `"ci" failed on main (since `) ||
@@ -110,7 +113,7 @@ func TestMainUnknownHoldsMerges(t *testing.T) {
 	if got := merges(h); len(got) != 0 {
 		t.Fatalf("merged: %v", got)
 	}
-	if got := lastPosted(h); !strings.Contains(got, "Waiting: can't tell yet whether tests pass on main") {
+	if got := lastPosted(h); !strings.Contains(got, "Can't tell: main's tests couldn't be read") {
 		t.Fatalf("check: %q", got)
 	}
 }

@@ -31,7 +31,7 @@ func TestWatchOnlyMergesNothing(t *testing.T) {
 		t.Fatalf("Watch only merged %v", got)
 	}
 	p := posted(h)
-	if len(p) == 0 || !strings.HasSuffix(p[len(p)-1], "completed neutral Mergepace is watching: it would allow this change") {
+	if len(p) == 0 || !strings.HasSuffix(p[len(p)-1], "completed neutral Watching only: it would merge") {
 		t.Fatalf("check posted %v", p)
 	}
 	evs := kindEvents(app, events.WouldHave)
@@ -48,7 +48,7 @@ func TestWatchOnlyMergesNothing(t *testing.T) {
 	h.mu.Unlock()
 	app.forgetMerge("acme/app")
 	app.runCheck(context.Background(), "acme/app", 42, 0)
-	if p := posted(h); !strings.HasSuffix(p[len(p)-1], "completed neutral Mergepace is watching: it would hold this change") {
+	if p := posted(h); !strings.HasSuffix(p[len(p)-1], "completed neutral Watching only: it would wait") {
 		t.Fatalf("held check posted %v", p)
 	}
 }

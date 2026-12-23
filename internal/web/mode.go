@@ -187,19 +187,6 @@ func (s *Server) modeMerge(ans *mergeAnswer) {
 	ans.Why, ans.Needs = why, needs
 }
 
-// watchCheck makes run, the check for ans, neutral: in Watch only the
-// check never holds a merge (hosts count a neutral check as passing), and
-// says what Mergepace would do.
-func watchCheck(run *github.CheckRun, ans mergeAnswer) {
-	title := "Mergepace is watching: it would hold this change"
-	if ans.Allowed && ans.brake == "" {
-		title = "Mergepace is watching: it would allow this change"
-	}
-	run.Status, run.Conclusion = "completed", "neutral"
-	run.Output.Title = title
-	run.Output.Summary = "Mergepace is only watching this repository, so this check never holds a merge. What it would decide:\n\n" + run.Output.Summary
-}
-
 // builderText is the builder role text start_info gives for repo, with
 // the repository's own question label (tasks.question_label) and most
 // minutes per run (textLimits). Outside Full (or while the mode can't be
