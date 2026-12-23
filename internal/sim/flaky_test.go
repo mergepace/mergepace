@@ -17,7 +17,9 @@ import (
 // attempts, the tests a failed attempt names, the re-run's webhook); the
 // quarantine itself is Mergepace's own code (internal/route/flaky.go).
 
-// flakyConfig is a run on one repository where 3 tests turn flaky on main's
+// flakyConfig is a run on one repository where 2 tests (one fewer than
+// route.FlakyTogether: 3 or more get one grouped issue and no quarantine,
+// #401) turn flaky on main's
 // 2nd run, and fail once more from 3 hours on, for 45 minutes of main's
 // runs.
 func flakyConfig() Config {
@@ -26,7 +28,7 @@ func flakyConfig() Config {
 	cfg.Checks = true
 	// The only failures are the flaky tests'.
 	cfg.FailRate, cfg.CI.FailRate, cfg.CI.FlakyRate = 0, 0, 0
-	cfg.FlakyMain = FlakyMain{Tests: 3, AgainAt: 3 * time.Hour}
+	cfg.FlakyMain = FlakyMain{Tests: route.FlakyTogether - 1, AgainAt: 3 * time.Hour}
 	return cfg
 }
 
@@ -40,7 +42,7 @@ func TestFlakyTestOnMainDoesNotStopHandOuts(t *testing.T) {
 	t.Parallel()
 	rep := runScenario(t, flakyConfig())
 	f := onlyFlaky(t, rep)
-	wantTests := []string{"TestFlaky01", "TestFlaky02", "TestFlaky03"}
+	wantTests := []string{"TestFlaky01", "TestFlaky02"}
 	if !slices.Equal(f.Quarantined, wantTests) {
 		t.Errorf("quarantine list %v, want %v:\n%s", f.Quarantined, wantTests, rep.Text())
 	}
