@@ -147,6 +147,9 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	// A question's option buttons in Today › Needs you: a page form, for
 	// people with write access only (decisionanswer.go, #5269).
 	mux.Handle("POST /r/{owner}/{name}"+answerPath, s.ui(s.answerQuestion))
+	// "Close it" on a "Looks fixed: close?" item in Today › Needs you: a
+	// page form, for people with write access only (flakyclose_item.go, #332).
+	mux.Handle("POST /r/{owner}/{name}"+flakyClosePath, s.ui(s.flakyClosePress))
 	// "Pause everything" and "Resume" on the pages (pause.go).
 	mux.Handle("POST /r/{owner}/{name}/pause", s.ui(s.pausePage))
 	mux.Handle("POST /r/{owner}/{name}/resume", s.ui(s.resumePage))
