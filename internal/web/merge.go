@@ -1428,9 +1428,13 @@ type mergeAnswer struct {
 	// sortedBy: how the facts sorted approvals (approvalsKey of the
 	// policy, taken before the read).
 	sortedBy string
-	// brake: the check's title while the merge brake holds it (mainHold:
-	// tests failing on main), "" otherwise. Never sent.
+	// brake: the hold's title while the merge brake, the fresh-base rule
+	// or a merge train holds it (mainHold, freshHold), "" otherwise: what
+	// is saved with the hold and what the pages compare. Never sent.
 	brake string
+	// hold: the same hold's words on the merge rules check (holdWords, check_run.go),
+	// set wherever brake is. Never sent.
+	hold holdWords
 	// wasAllowed: the rules allowed the head (its review in) before a hold
 	// (the pause, the brake, a fresh base) made the answer "not now". Lets
 	// reviewIsIn tell a held approved head from a held unreviewed one
@@ -2144,6 +2148,7 @@ func (s *Server) levelsNotYet(ctx context.Context, repo string, number int, why 
 	ans := mergeAnswer{Repo: repo, PR: number, Head: pr.Head.SHA, Checked: s.Now(), Draft: pr.Draft}
 	ans.Why, ans.Name = text, "Not decided yet"
 	ans.brake, ans.levelsUnread = text, true
+	ans.hold = settingsUnreadWords
 	return ans, nil
 }
 

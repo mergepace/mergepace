@@ -1074,7 +1074,9 @@ func (s *Server) trainHoldWords(ans *mergeAnswer, title, why, needs string) (str
 		return title, why, needs, true
 	}
 	words := inTrainWhy(run)
-	if _, now := run.Pull(ans.PR); !now {
+	_, now := run.Pull(ans.PR)
+	ans.hold = trainWords(len(run.Numbers())-1, run.Branch, now)
+	if !now {
 		words = halfWaitsWhy(run)
 	}
 	return fmt.Sprintf("Waiting: in merge train #%d", run.Number), words,

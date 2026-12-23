@@ -17,10 +17,12 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/match"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Rule-checked principles on the merge rules check (docs/design/projects,
@@ -525,7 +527,7 @@ func countedOnly(f agentrules.From) bool {
 // internal/web/foo.go:12". "" when there are none.
 func principleText(rep principleReport) string {
 	if rep.Unread {
-		return "**Rules for agents:** couldn't be read just now, so Mergepace doesn't merge this yet. It checks again soon."
+		return "**Rules for agents:** couldn't be read, so Mergepace doesn't merge this yet. It checks again soon."
 	}
 	lines := principleLines(rep)
 	if len(lines) == 0 {
@@ -622,44 +624,54 @@ func plainCode(s string) bool {
 	return s != "" && strings.IndexFunc(s, func(r rune) bool { return r == '`' || unicode.IsControl(r) }) < 0
 }
 
-// applyPrinciples puts rep on the check run: a failing Block-merge or
+// applyPrinciples puts rep on the check: a failing Block-merge or
 // Send-back principle makes it a failure (a check that already fails keeps
 // its title), principles that can't be read keep it waiting, and the
-// lines go into its summary before the link to the rules. It also keeps
-// Mergepace from merging a head rep holds (ans.Allowed). Watch only is
-// applied after, by the caller.
-func applyPrinciples(run *github.CheckRun, ans *mergeAnswer, rep principleReport) {
+// lines go into its fold for engineers. It also keeps Mergepace from
+// merging a head rep holds (ans.Allowed). Watch only is applied after, by
+// the caller.
+func applyPrinciples(d *checkDraft, ans *mergeAnswer, rep principleReport) {
 	text := principleText(rep)
 	if text == "" {
 		return
 	}
+	m := &d.msg
 	if rep.holds() {
 		ans.Allowed, ans.MergeWith = false, ""
-		if block := rep.blocking(); len(block) > 0 && run.Conclusion != "failure" {
-			run.Status, run.Conclusion = "completed", "failure"
-			run.Output.Title = plural(len(block), "principle fails", "principles fail")
-			if len(block) == 1 && !(rep.Public && countedOnly(block[0].Rule.From)) {
-				run.Output.Title = "A principle fails: " + block[0].Rule.Title
+		if block := rep.blocking(); len(block) > 0 && d.run.Conclusion != "failure" {
+			d.run.Status, d.run.Conclusion = "completed", "failure"
+			m.State, m.What = message.Blocked, fmt.Sprintf("fails %d principles", len(block))
+			m.Why = fmt.Sprintf("The latest commit fails %d of the rules for agents.", len(block))
+			if len(block) == 1 {
+				m.What, m.Why = "fails a principle", "The latest commit fails one of the rules for agents."
+				if !(rep.Public && countedOnly(block[0].Rule.From)) {
+					m.What = fitTitle(message.Blocked, "fails “%s”", block[0].Rule.Title)
+					m.Why = "The latest commit fails “" + block[0].Rule.Title + "”, a rule for agents."
+				}
 			}
-		} else if len(block) == 0 && run.Conclusion != "failure" && (rep.Unread || run.Status != "in_progress") {
+			m.Next = "Whoever built it fixes what fails and pushes."
+		} else if len(block) == 0 && d.run.Conclusion != "failure" && (rep.Unread || d.run.Status != "in_progress") {
 			// Waiting for a review keeps a check that already waits as
 			// it is: its title says what it waits for.
-			run.Status, run.Conclusion = "in_progress", ""
+			d.run.Status, d.run.Conclusion = "in_progress", ""
+			m.Action = nil
 			switch wait := rep.waiting(); {
 			case rep.Unread:
-				run.Output.Title = "Waiting: the rules for agents couldn't be read just now"
+				m.State, m.What = message.CantTell, "the rules for agents couldn't be read"
+				m.Why = "Mergepace couldn't read the rules for agents, so it doesn't merge this yet."
+				m.Next = "Nothing to do. Mergepace reads them again soon."
 			case len(wait) == 1 && !(rep.Public && countedOnly(wait[0].Rule.From)):
-				run.Output.Title = "Waiting for review: " + wait[0].Rule.Title
+				m.State, m.What = message.Waiting, fitTitle(message.Waiting, "a review of “%s”", wait[0].Rule.Title)
+				m.Why = "A reviewer answers “" + wait[0].Rule.Title + "” on the latest commit."
+				m.Next = "Nothing to do. The reviewer answers it in their review."
 			default:
-				run.Output.Title = "Waiting for review: " + plural(len(wait), "principle", "principles")
+				m.State, m.What = message.Waiting, "a review of "+wording.Count(len(wait), "principle", "principles")
+				m.Why = "A reviewer answers " + wording.Count(len(wait), "principle", "principles") + " on the latest commit."
+				m.Next = "Nothing to do. The reviewer answers them in their review."
 			}
 		}
 	}
-	body, link := splitCheckLinks(run)
-	if body != "" {
-		body += "\n\n"
-	}
-	run.Output.Summary = body + text + link
+	m.Detail = append(m.Detail, text)
 }
 
 // principleSig is a short hash of rep's lines, for the check's signature:

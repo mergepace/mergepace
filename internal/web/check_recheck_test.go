@@ -67,7 +67,7 @@ func TestRecheckHoldsMayMergeFirst(t *testing.T) {
 	h.mu.Lock()
 	posted := append([]string(nil), h.posted...)
 	h.mu.Unlock()
-	if len(posted) != 1 || posted[0] != "POST in_progress  The rules changed, checking again" {
+	if len(posted) != 1 || posted[0] != "POST in_progress  Waiting: rules changed, checking again" {
 		t.Fatalf("held: %v; want one new in_progress run", posted)
 	}
 	if n := reads.Load(); n != 0 {
@@ -230,7 +230,7 @@ func TestRecheckStaleVersion(t *testing.T) {
 	h.mu.Lock()
 	got := append([]string(nil), h.posted...)
 	h.mu.Unlock()
-	if len(got) != 1 || got[0] != "POST in_progress  The rules changed, checking again" || !prQueued(app) {
+	if len(got) != 1 || got[0] != "POST in_progress  Waiting: rules changed, checking again" || !prQueued(app) {
 		t.Fatalf("older settings: posted %v, queued %v; want held and queued", got, prQueued(app))
 	}
 }

@@ -94,7 +94,7 @@ func TestLetMergeCoversOneHeadAndOnePrinciple(t *testing.T) {
 	wdb.add(42, "abc123", "repo:p3")
 	app.forgetMerge("acme/app")
 	run42(t, app)
-	if got := lastOf(t, posted(h)); got != "PATCH completed failure A principle fails: No secrets" && got != "POST completed failure A principle fails: No secrets" {
+	if got := lastOf(t, posted(h)); got != "PATCH completed failure Blocked: fails “No secrets”" && got != "POST completed failure Blocked: fails “No secrets”" {
 		t.Fatalf("posted %q, want the other principle still failing", got)
 	}
 	if sum := lastOf(t, sums()); !strings.Contains(sum, "- ⚠ Outside calls through internal/integration: let merge on this commit by octo (a newer commit is checked again)") {

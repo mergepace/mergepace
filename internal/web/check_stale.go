@@ -139,10 +139,8 @@ func (s *Server) holdOne(ctx context.Context, l postedCheck, forget bool, upTo t
 		}
 		return errCheckEnded
 	}
-	run := github.CheckRun{Name: CheckName, HeadSHA: l.head, Status: "in_progress"}
-	run.Output.Title = rulesChangedTitle
-	run.Output.Summary = "The merge rules or the settings they read changed. Mergepace is checking this pull request again; nothing merges on the earlier result."
-	s.addCheckLinks(&run, l.repo, l.pr) // to the pull request's page, as every other result
+	// Linked to the pull request's page, as every other result.
+	run := s.renderCheck(checkDraft{run: github.CheckRun{Name: CheckName, HeadSHA: l.head, Status: "in_progress"}, msg: rulesChangedCheck}, l.repo, l.pr)
 	if err := s.postTried(ctx, l.repo, run); err != nil {
 		if repoGone(err) && forget {
 			if ferr := s.forgetYes(ctx, l.repo, l.pr, l.head, upTo); ferr != nil {

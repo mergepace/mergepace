@@ -114,7 +114,7 @@ func TestReviewerPrinciplesOnTheCheck(t *testing.T) {
 	h.comments = `[{"body":"Review on abc123: Request changes\nPrinciple repo:p1: Fail: dead ` + "`code`" + ` @someone\nPrinciple repo:p2: Fail","user":{"login":"rev"}}]`
 	h.mu.Unlock()
 	run42(t, app)
-	if got := lastOf(t, posted(h)); got != "POST completed failure A principle fails: Clean code" {
+	if got := lastOf(t, posted(h)); got != "POST completed failure Blocked: fails “Clean code”" {
 		t.Fatalf("posted %q", got)
 	}
 	sum := lastOf(t, sums())

@@ -386,8 +386,8 @@ func (l postedCheck) checkedAt() time.Time {
 // every recheckStaleEvery (recheckStale), and through the saved ones every
 // recheckSavedEvery (recheckStaleSaved).
 
-// rulesChangedTitle is a held result's title.
-const rulesChangedTitle = "The rules changed, checking again"
+// rulesChangedTitle is a held result's title (rulesChangedCheck).
+var rulesChangedTitle = rulesChangedCheck.Title()
 
 // recheckStaleEvery is how often each copy looks for its own "may merge"
 // results decided on settings older than those in force: as often as it

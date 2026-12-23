@@ -32,7 +32,7 @@ func TestCheckLinksToWhyPage(t *testing.T) {
 	bare := app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123"})
 	bareU := app.undecidedRun("acme/app", 42, undecided)
 	for name, run := range map[string]string{"decided": bare.DetailsURL + bare.Output.Summary, "undecided": bareU.DetailsURL + bareU.Output.Summary} {
-		if strings.Contains(run, "Why:") || strings.Contains(run, "merge.example") || strings.Contains(run, "See or change") {
+		if strings.Contains(run, "Why it waits") || strings.Contains(run, "merge.example") || strings.Contains(run, "See the rules") {
 			t.Errorf("%s without a public address: %q", name, run)
 		}
 	}
@@ -47,8 +47,8 @@ func TestCheckLinksToWhyPage(t *testing.T) {
 		if run.url != why {
 			t.Errorf("%s details %q, want %q", name, run.url, why)
 		}
-		if !strings.HasSuffix(run.summary, "\n\nWhy: "+why+"\n\nSee or change the rules: "+rules) {
-			t.Errorf("%s summary %q: want the Why line, then the rules line", name, run.summary)
+		if !strings.HasSuffix(run.summary, "\n\n[Why it waits]("+why+") · [See the rules]("+rules+")") {
+			t.Errorf("%s summary %q: want the link to its page, then the rules link", name, run.summary)
 		}
 	}
 }
