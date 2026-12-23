@@ -350,6 +350,9 @@ type Router struct {
 	// issue says (its Paths and After lines), for tasks not in the ready
 	// list (addfiles_wait.go, #5112), evicted per organization.
 	resTexts *listcache.LRU[stateKey, resText]
+	// followUps: repo (lower case) → its unlabeled "Follow-ups from" issues
+	// seen in a list of open issues (followups.go), evicted per owner.
+	followUps *listcache.LRU[string, followUpList]
 	// unforgotten: repo (lower case) → when deleting a reopened issue's
 	// saved closed state failed: saved states read at or before it aren't
 	// used for closedFor after it (after.go, savedClosed).
@@ -679,8 +682,14 @@ type Task struct {
 	DoneWhen string `json:"done_when,omitempty"`
 	// Body is what to do, when the task's text is made by Mergepace (the
 	// fix-main task); tasks from a source link to their text instead (URL).
-	Body  string   `json:"body,omitempty"`
-	Paths []string `json:"paths"`
+	Body string `json:"body,omitempty"`
+	// CheckText is the start of the task's text from its source, at most
+	// MaxCheckText (CutCheckText), whatever its Paths: taskcheck reads the
+	// "(new)" marks, the Done when list and the length from it
+	// (Queued.Check). Every task source sets it. Never in JSON. Outside
+	// text: only those fields count, and they change no rule.
+	CheckText string   `json:"-"`
+	Paths     []string `json:"paths"`
 	// Order is when the task was written; older tasks go first.
 	Order time.Time `json:"order,omitzero"`
 	// Priority is 0 to 3; higher goes first. UrgentPriority is urgent.
@@ -750,11 +759,6 @@ type Task struct {
 	// MaxSuggestText, kept only for a task with no Paths line: Today
 	// suggests files from it (SuggestText).
 	text string
-	// checkText is the start of the task's text from its source, at most
-	// MaxCheckText, whatever its Paths: taskcheck reads the "(new)" marks,
-	// the Done when list and the length from it (Queued.Check). Outside
-	// text: only those fields count, and they change no rule.
-	checkText string
 	// keptPaths: Paths are the ones a person kept on Today (KeepPaths),
 	// not a Paths line.
 	keptPaths bool

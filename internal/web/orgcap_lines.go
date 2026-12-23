@@ -102,7 +102,7 @@ func (s *Server) mayPayFor(r *http.Request, repo string) bool {
 // without a provider, 403 for anyone else.
 func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	repo := strings.TrimSpace(r.URL.Query().Get("repo"))
-	if repo == "" && s.Plans.Provider != nil {
+	if repo == "" {
 		// Opened on its own (a bookmark, a link cut short): Settings lists
 		// each organization's plan with its own button.
 		http.Redirect(w, r, "/settings#plan", http.StatusSeeOther)

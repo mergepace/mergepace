@@ -99,5 +99,5 @@ func (t Task) BodyText() string {
 	if t.Body != "" {
 		return t.Body
 	}
-	return t.checkText
+	return t.CheckText
 }

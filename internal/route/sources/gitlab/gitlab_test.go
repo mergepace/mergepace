@@ -121,6 +121,7 @@ func (f *fakeGitLab) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
+		body += it.DoneWhenText()
 		labels := []string{DefaultLabel}
 		if it.Urgent {
 			labels = append(labels, "priority::1")
@@ -182,7 +183,7 @@ func TestTasksReadsTheTaskLabelAndMapsTheFields(t *testing.T) {
 	}
 	got := tasks[0]
 	want := route.Task{Ref: project + "#7", Title: "Add export", URL: "https://gitlab.example/x/7",
-		DoneWhen: "- the export works\n- it is documented", Paths: []string{"api/export.go", "docs/export.md"},
+		DoneWhen: "- the export works\n- it is documented", CheckText: "Intro.\n\n## Done when\n- the export works\n- it is documented\n\nPaths: api/export.go, docs/export.md\n", Paths: []string{"api/export.go", "docs/export.md"},
 		Order: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC), Priority: 2, SourceName: "gitlab"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

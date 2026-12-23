@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/safe"
 )
 
 // Host is the code host name stored next to a repository's ID: "github.com"
@@ -302,7 +303,7 @@ func (r *RepoIDs) Current(ctx context.Context, repo string) (string, error) {
 	}
 	r.mu.Unlock()
 	if !waiting {
-		go r.load(k, owner, name, l)
+		safe.Go("repository ID", func() { r.load(k, owner, name, l) })
 	}
 	select {
 	case <-l.done:
@@ -334,6 +335,9 @@ func (r *RepoIDs) Cached(repo string) (string, error) {
 }
 
 // load reads one name's ID, once for every caller waiting on it.
+// errRepoIDPanicked is a read of a repository's ID that panicked.
+var errRepoIDPanicked = errors.New("github: reading the repository ID panicked")
+
 func (r *RepoIDs) load(k, owner, name string, l *repoIDLoad) {
 	defer close(l.done)
 	var id string
@@ -349,10 +353,16 @@ func (r *RepoIDs) load(k, owner, name string, l *repoIDLoad) {
 		ctx, cancel := context.WithTimeout(integration.WithPriority(context.Background(), integration.Urgent), time.Minute)
 		select {
 		case r.slots <- struct{}{}:
-			if r.FetchCreated != nil {
-				id, created, err = r.FetchCreated(ctx, owner, name)
-			} else {
-				id, err = r.Fetch(ctx, owner, name)
+			// A read that panics gives its slot back and answers its
+			// waiters "ID unknown", like any failed read.
+			if safe.Do("repository ID", func() {
+				if r.FetchCreated != nil {
+					id, created, err = r.FetchCreated(ctx, owner, name)
+				} else {
+					id, err = r.Fetch(ctx, owner, name)
+				}
+			}) {
+				id, err = "", errRepoIDPanicked
 			}
 			<-r.slots
 		case <-ctx.Done():
@@ -438,7 +448,7 @@ func (r *RepoIDs) Created(repo string) (created time.Time, known bool) {
 		}
 		l := &repoIDLoad{done: make(chan struct{})}
 		r.loading[k] = l
-		go r.load(k, owner, name, l)
+		safe.Go("repository ID", func() { r.load(k, owner, name, l) })
 	}
 	return time.Time{}, false
 }

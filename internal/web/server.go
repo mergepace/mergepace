@@ -1587,13 +1587,17 @@ func checkAll(ctx context.Context, repos []string, check func(context.Context, s
 		}
 		seen[key] = true
 		wg.Add(1)
-		go func(repo, key string) {
+		safe.Go("check all", func() {
 			defer wg.Done()
 			var ok bool
 			var err error
 			select {
 			case slots <- struct{}{}:
-				ok, err = check(ctx, repo)
+				// The slot is given back even when the check panics,
+				// and a check that panicked counts as refused.
+				if safe.Do("check all", func() { ok, err = check(ctx, repo) }) {
+					err = errCheckPanicked
+				}
 				<-slots
 				if err == nil {
 					err = ctx.Err() // an answer after the time ran out isn't trusted
@@ -1608,11 +1612,15 @@ func checkAll(ctx context.Context, repos []string, check func(context.Context, s
 				ok = false
 			}
 			out[key] = ok
-		}(repo, key)
+		})
 	}
 	wg.Wait()
 	return out, errors.Join(errs...)
 }
+
+// errCheckPanicked is a checkAll check that panicked: refused, as for an
+// error.
+var errCheckPanicked = errors.New("the check panicked")
 
 // user is the signed-in person's GitHub login, or "". It is for display:
 // compare people by userID.

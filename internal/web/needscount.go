@@ -48,22 +48,27 @@ func (s *Server) needLinesKey(r *http.Request, repo string) string {
 // repositories (looserRows, viewerNeeds).
 func (s *Server) needLines(ctx context.Context, r *http.Request, repo string) (lines []orgNeed, ok bool) {
 	key, now := s.needLinesKey(r, repo), s.Now()
+	var last needLinesKept
+	var had bool
 	s.needLinesMu.Lock()
 	if s.needLinesLRU != nil {
-		if k, hit := s.needLinesLRU.Get(key); hit && now.Sub(k.at) < needLinesFor {
+		if last, had = s.needLinesLRU.Get(key); had && now.Sub(last.at) < needLinesFor {
 			s.needLinesMu.Unlock()
-			return k.lines, true
+			return last.lines, true
 		}
 	}
 	s.needLinesMu.Unlock()
+	// While the full list can't be worked out (no cards kept yet, or the
+	// read was cut short) the last full list stands: never the shorter list
+	// a row alone knows, which would make the pages disagree.
 	d, has := todaySnap.held(s, repo)
 	if !has || d.Err != "" || d.Limited || d.PullsUnread || d.Removed {
-		return nil, false
+		return last.lines, had
 	}
 	ctx = withKeptHost(keptIDsOnly(ctx))
 	s.itemsForViewer(ctx, r.WithContext(ctx), &d, true)
 	if ctx.Err() != nil {
-		return nil, false // cut short: a count from half the reads would look real
+		return last.lines, had // cut short: a count from half the reads would look real
 	}
 	lines = needLinesOf(d)
 	s.keepNeedLines(r, repo, lines)
@@ -110,13 +115,28 @@ func (s *Server) keepNeedLines(r *http.Request, repo string, lines []orgNeed) {
 	s.needLinesLRU.Put(key, needLinesKept{lines: lines, at: s.Now()})
 }
 
-// needLinesStale drops everyone's lines for repo: something changed there.
+// needLinesStale makes everyone's lines for repo out of date: something
+// changed there. They are worked out again from the cards at the next
+// count, and stand only while the cards can't be read (needLines).
 func (s *Server) needLinesStale(repo string) {
 	end := "|" + strings.ToLower(repo)
 	s.needLinesMu.Lock()
 	defer s.needLinesMu.Unlock()
-	if s.needLinesLRU != nil {
-		s.needLinesLRU.DeleteFunc(func(k string) bool { return strings.HasSuffix(k, end) })
+	if s.needLinesLRU == nil {
+		return
+	}
+	var keys []string
+	s.needLinesLRU.Range(func(k string, _ needLinesKept) bool {
+		if strings.HasSuffix(k, end) {
+			keys = append(keys, k)
+		}
+		return true
+	})
+	for _, k := range keys {
+		if v, ok := s.needLinesLRU.Get(k); ok {
+			v.at = time.Time{}
+			s.needLinesLRU.Put(k, v)
+		}
 	}
 }
 

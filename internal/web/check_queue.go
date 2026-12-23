@@ -2,13 +2,16 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/safe"
 )
 
 // checksOn reports whether Mergepace posts its check: it needs the GitHub
@@ -190,7 +193,7 @@ func (s *Server) queueRepoChecksFor(repo string, startup bool) {
 	q.listing[key] = true
 	stop := q.ctx
 	q.mu.Unlock()
-	go func() {
+	safe.Go("merge check: listing", func() {
 		defer func() {
 			q.mu.Lock()
 			delete(q.listing, key)
@@ -209,7 +212,10 @@ func (s *Server) queueRepoChecksFor(repo string, startup bool) {
 			case <-stop.Done():
 				return
 			}
-			prs, err := s.openPulls(stop, repo)
+			var prs []github.PullRequest
+			err := errListPanicked
+			// The slot is given back even when the listing panics.
+			safe.Do("merge check: listing", func() { prs, err = s.openPulls(stop, repo) })
 			<-q.lookups
 			s.drainLookups()
 			if err != nil {
@@ -239,8 +245,12 @@ func (s *Server) queueRepoChecksFor(repo string, startup bool) {
 			}
 			return
 		}
-	}()
+	})
 }
+
+// errListPanicked is a listing of open pull requests that panicked: tried
+// again as for any failed listing.
+var errListPanicked = errors.New("listing open pull requests panicked")
 
 // forgetPosted makes the next check of a pull request post its result
 // even if unchanged (someone asked to re-run it), including when a check is

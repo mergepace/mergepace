@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
@@ -522,7 +523,7 @@ func (s *Server) hookConfirmed(ctx context.Context, key string, list []repoRef, 
 	for i, repo := range todo {
 		slots <- struct{}{}
 		wg.Add(1)
-		go func() {
+		safe.Go("webhook: confirm install", func() { // a panic leaves it unsure: counted as unread
 			defer func() { <-slots; wg.Done() }()
 			owner, name, _ := strings.Cut(repo, "/")
 			r, err := s.GitHub.GetRepo(ctx, owner, name)
@@ -535,7 +536,7 @@ func (s *Server) hookConfirmed(ctx context.Context, key string, list []repoRef, 
 			default:
 				got[i], ids[i] = yes, r.ID
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	refused, unread := 0, 0

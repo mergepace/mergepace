@@ -476,7 +476,7 @@ func (s *Server) accountDigest(ctx context.Context, r *http.Request, repos []str
 	slots := make(chan struct{}, 4)
 	for i, repo := range repos {
 		wg.Add(1)
-		go func() {
+		safe.Go("digest", func() {
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
@@ -485,7 +485,7 @@ func (s *Server) accountDigest(ctx context.Context, r *http.Request, repos []str
 				rctx = s.asPerson(ctx, r, repo)
 			}
 			safe.Step(rctx, "digest", func() { out[i] = s.digestNow(rctx, repo) })
-		}()
+		})
 	}
 	wg.Wait()
 	for _, d := range out {

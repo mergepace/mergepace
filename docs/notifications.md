@@ -12,7 +12,9 @@ how many need you, the same number as the bell.
 
 The page opens with one plain answer: "Nothing needs you" or "3 need you".
 The number is the same list as Today › Needs you, added up over every
-repository you can see. The rows that need you come first, each with its
+repository you can see. While a repository's Today list can't be worked out
+just now (right after an update, or a read that was cut short), the last full
+number stays, so the pages never show a shorter one. The rows that need you come first, each with its
 repository, the time, **! Needs you** and one button that opens the place
 where it is dealt with, such as **Team › How much agents may do** or **Today**.
 

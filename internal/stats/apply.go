@@ -102,8 +102,9 @@ type ApplyFacts struct {
 	// Read is true when the facts below were read. False (they couldn't
 	// be) gives ask.
 	Read bool
-	// Apply is suggestions.apply in force at the level: config.SuggestionsAuto
-	// or config.SuggestionsAsk; anything else counts as ask.
+	// Apply is suggestions.apply in force at the level: config.SuggestionsAsk,
+	// config.SuggestionsAuto or config.SuggestionsTry (which makes the same
+	// changes auto does); anything else counts as ask.
 	Apply string
 	// LockedAbove is true when a level above locks the setting Target
 	// changes (locked or stricter: Mergepace never applies over a lock).
@@ -134,7 +135,7 @@ const (
 // which s's condition held, oldest first, ending with this tick (a tick on
 // which it didn't hold starts the list again). It applies only when s is
 // one of the auto rows (Target), the facts were read, suggestions.apply
-// in force is auto, the setting isn't locked above, no admin set it by hand
+// in force is auto or try, the setting isn't locked above, no admin set it by hand
 // at this level and the same rule wasn't undone there in the last
 // ApplyQuietFor, and the condition held on the last two ticks, at least
 // ApplyHeldFor apart. Otherwise s shows as ask, with the reason. A time
@@ -146,7 +147,7 @@ func Decide(s Suggestion, seen []time.Time, facts ApplyFacts, now time.Time) (ap
 	switch {
 	case !facts.Read:
 		return false, WhyNotRead
-	case config.CleanSuggestions(facts.Apply) != config.SuggestionsAuto:
+	case !config.SuggestionsAct(facts.Apply):
 		return false, WhyAskSet
 	case facts.LockedAbove:
 		return false, WhyLocked

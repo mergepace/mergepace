@@ -185,16 +185,18 @@ func KnownIdeas(v string) bool { return knownChoice(IdeasLevels, v) }
 // it from.
 func (c Config) IdeasLevel() string { return CleanIdeas(c.Ideas) }
 
-// The suggestions.apply values (stats design, "Suggestions that act").
+// The suggestions.apply values (stats design, "Suggestions that act";
+// learning design, "Settings"), strictest first.
 const (
-	SuggestionsAuto = "auto" // Mergepace applies the suggestions that are never looser
 	SuggestionsAsk  = "ask"  // a person decides every suggestion
+	SuggestionsAuto = "auto" // Mergepace applies the suggestions that are never looser
+	SuggestionsTry  = "try"  // and tries changes inside the ranges an admin confirmed, keeping what helps
 )
 
-// SuggestionsLevels lists the suggestions.apply values. Neither is looser
-// than the other; ask comes first as the one a value Mergepace can't read
+// SuggestionsLevels lists the suggestions.apply values, strictest first:
+// ask, then auto, then try. ask is also what a value Mergepace can't read
 // counts as.
-var SuggestionsLevels = []string{SuggestionsAsk, SuggestionsAuto}
+var SuggestionsLevels = []string{SuggestionsAsk, SuggestionsAuto, SuggestionsTry}
 
 // CleanSuggestions is v as one of SuggestionsLevels, ignoring case and
 // spaces around it: SuggestionsAsk for anything else (fail closed).
@@ -207,6 +209,11 @@ func KnownSuggestions(v string) bool { return knownChoice(SuggestionsLevels, v) 
 // SuggestionsApply is suggestions.apply in the file: c.Suggestions.Apply,
 // or SuggestionsAsk when it can't be read.
 func (c Config) SuggestionsApply() string { return CleanSuggestions(c.Suggestions.Apply) }
+
+// SuggestionsAct reports whether suggestions.apply v lets Mergepace make
+// the changes that are never looser by itself: auto, and try, which does
+// everything auto does. Anything Mergepace can't read counts as ask: no.
+func SuggestionsAct(v string) bool { return CleanSuggestions(v) != SuggestionsAsk }
 
 // The improver setting's values (launch design, "Improver").
 const (

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/safe"
 )
 
 // webhookKey is a delivery's key in the list of those handled: the SHA-256
@@ -174,7 +176,7 @@ func (s *Server) doneWebhook(key string) {
 	dm.running[key] = true
 	dm.wg.Add(1)
 	dm.mu.Unlock()
-	go func() {
+	safe.Go("webhook: mark handled", func() {
 		defer func() {
 			dm.mu.Lock()
 			delete(dm.running, key)
@@ -203,7 +205,7 @@ func (s *Server) doneWebhook(key string) {
 			}
 		}
 		s.Log.Warn("webhook: couldn't mark a delivery handled; redelivering it more than a few minutes from now acts again", "tries", doneTries, "err", err)
-	}()
+	})
 }
 
 // seenHooks is a bounded list of deliveries claimed or handled, by key.

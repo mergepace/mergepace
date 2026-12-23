@@ -295,6 +295,56 @@ func TestSetupFlowActiveRepoAndPlanNote(t *testing.T) {
 	}
 }
 
+// #609: a repository known to run no tests can't merge anything, so running
+// them is a needed step with its own button, and goes away once tests run.
+// Anything not known leaves the 9 steps as they are.
+func TestSetupFlowNoTestsIsAStep(t *testing.T) {
+	t.Parallel()
+	tests := func(st setupcheck.State, problem string) setupcheck.Row {
+		return setupcheck.Row{Key: setupcheck.KeyTests, State: st, Problem: problem, Title: "Run your tests on pull requests", Detail: "None seen."}
+	}
+	files := func(status string) setupcheck.Row {
+		return setupcheck.Row{Key: setupcheck.KeyRepoFiles, State: setupcheck.Optional, Title: "Repository files",
+			Files: &setupcheck.RepoFilesFound{Kinds: []setupcheck.RepoFile{{Kind: "ci_tests", Status: status}}}}
+	}
+	mk := func(rows ...setupcheck.Row) setupData {
+		d := setupRows("https://github.com", "acme/app", "", append(requiredDone(), rows...), setupCan{Edit: true, Starter: starterOffer{Button: true}}, nil)
+		d.Repo, d.Worked, d.Team = "acme/app", true, true
+		d.setFlow(nil, true)
+		return d
+	}
+	d := mk(tests(setupcheck.Problem, "no_tests"), files(setupcheck.FileMissing))
+	st := d.Flow[3]
+	if len(d.Flow) != 11 || st.N != 4 || st.Title != "Run your tests on pull requests" || st.Done || st.Optional || st.Row == nil || st.Row.Title != "" {
+		t.Fatalf("%d steps, the 4th is %+v; want the tests, to do", len(d.Flow), st)
+	}
+	if len(st.Row.Links) == 0 || st.Row.Links[0].Text != starterButton || primaries(st) != 1 {
+		t.Errorf("the step's buttons are %+v, want %q filled", st.Row.Links, starterButton)
+	}
+	if d.AllDone() {
+		t.Error("Setup is done although nothing can merge")
+	}
+	for _, r := range d.Todo {
+		if r.Key == setupcheck.KeyTests {
+			t.Error("the tests are under Other checks too")
+		}
+	}
+	for name, rows := range map[string][]setupcheck.Row{
+		"tests ran":                   {tests(setupcheck.Done, ""), files(setupcheck.FileMissing)},
+		"tests ran on main":           {tests(setupcheck.Problem, "no_tests"), files(setupcheck.FilePresent)},
+		"main couldn't be checked":    {tests(setupcheck.Problem, "no_tests"), files(setupcheck.FileCantCheck)},
+		"pull requests weren't read":  {tests(setupcheck.Unknown, ""), files(setupcheck.FileMissing)},
+		"tests stopped starting":      {tests(setupcheck.Problem, "ci_not_started"), files(setupcheck.FileMissing)},
+		"files weren't looked at yet": {tests(setupcheck.Problem, "no_tests")},
+	} {
+		for _, st := range mk(rows...).Flow {
+			if st.Title == "Run your tests on pull requests" {
+				t.Errorf("%s: the tests are a step", name)
+			}
+		}
+	}
+}
+
 func TestSetupActivity(t *testing.T) {
 	t.Parallel()
 	s := &Server{Events: &events.Log{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}

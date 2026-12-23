@@ -473,6 +473,7 @@ func prNumber(pr *webhookPR) int {
 type webhookPR struct {
 	Number int    `json:"number"`
 	State  string `json:"state"`
+	Title  string `json:"title"`
 	User   struct {
 		Login string `json:"login"`
 	} `json:"user"`
