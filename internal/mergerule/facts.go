@@ -319,6 +319,11 @@ type Decision struct {
 	// approval) is in, and only merge.agent_checks holds it back (#154).
 	// Such a head waits for its agent's checks, not for a review.
 	ChecksOnly bool `json:"checks_only,omitempty"`
+	// Approved is the sentence of Why that names who approved ("Approved
+	// by …. "), "" when none does. The merge rules check, which is public,
+	// leaves it out (docs/design/messages, "Safety"); can_merge and the
+	// pages keep Why whole. Never sent.
+	Approved string `json:"-"`
 }
 
 // Match reports whether c holds for f, and why not when it doesn't.

@@ -5,8 +5,9 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/principles"
 )
 
@@ -30,12 +31,11 @@ func TestPrinciplesPublicShowCounts(t *testing.T) {
 		strings.Contains(text, "Hidden") || strings.Contains(text, "secret reason") {
 		t.Fatalf("public:\n%s", text)
 	}
-	run := github.CheckRun{Status: "completed", Conclusion: "success"}
-	run.Output.Title = "Can be merged"
+	d := checkDraft{Check: checkmsg.Check{Status: "completed", Conclusion: "success", Message: message.Message{State: message.Ready}}}
 	ans := mergeAnswer{Decision: mergerule.Decision{Allowed: true}}
-	applyPrinciples(&run, &ans, principleReport{Lines: lines, Public: true})
-	if run.Conclusion != "failure" || run.Output.Title != "1 principle fails" || strings.Contains(run.Output.Title, "Hidden") || ans.Allowed {
-		t.Fatalf("public failing: %q %q allowed %v", run.Conclusion, run.Output.Title, ans.Allowed)
+	applyPrinciples(&d, &ans, principleReport{Lines: lines, Public: true})
+	if body := message.Check(d.Message).Body; d.Conclusion != "failure" || d.Message.Title() != "Blocked: fails a principle" || strings.Contains(body, "Hidden") || strings.Contains(body, "secret") || ans.Allowed {
+		t.Fatalf("public failing: %q %q allowed %v\n%s", d.Conclusion, d.Message.Title(), ans.Allowed, body)
 	}
 	if text := principleText(principleReport{Lines: lines}); !strings.Contains(text, "- ✗ Hidden two: secret reason") || strings.Contains(text, "from organization") {
 		t.Fatalf("private:\n%s", text)
@@ -56,19 +56,20 @@ func TestApplyPrinciplesHolds(t *testing.T) {
 		status, title string
 		allowed       bool
 	}{
-		"warn":      {principleReport{Lines: []principleResult{warn}}, "completed", "Can be merged", true},
-		"send back": {principleReport{Lines: []principleResult{warn, block}}, "completed", "A principle fails: Tests with code", false},
-		"unread":    {principleReport{Unread: true}, "in_progress", "Waiting: the rules for agents couldn't be read just now", false},
+		"warn":      {principleReport{Lines: []principleResult{warn}}, "completed", "Ready to merge", true},
+		"send back": {principleReport{Lines: []principleResult{warn, block}}, "completed", "Blocked: fails “Tests with code”", false},
+		"unread":    {principleReport{Unread: true}, "in_progress", "Can't tell: the rules for agents couldn't be read", false},
 	} {
-		run := github.CheckRun{Status: "completed", Conclusion: "success", DetailsURL: "https://x/r"}
-		run.Output.Title, run.Output.Summary = "Can be merged", "Reason."+checkWhyLabel+"https://x/r\n\nSee or change the rules: https://x/rules"
+		d := checkDraft{Check: checkmsg.Check{Status: "completed", Conclusion: "success",
+			Message: message.Message{State: message.Ready, Why: "Reason.", Next: "Nothing to do.", Detail: []string{"Rule: “Everything else”."}}}}
 		ans := mergeAnswer{Decision: mergerule.Decision{Allowed: true}, MergeWith: "merge abc"}
-		applyPrinciples(&run, &ans, c.rep)
-		if run.Status != c.status || run.Output.Title != c.title || ans.Allowed != c.allowed || (ans.MergeWith == "") == c.allowed {
-			t.Errorf("%s: %s %q allowed %v merge_with %q", name, run.Status, run.Output.Title, ans.Allowed, ans.MergeWith)
+		applyPrinciples(&d, &ans, c.rep)
+		if d.Status != c.status || d.Message.Title() != c.title || ans.Allowed != c.allowed || (ans.MergeWith == "") == c.allowed {
+			t.Errorf("%s: %s %q allowed %v merge_with %q", name, d.Status, d.Message.Title(), ans.Allowed, ans.MergeWith)
 		}
-		if !(strings.HasPrefix(run.Output.Summary, "Reason.\n\n**Principles:**") || (c.rep.Unread && strings.HasPrefix(run.Output.Summary, "Reason.\n\n**Rules for agents:**"))) || !strings.HasSuffix(run.Output.Summary, "\n\nWhy: https://x/r\n\nSee or change the rules: https://x/rules") {
-			t.Errorf("%s: summary %q", name, run.Output.Summary)
+		// The principles go into the fold for engineers, after the rule.
+		if n := len(d.Message.Detail); n != 2 || !(strings.HasPrefix(d.Message.Detail[1], "**Principles:**") || (c.rep.Unread && strings.HasPrefix(d.Message.Detail[1], "**Rules for agents:**"))) {
+			t.Errorf("%s: fold %q", name, d.Message.Detail)
 		}
 	}
 }
@@ -99,10 +100,10 @@ func TestEvaluatePrincipleFailsClosed(t *testing.T) {
 
 func TestUnreadRulesTitle(t *testing.T) {
 	t.Parallel()
-	run := github.CheckRun{Status: "completed", Conclusion: "success"}
+	d := checkDraft{Check: checkmsg.Check{Status: "completed", Conclusion: "success", Message: message.Message{State: message.Ready}}}
 	ans := mergeAnswer{Decision: mergerule.Decision{Allowed: true}}
-	applyPrinciples(&run, &ans, principleReport{Unread: true})
-	if run.Output.Title != "Waiting: the rules for agents couldn't be read just now" || strings.Contains(run.Output.Title, "principles") || ans.Allowed {
-		t.Fatalf("title %q allowed %v", run.Output.Title, ans.Allowed)
+	applyPrinciples(&d, &ans, principleReport{Unread: true})
+	if d.Message.Title() != "Can't tell: the rules for agents couldn't be read" || strings.Contains(d.Message.Title(), "principles") || ans.Allowed {
+		t.Fatalf("title %q allowed %v", d.Message.Title(), ans.Allowed)
 	}
 }

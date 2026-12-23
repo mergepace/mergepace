@@ -202,7 +202,7 @@ func TestPrinciplesOnTheCheck(t *testing.T) {
 	t.Parallel()
 	app, h, db, sums, logs := principleSite(t, principleBlocks())
 	run42(t, app)
-	if got := lastOf(t, posted(h)); got != "POST completed failure A principle fails: Outside calls through internal/integration" {
+	if got := lastOf(t, posted(h)); got != "POST completed failure Blocked: fails “Outside calls through internal/integration”" {
 		t.Fatalf("posted %q", got)
 	}
 	sum := lastOf(t, sums())
@@ -235,22 +235,22 @@ func TestPrinciplesOnTheCheck(t *testing.T) {
 	}
 }
 
-// With a public address the principle lines go before the "Why:" and rules
-// links, which stay last.
+// With a public address the principle lines go in the fold, before the
+// links to the pull request's page and the rules, which stay last.
 func TestPrinciplesKeepTheLinksLast(t *testing.T) {
 	t.Parallel()
 	app, _, _, sums, _ := principleSite(t, principleBlocks())
 	withPublicURL(t, app)
 	run42(t, app)
 	sum := lastOf(t, sums())
-	why := "\n\nWhy: https://merge.example/r/acme/app/pr/42\n\nSee or change the rules: https://merge.example/r/acme/app/rules?pr=42"
-	if !strings.HasSuffix(sum, why) {
+	why := " · [See the rules](https://merge.example/r/acme/app/rules?pr=42)"
+	if !strings.HasSuffix(sum, why) || !strings.Contains(sum, "](https://merge.example/r/acme/app/pr/42)") {
 		t.Fatalf("summary doesn't end with the links:\n%s", sum)
 	}
-	if i := strings.Index(sum, "**Principles:**"); i < 0 || i > strings.Index(sum, "Why: ") {
+	if i := strings.Index(sum, "**Principles:**"); i < 0 || i > strings.Index(sum, "</details>") || i < strings.Index(sum, "<details>") {
 		t.Fatalf("principles aren't before the links:\n%s", sum)
 	}
-	if strings.Count(sum, "Why: ") != 1 {
+	if strings.Count(sum, "[See the rules](") != 1 {
 		t.Fatalf("links repeated:\n%s", sum)
 	}
 }
@@ -261,7 +261,7 @@ func TestPrincipleWarnKeepsTheVerdict(t *testing.T) {
 	t.Parallel()
 	app, h, _, sums, _ := principleSite(t, principleBlocks()[:2])
 	run42(t, app)
-	if got := lastOf(t, posted(h)); got != "POST in_progress  Waiting: reviewer agent approves" {
+	if got := lastOf(t, posted(h)); got != "POST in_progress  Needs a person: start a reviewer" {
 		t.Fatalf("posted %q", got)
 	}
 	if sum := lastOf(t, sums()); !strings.Contains(sum, "- ⚠ Small pull requests: 2 lines (most 1)") {
@@ -276,7 +276,7 @@ func TestPrinciplesWatchOnly(t *testing.T) {
 	app, h, _, sums, _ := principleSite(t, principleBlocks())
 	setModeForTest(t, app, "acme/app", settings.ModeWatch)
 	run42(t, app)
-	if got := lastOf(t, posted(h)); got != "POST completed neutral Mergepace is watching: it would hold this change" {
+	if got := lastOf(t, posted(h)); got != "POST completed neutral Watching only: it would wait" {
 		t.Fatalf("posted %q", got)
 	}
 	if sum := lastOf(t, sums()); !strings.Contains(sum, "- ✗ Outside calls through internal/integration: `net/http` added in web/app.go:2") {
