@@ -96,6 +96,8 @@ After an action, recovery waits for the item to clear (the next dispatcher run o
 
 ## Other uses of the helper (owner, 2026-12-19)
 
+> **Amended 2026-12-23** (owner; docs/design/learning): one exception to "never applied by Mergepace itself". Where an admin picked *Try changes and keep what helps*, a prompt suggestion that only adds text for builders or planners may be tried on half the starts. It stays only if the numbers say it helped. Changes to existing text, and any text for the reviewer or security reviewer, still wait for a person.
+
 The same helper, the same connection, the same monthly checks and the same rule: only Mergepace's own facts go in, and what comes back is a **suggestion a person applies**, never applied by Mergepace itself, whatever `suggestions.apply` says. Each use is one switch under Rules › Advanced › "What the helper may do" (all on where a helper is set; Rules only does none of them).
 
 | Use | What it reads | What it gives | Where it shows |
