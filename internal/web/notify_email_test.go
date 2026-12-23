@@ -129,7 +129,7 @@ func TestAlertEmailMainRedOnce(t *testing.T) {
 		t.Fatalf("%d emails, want exactly one for the incident", len(msgs))
 	}
 	m := msgs[0]
-	for _, want := range []string{"To: ops@example.com", "Subject: Mergepace: acme/app needs a look", "Tests have been failing on main in acme/app for 1 h", "Merges wait."} {
+	for _, want := range []string{"To: ops@example.com", "Subject: Mergepace: tests failing on main in acme/app", "Tests have been failing on main in acme/app for 1 h", "Nothing merges until they pass.", "See what failed: ", "To stop them, ask whoever runs this Mergepace server."} {
 		if !strings.Contains(m, want) {
 			t.Errorf("email lacks %q:\n%s", want, m)
 		}
@@ -237,7 +237,7 @@ func TestAlertEmailOneForMany(t *testing.T) {
 	if len(msgs) != 1 {
 		t.Fatalf("%d emails, want one for both repositories", len(msgs))
 	}
-	for _, want := range []string{"Subject: Mergepace: 2 repositories need a look", "main in acme/app", "main in acme/web"} {
+	for _, want := range []string{"Subject: Mergepace: 3 things need you", "main in acme/app", "main in acme/web"} {
 		if !strings.Contains(msgs[0], want) {
 			t.Errorf("email lacks %q:\n%s", want, msgs[0])
 		}
@@ -282,7 +282,7 @@ func TestAlertProblems(t *testing.T) {
 		{Repo: "acme/app", Kind: events.PRMerged, PR: 2, At: now.Add(-3 * time.Hour)},
 	}
 	p, ok := mainRedProblem("acme/app", evs, now, l)
-	if !ok || p.Key != notify.KindMainRed+":c9" || p.Link != "https://mp.example.com/r/acme/app" || p.Text != "Tests have been failing on main in acme/app for 1 h 30 min. Merges wait." {
+	if !ok || p.Key != notify.KindMainRed+":c9" || p.Link != "https://mp.example.com/r/acme/app" || p.Text != "Tests have been failing on main in acme/app for 1 h 30 min. Nothing merges until they pass." {
 		t.Fatalf("main red: %+v %v", p, ok)
 	}
 	if _, ok := mainRedProblem("acme/app", append([]events.Event{{Kind: events.MainFixed, At: now}}, evs...), now, l); ok {

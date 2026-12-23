@@ -42,6 +42,10 @@ missing.
 
 ## What you get
 
+Every notification is one sentence of at most 90 characters, with the
+repository's name, and one button that says where it goes. What is behind it
+(why a limit holds, what a change was) is on the page the button opens.
+
 **Alerts about a repository.** They go to everyone with write access who
 has opened that repository's pages on Mergepace in the last 30 days.
 Mergepace checks your access again before each alert (through the GitHub
@@ -55,14 +59,13 @@ about what happens after you first opened the repository's pages.
   doesn't stay as new.
 - Everything is paused.
 - The reviewer (or builder) agent stopped starting: it says which agents
-  and why ("its last 3 runs never called Mergepace", or why Mergepace
-  refused them, such as "the account the run signs in as has no write
-  access to the repository it was started for", with the fix), never a
-  launcher's ID or address, one notification for each launcher. When it works again, a
+  ("The builder agent stopped starting in acme/app."), never a launcher's ID
+  or address, one notification for each launcher. Why it stopped, with the
+  fix, is on the Team page it opens. When it works again, a
   second line says so. It opens the Team page,
   where the launcher shows as **Stopped starting**, with since when and
   what to do. Once it works again, it shows as **Started again** for a day.
-- CI isn't starting, so new work is on hold.
+- Tests aren't starting, so new work is on hold.
 - The newest commit on main isn't deployed an hour after its tests passed
   (only where a deploy has happened in the last 7 days). This works with the
   GitHub App and with the server's own GitHub token alone.
@@ -128,7 +131,7 @@ made it included, unless they are the only admin: you saw its "Looser:"
 lines when you saved it, so Mergepace keeps it as you saved it and doesn't
 ask you again (any other admin still sees it). When a saved change lets Mergepace do more (a rule, the
 mode, or a limit that allows more), each admin sees a line such as
-"Looser: octo-owner Agent starts a day: 200 → 1,000 (20 Nov 15:03 UTC)." It
+"octo-owner made this looser in acme/app: Agent starts a day: 200 → 1,000." It
 stays at the top of the list until that admin presses **Keep it**, which
 clears it for them only, or **Undo**, which opens Rules › Recent changes,
 where Restore asks before it changes anything. Your own change stops
@@ -184,8 +187,8 @@ tasks and people merge. A pause away mode set itself doesn't send
 budgets, or the planner and ideas settings.
 
 When away mode ends, those choices stay. Each admin gets one notification,
-"You're back. Looser: resume new work / agents merge again" (only the
-parts still on), and nothing gets looser until an admin changes it. It
+"Welcome back. Away mode in acme/app is over. Choose what resumes.", and
+nothing gets looser until an admin changes it. It
 comes once, however many Mergepace servers run, to the admins who look at
 the repository within 7 days of the end. Its button, **See what gets
 looser**, opens the repository's page, where the same lines wait under
@@ -347,7 +350,7 @@ agent is started, so open the pull request's Checks tab to see why, then fix
 it or run it again.
 
 The [daily digest](digest.md) is something else: once a day, a repository's
-merges, Stuck now, what needs people and its tasks ready, sent to an address
+merges, what needs people, what is stuck and its tasks ready, sent to an address
 the repository's admin gives on the Rules tab, and shown on the repository's
 digest page. It is for the repository, not for one person, so it doesn't
 carry your notifications.

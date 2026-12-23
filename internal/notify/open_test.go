@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -93,6 +94,35 @@ func TestOwnLooserOver(t *testing.T) {
 	} {
 		if got := OwnLooserOver(d.Item, tc.login, at.Add(tc.after)); got != tc.want {
 			t.Errorf("%q after %v: %v, want %v", tc.login, tc.after, got, tc.want)
+		}
+	}
+}
+
+// Each wording of the notice counts, those saved before it changed
+// included. A login too long to be shown whole never matches: it could be
+// another admin's, whose notice must keep asking.
+func TestOwnLooserOverWordings(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	const change = "Agent starts a day: 24 → 1,000"
+	short, _ := SettingsLooser("acme/app", "octo", "Agent starts a day", change, at, Links{})
+	noRoom, _ := SettingsLooser("acme/"+strings.Repeat("a", 45), "octo", "Agent starts a day", change, at, Links{})
+	cut, _ := SettingsLooser("acme/app", strings.Repeat("o", 30), "Agent starts a day", change, at, Links{})
+	saved := Item{Repo: "acme/app", Kind: KindSettingsLooser, At: at, Text: "Looser: octo " + change + " (1 Dec 09:00 UTC)."}
+	for _, tc := range []struct {
+		name, login string
+		it          Item
+		want        bool
+	}{
+		{"change named", "octo", short.Item, true},
+		{"no room for the change", "octo", noRoom.Item, true},
+		{"saved before", "octo", saved, true},
+		{"saved before, another admin", "oct", saved, false},
+		{"login cut in the text", strings.Repeat("o", 30), cut.Item, false},
+		{"another login with the same start", strings.Repeat("o", 19), cut.Item, false},
+	} {
+		if got := OwnLooserOver(tc.it, tc.login, at.Add(OwnLooserFor)); got != tc.want {
+			t.Errorf("%s: %v, want %v (%q)", tc.name, got, tc.want, tc.it.Text)
 		}
 	}
 }

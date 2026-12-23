@@ -341,3 +341,21 @@ func TestCommitCIFailedKeepsNameAndURL(t *testing.T) {
 		t.Fatalf("state %q failed %+v, want only test (rest) with its page", ci.State, ci.Failed)
 	}
 }
+
+func TestHeadSuitesEvictsOnlyTheOldestHead(t *testing.T) {
+	t.Parallel()
+	c := &Client{}
+	sha := func(i int) string { return fmt.Sprintf("sha%04d", i) }
+	for i := 0; i <= headSuitesKept; i++ {
+		c.keepHeadSuite("o", "r", sha(i), HeadSuite{SuiteWaitUntil: time.Unix(int64(i+1), 0)})
+	}
+	if _, ok := c.HeadSuites("o", "r", sha(0)); ok {
+		t.Fatalf("oldest head still kept past the cap")
+	}
+	for i := 1; i <= headSuitesKept; i++ {
+		h, ok := c.HeadSuites("o", "r", sha(i))
+		if !ok || !h.SuiteWaitUntil.Equal(time.Unix(int64(i+1), 0)) {
+			t.Fatalf("head %d lost its saved suites: %+v %v", i, h, ok)
+		}
+	}
+}
