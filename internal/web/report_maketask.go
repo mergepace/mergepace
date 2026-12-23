@@ -71,6 +71,7 @@ const (
 	msgMakeTaskNoList   = "Mergepace's own task list isn't available on this server, so nothing was changed. Whoever runs this server can add the database (DATABASE_URL)."
 	msgMakeTaskFailed   = "Couldn't make the task just now, so nothing was changed. Try again in a minute."
 	msgMakeTaskIssue    = "GitHub didn't open the new issue, so nothing was changed. Check that the GitHub App may write issues, then try again."
+	msgMakeTaskNotOK    = "The new task %s is opened, but Mergepace couldn't save that you approved it, so agents won't take it yet. The old tasks are left as they are. Take the task label off %s and add it again, then close the old ones by hand."
 	msgMakeTaskNotSaved = "The new task %s is made, but Mergepace couldn't save it for Undo. Close it by hand if you want it gone."
 	msgMakeTaskUndoGone = "Undo isn't offered for this task any more: it was undone already, or it is more than 7 days old."
 	msgMakeTaskUndoFail = "Couldn't undo that just now, so nothing changed. Try again in a minute."
@@ -398,13 +399,19 @@ func (s *Server) reportMakeTaskPost(w http.ResponseWriter, r *http.Request) {
 	// The new task first: nothing else changes when it can't be made.
 	var ref string
 	if v.AsIssue {
-		n, err := iw.OpenIssue(ctx, owner, name, v.Title, makeTaskBody(v, olds, who.Login), []string{v.Label})
+		body := makeTaskBody(v, olds, who.Login)
+		n, err := iw.OpenIssue(ctx, owner, name, v.Title, body, []string{v.Label})
 		if err != nil {
 			s.Log.Warn("make one task: opening the issue", "repo", repo, "err", err)
 			s.renderMakeTask(w, r, repo, v, msgMakeTaskIssue, http.StatusServiceUnavailable)
 			return
 		}
 		ref = "#" + strconv.Itoa(n)
+		if err := s.approveOpened(ctx, repo, n, body, who.Login); err != nil {
+			s.Log.Warn("make one task: saving the new issue as approved", "repo", repo, "ref", ref, "err", err)
+			s.renderMakeTask(w, r, repo, v, fmt.Sprintf(msgMakeTaskNotOK, ref, ref), http.StatusServiceUnavailable)
+			return
+		}
 	} else {
 		b := s.ownList()
 		if b == nil {

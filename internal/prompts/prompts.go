@@ -180,7 +180,7 @@ func PlannerFor(repo string, l PlannerLabels, awayEnds time.Time, designPaths []
 	return render(planner, "planner.txt", data{Repo: repo, QuestionLabel: or(l.Question, DefaultQuestionLabel),
 		TaskLabel: or(l.Task, DefaultTaskLabel), PlanLabel: or(l.Plan, DefaultPlanLabel),
 		StrongLabel: or(l.Strong, DefaultStrongLabel), LightLabel: or(l.Light, DefaultLightLabel), AwayUntil: awayDay(awayEnds),
-		SkipLimit:   skipLimit(l),
+		SkipLimit: skipLimit(l), TaskExample: taskExample,
 		DesignPaths: or(strings.Join(designPaths, ", "), strings.Join(config.DefaultDesignPaths, ", "))})
 }
 
@@ -227,6 +227,7 @@ type data struct {
 	StrongLabel, LightLabel string
 	AwayUntil               string // the day away mode ends, "4 December"; "" when it's off
 	DesignPaths             string // the design globs, comma separated (planner)
+	TaskExample             string // one task in the layout internal/taskform writes (planner)
 	SkipLimit               int    // the planner skip limit; 0: the rule is off
 	Address                 string // the app's address (QA tester)
 	PeopleMerge             bool
@@ -248,3 +249,22 @@ func render(t *template.Template, name string, d data) string {
 	_ = t.ExecuteTemplate(&b, name, d)
 	return strings.TrimSpace(b.String())
 }
+
+// taskExample is one filled-in task in the layout internal/taskform writes.
+// It is a fixed text, not written by taskform here, because taskform imports
+// route and route's tests reach this package: TestPlannerTaskExampleMatchesTaskform
+// keeps it equal to what taskform.Write gives, so it can't drift.
+const taskExample = `Say in plain words why a pull request can't merge yet. The page shows only a code today.
+
+Done when:
+- [ ] The page names the missing approval in a sentence
+- [ ] The user docs that describe this are updated
+
+How to check: go test ./internal/mergehelp
+Not in this task: the merge rules themselves.
+
+After: #12
+Paths: internal/mergehelp/why.go, internal/mergehelp/why_test.go (new)
+Design: docs/design/messages/README.md (Checks)
+Home: Overview › Pull requests
+Parts: status card`

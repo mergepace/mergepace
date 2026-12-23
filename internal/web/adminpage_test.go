@@ -69,7 +69,7 @@ func postAdmin(t *testing.T, c *http.Client, site string, v url.Values) (int, st
 
 // #1907: the admin page lists the organizations a page at a time, each
 // with its repositories, agents with a claim now, when it was added and the
-// limits it is near, and today's new organizations against the daily
+// limits it is near, and today's new workspaces against the daily
 // cap.
 func TestAdminPageLists(t *testing.T) {
 	t.Parallel()
@@ -87,7 +87,7 @@ func TestAdminPageLists(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
-	inOrder(t, body, "Organizations on this server", "New organizations today: 3.",
+	inOrder(t, body, "Workspaces on this server", "New workspaces today: 3.",
 		`<th scope="row">acme</th>`, `<td data-label="Repositories">450</td>`, `<td data-label="Agents with a claim">2</td>`,
 		html.EscapeString("acme uses 450 of 500 repositories this server allows."), "Remove acme?", "Launchers and their secrets",
 		`<th scope="row">org001</th>`, `<a href="/admin?after=org099">Next page</a>`)
@@ -117,7 +117,7 @@ func TestAdminPageStates(t *testing.T) {
 	l := orglimits.ForServer(config.OrgLimits{NewOrgsPerDay: &n}, false)
 	app.limits().caps = &l
 	_, body := get(t, noFollow(), site.URL+"/admin")
-	inOrder(t, body, "New organizations today: 4 of 10 a day.", "No organization uses this server yet.")
+	inOrder(t, body, "New workspaces today: 4 of 10 a day.", "No workspace uses this server yet.")
 
 	// Agents that can't be counted show as unread, not as 0.
 	_, site = adminApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}, AgentsDown: true}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
@@ -126,7 +126,7 @@ func TestAdminPageStates(t *testing.T) {
 
 	_, site = adminApp(t, &fakeOrgList{Down: true}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	_, body = get(t, noFollow(), site.URL+"/admin")
-	inOrder(t, body, "couldn't count today's new organizations", "couldn't read the list just now")
+	inOrder(t, body, "couldn't count today's new workspaces", "couldn't read the list just now")
 
 	_, site = adminApp(t, nil, nil)
 	_, body = get(t, noFollow(), site.URL+"/admin")
@@ -161,7 +161,7 @@ func TestAdminPageServerAdminsOnly(t *testing.T) {
 		t.Errorf("hosted, not listed: %d, want 404", code)
 	}
 	aapp.ServerAdmins = []string{"octo"}
-	if code, body := get(t, c, asite.URL+"/admin"); code != http.StatusOK || !strings.Contains(body, "Organizations on this server") {
+	if code, body := get(t, c, asite.URL+"/admin"); code != http.StatusOK || !strings.Contains(body, "Workspaces on this server") {
 		t.Errorf("hosted, listed: %d\n%s", code, body)
 	}
 }
@@ -295,10 +295,10 @@ func TestAdminHeaderLink(t *testing.T) {
 	t.Parallel()
 	const link = `<a class="help-link org-link" href="/admin"`
 	_, site := adminApp(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
-	if _, body := get(t, noFollow(), site.URL+"/"); !strings.Contains(body, link+">Organizations</a>") {
+	if _, body := get(t, noFollow(), site.URL+"/"); !strings.Contains(body, link+">Workspaces</a>") {
 		t.Errorf("server admin, with a database: no link\n%s", body)
 	}
-	if _, body := get(t, noFollow(), site.URL+"/admin"); !strings.Contains(body, link+` aria-current="page">Organizations</a>`) {
+	if _, body := get(t, noFollow(), site.URL+"/admin"); !strings.Contains(body, link+` aria-current="page">Workspaces</a>`) {
 		t.Errorf("on /admin: link not marked current\n%s", body)
 	}
 	_, site = adminApp(t, nil, nil)

@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
@@ -31,12 +32,17 @@ type tokenNeed struct {
 	Admin bool
 	// Silent are the connections whose token reports stopped (#483).
 	Silent []usage.Silent
+	// Empty is set when runs that did nothing are over the limit (#22).
+	Empty *stats.EmptyRuns
 }
 
 // Items is how many Needs-you items n makes.
 func (n tokenNeed) Items() int {
 	items := len(n.Silent)
 	if len(n.List) > 0 {
+		items++
+	}
+	if n.Empty != nil {
 		items++
 	}
 	return items
@@ -47,10 +53,11 @@ func (n tokenNeed) Items() int {
 func (s *Server) tokenNeedFor(ctx context.Context, r *http.Request, repo string) *tokenNeed {
 	list := s.tokenWaiting(ctx, repo)
 	silent := s.tokenSilent(ctx, repo)
-	if len(list) == 0 && len(silent) == 0 {
+	empty := s.emptyRunsNeed(ctx, repo)
+	if len(list) == 0 && len(silent) == 0 && empty == nil {
 		return nil
 	}
-	n := &tokenNeed{List: list, Silent: silent}
+	n := &tokenNeed{List: list, Silent: silent, Empty: empty}
 	if len(list) > 0 {
 		n.By = s.tokenBy(ctx, repo)
 	}
@@ -140,7 +147,8 @@ func finishedRuns(starts []launcher.Start, seen map[string]usageSeen, now time.T
 	return out
 }
 
-// silentRows are the "Token reports stopped" items, one per connection.
+// silentRows are the "Token reports stopped" items, one per connection,
+// then the item for runs that did nothing when it applies (#22).
 func (d liveData) silentRows(n tokenNeed) []uiRow {
 	var out []uiRow
 	for _, sc := range n.Silent {
@@ -149,5 +157,69 @@ func (d liveData) silentRows(n tokenNeed) []uiRow {
 			Pill:   &uiPill{Text: "Check", Tone: toneWarn},
 			Action: needLink("Open setup", repoPath(d.Repo)+"/setup#setup-"+setupcheck.KeyUsageReport)})
 	}
+	if n.Empty != nil {
+		out = append(out, d.emptyRunsRow(*n.Empty))
+	}
 	return out
+}
+
+// emptyRunsNeed is repo's runs that did nothing over the last 7 days when
+// they are over the limit (stats.EmptyRuns.Over); nil otherwise or when
+// they can't be read. Both numbers are saved ones: the starts and the
+// start_empty events. Nothing is read from the code host.
+func (s *Server) emptyRunsNeed(ctx context.Context, repo string) *stats.EmptyRuns {
+	c, _ := s.Usage.(PreventedCounter)
+	rd, ok := s.Usage.(teamUsageReader)
+	if c == nil || !ok || s.Launch.Store == nil || s.Now == nil {
+		return nil
+	}
+	now := s.Now()
+	_, starts, err := s.usageSeenCached(ctx, rd, repo, now)
+	if err != nil {
+		return nil
+	}
+	groups, err := c.PreventedCounts(ctx, repo, now.Add(-usageRunsShown), now.Add(time.Minute))
+	if err != nil {
+		return nil
+	}
+	return emptyRunsOf(starts, groups)
+}
+
+// emptyRunsOf is the week's runs that did nothing, nil when not over the limit.
+func emptyRunsOf(starts []launcher.Start, groups []stats.PreventedGroup) *stats.EmptyRuns {
+	sent := 0
+	for _, st := range starts {
+		if st.Result == launcher.ResultSent {
+			sent++
+		}
+	}
+	e := stats.EmptyRunsOf(groups, sent)
+	if !e.Over() {
+		return nil
+	}
+	return &e
+}
+
+// emptyRunsFix is the one thing to do about the most common answer.
+func emptyRunsFix(why string) string {
+	switch why {
+	case "no_free_task":
+		return "Add a task, or start fewer agents."
+	case "pace_reached":
+		return "Enough agents are already working: start fewer agents."
+	case "files_in_use":
+		return "Free tasks wait on files that open pull requests hold: merge or close them, or split the tasks."
+	}
+	return "Check that a free task fits the agent's tier and files."
+}
+
+// emptyRunsRow is the item for runs that did nothing.
+func (d liveData) emptyRunsRow(e stats.EmptyRuns) uiRow {
+	line := "Runs that did nothing: " + strconv.Itoa(e.Empty) + " of " + strconv.Itoa(e.Starts) + " in the last 7 days."
+	if e.TopWhy != "" {
+		line += " Most often: " + emptyWhyWords(e.TopWhy) + " (" + strconv.Itoa(e.TopCount) + ")."
+	}
+	return uiRow{ID: "empty-runs", Title: "Many runs did nothing", Line: line + " " + emptyRunsFix(e.TopWhy) + " This closes when they are under 10%.",
+		Pill:   &uiPill{Text: "Check", Tone: toneWarn},
+		Action: needLink("Open Agents", repoPath(d.Repo)+"/agents")}
 }

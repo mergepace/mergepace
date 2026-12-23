@@ -361,7 +361,7 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 		"/w/fabrikam/rules":         "Rules for every repository here",
 		"/w/acme/projects":          "Mobile app",
 		"/w/acme/team":              "How much agents may do",
-		"/w/acme/people":            "Who has which role in organization FABRIKAM",
+		"/w/acme/people":            "Who has which role in workspace FABRIKAM",
 		"/w/acme/settings":          "Code and work linked to FABRIKAM",
 		project:                     "Project: Mobile app",
 		project + "/team":           "How much agents may do",

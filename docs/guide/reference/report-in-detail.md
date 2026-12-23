@@ -67,6 +67,15 @@ folded away. It shows, in this order:
   waiting for a test machine join the strip when Mergepace has recorded
   them. It is the first thing in **For engineers**; the project and
   organization pages will show the same strip.
+- **Flow suggestions from saved numbers**: two suggestions read the daily
+  flow numbers Mergepace saves for the repository (no new call to GitHub):
+  waits behind another pull request in the same folder, and test runs that
+  waited for a test machine. They count only the days of the period. With
+  nothing saved, or when the saved numbers can't be read, they don't show
+  and the page has no error. The other flow suggestions (catching up with
+  main, the merge train that never forms, a test run on main per merge, a
+  full open pull request limit) need numbers Mergepace doesn't save yet and
+  don't show.
 - **What to change**: a fold after the charts, open by itself while a
   change Mergepace made can still be undone. Suggestions for the
   repository's settings, problems first, each shown once. The first 3 are open; the rest are under **More

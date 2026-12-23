@@ -33,10 +33,10 @@ const orgTabLinked = "linked"
 
 // Sentences of the organization's own forms.
 const (
-	orgOwnerOnlyText     = "Only an owner of this organization can do this. Ask one of its owners."
-	orgDeleteOwnsAllText = "Deleting an organization deletes the data of each code account linked to it, so only someone who owns every one of them on the code host can do it. Ask an owner of each, or unlink the ones you don't own first."
-	orgDeleteTypeText    = "Nothing was deleted: type the organization's name exactly as it is shown, then press Delete organization again."
-	orgDeleteNoDBText    = "Deleting an organization needs Mergepace's database, and this server can't delete one. Ask whoever runs it."
+	orgOwnerOnlyText     = "Only an owner of this workspace can do this. Ask one of its owners."
+	orgDeleteOwnsAllText = "Deleting a workspace deletes the data of each code account linked to it, so only someone who owns every one of them on the code host can do it. Ask an owner of each, or unlink the ones you don't own first."
+	orgDeleteTypeText    = "Nothing was deleted: type the workspace's name exactly as it is shown, then press Delete workspace again."
+	orgDeleteNoDBText    = "Deleting a workspace needs Mergepace's database, and this server can't delete one. Ask whoever runs it."
 	orgChangeFailedText  = "Mergepace couldn't make this change just now, so nothing changed. Try again in a minute."
 	orgAccountGoneText   = "That code account isn't one Mergepace can link here. Reload the page and pick it again."
 )
@@ -226,7 +226,7 @@ const noCodeOrgText = "Its projects, people, rules and limits are for the reposi
 func (s *Server) renderNoCodeOrg(w http.ResponseWriter, r *http.Request, mo *levelWorkspace, tab string, code int, res *orgResult) {
 	ctx := r.Context()
 	sp := levelSpot{owner: mo.org.Slug, slug: mo.org.Slug}
-	v := &levelPage{Owner: mo.org.Name, Tab: tab, Nav: "Organization", Heading: "Workspace: " + mo.org.Name, Place: "organization " + mo.org.Name}
+	v := &levelPage{Owner: mo.org.Name, Tab: tab, Nav: "Workspace", Heading: "Workspace: " + mo.org.Name, Place: "workspace " + mo.org.Name}
 	v.Page, v.Post = sp.base()+"/rules", sp.base()+"/rules"
 	v.Tabs = orgTabs(sp, tab, true)
 	if tab == orgTabLinked {
@@ -649,7 +649,7 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	if url := s.installURL(ctx); url != "" {
 		lv.Install, lv.InstallText = url, "Install on another "+hostName+" account ↗"
 	}
-	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; Connect work for the whole organization comes later."
+	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; Connect work for the whole workspace comes later."
 	return lv
 }
 
@@ -1066,9 +1066,9 @@ type newOrgView struct {
 }
 
 const (
-	newOrgNeedsSignInText = "Sign in to make an organization."
-	newOrgNotAllowedText  = "Only people who may change this server's settings can make an organization here. Ask one of them to make it for you."
-	newOrgOffText         = "Organizations aren't on for this server yet. Ask whoever runs it to turn them on."
+	newOrgNeedsSignInText = "Sign in to make a workspace."
+	newOrgNotAllowedText  = "Only people who may change this server's settings can make a workspace here. Ask one of them to make it for you."
+	newOrgOffText         = "Workspaces aren't on for this server yet. Ask whoever runs it to turn them on."
 )
 
 // newOrgMaker is who is making an organization on r (read fresh) and
@@ -1090,12 +1090,12 @@ func (s *Server) newOrgMaker(r *http.Request) (workspaces.Person, bool) {
 func (s *Server) renderNewOrg(w http.ResponseWriter, r *http.Request, code int, v *newOrgView) {
 	v.Post = newOrgPath
 	if v.Answer == "" {
-		v.Answer = "Name your organization"
+		v.Answer = "Name your workspace"
 	}
 	if code != http.StatusOK {
 		w.WriteHeader(code)
 	}
-	s.render(w, "levels", "layout.html", s.page(r, pageData{Title: "New organization", Level: &levelPage{NewOrg: v}}))
+	s.render(w, "levels", "layout.html", s.page(r, pageData{Title: "New workspace", Level: &levelPage{NewOrg: v}}))
 }
 
 // newWorkspacePage is GET /organizations/new.

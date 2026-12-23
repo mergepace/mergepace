@@ -1016,7 +1016,64 @@ func (st *statusIssueState) put(k string, f flakyIssueState) {
 // one of its task sources and the code host allows it. Otherwise it does nothing: Stuck now still shows the test
 // with the same text to copy. Everything it writes says only names and
 // commit IDs from the event, never outside text as instructions.
+//
+// An issue it opens this way waits for a person with write access to add
+// the task label: a test's name can come from a stranger's pull request
+// (writeOwnFlakyIssues is for the repository's own runs).
 func (s *Server) writeFlakyIssues(ctx context.Context, repo string, e events.Event, run string) {
+	s.flakyIssues(ctx, repo, e, run, false)
+}
+
+// writeOwnFlakyIssues is writeFlakyIssues for a flaky event of code only
+// people with write access could have run here (ownRunEvent, or an agent's
+// report about main): an issue it opens is handed out as Mergepace wrote
+// it, while its text stays the same (route.OwnTaskText, #616).
+func (s *Server) writeOwnFlakyIssues(ctx context.Context, repo string, e events.Event, run string) {
+	s.flakyIssues(ctx, repo, e, run, true)
+}
+
+// ownRunEvent says whether a CI run started by event (the git host's name
+// for it) ran code already in the repository, put there by someone with
+// write access. A pull request's run may be a stranger's, and an event that
+// isn't known counts as one (fail closed).
+func ownRunEvent(event string) bool {
+	switch event {
+	case "push", "schedule", "workflow_dispatch", "merge_group":
+		return true
+	}
+	return false
+}
+
+// approveOpened saves body, the text of issue n that Mergepace just opened
+// with the task label, as approved by by: the person who pressed the button
+// (their access was asked fresh for the press), or route.OwnTaskText for
+// one Mergepace opens itself. The label comes from Mergepace's own App,
+// which approves nothing, so without this the task is never handed out
+// (#616). With no store of task texts, or nobody signed in, nothing is
+// saved and the issue waits for a person's label, as before.
+func (s *Server) approveOpened(ctx context.Context, repo string, n int, body, by string) error {
+	texts := s.taskTexts()
+	if texts == nil || by == "" {
+		return nil
+	}
+	// The git host's time of the text isn't known here (zero): that only
+	// makes the edited-after-label hold stricter.
+	return texts.ApproveTaskText(ctx, repo, "#"+strconv.Itoa(n), route.TextKey(body), by, s.Now(), time.Time{})
+}
+
+// approveFlaky saves the text of issue n, just opened, as Mergepace's own
+// when own is true. A failure leaves the issue waiting for a person's
+// label, and is only logged.
+func (s *Server) approveFlaky(ctx context.Context, repo string, n int, body string, own bool) {
+	if !own {
+		return
+	}
+	if err := s.approveOpened(ctx, repo, n, body, route.OwnTaskText); err != nil {
+		s.Log.Warn("flaky tests: couldn't save the new issue's text, so it waits for a person to add the task label", "repo", repo, "issue", n, "err", err)
+	}
+}
+
+func (s *Server) flakyIssues(ctx context.Context, repo string, e events.Event, run string, own bool) {
 	if !s.flakyIssuesOn() || !s.repoAlertsFor(ctx, repo, statusIssueFresh).FlakyIssues {
 		return
 	}
@@ -1031,7 +1088,7 @@ func (s *Server) writeFlakyIssues(ctx context.Context, repo string, e events.Eve
 	// Tests that fail together share a cause: one issue for the job, never
 	// one per test (route.FlakyTogether). Only the count decides.
 	if all, _, jobOnly := route.FlakyUnitFiles(e.Detail, flakyGroupScan); !jobOnly && len(all) >= route.FlakyTogether {
-		s.writeFlakyGroup(ctx, w, repo, owner, name, all, e.Detail, run)
+		s.writeFlakyGroup(ctx, w, repo, owner, name, all, e.Detail, run, own)
 		return
 	}
 	names, files, jobOnly := route.FlakyUnitFiles(e.Detail, flakyUnitsPerEvent)
@@ -1039,7 +1096,7 @@ func (s *Server) writeFlakyIssues(ctx context.Context, repo string, e events.Eve
 		if !s.statusIssue.flakyAllow(repo, s.Now(), false) {
 			return
 		}
-		if !s.writeFlakyIssue(ctx, w, repo, owner, name, n, files[i], jobOnly, e.Detail, run) {
+		if !s.writeFlakyIssue(ctx, w, repo, owner, name, n, files[i], jobOnly, e.Detail, run, own) {
 			return
 		}
 	}
@@ -1047,7 +1104,7 @@ func (s *Server) writeFlakyIssues(ctx context.Context, repo string, e events.Eve
 
 // writeFlakyIssue does one test's write; false means stop (refused or
 // failed: the next flaky event tries again).
-func (s *Server) writeFlakyIssue(ctx context.Context, w route.FlakyIssues, repo, owner, name, test, file string, jobOnly bool, detail, run string) bool {
+func (s *Server) writeFlakyIssue(ctx context.Context, w route.FlakyIssues, repo, owner, name, test, file string, jobOnly bool, detail, run string, own bool) bool {
 	defer s.statusIssue.lock(repo)()
 	fail := func(err error) bool {
 		if r := route.WriteRefusal(err); r != nil {
@@ -1068,11 +1125,13 @@ func (s *Server) writeFlakyIssue(ctx context.Context, w route.FlakyIssues, repo,
 			return false
 		}
 		labels := s.flakyIssueLabels(ctx, repo)
-		if n, err := w.OpenIssue(ctx, owner, name, title, route.FlakyIssueBody(test, jobOnly, detail, run, file), labels); err != nil {
+		body := route.FlakyIssueBody(test, jobOnly, detail, run, file)
+		n, err := w.OpenIssue(ctx, owner, name, title, body, labels)
+		if err != nil {
 			return fail(err)
-		} else {
-			s.Log.Info("flaky tests: opened the issue", "repo", repo, "issue", n)
 		}
+		s.Log.Info("flaky tests: opened the issue", "repo", repo, "issue", n)
+		s.approveFlaky(ctx, repo, n, body, own)
 		return true
 	}
 	// A closed issue opens again, with one comment (#331): the test is

@@ -16,7 +16,7 @@ import (
 // test, so a grouped issue makes no failure on main count as fine, and a
 // name read from a log still never is quarantined. Names have gone through
 // route.SafeFlakyName.
-func (s *Server) writeFlakyGroup(ctx context.Context, w route.FlakyIssues, repo, owner, name string, tests []string, detail, run string) {
+func (s *Server) writeFlakyGroup(ctx context.Context, w route.FlakyIssues, repo, owner, name string, tests []string, detail, run string, own bool) {
 	_, job, _ := events.ParseFlaky(detail)
 	title := route.FlakyGroupTitle(job, tests)
 	defer s.statusIssue.lock(repo)()
@@ -48,12 +48,14 @@ func (s *Server) writeFlakyGroup(ctx context.Context, w route.FlakyIssues, repo,
 		if !s.statusIssue.flakyAllow(repo, s.Now(), true) {
 			return
 		}
-		n, err := w.OpenIssue(ctx, owner, name, title, route.FlakyGroupBody(job, rest, total, detail, run), s.flakyIssueLabels(ctx, repo))
+		body := route.FlakyGroupBody(job, rest, total, detail, run)
+		n, err := w.OpenIssue(ctx, owner, name, title, body, s.flakyIssueLabels(ctx, repo))
 		if err != nil {
 			fail(err)
 			return
 		}
 		s.Log.Info("flaky tests: opened one issue for the tests that failed together", "repo", repo, "issue", n)
+		s.approveFlaky(ctx, repo, n, body, own)
 		return
 	}
 	reopen := false

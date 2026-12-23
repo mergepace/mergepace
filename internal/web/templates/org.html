@@ -81,6 +81,7 @@
 <div class="org-head">
   <h1>All repositories</h1>
   {{if $.Head.NewProject}}<a class="button" href="{{$.Head.NewProject}}">New project</a>{{end}}
+  {{if $.Head.NewOrg}}<a class="button" href="{{$.Head.NewOrg}}">New workspace</a>{{end}}
 </div>
 {{if .Reading}}
 <p class="lede" role="status">Reading your repositories…</p>

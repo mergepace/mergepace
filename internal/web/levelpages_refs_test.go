@@ -42,7 +42,7 @@ func TestLevelReferencesShownPerViewer(t *testing.T) {
 	_, page := o.get(projectPage + "/rules")
 	fold := agentRulesFold(t, page)
 	wantIn(t, "admin", fold, "Org handbook", "Design notes", `<span class="ui-pill">from organization acme</span>`,
-		`name="ref_title.0" value="Mobile architecture"`, `id="new_ref_address"`, "must be in organization acme")
+		`name="ref_title.0" value="Mobile architecture"`, `id="new_ref_address"`, "must be in workspace acme")
 	wantNotIn(t, "admin", fold, "not shown")
 
 	// member is the section for a member of acme with perm on acme/app,

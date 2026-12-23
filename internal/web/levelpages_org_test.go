@@ -23,7 +23,7 @@ func TestOrgPageForAdmins(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /w/acme: %d\n%s", code, page)
 	}
-	wantIn(t, "rules", page, "Organization: acme", `href="/w/acme/projects"`, `href="/w/acme/rules" aria-current="page"`, `href="/w/acme/team"`,
+	wantIn(t, "rules", page, "Workspace: acme", `href="/w/acme/projects"`, `href="/w/acme/rules" aria-current="page"`, `href="/w/acme/team"`,
 		"1 repository you can see here follows these rules.", "Nothing is set here yet",
 		"Rules for every repository here", "Nothing merges while tests fail", "Always", "🔒 Locked by this server",
 		"When tests pass", "Merge safety", "Risky files", "Agents take tasks", "From this server",
@@ -227,7 +227,7 @@ func TestOrgPageStates(t *testing.T) {
 		o.fl.ownerID = "1" // acme is octo's own account
 		_, page := o.get("/w/acme")
 		wantIn(t, "account", page, "Your account: acme", `href="?change=mode#row-mode"`)
-		wantNotIn(t, "account", page, "Organization: acme")
+		wantNotIn(t, "account", page, "Workspace: acme")
 	})
 	t.Run("not one of theirs", func(t *testing.T) {
 		t.Parallel()
@@ -293,11 +293,11 @@ func TestLevelPageTryIt(t *testing.T) {
 	wantNotIn(t, "question", page, "these rules apply:")
 
 	_, page = o.get(projectPage + "/rules?try=ACME/app")
-	wantIn(t, "project try", page, "For acme/app, these rules apply:", "Locked by organization acme", "From project Mobile app",
+	wantIn(t, "project try", page, "For acme/app, these rules apply:", "Locked by workspace acme", "From project Mobile app",
 		"Set by the repository itself", "rev-bot", `href="/r/acme/app/rules#try-it"`)
 
 	_, page = o.get("/w/acme/rules?try=acme/app")
-	wantIn(t, "org try", page, "For acme/app, these rules apply:", "Locked by organization acme")
+	wantIn(t, "org try", page, "For acme/app, these rules apply:", "Locked by workspace acme")
 
 	for _, target := range []string{projectPage + "/rules?try=acme/other", "/w/acme/rules?try=other/app"} {
 		_, page := o.get(target)

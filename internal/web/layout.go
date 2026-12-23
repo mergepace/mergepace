@@ -57,9 +57,10 @@ type header struct {
 	// Projects are the projects of the owner you are in, for the switcher.
 	Projects []crumb
 	// NewProject is the switcher's New project: the projects page of the
-	// owner you are in, or the first run (/start) with no owner. NewOrg is
-	// New organization (newOrgPath), only for someone signed in ("" leaves
-	// it out).
+	// workspace you are in, or the first run (/start) with none; "" on a
+	// page of no workspace when the person has several (#654: it must not
+	// guess one). NewOrg is New workspace (newOrgPath), only for someone
+	// signed in ("" leaves it out).
 	NewProject, NewOrg string
 }
 
@@ -141,7 +142,13 @@ func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
 	h.NewProject = org + "/projects"
 	onProject := r.PathValue("project")
 	if repo == "" && r.PathValue("owner") == "" {
-		return // the home page: no place to name yet
+		// The home page: no place to name yet, and with several workspaces
+		// none to put a project in either (#654).
+		// Two code accounts of one workspace lead to the same page.
+		if slices.ContainsFunc(h.Owners, func(o crumb) bool { return o.Link != org }) {
+			h.NewProject = ""
+		}
+		return
 	}
 	h.Path = []crumb{{owner, org}}
 	pdb, ok := projectsStoreOf(s.levelsStore())
