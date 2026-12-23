@@ -494,3 +494,41 @@ func TestOpenQuestionFullLine(t *testing.T) {
 		t.Errorf("long line kept: %d", len(q.FullLine))
 	}
 }
+
+// Asked keys each source by its kind and name, not its place (#344): turning
+// one source off keeps the other's last list when it fails, and two sources
+// that share a key get no fallback.
+func TestAskedKeepsAnswersWhenASourceIsRemoved(t *testing.T) {
+	t.Parallel()
+	var ghReads, linReads int
+	owns := func(prefix string) func(string) bool {
+		return func(ref string) bool { return strings.HasPrefix(ref, prefix) }
+	}
+	gh := labelSource{listSource: listSource{name: "github", owns: owns("#")}, asked: []string{"#11"}, reads: &ghReads}
+	lin := labelSource{listSource: listSource{name: "linear", owns: owns("LIN-")}, asked: []string{"LIN-2"}, reads: &linReads}
+	r := newRouter(t, baseFake())
+	r.TaskSources = []TaskSource{gh, lin}
+	ctx := context.Background()
+	if refs, unread, _ := r.Asked(ctx, "acme/app"); unread || !refs["#11"] || !refs["LIN-2"] {
+		t.Fatalf("first read: %v, %v", refs, unread)
+	}
+	// The first source is turned off: linear moves to place 0 and then
+	// fails; its last list must still answer.
+	r.TaskSources = []TaskSource{labelSource{listSource: lin.listSource, err: errors.New("boom"), reads: &linReads}}
+	r.Invalidate("acme/app")
+	if refs, unread, _ := r.Asked(ctx, "acme/app"); unread || !refs["LIN-2"] {
+		t.Fatalf("after removing github: %v, %v; want linear's last list", refs, unread)
+	}
+
+	// Two sources with one key: no fallback, fail closed.
+	r = newRouter(t, baseFake())
+	r.TaskSources = []TaskSource{gh, gh}
+	if _, unread, _ := r.Asked(ctx, "acme/app"); unread {
+		t.Fatal("first read of twins: want a list")
+	}
+	r.TaskSources = []TaskSource{gh, labelSource{listSource: gh.listSource, err: errors.New("boom"), reads: &ghReads}}
+	r.Invalidate("acme/app")
+	if _, unread, _ := r.Asked(ctx, "acme/app"); !unread {
+		t.Fatal("twins sharing a key, one failing: want unread, no fallback")
+	}
+}

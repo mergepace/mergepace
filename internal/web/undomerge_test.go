@@ -92,7 +92,7 @@ func undoMergeSite(t *testing.T, perm, who string) (*httptest.Server, *Server, *
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	app.App = ghapp.New(99, key, gh.URL)
 	app.App.HTTP = client.HTTP
-	srv := httptest.NewServer(nil)
+	srv := newSite()
 	t.Cleanup(srv.Close)
 	a, err := auth.New(auth.Config{ClientID: "cid", ClientSecret: "sec", PublicURL: srv.URL, GitHubURL: gh.URL, APIURL: gh.URL, HTTP: client.HTTP})
 	if err != nil {
