@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mcp"
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/ownrepos"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -135,20 +137,27 @@ func (s *Server) mcpServer() *mcp.Server {
 // maxChecked is how many installed repositories my_repos checks one by one.
 const maxChecked = 100
 
-// visibleRepos lists the installed repositories the caller can at least
-// read, with their permission (checked at most 8 at a time, up to
-// maxChecked), and how many weren't checked.
+// ownListFor is how long the person's own list of repositories, saved when
+// they last opened Mergepace, says on its own which ones to check.
+const ownListFor = 24 * time.Hour
+
+// visibleRepos lists the installed repositories that are the caller's, with
+// their permission (checked at most 8 at a time, up to maxChecked), and how
+// many weren't checked. Which ones to check, and which are theirs, is
+// ownrepos' (a public repository anyone may read isn't).
 func (s *Server) visibleRepos(ctx context.Context) ([]map[string]string, int, error) {
-	all, err := s.App.InstalledRepos(ctx)
+	installed, err := s.App.InstalledRepos(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
+	u := mcpUser(ctx)
+	mine, recent := savedOwnRepos(ctx, s.orgLast.lists, u.ID, s.Now())
+	all := ownrepos.ToCheck(installed, mine, u.Login, recent)
 	skipped := 0
 	if len(all) > maxChecked {
 		skipped = len(all) - maxChecked
 		all = all[:maxChecked]
 	}
-	u := mcpUser(ctx)
 	perms := make([]string, len(all))
 	slots := make(chan struct{}, 8)
 	var wg sync.WaitGroup
@@ -159,7 +168,7 @@ func (s *Server) visibleRepos(ctx context.Context) ([]map[string]string, int, er
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			p, err := s.permission(ctx, u.Login, u.ID, repo, false)
-			if err == nil {
+			if err == nil && ownrepos.Theirs(repo, p, mine, func() bool { return isPrivate(ctx, s, repo) }) {
 				perms[i] = p
 			}
 		}(i, repo)
@@ -167,13 +176,29 @@ func (s *Server) visibleRepos(ctx context.Context) ([]map[string]string, int, er
 	wg.Wait()
 	out := []map[string]string{}
 	for i, repo := range all {
-		if p := perms[i]; p == "admin" || p == "write" || p == "read" {
+		if p := perms[i]; p != "" {
 			one := map[string]string{"repo": repo, "permission": p}
 			s.addPlace(ctx, one)
 			out = append(out, one)
 		}
 	}
 	return out, skipped, nil
+}
+
+// savedOwnRepos is a person's own list of repositories as the code host
+// last gave it (saved when they opened Mergepace), and whether it is
+// recent at now; nil and false when there is none or it can't be read.
+func savedOwnRepos(ctx context.Context, st RepoListStore, person int64, now time.Time) ([]string, bool) {
+	if st == nil || person == 0 {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, snapSavedTimeout)
+	defer cancel()
+	repos, at, found, err := st.RepoList(ctx, "u"+strconv.FormatInt(person, 10))
+	if err != nil || !found {
+		return nil, false
+	}
+	return repos, now.Sub(at) < ownListFor
 }
 
 // addPlace adds the organization and project names of one["repo"] to
@@ -590,7 +615,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 	return []mcp.Tool{
 		{
 			Name: "my_repos", Title: "My repositories",
-			Description: "List the repositories you can use with Mergepace (the app is installed and you can open them on GitHub), with your permission on each.",
+			Description: "List your repositories where Mergepace is installed, with your permission on each. A public repository you can only read isn't listed: name it (repo: owner/name) to look at it.",
 			InputSchema: obj(map[string]any{}),
 			Annotations: map[string]any{"readOnlyHint": true},
 			Call: func(ctx context.Context, args json.RawMessage) (any, error) {
@@ -603,7 +628,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				}
 				out := map[string]any{"repos": list}
 				if skipped > 0 {
-					out["note"] = fmt.Sprintf("Only the first %d installed repositories were checked; %d more weren't. Name the repository (repo: owner/name) to use one of them.", maxChecked, skipped)
+					out["note"] = fmt.Sprintf("Only %d repositories were checked; %d more weren't. Name the repository (repo: owner/name) to use one of them.", maxChecked, skipped)
 				}
 				return out, nil
 			},
