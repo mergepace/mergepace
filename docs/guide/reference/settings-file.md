@@ -467,6 +467,7 @@ lock:
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `merging.enabled` | yes or no | `true` | Lets Mergepace merge the agents' pull requests that the merge rules allow, once CI passes. Each repository's Settings page can turn this off too. |
+| `merging.standalone_folders` | list | none | Folders whose new files don't make pull requests wait for each other, such as `docs/changes` with one release note a file. A file counts for no folder in the wait for a fresh base only when it is new and sits directly in a listed folder; a changed, renamed or removed file, or one Mergepace can't tell is new, counts as before. Write each folder from the repository's top, without wildcards; at most 20. More folders is looser: two pull requests can merge on the same tests. A repository's own list (its Rules tab, **Slow merging down**) wins over the server's, unless `lock.merge.mode` is `locked` or an organization or project holds the merge rules. See [merge rules](../../merge-rules.md#folders-whose-new-files-stand-alone). |
 
 ### merge
 

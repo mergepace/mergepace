@@ -184,6 +184,9 @@
         <p class="hint">On: when main's tests fail on a merge Mergepace made, Mergepace opens a pull request that takes that merge back out. Off by default.</p>
         <p class="brake-control"><label><input type="checkbox" name="fresh_base" value="1" {{if $f.Policy.FreshBaseOn}}checked{{end}}{{if $dis}} disabled{{end}}> Wait for a fresh base before merging</label></p>
         <p class="hint">On (the default): when main has changed the same folders since a pull request's tests ran, it waits for tests on the updated branch first.</p>
+        <p class="brake-control"><label>Folders whose new files stand alone<br><textarea name="standalone_folders" rows="2" autocapitalize="off" spellcheck="false" placeholder="docs/changes" aria-describedby="standalone-hint"{{if or $dis .Standalone.Held}} disabled{{end}}>{{.Standalone.Text}}</textarea></label></p>
+        <input type="hidden" name="standalone_shown" value="{{.Standalone.Shown}}"{{if or $dis .Standalone.Held}} disabled{{end}}>
+        <p class="hint" id="standalone-hint">One folder on each line. A new file directly in one of them, such as a release note, makes no pull request wait. Changed, renamed and removed files there still do. Empty by default.</p>
         <p class="hint">These hold only Mergepace's own merges and agents'; people can always merge on GitHub. Anything looser is listed before it saves.</p>
       </details></div>
     </li>

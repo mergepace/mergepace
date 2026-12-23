@@ -329,6 +329,11 @@ type Settings struct {
 	// (FewerTrustedStatuses); only Update (a person's save) adds one. A
 	// saved list Mergepace can't read trusts no status (fail closed).
 	TrustedStatuses *[]config.TrustedStatus `json:"trusted_statuses,omitempty"`
+	// StandaloneFolders is merging.standalone_folders for this repository
+	// (#498): nil keeps the server's; a list, even an empty one, is its own.
+	// More folders is looser. A saved list Mergepace can't read counts as
+	// none.
+	StandaloneFolders *[]string `json:"standalone_folders,omitempty"`
 	// AgentRules are the repository's own rules for agents
 	// (docs/design/projects, "Rules for agents add up"): sent with every
 	// task and merge answer after the server's (config.Config.AgentRules),
@@ -493,6 +498,11 @@ func (st Settings) Apply(base config.Config) config.Config {
 	if st.MergepaceMerges != nil && !*st.MergepaceMerges {
 		c.Merging.Enabled = false
 	}
+	standalone := base.Merging.StandaloneFolders
+	if st.StandaloneFolders != nil {
+		standalone = *st.StandaloneFolders
+	}
+	c.Merging.StandaloneFolders = base.LockedStandaloneFolders(standalone)
 	if v := strings.TrimSpace(st.Conflicts); v != "" {
 		c.Conflicts = v
 	}
@@ -687,6 +697,10 @@ func (st Settings) Clean() Settings {
 	st.DesignPaths = cleanList(st.DesignPaths)
 	st.DocsWatch = cleanList(st.DocsWatch)
 	st.Focus = cleanList(st.Focus)
+	if st.StandaloneFolders != nil {
+		l := mergerule.CleanStandaloneFolders(*st.StandaloneFolders)
+		st.StandaloneFolders = &l
+	}
 	st.AgentRules = agentrules.Clean(st.AgentRules)
 	st.AgentReferences = agentrules.CleanReferences(st.AgentReferences)
 	st.PrincipleOverrides = agentrules.CleanOverrides(st.PrincipleOverrides)
@@ -1040,6 +1054,12 @@ func (st Settings) validate(saved bool) error {
 	if st.TrustedStatuses != nil && !saved {
 		if err := config.TrustedStatusesError(*st.TrustedStatuses); err != nil {
 			return fmt.Errorf("Trusted CI statuses: %w", err)
+		}
+	}
+	// Likewise: a saved list it can't read stands for none.
+	if st.StandaloneFolders != nil && !saved {
+		if err := mergerule.StandaloneFoldersError(*st.StandaloneFolders); err != nil {
+			return fmt.Errorf("Folders whose new files stand alone: %w", err)
 		}
 	}
 	if err := validateAgentPauses(st.PausedAgents); err != nil {

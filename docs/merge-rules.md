@@ -1696,6 +1696,37 @@ saves, and Recent changes shows who changed it. A level above that locks
 it on, or makes it "stricter", keeps it on. When Mergepace can't read the
 settings, it counts as on.
 
+#### Folders whose new files stand alone
+
+Some folders hold files that don't depend on each other: one release note a
+file, for example. When most pull requests add one there, they all wait for
+each other although the new files can't clash. List such a folder in
+**Folders whose new files stand alone**, under **Wait for a fresh base before
+merging**, one on each line (`docs/changes`), or for every repository that
+doesn't set its own, as `merging.standalone_folders` in the server's
+`.mergepace.yml`. The list is empty by default.
+
+- A file counts for no folder only when it is new and sits directly in a
+  listed folder. So two pull requests that each add a note there merge
+  without waiting for each other, and one that only adds a note there waits
+  for nobody.
+- A changed, renamed or removed file there counts as before, and so does a
+  file in a folder below it and every other file in the pull request: two
+  pull requests that each change a note there, or each add one and also
+  change the same package, still wait.
+- When Mergepace can't tell that a file is new, it counts. That includes a
+  file GitHub shows no contents for, such as a picture, and a pull request
+  that changes 300 files or more.
+
+Adding a folder is looser: two pull requests can then merge on the same
+tests, so a test that reads all the files of the folder together can fail
+only after both are on main. The page lists the "Looser:" line before it
+saves. Where an organization or project locks the merge rules, or lets
+repositories only make them stricter, a repository can't change its list:
+locked, the server's list applies; "only stricter", only the folders the
+server lists too. `lock.merge` with `mode: locked` holds it to the server's
+list as well; the server's minimum (`mode: stricter`) doesn't cover it.
+
 ### Undo the merge by itself
 
 `merge.auto_revert: true` (off by default) lets Mergepace undo a merge of

@@ -93,3 +93,31 @@ func TestCompareCommitsPatches(t *testing.T) {
 		t.Errorf("the same change at other line numbers must have the same patch ID: %q vs %q", a.Patches["a.go"], b.Patches["a.go"])
 	}
 }
+
+// Added lists only the files the commits surely add (#498): not a changed,
+// removed, renamed or copied one, nor a path a rename also took away, a
+// submodule pointer, or a file whose patch GitHub left out.
+func TestCompareCommitsAdded(t *testing.T) {
+	t.Parallel()
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"status":"ahead","ahead_by":1,"commits":[{"sha":"c1"}],"files":[
+			{"filename":"n/added.md","status":"added","patch":"@@ -0,0 +1 @@\n+x"},
+			{"filename":"n/changed.md","status":"modified","patch":"@@ -1 +1 @@\n-x\n+y"},
+			{"filename":"n/removed.md","status":"removed","patch":"@@ -1 +0,0 @@\n-x"},
+			{"filename":"n/new.md","previous_filename":"n/old.md","status":"renamed"},
+			{"filename":"n/old.md","status":"added","patch":"@@ -0,0 +1 @@\n+x"},
+			{"filename":"n/copy.md","status":"copied","patch":"@@ -0,0 +1 @@\n+x"},
+			{"filename":"n/lib","status":"added","patch":"@@ -0,0 +1 @@\n+Subproject commit 0123456789012345678901234567890123456789"},
+			{"filename":"n/shot.png","status":"added","sha":"b1"},
+			{"filename":"n/nostatus.md","patch":"@@ -0,0 +1 @@\n+x"}]}`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+	got, err := c.CompareCommits(context.Background(), "acme", "app", "aaa", "bbb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Added, []string{"n/added.md"}) {
+		t.Fatalf("added %q, want only n/added.md", got.Added)
+	}
+}
