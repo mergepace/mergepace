@@ -147,6 +147,12 @@ jobs:
       - name: Vet
         if: matrix.shard == (github.ref == 'refs/heads/main' && 'rest' || 'checks') && steps.changes.outputs.docs_only != 'true'
         run: go vet ./...
+      # Unused code and likely bugs vet doesn't see, in every package but
+      # internal/web (#403 cleaned the others). About 30 seconds. Not on main:
+      # pull requests and merge trains run it before anything lands.
+      - name: Staticcheck
+        if: matrix.shard == 'checks' && steps.changes.outputs.docs_only != 'true'
+        run: scripts/staticcheck.sh
       # No new copied Go code (#4157): fails a pull request that adds a
       # clone of 50 tokens or more, naming both places. Only the job's two
       # commits are fetched, so the base is the merge commit's first parent.
