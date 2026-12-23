@@ -532,22 +532,8 @@ func NotEnoughYet(soFar int) string {
 		strconv.Itoa(soFar) + "."
 }
 
-// Duration says d in words: "N min" under 2 hours, else "N.N h". Minutes
-// are rounded first, so the two never disagree (119.6 min is "2.0 h").
-// From 4 days on it is whole days: nobody reads "1025.0 h".
-func Duration(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
-	m := int64(math.Round(d.Minutes()))
-	if m < 120 {
-		return strconv.FormatInt(m, 10) + " min"
-	}
-	if m >= 4*24*60 {
-		return strconv.FormatInt((m+12*60)/(24*60), 10) + " days"
-	}
-	return strconv.FormatFloat(float64(m)/60, 'f', 1, 64) + " h"
-}
+// Duration says d in words: wording.Duration, the one format.
+func Duration(d time.Duration) string { return wording.Duration(d) }
 
 // Rule 1: at least 1 merge broke main, and main failed 30 min or more in
 // total after those merges.

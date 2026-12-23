@@ -27,11 +27,11 @@ func TestReportShowsWhatToChangeTimeAndWaste(t *testing.T) {
 		"broke the tests on main",
 		"Most waiting: the reviewer agent.",
 		"Time in all", "Times it started", "Average each time", "Share of waiting",
-		"Waiting for the reviewer agent", "Agents worked 2.0 h on top of that (not counted as waiting).",
+		"Waiting for the reviewer agent", "Agents worked 2 h on top of that (not counted as waiting).",
 		"Runs that did nothing: 0 of 0.",
 		"Tasks taken that ended without a pull request: 2 (1 given back, 1 ran out of time).",
 		"Test runs stopped by a newer push: 1; the tests had run up to 4 minutes.",
-		"Pull requests redone: 1.", "Time on pull requests closed without merging: 8 min.", "1 merge broke the tests on main; main's tests failed for 60 min after them.",
+		"Pull requests redone: 1.", "Time on pull requests closed without merging: 8 min.", "1 merge broke the tests on main; main's tests failed for 1 h after them.",
 		"Some events from Thu 12 Nov were lost, so that day's numbers may be low.",
 	} {
 		if !strings.Contains(body, want) {
@@ -64,7 +64,7 @@ func TestReportSlowestPullRequests(t *testing.T) {
 	}
 	body := statsReport(t, f, true, 7)
 	_, body, _ = strings.Cut(body, "Slowest pull requests")
-	inBodyOrder(t, "Slowest pull requests"+body, "Slowest pull requests", ">#12</a>", "2.0 h", "Waiting for the reviewer agent 2.0 h",
+	inBodyOrder(t, "Slowest pull requests"+body, "Slowest pull requests", ">#12</a>", "2 h", "Waiting for the reviewer agent 2 h",
 		">#10</a>", "builder-a", "Agent working 30 min · Waiting for the reviewer agent 30 min",
 		">#14</a>", "Approved, waiting to be merged 30 min", ">#30</a>", "Every pull request's parts are in the download.")
 	if strings.Contains(body, ">#16</a>") || strings.Contains(body, ">#31</a>") {
@@ -87,7 +87,7 @@ func TestReportNoCheck(t *testing.T) {
 	}
 	body := statsReport(t, f, false, 7)
 	for _, want := range []string{"Wait times after a pull request opens need Mergepace's check.", `>Turn it on in Setup</a>`,
-		"Not known: 15.4 h after pull requests opened (Mergepace's check isn't running here). Not counted as waiting.", "broke the tests on main"} {
+		"Not known: 15 h 24 min after pull requests opened (Mergepace's check isn't running here). Not counted as waiting.", "broke the tests on main"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in:\n%s", want, body)
 		}
@@ -280,7 +280,7 @@ func TestReportShowsEachMeasureOnce(t *testing.T) {
 		"<td><strong>3 of 4</strong></td>",
 		// Open to merged: the same 4 pull requests as Merged, in the details
 		// beside Ready to merged, not GitHub's all pull requests.
-		`<strong>Open to merged:</strong> 60 min usual, slowest 10%: 60 min.`,
+		`<strong>Open to merged:</strong> 1 h usual, slowest 10%: 1 h.`,
 		// The same file: the fold's one count, and no "never" sentence
 		// beside it.
 		`data-fold="files-changed-together"`, `<span class="hint">12</span>`,

@@ -151,7 +151,7 @@ func TestReportAnswer(t *testing.T) {
 		title, text string
 	}{
 		{"up", answerFacts{Days: 7, Counted: true, Merged: 164, ThisWeek: 164, LastWeek: 134, HasWeek: true, MainRed: 18*time.Hour + 42*time.Minute, Flaky: 3},
-			"Agents merged 164 changes, up 22% on last week.", "The one thing to fix: main was broken for 18.7 h, and 3 tests fail at random."},
+			"Agents merged 164 changes, up 22% on last week.", "The one thing to fix: main was broken for 18 h 42 min, and 3 tests fail at random."},
 		{"down", answerFacts{Days: 7, Counted: true, Merged: 5, ThisWeek: 5, LastWeek: 10, HasWeek: true, BigName: "the reviewer agent", BigShare: "31%"},
 			"Agents merged 5 changes, down 50% on last week.", "The biggest wait: the reviewer agent, 31% of the time."},
 		{"same", answerFacts{Days: 7, Counted: true, Merged: 1, ThisWeek: 1, LastWeek: 1, HasWeek: true},

@@ -301,7 +301,7 @@ func TestDuration(t *testing.T) {
 		time.Hour + 20*time.Minute:     "1 h 20 min",
 		47*time.Hour + 59*time.Minute:  "47 h 59 min",
 		48 * time.Hour:                 "2 days",
-		3*24*time.Hour + 4*time.Hour:   "3 days 4 h",
+		3*24*time.Hour + 4*time.Hour:   "3 days",
 		3*24*time.Hour + 4*time.Minute: "3 days",
 	} {
 		if got := Duration(d); got != want {

@@ -44,9 +44,9 @@ func TestWeeklyReview(t *testing.T) {
 	}
 	want := map[string][2]string{
 		"Pull requests merged":                           {"4", "1"},
-		"Time to merge (usual)":                          {"60 min", "5.0 h"},
+		"Time to merge (usual)":                          {"1 h", "5 h"},
 		"Pull requests that needed changes after review": {"–", "25%"},
-		"Tests failing on main":                          {"60 min", "2.0 h"},
+		"Tests failing on main":                          {"1 h", "2 h"},
 		"Runs that did nothing":                          {"2", "1"},
 		"Tasks dropped":                                  {"2", "0"},
 	}

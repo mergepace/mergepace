@@ -81,7 +81,7 @@ func TestReportMainRedFor(t *testing.T) {
 			t.Errorf("row %d cause = %q, want %q", i, r.Cause, want[i])
 		}
 	}
-	if v.Rows[2].Lasted != "60 min" || v.Rows[0].Commit != "#60" || v.Rows[1].Held != "1" {
+	if v.Rows[2].Lasted != "1 h" || v.Rows[0].Commit != "#60" || v.Rows[1].Held != "1" {
 		t.Errorf("rows = %+v", v.Rows)
 	}
 	if reportMainRedFor(eps, from.AddDate(0, 0, -30), from.AddDate(0, 0, -20), now) != nil {

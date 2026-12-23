@@ -54,9 +54,9 @@ func TestOrgStatsStates(t *testing.T) {
 			[]string{"Not enough yet", "Updated ", "Suggestions never change anything"}},
 		{"events_lost", lost, []string{"Some events from Thu 12 Nov were lost; its numbers may be low for acme/app and acme/web."}, nil},
 		{"normal", twoReposTwoDays(), []string{
-			"<strong>Most waiting: the reviewer agent.</strong> 100 min across 2 repositories, 71% of all waiting.",
-			"Waiting in all: 2.3 h. Agents worked 2.0 h on top of that (not counted as waiting).",
-			"1 merge broke the tests on main; main's tests failed for 60 min after them.", "Problem", "2 of 2, problems first",
+			"<strong>Most waiting: the reviewer agent.</strong> 1 h 40 min across 2 repositories, 71% of all waiting.",
+			"Waiting in all: 2 h 20 min. Agents worked 2 h on top of that (not counted as waiting).",
+			"1 merge broke the tests on main; main's tests failed for 1 h after them.", "Problem", "2 of 2, problems first",
 		}, []string{"Nothing to change", "Not enough yet"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -199,7 +199,7 @@ func TestOrgStatsLeavesOutRepositoriesNotSeen(t *testing.T) {
 	if o.Stats.SinkTitle != "Most waiting: the reviewer agent." || !strings.Contains(o.Stats.SinkText, "2 repositories") {
 		t.Errorf("sink %q %q", o.Stats.SinkTitle, o.Stats.SinkText)
 	}
-	if !slices.Contains(o.Stats.Wasted, "1 merge broke the tests on main; main's tests failed for 60 min after them.") {
+	if !slices.Contains(o.Stats.Wasted, "1 merge broke the tests on main; main's tests failed for 1 h after them.") {
 		t.Errorf("wasted %v", o.Stats.Wasted)
 	}
 	// The group's totals are its own repositories' only (#245): other/secret's
@@ -207,7 +207,7 @@ func TestOrgStatsLeavesOutRepositoriesNotSeen(t *testing.T) {
 	if len(o.Groups) != 1 {
 		t.Fatalf("groups: %+v", o.Groups)
 	}
-	if got := o.Groups[0].Summary; !strings.HasSuffix(got, " · 2.3 h of waiting in total · biggest wait: pull requests waiting for the reviewer agent · 2 suggestions") {
+	if got := o.Groups[0].Summary; !strings.HasSuffix(got, " · 2 h 20 min of waiting in total · biggest wait: pull requests waiting for the reviewer agent · 2 suggestions") {
 		t.Errorf("group totals %q", got)
 	}
 }
@@ -226,7 +226,7 @@ func TestOrgBiggestWaitCell(t *testing.T) {
 			got[r.Name] = r.BiggestWait
 		}
 	}
-	want := map[string]string{"acme/app": "Reviewer agent, 70 min", "acme/web": "Reviewer agent, 30 min", "acme/new": "—"}
+	want := map[string]string{"acme/app": "Reviewer agent, 1 h 10 min", "acme/web": "Reviewer agent, 30 min", "acme/new": "—"}
 	if !maps.Equal(got, want) {
 		t.Errorf("biggest wait %v, want %v", got, want)
 	}
@@ -234,12 +234,12 @@ func TestOrgBiggestWaitCell(t *testing.T) {
 	if strings.Contains(body, "By project") || strings.Contains(body, "Not in a project") {
 		t.Error("with no project the page still says By project or Not in a project")
 	}
-	for _, w := range []string{"<th scope=\"col\">Biggest wait</th>", "Reviewer agent, 70 min", "aria-label=\"Repositories\""} {
+	for _, w := range []string{"<th scope=\"col\">Biggest wait</th>", "Reviewer agent, 1 h 10 min", "aria-label=\"Repositories\""} {
 		if !strings.Contains(body, w) {
 			t.Errorf("page lacks %q", w)
 		}
 	}
-	if (orgRepoStats{has: true, biggest: &statsPart{Name: "Approved, waiting to be merged", Seconds: 9000}}).cell() != "Approved, waiting to be merged, 2.5 h" {
+	if (orgRepoStats{has: true, biggest: &statsPart{Name: "Approved, waiting to be merged", Seconds: 9000}}).cell() != "Approved, waiting to be merged, 2 h 30 min" {
 		t.Error("a part not named \"Waiting for …\" keeps its name")
 	}
 }
@@ -283,7 +283,7 @@ func TestOrgGroupStatsPlainWords(t *testing.T) {
 	if want := " · 140 days of waiting in total · biggest wait: tasks waiting for an agent"; head != want {
 		t.Errorf("head %q, want %q", head, want)
 	}
-	if got := orgWaitTotal(47 * time.Hour); got != "47.0 h" {
+	if got := orgWaitTotal(47 * time.Hour); got != "47 h" {
 		t.Errorf("under 48 h stays in hours: %q", got)
 	}
 	if got := orgWaitTotal(49 * time.Hour); got != "2 days" {
