@@ -37,28 +37,14 @@ func (s *Server) writeFlakyGroup(ctx context.Context, w route.FlakyIssues, repo,
 		return
 	}
 	if num == 0 {
-		// Leave out the tests that already have their own open issue.
-		var rest []string
-		skipped := 0
-		for i, t := range tests {
-			if len(rest) >= route.FlakyGroupListMax || i >= 2*route.FlakyGroupListMax {
-				break
-			}
-			n, o, err := w.FindTitledIssue(ctx, owner, name, route.FlakyIssueTitle(t))
-			if err != nil {
-				fail(err)
-				return
-			}
-			if n == 0 || !o {
-				rest = append(rest, t)
-			} else {
-				skipped++
-			}
+		rest, total, err := s.flakyGroupRest(ctx, w, owner, name, tests)
+		if err != nil {
+			fail(err)
+			return
 		}
 		if len(rest) == 0 {
 			return
 		}
-		total := len(tests) - skipped
 		if !s.statusIssue.flakyAllow(repo, s.Now(), true) {
 			return
 		}
@@ -70,13 +56,13 @@ func (s *Server) writeFlakyGroup(ctx context.Context, w route.FlakyIssues, repo,
 		s.Log.Info("flaky tests: opened one issue for the tests that failed together", "repo", repo, "issue", n)
 		return
 	}
-	comment := route.FlakyGroupComment(job, tests, len(tests), detail, run)
+	reopen := false
 	if closer, ok := w.(route.FlakyCloser); ok && !open {
 		if err := closer.ReopenIssue(ctx, owner, name, num); err != nil {
 			fail(err)
 			return
 		}
-		comment = "Mergepace opened this issue again: these tests are flaky again. " + comment
+		reopen = true
 	} else {
 		recent, err := w.ActiveSince(ctx, owner, name, num, s.Now().Add(-route.FlakyCommentEvery))
 		if err != nil {
@@ -87,9 +73,46 @@ func (s *Server) writeFlakyGroup(ctx context.Context, w route.FlakyIssues, repo,
 			return
 		}
 	}
+	rest, total, err := s.flakyGroupRest(ctx, w, owner, name, tests)
+	if err != nil {
+		fail(err)
+		return
+	}
+	if len(rest) == 0 && !reopen {
+		return // every test has its own issue
+	}
+	comment := route.FlakyGroupComment(job, rest, total, detail, run)
+	if reopen {
+		comment = "Mergepace opened this issue again: these tests are flaky again. " + comment
+	}
 	if err := w.AddComment(ctx, owner, name, num, comment); err != nil {
 		fail(err)
 	}
+}
+
+// flakyGroupRest is the tests a grouped issue lists: those without their own
+// open issue, at most route.FlakyGroupListMax, and how many that is in all.
+// Each look for an own issue is a search on the code host, so only the first
+// flakyUnitsPerEvent tests are looked up (as one event of single tests does):
+// the rest are listed as they are.
+func (s *Server) flakyGroupRest(ctx context.Context, w route.FlakyIssues, owner, name string, tests []string) (rest []string, total int, err error) {
+	skipped := 0
+	for i, t := range tests {
+		if i < flakyUnitsPerEvent {
+			n, open, err := w.FindTitledIssue(ctx, owner, name, route.FlakyIssueTitle(t))
+			if err != nil {
+				return nil, 0, err
+			}
+			if n != 0 && open {
+				skipped++
+				continue
+			}
+		}
+		if len(rest) < route.FlakyGroupListMax {
+			rest = append(rest, t)
+		}
+	}
+	return rest, len(tests) - skipped, nil
 }
 
 // flakyIssueLabels is the repository's task label as the code host spells

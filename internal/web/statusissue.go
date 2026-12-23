@@ -1056,15 +1056,7 @@ func (s *Server) writeFlakyIssue(ctx context.Context, w route.FlakyIssues, repo,
 		if !s.statusIssue.flakyAllow(repo, s.Now(), true) {
 			return false
 		}
-		var labels []string
-		if cfg, err := s.repoConfigSaved(ctx, repo); err == nil && cfg.Tasks.Label != "" {
-			if have, ok := s.pickerLabels(ctx, repo); ok {
-				// The code host compares labels without case: use its spelling.
-				if i := slices.IndexFunc(have, func(l string) bool { return strings.EqualFold(l, cfg.Tasks.Label) }); i >= 0 {
-					labels = []string{have[i]} // Mergepace never creates the label here
-				}
-			}
-		}
+		labels := s.flakyIssueLabels(ctx, repo)
 		if n, err := w.OpenIssue(ctx, owner, name, title, route.FlakyIssueBody(test, jobOnly, detail, run, file), labels); err != nil {
 			return fail(err)
 		} else {

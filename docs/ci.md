@@ -212,7 +212,10 @@ While the test is on the list and its "Flaky test: [name]" issue is open,
 a failure on main of only quarantined tests doesn't count main as broken:
 new work isn't held, no fixer starts, and nothing merged is stopped.
 Without such an open issue the test doesn't count as quarantined, and a
-failure breaks main as usual.
+failure breaks main as usual. The same goes for tests that fail together:
+when one CI job names 3 or more flaky tests at once, they get one issue for
+the job and none of them is quarantined, so a failure of them on main breaks
+main as usual.
 
 - When a quarantined test fails on main, Mergepace comments on its
   "Flaky test: [name]" issue with the commit and the run, at most once a
