@@ -539,7 +539,7 @@ func (s *Server) notifyHeld(ctx context.Context, repo string) {
 	now := s.Now()
 	for _, h := range s.Launch.Held(repo) {
 		d, ok := notify.FromHeldNotice(repo, notify.Held{Code: string(h.Code), Role: string(h.Role), Why: h.Why, Since: h.Since,
-			Used: h.Used, Limit: h.Limit, Resets: h.Resets}, now, links)
+			Used: h.Used, Limit: h.Limit, Resets: h.Resets, Host: s.hostTitle()}, now, links)
 		key := strings.ToLower(repo) + "|" + d.Key
 		if !ok || s.heldSent.recent(key, now) {
 			continue

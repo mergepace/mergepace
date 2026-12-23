@@ -451,6 +451,8 @@ type Held struct {
 	// allows, or the code host's limit's reset (zero when unknown).
 	Used, Limit int
 	Resets      time.Time
+	// Host is the code host's name, its adapter's title ("" when unknown).
+	Host string
 }
 
 // FromHeld is a reason the dispatcher held work back as an alert for the
@@ -532,7 +534,11 @@ func FromHeldNotice(repo string, h Held, now time.Time, l Links) (Draft, bool) {
 	case KindLimitHeld:
 		d.Text = fmt.Sprintf("Work in %s has waited %s for a free agent or limit.", repo, waited(now.Sub(h.Since)))
 		if h.Code == heldCodeHostLimit && h.Resets.After(now) {
-			d.Text = fit(fmt.Sprintf("Work in %s waits for GitHub's limit. It resets %s.", repo, resetOn(h.Resets)), d.Text)
+			limit := "an API limit"
+			if h.Host != "" {
+				limit = h.Host + "'s limit"
+			}
+			d.Text = fit(fmt.Sprintf("Work in %s waits for %s. It resets %s.", repo, limit, resetOn(h.Resets)), d.Text)
 		}
 	}
 	return d, true

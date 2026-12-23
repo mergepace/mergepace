@@ -122,3 +122,19 @@ func TestHeldNoticeIsShortAndPageKeepsItsWords(t *testing.T) {
 		t.Errorf("near notice %q", n.Text)
 	}
 }
+
+// The code host in the notice is named by its adapter's title (Held.Host),
+// never by this package; with none, the sentence has no name.
+func TestHeldNoticeNamesTheHostItIsGiven(t *testing.T) {
+	t.Parallel()
+	h := Held{Code: heldCodeHostLimit, Role: "builder", Why: "why", Since: t0.Add(-45 * time.Minute), Resets: t0.Add(time.Hour)}
+	for host, want := range map[string]string{
+		"Forge": "Work in acme/app waits for Forge's limit. It resets 8 Nov 13:00 UTC.",
+		"":      "Work in acme/app waits for an API limit. It resets 8 Nov 13:00 UTC.",
+	} {
+		h.Host = host
+		if n, _ := FromHeldNotice("acme/app", h, t0, links); n.Text != want {
+			t.Errorf("host %q: %q, want %q", host, n.Text, want)
+		}
+	}
+}
