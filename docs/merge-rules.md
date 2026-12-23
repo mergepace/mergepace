@@ -992,6 +992,28 @@ older than those in force, and checks that pull request again.
   link in the summary ("CI failed: test (rest)"); when the failed check isn't
   known it says "CI failed: fix it or run it again".
 
+The "The rules changed, checking again" check links to the pull request's why
+page too.
+
+When a pull request is merged or closed, by Mergepace, an agent or a person,
+its check ends once with its last word, so it never stays on "Waiting":
+
+- **Merged:** shown as **Success** only when Mergepace's last result on that
+  same commit already allowed merging it; otherwise as **Failure**.
+- **Closed without merging:** always **Failure**. If the pull request is
+  opened again, Mergepace checks it again and posts that result instead, so it
+  can't merge before then.
+
+A check counts for every pull request with that commit as its latest, and a
+required check passes on **Success**, so an ended check never lets another
+pull request on the same commit through. While another open pull request has
+the same latest commit, Mergepace leaves the check as it is. Ending a check
+is one write, from GitHub's "closed" event, with nothing read first; it's
+noted in the database, so another server copy or a restart doesn't post it
+again, and a settings change no longer holds that pull request. Pull requests
+merged or closed before this, or whose check Mergepace never posted, are left
+as they are.
+
 ### Principles on the check
 
 When the repository has [principles](agent-rules.md#principles-rules-that-are-checked),

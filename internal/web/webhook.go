@@ -241,6 +241,8 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	// the merge queue took out tried (noteDequeued).
 	s.noteMergeQueue(r.Context(), event, &p)
 	s.queueChecks(event, p.Action, repoName(p.Repository), prNumber(p.PullRequest), p.Issue, p.CheckRun, p.CheckSuite, p.WorkflowRun, p.SHA)
+	// A merged or closed pull request's check says so (check_closed.go).
+	s.endCheckEvent(r.Context(), event, p.Action, repoName(p.Repository), p.PullRequest)
 	defaultBranch := ""
 	if p.Repository != nil {
 		defaultBranch = p.Repository.DefaultBranch

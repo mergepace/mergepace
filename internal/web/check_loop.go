@@ -48,7 +48,8 @@ func (s *Server) sweep() {
 			delete(q.last, k)
 			continue
 		}
-		if l.status != "failure" && len(jobs) < checkSweep && !s.checkedSinceEvent(l, now) {
+		// A failure or an ended check (merged or closed) waits for an event.
+		if l.status != "failure" && !l.ended() && len(jobs) < checkSweep && !s.checkedSinceEvent(l, now) {
 			jobs = append(jobs, checkJob{repo: l.repo, pr: l.pr, at: now})
 		}
 	}

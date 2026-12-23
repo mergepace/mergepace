@@ -222,17 +222,12 @@ func (s *Server) closeFlakyIfFixed(ctx context.Context, repo string, list []rout
 	if cfg, err := s.repoConfigSaved(ctx, repo); err != nil || !cfg.SourceOn(config.SourceGitHub) {
 		return
 	}
-	owner, name, _ := strings.Cut(repo, "/")
 	defer s.statusIssue.lock(repo)()
 	for _, f := range todo {
 		if !s.statusIssue.flakyAllow(repo, s.Now(), false) {
 			return
 		}
-		err := w.AddComment(ctx, owner, name, f.q.Issue, f.why)
-		if err == nil {
-			err = closer.CloseIssue(ctx, owner, name, f.q.Issue)
-		}
-		if err != nil {
+		if err := s.closeFlakyIssue(ctx, repo, w, closer, f.q, f.why); err != nil {
 			if r := route.WriteRefusal(err); r != nil {
 				s.statusIssue.flakyRefused(repo, s.Now())
 				s.Log.Info("flaky tests: the code host refused to close the issue (Mergepace needs Issues: write)", "repo", repo, "issue", f.q.Issue, "why", r)
@@ -241,13 +236,29 @@ func (s *Server) closeFlakyIfFixed(ctx context.Context, repo string, list []rout
 			}
 			return
 		}
-		s.Log.Info("flaky tests: closed the issue, the test is fixed", "repo", repo, "issue", f.q.Issue)
-		// Closed: the test leaves the list (it counts only while its issue
-		// is open); the next flake lists it again and opens the issue again.
-		c, cancel := context.WithTimeout(ctx, eventOnceWait)
-		if err := s.Router.Quarantine.Unquarantine(c, repo, f.q.Test); err != nil {
-			s.Log.Warn("flaky tests: couldn't take the test off the quarantine list; it leaves once its closed issue is read", "repo", repo, "err", err)
-		}
-		cancel()
 	}
+}
+
+// closeFlakyIssue writes why on q's issue, closes it, and takes the test
+// off the quarantine list: the one step both Mergepace's own close and the
+// "Looks fixed: close?" button take (#332). The caller has checked that
+// writing is allowed; a failure is returned as it came.
+func (s *Server) closeFlakyIssue(ctx context.Context, repo string, w route.FlakyIssues, closer route.FlakyCloser, q route.FlakyQuiet, why string) error {
+	owner, name, _ := strings.Cut(repo, "/")
+	err := w.AddComment(ctx, owner, name, q.Issue, why)
+	if err == nil {
+		err = closer.CloseIssue(ctx, owner, name, q.Issue)
+	}
+	if err != nil {
+		return err
+	}
+	s.Log.Info("flaky tests: closed the issue, the test is fixed", "repo", repo, "issue", q.Issue)
+	// Closed: the test leaves the list (it counts only while its issue
+	// is open); the next flake lists it again and opens the issue again.
+	c, cancel := context.WithTimeout(ctx, eventOnceWait)
+	defer cancel()
+	if err := s.Router.Quarantine.Unquarantine(c, repo, q.Test); err != nil {
+		s.Log.Warn("flaky tests: couldn't take the test off the quarantine list; it leaves once its closed issue is read", "repo", repo, "err", err)
+	}
+	return nil
 }

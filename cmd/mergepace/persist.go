@@ -2416,6 +2416,24 @@ func (n noRunAppsDB) ClearNoRunApps(ctx context.Context, repo string, apps []int
 
 var _ route.FlakyQuietStore = quarantineDB{}
 
+// QuietTests reads repo's quarantined tests with their saved runs on the
+// default branch, writing nothing (#332).
+func (d quarantineDB) QuietTests(ctx context.Context, repo string) ([]route.FlakyQuiet, error) {
+	db := d.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	rows, err := db.Quarantined(ctx, repo, route.QuarantineMax)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]route.FlakyQuiet, 0, len(rows))
+	for _, q := range rows {
+		out = append(out, route.FlakyQuiet{Test: q.Test, Job: q.Job, Issue: q.Issue, Since: q.QuietSince(), Runs: q.QuietRuns})
+	}
+	return out, nil
+}
+
 // NoteJobRun is route.FlakyQuietStore on the database (#331).
 func (d quarantineDB) NoteJobRun(ctx context.Context, repo, job string, run int64, passed bool, at time.Time) ([]route.FlakyQuiet, error) {
 	db := d.conn()

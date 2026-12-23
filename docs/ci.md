@@ -229,6 +229,13 @@ failure breaks main as usual.
   Mergepace opened, only while `flaky: {issues: true}` is on, and acts on
   the code host's events, never on a timer. If the test is flaky again,
   Mergepace opens the same issue again.
+- Where `flaky: {issues: true}` is off, Mergepace writes nothing to the
+  repository by itself. Instead, when the same facts say a test is fixed,
+  Today › Needs you shows **Looks fixed: close?** with one button, **Close
+  it**. Someone with write access presses it, and Mergepace writes the same
+  comment and closes the issue. It shows saved facts only and never waits
+  on the code host. If you press it from an old page after the test failed
+  again, nothing is closed.
 - The list holds at most 10 tests. When it's full, a new flaky test isn't
   added (one whose issue closed, or that has had no issue for a day, makes
   room first), and its failures break main as usual.

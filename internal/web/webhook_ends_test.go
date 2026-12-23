@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 )
@@ -248,5 +250,42 @@ func TestWebhookReopenedTakesBackStop(t *testing.T) {
 	advance(time.Minute)
 	if out := renew("feat/reopened"); out["renewed"] != false || out["stop"] != lease.EndPRClosed {
 		t.Errorf("closed again: %v, want stop %s", out, lease.EndPRClosed)
+	}
+}
+
+// A pull request merged or closed by anyone ends its merge check from the
+// closed delivery alone (#366): "Merged" or "Closed without merging", one
+// write each, nothing read for it; a redelivery posts nothing more.
+func TestWebhookClosedEndsTheCheck(t *testing.T) {
+	t.Parallel()
+
+	srv, app, _ := mergeSite(t)
+	app.App = ghapp.New(99, testAppKey(t), "http://unused.invalid")
+	app.WebhookSecret = "s3cret"
+	h := &reporterHost{}
+	app.RevertHost = h
+	decidedHere(app, "acme/app", 42, "abc123", "in_progress", app.Now())
+	decidedHere(app, "acme/app", 43, "def456", "success", app.Now())
+	send := func(id string, number int, head string, merged bool) {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":"closed","repository":{"full_name":"acme/app","default_branch":"main"},"pull_request":{"number":%d,"state":"closed","closed_at":"%s","merged":%v,"base":{"ref":"main"},"head":{"ref":"feat/x","sha":%q,"repo":{"full_name":"acme/app"}}}}`,
+			number, stamp(app.Now()), merged, head)
+		if code := deliverAs(t, srv.URL, id, "pull_request", body, sign("s3cret", body)); code/100 != 2 {
+			t.Fatalf("closed delivery: %d", code)
+		}
+		settleBackground(t, app)
+	}
+	send("d-366-1", 42, "abc123", false)
+	send("d-366-2", 43, "def456", true)
+	send("d-366-3", 43, "def456", true) // the same event again
+	got := h.checks()
+	if len(got) != 2 {
+		t.Fatalf("posted %+v, want 2 checks", got)
+	}
+	if got[0].Title != checkClosedTitle || got[0].State != codehost.CheckFail || h.headSHA[0] != "abc123" {
+		t.Errorf("closed: %+v on %s", got[0], h.headSHA[0])
+	}
+	if got[1].Title != checkMergedTitle || got[1].State != codehost.CheckPass || h.headSHA[1] != "def456" {
+		t.Errorf("merged: %+v on %s", got[1], h.headSHA[1])
 	}
 }

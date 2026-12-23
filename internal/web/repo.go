@@ -753,6 +753,9 @@ type liveData struct {
 	// an account, which makes approvals count (#3661), for admins until one
 	// of them opens it; nil when there is none.
 	RunsAs *runsAsNeed
+	// FlakyClose are the "Looks fixed: close?" items of flaky tests, for
+	// people who may press Close it (flakyclose_item.go, #332).
+	FlakyClose []flakyCloseItem
 	// APILimit is the Needs you item about the GitHub limit (#3763), for
 	// admins, from 70% of the hour's limit used until it resets.
 	APILimit *apiLimitNeed
@@ -1266,6 +1269,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 			d.RunsAs = n
 			d.Waiting++
 		}
+	}
+	if items := s.flakyCloseNeedFor(ctx, r, d.Repo); len(items) > 0 {
+		d.FlakyClose = items
+		d.Waiting += len(items)
 	}
 	if n := s.repoAskNeedFor(ctx, r, d.Repo); n != nil {
 		d.RepoAsk = n

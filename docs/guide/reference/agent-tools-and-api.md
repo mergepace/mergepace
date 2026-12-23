@@ -479,4 +479,9 @@ access key, the server-wide key or the connector's sign-in is refused with
 Settings page." Pausing isn't a change of settings:
 `pause_everything` works as before.
 
+Closing a fixed flaky test's issue is the same: **Close it** on Today's
+"Looks fixed: close?" item is a button for a person with write access.
+An access key, the server-wide key or the connector gets 403 and nothing is
+closed.
+
 Next: [Settings file](settings-file.md) and [Command line](command-line.md).
