@@ -30,6 +30,11 @@ type Repo struct {
 	// Visibility is "public", "private" or "internal" as the host says
 	// it; "" when the answer didn't carry it.
 	Visibility string `json:"visibility,omitempty"`
+	// CreatedAt is when the repository was created. A rename or transfer
+	// keeps it, and a new repository given an old name has a later one, so
+	// nothing saved before it is that repository's own. Zero when the
+	// answer didn't carry it.
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // RepoOwner is a repository's owner: its login, stable account ID and
