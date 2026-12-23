@@ -2,7 +2,7 @@
 {{template "repohead" .}}
 {{with .Customize}}{{$v := .}}
 <div id="customize">
-<p><a href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
+<p><a class="back" href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
 <p class="lede">Start from your choice and change any part. Folders and labels from your repository; numbers by steppers.</p>
 <div role="status" aria-live="polite" id="customize-status">{{template "notice" .StatusUI}}{{with .FloorLooser}}<ul class="hint">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
 {{if .FromFile}}{{template "notice" ($.Info "These rules come from .mergepace.yml, so they can't be changed here.")}}
@@ -67,8 +67,8 @@
       {{if .More}}<details class="add-cond"><summary class="button secondary">+ and …</summary>
         <div>{{range .More}}<button type="submit" name="action" value="cond:{{$l.N}}:{{.Value}}" class="secondary">{{.Title}}</button>{{end}}</div>
       </details>{{end}}
-      <button type="submit" name="action" value="up:{{.N}}" class="secondary" aria-label="Move rule {{.N}} up"{{if .First}} disabled{{end}}>Move up</button>
-      <button type="submit" name="action" value="down:{{.N}}" class="secondary" aria-label="Move rule {{.N}} down"{{if .Last}} disabled{{end}}>Move down</button>
+      <button type="submit" name="action" value="up:{{.N}}" class="secondary" aria-label="Move up: rule {{.N}}"{{if .First}} disabled{{end}}>Move up</button>
+      <button type="submit" name="action" value="down:{{.N}}" class="secondary" aria-label="Move down: rule {{.N}}"{{if .Last}} disabled{{end}}>Move down</button>
       <button type="submit" name="action" value="remove:{{.N}}" class="danger" aria-label="Remove rule {{.N}}">Remove</button>
     </span>
     {{range $c := .Conds}}{{if and (or (eq .Kind "touches") (eq .Kind "only") (eq .Kind "labels")) $v.CanEdit}}

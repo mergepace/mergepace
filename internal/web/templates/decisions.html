@@ -1,7 +1,7 @@
 {{define "content"}}
 {{template "repohead" .}}
 {{with .Decisions}}
-<p><a href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
+<p><a class="back" href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
 <p class="lede">What people decided for {{.Repo}}. Agents read the newest ones when they start and quote them, so they don't ask the same question twice.</p>
 {{with $.Error}}<div class="ui-notice bad" role="alert"><p>{{.}}</p></div>{{end}}
 {{template "notice" .Notice}}

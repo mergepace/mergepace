@@ -91,6 +91,32 @@ func TestPhoneTargetsInCSS(t *testing.T) {
 	}
 }
 
+// The rules behind what the browser pass found on 23 December: each is the
+// one line that keeps its bug away, so dropping it fails without a browser.
+func TestPhoneLayoutInCSS(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("static", "app.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), ".appbar > .help-link:not(") {
+		t.Error("app.css hides app bar links on phones without checking for the account menu (.appbar:has(.account-button))")
+	}
+	for _, c := range []struct{ rule, keeps string }{
+		{`label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding:`, "a choice card's own padding"},
+		{".mp-step { min-width: 0;", "a task's six step labels from running into each other"},
+		{".mp-board { grid-auto-columns: min(84%, 340px);", "Work's columns wide enough to read"},
+		{".top.appbar:has(.account-button) { flex-wrap: nowrap; }", "the app bar on one line"},
+		{".appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }", "Help, Organizations and Settings in the bar when there is no account menu to hold them"},
+		{"body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; }", "the sign-in card as tall as what is in it"},
+	} {
+		if !strings.Contains(string(b), c.rule) {
+			t.Errorf("app.css lacks %q, which keeps %s", c.rule, c.keeps)
+		}
+	}
+}
+
 // TestPhonePassBrowser opens every app page in a real browser in light and
 // dark at 390 and 1280 px (e2e/phone.mjs): no sideways scroll, 44 px targets
 // and the bottom tab bar on phones, visible focus, and an accessibility scan
@@ -106,10 +132,10 @@ func TestPhonePassBrowser(t *testing.T) {
 }
 
 // browserPass runs e2e/phone.mjs on pages of the test site at base.
-func browserPass(t *testing.T, base string, pages []phonePage) {
+func browserPass(t *testing.T, base string, pages []phonePage, env ...string) {
 	t.Helper()
 	pagesJSON, _ := json.Marshal(pages)
-	runE2E(t, "phone.mjs", "E2E_BASE="+base, "E2E_PAGES="+string(pagesJSON))
+	runE2E(t, "phone.mjs", append(env, "E2E_BASE="+base, "E2E_PAGES="+string(pagesJSON))...)
 }
 
 // runE2E runs a script of e2e/ with env added to the environment. It fails
@@ -127,5 +153,21 @@ func runE2E(t *testing.T, name string, env ...string) {
 	t.Logf("%s", out)
 	if err != nil {
 		t.Fatalf("browser pass failed (%v); each line above is one problem", err)
+	}
+}
+
+// TestPhoneAppBarLinksHaveAMenuHome keeps every app bar link a phone hides
+// (Organizations, Settings) in the account menu as a phone-only item.
+func TestPhoneAppBarLinksHaveAMenuHome(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("templates", "layout.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Organizations`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
+		if !strings.Contains(string(b), item) {
+			t.Errorf("layout.html lacks the phone-only account menu item %q", item)
+		}
 	}
 }

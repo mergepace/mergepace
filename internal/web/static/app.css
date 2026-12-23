@@ -45,8 +45,12 @@ nav[aria-label="Repository"] { display: flex; flex-wrap: nowrap; overflow-x: aut
 nav[aria-label="Repository"] a { flex: none; white-space: nowrap; min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; font-size: 15px; color: var(--fg); text-decoration: none; border-radius: 8px; }
 nav[aria-label="Repository"] a:hover { background: var(--neutral-bg); }
 nav[aria-label="Repository"] a[aria-current="page"] { font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
-/* Only the no-tab fallback in repohead.html uses this; tabs normally sit in the top bar. */
-.tabs { margin-top: 12px; }
+/* An organization's and a project's tabs (levels.html), and the no-tab fallback in repohead.html; a repository's tabs sit in the top bar. */
+.tabs { margin: var(--sp-3) 0; }
+.tabs > nav { display: flex; gap: var(--sp-1); overflow-x: auto; border-bottom: 1px solid var(--line); }
+.tabs > nav a { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--sp-4); color: var(--muted); font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; }
+.tabs > nav a:hover { color: var(--fg); }
+.tabs > nav a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
 @media (max-width: 599px) { .top { flex-wrap: wrap; } .top > nav[aria-label="Repository"] { order: 5; flex: 1 1 100%; } }
 .skip { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 12px 16px; z-index: 20; border: 2px solid var(--accent); border-radius: 8px; }
 .skip:focus { left: 8px; top: 8px; }
@@ -83,7 +87,7 @@ h1 { font-size: 1.6rem; font-weight: 600; margin: .5rem 0 .25rem; }
 h2 { font-size: 1.1rem; font-weight: 600; margin: 0 0 .75rem; }
 .lede { color: var(--muted); margin-top: 0; max-width: 60ch; }
 .hero { margin-bottom: 2rem; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; margin: 1rem 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-5); margin: var(--sp-4) 0; }
 .form { display: grid; gap: .5rem; max-width: 420px; }
 label { font-weight: 500; }
 input, select { font: inherit; max-width: 100%; padding: .6rem .7rem; border: 1px solid var(--ctl); border-radius: 8px; background: var(--bg); color: var(--fg); }
@@ -164,6 +168,9 @@ code { font-family: var(--mono); font-size: .9em; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
 form.inline { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+form.inline > button, form.inline > .button { margin-top: 0; }
+p.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
+p.actions > .button { margin: 0; }
 
 /* All repositories */
 ul.cards { list-style: none; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
@@ -205,6 +212,7 @@ ol.steps li { margin: .5rem 0; }
 .copyline input { flex: 1; min-width: 0; font-family: var(--mono); font-size: .85rem; }
 .copyline button { margin-top: 0; }
 details.card summary { cursor: pointer; font-weight: 600; }
+details.card { padding-block: var(--sp-2); }
 .crumb { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .skel { display: block; border-radius: 6px; background: var(--line); background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 45%, transparent) 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
@@ -309,7 +317,7 @@ body.plain form:not(.row) button.primary { width: 100%; }
    in its line: neither shows a filled button. That's harmless: making a
    line is a fine next step there too. */
 main:has(#setup-rows):not(:has(#setup-rows .primary)) button.make-line { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); width: 100%; }
-body.plain.signin main { max-width: 420px; display: block; }
+body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; } /* as tall as what is in it */
 body.plain .brand { font-weight: 700; font-size: 20px; }
 body.plain .lede { margin: 8px 0 0; }
 body.plain .github { margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px; background: var(--ink); color: var(--ink-fg); font-size: 16px; font-weight: 600; text-decoration: none; }
@@ -323,7 +331,7 @@ body.plain.signin form button { margin-top: 20px; }
 /* The company sign-in disclosure sits under the GitHub button with the same
    space as the fields, and its summary is a clear, tappable line. */
 body.plain.signin details.company-signin { margin-top: var(--sp-5); }
-body.plain.signin details.company-signin > summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 600; }
+body.plain.signin details.company-signin > summary { cursor: pointer; min-height: 48px; padding-block: .75rem; font-weight: 600; } /* not flex: that drops the arrow that says it opens */
 /* Choice cards on the plain pages (Sign in a worker's role): the
    one-per-line label rules above outweigh .choice, so put its grid back.
    Keep this after every body.plain label rule. */
@@ -331,7 +339,13 @@ body.plain label.choice { display: grid; margin: 0; font-size: inherit; font-wei
 
 /* All repositories (UI design, build order 3). A word with every colour. */
 .org-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.org-head h1 { flex: 1; margin: 0; }
+.org-head h1 { flex: 1; margin: 0; font-size: var(--fs-2xl); line-height: 1.05; font-weight: 700; } /* as every page's */
+/* A project's own buttons, side by side; an open one takes the line. */
+.project > .inline { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.project > .inline button, .project > .inline .button { margin: 0; }
+.project > .inline details[open] { flex: 1 1 100%; }
+.card .project > h3 { font-size: var(--fs-lg); }
+.project + .project { margin-top: var(--sp-5); padding-top: var(--sp-5); border-top: 1px solid var(--line); }
 /* All repositories, part 2 (#4129): Find a repository and Show above the
    list, then "Showing 25 of 312", Previous/Next 25 and the links. Every
    control is at least 44px tall. */
@@ -467,6 +481,7 @@ h2.page-title { font-size: 1.6rem; font-weight: 600; margin: .5rem 0 .25rem; }
 .report-download .button:disabled { opacity: .6; cursor: default; }
 .report-download .hint { margin: 0; }
 a.back { display: inline-block; margin-top: 1rem; }
+p > a.back { margin-top: 0; }
 a.chip { text-decoration: none; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; margin-bottom: 0; }
 a.chip[aria-current="true"] { font-weight: 600; }
 .periods-group, .filters { display: flex; flex-wrap: wrap; gap: .4rem; }
@@ -614,8 +629,11 @@ a.button.ui-act, form.ui-act button, button.ui-act { min-height: 44px; align-ite
   .ui-row-main { flex-basis: auto; } /* stacked, a 14rem basis would be its height (#199) */
   .ui-row-side { justify-content: space-between; flex-wrap: wrap; min-width: 0; width: 100%; margin-left: 0; }
   .ui-row-side a.ui-act { display: inline-flex; align-items: center; }
-  .ui-row-side .ui-act { flex: 1 1 100%; }
-  .ui-row-side .ui-act, .ui-row-side .ui-act button { flex: 1; justify-content: center; }
+  /* Two short buttons share a line; a long one takes its own. */
+  .ui-row-side .ui-act { flex: 1 1 40%; justify-content: center; text-align: center; }
+  .ui-row-side .ui-act button { width: 100%; justify-content: center; }
+  /* A value with one Change keeps to one line: the button is its own size, at the end. */
+  .ui-row-side:has(> strong) > .ui-act:last-child { flex: 0 0 auto; margin-left: auto; }
   .status-card { padding: var(--sp-4); }
 }
 
@@ -704,7 +722,8 @@ fieldset:has(> .pick-list) { min-width: 0; }
    wraps beside the box instead of running past the right edge. */
 @media (max-width: 599px) {
   :where(label:has(> input[type="checkbox"]), label:has(> input[type="radio"])) { display: flex; align-items: flex-start; gap: var(--sp-2); }
-  label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-width: 0; max-width: 100%; min-height: 44px; padding: var(--sp-2) 0; overflow-wrap: anywhere; }
+  label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-width: 0; max-width: 100%; min-height: 44px; overflow-wrap: anywhere; }
+  label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding: var(--sp-2) 0; } /* a choice card keeps its own */
   label > input[type="checkbox"], label > input[type="radio"] { flex: none; width: 24px; height: 24px; margin: 0; }
   .brake-control, .brake-control label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 }
@@ -736,13 +755,32 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .mp-step-label { font-family: var(--display); font-weight: 600; font-size: var(--fs-md); }
 .mp-step.stop .mp-step-label { color: var(--bad); }
 .mp-step-when { font-size: var(--fs-sm); color: var(--muted); }
+/* Phones: all six steps fit, each label under its own mark, wrapping rather than running into the next. */
+@media (max-width: 599px) {
+  .mp-steps { padding: var(--sp-3) var(--sp-1); }
+  .mp-step { min-width: 0; }
+  .mp-step-label { font-size: var(--fs-xs); line-height: 1.2; }
+  .mp-step-when { font-size: var(--fs-xs); line-height: 1.2; }
+}
 .mp-earlier { margin: 0 0 var(--sp-3); }
 .mp-timeline { list-style: none; margin: 0 0 var(--sp-5); padding: 0; }
 .mp-event { display: grid; grid-template-columns: 9.5rem 16px minmax(0, 1fr); align-items: start; gap: var(--sp-3); padding-bottom: var(--sp-4); position: relative; }
 .mp-event-when { text-align: left; color: var(--muted); font-size: var(--fs-sm); }
 .mp-event-text { display: flex; flex-direction: column; }
 .mp-event-text span { color: var(--muted); font-size: var(--fs-sm); }
+/* Phones: the time goes over its words, so the words get the width. */
+@media (max-width: 599px) {
+  .mp-event { grid-template-columns: 16px minmax(0, 1fr); row-gap: 0; }
+  .mp-event-when { grid-column: 2; grid-row: 1; font-size: var(--fs-xs); }
+  .mp-event > .mp-mark { grid-column: 1; grid-row: 1; margin-top: 2px; }
+  .mp-event-text { grid-column: 2; }
+}
 .mp-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-2); }
+/* Phones: one column at a time, the next one showing at the edge, and a swipe stops on a column. */
+@media (max-width: 599px) {
+  .mp-board { grid-auto-columns: min(84%, 340px); scroll-snap-type: x proximity; }
+  .mp-column { scroll-snap-align: start; }
+}
 .mp-column { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .mp-column h2 { font-family: var(--display); font-size: var(--fs-lg); margin: 0; display: flex; justify-content: space-between; }
 .mp-column h2 { align-items: baseline; }
@@ -751,6 +789,8 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .mp-card { position: relative; display: flex; flex-direction: column; text-decoration: none; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--state-idle); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3); }
 .mp-card:hover { border-color: var(--ctl); }
 .mp-card > span:not(.mp-card-title) { font-size: var(--fs-sm); color: var(--muted); }
+/* A long reason keeps to three lines on the board; the task's page has it whole. */
+.mp-card > span:not(.mp-card-title) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .mp-card > span, .mp-card-title strong { min-width: 0; overflow-wrap: anywhere; }
 .mp-card-title { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: 1.35; }
 .mp-card-title .mp-mark { margin-top: 2px; }
@@ -786,7 +826,10 @@ fieldset:has(> .pick-list) { min-width: 0; }
 .mp-strip rect { fill: var(--state-go); }
 .mp-strip rect.broken { fill: var(--state-stop); }
 .mp-section { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-5); margin-bottom: var(--sp-4); }
+@media (max-width: 599px) { .card, .mp-section { padding: var(--sp-4); } }
 .mp-section h2 { margin: 0 0 var(--sp-2); }
+/* A heading inside a card is smaller than the card's own. */
+.card h3, .mp-section h3 { font-size: var(--fs-md); font-weight: 600; margin: var(--sp-5) 0 var(--sp-2); }
 .mp-section h2 + .hint { margin-top: 0; }
 /* A card ends where its content does: no paragraph or fold margin on top of its padding. A closed fold is one line tall. */
 .mp-section > :last-child, .card > :last-child { margin-bottom: 0; }
@@ -816,6 +859,19 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .appbar .menu-button[aria-expanded="true"] { border-color: var(--go-bright); background: color-mix(in srgb, var(--go-bright) 18%, var(--pine)); }
 .appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }
 .appbar .menu { color: var(--fg); }
+/* Phones: one row. The mark alone is the way home, and Settings moves into
+   the account menu (.phone-only), as does Organizations; with no account the
+   bar keeps every link, since no menu offers them, and wraps to fit them. */
+.phone-only { display: none; }
+@media (max-width: 599px) {
+  .top.appbar:has(.account-button) { flex-wrap: nowrap; }
+  .appbar .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .appbar .brand { min-width: 44px; justify-content: center; }
+  .appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }
+  .appbar > .spacer { flex: 0 0 0; }
+  .appbar .needs-pill { white-space: nowrap; }
+  .phone-only { display: list-item; }
+}
 .appbar nav[aria-label="Repository"] a { color: var(--on-pine); font-weight: 600; }
 .appbar nav[aria-label="Repository"] a:hover { background: color-mix(in srgb, var(--on-pine) 14%, var(--pine)); }
 .appbar nav[aria-label="Repository"] a[aria-current="page"] { background: var(--paper); color: var(--pine); }
@@ -876,12 +932,21 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .today-week h2 { font-family: var(--display); margin: 0; }
 .today-week .section-head a { margin-left: auto; }
 .today-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0 var(--sp-4); }
-.today-num { display: flex; flex-direction: column; min-width: 0; }
+.today-num { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .today-num .num { font-family: var(--display); font-weight: 700; font-size: var(--fs-xl); line-height: 1.1; }
+.today-num .num.words { font-family: var(--text); font-size: var(--fs-md); font-weight: 600; line-height: 1.35; }
 .today-num .lbl { font-size: var(--fs-sm); color: var(--muted); }
 .today-num .sub { font-size: var(--fs-xs); color: var(--muted); }
 .today-num.bad .num { color: var(--bad); }
-@media (max-width: 599px) { .today-answer h1 { font-size: var(--fs-xl); } .today-needs-list .ui-row-side .ui-act { flex: 1 1 100%; } }
+.today-answer .status > p:last-child { margin-bottom: 0; }
+.today-now > .ui-fold { margin-bottom: var(--sp-4); }
+@media (max-width: 599px) {
+  .today-answer h1 { font-size: var(--fs-xl); }
+  /* The state on its own line, then the buttons two by two; an odd last one takes the line. */
+  .today-needs-list .ui-row-side { display: grid; grid-template-columns: 1fr 1fr; }
+  .today-needs-list .ui-row-side > .ui-pill { grid-column: 1 / -1; justify-self: start; }
+  .today-needs-list .ui-row-side > .ui-pill ~ .ui-act:last-child:nth-child(even) { grid-column: 1 / -1; }
+}
 /* Rules (docs/design/app, Screens › Rules; mockup Rules.dc.html; #195):
    the gates part ("mp-gates" in parts.html, ui.Gates): each gate a box
    with an arrow to the next, ending in main (pine in both themes); a gate
@@ -992,6 +1057,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .settings-sections { flex: 999 1 520px; min-width: 0; }
 .settings-sections .mp-section { scroll-margin-top: var(--sp-4); }
 .settings-sections .ui-rows { border: 0; background: none; }
+.settings-sections .ui-rows > .ui-row { padding-inline: 0; }
 @media (max-width: 599px) { .settings-nav { position: static; } }
 .away-open { margin: 0; }
 .away-open a { font-weight: 600; }
@@ -1057,6 +1123,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
   .section-head > a, [id="more"] p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .appbar .brand { min-height: 44px; }
   .appbar .crumbs a { line-height: 44px; min-width: 44px; }
+  main > p > a:only-child, .away-open a, .customize-link > a:first-child, p.actions > a, ul.rows .who > a, ol.rows .who > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   a.back { margin-top: 0; }
 }

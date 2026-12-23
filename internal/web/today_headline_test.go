@@ -96,3 +96,17 @@ func TestHeadlineTooFewYet(t *testing.T) {
 		}
 	}
 }
+
+// The biggest wait is a sentence, so its tile reads at text size; the
+// numbers beside it, and a wait with nothing to say, don't.
+func TestBiggestWaitTileReadsAsWords(t *testing.T) {
+	t.Parallel()
+	h := stats.HeadlineNumbers{Wait: &stats.BiggestWait{Sentence: "Waiting for an agent: 94% of waiting", Share: 94}}
+	tiles := headlineTiles("acme/app", h)
+	if last := tiles[len(tiles)-1]; !last.Words || last.Num != h.Wait.Sentence {
+		t.Errorf("biggest wait: %+v, want its sentence as words", last)
+	}
+	if tiles[0].Words || headlineTiles("acme/app", stats.HeadlineNumbers{})[5].Words {
+		t.Error("a number, or no wait at all, reads as words")
+	}
+}
