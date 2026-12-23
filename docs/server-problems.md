@@ -1,0 +1,33 @@
+# Issues for the server's own errors
+
+Mergepace can open a GitHub issue when the server itself hits an error, so an agent can fix it before anyone reads the log. It is off until you name the repository that gets the issues. This is for whoever runs or develops a Mergepace server; it has nothing to do with errors in your own repositories.
+
+## Turn it on
+
+1. Install the server's GitHub App on that repository, with **Issues: Read and write**.
+2. Set `MERGEPACE_PROBLEMS_REPO=owner/name` and restart Mergepace.
+
+It needs the GitHub App and the database (`DATABASE_URL`). Without one of them, the log says what is missing and nothing else changes. To turn it off, take the setting away.
+
+If the repository is public, so are the issues. They hold only words from Mergepace's source code (below).
+
+## What makes an issue
+
+| What happened | Issue |
+| --- | --- |
+| A crash, in a page or in background work | The first time |
+| Any other error in the log | The 3rd time in an hour |
+| A page or call answered with a server error (`500`, but not `503`) | The 3rd time in an hour, for that kind of page |
+| An update from GitHub was lost | The 3rd time in an hour |
+| 5 or more kinds of errors within a minute or so | One issue for all: they likely share a cause, such as the database not answering |
+
+- An error that already has an open issue adds nothing to it.
+- An issue you closed opens again, with one comment, when a server that started at least 30 minutes after you closed it hits the same error. An older server doesn't open it, because it may not have the fix yet.
+- At most 10 new issues a day, for all server copies together. The log says when they are used up.
+- It can't tell you the server is down. Use [an uptime checker](hosting.md#good-to-know) for that.
+
+## What an issue says
+
+The log line's own words, the kind of page (`GET /r/{owner}/{name}`), the files and functions it came from, the type of the error, the version, and how often it happened. It has the label `bug` and the label that makes an issue a task (`tasks.label`), and a `Paths:` line, so an agent can start on it.
+
+It never holds the error's own text, an address, a repository's or a person's name, or a secret. Those can be in the server's log, next to the same line.

@@ -128,6 +128,14 @@ curl -X DELETE "$MERGEPACE_URL/api/v1/tasks" -H "Authorization: Bearer $MERGEPAC
 - A pull request that says `Fixes LIN-482` marks the task done when it merges
   (see below).
 
+### From Jira
+
+If your team plans in Jira Cloud, Mergepace can hand out the open issues of one
+project that carry a label, and move an issue to done when a pull request that
+says `Fixes MOB-123` merges. It can't be turned on in Where tasks come from yet;
+until then, use the webhook below. What to set, what it reads and writes, and
+how to write an issue: [Jira issues as tasks](tasks/jira.md).
+
 ### From a webhook
 
 A tracker or a planner of your own can add and remove tasks without an access

@@ -1,0 +1,55 @@
+# Jira issues as tasks
+
+**Not available yet.** Jira can't be turned on in Where tasks come from yet, so the settings below have nowhere to go. To send its issues to agents meanwhile, use the [webhook](../tasks.md#from-a-webhook).
+
+If your team plans in Jira Cloud, Mergepace can hand out your Jira issues to agents. It reads the open issues of one project that carry a label, and when a pull request that names an issue merges, it moves that issue to a "done" status.
+
+## What to set
+
+| Setting | What to put | Default |
+| --- | --- | --- |
+| Jira site | The address of your Jira site, like `https://acme.atlassian.net`. | none: you say it |
+| Account email | The email of the Jira account that made the API token. | none: you say it |
+| Project | The project's key, such as `MOB`: the letters before the dash in an issue's key (`MOB-123`). | none: you say it |
+| Label | Open issues of the project with this label are the tasks agents can take. | `agent-ready` |
+| API token | A Jira API token (see below). Paste it once; Mergepace keeps it sealed and never shows it again. | none: you paste it |
+
+Most people set the site, the email, the project and the token, and leave the label. Jira labels hold no spaces.
+
+## The API token
+
+At id.atlassian.com, open Security, then API tokens, and make one:
+
+- Use an account that can see the project's issues and move them to done. A shared account made for Mergepace keeps the changes easy to spot.
+- If you revoke the token, Mergepace says it can't read Jira and asks for a new one.
+
+## What Mergepace reads and writes in Jira
+
+- **Reads:** the open issues of the project that carry the label, oldest first, 100 at a time. "Open" means any status outside Jira's "done" category. From each issue it takes the key, summary, description, priority and the date it was created.
+- **Writes:** nothing, until a pull request that names an issue merges. Then it moves that one issue with the step its workflow offers to a status in the "done" category (usually "Done"). An issue that is already done is left alone. It never touches an issue of another project, and never creates, edits, labels, assigns or comments on one.
+
+If an issue's workflow has no step to a done status from where it is, Mergepace says so, with the issue's key, and leaves it as it is. Add a step to done in the project's workflow, or move the issue by hand.
+
+## Writing a task
+
+- Put the label on the issue when it is ready for an agent.
+- Name the files it touches on a `Paths:` line in the description (`Paths: api/users.go, web/**`), so two agents never change the same files at once. An issue with no `Paths:` line is still handed out.
+- Say what finished looks like after a `Done when` heading or line: Mergepace shows it to the agent.
+- **Priority:** use Jira's own priority. Highest goes first, then High, then Medium; Low, Lowest and a priority with another name are the same to Mergepace.
+- Oldest issues go first.
+
+## Ending a task
+
+Name the issue in the pull request's description, after a closing word:
+
+```
+Fixes MOB-123
+```
+
+`Closes`, `Resolves` and `Done` work too. When the pull request merges, Mergepace moves `MOB-123` to done. Doing it again does nothing, so a pull request that merges twice does no harm. Only issues of the project you set are changed.
+
+## Good to know
+
+- Free text from Jira (summaries, descriptions) is only data for the agent: it never changes Mergepace's rules or permissions. Only the label, the `Paths:` line, the `Done when` text and the priority are read as facts.
+- The token is only sent to your Jira site's address.
+- Jira and Linear write issue keys the same way (`MOB-123`). Use one of them as the source of a repository's tasks: Mergepace's own list refuses a ref that Jira owns while it is on.
