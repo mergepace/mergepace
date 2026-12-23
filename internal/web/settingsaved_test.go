@@ -253,7 +253,7 @@ func TestSettingSavedLooserTellsAdmins(t *testing.T) {
 		{name: "Agent starts a day", was: "200", now: "1,000", looser: true},
 		{name: "Reviewers at once", was: "3", now: "1"}}, false)
 	got := count()
-	if len(got) != 1 || got[0].Kind != notify.KindSettingsLooser || !strings.HasPrefix(got[0].Text, "Looser: dev Agent starts a day: 200 → 1,000 (") {
+	if len(got) != 1 || got[0].Kind != notify.KindSettingsLooser || got[0].Text != "dev made this looser in acme/app: Agent starts a day: 200 → 1,000." {
 		t.Fatalf("looser change: %+v", got)
 	}
 	rows := noteRows(got, nil, time.Now())
