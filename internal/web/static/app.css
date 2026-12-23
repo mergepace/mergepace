@@ -853,10 +853,10 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .appbar .menu { color: var(--fg); }
 /* Phones: one row. The mark alone is the way home, and Settings moves into
    the account menu (.phone-only), as does Organizations; with no account the
-   bar keeps every link, since no menu offers them. */
+   bar keeps every link, since no menu offers them, and wraps to fit them. */
 .phone-only { display: none; }
 @media (max-width: 599px) {
-  .top.appbar { flex-wrap: nowrap; }
+  .top.appbar:has(.account-button) { flex-wrap: nowrap; }
   .appbar .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .appbar .brand { min-width: 44px; justify-content: center; }
   .appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }
