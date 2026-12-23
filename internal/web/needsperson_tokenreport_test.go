@@ -12,7 +12,9 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/helperuse"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 func tokenApplyPath(id int64) string {
@@ -221,5 +223,42 @@ func TestTokenReportCard(t *testing.T) {
 	app.HelperUses = helperuse.Keeper{}
 	if app.tokenReportCardFor(context.Background(), "acme/app") != nil {
 		t.Error("a card with nothing kept on this server")
+	}
+}
+
+// Token reports stopped (#483): finishedRuns keeps only runs that were
+// sent, called in and are old enough, with whether each reported; each
+// silent connection makes one row that links to its Setup step, and the
+// item count adds them to the suggestions'.
+func TestTokenReportsStoppedRows(t *testing.T) {
+	t.Parallel()
+	now := tokenNow
+	old := now.Add(-48 * time.Hour)
+	called := old.Add(time.Minute)
+	starts := []launcher.Start{
+		{ID: "s-0000000001", LauncherID: "claude", Result: launcher.ResultSent, At: old, CalledIn: called},
+		{ID: "s-0000000002", LauncherID: "claude", Result: launcher.ResultSent, At: old, CalledIn: called},
+		{ID: "s-0000000003", LauncherID: "claude", Result: launcher.ResultSent, At: now.Add(-time.Minute), CalledIn: now}, // too new
+		{ID: "s-0000000004", LauncherID: "claude", Result: launcher.ResultSent, At: old},                                  // never called in
+		{ID: "s-0000000005", LauncherID: "claude", Result: launcher.ResultFailed, At: old, CalledIn: called},              // not accepted
+	}
+	got := finishedRuns(starts, map[string]usageSeen{"s-0000000001": {any: true}}, now)
+	if len(got) != 2 || !got[0].Reported || got[1].Reported {
+		t.Fatalf("finishedRuns = %+v, want two runs, the first reported", got)
+	}
+
+	d := liveData{Repo: "acme/app"}
+	n := tokenNeed{Silent: []usage.Silent{{Connection: "claude", Since: old, Runs: 11}}}
+	rows := d.silentRows(n)
+	if len(rows) != 1 || rows[0].Title != "Token reports stopped" || !strings.Contains(rows[0].Line, "last 11 runs") ||
+		rows[0].Action == nil || !strings.HasSuffix(rows[0].Action.Href, "/setup#setup-usage_report") {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if n.Items() != 1 {
+		t.Errorf("Items = %d, want 1", n.Items())
+	}
+	n.List = []helperuse.Suggestion{{}}
+	if n.Items() != 2 {
+		t.Errorf("Items with a suggestion = %d, want 2", n.Items())
 	}
 }
