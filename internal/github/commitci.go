@@ -181,11 +181,9 @@ func (c *Client) HeadSuites(owner, name, sha string) (HeadSuite, bool) {
 
 // headSuiteLRU is the kept heads, made on first use.
 func (c *Client) headSuiteLRU() *listcache.LRU[string, HeadSuite] {
-	c.noRunMu.Lock()
-	defer c.noRunMu.Unlock()
-	if c.headSuites == nil {
+	c.headSuitesOnce.Do(func() {
 		c.headSuites = listcache.NewLRU[string, HeadSuite](headSuitesKept, headSuitesKept, nil)
-	}
+	})
 	return c.headSuites
 }
 
