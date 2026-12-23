@@ -293,6 +293,12 @@ type prWho struct {
 	// waiting for a runner (github.CI.QueuedSince), read with the checks
 	// the rules read; zero when none waits. For Stuck now.
 	ciQueued time.Time
+	// ciFailed: the check runs that failed on the head, with ciFailedMore
+	// when there were more (github.CI.Failed), from the same read as the
+	// checks the rules read: no new read. For the stuck line and the
+	// merge rules check.
+	ciFailed     []github.FailedCheck
+	ciFailedMore bool
 	// ciStoppedFrom: when the oldest stopped check run on the head ended
 	// (github.CI.StoppedSince); zero when not known or CI isn't stopped.
 	ciStoppedFrom time.Time
@@ -698,6 +704,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	}
 	ci := commitCI.State
 	f.CIState, who.ciQueued, who.ciStoppedFrom = ci, commitCI.QueuedSince, commitCI.StoppedSince
+	who.ciFailed, who.ciFailedMore = commitCI.Failed, commitCI.FailedMore
 	who.requiredUnread, who.requiredLimited = commitCI.RequiredUnread, commitCI.RequiredRateLimited
 	if ci == github.ChecksPassing {
 		f.CI = mergerule.Passing
@@ -1388,6 +1395,10 @@ type mergeAnswer struct {
 	// (prWho.ciQueued), so Stuck now can say CI hasn't started. Kept in
 	// memory only.
 	ciQueued time.Time
+	// ciFailed, ciFailedMore: the failed check runs on Head (prWho's),
+	// so the check run and Stuck now can name them. Kept in memory only.
+	ciFailed     []github.FailedCheck
+	ciFailedMore bool
 	// ciStoppedAt: when Mergepace first saw CI stopped on Head (CI is
 	// stopped), so Stuck now counts the ci_stopped item from then and a
 	// later verdict change doesn't move it. Zero when CI isn't stopped.
@@ -2020,6 +2031,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			ans.answerers = &a
 		}
 		ans.ciQueued = who.ciQueued
+		ans.ciFailed, ans.ciFailedMore = who.ciFailed, who.ciFailedMore
 		// Since when the conflict and stopped CI have been seen on this
 		// head: kept apart from the kept decision, which events drop.
 		ans.conflictAt, ans.ciStoppedAt, ans.allowedAt = s.firstSeen(repo, number, ans.Head, ans.conflict, f.CIState == github.ChecksStopped, ans.Allowed, who.ciStoppedFrom, now)

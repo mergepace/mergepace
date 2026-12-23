@@ -251,6 +251,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 		}
 		as := agentStatus{Name: l.ID, Launcher: l.ID, LauncherName: s.kindWords(string(l.Kind)), Role: string(l.Role), Tier: launcher.TierOf(l), IsLauncher: true}
 		as.Title = launcherTitle(s.kindTitle(string(l.Kind)), l.URL)
+		as.SkillsTold = s.skillsTold(string(l.Kind))
 		as.Same = sameLauncher(seen, l, as.Title)
 		if in, ok := inherited[l.ID]; ok {
 			as.Inherited = in.info
@@ -703,6 +704,18 @@ func (s *Server) kindTitle(kind string) string {
 		return ""
 	}
 	return sp.Spec().Title
+}
+
+// skillsTold says whether a launcher kind starts agents Mergepace doesn't
+// run, so their skills are told in answers and not put in place (its
+// Spec's PutsSkills is false). False for a kind that isn't known.
+func (s *Server) skillsTold(kind string) bool {
+	k, ok := s.Launch.kindFor(kind)
+	if !ok {
+		return false
+	}
+	sp, ok := k.(interface{ Spec() integration.Spec })
+	return ok && !sp.Spec().PutsSkills
 }
 
 // neverTakesTasks says whether an agent that approves "never takes tasks":

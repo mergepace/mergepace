@@ -13,13 +13,43 @@ import (
 // it failed on the default branch and then passed on a re-run of the same
 // commit. Repo is kept in lower case; Test is the name the flaky test
 // issue's title names; Issue is that issue's number, 0 until found.
+// LastRed is when its job last failed on the default branch (zero: not
+// since it was listed) and QuietRuns how many times the job passed there
+// since (#331, NoteQuarantineJob).
 type QuarantinedTest struct {
-	Repo    string
-	Test    string
-	Job     string
-	SHA     string
-	Issue   int
-	AddedAt time.Time
+	Repo      string
+	Test      string
+	Job       string
+	SHA       string
+	Issue     int
+	AddedAt   time.Time
+	LastRed   time.Time
+	QuietRuns int
+}
+
+// QuietSince is since when q's test has been quiet on the default branch:
+// the later of when it was listed and when its job last failed there.
+func (q QuarantinedTest) QuietSince() time.Time {
+	if q.LastRed.After(q.AddedAt) {
+		return q.LastRed
+	}
+	return q.AddedAt
+}
+
+// quarantineCols are the columns scanQuarantined reads, in its order.
+const quarantineCols = `repo, test, job, sha, issue, added_at, last_red_at, quiet_runs`
+
+// scanQuarantined reads one row of quarantineCols.
+func scanQuarantined(row pgx.Row) (QuarantinedTest, error) {
+	var q QuarantinedTest
+	var red *time.Time
+	if err := row.Scan(&q.Repo, &q.Test, &q.Job, &q.SHA, &q.Issue, &q.AddedAt, &red, &q.QuietRuns); err != nil {
+		return q, err
+	}
+	if red != nil {
+		q.LastRed = *red
+	}
+	return q, nil
 }
 
 // quarantineLock serialises one repository's adds, so two server copies
@@ -64,21 +94,45 @@ func (db *DB) AddQuarantined(ctx context.Context, q QuarantinedTest, most int) (
 // Quarantined is repo's quarantine list, at most most tests, the oldest
 // first.
 func (db *DB) Quarantined(ctx context.Context, repo string, most int) ([]QuarantinedTest, error) {
-	rows, err := db.pool.Query(ctx, `SELECT repo, test, job, sha, issue, added_at FROM quarantine
+	rows, err := db.pool.Query(ctx, `SELECT `+quarantineCols+` FROM quarantine
 		WHERE repo = $1 ORDER BY added_at, test LIMIT $2`, strings.ToLower(repo), max(most, 0))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []QuarantinedTest
-	for rows.Next() {
-		var q QuarantinedTest
-		if err := rows.Scan(&q.Repo, &q.Test, &q.Job, &q.SHA, &q.Issue, &q.AddedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, q)
+	return collectQuarantined(rows)
+}
+
+// collectQuarantined reads every row of quarantineCols in rows.
+func collectQuarantined(rows pgx.Rows) ([]QuarantinedTest, error) {
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (QuarantinedTest, error) { return scanQuarantined(r) })
+}
+
+// NoteQuarantineJob records one finished run of job on repo's default
+// branch for each of its quarantined tests of that job (#331), and returns
+// those tests as saved now. A run that passed adds one to their QuietRuns,
+// once per run: a run with an ID no newer than the newest counted (a
+// delivery that came twice, or late) adds nothing. A run that failed
+// starts their count again and saves at as their LastRed (never moving it
+// back), whatever its ID: a failure is never lost.
+func (db *DB) NoteQuarantineJob(ctx context.Context, repo, job string, run int64, passed bool, at time.Time) ([]QuarantinedTest, error) {
+	if repo == "" || job == "" || run <= 0 {
+		return nil, errors.New("store: a job's run needs a repository, the job's name and the run's ID")
 	}
-	return out, rows.Err()
+	repo = strings.ToLower(repo)
+	var rows pgx.Rows
+	var err error
+	if passed {
+		rows, err = db.pool.Query(ctx, `UPDATE quarantine SET quiet_runs = quiet_runs + 1, quiet_last_run = $3
+			WHERE repo = $1 AND job = $2 AND quiet_last_run < $3 RETURNING `+quarantineCols, repo, job, run)
+	} else {
+		rows, err = db.pool.Query(ctx, `UPDATE quarantine SET quiet_runs = 0, quiet_last_run = GREATEST(quiet_last_run, $3),
+			last_red_at = GREATEST(COALESCE(last_red_at, $4), $4)
+			WHERE repo = $1 AND job = $2 RETURNING `+quarantineCols, repo, job, run, at.UTC())
+	}
+	if err != nil {
+		return nil, err
+	}
+	return collectQuarantined(rows)
 }
 
 // SetQuarantineIssue records the flaky test issue of repo's quarantined

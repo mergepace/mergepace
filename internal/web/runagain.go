@@ -78,6 +78,15 @@ func (g *runAgainGuard) take(key string, now time.Time) bool {
 	return true
 }
 
+// recent says whether key was asked less than runAgainEvery before now, so
+// a press would do nothing new.
+func (g *runAgainGuard) recent(key string, now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	t, ok := g.last[key]
+	return ok && now.Sub(t) < runAgainEvery
+}
+
 // forget lets key be asked again at once (the ask failed).
 func (g *runAgainGuard) forget(key string) {
 	g.mu.Lock()
@@ -213,7 +222,7 @@ func (s *Server) runAgain(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.Log.Info("check run again", "repo", repo, "pr", pr, "apps", apps, "by", who.Login)
 	}
-	if s.liveApply(w, r, repo, runAgainCards(pr, apps)) {
+	if s.liveApply(w, r, repo, noCardChange) {
 		return
 	}
 	http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
@@ -294,17 +303,4 @@ func (s *Server) rerunOtherApps(ctx context.Context, repo string, pr int) (apps 
 // runAgainNote is what pull request pr's row says right after the press.
 func runAgainNote(apps string) string {
 	return "Asked " + apps + " to run again. Mergepace still waits for the check."
-}
-
-// runAgainCards is the change a press makes to the cards: the row says
-// the check was asked, in place of its button.
-func runAgainCards(pr int, apps string) func(*liveData) {
-	return func(d *liveData) {
-		d.Stuck = slices.Clone(d.Stuck)
-		for i, l := range d.Stuck {
-			if l.runAgainPR() == pr {
-				d.Stuck[i].Note = runAgainNote(apps)
-			}
-		}
-	}
 }

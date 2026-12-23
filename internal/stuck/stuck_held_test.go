@@ -251,20 +251,26 @@ func TestFailingNotFixedText(t *testing.T) {
 	for name, c := range map[string]struct {
 		tried    time.Time
 		starting bool
+		job, url string
 		why, fix string
 	}{
+		// A failed duplicate-code step is no test: the line names the job
+		// and links it, and never says "tests" (#328).
+		"named job": {starting: true, job: "test (rest)", url: "https://git.example/run/9",
+			why: "The CI check test (rest) has been failing on PR #913 for 2 h 40 min (https://git.example/run/9), and no agent is fixing it.",
+			fix: "Mergepace starts a builder to fix it, one for each new commit."},
 		"never tried, starting": {starting: true,
-			why: "Tests have been failing on PR #913 for 2 h 40 min, and no agent is fixing them.",
+			why: "A CI check has been failing on PR #913 for 2 h 40 min, and no agent is fixing it.",
 			fix: "Mergepace starts a builder to fix it, one for each new commit."},
 		"tried": {tried: at(2*time.Hour + 35*time.Minute), starting: true,
-			why: "Tests have been failing on PR #913 for 2 h 40 min. A builder tried to fix them 2 h 35 min ago and stopped without a fix; no agent is on it now.",
+			why: "A CI check has been failing on PR #913 for 2 h 40 min. A builder tried to fix it 2 h 35 min ago and stopped without a fix; no agent is on it now.",
 			fix: "Read the builder's comment on the pull request, then push a fix or close the pull request."},
 		"not starting": {
-			why: "Tests have been failing on PR #913 for 2 h 40 min, and no agent is fixing them.",
+			why: "A CI check has been failing on PR #913 for 2 h 40 min, and no agent is fixing it.",
 			fix: "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Team page, or fix it yourself."},
 	} {
 		got := Find(Facts{Now: now, Events: recent, LastAsked: at(tick), MainTests: TestsPassing, Starting: c.starting,
-			PRs: []PR{{Number: 913, TestsSince: at(2*time.Hour + 40*time.Minute), Tests: TestsFailing, FixerTried: c.tried}}})
+			PRs: []PR{{Number: 913, TestsSince: at(2*time.Hour + 40*time.Minute), Tests: TestsFailing, FixerTried: c.tried, FailedJob: c.job, FailedURL: c.url}}})
 		if len(got) != 1 || got[0].Kind != FailingNotFixed || got[0].Ref != "PR #913" {
 			t.Fatalf("%s: %+v, want one failing_not_fixed item for PR #913", name, got)
 		}

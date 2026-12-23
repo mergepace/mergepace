@@ -374,9 +374,13 @@ type setupLink struct {
 	Bypass string
 	// Confirm is sent back with the button: the "Looser:" line it shows.
 	Confirm string
-	// Starter, on the "Require it" button, offers Security basics + Tests
-	// with code, ticked (#3493): pressing the button adds them too.
-	Starter bool
+	// Starter, on the "Require it" button, names the sets still missing of
+	// Security basics + Tests with code, ticked (#3493): pressing the button
+	// adds them too. StarterMany says there are two, StarterHint what they do.
+	// Starter is built from the packs' fixed titles, never outside text.
+	Starter     template.HTML
+	StarterHint string
+	StarterMany bool
 	// Ask, on a button that removes something, is the question it asks
 	// first: the button shows outlined in red, and opens the question.
 	Ask string
@@ -1000,11 +1004,11 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 		// reachable, then try again").
 		sd.Error = idErr.Error()
 	}
-	if s.starterOffer(repo, setupCan{Edit: sd.CanEdit}) {
+	if missing := s.missingStarterPacks(repo, setupCan{Edit: sd.CanEdit}); len(missing) > 0 {
 		for i := range sd.Todo {
 			for j := range sd.Todo[i].Links {
 				if l := &sd.Todo[i].Links[j]; sd.Todo[i].Key == setupcheck.KeyRequired && l.Action == "/r/"+repo+"/setup/"+setupRequire {
-					l.Starter = true
+					l.Starter, l.StarterHint, l.StarterMany = template.HTML(starterNames(missing)), starterHints(missing), len(missing) > 1
 				}
 			}
 		}

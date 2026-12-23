@@ -48,6 +48,14 @@ func askedServed(starts []Start, pr int, at time.Time) bool {
 	return false
 }
 
+// AskedWaits reports whether an ask for a builder on pull request pr
+// (events.BuilderAsked in evs) still waits at now for its builder to be
+// started.
+func AskedWaits(evs []events.Event, starts []Start, pr int, now time.Time) bool {
+	at, ok := askedAt(evs, pr, now)
+	return ok && !askedServed(starts, pr, at)
+}
+
 // AskedBusy reports whether a press of "Start a builder on this pull
 // request now" for pull request pr at now would start nothing new: an ask
 // for it (events.BuilderAsked in evs) still waits for its builder, or a
@@ -55,7 +63,7 @@ func askedServed(starts []Start, pr int, at time.Time) bool {
 // live claim: claiming, by lower-case start ID, as Facts.Claiming). One
 // press per pull request until that run ends (#5721).
 func AskedBusy(evs []events.Event, starts []Start, claiming map[string]bool, pr int, now time.Time) bool {
-	if at, ok := askedAt(evs, pr, now); ok && !askedServed(starts, pr, at) {
+	if AskedWaits(evs, starts, pr, now) {
 		return true
 	}
 	for _, s := range starts {

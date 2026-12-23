@@ -852,7 +852,7 @@ func TestAgentRulesStarterOnly(t *testing.T) {
 	t.Parallel()
 	srv, _, _, _, c := undoSite(t)
 	_, sec := agentRulesGet(t, c, srv.URL, "")
-	if !strings.Contains(sec, "Only the starter rules apply here.") || !strings.Contains(sec, `<a href="#new_title">Add rules here</a>`) {
+	if !strings.Contains(sec, "Only the basic rules from this server apply here.") || !strings.Contains(sec, `<a href="#new_title">Add rules here</a>`) {
 		t.Errorf("no starter line:\n%s", sec)
 	}
 }

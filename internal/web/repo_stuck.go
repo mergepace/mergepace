@@ -699,6 +699,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			}
 		}
 		p.CIQueued = ans.ciQueued
+		p.FailedJob, p.FailedURL = failedJob(ans.ciFailed, ans.ciFailedMore)
 		if p.Tests == stuck.TestsFailing && s.GitHub != nil && !ans.Draft {
 			// Bounded read (github.Client.EarlyFailures); an error only
 			// means no early failure is known.
