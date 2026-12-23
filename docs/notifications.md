@@ -23,6 +23,11 @@ merge, a close or a fix), with how many there are and the first few. It is
 closed until you open it. **Pull requests you follow** is there too. Both
 work without script.
 
+**Email me** is where you choose what Mergepace emails you: what needs you, a
+daily digest, or nothing (the default). Type your address once and open the
+link Mergepace sends to confirm it. Without a mail server the card says so;
+see [Email](email.md).
+
 An alert moves there by itself once its problem ends: everything runs again
 after a pause, CI starts, a deploy arrives, the pull request merges or
 closes, or a day has passed since the agent starts were used. While

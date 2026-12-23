@@ -1,9 +1,9 @@
 # Email
 
 Mergepace can email people what needs them. It is **off until whoever runs
-the server sets it up**. Today it sends one kind of email, the alert emails
-below, to one address you choose; each person choosing their own emails on
-their Account page comes next. This page is for whoever runs the server.
+the server sets it up**. It sends the alert emails below to one address you
+choose, and each person can choose their own emails on Notifications. This
+page is for whoever runs the server.
 
 ## What the server needs
 
@@ -17,6 +17,24 @@ Two values in the server's environment, read once when Mergepace starts:
 Restart Mergepace after changing either. With no `MERGEPACE_SMTP_URL`,
 email stays off and nothing else changes; if the value can't be used,
 Mergepace says what to fix.
+
+## Each person's own emails
+
+Once the mail server is set (above) and the server has its database, the
+**Notifications** page of everyone signed in with GitHub has a card, **Email
+me**, with three choices: **What needs me**, **A daily digest** and
+**Nothing**. Nothing is picked until a person chooses.
+
+- A person types their address once. Mergepace emails it a link and uses the
+  address only after they open the link and press **Confirm**. The link works
+  once, for a day, and only for the person who asked.
+- To change the address, type the new one: emails keep going to the old one
+  until the new one is confirmed.
+- One person can ask for a link once a minute and 5 times a day, and one
+  address gets links for at most 3 people a day.
+
+For now a choice is only saved: the confirmation is the one email it sends.
+The emails themselves come in a next version.
 
 ## Alert emails
 

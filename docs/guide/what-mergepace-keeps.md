@@ -37,6 +37,7 @@ from your code host as it needs them.
 | What | Why | How long |
 |---|---|---|
 | Notifications for a person | The bell and alerts | 30 days, and the newest 500 for each person |
+| What a person chose to be emailed, the address they confirmed, and a new address waiting to be confirmed (with a fingerprint of its link, never the link, and how many links were sent that day) | Sending each person only what they chose, to an address that is theirs | Until they change it or delete their account |
 | Pull requests a person follows | Telling them when it changes | 7 days, if still open |
 | Deploy fact, per repository: the newest commit on main, whether it's deployed, and the environment's name and address | The "main isn't deployed" alert | Replaced on every read, and deleted when the organization's data is deleted |
 | Earlier versions of a setting, at each level | "What changed" and putting a setting back | The last 20 for each setting |
