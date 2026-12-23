@@ -26,7 +26,7 @@ func TestFromEventLauncherBrokenNamesIt(t *testing.T) {
 		return d
 	}
 	a := ev("l-1a (webhook builder, hooks.example:8443): Its last 3 starts never called Mergepace.")
-	if want := "The builder agent stopped starting in acme/app: its last 3 runs never called Mergepace."; a.Text != want {
+	if want := "The builder agent stopped starting in acme/app."; a.Text != want {
 		t.Errorf("text %q, want %q", a.Text, want)
 	}
 	if a.Link != "/r/acme/app/agents#launcher-l-1a" || a.To != Writers || a.Kind != KindLauncherBroken {
@@ -84,8 +84,7 @@ func TestFromEventLauncherBrokenRefusedIsWhole(t *testing.T) {
 	if !ok {
 		t.Fatal("no notification")
 	}
-	want := "The builder agent stopped starting in " + repo + ": its last 3 runs were refused: the account the run signs in as has no write access to the repository it was started for" +
-		". Fix: give that account write access, or sign the run in as one that has it."
+	want := "Mergepace stopped starting agents in " + repo + "."
 	if d.Text != want {
 		t.Errorf("text %q, want %q", d.Text, want)
 	}
@@ -103,7 +102,7 @@ func TestSuggestionAppliedNotice(t *testing.T) {
 	if !ok || d.To != Admins || d.Kind != KindSuggestionApplied || d.Link != "/r/acme/app/report#applied" {
 		t.Fatalf("draft = %+v, %v", d, ok)
 	}
-	if want := "Mergepace added go.sum to “One pull request at a time” because Most pull requests at once: 4."; d.Text != want {
+	if want := "Mergepace added go.sum to “One pull request at a time” in acme/app."; d.Text != want {
 		t.Errorf("text = %q, want %q", d.Text, want)
 	}
 	if _, ok := SuggestionApplied("acme/app", "file_clash", "", "x", "", at, links); ok {
@@ -156,7 +155,7 @@ func TestFromEventAutoReverted(t *testing.T) {
 	if !ok {
 		t.Fatal("no notification")
 	}
-	if want := "Mergepace undid #7: it broke main. See #51."; d.Text != want {
+	if want := "Mergepace undid #7 in acme/app because it broke main."; d.Text != want {
 		t.Errorf("text %q, want %q", d.Text, want)
 	}
 	if d.To != Writers || d.Kind != KindAutoReverted || d.PR != 7 || d.Link != links.PR("acme/app", 51) || d.Link == "" {

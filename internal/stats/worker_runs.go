@@ -156,10 +156,12 @@ func (w *Worker) compute(ctx context.Context, repo string, now time.Time) error 
 	if len(prs) > maxRefs {
 		prs = prs[len(prs)-maxRefs:]
 	}
+	own := w.ownSince(repo)
 	recent, err := w.Store.Events(ctx, repo, since, prs, nil)
 	if err != nil {
 		return err
 	}
+	recent = ownEvents(recent, own)
 	// The pull requests and tasks in that time, with all their events.
 	prSet, taskSet := map[int]bool{}, map[string]bool{}
 	for _, p := range prs {
@@ -194,6 +196,7 @@ func (w *Worker) compute(ctx context.Context, repo string, now time.Time) error 
 		if evs, err = w.Store.Events(ctx, repo, since, all, tasks); err != nil {
 			return err
 		}
+		evs = ownEvents(evs, own)
 	}
 	var starts []StartInfo
 	if w.Starts != nil {
@@ -231,6 +234,7 @@ func (w *Worker) compute(ctx context.Context, repo string, now time.Time) error 
 	if err := w.Store.Save(ctx, rows); err != nil {
 		return err
 	}
+	w.forgetOlder(ctx, repo, own)
 	if err := w.saveFlow(ctx, repo, evs, now); err != nil {
 		return err
 	}

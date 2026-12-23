@@ -428,3 +428,13 @@ func TestRequestsModeStartsNoLoops(t *testing.T) {
 	default:
 	}
 }
+
+// #481: deleting an older repository's saved stats needs the database, and
+// says so in plain words without it.
+func TestStatsDBDeleteBeforeNeedsDatabase(t *testing.T) {
+	t.Parallel()
+	err := statsDB{func() *store.DB { return nil }}.DeleteBefore(context.Background(), "acme/app", time.Now())
+	if err == nil {
+		t.Fatal("a delete without a database should fail")
+	}
+}

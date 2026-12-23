@@ -873,3 +873,40 @@ func TestSaveStatsReplacesAgentRows(t *testing.T) {
 		t.Errorf("another repository was touched:\n got %q\nwant %q", got, wantOther)
 	}
 }
+
+func TestDeleteStatsBeforeKeepsOnlyTheOwnRepository(t *testing.T) {
+	t.Parallel()
+
+	db := testDB(t)
+	ctx := context.Background()
+	rows := statsRows("acme/app", 1) // pull 7 opened 2026-10-31 01:00, pull 8 at 02:00
+	if err := db.SaveStats(ctx, "acme/app", rows); err != nil {
+		t.Fatal(err)
+	}
+	other := statsRows("acme/other", 1)
+	if err := db.SaveStats(ctx, "acme/other", other); err != nil {
+		t.Fatal(err)
+	}
+	before := countStats(t, db)
+
+	// Nothing to cut: a zero time, or a repository created before the rows.
+	for _, since := range []time.Time{{}, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)} {
+		if err := db.DeleteStatsBefore(ctx, "acme/app", since); err != nil {
+			t.Fatal(err)
+		}
+		if after := countStats(t, db); !reflect.DeepEqual(after, before) {
+			t.Fatalf("rows after cutting at %v: %v, want %v", since, after, before)
+		}
+	}
+
+	// Created after the rows (another repository had the name): they go,
+	// in any spelling of the name; another repository's stay.
+	if err := db.DeleteStatsBefore(ctx, "ACME/app", time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	got := readAllStats(t, db, "acme/app")
+	if len(got.Pulls) != 0 || len(got.Tasks) != 0 || len(got.Days) != 0 {
+		t.Fatalf("rows left of the older repository: %+v", got)
+	}
+	compareStats(t, readAllStats(t, db, "acme/other"), wantRead(other))
+}
