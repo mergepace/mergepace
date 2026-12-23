@@ -304,6 +304,9 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 	if sf == nil && s.Settings != nil {
 		sf = s.postedHandout(r, repo)
 	}
+	if sf != nil && sf.Train == config.TrainAuto {
+		sf.TrainPause = s.trainPauseShown(r.Context(), repo)
+	}
 	if sf != nil && r.Method == http.MethodGet && r.URL.Query().Get("saved") == savedAll {
 		sf.BarSaved, sf.BarUnchanged = true, r.URL.Query().Get("unchanged") == "1"
 		mf.Changes = reviewChangesShown(r.URL.Query().Get("review"))

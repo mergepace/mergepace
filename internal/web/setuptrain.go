@@ -165,6 +165,6 @@ func (s *Server) trainRow(ctx context.Context, repo string) (setupcheck.Row, boo
 	f := s.trainFacts(ctx, repo)
 	return setupcheck.TrainRow(setupcheck.Train{
 		Host: hostName, Prefix: mergequeue.TrainPrefix, Example: trainCIExample,
-		CI: f.CI, UpToDate: f.UpToDate,
+		CI: f.CI, UpToDate: f.UpToDate, Paused: s.trainPauseShown(ctx, repo),
 	}), true
 }
