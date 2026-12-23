@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -71,11 +72,13 @@ type Pickers interface {
 
 // Router decides who works on what.
 type Router struct {
-	fixers map[string]waitingFixers // pull requests that need a fixer, by repository (filesbusy.go)
-	ready  map[string]readyFixers   // fixes that can start now, by repository (filesbusy.go)
-	Src    Source
-	Leases *lease.Store
-	Config config.Config
+	// onHandoffs is OnHandoffsWaiting's function (handoff.go): the Router's own, so a Router that is dropped is freed.
+	onHandoffs atomic.Pointer[func(string, []Handoff, time.Time)]
+	fixers     map[string]waitingFixers // pull requests that need a fixer, by repository (filesbusy.go)
+	ready      map[string]readyFixers   // fixes that can start now, by repository (filesbusy.go)
+	Src        Source
+	Leases     *lease.Store
+	Config     config.Config
 	// ConfigFor, when set, gives one repository's settings (its own saved
 	// settings over Config); nil uses Config for every repository. With an
 	// error (the settings in force can't be told: the repository's ID
