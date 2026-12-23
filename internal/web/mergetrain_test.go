@@ -33,6 +33,19 @@ type memTrains struct {
 	ended []string // "#n why"
 	red   []string // "pr@head" of red trains
 	left  []store.MergeTrainLeft
+	// started is when each train started, for a part's SplitStarted.
+	started map[int]time.Time
+}
+
+// startLocked starts running train r, numbered next, at at; m.mu is held.
+func (m *memTrains) startLocked(r store.MergeTrain, at time.Time) int {
+	m.next++
+	r.Number, r.State, r.Started, r.Updated = m.next, store.MergeTrainBuilding, at, at
+	if m.started == nil {
+		m.started = map[int]time.Time{}
+	}
+	m.run, m.started[m.next] = &r, at
+	return m.next
 }
 
 func (m *memTrains) StartMergeTrain(_ context.Context, _ string, at, _ time.Time) (int, bool, error) {
@@ -41,9 +54,7 @@ func (m *memTrains) StartMergeTrain(_ context.Context, _ string, at, _ time.Time
 	if m.run != nil {
 		return 0, false, nil
 	}
-	m.next++
-	m.run = &store.MergeTrain{Number: m.next, State: store.MergeTrainBuilding, Started: at, Updated: at}
-	return m.next, true, nil
+	return m.startLocked(store.MergeTrain{}, at), true, nil
 }
 
 func (m *memTrains) SaveMergeTrain(_ context.Context, _ string, t store.MergeTrain, at time.Time) error {
@@ -80,7 +91,9 @@ func (m *memTrains) MergeTrainRunning(context.Context, string) (store.MergeTrain
 	if m.run == nil {
 		return store.MergeTrain{}, false, nil
 	}
-	return *m.run, true, nil
+	t := *m.run
+	t.SplitStarted = m.started[t.SplitOf]
+	return t, true, nil
 }
 
 func (m *memTrains) MoveMergeTrain(_ context.Context, _ string, n int, from, to string, _ time.Time) (bool, error) {
@@ -110,10 +123,8 @@ func (m *memTrains) NextMergeTrain(_ context.Context, _ string, n int, why strin
 		return 0, store.ErrMergeTrainMoved
 	}
 	m.endLocked(n, why)
-	m.next++
-	next.Number, next.State, next.Pulls, next.Started, next.Updated, next.If = m.next, store.MergeTrainBuilding, nil, at, at, nil
-	m.run = &next
-	return m.next, nil
+	next.Pulls, next.If = nil, nil
+	return m.startLocked(next, at), nil
 }
 
 // endLocked ends running train n with why; m.mu is held.
