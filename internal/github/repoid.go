@@ -261,10 +261,7 @@ func (r *RepoIDs) usableLocked(e repoIDEntry, now time.Time) bool {
 type repoIDLoad struct {
 	done chan struct{}
 	id   string
-	// created is the creation time read with id (FetchCreated set).
-	created      time.Time
-	createdKnown bool
-	err          error
+	err  error
 	// stale: Set or Forget changed the name while this read ran, so its
 	// answer may be older than theirs and isn't kept.
 	stale bool
