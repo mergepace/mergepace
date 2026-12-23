@@ -356,6 +356,9 @@ type agentStatus struct {
 	// ("Webhook at ci.example.com"), "" for an agent. Same says it matches
 	// an earlier launcher of the same kind, role and task size (sameLaunchers).
 	Title, Same string
+	// SkillsTold is set on a launcher that only tells agents their skills
+	// (Spec.PutsSkills is false): the row says so (#180).
+	SkillsTold bool
 	// Runs is how many tasks or runs it is working on now (0 when it isn't
 	// working): Team counts these, not accounts.
 	Runs int

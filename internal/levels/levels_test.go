@@ -66,6 +66,7 @@ func server() Level {
 		RepoFiles:           set(map[string]string{"agents": "recommended", "readme": "recommended"}),
 		OneAtATime:          set([]string(nil)),
 		FoldersFirst:        set(true),
+		SkillsOnly:          set(false),
 		RerunFailedOnMain:   set(false),
 		SuggestionsApply:    set(config.SuggestionsAuto),
 		BranchName:          set(config.DefaultBranchName),

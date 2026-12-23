@@ -32,6 +32,40 @@ type startSkill struct {
 
 type skillsKey struct{}
 
+type skillsOnlyKey struct{}
+
+// withSkillsOnly carries a start's skills_only setting to the run.
+func withSkillsOnly(ctx context.Context, on bool) context.Context {
+	if !on {
+		return ctx
+	}
+	return context.WithValue(ctx, skillsOnlyKey{}, true)
+}
+
+// cantLimitSkillsLine is the start line for an agent tool that can't be
+// started with only the skills in force.
+const cantLimitSkillsLine = "This agent tool can't limit skills: it may also use skills Mergepace didn't put there; the run goes on.\n"
+
+// argvSkills is argv, with the adapter's arguments that limit the run to
+// the checkout's skills added when skills_only is on for the start. line
+// is what to say on the start line when it is on and the agent tool can't
+// limit skills (an adapter that doesn't say it can, or any command). A
+// recovery start has no skills and is never limited.
+func (w *workCmd) argvSkills(ctx context.Context, role, tier, prompt string) (argv []string, stdin, line string) {
+	on, _ := ctx.Value(skillsOnlyKey{}).(bool)
+	if !on || role == recoveryRole {
+		argv, stdin = w.argv(tier, prompt)
+		return argv, stdin, ""
+	}
+	a := w.adapter()
+	limit, ok := agentpkg.SkillsOnlyArgs(a)
+	if !ok {
+		argv, stdin = w.argv(tier, prompt)
+		return argv, stdin, cantLimitSkillsLine
+	}
+	return a.Command(append(splitArgs(w.tierArgs(tier)), limit...), prompt), "", ""
+}
+
 // withSkills carries a start's skills to the run.
 func withSkills(ctx context.Context, skills []startSkill) context.Context {
 	if len(skills) == 0 {

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/levels"
 	"net/http"
 	"regexp"
 	"slices"
@@ -540,6 +541,10 @@ type startInfoAnswer struct {
 	// Skills are the skills for the start's role, also listed in RoleText
 	// (answerReferences). Left out when there are none.
 	Skills []skillOut `json:"skills,omitempty"`
+	// SkillsOnly is skills_only in force (#180): the worker starts an
+	// agent that can limit skills with only the ones in Skills. Left out
+	// when it is off.
+	SkillsOnly bool `json:"skills_only,omitempty"`
 	// ApprovalKey is a reviewer start's approval key (#2375): given once,
 	// in the first answer through the connector, never in the role text.
 	// Empty for every other answer.
@@ -779,7 +784,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	}
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
-		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills}
+		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo)}
 	if login != "" && st.Role == launcher.RoleReviewer {
 		// Through the connector only: a run through the API already
 		// approves with its own start key.
@@ -1346,4 +1351,22 @@ func promptSkills(skills []skillOut) []prompts.Skill {
 		out = append(out, prompts.Skill{Name: sk.Name, When: sk.When, ID: sk.ID})
 	}
 	return out
+}
+
+// skillsOnly is skills_only in force for repo: false when nothing sets it
+// or the levels are off, true when the levels can't be read (the stricter
+// reading, fail closed).
+func (s *Server) skillsOnly(ctx context.Context, repo string) bool {
+	if s.Settings == nil {
+		return false
+	}
+	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+	if err != nil {
+		return true
+	}
+	if lv == nil {
+		return false
+	}
+	on, _ := lv.eff.Get(levels.SkillsOnly).Value.(bool)
+	return on
 }

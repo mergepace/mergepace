@@ -46,6 +46,11 @@ type Config struct {
 		// does. Empty (the default) means only assignees count.
 		Labels []string `yaml:"labels"`
 	} `yaml:"agents"`
+	// SkillsOnly is skills_only (projects design, "Putting skills in
+	// place"): on, the worker starts an agent that can limit skills with
+	// only the skills in force. Not set is off; on is stricter, so a lock
+	// of "stricter" lets lower levels only turn it on.
+	SkillsOnly bool `yaml:"skills_only"`
 	// HotFiles are shared files that many tasks touch. Mergepace routes work so
 	// fewer open pull requests touch them at once. Replay also finds them.
 	HotFiles []string `yaml:"hot_files"`

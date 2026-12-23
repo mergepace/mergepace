@@ -221,6 +221,12 @@ const (
 	// first"; #6680): on, the default, is stricter; a value Mergepace can't
 	// read is refused, never taken as off.
 	FoldersFirst Setting = "routing.folders_first"
+	// SkillsOnly is skills_only ("Only these skills"; projects design,
+	// "Putting skills in place"): on, the worker starts an agent that can
+	// limit skills with only the skills in force. Off, the default, is
+	// looser, so on is stricter; a value Mergepace can't read is refused,
+	// never taken as off.
+	SkillsOnly Setting = "skills_only"
 	// RerunFailedOnMain is ci.rerun_failed_on_main ("Run main's failed
 	// jobs again once"; #29): off, the default, is stricter (the re-run
 	// writes to the repository's CI); a value Mergepace can't read is
@@ -632,6 +638,13 @@ var defs = append([]Def{
 		StricterWay: "on: lower levels can only turn it on", zero: false,
 		// Not set is on (config.Config.FoldersFirstOn). A value that isn't
 		// true or false is refused: dropping it could leave it off.
+		refuse:  true,
+		combine: func(floor, v any) any { return floor.(bool) || v.(bool) }},
+	{Setting: SkillsOnly, Name: "Only these skills", Today: "skills_only in the server's .mergepace.yml",
+		allowed:     "true or false",
+		StricterWay: "on: lower levels can only turn it on", zero: false,
+		// Not set is off. A value that isn't true or false is refused:
+		// dropping it could leave it off.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) || v.(bool) }},
 	{Setting: RerunFailedOnMain, Name: "Run main's failed jobs again once", Today: "ci.rerun_failed_on_main in the server's .mergepace.yml",

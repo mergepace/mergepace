@@ -79,7 +79,7 @@ func (k *Kind) Name() string { return Name }
 // workflow's file name, and no secret.
 func (k *Kind) Spec() integration.Spec {
 	return integration.Spec{
-		Name: Name, Title: "Start event (CI workflow)", Area: integration.AreaLauncher, Docs: Docs,
+		Name: Name, Title: "Start event (CI workflow)", Area: integration.AreaLauncher, Docs: Docs, PutsSkills: true,
 		Options: []integration.Option{{
 			Key: "workflow", Label: "Workflow file", Kind: integration.OptionText,
 			Help:     "The file name of the workflow Mergepace starts, e.g. mergepace.yml. It must be on the default branch.",

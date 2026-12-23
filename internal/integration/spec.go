@@ -105,6 +105,15 @@ type Spec struct {
 	// agent looks for skills (a launcher or agent adapter sets it; "" when
 	// it reads the shared ".agents/skills" folder).
 	SkillsFolder string
+	// PutsSkills is whether Mergepace runs the agent a launcher starts
+	// itself, so it puts the role's skills in place (a launcher kind
+	// sets it). False for one that only starts an agent elsewhere (a
+	// cloud routine, a webhook): skills are told in the answers only.
+	PutsSkills bool
+	// CanLimitSkills is whether an agent adapter can start the agent with
+	// only the skills in the checkout (the skills_only setting). False
+	// for one that can't: the worker then says so and the run goes on.
+	CanLimitSkills bool
 	// Steps are the setup steps a page shows to connect it, in order
 	// (docs/design/ui, "Add an agent"): what to copy, what to paste and
 	// into which Option or SecretSpec, and what a test says. A new kind is
