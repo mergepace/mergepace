@@ -408,3 +408,37 @@ type urgentAdders struct{ *appLabelFake }
 func (u *urgentAdders) LabelAdders(context.Context, string, string, int) (map[string][]string, error) {
 	return map[string][]string{"agent-ready": {u.adder}, strings.ToLower(config.Default().Tasks.UrgentLabel): {u.adder}}, nil
 }
+
+// #616: an issue Mergepace opened and wrote itself is a task while its text
+// is as it wrote it, though no person approved it. An edited one, one held
+// since, one a person opened, or one with a person's label is not.
+func TestOwnIssueTextIsTask(t *testing.T) {
+	t.Parallel()
+	const app = "mergepace-app[bot]"
+	own := TaskText{Approved: TextKey(appLabelBody), ApprovedBy: OwnTaskText}
+	held := own
+	held.Held = true
+	for _, c := range []struct {
+		name, author, adder string
+		row                 TaskText
+		want                int
+	}{
+		{"as written", app, app, own, 1},
+		{"another text", app, app, TaskText{Approved: TextKey("Paths: b/**"), ApprovedBy: OwnTaskText}, 0},
+		{"held since", app, app, held, 0},
+		{"a person's issue", "otto", app, own, 0},
+		{"a reader's label", app, "rae", own, 0},
+	} {
+		src := newAppLabelFake(c.adder)
+		src.issues[0].User.Login = c.author
+		g := GitHubIssues{Src: src, Writers: &WriterCache{}, Label: func(string) string { return "agent-ready" },
+			Approvals: &textsFake{rows: map[string]TaskText{"#70": c.row}}}
+		tasks, err := g.Tasks(context.Background(), "acme/app")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if len(tasks) != c.want {
+			t.Errorf("%s: %d tasks, want %d", c.name, len(tasks), c.want)
+		}
+	}
+}

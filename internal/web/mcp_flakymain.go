@@ -158,7 +158,7 @@ func (s *Server) writeFlakyMainTask(ctx context.Context, repo, head, test string
 		return "off"
 	}
 	e := events.Event{At: s.Now(), Repo: repo, Kind: events.Flaky, Detail: events.FlakyDetail(head, "main", []string{test})}
-	s.writeFlakyIssues(ctx, repo, e, "")
+	s.writeOwnFlakyIssues(ctx, repo, e, "")
 	return "filed"
 }
 
