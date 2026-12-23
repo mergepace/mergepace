@@ -453,7 +453,7 @@ func TestOrgPageRename(t *testing.T) {
 	m.role(acmeMember, http.StatusOK)
 	m.perm("write")
 	_, page = m.get("/w/fabrikam/rules")
-	wantNotIn(t, "member", page, `action="/w/fabrikam/name"`, "Delete organization")
+	wantNotIn(t, "member", page, `action="/w/fabrikam/name"`, "Delete workspace")
 	if code, _ := m.post("/w/fabrikam/name", form("name", "Mine", "slug", "mine")); code != http.StatusForbidden {
 		t.Errorf("rename by a member: %d", code)
 	}
@@ -470,7 +470,7 @@ func TestOrgPageDelete(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "1", []string{"beta/web"}, map[string]string{"beta": "60"})
 	_, page := o.get("/w/fabrikam/rules")
-	wantIn(t, "owner", page, "Delete organization", `action="/w/fabrikam/delete"`, "Type <strong>FABRIKAM</strong> to confirm")
+	wantIn(t, "owner", page, "Delete workspace", `action="/w/fabrikam/delete"`, "Type <strong>FABRIKAM</strong> to confirm")
 
 	if code, page := o.post("/w/fabrikam/delete", form("name", "fabrikam")); code != http.StatusBadRequest || !strings.Contains(page, orgDeleteTypeText) || len(f.deleted) != 0 {
 		t.Fatalf("the name not typed exactly: %d", code)
@@ -578,7 +578,7 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 		wantIn(t, tab, page, "Link a code account first", noCodeOrgText, `href="/w/fresh/settings"`, "Link code")
 		wantNotIn(t, tab, page, "Rules for every repository here", "Try it")
 	}
-	wantIn(t, "delete", mustGet(t, o, "/w/fresh/rules"), "Delete organization", `action="/w/fresh/delete"`)
+	wantIn(t, "delete", mustGet(t, o, "/w/fresh/rules"), "Delete workspace", `action="/w/fresh/delete"`)
 	// Nothing that reads or changes settings answers without a code account.
 	for _, p := range []string{"/w/fresh/p/0192f0a0-0000-7000-8000-0000000000d4"} {
 		if code, _ := o.get(p); code != http.StatusNotFound {
@@ -764,7 +764,7 @@ func TestOrgPageNoCodeAccountWithoutSignIn(t *testing.T) {
 			t.Fatalf("/w/fresh/%s: %d", tab, w.Code)
 		}
 		wantIn(t, tab, page, "Link a code account first", noCodeOrgText)
-		wantNotIn(t, tab, page, "Rules for every repository here", "Delete organization")
+		wantNotIn(t, tab, page, "Rules for every repository here", "Delete workspace")
 	}
 	// Settings stay read-only: nothing that reads or changes them answers.
 	for _, p := range []string{"/w/fresh/rules", "/w/fresh/people", "/w/fresh/projects"} {

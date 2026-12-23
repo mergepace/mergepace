@@ -236,6 +236,10 @@ func (f *flakyFacts) run(ctx context.Context, s *Server, repo string) {
 		s.Log.Warn("flaky tests: couldn't read the commit's CI attempts; the next re-run tries again", "repo", repo, "err", err)
 		return
 	}
+	write := s.writeFlakyIssues
+	if ownRunEvent(run.Event) {
+		write = s.writeOwnFlakyIssues
+	}
 	for _, e := range list {
 		key := "flaky:" + run.SHA + ":" + e.Detail
 		if _, job, _ := events.ParseFlaky(e.Detail); job != "" {
@@ -243,7 +247,7 @@ func (f *flakyFacts) run(ctx context.Context, s *Server, repo string) {
 		}
 		if s.firstEventOnce(repo, key) {
 			s.Events.AddOnce(e, key, time.Time{})
-			s.writeFlakyIssues(ctx, repo, e, runRef)
+			write(ctx, repo, e, runRef)
 		}
 	}
 }

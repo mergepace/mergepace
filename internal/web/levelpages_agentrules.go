@@ -114,7 +114,7 @@ func (s *Server) levelReferences(ctx context.Context, r *http.Request, a *agentR
 	own, _ := c.own.Level.Settings[levels.References].Value.([]agentrules.Reference)
 	a.RefsHere, a.Sources, a.NoSignIn = true, sourceChoices(), s.Auth == nil
 	a.RefsVersion = strconv.FormatInt(c.own.Version(levels.References), 10)
-	a.RefsOrg = "organization " + c.target.Owner
+	a.RefsOrg = "workspace " + c.target.Owner
 	a.RefsHiddenWho = "only people who can push to a repository here see them"
 	db := s.referenceStore()
 	saved := func(level, at string) []store.StoredReference {
@@ -311,7 +311,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	if starter && c.ref.Kind != levels.Org {
-		problem(http.StatusUnprocessableEntity, "Nothing was saved. Copying the server's rules is for an organization's own rules.")
+		problem(http.StatusUnprocessableEntity, "Nothing was saved. Copying the server's rules is for a workspace's own rules.")
 		return
 	}
 	version, err := strconv.ParseInt(f.sentVersion, 10, 64)

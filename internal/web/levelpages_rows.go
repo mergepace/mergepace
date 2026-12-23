@@ -150,7 +150,7 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 	row.UseParentText = "Use this server's value"
 	row.LockQ = "Below this level: can repositories in " + c.target.Owner + " change this?"
 	if project {
-		row.UseParentText = "Use the organization value"
+		row.UseParentText = "Use the workspace value"
 		if strings.HasPrefix(orgPlace, "your account") {
 			row.UseParentText = "Use your account's value"
 		}

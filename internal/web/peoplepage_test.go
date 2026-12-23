@@ -90,8 +90,20 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 	mustHave(t, "admin's tab", body, "Give the role", `value="viewer"`)
 	mustNot(t, "admin's tab", body, `name="role" value="owner"`, `name="role" value="admin"`)
 	_, body = ps.page("bob", "GET", "/w/acme/people", nil)
-	mustHave(t, "member's tab", body, "Only an Admin or Owner of organization acme can give or remove roles.", "ana")
+	mustHave(t, "member's tab", body, "Only an Admin or Owner of workspace acme can give or remove roles.", "ana")
 	mustNot(t, "member's tab", body, "Give the role", "Remove", "Make an invite link")
+
+	// Every tab has Invite people for whoever may invite, leading to the
+	// form, and not for a Member (#654).
+	const invite = `<a class="button" href="/w/acme/people#invite">Invite people</a>`
+	for _, login := range []string{"owner", "ana"} {
+		for _, tab := range []string{"rules", "projects", "people"} {
+			_, body = ps.page(login, "GET", "/w/acme/"+tab, nil)
+			mustHave(t, login+" on "+tab, body, invite)
+		}
+	}
+	_, body = ps.page("bob", "GET", "/w/acme/people", nil)
+	mustNot(t, "member's Invite people", body, "Invite people")
 
 	// A Member's post is refused with the API's words, nothing changes.
 	code, body = ps.page("bob", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"cat"}, "role": {"viewer"}})

@@ -97,13 +97,13 @@ func TestProjectPageInherited(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("readOnly %v: GET: %d\n%s", ro, code, page)
 		}
-		wantIn(t, "inherited", page, `<a href="/w/acme/rules">Organization acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
+		wantIn(t, "inherited", page, `<a href="/w/acme/rules">Workspace acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
 			"Project: Mobile app", `aria-label="Project"`, `href="`+projectPage+`/rules" aria-current="page"`, `href="`+projectPage+`/team"`,
-			"These settings apply to the 1 repository in Mobile app, unless it sets its own. Where nothing is set here, the organization's value applies.",
+			"These settings apply to the 1 repository in Mobile app, unless it sets its own. Where nothing is set here, the workspace's value applies.",
 			"Rules for every repository here", "Nothing merges while tests fail")
 		wantNotIn(t, "inherited", page, `href="`+projectPage+`/projects"`, "Set here")
 		mode := rowOf(t, page, "row-mode")
-		wantIn(t, "from organization", mode, `<a class="ui-pill" href="/w/acme/rules#row-mode">From organization acme</a>`)
+		wantIn(t, "from organization", mode, `<a class="ui-pill" href="/w/acme/rules#row-mode">From workspace acme</a>`)
 		wantIn(t, "from server", rowOf(t, page, "row-reviewers"), "From this server")
 		if ro {
 			wantIn(t, "read-only", page, "Only the admins of acme on GitHub can change them.")
@@ -125,7 +125,7 @@ func TestProjectPageInherited(t *testing.T) {
 }
 
 // Overridden: a value set on the project says "Set here"; Change offers
-// "Use the organization value" and the lock question for the project's
+// "Use the workspace value" and the lock question for the project's
 // repositories, and a change saves at the project, not the organization.
 func TestProjectPageOverridden(t *testing.T) {
 	t.Parallel()
@@ -141,10 +141,10 @@ func TestProjectPageOverridden(t *testing.T) {
 	wantIn(t, "saved", page, "Saved: Agents take tasks: Agents take tasks and merge → Watch only", ">Undo<", `action="`+projectPage+`/rules"`)
 	wantIn(t, "set here", rowOf(t, page, "row-mode"), "Set here")
 	_, page = o.get(projectPage + "/rules?change=mode")
-	wantIn(t, "change", page, "Use the organization value", "Can repositories in Mobile app change this?", "Save the lock",
+	wantIn(t, "change", page, "Use the workspace value", "Can repositories in Mobile app change this?", "Save the lock",
 		`href="`+projectPage+`/rules#row-mode">Close`)
 	wantNotIn(t, "change", page, "Use this server's value", "can repositories in acme")
-	// "Use the organization value" takes it back.
+	// "Use the workspace value" takes it back.
 	code, page = o.post(projectPage+"/rules", form("setting", "mode", "act", "use_server", "v", "1"))
 	if code != http.StatusOK || len(o.fl.savesMade()) != 1 {
 		// Back to the server's Full is looser: asked first.
@@ -158,7 +158,7 @@ func TestProjectPageOverridden(t *testing.T) {
 	o.fl.put(apiProject, levels.Mode, levels.Entry{Value: settings.ModeWatch})
 	_, page = o.get(projectPage + "/rules?change=mode")
 	wantIn(t, "read-only", rowOf(t, page, "row-mode"), "Set here")
-	wantNotIn(t, "read-only", page, "?change=", "Use the organization value", "Save the lock")
+	wantNotIn(t, "read-only", page, "?change=", "Use the workspace value", "Save the lock")
 	if code, _ := o.post(projectPage+"/rules", form("setting", "mode", "act", "use_server", "v", "1")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
 		t.Errorf("member's post: %d", code)
 	}
@@ -195,11 +195,11 @@ func TestProjectPageLockedAtOrg(t *testing.T) {
 	o.fl.put(apiProject, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
 	_, page := o.get(projectPage + "/rules?change=mode")
 	mode := rowOf(t, page, "row-mode")
-	wantIn(t, "locked", mode, `<a class="ui-pill" href="/w/acme/rules#row-mode">🔒 Locked by organization acme</a>`, "An admin of acme can unlock it.",
-		"Below this level: Locked (by organization acme)", "On")
+	wantIn(t, "locked", mode, `<a class="ui-pill" href="/w/acme/rules#row-mode">🔒 Locked by workspace acme</a>`, "An admin of acme can unlock it.",
+		"Below this level: Locked (by workspace acme)", "On")
 	wantNotIn(t, "locked", mode, "?change=", "Save the lock")
 	wantIn(t, "floor", rowOf(t, page, "row-merge-stop_after_break"), "Set here",
-		"Projects and repositories in acme may only make it stricter (from organization acme).")
+		"Projects and repositories in acme may only make it stricter (from workspace acme).")
 	for _, f := range []url.Values{
 		form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"),
 		form("setting", "mode", "act", "lock", "lock", "locked", "v", "0"),
@@ -280,9 +280,9 @@ func TestProjectOrgCrumbLink(t *testing.T) {
 	}
 	mustNot(t, "project-only crumb", body, link)
 	// The project has repositories they can't see: not an empty project.
-	wantIn(t, "hidden repositories", html.UnescapeString(body), "This project's repositories aren't shown to you. Ask an admin of organization acme for access.")
+	wantIn(t, "hidden repositories", html.UnescapeString(body), "This project's repositories aren't shown to you. Ask an admin of workspace acme for access.")
 	wantNotIn(t, "hidden repositories", body, "No repository is in", "Move repositories")
-	if !strings.Contains(body, "Organization acme") {
+	if !strings.Contains(body, "Workspace acme") {
 		t.Errorf("the organization crumb is missing:\n%s", body)
 	}
 	if code, _ := ps.page("cat", http.MethodGet, "/w/acme/rules", nil); code != http.StatusNotFound {

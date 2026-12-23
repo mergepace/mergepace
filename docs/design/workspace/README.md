@@ -140,3 +140,34 @@ All pages follow `docs/design/app` (look, parts, words, one question per page). 
 ## Left to the builder
 
 Storage of "set by the workspace"; the exact SQL of the migration; how the switcher loads large workspaces (it must stay within the page rules: first byte from saved data).
+
+## Amendment (owner, 2026-12-23): the screens don't wait, New workspace and Invite people in plain sight
+
+Where this section differs from the ones above, it wins.
+
+**Why.** The rename shipped before the screens did. People met a page titled "Workspace" whose menus said "organization", with New organization at the end of a menu and invites below the fold of the third tab. Two questions had no visible answer: how do I add a workspace, and how do I invite someone?
+
+**Order.** The screens are built at the same time as the data move (steps 2 to 7 of "Moving today's data across"), not after it. A screen that needs moved data (projects without settings, "Changed here", moving a source between workspaces) still waits for it; until then its page shows today's behaviour in the new words. Tasks that share files take turns through `After:`.
+
+**Getting around**
+- The home page (`/`) with several workspaces: "Your workspaces" with **New workspace** as its filled button. Each workspace is a section, the ones that need a person first, with its repositories under it (name, agents working, what needs you), **Invite people** for whoever may invite, and **Open**. One search box.
+- The switcher lists every workspace with its repositories under it; other workspaces are **not** folded. The one you are in comes first. A workspace with no repository yet is listed too. It ends with **New workspace** and **All workspaces**.
+- **New project** always opens the workspace you are in. Where there is no such workspace (the home page with several), it isn't offered: a project is made from its workspace.
+
+**Workspace Home.** **Invite people** is the filled button in the page head, for whoever may invite; **Make a project** is the plain one beside it. For everyone else Make a project is the filled one.
+
+**People.** One form, "Invite someone": pick a role (Viewer, Member, Admin; Member picked first), then either **Copy an invite link** or type one or more email addresses and **Send**. Giving a role by code-host login is folded under it ("Or add them by login"). Company sign-in is a fold.
+
+**Invites by email**
+- An invite sent by email is the invite link of today, sent for you: one link per address, works once, for 7 days, with the role picked. Who may invite, and which roles they may give, don't change.
+- The email goes through the server's email notifier. On a server without one, only the link is offered and nothing about email shows.
+- The address is kept, sealed, only until the invite is used, withdrawn or expired, so the open invites can say who each is for. It is never logged, and never sent to a model.
+- At most 20 addresses at a time and 50 a day for each workspace. Past that, the form says so and offers the link.
+- The email says who invited them, to which workspace, with which role, and until when. Text a person typed (the workspace's name) is shown as text, never as a link.
+- The account that joins doesn't have to have that email address: the link is the key, as today.
+
+**New workspace.** One page: its name, then "Where's the code?" (a code account Mergepace isn't on yet, one the person owns that is free, or "Skip for now"). It opens the new workspace's Home, with Invite people at the top. An account that is in another workspace is offered only once moving a source is built.
+
+**Delete** moves from Rules to Settings › Workspace.
+
+**Extra tests:** the home page and the switcher with none, one and several workspaces, and with one that has no repository; New project from each page opens the right workspace; Invite people shows only for those who may invite; an email invite is refused past each limit, for a role the person may not give, and with no email notifier; the address is gone once the invite ends; a browser test makes a workspace, invites by link and by email, and joins.

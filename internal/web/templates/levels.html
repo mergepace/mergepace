@@ -3,6 +3,7 @@
 {{with .Crumbs}}<nav aria-label="Breadcrumb" class="crumbs"><ol class="inline">{{range .}}<li>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a> ›{{else}}<span aria-current="page">{{.Text}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}
 <div class="page-head">
   <h1>{{.Heading}}</h1>
+  {{with .Invite}}<div class="links"><a class="button" href="{{.}}">Invite people</a></div>{{end}}
 </div>
 {{with .OrgName}}{{/* The organization's name and address, changed in place by its Owner (#5094); open again with what was typed when a change was refused. */}}
 <details class="org-rename"{{if .Failed}} open{{end}}>
@@ -120,14 +121,14 @@
 
 {{/* new-org is New organization (#5095; docs/design/orgs, "First run and New project"): one field, one button. */}}
 {{define "new-org"}}{{with .NewOrg}}
-<div class="page-head"><h1>New organization</h1></div>
+<div class="page-head"><h1>New workspace</h1></div>
 <section class="card" id="new-org" aria-labelledby="new-org-title">
   <h2 id="new-org-title">{{.Answer}}</h2>
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
   {{if .CanMake}}<form method="post" action="{{.Post}}">
     <p><label for="new-org-name">Name</label> <input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
     <p class="hint">Its address comes from the name. You link your code on the next page.</p>
-    <p><button type="submit" class="primary">Make organization</button></p>
+    <p><button type="submit" class="primary">Make workspace</button></p>
   </form>{{end}}
 </section>
 {{end}}{{end}}
@@ -230,7 +231,7 @@
         <input type="hidden" name="act" value="make">
         <p><label for="make-name">Name</label><br><input id="make-name" name="name" value="{{.MakeName}}" maxlength="60" required></p>
         {{template "project-pick" (.PickFor "")}}
-        <p class="hint">A new project sets nothing, so its repositories keep the organization's values until something is set on it.</p>
+        <p class="hint">A new project sets nothing, so its repositories keep the workspace's values until something is set on it.</p>
         <p><button type="submit" class="primary">Make it</button></p>
       </form>
     </details>{{end}}
@@ -249,7 +250,7 @@
     </form>
   </div>
   {{end}}
-  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories, so they share settings and their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only the admins of this organization can make one.")}}{{end}}
+  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories, so they share settings and their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only the admins of this workspace can make one.")}}{{end}}
   {{else}}<p class="hint">A project groups repositories, so their settings and numbers can be shared. A repository is in one project at most.</p>{{end}}
   {{range .Groups}}
   <div class="project" {{if .ID}}id="project-{{.ID}}"{{end}}>
@@ -276,7 +277,7 @@
   <h3 id="deleted-title">Deleted in the last 30 days</h3>
   <ul class="ui-rows" aria-labelledby="deleted-title">{{range .Deleted}}{{template "row" (.Row $p.Post)}}{{end}}</ul>
   {{end}}
-  {{if not .CanEdit}}<p class="hint">Only the admins of this organization can change projects.</p>{{end}}
+  {{if not .CanEdit}}<p class="hint">Only the admins of this workspace can change projects.</p>{{end}}
 </section>
 {{end}}{{end}}
 
@@ -320,14 +321,14 @@
 {{/* org-delete is Delete organization at the bottom of Rules › More (#5094), for its Owner: what goes, then its name typed to confirm. */}}
 {{define "org-delete"}}{{with .OrgDelete}}
 <details class="card" id="org-delete"{{if .Failed}} open{{end}}>
-  <summary>More: delete this organization</summary>
+  <summary>More: delete this workspace</summary>
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
   <p>Deleting {{.Name}} deletes, for good:</p>
   <ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>
   <p class="hint">Nothing changes on the code host. The deletion of the repositories' data runs in the background and can take a while.</p>
   <form method="post" action="{{.Post}}">
     <p><label for="org-delete-name">Type <strong>{{.Name}}</strong> to confirm</label> <input id="org-delete-name" name="name" autocomplete="off" required></p>
-    <p><button type="submit" class="danger">Delete organization</button></p>
+    <p><button type="submit" class="danger">Delete workspace</button></p>
   </form>
 </details>
 {{end}}{{end}}
