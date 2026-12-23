@@ -143,7 +143,7 @@ func TestDueRecheckRunsItsChecksWithoutWaiting(t *testing.T) {
 	h.mu.Lock()
 	posted := append([]string(nil), h.posted...)
 	h.mu.Unlock()
-	if len(posted) != 2 || posted[0] != "POST in_progress  The rules changed, checking again" || !strings.HasPrefix(posted[1], "PATCH") {
+	if len(posted) != 2 || posted[0] != "POST in_progress  Waiting: rules changed, checking again" || !strings.HasPrefix(posted[1], "PATCH") {
 		t.Errorf("posted %v, want the hold and then the check's new result", posted)
 	}
 }
@@ -185,7 +185,7 @@ func TestDueStaleRecheckRunsAsAJob(t *testing.T) {
 	h.mu.Lock()
 	got := append([]string(nil), h.posted...)
 	h.mu.Unlock()
-	if len(got) != 1 || got[0] != "POST in_progress  The rules changed, checking again" || !prQueued(app) {
+	if len(got) != 1 || got[0] != "POST in_progress  Waiting: rules changed, checking again" || !prQueued(app) {
 		t.Fatalf("posted %v, queued %v; want held and queued", got, prQueued(app))
 	}
 	if !rep.Ran[0].Next.Equal(tickNow.Add(recheckStaleEvery)) {

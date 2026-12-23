@@ -1,0 +1,98 @@
+package notify
+
+import (
+	"testing"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/events"
+)
+
+// Every alert closes when its problem ends, and stays open while that
+// can't be told (#476).
+func TestOver(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	merged := Facts{Ended: map[int]time.Time{230: ago(time.Hour)}}
+	for name, tc := range map[string]struct {
+		it   Item
+		f    Facts
+		want bool
+	}{
+		"paused, resumed since":        {Item{Kind: KindPaused}, Facts{Paused: No}, true},
+		"still paused":                 {Item{Kind: KindPaused}, Facts{Paused: Yes}, false},
+		"pause not known":              {Item{Kind: KindPaused}, Facts{}, false},
+		"deployed since":               {Item{Kind: KindDeployMissing, At: ago(2 * time.Hour)}, Facts{Deployed: ago(time.Hour)}, true},
+		"last deploy was before it":    {Item{Kind: KindDeployMissing, At: ago(time.Hour)}, Facts{Deployed: ago(2 * time.Hour)}, false},
+		"deploy not known":             {Item{Kind: KindDeployMissing, At: ago(time.Hour)}, Facts{}, false},
+		"CI starts again":              {Item{Kind: KindCINotStarted}, Facts{CIBlocked: No}, true},
+		"CI not known":                 {Item{Kind: KindCINotStarted}, Facts{}, false},
+		"yesterday's budget":           {Item{Kind: KindBudgetUsedUp, At: ago(24 * time.Hour)}, Facts{}, true},
+		"today's budget":               {Item{Kind: KindBudgetNear, At: ago(23 * time.Hour)}, Facts{}, false},
+		"tests failed, then merged":    {Item{Kind: KindCIRed, PR: 230, At: ago(2 * time.Hour)}, merged, true},
+		"stuck, then merged":           {Item{Kind: KindStuck, PR: 230, At: ago(2 * time.Hour)}, merged, true},
+		"changes asked, then merged":   {Item{Kind: KindChangesAsked, PR: 230, At: ago(2 * time.Hour)}, merged, true},
+		"stuck on another":             {Item{Kind: KindStuck, PR: 231, At: ago(2 * time.Hour)}, merged, false},
+		"stuck with no pull request":   {Item{Kind: KindStuck, At: ago(2 * time.Hour)}, merged, false},
+		"a security finding stays":     {Item{Kind: KindSecurity, At: ago(48 * time.Hour)}, merged, false},
+		"a looser change isn't over":   {Item{Kind: KindSettingsLooser, At: ago(48 * time.Hour)}, merged, false},
+		"failed after it was reopened": {Item{Kind: KindCIRed, PR: 230, At: now}, merged, false},
+	} {
+		tc.it.Repo = "acme/app"
+		if got := Over([]Item{tc.it}, now, func(string) Facts { return tc.f }); got[0] != tc.want {
+			t.Errorf("%s: over %v, want %v", name, got[0], tc.want)
+		}
+	}
+}
+
+// Paused, resumed, paused again: only the newest pause is open, each
+// repository on its own.
+func TestOverOlderOfTheSameKind(t *testing.T) {
+	t.Parallel()
+	items := []Item{{Repo: "acme/app", Kind: KindPaused}, {Repo: "Acme/App", Kind: KindPaused}, {Repo: "acme/web", Kind: KindPaused}}
+	asked := 0
+	got := Over(items, time.Now(), func(string) Facts { asked++; return Facts{Paused: Yes} })
+	if got[0] || !got[1] || got[2] {
+		t.Errorf("over %v, want only the second", got)
+	}
+	if asked != 2 {
+		t.Errorf("read the facts %d times for 2 repositories", asked)
+	}
+}
+
+func TestEndedPulls(t *testing.T) {
+	t.Parallel()
+	at := func(m int) time.Time { return time.Date(2026, 12, 23, 12, m, 0, 0, time.UTC) }
+	got := EndedPulls([]events.Event{
+		{Kind: events.PRMerged, PR: 1, At: at(5)},
+		{Kind: events.PRReopened, PR: 2, At: at(9)}, {Kind: events.PRClosed, PR: 2, At: at(5)},
+		{Kind: events.PRClosed, PR: 3, At: at(5)}, {Kind: events.PRReopened, PR: 3, At: at(4)},
+		{Kind: events.PROpened, PR: 4, At: at(5)},
+	})
+	if len(got) != 2 || !got[1].Equal(at(5)) || !got[3].Equal(at(5)) {
+		t.Fatalf("got %v, want 1 and 3", got)
+	}
+}
+
+// Your own "Looser:" change stops asking you after 7 days; another
+// admin's keeps asking (owner, 2026-12-23).
+func TestOwnLooserOver(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	d, ok := SettingsLooser("acme/app", "Octo", "Agent starts a day", "Agent starts a day: 24 → 1,000", at, Links{})
+	if !ok {
+		t.Fatal("no draft")
+	}
+	for _, tc := range []struct {
+		login string
+		after time.Duration
+		want  bool
+	}{
+		{"octo", 7 * 24 * time.Hour, true}, {"octo", 7*24*time.Hour - time.Minute, false},
+		{"oct", 30 * 24 * time.Hour, false}, {"dev", 30 * 24 * time.Hour, false}, {"", 30 * 24 * time.Hour, false},
+	} {
+		if got := OwnLooserOver(d.Item, tc.login, at.Add(tc.after)); got != tc.want {
+			t.Errorf("%q after %v: %v, want %v", tc.login, tc.after, got, tc.want)
+		}
+	}
+}

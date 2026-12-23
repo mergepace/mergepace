@@ -42,7 +42,7 @@ func TestMergeCheckFollowsEvents(t *testing.T) {
 
 	// A push to the pull request: waiting for a reviewer agent.
 	send("pull_request", `{"action":"synchronize",`+repo+`,"pull_request":{"number":42,"state":"open","head":{"ref":"claude/x"}}}`)
-	if p := waitFor(1); p[0] != "POST in_progress  Waiting: reviewer agent approves" {
+	if p := waitFor(1); p[0] != "POST in_progress  Needs a person: start a reviewer" {
 		t.Fatalf("first check: %v", p)
 	}
 	// The same events again don't post the same result again.
@@ -56,12 +56,12 @@ func TestMergeCheckFollowsEvents(t *testing.T) {
 	h.comments = `[{"body":"Review on abc123: Approve","user":{"login":"rev"}}]`
 	h.mu.Unlock()
 	send("issue_comment", `{"action":"created",`+repo+`,"issue":{"number":42,"pull_request":{}}}`)
-	if p := waitFor(2); p[1] != "PATCH completed success Can be merged: reviewer agent approves" {
+	if p := waitFor(2); p[1] != "PATCH completed success Ready to merge" {
 		t.Fatalf("after approval: %v", p)
 	}
 	// Someone asks to re-run our check: it's posted again even unchanged.
 	send("check_run", `{"action":"rerequested",`+repo+`,"check_run":{"head_sha":"abc123","app":{"id":99},"pull_requests":[{"number":42}]}}`)
-	if p := waitFor(3); p[2] != "PATCH completed success Can be merged: reviewer agent approves" {
+	if p := waitFor(3); p[2] != "PATCH completed success Ready to merge" {
 		t.Fatalf("re-run: %v", p)
 	}
 	// The re-run's post is recorded before its job ends: let it end, so
@@ -88,7 +88,7 @@ func TestMergeCheckFollowsEvents(t *testing.T) {
 		t.Fatalf("checked again without news: %v", p)
 	}
 	send("check_suite", `{"action":"completed",`+repo+`,"check_suite":{"head_sha":"abc123","app":{"id":15368},"pull_requests":[{"number":42}]}}`)
-	if p := waitFor(3); p[2] != "PATCH completed failure CI failed: ci" {
+	if p := waitFor(3); p[2] != "PATCH completed failure Blocked: tests failed" {
 		t.Fatalf("red CI: %v", p)
 	}
 	// CI still running: waiting, not failing.
@@ -96,7 +96,7 @@ func TestMergeCheckFollowsEvents(t *testing.T) {
 	h.ci, h.statuses = "success", `{"state":"pending","total_count":1}`
 	h.mu.Unlock()
 	send("check_run", `{"action":"created",`+repo+`,"check_run":{"head_sha":"abc123","app":{"id":15368},"pull_requests":[{"number":42}]}}`)
-	if p := waitFor(4); p[3] != "PATCH in_progress  Waiting for CI to finish" {
+	if p := waitFor(4); p[3] != "PATCH in_progress  Waiting: tests are running" {
 		t.Fatalf("CI running: %v", p)
 	}
 	// GitHub refuses the check (no permission): the page says what to do.

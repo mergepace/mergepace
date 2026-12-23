@@ -57,7 +57,7 @@ func TestCheckWaitingAfterCIFinishedIsDecidedAgainSoon(t *testing.T) {
 	setCI("pending")
 	app.queueCICheck("acme/app", 42)
 	queued()
-	if app.runCheck(context.Background(), "acme/app", 42, 0) != 0 || !strings.HasSuffix(last(), "Waiting for CI to finish") {
+	if app.runCheck(context.Background(), "acme/app", 42, 0) != 0 || !strings.HasSuffix(last(), "Waiting: tests are running") {
 		t.Fatalf("CI running: posted %q", last())
 	}
 
@@ -73,7 +73,7 @@ func TestCheckWaitingAfterCIFinishedIsDecidedAgainSoon(t *testing.T) {
 	if !queued() {
 		t.Fatal("the completed event queued no check")
 	}
-	if app.runCheck(context.Background(), "acme/app", 42, 0) != 0 || !strings.HasSuffix(last(), "Waiting for CI to finish") {
+	if app.runCheck(context.Background(), "acme/app", 42, 0) != 0 || !strings.HasSuffix(last(), "Waiting: tests are running") {
 		t.Fatalf("read before GitHub caught up: posted %q", last())
 	}
 	setCI("success") // GitHub catches up; no event comes

@@ -308,7 +308,7 @@ func TestEventsUnreadableKeepsDecision(t *testing.T) {
 	h.mu.Lock()
 	posted := append([]string(nil), h.posted...)
 	h.mu.Unlock()
-	if len(posted) != 1 || !strings.Contains(posted[0], " completed success Can be merged") {
+	if len(posted) != 1 || !strings.Contains(posted[0], " completed success Ready to merge") {
 		t.Fatalf("posted check: %v", posted)
 	}
 }

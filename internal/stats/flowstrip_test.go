@@ -50,7 +50,7 @@ func TestFlowStepsOrderAndSlowest(t *testing.T) {
 	if f.Slowest != "Slowest: Approved, 52 min. Nothing to change here yet." {
 		t.Fatalf("slowest %q", f.Slowest)
 	}
-	if f.Totals != "8 merged · usual 2 h from ready to merged, 1 in 10 over 5 h · 2.5 CI runs per merged pull request." {
+	if f.Totals != "8 merged · usual 2 h from opened to merged, 1 in 10 over 5 h · 2.5 CI runs per merged pull request." {
 		t.Fatalf("totals %q", f.Totals)
 	}
 }

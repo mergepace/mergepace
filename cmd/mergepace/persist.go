@@ -2223,12 +2223,22 @@ func lookupRepoID(ids *github.RepoIDs) func(ctx context.Context, repo string) (s
 // so it gives github.ErrNoRepo: the fill marks the name gone once instead of
 // stopping at it on every run.
 func fetchRepoID(gh *github.Client) func(ctx context.Context, owner, name string) (string, error) {
+	both := fetchRepoIDCreated(gh)
 	return func(ctx context.Context, owner, name string) (string, error) {
-		id, err := gh.RepoID(ctx, owner, name)
-		if errors.Is(err, ghapp.ErrNotInstalled) {
-			return "", github.ErrNoRepo
-		}
+		id, _, err := both(ctx, owner, name)
 		return id, err
+	}
+}
+
+// fetchRepoIDCreated is fetchRepoID with the repository's creation time
+// (RepoIDs.FetchCreated), from the same answer.
+func fetchRepoIDCreated(gh *github.Client) func(ctx context.Context, owner, name string) (string, time.Time, error) {
+	return func(ctx context.Context, owner, name string) (string, time.Time, error) {
+		id, created, err := gh.RepoIDCreated(ctx, owner, name)
+		if errors.Is(err, ghapp.ErrNotInstalled) {
+			return "", time.Time{}, github.ErrNoRepo
+		}
+		return id, created, err
 	}
 }
 

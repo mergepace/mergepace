@@ -20,12 +20,6 @@ const DefaultURL = "https://api.anthropic.com"
 // apiVersion is the messages API version this adapter speaks.
 const apiVersion = "2023-06-01"
 
-// thinkingRoom is added to max_tokens: newer models think before they
-// answer, some can't be told not to, and thinking counts toward the limit,
-// so a limit sized for the answer alone can end before any text. It is a
-// ceiling, not a spend: only the tokens used are billed.
-const thinkingRoom = 4000
-
 // Kind is the adapter. Client makes every call; a zero Client is used when
 // nil (production sets one with Health).
 type Kind struct {
@@ -97,7 +91,7 @@ func (k *Kind) ask(ctx context.Context, cfg model.Config, system, user string, m
 	}
 	ctx, cancel := context.WithTimeout(ctx, model.Timeout)
 	defer cancel()
-	in := request{Model: cfg.Model, MaxTokens: maxTokens + thinkingRoom, System: system, Messages: []message{{Role: "user", Content: user}}}
+	in := request{Model: cfg.Model, MaxTokens: maxTokens + model.ThinkingRoom, System: system, Messages: []message{{Role: "user", Content: user}}}
 	h := http.Header{}
 	h.Set("x-api-key", cfg.Key)
 	h.Set("anthropic-version", apiVersion)
