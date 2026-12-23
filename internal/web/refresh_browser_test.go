@@ -28,6 +28,7 @@ func TestRefreshKeepsStateBrowser(t *testing.T) {
 	for i := range 8 {
 		d.Stuck = append(d.Stuck, stuckLine{Item: stuck.Item{Kind: stuck.MergeConflict, Ref: fmt.Sprintf("PR #%d", 70+i), Since: now, Why: "It conflicts with main.", Fix: "Update it."}, URL: "https://github.com/acme/app/pull/70"})
 	}
+	d.Stuck = append(d.Stuck, stuckLine{Item: stuck.Item{Kind: stuck.FlakyTest, Ref: "TestA", Since: now, Why: "It failed, then passed.", Fix: "Copy this task and give it to an agent.", Copy: "Fix the flaky test TestA."}})
 	seedLive(app, "acme/app", true, now, d, false)
 	base, _ := url.Parse(srv.URL)
 	var cookies []string

@@ -178,13 +178,6 @@ func (s *Server) companyGo(w http.ResponseWriter, r *http.Request, name string, 
 		s.Log.Warn("company sign-in: couldn't keep the sign-in in progress", "err", err)
 		return auth.MsgCantSignIn, http.StatusInternalServerError
 	}
-	if r.Header.Get("HX-Request") == "true" {
-		// The form is boosted: htmx would fetch the provider's page
-		// itself. The browser goes there instead.
-		w.Header().Set("HX-Redirect", link)
-		w.WriteHeader(http.StatusOK)
-		return "", 0
-	}
 	http.Redirect(w, r, link, http.StatusSeeOther)
 	return "", 0
 }

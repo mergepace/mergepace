@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/match"
 )
@@ -508,15 +509,15 @@ func withRisky(list, inForce []string) []string {
 	if len(inForce) == 0 {
 		inForce = Sensitive
 	}
-	var out []string
+	var all []string
 	for _, g := range list {
 		if g == RiskyMarker {
-			out = append(out, lacking(out, inForce)...)
+			all = append(all, inForce...)
 			continue
 		}
-		out = append(out, lacking(out, []string{g})...)
+		all = append(all, g)
 	}
-	return out
+	return lacking(nil, all)
 }
 
 // WithReviewers is p with the trusted reviewer accounts in force (the
@@ -563,7 +564,14 @@ func anyFold(patterns []string, p string) bool {
 // "σ" and "ς" fold alike; "İ" and "i" don't (folding no more than EqualFold
 // does keeps matching from getting looser).
 func fold(s string) string {
-	return strings.Map(foldRune, s)
+	// Plain ASCII, as nearly every path and pattern is, folds as
+	// strings.ToLower does, which copies nothing when s is lower case.
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return strings.Map(foldRune, s)
+		}
+	}
+	return strings.ToLower(s)
 }
 
 // foldRune is r's case family's lower-case letter when it has one (so ASCII

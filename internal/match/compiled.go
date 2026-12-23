@@ -11,13 +11,53 @@ import (
 type Matcher struct {
 	pattern string
 	segs    []seg
+	anys    uint64 // bit i set when segs[i] is "**" (patterns up to maxFast)
 }
 
 // seg is one segment of a pattern.
 type seg struct {
-	text    string
-	any     bool // "**": zero or more segments
-	literal bool // no wildcard: matched with ==
+	kind segKind
+	text string // what kind compares: the segment, or it without its one "*"
+}
+
+type segKind uint8
+
+const (
+	segOther   segKind = iota // any other wildcard: path.Match
+	segAny                    // "**": zero or more segments
+	segLiteral                // no wildcard: matched with ==
+	segSuffix                 // "*" then plain text ("*.go")
+	segPrefix                 // plain text then "*" ("deploy*", and "*" alone)
+)
+
+// readSeg reads one segment of a pattern.
+func readSeg(s string) seg {
+	plain := func(s string) bool { return !strings.ContainsAny(s, `*?[]\`) }
+	switch {
+	case s == "**":
+		return seg{segAny, s}
+	case plain(s):
+		return seg{segLiteral, s}
+	case s[0] == '*' && len(s) > 1 && plain(s[1:]):
+		return seg{segSuffix, s[1:]}
+	case s[len(s)-1] == '*' && plain(s[:len(s)-1]):
+		return seg{segPrefix, s[:len(s)-1]}
+	}
+	return seg{segOther, s}
+}
+
+// match reports whether the segment matches s, one segment of a path.
+func (g *seg) match(s string) bool {
+	switch g.kind {
+	case segLiteral:
+		return g.text == s
+	case segSuffix:
+		return strings.HasSuffix(s, g.text)
+	case segPrefix:
+		return strings.HasPrefix(s, g.text)
+	}
+	ok, err := path.Match(g.text, s)
+	return err == nil && ok
 }
 
 // maxFast is the most pattern segments (after "**" runs are collapsed) the
@@ -29,7 +69,10 @@ func Compile(pattern string) Matcher {
 	pat := collapse(strings.Split(pattern, "/"))
 	m := Matcher{pattern: pattern, segs: make([]seg, len(pat))}
 	for i, s := range pat {
-		m.segs[i] = seg{text: s, any: s == "**", literal: !strings.ContainsAny(s, `*?[]\`)}
+		m.segs[i] = readSeg(s)
+		if m.segs[i].kind == segAny && i < 64 {
+			m.anys |= 1 << i
+		}
 	}
 	return m
 }
@@ -61,18 +104,10 @@ func (m Matcher) Match(p string) bool {
 			if active&(1<<i) == 0 {
 				continue
 			}
-			sg := &m.segs[i]
-			switch {
-			case sg.any:
+			if sg := &m.segs[i]; sg.kind == segAny {
 				next |= 1 << i // "**" takes this segment and stays
-			case sg.literal:
-				if sg.text == s {
-					next |= 1 << (i + 1)
-				}
-			default:
-				if ok, err := path.Match(sg.text, s); err == nil && ok {
-					next |= 1 << (i + 1)
-				}
+			} else if sg.match(s) {
+				next |= 1 << (i + 1)
 			}
 		}
 		active = m.closure(next)
@@ -85,15 +120,8 @@ func (m Matcher) Match(p string) bool {
 }
 
 // closure adds to active every state reached by "**" matching zero
-// segments.
-func (m Matcher) closure(active uint64) uint64 {
-	for i := range m.segs {
-		if m.segs[i].any && active&(1<<i) != 0 {
-			active |= 1 << (i + 1)
-		}
-	}
-	return active
-}
+// segments. One step is enough: runs of "**" are collapsed.
+func (m Matcher) closure(active uint64) uint64 { return active | (active&m.anys)<<1 }
 
 // Set is many patterns read once.
 type Set []Matcher

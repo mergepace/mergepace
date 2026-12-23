@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -293,13 +294,22 @@ func TestOrgViewOf(t *testing.T) {
 // #4129: the page works without JavaScript (a GET form, links with
 // addresses) and with htmx (the list alone, the address kept); the search
 // has a label, Show is a named radio group, the links go to Add a
-// repository and Projects.
+// repository and Projects. "Find" with nothing typed puts the person in
+// the box (app.js).
 func TestOrgFindHandlers(t *testing.T) {
 	t.Parallel()
 
 	s, _ := orgSite(t)
 	repos := orgRepos("acme", 30)
 	s.listReposFn = func(context.Context, *http.Request) ([]string, error) { return repos, nil }
+
+	js, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(js), `"form[role=search]"`) || !strings.Contains(string(js), "if (box && !box.value.trim()) box.focus();") {
+		t.Error("app.js doesn't answer Find pressed with nothing typed")
+	}
 
 	w := httptest.NewRecorder()
 	s.home(w, httptest.NewRequest("GET", "/?q=r0&show=slowest", nil))
