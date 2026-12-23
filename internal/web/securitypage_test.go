@@ -221,7 +221,7 @@ func TestSecurityPageProblems(t *testing.T) {
 }
 
 // #5352: a saved finding notifies the repository's admins, and only
-// them: "Security finding in acme/app: open Mergepace", leading to the
+// them: "A security reviewer found something in acme/app. Open it to read more.", leading to the
 // page, with nothing of the finding in it.
 func TestSecurityFindingNotifiesAdminsOnly(t *testing.T) {
 	t.Parallel()
@@ -249,7 +249,7 @@ func TestSecurityFindingNotifiesAdminsOnly(t *testing.T) {
 			}
 			continue
 		}
-		if len(items) != 1 || items[0].Kind != notify.KindSecurity || items[0].Text != "Security finding in acme/app: open Mergepace" ||
+		if len(items) != 1 || items[0].Kind != notify.KindSecurity || items[0].Text != "A security reviewer found something in acme/app. Open it to read more." ||
 			!strings.HasSuffix(items[0].Link, "/r/acme/app/security") {
 			t.Fatalf("the admin's notice: %+v", items)
 		}

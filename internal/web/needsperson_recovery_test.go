@@ -203,7 +203,7 @@ func TestRecoveryNotifiesAdmins(t *testing.T) {
 		t.Fatalf("items %+v, %v", items, err)
 	}
 	it := items[0]
-	if it.Kind != notify.KindRecovery || it.Text != "Work is stuck in acme/app (main, PR #12). Open Mergepace to see why." || strings.Contains(it.Text, "evil") {
+	if it.Kind != notify.KindRecovery || it.Text != "Work is stuck in acme/app (main and PR #12). Open it to see why." || strings.Contains(it.Text, "evil") {
 		t.Errorf("item %+v", it)
 	}
 	if !strings.HasSuffix(it.Link, "/r/acme/app") {
@@ -262,7 +262,7 @@ func TestRecoveryEmailFolded(t *testing.T) {
 		t.Fatalf("sent %d emails, want 1 folded", len(mail.sent))
 	}
 	body := mail.sent[0].Body
-	for _, want := range []string{"Work is stuck in acme/app (main, PR #12).", "Work is stuck in acme/web (main, PR #12)."} {
+	for _, want := range []string{"Work is stuck in acme/app (main and PR #12).", "Work is stuck in acme/web (main and PR #12)."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}

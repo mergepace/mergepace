@@ -337,7 +337,7 @@ func TestBranchRunsAndQueuedRuns(t *testing.T) {
 		}
 	}
 	r := runs[0]
-	if r.ID != "5" || r.Name != "ci" || r.SHA != sha(1) || r.Branch != "main" || r.Event != "individualCI" || r.Started.IsZero() || r.Finished.IsZero() ||
+	if r.ID != "5" || r.Name != "ci" || r.SHA != sha(1) || r.Branch != "main" || r.Event != "push" || r.Started.IsZero() || r.Finished.IsZero() ||
 		r.WebURL != srv.URL+"/acme/Web%20App/_build/results?buildId=5" {
 		t.Errorf("run = %+v", r)
 	}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Recovery's message (docs/design/recovery/README.md, "Telling people";
@@ -45,8 +47,8 @@ func Recovery(repo, stuckKey string, refs []string, did string, at time.Time, l 
 }
 
 // RecoveryText is the notice's words, which the alert email uses too:
-// "Work is stuck in acme/app (main, PR #12). Mergepace paused connection
-// 2. Open Mergepace to see why."
+// "Work is stuck in acme/app (main and PR #12). Open it to see why." (what
+// Mergepace did follows when it fits a notification).
 func RecoveryText(repo string, refs []string, did string) string {
 	var named []string
 	for _, r := range refs {
@@ -54,19 +56,15 @@ func RecoveryText(repo string, refs []string, did string) string {
 			named = append(named, r)
 		}
 	}
-	text := "Work is stuck in " + repo
-	if len(named) > 0 {
-		list := strings.Join(named[:min(len(named), recoveryRefsListed)], ", ")
-		if more := len(named) - recoveryRefsListed; more > 0 {
-			list += fmt.Sprintf(" and %d more", more)
-		}
-		text += " (" + list + ")"
+	text := "Work is stuck in " + repo + "."
+	if n := len(named); n > 0 {
+		list := wording.AndMore(named[:min(n, recoveryRefsListed)], max(n-recoveryRefsListed, 0))
+		text = fit("Work is stuck in "+repo+" ("+list+").", fmt.Sprintf("%d %s stuck in %s.", n, wording.Plural(n, "thing is", "things are"), repo))
 	}
-	text += "."
 	if did = CleanText(did, 200); did != "" {
-		text += " Mergepace " + strings.TrimSuffix(did, ".") + "."
+		text = fit(text+" Mergepace "+strings.TrimSuffix(did, ".")+".", text)
 	}
-	return text + " Open Mergepace to see why."
+	return fit(text+" Open it to see why.", text)
 }
 
 // foldRecovery makes recovery notices that came within RecoveryFoldFor of
@@ -80,7 +78,7 @@ func foldRecovery(items []Item) []Item {
 		if head < 0 || len(repos) < 2 {
 			return
 		}
-		out[head].Text = fmt.Sprintf("Work is stuck in %d repositories: %s. Open Mergepace to see why.", len(repos), strings.Join(repos, ", "))
+		out[head].Text = fit(fmt.Sprintf("Work is stuck in %d repositories: %s.", len(repos), wording.AndList(repos)), fmt.Sprintf("Work is stuck in %d repositories. Open one to see why.", len(repos)))
 	}
 	for _, it := range items {
 		if it.Kind != KindRecovery {
