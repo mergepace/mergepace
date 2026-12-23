@@ -624,12 +624,16 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		s.answerProblem(w, r, repo, f, http.StatusServiceUnavailable, "Nothing was saved: "+err.Error())
 		return
 	}
+	// On the first run, the choice already in force skips it (#543): the
+	// step goes on to the tour and saves nothing, as below, so one person
+	// alone isn't stopped there. Rules and Change who may merge still warn.
+	firstRun := r.PostFormValue("page") == firstRunPage
 	if !riskyReviewer {
 		shown, _, serr := s.editChecked(r.Context(), repo)
 		if serr != nil {
 			shown = s.Settings.For(repo)
 		}
-		if _, cur, _, a := answerRules(name, shown, base, false); needsPeople(a) {
+		if _, cur, next, a := answerRules(name, shown, base, false); needsPeople(a) && !(firstRun && serr == nil && sameRules(cur, next)) {
 			if n, ok := s.approversForRules(r.Context(), repo, cur.Reviewers); ok && n == 0 && f.Answers != nil {
 				f.Answers.Warn = &answerWarn{Name: name, Title: answerTitles[name], Version: sent}
 				s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))
