@@ -51,6 +51,9 @@ func TestSkillReviews(t *testing.T) {
 	if err := db.AskSkillReview(ctx, SkillReview{Level: RefLevelRepository, At: "acme/app", Name: "x", Change: "deleted"}); err == nil {
 		t.Fatal("an unknown change was saved")
 	}
+	if err := db.AskSkillReview(ctx, SkillReview{Level: RefLevelRepository, At: "acme/app", Name: "x", Change: SkillAdded}); err == nil {
+		t.Fatal("a review without the time it was made was saved")
+	}
 
 	level := levels.Ref{Kind: levels.Repo, ID: RepoKey("github.com", "9"), Name: "acme/app"}
 	by := Who{ID: "1", Login: "admin"}

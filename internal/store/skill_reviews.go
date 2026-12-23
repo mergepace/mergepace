@@ -58,7 +58,7 @@ type SkillReview struct {
 }
 
 // AskSkillReview saves r as an open review (its ID and Decided are
-// ignored). A level has one open review per skill name: a later change to
+// ignored; Made is required, from the caller's clock). A level has one open review per skill name: a later change to
 // the same skill replaces the open one, so the item says what happened
 // last. Past MaxSkillReviews open at the level, the oldest are dropped.
 func (db *DB) AskSkillReview(ctx context.Context, r SkillReview) error {
@@ -72,15 +72,14 @@ func (db *DB) AskSkillReview(ctx context.Context, r SkillReview) error {
 		return errors.New("a skill review needs the skill's name")
 	case r.Change != SkillAdded && r.Change != SkillChanged && r.Change != SkillAccepted:
 		return fmt.Errorf("unknown skill change %q", r.Change)
+	case r.Made.IsZero():
+		return errors.New("a skill review needs the time it was made (the server's clock)")
 	}
 	roles := r.Roles
 	if roles == nil {
 		roles = []string{}
 	}
 	made := r.Made.UTC()
-	if made.IsZero() {
-		made = time.Now().UTC()
-	}
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO skill_reviews (level, repo, name, ref_key, roles, change, by_login, made_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)

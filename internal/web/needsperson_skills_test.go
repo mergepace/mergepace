@@ -279,7 +279,7 @@ func TestLevelSkillGrantAlone(t *testing.T) {
 	if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+peopleOrg, `{"login":"cat","role":"admin"}`); code != http.StatusOK {
 		t.Fatalf("give cat admin: %d %v", code, out)
 	}
-	if err := db.AskSkillReview(context.Background(), store.SkillReview{Level: store.RefLevelOrganization, At: "acme/github.com:50", Name: "debugging", Change: store.SkillAdded}); err != nil {
+	if err := db.AskSkillReview(context.Background(), store.SkillReview{Level: store.RefLevelOrganization, At: "acme/github.com:50", Name: "debugging", Change: store.SkillAdded, Made: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}); err != nil {
 		t.Fatal(err)
 	}
 	code, page := ps.page("cat", http.MethodPost, "/w/acme/rules", form("setting", "agent_rules", "action", skillKeepAction, "skill", "1"))
@@ -382,7 +382,7 @@ func TestTodaySkillReviewWriter(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AskSkillReview(context.Background(), store.SkillReview{Level: store.RefLevelRepository, At: "acme/app", Name: "debugging", Change: store.SkillAdded, By: "hubot"}); err != nil {
+	if err := db.AskSkillReview(context.Background(), store.SkillReview{Level: store.RefLevelRepository, At: "acme/app", Name: "debugging", Change: store.SkillAdded, By: "hubot", Made: app.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, body := get(t, c, srv.URL+"/r/acme/app/live"); strings.Contains(body, "Skill debugging") {
