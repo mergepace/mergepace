@@ -43,6 +43,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,14 +82,18 @@ const (
 	// marks it again.
 	trainReadyFor = 30 * time.Minute
 	// trainStaleFor is how long a running train may go unsaved before the
-	// next start ends it (a copy that stopped mid-train, or CI that never
-	// reported): longer than a train's CI takes.
+	// next start ends it (CI that never reported): longer than a train's
+	// CI takes.
 	trainStaleFor = 6 * time.Hour
 	// trainCIDelay gathers a burst of CI events on a train's branch (each
 	// job finishing) into one read of its CI.
 	trainCIDelay = 15 * time.Second
 	// trainWorkFor bounds building or landing one train.
 	trainWorkFor = 5 * time.Minute
+	// trainAbandonedFor is how long a train may stay building or landing
+	// unsaved before it ends: twice what that work may take, so the copy
+	// that did it has stopped (a deploy stops one: #599).
+	trainAbandonedFor = 2 * trainWorkFor
 	// trainSavedFor bounds one read or save of the running train.
 	trainSavedFor = 5 * time.Second
 	// trainKnownFor is how long this copy reuses what it read of a
@@ -389,9 +394,10 @@ func trainWake(s *Server, repo string, run mergequeue.Running) {
 
 // trainRunning reads repo's running train from the store (never from this
 // copy's memory) and keeps it for trainKnown. A train nobody saved for
-// trainStaleFor (its CI never reported, or a copy stopped while building or
-// landing it) ends here, unmerged, and its pull requests are checked
-// again: a lost event never keeps trains off.
+// trainStaleFor (its CI never reported), or for trainAbandonedFor while
+// building or landing (the copy doing it stopped), ends here, unmerged, and
+// its pull requests are checked again: a lost event or a restart never
+// keeps trains off.
 func (s *Server) trainRunning(ctx context.Context, repo string) (mergequeue.Running, string, bool, error) {
 	ts := s.trainStore()
 	if ts == nil {
@@ -404,8 +410,15 @@ func (s *Server) trainRunning(ctx context.Context, repo string) (mergequeue.Runn
 		return mergequeue.Running{}, "", false, err
 	}
 	run := runningOf(t)
-	if ok && s.Now().Sub(t.Updated) >= trainStaleFor {
-		s.Log.Info("merge train: nothing heard from it for hours, so it ends unmerged", "repo", repo, "train", t.Number, "state", t.State)
+	quietFor := trainStaleFor
+	if t.State != store.MergeTrainTesting {
+		quietFor = trainAbandonedFor
+	}
+	if ok && s.Now().Sub(t.Updated) >= quietFor {
+		s.Log.Info("merge train: nothing heard from it for too long, so it ends unmerged", "repo", repo, "train", t.Number, "state", t.State, "after", quietFor.String())
+		if run.Branch == "" { // stopped before it was saved with its branch
+			run.Branch = mergequeue.TrainPrefix + strconv.Itoa(t.Number)
+		}
 		s.trainEnd(ctx, repo, run, "stale")
 		s.trainRequeue(repo, run.AllPulls())
 		return mergequeue.Running{}, "", false, nil
@@ -563,26 +576,30 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 	}
 	if running {
 		p, in := trainHas(run, ans.PR)
+		var again time.Time // when no event may come: the copy building or landing it can stop
+		if state != store.MergeTrainTesting {
+			again = now.Add(trainAbandonedFor)
+		}
 		_, now := run.Pull(ans.PR)
 		switch {
 		case in && p.Head == ans.Head && now:
-			s.holdMerge(ans, inTrainWhy(run), time.Time{})
+			s.holdMerge(ans, inTrainWhy(run), again)
 			if state == store.MergeTrainTesting {
 				// Its last CI event may have come too soon, or not at all.
 				s.trainCISoon(ans.Repo)
 			}
 			return
 		case in && p.Head == ans.Head:
-			s.holdMerge(ans, halfWaitsWhy(run), time.Time{})
+			s.holdMerge(ans, halfWaitsWhy(run), again)
 			return
 		case !in:
-			s.holdMerge(ans, waitsTrainWhy(run), time.Time{})
+			s.holdMerge(ans, waitsTrainWhy(run), again)
 			return
 		}
 		// In the train at an older head: it moved on, so the train ends
 		// and a new one is built with this head.
 		if !s.trainOut(ctx, ans.Repo, ans.PR, "it moved on to a new commit") {
-			s.holdMerge(ans, waitsTrainWhy(run), time.Time{})
+			s.holdMerge(ans, waitsTrainWhy(run), again)
 			return
 		}
 	}

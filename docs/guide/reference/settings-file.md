@@ -363,10 +363,40 @@ suggestion always waits for a person to apply it, whatever
 | `helper_uses.task_files` | text | follows the helper | A suggested file list for a task. |
 | `helper_uses.approver_summary` | text | follows the helper | Five short lines for the person who must approve a pull request. |
 | `helper_uses.prompt_suggestions` | text | follows the helper | Once a week, a suggested change to one role's text or one rule for agents. |
+| `helper_uses.errors` | text | follows the helper | Notes on a task made from an error in your app: a title, the likely cause and files to look at. Shown on the task, never applied. |
 
 ```yaml
 helper_uses:
   task_files: off
+```
+
+### app_errors
+
+What happens with errors from your app. All three follow the levels, and a
+stricter level wins. Any value Mergepace can't read counts as the strictest
+(`off`, `names`, `list`).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `app_errors.act` | text | `off` | `off`: nothing happens. `ask`: errors become tasks, and you start them. `fix`: errors become tasks and agents may fix them. |
+| `app_errors.helper_sees` | text | `names` | `names`: the helper sees names from the code only (type of error, file, function, version, how often). `text`: also the error's text, cleaned and cut to 500 characters. Only an organization admin can set `text`. |
+| `app_errors.tasks_in` | text | `list` | `list`: tasks go in Mergepace's own list. `issues`: they become issues on the code host. |
+
+Going to `ask` or `fix`, `text` or `issues` shows what gets looser before
+it is saved.
+
+```yaml
+app_errors:
+  act: ask
+```
+
+The choice is offered only to the organizations the server's file lists in
+`app_errors.orgs`. Nobody is offered it by default. Anywhere else these
+settings count as `off`, whatever they say. Only the server's own file counts.
+
+```yaml
+app_errors:
+  orgs: [mergepace]
 ```
 
 ### triage and triage_daily

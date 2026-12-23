@@ -15,14 +15,14 @@ A builder's pull request for one of these says `Fixes mergepace:docs-12` (or
 the task's own name) in its description. While it is open, no one else gets the
 task. When it merges, the task is done.
 
-## From Linear, Jira or GitLab
+## From Linear, Jira, ClickUp or GitLab
 
 A repository's admin connects a task tracker in **Rules › More › Where tasks
 come from**. Connecting it turns it on: its open issues with your label are
 handed out beside the repository's other tasks, and a merged pull request that
 names one finishes it there. What to fill in, and what Mergepace reads and
 writes: [Linear](tasks/linear.md), [Jira](tasks/jira.md),
-[GitLab](tasks/gitlab.md). For any other tracker, use the
+[ClickUp](tasks/clickup.md), [GitLab](tasks/gitlab.md). For any other tracker, use the
 [webhook](#from-a-webhook).
 
 ## Mergepace's list

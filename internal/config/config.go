@@ -362,6 +362,9 @@ type Config struct {
 	// HelperUses are the switches of what else the helper may do (the
 	// recovery design, "Other uses of the helper"; config_helperuses.go).
 	HelperUses HelperUses `yaml:"helper_uses"`
+	// AppErrors is what happens with errors from the team's own app
+	// (docs/design/errors/README.md, "Settings"; config_apperrors.go).
+	AppErrors AppErrors `yaml:"app_errors"`
 	// Triage says whether Mergepace may start the triage role when
 	// someone without write access opens an issue (launch design,
 	// "Triage"): TriageOff (the default) or TriageOn. A value Mergepace
@@ -696,6 +699,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := HelperUsesError(c.HelperUses); err != nil {
+		return err
+	}
+	if err := AppErrorsError(c.AppErrors); err != nil {
 		return err
 	}
 	if !KnownTriage(c.Triage) {
