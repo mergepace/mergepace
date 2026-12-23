@@ -281,11 +281,13 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 			if is.Fields.Priority != nil {
 				pr = is.Fields.Priority.Name
 			}
-			out = append(out, route.Task{
+			task := route.Task{
 				Ref: is.Key, Title: title, URL: t.site + "/browse/" + is.Key,
 				DoneWhen: taskhelp.DoneWhen(is.Fields.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(is.Fields.Description),
 				Paths: paths, PathsUnread: unread, Order: is.Fields.Created.Time, Priority: priority(pr), SourceName: Name,
-			})
+			}
+			task.SetAfter(is.Fields.Description)
+			out = append(out, task)
 		}
 		if resp.IsLast || resp.NextPageToken == "" || resp.NextPageToken == token {
 			break
@@ -356,6 +358,41 @@ func (t *Tracker) Done(ctx context.Context, repo, ref string) error {
 	_, err := t.client.JSON(ctx, integration.Request{Method: http.MethodPost, URL: base + "/transitions", Header: t.header()},
 		map[string]any{"transition": map[string]string{"id": id}}, nil)
 	return err
+}
+
+// RefState says whether the issue ref names is in a status of Jira's "done"
+// category. A ref of another project than the one set is not this source's.
+func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error) {
+	proj, ok := splitRef(ref)
+	if !ok || proj != t.project {
+		return "", route.ErrRefNotHere
+	}
+	var is struct {
+		Fields struct {
+			Project struct {
+				Key string `json:"key"`
+			} `json:"project"`
+			Status struct {
+				Category struct {
+					Key string `json:"key"`
+				} `json:"statusCategory"`
+			} `json:"status"`
+		} `json:"fields"`
+	}
+	if _, err := t.client.JSON(ctx, integration.Request{URL: t.site + "/rest/api/2/issue/" + ref + "?fields=project,status", Header: t.header()}, nil, &is); err != nil {
+		var ie *integration.Error
+		if errors.As(err, &ie) && ie.Status == http.StatusNotFound {
+			return "", route.ErrRefMissing
+		}
+		return "", err
+	}
+	if !strings.EqualFold(is.Fields.Project.Key, t.project) {
+		return "", route.ErrRefNotHere
+	}
+	if is.Fields.Status.Category.Key == "done" {
+		return "closed", nil
+	}
+	return "open", nil
 }
 
 // transition is one step an issue's workflow offers.

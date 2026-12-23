@@ -76,8 +76,10 @@ func (m *madeUp) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
 			continue
 		}
 		paths, _ := taskhelp.ParsePathsChecked(it.Body)
-		out = append(out, route.Task{Ref: it.Key, Title: it.Title, Paths: paths, CheckText: route.CutCheckText(it.Body), SourceName: "trackly",
-			Priority: taskhelp.Priority(it.Priority, 1, 4, true), Order: time.Unix(int64(i), 0).UTC()})
+		task := route.Task{Ref: it.Key, Title: it.Title, Paths: paths, CheckText: route.CutCheckText(it.Body), SourceName: "trackly",
+			Priority: taskhelp.Priority(it.Priority, 1, 4, true), Order: time.Unix(int64(i), 0).UTC()}
+		task.SetAfter(it.Body)
+		out = append(out, task)
 	}
 	return out, nil
 }
@@ -144,7 +146,7 @@ func TestMadeUpTrackerPassesTheKit(t *testing.T) {
 	sourcetest.Run(t, madeUpSpec(), func(t *testing.T) sourcetest.Fixture {
 		m, fake := newTrackly(t)
 		return sourcetest.Fixture{
-			Source: m, Repo: "acme/app", DoneCloses: true, Foreign: []string{"#12", "mp-1a2b3c", "ENG-12"},
+			Source: m, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, Foreign: []string{"#12", "mp-1a2b3c", "ENG-12"},
 			Seed:   fake.seed,
 			Closed: fake.closed,
 			Calls: func(t *testing.T, f *integrationtest.Fake) integrationtest.Call {
@@ -177,7 +179,7 @@ func (s *tracklyServer) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
-		body += it.DoneWhenText()
+		body += it.DoneWhenText() + it.AfterText()
 		prio := 3
 		if it.Urgent {
 			prio = 1

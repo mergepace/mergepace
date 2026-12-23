@@ -701,6 +701,11 @@ type Task struct {
 	Tier string `json:"tier,omitempty"`
 	// after is the tasks this one waits for ("#31"), from its text.
 	after []string
+	// afterWait is why the task waits for a ref outside the GitHub issue
+	// numbers (markAfterRefs), "" when it doesn't; afterBlockers are the
+	// refs in it.
+	afterWait     string
+	afterBlockers []string
 	// afterMany: its After lines name more than MaxAfter tasks, so it
 	// waits (afterManyReason) rather than lose the refs past the limit.
 	afterMany bool

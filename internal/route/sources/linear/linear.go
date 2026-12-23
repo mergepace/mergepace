@@ -250,10 +250,12 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 				title = is.Identifier
 			}
 			paths, unread := taskhelp.ParsePathsChecked(is.Description)
-			out = append(out, route.Task{
+			task := route.Task{
 				Ref: is.Identifier, Title: title, URL: is.URL, DoneWhen: taskhelp.DoneWhen(is.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(is.Description),
 				Paths: paths, PathsUnread: unread, Order: is.CreatedAt, Priority: priority(is.Priority), SourceName: Name,
-			})
+			}
+			task.SetAfter(is.Description)
+			out = append(out, task)
 		}
 		pi := data.Issues.PageInfo
 		if !pi.HasNextPage || pi.EndCursor == "" || pi.EndCursor == after {
@@ -286,6 +288,40 @@ const lookupQuery = `query($id: String!) {
     }
   }
 }`
+
+// RefState says whether the issue ref names is done: completed or canceled.
+// A ref of another team than the one set is not this source's.
+func (t *Tracker) RefState(ctx context.Context, repo, ref string) (string, error) {
+	team, ok := splitRef(ref)
+	if !ok || team != t.team {
+		return "", route.ErrRefNotHere
+	}
+	var data struct {
+		Issue *struct {
+			ID    string `json:"id"`
+			State struct {
+				Type string `json:"type"`
+			} `json:"state"`
+			Team struct {
+				Key string `json:"key"`
+			} `json:"team"`
+		} `json:"issue"`
+	}
+	if err := t.graphql(ctx, lookupQuery, map[string]any{"id": ref}, &data); err != nil {
+		return "", err
+	}
+	is := data.Issue
+	if is == nil || is.ID == "" {
+		return "", route.ErrRefMissing
+	}
+	if !strings.EqualFold(is.Team.Key, t.team) {
+		return "", route.ErrRefNotHere
+	}
+	if is.State.Type == "completed" || is.State.Type == "canceled" {
+		return "closed", nil
+	}
+	return "open", nil
+}
 
 const moveMutation = `mutation($id: String!, $state: String!) {
   issueUpdate(id: $id, input: {stateId: $state}) { success }

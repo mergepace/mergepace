@@ -130,7 +130,7 @@ func (f *fakeClickUp) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			t.desc += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
-		t.desc += it.DoneWhenText()
+		t.desc += it.DoneWhenText() + it.AfterText()
 		if it.Urgent {
 			t.priority = "urgent"
 		}
@@ -155,7 +155,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	t.Parallel()
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
-		return sourcetest.Fixture{Source: tr, Repo: "acme/app", DoneCloses: true, Seed: f.seed, Closed: f.closed,
+		return sourcetest.Fixture{Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, Seed: f.seed, Closed: f.closed,
 			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "cu-86abc1", "CU-86ABC1", "CU-", "CU-1", "86abc1"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptList: list}, map[string]string{SecToken: k.Secret}, k.Client)

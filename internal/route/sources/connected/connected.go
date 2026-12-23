@@ -243,6 +243,30 @@ func (s *Source) Done(ctx context.Context, repo, ref string) error {
 	return s.with(ctx, repo, func(ctx context.Context, src route.TaskSource) error { return src.Done(ctx, repo, ref) })
 }
 
+// RefState says whether ref, a task of this tracker, is done, from repo's
+// connection. A repository that isn't connected to it, or a ref of another
+// project or team, is not this source's (route.ErrRefNotHere).
+func (s *Source) RefState(ctx context.Context, repo, ref string) (string, error) {
+	st, found := "", false
+	err := s.with(ctx, repo, func(ctx context.Context, src route.TaskSource) error {
+		rs, ok := src.(route.RefStater)
+		if !ok {
+			return nil
+		}
+		found = true
+		var err error
+		st, err = rs.RefState(ctx, repo, ref)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", route.ErrRefNotHere
+	}
+	return st, nil
+}
+
 // note keeps how a read went, and logs when a tracker stops or starts
 // answering, once each.
 func (s *Source) note(repo string, n int, err error) {
