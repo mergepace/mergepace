@@ -752,7 +752,7 @@ fieldset:has(> .pick-list) { min-width: 0; }
 /* Phones: all six steps fit, each label under its own mark, wrapping rather than running into the next. */
 @media (max-width: 599px) {
   .mp-steps { padding: var(--sp-3) var(--sp-1); }
-  .mp-step { min-width: 0; padding: 0 2px; }
+  .mp-step { min-width: 0; }
   .mp-step-label { font-size: var(--fs-xs); line-height: 1.2; }
   .mp-step-when { font-size: var(--fs-xs); line-height: 1.2; }
 }
