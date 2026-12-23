@@ -86,6 +86,10 @@ type ruleRow struct {
 	Title, Text string
 	Chars       int
 	Removed     bool // Remove this rule was ticked in a form shown again
+	// Roles are the roles the rule is for, ticked (none ticked: every
+	// role), and RolesText says it in words.
+	Roles     []skillRoleChoice
+	RolesText string
 	// BeforeLock marks a rule set before a level above locked rules
 	// ("Added before acme locked rules"): it can only be removed.
 	BeforeLock string
@@ -205,6 +209,7 @@ type agentRulesView struct {
 	RoomRule, RoomRef bool
 	// What the form posted again when it was refused, so nothing typed is lost.
 	NewTitle, NewText                        string
+	NewRoles                                 []skillRoleChoice // Add a rule's "For", as posted
 	NewRefSource, NewRefAddress, NewRefTitle string
 	Problem                                  string
 	Saved                                    string
@@ -249,7 +254,8 @@ func ownRules(blocks []agentrules.Block) []ruleRow {
 	var out []ruleRow
 	for i, b := range blocks {
 		if !b.IsPrinciple() {
-			out = append(out, ruleRow{At: i, Title: b.Title, Text: b.Text, Chars: b.Chars()})
+			out = append(out, ruleRow{At: i, Title: b.Title, Text: b.Text, Chars: b.Chars(),
+				Roles: skillRoleChoices(b.Roles), RolesText: skillRolesText(b.Roles)})
 		}
 	}
 	return out
@@ -394,7 +400,35 @@ func editedBlock(b agentrules.Block, i int, f agentRulesForm) agentrules.Block {
 	if t, ok := f.text[i]; ok {
 		b.Text = strings.TrimSpace(strings.ReplaceAll(t, "\r\n", "\n"))
 	}
+	if f.rolesSent[i] {
+		b.Roles = postedRoles(f.roles[i])
+	}
 	return b
+}
+
+// postedRoles are the roles ticked in "For", in the order agentrules lists
+// them. None ticked, or all four, is every role (no roles saved). A name
+// that isn't a role is kept after them, so the save is refused in words
+// (agentrules.Check) and never widens a rule to every role.
+func postedRoles(ticked []string) []string {
+	var out, unknown []string
+	for _, role := range agentrules.Roles {
+		for _, t := range ticked {
+			if strings.EqualFold(strings.TrimSpace(t), role) {
+				out = append(out, role)
+				break
+			}
+		}
+	}
+	for _, t := range ticked {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(agentrules.Roles, strings.ToLower(t)) {
+			unknown = append(unknown, t)
+		}
+	}
+	if len(unknown) == 0 && len(out) == len(agentrules.Roles) {
+		return nil
+	}
+	return append(out, unknown...)
 }
 
 // removedReferences is the titles of the references the form takes out
@@ -425,7 +459,7 @@ const (
 func newAgentRulesView(r *http.Request) *agentRulesView {
 	return &agentRulesView{Open: rulesJump(r) == agentRulesJump, Warning: agentRulesWarning, Order: agentRulesOrder,
 		MaxRules: agentrules.MaxBlocks, MaxRefs: agentrules.MaxReferences,
-		MaxChars: agentrules.MaxLevelChars, MaxBlockChars: agentrules.MaxBlockChars, SkillRoles: skillRoleChoices(nil)}
+		MaxChars: agentrules.MaxLevelChars, MaxBlockChars: agentrules.MaxBlockChars, SkillRoles: skillRoleChoices(nil), NewRoles: skillRoleChoices(nil)}
 }
 
 // agentRulesViewFor is the section for the Rules form sf as saved.
@@ -738,6 +772,13 @@ type agentRulesForm struct {
 	// Add a skill: its folder (a git address), name, when and roles.
 	newSkillAddress, newSkillName, newSkillWhen string
 	newSkillRoles                               []string
+
+	// The roles each rule is for (rule_role.3, with rule_roles.3 saying the
+	// form showed them: a rule it didn't show keeps its roles) and the new
+	// rule's (new_role).
+	roles     map[int][]string
+	rolesSent map[int]bool
+	newRoles  []string
 }
 
 // readAgentRulesForm reads the posted form: rule fields are named by their
@@ -745,6 +786,7 @@ type agentRulesForm struct {
 // never mixes them up (the version catches a list that changed).
 func readAgentRulesForm(r *http.Request) agentRulesForm {
 	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, remove: map[int]bool{},
+		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: r.PostForm["new_role"],
 		refTitle: map[int]string{}, refRemove: map[int]bool{},
 		newTitle: r.PostFormValue("new_title"), newText: r.PostFormValue("new_text"),
 		newSource: r.PostFormValue("new_ref_source"), newAddress: strings.TrimSpace(r.PostFormValue("new_ref_address")),
@@ -775,6 +817,10 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 			f.text[n] = vals[0]
 		case "rule_remove":
 			f.remove[n] = true
+		case "rule_roles":
+			f.rolesSent[n] = true
+		case "rule_role":
+			f.roles[n] = vals
 		case "ref_title":
 			f.refTitle[n] = vals[0]
 		case "ref_remove":
@@ -891,7 +937,7 @@ func nextBlocks(blocks []agentrules.Block, f agentRulesForm) []agentrules.Block 
 		out = append(out, editedBlock(b, i, f))
 	}
 	if title, text := cleanLine(f.newTitle), strings.TrimSpace(strings.ReplaceAll(f.newText, "\r\n", "\n")); title != "" || text != "" {
-		out = append(out, agentrules.Block{Title: title, Text: text})
+		out = append(out, agentrules.Block{Title: title, Text: text, Roles: postedRoles(f.newRoles)})
 	}
 	return agentrules.Clean(out)
 }
@@ -910,6 +956,9 @@ func (v *agentRulesView) keepPosted(f agentRulesForm) {
 			v.Rules[i].Text = t
 		}
 		v.Rules[i].Removed = f.remove[at]
+		if f.rolesSent[at] {
+			v.Rules[i].Roles = skillRoleChoices(postedRoles(f.roles[at]))
+		}
 	}
 	for i := range v.Refs {
 		at := v.Refs[i].At
@@ -921,6 +970,7 @@ func (v *agentRulesView) keepPosted(f agentRulesForm) {
 	v.NewTitle, v.NewText, v.NewRefSource, v.NewRefAddress, v.NewRefTitle = f.newTitle, f.newText, f.newSource, f.newAddress, f.newRefTitle
 	v.NewSkillAddress, v.NewSkillName, v.NewSkillWhen = f.newSkillAddress, f.newSkillName, f.newSkillWhen
 	v.SkillRoles = skillRoleChoices(f.newSkillRoles)
+	v.NewRoles = skillRoleChoices(f.newRoles)
 }
 
 // agentRulesShow answers with the Rules page opened on this section, as
