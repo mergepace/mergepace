@@ -71,7 +71,7 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 	o := newLevelPageSite(t)
 	_, page := o.get("/w/acme/rules")
 	fold := agentRulesFold(t, page)
-	wantIn(t, "fold", fold, "<strong>Rules for agents</strong>", "Only the starter rules apply here.", `<a href="#new_title">Add rules here</a>`,
+	wantIn(t, "fold", fold, "<strong>Rules for agents</strong>", "Only the basic rules from this server apply here.", `<a href="#new_title">Add rules here</a>`,
 		"Never push to main", `<span class="ui-pill">from this server</span>`, agentRulesOrder, `action="/w/acme/rules"`,
 		`name="setting" value="agent_rules"`, `name="v" value="0"`, "Rules set for organization acme", "Never put secrets in rules")
 	wantIn(t, "fold", fold, "Documents the rules point to", `name="rv" value="0"`, "must be in organization acme")
@@ -90,7 +90,7 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 	}
 	fold = agentRulesFold(t, page)
 	wantIn(t, "added", fold, `id="more-agent-rules" open`, "Saved. Agents get the new rules from their next request.", `name="rule_title.0" value="No vendor names"`, `name="v" value="1"`)
-	wantNotIn(t, "added", fold, "Only the starter rules apply here.")
+	wantNotIn(t, "added", fold, "Only the basic rules from this server apply here.")
 
 	// An edit stops the rule being sent as it was: asked first too, as the
 	// settings API asks.
@@ -127,7 +127,7 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 	if code != http.StatusOK || len(saves) != 3 || levelSavedRules(t, saves[2]) != nil {
 		t.Fatalf("remove: %d, %d saves\n%s", code, len(saves), page)
 	}
-	wantIn(t, "removed", agentRulesFold(t, page), "Only the starter rules apply here.")
+	wantIn(t, "removed", agentRulesFold(t, page), "Only the basic rules from this server apply here.")
 }
 
 // Use the starter rules (#5347): shown to those who may change the
@@ -137,7 +137,8 @@ func TestLevelAgentRulesUseStarter(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
 	_, page := o.get("/w/acme/rules")
-	wantIn(t, "offer", agentRulesFold(t, page), "Use the starter rules", `value="starter"`, "They stay in force from this server either way.")
+	wantNotIn(t, "words", page, "starter rules", "Starter rules")
+	wantIn(t, "offer", agentRulesFold(t, page), "Copy these rules here", `value="starter"`, "They stay in force from this server either way.")
 
 	press := func(v string) url.Values { return form("setting", "agent_rules", "action", "starter", "v", v) }
 	code, page := o.post("/w/acme/rules", press("0"))
@@ -150,7 +151,7 @@ func TestLevelAgentRulesUseStarter(t *testing.T) {
 	}
 	fold := agentRulesFold(t, page)
 	wantIn(t, "saved", fold, "Saved. Agents get the new rules from their next request.", `name="rule_title.0" value="Stay inside the task`)
-	wantNotIn(t, "saved", fold, "Use the starter rules")
+	wantNotIn(t, "saved", fold, "Copy these rules here")
 
 	// A second press, with the rules there, changes nothing.
 	if code, page := o.post("/w/acme/rules", press("1")); code != http.StatusOK || len(o.fl.savesMade()) != 1 ||
@@ -165,7 +166,7 @@ func TestLevelAgentRulesUseStarterNotOffered(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
 	_, page := o.get(projectPage + "/rules")
-	wantNotIn(t, "project", agentRulesFold(t, page), "Use the starter rules")
+	wantNotIn(t, "project", agentRulesFold(t, page), "Copy these rules here")
 	code, _ := o.post(projectPage+"/rules", form("setting", "agent_rules", "action", "starter", "v", "0"))
 	if code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 0 {
 		t.Errorf("project press: %d, %d saves", code, len(o.fl.savesMade()))
@@ -181,7 +182,7 @@ func TestLevelAgentRulesProject(t *testing.T) {
 	_, page := o.get(projectPage + "/rules")
 	fold := agentRulesFold(t, page)
 	wantIn(t, "project", fold, "Org rule", `<span class="ui-pill">from organization acme</span>`, `action="`+projectPage+`/rules"`, "Rules set for project Mobile app", agentRulesOrder)
-	wantNotIn(t, "project", fold, "Only the starter rules apply here.", "🔒")
+	wantNotIn(t, "project", fold, "Only the basic rules from this server apply here.", "🔒")
 	code, page := o.post(projectPage+"/rules", levelRulesForm("0", "new_title", "Project rule", "new_text", "From the project."))
 	saves := o.fl.savesMade()
 	if code != http.StatusOK || len(saves) != 1 || saves[0].level != apiProject || levelSavedRules(t, saves[0])[0].Title != "Project rule" {

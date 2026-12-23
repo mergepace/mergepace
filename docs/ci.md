@@ -220,6 +220,15 @@ failure breaks main as usual.
 - Open flaky issues of quarantined tests are handed to agents first, right
   after urgent tasks, so the fix doesn't wait behind other work.
 - The test leaves the list when its issue is closed.
+- Mergepace closes the issue itself, with a comment saying why, when the
+  test is fixed: a pull request merged into the default branch, or an
+  issue someone with write access closed as done, names the test or the
+  issue (`#12`); or the test's CI job has passed 20 times on main with no
+  failure, and the test hasn't failed there for 7 days. Any failure of
+  that job on main starts the count again. It only closes issues
+  Mergepace opened, only while `flaky: {issues: true}` is on, and acts on
+  the code host's events, never on a timer. If the test is flaky again,
+  Mergepace opens the same issue again.
 - The list holds at most 10 tests. When it's full, a new flaky test isn't
   added (one whose issue closed, or that has had no issue for a day, makes
   room first), and its failures break main as usual.

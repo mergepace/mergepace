@@ -169,6 +169,7 @@ func values(c config.Config, st *settings.Settings) map[Setting]any {
 		MaxWaiting:          settings.DefaultMaxWaiting,
 		MaxOpenPerFolder:    c.OpenPerFolder(),
 		FoldersFirst:        c.FoldersFirstOn(),
+		SkillsOnly:          c.SkillsOnly,
 		RerunFailedOnMain:   c.CI.RerunFailedOnMain,
 		StartsPaused:        false,
 	}

@@ -533,6 +533,8 @@ type agentRow struct {
 	RanAs     []string
 	// Same flags a launcher that matches an earlier one (agentStatus.Same).
 	Same string
+	// SkillsTold is agentStatus.SkillsTold: the launcher only tells skills.
+	SkillsTold bool
 	// Where is where it runs ("Launcher: Webhook", "Machine: laptop"), set
 	// by groupAgents; "" shows nothing.
 	Where string

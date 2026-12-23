@@ -67,16 +67,16 @@ func TestStuckFailingNobodyOn(t *testing.T) {
 		want    string        // the kind for PR #2, "" for none
 		why     string        // part of its Why
 	}{
-		"nobody":                       {want: stuck.FailingNotFixed, why: "for 2 h 40 min, and no agent is fixing them."},
+		"nobody":                       {want: stuck.FailingNotFixed, why: "for 2 h 40 min, and no agent is fixing it."},
 		"its issue is claimed":         {claim: "#7"},
 		"its branch is claimed":        {claim: "claude/7-fix"},
 		"another task is claimed":      {claim: "#8", want: stuck.FailingNotFixed},
 		"a fixer run is going":         {running: route.RunningAgent{Name: "s-00000000f1", Role: "fixer", PR: 2, State: "starting"}},
 		"a reviewer run doesn't count": {running: route.RunningAgent{Name: "s-00000000f2", Role: "reviewer", PR: 2, State: "working"}, want: stuck.FailingNotFixed},
 		"its fixer just started":       {start: &fixer, startAt: 10 * time.Minute},
-		"its fixer stopped":            {start: &fixer, startAt: 155 * time.Minute, want: stuck.FailingNotFixed, why: "A builder tried to fix them 2 h 35 min ago and stopped without a fix"},
+		"its fixer stopped":            {start: &fixer, startAt: 155 * time.Minute, want: stuck.FailingNotFixed, why: "A builder tried to fix it 2 h 35 min ago and stopped without a fix"},
 		"a fixer for an older head": {start: func() *launcher.Start { s := fixer; s.Head = "old999"; return &s }(), startAt: 10 * time.Minute,
-			want: stuck.FailingNotFixed, why: "no agent is fixing them."},
+			want: stuck.FailingNotFixed, why: "no agent is fixing it."},
 	} {
 		app, _ := boardServer(t)
 		var starts []launcher.Start

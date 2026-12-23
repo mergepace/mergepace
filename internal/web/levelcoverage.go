@@ -112,7 +112,7 @@ func (s *Server) levelCoverage(ctx context.Context, r *http.Request, v *levelPag
 		line += "none set here. "
 	}
 	cov.Lines = []levelCoverageLine{
-		{ID: "coverage-rules", Title: line + starter.sentence("get only the starter rules", "gets only the starter rules"), Rows: starter.rows, Unchecked: starter.unchecked()},
+		{ID: "coverage-rules", Title: line + starter.sentence("get only the basic rules from this server", "gets only the basic rules from this server"), Rows: starter.rows, Unchecked: starter.unchecked()},
 		{ID: "coverage-files", Title: miss.sentence("miss required files", "misses required files"), Rows: miss.rows, Unchecked: miss.unchecked()},
 	}
 	return cov

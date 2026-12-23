@@ -223,3 +223,26 @@ func SkillsFolder(a Adapter) string {
 	}
 	return SharedSkillsFolder
 }
+
+// SkillsLimiter is an adapter that can start its agent with only the
+// skills in the checkout (Spec.CanLimitSkills is then true).
+type SkillsLimiter interface {
+	// SkillsOnlyArgs are the arguments that limit the run to the skills
+	// in the checkout. Every call returns a new slice.
+	SkillsOnlyArgs() []string
+}
+
+// SkillsOnlyArgs are the arguments that limit a's run to the checkout's
+// skills, and whether a can: false for a nil adapter, one that doesn't say
+// so in its Spec, or one without the arguments.
+func SkillsOnlyArgs(a Adapter) ([]string, bool) {
+	if a == nil || !a.Spec().CanLimitSkills {
+		return nil, false
+	}
+	l, ok := a.(SkillsLimiter)
+	if !ok {
+		return nil, false
+	}
+	args := l.SkillsOnlyArgs()
+	return args, len(args) > 0
+}

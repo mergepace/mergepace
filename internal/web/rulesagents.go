@@ -581,7 +581,7 @@ func hiddenLevelText(f agentrules.From) string {
 
 // onlyServerRules says whether no organization, project or repository sets
 // rules in rules (every rule in force, stacked), and then the line the
-// Rules page and Setup show: "Only the starter rules apply here." when
+// Rules page and Setup show: "Only the basic rules from this server apply here." when
 // the server's are the starter rules, "No rules apply here yet." when
 // there are none.
 func onlyServerRules(rules []agentrules.Rule) (string, bool) {
@@ -598,7 +598,7 @@ func onlyServerRules(rules []agentrules.Rule) (string, bool) {
 	case len(rules) == 0:
 		return "No rules apply here yet.", true
 	case starter:
-		return "Only the starter rules apply here.", true
+		return "Only the basic rules from this server apply here.", true
 	}
 	return "Only this server's rules apply here.", true
 }

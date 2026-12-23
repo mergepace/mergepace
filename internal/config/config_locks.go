@@ -51,6 +51,8 @@ var LockSettings = []struct {
 	{"mode", true},
 	{"routing.one_at_a_time", true},
 	{"routing.folders_first", true},
+	// skills_only: on is stricter (only the skills in force).
+	{"skills_only", true},
 	// ci.rerun_failed_on_main: off is stricter (the re-run writes to the
 	// repository's CI).
 	{"ci.rerun_failed_on_main", true},

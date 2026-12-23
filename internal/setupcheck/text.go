@@ -190,7 +190,7 @@ var text = map[string]string{
 	"docs_watch.detail": "In the last 90 days, changes to {folders} most often came with docs changes. " +
 		"On the Rules page, under More roles, pick them and turn on docs tasks: after a merge that changes them and no docs, an agent gets a small task to update the docs.",
 
-	"rules.detail":          "Agents get only the starter rules until someone adds rules for the organization or this repository. Nothing waits for this.",
+	"rules.detail":          "Agents get only the basic rules from this server until someone adds rules for the organization or this repository. Nothing waits for this.",
 	"references.title.one":  "A reference can't be read",
 	"references.title.many": "Some references can't be read",
 	"references.detail":     "Agents keep getting the last text that was read, if there is one. Nothing waits for this.",

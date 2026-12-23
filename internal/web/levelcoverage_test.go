@@ -49,7 +49,7 @@ func TestLevelCoverageLines(t *testing.T) {
 		t.Fatalf("got %d\n%s", code, page)
 	}
 	wantIn(t, "coverage", page,
-		"Rules for agents: none set here. 1 of 1 repository gets only the starter rules.",
+		"Rules for agents: none set here. 1 of 1 repository gets only the basic rules from this server.",
 		"1 of 1 repository misses required files.", "acme/app", "Missing: AGENTS.md")
 	if cs.asked.Load() == 0 {
 		t.Error("the lines didn't use the saved Setup result")
@@ -103,7 +103,7 @@ func TestLevelCoverageOwnRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, page = o.get("/w/acme/rules")
-	wantIn(t, "repository rules", page, "0 of 1 repository gets only the starter rules.")
+	wantIn(t, "repository rules", page, "0 of 1 repository gets only the basic rules from this server.")
 }
 
 // Someone with no role for the level sees no lines unless they have write on
@@ -118,7 +118,7 @@ func TestLevelCoverageNeedsWriteOrRole(t *testing.T) {
 		t.Fatalf("a reader's page: %d", code)
 	}
 	wantIn(t, "reader", page, "Rules for every repository here")
-	wantNotIn(t, "reader", page, "misses required files", "starter rules.", "Gaps in these repositories")
+	wantNotIn(t, "reader", page, "misses required files", "basic rules.", "Gaps in these repositories")
 	o, _ = coverageSite(t, filesRow(setupcheck.RepoFile{Kind: "agents", Status: setupcheck.FileMissing}))
 	o.role(acmeMember, http.StatusOK)
 	o.perm("write")
