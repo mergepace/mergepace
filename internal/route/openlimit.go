@@ -39,13 +39,16 @@ func (s Status) OpenPulls() pace.OpenLimit {
 // heldForPersonCodes are the dispatcher's holds on an open pull request that
 // no agent will touch until a person acts: the fix tries are used up, the
 // builder never called in, the changes weren't made (#6578), or the asked
-// changes are in files only a person may push (HeldPersonPushes, #5).
+// changes are in files only a person may push (HeldPersonPushes, #5), or the
+// pull request isn't one of Mergepace's own, so only a person can move it
+// (HeldNotOwned, #239).
 // Anything else, a pull request an agent is still fixing included, keeps
 // counting.
 var heldForPersonCodes = map[dispatch.HoldCode]bool{
 	dispatch.HeldSilentFixer:     true,
 	dispatch.HeldChangesNotFixed: true,
 	dispatch.HeldPersonPushes:    true,
+	dispatch.HeldNotOwned:        true,
 }
 
 // openWaiting is aside with the open pull requests the dispatcher holds for
