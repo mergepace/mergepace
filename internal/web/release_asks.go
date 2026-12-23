@@ -112,7 +112,7 @@ func (s *Server) releaseAsks(ctx context.Context, l lease.Lease, question, after
 		// harmlessly, never a second comment after a failed label.
 		err = host.AddIssueLabel(ctx, owner, name, n, label)
 		if err == nil {
-			err = host.CommentIssue(ctx, owner, name, n, runQuestion(question, l.Agent))
+			err = host.CommentIssue(ctx, owner, name, n, runQuestion(question, label))
 		}
 	} else {
 		if after == l.Task {
@@ -131,12 +131,13 @@ func (s *Server) releaseAsks(ctx context.Context, l lease.Lease, question, after
 	return http.StatusOK, ""
 }
 
-// runQuestion is the comment Mergepace posts for a run's question. The
-// run's text and name are code spans, so no mention, link, image or
-// reference in them renders or notifies anyone under the App's name.
-func runQuestion(question, agent string) string {
-	return "Question: " + mergerule.CodeSpan(question) + "\n\nMergepace asked this for the builder run " + mergerule.CodeSpan(agent) +
-		", whose GitHub access can't comment. Answer here and remove the question label."
+// runQuestion is the comment Mergepace posts for a run's question (design,
+// "Question asked for an agent"): "Question: " first, which Mergepace reads,
+// then why and who answers. The run's text is a code span, so no mention,
+// link, image or reference in it renders or notifies anyone under the
+// App's name. label is the question label an answer removes.
+func runQuestion(question, label string) string {
+	return "Question: " + mergerule.CodeSpan(question) + "\n\nAn agent working on this task needs the answer to go on.\n\n**Next:** answer here, then remove the " + mergerule.CodeSpan(label) + " label."
 }
 
 // addAfterLine adds "After: <after>" to issue n's description, unless a

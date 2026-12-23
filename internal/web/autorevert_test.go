@@ -123,8 +123,11 @@ func TestAutoRevertOpensOneRevert(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("reverts %+v, want one", got)
 	}
-	want := "Undoes #7, merged by Mergepace at Mon Nov 30, 10:00 UTC under rule Docs.\n\n" +
-		"Opened by Mergepace because main's tests failed on this merge (merge.auto_revert)."
+	want := "Undoes #7, which broke `main`: tests passed before it merged and failed after.\n\n" +
+		"**Next:** merge this to get `main` working again, or close it if you fix it another way.\n\n" +
+		"<details><summary>For engineers</summary>\n\n" +
+		"Merged by Mergepace on Mon 30 Nov, 10:00 UTC under \"Docs\".\n" +
+		"Setting: `merge.auto_revert`.\n\n</details>\n"
 	if c := got[0]; c.RepoID != "101" || c.N != 7 || c.Title != "Revert #7" || c.Body != want {
 		t.Fatalf("revert %+v\nwant body %q", c, want)
 	}

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/message"
 )
 
 // Closing a flaky test's issue (#331): Mergepace closes its own "Flaky
@@ -83,10 +85,11 @@ func FlakyFixed(q FlakyQuiet, fix *FlakyFixFact, now time.Time) (fixed bool, why
 		if fix.Kind == "issue" {
 			kind, did = "Issue", "was closed as done"
 		}
-		return true, fmt.Sprintf("Mergepace closed this issue: %s #%d %s and names the test `%s`. If the test fails and then passes again on the same commit, Mergepace opens this issue again.", kind, fix.Number, did, name)
+		return true, flakyClosed(fmt.Sprintf("Fixed: %s #%d %s and names the test `%s`.", strings.ToLower(kind), fix.Number, did, name), "")
 	}
 	if q.Runs >= FlakyQuietRuns && !q.Since.IsZero() && now.Sub(q.Since) >= FlakyQuietDays*24*time.Hour {
-		return true, fmt.Sprintf("Mergepace closed this issue: the CI job `%s` passed %d times on main with no failure, and the test `%s` hasn't failed there for %d days. If the test fails and then passes again on the same commit, Mergepace opens this issue again.", SafeFlakyName(q.Job), q.Runs, name, int(now.Sub(q.Since)/(24*time.Hour)))
+		return true, flakyClosed(fmt.Sprintf("Fixed: the test `%s` hasn't failed on `main` for %d days.", name, int(now.Sub(q.Since)/(24*time.Hour))),
+			fmt.Sprintf("The test job `%s` passed %d times on `main` with no failure.", SafeFlakyName(q.Job), q.Runs))
 	}
 	return false, ""
 }
@@ -94,7 +97,7 @@ func FlakyFixed(q FlakyQuiet, fix *FlakyFixFact, now time.Time) (fixed bool, why
 // FlakyIssueReopenComment is the comment on a flaky test's issue that
 // Mergepace closed, when the test is flaky again and the issue opens again.
 func FlakyIssueReopenComment(name string, jobOnly bool, detail, run string) string {
-	return "Mergepace opened this issue again: the test is flaky again. " + FlakyIssueComment(name, jobOnly, detail, run)
+	return strings.Replace(FlakyIssueComment(name, jobOnly, detail, run), "failed at random again", "failed at random again, so Mergepace opened this issue again", 1)
 }
 
 // namesWord says whether text has word in it with no letter, digit or _
@@ -139,4 +142,13 @@ func namesIssue(text string, number int) bool {
 
 func isWordByte(b byte) bool {
 	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
+// flakyClosed is the comment Mergepace leaves when it closes a flaky test's
+// issue: what settled it, why when what doesn't say it, and what happens if
+// the test is flaky again.
+func flakyClosed(what, why string) string {
+	return message.Comment(message.Message{What: what, Why: why,
+		Next:   "nothing to do. If the test fails and then passes again on the same commit, Mergepace opens this issue again.",
+		Detail: []string{"Closed by Mergepace because `flaky.issues` is on in `.mergepace.yml`."}}).Body
 }
