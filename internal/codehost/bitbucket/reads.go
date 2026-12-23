@@ -3,6 +3,7 @@ package bitbucket
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -46,6 +47,12 @@ func withQuery(u string, q url.Values) string { return u + "?" + q.Encode() }
 // list reads a paged list (Bitbucket's "values" and "next"). More is true
 // when the list was longer than Mergepace reads.
 func list[T any](ctx context.Context, a *Adapter, u string) (integration.Page[T], error) {
+	return listUntil[T](ctx, a, u, nil)
+}
+
+// listUntil is list that asks for no further page once last says the page
+// just read (never an empty one) is the last it needs.
+func listUntil[T any](ctx context.Context, a *Adapter, u string, last func([]T) bool) (integration.Page[T], error) {
 	first, err := a.request(ctx, u)
 	if err != nil {
 		return integration.Page[T]{}, err
@@ -57,6 +64,9 @@ func list[T any](ctx context.Context, a *Adapter, u string) (integration.Page[T]
 		}
 		if err := json.Unmarshal(resp.Body, &body); err != nil {
 			return nil, "", errUnreadable
+		}
+		if last != nil && len(body.Values) > 0 && last(body.Values) {
+			body.Next = ""
 		}
 		return body.Values, body.Next, nil
 	})
@@ -191,6 +201,19 @@ type diffstatJSON struct {
 	New *struct{ Path string } `json:"new"`
 }
 
+// follow makes read's call to u, and once more where Bitbucket sends it:
+// a pull request's diffstat answers with a redirect to the diffstat of its
+// two commits. It goes only to a repository's address on the configured
+// API, so the token never leaves it; any other redirect is the error it was.
+func (a *Adapter) follow(u string, read func(u string) error) error {
+	err := read(u)
+	var ie *integration.Error
+	if !errors.As(err, &ie) || !strings.HasPrefix(ie.Location, a.api+"/repositories/") || strings.Contains(ie.Location, "/../") {
+		return err
+	}
+	return read(ie.Location)
+}
+
 // ChangeFiles lists the paths a pull request touches (its diffstat: a
 // rename counts for both paths). More than Mergepace reads is reported as
 // Files.TooMany, so routing treats the change as touching everything.
@@ -202,7 +225,11 @@ func (a *Adapter) ChangeFiles(ctx context.Context, repoID string, number int) (c
 	if err != nil {
 		return codehost.Files{}, err
 	}
-	page, err := list[diffstatJSON](ctx, a, withQuery(u, url.Values{"pagelen": {strconv.Itoa(diffPageLen)}}))
+	var page integration.Page[diffstatJSON]
+	err = a.follow(withQuery(u, url.Values{"pagelen": {strconv.Itoa(diffPageLen)}}), func(u string) error {
+		page, err = list[diffstatJSON](ctx, a, u)
+		return err
+	})
 	if err != nil {
 		return codehost.Files{}, err
 	}
@@ -230,7 +257,6 @@ func diffPaths(items []diffstatJSON) []string {
 
 type pipelineJSON struct {
 	UUID        string `json:"uuid"`
-	BuildNumber int    `json:"build_number"`
 	CreatedOn   string `json:"created_on"`
 	CompletedOn string `json:"completed_on"`
 	State       struct {
@@ -250,12 +276,13 @@ type pipelineJSON struct {
 	} `json:"trigger"`
 }
 
-// run turns a pipeline into a Run.
+// run turns a pipeline into a Run. Every pipeline of a repository shares
+// one name: names tell workflows apart, not runs.
 func (p pipelineJSON) run() codehost.Run {
 	r := codehost.Run{
-		ID: p.UUID, Name: "Pipeline #" + strconv.Itoa(p.BuildNumber), SHA: p.Target.Commit.Hash, Branch: p.Target.RefName,
+		ID: p.UUID, Name: "Pipeline", SHA: p.Target.Commit.Hash, Branch: p.Target.RefName,
 		Kind: codehost.KindCI, Event: strings.ToLower(p.Trigger.Name), WorkflowPath: pipelinesFile, Attempt: 1,
-		Started: when(p.CreatedOn), Finished: when(p.CompletedOn),
+		Started: when(p.CreatedOn), Created: when(p.CreatedOn), Finished: when(p.CompletedOn),
 	}
 	r.Updated = r.Started
 	if !r.Finished.IsZero() {
@@ -282,6 +309,10 @@ func (p pipelineJSON) run() codehost.Run {
 	return r
 }
 
+// Bitbucket takes no "q" on its pipelines list: it ignores one and answers
+// with every pipeline. The list is filtered with plain parameters
+// (target.ref_name, target.commit.hash, status) and sorted.
+
 // BranchRuns lists the newest n pipelines on a branch (at most 100),
 // newest first.
 func (a *Adapter) BranchRuns(ctx context.Context, repoID, branch string, n int) ([]codehost.Run, error) {
@@ -293,7 +324,7 @@ func (a *Adapter) BranchRuns(ctx context.Context, repoID, branch string, n int) 
 		return nil, nil
 	}
 	n = min(n, maxRuns)
-	q := url.Values{"sort": {"-created_on"}, "pagelen": {strconv.Itoa(n)}, "q": {`target.ref_name="` + quote(branch) + `"`}}
+	q := url.Values{"sort": {"-created_on"}, "pagelen": {strconv.Itoa(n)}, "target.ref_name": {branch}}
 	first, err := a.request(ctx, withQuery(u, q))
 	if err != nil {
 		return nil, err
@@ -319,11 +350,6 @@ func (a *Adapter) BranchRuns(ctx context.Context, repoID, branch string, n int) 
 	return out, nil
 }
 
-// quote escapes a value for a Bitbucket query string.
-func quote(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
-}
-
 // QueuedRuns counts the pipelines waiting to start. A queue longer than
 // Mergepace reads is counted up to what it read.
 func (a *Adapter) QueuedRuns(ctx context.Context, repoID string) (int, error) {
@@ -331,7 +357,7 @@ func (a *Adapter) QueuedRuns(ctx context.Context, repoID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	q := url.Values{"pagelen": {strconv.Itoa(pageLen)}, "q": {`state.name="PENDING"`}}
+	q := url.Values{"pagelen": {strconv.Itoa(pageLen)}, "status": {"PENDING"}}
 	page, err := list[pipelineJSON](ctx, a, withQuery(u, q))
 	if err != nil {
 		return 0, err
@@ -474,7 +500,7 @@ func (a *Adapter) pushed(ctx context.Context, repoID, hash, branch string) (time
 		return time.Time{}, err
 	}
 	q := url.Values{"pagelen": {strconv.Itoa(pageLen)}, "sort": {"created_on"},
-		"q": {`target.commit.hash="` + quote(hash) + `"`}}
+		"target.commit.hash": {hash}}
 	page, err := list[pipelineJSON](ctx, a, withQuery(u, q))
 	if err != nil {
 		return time.Time{}, err

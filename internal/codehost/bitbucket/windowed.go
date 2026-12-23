@@ -30,9 +30,11 @@ func (a *Adapter) ChangesBetween(ctx context.Context, repoID string, from, to ti
 		return nil, err
 	}
 	made := "created_on < " + stamp(to)
+	// The states are in the query: Bitbucket ignores the state parameter
+	// when there is a q.
 	queries := []url.Values{
-		{"state": {"OPEN"}, "q": {made}},
-		{"state": {"MERGED", "DECLINED", "SUPERSEDED"}, "q": {made + " AND updated_on >= " + stamp(from)}},
+		{"q": {`state = "OPEN" AND ` + made}},
+		{"q": {`(state = "MERGED" OR state = "DECLINED" OR state = "SUPERSEDED") AND ` + made + " AND updated_on >= " + stamp(from)}},
 	}
 	seen := map[int]bool{}
 	var out []codehost.Change
@@ -66,20 +68,23 @@ func (a *Adapter) ChangesBetween(ctx context.Context, repoID string, from, to ti
 }
 
 // RunsBetween lists the pipelines created in [from, to) on branch, or on
-// every branch when branch is "", newest first. The time and the branch are
-// filtered by Bitbucket; a window with more than Mergepace reads is an
-// error, never a shorter list.
+// every branch when branch is "", newest first. Bitbucket filters the
+// branch but not the time, so it reads the newest first and stops at the
+// first page that reaches back before from. A window with more than
+// Mergepace reads is an error, never a shorter list.
 func (a *Adapter) RunsBetween(ctx context.Context, repoID, branch string, from, to time.Time) ([]codehost.Run, error) {
 	u, err := a.repoURL(repoID, "pipelines")
 	if err != nil {
 		return nil, err
 	}
-	filter := "created_on >= " + stamp(from) + " AND created_on < " + stamp(to)
+	q := url.Values{"sort": {"-created_on"}, "pagelen": {strconv.Itoa(pageLen)}}
 	if branch != "" {
-		filter += ` AND target.ref_name="` + quote(branch) + `"`
+		q.Set("target.ref_name", branch)
 	}
-	q := url.Values{"sort": {"-created_on"}, "pagelen": {strconv.Itoa(pageLen)}, "q": {filter}}
-	page, err := list[pipelineJSON](ctx, a, withQuery(u, q))
+	page, err := listUntil(ctx, a, withQuery(u, q), func(ps []pipelineJSON) bool {
+		t := when(ps[len(ps)-1].CreatedOn)
+		return !t.IsZero() && t.Before(from)
+	})
 	if err != nil {
 		return nil, err
 	}
