@@ -396,7 +396,8 @@ A rule matches when all of its filled-in conditions hold:
   and code scanning. When the GitHub App may not read them, Mergepace treats
   them as possibly open: "no alerts" doesn't hold and "an alert is open"
   does. Give the app read access to Dependabot alerts and code scanning
-  alerts so low-risk pull requests don't all wait for a person.
+  alerts so low-risk pull requests don't all wait for a person. After you turn
+  Dependabot alerts on, Mergepace counts them within about 5 minutes.
 - **Author:** opened by an agent or by a person. A pull request is an
   agent's when its branch starts with an agent prefix such as `claude/`, its
   author is listed in `.mergepace.yml` or on the Rules page (see "Which pull
