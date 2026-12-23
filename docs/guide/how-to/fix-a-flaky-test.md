@@ -1,9 +1,8 @@
 # How to fix a test that fails at random
 
 When a test fails and then passes on the same commit, Mergepace lists
-**A test fails at random** under **Needs you** on the repository's **Today**
-tab. It only
-reports: nothing is held and no agent starts for it.
+**Flaky test:** and the test's name under **Needs you** on the repository's
+**Today** tab. It only reports: nothing is held and no agent starts for it.
 
 ## A task already covers it
 

@@ -101,6 +101,10 @@ type Spec struct {
 	// launcher kind sets it; nil for none). Mergepace tells people to
 	// point them at AGENTS.md.
 	InstructionFiles []string
+	// SkillsFolder is the folder, from the repository root, where the
+	// agent looks for skills (a launcher or agent adapter sets it; "" when
+	// it reads the shared ".agents/skills" folder).
+	SkillsFolder string
 	// Steps are the setup steps a page shows to connect it, in order
 	// (docs/design/ui, "Add an agent"): what to copy, what to paste and
 	// into which Option or SecretSpec, and what a test says. A new kind is

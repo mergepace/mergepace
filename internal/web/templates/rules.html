@@ -28,7 +28,7 @@
   <p role="status" id="merge-stop-title">Merging resumed. Mergepace merges again when the merge rules allow it.</p>
   {{else}}
   <h2 id="merge-stop-title">Mergepace stopped merging here</h2>
-  <p>{{localTimes .Why}} {{.Ends}} People with write access can still merge the fix for main themselves.</p>
+  <p>{{localTimes .Why}} {{localTimes .Ends}} People with write access can still merge the fix for main themselves.</p>
   {{if .CanResume}}
   <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>
   {{else if .NoSettings}}
