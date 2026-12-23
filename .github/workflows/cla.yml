@@ -2,15 +2,22 @@
 # its description (CLA.md). Owners, members, collaborators and bots are
 # covered already. Uses pull_request (no write token, no secrets) and reads
 # only the event, so it is safe on pull requests from forks.
+# On a merge train (mergepace/train/**) it passes only when every pull request
+# in the train already passed it on the exact commit the train holds: main
+# requires this check, so without a result here no train could ever merge.
 name: cla
 
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+  push:
+    branches: ['mergepace/train/**']
 
-# contents: read only, to ask whether the author already has write access.
+# contents: read only, to ask whether the author already has write access and
+# to read a train's commits. checks: read, for its pull requests' results.
 permissions:
   contents: read
+  checks: read
 
 jobs:
   agreement:
@@ -19,6 +26,7 @@ jobs:
     timeout-minutes: 2
     steps:
       - name: Check the box
+        if: github.event_name == 'pull_request'
         env:
           ASSOC: ${{ github.event.pull_request.author_association }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -46,3 +54,31 @@ jobs:
           fi
           echo "::error::Please read CLA.fr.md or CLA.md and tick the contributor agreement box (J'accepte / I agree) in the pull request description. The check runs again when you edit it."
           exit 1
+      - name: Check each pull request in the train
+        if: github.event_name == 'push'
+        env:
+          DEFAULT: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TRAIN: ${{ github.ref_name }}
+        run: |
+          # A train is the default branch plus one merge commit for each pull
+          # request, "Merge <commit> into <train>". Walk them back, newest first.
+          at="$GITHUB_SHA"; count=0
+          while [ "$count" -lt 20 ]; do
+            read -r base head subject < <(gh api "repos/$REPO/commits/$at" \
+              --jq '[.parents[0].sha // "-", .parents[1].sha // "-", (.commit.message | split("\n")[0])] | join(" ")')
+            [ "$subject" = "Merge $head into $TRAIN" ] || break
+            result=$(gh api -X GET "repos/$REPO/commits/$head/check-runs" -f check_name='Contributor agreement' -f filter=latest \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion] | if length > 0 and all(. == "success") then "passed" else "missing" end')
+            if [ "$result" != passed ]; then
+              echo "::error::$head has no passed contributor agreement on its pull request."; exit 1
+            fi
+            echo "$head: agreement passed on its pull request."
+            at="$base"; count=$((count + 1))
+          done
+          # Nothing else may be in the train: the rest must be on the default branch.
+          rest=$(gh api "repos/$REPO/compare/$DEFAULT...$at" --jq .ahead_by)
+          if [ "$count" -eq 0 ] || [ "$rest" != 0 ]; then
+            echo "::error::This branch holds commits that aren't from a pull request in the train."; exit 1
+          fi
