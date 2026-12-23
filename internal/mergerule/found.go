@@ -57,10 +57,11 @@ func lacking(have, more []string) []string {
 	}
 	var out []string
 	for _, m := range more {
-		if m == "" || seen[fold(m)] {
+		f := fold(m)
+		if m == "" || seen[f] {
 			continue
 		}
-		seen[fold(m)] = true
+		seen[f] = true
 		out = append(out, m)
 	}
 	return out

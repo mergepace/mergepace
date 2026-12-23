@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/slot"
 )
 
 // Webhook limits. The events Mergepace uses are small; a bigger delivery is
@@ -24,6 +25,10 @@ import (
 const (
 	maxWebhookBody  = 5 << 20
 	maxWebhookCalls = 8 // signed deliveries worked on at once
+	// webhookSlotWait is how long after it arrives a delivery may wait for
+	// one of those slots: its work may still start inside the request
+	// (webhookWorkBudget), and GitHub gets its answer in time.
+	webhookSlotWait = 5 * time.Second
 )
 
 // webhookReadFor bounds reading one delivery's body, so a slow sender
@@ -96,10 +101,12 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 // repository another copy leads is passed to it instead.
 func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived time.Time, body []byte, passed bool) {
 	if s.hooks != nil {
-		select {
-		case s.hooks <- struct{}{}:
-			defer func() { <-s.hooks }()
-		default:
+		wait := webhookSlotWait - s.Now().Sub(arrived)
+		if passed {
+			wait = 0 // kept and tried again
+		}
+		release, ok := slot.Take(r.Context(), s.hooks, wait)
+		if !ok {
 			if passed {
 				// Kept and tried again (actOnHandoff), which holds the
 				// brake if it never gets through.
@@ -113,6 +120,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 			http.Error(w, "Busy; this delivery is dropped and routing catches up within a minute.", http.StatusServiceUnavailable)
 			return
 		}
+		defer release()
 	}
 	// In requests mode the delivery's work runs inside its slot and
 	// before its reply, which waits for it (#4907).

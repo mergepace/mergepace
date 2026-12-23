@@ -45,7 +45,7 @@ func TestAdminBypassStuckTellsOtherAdmins(t *testing.T) {
 	if err != nil || len(items) != 1 {
 		t.Fatalf("second admin's notices: %+v, %v", items, err)
 	}
-	if !strings.HasPrefix(items[0].Text, "Looser: octo ") || !strings.Contains(items[0].Text, "Rulesets") ||
+	if !strings.HasPrefix(items[0].Text, "octo made this looser in acme/app: ") || !strings.Contains(items[0].Text, "Admins can merge without") ||
 		items[0].Link != "https://github.com/acme/app/settings/rules" {
 		t.Errorf("notice %+v", items[0])
 	}
