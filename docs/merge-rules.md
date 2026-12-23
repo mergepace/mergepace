@@ -1600,7 +1600,8 @@ can break main together. So before a pull request the rules allow merges,
 Mergepace looks at what changed on its base branch (main) since then:
 
 - Main hasn't moved, or its new commits change none of the pull request's
-  folders: it merges at once.
+  folders: it merges at once (while a merge train tests, Mergepace's own merge
+  waits for it to end: see `docs/merge-queue.md`).
 - Main's new commits change a folder the pull request changes too: it
   waits. The merge rules check says "Waiting: tests must run with the latest
   main" and `can_merge` says "Waiting: main moved under this pull request";

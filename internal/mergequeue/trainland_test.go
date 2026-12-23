@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/codehosttest"
@@ -162,5 +163,27 @@ func TestRunningPulls(t *testing.T) {
 	}
 	if p, ok := r.Pull(3); !ok || p.After != r.Head {
 		t.Errorf("the last pull request's After is %q, want the train's head %q", p.After, r.Head)
+	}
+}
+
+// A running train holds a pull request that could merge by itself for an
+// hour at most; the parts of a split, and a train with no start, hold none.
+func TestHoldsSolo(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	r := Running{Number: 1, Started: at}
+	if until, holds := r.HoldsSolo(at.Add(SoloWait - time.Second)); !holds || !until.Equal(at.Add(SoloWait)) {
+		t.Errorf("a testing train: %v %v", until, holds)
+	}
+	split, halves := r, r
+	split.SplitOf = 1
+	halves.Halves = [][]TrainPull{{{Number: 2}}}
+	for name, c := range map[string]struct {
+		r   Running
+		now time.Time
+	}{"an hour old": {r, at.Add(SoloWait)}, "a part of a split": {split, at}, "halves left": {halves, at}, "no start": {Running{Number: 1}, at}} {
+		if _, holds := c.r.HoldsSolo(c.now); holds {
+			t.Errorf("%s: holds", name)
+		}
 	}
 }
