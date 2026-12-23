@@ -46,10 +46,11 @@ func TestWrongTypeCountsAsNotSet(t *testing.T) {
 }
 
 func TestDefs(t *testing.T) {
-	want := []Setting{Label, Agents, ReviewParallel, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, AimHours, ClaimMinutes, Instructions, Merge, RiskyFiles, RiskyFoundOff, Reviewers, AgentDetection, Mode, MaxPerHour, StopAfterBreak, FreshBase, ApprovalCarriesOver, AutoRevert, Train, TrainSize, TrustedStatuses, PRChecklist, Planner, PlannerSkipLimit, Improver, QA, QAURL, Security, Triage, Ideas, StartBudget, StartsPaused, RepoFiles, OneAtATime, FoldersFirst, SkillsOnly, RerunFailedOnMain, SuggestionsApply, BranchName, BranchTypes,
+	want := []Setting{Label, Agents, ReviewParallel, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, AimHours, ClaimMinutes, Instructions, Merge, RiskyFiles, RiskyFoundOff, Reviewers, AgentDetection, Mode, MaxPerHour, StopAfterBreak, FreshBase, ApprovalCarriesOver, AutoRevert, Train, TrainSize, TrustedStatuses, PRChecklist, Planner, PlannerSkipLimit, Improver, QA, QAURL, Security, Triage, Ideas, StartBudget, StartsPaused, RepoFiles, OneAtATime, FoldersFirst}
+	want = append(want, SkillsOnly, RerunFailedOnMain, SuggestionsApply, BranchName, BranchTypes,
 		UsageBudgets, RunMinutes, RunUsage, RunReviews, RunTasks, ReviewRounds, QuietHours, BiggestTask, PlanLimit, UseLeftover,
 		AgentRules, References,
-		RecoveryMode, RecoveryHelper, RecoveryAfter, RecoveryActions, RecoveryChecks}
+		RecoveryMode, RecoveryHelper, RecoveryAfter, RecoveryActions, RecoveryChecks)
 	var got []Setting
 	for _, d := range Defs() {
 		got = append(got, d.Setting)

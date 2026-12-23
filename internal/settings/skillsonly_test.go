@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -10,12 +11,15 @@ import (
 func TestSkillsOnlyLooser(t *testing.T) {
 	t.Parallel()
 	on, off := config.Config{SkillsOnly: true}, config.Config{}
-	if got := SkillsOnlyLooser(on, off); len(got) != 1 || got[0][:7] != "Looser:" {
-		t.Errorf("on to off: %q, want one Looser line", got)
-	}
-	for name, c := range map[string][2]config.Config{"off to on": {off, on}, "on to on": {on, on}, "off to off": {off, off}} {
-		if got := SkillsOnlyLooser(c[0], c[1]); got != nil {
-			t.Errorf("%s: %q, want nothing", name, got)
+	cases := []struct {
+		name     string
+		old, new config.Config
+		looser   bool
+	}{{"on to off", on, off, true}, {"off to on", off, on, false}, {"on to on", on, on, false}, {"off to off", off, off, false}}
+	for _, c := range cases {
+		got := SkillsOnlyLooser(c.old, c.new)
+		if c.looser != (len(got) == 1 && strings.HasPrefix(got[0], "Looser:")) || (!c.looser && got != nil) {
+			t.Errorf("%s: %q, looser=%v", c.name, got, c.looser)
 		}
 	}
 }
