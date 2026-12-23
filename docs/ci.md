@@ -331,3 +331,7 @@ A lower number blames the shared cause on less evidence, so the lowest is
 2. A value that isn't a whole number from 2 to 20, or a file Mergepace
 can't read, counts as not set: 3. A value in the repository's own file
 wins over the server's.
+
+When one job names 3 or more flaky tests at once, Mergepace opens one issue
+for the job instead of one per test (see
+[a test that fails at random](guide/how-to/fix-a-flaky-test.md)).
