@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
@@ -96,6 +97,9 @@ func signedInWorld(name, perm string, tune func(*testing.T, *Server)) pressWorld
 			"l-2": {ID: "l-2", Repo: "acme/app", Kind: "webhook", Role: launcher.RoleReviewer, Paused: true},
 		}}}
 		app.Launch.Kick = func(string) {}
+		app.Launch.Sealer, _ = secret.NewSealer(testKey)
+		app.Launch.Kinds = new(launcher.Registry)
+		app.Launch.Kinds.Register(&launcher.Fake{KindName: "webhook"})
 		flakyReds(app, now, 2, 3)
 		app.Router.Leases.Grant("acme/app", "octo/builder-a", "#50", []string{"a.go"}, time.Hour, now) //nolint:errcheck
 		seedLive(app, "acme/app", true, now, liveData{Repo: "acme/app", Stuck: everyStuck(now)}, false)
@@ -134,6 +138,7 @@ func pressWorlds() []pressWorld {
 		signedInWorld("writer", "write", nil),
 		signedInWorld("reader", "read", nil),
 		signedInWorld("no agents can start", "admin", func(_ *testing.T, app *Server) { app.Launch.Store, app.Launch.Kick = nil, nil }),
+		signedInWorld("no key to open secrets", "admin", func(_ *testing.T, app *Server) { app.Launch.Sealer = nil }),
 		signedInWorld("settings not kept by level", "admin", func(_ *testing.T, app *Server) {
 			app.UseLevels(func(context.Context) bool { return false }, func() LevelsStore { return nil })
 		}),

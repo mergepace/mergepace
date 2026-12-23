@@ -888,6 +888,9 @@ func (s *Server) startTest(ctx context.Context, l launcher.Launcher, role launch
 	if !ok {
 		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusUnprocessableEntity, msg: fmt.Sprintf("This server has no launcher kind %q, so it can't start this launcher. Check that it was built with it, or remove the launcher.", l.Kind)}
 	}
+	if s.Launch.Sealer == nil {
+		return launcher.Start{}, launcher.Outcome{}, &testErr{status: http.StatusServiceUnavailable, msg: launchersNoKey}
+	}
 	now := s.Now()
 	var recent []launcher.Start
 	var err error
