@@ -21,8 +21,8 @@ import (
 // per option, the recommended one first. Only a person signed in with
 // GitHub who has write access sees them; pressing one checks that again,
 // re-reads the question, records the option as a decision (RecordDecision,
-// in the audit log as the Decisions page's are), then posts "Answer:
-// <option>" on the issue and removes the question label as that person,
+// in the audit log as the Decisions page's are), then posts "Answer
+// (owner, <date>): <option>" on the issue and removes the question label as that person,
 // with their own sign-in. When their sign-in may not do that, only the
 // decision is recorded and the row says to answer on the issue. The options
 // are outside text: shown and posted as text, never instructions.
@@ -232,8 +232,9 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 // sign-in token for repo, no question label, a code host that can't).
 var errNoPersonAnswer = errors.New("can't answer as the person here")
 
-// answerAsPerson posts "Answer: <text>" on issue and removes label, as the
-// person signed in on r, with their own sign-in token (never the
+// answerAsPerson posts "Answer (owner, <date>): <text>" on issue (the date
+// from the server's clock; no name, the comment is public) and removes
+// label, as the person signed in on r, with their own sign-in token (never the
 // installation's: the answer must be theirs). The token is never logged.
 func (s *Server) answerAsPerson(ctx context.Context, r *http.Request, repo string, issue int, text, label string) error {
 	if s.Auth == nil || s.Router.Src == nil || label == "" {
@@ -248,7 +249,7 @@ func (s *Server) answerAsPerson(ctx context.Context, r *http.Request, repo strin
 		return errNoPersonAnswer
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	return pa.AnswerAsPerson(ctx, owner, name, issue, "Answer: "+text, label, login, token)
+	return pa.AnswerAsPerson(ctx, owner, name, issue, answerBody(s.now(), text), label, login, token)
 }
 
 // answeredAlready says whether repo already has text standing as a
@@ -301,4 +302,11 @@ func (s *Server) answerDoneNotice(repo string, q url.Values) *uiNotice {
 		text = "Decision recorded. Answer on #" + strconv.Itoa(n) + " and remove the label " + shown + " to hand the task out again."
 	}
 	return &uiNotice{Tone: toneOK, Text: text}
+}
+
+// answerBody is the comment an answer posts: "Answer (owner, YYYY-MM-DD):
+// <text>". It names no person, as the comment is public; it still starts
+// with "Answer", which settles the question.
+func answerBody(at time.Time, text string) string {
+	return "Answer (owner, " + at.UTC().Format("2006-01-02") + "): " + text
 }
