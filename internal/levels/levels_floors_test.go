@@ -162,6 +162,12 @@ func TestStricterWithoutDirection(t *testing.T) {
 		if d.Setting == Ideas {
 			l.Settings[Ideas] = setLock(config.IdeasAsk, Stricter)
 		}
+		if d.Setting == SuggestionsApply {
+			l.Settings[SuggestionsApply] = setLock(config.SuggestionsAuto, Stricter)
+		}
+		if d.Setting == SuggestionsRanges {
+			l.Settings[SuggestionsRanges] = setLock(config.TrialRanges{ReviewParallel: config.TrialRange{Fewest: 1, Most: 3}}, Stricter)
+		}
 		if d.Setting == Train {
 			l.Settings[Train] = setLock(config.TrainAuto, Stricter)
 		}

@@ -220,6 +220,9 @@ func changes(m Move, server Level) (change, error) {
 		b, a := before.Get(d.Setting), after.Get(d.Setting)
 		var one change
 		settingLines(&one, d, b, a, &said)
+		if d.Setting == SuggestionsApply {
+			tryLines(&one, b, a, after.Get(SuggestionsRanges))
+		}
 		for _, l := range one.looser {
 			c.looserLine(l)
 		}
@@ -294,6 +297,8 @@ func noun(s Setting) string {
 		return "run main's failed jobs again once"
 	case SuggestionsApply:
 		return "apply suggestions"
+	case SuggestionsRanges:
+		return "how far each number may move"
 	case Reviewers:
 		return "trusted reviewer accounts"
 	case AgentDetection:
@@ -419,7 +424,11 @@ func valueText(s Setting, v any) string {
 			return fmt.Sprintf("%q", mergerule.StopTitle(x))
 		case Planner, Improver, Ideas, QA, Security, Triage, Train, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
+		case SuggestionsApply:
+			return fmt.Sprintf("%q", suggestionsTitle(x))
 		}
+	case config.TrialRanges:
+		return rangesText(x)
 	case AgentRange:
 		if x.Fewest == x.Most {
 			return fmt.Sprint(x.Most)
@@ -565,6 +574,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
 		return -slices.Index(config.IdeasLevels, v.(string)), true
+	case SuggestionsApply:
+		return -slices.Index(config.SuggestionsLevels, config.CleanSuggestions(v.(string))), true
 	case Train:
 		return -slices.Index(trainLevels, v.(string)), true
 	case RunMinutes, RunReviews, RunTasks, ReviewRounds, ReviewParallel, StartBudget, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder:
@@ -799,6 +810,9 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		if gone := missingExact(bp, ap); len(gone) > 0 {
 			c.other = append(c.other, fmt.Sprintf("Trusted CI statuses: %s no longer trusted (from %s): %s.", wording.Count(len(gone), "status", "statuses"), listFrom(b), codeList(gone)))
 		}
+		return
+	case SuggestionsRanges:
+		rangesLines(c, d, b, a)
 		return
 	case AgentDetection:
 		bd, _ := b.Value.(Detection)
@@ -1092,7 +1106,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply:
 		return true
 	}
 	return false
@@ -1393,6 +1407,9 @@ func SettingLooser(s Setting, before, after Chain, server Level) ([]string, erro
 	} else {
 		settingLines(&c, d, b.Get(s), a.Get(s), &listsSaid{})
 	}
+	if s == SuggestionsApply {
+		tryLines(&c, b.Get(s), a.Get(s), a.Get(SuggestionsRanges))
+	}
 	return c.looser, nil
 }
 
@@ -1424,4 +1441,101 @@ func checklistText(x prchecks.Settings) string {
 		return "the defaults"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// suggestionsTitle is a suggestions.apply value as the Rules page names
+// its choice (learning design, "What a person sees"); one Mergepace can't
+// read is named as ask, as it counts.
+func suggestionsTitle(v string) string {
+	switch config.CleanSuggestions(v) {
+	case config.SuggestionsAuto:
+		return "Safe ones by itself"
+	case config.SuggestionsTry:
+		return "Try changes and keep what helps"
+	}
+	return "Ask me"
+}
+
+// trialNoun is a number under suggestions.ranges inside a sentence.
+func trialNoun(number string) string {
+	switch number {
+	case config.TrialReviewParallel:
+		return "reviewers at once"
+	case config.TrialAgents:
+		return "the most agents at once"
+	case config.TrialMaxOpenPerFolder:
+		return "the most open pull requests per folder"
+	}
+	return number
+}
+
+// spanText is a trial's range in words: "from 2 to 4", or "at 3" when the
+// fewest and the most are the same.
+func spanText(r config.TrialRange) string {
+	if r.Fewest == r.Most {
+		return fmt.Sprintf("at %d", r.Most)
+	}
+	return fmt.Sprintf("from %d to %d", r.Fewest, r.Most)
+}
+
+// rangesText is suggestions.ranges in words: each number that may be
+// tried and its range, or "no number tried".
+func rangesText(r config.TrialRanges) string {
+	var parts []string
+	for _, n := range config.TrialNumbers {
+		if v, ok := r.Range(n); ok {
+			parts = append(parts, trialNoun(n)+" "+spanText(v))
+		}
+	}
+	if len(parts) == 0 {
+		return "no number tried"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// tryLines are the lines of moving suggestions.apply to try (learning
+// design, "Settings"): one "Looser:" line for each number Mergepace may then
+// try, with its range from ranges (suggestions.ranges in force after the
+// change), or a line saying no number is tried. Nothing when a is not try,
+// or b already was.
+func tryLines(c *change, b, a Resolved, ranges Resolved) {
+	av, _ := a.Value.(string)
+	if !a.Set || config.CleanSuggestions(av) != config.SuggestionsTry {
+		return
+	}
+	if bv, _ := b.Value.(string); b.Set && config.CleanSuggestions(bv) == config.SuggestionsTry {
+		return
+	}
+	r, _ := ranges.Value.(config.TrialRanges)
+	tried := false
+	for _, n := range config.TrialNumbers {
+		if v, ok := r.Range(n); ok {
+			c.looserLine(fmt.Sprintf("Looser: Mergepace may try %s %s, and keep it when it helps.", trialNoun(n), spanText(v)))
+			tried = true
+		}
+	}
+	if !tried {
+		c.other = append(c.other, "No number has a range to try, so Mergepace changes no number by itself.")
+	}
+}
+
+// rangesLines are the lines of a change in suggestions.ranges: a range
+// that reaches further than before (or a number not tried before that now
+// is) is a "Looser:" line naming the number and both ranges; a narrower
+// range, or a number no longer tried, is one other line. A side that isn't
+// set, or a range Mergepace can't read, counts as not tried.
+func rangesLines(c *change, d Def, b, a Resolved) {
+	br, _ := b.Value.(config.TrialRanges)
+	ar, _ := a.Value.(config.TrialRanges)
+	for _, n := range ar.Wider(br) {
+		now, _ := ar.Range(n)
+		was := "not at all"
+		if w, ok := br.Range(n); ok {
+			was = spanText(w)
+		}
+		c.looserLine(fmt.Sprintf("Looser: %s may be tried %s, instead of %s (%s).", trialNoun(n), spanText(now), was, sourceText(a)))
+	}
+	if len(br.Wider(ar)) > 0 {
+		c.other = append(c.other, fmt.Sprintf("%s: was %s, now %s.", d.Name, side(d.Setting, b), side(d.Setting, a)))
+	}
 }

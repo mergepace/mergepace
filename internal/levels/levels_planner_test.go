@@ -197,12 +197,12 @@ func TestBranchNaming(t *testing.T) {
 }
 
 // suggestions.apply is read at each level (the nearest wins), a value that
-// isn't auto or ask is refused when set and counts as ask when it is
-// already saved (fail closed), a lock above wins, and it takes no
-// "stricter" lock: neither value is looser.
+// isn't ask, auto or try is refused when set and counts as ask when it is
+// already saved (fail closed), a lock above wins, and a "stricter" lock
+// lets lower levels move only towards ask (ask, then auto, then try).
 func TestSuggestionsApply(t *testing.T) {
 	t.Parallel()
-	ask, auto := config.SuggestionsAsk, config.SuggestionsAuto
+	ask, auto, try := config.SuggestionsAsk, config.SuggestionsAuto, config.SuggestionsTry
 	get := func(c Chain) Resolved { return resolveOK(t, c, server()).Get(SuggestionsApply) }
 
 	if got := get(Chain{Repo: level(repoRef, nil)}); got.Value != auto || got.From != serverRef {
@@ -217,6 +217,7 @@ func TestSuggestionsApply(t *testing.T) {
 		{"org", Chain{Org: level(orgRef, one(SuggestionsApply, set(ask))), Repo: level(repoRef, nil)}, ask, orgRef},
 		{"project", Chain{Org: level(orgRef, one(SuggestionsApply, set(ask))), Project: level(projectRef, one(SuggestionsApply, set(auto))), Repo: level(repoRef, nil)}, auto, projectRef},
 		{"repo", Chain{Org: level(orgRef, one(SuggestionsApply, set(auto))), Repo: level(repoRef, one(SuggestionsApply, set(ask)))}, ask, repoRef},
+		{"repo try", Chain{Org: level(orgRef, one(SuggestionsApply, set(auto))), Repo: level(repoRef, one(SuggestionsApply, set(try)))}, try, repoRef},
 	} {
 		if got := get(tc.c); got.Value != tc.want || got.From != tc.from {
 			t.Errorf("%s: %+v, want %s from %v", tc.name, got, tc.want, tc.from)
@@ -233,24 +234,33 @@ func TestSuggestionsApply(t *testing.T) {
 		t.Errorf("auto locked above: %+v, want the org's auto", got)
 	}
 
+	// Only stricter above: lower levels move only towards ask.
+	for _, tc := range []struct{ floor, own, want string }{
+		{auto, try, auto}, {auto, ask, ask}, {auto, auto, auto},
+		{ask, try, ask}, {ask, auto, ask},
+		{try, try, try}, {try, ask, ask},
+	} {
+		c := Chain{Org: level(orgRef, one(SuggestionsApply, setLock(tc.floor, Stricter))), Repo: level(repoRef, one(SuggestionsApply, set(tc.own)))}
+		if got := get(c); got.Value != tc.want {
+			t.Errorf("stricter %s above, %s below: %v, want %s", tc.floor, tc.own, got.Value, tc.want)
+		}
+	}
+
 	// A value it doesn't know is refused when set, and counts as ask, never
 	// as auto from above.
 	for _, v := range []string{"always", "", "AUTO "} {
-		if err := (Level{Ref: repoRef, Settings: one(SuggestionsApply, set(v))}).Validate(); err == nil || !strings.Contains(err.Error(), "auto or ask") {
-			t.Errorf("Validate(%q): %v, want a refusal naming auto or ask", v, err)
+		if err := (Level{Ref: repoRef, Settings: one(SuggestionsApply, set(v))}).Validate(); err == nil || !strings.Contains(err.Error(), "ask, auto or try") {
+			t.Errorf("Validate(%q): %v, want a refusal naming ask, auto or try", v, err)
 		}
 	}
-	c = Chain{Org: level(orgRef, one(SuggestionsApply, set(auto))), Repo: level(repoRef, one(SuggestionsApply, set("always")))}
+	c = Chain{Org: level(orgRef, one(SuggestionsApply, set(try))), Repo: level(repoRef, one(SuggestionsApply, set("always")))}
 	if got := get(c); got.Value != ask {
 		t.Errorf("unreadable: %+v, want ask", got)
 	}
-
-	// Only open or locked.
-	if err := (Level{Ref: orgRef, Settings: one(SuggestionsApply, setLock(ask, Stricter))}).Validate(); err == nil || !strings.Contains(err.Error(), "can be open or locked") {
-		t.Errorf("stricter lock: %v", err)
-	}
-	if err := (Level{Ref: orgRef, Settings: one(SuggestionsApply, setLock(auto, Locked))}).Validate(); err != nil {
-		t.Errorf("locked: %v", err)
+	for _, l := range []Lock{Stricter, Locked} {
+		if err := (Level{Ref: orgRef, Settings: one(SuggestionsApply, setLock(try, l))}).Validate(); err != nil {
+			t.Errorf("%s lock: %v", l, err)
+		}
 	}
 }
 

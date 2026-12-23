@@ -69,6 +69,7 @@ func server() Level {
 		SkillsOnly:          set(false),
 		RerunFailedOnMain:   set(false),
 		SuggestionsApply:    set(config.SuggestionsAuto),
+		SuggestionsRanges:   set(config.TrialRanges{}),
 		BranchName:          set(config.DefaultBranchName),
 		BranchTypes:         set(map[string]string(nil)),
 		AgentRules:          set(agentrules.Starter()),
