@@ -4,25 +4,26 @@ import "testing"
 
 func TestLabelOf(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		line, label, rest string
-		ok                bool
-	}{
-		{"Paths: a.go", "paths", "a.go", true},
-		{"- **After:** #1", "after", "#1", true},
-		{"**Files**: a.go", "files", "a.go", true},
-		{"## Paths", "paths", "", true},
-		{"Depends on: #3", "depends on", "#3", true},
-		{"Done when:", "done when", "", true},
-		{"## Not in this task", "not in this task", "", true},
-		{"After the review ships", "", "", false},
-		{"Paths are files", "", "", false},
-		{"After UTF-8 decoding", "", "", false},
-		{"Home: Rules", "", "", false},
-	} {
-		label, rest, ok := labelOf(c.line)
-		if label != c.label || rest != c.rest || ok != c.ok {
-			t.Errorf("labelOf(%q) = %q, %q, %v; want %q, %q, %v", c.line, label, rest, ok, c.label, c.rest, c.ok)
+	want := map[string]string{
+		"Paths: a.go":            "paths|a.go",
+		"- **After:** #1":        "after|#1",
+		"**Files**: a.go":        "files|a.go",
+		"## Paths":               "paths|",
+		"Depends on: #3":         "depends on|#3",
+		"Done when:":             "done when|",
+		"## Not in this task":    "not in this task|",
+		"After the review ships": "",
+		"Paths are files":        "",
+		"After UTF-8 decoding":   "",
+		"Home: Rules":            "",
+	}
+	for line, w := range want {
+		got := ""
+		if label, rest, ok := labelOf(line); ok {
+			got = label + "|" + rest
+		}
+		if got != w {
+			t.Errorf("labelOf(%q) = %q; want %q", line, got, w)
 		}
 	}
 }
