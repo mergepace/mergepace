@@ -14,7 +14,7 @@ import (
 func soonServer(t *testing.T, h http.HandlerFunc) (*Server, *httptest.Server) {
 	t.Helper()
 	w := newWebTest(t)
-	w.App.soons.wait = 10 * time.Millisecond
+	w.App.runAgains.soons.wait = 10 * time.Millisecond
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /r/{owner}/{name}/team", w.App.soon(h))
 	srv := httptest.NewServer(mux)
@@ -88,7 +88,7 @@ func TestSlowPageStillBuildingAndBroken(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
 	app, srv := soonServer(t, func(http.ResponseWriter, *http.Request) { <-release; panic("broken") })
-	app.soons.askWait = 10 * time.Millisecond
+	app.runAgains.soons.askWait = 10 * time.Millisecond
 	if code, _ := askSoon(t, srv, "me", true); code != http.StatusAccepted {
 		t.Errorf("still building: %d, want 202", code)
 	}

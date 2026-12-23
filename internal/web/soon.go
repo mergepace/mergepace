@@ -71,6 +71,14 @@ type soonBuild struct {
 	at   time.Time // when it finished; zero while it runs
 }
 
+// pressState is the per-press state of a Server in one field: the last "Run
+// again" presses and the pages being built behind their frame. The zero value
+// is ready.
+type pressState struct {
+	runAgainGuard
+	soons soonSet
+}
+
 // soonSet is the builds, by address and credentials. The zero value is ready.
 type soonSet struct {
 	mu sync.Mutex
@@ -131,7 +139,7 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 		}
 		sum := sha256.Sum256([]byte(r.URL.RequestURI() + "\n" + r.Header.Get("Cookie") + "\n" + r.Header.Get("Authorization")))
 		key := hex.EncodeToString(sum[:])
-		bd, start := s.soons.join(key, s.Now())
+		bd, start := s.runAgains.soons.join(key, s.Now())
 		if bd == nil {
 			h(w, r)
 			return
@@ -149,7 +157,7 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 						fw.b.WriteString("Something went wrong on this page. Reload it.")
 					}
 					bd.fw = fw
-					s.soons.finish(bd, s.Now())
+					s.runAgains.soons.finish(bd, s.Now())
 				}()
 				h(fw, br)
 			})
@@ -159,16 +167,16 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 		if asked {
 			wait = pageWait(soonAskWait)
 		}
-		if s.soons.wait > 0 && !asked {
-			wait = s.soons.wait
-		} else if s.soons.askWait > 0 && asked {
-			wait = s.soons.askWait
+		if s.runAgains.soons.wait > 0 && !asked {
+			wait = s.runAgains.soons.wait
+		} else if s.runAgains.soons.askWait > 0 && asked {
+			wait = s.runAgains.soons.askWait
 		}
 		t := time.NewTimer(wait)
 		defer t.Stop()
 		select {
 		case <-bd.done:
-			s.soons.take(key, bd)
+			s.runAgains.soons.take(key, bd)
 			for k, v := range bd.fw.h {
 				w.Header()[k] = v
 			}

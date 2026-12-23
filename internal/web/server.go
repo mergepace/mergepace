@@ -66,10 +66,8 @@ var staticFS embed.FS
 // Server holds the app's state. Replays live in memory in this first version.
 type Server struct {
 	// runAgains keeps the last "Run again" press per pull request
-	// (runagain.go).
-	runAgains runAgainGuard
-	// soons are the pages being built behind their frame (soon.go).
-	soons soonSet
+	// (runagain.go) and the pages being built behind their frame (soon.go).
+	runAgains pressState
 
 	// Queues is the merge queues the Setup row reads; nil: the server-wide
 	// registry (mergequeue.Queues). Tests set their own.
