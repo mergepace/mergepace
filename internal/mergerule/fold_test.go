@@ -1,6 +1,7 @@
 package mergerule
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -35,5 +36,28 @@ func BenchmarkWithFound(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		p.WithFound(found)
+	}
+}
+
+// The list in force takes the marker's place, in order, each pattern once
+// whatever its case.
+func TestWithRiskyOrder(t *testing.T) {
+	t.Parallel()
+	got := withRisky([]string{"a/**", RiskyMarker, "B/**", "", "z", RiskyMarker}, []string{"b/**", "A/**", "c"})
+	if want := []string{"a/**", "b/**", "c", "z"}; !slices.Equal(got, want) {
+		t.Errorf("withRisky = %v, want %v", got, want)
+	}
+}
+
+// BenchmarkWithRisky puts the default list in place of the marker in a line
+// that names 20 patterns of its own.
+func BenchmarkWithRisky(b *testing.B) {
+	list := []string{RiskyMarker}
+	for i := range 20 {
+		list = append(list, "services/part"+string(rune('a'+i))+"/**")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		withRisky(list, nil)
 	}
 }

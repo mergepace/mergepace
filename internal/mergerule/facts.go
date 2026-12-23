@@ -509,15 +509,15 @@ func withRisky(list, inForce []string) []string {
 	if len(inForce) == 0 {
 		inForce = Sensitive
 	}
-	var out []string
+	all := make([]string, 0, len(list)+len(inForce))
 	for _, g := range list {
 		if g == RiskyMarker {
-			out = append(out, lacking(out, inForce)...)
+			all = append(all, inForce...)
 			continue
 		}
-		out = append(out, lacking(out, []string{g})...)
+		all = append(all, g)
 	}
-	return out
+	return lacking(nil, all)
 }
 
 // WithReviewers is p with the trusted reviewer accounts in force (the
