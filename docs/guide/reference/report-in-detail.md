@@ -11,7 +11,8 @@ folded away. It shows, in this order:
   ("7 to 13 November · acme / app"). **Week / Month** beside it picks 7 or
   30 days; everything on the page covers that period. Links to 3 or 14 days
   (`?days=3`, `?days=14`) still open, headed "Last 3 days" and so on.
-- **The answer**: "Agents merged 164 changes, up 22% on last week." For a
+- **The answer**: "Agents merged 164 changes, up 22% on last week." A
+  change under 20% reads "about the same as last week", as on Today. For a
   month it says "in the last 30 days" instead of comparing. Under it, the
   one thing to fix: "The one thing to fix: main was broken for 18.7 h, and
   3 tests fail at random." when main's tests failed in the period, else the

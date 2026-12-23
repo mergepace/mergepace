@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"errors"
 	"io"
 	"net/http"
@@ -309,7 +307,7 @@ func TestRequireCheckNeedsSignIn(t *testing.T) {
 	t.Parallel()
 
 	srv, app, _ := mergeSite(t)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, "http://unused.invalid")
 	if _, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules?open=more"); strings.Contains(b, ">Require Mergepace's check</button>") || !strings.Contains(b, "Or do it on GitHub yourself") {
 		t.Fatal("without sign-in the page offers a button that can't work")

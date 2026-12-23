@@ -361,6 +361,8 @@ Owner requests (owner, 2026-10-31 21:39): "evaluate consumption and estimate con
 
 ## Suggestions that act (amendment, 2026-11-07)
 
+> **Amended 2026-12-23** (owner; docs/design/learning): `suggestions.apply` gains a third value, `try`, that an admin picks. Under it Mergepace may also try numbers inside a confirmed range and text added for builders, compares each with no change, and keeps only what helps. `ask` and `auto` below are unchanged; `try` is looser than both.
+
 Owner request (owner, 2026-11-07 10:07): "how can people act on suggestions?", "should Mergepace apply some of them automatically?", answer: yes, split three ways. This replaces "It never changes anything" in "Suggestions" for the kinds below; everything else there still holds (numbers, "Why this?", order, safety, enough data).
 
 Every suggestion is one of three kinds, fixed per rule and sentence variant in code (table below):

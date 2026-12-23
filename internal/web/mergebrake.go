@@ -14,8 +14,10 @@ import (
 
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/mergecount"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -41,7 +43,9 @@ import (
 //     counts that repository as at its cap (deliveryHold; fail closed,
 //     #1629). The hold is saved in the database (Server.MergeHolds), so
 //     every server copy and a restart see it (#3378); a saved hold that
-//     can't be read counts as held.
+//     can't be read counts as held. It ends sooner once the code host said
+//     which pull requests merged in the last hour, which are then counted
+//     (readMissedMerges, internal/mergecount, #510).
 //   - Stop after a bad merge (merge.stop_after_break): when an agent pull
 //     request's merge is followed by red main within 30 minutes, can_merge
 //     says no and Mergepace doesn't merge until a person resumes merging or
@@ -87,6 +91,10 @@ const (
 	// dropReadFor bounds reading or saving a hold in the database
 	// (Server.MergeHolds).
 	dropReadFor = 5 * time.Second
+	// missedReadsMost bounds the repositories whose merges one brake sweep
+	// reads after a missed update (readMissedMerges); the rest wait a
+	// minute for the next.
+	missedReadsMost = 10
 	// unnamedShownFor is how long a page read reuses a "not bad" for a
 	// red that names no pull request (badMergeKept): pages read the stop
 	// every few seconds, and finding it means looking through the
@@ -127,6 +135,9 @@ type brakeState struct {
 	// repository. Entries older than dropHeldFor are pruned when full.
 	dropped    map[string]time.Time
 	droppedAll time.Time
+	// missed keeps the reads that end those holds, when there is no
+	// database (holdReads).
+	missed mergecount.Memory
 	// fresh: per lower-case repository, the pull requests the fresh-base
 	// rule let through lately (freshTake, #3757), when there is no
 	// database (Server.FreshPasses keeps them otherwise, #3807). At most
@@ -431,28 +442,19 @@ func (s *Server) mergesItselfFor(ans *mergeAnswer) func() bool {
 
 // ---- Merges per hour ---------------------------------------------------------
 
-// mergesLastHour counts the agent pull requests merged in repo in the hour
-// before now, each once: pr_merged events of agent pull requests (by
-// Mergepace, or by an agent after can_merge), and Mergepace's own merges
-// whose event hasn't come yet. The caller holds the check queue's lock
-// (b is its brakeLocked).
-func (s *Server) mergesLastHourLocked(b *brakeState, repo string, now time.Time) int {
-	seen := map[int]bool{}
-	count := func(list []events.Event) {
-		for _, e := range list {
-			if e.Kind == events.PRMerged && e.PR > 0 && now.Sub(e.At) < time.Hour && agentMerge(e) {
-				seen[e.PR] = true
-			}
-		}
-	}
-	count(s.Events.KeptLonger(repo))
-	count(s.Events.Recent(repo, events.KeepPerRepo))
+// mergesLastHourLocked counts the agent pull requests merged in repo in the
+// hour before now, each once: pr_merged events of agent pull requests (by
+// Mergepace, or by an agent after can_merge), Mergepace's own merges whose
+// event hasn't come yet, and those read after a missed update (read). The
+// caller holds the check queue's lock (b is its brakeLocked).
+func (s *Server) mergesLastHourLocked(b *brakeState, repo string, now time.Time, read []mergecount.Merge) int {
 	k := strings.ToLower(repo)
 	own := b.own[k][:0:0]
+	var merges []mergecount.Merge
 	for _, m := range b.own[k] {
 		if now.Sub(m.at) < time.Hour {
 			own = append(own, m)
-			seen[m.pr] = true
+			merges = append(merges, mergecount.Merge{PR: m.pr, At: m.at})
 		}
 	}
 	if len(own) == 0 {
@@ -460,7 +462,7 @@ func (s *Server) mergesLastHourLocked(b *brakeState, repo string, now time.Time)
 	} else {
 		b.own[k] = own
 	}
-	return len(seen)
+	return mergecount.LastHour(now, merges, read, s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo))
 }
 
 // capFull says whether repo merged as many agent pull requests in the last
@@ -468,15 +470,15 @@ func (s *Server) mergesLastHourLocked(b *brakeState, repo string, now time.Time)
 // While a dropped delivery holds repo (deliveryHold) the count is at least
 // the cap.
 func (s *Server) capFull(repo string, policy mergerule.Policy) (full bool, n, most int) {
-	saved, savedErr := s.savedDropHold(repo)
+	saved := s.savedDropHold(repo)
 	q := s.queue()
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	b := q.brakeLocked()
 	most = policy.MergesPerHour()
 	now := s.Now()
-	n = s.mergesLastHourLocked(b, repo, now)
-	if _, held := droppedLocked(b, repo, now, saved, savedErr); held {
+	n = s.mergesLastHourLocked(b, repo, now, saved.read.Merges)
+	if _, held := droppedLocked(b, repo, now, saved); held {
 		n = max(n, most)
 	}
 	return n >= most, n, most
@@ -484,7 +486,8 @@ func (s *Server) capFull(repo string, policy mergerule.Policy) (full bool, n, mo
 
 // noteDroppedDelivery notes that a signed delivery for repo was dropped as
 // busy now: its pr_merged event may never come, so the cap counts repo as
-// full for dropHeldFor (deliveryHold). The hold is kept in this copy's
+// full for dropHeldFor (deliveryHold), or until the merges of the last hour
+// were read (readMissedMerges). The hold is kept in this copy's
 // memory and saved in the database (MergeHolds), so the other copies and a
 // restart hold repo too (#3378). A delivery naming no repository holds
 // none.
@@ -492,7 +495,9 @@ func (s *Server) noteDroppedDelivery(repo string) {
 	if repo == "" {
 		return
 	}
-	now := s.Now()
+	// Microseconds, as the database keeps them: the hold's time is the key
+	// of the read that ends it (mergecount.Read).
+	now := s.Now().Truncate(time.Microsecond)
 	s.noteDroppedMemory(repo, now)
 	if s.MergeHolds == nil {
 		return
@@ -539,33 +544,59 @@ func (s *Server) deliveryHold(repo string) (until time.Time, held bool) {
 // deliveryHoldRead is deliveryHold, with why the saved holds couldn't be
 // read (then it holds).
 func (s *Server) deliveryHoldRead(repo string) (until time.Time, held bool, err error) {
-	saved, err := s.savedDropHold(repo)
+	saved := s.savedDropHold(repo)
 	q := s.queue()
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	until, held = droppedLocked(q.brakeLocked(), repo, s.Now(), saved, err)
-	return until, held, err
+	until, held = droppedLocked(q.brakeLocked(), repo, s.Now(), saved)
+	return until, held, saved.err
 }
 
-// savedDropHold reads when the newest hold saved for repo (MergeHolds)
-// began, within dropHeldFor of now: the zero time if none did or there is
-// no database. It reads outside the check queue's lock.
-func (s *Server) savedDropHold(repo string) (time.Time, error) {
-	if s.MergeHolds == nil {
-		return time.Time{}, nil
-	}
+// savedDrop is what is saved about repo's holds after dropped deliveries.
+type savedDrop struct {
+	// at is when the newest saved hold began; zero for none.
+	at time.Time
+	// read is the newest read of repo's merges made for a hold, here or on
+	// another copy; read only while a hold is under dropHeldFor old.
+	read mergecount.Read
+	// err is why one of them couldn't be read: repo is held (fail closed).
+	err error
+}
+
+// savedDropHold reads what is saved about repo's holds (MergeHolds,
+// holdReads) that began within dropHeldFor of now. It reads outside the
+// check queue's lock.
+func (s *Server) savedDropHold(repo string) (d savedDrop) {
 	ctx, cancel := context.WithTimeout(context.Background(), dropReadFor)
 	defer cancel()
-	return s.MergeHolds.MergeHold(ctx, repo, s.Now().Add(-dropHeldFor))
+	if s.MergeHolds != nil {
+		if d.at, d.err = s.MergeHolds.MergeHold(ctx, repo, s.Now().Add(-dropHeldFor)); d.err != nil {
+			return d
+		}
+	}
+	q := s.queue()
+	q.mu.Lock()
+	at := dropAtLocked(q.brakeLocked(), repo, s.Now(), d.at)
+	q.mu.Unlock()
+	if !at.IsZero() {
+		d.read, d.err = holdReads(s).HoldRead(ctx, repo)
+	}
+	return d
 }
 
-// droppedLocked is deliveryHold, given the saved hold (savedDropHold) and
-// whether it couldn't be read (savedErr: held, fail closed); the check
-// queue's lock is held.
-func droppedLocked(b *brakeState, repo string, now, saved time.Time, savedErr error) (until time.Time, held bool) {
-	if savedErr != nil {
-		return now.Add(dropHeldFor), true
+// holdReads is where the reads that end a hold are kept: with the saved
+// holds, else in this copy's memory.
+func holdReads(s *Server) mergecount.Store {
+	if st, ok := s.MergeHolds.(mergecount.Store); ok {
+		return st
 	}
+	return &s.queue().brake.missed
+}
+
+// dropAtLocked is when repo's newest hold after a dropped delivery began,
+// here or as saved, within dropHeldFor of now; zero for none. The check
+// queue's lock is held.
+func dropAtLocked(b *brakeState, repo string, now, saved time.Time) time.Time {
 	k := strings.ToLower(repo)
 	at, ok := b.dropped[k]
 	if ok && now.Sub(at) >= dropHeldFor {
@@ -579,9 +610,86 @@ func droppedLocked(b *brakeState, repo string, now, saved time.Time, savedErr er
 		at = saved
 	}
 	if at.IsZero() || now.Sub(at) >= dropHeldFor {
+		return time.Time{}
+	}
+	return at
+}
+
+// droppedLocked is deliveryHold, given what is saved (savedDropHold): a
+// hold no read ended (mergecount.Read.Ends), or saved holds that couldn't be
+// read (fail closed). The check queue's lock is held.
+func droppedLocked(b *brakeState, repo string, now time.Time, saved savedDrop) (until time.Time, held bool) {
+	if saved.err != nil {
+		return now.Add(dropHeldFor), true
+	}
+	at := dropAtLocked(b, repo, now, saved.at)
+	if at.IsZero() || saved.read.Ends(at) {
 		return time.Time{}, false
 	}
 	return at.Add(dropHeldFor), true
+}
+
+// readMissedMerges reads the last hour's merges at the code host for the
+// repositories a dropped delivery holds, among repos and those this copy
+// dropped one for (dropped), and checks again the pull requests held where
+// that ended the hold (#510). mergecount.Run says when a read is due: once
+// for each hold across server copies, and a few more times if it fails, so
+// with nothing dropped nothing is read.
+func (s *Server) readMissedMerges(ctx context.Context, dropped, repos []string) {
+	seen, reads := map[string]bool{}, 0
+	for _, repo := range slices.Concat(repos, dropped) {
+		k := strings.ToLower(repo)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if reads >= missedReadsMost || ctx.Err() != nil {
+			return
+		}
+		read, ended := readMissed(ctx, s, repo)
+		if read {
+			reads++
+		}
+		if ended {
+			s.brakeRecheckRepo(ctx, repo)
+		}
+	}
+}
+
+// readMissed is readMissedMerges for repo: whether it read the code host,
+// and whether that ended the hold.
+func readMissed(ctx context.Context, s *Server, repo string) (read, ended bool) {
+	until, held, err := s.deliveryHoldRead(repo)
+	if !held || err != nil || s.Router == nil {
+		return false, false
+	}
+	src, ok := s.Router.Src.(interface {
+		MergedAll(ctx context.Context, owner, name string, since time.Time) ([]github.PullRequest, bool, error)
+	})
+	if !ok {
+		return false, false // the hold ends after its hour
+	}
+	ctx, cancel := context.WithTimeout(integration.WithCaller(ctx, "merge brake"), brakeReadFor)
+	defer cancel()
+	ended, err = mergecount.Run(ctx, holdReads(s), func(ctx context.Context, since time.Time) ([]mergecount.Merge, bool, error) {
+		read = true
+		owner, name, _ := strings.Cut(repo, "/")
+		list, complete, err := src.MergedAll(ctx, owner, name, since)
+		merges := make([]mergecount.Merge, 0, len(list))
+		for _, p := range list {
+			if p.MergedAt != nil {
+				merges = append(merges, mergecount.Merge{PR: p.Number, At: *p.MergedAt})
+			}
+		}
+		return merges, complete, err
+	}, repo, until.Add(-dropHeldFor), s.Now())
+	switch {
+	case err != nil:
+		s.Log.Warn("merge brake: couldn't read the last hour's merges after a missed update; merges here stay held", "repo", repo, "err", err)
+	case ended:
+		s.Log.Info("merge brake: read the last hour's merges after a missed update; merges here go on", "repo", repo)
+	}
+	return read, ended
 }
 
 // reserveMerge counts Mergepace's merge of pr in repo now, if the hour has
@@ -597,10 +705,9 @@ func (s *Server) reserveMerge(ctx context.Context, repo string, pr int, policy m
 
 // reserveMergeCapped is reserveMerge, keeping to the cap when capped.
 func (s *Server) reserveMergeCapped(repo string, pr int, policy mergerule.Policy, capped bool) bool {
-	var saved time.Time
-	var savedErr error
+	var saved savedDrop
 	if capped {
-		saved, savedErr = s.savedDropHold(repo)
+		saved = s.savedDropHold(repo)
 	}
 	q := s.queue()
 	q.mu.Lock()
@@ -608,7 +715,7 @@ func (s *Server) reserveMergeCapped(repo string, pr int, policy mergerule.Policy
 	b := q.brakeLocked()
 	now := s.Now()
 	if capped {
-		if _, held := droppedLocked(b, repo, now, saved, savedErr); held || s.mergesLastHourLocked(b, repo, now) >= policy.MergesPerHour() {
+		if _, held := droppedLocked(b, repo, now, saved); held || s.mergesLastHourLocked(b, repo, now, saved.read.Merges) >= policy.MergesPerHour() {
 			return false
 		}
 	}
@@ -1219,7 +1326,7 @@ func (s *Server) mergeBrakeWhyAny(repo string, policy mergerule.Policy) (why, ne
 			"Nothing to do: ask again in a few minutes."
 	} else if held {
 		return fmt.Sprintf("Mergepace was too busy to take an update from GitHub about this repository, so it can't be sure how many pull requests merged here in the last hour. It merges again from %s.", sinceText(until, s.Now())),
-			"Nothing to do: it can merge once that hour has passed."
+			"Nothing to do: Mergepace is asking GitHub how many merged, and merges again as soon as it knows, or at that time at the latest."
 	}
 	if full, n, most := s.capFull(repo, policy); full {
 		return fmt.Sprintf("Mergepace merges at most %d pull requests an hour here, and %d merged in the last hour.", most, n),
@@ -1340,7 +1447,7 @@ func (s *Server) brakeRecheck(ctx context.Context, repo string) {
 	if repo != "" {
 		repos = []string{repo}
 	} else {
-		if b.rechecking || b.held.Len() == 0 {
+		if b.rechecking || b.held.Len() == 0 && len(b.dropped) == 0 {
 			q.mu.Unlock()
 			return
 		}
@@ -1354,6 +1461,9 @@ func (s *Server) brakeRecheck(ctx context.Context, repo string) {
 			b.rechecking = false
 			q.mu.Unlock()
 		}()
+		// Last: slow reads never keep the others waiting to be checked.
+		dropped := slices.Collect(maps.Keys(b.dropped))
+		defer func() { s.readMissedMerges(ctx, dropped, repos) }()
 	}
 	q.mu.Unlock()
 	for _, r := range repos {

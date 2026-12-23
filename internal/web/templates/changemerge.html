@@ -2,7 +2,7 @@
 {{template "repohead" .}}
 {{with .ChangeMerge}}{{$v := .}}
 <div id="change-merge">
-<p><a href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
+<p><a class="back" href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
 <div id="saved-line" role="status" aria-live="polite">{{if .Unchanged}}{{template "notice" ($.Info "Nothing changed. This was already the choice.")}}{{else}}{{template "saved" .SavedUI}}{{with .Saved}}{{with .Why}}{{template "notice" ($.Info .)}}{{end}}{{end}}{{end}}</div>
 {{with .Answers}}
 {{if .FromFile}}{{template "notice" ($.Info "These rules come from the server's .mergepace.yml, so they can't be changed here.")}}

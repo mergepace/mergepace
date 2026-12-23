@@ -17,6 +17,10 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher/webhook"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergequeue"
+	tasksources "github.com/mergepace/mergepace/internal/route/sources"
+	"github.com/mergepace/mergepace/internal/route/sources/connected"
+	_ "github.com/mergepace/mergepace/internal/route/sources/gitlab" // task trackers, one import each
+	_ "github.com/mergepace/mergepace/internal/route/sources/linear"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 )
@@ -50,9 +54,19 @@ func init() {
 	// integration.RegisterConnectable, one line each.
 	integration.RegisterConnectable(&digest.Webhook{Client: notifierClient})
 	integration.RegisterConnectable(&sources.Confluence{Client: docSourceClient})
+	// The task trackers a repository connects to: every registered source
+	// with something to give. Adding one is its import above.
+	for _, k := range connected.Kinds(&tasksources.Default) {
+		integration.RegisterConnectable(connected.Connectable(k))
+	}
 	// The identity providers people can sign in with (docs/design/access,
 	// "Identity providers"), one line each. Not offered on any page yet.
 	identity.Register(&oidc.Kind{Client: identityClient})
+}
+
+// trackerSources are the connected task trackers of every repository.
+func trackerSources(app *web.Server) *connected.Set {
+	return connected.New(connected.Kinds(&tasksources.Default), web.TrackerConnections(app), app.Log, app.Now)
 }
 
 // identityClient makes the identity providers' calls (discovery, keys,

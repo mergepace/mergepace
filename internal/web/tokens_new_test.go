@@ -2,8 +2,6 @@ package web
 
 import (
 	"bytes"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -356,10 +354,7 @@ func TestTokenStopsWhenTheAppIsRemoved(t *testing.T) {
 	t.Parallel()
 
 	app, srv := tokenServer(t)
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAppKey(t)
 	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound) // not installed anywhere
 	}))
@@ -376,7 +371,7 @@ func TestTokenRefusedWhenGitHubIsDown(t *testing.T) {
 	t.Parallel()
 
 	app, srv := tokenServer(t)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "down", http.StatusBadGateway)
 	}))

@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -307,7 +305,7 @@ func TestFactsIgnoreSharedTokenOnApp(t *testing.T) {
 	}
 	// With the App on, rev (id 5) still has write access: the maker check
 	// passes, so only the shared-token check stops this approval.
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, app.GitHub.BaseURL)
 	app.App.HTTP = app.GitHub.HTTP
 	app.forgetMerge("acme/app")

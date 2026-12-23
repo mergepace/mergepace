@@ -1,6 +1,6 @@
 # Your own agent (`--agent "<command>"`)
 
-The worker runs [Claude Code](claude.md) and [Codex](codex.md) through agent adapters that know their options and read their usage. Any other command works too:
+The worker runs [Claude Code](claude.md), [Codex](codex.md) and [OpenCode](opencode.md) through agent adapters that know their options and read their usage. Any other command works too:
 
 ```sh
 mergepace work --agent "./my-agent.sh"
@@ -58,6 +58,15 @@ Each runs through `--agent "<command>"`. Run the worker in its own VM or contain
   task=$(cat "$MERGEPACE_PROMPT_FILE")
   # ... make changes from "$task" ...
   ```
+
+- **GitHub Copilot's command line.** It reads the task from stdin, so it needs no script. Install it with `npm install -g @github/copilot`, sign in once with `copilot login`, then:
+
+  ```sh
+  mergepace work --agent "copilot --no-ask-user --allow-tool=write --allow-tool=shell" \
+    --clone "https://github.com/{repo}.git"
+  ```
+
+  It may edit files in its folder and run commands without asking, and asks for nothing else (a run can't answer, so anything else is refused). Its usage isn't read, so its runs count as "not known".
 
 - **An agent that only edits files** (no git host access): use `--open-pr` as above. The agent reads the task, edits files, and exits; the worker pushes and opens the pull request.
 

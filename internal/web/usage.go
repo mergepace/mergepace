@@ -47,6 +47,34 @@ type UsageStore interface {
 	AddUsageReport(ctx context.Context, r usage.Report, meta store.UsageMeta) (id int64, isNew bool, err error)
 }
 
+// UsageReaders is every reader the pages and jobs look for on
+// Server.Usage. Each is looked up by type, so a store without one shows
+// nothing and gives no error: the server's own store is checked against
+// this list when it is built, and TestUsageReadersListsEveryReader keeps the
+// list complete.
+type UsageReaders interface {
+	AlertStore
+	AuditReader
+	ExportStore
+	FirstMergeReader
+	OrgBudgetReader
+	OrgUsageReader
+	PreventedCounter
+	QuarantineReader
+	ReportUsageReader
+	RunLimitStore
+	RunMedianStore
+	StatsStore
+	UsageIgnorer
+	UsageStore
+	alertRunStore
+	budgetForecaster
+	budgetReader
+	teamEventReader
+	teamUsageReader
+	tokenReportReader
+}
+
 type usageLimit struct {
 	mu   sync.Mutex
 	sent map[string][]time.Time

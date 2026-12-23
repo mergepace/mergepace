@@ -198,6 +198,13 @@ func (m levelMarker) UIPill() *uiPill {
 	return &uiPill{Text: text, Href: m.Link}
 }
 
+// saysBelowOnlyWhenDifferent leaves "Repositories may set anything" to the
+// page's answer card, which says it once: a row says what repositories may
+// do only when it differs (a lock or a stricter-only rule).
+func (r *levelRow) saysBelowOnlyWhenDifferent() {
+	r.BelowOnPage = r.Marker.Below == belowAnything && r.Marker.BelowNote == ""
+}
+
 // UIWith is UI with extra HTML under the row's line.
 func (r levelRow) UIWith(extra template.HTML) uiRow {
 	u := uiRow{Title: r.Title, ID: r.ID, Value: r.Value}

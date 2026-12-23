@@ -89,3 +89,39 @@ func TestFilledPagesBrowser(t *testing.T) {
 	t.Parallel()
 	browserPass(t, filledSite(t), filledPages)
 }
+
+// signedInPages are the pages the browser pass opens signed in, by world of
+// TestPressEverything: most of a page shows only to someone who may use it.
+var signedInPages = map[string][]phonePage{
+	"admin": {
+		{"Admin Today", "/r/acme/app/today", true},
+		{"Admin Team", "/r/acme/app/team", true},
+		{"Admin Rules", "/r/acme/app/rules", true},
+		{"Admin Customize", "/r/acme/app/rules/customize", true},
+		{"Admin Settings", "/settings?repo=acme/app", false},
+		{"Admin Account", "/account", false},
+		{"Admin home", "/", false},
+	},
+	"workspace admin": {
+		{"Organization projects", "/w/acme/projects", false},
+		{"Organization people", "/w/acme/people", false},
+		{"Organization rules", "/w/acme/rules", false},
+		{"Organization limits", "/w/acme/team", false},
+	},
+}
+
+// TestSignedInPagesBrowser is TestPhonePassBrowser signed in.
+func TestSignedInPagesBrowser(t *testing.T) {
+	if os.Getenv("MERGEPACE_E2E") != "1" {
+		t.Skip("browser test: set MERGEPACE_E2E=1 (see e2e/README.md)")
+	}
+	t.Parallel()
+	for _, w := range pressWorlds() {
+		if pages := signedInPages[w.name]; pages != nil {
+			t.Run(w.name, func(t *testing.T) {
+				srv, c := w.make(t)
+				browserPass(t, srv.URL, pages, "E2E_COOKIE="+cookieLine(srv.URL, c))
+			})
+		}
+	}
+}

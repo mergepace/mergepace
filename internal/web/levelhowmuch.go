@@ -279,9 +279,7 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
 		row.Post, row.Page, row.Card = v.Post, v.Page, levelCardID(v.Tab)
 		s.howMuchRow(&row, c, eff, d)
-		// "Below this level" shows once at the top; a row says it only
-		// when it differs (a lock or a stricter-only rule).
-		row.BelowOnPage = row.Marker.Below == belowAnything && row.Marker.BelowNote == ""
+		row.saysBelowOnlyWhenDifferent()
 		if d.Setting == levels.Agents && !row.Elsewhere {
 			if n := s.sizeOverrides(r.Context(), repos); n > 0 {
 				row.Hint = plural(n, "repository overrides this.", "repositories override this.") + " " + row.Hint

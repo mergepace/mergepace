@@ -27,9 +27,12 @@ func TestOrgPageForAdmins(t *testing.T) {
 		"1 repository you can see here follows these rules.", "Nothing is set here yet",
 		"Rules for every repository here", "Nothing merges while tests fail", "Always", "🔒 Locked by this server",
 		"When tests pass", "Merge safety", "Risky files", "Agents take tasks", "From this server",
-		"Below this level: Repositories may set anything", "Recent changes here", "No changes yet.",
+		"Repositories may set anything, unless a row says otherwise.", "Recent changes here", "No changes yet.",
 		`href="?change=mode#row-mode"`)
 	wantNotIn(t, "rules", page, "How work is handed out", "Save the lock")
+	if n := strings.Count(page, "Repositories may set anything"); n != 1 {
+		t.Errorf("Repositories may set anything said %d times, want once, at the top", n)
+	}
 	if code, page := o.get("/w/acme/team"); code != http.StatusOK || !strings.Contains(page, "How much agents may do, for every repository here") ||
 		strings.Contains(page, "Rules for every repository here") {
 		t.Errorf("how-much: %d, want the How much card alone:\n%s", code, page)
@@ -162,7 +165,7 @@ func TestOrgPageReadOnly(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET: %d", code)
 	}
-	wantIn(t, "member", page, "Only the admins of acme on GitHub can change them.", "Below this level: Repositories may set anything")
+	wantIn(t, "member", page, "Only the admins of acme on GitHub can change them.", "Repositories may set anything, unless a row says otherwise.")
 	wantNotIn(t, "member", page, "?change=", "Save the lock")
 	if _, page := o.get("/w/acme/rules?change=mode"); strings.Contains(page, "Save the lock") {
 		t.Errorf("a member got the lock question")
@@ -259,7 +262,8 @@ func TestOrgPageMarkers(t *testing.T) {
 		return page[i : i+j]
 	}
 	wantIn(t, "set here", row("row-merge-stop_after_break"), "Set here", "Below this level: Only stricter", "?change=")
-	wantIn(t, "from server", row("row-reviewers"), "From this server", "Repositories may set anything")
+	wantIn(t, "from server", row("row-reviewers"), "From this server")
+	wantNotIn(t, "from server", row("row-reviewers"), "Repositories may set anything")
 	locked := row("row-mode")
 	wantIn(t, "locked by server", locked, "🔒 Locked by this server", "Whoever runs the server can change it.", "(by this server)")
 	wantNotIn(t, "locked by server", locked, "?change=")
