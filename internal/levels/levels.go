@@ -233,12 +233,20 @@ const (
 	// refused, never taken as on.
 	RerunFailedOnMain Setting = "ci.rerun_failed_on_main"
 	// SuggestionsApply is suggestions.apply ("Apply suggestions"; stats
-	// design, "Suggestions that act"): auto (Mergepace applies the
-	// suggestions that are never looser, with a notice and Undo) or ask (a
-	// person decides each one). Neither is looser, so it has no stricter
-	// direction: open or locked. A value Mergepace can't read counts as
-	// ask (fail closed), never as not set.
+	// design, "Suggestions that act"; learning design, "Settings"): ask (a
+	// person decides each one), auto (Mergepace applies the suggestions
+	// that are never looser, with a notice and Undo) or try (that, and
+	// Mergepace tries changes inside SuggestionsRanges and keeps what
+	// helps), strictest first: a "stricter" lock lets lower levels only
+	// move towards ask. A value Mergepace can't read counts as ask (fail
+	// closed), never as not set.
 	SuggestionsApply Setting = "suggestions.apply"
+	// SuggestionsRanges is suggestions.ranges ("How far each number may
+	// move"; learning design, "Settings"): for each number a trial may
+	// change, the fewest and the most it may use (config.TrialRanges). A
+	// narrower range is stricter; a missing, unreadable or upside-down
+	// range means that number isn't tried, never the range from above.
+	SuggestionsRanges Setting = "suggestions.ranges"
 )
 
 // AgentRange is the agents at the same time setting: the fewest and the most
@@ -654,10 +662,20 @@ var defs = append([]Def{
 		// isn't true or false is refused: dropping it could leave it on.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }},
-	{Setting: SuggestionsApply, Name: "Apply suggestions", Today: "suggestions.apply in the server's .mergepace.yml", zero: "",
-		allowed: "auto or ask",
-		ok:      func(v any) bool { return slices.Contains(config.SuggestionsLevels, v.(string)) },
-		fix:     func(v any) any { return config.CleanSuggestions(v.(string)) }},
+	// A value Mergepace can't read counts as ask, the strictest (as
+	// config.Config.SuggestionsApply reads it), never as not set.
+	rankedDef(SuggestionsApply, "Apply suggestions", "suggestions.apply in the server's .mergepace.yml", "ask, auto or try", "ask, then auto, then try: lower levels can only move towards ask", config.SuggestionsLevels, config.CleanSuggestions),
+	{Setting: SuggestionsRanges, Name: "How far each number may move", Today: "suggestions.ranges in the server's .mergepace.yml",
+		allowed:     fmt.Sprintf("for reviewers at once (up to %d), the most agents at once (up to %d) and the most open pull requests per folder (up to %d), the fewest and the most a trial may use, from 1 up, with the most no lower than the fewest", config.MaxTrialReviewParallel, config.MaxTrialAgents, config.MaxMaxOpenPerFolder),
+		StricterWay: "narrower: lower levels can only narrow each range", zero: config.TrialRanges{},
+		ok: func(v any) bool { r := v.(config.TrialRanges); return r == r.Usable() },
+		// A range Mergepace can't read, or one upside down, means that
+		// number isn't tried (the strictest), never the range from above.
+		fix:     func(v any) any { return v.(config.TrialRanges).Usable() },
+		combine: func(floor, v any) any { return v.(config.TrialRanges).Narrow(floor.(config.TrialRanges)) },
+		// A "stricter" level that sets no range lets no number be tried
+		// below it.
+		unsetFloor: config.TrialRanges{}},
 	{Setting: BranchName, Name: "Branch name", Today: "Agents.BranchName", zero: "",
 		allowed: "a branch name pattern Mergepace can read",
 		ok:      func(v any) bool { return config.BranchNameError(v.(string)) == nil },
