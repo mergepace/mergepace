@@ -54,7 +54,7 @@ func takeNewWorkOf(status route.Status, q route.Queue, tier string) (bool, strin
 	}
 	return dispatch.TakeNewWork(dispatch.NewWorkFacts{
 		OpenLimitReached: status.OpenPulls().Reached(),
-		MainToFix:        status.MainRed && status.MainRunnerLost == nil && !held,
+		MainToFix:        status.MainRed && status.MainRunnerLost == nil && !status.MainDeployOnly && !held,
 		FreeReady:        q.Ready,
 		FreeTier:         q.FreeTier,
 		Max:              dispatch.ParseTier(tier),

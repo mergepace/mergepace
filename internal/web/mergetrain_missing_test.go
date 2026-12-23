@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,11 +61,18 @@ func (p *pauseTrains) MoveMergeTrainPause(_ context.Context, _, before, after st
 // rulesAnswer answers what main requires, from githubtest.Routes, and
 // leaves every other call to next.
 type rulesAnswer struct {
-	next http.RoundTripper
-	body string
+	repo  string       // the repository asked about, when it isn't acme/app
+	asked atomic.Int64 // every call
+	next  http.RoundTripper
+	body  string
 }
 
 func (a *rulesAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
+	a.asked.Add(1)
+	if a.repo != "" {
+		r = r.Clone(r.Context())
+		r.URL.Path = strings.Replace(r.URL.Path, a.repo, "acme/app", 1)
+	}
 	routes := githubtest.Routes{"/repos/acme/app/rules/branches/main": a.body}
 	if _, ok := routes[r.URL.Path]; !ok {
 		return a.next.RoundTrip(r)
@@ -200,4 +208,89 @@ func TestTrainPauseFollowsCarriedPushes(t *testing.T) {
 			t.Errorf("carried %v: the pause is at %s, want %s", carries, mem.pause.Base, want)
 		}
 	}
+}
+
+// While trains are paused, repo_status, Setup and Rules all say so in the
+// same words, naming the check, with no read of the code host; none does
+// once the pause is lifted, or without one (#469).
+func TestTrainPauseShown(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := trainRepo("paused")
+	saveUpToDate(t, repo, false, true)
+	want := mergequeue.Pause{Train: 1, Checks: []string{"cla"}}.Why()
+	type site struct {
+		app   *Server
+		mem   *pauseTrains
+		ci    *trainCISetup
+		rules *rulesAnswer
+	}
+	for name, c := range map[string]struct {
+		change func(s site)
+		shows  bool
+	}{
+		"paused":                              {func(site) {}, true},
+		"no pause":                            {func(s site) { s.mem.pause = nil }, false},
+		"CI files read again":                 {func(s site) { s.ci.commit = "c2" }, false},
+		"the pause can't be read":             {func(s site) { s.mem.err = errors.New("down") }, false},
+		"not required any more, not seen yet": {func(s site) { s.rules.body = `[]` }, true},
+		"not required any more, seen by a merge decision": {func(s site) {
+			s.rules.body = `[]`
+			s.app.trainPaused(ctx, repo)
+		}, false},
+		"a train runs": {func(s site) {
+			s.mem.run = &store.MergeTrain{Number: 2, State: store.MergeTrainTesting, Started: time.Now(), Updated: time.Now()}
+			s.mem.next = 2
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := trainServer("", "")
+			_, ref, _ := mergeSite(t)
+			rules := &rulesAnswer{next: ref.GitHub.HTTP.Transport, body: requiresCLA, repo: repo}
+			app.GitHub, app.Now, app.Log = ref.GitHub, ref.Now, ref.Log
+			app.GitHub.HTTP = &http.Client{Transport: rules}
+			ci := &trainCISetup{queueCISetup: queueCISetup{ci: setupcheck.Yes}, commit: "c1"}
+			app.Setup = ci
+			mem := &pauseTrains{memTrains: &memTrains{next: 1}, pause: &store.MergeTrainPause{Number: 1, Checks: []string{"cla"}, BaseBranch: "main", Base: "c1"}}
+			app.train().store = mem
+			f := codehosttest.NewFake()
+			f.AddRepo("r1", repo)
+			app.train().host = f
+			app.train().ops = &trainOpsFake{f: f, on: true}
+			c.change(site{app, mem, ci, rules})
+			before := rules.asked.Load()
+
+			if got := app.trainLine(ctx, repo); (got == "None: "+want) != c.shows {
+				t.Errorf("repo_status: %q", got)
+			}
+			row, ok := app.trainRow(ctx, repo)
+			if !ok || (row.Problem == setupcheck.ProblemTrainPaused && row.Detail == want) != c.shows {
+				t.Errorf("Setup: %+v %v", row, ok)
+			}
+			if got := app.trainPauseShown(ctx, repo); (got == want) != c.shows || (got != "") != c.shows {
+				t.Errorf("Rules: %q", got)
+			}
+			if n := rules.asked.Load() - before; n != 0 {
+				t.Errorf("%d reads of the code host to show it", n)
+			}
+		})
+	}
+}
+
+// Rules says it in its merge train part, for admins and readers alike, and
+// only while trains are automatic.
+func TestRulesPageShowsTrainPause(t *testing.T) {
+	t.Parallel()
+	srv, app, _ := mergeSite(t)
+	mem := &pauseTrains{memTrains: &memTrains{next: 1}}
+	app.train().store = mem
+	if page := getPage(t, srv.URL); strings.Contains(page, "never ran on merge train") {
+		t.Fatal("a pause shown with none saved")
+	}
+	mem.mu.Lock()
+	mem.pause = &store.MergeTrainPause{Number: 1, Checks: []string{"cla"}, BaseBranch: "main", Base: "c1"}
+	mem.mu.Unlock()
+	page := getPage(t, srv.URL)
+	inOrder(t, page, `id="more-train"`, "Paused", `id="train"`, "The required check “cla” never ran on merge train #1")
 }

@@ -17,6 +17,9 @@ const (
 	// ProblemTrainUpToDate: the code host makes pull requests be up to date
 	// before they merge, so a train couldn't save a run.
 	ProblemTrainUpToDate = "merge_train_up_to_date"
+	// ProblemTrainPaused: a required check never ran on the last train
+	// (#418), so none is built for now.
+	ProblemTrainPaused = "merge_train_paused"
 )
 
 // Train are the facts about one repository's merge train. A fact nobody
@@ -37,6 +40,8 @@ type Train struct {
 	// UpToDate is Yes when the code host requires branches to be up to date
 	// before merging, No when it doesn't, NotRead when that isn't known.
 	UpToDate Check
+	// Paused is why trains are paused, in words; "" when they aren't.
+	Paused string
 }
 
 func (f Train) vars() []string {
@@ -64,6 +69,10 @@ func TrainRow(f Train) Row {
 		return problem(KeyTrain, ProblemTrainCI, v, ProblemTrainCI+".detail")
 	case f.UpToDate != No || f.CI != Yes:
 		return unknown(KeyTrain, v)
+	case f.Paused != "":
+		row := problem(KeyTrain, ProblemTrainPaused, v, ProblemTrainPaused+".detail")
+		row.Detail = f.Paused // names checks: never read as our own placeholders
+		return row
 	}
 	return done(KeyTrain, v, say("merge_train.detail", v...))
 }

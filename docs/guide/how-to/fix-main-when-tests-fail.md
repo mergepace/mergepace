@@ -59,11 +59,20 @@ can't tell for sure that a run doesn't check the code, so it holds rather
 than merge on a red main. When the run that failed is a deploy (or another
 run that isn't a test), the merge rules check and `can_merge` name it:
 `Waiting: "deploy" failed on main (since 02:55)`, while your tests may be
-green. Today's answer card says **"deploy" failed on main**, and the fix
-task an agent gets is `Fix "deploy" on main`, not "fix the tests":
-Mergepace can't tell a test run from any other, so it names the run. If no
-code change can fix it (often its runner or its settings), fix what made it
-fail and re-run it on main; merges go on once it passes.
+green. Today's answer card says **"deploy" failed on main**.
+
+Mergepace starts an agent to fix main only when a test run fails. A
+workflow counts as a deploy when the repository's recent runs show other
+workflows running on pull requests (or on a merge train branch) and never
+this one. If only deploys fail, no agent is started: the answer to an agent
+that asks for the fix says which workflow failed and that a person needs to
+look at it. Merges still wait. In doubt (no recent pull request runs, or a
+run without a workflow file), the run counts as a test run and an agent is
+started, with the task `Fix "deploy" on main`. A test workflow that runs only
+on main looks like a deploy, so a person is told and nothing merges.
+
+If no code change can fix it (often its runner or its settings), fix what
+made it fail and re-run it on main; merges go on once it passes.
 
 ## What you do
 

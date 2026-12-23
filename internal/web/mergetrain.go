@@ -43,6 +43,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,14 +82,18 @@ const (
 	// marks it again.
 	trainReadyFor = 30 * time.Minute
 	// trainStaleFor is how long a running train may go unsaved before the
-	// next start ends it (a copy that stopped mid-train, or CI that never
-	// reported): longer than a train's CI takes.
+	// next start ends it (CI that never reported): longer than a train's
+	// CI takes.
 	trainStaleFor = 6 * time.Hour
 	// trainCIDelay gathers a burst of CI events on a train's branch (each
 	// job finishing) into one read of its CI.
 	trainCIDelay = 15 * time.Second
 	// trainWorkFor bounds building or landing one train.
 	trainWorkFor = 5 * time.Minute
+	// trainAbandonedFor is how long a train may stay building or landing
+	// unsaved before it ends: twice what that work may take, so the copy
+	// that did it has stopped (a deploy stops one: #599).
+	trainAbandonedFor = 2 * trainWorkFor
 	// trainSavedFor bounds one read or save of the running train.
 	trainSavedFor = 5 * time.Second
 	// trainKnownFor is how long this copy reuses what it read of a
@@ -156,6 +161,7 @@ type trainState struct {
 	busy    map[string]bool                    // lower-case repo → building or landing here
 	landing map[string]mergequeue.TrainPull    // lower-case repo → the train's pull request this copy merges now
 	ciWait  map[string]bool                    // lower-case repo → a CI read is coming
+	lifted  map[string]int                     // lower-case repo → the train whose pause a merge decision found lifted (trainPaused)
 	ciDelay time.Duration
 	// Set by tests; nil is the server's own.
 	ops       trainOps
@@ -179,6 +185,7 @@ func (s *Server) train() *trainState {
 		busy:    map[string]bool{},
 		landing: map[string]mergequeue.TrainPull{},
 		ciWait:  map[string]bool{},
+		lifted:  map[string]int{},
 		ciDelay: trainCIDelay,
 	})
 	return st.(*trainState)
@@ -389,9 +396,10 @@ func trainWake(s *Server, repo string, run mergequeue.Running) {
 
 // trainRunning reads repo's running train from the store (never from this
 // copy's memory) and keeps it for trainKnown. A train nobody saved for
-// trainStaleFor (its CI never reported, or a copy stopped while building or
-// landing it) ends here, unmerged, and its pull requests are checked
-// again: a lost event never keeps trains off.
+// trainStaleFor (its CI never reported), or for trainAbandonedFor while
+// building or landing (the copy doing it stopped), ends here, unmerged, and
+// its pull requests are checked again: a lost event or a restart never
+// keeps trains off.
 func (s *Server) trainRunning(ctx context.Context, repo string) (mergequeue.Running, string, bool, error) {
 	ts := s.trainStore()
 	if ts == nil {
@@ -404,8 +412,15 @@ func (s *Server) trainRunning(ctx context.Context, repo string) (mergequeue.Runn
 		return mergequeue.Running{}, "", false, err
 	}
 	run := runningOf(t)
-	if ok && s.Now().Sub(t.Updated) >= trainStaleFor {
-		s.Log.Info("merge train: nothing heard from it for hours, so it ends unmerged", "repo", repo, "train", t.Number, "state", t.State)
+	quietFor := trainStaleFor
+	if t.State != store.MergeTrainTesting {
+		quietFor = trainAbandonedFor
+	}
+	if ok && s.Now().Sub(t.Updated) >= quietFor {
+		s.Log.Info("merge train: nothing heard from it for too long, so it ends unmerged", "repo", repo, "train", t.Number, "state", t.State, "after", quietFor.String())
+		if run.Branch == "" { // stopped before it was saved with its branch
+			run.Branch = mergequeue.TrainPrefix + strconv.Itoa(t.Number)
+		}
 		s.trainEnd(ctx, repo, run, "stale")
 		s.trainRequeue(repo, run.AllPulls())
 		return mergequeue.Running{}, "", false, nil
@@ -563,26 +578,30 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 	}
 	if running {
 		p, in := trainHas(run, ans.PR)
+		var again time.Time // when no event may come: the copy building or landing it can stop
+		if state != store.MergeTrainTesting {
+			again = now.Add(trainAbandonedFor)
+		}
 		_, now := run.Pull(ans.PR)
 		switch {
 		case in && p.Head == ans.Head && now:
-			s.holdMerge(ans, inTrainWhy(run), time.Time{})
+			s.holdMerge(ans, inTrainWhy(run), again)
 			if state == store.MergeTrainTesting {
 				// Its last CI event may have come too soon, or not at all.
 				s.trainCISoon(ans.Repo)
 			}
 			return
 		case in && p.Head == ans.Head:
-			s.holdMerge(ans, halfWaitsWhy(run), time.Time{})
+			s.holdMerge(ans, halfWaitsWhy(run), again)
 			return
 		case !in:
-			s.holdMerge(ans, waitsTrainWhy(run), time.Time{})
+			s.holdMerge(ans, waitsTrainWhy(run), again)
 			return
 		}
 		// In the train at an older head: it moved on, so the train ends
 		// and a new one is built with this head.
 		if !s.trainOut(ctx, ans.Repo, ans.PR, "it moved on to a new commit") {
-			s.holdMerge(ans, waitsTrainWhy(run), time.Time{})
+			s.holdMerge(ans, waitsTrainWhy(run), again)
 			return
 		}
 	}
@@ -1217,13 +1236,47 @@ func (s *Server) trainMissing(ctx context.Context, repo string, run mergequeue.R
 // trainPaused says whether repo's trains are paused because required checks
 // never ran on the last one, and in which words, until mergequeue.Pause
 // lifts it. A pause that can't be read counts as one (fail closed), with no
-// words.
+// words. It is for merge decisions, which read what the base branch requires
+// anyway; what it finds is noted for trainPauseShown.
 func (s *Server) trainPaused(ctx context.Context, repo string) (why string, paused bool) {
+	saved, why, paused := s.trainPause(ctx, repo, func(saved store.MergeTrainPause) (bool, error) {
+		owner, name, _ := strings.Cut(repo, "/")
+		return s.GitHub.StillRequired(integration.WithCaller(ctx, "merge train"), owner, name, saved.BaseBranch, saved.Checks)
+	})
+	st := s.train()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if key := strings.ToLower(repo); saved.Number != 0 && !paused {
+		st.lifted[key] = saved.Number
+	} else {
+		delete(st.lifted, key)
+	}
+	return why, paused
+}
+
+// trainPauseShown is why repo's trains are paused, in words for the places
+// that describe trains (repo_status, Setup, Rules), or "". It reads only
+// what is saved, never the code host: that the checks aren't required any
+// more shows once a merge decision here has seen it (trainPaused).
+func (s *Server) trainPauseShown(ctx context.Context, repo string) string {
+	saved, why, _ := s.trainPause(ctx, repo, nil)
+	st := s.train()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if saved.Number != 0 && st.lifted[strings.ToLower(repo)] == saved.Number {
+		return ""
+	}
+	return why
+}
+
+// trainPause reads repo's saved pause (zero when none is, or it can't be
+// read) and whether it holds; still, when given, asks the code host whether
+// the pause's checks are required still.
+func (s *Server) trainPause(ctx context.Context, repo string, still func(store.MergeTrainPause) (bool, error)) (saved store.MergeTrainPause, why string, paused bool) {
 	ps, err := s.trainPauses()
 	if ps == nil && err == nil {
-		return "", false
+		return saved, "", false
 	}
-	var saved store.MergeTrainPause
 	ok := false
 	if err == nil {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
@@ -1232,27 +1285,24 @@ func (s *Server) trainPaused(ctx context.Context, repo string) (why string, paus
 	}
 	if err != nil {
 		s.trainMarksWarn(repo, "merge train: couldn't read whether trains are paused; no train now", err)
-		return "", true
+		return store.MergeTrainPause{}, "", true
 	}
 	if !ok {
-		return "", false
+		return store.MergeTrainPause{}, "", false
 	}
 	ciAt := ""
 	if ci, ok := s.Setup.(SetupTrainCI); ok {
 		ciAt = ci.CICommit(ctx, repo, mergequeue.TrainCIEvent)
 	}
-	var still func() (bool, error)
-	if s.GitHub != nil {
-		still = func() (bool, error) {
-			owner, name, _ := strings.Cut(repo, "/")
-			return s.GitHub.StillRequired(integration.WithCaller(ctx, "merge train"), owner, name, saved.BaseBranch, saved.Checks)
-		}
+	var ask func() (bool, error)
+	if still != nil && s.GitHub != nil {
+		ask = func() (bool, error) { return still(saved) }
 	}
 	p := mergequeue.Pause{Train: saved.Number, Checks: saved.Checks, Base: saved.Base}
-	if p.Lifted(ciAt, still) {
-		return "", false
+	if p.Lifted(ciAt, ask) {
+		return saved, "", false
 	}
-	return p.Why(), true
+	return saved, p.Why(), true
 }
 
 // trainPauseHolds says whether ans's pull request can't join a train because

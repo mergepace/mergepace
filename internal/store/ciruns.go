@@ -248,6 +248,31 @@ func (db *DB) CIRuns(ctx context.Context, host, repo string, n int) ([]CIRun, er
 	return out, rows.Err()
 }
 
+// CIPullPaths is the workflow files (path) of repo's kept runs on host that
+// ran for a pull request (event pull_request or pull_request_target) or on a
+// merge train branch (mergepace/train/...), each once, sorted. A run without
+// a file isn't counted (#304).
+func (db *DB) CIPullPaths(ctx context.Context, host, repo string) ([]string, error) {
+	host, repo = ciKey(host, repo)
+	rows, err := db.pool.Query(ctx, `SELECT DISTINCT path FROM ci_runs
+		WHERE host = $1 AND repo = $2 AND path <> ''
+		AND (event IN ('pull_request', 'pull_request_target') OR left(branch, 16) = 'mergepace/train/')
+		ORDER BY path`, host, repo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // CIJobs reads repo's kept jobs on host of the runs runIDs (any attempt),
 // oldest first.
 func (db *DB) CIJobs(ctx context.Context, host, repo string, runIDs []int64) ([]CIJob, error) {

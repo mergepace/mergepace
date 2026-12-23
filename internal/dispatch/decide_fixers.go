@@ -15,7 +15,7 @@ import (
 // fix, and the main_broken hold says to re-run the run.
 func (d *decider) fixer() {
 	f := d.f
-	if !f.MainRed || f.FixMainHeld || f.MainRunnerLost != "" {
+	if !f.MainRed || f.FixMainHeld || f.MainRunnerLost != "" || f.MainDeployOnly {
 		return
 	}
 	if f.MainCIRunning {
