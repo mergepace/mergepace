@@ -82,16 +82,10 @@ func isAre(n int) string { return wording.Plural(n, "is", "are") }
 // flakyItems lists a flaky_test item for each test that failed and then
 // passed on one commit in the last FlakyWindow, or for each job when the
 // code host named no tests ("matched by job only"), the most often first.
-// The fix is a task to copy.
+// The fix is a task to copy. Tests that only ever failed together are one
+// item (flakyTogether).
 func flakyItems(f Facts) []Item {
-	type unit struct {
-		name      string
-		jobOnly   bool
-		first     time.Time
-		main, prs int
-		commits   map[string]bool
-	}
-	by := map[string]*unit{}
+	by := map[string]*flakyUnit{}
 	var order []string
 	for _, e := range f.Events {
 		if e.Kind != events.Flaky || e.At.IsZero() || f.Now.Sub(e.At) > FlakyWindow || e.At.After(f.Now) {
@@ -109,7 +103,7 @@ func flakyItems(f Facts) []Item {
 			key := fmt.Sprintf("%t\x00%s", jobOnly, n)
 			u := by[key]
 			if u == nil {
-				u = &unit{name: n, jobOnly: jobOnly, commits: map[string]bool{}}
+				u = &flakyUnit{name: n, jobOnly: jobOnly, job: job, commits: map[string]bool{}}
 				by[key] = u
 				order = append(order, key)
 			}
@@ -126,20 +120,22 @@ func flakyItems(f Facts) []Item {
 			}
 		}
 	}
-	units := make([]*unit, 0, len(order))
+	units := make([]*flakyUnit, 0, len(order))
 	for _, k := range order {
 		units = append(units, by[k])
 	}
-	slices.SortStableFunc(units, func(a, b *unit) int {
+	slices.SortStableFunc(units, func(a, b *flakyUnit) int {
 		if d := len(b.commits) - len(a.commits); d != 0 {
 			return d
 		}
 		return a.first.Compare(b.first)
 	})
-	if len(units) > MaxFlakyItems {
-		units = units[:MaxFlakyItems]
+	together, units := flakyTogether(units)
+	out := make([]Item, 0, len(together)+len(units))
+	for _, g := range together {
+		out = append(out, flakyGroupItem(g, f.FlakyTasks))
 	}
-	out := make([]Item, 0, len(units))
+	units = units[:min(len(units), max(0, MaxFlakyItems-len(out)))]
 	for _, u := range units {
 		times := len(u.commits)
 		what, only := "The test", ""

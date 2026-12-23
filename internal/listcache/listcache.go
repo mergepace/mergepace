@@ -7,9 +7,15 @@ package listcache
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/safe"
 )
+
+// errPanic is the failure kept when a fetch panicked (logged by safe.Do).
+var errPanic = errors.New("reading the list stopped unexpectedly")
 
 // Cache holds one list.
 type Cache struct {
@@ -101,7 +107,13 @@ func (c *Cache) copyLocked() []string {
 func (c *Cache) load(fetch func(context.Context) ([]string, error), done chan struct{}, gen uint64) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.Timeout)
 	defer cancel()
-	list, err := fetch(ctx)
+	var list []string
+	var err error
+	// A fetch that panics counts as a failed one: whoever waits is let go,
+	// and the next call after FailTTL loads again.
+	if safe.Do("list cache", func() { list, err = fetch(ctx) }) {
+		list, err = nil, errPanic
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	defer close(done)
