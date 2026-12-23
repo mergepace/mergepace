@@ -83,7 +83,8 @@ Today**.
 - **Turn tasks on** (on Setup): agents take issues with the `agent-ready`
   label. If the tour says so, press **Create the label** on Setup.
 - **Tests**: Mergepace merges nothing until tests run on pull requests. If
-  Setup says no tests were seen, set up tests that run on pull requests.
+  Setup has the step **Run your tests on pull requests**, press **Open a pull
+  request with a test run** and merge it on GitHub.
 - **Require it**: makes Mergepace's check required before a merge. Leave
   **Also add two sets of rules: Security basics + Tests with code** ticked.
 

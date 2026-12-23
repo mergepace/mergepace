@@ -181,6 +181,32 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 	}
 }
 
+// #609: Setup isn't done where it is known that no tests run, so its tab
+// stays and the page never says "Setup is done".
+func TestSetupNotDoneWithNoTests(t *testing.T) {
+	t.Parallel()
+
+	tests := row(setupcheck.KeyTests, setupcheck.Problem, "Run your tests on pull requests")
+	tests.Problem = "no_tests"
+	files := row(setupcheck.KeyRepoFiles, setupcheck.Optional, "Repository files")
+	files.Files = &setupcheck.RepoFilesFound{Kinds: []setupcheck.RepoFile{{Kind: "ci_tests", Status: setupcheck.FileMissing}}}
+	browser, site, app := doneApp(t, "admin", append(requiredDone(), tests, files), true, true)
+	if st := app.setupStateFor(context.Background(), "acme/app"); st.Done || st.Todo == 0 {
+		t.Fatalf("state %+v, want not done", st)
+	}
+	code, body := get(t, browser, site+"/r/acme/app/setup")
+	if code != http.StatusOK {
+		t.Fatalf("%d", code)
+	}
+	if strings.Contains(body, "Setup is done") {
+		t.Error("the page says Setup is done")
+	}
+	inOrder(t, body, `id="setup-step-4"`, "4. Run your tests on pull requests", ">To do<", `id="setup-tests"`, `id="setup-step-5"`, `id="setup-other"`)
+	if n := strings.Count(body, `id="setup-tests"`); n != 1 {
+		t.Errorf("the tests' card is on the page %d times", n)
+	}
+}
+
 // Before the steps are done, a check to do stays "Finish setup" (the tab
 // shows it); several checks after setup is done are one item that opens
 // Setup.

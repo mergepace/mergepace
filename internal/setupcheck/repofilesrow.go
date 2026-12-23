@@ -1,6 +1,8 @@
 package setupcheck
 
 import (
+	"slices"
+
 	"github.com/mergepace/mergepace/internal/repofiles"
 )
 
@@ -58,4 +60,25 @@ func repoFilesRow(res []repofiles.Result, v []string) Row {
 	}
 	return Row{Key: KeyRepoFiles, State: Optional, Title: say("repo_files.title", v...),
 		Detail: say("repo_files.detail", v...), Files: &RepoFilesFound{Kinds: files}}
+}
+
+// NoTestRun says whether rows show for certain that the repository runs no
+// tests, so nothing can merge there: no recent pull request had a test
+// result (the tests row's no_tests) and no test ran on the default branch
+// (the files row's "ci_tests" is missing). Either one unread or not checked
+// is false: a repository whose tests just weren't seen yet isn't taken for
+// one without any.
+func NoTestRun(rows []Row) bool {
+	var unseen, missing bool
+	for _, r := range rows {
+		switch r.Key {
+		case KeyTests:
+			unseen = r.State == Problem && r.Problem == "no_tests"
+		case KeyRepoFiles:
+			missing = r.Files != nil && slices.ContainsFunc(r.Files.Kinds, func(f RepoFile) bool {
+				return f.Kind == "ci_tests" && f.Status == FileMissing
+			})
+		}
+	}
+	return unseen && missing
 }
