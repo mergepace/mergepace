@@ -11,9 +11,6 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 )
 
-// createdAt makes a RepoIDs whose repository acme/app has ID "9" and was
-// created at created, and reads it once so it is kept (a page never waits
-// for it).
 // unknownCreated is RepoIDs whose creation time never arrives (until the test ends).
 func unknownCreated(t *testing.T) *github.RepoIDs {
 	t.Helper()
@@ -28,6 +25,9 @@ func unknownCreated(t *testing.T) *github.RepoIDs {
 	}}
 }
 
+// createdAt makes a RepoIDs whose repository acme/app has ID "9" and was
+// created at created, and reads it once so it is kept (a page never waits
+// for it).
 func createdAt(t *testing.T, created time.Time) *github.RepoIDs {
 	t.Helper()
 	ids := &github.RepoIDs{FetchCreated: func(context.Context, string, string) (string, time.Time, error) {

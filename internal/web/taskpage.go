@@ -404,7 +404,7 @@ func taskPost(back, label, repo, path string, pairs ...string) *ui.Action {
 func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task string, pr int) *whyView {
 	v := &whyView{Repo: repo, Task: task, PR: pr, Back: &ui.Action{Label: taskBackLabel, Href: repoPath(repo) + "/tasks"}}
 	var evs []events.Event
-	since, sinceKnown := s.historySince(repo)
+	since, sinceKnown := historySince(s.RepoIDs, repo)
 	switch {
 	case s.Why == nil:
 		v.Status = &uiStatus{Tone: toneWarn, Title: "Can't show its history yet", Text: "Mergepace keeps no history without a database. Set one up, then come back."}
@@ -715,42 +715,3 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 func validTaskID(id string) bool {
 	return id != "" && len(id) <= whyTaskMax && utf8.ValidString(id) && !strings.ContainsFunc(id, func(c rune) bool { return c < ' ' || c == 0x7f })
 }
-
-// A repository's saved history belongs to the repository, not to its name
-// (#346; the Report's own fix is report_reusedname.go, #104): after a
-// rename a new repository can take the old name, and saved events carry no
-// repository ID. An event from before the repository was created can't be
-// its own, and the code host gives the creation time with the ID (a rename
-// or transfer keeps it). The time is only read from what RepoIDs keeps, so
-// a page never waits for it.
-
-// historySince is the earliest time an event can be repo's own. known is
-// false while its creation time isn't kept yet (a read of it has started):
-// the page then shows no history, as nothing it would show can be told from
-// another repository's. A zero since with known: nothing to cut (no way to
-// read IDs, or a code host that gives no creation time).
-func (s *Server) historySince(repo string) (since time.Time, known bool) {
-	if s.RepoIDs == nil {
-		return time.Time{}, true
-	}
-	return s.RepoIDs.Created(repo)
-}
-
-// ownEvents keeps the events of evs that are at or after since (all of them
-// when since is zero). It returns evs itself when nothing is cut.
-func ownEvents(evs []events.Event, since time.Time) []events.Event {
-	if since.IsZero() {
-		return evs
-	}
-	out := make([]events.Event, 0, len(evs))
-	for _, e := range evs {
-		if !e.At.Before(since) {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-// historyReading is what a page says while the repository's creation time
-// isn't kept yet.
-const historyReading = "Mergepace is still reading when this repository was created, so it shows no history yet. This page checks again in a few seconds."

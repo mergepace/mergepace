@@ -298,7 +298,7 @@ func (s *Server) undoFacts(repo string, n int) *undoView {
 	// Only this repository's own events count (#346): a new repository
 	// given an old name must not offer Undo from the old one's merge. While
 	// its creation time isn't known, nothing is offered (fail closed).
-	since, known := s.historySince(repo)
+	since, known := historySince(s.RepoIDs, repo)
 	if !known {
 		v.Refused = historyReading
 		return v
