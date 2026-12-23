@@ -213,24 +213,26 @@ func (f firstPage) Tasks(ctx context.Context, repo string) ([]route.Task, error)
 	return tasks[:min(len(tasks), 50)], err
 }
 
+// editTasks reads m's tasks and lets edit change each one: the base of the
+// wrappers that get one field wrong.
+func editTasks(ctx context.Context, m *madeUp, repo string, edit func(*route.Task)) ([]route.Task, error) {
+	tasks, err := m.Tasks(ctx, repo)
+	for i := range tasks {
+		edit(&tasks[i])
+	}
+	return tasks, err
+}
+
 type flatPriority struct{ *madeUp }
 
 func (f flatPriority) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
-	tasks, err := f.madeUp.Tasks(ctx, repo)
-	for i := range tasks {
-		tasks[i].Priority = 0
-	}
-	return tasks, err
+	return editTasks(ctx, f.madeUp, repo, func(tk *route.Task) { tk.Priority = 0 })
 }
 
 type dropsText struct{ *madeUp }
 
 func (d dropsText) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
-	tasks, err := d.madeUp.Tasks(ctx, repo)
-	for i := range tasks {
-		tasks[i].CheckText = ""
-	}
-	return tasks, err
+	return editTasks(ctx, d.madeUp, repo, func(tk *route.Task) { tk.CheckText = "" })
 }
 
 type hidesNoPaths struct{ *madeUp }
