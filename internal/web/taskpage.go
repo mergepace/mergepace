@@ -415,6 +415,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		}
 		evs = got
 	}
+	histRead := s.Why != nil && v.Status == nil // read, and read well
 	task, pr = v.Task, v.PR
 	v.Self = whyPRPath(repo, pr)
 	if task != "" {
@@ -453,6 +454,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 			s.liveForViewer(ctx, r, &d)
 			place = placeTask(d, task, pr, s.Now())
 			v.Updated = savedUpdated(res)
+			// A finished read of the history and of the board that found
+			// nothing: the number is unknown (the page answers 404).
+			v.Unknown = histRead && len(lines) == 0 && !place.Found
 		} else if !merged && !closed {
 			v.Loading = true
 		}

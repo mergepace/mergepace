@@ -101,7 +101,7 @@ func TestFlakyCloseItemAndButton(t *testing.T) {
 	if code, msg := pressFlakyClose(t, c, srv.URL, "", "TestRace"); code != http.StatusSeeOther {
 		t.Fatalf("press: %d %q", code, msg)
 	}
-	if got := host.took(); got != "comment 7,closed 7" || len(host.bodies) != 1 || !strings.Contains(host.bodies[0], "passed 25 times on main with no failure") {
+	if got := host.took(); got != "comment 7,closed 7" || len(host.bodies) != 1 || !strings.Contains(host.bodies[0], "passed 25 times on `main` with no failure") {
 		t.Fatalf("wrote %q %q", got, host.bodies)
 	}
 	if g := mem.gone(); len(g) != 1 || g[0] != "TestRace" {

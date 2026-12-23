@@ -184,7 +184,7 @@ func TestStatusIssueTurnedOffClosesOnce(t *testing.T) {
 			host.mu.Lock()
 			body := host.issues[1].Body
 			host.mu.Unlock()
-			if body != offIssueBody || strings.Contains(body, "\n") {
+			if body != offIssueBody || !strings.HasPrefix(body, "**Mergepace closed this issue.**") {
 				t.Fatalf("body: %q", body)
 			}
 
@@ -306,8 +306,8 @@ func TestStatusIssueOffCloseRefused(t *testing.T) {
 func TestStatusIssueBody(t *testing.T) {
 	t.Parallel()
 
-	b := statusIssueBody([]waitingLine{{Text: "Tests are failing on main.", Link: "https://ci.example/run/1"}, {Text: "#3 needs 2 people."}}, "")
-	for _, want := range []string{statusIssueMarker, "- Tests are failing on main. [Open](https://ci.example/run/1)", "- #3 needs 2 people.", "remove `alerts`"} {
+	b := statusIssueBody([]waitingLine{{Text: "Tests are failing on main.", Link: "https://ci.example/run/1", Action: "See what failed"}, {Text: "#3 needs 2 people."}}, "")
+	for _, want := range []string{statusIssueMarker, "**2 things need a person.**", "- Tests are failing on main. [See what failed](https://ci.example/run/1)", "- #3 needs 2 people.", "remove `alerts`"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("missing %q\n%s", want, b)
 		}
@@ -315,7 +315,7 @@ func TestStatusIssueBody(t *testing.T) {
 	if strings.Contains(b, "Open Mergepace") {
 		t.Error("a link to Mergepace without a public address")
 	}
-	if e := statusIssueBody(nil, "https://m.example/r/a/b"); !strings.Contains(e, "Nothing needs you now.") || !sameBody(e, strings.ReplaceAll(e, "\n", "\r\n")) {
+	if e := statusIssueBody(nil, "https://m.example/r/a/b"); !strings.Contains(e, "**Nothing needs a person now.**") || !sameBody(e, strings.ReplaceAll(e, "\n", "\r\n")) {
 		t.Errorf("empty body:\n%s", e)
 	}
 }

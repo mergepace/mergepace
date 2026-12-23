@@ -33,7 +33,11 @@ calls were accepted are counted and listed there. Someone without write
 access who tries to make an access key gets 403 (not 422), with the words
 saying who can make one. A page's JSON download (such as the report's)
 answers a JSON error, never a web page: 404 for a repository you can't open,
-401 when you're signed out.
+401 when you're signed out (the message says to sign in to Mergepace, then try again).
+A pull request's page (`/r/<owner>/<name>/pr/<n>`) for a number Mergepace has
+nothing about answers 404 with the page itself ("Nothing saved about it yet"),
+once the history and the board have been read; while either is still being
+read, or can't be, it answers 200.
 
 ## Tools
 

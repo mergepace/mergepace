@@ -1453,8 +1453,9 @@ func (s *Server) ui(h http.HandlerFunc) http.Handler {
 	})
 }
 
-// msgSignInAgain is the JSON answer to a signed-out call.
-const msgSignInAgain = "Your session has ended. Sign in to Mergepace again, then try again."
+// msgSignInAgain is the JSON answer to a signed-out call: it may be someone
+// who never signed in, so it does not say a session ended.
+const msgSignInAgain = "Sign in to Mergepace, then try again."
 
 // msgNoRepoJSON is the JSON answer to an address, or a repository you can't
 // open, on a JSON route.

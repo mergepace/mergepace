@@ -8,6 +8,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/message"
 )
 
 // A builder started to fix a pull request (a review's requested changes,
@@ -165,22 +166,19 @@ func (s *Server) answeredSince(ctx context.Context, host silentEndHost, owner, n
 // builder was on the strong tier, so the next step is either another strong
 // builder or, after two of them, a hold for a person.
 func silentEndComment(words string, review, strong bool) string {
-	var b strings.Builder
-	b.WriteString("A builder ended without a fix or an answer")
-	if words == "" {
-		b.WriteString(": no reason given.")
-	} else {
+	m := message.Message{What: "An agent stopped without fixing this.", Why: "It gave no reason."}
+	if words != "" {
 		fence := "```"
 		for strings.Contains(words, fence) {
 			fence += "`"
 		}
-		b.WriteString(". Its last words:\n\n" + fence + "text\n" + words + "\n" + fence)
+		m.Why = "The agent's last words:\n\n" + fence + "text\n" + words + "\n" + fence
 	}
 	switch {
 	case review && strong:
-		b.WriteString("\n\nIf two strong builders end this way, Mergepace holds the pull request for a person. Until then, the next builder for this review is on the strong tier.")
+		m.Next = "Mergepace starts another strong agent. If two stop this way, a person has to look."
 	case review:
-		b.WriteString("\n\nNext, Mergepace starts a builder on the strong tier for this review. If two strong builders end the same way, it holds the pull request for a person.")
+		m.Next = "Mergepace starts a stronger agent. If that one stops too, a person has to look."
 	}
-	return b.String()
+	return message.Comment(m).Body
 }

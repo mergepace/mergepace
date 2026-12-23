@@ -178,9 +178,9 @@ func TestReleaseFixMainOpensItsPullRequest(t *testing.T) {
 // A run's question and name render as code: no mention, link, image or
 // reference goes out under the App's name.
 func TestRunQuestionIsCode(t *testing.T) {
-	got := runQuestion("ping @org/all [x](http://evil.test) ![i](http://evil.test/i.png) Fixes #9 `tick`", "builder-1 @octo")
+	got := runQuestion("ping @org/all [x](http://evil.test) ![i](http://evil.test/i.png) Fixes #9 `tick`", "needs-answer")
 	if !strings.HasPrefix(got, "Question: `ping @org/all [x](http://evil.test) ![i](http://evil.test/i.png) Fixes #9 'tick'`\n\n") ||
-		!strings.Contains(got, "builder run `builder-1 @octo`,") {
+		!strings.Contains(got, "**Next:** answer here, then remove the `needs-answer` label.") {
 		t.Fatalf("comment %q", got)
 	}
 }

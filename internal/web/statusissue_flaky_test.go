@@ -38,10 +38,10 @@ func TestStallLines(t *testing.T) {
 	}
 	got := stallLines(items, now, page)
 	want := []string{
-		"Tests have been failing on main for over 30 minutes.",
-		"CI is not starting on pull requests. Check the CI runners.",
-		"Mergepace can't start an agent: no launcher can serve it. Check the Agents page.",
-		"#12 could not be merged. The code host refused it.",
+		"`main` is broken: tests have failed for over 30 min.",
+		"Tests aren't starting on pull requests.",
+		"No agent can start: no connection fits the waiting work.",
+		"#12 couldn't merge: " + hostName + " refused it.",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("lines: %+v", got)
@@ -135,7 +135,7 @@ func TestWaitingLinesMainRed(t *testing.T) {
 	mainRedSeen.since("acme/app", false, time.Time{})
 	mainRedSeen.since("acme/app", true, time.Now().Add(-time.Hour))
 	got := mainLines()
-	if len(got) != 1 || got[0].Text != "Tests have been failing on main for over 30 minutes." || got[0].Link != page {
+	if len(got) != 1 || got[0].Text != "`main` is broken: tests have failed for over 30 min." || got[0].Action != "See what failed" || got[0].Link != page {
 		t.Fatalf("red for an hour: %+v", got)
 	}
 	// Another failing run on main: the same line, word for word and link.
@@ -190,9 +190,9 @@ func TestWaitingLinesLimits(t *testing.T) {
 	holds = at(time.Now(), 24, 45)
 	got := limitOnly()
 	want := []waitingLine{
-		{Text: "The agent starts a day are used up, so no agent starts. To allow more, raise “Agent starts a day”.", Link: page},
-		{Text: "Work is waiting: as many agents are working as “Most agents at once” allows.", Link: page},
-		{Text: "Work is waiting for a reviewer: as many are at work as “Reviewers at once” allows.", Link: page},
+		{Text: "All agent starts of the day are used, so no agent starts. To allow more, raise “Agent starts a day”.", Link: page, Action: "See why"},
+		{Text: "Work is waiting for a free agent: as many are working as “Most agents at once” allows.", Link: page, Action: "See why"},
+		{Text: "Work is waiting for a free reviewer: as many are working as “Reviewers at once” allows.", Link: page, Action: "See why"},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("lines:\n%+v\nwant\n%+v", got, want)
@@ -205,7 +205,7 @@ func TestWaitingLinesLimits(t *testing.T) {
 	// Most of the starts used: the same words as the notification, no
 	// calendar day.
 	holds = []dispatch.HeldReason{{Why: "20 of 24 starts are used.", Since: time.Now().Add(-time.Hour), Code: dispatch.HeldBudgetNear, Used: 20, Limit: 24}}
-	if near, want := limitOnly(), []waitingLine{{Text: "Most of the agent starts a day are used.", Link: page}}; !slices.Equal(near, want) {
+	if near, want := limitOnly(), []waitingLine{{Text: "Most of the agent starts of the day are used.", Link: page, Action: "See why"}}; !slices.Equal(near, want) {
 		t.Fatalf("near lines:\n%+v\nwant\n%+v", near, want)
 	}
 	holds = nil
@@ -617,9 +617,9 @@ func TestFlakyIssueClosesWhenAFixMerges(t *testing.T) {
 		fix  route.FlakyFixFact
 		want string
 	}{
-		"names the test":  {route.FlakyFixFact{Kind: "pull request", Number: 50, Text: "fix: TestRace waits for its server"}, "Pull request #50 merged"},
-		"names the issue": {route.FlakyFixFact{Kind: "pull request", Number: 50, Text: "Fixes #7"}, "Pull request #50 merged"},
-		"an issue":        {route.FlakyFixFact{Kind: "issue", Number: 60, Text: "TestRace\n"}, "Issue #60 was closed as done"},
+		"names the test":  {route.FlakyFixFact{Kind: "pull request", Number: 50, Text: "fix: TestRace waits for its server"}, "pull request #50 merged"},
+		"names the issue": {route.FlakyFixFact{Kind: "pull request", Number: 50, Text: "Fixes #7"}, "pull request #50 merged"},
+		"an issue":        {route.FlakyFixFact{Kind: "issue", Number: 60, Text: "TestRace\n"}, "issue #60 was closed as done"},
 		"names nothing":   {route.FlakyFixFact{Kind: "pull request", Number: 50, Text: "fix: TestRacer and #70"}, ""},
 	} {
 		s, host, mem, _ := flakyCloseRig(t, config.FlakyIssuesLines)
@@ -670,7 +670,7 @@ func TestFlakyIssueClosesWhenTheTestStopsFailing(t *testing.T) {
 	s.flakyJobRun(ctx, "acme/app", "other job", run+1, true, *now)
 	*now = now.Add(route.FlakyQuietDays * 24 * time.Hour)
 	pass(1)
-	if got := host.took(); got != "comment 7,closed 7" || !strings.Contains(host.bodies[0], "passed 21 times on main with no failure") {
+	if got := host.took(); got != "comment 7,closed 7" || !strings.Contains(host.bodies[0], "passed 21 times on `main` with no failure") {
 		t.Fatalf("after the runs and days wrote %q %q", got, host.bodies)
 	}
 	if !slices.Equal(mem.gone(), []string{"TestRace"}) {

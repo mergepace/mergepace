@@ -16,7 +16,7 @@ func TestFlakyUnitsAndText(t *testing.T) {
 		t.Fatalf("units = %v, jobOnly %v", names, jobOnly)
 	}
 	body := FlakyIssueBody("TestA", false, d, "https://h/runs/9", "")
-	for _, want := range []string{"`TestA`", "test (ubuntu)", "0123456789ab", "Done when: the test passes 50 times in a row", "https://h/runs/9"} {
+	for _, want := range []string{"`TestA`", "test (ubuntu)", "0123456", "Done when: the test passes 50 times in a row", "https://h/runs/9"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
@@ -33,7 +33,7 @@ func TestFlakyUnitsAndText(t *testing.T) {
 	if !strings.Contains(FlakyIssueBody("lint", true, jd, "", ""), "matched by job only") {
 		t.Error("a job-only issue doesn't say so")
 	}
-	if c := FlakyIssueComment("lint", true, jd, "https://h/runs/9"); !strings.Contains(c, "CI job `lint`") || !strings.Contains(c, "once a day") || !strings.Contains(c, "https://h/runs/9") || !strings.Contains(c, "matched by job only") {
+	if c := FlakyIssueComment("lint", true, jd, "https://h/runs/9"); !strings.Contains(c, "test job `lint`") || !strings.Contains(c, "one comment a day") || !strings.Contains(c, "https://h/runs/9") || !strings.Contains(c, "matched by job only") {
 		t.Errorf("comment = %q", c)
 	}
 }
@@ -86,5 +86,19 @@ func TestFlakyGroupBodyListsTwentyAndIsSafe(t *testing.T) {
 	}
 	if FlakyTogether != 3 {
 		t.Errorf("FlakyTogether = %d", FlakyTogether)
+	}
+}
+
+// The flaky test issue follows the design: the lines the task list reads
+// stay on their own line, the setting is under the fold, and the last line
+// says who wrote it.
+func TestFlakyIssueBodyFormat(t *testing.T) {
+	t.Parallel()
+	d := events.FlakyDetailFiles("0123456789abcdef", "test", []string{"TestA"}, []string{"pkg/a_test.go"})
+	b := FlakyIssueBody("TestA", false, d, "https://h/runs/9", "pkg/a_test.go")
+	for _, want := range []string{"`TestA` failed and then passed on the same commit, `0123456`.", "[See the run that passed](https://h/runs/9)", "**Next:** find why it fails at random", "\n\nPaths: pkg/a_test.go\n\n", "\n\nDone when: the test passes 50 times in a row", "<summary>For engineers</summary>", "`flaky.issues`", "<sub>Opened by Mergepace</sub>"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("body lacks %q:\n%s", want, b)
+		}
 	}
 }
