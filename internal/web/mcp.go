@@ -219,12 +219,12 @@ func (s *Server) addPlace(ctx context.Context, one map[string]string) {
 // the caller can write to it. It is "" for any other name, and when the
 // start can't be found or read: the caller then falls back to the agent's
 // own last repository, never to another session's (#614).
-func (s *Server) repoOfStart(ctx context.Context, agent string) string {
+func repoOfStart(agent string, lookup func(id string) (launcher.Start, error)) string {
 	_, id, ok := launcher.StartIDFromAgent(agent)
 	if !ok {
 		return ""
 	}
-	st, err := s.lookupStart(ctx, "", id, s.mcpStartWriter(ctx, mcpUser(ctx)))
+	st, err := lookup(id)
 	if err != nil {
 		return ""
 	}
@@ -245,7 +245,9 @@ func (s *Server) pickRepo(ctx context.Context, given, agent string, write bool) 
 	// never lands in another session's without saying so (#614).
 	anyKey := fmt.Sprintf("%d/", u.ID)
 	if given == "" {
-		given = s.repoOfStart(ctx, agent)
+		given = repoOfStart(agent, func(id string) (launcher.Start, error) {
+			return s.lookupStart(ctx, "", id, s.mcpStartWriter(ctx, u))
+		})
 	}
 	if given == "" {
 		s.permMu.Lock()
