@@ -516,7 +516,7 @@ func TestRulesShowsNoLineFields(t *testing.T) {
 		t.Errorf("What's on now has no filled Change who may merge, or still says Change in Customize:\n%s", body)
 	}
 	got := rulesFormFields(t, body)
-	want := []string{"review_other_person", "reviewers", "approval_carries_over", "agent_checks", "max_per_hour", "stop_after_break", "auto_revert", "fresh_base"}
+	want := []string{"review_other_person", "reviewers", "approval_carries_over", "agent_checks", "max_per_hour", "stop_after_break", "auto_revert", "fresh_base", "standalone_folders"}
 	if !slices.Equal(got, want) {
 		t.Errorf("fields on Rules %q, want %q", got, want)
 	}

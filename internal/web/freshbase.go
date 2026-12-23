@@ -46,7 +46,9 @@ import (
 // "Folder" is the file's directory (a Go package); testdata belongs to
 // its package, a file at the top level (go.mod, package.json) counts as
 // changing every folder. Markdown files and images count for none, unless a
-// folder they sit in holds another kind of file (docsFacts, #4055).
+// folder they sit in holds another kind of file (docsFacts, #4055). A file
+// surely added directly in a folder the repository lists as one whose new
+// files stand alone counts for none either (standaloneFolders, #498).
 // The fix for main isn't held (as for the rest of the brake). Nothing is
 // written to the repository: the answer says to update the branch. The
 // holds, and notes that a head was let through, are saved with the passes,
@@ -230,7 +232,10 @@ func overlapDirs(a []string, aAll bool, b []string, bAll bool) (dirs []string, a
 // head with branch: the commits on branch that head hasn't, and the files
 // they change. It never starts from the pull request's base commit, which
 // tests on push never saw (#3807).
-func (s *Server) readBaseMoved(ctx context.Context, repo, head, branch string) baseMoved {
+//
+// alone are the folders whose new files stand alone: a file the branch adds
+// there is left out.
+func (s *Server) readBaseMoved(ctx context.Context, repo, head, branch string, alone []string) baseMoved {
 	if head == "" || branch == "" {
 		return baseMoved{}
 	}
@@ -254,9 +259,46 @@ func (s *Server) readBaseMoved(ctx context.Context, repo, head, branch string) b
 		m.complete = false // can't be told: any folder may have changed
 	}
 	if m.complete {
+		m.files = mergerule.WithoutStandalone(m.files, c.Added, alone)
 		m.docs = s.docsFactsFor(ctx, repo, m.files)
 	}
 	return m
+}
+
+// standaloneFolders are the folders whose new files stand alone in repo now
+// (merging.standalone_folders, #498), as the levels above allow
+// (mergeHold.standalone): none when the settings can't be read (fail
+// closed). With none set, nothing above is read.
+func standaloneFolders(ctx context.Context, s *Server, repo string) []string {
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	if settingsStop(err) || len(cfg.Merging.StandaloneFolders) == 0 {
+		return nil
+	}
+	return s.mergeHoldOf(ctx, repo).standalone(cfg.Merging.StandaloneFolders, serverStandalone(s))
+}
+
+// leaveOutStandalone works out ans's folders again without the files the
+// pull request surely adds in the folders alone. The code host is asked
+// which files are new only when one sits in such a folder; when that can't
+// be told in full, ans keeps every folder (fail closed).
+func leaveOutStandalone(ctx context.Context, s *Server, ans *mergeAnswer, alone []string) {
+	f := ans.facts
+	if !ans.hasFacts || ans.cut || f.Partial || len(f.Submodules) > 0 || ans.base == "" || !mergerule.AnyInStandalone(f.Files, alone) {
+		return
+	}
+	owner, name, _ := strings.Cut(ans.Repo, "/")
+	c, err := s.GitHub.CompareCommits(ctx, owner, name, ans.base, ans.Head)
+	if err != nil {
+		if s.mergeLogLimits().brake.allow(ans.Repo, s.Now()) {
+			s.Log.Warn("fresh base: couldn't read which files a pull request adds; they count for their folders", "repo", ans.Repo, "pr", ans.PR, "err", err)
+		}
+		return
+	}
+	if !c.FilesComplete {
+		return
+	}
+	files := mergerule.WithoutStandalone(f.Files, c.Added, alone)
+	ans.dirs, ans.dirsAll = prDirs(files, false, nil, s.docsFactsFor(ctx, ans.Repo, files))
 }
 
 // docsFactsFor is the docsFacts for files changed in repo: nil when none
@@ -307,7 +349,9 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 		s.noteFreshChecked(ans.Repo, ans.PR, ans.Head)
 		return false
 	}
-	moved := s.readBaseMoved(ctx, ans.Repo, ans.Head, ans.base)
+	alone := standaloneFolders(ctx, s, ans.Repo)
+	moved := s.readBaseMoved(ctx, ans.Repo, ans.Head, ans.base, alone)
+	leaveOutStandalone(ctx, s, ans, alone)
 	cancel()
 	v := freshBase(ans.Head, moved, ans.dirs, ans.dirsAll)
 	if v.wait {
@@ -653,7 +697,9 @@ func (s *Server) freshMovedAgain(ans mergeAnswer) bool {
 		s.noteFreshChecked(ans.Repo, ans.PR, ans.Head)
 		return false
 	}
-	moved := s.readBaseMoved(ctx, ans.Repo, ans.Head, ans.base)
+	alone := standaloneFolders(ctx, s, ans.Repo)
+	moved := s.readBaseMoved(ctx, ans.Repo, ans.Head, ans.base, alone)
+	leaveOutStandalone(ctx, s, &ans, alone)
 	cancel()
 	if !moved.read {
 		return false // read again on the next run

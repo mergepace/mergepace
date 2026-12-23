@@ -121,6 +121,8 @@ type mergeForm struct {
 	Base mergerule.Policy
 	// Safety are the Merge safety rows (safetyRows).
 	Safety map[string]safetyRow
+	// Standalone is "Folders whose new files stand alone" (#498).
+	Standalone standaloneView
 	// hold is how the levels above bind the rules (mergeHoldOf): the
 	// markers of What's on now and Merge safety come from it.
 	hold         mergeHold
@@ -242,6 +244,7 @@ func (s *Server) mergeFormFor(r *http.Request, repo string, canEdit bool) *merge
 	f.Mode = rulesModeWords(s.modeViewFor(repo, f.CanEdit))
 	f.Stop = s.stopViewFor(repo, f.Policy, f.CanEdit)
 	f.hold = s.mergeHoldOf(r.Context(), repo)
+	f.Standalone = standaloneViewOf(r, f.hold, f.hold.standalone(cfg.Merging.StandaloneFolders, serverStandalone(s)))
 	canPick := f.CanEdit && !f.Loading && !f.Moving && (err == nil || errors.Is(err, settings.ErrNoRepoID))
 	if l := f.hold.lock; l != nil && l.Kind == levels.Server && s.Settings != nil {
 		p := s.Settings.Base.Merge // the server's own rules (MergeFloor)
@@ -348,10 +351,14 @@ func (f *mergeForm) safetyRows() map[string]safetyRow {
 			stop = c.Title
 		}
 	}
+	fresh := strings.ToLower(onOff(f.Policy.FreshBaseOn()))
+	if n := len(standaloneTyped(f.Standalone.Shown)); n > 0 && f.Policy.FreshBaseOn() {
+		fresh += ", except for new files in " + plural2(n, "folder", "folders")
+	}
 	return map[string]safetyRow{
 		"other-person": {ID: "row-other-person", Title: "Only another person's approval counts", Value: onOff(f.Policy.Review.OtherPerson), Pill: rules(f.Policy.Review.OtherPerson != f.Base.Review.OtherPerson)},
 		"approvers":    {ID: "row-approvers", Title: "Trusted reviewer accounts", Value: reviewers, Pill: held(!slices.Equal(f.Policy.Reviewers, f.Base.Reviewers), levels.Reviewers)},
-		"brake": {ID: "row-merge-brake", Title: "Slow merging down", Value: fmt.Sprintf("%d an hour · when a merge breaks main: %s · wait for a fresh base: %s", f.Policy.MergesPerHour(), stop, strings.ToLower(onOff(f.Policy.FreshBaseOn()))),
+		"brake": {ID: "row-merge-brake", Title: "Slow merging down", Value: fmt.Sprintf("%d an hour · when a merge breaks main: %s · wait for a fresh base: %s", f.Policy.MergesPerHour(), stop, fresh),
 			Pill: held(f.Policy.MergesPerHour() != f.Base.MergesPerHour() || f.Policy.StopAfter() != f.Base.StopAfter() || f.Policy.FreshBaseOn() != f.Base.FreshBaseOn() || f.Policy.AutoRevertOn() != f.Base.AutoRevertOn(),
 				levels.MaxPerHour, levels.StopAfterBreak, levels.FreshBase, levels.AutoRevert)},
 		"carry": {ID: "row-approval-carry", Title: "An approval counts after main is merged in", Value: onOff(f.Policy.CarryOn()),
@@ -441,6 +448,112 @@ func (s *Server) mergeHoldOf(ctx context.Context, repo string) mergeHold {
 		h.safety[k] = eff.Get(k)
 	}
 	return h
+}
+
+// standalone is the list of folders whose new files stand alone in force for
+// a repository whose own is own, the server's being server (#498): it lets
+// two pull requests merge on the same tests, so what binds the merge rules
+// above binds it. Locked, it is the server's; "only stricter", own's folders
+// the server lists too; while the levels can't be read, none (fail closed).
+func (h mergeHold) standalone(own, server []string) []string {
+	switch {
+	case h.unread:
+		return nil
+	case h.lock != nil:
+		return mergerule.StandaloneFoldersIn(server)
+	case h.stricter:
+		return mergerule.NarrowStandaloneFolders(server, own)
+	}
+	return mergerule.StandaloneFoldersIn(own)
+}
+
+// serverStandalone is the server's own list.
+func serverStandalone(s *Server) []string {
+	if s.Settings != nil {
+		return s.Settings.Base.Merging.StandaloneFolders
+	}
+	return s.Config.Merging.StandaloneFolders
+}
+
+// standaloneView is the list on the page, a folder a line: Text in the box,
+// Shown the one in force, which the form sends back so a save knows whether
+// the person changed it. Held: a level above binds it, or it can't be read.
+type standaloneView struct {
+	Text, Shown string
+	Held        bool
+}
+
+// standaloneViewOf shows inForce, or what a post typed over it, so a refused
+// save doesn't lose it.
+func standaloneViewOf(r *http.Request, h mergeHold, inForce []string) standaloneView {
+	v := standaloneView{Shown: strings.Join(inForce, "\n"), Held: h.unread || h.lock != nil || h.stricter}
+	v.Text = v.Shown
+	if p := standaloneSent(r); !v.Held && p.changed() && slices.Equal(p.shown, inForce) {
+		v.Text = r.PostFormValue("standalone_folders")
+	}
+	return v
+}
+
+// standaloneTyped reads the list as typed in the box.
+func standaloneTyped(s string) []string { return mergerule.CleanStandaloneFolders(words(s, true)) }
+
+// standalonePick is the list a post of the rules form sent, and the one its
+// page showed.
+type standalonePick struct {
+	sent        bool
+	list, shown []string
+}
+
+func standaloneSent(r *http.Request) standalonePick {
+	return standalonePick{sent: r.PostForm.Has("standalone_folders"), list: standaloneTyped(r.PostFormValue("standalone_folders")),
+		shown: standaloneTyped(r.PostFormValue("standalone_shown"))}
+}
+
+// changed says whether the person changed the list: a page without it, or
+// one that sends it as shown, leaves what is saved.
+func (p standalonePick) changed() bool { return p.sent && !slices.Equal(p.list, p.shown) }
+
+// apply puts a changed list on st, a repository's settings over base, and
+// says what changes. It refuses a list held from above (h), one changed since
+// the page was opened, and one that can't be used.
+func (p standalonePick) apply(st *settings.Settings, base config.Config, h mergeHold) ([]mergerule.Change, error) {
+	const name = "Folders whose new files stand alone: "
+	was := st.Apply(base).Merging.StandaloneFolders
+	switch {
+	case !p.changed():
+		return nil, nil
+	case h.unread || h.lock != nil || h.stricter:
+		return nil, &heldSaveError{http.StatusConflict, name + "the merge rules are locked above this repository, or can't be read just now, so this list can't be changed here. Ask whoever set the lock.", true}
+	case !slices.Equal(p.shown, was):
+		return nil, &heldSaveError{http.StatusConflict, name + "the list changed since you opened the page. Here it is as it is now; change it again if you still want to.", false}
+	}
+	if err := mergerule.StandaloneFoldersError(p.list); err != nil {
+		return nil, &heldSaveError{http.StatusUnprocessableEntity, name + err.Error() + ".", false}
+	}
+	list := slices.Clone(p.list)
+	st.StandaloneFolders = &list
+	return mergerule.StandaloneChanges(was, list), nil
+}
+
+// saved is apply for a save of the rules; with reset ("Use the server's
+// rules") the repository's own list goes too.
+func (p standalonePick) saved(st *settings.Settings, base config.Config, h mergeHold, reset bool) ([]mergerule.Change, error) {
+	if !reset {
+		return p.apply(st, base, h)
+	}
+	was := st.Apply(base).Merging.StandaloneFolders
+	st.StandaloneFolders = nil
+	return mergerule.StandaloneChanges(was, st.Apply(base).Merging.StandaloneFolders), nil
+}
+
+// looserTexts are the "Looser:" lines among changes.
+func looserTexts(changes []mergerule.Change) (out []string) {
+	for _, c := range changes {
+		if c.Kind == mergerule.ChangeLooser {
+			out = append(out, c.Text)
+		}
+	}
+	return out
 }
 
 // marker is where the rules in force come from, for each line of What's on
@@ -895,19 +1008,14 @@ func looserChanges(cur, next mergerule.Policy, dragged ...int) (changes []merger
 	changes = append(changes, mergerule.ReviewChanges(cur, next)...)
 	changes = append(changes, mergerule.BrakeChanges(cur, next)...)
 	changes = append(changes, mergerule.SwitchChanges(cur, next)...)
-	for _, c := range changes {
-		if c.Kind == mergerule.ChangeLooser {
-			looser = append(looser, c.Text)
-		}
-	}
-	return changes, looser, nil
+	return changes, looserTexts(changes), nil
 }
 
 func (s *Server) saveMergePolicy(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, merge *mergerule.Policy, confirmed bool) {
 	by, at := s.user(r), s.Now().UTC()
 	sent := r.PostFormValue("v")
 	brakeSent := r.PostFormValue("brake") == "1"
-	lines := linesSent(r)
+	lines, pick := linesSent(r), standaloneSent(r)
 	// Browsers send line breaks in form values as CRLF: the lines are
 	// compared as they were shown.
 	confirm := postedConfirm(r)
@@ -968,14 +1076,21 @@ func (s *Server) saveMergePolicy(w http.ResponseWriter, r *http.Request, repo st
 		// the lock): the lines (ChangesLines, as Customize lists them),
 		// review.* and the brake.
 		cur, nxt := st.Apply(base).Merge, trial.Apply(base).Merge
-		if _, looser, invalid = looserChanges(cur, nxt); invalid != nil {
+		var folders []mergerule.Change
+		if _, looser, invalid = looserChanges(cur, nxt); invalid == nil {
+			folders, invalid = pick.saved(&trial, base, f.hold, next == nil)
+		}
+		if invalid != nil {
 			return // nothing saved
+		}
+		if looser = append(looser, looserTexts(folders)...); len(folders) > 0 && sameRules(cur, nxt) {
+			next = st.Merge // only the folders changed: inherited rules stay so
 		}
 		if len(looser) > 0 && !(confirmed && confirm == looserKey(looser)) {
 			return // never looser without "Looser:" first
 		}
 		looser = nil
-		st.Merge, st.UpdatedBy, st.UpdatedAt = next, by, at
+		st.Merge, st.StandaloneFolders, st.UpdatedBy, st.UpdatedAt = next, trial.StandaloneFolders, by, at
 	})
 	if err == nil && invalid != nil {
 		err = invalid
@@ -1013,7 +1128,8 @@ func (s *Server) saveMergePolicy(w http.ResponseWriter, r *http.Request, repo st
 	s.forgetRulesFacts(repo) // read under the rules before
 	s.queueRepoChecks(repo)  // open pull requests may change verdict
 	to := repoPath(repo) + "/rules?saved=" + savedRules
-	if reflect.DeepEqual(before.Merge, after.Merge) {
+	folders := mergerule.StandaloneChanges(before.Apply(base).Merging.StandaloneFolders, after.Apply(base).Merging.StandaloneFolders)
+	if reflect.DeepEqual(before.Merge, after.Merge) && len(folders) == 0 {
 		to += "&unchanged=1"
 	} else {
 		// The Saved line at the top of the page says what changed, with
@@ -1024,7 +1140,7 @@ func (s *Server) saveMergePolicy(w http.ResponseWriter, r *http.Request, repo st
 		s.Log.Info("merge rules change", "repo", repo, "by", by, "change", c.Text)
 		to += "&review=" + c.Kind
 	}
-	for _, c := range append(mergerule.BrakeChanges(before.Apply(base).Merge, after.Apply(base).Merge), mergerule.SwitchChanges(before.Apply(base).Merge, after.Apply(base).Merge)...) {
+	for _, c := range slices.Concat(mergerule.BrakeChanges(before.Apply(base).Merge, after.Apply(base).Merge), mergerule.SwitchChanges(before.Apply(base).Merge, after.Apply(base).Merge), folders) {
 		s.Log.Info("merge rules change", "repo", repo, "by", by, "change", c.Text)
 	}
 	s.Log.Info("merge rules saved", "repo", repo, "by", by)
