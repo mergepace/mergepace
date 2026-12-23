@@ -33,7 +33,7 @@ func TestRecheckHoldsSavedAfterRestart(t *testing.T) {
 	h.mu.Lock()
 	posted := append([]string(nil), h.posted...)
 	h.mu.Unlock()
-	if len(posted) != 1 || posted[0] != "POST in_progress  The rules changed, checking again" || !prQueued(app) {
+	if len(posted) != 1 || posted[0] != "POST in_progress  Waiting: rules changed, checking again" || !prQueued(app) {
 		t.Fatalf("posted %v, queued %v; want held and queued", posted, prQueued(app))
 	}
 	if got := fy.saved(); len(got) != 0 {
@@ -157,7 +157,7 @@ func TestRecheckStaleSavedAfterRestart(t *testing.T) {
 	h.mu.Lock()
 	got := append([]string(nil), h.posted...)
 	h.mu.Unlock()
-	if len(got) != 1 || got[0] != "POST in_progress  The rules changed, checking again" || !prQueued(app) {
+	if len(got) != 1 || got[0] != "POST in_progress  Waiting: rules changed, checking again" || !prQueued(app) {
 		t.Fatalf("older settings: posted %v, queued %v; want held and queued", got, prQueued(app))
 	}
 	if left := fy.saved(); len(left) != 0 {
@@ -368,7 +368,7 @@ func TestRecheckDoneOnlyOnceChecked(t *testing.T) {
 	ha.mu.Lock()
 	held := append([]string(nil), ha.posted...)
 	ha.mu.Unlock()
-	if len(held) != 1 || held[0] != "POST in_progress  The rules changed, checking again" {
+	if len(held) != 1 || held[0] != "POST in_progress  Waiting: rules changed, checking again" {
 		t.Fatalf("copy A posted %v, want the hold", held)
 	}
 	select {

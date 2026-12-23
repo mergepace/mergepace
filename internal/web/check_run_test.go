@@ -28,13 +28,13 @@ func TestCheckRunTitleForCI(t *testing.T) {
 		ci, title, status, conclusion string
 		waits                         bool
 	}{
-		{github.ChecksStopped, "CI was stopped: run it again", "completed", "failure", true},
-		{github.ChecksPending, "Waiting for CI to finish", "in_progress", "", true},
-		{github.ChecksNone, "Waiting: no CI checks on this commit yet", "in_progress", "", true},
-		{github.ChecksFailing, "CI failed: fix it or run it again", "completed", "failure", true},
-		{github.ChecksFailing, "The merge rules don't allow merging this", "completed", "failure", false},
+		{github.ChecksStopped, "Blocked: tests were stopped", "completed", "failure", true},
+		{github.ChecksPending, "Waiting: tests are running", "in_progress", "", true},
+		{github.ChecksNone, "Waiting: tests haven't started", "in_progress", "", true},
+		{github.ChecksFailing, "Blocked: tests failed", "completed", "failure", true},
+		{github.ChecksFailing, "Blocked: your rules say nobody merges this", "completed", "failure", false},
 		// The rules say no whatever CI does: the hard no stays.
-		{github.ChecksStopped, "The merge rules don't allow merging this", "completed", "failure", false},
+		{github.ChecksStopped, "Blocked: your rules say nobody merges this", "completed", "failure", false},
 	} {
 		run := app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", CI: c.ci, WaitsForCI: c.waits, Decision: never})
 		if run.Output.Title != c.title || run.Status != c.status || run.Conclusion != c.conclusion {
@@ -62,27 +62,28 @@ func TestTestsState(t *testing.T) {
 }
 
 // #1117: while changes are asked on a head the rules allow, the check
-// still says it can be merged (Decide never reads ChangesAsked) but its
-// summary says Mergepace holds it; nothing asked, no such line.
+// still says it is ready (Decide never reads ChangesAsked) but its text
+// says Mergepace doesn't merge it; nothing asked, no such line.
 func TestMergeCheckSaysChangesHold(t *testing.T) {
 	t.Parallel()
 
 	app, _ := checkSite(t, "", "")
 	ok := mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", Checked: time.Now(), CI: "passing", Decision: mergeAnswerAllowed()}
 	run := app.checkRun(ok)
-	if run.Conclusion != "success" || strings.Contains(run.Output.Summary, "On hold") {
+	const asked = "- ! Changes asked on the latest commit"
+	if run.Conclusion != "success" || strings.Contains(run.Output.Summary, asked) {
 		t.Fatalf("nothing asked: %s %q", run.Conclusion, run.Output.Summary)
 	}
 	held := ok
 	held.changesAsked, held.changesAskedAt = true, held.Checked.Add(-time.Minute)
 	run = app.checkRun(held)
-	if run.Conclusion != "success" || !strings.Contains(run.Output.Summary, "**On hold:** "+changesAskedWhy("abc123")) {
+	if run.Conclusion != "success" || !strings.Contains(run.Output.Summary, asked) || !strings.Contains(run.Output.Summary, "Until then Mergepace doesn't merge it.") {
 		t.Fatalf("changes asked: %s %q", run.Conclusion, run.Output.Summary)
 	}
 	// Not allowed anyway: no hold line (it couldn't merge regardless).
 	never := held
 	never.Allowed = false
-	if run = app.checkRun(never); strings.Contains(run.Output.Summary, "On hold") {
+	if run = app.checkRun(never); strings.Contains(run.Output.Summary, asked) {
 		t.Fatalf("not allowed: %q", run.Output.Summary)
 	}
 }
@@ -154,8 +155,8 @@ func TestCheckRetryKeepsSoonerJob(t *testing.T) {
 	}
 }
 
-// Paused with main red, the check's title names both in one line (#1201);
-// once resumed, only main's.
+// Paused with main red, the check's title names the pause and its text
+// main's break (#1201); once resumed, only main's.
 func TestCheckTitlePausedAndMainRed(t *testing.T) {
 	t.Parallel()
 
@@ -165,8 +166,11 @@ func TestCheckTitlePausedAndMainRed(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.runCheck(context.Background(), "acme/app", 42, 0)
-	if got := lastPosted(h); !strings.Contains(got, `in_progress  Waiting: merging is paused here; "ci" failed on main (since `) {
+	if got := lastPosted(h); !strings.Contains(got, "in_progress  Needs a person: merging is paused") {
 		t.Fatalf("paused, main red: check %q", got)
+	}
+	if got := postedSummary(h); !strings.Contains(got, "An admin paused merging in this repository. \"ci\" failed on `main`") {
+		t.Fatalf("paused, main red: text %q", got)
 	}
 	if got := merges(h); len(got) != 0 {
 		t.Fatalf("merged while paused and main red: %v", got)
@@ -175,7 +179,7 @@ func TestCheckTitlePausedAndMainRed(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.runCheck(context.Background(), "acme/app", 42, 0)
-	if got := lastPosted(h); !strings.Contains(got, `in_progress  Waiting: "ci" failed on main (since `) {
+	if got := lastPosted(h); !strings.Contains(got, "in_progress  Waiting: main is broken since ") {
 		t.Fatalf("resumed, main red: check %q", got)
 	}
 }
@@ -209,11 +213,11 @@ func TestCheckRunChecklist(t *testing.T) {
 	decide() // the first decision reads what later ones keep
 	on, onReads := decide()
 	run := app.checkRun(on)
-	if len(on.checklist) != 2 || !strings.Contains(run.Output.Summary, "**Pull request checklist**") ||
+	if len(on.checklist) != 2 || !strings.Contains(run.Output.Summary, "- ! Reminder: ") ||
 		!strings.Contains(run.Output.Summary, "no test file") || !strings.Contains(run.Output.Summary, "no docs file") {
 		t.Fatalf("on: %v %q", on.checklist, run.Output.Summary)
 	}
-	if i, j := strings.Index(run.Output.Summary, "Pull request checklist"), strings.Index(run.Output.Summary, checkWhyLabel); j >= 0 && j < i {
+	if i, j := strings.Index(run.Output.Summary, "Reminder: "), strings.Index(run.Output.Summary, "[See it on Mergepace]("); j >= 0 && j < i {
 		t.Errorf("the checklist comes after the links: %q", run.Output.Summary)
 	}
 
@@ -253,7 +257,7 @@ func TestCheckRunChecklist(t *testing.T) {
 // #270: while only empty check suites are left, the check's title names
 // their apps, from the last CI read of the head (no read of its own); a
 // head not read here, or one where more than the suites is pending, keeps
-// "Waiting for CI to finish".
+// "Waiting: tests are running".
 func TestCheckRunTitleNamesAppsOfEmptySuites(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
@@ -284,7 +288,7 @@ func TestCheckRunTitleNamesAppsOfEmptySuites(t *testing.T) {
 		t.Helper()
 		return app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: head, CI: github.ChecksPending, WaitsForCI: true, Decision: never}).Output.Title
 	}
-	if got := title("abc123"); got != "Waiting for CI to finish" {
+	if got := title("abc123"); got != "Waiting: tests are running" {
 		t.Fatalf("head not read here: %q", got)
 	}
 	read := func(head string) {
@@ -294,18 +298,22 @@ func TestCheckRunTitleNamesAppsOfEmptySuites(t *testing.T) {
 		}
 	}
 	read("abc123")
-	if got, want := title("abc123"), "Waiting up to 10 min for Cloudflare Pages, Vercel to start (no checks from them yet)"; got != want {
+	if got, want := title("abc123"), "Waiting: tests haven't started"; got != want {
 		t.Fatalf("only empty suites left: %q, want %q", got, want)
+	}
+	run := app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", CI: github.ChecksPending, WaitsForCI: true, Decision: never})
+	if want := "No checks from `Cloudflare Pages` and `Vercel` yet. Mergepace waits up to 10 min for them to start."; !strings.HasPrefix(run.Output.Summary, want) {
+		t.Fatalf("only empty suites left: %q, want it to start %q", run.Output.Summary, want)
 	}
 	pendingRun = true
 	read("def456")
-	if got := title("def456"); got != "Waiting for CI to finish" {
+	if got := title("def456"); got != "Waiting: tests are running" {
 		t.Fatalf("a check run still running too: %q", got)
 	}
 }
 
-// A failed CI check is named in the merge check's title and summary, with
-// its page, so nobody looks for a failing test that isn't there (#328).
+// A failed CI check is named in the merge check's text, with a link to its
+// page, so nobody looks for a failing test that isn't there (#328).
 func TestCheckRunNamesFailedCI(t *testing.T) {
 	t.Parallel()
 
@@ -314,16 +322,16 @@ func TestCheckRunNamesFailedCI(t *testing.T) {
 	ans := mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", CI: github.ChecksFailing, WaitsForCI: true, Decision: never,
 		ciFailed: []github.FailedCheck{{Name: "test (rest)", URL: "https://git.example/acme/app/runs/9"}}}
 	run := app.checkRun(ans)
-	if run.Output.Title != "CI failed: test (rest)" {
-		t.Errorf("title %q, want it to name the failed job", run.Output.Title)
+	if run.Output.Title != "Blocked: tests failed" {
+		t.Errorf("title %q", run.Output.Title)
 	}
-	for _, want := range []string{"test (rest)", "https://git.example/acme/app/runs/9"} {
+	for _, want := range []string{"`test (rest)` failed on the latest commit.", "[See what failed](https://git.example/acme/app/runs/9)"} {
 		if !strings.Contains(run.Output.Summary, want) {
 			t.Errorf("summary %q misses %q", run.Output.Summary, want)
 		}
 	}
 	ans.ciFailed = nil
-	if run := app.checkRun(ans); run.Output.Title != "CI failed: fix it or run it again" {
-		t.Errorf("no failed job known: title %q, want the general one", run.Output.Title)
+	if run := app.checkRun(ans); run.Output.Title != "Blocked: tests failed" || !strings.HasPrefix(run.Output.Summary, "Tests failed on the latest commit.") {
+		t.Errorf("no failed job known: %q %q, want the general words", run.Output.Title, run.Output.Summary)
 	}
 }

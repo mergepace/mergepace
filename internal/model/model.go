@@ -59,9 +59,14 @@ const (
 	// Timeout is how long one question may take, retries included.
 	Timeout = 60 * time.Second
 	// MaxOutputTokens is the most a reply may be: a JSON object with a
-	// two-sentence cause fits well within it. An adapter whose models
-	// think before they answer may allow more, as room for that.
+	// two-sentence cause fits well within it.
 	MaxOutputTokens = 400
+	// ThinkingRoom is added to the limit an adapter sends: newer models
+	// think before they answer, some can't be told not to, and thinking
+	// counts toward the limit, so a limit sized for the answer alone can
+	// end before any text. It is a ceiling, not a spend: only the tokens
+	// used are billed.
+	ThinkingRoom = 4000
 	// MaxAnswerBytes is the most of a reply kept (recovery reads less).
 	MaxAnswerBytes = 8000
 	// TestQuestion is the question Test asks.

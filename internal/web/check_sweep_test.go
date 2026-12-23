@@ -347,7 +347,7 @@ func TestCheckWaitingForCIIsDecidedAgainWhenItsWebhookIsLost(t *testing.T) {
 	h.mu.Unlock()
 	app.queueCICheck("acme/app", 42) // the event that started the check
 	queued()
-	if app.runCheck(context.Background(), "acme/app", 42, 0) != 0 || !strings.HasSuffix(last(), "Waiting for CI to finish") {
+	if app.runCheck(context.Background(), "acme/app", 42, 0) != 0 || !strings.HasSuffix(last(), "Waiting: tests are running") {
 		t.Fatalf("CI running: posted %q", last())
 	}
 	q := app.queue()

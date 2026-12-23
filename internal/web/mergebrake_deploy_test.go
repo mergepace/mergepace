@@ -39,7 +39,7 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 			run("deploy", "failure", "bad0bad0bad0", time.Minute),
 			run("deploy", "success", "good00good00", time.Hour),
 		},
-		title:    `in_progress  Waiting: "deploy" failed on main (since `,
+		title:    "\"deploy\" failed on `main`, so only",
 		why:      `"deploy" failed on main (since `,
 		needs:    `"deploy" passes on main again. If no code change can fix it (a deploy's settings, say), fix what made it fail and re-run it on main.`,
 		notTitle: "tests are failing",
@@ -51,7 +51,7 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 			run("deploy", "success", "bad0bad0bad0", 2*time.Minute),
 			run("ci", "success", "good00good00", time.Hour),
 		},
-		title:    `in_progress  Waiting: "ci" failed on main (since `,
+		title:    "\"ci\" failed on `main`, so only",
 		why:      `"ci" failed on main (since `,
 		needs:    `"ci" passes on main again.`,
 		notTitle: "deploy",
@@ -64,7 +64,7 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 			run("ci", "failure", "bad0bad0bad0", time.Minute),
 			run("deploy", "failure", "bad0bad0bad0", 2*time.Minute),
 		},
-		title:    `in_progress  Waiting: "ci" and "deploy" failed on main (since `,
+		title:    "\"ci\" and \"deploy\" failed on `main`, so only",
 		why:      `"ci" and "deploy" failed on main (since `,
 		needs:    `"ci" and "deploy" pass on main again. If no code change can fix one`,
 		notNeeds: "isn't a test",
@@ -73,7 +73,7 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 		runs: []github.Run{
 			run("", "failure", "bad0bad0bad0", time.Minute),
 		},
-		title:    "in_progress  Waiting: tests are failing on main (since ",
+		title:    "Tests are failing on `main`, so only",
 		why:      "Tests are failing on main (since ",
 		needs:    "Tests pass on main again. Meanwhile",
 		notNeeds: "a deploy",
@@ -84,8 +84,13 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 		if got := merges(h); len(got) != 0 {
 			t.Errorf("%s: merged while main is red: %v", c.name, got)
 		}
-		if got := lastPosted(h); !strings.Contains(got, c.title) || c.notTitle != "" && strings.Contains(got, c.notTitle) {
-			t.Errorf("%s: check %q, want %q", c.name, got, c.title)
+		// The check's title is the same for every failure on main; its
+		// text names what failed, before the fold for engineers.
+		if got := lastPosted(h); !strings.Contains(got, "in_progress  Waiting: main is broken since ") {
+			t.Errorf("%s: check %q", c.name, got)
+		}
+		if got, _, _ := strings.Cut(postedSummary(h), "<details>"); !strings.HasPrefix(got, c.title) || c.notTitle != "" && strings.Contains(got, c.notTitle) {
+			t.Errorf("%s: check's text %q, want %q", c.name, got, c.title)
 		}
 		ans, held := canMergeNow(t, app)
 		if ans.Allowed || ans.MergeWith != "" || !held || !strings.HasPrefix(ans.Why, c.why) ||
