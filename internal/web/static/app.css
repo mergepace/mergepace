@@ -344,7 +344,7 @@ body.plain label.choice { display: grid; margin: 0; font-size: inherit; font-wei
 .project > .inline { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .project > .inline button, .project > .inline .button { margin: 0; }
 .project > .inline details[open] { flex: 1 1 100%; }
-.project > h3 { font-size: var(--fs-lg); }
+.card .project > h3 { font-size: var(--fs-lg); }
 .project + .project { margin-top: var(--sp-5); padding-top: var(--sp-5); border-top: 1px solid var(--line); }
 /* All repositories, part 2 (#4129): Find a repository and Show above the
    list, then "Showing 25 of 312", Previous/Next 25 and the links. Every
