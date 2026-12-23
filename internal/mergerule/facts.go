@@ -509,7 +509,7 @@ func withRisky(list, inForce []string) []string {
 	if len(inForce) == 0 {
 		inForce = Sensitive
 	}
-	all := make([]string, 0, len(list)+len(inForce))
+	var all []string
 	for _, g := range list {
 		if g == RiskyMarker {
 			all = append(all, inForce...)
