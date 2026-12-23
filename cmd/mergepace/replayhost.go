@@ -29,6 +29,8 @@ type replaySource struct {
 	// anonymous is true when the host reads a public repository without a
 	// token (GitLab, Bitbucket).
 	anonymous bool
+	// now is the clock a limit's reset time is told against.
+	now func() time.Time
 }
 
 // replayHostKinds are the --host values besides github.
@@ -36,16 +38,16 @@ const replayHostKinds = "github, gitlab, bitbucket or azuredevops"
 
 // newReplaySource makes the reader for --host kind. hostURL is the
 // company's own server (--host-url), "" for the host's public address.
-// getenv reads the token's variable. Anything it can't make is a plain
+// getenv reads the token's variable; now is the clock. Anything it can't make is a plain
 // sentence saying what to change.
-func newReplaySource(kind, hostURL string, getenv func(string) string) (*replaySource, error) {
+func newReplaySource(kind, hostURL string, getenv func(string) string, now func() time.Time) (*replaySource, error) {
 	hostURL = strings.TrimRight(strings.TrimSpace(hostURL), "/")
 	switch kind {
 	case gitlab.Name:
 		if hostURL == "" {
 			hostURL = "https://gitlab.com"
 		}
-		s := &replaySource{title: "GitLab", tokenVar: "GITLAB_TOKEN", anonymous: true}
+		s := &replaySource{title: "GitLab", tokenVar: "GITLAB_TOKEN", anonymous: true, now: now}
 		tok := getenv(s.tokenVar)
 		s.tokenSet = tok != ""
 		a, err := gitlab.New(gitlab.Config{ID: "gitlab", BaseURL: hostURL, Anonymous: !s.tokenSet, Token: tokenFunc(tok)})
@@ -58,14 +60,14 @@ func newReplaySource(kind, hostURL string, getenv func(string) string) (*replayS
 		if hostURL != "" {
 			return nil, errors.New("--host-url is for a server of your own, and Bitbucket Cloud has none. Leave --host-url out.")
 		}
-		s := &replaySource{title: "Bitbucket", tokenVar: "BITBUCKET_TOKEN", anonymous: true}
+		s := &replaySource{title: "Bitbucket", tokenVar: "BITBUCKET_TOKEN", anonymous: true, now: now}
 		tok := getenv(s.tokenVar)
 		s.tokenSet = tok != ""
 		a := bitbucket.New(bitbucket.Config{ID: "bitbucket", Token: tokenFunc(tok)})
 		s.host, s.trees = a, a
 		return s, nil
 	case azuredevops.Name:
-		s := &replaySource{title: "Azure DevOps", tokenVar: "AZURE_DEVOPS_TOKEN"}
+		s := &replaySource{title: "Azure DevOps", tokenVar: "AZURE_DEVOPS_TOKEN", now: now}
 		tok := getenv(s.tokenVar)
 		s.tokenSet = tok != ""
 		if hostURL == "" {
@@ -121,7 +123,7 @@ func (s *replaySource) error(repo string, err error) error {
 	if errors.As(err, &ie) {
 		switch {
 		case ie.RateLimited:
-			said := ie.LimitText(time.Now()) + " "
+			said := ie.LimitText(s.now()) + " "
 			if !s.tokenSet {
 				return fmt.Errorf("%sSet %s to a token that can read the repository, then run replay again.", said, s.tokenVar)
 			}

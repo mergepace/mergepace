@@ -36,7 +36,7 @@ func TestNewReplaySource(t *testing.T) {
 		{name: "azure bad address", kind: "azuredevops", url: "ftp://x", env: map[string]string{"AZURE_DEVOPS_TOKEN": "x"}, wantErr: "organization"},
 		{name: "unknown", kind: "svn", wantErr: "--host must be"},
 	} {
-		s, err := newReplaySource(c.kind, c.url, envOf(c.env))
+		s, err := newReplaySource(c.kind, c.url, envOf(c.env), time.Now)
 		if c.wantErr != "" {
 			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 				t.Errorf("%s: err = %v; want %q", c.name, err, c.wantErr)
@@ -75,8 +75,8 @@ func TestSplitHostRepo(t *testing.T) {
 // Every refusal names the variable to set, and never the token's value.
 func TestReplaySourceErrorsNameTheVariable(t *testing.T) {
 	t.Parallel()
-	anon, _ := newReplaySource("gitlab", "", envOf(nil))
-	withTok, _ := newReplaySource("gitlab", "", envOf(map[string]string{"GITLAB_TOKEN": "s3cret-value"}))
+	anon, _ := newReplaySource("gitlab", "", envOf(nil), time.Now)
+	withTok, _ := newReplaySource("gitlab", "", envOf(map[string]string{"GITLAB_TOKEN": "s3cret-value"}), time.Now)
 	limit := &integration.Error{Status: http.StatusTooManyRequests, RateLimited: true, Until: time.Now().Add(10 * time.Minute)}
 	for _, c := range []struct {
 		name string

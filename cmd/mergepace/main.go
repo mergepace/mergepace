@@ -227,7 +227,7 @@ func runReplay(args []string) error {
 		ok = ok && github.ValidRepo(owner, name)
 	} else {
 		var err error
-		if src, err = newReplaySource(*host, *hostURL, os.Getenv); err != nil {
+		if src, err = newReplaySource(*host, *hostURL, os.Getenv, time.Now); err != nil {
 			return err
 		}
 		owner, name, ok = splitHostRepo(*repo)
