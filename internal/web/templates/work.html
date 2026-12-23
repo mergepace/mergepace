@@ -20,6 +20,7 @@
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{with .Err}}<p class="card warn" role="status">{{.}}</p>{{end}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>
+{{else if .Empty}}{{template "empty" .Empty}}
 {{else}}<div class="mp-board" role="region" aria-label="Board" tabindex="0">{{range .Columns}}{{template "mp-column" .}}{{end}}</div>{{end}}
 </div>{{end}}
 
