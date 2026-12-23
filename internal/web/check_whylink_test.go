@@ -30,16 +30,16 @@ func TestCheckLinksToWhyPage(t *testing.T) {
 	undecided := &undecidedError{head: "abc123"}
 
 	bare := app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123"})
-	bareU := app.undecidedRun("acme/app", 42, undecided)
+	bareU := app.renderCheck(undecidedDraft(undecided), "acme/app", 42)
 	for name, run := range map[string]string{"decided": bare.DetailsURL + bare.Output.Summary, "undecided": bareU.DetailsURL + bareU.Output.Summary} {
-		if strings.Contains(run, "Why:") || strings.Contains(run, "merge.example") || strings.Contains(run, "See or change") {
+		if strings.Contains(run, "Why it waits") || strings.Contains(run, "merge.example") || strings.Contains(run, "See the rules") {
 			t.Errorf("%s without a public address: %q", name, run)
 		}
 	}
 
 	withPublicURL(t, app)
 	decided := app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123"})
-	undec := app.undecidedRun("acme/app", 42, undecided)
+	undec := app.renderCheck(undecidedDraft(undecided), "acme/app", 42)
 	for name, run := range map[string]struct{ url, summary string }{
 		"decided":   {decided.DetailsURL, decided.Output.Summary},
 		"undecided": {undec.DetailsURL, undec.Output.Summary},
@@ -47,8 +47,8 @@ func TestCheckLinksToWhyPage(t *testing.T) {
 		if run.url != why {
 			t.Errorf("%s details %q, want %q", name, run.url, why)
 		}
-		if !strings.HasSuffix(run.summary, "\n\nWhy: "+why+"\n\nSee or change the rules: "+rules) {
-			t.Errorf("%s summary %q: want the Why line, then the rules line", name, run.summary)
+		if !strings.HasSuffix(run.summary, "\n\n[Why it waits]("+why+") · [See the rules]("+rules+")") {
+			t.Errorf("%s summary %q: want the link to its page, then the rules link", name, run.summary)
 		}
 	}
 }
