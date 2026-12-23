@@ -46,6 +46,10 @@ Times and counts are added up over the days first; averages are worked out from 
 
 What each number means is in the design: [Sums and averages](design/stats/README.md#sums-and-averages), [Wasted work](design/stats/README.md#wasted-work), [Suggestions](design/stats/README.md#suggestions).
 
+## Many runs did nothing
+
+When more than 10 in 100 of the last 7 days' starts found no task, and there are at least 10 of them, **Today › Needs you** shows "Many runs did nothing". It says how many, which answer they got most often (no free task, enough agents working, or the free tasks' files in use) and the one thing to do about it, with a link to Agents. It reads only what Mergepace saved (the starts and what they were told), so it asks the code host for nothing, and it closes by itself when the share falls to 10 in 100 or under. Finished runs that ask for new work once more at the end are not counted: they cost one call.
+
 ## Suggestions Mergepace makes for you
 
 Three suggestions are changes that are never looser and cost nothing, so Mergepace can make them itself, with a notice and Undo (design: [Suggestions that act](design/stats/README.md#suggestions-that-act-amendment-2026-11-07)):

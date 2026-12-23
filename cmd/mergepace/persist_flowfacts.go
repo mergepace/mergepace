@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web"
 )
 
 // The flow facts' daily rows (#6464) are saved by the stats worker with
@@ -20,4 +21,16 @@ func (s statsDB) SaveFlowDays(ctx context.Context, repo string, days []stats.Flo
 		return err
 	}
 	return db.SaveFlowDays(ctx, repo, days, now)
+}
+
+// The Report reads the saved flow facts (rules 21 and 23, #547) through the
+// stats store, usageDB: without this method the web.FlowFactReader check
+// fails and the flow rules never show.
+var _ web.FlowFactReader = usageDB{}
+
+func (u usageDB) FlowFactDays(ctx context.Context, repos []string, from, to time.Time) ([]stats.FlowDay, error) {
+	if db := u.p.conn.Load(); db != nil {
+		return db.FlowFactDays(ctx, repos, from, to)
+	}
+	return nil, web.ErrNoDatabase
 }
