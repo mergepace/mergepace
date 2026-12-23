@@ -116,6 +116,19 @@ func TestConnectATrackerFromRules(t *testing.T) {
 	}
 }
 
+// Another tab of Rules shows a connection made or ended at once, not the
+// page kept from the minute before.
+func TestConnectingATrackerShowsOnTheNextLoad(t *testing.T) {
+	t.Parallel()
+	st, _ := trackerSite(t)
+	st.app.rulesFlights.keep = 0 // keep builds, as a server does
+	has(t, trackerRow(t, st.page(t)), `aria-label="Connect AcmeTrack"`)
+	st.post(t, trackerPress(trackerConnectAction, "option:team", "WEB", "secret:api_key", "good-key"), true)
+	has(t, trackerRow(t, st.page(t)), "Connected. 2 open tasks, read ")
+	st.post(t, trackerPress(trackerRemoveAction), true)
+	has(t, trackerRow(t, st.page(t)), `aria-label="Connect AcmeTrack"`)
+}
+
 // A press that can't work says why, keeps what was typed, and saves nothing
 // it shouldn't.
 func TestConnectATrackerThatFails(t *testing.T) {
