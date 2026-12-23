@@ -26,6 +26,9 @@ func TestRolesAskForOneCommentFormat(t *testing.T) {
 			t.Errorf("builder text doesn't say %q", want)
 		}
 	}
+	if !strings.Contains(b, "Then give the claim back (release_claim), and go back to step 2.") {
+		t.Errorf("builder text doesn't say to give the claim back after the hand-off")
+	}
 	r := Reviewer("acme/app")
 	for _, want := range []string{
 		`with no comment unless there are follow-ups ("Approved ` + "`<short SHA>`" + `." and the list)`,
