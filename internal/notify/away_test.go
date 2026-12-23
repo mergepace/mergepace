@@ -111,10 +111,10 @@ func TestAwayBackOnce(t *testing.T) {
 	if !ok || d.To != Admins || d.Kind != KindAwayBack || d.Link != "/r/acme/app" {
 		t.Fatalf("draft = %+v, %v", d, ok)
 	}
-	if want := "You're back. Looser: resume new work / agents merge again."; d.Text != want {
+	if want := "Welcome back. Away mode in acme/app is over. Choose what resumes."; d.Text != want {
 		t.Errorf("text %q, want %q", d.Text, want)
 	}
-	if one, _ := AwayBack("acme/app", until, lines[1:], until.Add(time.Minute), links); one.Text != "You're back. Looser: agents merge again." || one.Key != d.Key {
+	if one, _ := AwayBack("acme/app", until, lines[1:], until.Add(time.Minute), links); one.Text != "Welcome back. Away mode in acme/app is over. Choose what resumes." || one.Key != d.Key {
 		t.Errorf("one line: %+v", one)
 	}
 	// Two server copies (or a restart) deliver it: kept once, for the admin.

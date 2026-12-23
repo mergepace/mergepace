@@ -142,7 +142,7 @@ func TestDeployFactAndMissing(t *testing.T) {
 	now = now.Add(deploy.MissingAfter)
 	f = check()
 	got := alerts()
-	if len(got) != 1 || !f.Alerted || got[0].Link == "" || !strings.Contains(got[0].Text, "acme/app (aaa1111) isn't deployed") {
+	if len(got) != 1 || !f.Alerted || got[0].Link == "" || !strings.Contains(got[0].Text, "acme/app isn't deployed yet") {
 		t.Fatalf("after an hour: %+v %+v", got, f)
 	}
 	// Later rounds don't repeat it; the file isn't read again for the same commit.

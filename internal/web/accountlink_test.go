@@ -125,6 +125,20 @@ func TestLinkSecondGitHub(t *testing.T) {
 	if code, _, _ := linkPost(t, c, site.URL, linkGitHubPath, nil, "https://evil.example"); code != http.StatusForbidden {
 		t.Fatalf("a link started from another site: %d", code)
 	}
+	// The form is boosted: htmx is told to open GitHub, since a background
+	// request to another site is blocked by the browser.
+	hx, _ := http.NewRequest(http.MethodPost, site.URL+linkGitHubPath, nil)
+	hx.Header.Set("Origin", site.URL)
+	hx.Header.Set("HX-Request", "true")
+	hx.Header.Set("HX-Boosted", "true")
+	boosted, err := c.Do(hx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boosted.Body.Close()
+	if to := boosted.Header.Get("HX-Redirect"); boosted.StatusCode != http.StatusOK || !strings.Contains(to, "/login/oauth/authorize") {
+		t.Fatalf("Link a GitHub account, boosted: %d, HX-Redirect %q", boosted.StatusCode, to)
+	}
 	code, start, _ := linkPost(t, c, site.URL, linkGitHubPath, nil, site.URL)
 	if code != http.StatusSeeOther || !strings.Contains(start, "/login/oauth/authorize") || !strings.Contains(start, "prompt=select_account") {
 		t.Fatalf("Link a GitHub account: %d %s", code, start)

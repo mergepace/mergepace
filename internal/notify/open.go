@@ -126,10 +126,21 @@ func EndedPulls(evs []events.Event) map[int]time.Time {
 	return out
 }
 
+// How a settings_looser notice goes on after the name of who made it.
+const (
+	looserNamed = " made this looser in "
+	looserShort = " loosened a setting in " // when the change doesn't fit
+)
+
 // OwnLooserOver says it is a "Looser:" notice about a change login made
-// themselves, older than OwnLooserFor: it no longer asks them.
+// themselves, older than OwnLooserFor: it no longer asks them. A login cut
+// short in the text doesn't match, so the notice keeps asking.
 func OwnLooserOver(it Item, login string, now time.Time) bool {
-	who := CleanText(login, 60)
-	return it.Kind == KindSettingsLooser && who != "" && now.Sub(it.At) >= OwnLooserFor &&
-		strings.HasPrefix(strings.ToLower(it.Text), strings.ToLower("Looser: "+who+" "))
+	who := strings.ToLower(CleanText(login, 60))
+	if it.Kind != KindSettingsLooser || who == "" || now.Sub(it.At) < OwnLooserFor {
+		return false
+	}
+	text := strings.ToLower(it.Text)
+	return strings.HasPrefix(text, who+looserNamed) || strings.HasPrefix(text, who+looserShort) ||
+		strings.HasPrefix(text, "looser: "+who+" ") // saved before the wording changed
 }

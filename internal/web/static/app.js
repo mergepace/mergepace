@@ -359,9 +359,12 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-said-close]");
-    if (!b || !said()) return;
+    if (!b) return;
     e.preventDefault();
-    said().replaceChildren();
+    if (said() && said().contains(b)) { said().replaceChildren(); return; }
+    // The same message drawn in the page itself: that one goes.
+    var own = b.closest("[role=alert], [role=status]");
+    if (own) own.remove();
   });
   document.addEventListener("htmx:afterSettle", function () {
     var q = said() && said().querySelector("[data-focus]");
@@ -425,6 +428,9 @@ document.addEventListener("htmx:configRequest", function (e) {
     if (!b.byItself) b.said = answerLines().map(function (a) { return a[0]; });
     var at = document.activeElement;
     if (at && at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
+    // htmx puts the focus back on an id too, but not into a fold it has just
+    // drawn closed: the text a person selected there would be let go.
+    if (at && at.id) b.field = { id: at.id, value: at.value, from: at.selectionStart, to: at.selectionEnd };
     if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
       var own = d.requestConfig.elt.closest("details");
       if (own && (!own.matches(folds) || own.closest(".ui-row"))) each("details", foldWords, function (k, el) { if (el === own) b.mine = k; });
@@ -454,6 +460,13 @@ document.addEventListener("htmx:configRequest", function (e) {
     if (b.focus && (!document.activeElement || document.activeElement === document.body)) {
       each(focusable, ownWords, function (k, el) { if (k === b.focus) el.focus({ preventScroll: true }); });
       b.focus = null;
+    }
+    if (b.field && (!document.activeElement || document.activeElement === document.body)) {
+      var f = document.getElementById(b.field.id);
+      if (f && f.value === b.field.value) {
+        f.focus({ preventScroll: true });
+        if (typeof b.field.from === "number" && document.activeElement === f) f.setSelectionRange(b.field.from, b.field.to);
+      }
     }
   }
   function editing(part) {
@@ -937,6 +950,14 @@ document.addEventListener("htmx:load", function (e) { mpRefreshAgo(e.detail && e
 mpRefreshAgo(document);
 setInterval(function () { if (!document.hidden) mpRefreshAgo(document); }, 30000);
 document.addEventListener("visibilitychange", function () { if (!document.hidden) mpRefreshAgo(document); });
+
+// "Find" with nothing typed puts the person in the box, so the press has an
+// answer; the list below shows everything meanwhile, as asked.
+document.addEventListener("submit", function (e) {
+  if (!e.target.matches || !e.target.matches("form[role=search]")) return;
+  var box = e.target.querySelector("input[type=search]");
+  if (box && !box.value.trim()) box.focus();
+});
 
 // A choice group that loads the page for its pick (Team's "How should
 // agents start?"): <form data-autosubmit>. Without script, its button does.
