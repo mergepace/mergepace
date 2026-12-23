@@ -2,7 +2,7 @@
 {{template "repohead" .}}
 {{with .ChangeMerge}}{{$v := .}}
 <div id="change-merge">
-<p><a class="back" href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
+<p><a class="back" href="{{.BackHref}}">{{.BackLabel}}</a></p>
 <div id="saved-line" role="status" aria-live="polite">{{if .Unchanged}}{{template "notice" ($.Info "Nothing changed. This was already the choice.")}}{{else}}{{template "saved" .SavedUI}}{{with .Saved}}{{with .Why}}{{template "notice" ($.Info .)}}{{end}}{{end}}{{end}}</div>
 {{with .Answers}}
 {{if .FromFile}}{{template "notice" ($.Info "These rules come from the server's .mergepace.yml, so they can't be changed here.")}}
@@ -12,7 +12,7 @@
 {{if .Stale}}<div tabindex="-1" data-focus>{{template "notice" (uiNotice "warn" "Nothing was saved: these rules changed since you opened the page. Here they are as they are now; pick again if you still want to change them." nil)}}</div>{{end}}
 {{with .Refused}}<div id="answers-refused">{{template "notice" ($.Bad (index . 0))}}<ul>{{range $i, $l := .}}{{if $i}}<li>{{$l}}</li>{{end}}{{end}}</ul></div>{{end}}
 {{if .LockText}}<div id="merge-locked">{{template "notice" ($.Info .LockText)}}{{with .KeptNote}}<p class="hint">{{.}}</p>{{end}}</div>{{end}}
-{{if $v.Answers.Warn}}<div id="answers-warn" tabindex="-1" data-focus>{{template "notice" $v.WarnUI}}{{template "ui-action" $v.AddReviewerUI}}</div>{{end}}
+{{if $v.Answers.Warn}}<div id="answers-warn" tabindex="-1" data-focus>{{template "notice" $v.WarnUI}}{{template "ui-action" $v.AddReviewerUI}}{{with $v.KeepUI}}{{template "ui-action" .}}{{end}}</div>{{end}}
 <form method="post" action="/r/{{.Repo}}/settings/merge" id="merge-choices"{{if .CanEdit}} hx-post="/r/{{.Repo}}/settings/merge" hx-trigger="change" hx-target="#change-merge" hx-select="#change-merge" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>{{with $v.Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
   <input type="hidden" name="page" value="change">
   <input type="hidden" name="v" value="{{.Version}}">
