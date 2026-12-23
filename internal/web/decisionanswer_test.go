@@ -207,6 +207,10 @@ func TestAnswerWithoutIssueWrite(t *testing.T) {
 	if len(host.took()) != 1 {
 		t.Fatal("the answer wasn't tried as the person")
 	}
+	// The next refresh still says so, with no button to press again.
+	if body := needsYou(t, c, srv); strings.Contains(body, answerPath) || !strings.Contains(body, answerRecorded("needs-answer")) {
+		t.Fatalf("the next refresh forgot the answer:\n%s", body)
+	}
 	code, body = pressAnswer(t, c, srv, "#448", 1, "keep it")
 	if code != http.StatusOK || fake.count() != 1 || !strings.Contains(body, "already recorded") {
 		t.Fatalf("second press: %d %q, recorded %+v", code, body, fake.rows)
