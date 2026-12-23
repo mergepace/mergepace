@@ -630,7 +630,8 @@ func useDatabase(app *web.Server, keeper *persister) {
 		app.Router.Usage = handOutUsage{l: launcherDB{keeper}, chain: app.DispatchUsageChain}
 		// Mergepace's own task list (#249) is kept in the database, and read
 		// beside GitHub's issues by each repository that turns it on.
-		app.Router.TaskSources = ownTaskSources(app.Router, app.Events, ownTasksDB{followingDB(keeper.conn.Load, errNoDB)}, app.RepoOpenTasksMax)
+		app.Router.TaskSources = append(ownTaskSources(app.Router, app.Events, ownTasksDB{followingDB(keeper.conn.Load, errNoDB)}, app.RepoOpenTasksMax),
+			trackerSources(app).TaskSources()...)
 		// A fix builder's claim refused for a file an open pull request
 		// holds, or for a broken main, is kept with its start, so every
 		// server copy and a restart leave it out of the review's tries

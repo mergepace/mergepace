@@ -133,6 +133,10 @@ type KnownRef struct {
 	// its tasks, or nil: a "#" ref (GitHub's, never read here) or a ref
 	// only a claim is on.
 	Owner TaskSource
+	// also are the other sources that have Ref too (a task added to
+	// Mergepace's list before its tracker was connected): it ends in each,
+	// so it isn't handed out again from there.
+	also []TaskSource
 	// Claimed says a claim on Ref is in force.
 	Claimed bool
 }
@@ -154,6 +158,7 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 	}
 	claimed := map[string]bool{}
 	owner := map[string]TaskSource{}
+	also := map[string][]TaskSource{}
 	if len(others) > 0 {
 		active, err := r.Leases.ReadActive(repo, r.now())
 		if err != nil {
@@ -169,7 +174,7 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 		for _, src := range r.taskSources(cfg) {
 			var mine []string
 			for _, ref := range others {
-				if owner[ref] == nil && src.Owns(ref) {
+				if src.Owns(ref) {
 					mine = append(mine, ref)
 				}
 			}
@@ -185,8 +190,12 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 				has[t.Ref] = true
 			}
 			for _, ref := range mine {
-				if has[ref] {
+				switch {
+				case !has[ref]:
+				case owner[ref] == nil:
 					owner[ref] = src
+				default:
+					also[ref] = append(also[ref], src)
 				}
 			}
 		}
@@ -197,7 +206,7 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 		case issueNumber(ref) > 0:
 			out = append(out, KnownRef{Ref: ref})
 		case owner[ref] != nil || claimed[ref]:
-			out = append(out, KnownRef{Ref: ref, Owner: owner[ref], Claimed: claimed[ref]})
+			out = append(out, KnownRef{Ref: ref, Owner: owner[ref], also: also[ref], Claimed: claimed[ref]})
 		}
 	}
 	return out, nil
@@ -242,8 +251,10 @@ func (r *Router) EndMerged(ctx context.Context, repo string, refs []string) ([]s
 		}
 		if k.Owner != nil {
 			acted = true
-			if err := k.Owner.Done(ctx, repo, k.Ref); err != nil {
-				return released, err
+			for _, src := range append([]TaskSource{k.Owner}, k.also...) {
+				if err := src.Done(ctx, repo, k.Ref); err != nil {
+					return released, err
+				}
 			}
 		}
 	}

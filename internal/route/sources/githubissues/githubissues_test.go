@@ -65,7 +65,7 @@ func TestGitHubPassesTheKit(t *testing.T) {
 		f := &fakeGitHub{urgent: map[int]bool{}}
 		srv := githubtest.NewServer(t, f)
 		t.Cleanup(srv.Close)
-		ts, err := src.New(nil, nil)
+		ts, err := src.New(nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,10 +134,10 @@ func TestRegisteredFormsAreTheRouters(t *testing.T) {
 func TestSourcesTakeNoOptionsYet(t *testing.T) {
 	t.Parallel()
 	for _, s := range sources.Default.All() {
-		if _, err := s.New(map[string]string{"url": "x"}, nil); err == nil {
+		if _, err := s.New(map[string]string{"url": "x"}, nil, nil); err == nil {
 			t.Errorf("%s: an option it doesn't have was accepted", s.Name())
 		}
-		if _, err := s.New(nil, map[string]string{"token": "x"}); err == nil {
+		if _, err := s.New(nil, map[string]string{"token": "x"}, nil); err == nil {
 			t.Errorf("%s: a secret it doesn't keep was accepted", s.Name())
 		}
 	}

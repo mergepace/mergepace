@@ -23,7 +23,7 @@ func Builtin() Source {
 		},
 		Ref:      taskhelp.MustPattern(route.BuiltinRefPattern),
 		Examples: []string{"mp-1a2b3c", "docs"},
-		New: func(opts, secrets map[string]string) (route.TaskSource, error) {
+		New: func(opts, secrets map[string]string, _ *integration.Client) (route.TaskSource, error) {
 			if err := NoOptions(config.SourceBuiltin, opts, secrets); err != nil {
 				return nil, err
 			}

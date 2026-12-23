@@ -27,6 +27,16 @@ type TaskSource interface {
 	Done(ctx context.Context, repo, ref string) error
 }
 
+// ConnectedSource is a source a repository turns on by connecting it (a
+// tracker with a key), not with a switch in its settings: Tasks answers none
+// for a repository that isn't connected. One that can't be read never stops
+// the tasks of the others (readSources); it keeps and says why itself.
+type ConnectedSource interface {
+	TaskSource
+	// Connected says whether repo is connected to it.
+	Connected(ctx context.Context, repo string) (bool, error)
+}
+
 // issueNumber is the issue number in a "#12" ref, or 0 for any other ref.
 func issueNumber(ref string) int {
 	m := taskRef.FindStringSubmatch(ref)
@@ -49,6 +59,9 @@ func (r *Router) sources(cfg config.Config) []TaskSource {
 	if len(r.TaskSources) > 0 {
 		var on []TaskSource
 		for _, s := range r.TaskSources {
+			if _, ok := s.(ConnectedSource); ok {
+				continue // no switch in cfg: see taskSources
+			}
 			_, builtin := s.(*Builtin)
 			if (cfg.Tasks.Sources == nil && !builtin) || cfg.SourceOn(s.Name()) {
 				on = append(on, r.withConfig(s, cfg))
@@ -65,10 +78,24 @@ func (r *Router) sources(cfg config.Config) []TaskSource {
 // taskSources is the sources the tasks handed out are read from: sources,
 // and, for the built-in list when it is off for people's tasks, only the
 // tasks Mergepace makes itself (missing repository files, docs/design/tasks,
-// "Sources"). Everything else about sources (who is asked, what counts as
-// no source on) stays with sources.
+// "Sources"), and every ConnectedSource, before the built-in list so a task
+// both have is the tracker's. Everything else about sources (who is asked)
+// stays with sources.
 func (r *Router) taskSources(cfg config.Config) []TaskSource {
-	on := r.sources(cfg)
+	var on, own []TaskSource
+	for _, s := range r.sources(cfg) {
+		if _, ok := s.(*Builtin); ok {
+			own = append(own, s)
+		} else {
+			on = append(on, s)
+		}
+	}
+	for _, s := range r.TaskSources {
+		if c, ok := s.(ConnectedSource); ok {
+			on = append(on, c)
+		}
+	}
+	on = append(on, own...)
 	for _, s := range r.TaskSources {
 		if b, ok := s.(*Builtin); ok && !slices.ContainsFunc(on, func(o TaskSource) bool { return o == TaskSource(b) }) {
 			on = append(on, repoFilesOnly{b})
@@ -101,12 +128,34 @@ func (r *Router) withConfig(s TaskSource, cfg config.Config) TaskSource {
 	return g
 }
 
+// NoSourceOn says no task source is on for repo: every switch in cfg is off
+// and no tracker is connected. One whose connection can't be looked up
+// counts as connected, so nobody is told to turn on what may be on.
+func (r *Router) NoSourceOn(ctx context.Context, repo string, cfg config.Config) bool {
+	return len(r.sources(cfg)) == 0 && !r.trackerConnected(ctx, repo)
+}
+
+// trackerConnected says whether repo is connected to a ConnectedSource, or
+// that can't be looked up.
+func (r *Router) trackerConnected(ctx context.Context, repo string) bool {
+	for _, s := range r.TaskSources {
+		if c, ok := s.(ConnectedSource); ok {
+			if on, err := c.Connected(ctx, repo); on || err != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // NoSourceReason is the answer when no task source is on for a repository
 // (tasks design, "When no source is on").
 const NoSourceReason = "No task sources are on for this repository; turn one on in Rules"
 
 // readSources reads every source for repo and merges their tasks into the
-// order agents get them (mergeTasks). Any source that fails fails the read.
+// order agents get them (mergeTasks). A source that fails fails the read,
+// except a ConnectedSource, whose tasks then wait while the others go on. A
+// ref two sources have is the first one's.
 func readSources(ctx context.Context, srcs []TaskSource, repo string, focus, first []string) ([]Task, error) {
 	if len(srcs) == 0 {
 		return nil, nil
@@ -119,12 +168,21 @@ func readSources(ctx context.Context, srcs []TaskSource, repo string, focus, fir
 		return mergeTasks(tasks, focus, first), nil
 	}
 	var all []Task
+	seen := map[string]bool{}
 	for _, s := range srcs {
 		tasks, err := s.Tasks(ctx, repo)
 		if err != nil {
+			if _, ok := s.(ConnectedSource); ok && ctx.Err() == nil {
+				continue
+			}
 			return nil, err
 		}
-		all = append(all, tasks...)
+		for _, t := range tasks {
+			if !seen[t.Ref] {
+				seen[t.Ref] = true
+				all = append(all, t)
+			}
+		}
 	}
 	return mergeTasks(all, focus, first), nil
 }

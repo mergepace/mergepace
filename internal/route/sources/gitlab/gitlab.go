@@ -117,14 +117,7 @@ func cleanBase(v string) (string, error) {
 
 // Source is the registered kind of this source.
 func Source() sources.Source {
-	return sources.Source{
-		Spec:     Spec(),
-		Ref:      refOwn,
-		Examples: []string{"group/project#12", "group/sub-group/project#7"},
-		New: func(opts, secrets map[string]string) (route.TaskSource, error) {
-			return New(opts, secrets, &integration.Client{Name: Name, Title: "GitLab"})
-		},
-	}
+	return sources.Tracker(Spec(), refOwn, []string{"group/project#12", "group/sub-group/project#7"}, New)
 }
 
 func init() { sources.Default.Register(Source()) }
