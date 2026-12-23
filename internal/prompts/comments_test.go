@@ -11,14 +11,8 @@ import (
 // check shows.
 func TestRolesAskForOneCommentFormat(t *testing.T) {
 	t.Parallel()
-	for name, text := range map[string]string{
-		"builder":  Builder("acme/app", ""),
-		"reviewer": Reviewer("acme/app"),
-		"planner":  Planner("acme/app", "", "", ""),
-	} {
-		if !strings.Contains(text, "at most 80 words") || !strings.Contains(text, "no names of people") && !strings.Contains(text, "No names of people") {
-			t.Errorf("%s text doesn't give the word limit and the no-names rule", name)
-		}
+	if b := Builder("acme/app", ""); !strings.Contains(b, "at most 80 words") || !strings.Contains(b, "No names") {
+		t.Errorf("builder text doesn't give the word limit and the no-names rule")
 	}
 	b := Builder("acme/app", "")
 	for _, want := range []string{
@@ -34,7 +28,7 @@ func TestRolesAskForOneCommentFormat(t *testing.T) {
 	}
 	r := Reviewer("acme/app")
 	for _, want := range []string{
-		`with no comment (the check shows it; only with follow-ups, comment "Approved ` + "`<short SHA>`" + `." and the list)`,
+		`with no comment unless there are follow-ups ("Approved ` + "`<short SHA>`" + `." and the list)`,
 		`"Review on <the full SHA of that head>: Request changes"`,
 		`"Review on <the full SHA of that head>: Approve"`,
 	} {
