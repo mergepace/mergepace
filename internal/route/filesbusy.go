@@ -82,17 +82,9 @@ type waitingFixers struct {
 // isn't refused for the newer one's files (#3847), the same tie-break
 // FilesBusyAmong makes. One short list per repository, replaced each run.
 func (r *Router) NoteFixersWaiting(repo string, prs map[int]bool) {
-	key := strings.ToLower(repo)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(prs) == 0 {
-		delete(r.fixers, key)
-		return
-	}
-	if r.fixers == nil {
-		r.fixers = map[string]waitingFixers{}
-	}
-	r.fixers[key] = waitingFixers{prs: maps.Clone(prs), at: r.now()}
+	keepNote(&r.fixers, repo, len(prs) == 0, waitingFixers{prs: maps.Clone(prs), at: r.now()})
 }
 
 func (r *Router) fixersWaiting(repo string) map[int]bool {
@@ -120,17 +112,23 @@ type readyFixers struct {
 // never heard it, or an old one, reserves nothing, so new work is never held
 // by a stale list.
 func (r *Router) NoteFixersReady(repo string, tasks []string) {
-	key := strings.ToLower(repo)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(tasks) == 0 {
-		delete(r.ready, key)
+	keepNote(&r.ready, repo, len(tasks) == 0, readyFixers{tasks: slices.Clone(tasks), at: r.now()})
+}
+
+// keepNote replaces repo's note in *notes, or drops it when it is empty.
+// Called with the notes' lock held.
+func keepNote[N any](notes *map[string]N, repo string, empty bool, note N) {
+	key := strings.ToLower(repo)
+	if empty {
+		delete(*notes, key)
 		return
 	}
-	if r.ready == nil {
-		r.ready = map[string]readyFixers{}
+	if *notes == nil {
+		*notes = map[string]N{}
 	}
-	r.ready[key] = readyFixers{tasks: slices.Clone(tasks), at: r.now()}
+	(*notes)[key] = note
 }
 
 // fixSlots is the places of the pace target kept for fixes: at most one,
