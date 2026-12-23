@@ -780,6 +780,24 @@ func TestRulesPageWaitsForOtherViewsRead(t *testing.T) {
 	}
 }
 
+// One view starts at most rulesRefreshes reads, however many open pull
+// requests are stale.
+func TestOpenFactsCapsReadsPerView(t *testing.T) {
+	t.Parallel()
+
+	var pulls []github.PullRequest
+	for i := 0; i < rulesRefreshes+10; i++ {
+		pulls = append(pulls, openPull(100+i, "h"+strconv.Itoa(i), i))
+	}
+	src := &pullSource{pulls: pulls}
+	app, _, _, _, _, _ := rulesSite(t, src)
+	app.openFacts(t.Context(), "acme/app", pulls, false)
+	if n := app.rulesFacts.n.Load(); n > rulesRefreshes {
+		t.Errorf("%d reads started in one view, want at most %d", n, rulesRefreshes)
+	}
+	settleBackground(t, app)
+}
+
 // Facts with a cut-short file list (Partial) never match "only touches".
 func TestRulesPagePartialFacts(t *testing.T) {
 	t.Parallel()

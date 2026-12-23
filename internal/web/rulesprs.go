@@ -464,7 +464,7 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []github.PullR
 		// it counts as still reading only if the wait runs out.
 		wait := busy && !ok && len(reads) < rulesRefreshes
 		reading = reading || (busy && !wait)
-		if !fresh || wait {
+		if wait || (!fresh && len(reads) < rulesRefreshes) {
 			reads = append(reads, read{i, p})
 		}
 	}
