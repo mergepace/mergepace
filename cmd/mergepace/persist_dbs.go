@@ -84,7 +84,7 @@ var (
 	_ web.MergeHoldStore   = mergeHoldsDB{}
 	_ web.MergeQueuedStore = mergeHoldsDB{}
 	_ web.MergeTrainStore  = mergeHoldsDB{}
-	_ web.TrainPauseStore  = mergeHoldsDB{}
+	_ web.TrainPauser      = mergeHoldsDB{}
 )
 
 // The merge train's saved state (web.MergeTrainStore, #5870, #5975). Without
@@ -139,28 +139,13 @@ func (d mergeHoldsDB) EndMergeTrain(ctx context.Context, repo string, n int, why
 	return db.EndMergeTrain(ctx, repo, n, why, at)
 }
 
-func (d mergeHoldsDB) EndMergeTrainMissing(ctx context.Context, repo string, n int, checks []string, at time.Time) (bool, error) {
-	db := d.conn()
-	if db == nil {
-		return false, errNoDB
+// TrainPauses is the database itself: trains paused because a required
+// check never ran on one (#418).
+func (d mergeHoldsDB) TrainPauses() (web.TrainPauseStore, error) {
+	if db := d.conn(); db != nil {
+		return db, nil
 	}
-	return db.EndMergeTrainMissing(ctx, repo, n, checks, at)
-}
-
-func (d mergeHoldsDB) MergeTrainPaused(ctx context.Context, repo string) (store.MergeTrainPause, bool, error) {
-	db := d.conn()
-	if db == nil {
-		return store.MergeTrainPause{}, false, errNoDB
-	}
-	return db.MergeTrainPaused(ctx, repo)
-}
-
-func (d mergeHoldsDB) MoveMergeTrainPause(ctx context.Context, repo, before, after string) error {
-	db := d.conn()
-	if db == nil {
-		return errNoDB
-	}
-	return db.MoveMergeTrainPause(ctx, repo, before, after)
+	return nil, errNoDB
 }
 
 func (d mergeHoldsDB) NextMergeTrain(ctx context.Context, repo string, n int, why string, next store.MergeTrain, at time.Time) (int, error) {

@@ -25,6 +25,8 @@ type pauseTrains struct {
 	err   error
 }
 
+func (p *pauseTrains) TrainPauses() (TrainPauseStore, error) { return p, nil }
+
 func (p *pauseTrains) EndMergeTrainMissing(_ context.Context, _ string, n int, checks []string, _ time.Time) (bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
