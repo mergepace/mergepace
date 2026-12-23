@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/agentrules/sources/jira"
+	"github.com/mergepace/mergepace/internal/agentrules/sources/jira/jiracloud"
 	"github.com/mergepace/mergepace/internal/agentrules/sources/sourcetest"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/integrationtest"
@@ -200,16 +201,16 @@ func TestToText(t *testing.T) {
  {"type":"somethingNew","content":[{"type":"paragraph","content":[{"type":"text","text":"dropped"}]}]}
 ]}`
 	want := "## Rules\n\nBe kind\n@sam\n\n- one\n  1. inner\n- two\n\n```\ngo test\n```\n\n| A | B\\|C |\n| --- | --- |\n| 1 | 2 |"
-	if got := jira.ToText(json.RawMessage(adf)); got != want {
+	if got := jiracloud.Text(json.RawMessage(adf)); got != want {
 		t.Errorf("got:\n%q\nwant:\n%q", got, want)
 	}
 	for _, empty := range []string{``, `null`, `"text"`, `{"type":"doc"}`} {
-		if got := jira.ToText(json.RawMessage(empty)); got != "" {
+		if got := jiracloud.Text(json.RawMessage(empty)); got != "" {
 			t.Errorf("%q gave %q, want nothing", empty, got)
 		}
 	}
 	deep := strings.Repeat(`{"type":"blockquote","content":[`, 100) + `{"type":"paragraph","content":[{"type":"text","text":"x"}]}` + strings.Repeat(`]}`, 100)
-	if got := jira.ToText(json.RawMessage(`{"type":"doc","content":[` + deep + `]}`)); strings.Contains(got, "x") {
+	if got := jiracloud.Text(json.RawMessage(`{"type":"doc","content":[` + deep + `]}`)); strings.Contains(got, "x") {
 		t.Error("a document nested without end was read to the bottom")
 	}
 }
