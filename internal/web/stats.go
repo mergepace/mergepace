@@ -267,9 +267,10 @@ type statsRows struct {
 	flow []stats.FlowDay
 }
 
-// flowReader is what a StatsStore may also offer: the saved flow facts
-// (*store.DB.FlowFactDays).
-type flowReader interface {
+// FlowFactReader is what a StatsStore may also offer: the saved flow
+// facts (*store.DB.FlowFactDays). A store without it leaves the flow rules
+// out, so the server's stats store asserts it at build time.
+type FlowFactReader interface {
 	FlowFactDays(ctx context.Context, repos []string, from, to time.Time) ([]stats.FlowDay, error)
 }
 
@@ -486,7 +487,7 @@ func readStatsRows(ctx context.Context, x StatsStore, repos []string, from, to, 
 	}
 	// The flow facts only add suggestions: a store that can't give them
 	// leaves the rules out and the page without an error.
-	if fr, ok := x.(flowReader); ok {
+	if fr, ok := x.(FlowFactReader); ok {
 		if days, err := fr.FlowFactDays(ctx, repos, from, to.AddDate(0, 0, 1)); err == nil {
 			rows.flow = days
 		}
