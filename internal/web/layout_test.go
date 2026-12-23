@@ -845,3 +845,30 @@ func TestHeaderPlacesLinksOwnersBySlug(t *testing.T) {
 		t.Errorf("owners = %q, want to contain %q", strings.Join(got, ","), want)
 	}
 }
+
+// "Pause everything…" on Today must look like a button that works: the
+// summary sets its own colour (the base fold rule's muted grey made it look
+// switched off), and the layout slips beside it stay fixed (#541).
+func TestPauseEverythingLooksEnabled(t *testing.T) {
+	t.Parallel()
+
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, line := range strings.Split(string(css), "\n") {
+		if strings.HasPrefix(line, ".today-answer .pause-fold > summary {") {
+			found = true
+			if !strings.Contains(line, "color: var(--fg)") {
+				t.Fatalf("Pause everything keeps the muted colour: %s", line)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("Today's Pause everything rule is gone: update this test")
+	}
+	has(t, string(css),
+		`.today-answer:has(.pause-fold[open], dialog[open]) { align-items: flex-start; }`,
+		`.pause-form select, form[role="search"] input[type="search"] { min-height: 44px;`)
+}
