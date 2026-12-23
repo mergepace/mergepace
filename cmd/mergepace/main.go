@@ -317,7 +317,11 @@ func runServe(args []string) error {
 		return errors.New("refusing to serve on " + *addr + " without sign-in: set up GitHub sign-in (docs/github-app.md) or MERGEPACE_UI_TOKEN, or listen on 127.0.0.1")
 	}
 
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log, err := newLogger(os.Stderr, os.Getenv(logEnv), version)
+	if err != nil {
+		return err
+	}
+	slog.SetDefault(log) // one format for every line, bare slog calls included
 	cfg, found, err := loadConfig(fs, *cfgPath)
 	if err != nil {
 		return err

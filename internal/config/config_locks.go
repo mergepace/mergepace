@@ -56,7 +56,11 @@ var LockSettings = []struct {
 	// ci.rerun_failed_on_main: off is stricter (the re-run writes to the
 	// repository's CI).
 	{"ci.rerun_failed_on_main", true},
-	{"suggestions.apply", false},
+	// suggestions.apply: ask is stricter, then auto, then try;
+	// suggestions.ranges: a narrower range is stricter (learning design,
+	// "Settings").
+	{"suggestions.apply", true},
+	{"suggestions.ranges", true},
 	{"ci.trusted_statuses", true},
 	// merge.train: off is stricter (a train writes branches to the
 	// repository). merge.train_size has no stricter direction (#5914).
