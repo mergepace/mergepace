@@ -54,11 +54,11 @@ type StartStopper interface {
 // The answers about a stopped run.
 const (
 	// msgRunStopped refuses every call of a stopped run.
-	msgRunStopped = "Stopped by a person: someone stopped this run on the repository's Agents page, so Mergepace answers none of its calls. " +
+	msgRunStopped = "Stopped by a person: someone stopped this run on Team in Mergepace, so Mergepace answers none of its calls. " +
 		"End the run now; its claims were given back."
 	// msgStopUnread refuses a call of a run whose stop can't be read: it
 	// may have been stopped (fail closed, for that run's calls only).
-	msgStopUnread = "Mergepace can't read whether this run was stopped just now. Try again in a minute."
+	msgStopUnread = "Mergepace couldn't read whether this run was stopped, so it answers none of its calls. Try again in 1 minute."
 )
 
 // Limits of "Stop this run".
@@ -383,7 +383,7 @@ func (s *Server) stopRunRoutes(mux *http.ServeMux) {
 }
 
 // stoppedNotice is the Agents page's note after "Stop this run".
-const stoppedNotice = "The run was stopped: Mergepace refuses its next call, and gave back its claims. Its launcher can still start new runs; pause the agent to stop those."
+const stoppedNotice = "The run was stopped: Mergepace refuses its next call, and gave back its claims. Its connection can still start new runs; pause the agent to stop those."
 
 // stopRunPage is POST /r/{owner}/{name}/agents/stop-run, with the form
 // field "start" (the run's start ID): people with write access to the
@@ -392,7 +392,7 @@ const stoppedNotice = "The run was stopped: Mergepace refuses its next call, and
 // and nothing changes. Keys can't: this is a page form.
 func (s *Server) stopRunPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Stop a run on the repository's Agents page.", http.StatusForbidden)
+		http.Error(w, "Stop a run on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -406,7 +406,7 @@ func (s *Server) stopRunPage(w http.ResponseWriter, r *http.Request) {
 	}
 	startID := strings.ToLower(strings.TrimSpace(r.PostFormValue("start")))
 	if !validStartID(startID) {
-		http.Error(w, "Pick the run to stop from the list on the Agents page, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the run to stop from the list on Team, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	// The row the run is on, found before the stop takes the run off it.
@@ -470,10 +470,10 @@ func (s *Server) stopRun(ctx context.Context, repo, startID, login string, byID 
 	stop, found, err := ss.StopStart(sctx, repo, startID, now, login, byID)
 	if err != nil {
 		s.Log.Warn("stopping a run", "repo", repo, "start", startID, "err", err)
-		return &pauseErr{http.StatusServiceUnavailable, "Nothing was stopped: Mergepace can't save the stop just now. Try again in a minute."}
+		return &pauseErr{http.StatusServiceUnavailable, tryAgainText("Couldn't save the stop", "Nothing was stopped")}
 	}
 	if !found {
-		return &pauseErr{http.StatusNotFound, "Mergepace has no run with that start ID in " + repo + ". Reload the Agents page and pick the run again."}
+		return &pauseErr{http.StatusNotFound, "Mergepace has no run with that start ID in " + repo + ". Reload Team and pick the run again."}
 	}
 	s.stoppedMemo().add(repo, startID)
 	released := s.releaseRunClaims(repo, startID, now)
@@ -488,7 +488,7 @@ func (s *Server) stopRun(ctx context.Context, repo, startID, login string, byID 
 	// another for its work.
 	s.Launch.kick(repo)
 	if released != nil {
-		return &pauseErr{http.StatusServiceUnavailable, "The run is stopped: Mergepace refuses its next call. Its claims couldn't be given back just now: press Stop this run again in a minute."}
+		return &pauseErr{http.StatusServiceUnavailable, "Couldn't give back the run's files. The run is stopped: Mergepace refuses its next call. Press Stop this run again in 1 minute."}
 	}
 	return nil
 }
@@ -578,7 +578,7 @@ func (s *Server) giveBackClaimsOK(repo string, accountID int64, doing string) (s
 	n, err := s.releaseCancelledClaims(repo, accountID)
 	if err != nil {
 		s.Log.Warn("giving back claims after "+doing, "err", err)
-		return " Its claims on files couldn't be given back just now: they end by themselves, or press Cancel again in a minute.", false
+		return " Its files couldn't be given back: they are freed by themselves, or press Cancel again in 1 minute.", false
 	}
 	return claimsText(n), true
 }

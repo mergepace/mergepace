@@ -49,7 +49,7 @@ changing its name doesn't get around a pause:
   as: …**, and they stay there once you pause it. If an older name has
   agents on its access key, **This also pauses: …** on that row names
   them too.
-  Once paused, the row says its launcher starts no new runs here, and on
+  Once paused, the row says its connection starts no new runs here, and on
   the next line what still runs outside Mergepace. For a Claude Code
   scheduled task: "A scheduled task you made yourself still wakes up and
   uses your plan; pause it in Claude Code too." If that launcher was

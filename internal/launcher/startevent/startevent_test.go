@@ -79,7 +79,7 @@ func TestStartIsOptIn(t *testing.T) {
 	}{
 		{"not turned on", &Kind{Host: &fakeHost{}, Enabled: func(context.Context, string) bool { return false }}, "start_event: true"},
 		{"no switch", &Kind{Host: &fakeHost{}}, "start_event: true"},
-		{"no code host", &Kind{Enabled: on}, "code host"},
+		{"no code host", &Kind{Enabled: on}, "connected to a host"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out, err := c.k.Start(context.Background(), startEventLauncher(), "", request())

@@ -48,7 +48,7 @@ func TestAgentsPageAlsoLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, body = get(t, http.DefaultClient, site+"/r/acme/app/team?open=paused-agents")
-	if !strings.Contains(body, `its launcher starts no new runs here</div><div class="hint">Its own timer still runs.</div>`) {
+	if !strings.Contains(body, `its connection starts no new runs here</div><div class="hint">Its own timer still runs.</div>`) {
 		t.Errorf("paused row's lines:\n%s", body)
 	}
 }

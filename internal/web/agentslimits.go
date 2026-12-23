@@ -53,6 +53,9 @@ const (
 // limit=<key>).
 const limitField = "limit"
 
+// limitUnknown is a limit row's value when it can't be read.
+const limitUnknown = "not known"
+
 // limitFormDefs are Biggest task, Plan limits and Use what's left before the
 // reset: limits kept at levels whose value is a small form, not a number.
 var limitFormDefs = []limitDef{
@@ -473,7 +476,7 @@ func (f *limitFacts) addLevelLimits(on bool, held func(levels.Setting) (levels.R
 		default:
 			n, isInt := r.Value.(int)
 			if !isInt || n < d.Min || n > d.Max {
-				row.Text, row.Note = "not known just now", "It can't be read, so it can't be changed here."
+				row.Text, row.Note = limitUnknown, "It can't be read, so it can't be changed here."
 				break
 			}
 			row.Text, row.Marker, row.Value, row.Edit = text(n), f.markerOf(r), n, true
@@ -505,7 +508,7 @@ func (f *limitFacts) addLevelLimits(on bool, held func(levels.Setting) (levels.R
 	default:
 		q, isQ := r.Value.(settings.QuietHours)
 		if !isQ || q.Validate() != nil {
-			row.Text, row.Note = "not known just now", "It can't be read, so it can't be changed here."
+			row.Text, row.Note = limitUnknown, "It can't be read, so it can't be changed here."
 			break
 		}
 		row.Text, row.Marker = limitQuietText(q), f.markerOf(r)
@@ -542,7 +545,7 @@ func (f *limitFacts) addFormLimit(d limitDef, on bool, held func(levels.Setting)
 		row.Edit = true
 	default:
 		if !formLimitReadable(set, r.Value) {
-			row.Text, row.Note = "not known just now", "It can't be read, so it can't be changed here."
+			row.Text, row.Note = limitUnknown, "It can't be read, so it can't be changed here."
 			f.rows = append(f.rows, row)
 			return
 		}

@@ -387,7 +387,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{/* What the usage choice answers with over htmx (agents.go usageHX): "Your team", which the same numbers change, then "How much agents may do"; the forms pick each by its id. */}}
 {{define "usagehx"}}{{with .Usage}}{{with .Team}}{{template "team" .}}{{end}}{{template "usage" $}}{{else}}<section class="card" id="how-much" aria-labelledby="usage-title">
   <h2 id="usage-title">How much agents may do</h2>
-  <p class="error" role="alert">Mergepace can't read this repository's settings just now. Reload the page in a minute.</p>
+  <p class="error" role="alert">Couldn't read this repository's settings. Reload the page in 1 minute.</p>
 </section>{{end}}{{end}}
 
 {{/* "What this repository needs" on the Agents tab, and the needs part (agents.go) that refreshes it once a slow read finishes (#3173). */}}
@@ -395,7 +395,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   <h2 id="needs">Needs you</h2>
   {{if .TeamUpdated}}<p class="hint" role="status">{{.TeamUpdated}}</p>{{end}}
   {{if and (not .Add.PlanOK) .Add.PlanLoading}}<span class="sr-only" role="status">Loading</span><div class="skeleton" aria-hidden="true">{{range list 1 2}}<span class="skel skel-row"></span>{{end}}</div>
-  {{else if not .Add.PlanOK}}<p class="hint">Mergepace can't work this out just now. Reload in a minute.</p>
+  {{else if not .Add.PlanOK}}<p class="hint">Couldn't work out what this repository needs. Reload the page in 1 minute.</p>
   {{else}}{{$missing := false}}{{with .Usage}}{{with .Team}}{{if .Missing}}{{$missing = true}}{{end}}{{end}}{{end}}
   {{if and .Add.Everything (not $missing) (not .SetupTodo)}}<p class="ok" role="status">Everything it needs is connected.</p>
   {{else if and .Add.Everything (not $missing)}}<p role="status">The agents it needs are connected. <a href="/r/{{.Repo}}/setup">{{plural .SetupTodo "Setup step" "Setup steps"}} left</a>.</p>

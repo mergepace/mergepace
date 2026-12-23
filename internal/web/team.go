@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/team"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // teamSetUp is the ?team= value of "Set up my team": the list before
@@ -621,7 +622,7 @@ func (s *Server) teamHX(w http.ResponseWriter, r *http.Request, repo string, sta
 // sent back; otherwise it shows the list again, as it is now.
 func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Set up your team on the repository's Agents page.", http.StatusForbidden)
+		http.Error(w, "Set up your team on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -664,7 +665,7 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request) {
 	ls, ok := s.teamLaunchers(r.Context(), repo)
 	if !ok {
 		w.Header().Set("Retry-After", "60")
-		fail(http.StatusServiceUnavailable, "Nothing was saved: Mergepace couldn't read this repository's agents just now. Try again in a minute.")
+		fail(http.StatusServiceUnavailable, "Nothing was saved: Mergepace couldn't read this repository's agents. Try again in 1 minute.")
 		return
 	}
 	sent, confirm := r.PostFormValue("v"), postedConfirm(r)
@@ -701,7 +702,7 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request) {
 			// The launcher's own error isn't shown: it may name its
 			// address, which lists never show.
 			if l.Validate() != nil {
-				perr = fmt.Errorf("launcher %s can't take the new roles", l.ID)
+				perr = fmt.Errorf("connection %s can't take the new roles", l.ID)
 				return
 			}
 		}
@@ -730,7 +731,7 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request) {
 		fail(saveErrCode(w, err), "Nothing was saved: "+err.Error())
 		return
 	case perr != nil:
-		fail(http.StatusUnprocessableEntity, "Nothing was saved: "+perr.Error()+". Change it on the Agents page, then try again.")
+		fail(http.StatusUnprocessableEntity, "Nothing was saved: "+perr.Error()+". Change it on Team, then try again.")
 		return
 	case stale:
 		s.teamBack(w, r, repo, http.StatusConflict, teamState{Stale: true})
@@ -800,7 +801,7 @@ func (s *Server) teamRoles(ctx context.Context, repo, by string, ls []launcher.L
 	now, err := s.Launch.Store.RepoLaunchers(ctx, repo)
 	if err != nil {
 		s.Log.Warn("your team: reading the launchers again", "repo", repo, "err", err)
-		return "Your team's settings are saved, but Mergepace couldn't read the launchers to give them their new roles. Press Save again in a minute."
+		return "Couldn't give the connections their new roles. Your team's settings are saved. Press Save again in 1 minute."
 	}
 	var failed []string
 	kick := false
@@ -837,7 +838,7 @@ func (s *Server) teamRoles(ctx context.Context, repo, by string, ls []launcher.L
 		s.Launch.kick(repo)
 	}
 	if len(failed) > 0 {
-		return "Your team's settings are saved, but launcher " + strings.Join(failed, ", ") + " couldn't take its new roles. Press Save again in a minute."
+		return "Couldn't give the connection " + wording.AndList(failed) + " its new roles. Your team's settings are saved. Press Save again in 1 minute."
 	}
 	return ""
 }
