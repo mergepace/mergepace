@@ -104,16 +104,7 @@ func (db *DB) Quarantined(ctx context.Context, repo string, most int) ([]Quarant
 
 // collectQuarantined reads every row of quarantineCols in rows.
 func collectQuarantined(rows pgx.Rows) ([]QuarantinedTest, error) {
-	defer rows.Close()
-	var out []QuarantinedTest
-	for rows.Next() {
-		q, err := scanQuarantined(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, q)
-	}
-	return out, rows.Err()
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (QuarantinedTest, error) { return scanQuarantined(r) })
 }
 
 // NoteQuarantineJob records one finished run of job on repo's default

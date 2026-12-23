@@ -731,18 +731,18 @@ func TestFlakyIssueReopensOnTheNextFlake(t *testing.T) {
 type reopenHost struct{ *fakeFlakyHost }
 
 func (h *reopenHost) CloseIssue(_ context.Context, _, _ string, n int) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.open[n] = false
-	h.log = append(h.log, "close "+strconv.Itoa(n))
-	return nil
+	return h.set(n, false, "close")
 }
 
 func (h *reopenHost) ReopenIssue(_ context.Context, _, _ string, n int) error {
+	return h.set(n, true, "reopen")
+}
+
+func (h *reopenHost) set(n int, open bool, what string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.open[n] = true
-	h.log = append(h.log, "reopen "+strconv.Itoa(n))
+	h.open[n] = open
+	h.log = append(h.log, what+" "+strconv.Itoa(n))
 	return nil
 }
 
