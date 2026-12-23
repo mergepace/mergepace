@@ -19,6 +19,12 @@ links to it the next time the page loads.
 
 ## Many tests fail together
 
+When 3 or more tests failed in one run of a CI job, and in no other, Today
+shows them as one item, **N tests failed together**, with
+their names under Details and one task to copy. They most likely share one
+cause, so the task asks to find that instead of fixing each test. If their
+issue is open, or each one has its own task, the item says **Being fixed**.
+
 When `flaky: {issues: true}` is on and one CI job names 3 or more flaky tests
 at once, they most likely share one cause, such as a data race. Mergepace
 then opens one issue for the job, **Flaky tests: [job]**, that lists up to 20

@@ -303,6 +303,8 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		}
 		if strings.HasPrefix(l.Ref, "#") || strings.HasPrefix(l.Ref, "PR #") {
 			r.Title += " " + strings.TrimPrefix(l.Ref, "PR ")
+		} else if l.Kind == stuck.FlakyTest && len(l.Refs) > 0 {
+			r.Title = strconv.Itoa(len(l.Refs)) + " tests failed together"
 		} else if ref := strings.TrimSpace(l.Ref); l.Kind == stuck.FlakyTest && ref != "" {
 			// Which test, as its issue's title says it: several of these
 			// rows would otherwise read the same.
