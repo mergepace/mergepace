@@ -185,6 +185,15 @@ type Improvements struct {
 	Best []Idea `json:"best"`
 }
 
+// Words is im as the digest says it: "1 idea, 2 accepted, 0 not taken".
+func (im Improvements) Words() string {
+	ideas := strconv.Itoa(im.Ideas) + " idea"
+	if im.Ideas != 1 {
+		ideas += "s"
+	}
+	return fmt.Sprintf("%s, %d accepted, %d not taken", ideas, im.Accepted, im.NotTaken)
+}
+
 // Idea is an accepted idea: its issue and title.
 type Idea struct {
 	Number int    `json:"number"`
@@ -351,7 +360,11 @@ func Build(f Facts) Digest {
 			if len(w.Suggestions) == MaxWeekSuggestions {
 				break
 			}
-			w.Suggestions = append(w.Suggestions, WeekSuggestion{Sentence: Clean(sg.Sentence), Numbers: Clean(sg.Numbers), Action: Clean(sg.Action), Link: sg.Link})
+			ws := WeekSuggestion{Sentence: Clean(sg.Sentence), Numbers: Clean(sg.Numbers)}
+			if sg.Link != "" { // an action with nowhere to go isn't said at all
+				ws.Action, ws.Link = Clean(sg.Action), sg.Link
+			}
+			w.Suggestions = append(w.Suggestions, ws)
 		}
 		d.Week = &w
 		for _, r := range w.Numbers {
@@ -483,7 +496,7 @@ func (d Digest) Text() string {
 		b.WriteString("- Deploy: " + d.Deploy.Words() + "\n")
 	}
 	if im := d.Improvements; im != nil && im.Ideas+im.Accepted+im.NotTaken > 0 {
-		fmt.Fprintf(&b, "- Improvements: %d ideas, %d accepted, %d not taken", im.Ideas, im.Accepted, im.NotTaken)
+		b.WriteString("- Improvements: " + im.Words())
 		if len(im.Best) > 0 {
 			var nums []string
 			for _, i := range im.Best {
@@ -541,7 +554,7 @@ func (d Digest) Text() string {
 		b.WriteString("Open: " + d.Link + "\n")
 	}
 	// The server's version goes last (design, "Digest").
-	b.WriteString("Mergepace version: " + short(d.Version) + "\n")
+	b.WriteString("Mergepace version: " + d.VersionShort() + "\n")
 	return b.String()
 }
 
@@ -583,6 +596,10 @@ func UnreadWords(unread []string) string {
 	}
 	return strings.Join(out, ", ")
 }
+
+// VersionShort is the version as the page footer shows it: the commit's
+// first 7 characters ("unknown" as it is).
+func (d Digest) VersionShort() string { return short(d.Version) }
 
 // short is a commit's first 7 characters.
 func short(commit string) string {
