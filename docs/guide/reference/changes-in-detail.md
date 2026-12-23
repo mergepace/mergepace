@@ -7,7 +7,7 @@ Every detail. For the short version, read [How to see and undo a change](../how-
 1. On the repository, open **Rules**.
 2. Open **Customize: per-folder rules, required checks, security, loaded rules** at the bottom and scroll to **Recent changes**, just above **More**.
 
-Each line reads "who · what: before → after · when". For example: `alice · Agents at the same time: 1 to 3 → 2 to 4 · Fri Nov 20, 09:30` (shown in your time zone).
+Each line reads "who · what: before → after · when". For example: `alice · Agents at the same time: 1 to 3 → 2 to 4 · Fri Nov 20, 09:30` (shown in your time zone). When the two ends are the same, it is one number: `3 → 3 to 6`.
 
 - **Mergepace** as the person means Mergepace made the change itself, for example when it pauses merging.
 - Limits you change on **Team** (how many agents, how much they may use) show here too.

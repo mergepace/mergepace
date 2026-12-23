@@ -112,7 +112,7 @@ func TestAgentsLauncherRemove(t *testing.T) {
 		buf.Write(b[:n])
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(html.UnescapeString(buf.String()), "Mergepace stops starting builder agents through this launcher.") || exists("l-3") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(html.UnescapeString(buf.String()), "Mergepace stops starting builder agents through this connection.") || exists("l-3") {
 		t.Fatalf("htmx remove: %d %q, exists %v", resp.StatusCode, buf.String(), exists("l-3"))
 	}
 	var recorded bool

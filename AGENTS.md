@@ -59,6 +59,20 @@ Instructions for coding agents (and people) changing this repository.
 
 The merged designs in `docs/design/<area>/README.md` (app, workspace, messages, simple, ui, launch, tasks, stats, projects, usage, recovery) are the spec; `docs/design/simple/README.md` (2026-12-18) wins where it differs from an older one, and `docs/design/app/README.md` (2026-12-19) wins over both `simple` and `ui` for anything a person sees in the app: its pages, its shared parts and its words; `docs/design/workspace/README.md` (2026-12-19) wins over `projects` for workspaces, connected sources, projects, people and where settings live; `docs/design/messages/README.md` (2026-12-22) wins over all of them for the words and format of any message Mergepace writes (checks, comments, issues, notifications, emails, errors, answers to agents) and of the comments agents post. A page is built only from the parts it lists; a missing part is its own issue first. Before building an issue, read the design sections it names (and the mockup in `docs/design/ui/mockups/` for a screen) and follow them: names, wording, limits and states. If the issue and the design disagree, or the design leaves something open, ask on the issue instead of guessing. Design freeze (2026-10-31): no new designs, and builders don't write or change designs; a design change goes through the planner on the issue. New ideas go to the "Later" list in the Roadmap (issue #3).
 
+## Check before any change (owner, 2026-12-22)
+
+Every change keeps these, whoever makes it. Check them before you start and again before you open the pull request; reviewers block a break, as for the Principles.
+
+- **`internal/web` and `Server` only get smaller.** New logic goes in its own package, with no `Server` in it: it takes what it needs as arguments or a small interface. `internal/web` holds routes, pages and wiring. Don't add a method or a field to `Server` when a function will do. Where code goes: `docs/web-packages.md`. A move out changes no behaviour and keeps the same tests.
+- **No hidden state.** State belongs to the value it is about (`Server`, `Router`, `DB`), as a field. No package variable that holds state, and no `sync.Map` keyed by a server.
+- **A function stays under 150 lines.** Split a longer one along its steps when you change it, or say in the pull request why not.
+- **A panic never stops the server.** Work outside a request starts with `safe.Go` or `goBackground`, never a plain `go`.
+- **A test never changes what a running server uses.** Set it before the server starts, or call `settleBackground` first. Use the shared helpers (`testAppKey`, `newWebTest`, `newSite`) instead of making your own.
+- **One cause, one fix.** A data race fails every test that was running, so the names in the list are mostly not at fault. Read the first `DATA RACE` in the job's log and fix that. Never fix the named tests one by one, and never add a retry.
+- **Measure speed work.** Give the number before and after, and how to get it again. No cache, setting or bigger machine without a measurement that asks for it.
+
+Planner: write a task so its new logic lands outside `internal/web`, and name the package in `Paths:`.
+
 ## Practice
 
 - Go 1.27+, standard library first. Extra dependencies today: `gopkg.in/yaml.v3` and `github.com/jackc/pgx/v5` (PostgreSQL); ask before adding another.

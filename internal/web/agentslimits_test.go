@@ -188,7 +188,7 @@ func TestMoreLimitsUnreadableValueFailsClosed(t *testing.T) {
 		t.Fatalf("an unreadable value leaves a control:\n%s", b)
 	}
 	code, b := u.postLimits(url.Values{"run_minutes": {"60"}, "v": {"x"}}, true)
-	if !strings.Contains(b, "can't read") || fl.level(apiRepo).Level.Settings[levels.RunMinutes].IsSet() {
+	if !strings.Contains(b, "ouldn't read") || fl.level(apiRepo).Level.Settings[levels.RunMinutes].IsSet() {
 		t.Fatalf("saved while unreadable: %d\n%s", code, b)
 	}
 }
@@ -480,7 +480,7 @@ func TestMoreLimitsFormRowsUnreadable(t *testing.T) {
 		t.Errorf("an unreadable value leaves a control")
 	}
 	code, b := u.postLimits(url.Values{"limit": {"plan_limit"}, "percent": {"50"}, "v": {"x"}}, true)
-	if !strings.Contains(b, "can't read") || fl.level(apiRepo).Level.Settings[levels.PlanLimit].IsSet() {
+	if !strings.Contains(b, "ouldn't read") || fl.level(apiRepo).Level.Settings[levels.PlanLimit].IsSet() {
 		t.Fatalf("saved while unreadable: %d\n%s", code, b)
 	}
 }
@@ -759,7 +759,7 @@ func TestMoreLimitsOpenTasksUnreadableFailsClosed(t *testing.T) {
 				continue
 			}
 			seen++
-			if r.Text != "not known just now" || r.Edit {
+			if r.Text != limitUnknown || r.Edit {
 				t.Errorf("%v: %s row = %q, edit %v; want not known and no control", bad, r.Key, r.Text, r.Edit)
 			}
 		}

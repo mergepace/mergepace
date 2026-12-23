@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/wording"
 )
@@ -92,11 +93,11 @@ type LauncherAdder interface {
 
 // setUpAgainRaced is the refusal when the launcher Set up again was to
 // replace is already gone: another admin set it up again, or removed it.
-const setUpAgainRaced = "Someone else set this launcher up again a moment ago: refresh the page."
+const setUpAgainRaced = "Someone else set this connection up again since you opened this page. Reload to see it as it is."
 
 // launcherDuplicate is the refusal when a launcher of the same kind and
 // address was added meanwhile.
-const launcherDuplicate = "A launcher of this kind at this address was added a moment ago: refresh the page."
+const launcherDuplicate = "A connection of this kind at this address was added since you opened this page. Reload to see it as it is."
 
 // LauncherChecker is a LauncherAdder that also makes the checks of
 // store.DB.AddLauncherChecked in the add's own transaction: no second
@@ -272,14 +273,12 @@ func (d *launchDeps) kinds() []string {
 // Messages.
 const (
 	launchersNoDB       = "Launchers are kept in the database. Set DATABASE_URL and restart Mergepace."
-	launchersNoDBNow    = "The database can't be reached right now, and launchers are kept there. Try again in a minute."
+	launchersNoDBNow    = "Couldn't reach the database, where connections are kept. Nothing changed. Try again in 1 minute."
 	launchersNoKey      = "Launcher secrets are sealed with MERGEPACE_TOKEN_KEY. Set it and restart Mergepace."
-	launchersDeleting   = "This organization's data is being deleted, so no launcher can be added for it now. Add it again once that has finished."
+	launchersDeleting   = "This organization's data is being deleted, so no connection can be added for it now. Add it again once that has finished."
 	launchersOtherKey   = "Launchers can't be added for this organization now: this server's MERGEPACE_TOKEN_KEY isn't the one its secrets' key was made with. Whoever runs the server: put the previous MERGEPACE_TOKEN_KEY back until the organization keys are re-wrapped with the new one."
-	launchersAdminOnly  = "The launcher API takes only the server-wide access key. Repository admins connect the routine, and test, pause and resume launchers, on the repository's Agents page (Add an agent)."
+	launchersAdminOnly  = "The launcher API takes only the server-wide access key. Repository admins add, test, pause and resume connections on Team."
 	launchersBadRepo    = `Send "repo" as owner/name, for example acme/app.`
-	launchersCantRead   = "Couldn't read the launchers. Try again in a minute."
-	launchersCantSave   = "Couldn't save the launcher. Try again in a minute."
 	launcherBodyLimit   = 16 << 10
 	launcherSecretBytes = 32
 	// lastStartWindow is how far back the list looks for each launcher's
@@ -580,3 +579,9 @@ func (s *Server) startOwnKey(st launcher.Start) string {
 
 // andList joins names as "a", "a and b" or "a, b and c".
 var andList = wording.AndList
+
+// Errors made from internal/message's shared sentences.
+var (
+	launchersCantRead = message.CouldntRead("the connections").Text()
+	launchersCantSave = message.CouldntSave("the connection").Text()
+)

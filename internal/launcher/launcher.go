@@ -257,7 +257,7 @@ func (l Launcher) Validate() error {
 	}
 	switch {
 	case l.Secret == "" && len(l.Sealed) == 0:
-		problems = append(problems, "paste the launcher's secret (its token or signing secret)")
+		problems = append(problems, "paste the connection's secret (its token or signing secret)")
 	case l.Secret == "":
 	case len(l.Secret) > MaxSecret:
 		problems = append(problems, fmt.Sprintf("the secret is longer than %d bytes; check that only the secret was pasted", MaxSecret))
@@ -278,7 +278,7 @@ func (l Launcher) Validate() error {
 		problems = append(problems, "the broken reason and the creator's name can't contain control characters")
 	}
 	if len(problems) > 0 {
-		return errors.New("this launcher can't be saved: " + strings.Join(problems, "; ") + ".")
+		return errors.New("this connection can't be saved: " + strings.Join(problems, "; ") + ".")
 	}
 	return nil
 }
@@ -296,12 +296,12 @@ var (
 	ErrReplaced = errors.New("This repository was replaced (different ID); its old settings, launchers and access keys are not used.")
 	// ErrNoRepoID: the launcher was saved before repository IDs were kept
 	// and its ID isn't filled in yet, so it isn't used.
-	ErrNoRepoID = errors.New("This launcher doesn't record which repository it belongs to yet, so it isn't used. Mergepace fills that in from the code host, or add the launcher again.")
+	ErrNoRepoID = errors.New("This connection doesn't record which repository it belongs to yet, so it isn't used. Mergepace fills that in by itself, or add the connection again.")
 	// ErrRepoIDUnknown: the repository's current ID isn't known (the code
 	// host can't be reached), so no launcher of it is used (fail closed).
-	ErrRepoIDUnknown = errors.New("Mergepace can't read this repository's ID from the code host right now, so its launchers aren't used. Check that the code host is reachable and try again.")
+	ErrRepoIDUnknown = errors.New("Couldn't read this repository's ID from its host, so its connections aren't used. Mergepace tries again on its next start.")
 	// ErrOtherRepo: the launcher belongs to another repository.
-	ErrOtherRepo = errors.New("This launcher belongs to another repository. Add a launcher for this repository instead (POST /api/v1/launchers).")
+	ErrOtherRepo = errors.New("This connection belongs to another repository. Add a connection for this repository on Team instead.")
 )
 
 // UsableFor reports whether l may start agents for repository repo, whose

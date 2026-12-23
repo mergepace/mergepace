@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
@@ -724,20 +725,18 @@ type LauncherRunsAsSetter interface {
 
 // Messages of "Use my account for the reviewer launchers".
 const (
-	runsAsNoSignIn     = "This needs sign-in with GitHub on this server, so Mergepace knows which account to use. Ask whoever runs it to turn sign-in on."
-	runsAsAccessFailed = "Couldn't check your access just now. Try again in a minute."
-	runsAsAdminOnly    = "Only the repository's admins can do this."
-	runsAsCantSave     = "Couldn't save the change. Try again in a minute."
-	runsAsNothing      = "Nothing to change: every reviewer launcher here already says which account its runs sign in as."
+	runsAsNoSignIn  = "This needs sign-in with GitHub on this server, so Mergepace knows which account to use. Ask whoever runs it to turn sign-in on."
+	runsAsAdminOnly = "Only the repository's admins can do this."
+	runsAsNothing   = "Nothing to change: every reviewer connection here already says which account its runs sign in as."
 )
 
 // reviewerLauncherName is how the button's answer names launcher l:
 // "Reviewer launcher · standard", as its row on the Agents tab does, or
 // "Launcher · standard" for one that starts other roles too.
 func reviewerLauncherName(l launcher.Launcher) string {
-	name := "Launcher"
+	name := "Connection"
 	if r := l.Serves(); len(r) == 1 && r[0] == launcher.RoleReviewer {
-		name = "Reviewer launcher"
+		name = "Reviewer connection"
 	}
 	return name + " · " + launcher.TierOf(l)
 }
@@ -757,7 +756,7 @@ func reviewerLauncherName(l launcher.Launcher) string {
 // with what changed, on the row's card.
 func (s *Server) reviewersRunAsMe(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Use the button on the repository's Setup page.", http.StatusForbidden)
+		http.Error(w, "Use the button on Set up.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -859,7 +858,7 @@ func (s *Server) reviewersRunAsMe(w http.ResponseWriter, r *http.Request) {
 		if b.Len() > 0 {
 			b.WriteString(" ")
 		}
-		fmt.Fprintf(&b, "Not changed: %s; ask them, or remove the launcher and add it again.", strings.Join(others, "; "))
+		fmt.Fprintf(&b, "Not changed: %s; ask them, or remove the connection and add it again.", strings.Join(others, "; "))
 	}
 	switch {
 	case saveErr:
@@ -876,3 +875,9 @@ func (s *Server) reviewersRunAsMe(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusOK, b.String())
 	}
 }
+
+// Errors made from internal/message's shared sentences.
+var (
+	runsAsAccessFailed = tryAgainText("Couldn't check your access", "Nothing changed")
+	runsAsCantSave     = message.CouldntSave("the change").Text()
+)

@@ -166,7 +166,7 @@ func (s *Server) rebindFormOf(repo string, l launcher.Launcher, problem string) 
 // dispatcher runs again.
 func (s *Server) launcherRebindPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages.", http.StatusForbidden)
+		http.Error(w, "Move a connection on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)

@@ -88,8 +88,8 @@ type ciResult struct {
 // ciStatusesView is the Trusted CI statuses fold.
 type ciStatusesView struct {
 	Repo string
-	// Summary is the fold's always-visible line: "Trusted CI statuses:
-	// none" or "Trusted CI statuses: ci by octo-ci".
+	// Summary is the fold's always-visible hint, beside its title "Trusted
+	// CI statuses": "none", "not available" or "ci by octo-ci".
 	Summary string
 	Pairs   []ciPair
 	// Own: the list in force is this repository's own (Remove shows).
@@ -138,12 +138,12 @@ func (s *Server) ciStatusesViewFor(r *http.Request, repo string, res *ciResult) 
 	}
 	c := s.undoCall(ctx, r, repo)
 	if c == nil {
-		v.Summary, v.Note = "Trusted CI statuses: not available", ciNoLevels
+		v.Summary, v.Note = "not available", ciNoLevels
 		return v
 	}
 	eff, err := s.resolveCall(c)
 	if err != nil {
-		v.Summary, v.Note = "Trusted CI statuses: not available", "The trusted CI statuses can't be read right now. Reload in a minute."
+		v.Summary, v.Note = "not available", "The trusted CI statuses can't be read right now. Reload in a minute."
 		return v
 	}
 	v.Version = c.own.Version(levels.TrustedStatuses)
@@ -154,9 +154,9 @@ func (s *Server) ciStatusesViewFor(r *http.Request, repo string, res *ciResult) 
 	}
 	v.Own = c.own.Level.Settings[levels.TrustedStatuses].IsSet()
 	if len(list) == 0 {
-		v.Summary = "Trusted CI statuses: none"
+		v.Summary = "none"
 	} else {
-		v.Summary = "Trusted CI statuses: " + ciPairsText(list)
+		v.Summary = ciPairsText(list)
 	}
 	v.CanEdit = s.canEdit(ctx, r, repo) && s.settingsReady()
 	if l := got.LockedBy; l != nil && levelRank(l.Kind) < levelRank(levels.Repo) {

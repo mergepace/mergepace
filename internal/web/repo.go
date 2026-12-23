@@ -2851,6 +2851,11 @@ func (d liveData) WaitText(w string) string {
 	if strings.HasPrefix(w, "Edited by ") && strings.Contains(w, " after it was labelled") {
 		return w
 	}
+	// A reason that already reads as a sentence ("Waits on more than 10
+	// tasks: …") is shown once, as it is.
+	if strings.HasPrefix(w, "Waits on ") {
+		return w
+	}
 	return "Waits for " + w
 }
 

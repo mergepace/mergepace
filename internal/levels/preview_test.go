@@ -890,3 +890,15 @@ func TestMovePreviewFoldersFirst(t *testing.T) {
 		t.Errorf("lines %q, want nothing looser", p.Lines)
 	}
 }
+
+// A range whose two ends are the same reads as one number: "3", so a change
+// shows "3 → 3 to 6", never "3 to 3 → 3 to 6".
+func TestValueTextAgentRangeSameEnds(t *testing.T) {
+	t.Parallel()
+	if got := valueText(Agents, AgentRange{Fewest: 3, Most: 3}); got != "3" {
+		t.Errorf("same ends = %q, want 3", got)
+	}
+	if got := valueText(Agents, AgentRange{Fewest: 3, Most: 6}); got != "3 to 6" {
+		t.Errorf("range = %q, want 3 to 6", got)
+	}
+}

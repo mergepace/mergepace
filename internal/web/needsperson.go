@@ -306,7 +306,7 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		} else if ref := strings.TrimSpace(l.Ref); l.Kind == stuck.FlakyTest && ref != "" {
 			// Which test, as its issue's title says it: several of these
 			// rows would otherwise read the same.
-			r.Title = "Flaky test: " + ref
+			r.Title = r.Title + ": " + cutRunes(ref, 80)
 		}
 		fix := l.Fix
 		if l.URL != "" || l.RulesPage() != "" || l.AgentsPage() != "" || l.Copy != "" {

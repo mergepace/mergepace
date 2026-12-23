@@ -209,7 +209,7 @@ func (u usageView) WorkHours() []ui.RangeBar {
 		return nil
 	}
 	for _, r := range u.LimitsForm.Rows {
-		if r.Key == limitQuiet && r.Note == "" && r.Text != "not known just now" {
+		if r.Key == limitQuiet && r.Note == "" && r.Text != limitUnknown {
 			return workHours(r.Hours)
 		}
 	}
