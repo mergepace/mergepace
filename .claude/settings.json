@@ -1,5 +1,6 @@
 {
   "env": { "MERGEPACE_USAGE_MODE": "agent" },
+  "attribution": { "sessionUrl": false },
   "hooks": {
     "Stop": [
       { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-usage.sh\"", "timeout": 15 } ] }
