@@ -148,7 +148,7 @@ jobs:
         if: matrix.shard == (github.ref == 'refs/heads/main' && 'rest' || 'checks') && steps.changes.outputs.docs_only != 'true'
         run: go vet ./...
       # Unused code and likely bugs vet doesn't see, in every package but
-      # internal/web (#403 cleaned the others). About 30 seconds. Not on main:
+      # internal/web (#403 cleaned the others). About 75 seconds. Not on main:
       # pull requests and merge trains run it before anything lands.
       - name: Staticcheck
         if: matrix.shard == 'checks' && steps.changes.outputs.docs_only != 'true'
