@@ -754,6 +754,51 @@ func mainBrokenWait(lost bool, fixers []string) Result {
 	return Result{Status: Wait, Why: MainBroken, Reason: fmt.Sprintf(mainBeingFixedReason, strings.Join(fixers, ", "))}
 }
 
+// PullWorkflowStore says which workflow files the repository's kept CI runs
+// show on pull requests or merge train branches (#304). An error or an empty
+// list means it can't be told, and every failing run counts as a test run.
+type PullWorkflowStore interface {
+	PullWorkflows(ctx context.Context, repo string) ([]string, error)
+}
+
+// deployOnlyReason is the answer while main is red only because a deploy
+// workflow failed (%s: the failing runs' names): the code may be fine, so no
+// agent is sent to fix it.
+const deployOnlyReason = "%s failed on main. That isn't a workflow that runs on pull requests, so the code may be fine and no agent is sent to fix it: a person needs to look at it and re-run it. Merges wait until it passes; call next_task for other work."
+
+// onlyDeploys is true when every one of failing is a workflow run whose file
+// isn't among those the repository's kept runs show on pull requests or
+// merge train branches, while some other workflow does run there. It fails
+// closed: with no way to read them, no kept pull request runs, or a failing
+// run that has no file (a check or status), it is false and the fixer starts
+// as for any failure.
+func (r *Router) onlyDeploys(ctx context.Context, repo string, failing []github.Run) bool {
+	if r.PullWorkflows == nil || len(failing) == 0 {
+		return false
+	}
+	paths, err := r.PullWorkflows.PullWorkflows(ctx, repo)
+	if err != nil || len(paths) == 0 {
+		return false
+	}
+	for _, run := range failing {
+		if run.Kind != "" || run.Path == "" || slices.Contains(paths, run.Path) {
+			return false
+		}
+	}
+	return true
+}
+
+// deployOnlyWait is the answer to the fix-main task while only deploy
+// workflows fail on main (snap.deployOnly), naming them as Today does.
+func deployOnlyWait(snap *snapshot) Result {
+	_, failing := fixMainFailing(snap)
+	list := "A workflow"
+	if names := failingNames(failing); len(names) > 0 {
+		list = FailingList(names)
+	}
+	return Result{Status: Wait, Why: MainBroken, Reason: fmt.Sprintf(deployOnlyReason, list)}
+}
+
 // nextFixMain is Next while main is red: an agent that already holds a task
 // keeps it (this loop only catches a claim made between renewHeld and the
 // lock); otherwise the fix-main task goes to the first agent that asks,
@@ -833,6 +878,9 @@ func (r *Router) grantFixMain(repo, agent, holder string, snap *snapshot, now ti
 	}
 	if fixers := r.fixMainHolders(repo, snap, active, own); len(fixers) > 0 {
 		return mainBrokenWait(false, fixers), nil
+	}
+	if snap != nil && snap.deployOnly {
+		return deployOnlyWait(snap), nil
 	}
 	// No claim on settings that can't be read (ConfigFor).
 	ttl, err := r.TTLFor(repo)

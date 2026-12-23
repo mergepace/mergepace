@@ -276,3 +276,20 @@ func (d keptPathsDB) DropTaskPaths(ctx context.Context, repo string, tasks []str
 	}
 	return db.DropTaskPaths(ctx, repo, tasks)
 }
+
+// pullWorkflowsDB says which workflow files the kept CI runs show on pull
+// requests, so a failing deploy on main starts no fixer (#304).
+type pullWorkflowsDB struct {
+	conn func() *store.DB
+	host string
+}
+
+var _ route.PullWorkflowStore = pullWorkflowsDB{}
+
+func (d pullWorkflowsDB) PullWorkflows(ctx context.Context, repo string) ([]string, error) {
+	db := d.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	return db.CIPullPaths(ctx, d.host, repo)
+}

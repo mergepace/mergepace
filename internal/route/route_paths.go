@@ -307,7 +307,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 	// While main is red, the fix-main task comes first, unless someone
 	// holds it or main is red only because CI runners were lost. It holds
 	// no files, so its paths never need a look.
-	if snap.signals.MainRed && snap.lost == nil {
+	if snap.signals.MainRed && snap.lost == nil && !snap.deployOnly {
 		fix := r.fixMainTaskFor(repo, snap, "")
 		q.Titles[fix.Ref] = fix.Title
 		if !leased[fix.Ref] {

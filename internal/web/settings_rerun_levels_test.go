@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -98,5 +99,38 @@ func TestRerunFailedOnMainHeldOffAbove(t *testing.T) {
 		if held(levels.Entry{Value: false}, project) {
 			t.Errorf("project %v: an open off holds it off: the file may still turn it on", project)
 		}
+	}
+}
+
+// A project's, an organization's or the repository's own "on", read from the
+// saved levels, reaches the router's own reading of the setting (RerunOnFor,
+// what the re-run uses) (#29, #73).
+func TestRerunFailedOnMainReachesRouter(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(fl *fakeLevels, e levels.Entry){
+		"organization": func(fl *fakeLevels, e levels.Entry) {
+			fl.set(&fl.org, levelsOrg, levels.RerunFailedOnMain, e)
+		},
+		"project": func(fl *fakeLevels, e levels.Entry) {
+			fl.set(&fl.project, levelsProject, levels.RerunFailedOnMain, e)
+		},
+		"repository": func(fl *fakeLevels, e levels.Entry) {
+			fl.set(&fl.repo, levelsRepo, levels.RerunFailedOnMain, e)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, app, fl := levelsOnSite(t)
+			ctx := context.Background()
+			if app.Router.RerunOnFor(ctx, "acme/app") {
+				t.Fatal("nothing set: on")
+			}
+			set(fl, levels.Entry{Value: true})
+			fl.bump()
+			app.LevelsChanged()
+			if !app.Router.RerunOnFor(ctx, "acme/app") {
+				t.Errorf("%s's on did not reach the router", name)
+			}
+		})
 	}
 }
