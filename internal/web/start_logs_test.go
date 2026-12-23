@@ -105,6 +105,14 @@ func TestFixerGetsFailingJobsAndLogs(t *testing.T) {
 	}
 
 	st := launcher.Start{Repo: "acme/app", ID: "s-1", Role: launcher.RoleBuilder, Rule: string(dispatch.RuleCIFailing), PR: 1, Head: head}
+	// A kept decision that names the failed job puts it in failing_logs,
+	// logs or none (#328).
+	h.app.queue().mu.Lock()
+	h.app.queue().answers.put("acme/app", 1, keptAnswer{ans: mergeAnswer{Repo: "acme/app", PR: 1, Head: head, ciFailed: []github.FailedCheck{{Name: "test (rest)", URL: "https://git.example/job/1"}}}, at: time.Now()})
+	h.app.queue().mu.Unlock()
+	if got := h.app.startFailingLogs(context.Background(), st); got == nil || got.FailedJob != "test (rest)" || got.FailedURL != "https://git.example/job/1" {
+		t.Fatalf("failing_logs %+v, want the failed job's name and link", got)
+	}
 	for range 2 { // a second start on the same head reads what was saved
 		got := h.app.startFailingLogs(context.Background(), st)
 		if got == nil || got.Note != failingLogsNote || len(got.Jobs) != 1 || got.Jobs[0].Job != "test" {

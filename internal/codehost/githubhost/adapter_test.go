@@ -22,8 +22,6 @@ import (
 type fakeAPI struct {
 	full    string
 	head    string
-	changed int
-	listed  int
 	merged  bool
 	revert  string
 	runs    []github.CheckRun

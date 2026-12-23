@@ -220,6 +220,10 @@ type FailedCheck struct {
 	// GitHub Actions; empty when GitHub didn't say), AppName its name as
 	// GitHub shows it (e.g. "Cloudflare Pages").
 	App, AppName string
+	// URL is the check run's page on the git host (its html_url), from the
+	// same read: for GitHub Actions it is the failed job's page. Empty when
+	// the host didn't say.
+	URL string
 }
 
 // maxFailedChecks is how many failed check runs CI.Failed keeps.
@@ -355,6 +359,7 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 				Name       string `json:"name"`
 				Status     string `json:"status"`
 				Conclusion string `json:"conclusion"`
+				HTMLURL    string `json:"html_url"`
 				// StartedAt is, for a run still queued, when it was
 				// created.
 				StartedAt   time.Time  `json:"started_at"`
@@ -432,7 +437,7 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 				if len(out.Failed) == maxFailedChecks {
 					out.FailedMore = true
 				} else {
-					out.Failed = append(out.Failed, FailedCheck{Name: r.Name, App: r.App.Slug, AppName: r.App.Name})
+					out.Failed = append(out.Failed, FailedCheck{Name: r.Name, App: r.App.Slug, AppName: r.App.Name, URL: r.HTMLURL})
 				}
 			}
 		}

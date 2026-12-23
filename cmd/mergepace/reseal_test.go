@@ -494,11 +494,18 @@ func TestTokenKeyResealFailsClosed(t *testing.T) {
 	var buf bytes.Buffer
 	f := &fakeResealDB{readErr: errors.New("database down")}
 	r := testTokenReseal(f, sealer, &buf)
-	if r.once(ctx) || r.once(ctx) {
+	// twice runs a pass and, when it didn't finish, one more.
+	twice := func() bool {
+		if r.once(ctx) {
+			return true
+		}
+		return r.once(ctx)
+	}
+	if twice() {
 		t.Error("finished while reading fails")
 	}
 	f.readErr, f.keysErr = nil, errors.New("database down")
-	if r.once(ctx) || r.once(ctx) {
+	if twice() {
 		t.Error("finished while re-wrapping fails")
 	}
 	r.db = func() resealDB { return nil }
@@ -513,12 +520,12 @@ func TestTokenKeyResealFailsClosed(t *testing.T) {
 	odd := value("l-0")
 	odd.Column = "other"
 	f.vals = []store.SealedValue{odd}
-	if r.once(ctx) || r.once(ctx) {
+	if twice() {
 		t.Error("finished with a value in a column it can't open")
 	}
 
 	f.vals, f.lose = []store.SealedValue{value("l-1")}, true
-	if r.once(ctx) || r.once(ctx) {
+	if twice() {
 		t.Error("finished while a value keeps changing meanwhile")
 	}
 	f.lose = false

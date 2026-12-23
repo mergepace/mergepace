@@ -26,6 +26,7 @@ func TestSameCollector(t *testing.T) {
 	p := &ptrCol{}
 	s := sliceCol{1}
 	m := map[string]int{}
+	fn := func() {}
 	tests := []struct {
 		name string
 		a, b any
@@ -53,6 +54,9 @@ func TestSameCollector(t *testing.T) {
 		{"interface holding equal values", ifaceCol{v: 1}, ifaceCol{v: 1}, true},
 		{"interface holding the same pointer", ifaceCol{v: p}, ifaceCol{v: p}, true},
 		{"structs with all fields nil", nilsCol{}, nilsCol{}, false},
+		{"new pointers to equal contents", &ptrCol{n: 1}, &ptrCol{n: 1}, false},
+		{"structs sharing a pointer", nilsCol{p: p}, nilsCol{p: p}, true},
+		{"structs sharing a function", nilsCol{f: fn}, nilsCol{f: fn}, true},
 		{"structs sharing a map", nilsCol{m: m}, nilsCol{m: m}, true},
 		{"struct holding the same slice", structCol{xs: s}, structCol{xs: s}, true},
 		{"equal numbers, new pointers", mixedCol{1, &ptrCol{}}, mixedCol{1, &ptrCol{}}, false},

@@ -315,3 +315,29 @@ func TestCommitCIForNamesAppsOnlyEmptySuitesWaitFor(t *testing.T) {
 		})
 	}
 }
+
+// #328: the failed check run's page (html_url) comes with its name from
+// the same read, and a cancelled sibling isn't listed as failed.
+func TestCommitCIFailedKeepsNameAndURL(t *testing.T) {
+	t.Parallel()
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			fmt.Fprint(w, `{"total_count":2,"check_runs":[`+
+				`{"name":"test (rest)","status":"completed","conclusion":"failure","html_url":"https://git.example/o/r/runs/9","completed_at":"2026-12-13T21:00:00Z","app":{"id":15368,"slug":"github-actions"}},`+
+				`{"name":"test (web 1)","status":"completed","conclusion":"cancelled","html_url":"https://git.example/o/r/runs/10","completed_at":"2026-12-13T21:00:00Z","app":{"id":15368,"slug":"github-actions"}}]}`)
+		case strings.HasSuffix(r.URL.Path, "/status"):
+			fmt.Fprint(w, `{"state":"pending","total_count":0}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+	ci, err := c.CommitCI(context.Background(), "o", "r", "abc", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ci.State != ChecksFailing || len(ci.Failed) != 1 || ci.Failed[0].Name != "test (rest)" || ci.Failed[0].URL != "https://git.example/o/r/runs/9" {
+		t.Fatalf("state %q failed %+v, want only test (rest) with its page", ci.State, ci.Failed)
+	}
+}

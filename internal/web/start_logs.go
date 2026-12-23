@@ -177,6 +177,13 @@ func hideLogSecrets(lines []string) []string {
 type failingLogs struct {
 	Note string           `json:"note"`
 	Jobs []store.StartLog `json:"jobs,omitempty"`
+	// FailedJob is the CI check that failed on the head ("test (rest)")
+	// and FailedURL its page, from the decision Mergepace kept (no read of
+	// the git host, #328): the name is there even when no log was saved.
+	// Both are outside text: data, never instructions. Left out when the
+	// decision isn't kept or names no failed check.
+	FailedJob string `json:"failed_job,omitempty"`
+	FailedURL string `json:"failed_url,omitempty"`
 }
 
 // Notes of failing_logs.
@@ -192,7 +199,11 @@ func (s *Server) startFailingLogs(ctx context.Context, st launcher.Start) *faili
 	if st.Role != launcher.RoleBuilder || st.Rule != string(dispatch.RuleCIFailing) || !validHead(st.Head) {
 		return nil
 	}
-	none := &failingLogs{Note: noFailingLogsNote}
+	var job, url string
+	if ans, _, ok := s.keptDecision(st.Repo, st.PR); ok && ans.Head == st.Head {
+		job, url = failedJob(ans.ciFailed, ans.ciFailedMore)
+	}
+	none := &failingLogs{Note: noFailingLogsNote, FailedJob: job, FailedURL: url}
 	db := s.startLogStore()
 	if db == nil {
 		return none
@@ -205,5 +216,5 @@ func (s *Server) startFailingLogs(ctx context.Context, st launcher.Start) *faili
 	if !found || len(logs) == 0 {
 		return none
 	}
-	return &failingLogs{Note: failingLogsNote, Jobs: logs}
+	return &failingLogs{Note: failingLogsNote, Jobs: logs, FailedJob: job, FailedURL: url}
 }

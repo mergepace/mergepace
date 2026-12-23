@@ -144,6 +144,81 @@ func TestUnusableSavedSkipped(t *testing.T) {
 	readsOnce(t, "report", "report", "garbage")
 }
 
+// A read that panics ends alone (#397): the server goes on, whoever waited
+// for it is let go, and the next visit reads again.
+func TestReadPanicKeepsServer(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	c := newCopy(t, "home", nil, &now)
+	close(c.release)
+	read := c.page.Read
+	c.page.Read = func(h fakeHost, ctx context.Context, repo string) (string, bool) {
+		if c.reads.Load() == 0 {
+			c.reads.Add(1)
+			panic("a value the page can't read")
+		}
+		return read(h, ctx, repo)
+	}
+	_, has, _, wait := c.page.Peek(c.h, nil, "acme/app")
+	if has || wait == nil {
+		t.Fatalf("has %v, waits %v; want no data and a read under way", has, wait != nil)
+	}
+	<-wait // closed though the read panicked
+	c.cache.WG.Wait()
+	if _, ok := c.page.Kept(c.h, "acme/app"); ok {
+		t.Fatal("a read that panicked left data")
+	}
+	if _, _, _, wait = c.page.Peek(c.h, nil, "acme/app"); wait == nil {
+		t.Fatal("the next visit started no read")
+	}
+	<-wait
+	if d, ok := c.page.Kept(c.h, "acme/app"); !ok || d != "home read" {
+		t.Fatalf("got %q, %v after the second read", d, ok)
+	}
+}
+
+// A read that panics leaves the last good data in place, marked out of date.
+func TestReadPanicKeepsOldData(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	c := newCopy(t, "home", nil, &now)
+	close(c.release)
+	c.page.Peek(c.h, nil, "acme/app")
+	c.cache.WG.Wait()
+	c.page.Read = func(fakeHost, context.Context, string) (string, bool) { panic("a value the page can't read") }
+	now = now.Add(time.Hour)
+	c.page.Peek(c.h, nil, "acme/app")
+	c.cache.WG.Wait()
+	if d, ok := c.page.Kept(c.h, "acme/app"); !ok || d != "home read" {
+		t.Fatalf("got %q, %v, want the data of the read before", d, ok)
+	}
+	c.cache.Mu.Lock()
+	defer c.cache.Mu.Unlock()
+	if sl := c.cache.M["acme/app"]; sl.Loading != nil || !sl.Stale {
+		t.Fatalf("loading %v, stale %v; want no read under way and the data out of date", sl.Loading != nil, sl.Stale)
+	}
+}
+
+// Saved data whose decoding panics, found by an event, ends alone too, and
+// the slot isn't left looking for it.
+func TestWarmPanicKeepsServer(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	st := &MemoryStore{}
+	if err := st.SavePageSnap(context.Background(), "acme/app", "home", []byte("saved"), now); err != nil {
+		t.Fatal(err)
+	}
+	c := newCopy(t, "home", st, &now)
+	c.page.Decode = func([]byte) (string, error) { panic("saved data the page can't read") }
+	c.page.Stale(c.h, "acme/app")
+	c.cache.WG.Wait()
+	c.cache.Mu.Lock()
+	defer c.cache.Mu.Unlock()
+	if sl := c.cache.M["acme/app"]; sl != nil && sl.Warming {
+		t.Fatal("the slot still looks for its saved data")
+	}
+}
+
 // Memory keeps at most MaxRepos repositories, the least recently asked
 // for going first.
 func TestMemoryBounded(t *testing.T) {

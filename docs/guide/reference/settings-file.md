@@ -885,7 +885,7 @@ alerts:
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `flaky.issues` | yes or no | `false` | Opens one task issue, "Flaky test: [name]", for each test that fails and then passes on the same commit. Later times add at most one comment a day. It writes to the repository, so it is off by default and needs the GitHub App's **Issues: read and write**. Only the repository's own file on its default branch turns it on. |
+| `flaky.issues` | yes or no | `false` | Opens one task issue, "Flaky test: [name]", for each test that fails and then passes on the same commit. Later times add at most one comment a day. Mergepace closes the issue of a quarantined test once it is fixed, and opens the same issue again if the test is flaky again (see [Quarantined tests](../../ci.md#quarantined-tests)). It writes to the repository, so it is off by default and needs the GitHub App's **Issues: read and write**. Only the repository's own file on its default branch turns it on. |
 
 ```yaml
 flaky:

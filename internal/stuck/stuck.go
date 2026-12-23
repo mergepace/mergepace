@@ -320,6 +320,11 @@ type PR struct {
 	// head's failing tests was started (zero: none). Mergepace starts one
 	// per head, so once it is past, no other comes until a new push.
 	FixerTried time.Time
+	// FailedJob is the name of the CI job that failed on the head ("test
+	// (rest)"; "and 2 more" when several did), FailedURL its page on the
+	// git host; both empty when not known. With TestsFailing they let the
+	// line name the job instead of saying "tests" (#328).
+	FailedJob, FailedURL string
 	// ConflictFixerLeft is when the builder Mergepace started to fix the
 	// head's merge conflict was started, once it has left without a push
 	// (refused its claim, or ended) and no agent is on the pull request
@@ -894,7 +899,7 @@ func Find(f Facts) []Item {
 			if !p.FixerTried.IsZero() {
 				tried = ago(p.FixerTried)
 			}
-			add(FailingNotFixed, ref, since, FailingNotFixedAfter, failingWhy(ref, ago(failing), tried), failingFix(!p.FixerTried.IsZero(), f.Paused, f.Starting))
+			add(FailingNotFixed, ref, since, FailingNotFixedAfter, failingWhy(ref, ago(failing), tried, p.FailedJob, p.FailedURL), failingFix(!p.FixerTried.IsZero(), f.Paused, f.Starting))
 		case p.Tests == TestsPassing && p.Needs == NeedsReviewer && notCounted[fmt.Sprintf("#%d", p.Number)] && p.Approvals < max(p.Needed, 1):
 			// The review_not_counted item below says it.
 		case p.Tests == TestsPassing && p.Needs == NeedsReviewer && (p.StartApproved || startApproved[fmt.Sprintf("#%d", p.Number)]) && p.Approvals < max(p.Needed, 1):

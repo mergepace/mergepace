@@ -663,6 +663,8 @@ func useDatabase(app *web.Server, keeper *persister) {
 		// (#3940). A test counts only while the flaky test issue
 		// Mergepace opened for it is open; without a way to find it, none
 		// does.
+		// It also counts each quarantined test's job runs on main, so its
+		// issue can close once the test stops failing (#331).
 		app.Router.Quarantine = quarantineDB{keeper.conn.Load}
 		if f, ok := app.StatusIssues.(route.FlakyIssueFinder); ok {
 			app.Router.FlakyIssues = f
@@ -2410,4 +2412,23 @@ func (n noRunAppsDB) ClearNoRunApps(ctx context.Context, repo string, apps []int
 		return errNoDB
 	}
 	return db.ClearNoRunApps(ctx, n.host, repo, apps)
+}
+
+var _ route.FlakyQuietStore = quarantineDB{}
+
+// NoteJobRun is route.FlakyQuietStore on the database (#331).
+func (d quarantineDB) NoteJobRun(ctx context.Context, repo, job string, run int64, passed bool, at time.Time) ([]route.FlakyQuiet, error) {
+	db := d.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	rows, err := db.NoteQuarantineJob(ctx, repo, job, run, passed, at)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]route.FlakyQuiet, 0, len(rows))
+	for _, q := range rows {
+		out = append(out, route.FlakyQuiet{Test: q.Test, Job: q.Job, Issue: q.Issue, Since: q.QuietSince(), Runs: q.QuietRuns})
+	}
+	return out, nil
 }

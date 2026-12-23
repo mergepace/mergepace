@@ -27,13 +27,12 @@ func fileDiff(idx, header, body string) string {
 
 // moveFake answers a repository's commits, merge bases and diffs.
 type moveFake struct {
-	parents   map[string][]string
-	mbase     map[string]string // "sha..branch" → merge base
-	stat      map[string][]map[string]any
-	diff      map[string]string
-	maxItems  int // the most files the client reads (0: its default)
-	calls     []string
-	diffTrunc bool
+	parents  map[string][]string
+	mbase    map[string]string // "sha..branch" → merge base
+	stat     map[string][]map[string]any
+	diff     map[string]string
+	maxItems int // the most files the client reads (0: its default)
+	calls    []string
 }
 
 func (m *moveFake) handle(w http.ResponseWriter, r *http.Request) bool {

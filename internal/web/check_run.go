@@ -304,6 +304,8 @@ func (s *Server) checkRun(ans mergeAnswer) github.CheckRun {
 // worked out by the caller.
 func (s *Server) checkRunHeld(ans mergeAnswer, held bool) github.CheckRun {
 	run := github.CheckRun{Name: CheckName, HeadSHA: ans.Head}
+	// failedNote names the failed CI check in the summary (#328).
+	var failedNote string
 	switch {
 	case ans.Allowed:
 		run.Status, run.Conclusion = "completed", "success"
@@ -325,9 +327,13 @@ func (s *Server) checkRunHeld(ans mergeAnswer, held bool) github.CheckRun {
 		// for its cause, so it isn't taken for a second failure (#910).
 		run.Status, run.Conclusion = "completed", "failure"
 		run.Output.Title = "CI failed: fix it or run it again"
+		if job, url := failedJob(ans.ciFailed, ans.ciFailedMore); job != "" {
+			run.Output.Title = "CI failed: " + job
+			failedNote = "The CI check that failed: " + job + "." + linkNote(url) + " Fix it or run it again."
+		}
 		if s.cleanupHead(ans.Repo, ans.PR, ans.Head) == notFinished {
 			// A job was cancelled or timed out: nothing failed a test (#84).
-			run.Output.Title = ciDidNotFinish
+			run.Output.Title, failedNote = ciDidNotFinish, ""
 		}
 	case ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI && ans.CI == github.ChecksNone:
 		run.Status = "in_progress"
@@ -343,6 +349,9 @@ func (s *Server) checkRunHeld(ans mergeAnswer, held bool) github.CheckRun {
 		run.Output.Title = "Waiting: " + lowerFirst(ans.Outcome.Describe())
 	}
 	run.Output.Summary = ans.Why
+	if failedNote != "" {
+		run.Output.Summary += "\n\n" + failedNote
+	}
 	if ans.Needs != "" {
 		run.Output.Summary += "\n\n**Needs:** " + ans.Needs
 	}
