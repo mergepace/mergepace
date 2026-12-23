@@ -329,6 +329,9 @@ func (l *stateLookup) state(n int) refState {
 		}
 		l.list = &o
 		r.mu.Lock()
+		if err == nil {
+			r.rememberFollowUps(key, issues, now)
+		}
 		if r.gen[key] == gen && err == nil {
 			if r.allOpen == nil {
 				r.allOpen = map[string]openList{}

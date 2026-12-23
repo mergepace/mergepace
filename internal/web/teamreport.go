@@ -725,6 +725,10 @@ type startData struct {
 	// HeldFiles are a planner start's files held by open pull requests that
 	// tasks wait for (#4632); see plannerHeldFiles.
 	HeldFiles []heldFileRow `json:"held_files,omitempty"`
+	// WaitingFollowUps are a planner start's follow-up issues with no
+	// label open over 48 hours (#482); see plannerWaitingFollowUps.
+	WaitingFollowUps     []route.WaitingFollowUp `json:"waiting_follow_ups,omitempty"`
+	WaitingFollowUpsNote string                  `json:"waiting_follow_ups_note,omitempty"`
 }
 
 // startDataFor is the data block of start st, or nil when its role gets
@@ -740,10 +744,14 @@ func (s *Server) startDataFor(ctx context.Context, st launcher.Start) *startData
 		rf := s.plannerFindings(ctx, st)
 		aside, apply := s.plannerSplits(ctx, st)
 		held := s.plannerHeldFiles(ctx, st)
-		if fu == nil && rf == nil && len(aside) == 0 && len(apply) == 0 && len(held) == 0 {
+		waiting := s.plannerWaitingFollowUps(st)
+		if fu == nil && rf == nil && len(aside) == 0 && len(apply) == 0 && len(held) == 0 && len(waiting) == 0 {
 			return nil
 		}
-		d := &startData{Note: teamReportNote, RepeatedFindings: rf, SetAside: aside, ApplySplit: apply, HeldFiles: held}
+		d := &startData{Note: teamReportNote, RepeatedFindings: rf, SetAside: aside, ApplySplit: apply, HeldFiles: held, WaitingFollowUps: waiting}
+		if len(waiting) > 0 {
+			d.WaitingFollowUpsNote = waitingFollowUpsNote
+		}
 		if fu != nil {
 			d.Note, d.FollowUps, d.More = fu.Note, fu.FollowUps, fu.More
 			// The follow-up issues get the repository's own task label
