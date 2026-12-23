@@ -613,10 +613,9 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 	riskyReviewer := carried || r.PostFormValue("risky") == riskyReviewerChoice
 	by, at := s.user(r), s.Now().UTC()
 
-	// The one-person warning: picking an answer that needs a person when
-	// nobody else can approve, also the answer already in force (#2784:
-	// risky files then wait for a person nobody can give). Read before the lock (it may ask GitHub);
-	// the version check below still decides whether anything is saved.
+	// The one-person warning (answerWarnAlone) is read before the lock (it
+	// may ask GitHub); the version check below still decides whether
+	// anything is saved.
 	// The rules a repository without its own follows: the server's, or
 	// once levels are read, those in force from the levels above.
 	base, err := s.rulesBase(r.Context(), repo)
@@ -624,38 +623,14 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		s.answerProblem(w, r, repo, f, http.StatusServiceUnavailable, "Nothing was saved: "+err.Error())
 		return
 	}
-	// On the first run, the choice already in force skips it (#543): the
-	// step goes on to the tour and saves nothing, as below, so one person
-	// alone isn't stopped there. Rules and Change who may merge still warn.
-	firstRun := r.PostFormValue("page") == firstRunPage
-	if !riskyReviewer {
-		shown, _, serr := s.editChecked(r.Context(), repo)
-		if serr != nil {
-			shown = s.Settings.For(repo)
-		}
-		if _, cur, next, a := answerRules(name, shown, base, false); needsPeople(a) && !(firstRun && serr == nil && sameRules(cur, next)) {
-			if n, ok := s.approversForRules(r.Context(), repo, cur.Reviewers); ok && n == 0 && f.Answers != nil {
-				f.Answers.Warn = &answerWarn{Name: name, Title: answerTitles[name], Version: sent}
-				s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))
-				return
-			}
-		}
+	if !riskyReviewer && s.answerWarnAlone(w, r, repo, f, name, sent, base) {
+		return
 	}
 
 	var wasName string
 	before := s.heldVersionsOf(r.Context(), repo)
-	type result int
-	const (
-		saved result = iota
-		already
-		unchanged
-		stale
-		confirm
-		refused
-		floorRefused
-	)
 	var (
-		out     result
+		out     answerResult
 		lines   []string
 		problem string
 		refusal *levelProblem
@@ -668,26 +643,26 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		case sameRules(cur, next) && sent != rulesVersion(cur, own):
 			// Already the rules, since the page was shown: a second
 			// click, or someone else picked the same. Saved once.
-			out = already
+			out = answerAlready
 			return
 		case sameRules(cur, next):
 			// Already the rules (with nothing saved, the server's answer:
 			// pressing it saves nothing).
-			out = unchanged
+			out = answerUnchanged
 			return
 		case sent != rulesVersion(cur, own):
-			out = stale
+			out = answerStale
 			return
 		}
 		// The levels above (#5087): a lock refuses, and so does a looser
 		// answer under "only stricter", with the save check's sentences.
 		if _, p := f.hold.check(s, save); p != nil {
-			out, refusal = floorRefused, p
+			out, refusal = answerFloorRefused, p
 			return
 		}
 		changes := mergerule.Changes(cur, a)
 		if changes == nil {
-			out, problem = refused, "Nothing was saved: these rules can't be compared with the ones saved. Change the lines in Customize instead (Change in Customize, under What's on now)."
+			out, problem = answerRefused, "Nothing was saved: these rules can't be compared with the ones saved. Change the lines in Customize instead (Change in Customize, under What's on now)."
 			return
 		}
 		leaving, _ := answerOf(cur)
@@ -695,14 +670,14 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		var ask bool
 		var invalid error
 		if lines, ask, invalid = answerLines(cur, next, changes, leaving == ""); invalid != nil {
-			out, problem = refused, "Nothing was saved: "+invalid.Error()
+			out, problem = answerRefused, "Nothing was saved: "+invalid.Error()
 			return
 		}
 		if ask && !confirmed {
-			out = confirm
+			out = answerConfirmFirst
 			return
 		}
-		out = saved
+		out = answerSaved
 		st.Merge, st.UpdatedBy, st.UpdatedAt = &save, by, at
 	})
 	switch {
@@ -710,10 +685,10 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		code, msg, _ := heldRefused(err, http.StatusUnprocessableEntity)
 		s.answerProblem(w, r, repo, f, code, msg)
 		return
-	case out == refused:
+	case out == answerRefused:
 		s.answerProblem(w, r, repo, f, http.StatusUnprocessableEntity, problem)
 		return
-	case out == floorRefused:
+	case out == answerFloorRefused:
 		// Nothing saved: the refusal is shown on the answer picked, with
 		// its error marks (projects design, "The save check").
 		if _, marks := refusal.ext["questions"]; f.Answers != nil && marks {
@@ -726,7 +701,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		}
 		s.answerProblem(w, r, repo, f, refusal.code, refusal.detail)
 		return
-	case out == stale:
+	case out == answerStale:
 		// Show the rules as they are now.
 		g := s.mergeFormFor(r, repo, true)
 		g.Answers.Stale = true
@@ -735,7 +710,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		}
 		s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, g))
 		return
-	case out == confirm:
+	case out == answerConfirmFirst:
 		// Change who may merge (changemerge.go) lists the lines, and what
 		// the open pull requests would do under the pick.
 		g := s.mergeFormFor(r, repo, true)
@@ -746,6 +721,64 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		s.renderChangeMerge(w, r, repo, s.changeMergeAsk(r, repo, g, pick))
 		return
 	}
+	s.answerDone(w, r, repo, answerOutcome{name: name, was: wasName, out: out, lines: lines, by: by,
+		before: before, stBefore: stBefore, stAfter: stAfter, base: base})
+}
+
+// answerResult is what saveAnswer's look at the rules under the lock found.
+type answerResult int
+
+const (
+	answerSaved answerResult = iota
+	answerAlready
+	answerUnchanged
+	answerStale
+	answerConfirmFirst
+	answerRefused
+	answerFloorRefused
+)
+
+// answerWarnAlone shows the one-person warning for a pick of answer name
+// (sent: the rules' version the page was shown with) and says whether it
+// did: an answer that needs a person when nobody else can approve, also
+// the answer already in force (#2784: risky files then wait for a person
+// nobody can give). On the first run, the choice already in force skips
+// it (#543), but only when the saved settings could be read: the step goes
+// on to the tour and saves nothing, so one person alone isn't stopped
+// there. Rules and Change who may merge still warn.
+func (s *Server) answerWarnAlone(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, name, sent string, base config.Config) bool {
+	firstRun := r.PostFormValue("page") == firstRunPage
+	shown, _, serr := s.editChecked(r.Context(), repo)
+	if serr != nil {
+		shown = s.Settings.For(repo)
+	}
+	_, cur, next, a := answerRules(name, shown, base, false)
+	if !needsPeople(a) || (firstRun && serr == nil && sameRules(cur, next)) {
+		return false
+	}
+	if n, ok := s.approversForRules(r.Context(), repo, cur.Reviewers); !ok || n != 0 || f.Answers == nil {
+		return false
+	}
+	f.Answers.Warn = &answerWarn{Name: name, Title: answerTitles[name], Version: sent}
+	s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))
+	return true
+}
+
+// answerOutcome is what a pick that went through (saved, or nothing to save)
+// hands to the answer after it.
+type answerOutcome struct {
+	name, was         string
+	out               answerResult
+	lines             []string
+	by                string
+	before            map[levels.Setting]int64
+	stBefore, stAfter settings.Settings
+	base              config.Config
+}
+
+// answerDone sends a pick that went through on to the page it goes back
+// to, and records a save.
+func (s *Server) answerDone(w http.ResponseWriter, r *http.Request, repo string, d answerOutcome) {
 	// A pick on Change who may merge goes back to it with the Saved line;
 	// one from elsewhere (Team's "Use a reviewer agent for risky files")
 	// to Rules, which says it too.
@@ -757,18 +790,18 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		// The first run's "How careful" goes on to its tour.
 		to, anchor = firstRunHref(repo, stepTour)+"&saved="+savedAnswer, ""
 	}
-	switch out {
-	case unchanged:
+	switch d.out {
+	case answerUnchanged:
 		to += "&unchanged=1"
-	case saved:
+	case answerSaved:
 		s.forgetMerge(repo)
 		s.forgetRulesFacts(repo)
 		s.queueRepoChecks(repo)
-		for _, l := range lines {
-			s.Log.Info("merge rules change", "repo", repo, "by", by, "change", l)
+		for _, l := range d.lines {
+			s.Log.Info("merge rules change", "repo", repo, "by", d.by, "change", l)
 		}
-		s.Log.Info("merge rules saved", "repo", repo, "by", by, "answer", name)
-		to += "&from=" + wasName + "&to=" + name + changedQuery(before, s.heldVersionsOf(r.Context(), repo), wroteOf(stBefore, stAfter, base))
+		s.Log.Info("merge rules saved", "repo", repo, "by", d.by, "answer", d.name)
+		to += "&from=" + d.was + "&to=" + d.name + changedQuery(d.before, s.heldVersionsOf(r.Context(), repo), wroteOf(d.stBefore, d.stAfter, d.base))
 	}
 	http.Redirect(w, r, to+anchor, http.StatusSeeOther)
 }
