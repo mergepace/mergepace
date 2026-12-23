@@ -42,3 +42,23 @@ func TestTrainRow(t *testing.T) {
 		}
 	}
 }
+
+// A pause (#469) shows only where a train could run otherwise: its words
+// are the row's detail, as given.
+func TestTrainRowPaused(t *testing.T) {
+	t.Parallel()
+	const why = "The required check “{cla}” never ran on merge train #7."
+	r := TrainRow(Train{CI: Yes, UpToDate: No, Paused: why})
+	if r.State != Problem || r.Problem != ProblemTrainPaused || r.Detail != why || !strings.Contains(r.Title, "paused") {
+		t.Errorf("paused: %+v", r)
+	}
+	for name, f := range map[string]Train{
+		"CI doesn't run": {CI: No, UpToDate: No, Paused: why},
+		"up to date on":  {CI: Yes, UpToDate: Yes, Paused: why},
+		"CI unread":      {UpToDate: No, Paused: why},
+	} {
+		if r := TrainRow(f); r.Problem == ProblemTrainPaused {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+}
