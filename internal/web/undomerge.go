@@ -295,10 +295,18 @@ func (s *Server) hostBillingHint() string {
 // can't show it made is never undone from here).
 func (s *Server) undoFacts(repo string, n int) *undoView {
 	v := &undoView{PR: n, Host: s.hostTitle(), Why: whyPRPath(repo, n)}
+	// Only this repository's own events count (#346): a new repository
+	// given an old name must not offer Undo from the old one's merge. While
+	// its creation time isn't known, nothing is offered (fail closed).
+	since, known := s.RepoIDs.HistorySince(repo)
+	if !known {
+		v.Refused = historyReading
+		return v
+	}
 	var merge *events.Event
 	for _, list := range [][]events.Event{s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo)} {
 		for _, e := range list { // newest first
-			if e.PR != n {
+			if e.PR != n || e.At.Before(since) {
 				continue
 			}
 			switch e.Kind {

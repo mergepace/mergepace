@@ -181,7 +181,7 @@
         <p class="brake-control"><label>Mergepace merges at most<br><select name="max_per_hour"{{if $dis}} disabled{{end}}>{{range .PerHour}}<option value="{{.}}" {{if eq . $f.Policy.MergesPerHour}}selected{{end}}>{{.}}</option>{{end}}</select> pull requests an hour</label></p>
         <p class="brake-control"><label>When a merge breaks main<br><select name="stop_after_break"{{if $dis}} disabled{{end}}>{{range .Stops}}<option value="{{.Value}}" {{if eq .Value $f.Policy.StopAfter}}selected{{end}}>{{.Title}}</option>{{end}}</select></label></p>
         <p class="brake-control"><label><input type="checkbox" name="auto_revert" value="1" {{if $f.Policy.AutoRevertOn}}checked{{end}}{{if $dis}} disabled{{end}}> Undo the merge by itself</label></p>
-        <p class="hint">On: Mergepace will revert a merge of its own that breaks main's tests. Not built yet: for now this only saves your choice. Off by default.</p>
+        <p class="hint">On: when main's tests fail on a merge Mergepace made, Mergepace opens a pull request that takes that merge back out. Off by default.</p>
         <p class="brake-control"><label><input type="checkbox" name="fresh_base" value="1" {{if $f.Policy.FreshBaseOn}}checked{{end}}{{if $dis}} disabled{{end}}> Wait for a fresh base before merging</label></p>
         <p class="hint">On (the default): when main has changed the same folders since a pull request's tests ran, it waits for tests on the updated branch first.</p>
         <p class="hint">These hold only Mergepace's own merges and agents'; people can always merge on GitHub. Anything looser is listed before it saves.</p>

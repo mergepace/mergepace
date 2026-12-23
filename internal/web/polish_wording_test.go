@@ -34,3 +34,12 @@ func TestFlakyRowTitleKindWordsAndCut(t *testing.T) {
 		t.Errorf("long title not cut: %q", got)
 	}
 }
+
+// Tests that failed in one run are one row, titled by how many (#479).
+func TestFlakyTogetherRowTitle(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app", Stuck: stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.FlakyTest, Ref: "3 tests in test", Refs: []string{"TestA", "TestB", "TestC"}}})}
+	if got := d.stuckRow(0, d.Stuck[0]).Title; got != "3 tests failed together" {
+		t.Fatalf("title %q", got)
+	}
+}

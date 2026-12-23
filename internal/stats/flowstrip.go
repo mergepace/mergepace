@@ -69,7 +69,7 @@ type FlowStripInput struct {
 	Live      FlowPart
 	LiveKnown bool
 	// Merged, MergeUsual and MergeSlow are the merged agent pull requests
-	// and their usual and 1-in-10 slowest time from ready to merged.
+	// and their usual and 1-in-10 slowest time from opened to merged.
 	Merged     int
 	MergeUsual time.Duration
 	MergeSlow  time.Duration
@@ -170,7 +170,7 @@ func Flow(in FlowStripInput) FlowStrip {
 func flowTotals(in FlowStripInput) string {
 	parts := []string{strconv.Itoa(in.Merged) + " merged"}
 	if in.Merged > 0 && in.MergeUsual > 0 {
-		parts = append(parts, "usual "+Duration(in.MergeUsual)+" from ready to merged, 1 in 10 over "+Duration(in.MergeSlow))
+		parts = append(parts, "usual "+Duration(in.MergeUsual)+" from opened to merged, 1 in 10 over "+Duration(in.MergeSlow))
 	}
 	if in.Merged > 0 && in.CIRuns > 0 {
 		parts = append(parts, strconv.FormatFloat(float64(in.CIRuns)/float64(in.Merged), 'f', 1, 64)+" CI runs per merged pull request")

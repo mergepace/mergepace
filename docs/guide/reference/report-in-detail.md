@@ -59,7 +59,7 @@ folded away. It shows, in this order:
   went**. The step with the most waiting is marked **Slowest**, and under
   the strip one line says so with the top suggestion that reads that step,
   or "Nothing to change here yet." A last line gives the totals: merged, and
-  the usual and 1-in-10 slowest time from ready to merged. Like the rest of
+  the usual and 1-in-10 slowest time from opened to merged. Like the rest of
   the page it is drawn from saved numbers, so it shows at once. With fewer
   than 5 pull requests from agents it isn't shown and "Not enough yet"
   stands. Deploys, CI runs per merged pull request and the time spent
