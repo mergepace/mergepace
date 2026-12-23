@@ -44,6 +44,11 @@ type rulesPart struct {
 	// read them (answerReferences): never their text, which get_reference
 	// serves. rules_version covers their pins.
 	References []referenceOut `json:"references,omitempty"`
+	// Skills are the skills for the caller's role (answerReferences): a
+	// task answer's builder's, can_merge's and approve_pr's reviewer's,
+	// fetched with get_reference, never pasted. rules_version covers their
+	// pins.
+	Skills []skillOut `json:"skills,omitempty"`
 	// RulesUnchanged is true when the caller sent the rules_version in force
 	// and the rules are left out for that reason (unlessSent).
 	RulesUnchanged bool `json:"rules_unchanged,omitempty"`
@@ -108,9 +113,10 @@ func (rp rulesPart) held() bool {
 // caller with live write on repo (answerReferences), and their pins join
 // the version, so a reader's rules_version hashes only what that reader
 // receives. Empty when no level has any rule and none lists a reference
-// the caller may read.
+// the caller may read. It is what can_merge and approve_pr answer, so the
+// skills listed are the reviewer's.
 func (s *Server) rulesFor(ctx context.Context, repo string) rulesPart {
-	return s.rulesForPaths(ctx, repo, nil, false)
+	return s.rulesForRole(ctx, repo, agentrules.RoleReviewer, nil, false)
 }
 
 // rulesForPaths is rulesFor for work on paths: a principle's references are
@@ -118,20 +124,26 @@ func (s *Server) rulesFor(ctx context.Context, repo string) rulesPart {
 // docs task isn't told to read a guide about code it won't change. With
 // known false (no task: a merge or an approval) every principle lists its
 // references. rules_version is hashed before that, so it doesn't differ
-// from one task to the next.
+// from one task to the next. It is what a task answer (next_task,
+// claim_task) carries, so the skills listed are the builder's.
 func (s *Server) rulesForPaths(ctx context.Context, repo string, paths []string, known bool) rulesPart {
+	return s.rulesForRole(ctx, repo, agentrules.RoleBuilder, paths, known)
+}
+
+// rulesForRole is rulesForPaths with the skills of role.
+func (s *Server) rulesForRole(ctx context.Context, repo, role string, paths []string, known bool) rulesPart {
 	rp := s.readerRules(ctx, repo, s.allRulesFor(ctx, repo))
 	// Rules only for planner or improver go into their role_text only.
 	rp.Rules = agentrules.ForAnswers(rp.Rules)
-	rp.References = s.answerReferences(ctx, repo)
-	if len(rp.Rules) == 0 && len(rp.References) == 0 && (rp.RulesNote == agentrules.Note || rp.RulesNote == "") {
+	rp.References, rp.Skills = s.answerReferences(ctx, repo, role)
+	if len(rp.Rules) == 0 && len(rp.References) == 0 && len(rp.Skills) == 0 && (rp.RulesNote == agentrules.Note || rp.RulesNote == "") {
 		return rulesPart{}
 	}
 	if rp.RulesNote == "" {
 		rp.RulesNote = agentrules.Note
 	}
 	rp.Rules = withPrincipleReferences(rp.Rules, rp.References)
-	rp.RulesVersion = agentrules.Version(rp.Rules, referencePins(rp.References))
+	rp.RulesVersion = agentrules.Version(rp.Rules, append(referencePins(rp.References), skillPins(rp.Skills)...))
 	if known && len(paths) > 0 {
 		rp.Rules = onlyTouchedReferences(rp.Rules, paths)
 	}
