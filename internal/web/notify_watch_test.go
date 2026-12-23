@@ -49,7 +49,7 @@ func TestWatcherNotifies(t *testing.T) {
 		t.Fatal("the bell counts unread lines, not open items")
 	}
 	_, b := get(t, c, srv.URL+"/notifications")
-	if !strings.Contains(b, "Tests failed on #42.") || !strings.Contains(b, "Tests are failing on main in acme/app.") || !strings.Contains(b, ">New</span>") || !strings.Contains(b, "#42</a>") {
+	if !strings.Contains(b, "Tests failed on #42 in acme/app.") || !strings.Contains(b, "Tests are failing on main in acme/app.") || !strings.Contains(b, ">New</span>") || !strings.Contains(b, "#42</a>") {
 		t.Fatalf("page:\n%s", b)
 	}
 	// Opening the list doesn't mark it read: the page and the bell on every
@@ -106,7 +106,7 @@ func TestWatcherTrustsOnlyWriters(t *testing.T) {
 	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.Review, PR: 42, Agent: "lead", Detail: "changes_asked c2"})
 	app.notifyTick(ctx, w)
 	items, _ := st.Items(ctx, 1, time.Time{}, 10)
-	if len(items) != 1 || items[0].Text != "Changes asked on #42 by rev." {
+	if len(items) != 1 || items[0].Text != "rev asked for changes on #42 in acme/app." {
 		t.Fatalf("notifications %+v, want only rev's", items)
 	}
 
