@@ -160,19 +160,35 @@ func (w *WorkflowEvents) keep(repo, commit, event string, a WorkflowEvent) {
 // nothing is saved, or the file list kept shows a newer head that isn't
 // checked yet.
 func (w *WorkflowEvents) Known(ctx context.Context, repo, event string) setupcheck.Check {
-	if w == nil || strings.TrimSpace(event) == "" {
-		return setupcheck.NotRead
-	}
-	k, ok := w.latest(ctx, repo, event)
+	k, ok := w.known(ctx, repo, event)
 	if !ok {
 		return setupcheck.NotRead
 	}
+	return k.answer.check()
+}
+
+// KnownCommit is the commit Known's answer stands for: the one its files
+// were read at, or a later one it was carried to (Carry). "" when Known has
+// none.
+func (w *WorkflowEvents) KnownCommit(ctx context.Context, repo, event string) string {
+	k, _ := w.known(ctx, repo, event)
+	return k.commit
+}
+
+func (w *WorkflowEvents) known(ctx context.Context, repo, event string) (workflowEventKept, bool) {
+	if w == nil || strings.TrimSpace(event) == "" {
+		return workflowEventKept{}, false
+	}
+	k, ok := w.latest(ctx, repo, event)
+	if !ok {
+		return workflowEventKept{}, false
+	}
 	if w.Kept != nil {
 		if t, ok := w.Kept(repo); ok && t != nil && t.Commit != "" && t.Commit != k.commit {
-			return setupcheck.NotRead // the head moved: not checked yet
+			return workflowEventKept{}, false // the head moved: not checked yet
 		}
 	}
-	return k.answer.check()
+	return k, true
 }
 
 // Check is whether repo's CI runs on event at the default branch's head,
@@ -211,20 +227,22 @@ func (w *WorkflowEvents) Check(ctx context.Context, repo, event string) (setupch
 // Carry keeps the answer read at commit before for commit after, when files
 // (every file changed between the two, as a push event lists them) holds no
 // workflow file: the answer can't differ then, so nothing is read. It does
-// nothing when a workflow file changed, or the saved answer isn't before's.
-func (w *WorkflowEvents) Carry(ctx context.Context, repo, event, before, after string, files []string) {
+// nothing when a workflow file changed, or the saved answer isn't before's:
+// carried is false then.
+func (w *WorkflowEvents) Carry(ctx context.Context, repo, event, before, after string, files []string) (carried bool) {
 	if w == nil || before == "" || after == "" || slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, workflowsDir) }) {
-		return
+		return false
 	}
 	a, ok := w.savedAt(ctx, repo, before, event)
 	if !ok {
-		return
+		return false
 	}
 	w.keep(repo, after, event, a)
 	if w.Saved != nil {
 		// Not saved: the next check reads the files at after.
 		_ = w.Saved.SaveWorkflowEvent(ctx, repo, after, event, a)
 	}
+	return true
 }
 
 const (

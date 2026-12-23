@@ -16,14 +16,19 @@ type trainCISetup struct {
 	queueCISetup
 	ensured []string
 	carried [][]string
+	commit  string // the commit the CI fact is known at
+	changed bool   // a push changed a CI file: nothing carried
 }
+
+func (c *trainCISetup) CICommit(context.Context, string, string) string { return c.commit }
 
 func (c *trainCISetup) EnsureCI(_ context.Context, repo, event string) {
 	c.ensured = append(c.ensured, repo+" "+event)
 }
 
-func (c *trainCISetup) CarryCI(_ context.Context, repo, event, before, after string, files []string) {
+func (c *trainCISetup) CarryCI(_ context.Context, repo, event, before, after string, files []string) bool {
 	c.carried = append(c.carried, append([]string{repo, event, before, after}, files...))
+	return !c.changed
 }
 
 // A merge decision that finds the CI fact not known at main's head starts

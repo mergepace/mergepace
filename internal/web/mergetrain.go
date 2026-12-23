@@ -25,6 +25,8 @@ package web
 //     the train stops and the pull requests left go into a new one. A red
 //     train merges nothing: it splits in halves, each tested as its own
 //     train, to find the pull request that breaks it (mergetrain_split.go).
+//     One on which a required check never ran ends, and trains pause
+//     (mergetrain_missing.go).
 //   - A new push, changes asked, a lost approval or a close on a pull
 //     request in the train takes it out: the train ends and the rest build
 //     a new one (trainOut).
@@ -336,7 +338,7 @@ func (s *Server) trainCandidate(ctx context.Context, ans mergeAnswer) bool {
 		}
 		return false
 	}
-	return true
+	return !s.trainPauseHolds(ctx, ans) // a required check never ran on the last one
 }
 
 // waitsForTrain says whether ans, which could merge by itself, waits for
@@ -639,6 +641,9 @@ func (s *Server) trainBuild(ctx context.Context, repo, baseBranch string) bool {
 	if ts == nil || h == nil {
 		return false
 	}
+	if _, paused := s.trainPaused(ctx, repo); paused {
+		return false // another copy just ended one a required check never ran on
+	}
 	n, ok, err := ts.StartMergeTrain(ctx, repo, now, now.Add(-trainStaleFor))
 	if err != nil || !ok {
 		if err != nil {
@@ -934,6 +939,8 @@ func (s *Server) trainCIDone(ctx context.Context, repo string) {
 		if prs := run.Numbers(); len(prs) > 0 {
 			s.suiteWaitWake(ctx, repo, prs[0], run.Head)
 		}
+		// Only required checks that never ran there left (#418).
+		s.trainMissing(ctx, repo, run)
 	}
 }
 

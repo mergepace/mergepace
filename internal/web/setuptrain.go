@@ -104,8 +104,12 @@ type SetupTrainCI interface {
 	// never waits.
 	EnsureCI(ctx context.Context, repo, event string)
 	// CarryCI keeps the answer known at commit before for commit after
-	// when none of files, all that changed between them, can change it.
-	CarryCI(ctx context.Context, repo, event, before, after string, files []string)
+	// when none of files, all that changed between them, can change it;
+	// carried is false when it didn't.
+	CarryCI(ctx context.Context, repo, event, before, after string, files []string) (carried bool)
+	// CICommit is the commit the known answer stands for (read there, or
+	// carried to it); "" when none is known.
+	CICommit(ctx context.Context, repo, event string) string
 }
 
 // trainCIAfterPush keeps the train's CI fact through a push to repo's
@@ -124,7 +128,9 @@ func (s *Server) trainCIAfterPush(ctx context.Context, repo string, p *webhookPa
 	for _, c := range p.Commits {
 		files = slices.Concat(files, c.Added, c.Modified, c.Removed)
 	}
-	ci.CarryCI(ctx, repo, mergequeue.TrainCIEvent, p.Before, p.After, files)
+	if ci.CarryCI(ctx, repo, mergequeue.TrainCIEvent, p.Before, p.After, files) {
+		s.trainPauseCarried(ctx, repo, p.Before, p.After)
+	}
 }
 
 // TrainAllowed says whether a train may be built for repo now: merge.train
