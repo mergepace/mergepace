@@ -5,7 +5,6 @@ import (
 	"errors"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -142,7 +141,7 @@ func (r *Router) markAfterRefs(ctx context.Context, repo string, snap *snapshot,
 		look: &stateLookup{r: r, ctx: ctx, repo: repo, budget: maxStateReads}, budget: maxExtReads}
 	for _, i := range todo {
 		t := &out[i]
-		if c := refCycle(strings.ToLower(t.Ref), deps, ready); len(c) > 0 {
+		if c := cycleOf(strings.ToLower(t.Ref), deps, ready); len(c) > 0 {
 			for j, ref := range c {
 				c[j] = names[ref]
 			}
@@ -256,35 +255,4 @@ func (w *refWaiter) extState(ref string) refState {
 	}
 	r.mu.Unlock()
 	return answer
-}
-
-// refCycle is the refs (lower case) that wait for each other with ref, in
-// order, or nil when ref is in no cycle. Only ready tasks are followed.
-func refCycle(ref string, deps map[string][]string, ready map[string]bool) []string {
-	reach := func(from string) map[string]bool {
-		seen := map[string]bool{}
-		stack := []string{from}
-		for len(stack) > 0 {
-			m := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			for _, p := range deps[m] {
-				if ready[p] && !seen[p] {
-					seen[p] = true
-					stack = append(stack, p)
-				}
-			}
-		}
-		return seen
-	}
-	if !reach(ref)[ref] {
-		return nil
-	}
-	var c []string
-	for m := range reach(ref) {
-		if reach(m)[ref] {
-			c = append(c, m)
-		}
-	}
-	sort.Strings(c)
-	return c
 }
