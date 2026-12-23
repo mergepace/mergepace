@@ -88,7 +88,7 @@ var text = map[string]string{
 	"alerts.title":          "Security alerts are on",
 	"alerts.detail":         "{alerts} alerts are on. {n} open.",
 	"alerts.off.title":      "Security alerts are off",
-	"alerts.off.detail":     "Turn on {alerts} alerts on {host}, so Mergepace knows when a pull request comes with an open alert.",
+	"alerts.off.detail":     "Turn on {alerts} alerts on {host}. Until then Mergepace treats every pull request as if an alert were open, so even a docs change can wait for a reviewer.",
 	"alerts.default_source": "Security",
 
 	"task_label.title":           "Tasks have a label",

@@ -185,7 +185,7 @@ func TestOtherDoneAndOptionalStates(t *testing.T) {
 	}
 	f.Alerts = No
 	if r := row(t, f, KeyAlerts); r.State != Optional || r.Title != "Security alerts are off" ||
-		r.Detail != "Turn on Dependabot alerts on GitHub, so Mergepace knows when a pull request comes with an open alert." {
+		r.Detail != "Turn on Dependabot alerts on GitHub. Until then Mergepace treats every pull request as if an alert were open, so even a docs change can wait for a reviewer." {
 		t.Errorf("alerts off: %+v", r)
 	}
 

@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -108,6 +109,47 @@ func TestOpenSecurityAlertsKeptUntilForgotten(t *testing.T) {
 	now = now.Add(time.Minute)
 	if n, _ := c.OpenSecurityAlerts(ctx, "acme", "app"); n == 0 {
 		t.Fatal("after the backstop: none, want the new alert")
+	}
+}
+
+// Turning Dependabot alerts on counts within 5 minutes: no webhook says so,
+// and until then every pull request is held. Code scanning being off is still
+// asked only every 30 minutes.
+func TestAlertsTurnedOnCountSoon(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	on, reads := false, map[string]int{}
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		reads[r.URL.Path]++
+		if on && r.URL.Path == "/repos/acme/app/dependabot/alerts" {
+			fmt.Fprint(w, `[]`)
+			return
+		}
+		http.Error(w, `{"message":"alerts are disabled for this repository."}`, http.StatusForbidden)
+	}))
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv), Now: func() time.Time { return now }}
+	ask := func() error { _, err := c.OpenSecurityAlerts(context.Background(), "acme", "app"); return err }
+	if err := ask(); !errors.Is(err, ErrNoAccess) {
+		t.Fatalf("alerts off: %v, want no access", err)
+	}
+	mu.Lock()
+	on = true
+	mu.Unlock()
+	now = now.Add(4 * time.Minute)
+	if err := ask(); !errors.Is(err, ErrNoAccess) {
+		t.Fatalf("after 4 minutes: %v, want the kept answer", err)
+	}
+	now = now.Add(time.Minute)
+	if err := ask(); err != nil {
+		t.Fatalf("after 5 minutes: %v, want no alert open", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if d, s := reads["/repos/acme/app/dependabot/alerts"], reads["/repos/acme/app/code-scanning/alerts"]; d != 2 || s != 1 {
+		t.Errorf("%d Dependabot and %d code scanning reads, want 2 and 1", d, s)
 	}
 }
 

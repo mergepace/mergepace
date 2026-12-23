@@ -28,8 +28,12 @@ import (
 
 // Kept answers of openAlerts.
 const (
-	alertsFresh   = 30 * time.Minute
-	alertsKeptMax = 5000
+	alertsFresh = 30 * time.Minute
+	// alertsOffFresh is how long "can't be read" is kept for Dependabot
+	// alerts: no webhook says that a person turned them on, and until it is
+	// read again every pull request is held as if an alert were open.
+	alertsOffFresh = 5 * time.Minute
+	alertsKeptMax  = 5000
 )
 
 // alertKindAnswer is what one read of a kind's open alerts said: n alerts
@@ -83,6 +87,16 @@ func (c *Client) alertsGen(ctx context.Context, owner, name string) int64 {
 		return -1
 	}
 	return gen
+}
+
+// fresh is how long a, the answer for kind, may be used. Code scanning is
+// off in most repositories and only its alerts add to the answer, so its "no
+// access" keeps the longer time.
+func (a alertKindAnswer) fresh(kind string) time.Duration {
+	if a.noAccess && kind == "dependabot" {
+		return alertsOffFresh
+	}
+	return alertsFresh
 }
 
 // enough says whether a gives the count up to upTo: no access, an exact
@@ -151,7 +165,7 @@ func (c *Client) openAlerts(ctx context.Context, owner, name, kind string, upTo 
 	kinds, _ := st.lru().Get(key)
 	st.mu.Unlock()
 	a, ok := kinds[kind]
-	if ok && gen >= 0 && a.gen == gen && now.Sub(a.at) < alertsFresh && !now.Before(a.at) && a.enough(upTo) {
+	if ok && gen >= 0 && a.gen == gen && now.Sub(a.at) < a.fresh(kind) && !now.Before(a.at) && a.enough(upTo) {
 		return min(a.n, upTo), a.noAccess, nil
 	}
 	var batch []struct {
