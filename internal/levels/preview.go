@@ -364,6 +364,12 @@ func noun(s Setting) string {
 		return "most recovery actions a day"
 	case RecoveryChecks:
 		return "most recovery checks a month"
+	case AppErrorsAct:
+		return "errors from your app"
+	case AppErrorsHelperSees:
+		return "what the helper may see of an error"
+	case AppErrorsTasksIn:
+		return "where error tasks go"
 	}
 	return strings.ToLower(string(s))
 }
@@ -411,7 +417,7 @@ func valueText(s Setting, v any) string {
 			return `"Full"`
 		case StopAfterBreak:
 			return fmt.Sprintf("%q", mergerule.StopTitle(x))
-		case Planner, Improver, Ideas, QA, Security, Triage, Train:
+		case Planner, Improver, Ideas, QA, Security, Triage, Train, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		}
 	case AgentRange:
@@ -553,6 +559,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(config.RecoveryModes, v.(string)), true
 	case RecoveryActions, RecoveryChecks:
 		return -v.(int), true // fewer is stricter
+	case AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
+		return -slices.Index(appErrorsOrder(s), v.(string)), true
 	case Triage:
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
@@ -1084,7 +1092,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
 		return true
 	}
 	return false
