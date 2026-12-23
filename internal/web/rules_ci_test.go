@@ -135,7 +135,7 @@ func ciAdd(name, by, v string) url.Values {
 func TestCIStatusesAddAsksLooserFirst(t *testing.T) {
 	t.Parallel()
 	e := ciEnvOf(t, "admin")
-	if f := e.fold(); !strings.Contains(f, "Trusted CI statuses: none") || !strings.Contains(f, ciNoneText) {
+	if f := e.fold(); !strings.Contains(f, "none") || strings.Contains(f, "Trusted CI statuses: ") || !strings.Contains(f, ciNoneText) {
 		t.Errorf("empty fold:\n%s", f)
 	}
 	saves := len(e.fl.savesMade())
@@ -165,7 +165,7 @@ func TestCIStatusesAddAsksLooserFirst(t *testing.T) {
 	if code != http.StatusOK || !ok || len(got) != 1 || got[0].Name != "ci" || got[0].By != "octo-ci" || got[0].ByID != 77 {
 		t.Fatalf("after Use it: %d %+v\n%s", code, got, ciFoldOf(t, done))
 	}
-	inOrder(t, ciFoldOf(t, done), "Trusted CI statuses: ci by octo-ci", "Added ci by octo-ci", "<code>ci</code> posted by <strong>octo-ci</strong>", ">Remove</button>")
+	inOrder(t, ciFoldOf(t, done), "ci by octo-ci", "Added ci by octo-ci", "<code>ci</code> posted by <strong>octo-ci</strong>", ">Remove</button>")
 	// The same pair again changes nothing.
 	if _, same := e.post(ciAdd("ci", "octo-ci", e.version())); !strings.Contains(ciFoldOf(t, same), "Nothing changed") {
 		t.Errorf("adding it twice:\n%s", ciFoldOf(t, same))
