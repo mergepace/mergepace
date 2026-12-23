@@ -61,11 +61,11 @@ func reviewersInForce(ctx context.Context, db LevelsStore, repo string, saved in
 	return runner.Value(t.Trial, saved, now)
 }
 
-// KeepLearning returns the trial job's loop on trials: it registers the
+// KeepLearning returns s's trial job loop on trials: it registers the
 // job on the due-work scheduler for the repositories with saved settings,
 // and outside requests mode runs its due pairs every learnEvery until ctx
 // ends. Without a scheduler or saved settings it does nothing.
-func (s *Server) KeepLearning(trials learn.Store) func(context.Context) {
+func KeepLearning(s *Server, trials learn.Store) func(context.Context) {
 	return func(ctx context.Context) {
 		if s.Due == nil || s.Settings == nil || trials == nil {
 			return
