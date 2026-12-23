@@ -36,8 +36,15 @@ func TestDevMessagesShowsEveryMessage(t *testing.T) {
 // Only server admins see the gallery; on the hosted server nobody else does.
 func TestDevMessagesHiddenFromOthers(t *testing.T) {
 	t.Parallel()
+	checkDevHiddenFromOthers(t, "/dev/messages")
+}
+
+// checkDevHiddenFromOthers checks that a dev gallery is a 404 on the
+// hosted server for anyone who isn't a server admin.
+func checkDevHiddenFromOthers(t *testing.T, path string) {
+	t.Helper()
 	w := newWebTest(t, withServer(func(s *Server) { s.Hosted = true }))
-	if code, _ := get(t, w.Srv.Client(), w.Srv.URL+"/dev/messages"); code != http.StatusNotFound {
-		t.Errorf("hosted, not an admin: GET /dev/messages = %d, want 404", code)
+	if code, _ := get(t, w.Srv.Client(), w.Srv.URL+path); code != http.StatusNotFound {
+		t.Errorf("hosted, not an admin: GET %s = %d, want 404", path, code)
 	}
 }

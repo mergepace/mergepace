@@ -131,12 +131,18 @@ func brokenHours(n, broken, back int) []bool {
 // devPartsPage shows the parts gallery to server admins; everyone else gets
 // a 404, as if it weren't there.
 func (s *Server) devPartsPage(w http.ResponseWriter, r *http.Request) {
+	s.devGallery(w, r, "devparts", pageData{Title: "Parts", Parts: exampleParts()})
+}
+
+// devGallery is every dev gallery's page: server admins see the template
+// with its data, everyone else gets a 404, as if it weren't there.
+func (s *Server) devGallery(w http.ResponseWriter, r *http.Request, tmpl string, data pageData) {
 	if !s.serverAdmin(r) {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "devparts", "layout.html", s.page(r, pageData{Title: "Parts", Parts: exampleParts()}))
+	s.render(w, tmpl, "layout.html", s.page(r, data))
 }
 
 // stateWord is ui.StateWord for the templates (server.go has no ui import).
@@ -177,10 +183,5 @@ func exampleMessages() *devMessages {
 // devMessagesPage shows the messages gallery to server admins; everyone
 // else gets a 404, as if it weren't there.
 func (s *Server) devMessagesPage(w http.ResponseWriter, r *http.Request) {
-	if !s.serverAdmin(r) {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "devmessages", "layout.html", s.page(r, pageData{Title: "Messages", MessagesGallery: exampleMessages()}))
+	s.devGallery(w, r, "devmessages", pageData{Title: "Messages", MessagesGallery: exampleMessages()})
 }

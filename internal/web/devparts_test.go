@@ -50,10 +50,7 @@ func TestDevPartsShowsEveryPart(t *testing.T) {
 // Only server admins see the gallery; on the hosted server nobody else does.
 func TestDevPartsHiddenFromOthers(t *testing.T) {
 	t.Parallel()
-	w := newWebTest(t, withServer(func(s *Server) { s.Hosted = true }))
-	if code, _ := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts"); code != http.StatusNotFound {
-		t.Errorf("hosted, not an admin: GET /dev/parts = %d, want 404", code)
-	}
+	checkDevHiddenFromOthers(t, "/dev/parts")
 }
 
 // The Team page's parts (App 9): pictured choice cards, the lane picture
