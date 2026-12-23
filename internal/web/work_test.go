@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -380,6 +381,49 @@ func TestWorkBoardFirstByteFromSavedCards(t *testing.T) {
 		}
 		if path != "/r/acme/app/tasks" && (strings.Contains(b, "Faster sign-in page") || !strings.Contains(b, `href="/r/acme/app/tasks?show=needs" aria-current="true"`)) {
 			t.Fatalf("Needs you shows a card that doesn't need anyone:\n%s", b)
+		}
+	}
+}
+
+// What Today lists as stuck is red on the board and under Needs you: a
+// quiet agent's task, a waiting one, an approved pull request that doesn't
+// merge, and each one of a group (#527).
+func TestWorkNeedsYouHoldsWhatTodayListsAsStuck(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 15, 0, 0, 0, time.UTC)
+	d := liveData{Repo: "acme/app",
+		Queue: []route.Queued{{Task: route.Task{Ref: "#5", Title: "Next"}}, {Task: route.Task{Ref: "#6", Title: "Waits"}, WaitsFor: "PR #12"}},
+		Working: []working{
+			{Lease: lease.Lease{Agent: "builder-1", Task: "#3", Granted: now.Add(-3 * time.Hour), LastSeen: now.Add(-2 * time.Hour)}, Title: "Quiet"},
+			{Lease: lease.Lease{Agent: "builder-2", Task: "#4", Granted: now.Add(-time.Minute), LastSeen: now}, Title: "Fine"}},
+		Over: overview{Pulls: []overviewPull{
+			{Number: 10, Title: "Approved", Phase: stats.PhaseReady},
+			{Number: 11, Title: "Approved too", Phase: stats.PhaseReady},
+			{Number: 3, Title: "Shares a number with a task", Phase: stats.PhaseReady}}},
+		Stuck: []stuckLine{
+			{Item: stuck.Item{Kind: stuck.MainRed, Ref: "main"}},
+			{Item: stuck.Item{Ref: "#3"}}, {Item: stuck.Item{Ref: "#6"}},
+			{Item: stuck.Item{Kind: stuck.ApprovedNotMerged, Ref: "PR #10", Refs: []string{"PR #10", "PR #11"}}}}}
+	got := workCardsOf(buildWorkBoard(workIn{d: d, now: now, show: workShowNeeds}))
+	want := []string{"Up next: Waits · After #12 merges · stop", "Working: Quiet · builder-1 · quiet for 2 h · stop",
+		"Merging: Approved · #10 · next to merge · stop", "Merging: Approved too · #11 · next to merge · stop"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("Needs you:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A filter that leaves no card says so and leads on, in place of six empty
+// columns; All keeps its columns (#527).
+func TestWorkFilterWithNoCards(t *testing.T) {
+	t.Parallel()
+	app, _ := tokenServer(t)
+	for show, want := range map[string]string{workShowNeeds: `href="/r/acme/app/today"`, workShowMine: `href="/r/acme/app/tasks"`, "": "Up next"} {
+		b := buildWorkBoard(workIn{d: liveData{Repo: "acme/app"}, login: "octo", now: app.Now(), show: show})
+		rec := httptest.NewRecorder()
+		app.render(rec, "work", "workboard", &b)
+		body := rec.Body.String()
+		if hasBoard := strings.Contains(body, `class="mp-board"`); hasBoard != (show == "") || strings.Contains(body, `class="ui-empty"`) == hasBoard || !strings.Contains(body, want) {
+			t.Errorf("show %q:\n%s", show, body)
 		}
 	}
 }
