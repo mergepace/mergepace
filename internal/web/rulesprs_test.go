@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"html"
 	"net/url"
 	"strconv"
@@ -209,7 +207,7 @@ func TestHours(t *testing.T) {
 // so links to it can't be told from github.com's by luck.
 func onEnterprise(t *testing.T, app *Server) string {
 	t.Helper()
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, "https://ghe.example.com/api/v3")
 	return app.webBase()
 }

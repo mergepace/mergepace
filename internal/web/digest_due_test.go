@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"errors"
 	"fmt"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
@@ -85,7 +83,7 @@ func installedOn(t *testing.T, app *Server) {
 		_, _ = io.Copy(w, resp.Body)
 	}))
 	t.Cleanup(gh.Close)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, gh.URL)
 	app.App.HTTP = githubtest.HTTP(gh)
 }

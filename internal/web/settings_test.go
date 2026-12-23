@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -514,7 +512,7 @@ func TestNewAgentMustPickARepo(t *testing.T) {
 		}
 	}))
 	t.Cleanup(gh.Close)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 
 	_, app := connectorApp(t, "write")
 	app.App = ghapp.New(1, key, gh.URL)
@@ -560,7 +558,7 @@ func TestStaticFolderNeedsSignIn(t *testing.T) {
 		}
 	}))
 	t.Cleanup(gh.Close)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 
 	s, srv, _ := pwServer(t)
 	s.App = ghapp.New(99, key, gh.URL)

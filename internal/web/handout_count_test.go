@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"fmt"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"net/http"
@@ -323,7 +321,7 @@ func TestReviewersCountLooksUpLess(t *testing.T) {
 		h.serve(w, r)
 	}))
 	t.Cleanup(gh.Close)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 	app.App = ghapp.New(99, key, gh.URL)
 	app.App.HTTP = githubtest.HTTP(gh)

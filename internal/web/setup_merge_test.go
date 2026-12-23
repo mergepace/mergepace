@@ -3,8 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"net/http"
 	"regexp"
 	"slices"
@@ -221,7 +219,7 @@ func TestSetupBillingFromTheCodeHost(t *testing.T) {
 	if len(got) != 2 || got[0].URL != "https://github.com/organizations/acme/settings/billing" || got[1].URL != "https://github.com/settings/billing" {
 		t.Fatalf("without the App: %+v", got)
 	}
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	s.App = ghapp.New(1, key, "https://ghe.example.com/api/v3")
 	got = s.billing("acme/app")
 	if len(got) != 2 || got[0].URL != "https://ghe.example.com/organizations/acme/settings/billing" || !strings.Contains(got[0].Text, "organization") {
