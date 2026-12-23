@@ -212,7 +212,8 @@ Mergepace acts on your CI's events for the train's branch, not on a timer:
 
 A pull request leaves the train, and the train ends, when someone pushes a
 new commit to it, asks for changes on it, dismisses a review, turns it into a
-draft or closes it. The others go into a new train with their next check.
+draft or closes it. The others go into a new train with their next check. The
+same things take a pull request that waits for the next train off its list.
 While a red train is being split, the same things take a pull request out of
 the split instead, and the split goes on without it.
 
