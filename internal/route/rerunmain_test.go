@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -18,16 +20,16 @@ type rerunFake struct {
 	*fake
 	mu      sync.Mutex
 	calls   []int64
-	result  github.RerunResult
+	result  codehost.RerunResult
 	head    string
 	headErr error
 }
 
-func (f *rerunFake) RerunFailedJobs(_ context.Context, repo string, runID int64) (github.RerunResult, error) {
+func (f *rerunFake) RerunCI(_ context.Context, repo string, runID string) (codehost.RerunResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, runID)
-	if f.result == github.RerunStarted {
+	f.calls = append(f.calls, runNumber(runID))
+	if f.result == codehost.RerunStarted {
 		return f.result, nil
 	}
 	return f.result, errors.New("refused")
@@ -50,10 +52,10 @@ const (
 
 // failedMain is run 7 of workflow ci failing on main's newest commit, its
 // first attempt; the run before it passed.
-func failedMain() []github.Run {
-	return []github.Run{
-		{ID: 7, Name: "ci", HeadBranch: "main", HeadSHA: rerunSHA, Event: "push", Status: "completed", Conclusion: "failure", RunAttempt: 1, CreatedAt: now.Add(-2 * time.Minute)},
-		{ID: 6, Name: "ci", HeadBranch: "main", HeadSHA: oldSHA, Event: "push", Status: "completed", Conclusion: "success", RunAttempt: 1, CreatedAt: now.Add(-time.Hour)},
+func failedMain() []codehost.Run {
+	return []codehost.Run{
+		{ID: "7", Name: "ci", Branch: "main", SHA: rerunSHA, Event: "push", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Attempt: 1, Created: now.Add(-2 * time.Minute)},
+		{ID: "6", Name: "ci", Branch: "main", SHA: oldSHA, Event: "push", Status: codehost.RunFinished, Result: codehost.RunPassed, Attempt: 1, Created: now.Add(-time.Hour)},
 	}
 }
 
@@ -61,7 +63,7 @@ func failedMain() []github.Run {
 // ci.rerun_failed_on_main set to on.
 func rerunRouter(t *testing.T, on bool) (*Router, *rerunFake, *time.Time) {
 	t.Helper()
-	f := &rerunFake{fake: baseFake(), result: github.RerunStarted, head: rerunSHA}
+	f := &rerunFake{fake: baseFake(), result: codehost.RerunStarted, head: rerunSHA}
 	f.runs = failedMain()
 	r := newRouter(t, f.fake)
 	r.Src = f
@@ -71,7 +73,7 @@ func rerunRouter(t *testing.T, on bool) (*Router, *rerunFake, *time.Time) {
 	return r, f, &clock
 }
 
-func noteMain(t *testing.T, r *Router, run github.Run) *events.Event {
+func noteMain(t *testing.T, r *Router, run codehost.Run) *events.Event {
 	t.Helper()
 	e, err := r.NoteMainRun(context.Background(), "acme/app", "main", run, nil)
 	if err != nil {
@@ -96,7 +98,7 @@ func TestRerunOffMakesNoCall(t *testing.T) {
 	noteMain(t, r, failedMain()[0])
 	// The repository's own file says no either.
 	r.RerunOn = func(context.Context, string) bool { return false }
-	noteMain(t, r, github.Run{ID: 8, Name: "lint", HeadBranch: "main", HeadSHA: rerunSHA, Conclusion: "failure", RunAttempt: 1, CreatedAt: now.Add(-time.Minute)})
+	noteMain(t, r, codehost.Run{ID: "8", Name: "lint", Branch: "main", SHA: rerunSHA, Result: codehost.RunFailed, Failure: codehost.FailureTests, Attempt: 1, Created: now.Add(-time.Minute)})
 	if n := f.count(); n != 0 {
 		t.Fatalf("off: %d re-run calls, want none", n)
 	}
@@ -138,7 +140,7 @@ func TestRerunOncePerRun(t *testing.T) {
 	}
 	// The re-run's own failure is never re-run.
 	again := run
-	again.RunAttempt = 2
+	again.Attempt = 2
 	noteMain(t, r, again)
 	if n := f.count(); n != 1 {
 		t.Fatalf("a failed re-run was re-run: %d calls", n)
@@ -147,11 +149,11 @@ func TestRerunOncePerRun(t *testing.T) {
 	// After a restart (a new router, nothing in memory), the code host
 	// lists the run at attempt 2: a redelivered first failure isn't re-run.
 	r2, f2, _ := rerunRouter(t, true)
-	f2.runs[0].RunAttempt = 2
+	f2.runs[0].Attempt = 2
 	noteMain(t, r2, run)
 	// Nor while the code host lists it going again.
 	r3, f3, _ := rerunRouter(t, true)
-	f3.runs[0].Status, f3.runs[0].Conclusion = "in_progress", ""
+	f3.runs[0].Status, f3.runs[0].Result = codehost.RunRunning, ""
 	noteMain(t, r3, run)
 	if f2.count()+f3.count() != 0 {
 		t.Fatalf("after a restart: %d and %d re-run calls, want none", f2.count(), f3.count())
@@ -162,14 +164,14 @@ func TestRerunOnlyMainsNewestCommit(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name string
-		edit func(*rerunFake, *github.Run)
+		edit func(*rerunFake, *codehost.Run)
 	}{
-		{"an older commit", func(f *rerunFake, _ *github.Run) { f.head = "newer000123456789" }},
-		{"head unreadable", func(f *rerunFake, _ *github.Run) { f.headErr = errors.New("down") }},
-		{"a pull request's branch", func(_ *rerunFake, run *github.Run) { run.HeadBranch = "agent/fix" }},
-		{"a check run", func(_ *rerunFake, run *github.Run) { run.Kind = "check" }},
-		{"a pass", func(_ *rerunFake, run *github.Run) { run.Conclusion = "success" }},
-		{"no commit", func(_ *rerunFake, run *github.Run) { run.HeadSHA = "" }},
+		{"an older commit", func(f *rerunFake, _ *codehost.Run) { f.head = "newer000123456789" }},
+		{"head unreadable", func(f *rerunFake, _ *codehost.Run) { f.headErr = errors.New("down") }},
+		{"a pull request's branch", func(_ *rerunFake, run *codehost.Run) { run.Branch = "agent/fix" }},
+		{"a check run", func(_ *rerunFake, run *codehost.Run) { run.Kind = codehost.KindCheck }},
+		{"a pass", func(_ *rerunFake, run *codehost.Run) { run.Result, run.Failure = codehost.RunPassed, "" }},
+		{"no commit", func(_ *rerunFake, run *codehost.Run) { run.SHA = "" }},
 	} {
 		r, f, _ := rerunRouter(t, true)
 		run := failedMain()[0]
@@ -195,7 +197,7 @@ func TestRerunHoldsTheFixerAndMainStaysBroken(t *testing.T) {
 	// The re-run goes: the code host lists the run unfinished, and the run
 	// before it passed. Main still counts as broken for new work.
 	started := *clock
-	f.runs[0].Status, f.runs[0].Conclusion, f.runs[0].RunAttempt, f.runs[0].RunStartedAt = "in_progress", "", 2, &started
+	f.runs[0].Status, f.runs[0].Result, f.runs[0].Attempt, f.runs[0].Started = codehost.RunRunning, "", 2, started
 	st := mainStatus(t, r)
 	if !st.MainRed || !st.MainCIRunning {
 		t.Errorf("re-run going: red %v, CI running %v; want red and the fixer waiting", st.MainRed, st.MainCIRunning)
@@ -218,7 +220,7 @@ func TestRerunPassesTurnsMainGreen(t *testing.T) {
 	}
 	*clock = clock.Add(5 * time.Minute)
 	pass := failedMain()[0]
-	pass.Conclusion, pass.RunAttempt = "success", 2
+	pass.Result, pass.Failure, pass.Attempt = codehost.RunPassed, "", 2
 	f.runs[0] = pass
 	if e := noteMain(t, r, pass); e == nil || e.Kind != events.MainGreen {
 		t.Fatalf("re-run passed: got %+v, want main_green", e)
@@ -238,7 +240,7 @@ func TestRerunFailsStartsTheFixer(t *testing.T) {
 	*clock = clock.Add(5 * time.Minute)
 	started := now
 	fail := failedMain()[0]
-	fail.RunAttempt, fail.RunStartedAt = 2, &started
+	fail.Attempt, fail.Started = 2, started
 	// Listed failed before its delivery comes: the fixer starts already.
 	f.runs[0] = fail
 	if st := mainStatus(t, r); !st.MainRed || st.MainCIRunning {
@@ -253,7 +255,7 @@ func TestRerunFailsStartsTheFixer(t *testing.T) {
 
 func TestRerunNotAllowedStartsTheFixer(t *testing.T) {
 	t.Parallel()
-	for _, res := range []github.RerunResult{github.RerunNotAllowed, github.RerunFailed} {
+	for _, res := range []codehost.RerunResult{codehost.RerunNotAllowed, codehost.RerunFailed} {
 		r, f, _ := rerunRouter(t, true)
 		f.result = res
 		run := failedMain()[0]
@@ -275,7 +277,7 @@ func TestRerunAfterRestartHoldsAtMost30Minutes(t *testing.T) {
 	// its start, not the 2 hours a person's re-run holds.
 	r, f, clock := rerunRouter(t, true)
 	started := now.Add(-time.Minute)
-	f.runs[0].Status, f.runs[0].RunAttempt, f.runs[0].RunStartedAt = "in_progress", 2, &started
+	f.runs[0].Status, f.runs[0].Attempt, f.runs[0].Started = codehost.RunRunning, 2, started
 	if st := mainStatus(t, r); !st.MainRed || !st.MainCIRunning {
 		t.Errorf("re-run going: red %v, CI running %v; want the fixer waiting", st.MainRed, st.MainCIRunning)
 	}
@@ -327,7 +329,7 @@ func TestRerunRefusedIsNoted(t *testing.T) {
 	t.Parallel()
 	r, f, clock := rerunRouter(t, true)
 	notes := noteRerunsTo(r)
-	f.result = github.RerunNotAllowed
+	f.result = codehost.RerunNotAllowed
 	noteMain(t, r, failedMain()[0])
 	if got := notes(); len(got) != 1 || got[0] != (rerunNote{"acme/app", true, now}) {
 		t.Fatalf("not allowed: told %+v, want one refusal", got)
@@ -343,9 +345,9 @@ func TestRerunRefusedIsNoted(t *testing.T) {
 	// The permission accepted since: the next failing run is re-run, and
 	// that clears the refusal.
 	*clock = clock.Add(time.Hour)
-	f.result = github.RerunStarted
-	next := github.Run{ID: 9, Name: "ci", HeadBranch: "main", HeadSHA: rerunSHA, Event: "push", Status: "completed", Conclusion: "failure", RunAttempt: 1, CreatedAt: clock.Add(-time.Minute)}
-	f.runs = append([]github.Run{next}, f.runs...)
+	f.result = codehost.RerunStarted
+	next := codehost.Run{ID: "9", Name: "ci", Branch: "main", SHA: rerunSHA, Event: "push", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Attempt: 1, Created: clock.Add(-time.Minute)}
+	f.runs = append([]codehost.Run{next}, f.runs...)
 	noteMain(t, r, next)
 	if got := notes(); len(got) != 2 || got[1] != (rerunNote{"acme/app", false, *clock}) {
 		t.Fatalf("accepted: told %+v, want the refusal cleared", got)
@@ -356,7 +358,7 @@ func TestRerunOtherFailureTellsNothing(t *testing.T) {
 	t.Parallel()
 	r, f, _ := rerunRouter(t, true)
 	notes := noteRerunsTo(r)
-	f.result = github.RerunFailed
+	f.result = codehost.RerunFailed
 	noteMain(t, r, failedMain()[0])
 	if f.count() != 1 || len(notes()) != 0 {
 		t.Fatalf("failed: %d calls, told %+v; want one call and nothing told", f.count(), notes())

@@ -3,11 +3,14 @@ package route
 import (
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/config"
 	"sync"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/config"
 
 	"github.com/mergepace/mergepace/internal/github"
 )
@@ -18,16 +21,16 @@ type pullRerunFake struct {
 	*fake
 	mu     sync.Mutex
 	calls  []int64
-	result github.RerunResult
+	result codehost.RerunResult
 	pull   github.PullDetail
 	getErr error
 }
 
-func (f *pullRerunFake) RerunFailedJobs(_ context.Context, _ string, runID int64) (github.RerunResult, error) {
+func (f *pullRerunFake) RerunCI(_ context.Context, _ string, runID string) (codehost.RerunResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, runID)
-	if f.result == github.RerunStarted {
+	f.calls = append(f.calls, runNumber(runID))
+	if f.result == codehost.RerunStarted {
 		return f.result, nil
 	}
 	return f.result, errors.New("refused")
@@ -45,7 +48,7 @@ func (f *pullRerunFake) count() int {
 
 func stoppedPull(t *testing.T, on bool) (*Router, *pullRerunFake) {
 	t.Helper()
-	f := &pullRerunFake{fake: baseFake(), result: github.RerunStarted}
+	f := &pullRerunFake{fake: baseFake(), result: codehost.RerunStarted}
 	f.pull.State = "open"
 	f.pull.Head.SHA = rerunSHA
 	r := newRouter(t, f.fake)
@@ -54,8 +57,8 @@ func stoppedPull(t *testing.T, on bool) (*Router, *pullRerunFake) {
 	return r, f
 }
 
-func stoppedRun(conclusion string, attempt int) github.Run {
-	return github.Run{ID: 9, Name: "ci", HeadBranch: "feat", HeadSHA: rerunSHA, Event: "pull_request", Status: "completed", Conclusion: conclusion, RunAttempt: attempt}
+func stoppedRun(conclusion string, attempt int) codehost.Run {
+	return ended(codehost.Run{ID: "9", Name: "ci", Branch: "feat", SHA: rerunSHA, Event: "pull_request", Status: codehost.RunFinished, Attempt: attempt}, conclusion)
 }
 
 func yes() bool { return true }
@@ -66,7 +69,7 @@ func TestRerunStoppedPullCancelledAndStartupFailed(t *testing.T) {
 		for _, attempt := range []int{0, 1} {
 			r, f := stoppedPull(t, true)
 			res, asked, err := r.RerunStoppedPull(context.Background(), "acme/app", stoppedRun(c, attempt), 5, nil, yes)
-			if err != nil || !asked || res != github.RerunStarted || f.count() != 1 {
+			if err != nil || !asked || res != codehost.RerunStarted || f.count() != 1 {
 				t.Errorf("%s attempt %d: res %q asked %v err %v calls %d, want one started re-run", c, attempt, res, asked, err, f.count())
 			}
 		}
@@ -75,16 +78,18 @@ func TestRerunStoppedPullCancelledAndStartupFailed(t *testing.T) {
 
 func TestRerunStoppedPullNeverRerunsOtherRuns(t *testing.T) {
 	t.Parallel()
-	cases := map[string]func(*github.Run, *pullRerunFake){
-		"failed tests": func(r *github.Run, _ *pullRerunFake) { r.Conclusion = "failure" },
-		"success":      func(r *github.Run, _ *pullRerunFake) { r.Conclusion = "success" },
-		"second try":   func(r *github.Run, _ *pullRerunFake) { r.RunAttempt = 2 },
-		"older commit": func(_ *github.Run, f *pullRerunFake) { f.pull.Head.SHA = oldSHA },
-		"closed":       func(_ *github.Run, f *pullRerunFake) { f.pull.State = "closed" },
-		"merged":       func(_ *github.Run, f *pullRerunFake) { f.pull.Merged = true },
-		"check run":    func(r *github.Run, _ *pullRerunFake) { r.Kind = github.RunCheck },
-		"no run ID":    func(r *github.Run, _ *pullRerunFake) { r.ID = 0 },
-		"no commit":    func(r *github.Run, _ *pullRerunFake) { r.HeadSHA = "" },
+	cases := map[string]func(*codehost.Run, *pullRerunFake){
+		"failed tests": func(r *codehost.Run, _ *pullRerunFake) {
+			r.Result, r.Failure = codehost.RunFailed, codehost.FailureTests
+		},
+		"success":      func(r *codehost.Run, _ *pullRerunFake) { r.Result, r.Failure = codehost.RunPassed, "" },
+		"second try":   func(r *codehost.Run, _ *pullRerunFake) { r.Attempt = 2 },
+		"older commit": func(_ *codehost.Run, f *pullRerunFake) { f.pull.Head.SHA = oldSHA },
+		"closed":       func(_ *codehost.Run, f *pullRerunFake) { f.pull.State = "closed" },
+		"merged":       func(_ *codehost.Run, f *pullRerunFake) { f.pull.Merged = true },
+		"check run":    func(r *codehost.Run, _ *pullRerunFake) { r.Kind = codehost.KindCheck },
+		"no run ID":    func(r *codehost.Run, _ *pullRerunFake) { r.ID = "" },
+		"no commit":    func(r *codehost.Run, _ *pullRerunFake) { r.SHA = "" },
 	}
 	for name, mod := range cases {
 		r, f := stoppedPull(t, true)
@@ -143,11 +148,11 @@ func TestRerunStoppedPullOnlyOnce(t *testing.T) {
 func TestRerunStoppedPullRefusedIsNoted(t *testing.T) {
 	t.Parallel()
 	r, f := stoppedPull(t, true)
-	f.result = github.RerunNotAllowed
+	f.result = codehost.RerunNotAllowed
 	var refused []bool
 	r.RerunRefused = func(_ context.Context, _ string, v bool, _ time.Time) { refused = append(refused, v) }
 	res, asked, err := r.RerunStoppedPull(context.Background(), "acme/app", stoppedRun("cancelled", 1), 5, nil, yes)
-	if res != github.RerunNotAllowed || !asked || err == nil || len(refused) != 1 || !refused[0] {
+	if res != codehost.RerunNotAllowed || !asked || err == nil || len(refused) != 1 || !refused[0] {
 		t.Fatalf("res %q asked %v err %v refused %v, want a refusal noted", res, asked, err, refused)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // runsFailFirst is a git host whose default branch's runs can't be read
@@ -18,7 +18,7 @@ type runsFailFirst struct {
 	reads int
 }
 
-func (h *runsFailFirst) BranchRuns(ctx context.Context, o, n, b string, k int) ([]github.Run, error) {
+func (h *runsFailFirst) CIRuns(ctx context.Context, o, n, b string, k int) ([]codehost.Run, error) {
 	h.mu.Lock()
 	h.reads++
 	ok := h.ok
@@ -26,7 +26,7 @@ func (h *runsFailFirst) BranchRuns(ctx context.Context, o, n, b string, k int) (
 	if !ok {
 		return nil, errors.New("runs unavailable")
 	}
-	return h.fake.BranchRuns(ctx, o, n, b, k)
+	return h.fake.CIRuns(ctx, o, n, b, k)
 }
 
 // A new server copy with no saved snapshot, whose first read of main's

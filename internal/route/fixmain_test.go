@@ -9,18 +9,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
 func TestFixMainBodyLinksTheRun(t *testing.T) {
-	body := fixMainBody("main", "", []github.Run{
-		{ID: 1, Name: "ci", HTMLURL: "https://git.example/o/r/actions/runs/1"},
-		{ID: 2, Name: "lint"},
+	body := fixMainBody("main", "", []codehost.Run{
+		{ID: "1", Name: "ci", WebURL: "https://git.example/o/r/actions/runs/1"},
+		{ID: "2", Name: "lint"},
 	})
 	if !strings.Contains(body, "- ci: run 1\n  https://git.example/o/r/actions/runs/1") {
 		t.Fatalf("link missing:\n%s", body)
@@ -31,11 +32,11 @@ func TestFixMainBodyLinksTheRun(t *testing.T) {
 }
 
 func TestFixMainBodyCleansTheLink(t *testing.T) {
-	body := fixMainBody("main", "", []github.Run{{ID: 1, Name: "ci", HTMLURL: "https://git.example/x\n- injected: run 9\x00"}})
+	body := fixMainBody("main", "", []codehost.Run{{ID: "1", Name: "ci", WebURL: "https://git.example/x\n- injected: run 9\x00"}})
 	if strings.Contains(body, "\n- injected") || strings.ContainsRune(body, 0) {
 		t.Fatalf("link not cleaned:\n%s", body)
 	}
-	long := fixMainBody("main", "", []github.Run{{ID: 1, Name: "ci", HTMLURL: "https://git.example/" + strings.Repeat("a", 1000)}})
+	long := fixMainBody("main", "", []codehost.Run{{ID: "1", Name: "ci", WebURL: "https://git.example/" + strings.Repeat("a", 1000)}})
 	if len(long) > 1000 {
 		t.Fatalf("link not capped: %d bytes", len(long))
 	}
@@ -51,14 +52,14 @@ type lostFake struct {
 	reads []int64
 }
 
-func (f *lostFake) RunnerLost(_ context.Context, owner, name string, runID int64, _ int) (bool, error) {
+func (f *lostFake) CIRunnerLost(_ context.Context, owner, name string, runID string, _ int) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if owner != "acme" || name != "app" {
 		return false, errors.New("wrong repository")
 	}
-	f.reads = append(f.reads, runID)
-	return f.lost[runID], f.err
+	f.reads = append(f.reads, runNumber(runID))
+	return f.lost[runNumber(runID)], f.err
 }
 
 // lostRouter is a router whose main has the red runs of redRunsWithIDs
@@ -67,7 +68,7 @@ func lostRouter(t *testing.T, lost map[int64]bool, err error) (*Router, *lostFak
 	t.Helper()
 	f := baseFake()
 	f.runs = redRunsWithIDs()
-	f.runs[1].HTMLURL = "https://git.example/acme/app/actions/runs/42"
+	f.runs[1].WebURL = "https://git.example/acme/app/actions/runs/42"
 	lf := &lostFake{fake: f, lost: lost, err: err}
 	r := newRouter(t, f)
 	r.Src = lf
@@ -199,31 +200,31 @@ func TestRerunOfFailedRunOnMain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	at := time.Date(2026, 11, 13, 19, 0, 0, 0, time.UTC)
-	passed := github.Run{ID: 1, Name: "ci", HeadSHA: "41de83c", Status: "completed", Conclusion: "success", RunAttempt: 1, CreatedAt: at.Add(7 * time.Minute)}
-	listed := func(status, conclusion string, attempt int) github.Run {
-		return github.Run{ID: 2, Name: "ci", HeadSHA: "234497a", Status: status, Conclusion: conclusion, RunAttempt: attempt, CreatedAt: at.Add(21 * time.Minute)}
+	passed := codehost.Run{ID: "1", Name: "ci", SHA: "41de83c", Status: codehost.RunFinished, Result: codehost.RunPassed, Attempt: 1, Created: at.Add(7 * time.Minute)}
+	listed := func(status codehost.RunStatus, conclusion string, attempt int) codehost.Run {
+		return ended(codehost.Run{ID: "2", Name: "ci", SHA: "234497a", Status: status, Attempt: attempt, Created: at.Add(21 * time.Minute)}, conclusion)
 	}
-	check := func(id int64, status, conclusion string, minute int) github.Run {
-		return github.Run{ID: id, Kind: github.RunCheck, Name: "test (web-1)", HeadSHA: "234497a", Status: status, Conclusion: conclusion, CreatedAt: at.Add(time.Duration(minute) * time.Minute)}
+	check := func(id string, status codehost.RunStatus, conclusion string, minute int) codehost.Run {
+		return ended(codehost.Run{ID: id, Kind: codehost.KindCheck, Name: "test (web-1)", SHA: "234497a", Status: status, Created: at.Add(time.Duration(minute) * time.Minute)}, conclusion)
 	}
-	failedCheck := check(10, "completed", "failure", 23)
+	failedCheck := check("10", codehost.RunFinished, "failure", 23)
 	for _, c := range []struct {
 		name         string
-		runs, checks []github.Run
+		runs, checks []codehost.Run
 		running      bool
 	}{
 		{name: "re-run going, check runs of both attempts",
-			runs:   []github.Run{listed("in_progress", "", 2), passed},
-			checks: []github.Run{check(11, "queued", "", 25), failedCheck}, running: true},
+			runs:   []codehost.Run{listed(codehost.RunRunning, "", 2), passed},
+			checks: []codehost.Run{check("11", codehost.RunQueued, "", 25), failedCheck}, running: true},
 		{name: "re-run going, list still carries the failed attempt's conclusion",
-			runs: []github.Run{listed("in_progress", "failure", 2), passed}, running: true},
+			runs: []codehost.Run{listed(codehost.RunRunning, "failure", 2), passed}, running: true},
 		{name: "failed check, no re-run",
-			runs: []github.Run{listed("completed", "success", 1), passed}, checks: []github.Run{failedCheck}},
+			runs: []codehost.Run{listed(codehost.RunFinished, "success", 1), passed}, checks: []codehost.Run{failedCheck}},
 		{name: "failed run, no re-run",
-			runs: []github.Run{listed("completed", "failure", 1), passed}},
+			runs: []codehost.Run{listed(codehost.RunFinished, "failure", 1), passed}},
 		{name: "re-run failed again",
-			runs:   []github.Run{listed("completed", "failure", 2), passed},
-			checks: []github.Run{check(11, "completed", "failure", 30), failedCheck}},
+			runs:   []codehost.Run{listed(codehost.RunFinished, "failure", 2), passed},
+			checks: []codehost.Run{check("11", codehost.RunFinished, "failure", 30), failedCheck}},
 	} {
 		r, _ := checksRouter(t, c.runs, c.checks)
 		st, err := r.Status(ctx, "acme/app")
@@ -242,19 +243,19 @@ func TestRerunOfFailedRunOnMain(t *testing.T) {
 func TestRerunRunningOnlyTheSameCommit(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 13, 19, 0, 0, 0, time.UTC)
-	failed := github.Run{ID: 1, Kind: github.RunCheck, Name: "lint", HeadSHA: "aaa", Status: "completed", Conclusion: "failure", CreatedAt: at}
+	failed := codehost.Run{ID: "1", Kind: codehost.KindCheck, Name: "lint", SHA: "aaa", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at}
 	for _, c := range []struct {
 		name   string
-		failed github.Run
-		other  github.Run
+		failed codehost.Run
+		other  codehost.Run
 	}{
-		{name: "older", failed: failed, other: github.Run{Kind: github.RunCheck, Name: "lint", HeadSHA: "aaa", Status: "queued", CreatedAt: at.Add(-time.Minute)}},
-		{name: "finished", failed: failed, other: github.Run{Kind: github.RunCheck, Name: "lint", HeadSHA: "aaa", Status: "completed", Conclusion: "cancelled", CreatedAt: at.Add(time.Minute)}},
-		{name: "other name", failed: failed, other: github.Run{Kind: github.RunCheck, Name: "test", HeadSHA: "aaa", Status: "queued", CreatedAt: at.Add(time.Minute)}},
-		{name: "no commit", failed: github.Run{Name: "lint", Status: "completed", Conclusion: "failure", CreatedAt: at}, other: github.Run{Name: "lint", Status: "queued", CreatedAt: at.Add(time.Minute)}},
+		{name: "older", failed: failed, other: codehost.Run{Kind: codehost.KindCheck, Name: "lint", SHA: "aaa", Status: codehost.RunQueued, Created: at.Add(-time.Minute)}},
+		{name: "finished", failed: failed, other: codehost.Run{Kind: codehost.KindCheck, Name: "lint", SHA: "aaa", Status: codehost.RunFinished, Result: codehost.RunCancelled, Created: at.Add(time.Minute)}},
+		{name: "other name", failed: failed, other: codehost.Run{Kind: codehost.KindCheck, Name: "test", SHA: "aaa", Status: codehost.RunQueued, Created: at.Add(time.Minute)}},
+		{name: "no commit", failed: codehost.Run{Name: "lint", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at}, other: codehost.Run{Name: "lint", Status: codehost.RunQueued, Created: at.Add(time.Minute)}},
 	} {
-		runs := []github.Run{c.failed, c.other}
-		if ciRunning(runs, []github.Run{c.failed}, at.Add(time.Hour)) {
+		runs := []codehost.Run{c.failed, c.other}
+		if ciRunning(runs, []codehost.Run{c.failed}, at.Add(time.Hour)) {
 			t.Errorf("%s: counted as a re-run", c.name)
 		}
 	}
@@ -267,44 +268,44 @@ func TestRerunRunningOnlyTheSameCommit(t *testing.T) {
 func TestCIRunningHoldsAtMostTwoHours(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 13, 19, 0, 0, 0, time.UTC)
-	failed := github.Run{ID: 1, Kind: github.RunCheck, Name: "lint", HeadSHA: "aaa", Status: "completed", Conclusion: "failure", CreatedAt: at}
-	queued := func(sha string) github.Run {
-		return github.Run{ID: 2, Kind: github.RunCheck, Name: "lint", HeadSHA: sha, Status: "queued", CreatedAt: at.Add(time.Minute)}
+	failed := codehost.Run{ID: "1", Kind: codehost.KindCheck, Name: "lint", SHA: "aaa", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at}
+	queued := func(sha string) codehost.Run {
+		return codehost.Run{ID: "2", Kind: codehost.KindCheck, Name: "lint", SHA: sha, Status: codehost.RunQueued, Created: at.Add(time.Minute)}
 	}
 	started := at.Add(3 * time.Hour)
 	// The failed workflow run itself going again: its creation time is the
 	// first attempt's, so the re-run's own start counts.
-	again := github.Run{ID: 3, Name: "ci", HeadSHA: "aaa", Status: "in_progress", Conclusion: "failure", RunAttempt: 2, CreatedAt: at, RunStartedAt: &started}
+	again := codehost.Run{ID: "3", Name: "ci", SHA: "aaa", Status: codehost.RunRunning, Result: codehost.RunFailed, Failure: codehost.FailureTests, Attempt: 2, Created: at, Started: started}
 	for _, c := range []struct {
 		name    string
-		runs    []github.Run
-		failing github.Run
+		runs    []codehost.Run
+		failing codehost.Run
 		age     time.Duration // since the running run started
 		held    bool
 	}{
-		{name: "re-run queued an hour", runs: []github.Run{failed, queued("aaa")}, failing: failed, age: time.Hour, held: true},
-		{name: "re-run queued two hours", runs: []github.Run{failed, queued("aaa")}, failing: failed, age: 2 * time.Hour},
-		{name: "newer commit queued an hour", runs: []github.Run{failed, queued("bbb")}, failing: failed, age: time.Hour, held: true},
-		{name: "newer commit queued two hours", runs: []github.Run{failed, queued("bbb")}, failing: failed, age: 2 * time.Hour},
-		{name: "failed run going again an hour", runs: []github.Run{again}, failing: again, age: time.Hour, held: true},
-		{name: "failed run going again two hours", runs: []github.Run{again}, failing: again, age: 2 * time.Hour},
+		{name: "re-run queued an hour", runs: []codehost.Run{failed, queued("aaa")}, failing: failed, age: time.Hour, held: true},
+		{name: "re-run queued two hours", runs: []codehost.Run{failed, queued("aaa")}, failing: failed, age: 2 * time.Hour},
+		{name: "newer commit queued an hour", runs: []codehost.Run{failed, queued("bbb")}, failing: failed, age: time.Hour, held: true},
+		{name: "newer commit queued two hours", runs: []codehost.Run{failed, queued("bbb")}, failing: failed, age: 2 * time.Hour},
+		{name: "failed run going again an hour", runs: []codehost.Run{again}, failing: again, age: time.Hour, held: true},
+		{name: "failed run going again two hours", runs: []codehost.Run{again}, failing: again, age: 2 * time.Hour},
 	} {
 		start := at.Add(time.Minute)
-		if c.failing.RunStartedAt != nil {
-			start = *c.failing.RunStartedAt
+		if !c.failing.Started.IsZero() {
+			start = c.failing.Started
 		}
 		clock := start.Add(c.age)
-		if got := ciRunning(c.runs, []github.Run{c.failing}, clock); got != c.held {
+		if got := ciRunning(c.runs, []codehost.Run{c.failing}, clock); got != c.held {
 			t.Errorf("%s: fixer held %v, want %v", c.name, got, c.held)
 		}
 	}
 	// Through the router: main still reads red, with CI no longer running.
-	runs := []github.Run{{ID: 1, Name: "ci", HeadSHA: "aaa", Status: "completed", Conclusion: "failure", CreatedAt: at}, {ID: 2, Name: "ci", HeadSHA: "bbb", Status: "queued", CreatedAt: at.Add(time.Minute)}}
+	runs := []codehost.Run{{ID: "1", Name: "ci", SHA: "aaa", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at}, {ID: "2", Name: "ci", SHA: "bbb", Status: codehost.RunQueued, Created: at.Add(time.Minute)}}
 	for _, c := range []struct {
 		age     time.Duration
 		running bool
 	}{{time.Hour, true}, {2 * time.Hour, false}} {
-		r, _ := checksRouter(t, append([]github.Run(nil), runs...), nil)
+		r, _ := checksRouter(t, append([]codehost.Run(nil), runs...), nil)
 		r.Now = func() time.Time { return at.Add(time.Minute + c.age) }
 		st, err := r.Status(context.Background(), "acme/app")
 		if err != nil {
@@ -357,7 +358,7 @@ func TestFixMainBodyAsksForNoFixesLine(t *testing.T) {
 // kept runs; none when main is green, or the failing runs are on more than
 // one commit or are a commit status, so nothing is matched against main.
 func TestMainFailingHead(t *testing.T) {
-	head := func(runs []github.Run) string {
+	head := func(runs []codehost.Run) string {
 		t.Helper()
 		f := baseFake()
 		f.runs = runs
@@ -370,9 +371,9 @@ func TestMainFailingHead(t *testing.T) {
 	if sha := head(nil); sha != "" {
 		t.Errorf("green main: %q, want none", sha)
 	}
-	one := []github.Run{
-		{ID: 2, Name: "test", Conclusion: "failure", HeadSHA: "abc123", CreatedAt: now.Add(-time.Minute)},
-		{ID: 1, Name: "test", Conclusion: "success", HeadSHA: "000aaa", CreatedAt: now.Add(-time.Hour)},
+	one := []codehost.Run{
+		{ID: "2", Name: "test", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "abc123", Created: now.Add(-time.Minute)},
+		{ID: "1", Name: "test", Result: codehost.RunPassed, SHA: "000aaa", Created: now.Add(-time.Hour)},
 	}
 	if sha := head(one); sha != "abc123" {
 		t.Errorf("red on one commit: %q, want abc123", sha)
@@ -380,7 +381,7 @@ func TestMainFailingHead(t *testing.T) {
 	if sha := head(redRunsWithIDs()); sha != "" {
 		t.Errorf("red on two commits: %q, want none", sha)
 	}
-	status := append(slices.Clone(one), github.Run{ID: 3, Name: "deploy", Kind: github.RunStatus, Conclusion: "failure", HeadSHA: "abc123", CreatedAt: now.Add(-time.Minute)})
+	status := append(slices.Clone(one), codehost.Run{ID: "3", Name: "deploy", Kind: codehost.KindStatus, Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "abc123", Created: now.Add(-time.Minute)})
 	if sha := head(status); sha != "" {
 		t.Errorf("a failing commit status: %q, want none", sha)
 	}

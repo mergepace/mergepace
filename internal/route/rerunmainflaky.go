@@ -28,7 +28,7 @@ func (r *Router) RerunMainReportedFlaky(ctx context.Context, repo, head string, 
 	// no fixer starts while it runs (mainFixRunning), and a re-run's
 	// result ends the wait.
 	now := r.now()
-	return r.rerunCommitFailed(ctx, repo, head, first, func(id int64) {
+	return r.rerunCommitFailed(ctx, repo, head, first, func(id string) {
 		r.mu.Lock()
 		if r.reruns == nil || len(r.reruns) >= maxRerunsKept {
 			r.reruns = keepRecentReruns(r.reruns, now)

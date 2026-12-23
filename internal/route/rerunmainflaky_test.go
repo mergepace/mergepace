@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // mainFlakyRouter is flakyRouter with ci.rerun_failed_on_main (not the
 // pulls' setting) set to on.
-func mainFlakyRouter(t *testing.T, on bool, runs ...github.Run) (*Router, *flakyRerunFake) {
+func mainFlakyRouter(t *testing.T, on bool, runs ...codehost.Run) (*Router, *flakyRerunFake) {
 	t.Helper()
 	r, f := flakyRouter(t, false, runs...)
 	r.Config.CI.RerunFailedOnMain = on
@@ -57,7 +57,7 @@ func TestRerunMainReportedFlakyWritesNothingWhenItMayNot(t *testing.T) {
 		t.Fatalf("already re-run: got %q with %d calls, want already_rerun and none held", got, len(f.ids()))
 	}
 	r, f = mainFlakyRouter(t, true, flakyRun(1, "failure", 1))
-	f.result = github.RerunNotAllowed
+	f.result = codehost.RerunNotAllowed
 	if got, _ := r.RerunMainReportedFlaky(context.Background(), "acme/app", rerunSHA, yes); got != FlakyRerunNotAllowed || len(r.rerunsGoing("acme/app")) != 0 {
 		t.Fatalf("refused: got %q, want not_allowed with nothing held", got)
 	}
@@ -76,12 +76,12 @@ func TestRerunMainReportedFlakyOwnFile(t *testing.T) {
 // A run that failed again on its second attempt says so in the task.
 func TestFixMainBodySaysFailedTwice(t *testing.T) {
 	t.Parallel()
-	if body := fixMainBody("main", "", []github.Run{{ID: 1, Name: "ci", RunAttempt: 2}}); !strings.Contains(body, failedTwiceNote) {
+	if body := fixMainBody("main", "", []codehost.Run{{ID: "1", Name: "ci", Attempt: 2}}); !strings.Contains(body, failedTwiceNote) {
 		t.Errorf("second attempt: body lacks the note:\n%s", body)
 	}
-	for name, runs := range map[string][]github.Run{
-		"first attempt": {{ID: 1, Name: "ci", RunAttempt: 1}},
-		"a check":       {{ID: 1, Name: "ci", Kind: github.RunCheck, RunAttempt: 2}},
+	for name, runs := range map[string][]codehost.Run{
+		"first attempt": {{ID: "1", Name: "ci", Attempt: 1}},
+		"a check":       {{ID: "1", Name: "ci", Kind: codehost.KindCheck, Attempt: 2}},
 		"none listed":   nil,
 	} {
 		if body := fixMainBody("main", "", runs); strings.Contains(body, failedTwiceNote) {

@@ -218,8 +218,21 @@ func (f *Fake) ChangeFiles(_ context.Context, id string, number int) (codehost.F
 	return c.files, nil
 }
 
-func (f *Fake) BranchRuns(context.Context, string, string, int) ([]codehost.Run, error) {
-	return nil, nil
+// BranchRuns is the newest n runs added to branch, newest first.
+func (f *Fake) BranchRuns(_ context.Context, id, branch string, n int) ([]codehost.Run, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, err := f.get(id)
+	if err != nil {
+		return nil, err
+	}
+	var out []codehost.Run
+	for _, run := range slices.Backward(r.runs) {
+		if run.Branch == branch && len(out) < n {
+			out = append(out, run)
+		}
+	}
+	return out, nil
 }
 
 func (f *Fake) QueuedRuns(context.Context, string) (int, error) { return 0, nil }

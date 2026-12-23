@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/route"
@@ -224,20 +226,20 @@ func (f *flakyFacts) run(ctx context.Context, s *Server, repo string) {
 	if s.Router == nil {
 		return
 	}
-	run := f.Run.github()
+	run := f.Run.run()
 	// The run that passed, as a link built from the code host's web
 	// address, the repository and the run's ID only (never from text the
 	// CI wrote).
-	runRef := fmt.Sprintf("%s/%s/actions/runs/%d", s.webBase(), repo, run.ID)
+	runRef := fmt.Sprintf("%s/%s/actions/runs/%s", s.webBase(), repo, run.ID)
 	list, err := s.Router.NoteFlaky(ctx, repo, run, f.PR)
 	if err != nil {
 		s.Log.Warn("flaky tests: couldn't read the commit's CI attempts; the next re-run tries again", "repo", repo, "err", err)
 		return
 	}
 	for _, e := range list {
-		key := "flaky:" + run.HeadSHA + ":" + e.Detail
+		key := "flaky:" + run.SHA + ":" + e.Detail
 		if _, job, _ := events.ParseFlaky(e.Detail); job != "" {
-			key = "flaky:" + run.HeadSHA + ":" + job
+			key = "flaky:" + run.SHA + ":" + job
 		}
 		if s.firstEventOnce(repo, key) {
 			s.Events.AddOnce(e, key, time.Time{})
@@ -262,7 +264,7 @@ func (s *Server) noteStoppedPull(ctx context.Context, event, action, repo string
 	r := github.Run{ID: run.ID, Name: run.Name, HeadBranch: run.HeadBranch, HeadSHA: run.HeadSHA, Event: run.Event,
 		Status: "completed", Conclusion: run.Conclusion, CreatedAt: run.CreatedAt, RunAttempt: run.RunAttempt}
 	prs := run.prNumbers(repo)
-	if !(route.StoppedRun(r) || route.SetupFailedRun(r)) || len(prs) == 0 {
+	if !(route.StoppedRun(hookRunOf(r).run()) || route.SetupFailedRun(hookRunOf(r).run())) || len(prs) == 0 {
 		return
 	}
 	s.addHookWork(ctx, hookWork{Repo: repo, Key: fmt.Sprintf("rerunpr|%s|%d", strings.ToLower(repo), run.ID), Kind: "rerunpr",
@@ -280,20 +282,20 @@ func (f *stoppedPullFacts) run(ctx context.Context, s *Server, repo string) {
 	if s.Router == nil {
 		return
 	}
-	run := f.Run.github()
-	if run.Conclusion == "failure" {
+	run := f.Run.run()
+	if run.Failure == codehost.FailureTests {
 		s.rerunSetupPull(ctx, repo, run, f.PR) // a failed run: only if it never reached a test
 		return
 	}
-	key := fmt.Sprintf("rerun-stopped:%d", run.ID)
+	key := fmt.Sprintf("rerun-stopped:%s", run.ID)
 	// Saved, so a restart or another server copy never re-runs it again,
 	// and Stuck reads that the head was re-run (stoppedRerunDone).
-	res, asked, err := s.Router.RerunStoppedPull(ctx, repo, run, f.PR, s.RerunStoppedOnPulls, func() bool { return s.firstStoppedRerun(repo, key, run.HeadSHA) })
+	res, asked, err := s.Router.RerunStoppedPull(ctx, repo, run, f.PR, s.RerunStoppedOnPulls, func() bool { return s.firstStoppedRerun(repo, key, run.SHA) })
 	if err != nil && !asked {
 		s.Log.Warn("rerun stopped CI: couldn't read the pull request, so nothing was re-run", "repo", repo, "pr", f.PR)
 		return
 	}
-	if asked && res != github.RerunStarted {
+	if asked && res != codehost.RerunStarted {
 		s.Log.Info("rerun stopped CI: the stopped run wasn't re-run; Stuck now says so and Run again stays", "repo", repo, "pr", f.PR, "run", run.ID, "outcome", string(res))
 	}
 }
@@ -317,7 +319,8 @@ func hookRunOf(r github.Run) hookRun {
 		Status: r.Status, Conclusion: r.Conclusion, CreatedAt: r.CreatedAt, RunAttempt: r.RunAttempt}
 }
 
-func (r hookRun) github() github.Run {
+// run is r as the router reads it.
+func (r hookRun) run() codehost.Run {
 	return github.Run{ID: r.ID, Kind: r.Kind, Name: r.Name, HeadBranch: r.HeadBranch, HeadSHA: r.HeadSHA, Event: r.Event,
-		Status: r.Status, Conclusion: r.Conclusion, CreatedAt: r.CreatedAt, RunAttempt: r.RunAttempt}
+		Status: r.Status, Conclusion: r.Conclusion, CreatedAt: r.CreatedAt, RunAttempt: r.RunAttempt}.Neutral()
 }

@@ -3,7 +3,7 @@ package route
 import (
 	"context"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // Re-run a pull request's setup-failed CI once (docs/design/launch/README.md,
@@ -19,8 +19,8 @@ import (
 // delivered it) is one RerunSetupPull may look at: a workflow run that
 // failed, on its first attempt. Whether it failed before any test is read
 // later (RerunSetupPull's setupOnly).
-func SetupFailedRun(run github.Run) bool {
-	return run.Kind == "" && run.ID > 0 && run.HeadSHA != "" && run.Conclusion == "failure" && run.RunAttempt < 2
+func SetupFailedRun(run codehost.Run) bool {
+	return run.IsCI() && run.ID != "" && run.SHA != "" && run.Failure == codehost.FailureTests && run.Attempt < 2
 }
 
 // RerunSetupPull is RerunStoppedPull for a first-attempt `failure` run.
@@ -29,14 +29,14 @@ func SetupFailedRun(run github.Run) bool {
 // before the saved claim is taken (first), so a real failure, or jobs that
 // can't be read, write and claim nothing (fail closed). Everything else is
 // RerunStoppedPull's: asked, res and err mean the same.
-func (r *Router) RerunSetupPull(ctx context.Context, repo string, run github.Run, pr int, own func(ctx context.Context, repo string) bool, setupOnly func(ctx context.Context) (bool, error), first func() bool) (github.RerunResult, bool, error) {
+func (r *Router) RerunSetupPull(ctx context.Context, repo string, run codehost.Run, pr int, own func(ctx context.Context, repo string) bool, setupOnly func(ctx context.Context) (bool, error), first func() bool) (codehost.RerunResult, bool, error) {
 	if r == nil || !SetupFailedRun(run) || setupOnly == nil {
 		return "", false, nil
 	}
 	// RerunStoppedPull acts on a stopped run; this one is shown to it as
 	// that, once it is known to have failed in setup.
 	stopped := run
-	stopped.Conclusion = "startup_failure"
+	stopped.Failure = codehost.FailureStartup
 	return r.RerunStoppedPull(ctx, repo, stopped, pr, own, func() bool {
 		only, err := setupOnly(ctx)
 		return err == nil && only && (first == nil || first())

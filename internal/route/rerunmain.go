@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // Re-run once before calling main red (docs/design/launch/README.md, "Flaky
@@ -39,7 +39,7 @@ const maxRerunsKept = 500
 // of one workflow run again (github.Client.RerunFailedJobs). A Source
 // without it never re-runs anything.
 type MainRerunner interface {
-	RerunFailedJobs(ctx context.Context, repo string, runID int64) (github.RerunResult, error)
+	RerunCI(ctx context.Context, repo string, runID string) (codehost.RerunResult, error)
 }
 
 // branchHeader is the optional part of a Source that reads the commit a
@@ -59,8 +59,8 @@ type rerun struct {
 	done    bool
 }
 
-func rerunKey(repo string, runID int64) string {
-	return fmt.Sprintf("%s#%d", strings.ToLower(repo), runID)
+func rerunKey(repo, runID string) string {
+	return fmt.Sprintf("%s#%s", strings.ToLower(repo), runID)
 }
 
 // rerunOn reports whether repo turned ci.rerun_failed_on_main on: in its
@@ -87,22 +87,22 @@ func (r *Router) rerunOn(ctx context.Context, repo string) bool {
 // failed. A result of a re-run (attempt 2 or more) ends the wait for it;
 // a first failure of a run of the newest commit is re-run once, when the
 // setting is on and the Source can.
-func (r *Router) noteRerun(ctx context.Context, repo, branch string, run github.Run, failed bool) {
-	if run.Kind != "" || run.ID <= 0 {
+func (r *Router) noteRerun(ctx context.Context, repo, branch string, run codehost.Run, failed bool) {
+	if !run.IsCI() || run.ID == "" {
 		return // a check run or a status: nothing to re-run
 	}
 	key := rerunKey(repo, run.ID)
-	if run.RunAttempt >= 2 || !failed {
+	if run.Attempt >= 2 || !failed {
 		// The re-run's result (or a pass): main's state now says it.
 		r.mu.Lock()
-		if e, ok := r.reruns[key]; ok && run.RunAttempt > e.attempt {
+		if e, ok := r.reruns[key]; ok && run.Attempt > e.attempt {
 			e.done = true
 			r.reruns[key] = e
 		}
 		r.mu.Unlock()
 		return
 	}
-	if run.HeadSHA == "" || (run.HeadBranch != "" && run.HeadBranch != branch) {
+	if run.SHA == "" || (run.Branch != "" && run.Branch != branch) {
 		return
 	}
 	rr, ok := r.Src.(MainRerunner)
@@ -120,7 +120,7 @@ func (r *Router) noteRerun(ctx context.Context, repo, branch string, run github.
 	}
 	// Held from now, so no fixer starts between the call and the code host
 	// listing the re-run.
-	r.reruns[key] = rerun{at: now, attempt: max(run.RunAttempt, 1)}
+	r.reruns[key] = rerun{at: now, attempt: max(run.Attempt, 1)}
 	r.mu.Unlock()
 	// Main is read again with the wait, so a read made just before it
 	// doesn't start a fixer.
@@ -130,12 +130,12 @@ func (r *Router) noteRerun(ctx context.Context, repo, branch string, run github.
 		r.Changed(repo, Change{Main: true})
 		return
 	}
-	res, err := rr.RerunFailedJobs(ctx, repo, run.ID)
-	if res == github.RerunStarted && err == nil {
+	res, err := rr.RerunCI(ctx, repo, run.ID)
+	if res == codehost.RerunStarted && err == nil {
 		r.noteRerunRefused(ctx, repo, false, now)
 		return
 	}
-	if res == github.RerunNotAllowed {
+	if res == codehost.RerunNotAllowed {
 		// Setup says why the re-run never happens; main is red as below.
 		r.noteRerunRefused(ctx, repo, true, now)
 	}
@@ -168,7 +168,7 @@ func (r *Router) RerunOnFor(ctx context.Context, repo string) bool {
 // list it as re-run already (attempt 2 or more, or going again): that is
 // what makes the re-run once per run across restarts and server copies.
 // Anything it can't read counts as no (fail closed: nothing is written).
-func (r *Router) rerunAllowed(ctx context.Context, repo, branch string, run github.Run) bool {
+func (r *Router) rerunAllowed(ctx context.Context, repo, branch string, run codehost.Run) bool {
 	owner, name, _ := strings.Cut(repo, "/")
 	runs, err := r.mainRuns(ctx, owner, name, branch)
 	if err != nil {
@@ -182,14 +182,14 @@ func (r *Router) rerunAllowed(ctx context.Context, repo, branch string, run gith
 	} else {
 		head = newestHead(runs)
 	}
-	if head == "" || !strings.EqualFold(head, run.HeadSHA) {
+	if head == "" || !strings.EqualFold(head, run.SHA) {
 		return false // an older commit: a newer one may already fix it
 	}
 	for _, o := range runs {
-		if o.Kind != "" || o.ID != run.ID {
+		if !o.IsCI() || o.ID != run.ID {
 			continue
 		}
-		if o.RunAttempt > max(run.RunAttempt, 1) || (o.Status != "" && o.Status != "completed") {
+		if o.Attempt > max(run.Attempt, 1) || (o.Status != "" && o.Status != codehost.RunFinished) {
 			return false // re-run already, by anyone
 		}
 	}
@@ -231,24 +231,20 @@ func keepRecentReruns(m map[string]rerun, now time.Time) map[string]rerun {
 // yet, by run ID, with when each was asked for (mainFixRunning holds the
 // fixer for rerunWait from then; withReruns keeps main broken until the
 // run finishes).
-func (r *Router) rerunsGoing(repo string) map[int64]time.Time {
+func (r *Router) rerunsGoing(repo string) map[string]time.Time {
 	prefix := strings.ToLower(repo) + "#"
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var out map[int64]time.Time
+	var out map[string]time.Time
 	for k, e := range r.reruns {
 		id, ok := strings.CutPrefix(k, prefix)
 		if !ok || e.done {
 			continue
 		}
-		var n int64
-		if _, err := fmt.Sscan(id, &n); err != nil {
-			continue
-		}
 		if out == nil {
-			out = map[int64]time.Time{}
+			out = map[string]time.Time{}
 		}
-		out[n] = e.at
+		out[id] = e.at
 	}
 	return out
 }
@@ -257,15 +253,15 @@ func (r *Router) rerunsGoing(repo string) map[int64]time.Time {
 // Mergepace's own re-runs go (going, rerunsGoing): a run being re-run that
 // the code host lists unfinished still counts as the failure it was, so main
 // stays broken for new work while it runs. A copy; runs isn't changed.
-func withReruns(runs []github.Run, going map[int64]time.Time) []github.Run {
+func withReruns(runs []codehost.Run, going map[string]time.Time) []codehost.Run {
 	if len(going) == 0 {
 		return runs
 	}
-	out := make([]github.Run, len(runs))
+	out := make([]codehost.Run, len(runs))
 	copy(out, runs)
 	for i, o := range out {
-		if _, ok := going[o.ID]; ok && o.Kind == "" && o.Conclusion == "" {
-			out[i].Conclusion = "failure"
+		if _, ok := going[o.ID]; ok && o.IsCI() && o.Result == "" {
+			out[i].Result, out[i].Failure = codehost.RunFailed, codehost.FailureTests
 		}
 	}
 	return out
@@ -278,15 +274,15 @@ func withReruns(runs []github.Run, going map[int64]time.Time) []github.Run {
 // a failing run holds for at most rerunWait from its start, so after a
 // restart, when the ones asked for are forgotten, the fixer still starts
 // in time.
-func mainFixRunning(runs, failing []github.Run, going map[int64]time.Time, on bool, now time.Time) bool {
-	capped := map[int64]time.Time{}
+func mainFixRunning(runs, failing []codehost.Run, going map[string]time.Time, on bool, now time.Time) bool {
+	capped := map[string]time.Time{}
 	for _, f := range failing {
-		if f.Kind != "" {
+		if !f.IsCI() {
 			continue
 		}
 		at, ours := going[f.ID]
 		if ours {
-			if f.RunAttempt > 1 && f.Conclusion != "" && (f.Status == "" || f.Status == "completed") {
+			if f.Attempt > 1 && f.Result != "" && (f.Status == "" || f.Status == codehost.RunFinished) {
 				// The re-run finished and failed (listed before its
 				// delivery came): it holds nothing, the fixer starts.
 				continue
@@ -297,10 +293,10 @@ func mainFixRunning(runs, failing []github.Run, going map[int64]time.Time, on bo
 			capped[f.ID] = at
 			continue
 		}
-		if on && f.RunAttempt > 1 {
-			at := f.CreatedAt
-			if f.RunStartedAt != nil && f.RunStartedAt.After(at) {
-				at = *f.RunStartedAt
+		if on && f.Attempt > 1 {
+			at := f.Created
+			if f.Started.After(at) {
+				at = f.Started
 			}
 			capped[f.ID] = at
 		}
@@ -311,10 +307,10 @@ func mainFixRunning(runs, failing []github.Run, going map[int64]time.Time, on bo
 // mainRerunsFor is what the main read needs about repo's re-runs: those
 // going (rerunsGoing) and whether the setting is on, read only when a
 // failing run of main was re-run (it may read the repository's file).
-func (r *Router) mainRerunsFor(ctx context.Context, repo string, runs []github.Run) (going map[int64]time.Time, on bool) {
+func (r *Router) mainRerunsFor(ctx context.Context, repo string, runs []codehost.Run) (going map[string]time.Time, on bool) {
 	going = r.rerunsGoing(repo)
 	for _, o := range runs {
-		if o.Kind == "" && o.RunAttempt > 1 {
+		if o.IsCI() && o.Attempt > 1 {
 			return going, r.rerunOn(ctx, repo)
 		}
 	}
