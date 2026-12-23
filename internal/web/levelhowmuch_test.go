@@ -270,7 +270,7 @@ func TestOrgHowMuchMarkers(t *testing.T) {
 		o, _ := newProjectPageSite(t)
 		o.fl.put(apiOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 		_, page := o.get(projectPage + "/team")
-		wantIn(t, "project", rowOf(t, page, "row-agents"), `<a class="ui-pill" href="/w/acme/team#row-agents">From organization acme</a>`, "Most 4 · fewest 1")
+		wantIn(t, "project", rowOf(t, page, "row-agents"), `<a class="ui-pill" href="/w/acme/team#row-agents">From workspace acme</a>`, "Most 4 · fewest 1")
 		_, page = o.get(projectPage + "/team?change=agents")
 		wantIn(t, "project change", page, "Can repositories in Mobile app change this?", `action="`+projectPage+`/rules"`)
 	})
