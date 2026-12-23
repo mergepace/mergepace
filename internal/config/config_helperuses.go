@@ -11,7 +11,9 @@ import (
 // The helper's other uses (docs/design/recovery/README.md, "Other uses of
 // the helper"; #274): one switch per use under Rules › Advanced › "What
 // the helper may do", as helper_uses.token_report, helper_uses.task_files,
-// helper_uses.approver_summary and helper_uses.prompt_suggestions.
+// helper_uses.approver_summary and helper_uses.prompt_suggestions, and
+// helper_uses.errors for errors from a team's own app
+// (docs/design/errors/README.md, "What the helper does").
 //
 // Each is on or off, or left out: then it follows the helper, on where a
 // helper is set (recovery.helper hosted, model or agent) and off with
@@ -24,6 +26,7 @@ type HelperUses struct {
 	TaskFiles         string `yaml:"task_files"`
 	ApproverSummary   string `yaml:"approver_summary"`
 	PromptSuggestions string `yaml:"prompt_suggestions"`
+	Errors            string `yaml:"errors"`
 }
 
 // The values of a helper_uses switch, off first: the one a value
@@ -48,6 +51,8 @@ func (h HelperUses) value(u helperuse.Use) string {
 		return h.ApproverSummary
 	case helperuse.PromptSuggestions:
 		return h.PromptSuggestions
+	case helperuse.Errors:
+		return h.Errors
 	}
 	return ""
 }
