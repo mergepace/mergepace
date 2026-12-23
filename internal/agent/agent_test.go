@@ -240,3 +240,20 @@ func TestSkillsFolder(t *testing.T) {
 		t.Fatalf("no adapter: %q", got)
 	}
 }
+
+// Only an adapter whose Spec says it can limit skills gives the arguments
+// for it (#180); a nil adapter and one that can't give none.
+func TestSkillsOnlyArgs(t *testing.T) {
+	t.Parallel()
+	cl, _ := agent.For("claude")
+	co, _ := agent.For("codex")
+	if args, ok := agent.SkillsOnlyArgs(cl); !ok || len(args) == 0 || !cl.Spec().CanLimitSkills {
+		t.Fatalf("claude: %q, %v", args, ok)
+	}
+	if args, ok := agent.SkillsOnlyArgs(co); ok || args != nil || co.Spec().CanLimitSkills {
+		t.Fatalf("codex: %q, %v", args, ok)
+	}
+	if _, ok := agent.SkillsOnlyArgs(nil); ok {
+		t.Fatal("no adapter can limit skills")
+	}
+}

@@ -74,6 +74,16 @@ keeps its own name.
 hot_files: [src/routes.ts, package-lock.json]
 ```
 
+### skills_only
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `skills_only` | on or off | `false` | Start the agent with only the skills Mergepace puts in place, where the agent tool can do that (Claude Code can). For an agent tool that can't, the start line says "This agent tool can't limit skills" and the run goes on. It only applies to runs Mergepace starts itself (`mergepace work` and the CI launcher); for routines and webhooks, skills are told, not put in place. Turning it off is looser, so Mergepace lists a "Looser:" line first. A repository can turn it on, not off, when a level above locks it `stricter`. |
+
+```yaml
+skills_only: true
+```
+
 ### routing
 
 | Key | Type | Default | What it does |
@@ -568,7 +578,7 @@ open. Read [the merge rules](../../merge-rules.md) for what stricter means.
 | `lock.merge.mode` | `open`, `locked` or `stricter` | `stricter` | Under `lock:`, the merge rules. `stricter` keeps the server's minimum: repositories' rules may only be stricter than it. `open` turns the minimum off. `locked` makes every repository use the server's own rules. |
 | `lock.merge.floor` | rules, `default`, `agent_checks` and `needs_no_tests` (not `queue`) | the minimum | Only with `stricter`: the server's minimum, the same rules as `merge.rules`. Leave it out to keep the default minimum: failing tests block every merge. Its `needs_no_tests` caps every repository's: a repository can use only those folders, or fewer. |
 | `lock.<setting>.mode` | `open` or `locked` | `open` | Under each setting's name, such as `label`, `sources`, `aim_hours`, `claim_minutes`, `instructions`, `launchers`, `agent_rules`, `references`, `suggestions.apply`, `merge.train_size`, `recovery.helper` and `recovery.after_minutes`: `locked` stops repositories from changing it. |
-| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `merge.train`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first`, only turn it on; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `merge.train`, only turn it `off`; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
+| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `skills_only`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `merge.train`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first` and `skills_only`, only turn it on; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `merge.train`, only turn it `off`; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
 
 A setting name that Mergepace doesn't know is refused, and it lists the names
 it does know.
@@ -875,7 +885,7 @@ alerts:
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `flaky.issues` | yes or no | `false` | Opens one task issue, "Flaky test: [name]", for each test that fails and then passes on the same commit. Later times add at most one comment a day. It writes to the repository, so it is off by default and needs the GitHub App's **Issues: read and write**. Only the repository's own file on its default branch turns it on. |
+| `flaky.issues` | yes or no | `false` | Opens one task issue, "Flaky test: [name]", for each test that fails and then passes on the same commit. Later times add at most one comment a day. Mergepace closes the issue of a quarantined test once it is fixed, and opens the same issue again if the test is flaky again (see [Quarantined tests](../../ci.md#quarantined-tests)). It writes to the repository, so it is off by default and needs the GitHub App's **Issues: read and write**. Only the repository's own file on its default branch turns it on. |
 
 ```yaml
 flaky:

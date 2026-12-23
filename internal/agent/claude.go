@@ -20,8 +20,13 @@ func (Claude) Name() string { return "claude" }
 
 // Spec describes the adapter.
 func (Claude) Spec() integration.Spec {
-	return integration.Spec{Name: "claude", Title: "Claude Code", Area: integration.AreaAgent, Docs: "docs/agents/claude.md", SkillsFolder: ".claude/skills"}
+	return integration.Spec{Name: "claude", Title: "Claude Code", Area: integration.AreaAgent, Docs: "docs/agents/claude.md", SkillsFolder: ".claude/skills", CanLimitSkills: true}
 }
+
+// SkillsOnlyArgs are the options that keep Claude Code from loading skills
+// of the person's account (their user settings): only the checkout's own
+// settings and skills are read (`--setting-sources project`).
+func (Claude) SkillsOnlyArgs() []string { return []string{"--setting-sources", "project"} }
 
 // Command is `claude -p --output-format json --strict-mcp-config <extra>
 // -- <task>`. --strict-mcp-config uses only the MCP servers --mcp-config
