@@ -59,6 +59,21 @@ func TestSetupSectionsAndOrder(t *testing.T) {
 	}
 }
 
+// With a step left above, the checks under the steps don't say that nothing
+// waits for you (#529).
+func TestSetupOtherChecksWithAStepLeft(t *testing.T) {
+	t.Parallel()
+
+	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{
+		row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed"),
+		row(setupcheck.KeyRequired, setupcheck.Problem, "Require Mergepace's check")}}
+	body := setupBody(t, f, "admin")
+	inOrder(t, body, "One thing left", "Other checks", "Nothing else is waiting for you: only the steps above.")
+	if strings.Contains(body, "Nothing is waiting for you") {
+		t.Fatalf("says nothing waits with a step left:\n%s", body)
+	}
+}
+
 func TestSetupNothingToDo(t *testing.T) {
 	t.Parallel()
 
