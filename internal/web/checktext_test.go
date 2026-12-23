@@ -36,7 +36,12 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		t.Fatal(err)
 	}
 	until, _ := checkSite(t, "", "")
-	untilAt := time.Now().Add(2 * time.Hour)
+	// Its own clock, at noon: with the real one the pause ends the next day
+	// from 22:00 UTC on, and the title then names the day.
+	settleBackground(t, until)
+	noon := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	until.Now = func() time.Time { return noon }
+	untilAt := noon.Add(2 * time.Hour)
 	if _, err := until.setPause("acme/app", "octo", untilAt, mayPause); err != nil {
 		t.Fatal(err)
 	}
