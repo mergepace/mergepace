@@ -202,6 +202,9 @@ func (s *Server) approveAnswerRules(ctx context.Context, a approvals.Approval, r
 			if len(rp.References) > 0 {
 				out["references"] = rp.References
 			}
+			if len(rp.Skills) > 0 {
+				out["skills"] = rp.Skills
+			}
 		}
 	}
 	v := s.approvalVerdict(ctx, a)

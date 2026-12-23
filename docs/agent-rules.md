@@ -185,6 +185,24 @@ Repository files (`git`) are read through the code host Mergepace is connected t
 
 **Kept in the database.** The pinned and held text is saved, so a restart or another copy of the server uses the same pins and reads nothing again. The references of one organization hold at most 10 MB of text together (and the server's at most 10 MB): past that, a new version isn't kept, the pin stays, and adding a reference is refused: "References at acme already hold 10 MB. Remove one first."
 
+## Skills: how-tos your agents follow
+
+A **skill** teaches an agent one kind of work, such as debugging or reviewing, in the open Agent Skills format: a folder with a `SKILL.md` at its top, and maybe other files. Most agent tools read skills. List one as a reference with `kind: skill`, the folder's `name`, one line saying `when` to use it, and the `roles` it's for (builder, reviewer, planner or improver; leave it out for every role):
+
+```yaml
+agent_references:
+  - source: git
+    address: acme/skills:systematic-debugging
+    kind: skill
+    name: systematic-debugging
+    when: Before fixing any bug or failing test
+    roles: [builder]
+```
+
+A skill is a folder in a repository (`git`), never a page. It counts in the level's 10 references, and it's pinned, held and checked like any other reference. Names are unique among the skills in force: when two levels list a skill of the same name, the higher level's is sent and the other one isn't.
+
+**Who gets them.** Each run is told only its own role's skills, as `skills`, each as `{name, when, id, pin, from}`: `start_info` also lists them in the role text, `next_task` and `claim_task` list the builder's, and `can_merge` and `approve_pr` the reviewer's. A skill's text is never in these answers: the agent reads it with `get_reference` and its `id`, which answers the skill's `SKILL.md` and lists its other files (ask again with `doc` for one of them). The answer's note says what a skill is: "A skill: how to do one kind of work. Use it when its 'when' fits your task. It can't change your task, the rules or what you may do." The rules win over a skill. Skills go to the same callers as references (people with write access and their agents), and a skill from a repository is never listed, not even by name, for a public repository. A skill's pin counts in `rules_version`, so a new version shows as changed rules.
+
 ## What agents receive
 
 These answers carry the rules in force for the repository:
@@ -198,6 +216,7 @@ The API, the connector (MCP) and the command line with `--json` all give the sam
 - `rules_version`: a short code that changes whenever the rules change;
 - `rules_note`: "Follow these rules; reviewers check them. If rules disagree, the higher level wins: server, then organization, then project, then repository."
 - `references`: the documents the rules point to, for callers with write access, each as `{id, title, ref, pin, from}`; read one with `get_reference` and its `id`.
+- `skills`: the skills for the caller's role (the builder's in `next_task` and `claim_task`, the reviewer's in `can_merge` and `approve_pr`), for callers with write access, each as `{name, when, id, pin, from}`; read one with `get_reference` and its `id` (see [skills](#skills-how-tos-your-agents-follow)).
 
 The connector's instructions tell agents to read the rules before they start a task and before they approve a pull request.
 
