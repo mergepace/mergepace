@@ -257,3 +257,61 @@ func TestCommitCIForWaitsWhenNotesCantBeRead(t *testing.T) {
 		t.Fatalf("notes unreadable: %+v, want pending", got)
 	}
 }
+
+// #270: while the empty queued suites are all CI waits for, the read names
+// their apps (HeadSuite.WaitingFor, kept for the head too); anything else
+// that keeps CI from being decided (a check run or status still pending,
+// a failure, a missing required check, another suite running) leaves them
+// unnamed. The wait itself and its end are the same either way.
+func TestCommitCIForNamesAppsOnlyEmptySuitesWaitFor(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	run := func(status, conclusion string) string {
+		return fmt.Sprintf(`{"total_count":1,"check_runs":[{"name":"test","status":%q,"conclusion":%q,"app":{"id":2,"slug":"github-actions"}}]}`, status, conclusion)
+	}
+	green := run("completed", "success")
+	empty := func(age time.Duration, more string) string {
+		return fmt.Sprintf(`{"total_count":3,"check_suites":[{"status":"completed","created_at":%q,"latest_check_runs_count":1,"app":{"id":2,"slug":"github-actions"}},`+
+			`{"status":"queued","created_at":%q,"latest_check_runs_count":0,"app":{"id":9,"slug":"vercel","name":"Vercel"}},`+
+			`{"status":"queued","created_at":%q,"latest_check_runs_count":0,"app":{"id":7,"slug":"pages","name":"Cloudflare Pages"}}%s]}`, at(age), at(age), at(age), more)
+	}
+	until := now.Add(-3 * time.Minute).Add(suiteWait)
+	cases := []struct {
+		name    string
+		host    ciForHost
+		state   string
+		until   time.Time
+		waiting []string
+	}{
+		{"only empty suites left", ciForHost{runs: green, suites: empty(3*time.Minute, "")}, ChecksPending, until, []string{"Cloudflare Pages", "Vercel"}},
+		{"a check run still running", ciForHost{runs: run("in_progress", ""), suites: empty(3*time.Minute, "")}, ChecksPending, until, nil},
+		{"a status still pending", ciForHost{runs: green, statuses: `[{"state":"pending","context":"deploy","created_at":"2026-12-23T00:50:00Z","creator":{"login":"ci-bot","id":5}}]`, suites: empty(3*time.Minute, "")}, ChecksPending, until, nil},
+		{"a check run failed", ciForHost{runs: run("completed", "failure"), suites: empty(3*time.Minute, "")}, ChecksFailing, until, nil},
+		{"a check run stopped", ciForHost{runs: run("completed", "cancelled"), suites: empty(3*time.Minute, "")}, ChecksPending, until, nil},
+		{"a required check missing", ciForHost{runs: green, suites: empty(3*time.Minute, ""), rules: requires("lint")}, ChecksPending, until, nil},
+		{"another suite running", ciForHost{runs: green, suites: empty(3*time.Minute, `,{"status":"in_progress","created_at":"2026-12-23T00:55:00Z","latest_check_runs_count":2,"app":{"id":4,"slug":"buildkite"}}`)}, ChecksPending, time.Time{}, nil},
+		{"past the wait", ciForHost{runs: green, suites: empty(suiteWait, "")}, ChecksPassing, time.Time{}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := tc.host.client(t, now)
+			got, err := c.CommitCIFor(context.Background(), "o", "r", "abc", "ci-0", 1, "main", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, a := range got.WaitingFor {
+				names = append(names, a.Label())
+			}
+			if got.State != tc.state || !got.SuiteWaitUntil.Equal(tc.until) || !slices.Equal(names, tc.waiting) {
+				t.Fatalf("CI = %s until %v waiting for %q, want %s until %v waiting for %q", got.State, got.SuiteWaitUntil, names, tc.state, tc.until, tc.waiting)
+			}
+			kept, ok := c.HeadSuites("o", "r", "abc")
+			if !ok || len(kept.WaitingFor) != len(got.WaitingFor) || !kept.SuiteWaitUntil.Equal(got.SuiteWaitUntil) {
+				t.Fatalf("HeadSuites = %+v %v, want what the read found: %+v", kept, ok, got.HeadSuite)
+			}
+		})
+	}
+}

@@ -338,6 +338,10 @@ func TestKicksOnlyReachRepositoriesWithLaunchers(t *testing.T) {
 	// No launcher: the kick costs nothing, not even a lock.
 	k.Kick("other/repo")
 	// A launcher added (or resumed, or tested): its repository runs at once.
+	// The server saves the launcher before it kicks, so the list holds it too.
+	db.mu.Lock()
+	db.repos = append(db.repos, "new/repo")
+	db.mu.Unlock()
 	app.Launch.Kick("new/repo")
 	waitFor(t, &db.changes, "a run of new/repo", func() bool {
 		for _, r := range db.locks() {

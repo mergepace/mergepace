@@ -314,6 +314,9 @@ func (s *Server) checkRunHeld(ans mergeAnswer, held bool) github.CheckRun {
 	case ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI && ans.CI == github.ChecksPending:
 		run.Status = "in_progress"
 		run.Output.Title = "Waiting for CI to finish"
+		if t := s.emptySuitesTitle(ans.Repo, ans.Head); t != "" {
+			run.Output.Title = t
+		}
 	case ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI && ans.CI == github.ChecksStopped:
 		run.Status, run.Conclusion = "completed", "failure"
 		run.Output.Title = ciStopped
@@ -352,6 +355,37 @@ func (s *Server) checkRunHeld(ans mergeAnswer, held bool) github.CheckRun {
 	run.Output.Summary += checklistText(ans.checklist)
 	s.addCheckLinks(&run, ans.Repo, ans.PR)
 	return run
+}
+
+// emptySuitesTitle is the merge check's title while CI waits only for
+// apps whose check suites on head have no checks yet (#270), naming them
+// from the last CI read of head (HeadSuite.WaitingFor): no other read is
+// made. "" when that isn't all CI waits for, or the head wasn't read here
+// lately: the title then stays "Waiting for CI to finish".
+func (s *Server) emptySuitesTitle(repo, head string) string {
+	if s.GitHub == nil || head == "" {
+		return ""
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	hs, ok := s.GitHub.HeadSuites(owner, name, head)
+	if !ok {
+		return ""
+	}
+	var names []string
+	for _, a := range hs.WaitingFor {
+		if l := a.Label(); l != "" {
+			names = append(names, l)
+		}
+	}
+	if len(names) == 0 || len(names) != len(hs.WaitingFor) {
+		return "" // an app with no name: say nothing rather than half
+	}
+	them := "it"
+	if len(names) > 1 {
+		them = "them"
+	}
+	return fmt.Sprintf("Waiting up to %d min for %s to start (no checks from %s yet)",
+		int(github.SuiteWait/time.Minute), strings.Join(names, ", "), them)
 }
 
 // undecidedRun is the check for a head the rules can't be applied to
