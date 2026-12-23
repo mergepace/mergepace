@@ -333,6 +333,7 @@ func (s *Server) integrationEvent(c integrationCall, kind, detail string) {
 	if s.Events != nil {
 		s.Events.Add(events.Event{Repo: c.repo, Kind: kind, Agent: c.who, Detail: c.spec.Title + ": " + detail})
 	}
+	s.dropRules(c.repo) // Rules shows the connection: no page kept from before it
 	if c.spec.Area == integration.AreaTaskSource && kind != eventIntegrationTested && s.Router != nil {
 		s.Router.Invalidate(c.repo) // its tasks come, change or go now, not in a minute
 	}
