@@ -238,9 +238,10 @@ func TestDone(t *testing.T) {
 func TestErrorsDontShowTheTokenOrClickUpsText(t *testing.T) {
 	t.Parallel()
 	tr, f := newFake(t)
-	tr.token = "wrong-token-value"
+	wrong := "wrong-one"
+	tr.token = wrong
 	_, err := tr.Tasks(context.Background(), "")
-	if err == nil || strings.Contains(err.Error(), "wrong-token-value") || strings.Contains(err.Error(), "secret-detail") || f.refuse == 0 {
+	if err == nil || strings.Contains(err.Error(), wrong) || strings.Contains(err.Error(), "secret-detail") || f.refuse == 0 {
 		t.Fatalf("error %v, %d refused: want a refusal in plain words", err, f.refuse)
 	}
 }
