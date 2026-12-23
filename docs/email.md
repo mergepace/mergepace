@@ -20,6 +20,12 @@ Mergepace says what to fix.
 
 ## Alert emails
 
+Each email's subject is the problem itself ("Mergepace: tests failing on main
+in acme/app"); with several problems it says how many ("Mergepace: 3 things
+need you"). The body says what happened, gives one link for each problem, and
+ends with a line for whoever reads it: why they get the email and who to ask
+to stop it.
+
 When main stays broken or nothing lands, Mergepace emails one address you
 choose, so a person hears about it without opening Mergepace:
 
