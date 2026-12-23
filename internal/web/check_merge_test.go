@@ -35,7 +35,7 @@ func TestMergeCheckAfterRestart(t *testing.T) {
 		h.mu.Lock()
 		posted := append([]string(nil), h.posted...)
 		h.mu.Unlock()
-		if len(posted) != 1 || posted[0] != c.method+" in_progress  Waiting: reviewer agent approves" {
+		if len(posted) != 1 || posted[0] != c.method+" in_progress  Needs a person: start a reviewer" {
 			t.Errorf("%s: posted %v", name, posted)
 		}
 		if got := checkEvents(app); len(got) != len(c.want) || (len(got) == 1 && got[0] != c.want[0]) {
@@ -222,31 +222,31 @@ func TestMergeCheckOutsideTaskPaths(t *testing.T) {
 		summary  string // in the check's summary
 		noReason bool   // the summary says nothing about Paths
 	}{
-		{name: "no task", body: "", allowed: true, title: "Can be merged: agent merges", noReason: true},
-		{name: "inside", body: "Closes #12", events: []events.Event{claim("#12", "docs/**")}, allowed: true, title: "Can be merged: agent merges", noReason: true},
+		{name: "no task", body: "", allowed: true, title: "Ready to merge", noReason: true},
+		{name: "inside", body: "Closes #12", events: []events.Event{claim("#12", "docs/**")}, allowed: true, title: "Ready to merge", noReason: true},
 		{name: "outside", body: "Closes #12", events: []events.Event{claim("#12", "web/**")},
-			title: "Waiting: reviewer agent approves", summary: "Outside #12's Paths: docs/a.md."},
+			title: "Needs a person: start a reviewer", summary: "Outside #12's Paths: docs/a.md."},
 		{name: "added to the claim", body: "Closes #12", events: []events.Event{claim("#12", "web/**"),
 			{Repo: "acme/app", Kind: events.ClaimPathsAdded, Agent: "builder", Task: "#12", Paths: events.ClaimPaths([]string{"docs/a.md"})}},
-			allowed: true, title: "Can be merged: agent merges", noReason: true},
+			allowed: true, title: "Ready to merge", noReason: true},
 		{name: "added only in memory", body: "Closes #12", events: []events.Event{claim("#12", "web/**")},
 			memory: []events.Event{{Repo: "acme/app", Kind: events.ClaimPathsAdded, Agent: "builder", Task: "#12", Paths: events.ClaimPaths([]string{"docs/a.md"})}},
-			title:  "Waiting: reviewer agent approves", summary: "Outside #12's Paths: docs/a.md."},
+			title:  "Needs a person: start a reviewer", summary: "Outside #12's Paths: docs/a.md."},
 		{name: "added files unreadable", body: "Closes #12", events: []events.Event{claim("#12", "docs/**")}, addErr: true,
-			title: "Waiting: reviewer agent approves", summary: "Can't tell which files are outside #12's Paths just now."},
+			title: "Needs a person: start a reviewer", summary: "Can't tell which files are outside #12's Paths just now."},
 		{name: "a later fix claim doesn't widen it", body: "Closes #12", events: []events.Event{claim("#12", "web/**"), claim("#12", "docs/a.md")},
-			title: "Waiting: reviewer agent approves", summary: "Outside #12's Paths: docs/a.md."},
+			title: "Needs a person: start a reviewer", summary: "Outside #12's Paths: docs/a.md."},
 		{name: "Paths unread", body: "Closes #12",
-			title: "Waiting: reviewer agent approves", summary: "Can't tell which files are outside #12's Paths just now."},
+			title: "Needs a person: start a reviewer", summary: "Can't tell which files are outside #12's Paths just now."},
 		{name: "kept only in memory", body: "Closes #12", memory: []events.Event{claim("#12", "docs/**")},
-			title: "Waiting: reviewer agent approves", summary: "Can't tell which files are outside #12's Paths just now."},
+			title: "Needs a person: start a reviewer", summary: "Can't tell which files are outside #12's Paths just now."},
 		{name: "saved claims unreadable", body: "Closes #12", events: []events.Event{claim("#12", "docs/**")}, readErr: true,
-			title: "Waiting: reviewer agent approves", summary: "Can't tell which files are outside #12's Paths just now."},
+			title: "Needs a person: start a reviewer", summary: "Can't tell which files are outside #12's Paths just now."},
 		{name: "claim on everything", body: "Closes #12", events: []events.Event{{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder", Task: "#12", Paths: events.AllPaths}},
-			title: "Waiting: reviewer agent approves", summary: "Can't tell which files are outside #12's Paths just now."},
+			title: "Needs a person: start a reviewer", summary: "Can't tell which files are outside #12's Paths just now."},
 		{name: "part of", body: "Part of #12", events: []events.Event{claim("claude/x", "web/**")},
-			title: "Waiting: reviewer agent approves", summary: "Outside claude/x's Paths: docs/a.md."},
-		{name: "a person's", ref: "fix-docs", author: "mallory", body: "Closes #12", allowed: true, title: "Can be merged: agent merges", noReason: true},
+			title: "Needs a person: start a reviewer", summary: "Outside claude/x's Paths: docs/a.md."},
+		{name: "a person's", ref: "fix-docs", author: "mallory", body: "Closes #12", allowed: true, title: "Ready to merge", noReason: true},
 	} {
 		app, h := checkSite(t, "", "")
 		h.mu.Lock()
