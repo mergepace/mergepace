@@ -92,13 +92,17 @@ func RepoFilesError(m map[string]string) error {
 }
 
 // RepoFilesInForce is the repo_files setting of this file with the default
-// under it: every kind recommended, none required. A value Mergepace can't
+// under it: every kind recommended (off for a kind that is off by default),
+// none required. A value Mergepace can't
 // read, or a kind it doesn't know, counts as required (fail closed). The
 // map is new; the caller may change it.
 func (c Config) RepoFilesInForce() map[string]string {
 	out := map[string]string{}
 	for _, k := range repofiles.Default().Kinds() {
 		out[k.Name] = RepoFileRecommended
+		if k.DefaultOff {
+			out[k.Name] = RepoFileOff
+		}
 	}
 	for k, v := range c.RepoFiles {
 		out[k] = CleanRepoFile(v)
