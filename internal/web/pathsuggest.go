@@ -16,9 +16,11 @@ import (
 
 // Suggested files (#4123; ui design, "Setup in the fewest steps, and the
 // same everywhere", §4): an Up next task with no Paths line shows
-// "Suggested files: …" from its text and the repository's tree as the tree
-// cache already holds it (codehost.Trees.Cached: no read of the code host
-// for it), with one "Use these" button. Pressing it, with write access
+// "Suggested files: …" from its text and the repository's tree in the tree
+// cache, with one "Use these" button. A push makes that tree out of date:
+// the background read of the cards, and the press, read it again at low
+// priority, once per head (cachedRiskyTree); a page request never waits
+// for it (#632). Pressing it, with write access
 // asked fresh, keeps the files as the task's paths in the database
 // (route.Router.KeepPaths); nothing is written to the repository. The
 // suggestion is worked out again from Mergepace's own copy of the task and
@@ -77,7 +79,7 @@ func suggestedPicks(t route.Queued, tree *codehost.Tree, merges []pathsuggest.Me
 // them ("" for Mergepace's own, from the task's text). A task whose text
 // names nothing shows the helper's waiting suggestion, and with none the
 // helper is asked in the background (taskfiles_today.go).
-func (s *Server) suggestFiles(repo string, queue []route.Queued) (out [][]string, by []string) {
+func (s *Server) suggestFiles(ctx context.Context, repo string, queue []route.Queued) (out [][]string, by []string) {
 	var tree *codehost.Tree
 	var merges []pathsuggest.Merge
 	var none []int // tasks whose own text names nothing
@@ -92,11 +94,11 @@ func (s *Server) suggestFiles(repo string, queue []route.Queued) (out [][]string
 			continue
 		}
 		if tree == nil {
-			c, ok := s.trees().Cached(repo)
+			c, ok := s.cachedRiskyTree(ctx, repo)
 			if !ok {
 				return nil, nil
 			}
-			tree = c
+			tree = c.Tree
 			merges = s.savedMerges(context.Background(), repo)
 		}
 		p := pathsuggest.PickPaths(suggestedPicks(t, tree, merges))
@@ -248,11 +250,12 @@ func (s *Server) useFiles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	tree, ok := s.trees().Cached(repo)
+	kept, ok := s.cachedRiskyTree(r.Context(), repo)
 	if !ok {
 		s.liveFail(w, r, repo, useFilesNoTree, http.StatusServiceUnavailable)
 		return
 	}
+	tree := kept.Tree
 	paths, helper := pathsuggest.PickPaths(suggestedPicks(task, tree, s.savedMerges(r.Context(), repo))), false
 	if len(paths) == 0 && s.taskFilesOn(repo) {
 		// Its text names nothing: what the person saw is the helper's, read
