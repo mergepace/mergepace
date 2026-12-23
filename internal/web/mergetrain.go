@@ -339,6 +339,51 @@ func (s *Server) trainCandidate(ctx context.Context, ans mergeAnswer) bool {
 	return true
 }
 
+// waitsForTrain says whether ans, which could merge by itself, waits for
+// repo's running train instead (mergequeue.Running.HoldsSolo), and when it is
+// checked again at the latest: before its ready mark runs out. The fix for a
+// red base branch never waits, nor does one whose commit failed in a train:
+// it merges by itself. When something can't be read it merges, as without
+// trains.
+func waitsForTrain(ctx context.Context, s *Server, ans mergeAnswer) (time.Time, bool) {
+	ts := s.trainStore()
+	if !ans.Allowed || ans.fixMain || ans.Draft || ans.sharedHeld || ans.Head == "" || ans.base == "" || ts == nil || !s.trainOn(ctx, ans.Repo) {
+		return time.Time{}, false
+	}
+	run, _, running, err := s.trainRunning(ctx, ans.Repo)
+	if err != nil || !running || run.BaseBranch != ans.base {
+		return time.Time{}, false
+	}
+	now := s.Now()
+	until, holds := run.HoldsSolo(now)
+	if !holds {
+		return time.Time{}, false
+	}
+	if m, ok, err := s.trainMarkOf(ctx, ans.Repo, ans.PR); err != nil || (ok && m.Head == ans.Head && m.Left) {
+		return time.Time{}, false
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	defer cancel()
+	if failed, err := ts.MergeTrainFailed(rctx, ans.Repo, ans.PR, ans.Head); err != nil || failed {
+		return time.Time{}, false
+	}
+	if soon := now.Add(trainReadyFor); soon.Before(until) {
+		until = soon
+	}
+	return until, true
+}
+
+// trainWake checks again the pull requests that waited for repo's train run:
+// it ended, or its split began. Each merges by itself or joins the next
+// train. The train's own are left to whatever ended it.
+func trainWake(s *Server, repo string, run mergequeue.Running) {
+	for _, p := range s.trainReady(repo, s.Now()) {
+		if _, in := trainHas(run, p.Number); !in {
+			s.queueCheck(repo, p.Number)
+		}
+	}
+}
+
 // trainRunning reads repo's running train from the store (never from this
 // copy's memory) and keeps it for trainKnown. A train nobody saved for
 // trainStaleFor (its CI never reported, or a copy stopped while building or
@@ -715,6 +760,7 @@ func (s *Server) trainEnd(ctx context.Context, repo string, run mergequeue.Runni
 	}
 	s.forgetTrainKnown(repo)
 	s.trainDropBranch(ctx, repo, run.Branch)
+	trainWake(s, repo, run)
 }
 
 // trainUnready forgets that pull request pr joined: it joins again with
@@ -945,6 +991,7 @@ func (s *Server) trainLand(ctx context.Context, repo string, run mergequeue.Runn
 	s.Log.Info("merge train: landed", "repo", repo, "train", run.Number, "merged", len(landed.Merged), "left", len(landed.Left), "stop", why, "err", landed.Err)
 	// A split stops too: the halves still waiting go back as well.
 	s.trainRequeue(repo, slices.Concat(append([][]mergequeue.TrainPull{landed.Left}, run.Halves...)...))
+	trainWake(s, repo, run)
 }
 
 // trainRequeue checks again the pull requests a train left, so the ones
