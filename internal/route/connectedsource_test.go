@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/config"
 )
 
 // trackerSource is a connected tracker (ConnectedSource) for a test.
@@ -54,6 +56,32 @@ func TestConnectedSourcesAreRead(t *testing.T) {
 	// Any other source that fails still fails the read.
 	if _, err := readSources(context.Background(), []TaskSource{listSource{name: "x", err: errors.New("boom")}, trackerSource{good, true, nil}}, "acme/app", nil, nil); err == nil {
 		t.Fatal("a failing source that isn't a tracker was passed over")
+	}
+}
+
+func TestNoSourceOn(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		tracker trackerSource
+		want    bool
+	}{
+		"nothing on":                      {trackerSource{trackerOf("tracker"), false, nil}, true},
+		"a tracker connected":             {trackerSource{trackerOf("tracker"), true, nil}, false},
+		"a connection that can't be read": {trackerSource{trackerOf("tracker"), false, errors.New("db")}, false},
+	} {
+		r := newRouter(t, baseFake())
+		r.TaskSources = []TaskSource{listSource{name: config.SourceGitHub}, c.tracker}
+		r.Config.Tasks.Sources = []string{}
+		if got := r.NoSourceOn(context.Background(), "acme/app", r.Config); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+		want := NoTrackerTasks
+		if c.want {
+			want = NoSourceReason
+		}
+		if res := next(t, r, "builder-1"); res.Status != Empty || res.Reason != want {
+			t.Errorf("%s: %+v, want %q", name, res, want)
+		}
 	}
 }
 

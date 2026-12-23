@@ -25,6 +25,8 @@ package web
 //     the train stops and the pull requests left go into a new one. A red
 //     train merges nothing: it splits in halves, each tested as its own
 //     train, to find the pull request that breaks it (mergetrain_split.go).
+//     One on which a required check never ran ends, and trains pause
+//     (trainMissing, mergequeue.Pause).
 //   - A new push, changes asked, a lost approval or a close on a pull
 //     request in the train takes it out: the train ends and the rest build
 //     a new one (trainOut).
@@ -47,6 +49,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
@@ -336,7 +339,7 @@ func (s *Server) trainCandidate(ctx context.Context, ans mergeAnswer) bool {
 		}
 		return false
 	}
-	return true
+	return !s.trainPauseHolds(ctx, ans) // a required check never ran on the last one
 }
 
 // waitsForTrain says whether ans, which could merge by itself, waits for
@@ -639,6 +642,9 @@ func (s *Server) trainBuild(ctx context.Context, repo, baseBranch string) bool {
 	if ts == nil || h == nil {
 		return false
 	}
+	if _, paused := s.trainPaused(ctx, repo); paused {
+		return false // another copy just ended one a required check never ran on
+	}
 	n, ok, err := ts.StartMergeTrain(ctx, repo, now, now.Add(-trainStaleFor))
 	if err != nil || !ok {
 		if err != nil {
@@ -934,6 +940,8 @@ func (s *Server) trainCIDone(ctx context.Context, repo string) {
 		if prs := run.Numbers(); len(prs) > 0 {
 			s.suiteWaitWake(ctx, repo, prs[0], run.Head)
 		}
+		// Only required checks that never ran there left (#418).
+		s.trainMissing(ctx, repo, run)
 	}
 }
 
@@ -1129,4 +1137,151 @@ func (s *Server) trainHoldWords(ans *mergeAnswer, title, why, needs string) (str
 	}
 	return fmt.Sprintf("Waiting: in merge train #%d", run.Number), words,
 		"Nothing to do: Mergepace merges it once the train's tests pass.", false
+}
+
+// TrainPauseStore keeps why a repository's trains are paused (store.DB's,
+// #418).
+type TrainPauseStore interface {
+	EndMergeTrainMissing(ctx context.Context, repo string, n int, checks []string, at time.Time) (ok bool, err error)
+	MergeTrainPaused(ctx context.Context, repo string) (p store.MergeTrainPause, ok bool, err error)
+	MoveMergeTrainPause(ctx context.Context, repo, before, after string) error
+}
+
+// TrainPauser is a MergeTrainStore that also keeps pauses, as the
+// database's does; err while it isn't connected. Without it a train a
+// required check never ran on still ends, but the next one is built as
+// before.
+type TrainPauser interface {
+	TrainPauses() (TrainPauseStore, error)
+}
+
+// trainPauses is where pauses are saved; nil when nowhere.
+func (s *Server) trainPauses() (TrainPauseStore, error) {
+	if p, ok := s.trainStore().(TrainPauser); ok {
+		return p.TrainPauses()
+	}
+	return nil, nil
+}
+
+// trainMissing ends repo's testing train run when all its CI still waits
+// for is required checks that never reported on it (HeadSuite.Missing, from
+// the read trainCIDone just made): nothing merges from it, trains pause,
+// and every pull request in it or waiting for the next one is checked
+// again, to merge by itself. A check may come late, so the train first gets
+// github.SuiteWait from when it was built, as an app with an empty check
+// suite does; its first pull request is checked again then, which reads its
+// CI again (trainJoin).
+func (s *Server) trainMissing(ctx context.Context, repo string, run mergequeue.Running) {
+	if s.GitHub == nil {
+		return
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	hs, ok := s.GitHub.HeadSuites(owner, name, run.Head)
+	if !ok || len(hs.Missing) == 0 {
+		return
+	}
+	if until := run.Started.Add(github.SuiteWait); s.Now().Before(until) {
+		if prs := run.Numbers(); len(prs) > 0 && s.checksOn() {
+			s.scheduleRetry(checkJob{repo: repo, pr: prs[0], at: until})
+		}
+		return
+	}
+	ps, err := s.trainPauses()
+	if ps != nil || err != nil {
+		ended := false
+		if err == nil {
+			ended, err = ps.EndMergeTrainMissing(ctx, repo, run.Number, hs.Missing, s.Now())
+		}
+		if err != nil {
+			s.Log.Warn("merge train: couldn't save that a required check never ran on it; the next check tries again", "repo", repo, "train", run.Number, "err", err)
+			return
+		}
+		if !ended {
+			return // another copy ended it, or lands it
+		}
+	}
+	s.Log.Info("merge train: a required check never ran on it, so it ends and its pull requests merge one by one", "repo", repo, "train", run.Number, "checks", hs.Missing)
+	// Not ready any more: two that are ready wait for each other instead of
+	// being brought up to date (mayCatchUp).
+	waiting := s.trainReady(repo, s.Now())
+	for _, p := range waiting {
+		s.trainUnready(repo, p.Number)
+	}
+	s.trainEnd(ctx, repo, run, store.MergeTrainMissingCheck)
+	s.trainRequeue(repo, run.AllPulls())
+	for _, p := range waiting {
+		s.queueCheck(repo, p.Number)
+	}
+}
+
+// trainPaused says whether repo's trains are paused because required checks
+// never ran on the last one, and in which words, until mergequeue.Pause
+// lifts it. A pause that can't be read counts as one (fail closed), with no
+// words.
+func (s *Server) trainPaused(ctx context.Context, repo string) (why string, paused bool) {
+	ps, err := s.trainPauses()
+	if ps == nil && err == nil {
+		return "", false
+	}
+	var saved store.MergeTrainPause
+	ok := false
+	if err == nil {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+		saved, ok, err = ps.MergeTrainPaused(rctx, repo)
+		cancel()
+	}
+	if err != nil {
+		s.trainMarksWarn(repo, "merge train: couldn't read whether trains are paused; no train now", err)
+		return "", true
+	}
+	if !ok {
+		return "", false
+	}
+	ciAt := ""
+	if ci, ok := s.Setup.(SetupTrainCI); ok {
+		ciAt = ci.CICommit(ctx, repo, mergequeue.TrainCIEvent)
+	}
+	var still func() (bool, error)
+	if s.GitHub != nil {
+		still = func() (bool, error) {
+			owner, name, _ := strings.Cut(repo, "/")
+			return s.GitHub.StillRequired(integration.WithCaller(ctx, "merge train"), owner, name, saved.BaseBranch, saved.Checks)
+		}
+	}
+	p := mergequeue.Pause{Train: saved.Number, Checks: saved.Checks, Base: saved.Base}
+	if p.Lifted(ciAt, still) {
+		return "", false
+	}
+	return p.Why(), true
+}
+
+// trainPauseHolds says whether ans's pull request can't join a train because
+// trains are paused, and says so on it.
+func (s *Server) trainPauseHolds(ctx context.Context, ans mergeAnswer) bool {
+	why, paused := s.trainPaused(ctx, ans.Repo)
+	if paused {
+		s.noteTrainSkipped(ans.Repo, events.TrainSkipCI)
+		if why != "" {
+			s.holdMerge(ans, why, time.Time{})
+		}
+	}
+	return paused
+}
+
+// trainPauseCarried takes repo's pause along a push from before to after
+// that changed no CI file.
+func (s *Server) trainPauseCarried(ctx context.Context, repo, before, after string) {
+	ps, err := s.trainPauses()
+	if ps == nil && err == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	defer cancel()
+	if err == nil {
+		err = ps.MoveMergeTrainPause(ctx, repo, before, after)
+	}
+	if err != nil {
+		// Left behind, the pause lifts: the next train ends the same way.
+		s.Log.Warn("merge train: couldn't take the pause along a push; one more train may be tried", "repo", repo, "err", err)
+	}
 }

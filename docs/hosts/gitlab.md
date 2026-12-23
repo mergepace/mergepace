@@ -128,3 +128,7 @@ webhook with the new one the next time it checks that webhook. There is
 nothing to do on GitLab, and it never adds a second webhook. A webhook
 you added by hand at Mergepace's address gets the new secret too. From
 then on, events that carry the old secret are refused.
+
+## Reading history from the command line
+
+`mergepace replay --host gitlab --repo <repository>` reports on the last days of pull requests and CI runs with no server. See [Replay](../replay.md) and the [command line reference](../guide/reference/command-line.md#replay).

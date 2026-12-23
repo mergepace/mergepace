@@ -217,6 +217,14 @@ Mergepace acts on your CI's events for the train's branch, not on a timer:
   - Tests failing on the default branch, the stop after a bad merge, the
     merges-per-hour cap, or trains turned off stop the split; the pull requests still waiting merge
     one by one, as without a train.
+- **A required check never ran:** when everything else on the train passed and
+  only checks your default branch requires are missing, the train ends 10
+  minutes after it was built and merges nothing. A missing check never counts
+  as passed. This happens when a required check runs only on pull requests,
+  such as a contributor agreement. Trains then pause, and pull requests merge
+  one by one: `repo_status` names the check on each one held. Trains start
+  again when the check isn't required any more, or after a push that changes
+  a CI file. To fix it, run the check on pushes to `mergepace/train/**` too.
 - **Still running:** Mergepace waits for the next event. It also reads the
   train's CI again each time it checks one of the train's pull requests, and
   exactly when an app's empty check suite stops counting (see

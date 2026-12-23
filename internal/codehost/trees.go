@@ -451,3 +451,13 @@ func (c *Trees) read(ctx context.Context, rd TreeReader, repo, branch string, he
 	c.settle(ctx, e, &read)
 	return t, true, true
 }
+
+// ReadFound reads repo's found entries once through rd, without keeping
+// them: for the command line, which has no cache. places is where the
+// code host reads CODEOWNERS from (CodeownersPaths; nil for the default
+// places). A tree that can't be read gives none.
+func ReadFound(ctx context.Context, rd TreeReader, places []string, repo string) FoundNow {
+	t := &Trees{}
+	t.SetCodeowners(places)
+	return t.Found(ctx, rd, repo, "", time.Time{})
+}

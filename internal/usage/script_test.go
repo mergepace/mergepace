@@ -305,3 +305,55 @@ func TestScriptKeepsMessagesWithoutModelOrTimestamp(t *testing.T) {
 		t.Errorf("models written = %v, want 11 (the message without a model left out)", written)
 	}
 }
+
+// A run Mergepace started without .git/mergepace-agent (a scheduled cloud
+// session, #548) names its start ID and agent name in its own Mergepace
+// calls: the report carries them, and nothing else from those calls. Other
+// tools' inputs are never read for them, and the file wins when it is there.
+func TestScriptStartIDAndAgentFromMergepaceCalls(t *testing.T) {
+	t.Parallel()
+	call := func(id, name, input string) string {
+		return `{"type":"assistant","timestamp":"2026-11-05T10:03:00Z","message":{"id":"` + id + `","model":"model-a","content":[{"type":"tool_use","id":"tu_` + id + `","name":"` + name + `","input":` + input + `}],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n"
+	}
+	other := call("m0", "Bash", `{"start_id":"s-0000aaaa","agent":"planner-z"}`)
+	info := call("m1", "mcp__mergepace__start_info", `{"start_id":"s-89fefb9368","why":"`+marker+`"}`)
+	next := call("m2", "mcp__mergepace__next_task", `{"agent":"Builder-A-s-89fefb9368","repo":"acme/app"}`)
+	for _, tc := range []struct {
+		name, transcript, file string
+		start, agent, role     string
+	}{
+		{"start_info and next_task", mainTranscript + other + info + next, "", "s-89fefb9368", "builder-a", "builder"},
+		{"start ID from the agent name", mainTranscript + next, "", "s-89fefb9368", "builder-a", "builder"},
+		{"another tool only", mainTranscript + other, "", "", "", ""},
+		{"a name that isn't one", mainTranscript + call("m3", "mcp__mergepace__next_task", `{"agent":"bad name\nstart_id=s-1234abcd"}`), "", "", "", ""},
+		{"the file wins", mainTranscript + info + next, "agent=reviewer-b-s-7f3c01a9b2\nstart_id=s-7f3c01a9b2\n", "s-7f3c01a9b2", "reviewer-b", "reviewer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, false)
+			if err := os.WriteFile(f.transcript, []byte(tc.transcript), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tc.file != "" {
+				if err := os.WriteFile(filepath.Join(f.dir, ".git", "mergepace-agent"), []byte(tc.file), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r := f.run(t, "SessionEnd", nil); r.code != 0 {
+				t.Fatalf("exit %d: %s", r.code, r.stderr)
+			}
+			m := f.report(t)
+			for k, want := range map[string]string{"start_id": tc.start, "agent": tc.agent, "role": tc.role} {
+				got, ok := m[k]
+				if want == "" && ok || want != "" && got != want {
+					t.Errorf("%s = %v, want %q", k, got, want)
+				}
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if strings.Contains(f.bodies[0], marker) {
+				t.Errorf("the report holds a tool call's text: %s", f.bodies[0])
+			}
+		})
+	}
+}

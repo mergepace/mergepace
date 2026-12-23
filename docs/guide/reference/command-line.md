@@ -395,23 +395,38 @@ mergepace leases --repo acme/app
 
 Reads a repository's recent pull requests and CI runs, and reports where work
 collided, where CI time was thrown away, and how long the default branch stayed
-broken. It needs a GitHub token with read access in `GITHUB_TOKEN` (or `GH_TOKEN`).
+broken. On GitHub it needs a token with read access in `GITHUB_TOKEN` (or
+`GH_TOKEN`). It only reads: nothing is changed, and no server is needed.
 
 ```sh
 mergepace replay --repo acme/app --days 14
+mergepace replay --host gitlab --repo group/subgroup/app
+mergepace replay --host bitbucket --repo workspace/app
+mergepace replay --host azuredevops --host-url https://dev.azure.com/acme --repo acme/project/app
 ```
 
 | Flag | What it does |
 |---|---|
-| `--repo` | The repository as `owner/name`. Required. |
+| `--repo` | The repository. Required. `owner/name`; on GitLab, `group/subgroup/name`; on Azure DevOps, `organization/project/name`. |
+| `--host` | Where the repository is: `github` (the default), `gitlab`, `bitbucket` or `azuredevops`. |
+| `--host-url` | The address of your company's own GitLab or Azure DevOps server, for example `https://gitlab.example.com`. Default for GitLab: `https://gitlab.com`. Azure DevOps always needs it, ending with your organization. For GitHub Enterprise, set `GITHUB_API_URL` instead. Bitbucket Cloud has no server of your own, so leave it out. |
 | `--days` | How many days to look back, from 1 to 30. Default: 7. |
 | `--json` | Print JSON instead of text. |
 | `--config` | The settings file. Default: `.mergepace.yml`. |
 
-If GitHub's rate limit is reached, `replay` says until when. Without a token,
-GitHub allows only 60 calls an hour, so it tells you to set `GITHUB_TOKEN` (or
-`GH_TOKEN`); with one, run it again once the limit resets, or with fewer
-`--days`.
+The token for each host is read from the environment:
+
+| Host | Variable | Without it |
+|---|---|---|
+| GitHub | `GITHUB_TOKEN` (or `GH_TOKEN`) | Works on public repositories, at 60 calls an hour. |
+| GitLab | `GITLAB_TOKEN` | Works on public projects. |
+| Bitbucket | `BITBUCKET_TOKEN` | Works on public repositories, with a low limit. |
+| Azure DevOps | `AZURE_DEVOPS_TOKEN` (a personal access token) | Stops: Azure DevOps always needs one. |
+
+If the host refuses or can't find the repository, `replay` says which variable
+to check. If a rate limit is reached, it says until when. Without a token the
+limits are lowest, so it tells you to set the variable; with one, run it again
+once the limit resets, or with fewer `--days`. More on each host: `docs/hosts/`.
 
 ### ci
 

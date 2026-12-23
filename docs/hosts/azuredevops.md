@@ -116,3 +116,7 @@ the revert, Mergepace writes no code. It needs the same account rights as
 completing pull requests, plus Create branch. If the branch already exists, or
 the revert conflicts with newer changes, Mergepace says so and makes nothing
 more: open the branch or revert it by hand on Azure DevOps.
+
+## Reading history from the command line
+
+`mergepace replay --host azuredevops --repo <repository>` reports on the last days of pull requests and CI runs with no server. See [Replay](../replay.md) and the [command line reference](../guide/reference/command-line.md#replay).

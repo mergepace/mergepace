@@ -95,15 +95,37 @@ $f"; done
     return 0
   fi
 
-  # Start ID and agent name: written by the agent to .git/mergepace-agent.
+  # Start ID and agent name: from .git/mergepace-agent, which
+  # "mergepace work" writes before the agent starts. A run without it (a
+  # scheduled cloud session, say) names both in its own Mergepace calls:
+  # the start_id and agent fields of those tool calls are read, nothing else.
   gitdir=$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null) || gitdir="$cwd/.git"
   agent=""; start=""
   if [ -r "$gitdir/mergepace-agent" ]; then
-    agent=$(sed -n 's/^agent=//p' "$gitdir/mergepace-agent" | head -n 1 | tr -d '\r' | sed 's/-s-[0-9a-f]*$//' | tr 'A-Z' 'a-z')
+    agent=$(sed -n 's/^agent=//p' "$gitdir/mergepace-agent" | head -n 1 | tr -d '\r')
     start=$(sed -n 's/^start_id=//p' "$gitdir/mergepace-agent" | head -n 1 | tr -d '\r')
-    printf '%s' "$agent" | grep -Eq '^[a-z0-9._-]{1,60}$' || agent=""
-    printf '%s' "$start" | grep -Eq '^s-[0-9a-f]{4,32}$' || start=""
   fi
+  if [ -z "$start" ] || [ -z "$agent" ]; then
+    ids=$(jq -R -c 'fromjson? | select(type == "object" and .type == "assistant" and (.message | type) == "object")
+        | .message.content[]? | select(type == "object" and .type == "tool_use" and (.name | type) == "string"
+            and (.name | test("^mcp__.+__(start_info|next_task|claim_task|renew_claim|release_claim|add_files|can_merge|approve_pr|report_checks|report_usage)$"))
+            and (.input | type) == "object")
+        | {s: ((.input.start_id | strings | select(test("^s-[0-9a-f]{4,32}$"))) // null),
+           a: ((.input.agent | strings | select(test("^[A-Za-z0-9._/-]{1,100}$"))) // null)}' "$transcript" 2>/dev/null |
+      jq -s -r '([.[].s | select(. != null)] | first // ""), ([.[].a | select(. != null)] | first // "")' 2>/dev/null) || ids=""
+    [ -n "$start" ] || start=$(printf '%s\n' "$ids" | sed -n 1p)
+    [ -n "$agent" ] || agent=$(printf '%s\n' "$ids" | sed -n 2p)
+  fi
+  # An agent name ends with its start ID (builder-a-s-7f3c): the start ID
+  # when none was named, and the name without it. Mergepace puts the login
+  # in front of the name itself.
+  agent=${agent##*/}
+  if [ -z "$start" ]; then
+    start=$(printf '%s' "$agent" | tr 'A-Z' 'a-z' | sed -n 's/^.*-\(s-[0-9a-f]\{4,32\}\)$/\1/p')
+  fi
+  agent=$(printf '%s' "$agent" | tr 'A-Z' 'a-z' | sed 's/-s-[0-9a-f]*$//')
+  printf '%s' "$agent" | grep -Eq '^[a-z0-9._-]{1,60}$' || agent=""
+  printf '%s' "$start" | grep -Eq '^s-[0-9a-f]{4,32}$' || start=""
   # Option B: one final report per session. Once one was sent, or the agent
   # was asked to send it, later Stop and SessionEnd events send nothing.
   finalmark=""
@@ -163,7 +185,8 @@ $f"; done
         *) say "Mergepace answered $code to the usage report. Check MERGEPACE_URL, the access key and the repository name. See $docs" ;;
       esac
     fi
-  elif [ "${MERGEPACE_USAGE_MODE:-}" != "agent" ] || [ "$event" != "Stop" ]; then
+  elif [ "${MERGEPACE_USAGE_MODE:-}" != "agent" ]; then
+    # Option B doesn't use MERGEPACE_URL, so it never asks for it.
     say "MERGEPACE_URL is not set, so this usage report was not sent. Copy the settings snippet from Mergepace's Setup page into .claude/settings.json: it sets MERGEPACE_URL. See $docs"
   fi
 

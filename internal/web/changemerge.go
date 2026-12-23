@@ -132,6 +132,14 @@ func (s *Server) changeMergeViewFor(r *http.Request, repo string, f *mergeForm) 
 	}
 	if on, _ := answerOf(f.Policy); on != "" {
 		v.Current = answerTitles[on]
+		if v.Page == firstRunPage {
+			// The first run names the levels it showed ("Keep Careful").
+			for _, l := range rulesLevels {
+				if l.name == on {
+					v.Current = l.title
+				}
+			}
+		}
 	}
 	v.EditNote, v.Moving = f.EditNote, f.CanEdit && f.Moving
 	if !f.CanEdit && s.Settings != nil && v.EditNote == "" {
@@ -302,6 +310,35 @@ func (*answersView) NoApproversText() string {
 // AddReviewerUI is the link beside the one-person warning.
 func (v *changeMergeView) AddReviewerUI() *uiAction {
 	return &uiAction{Label: "Add a reviewer account", Href: "/r/" + v.Repo + "/agents"}
+}
+
+// KeepUI is, on the first run only, the way on beside the one-person
+// warning (#543): "Keep <current>" goes on to the tour with the choice in
+// force, saving nothing. nil elsewhere: Change who may merge stays as it
+// was.
+func (v *changeMergeView) KeepUI() *uiAction {
+	if v.Page != firstRunPage || v.Answers == nil || v.Answers.Warn == nil {
+		return nil
+	}
+	return &uiAction{Label: "Keep " + v.Current, Href: firstRunHref(v.Repo, stepTour)}
+}
+
+// BackHref is the link back at the top: to the first run's "How careful"
+// when the pick came from there, so setup can be picked up again (#543),
+// otherwise to Rules; BackLabel is its text.
+func (v *changeMergeView) BackHref() string {
+	if v.Page == firstRunPage {
+		return firstRunHref(v.Repo, stepCareful)
+	}
+	return "/r/" + v.Repo + "/rules"
+}
+
+// BackLabel is the text of BackHref's link.
+func (v *changeMergeView) BackLabel() string {
+	if v.Page == firstRunPage {
+		return "‹ Back to setup"
+	}
+	return "‹ Back to Rules"
 }
 
 // PickLooser is what a pick that lets more through shows first: the

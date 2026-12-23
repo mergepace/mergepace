@@ -64,6 +64,13 @@ that lets more through first lists what gets looser and saves only once you
 press **Use it**. Only admins of the repository can pick; everyone else
 sees the choice and presses **Next**.
 
+If you're the only person on the repository, **Use this** on the choice
+already picked goes straight on to the tour. A different choice that needs
+a person to approve says so first, because nobody else can approve there:
+press **Use a reviewer agent for risky files**, **Add a reviewer account**,
+or **Keep Careful** (or whichever choice is in force) to go on with nothing
+changed.
+
 ## 4. The tour
 
 Four cards, one per tab: **Today** (is everything fine, or what needs you),
