@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,6 +64,7 @@ func askSoon(t *testing.T, srv *httptest.Server, cookie string, asked bool) (int
 func TestSlowPageShowsItsFrame(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
+	free := sync.OnceFunc(func() { close(release) })
 	var built atomic.Int32
 	_, srv := soonServer(t, false, func(w http.ResponseWriter, r *http.Request) {
 		built.Add(1)
@@ -72,21 +74,27 @@ func TestSlowPageShowsItsFrame(t *testing.T) {
 		w.Write([]byte("the page for " + r.Header.Get("Cookie"))) //nolint:errcheck
 	})
 	code, frame := askSoon(t, srv, "me", false)
+	t.Cleanup(free) // a failed check must not leave the build waiting
 	if code != http.StatusOK || !strings.Contains(frame, `data-page-soon="/r/acme/app/team"`) || !strings.Contains(frame, "Reading…") || strings.Contains(frame, "the page for") {
 		t.Fatalf("no frame: %d\n%s", code, frame)
 	}
-	if _, again := askSoon(t, srv, "me", false); !strings.Contains(again, "data-page-soon") || built.Load() != 1 {
-		t.Fatalf("a reload built the page again (%d builds)", built.Load())
+	if _, again := askSoon(t, srv, "me", false); !strings.Contains(again, "data-page-soon") {
+		t.Fatalf("a reload got no frame:\n%s", again)
 	}
-	if _, other := askSoon(t, srv, "someone else", false); !strings.Contains(other, "data-page-soon") || built.Load() != 2 {
-		t.Fatalf("another person joined the build (%d builds)", built.Load())
+	if _, other := askSoon(t, srv, "someone else", false); !strings.Contains(other, "data-page-soon") {
+		t.Fatalf("another person got no frame:\n%s", other)
 	}
-	close(release)
+	free()
 	if code, page := askSoon(t, srv, "me", true); code != http.StatusTeapot || page != "the page for me" {
 		t.Errorf("the frame's request got %d %q", code, page)
 	}
 	if code, page := askSoon(t, srv, "someone else", true); code != http.StatusTeapot || page != "the page for someone else" {
 		t.Errorf("the other person's request got %d %q", code, page)
+	}
+	// Counted once both pages are there: a frame can answer before its
+	// build has begun.
+	if n := built.Load(); n != 2 {
+		t.Errorf("%d builds for two people, one of whom reloaded; want 2", n)
 	}
 }
 
