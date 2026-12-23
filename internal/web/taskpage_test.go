@@ -75,11 +75,12 @@ func TestTaskPageAnswersAQuestion(t *testing.T) {
 	if form < 0 || !strings.Contains(body[form:], `name="back" value="/r/acme/app/task/%23448"`) {
 		t.Fatalf("no answer form coming back to the page:\n%s", body)
 	}
+	app.Now = func() time.Time { return time.Date(2026, 12, 22, 23, 30, 0, 0, time.UTC) }
 	code, loc, msg := postNoFollow(t, c, srv.URL, "/r/acme/app"+answerPath, url.Values{"ref": {"#448"}, "option": {"2"}, "text": {"drop it"}, "back": {"/r/acme/app/task/%23448"}})
 	if code != http.StatusSeeOther || loc != "/r/acme/app/task/%23448?answered=1" {
 		t.Fatalf("answer: %d %q\n%s", code, loc, msg)
 	}
-	if got := host.took(); len(got) != 1 || got[0] != "acme/app|448|Answer: drop it|needs-answer|octo|token" {
+	if got := host.took(); len(got) != 1 || got[0] != "acme/app|448|Answer (owner, 2026-12-22): drop it|needs-answer|octo|token" {
 		t.Fatalf("answer calls: %q, want the label taken off as octo", got)
 	}
 	if fake.count() != 1 {
