@@ -19,7 +19,7 @@ func TestAdaptersPassTheKit(t *testing.T) {
 }
 
 func TestRegistered(t *testing.T) {
-	if got := strings.Join(agent.Names(), ","); got != "claude,codex" {
+	if got := strings.Join(agent.Names(), ","); got != "claude,codex,opencode" {
 		t.Fatalf("names %q", got)
 	}
 	if _, ok := agent.For("nope"); ok {
@@ -33,8 +33,9 @@ func TestCommands(t *testing.T) {
 		extra []string
 		want  string
 	}{
-		"claude": {[]string{"--model", "big"}, "claude -p --output-format json --strict-mcp-config --model big -- do it"},
-		"codex":  {nil, "codex exec --json -- do it"},
+		"claude":   {[]string{"--model", "big"}, "claude -p --output-format json --strict-mcp-config --model big -- do it"},
+		"codex":    {nil, "codex exec --json -- do it"},
+		"opencode": {[]string{"-m", "p/m"}, "opencode run --format json --title Mergepace -m p/m -- do it"},
 	}
 	for name, c := range cases {
 		a, ok := agent.For(name)

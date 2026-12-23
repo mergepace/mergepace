@@ -69,7 +69,7 @@ In the repository's **Settings**, then **Secrets and variables**, then
 
 | Secret | What it is |
 | --- | --- |
-| Your agent's own API key | Named as the agent reads it: `ANTHROPIC_API_KEY` for Claude Code, `CODEX_API_KEY` for Codex, and for your own command the name its docs give. The file passes it to the agent under the same name. |
+| Your agent's own API key | Named as the agent reads it: `ANTHROPIC_API_KEY` for Claude Code, `CODEX_API_KEY` for Codex, your provider's key (such as `OPENROUTER_API_KEY`) for OpenCode, and for your own command the name its docs give. The file passes it to the agent under the same name. |
 | `AGENT_GITHUB_TOKEN` | A GitHub token that can push branches and open pull requests on this repository. The agent pushes and opens its pull requests with it. Without it, tests don't run on the agent's pull requests: GitHub starts no CI for pushes made with the job's own token. |
 
 The job's own token (`GITHUB_TOKEN`) only reads (`contents: read`).
@@ -84,7 +84,7 @@ Save the file below as `.github/workflows/mergepace-launcher.yml` on the
 default branch, through a pull request ("Create a new branch and start a
 pull request" on GitHub). Change three things in it: your Mergepace
 address (`MERGEPACE_URL`), your agent (`MERGEPACE_AGENT`: an agent's name
-such as `claude` or `codex`, or your own command, with its install line in
+such as `claude`, `codex` or `opencode`, or your own command, with its install line in
 `MERGEPACE_AGENT_INSTALL`), and the name of its key secret (the example's
 `ANTHROPIC_API_KEY`, everywhere it appears). The Team page fills these in
 for you (the key secret too, for a named agent) and opens GitHub with the file ready (see "The quick way" above).
