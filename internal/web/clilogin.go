@@ -400,7 +400,7 @@ func (s *Server) cliExchange(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		if err != nil {
 			s.Log.Warn("reading a sign-in code from the database", "err", err)
-			writeErr(w, http.StatusServiceUnavailable, "Couldn't check the sign-in code. Try again in a moment.")
+			writeErr(w, http.StatusServiceUnavailable, "Couldn't check the sign-in code. Nothing changed. Try again in 1 minute.")
 			return
 		}
 		if found {
@@ -466,7 +466,7 @@ func (s *Server) apiWorkLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.Issued.Cancel(c.Nonce, cmpOr(c.By, "mergepace logout"), s.Now()); err != nil {
-		writeErr(w, http.StatusServiceUnavailable, "Couldn't cancel the key. Try again.")
+		writeErr(w, http.StatusServiceUnavailable, "Couldn't cancel the key. It still works. Try again in 1 minute.")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})

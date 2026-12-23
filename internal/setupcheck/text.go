@@ -85,10 +85,11 @@ var text = map[string]string{
 	"dropped_status.detail": "The status {name} passed, but {account} also made commits in the pull request, so Mergepace left it out: an agent mustn't mark its own work as passed. " +
 		"If {account} is your CI's account and {name} is the status it posts, add the pair to the trusted CI statuses. You'll see what gets looser before anything is saved.",
 
-	"alerts.title":          "Security alerts are on",
-	"alerts.detail":         "{alerts} alerts are on. {n} open.",
-	"alerts.off.title":      "Security alerts are off",
-	"alerts.off.detail":     "Turn on {alerts} alerts on {host}, so Mergepace knows when a pull request comes with an open alert.",
+	"alerts.title":     "Security alerts are on",
+	"alerts.detail":    "{alerts} alerts are on. {n} open.",
+	"alerts.off.title": "Security alerts are off",
+	"alerts.off.detail": "Turn on {alerts} alerts on {host}, so Mergepace knows when a pull request comes with an open alert. " +
+		"Until then it treats every pull request as if an alert were open, so even a docs change waits for a reviewer.",
 	"alerts.default_source": "Security",
 
 	"task_label.title":           "Tasks have a label",

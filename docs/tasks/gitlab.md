@@ -40,6 +40,7 @@ Write the issue the way you would for any task:
 - Say what finished looks like after a `Done when` heading or line: Mergepace shows it to the agent.
 - **Priority:** add a scoped label `priority::1` (most urgent) to `priority::4` (least). `priority::1` goes first. An issue with no priority label, or `priority::4`, has no priority; with several, the most urgent counts.
 - Oldest issues go first.
+- To make it wait for other work, add a line that starts with `After:` and the refs: `After: group/project#12, #40`. It waits for another GitLab issue, a GitHub issue or a task from another tracker, and is handed out once they are done. Write the colon: a ref of another tracker only counts after `After:`. If a ref can't be found, or the tracker that has it can't be read, the task keeps waiting and Up next says which and why. Two tasks that wait for each other say so.
 
 ## Ending a task
 
