@@ -266,6 +266,9 @@ func reportAnswerOf(f answerFacts) *uiStatus {
 		case !f.HasWeek || f.LastWeek == 0:
 		case f.ThisWeek == f.LastWeek:
 			a.Title += ", the same as last week"
+		case changePct(f.ThisWeek, f.LastWeek) < stats.HeadlineChangePct:
+			// The limit Today and the digest use, so they agree.
+			a.Title += ", about the same as last week"
 		case f.ThisWeek > f.LastWeek:
 			a.Title += ", up " + strconv.Itoa(changePct(f.ThisWeek, f.LastWeek)) + "% on last week"
 		default:

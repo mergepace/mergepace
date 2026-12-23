@@ -226,6 +226,10 @@ type Runner struct {
 	// git host read; for one read lately its reads stay within what the
 	// router caches (a task list whose cache ran out is read again).
 	NotePlan func(ctx context.Context, repo string)
+	// NoteFixWaits tells the router, after each decision, which fixes keep a
+	// place of the pace target (Decision.FixWaits; none clears it); nil
+	// means no place is kept.
+	NoteFixWaits func(repo string, tasks []string)
 	// Hold says why a repository's starts are held, in plain words ("" when
 	// they aren't), and the hold's code (HoldWatchOnly for the mode, Watch
 	// only; HoldPaused or "" for a pause). The words and the code always
@@ -703,6 +707,9 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 			RecoveryConn:      p.recoveryConn(repo, facts.RecoveryStart, now),
 		},
 	})
+	if r.NoteFixWaits != nil {
+		r.NoteFixWaits(repo, d.FixWaits)
+	}
 	for _, h := range d.Held {
 		held.addHold(h)
 	}

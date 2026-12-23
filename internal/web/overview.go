@@ -565,7 +565,7 @@ func overviewStatus(in overviewIn) overviewCard {
 		w := mainFailingWords(m.Failing)
 		text := "Mergepace stopped merging here: only the fix for main may merge. Agents keep working; merges wait for the fix. When " + w.passes + " again, this turns green and merging starts again by itself."
 		if !m.Since.IsZero() {
-			since := "Since " + m.Since.UTC().Format("15:04") + " UTC"
+			since := "Since " + whenText(m.Since) // with its day: main can stay red for days
 			if m.PR > 0 {
 				since += fmt.Sprintf(", after #%d merged", m.PR)
 			}

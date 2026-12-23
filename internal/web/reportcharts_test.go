@@ -156,6 +156,13 @@ func TestReportAnswer(t *testing.T) {
 			"Agents merged 5 changes, down 50% on last week.", "The biggest wait: the reviewer agent, 31% of the time."},
 		{"same", answerFacts{Days: 7, Counted: true, Merged: 1, ThisWeek: 1, LastWeek: 1, HasWeek: true},
 			"Agents merged 1 change, the same as last week.", ""},
+		// Today calls a change this small "about the same" (#528).
+		{"a little down", answerFacts{Days: 7, Counted: true, Merged: 183, ThisWeek: 183, LastWeek: 226, HasWeek: true},
+			"Agents merged 183 changes, about the same as last week.", ""},
+		{"a little up", answerFacts{Days: 7, Counted: true, Merged: 119, ThisWeek: 119, LastWeek: 100, HasWeek: true},
+			"Agents merged 119 changes, about the same as last week.", ""},
+		{"at the limit", answerFacts{Days: 7, Counted: true, Merged: 80, ThisWeek: 80, LastWeek: 100, HasWeek: true},
+			"Agents merged 80 changes, down 20% on last week.", ""},
 		{"month", answerFacts{Days: 30, Counted: true, Merged: 40, ThisWeek: 9, LastWeek: 3, HasWeek: true},
 			"Agents merged 40 changes in the last 30 days.", ""},
 		{"from GitHub", answerFacts{Days: 7, HostMerged: 12},

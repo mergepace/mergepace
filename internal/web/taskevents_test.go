@@ -387,3 +387,20 @@ func TestStartEmptyDetailBounded(t *testing.T) {
 		t.Fatalf("old detail: %q %v %v", tier, kinds, got)
 	}
 }
+
+// The held line counts each answer starts for new work got, most often
+// first, so it shows what to fix; other runs' last calls stay apart.
+func TestEmptyStartsHeldCountsAnswers(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	f := &fakePrevented{fakeReportUsage: usageRows()}
+	s := &Server{Events: &events.Log{}, Usage: f, Now: func() time.Time { return now }}
+	for i, detail := range []string{"light - - rule=new_work why=files_in_use", "light - - rule=new_work why=pace_reached",
+		"strong - - rule=new_work why=pace_reached", "light - - rule=new_work", "light - - rule=merge why=no_free_task"} {
+		f.evs = append(f.evs, stats.Event{Event: events.Event{Repo: "acme/app", Kind: events.StartEmpty, At: now.Add(-time.Duration(i+1) * time.Minute), Detail: detail}})
+	}
+	got := s.emptyStartsHeld(context.Background(), "acme/app")
+	if !strings.Contains(got, " Answers they got: enough agents are working (pace reached): 2; the free tasks' files are in use: 1. 1 finished runs") {
+		t.Fatalf("held line: %q", got)
+	}
+}

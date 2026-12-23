@@ -177,16 +177,22 @@ func weeklyAskOf[F interface{ Empty() bool }](read func(ctx context.Context, rep
 // build makes (nothing to read yet spends no check), checks the answer and
 // keeps what is left waiting for a person. It says when the use is next due.
 func (s *Server) weeklyHelperRun(ctx context.Context, repo string, now time.Time, use helperuse.Use, instructions string, build func(context.Context, string, time.Time) (weeklyAsk, error)) (time.Time, error) {
-	wait := now.Add(tokenReportWaitFor)
+	name := strings.ToLower(use.Title())
+	// skip waits a day, and says why: a run that asks nothing is otherwise
+	// the same in the log as one that never started.
+	skip := func(why string) (time.Time, error) {
+		s.Log.Info(name+" skipped; looking again in a day", "repo", repo, "why", why)
+		return now.Add(tokenReportWaitFor), nil
+	}
 	if s.Router == nil || s.Recovery.Store == nil {
-		return wait, nil
+		return skip("there is no database for the helper's checks")
 	}
 	cfg, err := s.Router.ConfigOf(repo)
 	if err != nil {
 		return time.Time{}, err // settings unreadable: nothing asked (fail closed), tried again with a back-off
 	}
 	if !cfg.HelperUse(use) {
-		return wait, nil
+		return skip("it is off, or no helper is set")
 	}
 	at, found, err := s.HelperUses.Store.LastRun(ctx, repo, use)
 	if err != nil {
@@ -199,14 +205,14 @@ func (s *Server) weeklyHelperRun(ctx context.Context, repo string, now time.Time
 	picks, why := s.asking().Picks(ctx, repo, helper, conn, cfg)
 	picks = picks[:len(picks)-1] // not rules only: a suggestion has no rules' words
 	if len(picks) == 0 {
-		return wait, nil
+		return skip(cmp.Or(why, "there is no model to ask"))
 	}
 	ask, err := build(ctx, repo, now)
 	if err != nil {
 		return time.Time{}, err
 	}
 	if ask.text == "" {
-		return wait, nil
+		return skip("there is no saved usage to read yet")
 	}
 	actx, cancel := context.WithTimeout(ctx, tokenReportTimeout)
 	defer cancel()
@@ -218,7 +224,7 @@ func (s *Server) weeklyHelperRun(ctx context.Context, repo string, now time.Time
 	if _, err := s.HelperUses.Keep(ctx, repo, use, changes, now); err != nil {
 		return time.Time{}, err
 	}
-	s.Log.Info(strings.ToLower(use.Title())+" made", "repo", repo, "suggestions", len(changes), "by", askwho.PickName(pick))
+	s.Log.Info(name+" made", "repo", repo, "suggestions", len(changes), "by", askwho.PickName(pick))
 	return tokenReportAt(repo, now), nil
 }
 

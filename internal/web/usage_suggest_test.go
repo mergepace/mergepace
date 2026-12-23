@@ -234,8 +234,13 @@ func TestTokenReportRunAsksOnlyWhenItShould(t *testing.T) {
 	a = &fakeAsker{answer: `{"suggestions":[]}`}
 	s, db, _, u := reportServer(t, &now, a, string(recovery.HelperHosted), config.HelperUses{})
 	u.days, u.pulls = nil, nil
+	var logs strings.Builder
+	s.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	if next, err := s.tokenReportRun(ctx, "acme/app", now); err != nil || len(a.asked) != 0 || len(db.counts) != 0 || !next.Equal(now.Add(tokenReportWaitFor)) {
 		t.Fatalf("no usage: asked %d, counted %v, next %v, %v", len(a.asked), db.counts, next, err)
+	}
+	if !strings.Contains(logs.String(), "token report skipped") || !strings.Contains(logs.String(), "no saved usage") {
+		t.Fatalf("no usage: the log doesn't say why nothing was asked:\n%s", logs.String())
 	}
 
 	a = &fakeAsker{err: context.DeadlineExceeded}

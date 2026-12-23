@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"errors"
 	"fmt"
 	"io"
@@ -329,10 +327,7 @@ func TestWebhookInstallationAlwaysForgetsTokens(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer host.Close()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAppKey(t)
 	app, srv := boardServer(t)
 	app.App = ghapp.New(5, key, host.URL)
 	token := func() int32 {

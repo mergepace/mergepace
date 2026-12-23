@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"errors"
 	"fmt"
 	"io"
@@ -63,10 +61,7 @@ func TestDeleteOrgDataHiddenForOrganizations(t *testing.T) {
 // a match the owner is refused and told to remove the app instead (#2043).
 func TestDeleteOrgDataNeedsARecordedID(t *testing.T) {
 	t.Parallel()
-	appKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	appKey := testAppKey(t)
 	for _, tc := range []struct {
 		name    string
 		repoID  string           // octo/app's recorded ID; "" for none
