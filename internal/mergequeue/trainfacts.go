@@ -2,11 +2,13 @@ package mergequeue
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
@@ -148,13 +150,20 @@ func (u *UpToDate) Ensure(repo string, read UpToDateRead) {
 	a.reading, a.tried = true, now
 	u.kept.Put(key, a)
 	u.mu.Unlock()
-	go u.fill(key, repo, read)
+	safe.Go("train facts: up to date", func() { u.fill(key, repo, read) })
 }
+
+// errReadPanicked is a read that panicked: kept as a failed attempt.
+var errReadPanicked = errors.New("mergequeue: the read panicked")
 
 func (u *UpToDate) fill(key, repo string, read UpToDateRead) {
 	ctx, cancel := context.WithTimeout(context.Background(), upToDateTimeout)
 	defer cancel()
-	required, known, err := read(ctx, repo)
+	var required, known bool
+	err := errReadPanicked
+	// A read that panics ends as a failed one, so the next Ensure after
+	// upToDateEvery reads again instead of finding it reading for ever.
+	safe.Do("train facts: up to date", func() { required, known, err = read(ctx, repo) })
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	a, _ := u.kept.Get(key)

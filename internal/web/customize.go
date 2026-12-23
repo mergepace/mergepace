@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/safe"
 )
 
 // ---- Customize your rules (#283) ------------------------------------------
@@ -479,10 +480,12 @@ const customizeReadWait = 15 * time.Second
 func startRead[T any](ctx context.Context, fn func(context.Context) T) <-chan T {
 	out := make(chan T, 1)
 	base, cancel := context.WithTimeout(context.WithoutCancel(ctx), customizeReadWait)
-	go func() {
+	// A read that panics sends nothing: its page shows it as not read
+	// once its own wait ends (takeRead).
+	safe.Go("customize read", func() {
 		defer cancel()
 		out <- fn(base)
-	}()
+	})
 	return out
 }
 

@@ -53,6 +53,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -698,10 +699,10 @@ func (s *Server) renameInMemory(ctx context.Context, db AccountStore, a store.Ac
 	s.Log.Warn("delete account: renaming events written meanwhile, trying again in the background", "err", err)
 	// The request ends now, so the retries get their own deadline.
 	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountRenameLimit)
-	go func() {
+	safe.Go("delete account: rename", func() {
 		defer cancel()
 		s.renameLater(lctx, db, a, mark, accountWriteWait, time.After)
-	}()
+	})
 }
 
 // renameWritten waits up to wait for every event this copy recorded up
