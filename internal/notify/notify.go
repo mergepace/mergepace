@@ -387,7 +387,7 @@ func settingsLooser(repo, who, setting, change, link string, at time.Time) (Draf
 		return Draft{}, false
 	}
 	d := Draft{To: Admins, Happened: at, By: strings.TrimSpace(who), Item: Item{Repo: repo, Kind: KindSettingsLooser, Link: link, At: at}}
-	d.Text = withTail(CleanText(who, 20)+" made this looser in "+repo+": ", CleanText(change, 300)+".", CleanText(who, 15)+" loosened a setting in "+repo+". Undo it if wrong.")
+	d.Text = withTail(CleanText(who, 20)+looserNamed+repo+": ", CleanText(change, 300)+".", CleanText(who, 15)+looserShort+repo+". Undo it if wrong.")
 	d.Key = fmt.Sprintf("%s:%s:%s:%d", KindSettingsLooser, strings.ToLower(repo), slug, at.UnixNano())
 	return d, true
 }
