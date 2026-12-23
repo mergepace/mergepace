@@ -870,11 +870,12 @@ func (p Policy) Decide(f Facts) Decision {
 			}
 		}
 		if got > 0 {
-			verdict = "Approved by " + strings.Join(distinct(f.Reviewers), ", ") + ". " + verdict
+			d.Approved = "Approved by " + strings.Join(distinct(f.Reviewers), ", ") + ". "
+			verdict = d.Approved + verdict
 		}
 	}
 	if broken != "" {
-		d.Allowed = false
+		d.Allowed, d.Approved = false, ""
 		d.Needs = fmt.Sprintf("Fix the file pattern %q of rule %d on Rules: check its [ ] brackets and \\ characters, or remove it.", broken, d.Rule)
 		d.Why = fmt.Sprintf("%s has a file pattern Mergepace can't read: %q, so it lets no pull request merge. It can't be merged yet.", ruleLabel(d.Rule, d.Name), broken)
 		return d

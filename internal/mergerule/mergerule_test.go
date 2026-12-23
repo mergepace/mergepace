@@ -236,6 +236,14 @@ func TestReviewerCount(t *testing.T) {
 		if !d.Allowed && d.Needs == "" {
 			t.Errorf("%s: no next step", c.name)
 		}
+		// Who approved is one sentence of Why the public check can leave
+		// out: without it, no reviewer's name is left.
+		if len(c.reviewers) > 0 && (d.Approved == "" || !strings.Contains(d.Why, d.Approved) || strings.Contains(strings.Replace(d.Why, d.Approved, "", 1), "rev-1")) {
+			t.Errorf("%s: approved %q, why %q", c.name, d.Approved, d.Why)
+		}
+		if len(c.reviewers) == 0 && d.Approved != "" {
+			t.Errorf("%s: approved %q with no approval", c.name, d.Approved)
+		}
 	}
 	d := two.Decide(func() Facts { f := facts(); f.Reviewers = []string{"rev-1"}; return f }())
 	if !strings.Contains(d.Needs, "Waiting for 2 reviewer agents to approve (1 so far)") {

@@ -239,7 +239,7 @@ func TestRulesAutoRevertInBrakeFold(t *testing.T) {
 	_, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
 	fold := brakeFold(b)
 	for _, want := range []string{`<input type="checkbox" name="auto_revert" value="1" >`, "Undo the merge by itself",
-		"On: Mergepace will revert a merge of its own that breaks main's tests. Not built yet: for now this only saves your choice. Off by default."} {
+		"On: when main's tests fail on a merge Mergepace made, Mergepace opens a pull request that takes that merge back out. Off by default."} {
 		if !strings.Contains(fold, want) {
 			t.Errorf("brake fold has no %q:\n%s", want, fold)
 		}

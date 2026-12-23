@@ -816,20 +816,42 @@ func TestStatsBlockerRoots(t *testing.T) {
 		asked = w
 		return map[string]route.BlockerRoot{"#4134": {Ref: "#5577", NotTask: true}}
 	}
-	got := blockers(rows, tasks, false, roots)
+	got := blockers(rows, tasks, nil, false, roots)
 	if len(got) != 2 || got[0].Root != "#5577" || !got[0].NotTask || got[1].Root != "" {
 		t.Fatalf("got %+v", got)
 	}
 	if _, ok := asked["pr:7"]; ok || len(asked["#4134"]) != 1 {
 		t.Errorf("asked %v: pull requests aren't followed", asked)
 	}
-	gone := blockers(rows, tasks, false, func(map[string][]string) map[string]route.BlockerRoot {
+	gone := blockers(rows, tasks, nil, false, func(map[string][]string) map[string]route.BlockerRoot {
 		return map[string]route.BlockerRoot{"#4134": {Gone: true}}
 	})
 	if !gone[0].Gone {
 		t.Errorf("got %+v, want gone", gone[0])
 	}
-	if several := blockers(rows, tasks, true, roots); several[0].Root != "" {
+	if several := blockers(rows, tasks, nil, true, roots); several[0].Root != "" {
 		t.Errorf("several repositories got %+v", several[0])
+	}
+}
+
+// The Report asked to merge a pull request that had merged days before
+// (#477): one that merged or closed is never the thing to do first.
+func TestStatsMergedBlockerIsNotSuggested(t *testing.T) {
+	t.Parallel()
+	for outcome, want := range map[string]bool{stats.OutcomeMerged: false, stats.OutcomeClosed: false, stats.OutcomeOpen: true, "": true} {
+		rows := statsRows{pulls: slices.Clone(twoReposTwoDays().pulls), blockers: []store.StatsBlocker{{Repo: "Acme/App", Blocker: "pr:278", WaitedSeconds: 864000}}}
+		for _, task := range []string{"#1", "#2", "#3"} {
+			rows.tasks = append(rows.tasks, store.StatsTask{Repo: "acme/app", Task: task, Blockers: []string{"pr:278"}})
+		}
+		if outcome != "" {
+			rows.pulls = append(rows.pulls, store.StatsPull{Repo: "acme/app", PR: 278, Outcome: outcome})
+		}
+		got := false
+		for _, sg := range sumStats([]string{"acme/app"}, 7, statsNow, rows, statsFacts{}).Suggestions {
+			got = got || strings.Contains(sg.Sentence, "#278")
+		}
+		if got != want {
+			t.Errorf("outcome %q: suggested %v, want %v", outcome, got, want)
+		}
 	}
 }
