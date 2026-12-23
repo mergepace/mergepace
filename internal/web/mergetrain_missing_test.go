@@ -3,14 +3,15 @@ package web
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/codehosttest"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -56,19 +57,23 @@ func (p *pauseTrains) MoveMergeTrainPause(_ context.Context, _, before, after st
 	return nil
 }
 
-// rulesAnswer answers what main requires, and leaves every other call to
-// next.
+// rulesAnswer answers what main requires, from githubtest.Routes, and
+// leaves every other call to next.
 type rulesAnswer struct {
 	next http.RoundTripper
 	body string
 }
 
 func (a *rulesAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Path != "/repos/acme/app/rules/branches/main" {
+	routes := githubtest.Routes{"/repos/acme/app/rules/branches/main": a.body}
+	if _, ok := routes[r.URL.Path]; !ok {
 		return a.next.RoundTrip(r)
 	}
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
-		Body: io.NopCloser(strings.NewReader(a.body)), Request: r}, nil
+	rec := httptest.NewRecorder()
+	routes.ServeHTTP(rec, r)
+	res := rec.Result()
+	res.Request = r
+	return res, nil
 }
 
 const requiresCLA = `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"cla"}]}}]`
