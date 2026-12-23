@@ -18,12 +18,12 @@ type gateFake struct {
 	entered chan struct{} // gets one value per read that reached the gate (when set)
 }
 
-func (g *gateFake) GetRepo(ctx context.Context, owner, name string) (github.Repo, error) {
+func (g *gateFake) DefaultBranch(ctx context.Context, owner, name string) (string, error) {
 	if g.entered != nil {
 		g.entered <- struct{}{}
 	}
 	<-g.gate
-	return g.fake.GetRepo(ctx, owner, name)
+	return g.fake.DefaultBranch(ctx, owner, name)
 }
 
 // Many tabs and agents asking at once cost one read of the git host

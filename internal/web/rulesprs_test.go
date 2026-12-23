@@ -17,8 +17,8 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
-func (p *pullSource) GetRepo(context.Context, string, string) (github.Repo, error) {
-	return github.Repo{DefaultBranch: "main"}, nil
+func (p *pullSource) DefaultBranch(context.Context, string, string) (string, error) {
+	return "main", nil
 }
 
 func (p *pullSource) OpenIssues(context.Context, string, string, string) ([]github.Issue, error) {

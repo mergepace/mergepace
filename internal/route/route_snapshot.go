@@ -874,11 +874,11 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 	snap := &snapshot{repo: repo, built: now, gen: cur.sum(), parts: cur, settingsErr: cfgErr}
 	var fresh [nParts]bool // the parts read from the git host now, to be saved
 	if need(partInfo) {
-		info, err := r.Src.GetRepo(ctx, owner, name)
+		branch, err := r.Src.DefaultBranch(ctx, owner, name)
 		if err != nil {
 			return nil, err
 		}
-		snap.branch, snap.partAt[partInfo] = info.DefaultBranch, now
+		snap.branch, snap.partAt[partInfo] = branch, now
 		fresh[partInfo] = true
 	} else {
 		snap.branch, snap.partAt[partInfo] = base.branch, base.partAt[partInfo]

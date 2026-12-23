@@ -23,9 +23,9 @@ func (c *partCounts) bump(n *int) {
 	c.cmu.Unlock()
 }
 
-func (c *partCounts) GetRepo(ctx context.Context, o, n string) (github.Repo, error) {
+func (c *partCounts) DefaultBranch(ctx context.Context, o, n string) (string, error) {
 	c.bump(&c.repo)
-	return c.fake.GetRepo(ctx, o, n)
+	return c.fake.DefaultBranch(ctx, o, n)
 }
 func (c *partCounts) OpenPulls(ctx context.Context, o, n string) ([]github.PullRequest, error) {
 	c.bump(&c.pulls)

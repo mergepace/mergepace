@@ -96,9 +96,9 @@ func (c *countHost) add(n *int) {
 	c.mu.Unlock()
 }
 
-func (c *countHost) GetRepo(ctx context.Context, o, n string) (github.Repo, error) {
+func (c *countHost) DefaultBranch(ctx context.Context, o, n string) (string, error) {
 	c.add(&c.info)
-	return c.fake.GetRepo(ctx, o, n)
+	return c.fake.DefaultBranch(ctx, o, n)
 }
 func (c *countHost) OpenPulls(ctx context.Context, o, n string) ([]github.PullRequest, error) {
 	c.add(&c.pulls)

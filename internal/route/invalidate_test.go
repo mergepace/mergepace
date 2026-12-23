@@ -38,9 +38,9 @@ func (c *countFake) took() map[string]int {
 	return out
 }
 
-func (c *countFake) GetRepo(ctx context.Context, o, n string) (github.Repo, error) {
+func (c *countFake) DefaultBranch(ctx context.Context, o, n string) (string, error) {
 	c.note("repo")
-	return c.fake.GetRepo(ctx, o, n)
+	return c.fake.DefaultBranch(ctx, o, n)
 }
 func (c *countFake) OpenIssues(ctx context.Context, o, n, label string) ([]github.Issue, error) {
 	c.note("issues")

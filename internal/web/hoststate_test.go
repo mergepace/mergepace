@@ -243,7 +243,7 @@ type stallRepoSource struct {
 	started chan struct{}
 }
 
-func (f *stallRepoSource) GetRepo(ctx context.Context, owner, name string) (github.Repo, error) {
+func (f *stallRepoSource) DefaultBranch(ctx context.Context, owner, name string) (string, error) {
 	f.mu.Lock()
 	f.calls++
 	rel, err := f.release, f.err
@@ -253,10 +253,10 @@ func (f *stallRepoSource) GetRepo(ctx context.Context, owner, name string) (gith
 		select {
 		case <-rel:
 		case <-ctx.Done():
-			return github.Repo{}, ctx.Err()
+			return "", ctx.Err()
 		}
 	}
-	return github.Repo{}, err
+	return "", err
 }
 
 // stall makes the next reads wait until free, and answer err.

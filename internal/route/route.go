@@ -28,7 +28,7 @@ import (
 // Source is what the router reads from the git host. *github.Client
 // satisfies it; tests use a fake.
 type Source interface {
-	GetRepo(ctx context.Context, owner, name string) (github.Repo, error)
+	DefaultBranch(ctx context.Context, owner, name string) (string, error)
 	OpenIssues(ctx context.Context, owner, name, label string) ([]github.Issue, error)
 	OpenPulls(ctx context.Context, owner, name string) ([]github.PullRequest, error)
 	PullFiles(ctx context.Context, owner, name string, number int) ([]string, error)
@@ -62,10 +62,10 @@ type LabelLister interface {
 }
 
 // Pickers is what the Rules page's pickers read from the code host: the
-// default branch (GetRepo), its head and files (FileLister), and the
+// default branch, its head and files (FileLister), and the
 // labels (LabelLister). The GitHub client is one.
 type Pickers interface {
-	GetRepo(ctx context.Context, owner, name string) (github.Repo, error)
+	DefaultBranch(ctx context.Context, owner, name string) (string, error)
 	FileLister
 	LabelLister
 }

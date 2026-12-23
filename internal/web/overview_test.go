@@ -199,11 +199,11 @@ type ovSource struct {
 	green      bool // main's newest run passed
 }
 
-func (o *ovSource) GetRepo(context.Context, string, string) (github.Repo, error) {
+func (o *ovSource) DefaultBranch(context.Context, string, string) (string, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.repos++
-	return github.Repo{DefaultBranch: "main"}, nil
+	return "main", nil
 }
 func (o *ovSource) OpenIssues(context.Context, string, string, string) ([]github.Issue, error) {
 	return nil, nil
