@@ -64,6 +64,10 @@ func (s *Server) holdPosted(ctx context.Context, repo string) ([]int, error) {
 	for _, l := range list {
 		// Its saved result is forgotten below, only as saved before.
 		if err := s.holdOne(ctx, l, false, time.Time{}); err != nil {
+			if errors.Is(err, errCheckEnded) {
+				done[l.pr] = l.head // its saved result is only forgotten
+				continue
+			}
 			if repoGone(err) {
 				s.forgetClosedYes(ctx, repo, nil)
 				return held, nil
@@ -95,6 +99,9 @@ func (s *Server) holdPosted(ctx context.Context, repo string) ([]int, error) {
 				continue
 			}
 			if err := s.holdOne(ctx, savedYes(y), true, y.Posted); err != nil {
+				if errors.Is(err, errCheckEnded) {
+					continue // forgotten: merged or closed, nothing to hold
+				}
 				if repoGone(err) {
 					s.forgetClosedYes(ctx, repo, nil)
 					return held, nil
@@ -115,52 +122,34 @@ func savedYes(y store.MergeYes) postedCheck {
 	return postedCheck{repo: y.Repo, pr: y.PR, head: y.Head, status: "success", settings: y.Settings, at: y.Posted}
 }
 
-// holdOne posts l's hold, waiting the check's backoff between tries, and
-// records it as what was posted, so the next check posts its result, and
-// with forget forgets the saved "may merge" result (with upTo set, only
-// one saved at or before it, so one saved again meanwhile is kept). It
-// posts nothing while the code host refuses the check (offFor). On a
-// repository that is gone (repoGone) it tries once.
+// holdOne posts l's hold (postTried) and records it as what was posted,
+// so the next check posts its result, and with forget forgets the saved
+// "may merge" result (with upTo set, only one saved at or before it, so
+// one saved again meanwhile is kept). It posts nothing while the code host
+// refuses the check (offFor), and nothing on a pull request whose check
+// ended when it was merged or closed (errCheckEnded): that one never
+// merges again on any result. On a repository that is gone (repoGone) it
+// tries once.
 func (s *Server) holdOne(ctx context.Context, l postedCheck, forget bool, upTo time.Time) error {
+	if s.endedOn(ctx, l.repo, l.pr, l.head) {
+		if forget {
+			if err := s.forgetYes(ctx, l.repo, l.pr, l.head, upTo); err != nil {
+				return err
+			}
+		}
+		return errCheckEnded
+	}
 	run := github.CheckRun{Name: CheckName, HeadSHA: l.head, Status: "in_progress"}
 	run.Output.Title = rulesChangedTitle
 	run.Output.Summary = "The merge rules or the settings they read changed. Mergepace is checking this pull request again; nothing merges on the earlier result."
-	var err error
-	for try := 1; try <= holdTries; try++ {
-		if s.offFor(l.repo) > 0 {
-			return errChecksOff
-		}
-		if err = s.postMergeCheck(ctx, l.repo, run, true); err == nil {
-			break
-		}
-		if errors.Is(err, codehost.ErrUnsupported) {
-			return errChecksOff // this code host can't take the check
-		}
-		if repoGone(err) {
-			if forget {
-				if ferr := s.forgetYes(ctx, l.repo, l.pr, l.head, upTo); ferr != nil {
-					s.Log.Debug("rechecks: couldn't forget a gone repository's result", "repo", l.repo, "pr", l.pr, "err", ferr)
-				}
+	s.addCheckLinks(&run, l.repo, l.pr) // to the pull request's page, as every other result
+	if err := s.postTried(ctx, l.repo, run); err != nil {
+		if repoGone(err) && forget {
+			if ferr := s.forgetYes(ctx, l.repo, l.pr, l.head, upTo); ferr != nil {
+				s.Log.Debug("rechecks: couldn't forget a gone repository's result", "repo", l.repo, "pr", l.pr, "err", ferr)
 			}
-			return fmt.Errorf("%w: %v", errRepoGone, err)
 		}
-		if checkRefused(err) {
-			q := s.queue()
-			q.mu.Lock()
-			q.off[strings.ToLower(l.repo)] = s.Now()
-			q.mu.Unlock()
-			return err
-		}
-		if try == holdTries {
-			return err
-		}
-		t := time.NewTimer(s.backoff(try))
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
-		case <-t.C:
-		}
+		return err
 	}
 	key := checkKey(l.repo, l.pr)
 	q := s.queue()
@@ -175,6 +164,51 @@ func (s *Server) holdOne(ctx context.Context, l postedCheck, forget bool, upTo t
 		return nil
 	}
 	return s.forgetYes(ctx, l.repo, l.pr, l.head, upTo)
+}
+
+// errCheckEnded: the pull request's check ended when it was merged or
+// closed (endCheck), so there is nothing to hold or check again.
+var errCheckEnded = errors.New("the pull request was merged or closed")
+
+// postTried posts run on repo as a plain write (no earlier check is
+// looked for), trying up to holdTries times with the check's backoff
+// between tries. errChecksOff while the code host refuses the check
+// (offFor) or can't take it; a repository that is gone (errRepoGone) and
+// a refusal, which turns the check off for repo, are tried once.
+func (s *Server) postTried(ctx context.Context, repo string, run github.CheckRun) error {
+	var err error
+	for try := 1; try <= holdTries; try++ {
+		if s.offFor(repo) > 0 {
+			return errChecksOff
+		}
+		if err = s.postMergeCheck(ctx, repo, run, true); err == nil {
+			return nil
+		}
+		if errors.Is(err, codehost.ErrUnsupported) {
+			return errChecksOff // this code host can't take the check
+		}
+		if repoGone(err) {
+			return fmt.Errorf("%w: %v", errRepoGone, err)
+		}
+		if checkRefused(err) {
+			q := s.queue()
+			q.mu.Lock()
+			q.off[strings.ToLower(repo)] = s.Now()
+			q.mu.Unlock()
+			return err
+		}
+		if try == holdTries {
+			return err
+		}
+		t := time.NewTimer(s.backoff(try))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+	return err
 }
 
 // recheckStale holds and queues again each "may merge" result this copy
@@ -277,7 +311,7 @@ func (s *Server) holdStale(ctx context.Context, list []postedCheck, now map[stri
 		}
 		err := s.holdOne(ctx, l, true, upTo)
 		unlock()
-		if repoGone(err) {
+		if repoGone(err) || errors.Is(err, errCheckEnded) {
 			continue // nothing there to check again
 		}
 		if err != nil {
