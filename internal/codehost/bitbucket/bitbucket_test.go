@@ -123,7 +123,7 @@ func (f *fake) page(w http.ResponseWriter, r *http.Request, all []map[string]any
 		end = start + f.pageLen
 		q := r.URL.Query()
 		q.Set("page", fmt.Sprint(end))
-		next = "https://" + r.Host + r.URL.Path + "?" + q.Encode()
+		next = "https://" + r.Host + r.URL.EscapedPath() + "?" + q.Encode()
 	}
 	out := map[string]any{"values": all[start:end]}
 	if next != "" {

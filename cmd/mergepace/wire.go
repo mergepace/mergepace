@@ -463,6 +463,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 			sw.Record = app.Events.Add
 			sw.LostDays = app.Events.LostDays
 		}
+		// Only the repository's own events count, not an older one's with
+		// the same name (#481).
+		sw.HistorySince = app.RepoIDs.HistorySince
 		// Auto suggestions are applied through the Rules page's saves.
 		sw.Applier = app.SuggestApplier(suggestApplyDB(keeper.conn.Load))
 		if background == duework.Requests {

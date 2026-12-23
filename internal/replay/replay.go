@@ -5,6 +5,7 @@ package replay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -113,22 +114,37 @@ func FetchBasics(ctx context.Context, h Host, owner, name string, from, to time.
 }
 
 // FetchFiles reads the changed files of d's pull requests, one request each,
-// and clears d.FilesPending. It leaves d as it was if it fails.
+// and clears d.FilesPending. It leaves d as it was if it fails. A change
+// whose files the host no longer has (its commits are gone) is left without
+// files, and progress says how many; when no change's files read, that is
+// the error.
 func FetchFiles(ctx context.Context, h Host, d *Data, progress Progress) error {
 	if progress == nil {
 		progress = func(string) {}
 	}
 	pulls := make([]Pull, len(d.Pulls))
 	copy(pulls, d.Pulls)
+	var gone int
+	var goneErr error
 	for i := range pulls {
 		if i%10 == 0 {
 			progress(fmt.Sprintf("Reading changed files: %d of %d pull requests", i, len(pulls)))
 		}
 		files, err := changedPaths(ctx, h, d.RepoID, pulls[i].Number)
+		if errors.Is(err, codehost.ErrNotFound) {
+			gone, goneErr = gone+1, err
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		pulls[i].Files = files
+	}
+	if gone > 0 && gone == len(pulls) {
+		return goneErr
+	}
+	if gone > 0 {
+		progress(fmt.Sprintf("Left out of the same-file numbers: %d of %d pull requests, whose changed files can't be read any more", gone, len(pulls)))
 	}
 	d.Pulls, d.FilesPending = pulls, false
 	return nil
