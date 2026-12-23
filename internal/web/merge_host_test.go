@@ -52,6 +52,7 @@ type prHost struct {
 	statuses    string        // the combined status answer
 	onRead      func()        // called when the pull request itself is read
 	posted      []string      // check runs written: "POST|PATCH status conclusion title"
+	summaries   []string      // and their texts, in the same order
 	postedOn    []string      // the head_sha of each check run in posted ("" on an update)
 	refuse      bool          // answer check-run writes with 403
 	ours        bool          // a check run of ours exists on abc123
@@ -376,10 +377,11 @@ func (h *prHost) serve(w http.ResponseWriter, r *http.Request) {
 		var run struct {
 			Status, Conclusion string
 			HeadSHA            string `json:"head_sha"`
-			Output             struct{ Title string }
+			Output             struct{ Title, Summary string }
 		}
 		json.NewDecoder(r.Body).Decode(&run)
 		h.posted = append(h.posted, r.Method+" "+run.Status+" "+run.Conclusion+" "+run.Output.Title)
+		h.summaries = append(h.summaries, run.Output.Summary)
 		h.postedOn = append(h.postedOn, run.HeadSHA)
 		h.ours = true
 		io.WriteString(w, `{"id":77}`)

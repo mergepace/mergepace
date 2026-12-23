@@ -178,7 +178,7 @@ func TestEndedCheckIsNotHeld(t *testing.T) {
 	}
 }
 
-// "The rules changed, checking again" links to the pull request's page, as
+// "Waiting: rules changed, checking again" links to the pull request's page, as
 // every other result does.
 func TestHoldLinksToThePullRequest(t *testing.T) {
 	t.Parallel()
@@ -189,7 +189,7 @@ func TestHoldLinksToThePullRequest(t *testing.T) {
 	}
 	got := h.checks()
 	if len(got) != 1 || got[0].Title != rulesChangedTitle || got[0].URL != "https://merge.example/r/acme/app/pr/42" ||
-		!strings.Contains(got[0].Summary, "Why: https://merge.example/r/acme/app/pr/42") {
+		!strings.Contains(got[0].Summary, "[Why it waits](https://merge.example/r/acme/app/pr/42)") {
 		t.Errorf("posted %+v", got)
 	}
 }

@@ -21,6 +21,11 @@ merge, a close or a fix), with how many there are and the first few. It is
 closed until you open it. **Pull requests you follow** is there too. Both
 work without script.
 
+An alert moves there by itself once its problem ends: everything runs again
+after a pause, CI starts, a deploy arrives, the pull request merges or
+closes, or a day has passed since the agent starts were used. While
+Mergepace can't tell, the alert stays under **needs you**.
+
 A problem that comes back is one line, not many. When tests on main fail and
 then pass again, or a launcher stops and then works again, the list says
 "Tests failed on main in acme/app 7 times, each fixed." A problem that is
@@ -129,7 +134,9 @@ mode, or a limit that allows more), each admin sees a line such as
 "octo-owner made this looser in acme/app: Agent starts a day: 200 → 1,000." It
 stays at the top of the list until that admin presses **Keep it**, which
 clears it for them only, or **Undo**, which opens Rules › Recent changes,
-where Restore asks before it changes anything. You can't turn it off, and
+where Restore asks before it changes anything. Your own change stops
+asking you after 7 days; other admins keep their line until they press one
+of the two. You can't turn it off, and
 it doesn't depend on any other notification setting. Several looser changes
 to the same setting before you look show as one line, the newest, with its
 before and after. A change that is the same or stricter sends nothing.
