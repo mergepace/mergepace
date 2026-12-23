@@ -73,6 +73,10 @@ type Client struct {
 	feedN  int                  // counts KeepRuns calls, so a fill for an earlier feed isn't noted
 	fills  map[string]time.Time // when each repository's runs were last read from GitHub into feed
 	pushes map[string]pushNote  // the last push to each repository's branch (NotePush), until its run is kept
+
+	noRunMu    sync.Mutex
+	noRuns     NoRunNotes           // the apps that make no check runs in each repository (KeepNoRunApps), nil without
+	headSuites map[string]HeadSuite // what the last strict CI read of each head found of its empty suites (HeadSuites), bounded
 }
 
 // pushNote is a push to a branch: its new head and when it arrived.

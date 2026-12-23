@@ -621,6 +621,8 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "ci_pushes", key: "repo"},
 	// When each repository's security alerts last changed (alert_marks).
 	{table: "alert_marks", key: "repo"},
+	// The apps whose check suites stay empty in each repository (#169).
+	{table: "ci_noruns", key: "repo"},
 	// Answers about the repository's commits (accounts, changed files),
 	// kept by the repository in lower case (#3509).
 	{table: "commit_facts", key: "repo"},

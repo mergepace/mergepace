@@ -537,6 +537,9 @@ type startInfoAnswer struct {
 	// changes whenever the text does.
 	RoleText        string `json:"role_text"`
 	RoleTextVersion string `json:"role_text_version"`
+	// Skills are the skills for the start's role, also listed in RoleText
+	// (answerReferences). Left out when there are none.
+	Skills []skillOut `json:"skills,omitempty"`
 	// ApprovalKey is a reviewer start's approval key (#2375): given once,
 	// in the first answer through the connector, never in the role text.
 	// Empty for every other answer.
@@ -767,9 +770,16 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	if blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role))); blocks != "" {
 		text = strings.TrimRight(text, "\n") + "\n\n" + blocks
 	}
+	// Then the skills for its role, as references are listed: only to a
+	// caller with live write on the repository, each fetched with
+	// get_reference (docs/design/projects, "Who gets them").
+	_, skills := s.answerReferences(ctx, st.Repo, string(st.Role))
+	if listed := prompts.SkillsText(promptSkills(skills)); listed != "" {
+		text = strings.TrimRight(text, "\n") + "\n\n" + listed
+	}
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
-		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6])}
+		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills}
 	if login != "" && st.Role == launcher.RoleReviewer {
 		// Through the connector only: a run through the API already
 		// approves with its own start key.
@@ -1327,4 +1337,13 @@ func (s *Server) apiChecks(w http.ResponseWriter, r *http.Request) {
 // the one this server copy saw (callIns).
 func (s *Server) previewStarts(repo string, all []launcher.Start) []dispatch.Start {
 	return dispatch.DecideStarts(all, func(id string) (time.Time, bool) { return s.Launch.callIns.lastSeen(repo, id) })
+}
+
+// promptSkills are skills as a role's instructions list them.
+func promptSkills(skills []skillOut) []prompts.Skill {
+	out := make([]prompts.Skill, 0, len(skills))
+	for _, sk := range skills {
+		out = append(out, prompts.Skill{Name: sk.Name, When: sk.When, ID: sk.ID})
+	}
+	return out
 }

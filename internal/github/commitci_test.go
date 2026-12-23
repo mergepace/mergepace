@@ -2,9 +2,12 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,5 +93,167 @@ func TestCommitCIForRequiredCheckCancelled(t *testing.T) {
 				t.Fatalf("StoppedSince = %v, want the cancel's end", got.StoppedSince)
 			}
 		})
+	}
+}
+
+// fakeNoRuns is NoRunNotes in memory; fail makes every call fail.
+type fakeNoRuns struct {
+	mu   sync.Mutex
+	apps map[string]map[int64]NoRunApp
+	fail bool
+}
+
+func (f *fakeNoRuns) NoRunApps(_ context.Context, repo string) ([]NoRunApp, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail {
+		return nil, errors.New("down")
+	}
+	var out []NoRunApp
+	for _, a := range f.apps[repo] {
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+func (f *fakeNoRuns) NoteNoRunApps(_ context.Context, repo string, apps []NoRunApp) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail {
+		return errors.New("down")
+	}
+	if f.apps == nil {
+		f.apps = map[string]map[int64]NoRunApp{}
+	}
+	if f.apps[repo] == nil {
+		f.apps[repo] = map[int64]NoRunApp{}
+	}
+	for _, a := range apps {
+		f.apps[repo][a.ID] = a
+	}
+	return nil
+}
+
+func (f *fakeNoRuns) ClearNoRunApps(_ context.Context, repo string, ids []int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail {
+		return errors.New("down")
+	}
+	for _, id := range ids {
+		delete(f.apps[repo], id)
+	}
+	return nil
+}
+
+func (f *fakeNoRuns) noted(repo string) []int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []int64
+	for id := range f.apps[repo] {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// #169: an app that makes a check suite on every push and builds nothing
+// for it holds CI for suiteWait on the first head only. Then it is noted,
+// and on the next heads its empty queued suite is left out at once, so CI
+// is green as soon as the other checks are; while it is waited for, CI
+// says when the wait ends. A check run from it (on the head, or a suite
+// of it with runs) ends the note, and its empty suites count again.
+func TestCommitCIForLearnsAppsThatBuildNothing(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 16, 25, 0, 0, time.UTC)
+	at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+	green := `{"total_count":1,"check_runs":[{"name":"test","status":"completed","conclusion":"success","app":{"id":2,"slug":"github-actions"}}]}`
+	emptyPages := func(age time.Duration, more string) string {
+		return fmt.Sprintf(`{"total_count":2,"check_suites":[{"status":"completed","created_at":%q,"latest_check_runs_count":1,"app":{"id":2,"slug":"github-actions"}},`+
+			`{"status":"queued","created_at":%q,"latest_check_runs_count":0,"app":{"id":7,"slug":"pages","name":"Cloudflare Pages"}}%s]}`, at(age), at(age), more)
+	}
+	notes := &fakeNoRuns{}
+	read := func(h ciForHost) CI {
+		t.Helper()
+		c := h.client(t, now)
+		c.KeepNoRunApps(notes)
+		got, err := c.CommitCIFor(context.Background(), "o", "r", "abc", "ci-0", 1, "main", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept, ok := c.HeadSuites("O", "r", "ABC"); !ok || !kept.SuiteWaitUntil.Equal(got.SuiteWaitUntil) || len(kept.NotWaitedFor) != len(got.NotWaitedFor) {
+			t.Fatalf("HeadSuites = %+v %v, want what the read found: %+v", kept, ok, got.HeadSuite)
+		}
+		return got
+	}
+
+	// The first head: waited for, and CI says until when.
+	got := read(ciForHost{runs: green, suites: emptyPages(3*time.Minute, "")})
+	if want := now.Add(-3 * time.Minute).Add(suiteWait); got.State != ChecksPending || !got.SuiteWaitUntil.Equal(want) {
+		t.Fatalf("empty suite 3 minutes old: %s until %v, want pending until %v", got.State, got.SuiteWaitUntil, want)
+	}
+	if n := notes.noted("o/r"); len(n) != 0 {
+		t.Fatalf("noted %v before the wait ended", n)
+	}
+	// Past the wait: green, and the app is noted.
+	got = read(ciForHost{runs: green, suites: emptyPages(suiteWait, "")})
+	if got.State != ChecksPassing || !got.SuiteWaitUntil.IsZero() || len(got.NotWaitedFor) != 0 {
+		t.Fatalf("past the wait: %+v, want passing", got)
+	}
+	if n := notes.noted("o/r"); !slices.Equal(n, []int64{7}) {
+		t.Fatalf("noted %v, want [7]", n)
+	}
+	// A new head: green at once, and the app is named as not waited for.
+	got = read(ciForHost{runs: green, suites: emptyPages(time.Minute, "")})
+	if got.State != ChecksPassing || !got.SuiteWaitUntil.IsZero() || len(got.NotWaitedFor) != 1 || got.NotWaitedFor[0].Label() != "Cloudflare Pages" {
+		t.Fatalf("a later head: %+v, want passing with Cloudflare Pages not waited for", got)
+	}
+	// Another suite still running: pending, and no end is known.
+	got = read(ciForHost{runs: green, suites: emptyPages(time.Minute, `,{"status":"in_progress","created_at":"`+at(time.Minute)+`","latest_check_runs_count":2,"app":{"id":9}}`)})
+	if got.State != ChecksPending || !got.SuiteWaitUntil.IsZero() {
+		t.Fatalf("another suite running: %s until %v, want pending with no end", got.State, got.SuiteWaitUntil)
+	}
+	// A check the branch requires from the noted app is still waited for.
+	got = read(ciForHost{runs: green, rules: pinned("preview", 7), suites: emptyPages(time.Minute, "")})
+	if got.State != ChecksPending {
+		t.Fatalf("a required check of the noted app: %s, want pending", got.State)
+	}
+	// Its check run on a head ends the note: that head's empty suite of it
+	// counts again.
+	ran := `{"total_count":2,"check_runs":[{"name":"test","status":"completed","conclusion":"success","app":{"id":2,"slug":"github-actions"}},` +
+		`{"name":"preview","status":"completed","conclusion":"success","app":{"id":7,"slug":"pages"}}]}`
+	got = read(ciForHost{runs: ran, suites: emptyPages(time.Minute, "")})
+	if got.State != ChecksPending || len(got.NotWaitedFor) != 0 {
+		t.Fatalf("the app ran a check: %+v, want pending on its empty suite", got)
+	}
+	if n := notes.noted("o/r"); len(n) != 0 {
+		t.Fatalf("noted %v after the app ran a check, want none", n)
+	}
+	// A suite of it with runs ends the note too.
+	if err := notes.NoteNoRunApps(context.Background(), "o/r", []NoRunApp{{ID: 7}}); err != nil {
+		t.Fatal(err)
+	}
+	read(ciForHost{runs: green, suites: emptyPages(time.Minute, `,{"status":"completed","created_at":"`+at(time.Minute)+`","latest_check_runs_count":1,"app":{"id":7}}`)})
+	if n := notes.noted("o/r"); len(n) != 0 {
+		t.Fatalf("noted %v after a suite of the app had runs, want none", n)
+	}
+}
+
+// Notes that can't be read count as none: the empty suite is waited for
+// (fail closed).
+func TestCommitCIForWaitsWhenNotesCantBeRead(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 16, 25, 0, 0, time.UTC)
+	green := `{"total_count":1,"check_runs":[{"name":"test","status":"completed","conclusion":"success","app":{"id":2}}]}`
+	suite := fmt.Sprintf(`{"total_count":1,"check_suites":[{"status":"queued","created_at":%q,"latest_check_runs_count":0,"app":{"id":7}}]}`, now.Add(-time.Minute).Format(time.RFC3339))
+	notes := &fakeNoRuns{apps: map[string]map[int64]NoRunApp{"o/r": {7: {ID: 7}}}, fail: true}
+	c := ciForHost{runs: green, suites: suite}.client(t, now)
+	c.KeepNoRunApps(notes)
+	got, err := c.CommitCIFor(context.Background(), "o", "r", "abc", "ci-0", 1, "main", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != ChecksPending || len(got.NotWaitedFor) != 0 {
+		t.Fatalf("notes unreadable: %+v, want pending", got)
 	}
 }

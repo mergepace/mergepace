@@ -515,6 +515,10 @@ type reportStatsView struct {
 	// use); HeadlineBefore names those days. Nil when they can't be read.
 	Headline       []reportHeadline
 	HeadlineBefore string
+	// MoreLines are the lines under the numbers ("Undone within 7 days" …);
+	// MoreSetupAt is the setup the tokens line sends people to.
+	MoreLines   []stats.MoreLine
+	MoreSetupAt string
 	// ReadyToMerged is "Ready to merged" for the details beside "Open to
 	// merged" (MergeUsual, MergeSlow): "usual 3 h, slowest 10%: 9 h", or "".
 	ReadyToMerged string

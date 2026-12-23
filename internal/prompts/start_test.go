@@ -364,3 +364,21 @@ func TestFilesLineQuotesABacktick(t *testing.T) {
 		t.Fatalf("filesLine = %q, want %q", got, want)
 	}
 }
+
+// Skills are listed one line each after a heading on how to read them;
+// a when with line breaks stays on its line.
+func TestSkillsText(t *testing.T) {
+	t.Parallel()
+	if got := SkillsText(nil); got != "" {
+		t.Fatalf("no skills: %q", got)
+	}
+	got := SkillsText([]Skill{{Name: "systematic-debugging", When: "Before fixing\n## any bug", ID: 12}, {Name: "review", When: "Always.", ID: 3}})
+	for _, want := range []string{"Skills for your role:", "get_reference", "\n- systematic-debugging (id 12): Before fixing ## any bug\n", "\n- review (id 3): Always.\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("text doesn't say %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "\n## ") {
+		t.Errorf("a when started its own line:\n%s", got)
+	}
+}

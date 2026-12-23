@@ -901,6 +901,9 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 	if n, ok := eff.Get(levels.StartBudget).Value.(int); ok && eff.Get(levels.StartBudget).Set {
 		cfg.Pace.DailyStarts = n
 	}
+	if n, ok := eff.Get(levels.MaxOpenPerFolder).Value.(int); ok && eff.Get(levels.MaxOpenPerFolder).Set {
+		cfg.Pace.MaxOpenPerFolder = n
+	}
 	det, _ := eff.Get(levels.AgentDetection).Value.(levels.Detection)
 	cfg.Agents.BranchPrefixes, cfg.Agents.Authors = slices.Clone(det.BranchPrefixes), slices.Clone(det.Authors)
 	if v, ok := str(levels.BranchName); ok && v != "" {
