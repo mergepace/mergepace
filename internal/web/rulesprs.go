@@ -459,8 +459,12 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []github.PullR
 		if ok {
 			out[i] = f
 		}
-		reading = reading || busy
-		if !fresh && len(reads) < rulesRefreshes {
+		// A read of another view under way with nothing held is waited for
+		// (startRulesFacts gives back that same entry, so no second read), so
+		// it counts as still reading only if the wait runs out.
+		wait := busy && !ok && len(reads) < rulesRefreshes
+		reading = reading || (busy && !wait)
+		if !fresh || wait {
 			reads = append(reads, read{i, p})
 		}
 	}
