@@ -24,14 +24,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/faults"
 )
 
 const (
-	// Window is how far back a kind's sightings count.
-	Window = time.Hour
-	// Often is how many sightings in Window make a problem worth an issue.
-	// A crash is worth one at once.
-	Often = 3
+	// Window, Often: the counting rules are in internal/faults, shared
+	// with every tool that sends errors.
+	Window = faults.Window
+	Often  = faults.Often
 	// maxKinds bounds the kinds kept in memory; past it a new kind waits
 	// until an old one leaves Window.
 	maxKinds = 200
@@ -89,7 +90,7 @@ type Collector struct {
 
 type kind struct {
 	p    Problem
-	seen []time.Time // sightings in Window, newest Often at most
+	seen faults.Sightings
 }
 
 // New makes a Collector with the server's clock.
@@ -118,15 +119,11 @@ func (c *Collector) add(p Problem) {
 		k = &kind{p: p}
 		c.kinds[key] = k
 	}
-	if len(k.seen) > 0 && now.Sub(k.seen[len(k.seen)-1]) >= Window {
-		k.seen, k.p.Count, k.p.First = nil, 0, now
+	if k.seen.Add(now) {
+		k.p.Count, k.p.First = 0, now
 	}
 	k.p.Count++
 	k.p.Stack, k.p.Kind = p.Stack, p.Kind
-	k.seen = append(k.seen, now)
-	if len(k.seen) > Often {
-		k.seen = k.seen[1:]
-	}
 	if k.due(now) {
 		select {
 		case c.wake <- struct{}{}:
@@ -137,15 +134,12 @@ func (c *Collector) add(p Problem) {
 
 // due says whether the kind is worth an issue now.
 func (k *kind) due(now time.Time) bool {
-	if len(k.seen) == 0 || now.Sub(k.seen[len(k.seen)-1]) >= Window {
-		return false
-	}
-	return k.p.Crash || len(k.seen) == Often && now.Sub(k.seen[0]) < Window
+	return k.seen.Due(now, k.p.Crash)
 }
 
 func (c *Collector) dropOldLocked(now time.Time) {
 	for key, k := range c.kinds {
-		if now.Sub(k.seen[len(k.seen)-1]) >= Window {
+		if k.seen.Stale(now) {
 			delete(c.kinds, key)
 		}
 	}
@@ -183,11 +177,7 @@ func (c *Collector) Return(p Problem) {
 	} else if len(c.kinds) >= maxKinds {
 		return
 	}
-	seen := make([]time.Time, Often)
-	for i := range seen {
-		seen[i] = now
-	}
-	c.kinds[p.Key()] = &kind{p: p, seen: seen}
+	c.kinds[p.Key()] = &kind{p: p, seen: faults.Full(now)}
 }
 
 // Watch returns a handler that passes every record on to next and tells c
