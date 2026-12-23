@@ -20,6 +20,12 @@ is `phonePages` there; add a new app page to it. `TestFilledPagesBrowser`
 repository, with long names and many tasks: text that runs out of its box
 only shows there.
 
+`refresh.mjs` (`TestRefreshKeepsStateBrowser`, `internal/web/refresh_browser_test.go`)
+opens Today signed in, at 390 and 1280 px, and checks that a refresh keeps
+the folds, the focus and the scroll position, that a press counts when a
+refresh lands in the middle of it, and that what a press did, or why it
+failed, is on screen and stays there.
+
 ## Run it
 
 Once, from the repository's root:

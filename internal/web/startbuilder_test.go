@@ -128,6 +128,38 @@ func TestStartBuilderPress(t *testing.T) {
 	}
 }
 
+// What a press did stays on the row after Today is read again: the row says
+// so, with no button, while the ask waits and while its builder works. Once
+// that run ended the button is back.
+func TestStartBuilderStaysPressed(t *testing.T) {
+	t.Parallel()
+	app, db, _, press, live := startBuilderSiteLive(t, "admin", stuckPRLine(stuck.ChecksMissing))
+	press(url.Values{"pr": {"42"}})
+	app.WaitLiveReads()
+	// A real read finds #42 still stuck: nothing was pushed yet.
+	seedLive(app, "acme/app", true, time.Now(), liveData{Repo: "acme/app", Stuck: []stuckLine{stuckPRLine(stuck.ChecksMissing)}}, false)
+	check := func(when, note string, button bool) {
+		t.Helper()
+		body := live()
+		if note != "" && !strings.Contains(body, note) {
+			t.Errorf("%s: the row doesn't say %q:\n%s", when, note, body)
+		}
+		if got := strings.Contains(body, startBuilderLabel); got != button {
+			t.Errorf("%s: button shown %v, want %v", when, got, button)
+		}
+	}
+	check("the ask waits", startBuilderNote(42), false)
+	now := time.Now()
+	db.mu.Lock()
+	db.starts = []launcher.Start{{ID: "s-1", Repo: "acme/app", LauncherID: "l-1", Role: launcher.RoleBuilder, Rule: string(dispatch.RuleChecks), PR: 42, At: now}}
+	db.mu.Unlock()
+	check("its builder works", startBuilderGoingNote(42), false)
+	db.mu.Lock()
+	db.starts[0].Ended = now
+	db.mu.Unlock()
+	check("its run ended", "", true)
+}
+
 // While the builder an ask started is still going, a press starts nothing;
 // once its run ended, a press counts again.
 func TestStartBuilderOnePerRun(t *testing.T) {

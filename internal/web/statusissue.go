@@ -1039,7 +1039,7 @@ func (s *Server) writeFlakyIssue(ctx context.Context, w route.FlakyIssues, repo,
 		return false
 	}
 	title := route.FlakyIssueTitle(test)
-	num, _, err := w.FindTitledIssue(ctx, owner, name, title)
+	num, open, err := w.FindTitledIssue(ctx, owner, name, title)
 	if err != nil {
 		return fail(err)
 	}
@@ -1063,8 +1063,19 @@ func (s *Server) writeFlakyIssue(ctx context.Context, w route.FlakyIssues, repo,
 		}
 		return true
 	}
-	// An issue that is closed stays closed: someone fixed it or chose to
-	// leave it, so Mergepace only comments, at most once a day.
+	// A closed issue opens again, with one comment (#331): the test is
+	// flaky again, whoever closed it. A code host that can't open it
+	// again only gets the comment, at most once a day.
+	if closer, ok := w.(route.FlakyCloser); ok && !open {
+		if err := closer.ReopenIssue(ctx, owner, name, num); err != nil {
+			return fail(err)
+		}
+		s.Log.Info("flaky tests: opened the issue again", "repo", repo, "issue", num)
+		if err := w.AddComment(ctx, owner, name, num, route.FlakyIssueReopenComment(test, jobOnly, detail, run)); err != nil {
+			return fail(err)
+		}
+		return true
+	}
 	recent, err := w.ActiveSince(ctx, owner, name, num, s.Now().Add(-route.FlakyCommentEvery))
 	if err != nil {
 		return fail(err)

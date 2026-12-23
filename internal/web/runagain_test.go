@@ -103,6 +103,34 @@ func TestRunAgainAsksOnceAndOnlyForThatApp(t *testing.T) {
 	}
 }
 
+// What a press did stays on the row after Today is read again, for as long
+// as a second press would do nothing new; then the button is back.
+func TestRunAgainStaysPressed(t *testing.T) {
+	t.Parallel()
+	site, app, c, _ := runAgainSite(t, "write")
+	hung := stuckLine{Item: stuck.Item{Kind: stuck.CIStopped, Ref: "PR #9", Why: "A check hasn't finished.", RunAgain: true}, URL: "https://git.example/acme/app/pull/9"}
+	seed := func() {
+		seedLive(app, "acme/app", true, time.Now(), liveData{Repo: "acme/app", Stuck: []stuckLine{hung}}, false)
+	}
+	seed()
+	const button = `/pulls/run-again"`
+	if _, body := get(t, c, site+"/r/acme/app/live"); !strings.Contains(body, button) {
+		t.Fatalf("no button before the press:\n%s", body)
+	}
+	if code, _, msg := postAgentsForm(t, c, site, "/r/acme/app/pulls/run-again", "", url.Values{"pr": {"9"}}); code != http.StatusSeeOther {
+		t.Fatalf("press: %d %q", code, msg)
+	}
+	app.WaitLiveReads()
+	seed()
+	if _, body := get(t, c, site+"/r/acme/app/live"); strings.Contains(body, button) || !strings.Contains(body, runAgainNote("Cloudflare Pages")) {
+		t.Errorf("the next refresh forgot the press:\n%s", body)
+	}
+	app.runAgains.forget(checkKey("acme/app", 9) + "@h9")
+	if _, body := get(t, c, site+"/r/acme/app/live"); !strings.Contains(body, button) {
+		t.Errorf("the button isn't back once a press counts again:\n%s", body)
+	}
+}
+
 func TestRunAgainRefusals(t *testing.T) {
 	t.Parallel()
 	const path = "/r/acme/app/pulls/run-again"

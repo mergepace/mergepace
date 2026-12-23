@@ -241,6 +241,8 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	// the merge queue took out tried (noteDequeued).
 	s.noteMergeQueue(r.Context(), event, &p)
 	s.queueChecks(event, p.Action, repoName(p.Repository), prNumber(p.PullRequest), p.Issue, p.CheckRun, p.CheckSuite, p.WorkflowRun, p.SHA)
+	// A merged or closed pull request's check says so (check_closed.go).
+	s.endCheckEvent(r.Context(), event, p.Action, repoName(p.Repository), p.PullRequest)
 	defaultBranch := ""
 	if p.Repository != nil {
 		defaultBranch = p.Repository.DefaultBranch
@@ -256,6 +258,8 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 		s.noteStoppedPull(r.Context(), event, p.Action, p.Repository.FullName, p.WorkflowRun)
 		s.noteDeployEvent(event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.Ref, p.WorkflowRun)
 		s.noteMainCheckIn(r.Context(), event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, p.CheckRun, statusFor(event, body))
+		// A fix merged, or a test's job passing on main: its flaky issue may close (#331).
+		s.noteFlakyFixed(event, p.Action, p.Repository.FullName, p.Repository.DefaultBranch, body)
 	}
 	kick := false
 	if repo := repoName(p.Repository); repo != "" && p.Repository != nil {

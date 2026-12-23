@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/testdb"
 )
 
 // The quarantine list is kept per repository (any case), capped, keeps a
@@ -132,5 +134,77 @@ func TestQuarantineFailures(t *testing.T) {
 	got, _, _ = db.QuarantineFailures(ctx, "acme/app", t0.Add(-24*time.Hour), t0)
 	if got["TestA"] != 1 {
 		t.Fatalf("1 day = %v, want TestA 1", got)
+	}
+}
+
+// #331: a quarantined test's job runs on main are counted once per run, a
+// failure starts the count again and saves when it was, and what was
+// saved is read back the same after a restart (another connection).
+func TestNoteQuarantineJob(t *testing.T) {
+	t.Parallel()
+	url := testdb.Fresh(t, SchemaKey(), buildTemplate)
+	db := openTest(t, url)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	for _, q := range []QuarantinedTest{
+		{Repo: "acme/app", Test: "TestA", Job: "test", AddedAt: t0},
+		{Repo: "acme/app", Test: "TestB", Job: "lint", AddedAt: t0},
+		{Repo: "acme/web", Test: "TestA", Job: "test", AddedAt: t0},
+	} {
+		if _, err := db.AddQuarantined(ctx, q, 5); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note := func(run int64, passed bool, at time.Time) []QuarantinedTest {
+		t.Helper()
+		got, err := db.NoteQuarantineJob(ctx, "Acme/App", "test", run, passed, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if _, err := db.NoteQuarantineJob(ctx, "acme/app", "test", 0, true, t0); err == nil {
+		t.Fatal("noted a run with no ID")
+	}
+	if got := note(10, true, t0); len(got) != 1 || got[0].Test != "TestA" || got[0].QuietRuns != 1 || !got[0].LastRed.IsZero() || !got[0].QuietSince().Equal(t0) {
+		t.Fatalf("first pass: %+v", got)
+	}
+	if got := note(10, true, t0); len(got) != 0 {
+		t.Fatalf("the same run again counted: %+v", got)
+	}
+	if got := note(12, true, t0); len(got) != 1 || got[0].QuietRuns != 2 {
+		t.Fatalf("second pass: %+v", got)
+	}
+	red := t0.Add(time.Hour)
+	if got := note(11, false, red); len(got) != 1 || got[0].QuietRuns != 0 || !got[0].LastRed.Equal(red) || !got[0].QuietSince().Equal(red) {
+		t.Fatalf("a late failure: %+v", got)
+	}
+	// An older failure delivered late never moves the last failure back.
+	if got := note(9, false, t0); len(got) != 1 || !got[0].LastRed.Equal(red) {
+		t.Fatalf("an older failure: %+v", got)
+	}
+	if got := note(13, true, red); len(got) != 1 || got[0].QuietRuns != 1 {
+		t.Fatalf("a pass after the failure: %+v", got)
+	}
+	// After a restart: the same saved facts.
+	again := openTest(t, url)
+	list, err := again.Quarantined(ctx, "acme/app", 10)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("after a restart: %+v, %v", list, err)
+	}
+	for _, q := range list {
+		switch q.Test {
+		case "TestA":
+			if !q.LastRed.Equal(red) || q.QuietRuns != 1 {
+				t.Errorf("TestA after a restart: %+v", q)
+			}
+		case "TestB":
+			if !q.LastRed.IsZero() || q.QuietRuns != 0 {
+				t.Errorf("another job's test changed: %+v", q)
+			}
+		}
+	}
+	if other, _ := again.Quarantined(ctx, "acme/web", 10); len(other) != 1 || other[0].QuietRuns != 0 {
+		t.Errorf("another repository's test changed: %+v", other)
 	}
 }

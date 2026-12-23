@@ -165,6 +165,9 @@ type startInfoAnswer struct {
 	RoleText string `json:"role_text"`
 	// Skills are the skills for the start's role (#175).
 	Skills []startSkill `json:"skills"`
+	// SkillsOnly is skills_only in force: start the agent with only these
+	// skills where it can (#180).
+	SkillsOnly bool `json:"skills_only"`
 }
 
 // startInfo asks start_info for the start, with its start key (which binds
@@ -266,6 +269,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		if a, ierr := w.startInfo(ctx, repo, sk.Token, sk.StartID); ierr == nil {
 			roleText = a.RoleText
 			ctx = withSkills(ctx, a.Skills)
+			ctx = withSkillsOnly(ctx, a.SkillsOnly)
 			msg.Rule = a.Why.Rule
 			if a.Why.PR > 0 {
 				if a.Why.PR != msg.PR {
@@ -570,13 +574,13 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 			ctx, prompt = withGitEnv(ctx, env), prompt+handOffLine
 		}
 	}
-	argv, stdin := w.argv(tier, prompt)
+	argv, stdin, limitLine := w.argvSkills(ctx, role, tier, prompt)
 	var pr *prRequest
 	if w.openPR != "" && role == "builder" {
 		pr = &prRequest{repo: repo, startID: startID, task: task, title: title, command: w.openPR}
 	}
 	var dir string
-	fmt.Fprint(w.out, startLine(w.agent, repo, tier, startID))
+	fmt.Fprint(w.out, startLine(w.agent, repo, tier, startID), limitLine)
 	rctx := ctx
 	if w.runAs != "" {
 		// As the role's agent user (#654): the runner makes the start's

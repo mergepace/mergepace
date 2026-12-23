@@ -88,17 +88,6 @@ func (h *hostCounts) since(old map[string]int) string {
 	return strings.Join(out, "\n")
 }
 
-func (h *hostCounts) byPath() string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var out []string
-	for k, n := range h.seen {
-		out = append(out, fmt.Sprintf("%4d %s", n, k))
-	}
-	sort.Sort(sort.Reverse(sort.StringSlice(out)))
-	return strings.Join(out, "\n")
-}
-
 // ServeHTTP answers like the git host does for a read: with an ETag, and
 // with 304 when the request carries the one it is on. A 304 is still a
 // counted call.

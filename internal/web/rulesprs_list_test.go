@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
@@ -721,10 +722,10 @@ func TestRulesPageProblemHidesApprovalsHint(t *testing.T) {
 	}
 }
 
-// Another view's read under way shows "Still reading" (#1099).
+// Another view's read that never ends shows "Still reading" after the
+// page's wait (#1099).
 func TestRulesPageOtherViewReading(t *testing.T) {
-	t.Parallel()
-
+	shortRulesWait(t, 50*time.Millisecond)
 	src := &pullSource{pulls: []github.PullRequest{openPull(42, "abc123", 1)}}
 	app, _, now, _, page, _ := rulesSite(t, src)
 	e := &rulesFactsEntry{done: make(chan struct{}), at: now.Now(), listed: "abc123"}
@@ -733,9 +734,68 @@ func TestRulesPageOtherViewReading(t *testing.T) {
 	app.rulesFacts = rulesFactsIndex{}
 	app.rulesFacts.put("acme/app", 42, e)
 	app.mu.Unlock()
-	if list := page("/r/acme/app/rules"); !strings.Contains(list, "Still reading some pull requests") {
+	list := page("/r/acme/app/rules")
+	if !strings.Contains(list, "Still reading some pull requests") {
 		t.Errorf("another view's read not said: %s", list)
 	}
+	if r := prRow(t, list, 42); strings.Contains(r, `class="good"`) {
+		t.Errorf("an unread pull request counts as fine: %s", r)
+	}
+}
+
+// A read of another view under way, with nothing held, is waited for and
+// ends while the page waits: the view gets the facts, not "reading", and no
+// second read is made (it fails without the wait: openFacts returned at once).
+func TestRulesPageWaitsForOtherViewsRead(t *testing.T) {
+	t.Parallel()
+
+	p := openPull(42, "abc123", 1)
+	src := &pullSource{pulls: []github.PullRequest{p}}
+	app, _, _, reads, _, _ := rulesSite(t, src)
+	key := openedByKey + approvalsKey(policyOf(t, app, "acme/app"))
+	synctest.Test(t, func(t *testing.T) {
+		// Made inside the bubble, so the wait is on its fake clock.
+		e := &rulesFactsEntry{done: make(chan struct{}), at: app.Now(), listed: "abc123"}
+		app.mu.Lock()
+		app.rulesFacts = rulesFactsIndex{}
+		app.rulesFacts.put("acme/app", 42, e)
+		app.mu.Unlock()
+		go func() {
+			time.Sleep(time.Second) // the other view's read ends after the page began waiting
+			e.facts = mergerule.Facts{Number: 42, Head: "abc123", Files: []string{"a.go"}, Lines: 1, CI: mergerule.Passing}
+			e.sortedBy, e.ok = key, true
+			close(e.done)
+		}()
+		out, reading := app.openFacts(t.Context(), "acme/app", []github.PullRequest{p}, true)
+		if reading {
+			t.Error("still reading after the other view's read ended")
+		}
+		if f, ok := out[0]; !ok || f.facts.Head != "abc123" {
+			t.Errorf("the other view's facts weren't used: %+v", out)
+		}
+		synctest.Wait()
+	})
+	if *reads != 0 {
+		t.Errorf("%d reads made, want none beside the other view's", *reads)
+	}
+}
+
+// One view starts at most rulesRefreshes reads, however many open pull
+// requests are stale.
+func TestOpenFactsCapsReadsPerView(t *testing.T) {
+	t.Parallel()
+
+	var pulls []github.PullRequest
+	for i := 0; i < rulesRefreshes+10; i++ {
+		pulls = append(pulls, openPull(100+i, "h"+strconv.Itoa(i), i))
+	}
+	src := &pullSource{pulls: pulls}
+	app, _, _, _, _, _ := rulesSite(t, src)
+	app.openFacts(t.Context(), "acme/app", pulls, false)
+	if n := app.rulesFacts.n.Load(); n > rulesRefreshes {
+		t.Errorf("%d reads started in one view, want at most %d", n, rulesRefreshes)
+	}
+	settleBackground(t, app)
 }
 
 // Facts with a cut-short file list (Partial) never match "only touches".

@@ -218,7 +218,7 @@ func (s *Server) orgRulesCell(ctx context.Context, repo string, server agentrule
 		}
 	}
 	if text, only := onlyServerRules(rules); only {
-		if strings.HasPrefix(text, "Only the starter") || text == "No rules apply here yet." {
+		if strings.HasPrefix(text, "Only the basic rules") || text == "No rules apply here yet." {
 			return "Starter only"
 		}
 		return "Server rules only"

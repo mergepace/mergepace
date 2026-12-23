@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/lease"
@@ -149,11 +148,6 @@ func (r *Router) readHandoffs(ctx context.Context, repo string, snap *snapshot) 
 	return out
 }
 
-// handoffHooks holds each Router's OnHandoffsWaiting function
-// (*Router → func(string, []Handoff, time.Time)); one entry per Router,
-// set once at start.
-var handoffHooks sync.Map
-
 // OnHandoffsWaiting sets f, told after each decision's read the hand-offs
 // still waiting for their pull requests in repo (any order, never empty),
 // and when the repository's last event arrived on this copy (zero: none
@@ -162,7 +156,7 @@ var handoffHooks sync.Map
 // requests with it when handoff.open_pull_request is on (#6283): a
 // decision follows each event, so no timer is needed.
 func (r *Router) OnHandoffsWaiting(f func(repo string, waiting []Handoff, lastEvent time.Time)) {
-	handoffHooks.Store(r, f)
+	r.onHandoffs.Store(&f)
 }
 
 // tellWaiting tells OnHandoffsWaiting's function about waiting, when set.
@@ -170,14 +164,11 @@ func (r *Router) tellWaiting(repo string, waiting map[string]Handoff) {
 	if len(waiting) == 0 {
 		return
 	}
-	v, ok := handoffHooks.Load(r)
-	if !ok {
+	p := r.onHandoffs.Load()
+	if p == nil || *p == nil {
 		return
 	}
-	f, _ := v.(func(string, []Handoff, time.Time))
-	if f == nil {
-		return
-	}
+	f := *p
 	list := make([]Handoff, 0, len(waiting))
 	for _, key := range slices.Sorted(maps.Keys(waiting)) {
 		h := waiting[key]

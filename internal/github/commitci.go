@@ -116,6 +116,13 @@ type HeadSuite struct {
 	// repository (KeepNoRunApps) whose empty queued suite on the head was
 	// left out at once, by app ID.
 	NotWaitedFor []NoRunApp
+	// WaitingFor lists, by app ID, the apps whose empty queued suites on
+	// the head are all CI still waits for (#270): set only when nothing
+	// else keeps CI from being decided (no check run, status or required
+	// check pending, failed or stopped, and no other suite running), so
+	// the merge check can name them. It only reports: the wait and its end
+	// (SuiteWaitUntil) are the same with or without it.
+	WaitingFor []NoRunApp
 }
 
 // NoRunApp is an app whose check suites stay queued with no check runs
@@ -213,6 +220,10 @@ type FailedCheck struct {
 	// GitHub Actions; empty when GitHub didn't say), AppName its name as
 	// GitHub shows it (e.g. "Cloudflare Pages").
 	App, AppName string
+	// URL is the check run's page on the git host (its html_url), from the
+	// same read: for GitHub Actions it is the failed job's page. Empty when
+	// the host didn't say.
+	URL string
 }
 
 // maxFailedChecks is how many failed check runs CI.Failed keeps.
@@ -285,6 +296,9 @@ type trustedStatusRead struct {
 // pending (CommitCIFor).
 const suiteWait = 10 * time.Minute
 
+// SuiteWait is suiteWait, for the words that say how long it is.
+const SuiteWait = suiteWait
+
 // ciPages is how many pages of check runs, suites or statuses a CI read
 // takes; more than that is not all read, so not green.
 const ciPages = 10
@@ -311,8 +325,12 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 		notesL    *par.Later[map[int64]NoRunApp]
 		notes     = c.noRunNotes()
 		requiredL *par.Later[map[string]map[int64]bool]
-		suiteApps = map[string]int64{}
-		suiteInfo = map[int64]PinnedWait{}
+		// keepSuites: the suites were read, so out.HeadSuite is kept for
+		// the head (HeadSuites); emptyWait: CI waits for empty suites
+		// (HeadSuite.WaitingFor), and maybe for more.
+		keepSuites, emptyWait = false, false
+		suiteApps             = map[string]int64{}
+		suiteInfo             = map[int64]PinnedWait{}
 	)
 	if strict != nil {
 		rctx, stop := context.WithCancel(ctx)
@@ -341,6 +359,7 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 				Name       string `json:"name"`
 				Status     string `json:"status"`
 				Conclusion string `json:"conclusion"`
+				HTMLURL    string `json:"html_url"`
 				// StartedAt is, for a run still queued, when it was
 				// created.
 				StartedAt   time.Time  `json:"started_at"`
@@ -418,7 +437,7 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 				if len(out.Failed) == maxFailedChecks {
 					out.FailedMore = true
 				} else {
-					out.Failed = append(out.Failed, FailedCheck{Name: r.Name, App: r.App.Slug, AppName: r.App.Name})
+					out.Failed = append(out.Failed, FailedCheck{Name: r.Name, App: r.App.Slug, AppName: r.App.Name, URL: r.HTMLURL})
 				}
 			}
 		}
@@ -499,9 +518,17 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 			}
 			var running bool
 			running, out.HeadSuite = c.emptySuites(ctx, notes, owner, name, suites, noted, ranHere)
-			c.keepHeadSuite(owner, name, sha, out.HeadSuite)
+			keepSuites = true
 			if running {
-				seen, pending = true, true
+				// Only empty suites waited for: pending all the same, but
+				// whether they are all CI waits for is known only at the
+				// end (emptyWait below).
+				seen = true
+				if len(out.WaitingFor) > 0 {
+					emptyWait = true
+				} else {
+					pending = true
+				}
 			}
 		} else {
 			seen, pending = true, true
@@ -570,6 +597,17 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 	out.ActionsOnly = actions
 	passedAnyway(stoppedAt, stoppedFrom, greenFrom)
 	stopped, stoppedSince := stoppedSince(stoppedAt, greenStatusAt)
+	if emptyWait {
+		// The empty suites keep CI pending either way; they are named
+		// only when nothing else would decide it.
+		if pending || failing || stopped {
+			out.WaitingFor = nil
+		}
+		pending = true
+	}
+	if keepSuites {
+		c.keepHeadSuite(owner, name, sha, out.HeadSuite)
+	}
 	switch {
 	case failing:
 		out.State = ChecksFailing
@@ -806,6 +844,7 @@ func (c *Client) emptySuites(ctx context.Context, notes NoRunNotes, owner, name 
 		learn     []NoRunApp
 		learnSeen = map[int64]bool{}
 		leftSeen  = map[int64]bool{}
+		waitSeen  = map[int64]bool{}
 		forget    []int64
 		now       = c.now()
 		waiting   = false
@@ -830,6 +869,10 @@ func (c *Client) emptySuites(ctx context.Context, notes NoRunNotes, owner, name 
 			if end.After(out.SuiteWaitUntil) {
 				out.SuiteWaitUntil = end
 			}
+			if !waitSeen[id] {
+				waitSeen[id] = true
+				out.WaitingFor = append(out.WaitingFor, NoRunApp{ID: id, Slug: s.App.Slug, Name: s.App.Name})
+			}
 			continue
 		}
 		if _, ok := noted[id]; id != 0 && !ok && !ran(id) && !learnSeen[id] {
@@ -838,8 +881,10 @@ func (c *Client) emptySuites(ctx context.Context, notes NoRunNotes, owner, name 
 		}
 	}
 	sort.Slice(out.NotWaitedFor, func(i, j int) bool { return out.NotWaitedFor[i].ID < out.NotWaitedFor[j].ID })
+	sort.Slice(out.WaitingFor, func(i, j int) bool { return out.WaitingFor[i].ID < out.WaitingFor[j].ID })
 	if r.running {
 		out.SuiteWaitUntil = time.Time{} // something else runs: its end isn't known
+		out.WaitingFor = nil             // and the empty suites aren't all CI waits for
 	}
 	if notes != nil && (len(learn) > 0 || len(forget) > 0) && ctx.Err() == nil {
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noRunWait)

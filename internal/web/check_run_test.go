@@ -2,10 +2,14 @@ package web
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
@@ -243,5 +247,83 @@ func TestCheckRunChecklist(t *testing.T) {
 	// A change of the lines posts the check again.
 	if checklistSig(on.checklist) == checklistSig(said.checklist) {
 		t.Error("a changed checklist posts nothing new")
+	}
+}
+
+// #270: while only empty check suites are left, the check's title names
+// their apps, from the last CI read of the head (no read of its own); a
+// head not read here, or one where more than the suites is pending, keeps
+// "Waiting for CI to finish".
+func TestCheckRunTitleNamesAppsOfEmptySuites(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	made := now.Add(-2 * time.Minute).Format(time.RFC3339)
+	pendingRun := false
+	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			status := "completed"
+			if pendingRun {
+				status = "in_progress"
+			}
+			fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"name":"test","status":%q,"conclusion":"success","app":{"id":2,"slug":"github-actions"}}]}`, status)
+		case strings.HasSuffix(r.URL.Path, "/check-suites"):
+			fmt.Fprintf(w, `{"total_count":2,"check_suites":[{"status":"queued","created_at":%q,"latest_check_runs_count":0,"app":{"id":7,"slug":"cloudflare-pages","name":"Cloudflare Pages"}},`+
+				`{"status":"queued","created_at":%q,"latest_check_runs_count":0,"app":{"id":9,"slug":"vercel","name":"Vercel"}}]}`, made, made)
+		case strings.HasSuffix(r.URL.Path, "/statuses"), strings.HasSuffix(r.URL.Path, "/rules/branches/main"):
+			io.WriteString(w, `[]`)
+		case strings.HasSuffix(r.URL.Path, "/branches/main"):
+			io.WriteString(w, `{"name":"main","protected":false}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	app := &Server{GitHub: &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh), Now: func() time.Time { return now }}}
+	never := mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.Never}}
+	title := func(head string) string {
+		t.Helper()
+		return app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: head, CI: github.ChecksPending, WaitsForCI: true, Decision: never}).Output.Title
+	}
+	if got := title("abc123"); got != "Waiting for CI to finish" {
+		t.Fatalf("head not read here: %q", got)
+	}
+	read := func(head string) {
+		t.Helper()
+		if ci, err := app.GitHub.CommitCIFor(context.Background(), "acme", "app", head, CheckName, 99, "main", nil, nil); err != nil || ci.State != github.ChecksPending {
+			t.Fatalf("CI read: %s %v, want pending", ci.State, err)
+		}
+	}
+	read("abc123")
+	if got, want := title("abc123"), "Waiting up to 10 min for Cloudflare Pages, Vercel to start (no checks from them yet)"; got != want {
+		t.Fatalf("only empty suites left: %q, want %q", got, want)
+	}
+	pendingRun = true
+	read("def456")
+	if got := title("def456"); got != "Waiting for CI to finish" {
+		t.Fatalf("a check run still running too: %q", got)
+	}
+}
+
+// A failed CI check is named in the merge check's title and summary, with
+// its page, so nobody looks for a failing test that isn't there (#328).
+func TestCheckRunNamesFailedCI(t *testing.T) {
+	t.Parallel()
+
+	app, _ := checkSite(t, "", "")
+	never := mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.Never}}
+	ans := mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", CI: github.ChecksFailing, WaitsForCI: true, Decision: never,
+		ciFailed: []github.FailedCheck{{Name: "test (rest)", URL: "https://git.example/acme/app/runs/9"}}}
+	run := app.checkRun(ans)
+	if run.Output.Title != "CI failed: test (rest)" {
+		t.Errorf("title %q, want it to name the failed job", run.Output.Title)
+	}
+	for _, want := range []string{"test (rest)", "https://git.example/acme/app/runs/9"} {
+		if !strings.Contains(run.Output.Summary, want) {
+			t.Errorf("summary %q misses %q", run.Output.Summary, want)
+		}
+	}
+	ans.ciFailed = nil
+	if run := app.checkRun(ans); run.Output.Title != "CI failed: fix it or run it again" {
+		t.Errorf("no failed job known: title %q, want the general one", run.Output.Title)
 	}
 }

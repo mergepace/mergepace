@@ -753,6 +753,9 @@ type liveData struct {
 	// an account, which makes approvals count (#3661), for admins until one
 	// of them opens it; nil when there is none.
 	RunsAs *runsAsNeed
+	// FlakyClose are the "Looks fixed: close?" items of flaky tests, for
+	// people who may press Close it (flakyclose_item.go, #332).
+	FlakyClose []flakyCloseItem
 	// APILimit is the Needs you item about the GitHub limit (#3763), for
 	// admins, from 70% of the hour's limit used until it resets.
 	APILimit *apiLimitNeed
@@ -1241,6 +1244,9 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	if d.startBuilderShown() {
 		d.CanStartBuilder = s.mayStartBuilder(ctx, r, d.Repo)
 	}
+	if !count {
+		s.pressNotes(ctx, d)
+	}
 	if d.Suggested != nil {
 		d.CanUseFiles = s.mayUseFiles(ctx, r, d.Repo)
 	}
@@ -1263,6 +1269,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 			d.RunsAs = n
 			d.Waiting++
 		}
+	}
+	if items := s.flakyCloseNeedFor(ctx, r, d.Repo); len(items) > 0 {
+		d.FlakyClose = items
+		d.Waiting += len(items)
 	}
 	if n := s.repoAskNeedFor(ctx, r, d.Repo); n != nil {
 		d.RepoAsk = n
@@ -2184,7 +2194,7 @@ func (s *Server) agentsListData(r *http.Request, d *pageData) {
 			d.AgentsErr = keysUnreadText
 		}
 		d.AgentRows = append(d.AgentRows, agentRow{Name: a.Name, Status: a.Status, Class: statusClass(a.Status), Detail: a.Detail, Paused: a.Paused, Runs: a.Runs, Also: a.Also, StillRuns: a.StillRuns, Slot: slotText(a.Role, a.Tier), IsLauncher: a.IsLauncher,
-			CanTest: a.IsLauncher && a.Inherited == nil, SetUpAgain: a.SetUpAgain, StopStart: a.RunStart, MoreStarts: a.MoreStarts, LastSeen: a.LastSeen, Label: launcherLabel(a), Same: a.Same,
+			CanTest: a.IsLauncher && a.Inherited == nil, SetUpAgain: a.SetUpAgain, StopStart: a.RunStart, MoreStarts: a.MoreStarts, LastSeen: a.LastSeen, Label: launcherLabel(a), Same: a.Same, SkillsTold: a.SkillsTold,
 			Older: agentOlder(a, s.Now()), Connector: a.Connector, RanAs: a.RanAs, Where: agentWhere(a)})
 		if a.Status == statusTesting {
 			d.AgentsTesting = true

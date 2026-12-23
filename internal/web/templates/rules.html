@@ -503,8 +503,8 @@
 {{if .StarterOffer}}<form id="agent-rules-starter" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{.Target}}" hx-swap="outerHTML"{{with .Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
   <input type="hidden" name="v" value="{{.Version}}">
   {{with .Setting}}<input type="hidden" name="setting" value="{{.}}">{{end}}
-  <p><button type="submit" name="action" value="starter" class="secondary">Use the starter rules</button></p>
-  <p class="hint">Copies the starter rules in as your own, so you can edit them. They stay in force from this server either way.</p>
+  <p><button type="submit" name="action" value="starter" class="secondary">Copy these rules here</button></p>
+  <p class="hint">Copies the basic rules from this server in as your own, so you can edit them. They stay in force from this server either way.</p>
 </form>{{end}}
 <form id="agent-rules-form" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{.Target}}" hx-swap="outerHTML"{{with .Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
 <input type="hidden" name="v" value="{{.Version}}">

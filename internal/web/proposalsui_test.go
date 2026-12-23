@@ -35,9 +35,8 @@ func proposalsSite(t *testing.T, perm string) (*Server, func(path string, v url.
 	return app, press, live, mem, fl
 }
 
-// proposalsSitePlain is proposalsSite with plain posts too (no script):
-// their status and answer.
-func proposalsSitePlain(t *testing.T, perm string) (*Server, func(path string, v url.Values) (int, string), func(path string) (int, string), func() string, *proposalsMem, *apiLevels) {
+// proposalsServer is proposalsSite's server and octo's signed-in client.
+func proposalsServer(t *testing.T, perm string) (*httptest.Server, *Server, *http.Client, *proposalsMem, *apiLevels) {
 	t.Helper()
 	srv, app, c, _ := heldSite(t, perm)
 	mem := &proposalsMem{}
@@ -47,6 +46,14 @@ func proposalsSitePlain(t *testing.T, perm string) (*Server, func(path string, v
 		return store.Repository{Host: "github.com", OwnerID: "50", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}, nil
 	}
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
+	return srv, app, c, mem, fl
+}
+
+// proposalsSitePlain is proposalsSite with plain posts too (no script):
+// their status and answer.
+func proposalsSitePlain(t *testing.T, perm string) (*Server, func(path string, v url.Values) (int, string), func(path string) (int, string), func() string, *proposalsMem, *apiLevels) {
+	t.Helper()
+	srv, app, c, mem, fl := proposalsServer(t, perm)
 	press := func(path string, v url.Values) (int, string) {
 		t.Helper()
 		code, _, body := postHX(t, c, srv.URL, path, v)

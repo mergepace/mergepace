@@ -117,8 +117,8 @@ type proposalsNeed struct {
 	Note *proposalNote
 }
 
-// proposalNote is the answer to Apply or Skip, shown at the top of Needs
-// you: what was saved (with Undo, or the issue opened), why nothing was,
+// proposalNote is the answer to Apply or Skip, shown on screen wherever
+// the page is scrolled to (#said): what was saved (with Undo, or the issue opened), why nothing was,
 // or the "Looser:" question.
 type proposalNote struct {
 	// Repo is the repository, for the forms.

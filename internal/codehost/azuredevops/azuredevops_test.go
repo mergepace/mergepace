@@ -137,7 +137,6 @@ type counters struct {
 	hits, acl, groups atomic.Int32
 	renamed           atomic.Bool
 	merges            atomic.Int32 // completions asked for (merge_test.go)
-	merged            atomic.Bool  // pull request 1 was completed
 	mergeBody         atomic.Value // the last completion's body, as []byte
 }
 
@@ -572,5 +571,3 @@ func TestDescribesItselfAndClaimsOnlyWhatIsBuilt(t *testing.T) {
 		t.Errorf("Caps = %v; want %v: nothing before it is built", a.Caps(), want)
 	}
 }
-
-func second[T any](_ T, err error) error { return err }
