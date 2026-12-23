@@ -71,6 +71,9 @@ func (s *Server) stopViewFor(repo string, policy mergerule.Policy, canEdit bool)
 	if policy.StopAfter() == mergerule.StopUntilGreen {
 		v.Ends = "It merges again by itself once main has been green for 30 minutes, or when an admin resumes it."
 	}
+	if ends := stopEnds(stop, policy); ends.After(s.Now()) {
+		v.Ends = "Tests pass on main again, so it merges again by itself at about " + sinceText(ends, s.Now()) + " if they keep passing, or when an admin resumes it."
+	}
 	if v.NoSettings {
 		v.Ends = "It stays stopped until the server restarts."
 		if policy.StopAfter() == mergerule.StopUntilGreen {

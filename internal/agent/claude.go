@@ -20,7 +20,7 @@ func (Claude) Name() string { return "claude" }
 
 // Spec describes the adapter.
 func (Claude) Spec() integration.Spec {
-	return integration.Spec{Name: "claude", Title: "Claude Code", Area: integration.AreaAgent, Docs: "docs/agents/claude.md"}
+	return integration.Spec{Name: "claude", Title: "Claude Code", Area: integration.AreaAgent, Docs: "docs/agents/claude.md", SkillsFolder: ".claude/skills"}
 }
 
 // Command is `claude -p --output-format json --strict-mcp-config <extra>

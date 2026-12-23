@@ -1,0 +1,77 @@
+name: test results
+
+# Once a day, main saves the results of `test (rest)` for pull requests to
+# reuse (#292), so they run only the packages they affect. Main's own runs
+# can't: -count=1 results are never cached, and -race ones have another key.
+#
+# The go test command must stay the same as the one ci.yml runs for `rest` on a
+# pull request, or nothing is reused. It has its own workflow so main's `ci`,
+# and the deploy after it, never wait for it. A failing test here only means
+# nothing is saved: main's `ci` reports it.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-results # one at a time: the next one finds the day's results
+  cancel-in-progress: false
+
+jobs:
+  save-results:
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["15432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: gocache
+        run: |
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - id: saved
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.build }}
+          key: results-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.day }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
+      - id: run
+        if: steps.saved.outputs.cache-hit != 'true'
+        env:
+          MERGEPACE_TEST_DATABASE_URL: postgresql://postgres:test@localhost:15432/postgres?sslmode=disable
+        run: |
+          set -o pipefail
+          python3 scripts/stable-mtimes.py
+          pkgs=$(go list ./... | grep -v -x -e "$(go list -m)/internal/web" -e "$(go list -m)/internal/sim")
+          if go test -json -timeout 20m -run . $pkgs | go run ./internal/testbudget -limit 60s; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::A test failed here, so today's results aren't saved for pull requests yet. The next push to main tries again."
+          fi
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.run.outputs.passed == 'true'
+        with:
+          path: |
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.build }}
+          key: results-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.day }}

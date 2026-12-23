@@ -884,9 +884,7 @@ func (s *Server) brakeLineOn(ctx context.Context, repo string, inFlight []route.
 	case !known:
 		return &brakeLine{Before: "Saved settings are still loading, so Mergepace can't tell yet whether merging is stopped here. Merges wait until it can; reload in a minute."}
 	case stop != nil:
-		before, after := s.stopWords(repo, stop)
-		return &brakeLine{Before: "Mergepace stopped merging here: " + before,
-			After: after, PR: stop.PR, URL: pullURL(s.webBase(), repo, stop.PR), Rules: true}
+		return s.stopLine(repo, stop, policy)
 	}
 	until, held, herr := s.deliveryHoldRead(repo)
 	if herr != nil && s.mergesWaiting(repo, inFlight) > 0 {
