@@ -99,6 +99,92 @@ type CI struct {
 	// missing from DroppedStatuses isn't dropped on this head.
 	DroppedStatuses, TrustedStatuses []StatusAccount
 	StatusesAllRead                  bool
+	// HeadSuite (CommitCIFor, #169): the empty queued check suites, as
+	// HeadSuites keeps them for the head.
+	HeadSuite
+}
+
+// HeadSuite is what a strict CI read (CommitCIFor) found of a head's check
+// suites that are queued with no check runs (#169).
+type HeadSuite struct {
+	// SuiteWaitUntil is when the last such suite that still counts as
+	// running stops counting (suiteWait after it was made), when nothing
+	// else of the suites is running; zero otherwise. Deciding again then
+	// sees CI without it.
+	SuiteWaitUntil time.Time
+	// NotWaitedFor lists the apps noted as making no check runs in the
+	// repository (KeepNoRunApps) whose empty queued suite on the head was
+	// left out at once, by app ID.
+	NotWaitedFor []NoRunApp
+}
+
+// NoRunApp is an app whose check suites stay queued with no check runs
+// in a repository: its ID, and its slug and name as GitHub shows them.
+type NoRunApp struct {
+	ID         int64
+	Slug, Name string
+}
+
+// Label is the app's name to show a person.
+func (a NoRunApp) Label() string { return appName(FailedCheck{App: a.Slug, AppName: a.Name}) }
+
+// NoRunNotes keeps, per repository ("owner/name"), the apps whose check
+// suites stay queued with no check runs (store.DB, through cmd/mergepace),
+// for every server copy and across restarts.
+type NoRunNotes interface {
+	NoRunApps(ctx context.Context, repo string) ([]NoRunApp, error)
+	NoteNoRunApps(ctx context.Context, repo string, apps []NoRunApp) error
+	ClearNoRunApps(ctx context.Context, repo string, apps []int64) error
+}
+
+// noRunWait bounds one read or write of the NoRunNotes.
+const noRunWait = 2 * time.Second
+
+// headSuitesKept is how many heads HeadSuites keeps; past it the kept ones
+// are dropped and filled again by the next reads.
+const headSuitesKept = 1000
+
+// KeepNoRunApps lets strict CI reads learn which apps make no check runs
+// in a repository (#169). Once an app's check suite on a head has stayed
+// queued with no check runs for suiteWait, it is noted in notes, and from
+// then on that app's empty queued suites don't count as CI still running
+// in that repository. Any check run from the app (a run on the head, or a
+// suite of it with runs) removes the note. Required checks are read apart
+// and still waited for: a note never covers one. Without it every empty
+// queued suite counts for suiteWait.
+func (c *Client) KeepNoRunApps(notes NoRunNotes) {
+	c.noRunMu.Lock()
+	c.noRuns = notes
+	c.noRunMu.Unlock()
+}
+
+func (c *Client) noRunNotes() NoRunNotes {
+	c.noRunMu.Lock()
+	defer c.noRunMu.Unlock()
+	return c.noRuns
+}
+
+// HeadSuites is what the last strict CI read of sha in owner/name found of
+// its empty queued check suites (CI.HeadSuite), from memory: false when no
+// such read was made on this server copy lately.
+func (c *Client) HeadSuites(owner, name, sha string) (HeadSuite, bool) {
+	c.noRunMu.Lock()
+	defer c.noRunMu.Unlock()
+	h, ok := c.headSuites[headSuiteKey(owner, name, sha)]
+	return h, ok
+}
+
+func headSuiteKey(owner, name, sha string) string {
+	return strings.ToLower(owner + "/" + name + "@" + sha)
+}
+
+func (c *Client) keepHeadSuite(owner, name, sha string, h HeadSuite) {
+	c.noRunMu.Lock()
+	defer c.noRunMu.Unlock()
+	if c.headSuites == nil || len(c.headSuites) >= headSuitesKept {
+		c.headSuites = map[string]HeadSuite{}
+	}
+	c.headSuites[headSuiteKey(owner, name, sha)] = h
 }
 
 // StatusAccount is a commit status name and the account that posted it:
@@ -154,7 +240,10 @@ func (c *Client) CommitCI(ctx context.Context, owner, name, sha, skip string, sk
 //   - A check suite still running counts as pending (a check not made
 //     yet); one queued with no check runs only for suiteWait after it was
 //     made (apps leave suites queued for a push they don't build), then
-//     it is left out. skipApp's suites are left out.
+//     it is left out, and its app is noted as making no runs in the
+//     repository (KeepNoRunApps): a noted app's empty queued suites are
+//     left out at once, until it makes a check run. skipApp's suites are
+//     left out.
 //   - Statuses are read one by one: per name, a success made by one of
 //     untrusted (logins, any case: the pull request's author, the head's
 //     author and committer, the agent accounts) doesn't count, and the
@@ -218,7 +307,9 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 	// appIDs once read.
 	var (
 		statusesL *par.Later[trustedStatusRead]
-		suitesL   *par.Later[bool]
+		suitesL   *par.Later[suiteRead]
+		notesL    *par.Later[map[int64]NoRunApp]
+		notes     = c.noRunNotes()
 		requiredL *par.Later[map[string]map[int64]bool]
 		suiteApps = map[string]int64{}
 		suiteInfo = map[int64]PinnedWait{}
@@ -229,9 +320,14 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 		statusesL = par.Go(rctx, func(ctx context.Context) (trustedStatusRead, error) {
 			return c.trustedStatuses(ctx, owner, name, sha, strict.untrusted, strict.trusted)
 		})
-		suitesL = par.Go(rctx, func(ctx context.Context) (bool, error) {
+		suitesL = par.Go(rctx, func(ctx context.Context) (suiteRead, error) {
 			return c.suitesRunning(ctx, owner, name, sha, skipApp, suiteApps, suiteInfo)
 		})
+		if notes != nil {
+			notesL = par.Go(rctx, func(ctx context.Context) (map[int64]NoRunApp, error) {
+				return readNoRunApps(ctx, notes, owner+"/"+name), nil
+			})
+		}
 		if strict.base != "" {
 			requiredL = par.Go(rctx, func(ctx context.Context) (map[string]map[int64]bool, error) {
 				return c.requiredCheckApps(ctx, owner, name, strict.base)
@@ -378,7 +474,13 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 				out.StatusFailed = true
 			}
 		}
-		running, err := suitesL.Wait()
+		// The apps with a check run on the head, before the suites' apps
+		// join appInfo: a note of one of them goes (KeepNoRunApps).
+		ranHere := map[int64]bool{}
+		for id := range appInfo {
+			ranHere[id] = true
+		}
+		suites, err := suitesL.Wait()
 		for slug, id := range suiteApps {
 			appIDs[slug] = id
 		}
@@ -390,7 +492,18 @@ func (c *Client) commitCI(ctx context.Context, owner, name, sha, skip string, sk
 		if err != nil && ctx.Err() != nil {
 			return CI{}, err
 		}
-		if running || err != nil {
+		if err == nil {
+			var noted map[int64]NoRunApp
+			if notesL != nil {
+				noted, _ = notesL.Wait()
+			}
+			var running bool
+			running, out.HeadSuite = c.emptySuites(ctx, notes, owner, name, suites, noted, ranHere)
+			c.keepHeadSuite(owner, name, sha, out.HeadSuite)
+			if running {
+				seen, pending = true, true
+			}
+		} else {
 			seen, pending = true, true
 		}
 		var required map[string]map[int64]bool
@@ -631,15 +744,24 @@ func statusFromApp(creator string, app int64, ids map[string]int64) bool {
 	return known && id != 0 && id == app
 }
 
-// suitesRunning says whether a check suite on the head (not skipApp's) may
-// still make or finish a check run: one not completed that has check
-// runs or has started, or one queued with none for less than suiteWait.
-// More than ciPages pages of suites counts as running (not all read).
-// It notes each suite's app slug and ID in appIDs (when not nil), up to
-// the first running one.
-func (c *Client) suitesRunning(ctx context.Context, owner, name, sha string, skipApp int64, appIDs map[string]int64, info map[int64]PinnedWait) (bool, error) {
-	now := c.now()
-	running := false
+// suiteRead is suitesRunning's answer: running says a suite may still
+// make or finish a check run whatever the notes say (or not every suite
+// was read); empty are the suites queued with no check runs, which count
+// as running only as emptySuites decides; withRuns are the apps with a
+// suite that has check runs.
+type suiteRead struct {
+	running  bool
+	empty    []checkSuite
+	withRuns map[int64]bool
+}
+
+// suitesRunning reads the check suites on the head (not skipApp's): one
+// not completed that has check runs or has started is running, and stops
+// the read; one queued with none is kept in empty. More than ciPages
+// pages of suites counts as running (not all read). It notes each suite's
+// app slug and ID in appIDs (when not nil), up to the first running one.
+func (c *Client) suitesRunning(ctx context.Context, owner, name, sha string, skipApp int64, appIDs map[string]int64, info map[int64]PinnedWait) (suiteRead, error) {
+	out := suiteRead{withRuns: map[int64]bool{}}
 	all, err := c.eachSuite(ctx, owner, name, sha, func(s checkSuite) bool {
 		if appIDs != nil && s.App.Slug != "" && s.App.ID != 0 {
 			appIDs[strings.ToLower(s.App.Slug)] = s.App.ID
@@ -647,17 +769,112 @@ func (c *Client) suitesRunning(ctx context.Context, owner, name, sha string, ski
 		if info != nil && s.App.ID != 0 {
 			info[s.App.ID] = PinnedWait{App: s.App.Slug, AppName: s.App.Name}
 		}
+		if s.Runs > 0 && s.App.ID != 0 {
+			out.withRuns[s.App.ID] = true
+		}
 		if s.Status == "completed" || (skipApp != 0 && s.App.ID == skipApp) {
 			return false
 		}
 		queued := s.Status == "queued" || s.Status == "requested"
-		running = s.Runs > 0 || !queued || now.Sub(s.CreatedAt) < suiteWait
-		return running
+		if s.Runs > 0 || !queued {
+			out.running = true
+			return true
+		}
+		out.empty = append(out.empty, s)
+		return false
 	})
 	if err != nil {
-		return false, err
+		return suiteRead{}, err
 	}
-	return running || !all, nil
+	out.running = out.running || !all
+	return out, nil
+}
+
+// emptySuites decides whether r's suites keep CI running, and what the
+// head's empty queued suites say (HeadSuite). An empty queued suite counts
+// as running for suiteWait after it was made, unless its app is noted
+// (noted) as making no check runs here and has made none on the head (not
+// in ranHere, nor with a suite with runs): then it is left out at once.
+// With notes, an app whose empty suite is past suiteWait is noted, and a
+// noted app that made a check run on the head is no longer: both kept for
+// owner/name, best effort (one that fails is done by a later read; a note
+// not made only waits longer).
+func (c *Client) emptySuites(ctx context.Context, notes NoRunNotes, owner, name string, r suiteRead, noted map[int64]NoRunApp, ranHere map[int64]bool) (bool, HeadSuite) {
+	ran := func(id int64) bool { return ranHere[id] || r.withRuns[id] }
+	var (
+		out       HeadSuite
+		learn     []NoRunApp
+		learnSeen = map[int64]bool{}
+		leftSeen  = map[int64]bool{}
+		forget    []int64
+		now       = c.now()
+		waiting   = false
+	)
+	for id := range noted {
+		if ran(id) {
+			forget = append(forget, id)
+		}
+	}
+	sort.Slice(forget, func(i, j int) bool { return forget[i] < forget[j] })
+	for _, s := range r.empty {
+		id := s.App.ID
+		if a, ok := noted[id]; ok && id != 0 && !ran(id) {
+			if !leftSeen[id] {
+				leftSeen[id] = true
+				out.NotWaitedFor = append(out.NotWaitedFor, a)
+			}
+			continue
+		}
+		if end := s.CreatedAt.Add(suiteWait); now.Before(end) {
+			waiting = true
+			if end.After(out.SuiteWaitUntil) {
+				out.SuiteWaitUntil = end
+			}
+			continue
+		}
+		if _, ok := noted[id]; id != 0 && !ok && !ran(id) && !learnSeen[id] {
+			learnSeen[id] = true
+			learn = append(learn, NoRunApp{ID: id, Slug: s.App.Slug, Name: s.App.Name})
+		}
+	}
+	sort.Slice(out.NotWaitedFor, func(i, j int) bool { return out.NotWaitedFor[i].ID < out.NotWaitedFor[j].ID })
+	if r.running {
+		out.SuiteWaitUntil = time.Time{} // something else runs: its end isn't known
+	}
+	if notes != nil && (len(learn) > 0 || len(forget) > 0) && ctx.Err() == nil {
+		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noRunWait)
+		defer cancel()
+		repo := owner + "/" + name
+		if len(forget) > 0 {
+			if err := notes.ClearNoRunApps(wctx, repo, forget); err != nil {
+				c.log().Debug("github: couldn't forget the apps that made check runs; a later read tries again", "repo", repo, "err", err)
+			}
+		}
+		if len(learn) > 0 {
+			if err := notes.NoteNoRunApps(wctx, repo, learn); err != nil {
+				c.log().Debug("github: couldn't note the apps whose check suites stay empty; they are waited for", "repo", repo, "err", err)
+			}
+		}
+	}
+	return r.running || waiting, out
+}
+
+// readNoRunApps reads the apps noted for repo, by ID: none when they can't
+// be read (every empty suite is then waited for, the stricter answer).
+func readNoRunApps(ctx context.Context, notes NoRunNotes, repo string) map[int64]NoRunApp {
+	rctx, cancel := context.WithTimeout(ctx, noRunWait)
+	defer cancel()
+	list, err := notes.NoRunApps(rctx, repo)
+	if err != nil {
+		return nil
+	}
+	out := make(map[int64]NoRunApp, len(list))
+	for _, a := range list {
+		if a.ID != 0 {
+			out[a.ID] = a
+		}
+	}
+	return out
 }
 
 // activeRunsRead is how many of a head's newest CI runs HeadRuns reads.

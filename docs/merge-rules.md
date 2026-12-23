@@ -372,7 +372,12 @@ A rule matches when all of its filled-in conditions hold:
     minute;
   - no check suite is still running (a CI app that has started but not made
     all its checks yet). A suite that stays queued with no checks, as some
-    apps leave one for a push they don't build, is ignored after 10 minutes;
+    apps leave one for a push they don't build, is ignored after 10 minutes,
+    and the merge check is decided again right then. Mergepace then notes
+    that the app builds nothing in this repository and stops waiting for
+    its empty suites on later commits; the merge check's summary names it
+    under "Not waited for". Its first check on any commit ends the note, and
+    a check the branch requires from it is always waited for;
   - a commit status that says "success" counts only when someone other than
     these posted it: the pull request's author, anyone who wrote or committed
     any commit of the pull request (bots too, such as an autofix bot like

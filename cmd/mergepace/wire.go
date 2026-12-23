@@ -313,6 +313,10 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// database, so every copy reads the open alerts again before its
 		// next merge decision instead of keeping "no alerts".
 		gh.KeepAlertMarks(alertMarksDB{conn: keeper.conn.Load, host: hostID})
+		// The apps whose check suites stay queued with no check runs in a
+		// repository are noted in the database, so every copy and a
+		// restart stop waiting for them on later commits (#169).
+		gh.KeepNoRunApps(noRunAppsDB{conn: keeper.conn.Load, host: hostID, now: in.Now})
 		// Each account's new pull requests and comments, from webhooks,
 		// are counted in the database, so every copy counts every write
 		// and a restart keeps them (#3377).
