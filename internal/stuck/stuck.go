@@ -571,8 +571,8 @@ type Item struct {
 	OtherApp string `json:"-"`
 	// Refs are the pull requests a start_blocked item for reviewers
 	// stands for ("PR #12", the longest waiting first): it is listed
-	// instead of a review_not_started item for each (#2449). Empty
-	// otherwise.
+	// instead of a review_not_started item for each (#2449); or the tests a
+	// flaky_test item stands for (flakyTogether). Empty otherwise.
 	Refs []string `json:"refs,omitempty"`
 	// Link is the page of the comment a needs_answer item quotes (empty
 	// otherwise). A question_settled item's Fix says to remove the label;

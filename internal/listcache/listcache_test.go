@@ -117,3 +117,20 @@ func TestGetLoaded(t *testing.T) {
 		t.Fatalf("failed read after a reset: loaded %v, err %v", loaded, err)
 	}
 }
+
+// A fetch that panics lets everyone waiting go, and the list is read again
+// once the failure is forgotten.
+func TestFetchThatPanics(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c := &Cache{TTL: time.Minute, FailTTL: time.Minute, Timeout: time.Second}
+		if _, loaded, err := c.GetLoaded(context.Background(), func(context.Context) ([]string, error) { panic("bad list") }); err == nil || loaded {
+			t.Fatalf("got loaded %v, err %v; want a failure", loaded, err)
+		}
+		time.Sleep(2 * time.Minute)
+		l, err := c.Get(context.Background(), func(context.Context) ([]string, error) { return []string{"a/b"}, nil })
+		if err != nil || len(l) != 1 {
+			t.Fatalf("after the failure: %v %v", l, err)
+		}
+	})
+}
