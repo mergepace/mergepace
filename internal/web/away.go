@@ -191,7 +191,7 @@ func (s *Server) awayFail(w http.ResponseWriter, r *http.Request, repo, msg stri
 // reports false otherwise.
 func (s *Server) awayAdmin(w http.ResponseWriter, r *http.Request) (repo string, ok bool) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Only a person on Mergepace's pages can change away mode: keys can't.", http.StatusForbidden)
+		http.Error(w, "Only a person can change away mode, not an access key. An admin changes it on the repository's Today page.", http.StatusForbidden)
 		return "", false
 	}
 	repo, ok = s.pathRepo(w, r)

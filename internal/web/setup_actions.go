@@ -142,7 +142,7 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 	takeTasks := action == setupTakeTasks || action == setupWatchFirst
 	if (takeTasks || action == setupUsageReport || action == setupStarterTests || action == setupCIFirstStep || action == setupRepoFilesTask) && r.Header.Get("Authorization") != "" {
 		// As on the Rules page (modePage): only a person changes the mode.
-		http.Error(w, "Only a person on Mergepace's pages can change what Mergepace does: keys can't. An admin picks it on the repository's Setup or Rules page.", http.StatusForbidden)
+		http.Error(w, "Only a person can change this, not an access key. An admin picks it on the repository's Set up or Rules page.", http.StatusForbidden)
 		return
 	}
 	refuse := func(status int, problem string) {

@@ -312,7 +312,7 @@ func login(ctx context.Context, u *url.URL, out io.Writer, role string) ([]worke
 		if msg := serverSays(got.Error); msg != "" {
 			return nil, errors.New(thenSay(msg, helpLink(u, got.Help)))
 		}
-		return nil, fmt.Errorf("signing in failed (%d)", resp.StatusCode)
+		return nil, fmt.Errorf("Couldn't sign in (the server answered %d). Nothing changed. Run mergepace login again in 1 minute.", resp.StatusCode)
 	}
 	return got.keys(u, "mergepace login")
 }
@@ -498,12 +498,12 @@ func runLogout(args []string) error {
 	}
 	k, path, err := readKey(roles[0])
 	if err != nil {
-		return fmt.Errorf("no %s worker is signed in on this computer", roles[0])
+		return fmt.Errorf("No %s is signed in on this computer. Nothing to log out of.", roles[0])
 	}
 	// The file stays until the server cancelled the key, so logout can
 	// be tried again.
 	if err := cancelKey(k); err != nil {
-		return fmt.Errorf("Mergepace couldn't cancel the key (%v); %s is kept, so run mergepace logout again", err, path)
+		return fmt.Errorf("Couldn't cancel the key (%v). It still works, and %s is kept. Run mergepace logout again in 1 minute.", err, path)
 	}
 	if err := os.Remove(path); err != nil {
 		return err
@@ -527,7 +527,7 @@ func cancelKey(k workerKey) error {
 	resp.Body.Close()
 	// 401: the key already expired or was cancelled; nothing left to do.
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusUnauthorized {
-		return fmt.Errorf("the server answered %d", resp.StatusCode)
+		return fmt.Errorf("Couldn't cancel the key (the server answered %d). It still works. Run mergepace logout again in 1 minute.", resp.StatusCode)
 	}
 	return nil
 }
@@ -577,7 +577,7 @@ func loginWithCodeAs(ctx context.Context, u *url.URL, out io.Writer, machine, ro
 		if msg := serverSays(start.Error); msg != "" {
 			return nil, errors.New(thenSay(msg, helpLink(u, start.Help)))
 		}
-		return nil, fmt.Errorf("asking for a sign-in code failed (%d)", st)
+		return nil, fmt.Errorf("Couldn't ask for a sign-in code (the server answered %d). Nothing changed. Run mergepace login again in 1 minute.", st)
 	}
 	code, ok := userCode(start.UserCode)
 	if !ok {
@@ -614,9 +614,9 @@ func loginWithCodeAs(ctx context.Context, u *url.URL, out io.Writer, machine, ro
 			return nil, errors.New(got.orServerSays("this sign-in was cancelled. Run mergepace login --code again"))
 		default:
 			if code := serverSays(got.Error); code != "" {
-				return nil, fmt.Errorf("signing in failed (%d %s)", st, code)
+				return nil, fmt.Errorf("Couldn't sign in (the server answered %d %s). Nothing changed. Run mergepace login again in 1 minute.", st, code)
 			}
-			return nil, fmt.Errorf("signing in failed (%d)", st)
+			return nil, fmt.Errorf("Couldn't sign in (the server answered %d). Nothing changed. Run mergepace login again in 1 minute.", st)
 		}
 	}
 }
