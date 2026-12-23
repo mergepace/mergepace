@@ -179,7 +179,7 @@ func TestShutdownSaveWait(t *testing.T) {
 	}
 }
 
-// replayHost is a code host with one repository for replayConfig.
+// replayHost is a code host with one repository for web.ReadFound.
 type replayHost struct{ files map[string]string }
 
 func (replayHost) GetRepo(context.Context, string, string) (github.Repo, error) {
@@ -212,7 +212,7 @@ func TestReplayConfigJoinsFound(t *testing.T) {
 		".github/CODEOWNERS": "/ledger/ @acme/money\n",
 		".gitattributes":     "api/gen/** linguist-generated\n",
 	}}
-	cfg := replayConfig(context.Background(), config.Default(), host, "acme/app")
+	cfg := settings.JoinFound(config.Default(), web.ReadFound(context.Background(), host, "acme/app"), nil)
 	if !slices.Contains(cfg.Merge.RiskyPaths(), "ledger/**") {
 		t.Errorf("risky %v", cfg.Merge.RiskyPaths())
 	}

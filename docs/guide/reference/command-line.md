@@ -395,15 +395,28 @@ mergepace leases --repo acme/app
 
 Reads a repository's recent pull requests and CI runs, and reports where work
 collided, where CI time was thrown away, and how long the default branch stayed
-broken. It needs a GitHub token with read access in `GITHUB_TOKEN` (or `GH_TOKEN`).
+broken. It only reads. It works with a repository on GitHub, GitLab, Bitbucket
+Cloud or Azure DevOps.
 
 ```sh
 mergepace replay --repo acme/app --days 14
+mergepace replay --host gitlab --repo group/app --days 14
 ```
+
+It reads with the access token in the variable for that host:
+
+| Host | Variable | Needed |
+|---|---|---|
+| GitHub | `GITHUB_TOKEN` (or `GH_TOKEN`) | For private repositories, and for more than 60 calls an hour |
+| GitLab | `GITLAB_TOKEN`, with `read_api` | For private projects |
+| Bitbucket Cloud | `BITBUCKET_TOKEN` | For private repositories, and for a busy one |
+| Azure DevOps | `AZURE_DEVOPS_EXT_PAT`, a personal access token | Always |
 
 | Flag | What it does |
 |---|---|
-| `--repo` | The repository as `owner/name`. Required. |
+| `--repo` | The repository as `owner/name`. On GitLab, its full path with any subgroups. On Azure DevOps, `organization/project/repository`. Required. |
+| `--host` | Where the repository is: `github`, `gitlab`, `bitbucket` or `azuredevops`. Default: `github`. |
+| `--host-url` | The address of your company's own GitLab or Azure DevOps server, for example `https://gitlab.example.com`. |
 | `--days` | How many days to look back, from 1 to 30. Default: 7. |
 | `--json` | Print JSON instead of text. |
 | `--config` | The settings file. Default: `.mergepace.yml`. |

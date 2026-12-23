@@ -4,7 +4,9 @@ Mergepace can read your Azure DevOps Repos: repositories, pull requests, the
 files each one changes, pipeline runs, votes and comments, and it can complete
 a pull request when your merge rules allow it, and it posts its merge check
 on each commit. Nothing is wired into the
-server yet, so this page says what to prepare.
+server yet, so this page says what to prepare. What you can run today is
+`mergepace replay --host azuredevops --repo organization/project/repository`
+([Replay](../replay.md)).
 
 ## Connect it
 

@@ -10,7 +10,8 @@ checks.
 > checked, and list the groups you can connect and their repositories.
 > Sign-in with GitLab, the "Connect a GitLab group" screen and switching
 > merging on come in later steps, so there is nothing to switch on in
-> Mergepace yet.
+> Mergepace yet. What you can run today is
+> `mergepace replay --host gitlab --repo group/app` ([Replay](../replay.md)).
 
 ## How to connect
 

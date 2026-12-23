@@ -6,7 +6,9 @@ organization; Mergepace says "pull request" and "pipelines" for it.
 
 This page covers what Mergepace reads today. Mergepace doesn't merge pull
 requests on Bitbucket (see [Merging](#merging)), and the connection isn't in
-the server's settings yet.
+the server's settings yet. You can already see where work collides in a
+repository there, from the command line: `mergepace replay --host bitbucket
+--repo workspace/app` ([Replay](../replay.md)).
 
 ## What to type
 

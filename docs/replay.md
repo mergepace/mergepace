@@ -1,7 +1,7 @@
 # Replay
 
 `mergepace replay` reads a repository's last days of pull requests and CI
-runs from GitHub and reports where work collided, CI time that was thrown
+runs and reports where work collided, CI time that was thrown
 away, how long main stayed red, and what you can change. The web
 page `/` runs the same report.
 
@@ -9,6 +9,31 @@ page `/` runs the same report.
 ./mergepace replay --repo owner/name --days 7          # 1 to 30 days
 ./mergepace replay --repo owner/name --days 7 --json   # JSON instead of text
 ```
+
+## GitLab, Bitbucket and Azure DevOps
+
+Replay also reads a repository on another host. It is the first part of
+Mergepace that works there: it needs no server, changes nothing and prints
+the same report.
+
+```sh
+./mergepace replay --host gitlab --repo group/app
+./mergepace replay --host gitlab --host-url https://gitlab.example.com --repo group/sub/app
+./mergepace replay --host bitbucket --repo workspace/app
+./mergepace replay --host azuredevops --repo organization/project/repository
+```
+
+A public project on GitLab or Bitbucket needs no token. For a private one,
+set `GITLAB_TOKEN` (with `read_api`) or `BITBUCKET_TOKEN`; Azure DevOps
+always needs `AZURE_DEVOPS_EXT_PAT`. Bitbucket allows few calls without a
+token, so set one for a busy repository. The token goes only to that host.
+
+The report says "pull requests" for GitLab's merge requests, and "CI runs"
+for pipelines. All of a GitLab project's pipelines count as one workflow,
+unless they have a name of their own (`workflow: name`), and so do all of a
+Bitbucket repository's.
+
+## Settings
 
 It reads `.mergepace.yml` (or the file named with `--config`) for the
 agent branch prefixes and accounts.
