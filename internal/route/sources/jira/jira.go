@@ -304,9 +304,6 @@ type transition struct {
 	To status `json:"to"`
 }
 
-// dropped are words in the names of done statuses for work that wasn't done.
-var dropped = []string{"won't", "wont", "cancel", "reject", "duplicate", "declin", "abandon", "invalid"}
-
 // pick is the step to the status that says the work is done: "Done" by name,
 // else the first done status that doesn't say it was dropped; "" when none.
 func pick(steps []transition) string {
@@ -315,15 +312,10 @@ func pick(steps []transition) string {
 		if !s.To.done() || s.ID == "" {
 			continue
 		}
-		name := strings.ToLower(strings.ReplaceAll(s.To.Name, "’", "'"))
-		if name == "done" {
+		if strings.EqualFold(s.To.Name, "done") {
 			return s.ID
 		}
-		bad := false
-		for _, w := range dropped {
-			bad = bad || strings.Contains(name, w)
-		}
-		if first == "" && !bad {
+		if first == "" && !taskhelp.Dropped(s.To.Name) {
 			first = s.ID
 		}
 	}
