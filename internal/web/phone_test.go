@@ -107,7 +107,7 @@ func TestPhoneLayoutInCSS(t *testing.T) {
 		{`label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding:`, "a choice card's own padding"},
 		{".mp-step { min-width: 0;", "a task's six step labels from running into each other"},
 		{".mp-board { grid-auto-columns: min(84%, 340px);", "Work's columns wide enough to read"},
-		{".top.appbar { flex-wrap: nowrap; }", "the app bar on one line"},
+		{".top.appbar:has(.account-button) { flex-wrap: nowrap; }", "the app bar on one line"},
 		{".appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }", "Help, Organizations and Settings in the bar when there is no account menu to hold them"},
 		{"body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; }", "the sign-in card as tall as what is in it"},
 	} {
