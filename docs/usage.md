@@ -96,7 +96,7 @@ It sends a **snapshot** (totals so far) before each claim renewal when it has an
 
 For Claude Code sessions you start yourself (locally, or in a cloud session), a small hook script adds up the session's tokens and sends them. Claude Code gives hooks no token numbers; they sit in the session's transcript on the machine the agent runs on. The script reads only ids, model names, token counts, tool-call counts and times from it. **It never reads or sends message text.**
 
-It needs `sh`, `jq` and `curl`. If one is missing, or anything fails, it exits 0 with one line on stderr, so it never stops the agent (option B's single request below is the one exception). The transcript format is private to Claude Code and may change; the script was written against Claude Code 2.x transcripts. It hasn't been tried in a real run yet, so no tested Claude Code version is named here. If reports stop arriving after an update, check the stderr lines in the hook output.
+It needs `sh`, `jq` and `curl`. If one is missing, or anything fails, it exits 0 with one line on stderr, so it never stops the agent (option B's single request below is the one exception). The transcript format is private to Claude Code and may change; the script was tried in a real scheduled cloud run with Claude Code 2.1. If reports stop arriving after an update, check the stderr lines in the hook output.
 
 What it sends:
 
@@ -105,7 +105,7 @@ What it sends:
 - the subagents' transcripts are added to the session's. Each message counts once, however many times it appears in a transcript;
 - `steps` is the number of tool calls; `source` is `claude-code-hook`.
 
-The start ID and agent name come from `.git/mergepace-agent`, which `mergepace work` writes in the run's folder before the agent starts (the agent writes nothing; see [prompts](prompts.md)). Without that file the report has no start ID and counts in its repository only. The repository is taken from the `origin` remote; set `MERGEPACE_REPO=owner/name` to override it.
+The start ID and agent name come from `.git/mergepace-agent`, which `mergepace work` writes in the run's folder before the agent starts (the agent writes nothing; see [prompts](prompts.md)). A run without that file, such as a scheduled cloud session Mergepace started, names both in its own Mergepace calls: the script reads the `start_id` and `agent` fields of those tool calls (`start_info`, `next_task` and the like) from the transcript, and nothing else of them. With neither, the report has no start ID and counts in its repository only, not for its run. The repository is taken from the `origin` remote; set `MERGEPACE_REPO=owner/name` to override it.
 
 ### Set up (both options)
 
