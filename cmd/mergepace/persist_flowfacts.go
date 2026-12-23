@@ -29,9 +29,8 @@ func (s statsDB) SaveFlowDays(ctx context.Context, repo string, days []stats.Flo
 var _ web.FlowFactReader = usageDB{}
 
 func (u usageDB) FlowFactDays(ctx context.Context, repos []string, from, to time.Time) ([]stats.FlowDay, error) {
-	db, err := u.statsDB()
-	if err != nil {
-		return nil, err
+	if db := u.p.conn.Load(); db != nil {
+		return db.FlowFactDays(ctx, repos, from, to)
 	}
-	return db.FlowFactDays(ctx, repos, from, to)
+	return nil, web.ErrNoDatabase
 }
