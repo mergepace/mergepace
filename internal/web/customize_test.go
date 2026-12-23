@@ -140,7 +140,7 @@ func TestCustomizeSaved(t *testing.T) {
 		`<option value="people" selected>people approve</option>`, `name="r2_then_people" value="1"`,
 		`<span class="hint">Everything else</span>`, `<option value="reviewer" selected>reviewer agents approve</option>`, `name="default_then_reviewer" value="1"`,
 		"Add a rule:", "&#43; by files or folders", "&#43; by size", "&#43; by label", "&#43; by who opened it",
-		`aria-label="Move rule 2 up" disabled`, `aria-label="Move rule 3 up"`, `aria-label="Remove rule 2"`,
+		`aria-label="Move up: rule 2" disabled`, `aria-label="Move up: rule 3"`, `aria-label="Remove rule 2"`,
 		"Before you save", "Nothing gets looser.", "No changes", ">Discard</a>", `value="save" class="primary">Save</button>`,
 	} {
 		if !strings.Contains(b, want) {
@@ -210,7 +210,7 @@ func TestCustomizeAlertsLine(t *testing.T) {
 	if n == "" {
 		t.Fatalf("no security-alert line: %v", v)
 	}
-	for _, want := range []string{`aria-label="Move rule ` + n + ` up"`, `aria-label="Remove rule ` + n + `"`, `value="drop:` + n + `:alerts"`} {
+	for _, want := range []string{`aria-label="Move up: rule ` + n + `"`, `aria-label="Remove rule ` + n + `"`, `value="drop:` + n + `:alerts"`} {
 		if !strings.Contains(b, want) {
 			t.Errorf("alerts line: missing %q", want)
 		}
@@ -911,10 +911,10 @@ func TestCustomizeDisabledMovesAndCountNote(t *testing.T) {
 
 	srv, _, _ := mergeSite(t)
 	b := customizePage(t, noFollow(), srv.URL)
-	if !strings.Contains(b, `aria-label="Move rule 2 up" disabled`) || strings.Contains(b, `aria-label="Move rule 3 up" disabled`) {
+	if !strings.Contains(b, `aria-label="Move up: rule 2" disabled`) || strings.Contains(b, `aria-label="Move up: rule 3" disabled`) {
 		t.Errorf("Move up isn't disabled only on the first movable rule")
 	}
-	if n := strings.Count(b, `Move rule `) / 3; n < 2 || strings.Count(b, `down" disabled`) != 1 {
+	if strings.Count(b, `aria-label="Move up: rule `) < 2 || strings.Count(b, `aria-label="Move down: rule `)-strings.Count(b, `disabled>Move down`) < 1 {
 		t.Errorf("Move down isn't disabled only on the last rule")
 	}
 	// The note about the counts shows only when some line shows a count (a

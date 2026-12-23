@@ -110,6 +110,7 @@ func headlineTilesFor(h stats.HeadlineNumbers, before string, href func(key stri
 	var out []weekTile
 	for _, r := range digest.HeadlineRows(h) {
 		t := weekTile{Num: r.Value, Label: r.Label, Href: href(r.Key), Bad: strings.HasSuffix(r.Change, "worse")}
+		t.Words = r.Key == digest.HeadlineWait && h.Wait != nil
 		sub := []string{}
 		if r.Sub != "" {
 			sub = append(sub, r.Sub)

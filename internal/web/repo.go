@@ -2867,7 +2867,31 @@ func (d liveData) EstimateText(i int) string {
 		return ""
 	}
 	tier := cmp.Or(d.Queue[i].Tier, route.TierStandard)
-	return strings.ToUpper(tier[:1]) + tier[1:] + " task · " + d.Estimates[i].Sentence
+	return strings.ToUpper(tier[:1]) + tier[1:] + " task · " + estimateRange(d.Estimates[i])
+}
+
+// estimateRange is a task's estimate as people read it on Up next: the
+// usual range, each end rounded to two significant digits ("usually 270k to
+// 900k tokens"), "usually about 270k tokens" when both ends round alike, and
+// a guess, or an estimate with no range, as its own sentence.
+func estimateRange(e *route.Estimate) string {
+	if e.Confidence == usage.ConfidenceGuess || e.Low <= 0 || e.High <= 0 {
+		return e.Sentence
+	}
+	lo, hi := round2(e.Low), round2(e.High)
+	if lo == hi {
+		return "usually about " + usage.Short(lo) + " tokens"
+	}
+	return "usually " + usage.Short(lo) + " to " + usage.Short(hi) + " tokens"
+}
+
+// round2 rounds n to two significant digits.
+func round2(n int64) int64 {
+	step := int64(1)
+	for n/step >= 100 {
+		step *= 10
+	}
+	return (n + step/2) / step * step
 }
 
 // OverLimit says whether Up next task i's estimate is over the

@@ -93,7 +93,10 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	if in.Getenv == nil {
 		in.Getenv = os.Getenv
 	}
-	cfg, file, gh, ghApp, log := in.Cfg, in.File, in.GH, in.App, in.Log
+	cfg, file, gh, ghApp := in.Cfg, in.File, in.GH, in.App
+	report := problemsFrom(in.Getenv, in.Now, in.Log) // issues for the server's own errors
+	report.watchCrashes()
+	log := report.watch
 	hosted, background, signIn, uiToken := in.Hosted, in.Background, in.SignIn, in.UIToken
 	var starts []func()
 	later := func(f func()) { starts = append(starts, f) }
@@ -672,6 +675,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		loops.start(func() { rechecker.Run(ctx) })
 		later(func() { go app.RecheckStale(ctx) })
 	}
+	later(func() { report.start(ctx, app.StatusIssues, keeper, cfg.Tasks.Label) })
 	// The status issue (docs/design/ui, "When you're away"), on one server
 	// copy at a time with a database, so two copies never open two issues.
 	if keeper != nil {

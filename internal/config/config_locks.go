@@ -550,6 +550,29 @@ func NarrowTrustedStatuses(floor, own []TrustedStatus) []TrustedStatus {
 	return out
 }
 
+// validateMergeLists checks the pull request checklist and
+// merging.standalone_folders.
+func (c Config) validateMergeLists() error {
+	if err := c.PRChecklist.Problem(); err != nil {
+		return err
+	}
+	if err := mergerule.StandaloneFoldersError(c.Merging.StandaloneFolders); err != nil {
+		return fmt.Errorf("merging.standalone_folders: %w", err)
+	}
+	return nil
+}
+
+// LockedStandaloneFolders is merging.standalone_folders for a repository
+// whose own list is own, under the server's file c (#498): own, or the
+// server's while the server locks the merge rules (lock.merge: locked). A
+// list Mergepace can't read counts as none.
+func (c Config) LockedStandaloneFolders(own []string) []string {
+	if c.Lock.Mode("merge") == LockLocked {
+		own = c.Merging.StandaloneFolders
+	}
+	return mergerule.StandaloneFoldersIn(own)
+}
+
 // LockedTrain is merge.train and merge.train_size a repository whose own
 // values are own gets under the server's file c (#5914): own's while lock:
 // leaves each open; merge.train "stricter" lets own only turn the train

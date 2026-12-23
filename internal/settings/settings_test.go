@@ -622,3 +622,45 @@ func TestQuietMinutes(t *testing.T) {
 		}
 	}
 }
+
+// Folders whose new files stand alone (#498): not set is the server's, a
+// list (an empty one too) is the repository's own; a new list that can't be
+// used is refused, a saved one counts as none.
+func TestStandaloneFoldersSetting(t *testing.T) {
+	t.Parallel()
+	base := config.Default()
+	base.Merging.StandaloneFolders = []string{"docs/changes"}
+	st := From("acme/app", base)
+	in := func() []string { return st.Apply(base).Merging.StandaloneFolders }
+	if got := in(); !reflect.DeepEqual(got, []string{"docs/changes"}) {
+		t.Fatalf("not set: %q, want the server's", got)
+	}
+	for _, own := range [][]string{{}, {"notes"}} {
+		st.StandaloneFolders = &own
+		if got := in(); !slices.Equal(got, own) {
+			t.Errorf("own %q: %q", own, got)
+		}
+		b, _ := json.Marshal(st)
+		var back Settings
+		if err := json.Unmarshal(b, &back); err != nil || back.StandaloneFolders == nil || !slices.Equal(*back.StandaloneFolders, own) {
+			t.Errorf("own %q saved and read back: %+v %v", own, back.StandaloneFolders, err)
+		}
+	}
+	bad := []string{"docs/**"}
+	st.StandaloneFolders = &bad
+	if got := in(); len(got) != 0 {
+		t.Errorf("saved, can't be read: %q, want none", got)
+	}
+	if err := st.Validate(); err == nil || !strings.Contains(err.Error(), "docs/**") {
+		t.Errorf("a new bad list: %v, want a refusal naming it", err)
+	}
+	list := []string{" docs/changes/ "}
+	st.StandaloneFolders = &list
+	if got := *st.Clean().StandaloneFolders; !slices.Equal(got, []string{"docs/changes"}) {
+		t.Errorf("cleaned: %q", got)
+	}
+	base.Lock.Merge.Mode = config.LockLocked
+	if got := in(); !reflect.DeepEqual(got, []string{"docs/changes"}) {
+		t.Errorf("locked by the server: %q, want the server's", got)
+	}
+}

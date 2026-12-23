@@ -161,7 +161,7 @@ func TestRulesWhatAgentsShouldKnowNoDatabase(t *testing.T) {
 	t.Parallel()
 	srv, _, _ := mergeSite(t)
 	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
-	has(t, rulesTopPart(t, b), `id="agents-know"`, "decisions are kept in Mergepace&#39;s database")
+	has(t, rulesTopPart(t, b), `id="agents-know"`, "Decisions are kept in Mergepace&#39;s database")
 }
 
 // A repository's When work gets stuck shows the recovery choice in force and

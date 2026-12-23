@@ -1,0 +1,209 @@
+package problems
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+)
+
+const (
+	// Together is how many kinds of problems at once make one issue instead
+	// of one each: they likely share a cause.
+	Together = 5
+	// MaxNewADay bounds the issues opened in one day (UTC), by all server
+	// copies.
+	MaxNewADay = 10
+	// gather is how long after the first problem the others are waited for,
+	// so an outage is seen as one thing.
+	gather = time.Minute
+	// retry is how long after a failed write it is tried again.
+	retry = 10 * time.Minute
+	// settle is how long after an issue was closed a server must have
+	// started for its errors to open it again: a server that started
+	// sooner may have been built before the fix.
+	settle = 30 * time.Minute
+	// callWait bounds one round of writes.
+	callWait = 2 * time.Minute
+)
+
+// Issues writes to the code host. An issue is found again by its title,
+// among those Mergepace opened itself.
+type Issues interface {
+	FindTitledIssue(ctx context.Context, owner, name, title string) (number int, open bool, err error)
+	OpenIssue(ctx context.Context, owner, name, title, body string, labels []string) (number int, err error)
+	AddComment(ctx context.Context, owner, name string, number int, body string) error
+	ReopenIssue(ctx context.Context, owner, name string, number int) error
+	// ClosedAt is when issue number was closed, zero when it is open.
+	ClosedAt(ctx context.Context, owner, name string, number int) (time.Time, error)
+}
+
+// Keys says, for all server copies and across restarts, whether something
+// was done already (store.DB's event_once keys).
+type Keys interface {
+	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (first bool, err error)
+	ForgetEventOnce(ctx context.Context, repo, key string) error
+}
+
+// Filer opens the issues.
+type Filer struct {
+	Repo    string // owner/name
+	Labels  []string
+	Version string // the commit the server runs
+	Issues  Issues
+	Keys    Keys
+	// Log must not be a logger the Collector watches: a write that fails
+	// never becomes a problem of its own.
+	Log     *slog.Logger
+	Now     func() time.Time
+	Started time.Time // when this server started
+}
+
+// Run opens issues for c's problems until ctx ends.
+func (f *Filer) Run(ctx context.Context, c *Collector) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.Ready():
+		}
+		if !wait(ctx, gather) {
+			return
+		}
+		for !f.File(ctx, c) {
+			if !wait(ctx, retry) {
+				return
+			}
+		}
+	}
+}
+
+func wait(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// File writes what is due now. It is false when something couldn't be
+// written and should be tried again.
+func (f *Filer) File(ctx context.Context, c *Collector) bool {
+	ctx, cancel := context.WithTimeout(ctx, callWait)
+	defer cancel()
+	ps := c.Due()
+	if len(ps) >= Together {
+		if err := f.once(ctx, togetherTitle, func() error { return f.write(ctx, togetherTitle, togetherBody(ps, f.Version), "") }); err != nil {
+			f.failed(err)
+			for _, p := range ps {
+				c.Return(p)
+			}
+			return false
+		}
+		return true
+	}
+	ok := true
+	for _, p := range ps {
+		title := p.Title()
+		if err := f.once(ctx, title, func() error { return f.write(ctx, title, p.Body(f.Version), p.AgainComment(f.Version)) }); err != nil {
+			f.failed(err)
+			c.Return(p)
+			ok = false
+		}
+	}
+	return ok
+}
+
+func (f *Filer) failed(err error) {
+	f.Log.Warn("server problems: couldn't write the issue; trying again in 10 minutes. Check that the code host connection may write issues to the repository in MERGEPACE_PROBLEMS_REPO", "err", err)
+}
+
+// once does do at most once a day for title and version, whichever server
+// copy sees the problem: a new version may open again what an older one had
+// to leave closed. A do that fails is given back.
+func (f *Filer) once(ctx context.Context, title string, do func() error) error {
+	key := "problem:" + f.day() + ":" + sum(title) + ":" + f.Version
+	first, err := f.Keys.ClaimEventOnce(ctx, f.Repo, key, f.Now())
+	if err != nil || !first {
+		return err
+	}
+	if err := do(); err != nil {
+		f.forget(ctx, key)
+		return err
+	}
+	return nil
+}
+
+func (f *Filer) forget(ctx context.Context, key string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := f.Keys.ForgetEventOnce(ctx, f.Repo, key); err != nil {
+		f.Log.Warn("server problems: couldn't give back a problem after a failed write; it waits until tomorrow", "err", err)
+	}
+}
+
+func (f *Filer) day() string { return f.Now().UTC().Format("2006-01-02") }
+
+// write opens the issue with title, or opens a closed one again when this
+// server started after it was closed. An open one says it all already.
+func (f *Filer) write(ctx context.Context, title, body, again string) error {
+	owner, name, _ := strings.Cut(f.Repo, "/")
+	n, open, err := f.Issues.FindTitledIssue(ctx, owner, name, title)
+	if err != nil || open {
+		return err
+	}
+	if n == 0 || again == "" { // many errors at once is a new event each time
+		return f.open(ctx, owner, name, title, body)
+	}
+	closed, err := f.Issues.ClosedAt(ctx, owner, name, n)
+	if err != nil {
+		return err
+	}
+	if f.Started.Before(closed.Add(settle)) {
+		return nil
+	}
+	if err := f.Issues.ReopenIssue(ctx, owner, name, n); err != nil {
+		return err
+	}
+	f.Log.Info("server problems: opened the issue again", "issue", n)
+	if err := f.Issues.AddComment(ctx, owner, name, n, again); err != nil {
+		// It is open again, which is what counts.
+		f.Log.Warn("server problems: couldn't say on the issue that it happened again", "issue", n, "err", err)
+	}
+	return nil
+}
+
+// open opens a new issue when the day still has room for one.
+func (f *Filer) open(ctx context.Context, owner, name, title, body string) error {
+	for i := range MaxNewADay {
+		key := fmt.Sprintf("problem-new:%s:%d", f.day(), i)
+		first, err := f.Keys.ClaimEventOnce(ctx, f.Repo, key, f.Now())
+		if err != nil {
+			return err
+		}
+		if !first {
+			continue
+		}
+		n, err := f.Issues.OpenIssue(ctx, owner, name, title, body, f.Labels)
+		if err != nil {
+			f.forget(ctx, key)
+			return err
+		}
+		f.Log.Info("server problems: opened an issue", "issue", n)
+		return nil
+	}
+	f.Log.Warn("server problems: today's issues are used up; this one waits until it happens again tomorrow", "title", title)
+	return nil
+}
+
+// sum is a short stable name for s.
+func sum(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:3])
+}
