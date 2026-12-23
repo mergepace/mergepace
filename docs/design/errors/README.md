@@ -46,8 +46,8 @@ Connecting a tool changes nothing by itself: errors are counted, and the questio
 Mergepace already saves when a commit is deployed (`internal/deploy`). For the pull request that closed the task:
 
 - **Quiet for 48 hours:** the task says it is fixed.
-- **Seen again in a version that has the fix:** the task opens again, once, and says so. Without a version from the tool, "seen again" means more than 30 minutes after the deploy finished.
-- **Opened again twice:** no agent starts on it any more. It is a Needs-you item.
+- **Seen again in a version that has the fix, the first time:** the task opens again, says so, and an agent gets it. Without a version from the tool, "seen again" means more than 30 minutes after the deploy finished.
+- **Seen again after the second fix:** the task opens again, but no agent starts on it. It is a Needs-you item.
 - **No deploy known within 7 days**, or a repository whose deploys Mergepace can't see: the task says "Merged. Mergepace can't see your deploys, so it can't tell if the error stopped", with the step in Setup.
 
 ## What the helper does
