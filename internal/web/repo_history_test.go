@@ -14,6 +14,20 @@ import (
 // createdAt makes a RepoIDs whose repository acme/app has ID "9" and was
 // created at created, and reads it once so it is kept (a page never waits
 // for it).
+// unknownCreated is RepoIDs whose creation time never arrives (until the test ends).
+func unknownCreated(t *testing.T) *github.RepoIDs {
+	t.Helper()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	return &github.RepoIDs{FetchCreated: func(ctx context.Context, _, _ string) (string, time.Time, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return "", time.Time{}, context.Canceled
+	}}
+}
+
 func createdAt(t *testing.T, created time.Time) *github.RepoIDs {
 	t.Helper()
 	ids := &github.RepoIDs{FetchCreated: func(context.Context, string, string) (string, time.Time, error) {
@@ -86,15 +100,7 @@ func TestTaskPageCutsHistoryBeforeTheRepositoryWasCreated(t *testing.T) {
 func TestTaskPageStillReadingWhileCreationTimeUnknown(t *testing.T) {
 	t.Parallel()
 	srv, app, _, browser := signedInMergeSite(t)
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	app.RepoIDs = &github.RepoIDs{FetchCreated: func(ctx context.Context, _, _ string) (string, time.Time, error) {
-		select {
-		case <-release:
-		case <-ctx.Done():
-		}
-		return "", time.Time{}, context.Canceled
-	}}
+	app.RepoIDs = unknownCreated(t)
 	old := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	app.Why = fakeWhy{evs: []events.Event{
 		{At: old, Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 7},

@@ -1,12 +1,10 @@
 package web
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 )
 
 // #346: "Undo this merge" is offered only from this repository's own
@@ -36,15 +34,7 @@ func TestUndoFactsUseOnlyTheRepositorysOwnMerge(t *testing.T) {
 	t.Run("creation time not known yet", func(t *testing.T) {
 		t.Parallel()
 		_, app, _, _ := undoMergeSite(t, "write", events.MergedByMergepace())
-		release := make(chan struct{})
-		t.Cleanup(func() { close(release) })
-		app.RepoIDs = &github.RepoIDs{FetchCreated: func(ctx context.Context, _, _ string) (string, time.Time, error) {
-			select {
-			case <-release:
-			case <-ctx.Done():
-			}
-			return "", time.Time{}, context.Canceled
-		}}
+		app.RepoIDs = unknownCreated(t)
 		if v := app.undoFacts("acme/app", 7); v.Refused != historyReading || !v.Merged.IsZero() {
 			t.Errorf("Refused = %q, Merged = %v: nothing may be offered while it is unknown", v.Refused, v.Merged)
 		}
