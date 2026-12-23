@@ -1286,3 +1286,23 @@ func TestPlannerOptionsInPlainWords(t *testing.T) {
 		t.Errorf("%d places ask for plain-word options that leave the recommendation to Recommended, want 3", n)
 	}
 }
+
+// The planner answers waiting follow-up issues (open over 48 hours, no
+// label) before other work: close the done ones with proof, make tasks of
+// real bugs and what a user sees, close style with a line (#482).
+func TestPlannerWaitingFollowUps(t *testing.T) {
+	t.Parallel()
+	text := Planner("acme/app", "needs-answer", "", "")
+	for _, want := range []string{
+		`"waiting_follow_ups"`,
+		"over 48 hours",
+		"Close it with a comment naming the proof",
+		"A real bug, or something a user would see or be misled by: make it a task",
+		"Style, a refactor or a nicety: close it with one line",
+		"a waiting follow-up creates",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("planner text lacks %q", want)
+		}
+	}
+}

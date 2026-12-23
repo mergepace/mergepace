@@ -352,6 +352,7 @@ func (r *Router) reservedTexts(ctx context.Context, repo string, nums []int) map
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.rememberFollowUps(key, issues, now)
 	for _, n := range missing {
 		c := resText{at: now}
 		if is, ok := byNumber[n]; ok {
