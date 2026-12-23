@@ -232,7 +232,7 @@ func (s *Server) apiDeviceStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if !count(d.asks, addr, deviceAsksPerAddr, now) {
 		w.Header().Set("Retry-After", "60")
-		writeErr(w, http.StatusTooManyRequests, "Too many sign-in codes were asked for from here. Try again in a few minutes.")
+		writeErr(w, http.StatusTooManyRequests, "Too many sign-in codes were asked for from here. Try again in 5 minutes.")
 		return
 	}
 	b := make([]byte, 32)
@@ -312,7 +312,7 @@ func (s *Server) deviceStartSaved(w http.ResponseWriter, r *http.Request, db Sig
 			return
 		}
 		w.Header().Set("Retry-After", "60")
-		writeErr(w, http.StatusTooManyRequests, "Too many sign-in codes were asked for from here. Try again in a few minutes.")
+		writeErr(w, http.StatusTooManyRequests, "Too many sign-in codes were asked for from here. Try again in 5 minutes.")
 		return
 	}
 	// The ask counts only once a code is made: on any other answer below,
@@ -469,7 +469,7 @@ func (s *Server) devicePollSaved(w http.ResponseWriter, r *http.Request, db Sign
 	switch {
 	case err != nil:
 		s.Log.Warn("reading a device code from the database", "err", err)
-		writeErr(w, http.StatusServiceUnavailable, "Couldn't check the code. Try again in a moment.")
+		writeErr(w, http.StatusServiceUnavailable, "Couldn't check the code. Nothing changed. Try again in 1 minute.")
 	case !found:
 		writeDeviceExpired(w)
 	case slow > 0:
@@ -552,7 +552,7 @@ func (s *Server) cliDevice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) cliDevicePost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Couldn't read the form.", http.StatusBadRequest)
+		http.Error(w, "Something was missing in what you sent. Reload the page and fill it in again.", http.StatusBadRequest)
 		return
 	}
 	now, addr := s.Now(), s.clientAddr(r)
@@ -619,7 +619,7 @@ func (s *Server) cliDevicePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			s.Log.Warn("reading device codes from the database", "err", err)
-			s.renderDevice(w, r, http.StatusServiceUnavailable, devicePage{Problem: "Couldn't check the code. Try again in a moment."})
+			s.renderDevice(w, r, http.StatusServiceUnavailable, devicePage{Problem: "Couldn't check the code. Nothing changed. Try again in 1 minute."})
 			return
 		}
 		if ok {
