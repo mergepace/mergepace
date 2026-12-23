@@ -50,7 +50,7 @@ var version = "unknown"
 const usage = `Mergepace: run more coding agents on the same git host and CI.
 
 Usage:
-  mergepace replay --repo owner/name [--days 7] [--json] [--config file]  Report on the past days
+  mergepace replay --repo owner/name [--host gitlab|bitbucket|azuredevops [--host-url URL]] [--days 7] [--json] [--config file]  Report on the past days
   mergepace serve [--addr :8080] [--state leases.json] [--config file]    Start the web app and API
   mergepace next [--repo owner/name] [--agent name] [--json]     Get your next task
   mergepace claim [--repo owner/name] --task T --paths a,b [--agent name] [--json]  Claim files for a task you chose
@@ -76,7 +76,9 @@ Usage:
 
 --json prints JSON instead of text.
 replay and serve need GITHUB_TOKEN (or GH_TOKEN) with read access to the repository,
-unless serve runs as a GitHub App. GITHUB_API_URL points them at another GitHub
+unless serve runs as a GitHub App. replay --host gitlab, bitbucket or azuredevops reads
+GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN instead (a public GitLab or
+Bitbucket repository needs none). GITHUB_API_URL points them at another GitHub
 API (default https://api.github.com).
 serve turns the agent API on when MERGEPACE_TOKEN_KEY (access keys per repository,
 made on the repository's Team tab) or MERGEPACE_API_TOKEN (one server-wide access key) is set,
@@ -206,6 +208,8 @@ func main() {
 func runReplay(args []string) error {
 	fs := flag.NewFlagSet("replay", flag.ExitOnError)
 	repo := fs.String("repo", "", "repository as owner/name")
+	host := fs.String("host", "github", "git host: "+replayHostKinds)
+	hostURL := fs.String("host-url", "", "address of your own GitLab or Azure DevOps server (default: the host's public address)")
 	days := fs.Int("days", 7, "how many days to look back (1 to 30)")
 	asJSON := fs.Bool("json", false, "print JSON instead of text")
 	cfgPath := fs.String("config", config.FileName, "settings file")
@@ -214,9 +218,22 @@ func runReplay(args []string) error {
 		return err
 	}
 
+	var src *replaySource
 	owner, name, ok := strings.Cut(*repo, "/")
-	if !ok || !github.ValidRepo(owner, name) {
-		return errors.New("--repo must be owner/name, for example acme/app")
+	if *host == "github" {
+		if *hostURL != "" {
+			return errors.New("--host-url is for GitLab and Azure DevOps. For GitHub Enterprise, set GITHUB_API_URL instead.")
+		}
+		ok = ok && github.ValidRepo(owner, name)
+	} else {
+		var err error
+		if src, err = newReplaySource(*host, *hostURL, os.Getenv, time.Now); err != nil {
+			return err
+		}
+		owner, name, ok = splitHostRepo(*repo)
+	}
+	if !ok {
+		return errors.New("--repo must be owner/name, for example acme/app (group/subgroup/app on GitLab, organization/project/repo on Azure DevOps)")
 	}
 	if *days < 1 || *days > 30 {
 		return errors.New("--days must be between 1 and 30")
@@ -231,13 +248,22 @@ func runReplay(args []string) error {
 	to := time.Now().UTC()
 	from := to.Add(-time.Duration(*days) * 24 * time.Hour)
 	progress := func(msg string) { fmt.Fprintln(os.Stderr, "…", msg) }
-	gh, err := github.FromEnv()
-	if err != nil {
-		return err
-	}
-	data, err := replay.Fetch(ctx, githubhost.NewAdapter(gh, "github", "", ""), owner, name, from, to, progress)
-	if err != nil {
-		return replayError(owner+"/"+name, gh.Token != "", err)
+	var data replay.Data
+	var findCfg func(config.Config) config.Config
+	if src != nil {
+		if data, err = replay.Fetch(ctx, src.host, owner, name, from, to, progress); err != nil {
+			return src.error(*repo, err)
+		}
+		findCfg = func(c config.Config) config.Config { return src.foundConfig(ctx, c, *repo) }
+	} else {
+		gh, err := github.FromEnv()
+		if err != nil {
+			return err
+		}
+		if data, err = replay.Fetch(ctx, githubhost.NewAdapter(gh, "github", "", ""), owner, name, from, to, progress); err != nil {
+			return replayError(owner+"/"+name, gh.Token != "", err)
+		}
+		findCfg = func(c config.Config) config.Config { return replayConfig(ctx, c, gh, owner+"/"+name) }
 	}
 	// The CLI has no settings store: the replay reads the server config
 	// alone, so a repository's own settings (its added agent branch
@@ -246,7 +272,7 @@ func runReplay(args []string) error {
 	// server (ui design, "Lists found in each repository"): the generated
 	// ones mark hot files as generated. A tree that can't be read adds
 	// none.
-	cfg = replayConfig(ctx, cfg, gh, owner+"/"+name)
+	cfg = findCfg(cfg)
 	rep := replay.Analyze(data, cfg, time.Now())
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)

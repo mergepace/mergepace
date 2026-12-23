@@ -1,7 +1,7 @@
 # Replay
 
 `mergepace replay` reads a repository's last days of pull requests and CI
-runs from GitHub and reports where work collided, CI time that was thrown
+runs from GitHub, GitLab, Bitbucket or Azure DevOps and reports where work collided, CI time that was thrown
 away, how long main stayed red, and what you can change. The web
 page `/` runs the same report.
 
@@ -9,6 +9,19 @@ page `/` runs the same report.
 ./mergepace replay --repo owner/name --days 7          # 1 to 30 days
 ./mergepace replay --repo owner/name --days 7 --json   # JSON instead of text
 ```
+
+For another host, name it and the repository:
+
+```sh
+./mergepace replay --host gitlab --repo group/subgroup/app
+./mergepace replay --host bitbucket --repo workspace/app
+./mergepace replay --host azuredevops --host-url https://dev.azure.com/acme --repo acme/project/app
+```
+
+`--host-url` points it at your company's own server. A public GitLab or
+Bitbucket repository needs no token; otherwise set `GITLAB_TOKEN`,
+`BITBUCKET_TOKEN` or `AZURE_DEVOPS_TOKEN`. All the flags are in the
+[command line reference](guide/reference/command-line.md#replay).
 
 It reads `.mergepace.yml` (or the file named with `--config`) for the
 agent branch prefixes and accounts.
