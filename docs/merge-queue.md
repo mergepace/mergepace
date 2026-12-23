@@ -160,8 +160,21 @@ those folders merges first): without a train, Mergepace brings it up to date
 and waits for its CI again. With trains on, it joins the next train instead,
 after every check Mergepace's own merge makes (merging turned on, not paused,
 no changes asked, a task an agent claimed, the merges-per-hour cap and the
-stop after a bad merge). A pull request that can merge as it is still merges
-at once, on its own.
+stop after a bad merge).
+
+A pull request that can merge as it is merges at once, on its own, while no
+train runs. While a train is testing, it waits and goes in the next one: merging
+it would move the default branch under the train, whose tests would then count
+for nothing. It is checked again as soon as the train ends. It never waits
+longer than an hour from when the train was built, and it doesn't wait at all
+when:
+
+- it fixes a red default branch;
+- a train failed with its commit, or left it out;
+- the running train is a part of a red train being split (see below).
+
+This is about Mergepace's own merges. A person can still merge at any time, and
+so can an agent that merges by itself when `can_merge` allows it.
 
 While a pull request is in a train, Mergepace doesn't bring its branch up to
 date: the train's CI tests it on the default branch's latest commit.
