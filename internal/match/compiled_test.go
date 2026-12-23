@@ -9,7 +9,7 @@ import (
 var equivPatterns = []string{
 	"", "*", "**", "**/**", "a", "a/b", "a/*", "a/**", "**/a", "**/*.go", "**/docs/**/*.py",
 	"*/b/*", "a/**/b", "a/**/**/b", "**/a/**/b/**", "a?c", "[ab]*", "[!a]*", "[a-", "a\\*b", "a]b",
-	"**/.*", "**/.*/**", "x/", "/x", "a//b", "migrations/**", "**/docs/_config.yml", "a\\",
+	"**/.*", "**/.*/**", "*.go", "a*", "a*/b", "*]", "]*", "*a*", "***", "**a", "a**", "*\\", "x/", "/x", "a//b", "migrations/**", "**/docs/_config.yml", "a\\",
 	"Migrations/**", "ç/**", "**/Σ*",
 	strings.Repeat("**/", 40) + "zz", strings.Repeat("*/**/", 30) + "zz", strings.Repeat("a/", 70) + "b",
 }

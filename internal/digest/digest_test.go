@@ -95,7 +95,7 @@ func TestBuildCaps(t *testing.T) {
 func TestText(t *testing.T) {
 	t.Parallel()
 	text := Build(facts()).Text()
-	for _, want := range []string{"acme/app", "Mon Nov 16, 20:30 UTC", "2 merged (#12, #14)", "Stuck now: 1", "PR #20: review not started", "Needs you: 1", "Tasks ready: 4", "Agents seen: 2", "tests passing", "0123456", "Open: https://mp.example/r/acme/app/digest"} {
+	for _, want := range []string{"acme/app", "Mon 16 Nov, 20:30 UTC", "acme/app: 2 merged, 1 needs you, 1 stuck, main is green.", "- Merged: #12, #14", "Stuck now: 1", "PR #20: review not started", "Needs you: 1", "Tasks ready: 4", "Agents seen: 2", "Mergepace version: 0123456", "Open: https://mp.example/r/acme/app/digest"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
@@ -493,8 +493,10 @@ func TestAdditionsLeftOut(t *testing.T) {
 			t.Errorf("text has %q with nothing known:\n%s", never, text)
 		}
 	}
-	if !strings.Contains(text, "Questions waiting: 0") {
-		t.Errorf("questions waiting not said:\n%s", text)
+	for _, never := range []string{"Questions waiting"} {
+		if strings.Contains(text, never) {
+			t.Errorf("a line with nothing to say: %q\n%s", never, text)
+		}
 	}
 	raw, _ := json.Marshal(Build(facts()))
 	for _, never := range []string{"improvements", "deploy", "new_findings", "usage_guard"} {
@@ -614,5 +616,36 @@ func TestBuildKeepsLinesWhole(t *testing.T) {
 	}
 	if d.StuckCount != 1 || d.NeedsYouCount != MaxLines+3 || len(d.NeedsYou) != MaxLines {
 		t.Errorf("counts %d and %d, lists %d", d.StuckCount, d.NeedsYouCount, len(d.NeedsYou))
+	}
+}
+
+// The digest opens with the answer, and a line with nothing to say is left
+// out; the server's version goes last.
+func TestTextOpensWithTheAnswer(t *testing.T) {
+	t.Parallel()
+	quiet := Build(Facts{Repo: "acme/app", Running: "0123456789"})
+	text := quiet.Text()
+	if first, _, _ := strings.Cut(text, "\n"); first != "acme/app: Nothing merged, nothing needs you, main is green." {
+		t.Errorf("first line %q:\n%s", first, text)
+	}
+	for _, never := range []string{"Stuck now", "Tasks ready", "Agents seen", "Questions waiting", "- "} {
+		if strings.Contains(text, never) {
+			t.Errorf("text has %q with nothing to say:\n%s", never, text)
+		}
+	}
+	if !strings.HasSuffix(text, "Mergepace version: 0123456\n") {
+		t.Errorf("the version isn't last:\n%s", text)
+	}
+	d := Build(facts())
+	d.Main.TestsFailing = true
+	d.Merged.Count = 12
+	d.NeedsYouCount, d.NeedsYou = 2, d.NeedsYou[:1]
+	if h := d.Headline(); h != "12 merged, 2 need you, 1 stuck, tests are failing on main." {
+		t.Errorf("headline %q", h)
+	}
+	// A fact that couldn't be read is never said as "nothing".
+	d.Unread = []string{"merged", "needs_you"}
+	if h := d.Headline(); strings.Contains(h, "nothing") || strings.Contains(h, "merged") {
+		t.Errorf("headline says what it couldn't read: %q", h)
 	}
 }

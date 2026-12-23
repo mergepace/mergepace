@@ -117,11 +117,12 @@ func (r *Router) readTaskLists(ctx context.Context, repo string, fresh bool) (ta
 	// Paths a person kept for a task with no Paths line route it (#4123).
 	r.withKept(ctx, repo, tasks, held)
 	r.markQuarantined(ctx, repo, tasks)
+	tier := newTiers(risky, tc.StrongLabel, tc.LightLabel)
 	for i := range tasks {
 		if tasks[i].late {
 			continue // docs and release notes: light, whatever their paths
 		}
-		tasks[i].Tier = TaskTier(tasks[i].labels, tasks[i].Paths, risky, tc.StrongLabel, tc.LightLabel)
+		tasks[i].Tier = tier.of(tasks[i].labels, tasks[i].Paths)
 	}
 	r.mu.Lock()
 	tasks = r.withoutDropped(key, tasks, now)

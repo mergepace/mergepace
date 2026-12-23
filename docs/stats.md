@@ -8,6 +8,10 @@ If a pull request is no longer open on the code host but Mergepace never saw it 
 
 An `unknown_end` row is not corrected if a late `pr_merged` event arrives afterwards. The row keeps `unknown_end` and the day stays marked.
 
+## A new repository with an old name
+
+A new repository can take the name of an older one, and the events saved under that name from before it was created are not its own. The numbers leave them out: waits, breaks and task counts only use events from the time the repository was created on, read from what Mergepace already saved about the repository (no extra read of the code host). While that time isn't known yet (for a moment after a restart), nothing is left out. A renamed or transferred repository keeps its creation time, so it keeps its history. The first refresh after the time is known also deletes the saved rows from before it (pull requests, tasks, breaks, runs, and days before the creation day), once, and the next refreshes make the numbers again from what is left. The creation day itself stays, because part of it is the repository's own.
+
 ## Days marked "may be incomplete"
 
 A day is marked when saved events were dropped, or when a pull request ended unseen as above. The page then says "Some events from [day] were lost; its numbers may be low."
