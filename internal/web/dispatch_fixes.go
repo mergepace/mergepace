@@ -316,14 +316,5 @@ func (s *Server) filesHeld(ctx context.Context, repo string, f dispatch.RepoFact
 		}
 		unread[pr] = true
 	}
-	// Fixes that can start now (task and files free, read): new work leaves
-	// one place of the pace target for one (#5720).
-	ready := 0
-	for pr := range fixes {
-		if _, h := held[pr]; !h && !unread[pr] {
-			ready++
-		}
-	}
-	s.Router.NoteFixersReady(repo, ready)
 	return held, unread
 }

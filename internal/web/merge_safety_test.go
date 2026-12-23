@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"html"
 	"io"
@@ -391,5 +392,136 @@ func TestMergeSwitchText(t *testing.T) {
 		if got := mergeSwitchText(tc.was, tc.now); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
+	}
+}
+
+// Folders whose new files stand alone (#498), in "Slow merging down": none
+// by default; a folder added is looser, so nothing is saved until its
+// "Looser:" line is confirmed; a folder removed saves at once; another
+// choice saved, also from a page opened before the list changed, leaves it
+// alone; a list that can't be used, or an old page's, is refused.
+func TestRulesStandaloneFolders(t *testing.T) {
+	t.Parallel()
+	srv, app, _, c := signedInMergeSite(t)
+	page := func() string { _, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); return b }
+	form := func(from, folders string) url.Values {
+		v := pageForm(t, from)
+		v.Set("action", "save")
+		v.Set("standalone_folders", folders)
+		return v
+	}
+	saved := func() []string { return app.Settings.Config("acme/app").Merging.StandaloneFolders }
+
+	empty := page()
+	if !strings.Contains(empty, "Folders whose new files stand alone") || !strings.Contains(empty, `name="standalone_folders"`) || pageForm(t, empty).Get("standalone_folders") != "" {
+		t.Fatalf("not on the page, or not empty by default:\n%s", empty)
+	}
+	resp, b := sendMerge(t, c, srv.URL, form(empty, "docs/changes/\r\n"))
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Nothing is saved yet. This change is looser:") || !strings.Contains(b, "Looser: pull requests that only add files in docs/changes ") {
+		t.Fatalf("a folder added: %d\n%s", resp.StatusCode, b)
+	}
+	if got := saved(); len(got) != 0 {
+		t.Fatalf("saved unconfirmed: %q", got)
+	}
+	if resp, b := sendMergeConfirmed(t, c, srv.URL, form(empty, "docs/changes/\r\n")); resp.StatusCode != http.StatusSeeOther || strings.Contains(resp.Header.Get("Location"), "unchanged=1") {
+		t.Fatalf("confirmed: %d %s\n%s", resp.StatusCode, resp.Header.Get("Location"), b)
+	}
+	if got := saved(); !slices.Equal(got, []string{"docs/changes"}) {
+		t.Fatalf("saved %q, want docs/changes", got)
+	}
+	if st, _ := app.Settings.Get("acme/app"); st.Merge != nil {
+		t.Errorf("only the folders changed, but the server's rules were saved as the repository's own")
+	}
+	shown := page()
+	if got := strings.TrimSpace(pageForm(t, shown).Get("standalone_folders")); got != "docs/changes" {
+		t.Fatalf("shown %q, want docs/changes", got)
+	}
+
+	// Another choice, from the page as it was before the folder was added,
+	// and from one without the field at all.
+	old := pageForm(t, empty)
+	old.Set("action", "save")
+	old.Set("agent_checks", "1")
+	if resp, b := sendMerge(t, c, srv.URL, old); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("agent checks from an old page: %d\n%s", resp.StatusCode, b)
+	}
+	without := pageForm(t, page())
+	without.Set("action", "save")
+	without.Del("standalone_folders")
+	without.Del("standalone_shown")
+	if resp, b := sendMerge(t, c, srv.URL, without); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("a page without the field: %d\n%s", resp.StatusCode, b)
+	}
+	if got := saved(); !slices.Equal(got, []string{"docs/changes"}) {
+		t.Fatalf("another choice changed the folders to %q", got)
+	}
+
+	// Refused: an edit on an old page, and a list that can't be used.
+	now := form(page(), "docs/**")
+	stale := pageForm(t, page())
+	stale.Set("action", "save")
+	stale.Set("standalone_shown", "")
+	stale.Set("standalone_folders", "notes")
+	for name, v := range map[string]url.Values{"a wildcard": now, "an old page": stale} {
+		if resp, b := sendMerge(t, c, srv.URL, v); resp.StatusCode < 400 || !strings.Contains(b, "Nothing was saved") {
+			t.Errorf("%s: %d\n%s", name, resp.StatusCode, b)
+		}
+		if got := saved(); !slices.Equal(got, []string{"docs/changes"}) {
+			t.Fatalf("%s saved %q", name, got)
+		}
+	}
+
+	if resp, b := sendMerge(t, c, srv.URL, form(page(), "")); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("a folder removed: %d\n%s", resp.StatusCode, b)
+	}
+	if got := saved(); len(got) != 0 {
+		t.Fatalf("removed, still %q", got)
+	}
+}
+
+// The page's own Save (action save_all) saves the folders the same way.
+func TestRulesSaveAllStandaloneFolders(t *testing.T) {
+	t.Parallel()
+	site, app := settingsSite(t)
+	c := noFollow()
+	v := openRules(t, c, site.URL)
+	v.Set("standalone_folders", "docs/changes")
+	resp, b := sendForm(t, c, site.URL, v)
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Looser: pull requests that only add files in docs/changes ") {
+		t.Fatalf("a folder added: %d\n%s", resp.StatusCode, b)
+	}
+	if got := app.Settings.Config("acme/app").Merging.StandaloneFolders; len(got) != 0 {
+		t.Fatalf("saved unconfirmed: %q", got)
+	}
+	v.Set("confirm", html.UnescapeString(regexp.MustCompile(`name="confirm" value="([^"]*)"`).FindStringSubmatch(b)[1]))
+	if resp, b := sendForm(t, c, site.URL, v); resp.StatusCode != http.StatusSeeOther || strings.Contains(resp.Header.Get("Location"), "unchanged=1") {
+		t.Fatalf("confirmed: %d %s\n%s", resp.StatusCode, resp.Header.Get("Location"), b)
+	}
+	if got := app.Settings.Config("acme/app").Merging.StandaloneFolders; !slices.Equal(got, []string{"docs/changes"}) {
+		t.Fatalf("saved %q, want docs/changes", got)
+	}
+}
+
+// Under a lock on the merge rules the folders in force are shown and can't
+// be changed, on the page or by a post (#498).
+func TestRulesStandaloneFoldersLocked(t *testing.T) {
+	t.Parallel()
+	srv, app, _, fl, _ := levelsSite(t)
+	app.Settings.Base.Merging.StandaloneFolders = []string{"docs/changes"}
+	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: levelsMerges, Lock: levels.Locked})
+	app.LevelsChanged()
+	page := getPage(t, srv.URL)
+	if !regexp.MustCompile(`<textarea[^>]*name="standalone_folders"[^>]* disabled>docs/changes</textarea>`).MatchString(page) {
+		t.Fatalf("not shown as locked:\n%s", page)
+	}
+	v := pageForm(t, page)
+	v.Set("action", "save")
+	v.Set("standalone_shown", "docs/changes")
+	v.Set("standalone_folders", "docs/changes\nnotes")
+	if resp, b := sendMergeConfirmed(t, noFollow(), srv.URL, v); resp.StatusCode < 400 || !strings.Contains(b, "Nothing was saved") {
+		t.Fatalf("under the lock: %d\n%s", resp.StatusCode, b)
+	}
+	if st, _ := app.Settings.Get("acme/app"); st.StandaloneFolders != nil {
+		t.Fatalf("saved %q under the lock", *st.StandaloneFolders)
 	}
 }

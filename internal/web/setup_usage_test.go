@@ -585,3 +585,18 @@ func TestMergeUsageSettingsKeepsCRLF(t *testing.T) {
 		}
 	}
 }
+
+// The usage steps name where access keys are now: on Team (#529).
+func TestUsageStepsNameTeam(t *testing.T) {
+	t.Parallel()
+
+	var steps strings.Builder
+	for _, tab := range usageTabs("https://mergepace.example", "acme/app", "") {
+		for _, s := range tab.Steps {
+			steps.WriteString(string(s) + "\n")
+		}
+	}
+	if got := steps.String(); !strings.Contains(got, "Team › Advanced › Access keys") || strings.Contains(got, "Agents, Access keys") {
+		t.Fatalf("steps:\n%s", got)
+	}
+}

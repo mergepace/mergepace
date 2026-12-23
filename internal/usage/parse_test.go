@@ -59,6 +59,33 @@ func TestCodexCollector(t *testing.T) {
 	}
 }
 
+// The events are as OpenCode 1.19 prints them.
+func TestOpenCodeCollector(t *testing.T) {
+	t.Parallel()
+	c := NewOpenCodeCollector()
+	if _, ok := c.Report(true); ok {
+		t.Fatal("a report of an empty stream")
+	}
+	c.Write([]byte(strings.Join([]string{
+		`{"type":"step_start","sessionID":"ses_1","part":{"type":"step-start"}}`,
+		`not json`,
+		`{"type":"step_finish","sessionID":"ses_1","part":{"reason":"tool-calls","type":"step-finish","tokens":{"total":120,"input":70,"output":15,"reasoning":5,"cache":{"write":7,"read":30}},"cost":0.00009}}`,
+		`{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"done"}}`,
+		`{"type":"step_finish","sessionID":"ses_1","part":{"reason":"stop","type":"step-finish","tokens":{"total":120,"input":70,"output":15,"reasoning":5,"cache":{"write":0,"read":30}}}}`,
+		`{"type":"error","sessionID":"ses_1","error":{"name":"APIError"}}`,
+	}, "\n")))
+	r, ok := c.Report(true)
+	if !ok || *r.Tokens.Read != 140 || *r.Tokens.Written != 30 || *r.Tokens.Reasoning != 10 || *r.Tokens.CacheRead != 60 || *r.Tokens.CacheWrite != 7 {
+		t.Fatalf("tokens: %+v %v", r.Tokens, ok)
+	}
+	if *r.Steps != 2 || r.Run != "ses_1" || r.End != "error" || r.Source != "opencode-run" {
+		t.Fatalf("report: %+v", r)
+	}
+	if err := OpenCodeSpec.Check(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A snapshot taken while a line is half-written doesn't lose it.
 func TestSnapshotKeepsAHalfWrittenLine(t *testing.T) {
 	c := NewCodexCollector()

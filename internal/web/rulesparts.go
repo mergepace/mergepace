@@ -279,7 +279,7 @@ func rulesGates(p mergerule.Policy, on string, riskyReviewer bool) ui.Gates {
 func (s *Server) addRulesKnow(ctx context.Context, repo string, t *rulesTop, canWrite bool) {
 	list, err := s.RepoDecisions(ctx, repo, decisionsShown)
 	if err != nil {
-		t.KnowProblem = decisionProblem(err)
+		t.KnowProblem = sentenceOf(decisionProblem(err))
 		return
 	}
 	for _, d := range list {

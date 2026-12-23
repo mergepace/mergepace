@@ -4,6 +4,10 @@ GitHub Copilot is started by a person, not by Mergepace. You open a ready
 issue on GitHub and assign it to Copilot. Copilot then works on it and opens
 a pull request. Mergepace doesn't ask Copilot for work, so you paste no key.
 
+To have Mergepace start Copilot by itself, run Copilot's command line in a
+worker on your own computer: see
+[your own agent](../agents/your-own-agent.md#recipes).
+
 ## Set it up
 
 1. **Check that Copilot can work here.** Copilot's cloud agent is on by

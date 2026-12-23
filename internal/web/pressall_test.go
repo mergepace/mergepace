@@ -122,6 +122,7 @@ func workspaceWorld(name string, tune func(*levelPageSite)) pressWorld {
 		cfg := o.app.Config
 		o.app.Router = &route.Router{Src: o.app.GitHub, Leases: leases, Config: cfg, Now: time.Now}
 		o.app.Settings = &settings.Store{Base: cfg}
+		o.app.jobs = map[string]*job{} // as New makes it: Report reads in the background
 		o.gh("/repos/acme/app", `{"id":9,"name":"app","full_name":"acme/app","default_branch":"main","owner":{"login":"acme","id":50},"permissions":{"admin":true,"push":true,"pull":true}}`)
 		srv := mountApp(t, newSite(), o.app)
 		c := noFollow()

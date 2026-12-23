@@ -60,7 +60,7 @@
 <section class="card status {{.Tone}}" aria-labelledby="status-title" role="status">
   <h1 id="status-title">{{.Title}}</h1>
   {{if .Brake}}{{with $.Brake}}<p class="warn" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{localTimes .After}}{{if .Rules}} <a href="/r/{{$.Repo}}/rules#merge-stop">See it on the Rules tab</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
-  <p>{{if .Facts}}{{localTimes $.AnswerText}}{{else}}{{.Text}}{{end}}{{with .Link}} <a href="{{.}}">{{$.Answer.LinkText}}</a>{{end}}{{with .Change}} <a href="{{.}}">Change on Team</a>{{end}}</p>
+  <p>{{if .Facts}}{{localTimes $.AnswerText}}{{else}}{{localTimes .Text}}{{end}}{{with .Link}} <a href="{{.}}">{{$.Answer.LinkText}}</a>{{end}}{{with .Change}} <a href="{{.}}">Change on Team</a>{{end}}</p>
 </section>
 {{end}}{{end}}{{with .State}}
 <section class="card status {{.Tone}}" aria-labelledby="state-title" role="status">
@@ -256,7 +256,7 @@
     <a href="{{.ReportHref}}"><strong>Full report</strong></a>
   </div>
   <div class="today-nums">
-    {{range .Tiles}}<div class="today-num{{if .Bad}} bad{{end}}"><span class="num">{{.Num}}</span><span class="lbl">{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}
+    {{range .Tiles}}<div class="today-num{{if .Bad}} bad{{end}}"><span class="num{{if .Words}} words{{end}}">{{.Num}}</span><span class="lbl">{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}</div>{{end}}
   </div>
   {{if .Bars.Label}}{{template "mp-bars" .Bars}}{{end}}
 </section>

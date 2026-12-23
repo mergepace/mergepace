@@ -43,7 +43,7 @@
   <h3 id="todo">Waiting for you</h3>
   {{range .Todo}}{{template "setuptodo" .}}
   {{else}}
-  {{if not (or .PutOff .Strict)}}{{template "empty" ($.Empty "Nothing is waiting for you. If something breaks, it shows up here and on Today.")}}{{end}}
+  {{if not (or .PutOff .Strict)}}{{if $.SetupTodo}}{{template "empty" ($.Empty "Nothing else is waiting for you: only the steps above. If something breaks, it shows up here and on Today.")}}{{else}}{{template "empty" ($.Empty "Nothing is waiting for you. If something breaks, it shows up here and on Today.")}}{{end}}{{end}}
   {{end}}
   {{if .PutOff}}
   <div id="setup-put-off">{{template "empty" .PutOffEmpty}}</div>

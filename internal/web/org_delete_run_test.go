@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -537,10 +535,7 @@ func TestDeleteOrgDataNoMembersReadPaths(t *testing.T) {
 			}))
 			t.Cleanup(gh.Close)
 			app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
-			key, err := rsa.GenerateKey(rand.Reader, 2048)
-			if err != nil {
-				t.Fatal(err)
-			}
+			key := testAppKey(t)
 			app.App = ghapp.New(99, key, gh.URL)
 			app.App.HTTP = githubtest.HTTP(gh)
 			req := ownerRequest(srv, c)

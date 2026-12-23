@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"html"
@@ -264,7 +262,7 @@ func acceptSite(t *testing.T, perm, text string) (*httptest.Server, *Server, *ac
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, gh.URL)
 	app.App.HTTP = client.HTTP
 	texts := &acceptTexts{rows: map[string]route.TaskText{

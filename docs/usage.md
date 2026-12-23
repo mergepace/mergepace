@@ -81,7 +81,7 @@ The steps name this Mergepace server's own address (`MERGEPACE_PUBLIC_URL`, or t
 
 ## Estimates on ready tasks
 
-Today's "Up next" shows a task's size only when it matters: a task whose estimate is over the repository's `biggest_task` setting (see Big tasks below) gets one line, "Big task: about 900k tokens. Split it." (its own estimate; "Split it" opens the task on its source). Every task's tier and estimate, for example "Standard task · about 200k tokens (a guess: no history yet)", sit behind "Details" on its row. The same list, for a planner or a script, is `GET /api/v1/tasks?repo=owner/name` (see `docs/connector.md`); `too_big=1` lists only the tasks above the repository's `biggest_task` setting, and is empty while that setting is off.
+Today's "Up next" shows a task's size only when it matters: a task whose estimate is over the repository's `biggest_task` setting (see Big tasks below) gets one line, "Big task: about 900k tokens. Split it." (its own estimate; "Split it" opens the task on its source). Every task's tier and estimate, for example "Standard task · usually 270k to 900k tokens" (the usual range, rounded; a task with no history reads "about 200k tokens (a guess: no history yet)"), sit behind "Details" on its row. The same list, for a planner or a script, is `GET /api/v1/tasks?repo=owner/name` (see `docs/connector.md`); `too_big=1` lists only the tasks above the repository's `biggest_task` setting, and is empty while that setting is off.
 
 ## `mergepace work`
 

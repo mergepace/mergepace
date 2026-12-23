@@ -227,7 +227,7 @@ func TestOverviewStatus(t *testing.T) {
 		"red main beats a stuck pull request": {
 			in:    overviewIn{Over: overview{MainRed: red, ForYou: []overviewPull{stuckPR}}, Waiting: 1},
 			title: "Tests are failing on main", tone: "bad",
-			text: []string{"Since 14:10 UTC, after #33 merged.", "only the fix for main may merge"}, link: "See the failing run ↗"},
+			text: []string{"Since Sun Nov 1, 14:10 UTC, after #33 merged.", "only the fix for main may merge"}, link: "See the failing run ↗"},
 		"red main with nothing known": {
 			in:    overviewIn{Over: overview{MainRed: &overviewMainRed{}}},
 			title: "Tests are failing on main", tone: "bad", text: []string{"only the fix for main may merge", "Agents keep working; merges wait for the fix."}},

@@ -221,6 +221,10 @@ type Config struct {
 	// off for that repository.
 	Merging struct {
 		Enabled bool `yaml:"enabled"`
+		// StandaloneFolders is merging.standalone_folders (#498): folders
+		// whose new files don't make pull requests wait for each other
+		// (mergerule.WithoutStandalone). None by default; more is looser.
+		StandaloneFolders []string `yaml:"standalone_folders,omitempty"`
 	} `yaml:"merging"`
 	// Launch tunes how Mergepace starts agents.
 	Launch struct {
@@ -664,7 +668,7 @@ func (c Config) Validate() error {
 	if c.PlannerSkipLimit < MinPlannerSkipLimit || c.PlannerSkipLimit > MaxPlannerSkipLimit {
 		return fmt.Errorf("planner_skip_limit must be from %d to %d (the default is %d, 0 turns it off)", MinPlannerSkipLimit, MaxPlannerSkipLimit, DefaultPlannerSkipLimit)
 	}
-	if err := c.PRChecklist.Problem(); err != nil {
+	if err := c.validateMergeLists(); err != nil {
 		return err
 	}
 	if !KnownIdeas(c.Ideas) {

@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"net/url"
+	"slices"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 )
@@ -29,6 +30,11 @@ type Compare struct {
 	// be changed too.
 	Files         []string
 	FilesComplete bool
+	// Added are the Files the commits surely add (#498): never a changed,
+	// removed, renamed or copied one, nor a path a rename took away, a
+	// submodule pointer, or a file whose patch GitHub left out (it may be a
+	// pointer). Unsure means not listed.
+	Added []string
 	// MergeBase is the commit the comparison starts from: the merge base
 	// of base and head.
 	MergeBase string
@@ -69,6 +75,7 @@ func (c *Client) CompareCommits(ctx context.Context, owner, name, base, head str
 	for _, cm := range b.Commits {
 		out.Commits = append(out.Commits, cm.SHA)
 	}
+	renamed := map[string]bool{} // the old names of renamed files
 	for _, f := range b.Files {
 		prev := f.PreviousFilename
 		if prev == f.Filename {
@@ -80,8 +87,13 @@ func (c *Client) CompareCommits(ctx context.Context, owner, name, base, head str
 		if prev != "" {
 			out.Files = append(out.Files, prev)
 			out.Patches[prev] = id
+			renamed[prev] = true
+		}
+		if f.Status == "added" && prev == "" && f.Patch != nil && !gitlinkPatch(*f.Patch) {
+			out.Added = append(out.Added, f.Filename)
 		}
 	}
+	out.Added = slices.DeleteFunc(out.Added, func(f string) bool { return renamed[f] })
 	return out, nil
 }
 

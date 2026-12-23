@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"html"
@@ -531,10 +529,7 @@ func countingAppHost(t *testing.T, reads *atomic.Int64) *ghapp.App {
 		}
 	}))
 	t.Cleanup(host.Close)
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAppKey(t)
 	return ghapp.New(1, key, host.URL)
 }
 

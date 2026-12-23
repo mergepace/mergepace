@@ -25,6 +25,11 @@ if (!base || pages.length === 0) {
   process.exit(2);
 }
 
+// E2E_COOKIE, the person's cookies, for the sites that need a sign-in.
+const cookies = (process.env.E2E_COOKIE || "").split("; ").filter(Boolean).map((c) => {
+  const i = c.indexOf("=");
+  return { name: c.slice(0, i), value: c.slice(i + 1), url: base };
+});
 const widths = [390, 1280];
 const schemes = ["light", "dark"];
 const phone = 390;
@@ -35,6 +40,7 @@ const focusStops = 12; // Tab presses checked on each page
 // (Playwright's evaluate can't close over Node functions.)
 const pageHelpers = `
   window.visible = (el) => {
+    if (!el.checkVisibility()) return false; // in a closed fold
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return false;
     for (let e = el; e; e = e.parentElement) {
@@ -86,6 +92,7 @@ try {
         hasTouch: width === phone,
         isMobile: width === phone,
       });
+      if (cookies.length) await context.addCookies(cookies);
       await context.addInitScript(pageHelpers);
       const page = await context.newPage();
       for (const p of pages) {
@@ -141,7 +148,7 @@ async function checkPage(page, p, width, scheme) {
       const box = el.parentElement.closest("section, details, li, p, div, a");
       if (!box) continue;
       const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
-      const over = Math.max(r.right - b.right, el.scrollWidth - el.clientWidth > 1 && el.clientWidth ? el.scrollWidth - el.clientWidth : 0);
+      const over = Math.max(r.right - b.right, el.scrollWidth - el.clientWidth > 1 && el.clientWidth && !el.querySelector(".sr-only") ? el.scrollWidth - el.clientWidth : 0);
       if (over > 2 && getComputedStyle(el).position !== "absolute") {
         out.push(`${describe(el)} by ${Math.round(over)}px`);
         if (out.length >= 5) break;
@@ -158,7 +165,7 @@ async function checkPage(page, p, width, scheme) {
       const out = [];
       const sel = "a[href], button, summary, select, textarea, input:not([type=hidden]), [role=button], [role=tab], [role=menuitem]";
       for (const el of document.querySelectorAll(sel)) {
-        if (!visible(el) || inSentence(el)) continue;
+        if (!visible(el) || inSentence(el) || el.matches(".sr-only")) continue;
         let box = el;
         if (el.matches("input[type=checkbox], input[type=radio]")) box = el.closest("label") || el;
         const r = box.getBoundingClientRect();
@@ -181,6 +188,60 @@ async function checkPage(page, p, width, scheme) {
       if (bar) fail(where, bar);
     }
   }
+
+  // No words on top of other words: two labels side by side that don't fit
+  // draw over each other without widening the page or their own box.
+  const covered = await page.evaluate(() => {
+    const lines = [], out = [];
+    const walk = document.createTreeWalker(document.querySelector("main") || document.body, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (walk.nextNode()) {
+      const t = walk.currentNode, el = t.parentElement;
+      if (!t.data.trim() || !visible(el) || el.closest("svg, script, style, .sr-only, .skip, select, textarea, dialog")) continue;
+      let fixed = false;
+      for (let e = el; e; e = e.parentElement) if (["fixed", "sticky", "absolute"].includes(getComputedStyle(e).position)) fixed = true;
+      if (fixed) continue;
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) if (r.width > 2 && r.height > 2) lines.push({ r, t, el });
+    }
+    lines.sort((a, b) => a.r.top - b.r.top);
+    for (let i = 0; i < lines.length && out.length < 5; i++) {
+      for (let j = i + 1; j < lines.length && lines[j].r.top < lines[i].r.bottom; j++) {
+        const a = lines[i], b = lines[j];
+        if (a.t === b.t) continue;
+        const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        if (x > 2 && y > Math.min(a.r.height, b.r.height) / 2) {
+          out.push(`${describe(a.el)} and ${describe(b.el)} by ${Math.round(x)}px`);
+          break;
+        }
+      }
+    }
+    return out;
+  });
+  if (covered.length) fail(where, `words on top of each other: ${covered.join("; ")}`);
+
+  // A card's words keep clear of its edge: a card is a box with a border all
+  // around it, so words against the border mean its padding was lost.
+  const tight = await page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll("main label, main section, main article, main details, main li, main a, main div")) {
+      const cs = getComputedStyle(el);
+      if (!visible(el) || !["Top", "Right", "Bottom", "Left"].every((s) => parseFloat(cs[`border${s}Width`]) > 0) || !el.textContent.trim()) continue;
+      const b = el.getBoundingClientRect();
+      for (const c of el.children) {
+        const r = c.getBoundingClientRect();
+        if (!r.width || !visible(c) || !c.matches("input, span, strong, p, h1, h2, h3") || getComputedStyle(c).position === "absolute") continue;
+        if (r.left - b.left < 6) {
+          out.push(`${describe(c)} is ${Math.round(r.left - b.left)}px from the edge`);
+          break;
+        }
+      }
+      if (out.length >= 5) break;
+    }
+    return out;
+  });
+  if (tight.length) fail(where, `a card lost its padding: ${tight.join("; ")}`);
 
   // Focus visible: each of the first Tab stops shows an outline or a ring.
   await page.evaluate(() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); });

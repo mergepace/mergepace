@@ -136,6 +136,9 @@ type weekTile struct {
 	Label string
 	Hint  string
 	Bad   bool
+	// Words: Num is a sentence (the biggest wait), so it reads at text
+	// size: at a number's size it filled four lines.
+	Words bool
 	// Href is the part of the Report the number opens.
 	Href string
 }

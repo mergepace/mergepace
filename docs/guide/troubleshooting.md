@@ -523,12 +523,16 @@ can call `POST /api/v1/launchers/resume-all` instead.
 **"Mergepace can't read right now whether an update from GitHub it was too busy to take holds merging here, so merges wait until it can."**
 Mergepace counts the merges for the merges-per-hour limit from GitHub's
 updates, and GitHub doesn't send one again that Mergepace turned away
-because it was busy. So for an hour after that, Mergepace holds its own
-and agents' merges in that repository as if the limit were reached. Nothing
-to do: it clears by itself at the time shown, and the fix for main still
-merges. The second line means Mergepace can't yet read the saved holds, so merges
-wait; it clears by itself once they can be read. If it keeps happening, the server gets more updates than it can
-take at once; ask whoever runs Mergepace to look at its load.
+because it was busy. So Mergepace holds its own and agents' merges in that
+repository as if the limit were reached, and asks GitHub which pull requests
+merged in the last hour. Once GitHub answers, Mergepace counts them and
+merges again, usually within two minutes. If GitHub can't say, Mergepace asks
+a few more times, and merges again at the time shown at the latest. Another
+missed update starts this again. Nothing to do: it clears by itself, and the
+fix for main still merges. The second line means Mergepace can't yet read
+what it saved about this, so merges wait; it clears by itself once it can. If
+it keeps happening, the server gets more updates than it can take at once;
+ask whoever runs Mergepace to look at its load.
 
 <a id="tests-running-or-failing"></a>
 **"Tests running", "Tests failing" or "Waits for: …"** (on Today, and under

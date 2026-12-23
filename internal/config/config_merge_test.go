@@ -563,3 +563,34 @@ func TestLeasesQuietMinutes(t *testing.T) {
 		}
 	}
 }
+
+// merging.standalone_folders (#498): none by default; a list that can't be
+// used is refused; the server's lock on the merge rules keeps a repository
+// to the server's list; the server's minimum takes no such list.
+func TestStandaloneFolders(t *testing.T) {
+	t.Parallel()
+	if got := Default().Merging.StandaloneFolders; len(got) != 0 {
+		t.Fatalf("default %q, want none", got)
+	}
+	c, err := parse(Default(), "x.yml", []byte("merging:\n  standalone_folders: [docs/changes]\n"))
+	if err != nil || !reflect.DeepEqual(c.Merging.StandaloneFolders, []string{"docs/changes"}) || !c.Merging.Enabled {
+		t.Fatalf("set: %+v %v", c.Merging, err)
+	}
+	for _, bad := range []string{"merging: {standalone_folders: ['docs/**']}", "merging: {standalone_folders: ['.']}",
+		"lock:\n  merge:\n    mode: stricter\n    floor: {default: {kind: agent_merges}, standalone_folders: [docs]}"} {
+		if _, err := parse(Default(), "x.yml", []byte(bad+"\n")); err == nil || !strings.Contains(err.Error(), "standalone_folders") {
+			t.Errorf("%s: %v, want a refusal naming it", bad, err)
+		}
+	}
+	own := []string{"docs/changes", "notes"}
+	if got := c.LockedStandaloneFolders(own); !reflect.DeepEqual(got, own) {
+		t.Errorf("not locked: %q, want the repository's own", got)
+	}
+	if got := c.LockedStandaloneFolders([]string{"docs/**"}); got != nil {
+		t.Errorf("own can't be read: %q, want none", got)
+	}
+	c.Lock.Merge.Mode = LockLocked
+	if got := c.LockedStandaloneFolders(own); !reflect.DeepEqual(got, []string{"docs/changes"}) {
+		t.Errorf("locked: %q, want the server's", got)
+	}
+}

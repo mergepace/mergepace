@@ -1,8 +1,6 @@
 package web
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
 	"fmt"
 	"html"
 	"net/http"
@@ -19,7 +17,7 @@ func TestMergeCheckFollowsEvents(t *testing.T) {
 	t.Parallel()
 
 	srv, app, h := mergeSite(t)
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, "http://unused.invalid")
 	app.WebhookSecret = "s3cret"
 	app.CheckDelay = -time.Nanosecond // due at once: settleBackground then waits for it
@@ -115,7 +113,7 @@ func TestMergeCheckRetriesAndRunsOnePerPR(t *testing.T) {
 
 	srv, app, h := mergeSite(t)
 	app.RetryBase = 20 * time.Millisecond
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, "http://unused.invalid")
 	app.WebhookSecret = "s3cret"
 	app.CheckDelay = -time.Nanosecond // due at once: settleBackground then waits for it
