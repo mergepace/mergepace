@@ -57,7 +57,7 @@ func TestBuiltinPassesTheKit(t *testing.T) {
 	src := sources.Builtin()
 	sourcetest.Run(t, src.Spec, func(t *testing.T) sourcetest.Fixture {
 		m := &memTasks{tasks: map[string]store.OwnTask{}}
-		ts, err := src.New(nil, nil)
+		ts, err := src.New(nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,7 +95,9 @@ func fakeSource(name, pattern string, examples ...string) sources.Source {
 	return sources.Source{
 		Spec: integration.Spec{Name: name, Title: name, Area: integration.AreaTaskSource, Docs: "docs/tasks.md"},
 		Ref:  taskhelp.MustPattern(pattern), Examples: examples,
-		New: func(map[string]string, map[string]string) (route.TaskSource, error) { return nil, nil },
+		New: func(map[string]string, map[string]string, *integration.Client) (route.TaskSource, error) {
+			return nil, nil
+		},
 	}
 }
 
@@ -123,7 +125,9 @@ func TestRegisterRefusesMistakes(t *testing.T) {
 			return s
 		}(),
 		"no ref form": {Spec: integration.Spec{Name: "blank", Title: "Blank", Area: integration.AreaTaskSource, Docs: "docs/tasks.md"},
-			New: func(map[string]string, map[string]string) (route.TaskSource, error) { return nil, nil }},
+			New: func(map[string]string, map[string]string, *integration.Client) (route.TaskSource, error) {
+				return nil, nil
+			}},
 	}
 	for name, s := range bad {
 		func() {

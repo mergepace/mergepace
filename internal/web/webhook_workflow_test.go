@@ -1,8 +1,6 @@
 package web
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
 	"io"
 	"log/slog"
 	"net/http"
@@ -44,7 +42,7 @@ func TestWebhookWorkflowRerunWritesFlakyIssueOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, gh.URL)
 	app.App.HTTP = githubtest.HTTP(gh)
 	app.Router = &route.Router{Src: client, Leases: leases, Config: cfg, Now: time.Now}

@@ -1,8 +1,6 @@
 package web
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,7 +61,7 @@ func newHeldSetupSite(t *testing.T, f *refreshingSetup) *heldSetupSite {
 		gh.Close()
 	})
 	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	app.App = ghapp.New(99, key, gh.URL)
 	app.App.HTTP = githubtest.HTTP(gh)
 	app.Setup = f

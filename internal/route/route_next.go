@@ -261,7 +261,7 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 				Task: &Task{Ref: l.Task, Paths: l.Paths}, Lease: &nl, Own: firstOwn(ownPulls(snap, l.Task, l.Agent))}, 0, nil
 		}
 	}
-	reserve := r.fixSlots(repo)
+	reserve := r.fixSlots(repo, active)
 	if res, ok := r.startCheck(repo, snap, active, lim, reserve); !ok {
 		return res, 0, nil
 	}

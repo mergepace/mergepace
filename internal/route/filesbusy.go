@@ -3,9 +3,12 @@ package route
 import (
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/lease"
 )
 
 // FilesBusy says whether the files pull request pr changes are held by
@@ -79,17 +82,9 @@ type waitingFixers struct {
 // isn't refused for the newer one's files (#3847), the same tie-break
 // FilesBusyAmong makes. One short list per repository, replaced each run.
 func (r *Router) NoteFixersWaiting(repo string, prs map[int]bool) {
-	key := strings.ToLower(repo)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(prs) == 0 {
-		delete(r.fixers, key)
-		return
-	}
-	if r.fixers == nil {
-		r.fixers = map[string]waitingFixers{}
-	}
-	r.fixers[key] = waitingFixers{prs: maps.Clone(prs), at: r.now()}
+	keepNote(&r.fixers, repo, len(prs) == 0, waitingFixers{prs: maps.Clone(prs), at: r.now()})
 }
 
 func (r *Router) fixersWaiting(repo string) map[int]bool {
@@ -102,41 +97,54 @@ func (r *Router) fixersWaiting(repo string) map[int]bool {
 	return w.prs
 }
 
-// readyFixers is how many pull requests of a repository need a fixer that
-// can start now (its files and task are free), and when that was noted.
+// readyFixers are the tasks of a repository's fixes that will take a place
+// of the pace target as soon as they can, and when that was noted.
 type readyFixers struct {
-	n  int
-	at time.Time
+	tasks []string
+	at    time.Time
 }
 
-// NoteFixersReady records how many of repo's open pull requests have a fix
-// that can start now. New work leaves one slot of the pace target for it
-// (#5720): a fix takes the next free slot before a new task, and adds no
-// agent beyond the target. Replaced each dispatcher run; a copy that never
-// heard it, or an old one, reserves nothing, so new work is never held by
-// a stale list.
-func (r *Router) NoteFixersReady(repo string, n int) {
-	key := strings.ToLower(repo)
+// NoteFixersReady records the tasks of repo's fixes for open pull requests
+// that wait for a place or are about to claim one, as the dispatcher decided
+// (dispatch.Decision.FixWaits). New work leaves one place of the pace target
+// for them (#5720): a fix takes the next free place before a new task, and
+// adds no agent beyond the target. Replaced each dispatcher run; a copy that
+// never heard it, or an old one, reserves nothing, so new work is never held
+// by a stale list.
+func (r *Router) NoteFixersReady(repo string, tasks []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if n <= 0 {
-		delete(r.ready, key)
-		return
-	}
-	if r.ready == nil {
-		r.ready = map[string]readyFixers{}
-	}
-	r.ready[key] = readyFixers{n: n, at: r.now()}
+	keepNote(&r.ready, repo, len(tasks) == 0, readyFixers{tasks: slices.Clone(tasks), at: r.now()})
 }
 
-// fixSlots is the slots of the pace target kept for fixes: at most one, and
-// only while the dispatcher's note is fresh.
-func (r *Router) fixSlots(repo string) int {
+// keepNote replaces repo's note in *notes, or drops it when it is empty.
+// Called with the notes' lock held.
+func keepNote[N any](notes *map[string]N, repo string, empty bool, note N) {
+	key := strings.ToLower(repo)
+	if empty {
+		delete(*notes, key)
+		return
+	}
+	if *notes == nil {
+		*notes = map[string]N{}
+	}
+	(*notes)[key] = note
+}
+
+// fixSlots is the places of the pace target kept for fixes: at most one,
+// only while the dispatcher's note is fresh, and only for a fix none of the
+// claims in active already does (it has its place then).
+func (r *Router) fixSlots(repo string, active []lease.Lease) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	w, ok := r.ready[strings.ToLower(repo)]
 	if !ok || r.now().Sub(w.at) > fixersWaitingFor {
 		return 0
 	}
-	return 1
+	for _, task := range w.tasks {
+		if !slices.ContainsFunc(active, func(l lease.Lease) bool { return strings.EqualFold(l.Task, task) }) {
+			return 1
+		}
+	}
+	return 0
 }

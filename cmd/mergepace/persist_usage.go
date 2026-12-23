@@ -20,7 +20,9 @@ import (
 // usageDB saves usage reports through the persister's database.
 type usageDB struct{ p *persister }
 
-var _ web.UsageStore = usageDB{}
+// Every reader the pages and jobs look for on the usage store: one that is
+// missing here is never found, and what needs it shows nothing.
+var _ web.UsageReaders = usageDB{}
 
 func (u usageDB) AddUsageReport(ctx context.Context, r mpusage.Report, meta store.UsageMeta) (int64, bool, error) {
 	db := u.p.conn.Load()
@@ -489,4 +491,42 @@ func handOutPlanHold(repo string, c dispatch.UsageChain, reports []store.UsageRe
 		}
 	}
 	return until, window
+}
+
+// readDB runs one read on the saved database, or says there is none.
+func readDB[T any](u usageDB, read func(*store.DB) (T, error)) (T, error) {
+	db, err := u.statsDB()
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return read(db)
+}
+
+func (u usageDB) UsageRuns(ctx context.Context, repos []string, from, to time.Time) ([]store.UsageRun, error) {
+	return readDB(u, func(db *store.DB) ([]store.UsageRun, error) { return db.UsageRuns(ctx, repos, from, to) })
+}
+
+func (u usageDB) UsageTasks(ctx context.Context, repos []string, from, to time.Time) (t []store.UsageTask, err error) {
+	db, err := u.statsDB()
+	if err == nil {
+		t, err = db.UsageTasks(ctx, repos, from, to)
+	}
+	return t, err
+}
+
+func (u usageDB) UsagePulls(ctx context.Context, repo string, prs []int) ([]store.UsagePull, error) {
+	return readDB(u, func(db *store.DB) ([]store.UsagePull, error) { return db.UsagePulls(ctx, repo, prs) })
+}
+
+func (u usageDB) StartReports(ctx context.Context, repo, startID string) ([]store.UsageReport, error) {
+	return readDB(u, func(db *store.DB) ([]store.UsageReport, error) { return db.StartReports(ctx, repo, startID) })
+}
+
+func (u usageDB) OnboardingTimes(ctx context.Context, repo string) (code, taken, firstMerge time.Time, err error) {
+	db, err := u.statsDB()
+	if err != nil {
+		return time.Time{}, time.Time{}, time.Time{}, err
+	}
+	return db.OnboardingTimes(ctx, repo)
 }

@@ -133,6 +133,10 @@ type KnownRef struct {
 	// its tasks, or nil: a "#" ref (GitHub's, never read here) or a ref
 	// only a claim is on.
 	Owner TaskSource
+	// also are the other sources that have Ref too (a task added to
+	// Mergepace's list before its tracker was connected): it ends in each,
+	// so it isn't handed out again from there.
+	also []TaskSource
 	// Claimed says a claim on Ref is in force.
 	Claimed bool
 }
@@ -144,7 +148,9 @@ type KnownRef struct {
 // login bug" names nothing when no task or claim "the" exists. Only the
 // sources that own one of refs are read, each once. An error (the settings
 // or a source can't be read) is returned with no refs: nothing is decided
-// on half a read.
+// on half a read. A ConnectedSource that can't be read is passed over for a
+// ref another source has, so an outage there never keeps the others' tasks
+// open; a ref no other source has may be its own, so that is the error.
 func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]KnownRef, error) {
 	var others []string
 	for _, ref := range refs {
@@ -154,6 +160,8 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 	}
 	claimed := map[string]bool{}
 	owner := map[string]TaskSource{}
+	also := map[string][]TaskSource{}
+	unread := map[string]error{}
 	if len(others) > 0 {
 		active, err := r.Leases.ReadActive(repo, r.now())
 		if err != nil {
@@ -169,7 +177,7 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 		for _, src := range r.taskSources(cfg) {
 			var mine []string
 			for _, ref := range others {
-				if owner[ref] == nil && src.Owns(ref) {
+				if src.Owns(ref) {
 					mine = append(mine, ref)
 				}
 			}
@@ -177,6 +185,12 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 				continue
 			}
 			tasks, err := src.Tasks(ctx, repo)
+			if _, ok := src.(ConnectedSource); ok && err != nil && ctx.Err() == nil {
+				for _, ref := range mine {
+					unread[ref] = err
+				}
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -185,10 +199,19 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 				has[t.Ref] = true
 			}
 			for _, ref := range mine {
-				if has[ref] {
+				switch {
+				case !has[ref]:
+				case owner[ref] == nil:
 					owner[ref] = src
+				default:
+					also[ref] = append(also[ref], src)
 				}
 			}
+		}
+	}
+	for _, ref := range others {
+		if err := unread[ref]; err != nil && owner[ref] == nil {
+			return nil, err
 		}
 	}
 	var out []KnownRef
@@ -197,7 +220,7 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 		case issueNumber(ref) > 0:
 			out = append(out, KnownRef{Ref: ref})
 		case owner[ref] != nil || claimed[ref]:
-			out = append(out, KnownRef{Ref: ref, Owner: owner[ref], Claimed: claimed[ref]})
+			out = append(out, KnownRef{Ref: ref, Owner: owner[ref], also: also[ref], Claimed: claimed[ref]})
 		}
 	}
 	return out, nil
@@ -242,8 +265,14 @@ func (r *Router) EndMerged(ctx context.Context, repo string, refs []string) ([]s
 		}
 		if k.Owner != nil {
 			acted = true
-			if err := k.Owner.Done(ctx, repo, k.Ref); err != nil {
-				return released, err
+			var failed error // the first; the task still ends in the sources that answer
+			for _, src := range append([]TaskSource{k.Owner}, k.also...) {
+				if err := src.Done(ctx, repo, k.Ref); err != nil && failed == nil {
+					failed = err
+				}
+			}
+			if failed != nil {
+				return released, failed
 			}
 		}
 	}

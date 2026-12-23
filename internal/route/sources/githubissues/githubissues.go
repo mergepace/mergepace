@@ -26,7 +26,7 @@ func Source() sources.Source {
 		},
 		Ref:      taskhelp.MustPattern(route.GitHubRefPattern),
 		Examples: []string{"#12", "#123456789"},
-		New: func(opts, secrets map[string]string) (route.TaskSource, error) {
+		New: func(opts, secrets map[string]string, _ *integration.Client) (route.TaskSource, error) {
 			if err := sources.NoOptions(config.SourceGitHub, opts, secrets); err != nil {
 				return nil, err
 			}

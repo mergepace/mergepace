@@ -79,7 +79,7 @@ mergepace work --agent claude --tiers light,standard,strong
 
 | Flag | What it does |
 |---|---|
-| `--agent` | `claude`, `codex`, or any command. The command gets the task on its standard input. Default: the agent set in `work.json`, or else the one installed on this computer. |
+| `--agent` | `claude`, `codex`, `opencode`, or any command. The command gets the task on its standard input. Default: the agent set in `work.json`, or else the one installed on this computer. |
 | `--role` | `builder`, `reviewer` or `planner`: serve only that signed-in role. Without it, the worker serves every role signed in on this computer. |
 | `--tiers` | The tiers to serve with the agent's presets, for example `light,standard,strong`. Default: `standard`. |
 | `--light`, `--standard`, `--strong` | Agent arguments for that tier, in place of the agent's preset. Setting `--light` or `--strong` also serves that tier. |

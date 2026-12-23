@@ -95,14 +95,7 @@ func Spec() integration.Spec {
 
 // Source is the registered kind of this source.
 func Source() sources.Source {
-	return sources.Source{
-		Spec:     Spec(),
-		Ref:      refOwn,
-		Examples: []string{"ABC-123", "ENG-1"},
-		New: func(opts, secrets map[string]string) (route.TaskSource, error) {
-			return New(opts, secrets, &integration.Client{Name: Name, Title: "Linear"})
-		},
-	}
+	return sources.Tracker(Spec(), refOwn, []string{"ABC-123", "ENG-1"}, New)
 }
 
 func init() { sources.Default.Register(Source()) }

@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"io"
@@ -51,10 +49,7 @@ func suspendedAppHost(t *testing.T, installed, suspended *atomic.Bool) *ghapp.Ap
 		}
 	}))
 	t.Cleanup(host.Close)
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testAppKey(t)
 	return appAt(t, "https://api.github.com", host, key)
 }
 

@@ -93,6 +93,8 @@ type workBoard struct {
 	// Err says the repository couldn't be read just now (the cards may be
 	// partly empty).
 	Err string
+	// Empty is said in place of the columns when the filter leaves no card.
+	Empty *uiEmpty
 }
 
 // workFilter is one of All / Needs you / Mine.
@@ -145,6 +147,38 @@ type workCard struct {
 	mine bool
 }
 
+// workStuck are the tasks (by ref) and pull requests (by number) Today's
+// Needs you lists as stuck, so the board shows them red and its Needs you
+// filter keeps them.
+func workStuck(lines []stuckLine) (tasks map[string]bool, pulls map[int]bool) {
+	tasks, pulls = map[string]bool{}, map[int]bool{}
+	for _, l := range lines {
+		if l.SetAside != "" {
+			tasks[l.SetAside] = true
+		}
+		for _, ref := range append([]string{l.Ref}, l.Refs...) {
+			ref = strings.TrimSpace(ref)
+			if n, err := strconv.Atoi(strings.TrimPrefix(ref, "PR #")); err == nil && n > 0 {
+				pulls[n] = true
+			} else if ref != "" {
+				tasks[ref] = true
+			}
+		}
+	}
+	return tasks, pulls
+}
+
+// workEmpty is what a filter with no card says.
+func workEmpty(repo, show string) *uiEmpty {
+	switch show {
+	case workShowNeeds:
+		return &uiEmpty{Text: "No task or pull request needs you. Anything else that does is on Today.", Action: &ui.Action{Label: "Open Today", Href: repoPath(repo) + "/today"}}
+	case workShowMine:
+		return &uiEmpty{Text: "No task or pull request here is yours.", Action: &ui.Action{Label: "Show all", Href: repoPath(repo) + "/tasks"}}
+	}
+	return nil
+}
+
 // buildWorkBoard places every task and pull request of in on the board.
 func buildWorkBoard(in workIn) workBoard {
 	d := in.d
@@ -155,6 +189,7 @@ func buildWorkBoard(in workIn) workBoard {
 		own[t.Ref] = t
 	}
 	cols := make([][]workCard, len(workColumns))
+	stuckTasks, stuckPulls := workStuck(d.Stuck)
 	menu := func(ref string, upNext bool) []*ui.Action {
 		t, ok := own[ref]
 		if !ok || !in.canWrite {
@@ -170,6 +205,9 @@ func buildWorkBoard(in workIn) workBoard {
 		inQueue[t.Ref] = true
 		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(t.Title, t.Ref), Href: whyTaskPath(repo, t.Ref)}}
 		c.Note, c.State = workQueueNote(d, t, i)
+		if stuckTasks[t.Ref] {
+			c.State = ui.StateStop
+		}
 		c.Menu = menu(t.Ref, true)
 		switch t.WaitsFor {
 		case route.NeedsPersonWaits:
@@ -209,6 +247,9 @@ func buildWorkBoard(in workIn) workBoard {
 		if q := quietText(w.LastNews(), in.now); q != "" {
 			note, state = shownName(w.Agent)+" · "+q, ui.StateHold
 		}
+		if stuckTasks[w.Task] {
+			state = ui.StateStop
+		}
 		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(w.Title, w.Task), Href: whyTaskPath(repo, w.Task), Note: note, State: state}}
 		c.Menu = menu(w.Task, false)
 		o, ok := own[w.Task]
@@ -232,6 +273,9 @@ func buildWorkBoard(in workIn) workBoard {
 	}
 	for _, p := range d.Over.Pulls {
 		col, state, note := workPullPlace(p, inTrain[p.Number])
+		if stuckPulls[p.Number] {
+			state = ui.StateStop
+		}
 		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(p.Title, "#"+strconv.Itoa(p.Number)), Href: whyPRPath(repo, p.Number), Note: "#" + strconv.Itoa(p.Number) + " · " + note, State: state}}
 		if p.AllowTask != "" && d.CanAllow {
 			c.Menu = []*ui.Action{workPost("Allow", repo, "/tasks/allow", "task", p.AllowTask, "pr", strconv.Itoa(p.Number))}
@@ -252,6 +296,22 @@ func buildWorkBoard(in workIn) workBoard {
 		cols[colMerged] = append(cols[colMerged], workCard{TaskCard: ui.TaskCard{Title: "Pull request #" + n, Href: whyPRPath(repo, e.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(e.At)), State: ui.StateDone}})
 	}
 
+	total := workFillColumns(&b, cols, in)
+	workFilters(&b, in)
+	if total == 0 {
+		b.Empty = workEmpty(repo, in.show)
+	}
+	b.Updated = d.Updated
+	if d.Err != "" || d.PullsUnread {
+		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
+	}
+	return b
+}
+
+// workFillColumns applies the filter to each column's cards, caps the long
+// ones and adds the columns to b. It returns how many cards are shown.
+func workFillColumns(b *workBoard, cols [][]workCard, in workIn) (total int) {
+	repo := in.d.Repo
 	for i, cards := range cols {
 		cards = slices.DeleteFunc(cards, func(c workCard) bool {
 			switch in.show {
@@ -264,10 +324,11 @@ func buildWorkBoard(in workIn) workBoard {
 		})
 		col := ui.Column{Name: workColumns[i].Name, Help: workColumns[i].Help, Count: len(cards)}
 		shown := len(cards)
+		total += shown
 		switch {
 		case i == colUpNext && !in.all && shown > workUpNextShown:
 			shown = workUpNextShown
-			all := b
+			all := *b
 			all.All = true
 			col.More = &ui.Action{Label: strconv.Itoa(len(cards)-shown) + " more", Href: repoPath(repo) + "/tasks" + all.query("#"+col.ID())}
 		case i == colMerged && shown > workMergedShown:
@@ -281,6 +342,12 @@ func buildWorkBoard(in workIn) workBoard {
 		}
 		b.Columns = append(b.Columns, col)
 	}
+	return total
+}
+
+// workFilters adds the All / Needs you / Mine filters to b.
+func workFilters(b *workBoard, in workIn) {
+	repo := in.d.Repo
 	for _, f := range []struct{ show, label string }{{"", "All"}, {workShowNeeds, "Needs you"}, {workShowMine, "Mine"}} {
 		if f.show == workShowMine && in.login == "" {
 			continue // nobody signed in: nothing is anyone's
@@ -288,11 +355,6 @@ func buildWorkBoard(in workIn) workBoard {
 		to := workBoard{Show: f.show}
 		b.Filters = append(b.Filters, workFilter{Label: f.label, Href: repoPath(repo) + "/tasks" + to.query(""), On: f.show == in.show})
 	}
-	b.Updated = d.Updated
-	if d.Err != "" || d.PullsUnread {
-		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
-	}
-	return b
 }
 
 // workOwnMenu is the menu of a task on Mergepace's list: Edit, Move up

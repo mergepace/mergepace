@@ -76,7 +76,7 @@ func (d *decider) newWork() {
 	}
 	// After the holds above, so their more specific reasons (most agents,
 	// merging is the limit) are the ones people see.
-	if d.newWorkPaceReached() {
+	if d.newWorkPaceReached() || d.placeKeptForFix(working) {
 		return
 	}
 	if f.OpenLimit.Reached() {
@@ -266,6 +266,9 @@ func (d *decider) start(s StartRequest) {
 // day's start budget and the usage budgets.
 func (d *decider) startAfterTier(s StartRequest) {
 	if d.atMostAgents(s) || d.fixPaceReached(s) {
+		if s.Role == RoleBuilder && fixRule(s.Rule) {
+			d.fixHeld = append(d.fixHeld, s.Task)
+		}
 		return
 	}
 	if d.f.StartsToday+len(d.out.Starts) >= d.f.Budget {

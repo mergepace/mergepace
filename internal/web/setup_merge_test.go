@@ -3,8 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"net/http"
 	"regexp"
 	"slices"
@@ -56,6 +54,21 @@ func TestSetupSectionsAndOrder(t *testing.T) {
 	// The tab carries the count of problems.
 	if !strings.Contains(body, "Setup (2)") {
 		t.Fatal("no badge")
+	}
+}
+
+// With a step left above, the checks under the steps don't say that nothing
+// waits for you (#529).
+func TestSetupOtherChecksWithAStepLeft(t *testing.T) {
+	t.Parallel()
+
+	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{
+		row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed"),
+		row(setupcheck.KeyRequired, setupcheck.Problem, "Require Mergepace's check")}}
+	body := setupBody(t, f, "admin")
+	inOrder(t, body, "One thing left", "Other checks", "Nothing else is waiting for you: only the steps above.")
+	if strings.Contains(body, "Nothing is waiting for you") {
+		t.Fatalf("says nothing waits with a step left:\n%s", body)
 	}
 }
 
@@ -221,7 +234,7 @@ func TestSetupBillingFromTheCodeHost(t *testing.T) {
 	if len(got) != 2 || got[0].URL != "https://github.com/organizations/acme/settings/billing" || got[1].URL != "https://github.com/settings/billing" {
 		t.Fatalf("without the App: %+v", got)
 	}
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	key := testAppKey(t)
 	s.App = ghapp.New(1, key, "https://ghe.example.com/api/v3")
 	got = s.billing("acme/app")
 	if len(got) != 2 || got[0].URL != "https://ghe.example.com/organizations/acme/settings/billing" || !strings.Contains(got[0].Text, "organization") {
