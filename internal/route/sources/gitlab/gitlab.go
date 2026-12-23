@@ -89,7 +89,7 @@ func Spec() integration.Spec {
 				Validate: func(v string) error { _, err := cleanBase(v); return err }},
 		},
 		Secrets: []integration.SecretSpec{{Key: SecToken, Label: "Access token",
-			Help: "A project access token with the api scope and the Reporter role. GitLab has no narrower scope that can close issues."}},
+			Help: "A project access token with the api scope and the Reporter role. On gitlab.com's free plan, which has none, a personal access token with the api scope. GitLab has no narrower scope that can close issues."}},
 	}
 }
 

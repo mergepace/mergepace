@@ -11,7 +11,7 @@ If your team keeps its work in GitLab, Mergepace can hand out your GitLab issues
 | Project | The project's path in GitLab, such as `my-group/my-project` (subgroups work: `my-group/team/my-project`). It is the part of the project's address after the server name. | none: you say it |
 | Label | Open issues with this label are the tasks agents can take. | `agent-ready` |
 | GitLab address | Only for your own GitLab server, such as `https://gitlab.example.com`. It must be `https://` and a public address. | `https://gitlab.com` |
-| Access token | A project access token (see below). Paste it once; Mergepace keeps it sealed and never shows it again. | none: you paste it |
+| Access token | A project access token, or a personal one on GitLab.com's free plan (see below). Paste it once; Mergepace keeps it sealed and never shows it again. | none: you paste it |
 
 Most people set the project and the token and leave the rest.
 
@@ -21,6 +21,7 @@ Create a **project access token** in the project (Settings, then Access tokens):
 
 - **Scope: `api`.** GitLab has no narrower scope that can close an issue (`read_api` can read but not close). Mergepace uses it for two calls only, below.
 - **Role: Reporter**, which is enough to read and close issues.
+- **On GitLab.com's free plan** there are no project access tokens. Create a **personal access token** instead (your picture, then Edit profile, then Access tokens) with the same `api` scope. It reaches every project its account can, so an account that sees only this project is the safest choice.
 - Pick an expiry date you will remember: when it runs out, Mergepace says it can't read GitLab and asks for a new token.
 
 ## What Mergepace reads and writes in GitLab
