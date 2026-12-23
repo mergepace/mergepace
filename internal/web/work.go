@@ -296,7 +296,22 @@ func buildWorkBoard(in workIn) workBoard {
 		cols[colMerged] = append(cols[colMerged], workCard{TaskCard: ui.TaskCard{Title: "Pull request #" + n, Href: whyPRPath(repo, e.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(e.At)), State: ui.StateDone}})
 	}
 
-	total := 0
+	total := workFillColumns(&b, cols, in)
+	workFilters(&b, in)
+	if total == 0 {
+		b.Empty = workEmpty(repo, in.show)
+	}
+	b.Updated = d.Updated
+	if d.Err != "" || d.PullsUnread {
+		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
+	}
+	return b
+}
+
+// workFillColumns applies the filter to each column's cards, caps the long
+// ones and adds the columns to b. It returns how many cards are shown.
+func workFillColumns(b *workBoard, cols [][]workCard, in workIn) (total int) {
+	repo := in.d.Repo
 	for i, cards := range cols {
 		cards = slices.DeleteFunc(cards, func(c workCard) bool {
 			switch in.show {
@@ -313,7 +328,7 @@ func buildWorkBoard(in workIn) workBoard {
 		switch {
 		case i == colUpNext && !in.all && shown > workUpNextShown:
 			shown = workUpNextShown
-			all := b
+			all := *b
 			all.All = true
 			col.More = &ui.Action{Label: strconv.Itoa(len(cards)-shown) + " more", Href: repoPath(repo) + "/tasks" + all.query("#"+col.ID())}
 		case i == colMerged && shown > workMergedShown:
@@ -327,6 +342,12 @@ func buildWorkBoard(in workIn) workBoard {
 		}
 		b.Columns = append(b.Columns, col)
 	}
+	return total
+}
+
+// workFilters adds the All / Needs you / Mine filters to b.
+func workFilters(b *workBoard, in workIn) {
+	repo := in.d.Repo
 	for _, f := range []struct{ show, label string }{{"", "All"}, {workShowNeeds, "Needs you"}, {workShowMine, "Mine"}} {
 		if f.show == workShowMine && in.login == "" {
 			continue // nobody signed in: nothing is anyone's
@@ -334,14 +355,6 @@ func buildWorkBoard(in workIn) workBoard {
 		to := workBoard{Show: f.show}
 		b.Filters = append(b.Filters, workFilter{Label: f.label, Href: repoPath(repo) + "/tasks" + to.query(""), On: f.show == in.show})
 	}
-	if total == 0 {
-		b.Empty = workEmpty(repo, in.show)
-	}
-	b.Updated = d.Updated
-	if d.Err != "" || d.PullsUnread {
-		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
-	}
-	return b
 }
 
 // workOwnMenu is the menu of a task on Mergepace's list: Edit, Move up
