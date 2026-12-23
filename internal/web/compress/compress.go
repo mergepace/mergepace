@@ -1,9 +1,8 @@
-package web
-
-// Compressing answers (#399): pages, styles and scripts go out gzipped when
-// the browser asks for it, so a first visit downloads about a quarter of
-// the bytes. The standard library's gzip, with a pool of writers; the
-// embedded static files are compressed once and kept.
+// Package compress gzips the web server's answers (#399): pages, styles
+// and scripts go out gzipped when the browser asks for it, so a first
+// visit downloads about a quarter of the bytes. The standard library's
+// gzip, with a pool of writers; the embedded static files are compressed
+// once and kept.
 //
 // Security (BREACH): compressing a secret in the same answer as text
 // someone else can choose (a task title, a repository name, a query) can
@@ -17,7 +16,8 @@ package web
 //   - an answer marked Cache-Control: no-store stays plain: every answer
 //     that shows a secret (the Team page with a key just made among them)
 //     is marked so, as it must never be kept;
-//   - a handler can turn it off for one answer with noCompress.
+//   - a handler can turn it off for one answer with Off.
+package compress
 
 import (
 	"bytes"
@@ -29,9 +29,9 @@ import (
 	"sync"
 )
 
-// compressMin is the smallest body worth compressing: below it gzip's own
+// Min is the smallest body worth compressing: below it gzip's own
 // header and the work cost more than they save.
-const compressMin = 1024
+const Min = 1024
 
 // compressCacheMax bounds the static files kept compressed (the embedded
 // files are far fewer).
@@ -65,9 +65,9 @@ var gzipWriters = sync.Pool{New: func() any {
 	return zw
 }}
 
-// compress gzips the answers to requests that may be compressed (see the
-// file's comment), when the browser accepts gzip.
-func compress(next http.Handler) http.Handler {
+// Handler gzips the answers to requests that may be compressed (see the
+// package comment), when the browser accepts gzip.
+func Handler(next http.Handler) http.Handler {
 	cache := &gzipCache{files: map[string][]byte{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !mayCompress(r) {
@@ -83,9 +83,9 @@ func compress(next http.Handler) http.Handler {
 	})
 }
 
-// noCompress turns compressing off for the answer written to w. Call it
-// before the answer is written; it does nothing when w doesn't compress.
-func noCompress(w http.ResponseWriter) {
+// Off turns compressing off for the answer written to w. Call it before
+// the answer is written; it does nothing when w doesn't compress.
+func Off(w http.ResponseWriter) {
 	for w != nil {
 		if cw, ok := w.(*compressWriter); ok {
 			cw.off = true
@@ -165,12 +165,12 @@ func (c *gzipCache) put(key string, b []byte) {
 }
 
 // compressWriter decides, when the answer starts, whether to compress it:
-// it holds the first compressMin bytes back to tell a short answer (sent
+// it holds the first Min bytes back to tell a short answer (sent
 // plain) from a long one.
 type compressWriter struct {
 	http.ResponseWriter
 	accepts bool
-	off     bool       // noCompress
+	off     bool       // Off
 	cache   *gzipCache // the static files kept compressed
 	static  string     // the request's path under /static/, "" otherwise
 
@@ -219,7 +219,7 @@ func (w *compressWriter) WriteHeader(code int) {
 		return
 	}
 	if n, err := strconv.ParseInt(h.Get("Content-Length"), 10, 64); err == nil {
-		if n < compressMin {
+		if n < Min {
 			w.state = plain
 			w.ResponseWriter.WriteHeader(code)
 			return
@@ -307,7 +307,7 @@ func (w *compressWriter) Write(b []byte) (int, error) {
 	switch w.state {
 	case holding:
 		w.buf = append(w.buf, b...)
-		if len(w.buf) >= compressMin {
+		if len(w.buf) >= Min {
 			if err := w.startBody(); err != nil {
 				return 0, err
 			}
