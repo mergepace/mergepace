@@ -9,12 +9,20 @@ import (
 	"time"
 )
 
-// soonServer serves h as the Team page's handler, wrapped in soon, with a
-// frame after 10 ms.
-func soonServer(t *testing.T, h http.HandlerFunc) (*Server, *httptest.Server) {
+// soonServer serves h as the Team page's handler, wrapped in soon. The wait
+// is over at once for the frame's own request (askedLate) or for a person's
+// load (not askedLate); the other waits until the build ends.
+func soonServer(t *testing.T, askedLate bool, h http.HandlerFunc) (*Server, *httptest.Server) {
 	t.Helper()
 	w := newWebTest(t)
-	w.App.soons.wait = 10 * time.Millisecond
+	now := make(chan time.Time)
+	close(now)
+	w.App.rulesFlights.soons.late = func(asked bool) <-chan time.Time {
+		if asked == askedLate {
+			return now
+		}
+		return nil
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /r/{owner}/{name}/team", w.App.soon(h))
 	srv := httptest.NewServer(mux)
@@ -56,7 +64,7 @@ func TestSlowPageShowsItsFrame(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
 	var built atomic.Int32
-	_, srv := soonServer(t, func(w http.ResponseWriter, r *http.Request) {
+	_, srv := soonServer(t, false, func(w http.ResponseWriter, r *http.Request) {
 		built.Add(1)
 		<-release
 		w.Header().Set("Cache-Control", "no-store")
@@ -87,8 +95,7 @@ func TestSlowPageShowsItsFrame(t *testing.T) {
 func TestSlowPageStillBuildingAndBroken(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
-	app, srv := soonServer(t, func(http.ResponseWriter, *http.Request) { <-release; panic("broken") })
-	app.soons.askWait = 10 * time.Millisecond
+	app, srv := soonServer(t, true, func(http.ResponseWriter, *http.Request) { <-release; panic("broken") })
 	if code, _ := askSoon(t, srv, "me", true); code != http.StatusAccepted {
 		t.Errorf("still building: %d, want 202", code)
 	}
@@ -102,7 +109,7 @@ func TestSlowPageStillBuildingAndBroken(t *testing.T) {
 // Parts, posts and htmx requests are answered as before, never with a frame.
 func TestSoonLeavesPartsAlone(t *testing.T) {
 	t.Parallel()
-	app, _ := soonServer(t, nil)
+	app, _ := soonServer(t, false, nil)
 	for _, r := range []*http.Request{
 		httptest.NewRequest(http.MethodPost, "/r/acme/app/team", nil),
 		httptest.NewRequest(http.MethodGet, "/r/acme/app/live", nil),

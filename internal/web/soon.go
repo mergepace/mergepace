@@ -71,12 +71,23 @@ type soonBuild struct {
 	at   time.Time // when it finished; zero while it runs
 }
 
+// over says the build has finished.
+func (b *soonBuild) over() bool {
+	select {
+	case <-b.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // soonSet is the builds, by address and credentials. The zero value is ready.
 type soonSet struct {
 	mu sync.Mutex
 	m  map[string]*soonBuild
-	// wait and askWait, when set, stand in for soonWait and soonAskWait (tests).
-	wait, askWait time.Duration
+	// late, when set, says when the wait is over in place of soonWait and
+	// soonAskWait (tests); nil is never.
+	late func(asked bool) <-chan time.Time
 }
 
 // join is the build for key: the one there, or a new one the caller starts.
@@ -131,7 +142,7 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 		}
 		sum := sha256.Sum256([]byte(r.URL.RequestURI() + "\n" + r.Header.Get("Cookie") + "\n" + r.Header.Get("Authorization")))
 		key := hex.EncodeToString(sum[:])
-		bd, start := s.soons.join(key, s.Now())
+		bd, start := s.rulesFlights.soons.join(key, s.Now())
 		if bd == nil {
 			h(w, r)
 			return
@@ -148,8 +159,11 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 						fw = &flightWriter{h: http.Header{}, status: http.StatusInternalServerError}
 						fw.b.WriteString("Something went wrong on this page. Reload it.")
 					}
+					if fw.status == 0 {
+						fw.status = http.StatusOK
+					}
 					bd.fw = fw
-					s.soons.finish(bd, s.Now())
+					s.rulesFlights.soons.finish(bd, s.Now())
 				}()
 				h(fw, br)
 			})
@@ -159,25 +173,24 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 		if asked {
 			wait = pageWait(soonAskWait)
 		}
-		if s.soons.wait > 0 && !asked {
-			wait = s.soons.wait
-		} else if s.soons.askWait > 0 && asked {
-			wait = s.soons.askWait
-		}
 		t := time.NewTimer(wait)
 		defer t.Stop()
+		late := t.C
+		if s.rulesFlights.soons.late != nil {
+			late = s.rulesFlights.soons.late(asked)
+		}
+		if bd.over() {
+			late = nil // the page is there: never its frame
+		}
 		select {
 		case <-bd.done:
-			s.soons.take(key, bd)
+			s.rulesFlights.soons.take(key, bd)
 			for k, v := range bd.fw.h {
 				w.Header()[k] = v
 			}
-			if bd.fw.status == 0 {
-				bd.fw.status = http.StatusOK
-			}
 			w.WriteHeader(bd.fw.status)
 			_, _ = w.Write(bd.fw.b.Bytes())
-		case <-t.C:
+		case <-late:
 			w.Header().Set("Cache-Control", "no-store")
 			if asked {
 				w.WriteHeader(http.StatusAccepted) // still building: the frame asks again
