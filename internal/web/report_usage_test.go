@@ -133,7 +133,7 @@ func TestReportUsageSection(t *testing.T) {
 		// Standard: 3 tasks taken, 3 merged, (0+1+2)/3 rounds, 300k each, 20 min usually.
 		"Standard<br><span class=\"hint\">For most tasks</span></th><td>3</td><td>3</td><td>1.0</td><td>about 300k</td><td>20 min</td>",
 		// Strong: 16's runs didn't all report, so its usage isn't known (never 0).
-		"Strong<br><span class=\"hint\">For big or risky tasks</span></th><td>1</td><td>1</td><td>1.0</td><td>not known</td><td>60 min</td>",
+		"Strong<br><span class=\"hint\">For big or risky tasks</span></th><td>1</td><td>1</td><td>1.0</td><td>not known</td><td>1 h</td>",
 		`<th scope="col">Given back</th><th scope="col">Usage</th><th scope="col">Reviews</th>`,
 		"<td>800k · about 200k per merged</td>",
 		"<td>200k · about 50k per review</td>",

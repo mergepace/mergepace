@@ -50,7 +50,7 @@ func TestFlowStepsOrderAndSlowest(t *testing.T) {
 	if f.Slowest != "Slowest: Approved, 52 min. Nothing to change here yet." {
 		t.Fatalf("slowest %q", f.Slowest)
 	}
-	if f.Totals != "8 merged · usual 2.0 h from ready to merged, 1 in 10 over 5.0 h · 2.5 CI runs per merged pull request." {
+	if f.Totals != "8 merged · usual 2 h from ready to merged, 1 in 10 over 5 h · 2.5 CI runs per merged pull request." {
 		t.Fatalf("totals %q", f.Totals)
 	}
 }
@@ -76,7 +76,7 @@ func TestFlowLiveOnlyWhereDeploysRecorded(t *testing.T) {
 	in.LiveKnown, in.Live, in.Deploys = true, FlowPart{PartUnknown, 7200, 2}, 2
 	f := Flow(in)
 	last := f.Steps[len(f.Steps)-1]
-	if last.Name != StepLive || last.Usual != "60 min" || last.Slowest || !strings.HasSuffix(f.Totals, "2 deploys.") {
+	if last.Name != StepLive || last.Usual != "1 h" || last.Slowest || !strings.HasSuffix(f.Totals, "2 deploys.") {
 		t.Fatalf("live %+v %q", last, f.Totals)
 	}
 }

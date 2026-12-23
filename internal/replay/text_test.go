@@ -15,7 +15,7 @@ func TestWriteTextSaysThePageMeasureFirst(t *testing.T) {
 	var b strings.Builder
 	WriteText(&b, Analyze(redBeforeAndAfterMerge(), config.Default(), at(12)))
 	out := b.String()
-	failed := strings.Index(out, "main's tests failed: 2.5 h\n  "+stats.MainTotalsHint+"\n")
+	failed := strings.Index(out, "main's tests failed: 2 h 30 min\n  "+stats.MainTotalsHint+"\n")
 	red := strings.Index(out, "All the time main was red, any workflow: 6 h\n")
 	if failed < 0 || red < 0 || red < failed {
 		t.Errorf("want the page's measure, then all the time main was red:\n%s", out)

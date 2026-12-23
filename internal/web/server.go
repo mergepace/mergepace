@@ -1066,6 +1066,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"admin":           nil,
 	"settingspage":    nil,
 	"devparts":        nil,
+	"devmessages":     nil,
 	"rules":           {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
 	"digest":          nil,
 	"loaded":          nil,
@@ -1301,6 +1302,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET "+signOutEverywherePath, s.ui(s.finishSignOutEverywhere))
 	s.registerAdmin(mux)
 	mux.HandleFunc("GET /dev/parts", s.devPartsPage)
+	mux.HandleFunc("GET /dev/messages", s.devMessagesPage)
 	mux.HandleFunc("GET "+accountDeletedPath, s.accountDeleted)
 	mux.Handle("POST /r/{owner}/{name}/follow", s.ui(s.followPage))
 	mux.Handle("POST /r/{owner}/{name}/unfollow", s.ui(s.followPage))
@@ -2012,6 +2014,8 @@ type pageData struct {
 	AdminPage *admin.View
 	// Parts is the parts gallery (devparts.go).
 	Parts *devParts
+	// MessagesGallery is the messages gallery (devmessages.go).
+	MessagesGallery *devMessages
 	// Level is an organization's page (levelpages.go).
 	Level *levelPage
 	// Invite is the page an invite link opens (peoplepage.go).

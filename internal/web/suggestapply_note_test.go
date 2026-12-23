@@ -233,7 +233,7 @@ func TestSuggestNumbersWaitsOnTaskIsOneLine(t *testing.T) {
 		t.Fatalf("Suggest = %+v, want just waits_on_task", got)
 	}
 	sg := got[0]
-	if got, want := suggestNumbers(sg), "3 tasks waited on it for 10.0 h in total"; got != want {
+	if got, want := suggestNumbers(sg), "3 tasks waited on it for 10 h in total"; got != want {
 		t.Errorf("suggestNumbers = %q, want %q", got, want)
 	}
 }

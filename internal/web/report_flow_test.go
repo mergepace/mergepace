@@ -24,7 +24,7 @@ func TestFlowStripFor(t *testing.T) {
 	}
 	f := flowStripFor(flowAnswer(5), mergedNumbers{N: 3})
 	if f == nil || f.Totals != "3 merged." || f.SuggestionHref != "#suggestion-merge_wait" ||
-		f.Slowest != "Slowest: Approved, 60 min. Pull requests waited for a merge." {
+		f.Slowest != "Slowest: Approved, 1 h. Pull requests waited for a merge." {
 		t.Fatalf("%+v", f)
 	}
 	var marked []string
