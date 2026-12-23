@@ -61,7 +61,10 @@ Pick **Careful** (a reviewer reads every change, except docs; the default),
 are enough, except for risky files), then **Use this**. These are the same
 three choices as on **Rules**, where you can change it any time. A choice
 that lets more through first lists what gets looser and saves only once you
-press **Use it**. Only admins of the repository can pick; everyone else
+press **Use it**. Keeping the choice already picked saves nothing and goes on.
+When nobody but you can approve here, **Balanced** and **Fast** say so first:
+let a reviewer agent approve risky files, or keep what you have. Only admins
+of the repository can pick; everyone else
 sees the choice and presses **Next**.
 
 ## 4. The tour

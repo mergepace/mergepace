@@ -629,7 +629,11 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		if serr != nil {
 			shown = s.Settings.For(repo)
 		}
-		if _, cur, _, a := answerRules(name, shown, base, false); needsPeople(a) {
+		_, cur, next, a := answerRules(name, shown, base, false)
+		// The first run goes on when the choice in force is kept: nothing
+		// gets harder to meet, and Rules and Team say who can approve.
+		kept := r.PostFormValue("page") == firstRunPage && sameRules(cur, next)
+		if needsPeople(a) && !kept {
 			if n, ok := s.approversForRules(r.Context(), repo, cur.Reviewers); ok && n == 0 && f.Answers != nil {
 				f.Answers.Warn = &answerWarn{Name: name, Title: answerTitles[name], Version: sent}
 				s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))

@@ -1188,6 +1188,38 @@ func TestFirstRunCarefulLooserAsksFirst(t *testing.T) {
 	}
 }
 
+// Alone on a repository, "Use this" on the choice in force goes on to the
+// tour, saving nothing; another choice says why it can't be met, with a way
+// on that keeps what is in force.
+func TestFirstRunCarefulWithNobodyElseToApprove(t *testing.T) {
+	t.Parallel()
+
+	site, s, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	s.approversFn = func(context.Context, string, string) ([]string, error) { return []string{"octo"}, nil }
+	browser, _ := signIn(t, site, "good")
+	c := keepJar(browser)
+	v := carefulVersion(t, pageOK(t, browser, site.URL+"/start?repo=acme/app&step=careful"))
+	press := func(answer, page string) (*http.Response, string) {
+		return sendMerge(t, c, site.URL, url.Values{"action": {"answer:" + answer}, "v": {v}, "page": {page}})
+	}
+	resp, body := press("only_docs", firstRunPage)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/start?repo=acme%2Fapp&step=tour") {
+		t.Fatalf("the choice in force: %d to %q\n%s", resp.StatusCode, loc, body)
+	}
+	const goOn = `href="/start?repo=acme%2Fapp&amp;step=tour"`
+	if _, body = press("small_changes", firstRunPage); !strings.Contains(body, `id="answers-warn"`) || !strings.Contains(body, goOn) {
+		t.Fatalf("another choice has no way on\n%s", body)
+	}
+	// Change who may merge itself still warns, and has no first run to go on.
+	if _, body = press("only_docs", changeMergePage); !strings.Contains(body, `id="answers-warn"`) || strings.Contains(body, goOn) {
+		t.Fatalf("on Change who may merge\n%s", body)
+	}
+	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
+		t.Fatal("something was saved")
+	}
+}
+
 // The screen's check opens the tour when a first task was taken while it
 // waited.
 func TestFirstRunWaitingCheckOpensTheTourWhenDone(t *testing.T) {

@@ -304,6 +304,21 @@ func (v *changeMergeView) AddReviewerUI() *uiAction {
 	return &uiAction{Label: "Add a reviewer account", Href: "/r/" + v.Repo + "/agents"}
 }
 
+// WarnKeepUI is the way on from the one-person warning on the first run:
+// keep the choice in force and go to the tour; nil on the page itself, whose
+// choices are right below.
+func (v *changeMergeView) WarnKeepUI() *uiAction {
+	if v.Page != firstRunPage {
+		return nil
+	}
+	return v.keepFirstRun()
+}
+
+// keepFirstRun is the first run's "Keep Careful": it goes on, saving nothing.
+func (v *changeMergeView) keepFirstRun() *uiAction {
+	return &uiAction{Label: "Keep " + v.Current, Href: firstRunHref(v.Repo, stepTour)}
+}
+
 // PickLooser is what a pick that lets more through shows first: the
 // "Looser:" lines with Use it and Keep; nil when there is no such pick.
 func (v *changeMergeView) PickLooser() *uiLooser {
@@ -319,7 +334,7 @@ func (v *changeMergeView) PickLooser() *uiLooser {
 	use.Plain, use.Primary, use.Name, use.Value = true, true, "action", "answer:"+p.Name
 	keep := &uiAction{Label: "Keep " + v.Current, Href: "/r/" + v.Repo + "/rules/merge", Get: "/r/" + v.Repo + "/rules/merge", Target: "#change-merge", Swap: "outerHTML"}
 	if v.Page == firstRunPage {
-		keep = &uiAction{Label: "Keep " + v.Current, Href: firstRunHref(v.Repo, stepTour)} // the first run goes on
+		keep = v.keepFirstRun()
 	}
 	lines := make([]string, len(p.Lines))
 	for i, l := range p.Lines {
