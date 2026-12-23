@@ -225,8 +225,6 @@ const (
 	maxPages = 100
 )
 
-const unreadable = "Jira answered with something Mergepace can't read. Try again later."
-
 // issue is what Tasks reads of a Jira issue.
 type issue struct {
 	Key    string `json:"key"`
