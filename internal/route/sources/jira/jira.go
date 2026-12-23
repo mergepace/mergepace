@@ -132,9 +132,7 @@ func checkEmail(v string) error {
 
 // Source is the registered kind of this source.
 func Source() sources.Source {
-	return sources.Kind(Spec(), refOwn, []string{"MOB-123", "WEB_2-1"}, func(opts, secrets map[string]string, c *integration.Client) (route.TaskSource, error) {
-		return New(opts, secrets, c)
-	})
+	return sources.Tracker(Spec(), refOwn, []string{"MOB-123", "WEB_2-1"}, New)
 }
 
 func init() { sources.Default.Register(Source()) }
