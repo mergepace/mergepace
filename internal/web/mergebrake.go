@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
@@ -231,13 +232,13 @@ func (s *Server) mainHoldPaused(ctx context.Context, ans *mergeAnswer, paused bo
 func (s *Server) mainHoldState(ans *mergeAnswer, paused bool, ms route.MainState, err error) bool {
 	ans.fixMain = isFixForMain(ms, err, ans.PR)
 	var title, why, needs string
-	var words holdWords
+	var words checkmsg.Hold
 	switch {
 	case err != nil || !ms.Known:
 		title = "Waiting: can't tell yet whether tests pass on main"
 		why = "Mergepace couldn't read whether tests pass on main just now, so nothing merges until it can."
 		needs = "Nothing to do: Mergepace reads main again within a minute."
-		words = mainUnreadWords
+		words = checkmsg.MainUnread
 	case !ms.Red || slices.Contains(ms.FixPulls, ans.PR):
 		return false
 	default:
@@ -246,12 +247,12 @@ func (s *Server) mainHoldState(ans *mergeAnswer, paused bool, ms route.MainState
 		title = "Waiting: " + w.what + " on main (since " + since + ")"
 		why = w.What + " on main (since " + since + "), so nothing merges but the fix for main."
 		needs = w.again + w.hint + " Meanwhile only the pull request of the claimed fix-main task may merge."
-		words = mainRedWords(w.What, since, false)
+		words = checkmsg.MainRed(w.What, since, false)
 		if slices.Contains(ms.Unrecognised, ans.PR) {
 			// It says it fixes main, but Mergepace's records don't make it
 			// the fix (#3061): say why it waits, and what would let it go.
 			needs = w.again + " This pull request says it fixes main, but it isn't on the branch Mergepace gave the fix-main task, so it waits like any other: move its change to that branch, or close it."
-			words = mainRedWords(w.What, since, true)
+			words = checkmsg.MainRed(w.What, since, true)
 		}
 	}
 	ans.brake, ans.hold = title, words

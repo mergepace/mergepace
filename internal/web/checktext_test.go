@@ -1,11 +1,15 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/checkmsg"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -27,8 +31,6 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 	starts.Launch.Store = &fakeLaunchers{saved: map[string]launcher.Launcher{
 		"l1": {ID: "l1", Repo: "acme/app", Role: launcher.RoleReviewer},
 	}}
-	own, _ := checkSite(t, "", "")
-	own.Settings.Base.Merging.Enabled = true
 	paused, _ := checkSite(t, "", "")
 	if _, err := paused.setPause("acme/app", "octo", time.Time{}, mayPause); err != nil {
 		t.Fatal(err)
@@ -65,13 +67,13 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		a.WaitsForCI = true
 		return a
 	}
-	braked := func(w holdWords) mergeAnswer {
+	braked := func(w checkmsg.Hold) mergeAnswer {
 		a := base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing)
 		a.Allowed, a.brake, a.hold = false, "a hold's saved title", w
 		return a
 	}
 	pausedBrake := func(s *Server) mergeAnswer {
-		a := braked(mainRedWords(`"ci" failed`, "14:05 UTC", false))
+		a := braked(checkmsg.MainRed(`"ci" failed`, "14:05 UTC", false))
 		s.pausedTitle(&a)
 		return a
 	}
@@ -81,8 +83,6 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 	twoReviewers.facts.Reviewers = []string{"reviewer-a"}
 	twoPeople := base(outcome(mergerule.People, 2), github.ChecksPassing)
 	twoPeople.facts.Approvals = 1
-	byAgent := base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing)
-	byAgent.byAgent = true
 	principle := func(rep principleReport) func(*checkDraft, *mergeAnswer) {
 		return func(d *checkDraft, a *mergeAnswer) { applyPrinciples(d, a, rep) }
 	}
@@ -90,7 +90,7 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		Result: principles.Result{Outcome: principles.Fail, Reason: "no test file"}}
 	review := principleResult{Rule: agentrules.Rule{Title: "Tests come with code", Principle: agentrules.Principle{CheckedBy: agentrules.ByReviewer, WhenFails: agentrules.BlockMerge}},
 		Result: principles.Result{Outcome: waitingForReview}}
-	watch := func(d *checkDraft, a *mergeAnswer) { watchCheck(d, *a) }
+	watch := func(d *checkDraft, a *mergeAnswer) { checkmsg.Watch(&d.Check, a.Allowed && a.brake == "") }
 
 	for _, c := range []struct {
 		name               string
@@ -102,7 +102,6 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		next               string // a part of Next, when the case is about it
 	}{
 		{"agent merges, people merge it", app, base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing), nil, "Ready to merge", "completed", "success", "A person with write access merges it."},
-		{"agent merges, Mergepace merges it", own, byAgent, nil, "Ready to merge", "completed", "success", "Nothing to do. Mergepace merges it."},
 		{"reviewer agent approved", app, base(allowed(mergerule.ReviewerAgent, 0), github.ChecksPassing), nil, "Ready to merge", "completed", "success", ""},
 		{"tests running", app, waitsCI(github.ChecksPending), nil, "Waiting: tests are running", "in_progress", "", ""},
 		{"no tests yet", app, waitsCI(github.ChecksNone), nil, "Waiting: tests haven't started", "in_progress", "", ""},
@@ -116,15 +115,15 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		{"1 person", app, base(outcome(mergerule.People, 1), github.ChecksPassing), nil, "Needs a person: approve it", "in_progress", "", "A person with write access approves it."},
 		{"2 people", app, twoPeople, nil, "Needs a person: 1 of 2 approved", "in_progress", "", ""},
 		{"nobody merges it", app, base(never, github.ChecksPassing), nil, "Blocked: your rules say nobody merges this", "completed", "failure", ""},
-		{"main moved", app, braked(freshCheckWords(freshVerdict{wait: true, dirs: []string{"internal/web"}}, "main")), nil, "Waiting: tests must run with the latest main", "in_progress", "", "Update the branch"},
-		{"another first", app, braked(freshFirstWords(12, []string{"internal/web"}, false)), nil, "Waiting: #12 merges first", "in_progress", "", ""},
-		{"in a merge train", app, braked(trainWords(3, "main", true)), nil, "Waiting: being tested together with 3 others", "in_progress", "", ""},
-		{"main broken", app, braked(mainRedWords(`"ci" failed`, "14:05 UTC", false)), nil, "Waiting: main is broken since 14:05 UTC", "in_progress", "", ""},
+		{"main moved", app, braked(checkmsg.FreshBase(false, "main", "folder internal/web", false)), nil, "Waiting: tests must run with the latest main", "in_progress", "", "Update the branch"},
+		{"another first", app, braked(checkmsg.FreshFirst(12, "folder internal/web")), nil, "Waiting: #12 merges first", "in_progress", "", ""},
+		{"in a merge train", app, braked(checkmsg.Train(3, "main", true)), nil, "Waiting: being tested together with 3 others", "in_progress", "", ""},
+		{"main broken", app, braked(checkmsg.MainRed(`"ci" failed`, "14:05 UTC", false)), nil, "Waiting: main is broken since 14:05 UTC", "in_progress", "", ""},
 		{"paused, no end", paused, pausedBrake(paused), nil, "Needs a person: merging is paused", "in_progress", "", "An admin resumes merging."},
 		{"paused until", until, pausedBrake(until), nil, "Waiting: merging is paused until " + untilAt.UTC().Format("15:04") + " UTC", "in_progress", "", ""},
-		{"main unread", app, braked(mainUnreadWords), nil, "Can't tell: main's tests couldn't be read", "in_progress", "", ""},
-		{"which first unread", app, braked(freshUnreadWords), nil, "Can't tell: which one merges first", "in_progress", "", ""},
-		{"settings unread", app, braked(settingsUnreadWords), nil, "Can't tell: the settings couldn't be read", "in_progress", "", ""},
+		{"main unread", app, braked(checkmsg.MainUnread), nil, "Can't tell: main's tests couldn't be read", "in_progress", "", ""},
+		{"which first unread", app, braked(checkmsg.FreshUnread), nil, "Can't tell: which one merges first", "in_progress", "", ""},
+		{"settings unread", app, braked(checkmsg.SettingsUnread), nil, "Can't tell: the settings couldn't be read", "in_progress", "", ""},
 		{"principle fails", app, base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing), principle(principleReport{Lines: []principleResult{block}}), "Blocked: fails “Tests come with code”", "completed", "failure", ""},
 		{"principle waits for review", app, base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing), principle(principleReport{Lines: []principleResult{review}}), "Waiting: a review of “Tests come with code”", "in_progress", "", ""},
 		{"watching, would merge", app, base(allowed(mergerule.AgentMerges, 0), github.ChecksPassing), watch, "Watching only: it would merge", "completed", "neutral", ""},
@@ -139,11 +138,11 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		if run.Output.Title != c.title || run.Status != c.status || run.Conclusion != c.conclusion {
 			t.Errorf("%s: %q %s %q, want %q %s %q", c.name, run.Output.Title, run.Status, run.Conclusion, c.title, c.status, c.conclusion)
 		}
-		if !strings.Contains(d.msg.Next, c.next) {
-			t.Errorf("%s: next %q, want %q", c.name, d.msg.Next, c.next)
+		if !strings.Contains(d.Message.Next, c.next) {
+			t.Errorf("%s: next %q, want %q", c.name, d.Message.Next, c.next)
 		}
-		if p := message.Problems(message.Entry{Name: c.name, Message: d.msg, Places: []message.Place{message.PlaceCheck}}); len(p) > 0 {
-			t.Errorf("%s: %q breaks the design: %v", c.name, message.Check(d.msg).Body, p)
+		if p := message.Problems(message.Entry{Name: c.name, Message: d.Message, Places: []message.Place{message.PlaceCheck}}); len(p) > 0 {
+			t.Errorf("%s: %q breaks the design: %v", c.name, message.Check(d.Message).Body, p)
 		}
 	}
 
@@ -157,18 +156,12 @@ func TestCheckTitlesFollowTheDesign(t *testing.T) {
 		{errClosed, "Can't tell: whether this can merge"},
 	} {
 		d := undecidedDraft(&undecidedError{head: "abc123", err: c.err})
-		if d.msg.Title() != c.title || d.run.Status != "completed" || d.run.Conclusion != "failure" {
-			t.Errorf("%v: %q %s %q", c.err, d.msg.Title(), d.run.Status, d.run.Conclusion)
+		if d.Message.Title() != c.title || d.Status != "completed" || d.Conclusion != "failure" {
+			t.Errorf("%v: %q %s %q", c.err, d.Message.Title(), d.Status, d.Conclusion)
 		}
-		if p := message.Problems(message.Entry{Name: c.title, Message: d.msg, Places: []message.Place{message.PlaceCheck}}); len(p) > 0 {
+		if p := message.Problems(message.Entry{Name: c.title, Message: d.Message, Places: []message.Place{message.PlaceCheck}}); len(p) > 0 {
 			t.Errorf("%s breaks the design: %v", c.title, p)
 		}
-	}
-	if got := rulesChangedCheck.Title(); got != "Waiting: rules changed, checking again" {
-		t.Errorf("rules changed: %q", got)
-	}
-	if p := message.Problems(message.Entry{Name: "rules changed", Message: rulesChangedCheck, Places: []message.Place{message.PlaceCheck}}); len(p) > 0 {
-		t.Errorf("rules changed breaks the design: %v", p)
 	}
 }
 
@@ -232,35 +225,46 @@ func TestCheckLeavesOutWhoApproved(t *testing.T) {
 	}
 }
 
-// The pause is a field of its own, not cut from another title: paused with
-// another hold, the title is the pause's and the other hold's reason
-// follows in the text.
-func TestPausedWordsKeepTheOtherHold(t *testing.T) {
+// Who merges a ready pull request is Mergepace's own merge decision
+// (mergesItself), never a second guess: an agent's pull request with no
+// task claimed through Mergepace is merged by a person, and a builder's
+// pull request on a branch of its own whose task its author claimed
+// (#3331) is merged by Mergepace.
+func TestCheckSaysWhoMerges(t *testing.T) {
 	t.Parallel()
 
-	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
-	red := mainRedWords(`"ci" failed`, "09:00 UTC", false)
-	w := pausedWords(time.Time{}, now, red)
-	if w.title() != "Needs a person: merging is paused" || w.why != "An admin paused merging in this repository. "+red.why {
-		t.Errorf("no end: %+v", w)
+	const person, itself = "A person with write access merges it.", "Nothing to do. Mergepace merges it."
+	claimed, _ := approvedSite(t, true)
+	unclaimed, _ := unclaimedSite(t, true)
+	builder, _ := builderSite(t, 7)
+	off, _ := approvedSite(t, false)
+	for _, c := range []struct {
+		name    string
+		app     *Server
+		byAgent bool
+		next    string
+	}{
+		{"an agent's, its task claimed", claimed, true, itself},
+		{"an agent's, no task claimed", unclaimed, true, person},
+		{"its author claimed the task", builder, false, itself},
+		{"merging off", off, true, person},
+	} {
+		ans, err := c.app.decideMerge(context.Background(), "acme/app", 42)
+		if err != nil || !ans.Allowed || ans.byAgent != c.byAgent {
+			t.Fatalf("%s: allowed %v, byAgent %v, %v (%s)", c.name, ans.Allowed, ans.byAgent, err, ans.Why)
+		}
+		if got, want := c.app.mergesItself(context.Background(), ans), c.next == itself; got != want {
+			t.Errorf("%s: mergesItself %v, want %v", c.name, got, want)
+		}
+		if d := c.app.checkDraftOf(ans, false); d.Message.Next != c.next {
+			t.Errorf("%s: next %q, want %q", c.name, d.Message.Next, c.next)
+		}
 	}
-	w = pausedWords(now.Add(3*time.Hour), now, holdWords{})
-	if w.title() != "Waiting: merging is paused until 13:00 UTC" || w.next != "Nothing to do. Merging starts again at 13:00 UTC." {
-		t.Errorf("until: %+v", w)
-	}
-}
-
-// A long name is cut, so the title stays within 60 characters and keeps
-// its state and reason.
-func TestFitTitle(t *testing.T) {
-	t.Parallel()
-
-	long := strings.Repeat("Every change comes with a test ", 4)
-	got := message.Message{State: message.Blocked, What: fitTitle(message.Blocked, "fails “%s”", long)}.Title()
-	if n := len([]rune(got)); n > maxCheckTitle || !strings.HasPrefix(got, "Blocked: fails “Every change") || !strings.HasSuffix(got, "…”") {
-		t.Errorf("%q (%d characters)", got, n)
-	}
-	if got := fitTitle(message.Blocked, "fails “%s”", "Short"); got != "fails “Short”" {
-		t.Errorf("short: %q", got)
+	// History that can't be read says a person merges it (fail closed).
+	claimed.TaskClaims = func(context.Context, string, []string) ([]events.Event, error) { return nil, errors.New("down") }
+	builderAns := ownClaimAnswer()
+	builder.TaskClaims = claimed.TaskClaims
+	if d := builder.checkDraftOf(builderAns, false); d.Message.Next != person {
+		t.Errorf("history down: next %q", d.Message.Next)
 	}
 }

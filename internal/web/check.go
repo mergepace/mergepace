@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -386,8 +387,8 @@ func (l postedCheck) checkedAt() time.Time {
 // every recheckStaleEvery (recheckStale), and through the saved ones every
 // recheckSavedEvery (recheckStaleSaved).
 
-// rulesChangedTitle is a held result's title (rulesChangedCheck).
-var rulesChangedTitle = rulesChangedCheck.Title()
+// rulesChangedTitle is a held result's title (checkmsg.RulesChanged).
+var rulesChangedTitle = checkmsg.RulesChanged.Title()
 
 // recheckStaleEvery is how often each copy looks for its own "may merge"
 // results decided on settings older than those in force: as often as it

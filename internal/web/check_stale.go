@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -140,7 +141,7 @@ func (s *Server) holdOne(ctx context.Context, l postedCheck, forget bool, upTo t
 		return errCheckEnded
 	}
 	// Linked to the pull request's page, as every other result.
-	run := s.renderCheck(checkDraft{run: github.CheckRun{Name: CheckName, HeadSHA: l.head, Status: "in_progress"}, msg: rulesChangedCheck}, l.repo, l.pr)
+	run := s.renderCheck(checkDraft{head: l.head, Check: checkmsg.Check{Status: "in_progress", Message: checkmsg.RulesChanged}}, l.repo, l.pr)
 	if err := s.postTried(ctx, l.repo, run); err != nil {
 		if repoGone(err) && forget {
 			if ferr := s.forgetYes(ctx, l.repo, l.pr, l.head, upTo); ferr != nil {

@@ -14,15 +14,14 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/approvals"
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/match"
-	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
-	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Rule-checked principles on the merge rules check (docs/design/projects,
@@ -624,54 +623,25 @@ func plainCode(s string) bool {
 	return s != "" && strings.IndexFunc(s, func(r rune) bool { return r == '`' || unicode.IsControl(r) }) < 0
 }
 
-// applyPrinciples puts rep on the check: a failing Block-merge or
-// Send-back principle makes it a failure (a check that already fails keeps
-// its title), principles that can't be read keep it waiting, and the
-// lines go into its fold for engineers. It also keeps Mergepace from
-// merging a head rep holds (ans.Allowed). Watch only is applied after, by
-// the caller.
+// applyPrinciples puts rep on the check (checkmsg.ApplyPrinciples) and
+// keeps Mergepace from merging a head rep holds (ans.Allowed). Watch only
+// is applied after, by the caller.
 func applyPrinciples(d *checkDraft, ans *mergeAnswer, rep principleReport) {
-	text := principleText(rep)
-	if text == "" {
-		return
-	}
-	m := &d.msg
-	if rep.holds() {
+	p := checkmsg.Principles{Holds: rep.holds(), Unread: rep.Unread, Text: principleText(rep)}
+	if p.Text != "" && p.Holds {
 		ans.Allowed, ans.MergeWith = false, ""
-		if block := rep.blocking(); len(block) > 0 && d.run.Conclusion != "failure" {
-			d.run.Status, d.run.Conclusion = "completed", "failure"
-			m.State, m.What = message.Blocked, fmt.Sprintf("fails %d principles", len(block))
-			m.Why = fmt.Sprintf("The latest commit fails %d of the rules for agents.", len(block))
-			if len(block) == 1 {
-				m.What, m.Why = "fails a principle", "The latest commit fails one of the rules for agents."
-				if !(rep.Public && countedOnly(block[0].Rule.From)) {
-					m.What = fitTitle(message.Blocked, "fails “%s”", block[0].Rule.Title)
-					m.Why = "The latest commit fails “" + block[0].Rule.Title + "”, a rule for agents."
-				}
-			}
-			m.Next = "Whoever built it fixes what fails and pushes."
-		} else if len(block) == 0 && d.run.Conclusion != "failure" && (rep.Unread || d.run.Status != "in_progress") {
-			// Waiting for a review keeps a check that already waits as
-			// it is: its title says what it waits for.
-			d.run.Status, d.run.Conclusion = "in_progress", ""
-			m.Action = nil
-			switch wait := rep.waiting(); {
-			case rep.Unread:
-				m.State, m.What = message.CantTell, "the rules for agents couldn't be read"
-				m.Why = "Mergepace couldn't read the rules for agents, so it doesn't merge this yet."
-				m.Next = "Nothing to do. Mergepace reads them again soon."
-			case len(wait) == 1 && !(rep.Public && countedOnly(wait[0].Rule.From)):
-				m.State, m.What = message.Waiting, fitTitle(message.Waiting, "a review of “%s”", wait[0].Rule.Title)
-				m.Why = "A reviewer answers “" + wait[0].Rule.Title + "” on the latest commit."
-				m.Next = "Nothing to do. The reviewer answers it in their review."
-			default:
-				m.State, m.What = message.Waiting, "a review of "+wording.Count(len(wait), "principle", "principles")
-				m.Why = "A reviewer answers " + wording.Count(len(wait), "principle", "principles") + " on the latest commit."
-				m.Next = "Nothing to do. The reviewer answers them in their review."
+	}
+	named := func(rs []principleResult) []string {
+		out := make([]string, len(rs))
+		for i, r := range rs {
+			if !(rep.Public && countedOnly(r.Rule.From)) {
+				out[i] = r.Rule.Title // the public check doesn't name a counted-only one
 			}
 		}
+		return out
 	}
-	m.Detail = append(m.Detail, text)
+	p.Failing, p.Waiting = named(rep.blocking()), named(rep.waiting())
+	checkmsg.ApplyPrinciples(&d.Check, p)
 }
 
 // principleSig is a short hash of rep's lines, for the check's signature:

@@ -73,7 +73,7 @@ func TestUndecidedRunSaysWhy(t *testing.T) {
 		{errNoDatabase, "Can't tell: Mergepace's database is down"},
 	} {
 		u := &undecidedError{head: "abc123", err: c.err}
-		run := app.undecidedRun("acme/app", 42, u)
+		run := app.renderCheck(undecidedDraft(u), "acme/app", 42)
 		if run.HeadSHA != "abc123" || run.Status != "completed" || run.Conclusion != "failure" || run.Output.Title != c.title {
 			t.Errorf("%v: %+v", c.err, run)
 		}

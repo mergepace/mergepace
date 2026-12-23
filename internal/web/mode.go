@@ -30,7 +30,6 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
@@ -186,24 +185,6 @@ func (s *Server) modeMerge(ans *mergeAnswer) {
 	}
 	ans.Allowed, ans.MergeWith, ans.WaitsForCI = false, "", false
 	ans.Why, ans.Needs = why, needs
-}
-
-// watchCheck makes d, the check for ans, neutral: in Watch only the check
-// never holds a merge (hosts count a neutral check as passing), and says
-// what Mergepace would do. What the check would say otherwise goes first
-// in the fold.
-func watchCheck(d *checkDraft, ans mergeAnswer) {
-	m := &d.msg
-	would := strings.TrimSpace(m.Title() + ". " + m.Why)
-	what := "it would wait"
-	if ans.Allowed && ans.brake == "" {
-		what = "it would merge"
-	}
-	d.run.Status, d.run.Conclusion = "completed", "neutral"
-	m.State, m.What, m.Action = message.WatchingOnly, what, nil
-	m.Why = "Mergepace only watches this repository, so this check never holds a merge."
-	m.Next = "Nothing to do. Mergepace changes nothing here."
-	m.Detail = append([]string{"Without Watch only: " + would}, m.Detail...)
 }
 
 // builderText is the builder role text start_info gives for repo, with

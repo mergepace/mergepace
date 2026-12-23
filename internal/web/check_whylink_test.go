@@ -30,7 +30,7 @@ func TestCheckLinksToWhyPage(t *testing.T) {
 	undecided := &undecidedError{head: "abc123"}
 
 	bare := app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123"})
-	bareU := app.undecidedRun("acme/app", 42, undecided)
+	bareU := app.renderCheck(undecidedDraft(undecided), "acme/app", 42)
 	for name, run := range map[string]string{"decided": bare.DetailsURL + bare.Output.Summary, "undecided": bareU.DetailsURL + bareU.Output.Summary} {
 		if strings.Contains(run, "Why it waits") || strings.Contains(run, "merge.example") || strings.Contains(run, "See the rules") {
 			t.Errorf("%s without a public address: %q", name, run)
@@ -39,7 +39,7 @@ func TestCheckLinksToWhyPage(t *testing.T) {
 
 	withPublicURL(t, app)
 	decided := app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123"})
-	undec := app.undecidedRun("acme/app", 42, undecided)
+	undec := app.renderCheck(undecidedDraft(undecided), "acme/app", 42)
 	for name, run := range map[string]struct{ url, summary string }{
 		"decided":   {decided.DetailsURL, decided.Output.Summary},
 		"undecided": {undec.DetailsURL, undec.Output.Summary},
