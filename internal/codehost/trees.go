@@ -371,7 +371,11 @@ func (c *Trees) read(ctx context.Context, rd TreeReader, repo, branch string, he
 	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, ReadTimeout)
 	defer cancel()
-	owner, name, _ := strings.Cut(repo, "/")
+	// The name is the last part: some hosts nest owners ("group/sub/app").
+	owner, name := "", repo
+	if i := strings.LastIndexByte(repo, '/'); i >= 0 {
+		owner, name = repo[:i], repo[i+1:]
+	}
 	// fail remembers a failure for FailTTL only when the code host failed
 	// or ReadTimeout ran out: a read the caller cut short says nothing
 	// about the code host, so other readers aren't held back by it.

@@ -72,12 +72,22 @@ func (f *fake) reads(w http.ResponseWriter, r *http.Request) bool {
 			pr(9, "OPEN", alice, "user", nil), // a deleted fork
 			pr(10, "WEIRD", alice, "user", map[string]any{"uuid": repoUUID}),
 		})
-	case "/pullrequests/7/diffstat":
+	case "/pullrequests/7/diffstat", "/pullrequests/99/diffstat":
+		// As Bitbucket does: a pull request's diffstat is a redirect to its
+		// two commits' diffstat.
+		n := strings.Split(p, "/")[2]
+		w.Header().Set("Location", "https://"+r.Host+readBase+"/diffstat/acme/app:"+n+"%0Dmain?"+r.URL.RawQuery)
+		w.WriteHeader(http.StatusFound)
+	case "/pullrequests/66/diffstat":
+		w.Header().Set("Location", "https://elsewhere.example/2.0/repositories/x")
+		w.WriteHeader(http.StatusFound)
+	case "/diffstat/acme/app:7\rmain":
 		f.page(w, r, []map[string]any{diff("", "a.go"), diff("old/b.go", "new/b.go"), diff("c.go", ""), diff("", "a.go")})
-	case "/pullrequests/99/diffstat":
+	case "/diffstat/acme/app:99\rmain":
 		f.page(w, r, []map[string]any{diff("", "1"), diff("", "2"), diff("", "3"), diff("", "4"), diff("", "5")})
 	case "/pipelines":
-		if q := r.URL.Query().Get("q"); strings.Contains(q, "target.commit.hash") {
+		// As Bitbucket does: plain parameters filter, a "q" is ignored.
+		if r.URL.Query().Has("target.commit.hash") {
 			// When Bitbucket first saw the head: 10:30 on its branch (an
 			// older run on another branch doesn't count).
 			early, late := pipeline(8, "COMPLETED", "SUCCESSFUL", "other"), pipeline(9, "COMPLETED", "SUCCESSFUL", "feat")
@@ -89,7 +99,7 @@ func (f *fake) reads(w http.ResponseWriter, r *http.Request) bool {
 			f.page(w, r, []map[string]any{early, late})
 			break
 		}
-		if strings.Contains(r.URL.Query().Get("q"), "PENDING") {
+		if r.URL.Query().Get("status") == "PENDING" {
 			f.page(w, r, []map[string]any{pipeline(5, "PENDING", "", "main"), pipeline(4, "PENDING", "", "dev"), pipeline(3, "COMPLETED", "SUCCESSFUL", "x")})
 			break
 		}
@@ -220,6 +230,18 @@ func TestChangeFiles(t *testing.T) {
 		if !slices.Equal(got.Paths, want) || got.TooMany {
 			t.Errorf("pageLen %d: files = %+v, want %v", paged, got, want)
 		}
+	}
+}
+
+// A redirect is followed only on the API itself, so the token never leaves it.
+func TestChangeFilesRefusesAnotherHost(t *testing.T) {
+	t.Parallel()
+	a, id := ctxRepo(t, &fake{})
+	if got, err := a.ChangeFiles(context.Background(), id, 66); err == nil {
+		t.Errorf("ChangeFiles = %+v, nil; want the redirect refused", got)
+	}
+	if got, err := a.ChangedPaths(context.Background(), id, 66); err == nil {
+		t.Errorf("ChangedPaths = %v, nil; want the redirect refused", got)
 	}
 }
 

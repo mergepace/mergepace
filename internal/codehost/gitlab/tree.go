@@ -92,9 +92,9 @@ func (a *Adapter) TreePaths(ctx context.Context, owner, name, commit string) ([]
 	if !ok || !hexSHA.MatchString(commit) {
 		return nil, false, codehost.ErrNotFound
 	}
-	tok, err := a.token(ctx)
-	if err != nil || tok == "" {
-		return nil, false, errToken
+	h, err := a.auth(ctx)
+	if err != nil {
+		return nil, false, err
 	}
 	var paths []string
 	page := "1"
@@ -106,7 +106,7 @@ func (a *Adapter) TreePaths(ctx context.Context, owner, name, commit string) ([]
 		resp, err := a.http.JSON(ctx, integration.Request{
 			Method: http.MethodGet,
 			URL:    a.api + p + "/repository/tree" + query("recursive", "true", "ref", commit, "per_page", pageSize, "page", page),
-			Header: http.Header{"Authorization": {"Bearer " + tok}},
+			Header: h,
 		}, nil, &entries)
 		if err != nil {
 			return nil, false, fail(err)
@@ -140,14 +140,15 @@ func (a *Adapter) ReadFile(ctx context.Context, owner, name, ref, path string) (
 	if _, ok := segments(path); !ok {
 		return nil, false, codehost.ErrNotFound
 	}
-	tok, err := a.token(ctx)
-	if err != nil || tok == "" {
-		return nil, false, errToken
+	h, err := a.auth(ctx)
+	if err != nil {
+		return nil, false, err
 	}
+	h.Set("Accept", "*/*")
 	resp, err := a.http.JSON(ctx, integration.Request{
 		Method: http.MethodGet,
 		URL:    a.api + p + "/repository/files/" + url.PathEscape(path) + "/raw" + query("ref", ref),
-		Header: http.Header{"Authorization": {"Bearer " + tok}, "Accept": {"*/*"}},
+		Header: h,
 	}, nil, nil)
 	if err != nil {
 		var e *integration.Error
