@@ -313,18 +313,23 @@ steps yet.
 ## Add a task source
 
 A task source is where Mergepace reads its tasks from: GitHub issues, its own
-list, and later a tracker such as Linear or GitLab. Adding one is the same
+list, and the trackers a repository connects (Linear, Jira, GitLab issues). Adding one is the same
 four pieces as any integration, with a ready-made kit for the task parts.
 
 1. **One small package** in `internal/route/sources/<name>` (a vendor's
    name may only appear in such a package). It has a `Source`:
    a `Spec` with `Area: integration.AreaTaskSource` and its docs page, the
    form of ref it owns (`Ref`, e.g. `taskhelp.MustPattern("ENG-[0-9]+")`),
-   a few example refs, and `New(opts, secrets)`, which makes the
-   `route.TaskSource` from what the person gave it. It registers itself in
-   `sources.Default` in an `init`, and the server imports the package for that
-   (`githubissues` is the example). Register refuses a source whose refs
-   another registered source could also own: **one form of ref per source**.
+   a few example refs, and `New(opts, secrets, client)`, which makes the
+   `route.TaskSource` from what the person gave it (`sources.Tracker` builds the
+   whole `Source` around a constructor). It registers itself in
+   `sources.Default` in an `init`, and the server imports the package for that,
+   one line in `cmd/mergepace/kinds.go`. That is all: `sources/connected` then
+   offers it to every repository, opens its connection for each read, keeps its
+   outages away from the other sources and remembers how the last read went. Register refuses a source whose refs
+   another registered source could also own: **one form of ref per source**. Two
+   trackers whose refs start with their project's key (`ENG-12`) set `Keyed` and
+   may share the form: a ref is the one's that has it among its tasks.
    Calls to the tracker go through `integration.Client` (see above), never
    its own HTTP client.
 2. **Use the shared helpers** in `internal/route/sources/taskhelp`, never your

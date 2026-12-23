@@ -359,6 +359,33 @@ func TestDoneChecksTheIssuesOwnProject(t *testing.T) {
 	}
 }
 
+// "Won't do" is in Jira's done category as well: merged work never goes there.
+func TestDoneNeverSaysTheWorkWasDropped(t *testing.T) {
+	t.Parallel()
+	to := func(id, name string) map[string]any {
+		return map[string]any{"id": id, "to": map[string]any{"name": name, "statusCategory": map[string]any{"key": "done"}}}
+	}
+	for want, steps := range map[string][]map[string]any{
+		"31": {to("21", "Won't do"), to("22", "Released"), to("31", "Done")},
+		"22": {to("21", "Cancelled"), to("22", "Released"), to("23", "Closed")},
+		"":   {to("21", "Won't do"), to("24", "Duplicate")},
+	} {
+		tr, f := newFake(t)
+		f.seed([]sourcetest.Item{{Title: "a"}})
+		f.transitions = steps
+		err := tr.Done(context.Background(), "acme/app", "MOB-1")
+		moved := ""
+		for _, c := range f.calls {
+			if id, ok := strings.CutPrefix(c, "move MOB-1 "); ok {
+				moved = id
+			}
+		}
+		if moved != want || (err != nil) != (want == "") {
+			t.Errorf("steps %v: moved by %q (error %v), want %q", steps, moved, err, want)
+		}
+	}
+}
+
 func TestDoneSaysWhenTheWorkflowHasNoWayToDone(t *testing.T) {
 	t.Parallel()
 	tr, f := newFake(t)

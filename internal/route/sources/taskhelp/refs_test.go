@@ -55,20 +55,29 @@ func TestNewPatternRefuses(t *testing.T) {
 
 func TestConflicts(t *testing.T) {
 	t.Parallel()
-	gh := Claim{"github", MustPattern(`#[1-9][0-9]*`), []string{"#12"}}
-	lin := Claim{"linear", MustPattern(`[A-Z]+-[0-9]+`), []string{"ENG-12"}}
+	gh := Claim{"github", MustPattern(`#[1-9][0-9]*`), []string{"#12"}, false}
+	lin := Claim{"linear", MustPattern(`[A-Z]+-[0-9]+`), []string{"ENG-12"}, false}
 	if err := Conflicts([]Claim{gh, lin}); err != nil {
 		t.Errorf("two different forms: %v", err)
 	}
-	wide := Claim{"wide", MustPattern(`[#A-Z-]+[0-9]+`), []string{"#7"}}
+	// Two that start a ref with their own project's key share the form; one
+	// that doesn't may not.
+	a, b := Claim{"a", lin.Pattern, lin.Examples, true}, Claim{"b", lin.Pattern, lin.Examples, true}
+	if err := Conflicts([]Claim{gh, a, b}); err != nil {
+		t.Errorf("two keyed sources: %v", err)
+	}
+	if err := Conflicts([]Claim{a, lin}); err == nil {
+		t.Error("a keyed source and one that isn't own the same ref, and nothing was said")
+	}
+	wide := Claim{"wide", MustPattern(`[#A-Z-]+[0-9]+`), []string{"#7"}, false}
 	err := Conflicts([]Claim{gh, lin, wide})
 	if err == nil || !strings.Contains(err.Error(), "github and wide both own the ref \"#12\"") && !strings.Contains(err.Error(), "wide and github both own the ref \"#7\"") {
 		t.Errorf("overlapping forms: err = %v, want both sources and the ref named", err)
 	}
-	if err := Conflicts([]Claim{{"bad", MustPattern(`x[0-9]`), []string{"y1"}}}); err == nil {
+	if err := Conflicts([]Claim{{"bad", MustPattern(`x[0-9]`), []string{"y1"}, false}}); err == nil {
 		t.Error("an example the source doesn't own was accepted")
 	}
-	if err := Conflicts([]Claim{{"none", MustPattern(`x[0-9]`), nil}}); err == nil {
+	if err := Conflicts([]Claim{{"none", MustPattern(`x[0-9]`), nil, false}}); err == nil {
 		t.Error("a source with no example refs was accepted")
 	}
 }

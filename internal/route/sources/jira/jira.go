@@ -132,7 +132,9 @@ func checkEmail(v string) error {
 
 // Source is the registered kind of this source.
 func Source() sources.Source {
-	return sources.Tracker(Spec(), refOwn, []string{"MOB-123", "WEB_2-1"}, New)
+	s := sources.Tracker(Spec(), refOwn, []string{"MOB-123", "WEB_2-1"}, New)
+	s.Keyed = true
+	return s
 }
 
 func init() { sources.Default.Register(Source()) }
@@ -342,29 +344,46 @@ func (t *Tracker) Done(ctx context.Context, repo, ref string) error {
 		return nil
 	}
 	var tr struct {
-		Transitions []struct {
-			ID string `json:"id"`
-			To struct {
-				Category struct {
-					Key string `json:"key"`
-				} `json:"statusCategory"`
-			} `json:"to"`
-		} `json:"transitions"`
+		Transitions []transition `json:"transitions"`
 	}
 	if _, err := t.client.JSON(ctx, integration.Request{URL: base + "/transitions", Header: t.header()}, nil, &tr); err != nil {
 		return err
 	}
-	id := ""
-	for _, x := range tr.Transitions {
-		if x.ID != "" && x.To.Category.Key == "done" {
-			id = x.ID
-			break
-		}
-	}
+	id := pick(tr.Transitions)
 	if id == "" {
-		return fmt.Errorf("%s's workflow in Jira has no step that leads to a done status from where it is, so Mergepace can't finish it: add one under the project's workflow settings, or move the issue by hand", ref)
+		return fmt.Errorf("%s's workflow in Jira has no step that leads to a done status from where it is (one that says the work was dropped, such as Won't do, isn't used), so Mergepace can't finish it: add one under the project's workflow settings, or move the issue by hand", ref)
 	}
 	_, err := t.client.JSON(ctx, integration.Request{Method: http.MethodPost, URL: base + "/transitions", Header: t.header()},
 		map[string]any{"transition": map[string]string{"id": id}}, nil)
 	return err
+}
+
+// transition is one step an issue's workflow offers.
+type transition struct {
+	ID string `json:"id"`
+	To struct {
+		Name     string `json:"name"`
+		Category struct {
+			Key string `json:"key"`
+		} `json:"statusCategory"`
+	} `json:"to"`
+}
+
+// pick is the step to the status that says the work is done: "Done" by name,
+// else the first done status whose name doesn't say the work was dropped
+// ("Won't do" is in Jira's done category too); "" when there is none.
+func pick(steps []transition) string {
+	first := ""
+	for _, s := range steps {
+		if s.ID == "" || s.To.Category.Key != "done" || taskhelp.Dropped(s.To.Name) {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(s.To.Name), "done") {
+			return s.ID
+		}
+		if first == "" {
+			first = s.ID
+		}
+	}
+	return first
 }

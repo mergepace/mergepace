@@ -95,7 +95,9 @@ func Spec() integration.Spec {
 
 // Source is the registered kind of this source.
 func Source() sources.Source {
-	return sources.Tracker(Spec(), refOwn, []string{"ABC-123", "ENG-1"}, New)
+	s := sources.Tracker(Spec(), refOwn, []string{"ABC-123", "ENG-1"}, New)
+	s.Keyed = true
+	return s
 }
 
 func init() { sources.Default.Register(Source()) }

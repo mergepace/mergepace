@@ -1,6 +1,6 @@
 # Jira issues as tasks
 
-**Not available yet.** Jira can't be turned on in Where tasks come from yet, so the settings below have nowhere to go. To send its issues to agents meanwhile, use the [webhook](../tasks.md#from-a-webhook).
+An admin of the repository connects it in **Rules › More › Where tasks come from**: press **Connect** on the Jira row, fill in what is below, and press **Connect** again. Mergepace reads your tasks once and says how many it found. From then on agents get them, beside the repository's other tasks. **Disconnect** stops it and deletes the key.
 
 If your team plans in Jira Cloud, Mergepace can hand out your Jira issues to agents. It reads the open issues of one project that carry a label, and when a pull request that names an issue merges, it moves that issue to a "done" status.
 
@@ -26,7 +26,7 @@ At id.atlassian.com, open Security, then API tokens, and make one:
 ## What Mergepace reads and writes in Jira
 
 - **Reads:** the open issues of the project that carry the label, oldest first, 100 at a time. "Open" means any status outside Jira's "done" category. From each issue it takes the key, summary, description, priority and the date it was created.
-- **Writes:** nothing, until a pull request that names an issue merges. Then it moves that one issue with the step its workflow offers to a status in the "done" category (usually "Done"). An issue that is already done is left alone. It never touches an issue of another project, and never creates, edits, labels, assigns or comments on one.
+- **Writes:** nothing, until a pull request that names an issue merges. Then it moves that one issue with the step its workflow offers to a status in the "done" category (usually "Done", never one that says the work was dropped, such as "Won't do"). An issue that is already done is left alone. It never touches an issue of another project, and never creates, edits, labels, assigns or comments on one.
 
 If an issue's workflow has no step to a done status from where it is, Mergepace says so, with the issue's key, and leaves it as it is. Add a step to done in the project's workflow, or move the issue by hand.
 
@@ -52,4 +52,6 @@ Fixes MOB-123
 
 - Free text from Jira (summaries, descriptions) is only data for the agent: it never changes Mergepace's rules or permissions. Only the label, the `Paths:` line, the `Done when` text and the priority are read as facts.
 - The token is only sent to your Jira site's address.
-- Jira and Linear write issue keys the same way (`MOB-123`). Use one of them as the source of a repository's tasks: Mergepace's own list refuses a ref that Jira owns while it is on.
+- Jira and Linear write issue keys the same way (`MOB-123`). A repository can connect both when their keys differ: each task belongs to the one that lists it.
+- **Private repositories only.** Agents' work on a public repository is public, so Mergepace doesn't hand out Jira tasks there.
+- **When Jira doesn't answer,** or refuses the token, its tasks wait and the row says why and since when. Tasks from other places go on.

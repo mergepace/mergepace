@@ -20,7 +20,7 @@ func TestTrackersAreOffered(t *testing.T) {
 			t.Errorf("a repository can't connect to %s", k.Name())
 		}
 	}
-	for _, want := range []string{"gitlab", "linear"} {
+	for _, want := range []string{"gitlab", "jira", "linear"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s isn't offered: %v", want, names)
 		}
