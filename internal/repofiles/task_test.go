@@ -37,7 +37,7 @@ func TestTaskEveryKindMissing(t *testing.T) {
 	if !ok {
 		t.Fatal("no task")
 	}
-	wantTitle := "Add missing repository files: AGENTS.md, CONTRIBUTING.md, pull_request_template.md, ISSUE_TEMPLATE, SECURITY.md, CODEOWNERS, .gitignore, README.md, LICENSE, .editorconfig, ci/test.yml"
+	wantTitle := "Add missing repository files: AGENTS.md, CONTRIBUTING.md, pull_request_template.md, ISSUE_TEMPLATE, SECURITY.md, CODEOWNERS, .gitignore, README.md, LICENSE, .editorconfig, ci/test.yml, .agents/skills/README.md"
 	if task.Title != wantTitle {
 		t.Errorf("title = %q", task.Title)
 	}
@@ -52,7 +52,7 @@ func TestTaskEveryKindMissing(t *testing.T) {
 	if n := strings.Count(task.Body, "Paths:"); n != 1 {
 		t.Errorf("Paths: lines = %d", n)
 	}
-	if !strings.Contains(task.Body, "Paths: AGENTS.md, CONTRIBUTING.md, pull_request_template.md, ISSUE_TEMPLATE/**, SECURITY.md, CODEOWNERS, .gitignore, README.md, LICENSE, .editorconfig, ci/test.yml, TOOL.md, .tool/rules/**\n") {
+	if !strings.Contains(task.Body, "Paths: AGENTS.md, CONTRIBUTING.md, pull_request_template.md, ISSUE_TEMPLATE/**, SECURITY.md, CODEOWNERS, .gitignore, README.md, LICENSE, .editorconfig, ci/test.yml, .agents/skills/README.md, TOOL.md, .tool/rules/**\n") {
 		t.Errorf("paths line wrong:\n%s", task.Body)
 	}
 	if got := strings.Count(task.Body, "- [ ] "); got != len(task.Paths) {

@@ -532,6 +532,7 @@ summary { min-height: 44px; box-sizing: border-box; padding-block: .6rem; }
 .status-line .status.ok h2 { color: var(--ok); }
 .status-line p, .status-line .need { overflow-wrap: anywhere; }
 .status-line #status-live > .card { margin: 0 0 .5rem; border: 0; padding: 0; box-shadow: none; background: none; }
+.status-line #status-live > form { margin: 0 0 var(--sp-4); }
 .status-line .facts { margin: .25rem 0 .5rem; }
 .status-line #pause-block .card { margin: .5rem 0 0; }
 .pause-fold { display: inline-block; }

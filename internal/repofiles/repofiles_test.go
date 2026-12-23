@@ -2,6 +2,7 @@ package repofiles
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -20,7 +21,7 @@ func status(t *testing.T, rs []Result, kind string) Result {
 
 func TestRegistryOrderAndNames(t *testing.T) {
 	t.Parallel()
-	want := []string{"agents", "contributing", "pr_template", "issue_templates", "security", "codeowners", "gitignore_secrets", "readme", "license", "editorconfig", "ci_tests"}
+	want := []string{"agents", "contributing", "pr_template", "issue_templates", "security", "codeowners", "gitignore_secrets", "readme", "license", "editorconfig", "ci_tests", "skills"}
 	var got []string
 	for _, r := range Check(Facts{}) {
 		got = append(got, r.Kind)
@@ -170,10 +171,10 @@ func TestNewKindIsOneEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	rs := r.Check(Facts{Folders: []Folder{folder("", "MADE_UP.md")}})
-	if len(rs) != 12 || rs[11].Kind != "made_up" || rs[11].Status != Present {
+	if len(rs) != 13 || rs[12].Kind != "made_up" || rs[12].Status != Present {
 		t.Fatalf("made-up kind result = %+v", rs)
 	}
-	if len(Default().Kinds()) != 11 {
+	if len(Default().Kinds()) != 12 {
 		t.Fatal("registering on one registry changed another")
 	}
 }
@@ -186,5 +187,83 @@ func TestRegisterRefuses(t *testing.T) {
 	}
 	if r.Register(Kind{Name: "readme"}) == nil {
 		t.Error("repeated name accepted")
+	}
+}
+
+func TestSkills(t *testing.T) {
+	t.Parallel()
+	shared := func(names ...string) SkillDir {
+		return SkillDir{Path: SharedSkillsFolder, Skills: names, Readable: true}
+	}
+	vendor := SkillDir{Path: ".tool/skills", Skills: []string{"review"}, Readable: true}
+	cases := []struct {
+		name      string
+		f         Facts
+		want      Status
+		vendor    []string
+		whyHas    string
+		whyHasNot string
+	}{
+		{name: "present", f: Facts{SkillDirs: []SkillDir{shared("debugging")}}, want: Present},
+		{name: "missing, folder empty", f: Facts{SkillDirs: []SkillDir{shared()}}, want: Missing},
+		{name: "vendor only", f: Facts{SkillDirs: []SkillDir{shared(), vendor}}, want: Missing,
+			vendor: []string{".tool/skills/"}, whyHas: "Skills only in .tool/skills/: other agent tools won't see them."},
+		{name: "shared wins over vendor", f: Facts{SkillDirs: []SkillDir{shared("a"), vendor}}, want: Present},
+		{name: "unreadable is can't check", f: Facts{SkillDirs: []SkillDir{{Path: SharedSkillsFolder}, vendor}}, want: CantCheck},
+		{name: "no facts is can't check", f: Facts{}, want: CantCheck},
+		{name: "can't find a skill in force", want: Present,
+			f: Facts{Repo: "acme/app", SkillDirs: []SkillDir{shared("debugging")},
+				SkillsInForce: []SkillRef{{Name: "debugging", Dir: ".agents/skills/debugging"}, {Name: "testing", Dir: ".agents/skills/testing"}}},
+			whyHas: "Can't find testing in acme/app.", whyHasNot: "debugging"},
+		{name: "unreadable folder never says can't find", want: CantCheck,
+			f: Facts{Repo: "acme/app", SkillDirs: []SkillDir{{Path: SharedSkillsFolder}},
+				SkillsInForce: []SkillRef{{Name: "testing", Dir: ".agents/skills/testing"}}},
+			whyHasNot: "Can't find"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := status(t, Check(c.f), "skills")
+			if r.Status != c.want {
+				t.Fatalf("status = %v (%s), want %v", r.Status, r.Why, c.want)
+			}
+			if strings.Join(r.VendorFiles, ",") != strings.Join(c.vendor, ",") {
+				t.Errorf("vendor folders = %v, want %v", r.VendorFiles, c.vendor)
+			}
+			if c.whyHas != "" && !strings.Contains(r.Why, c.whyHas) {
+				t.Errorf("why = %q, want %q in it", r.Why, c.whyHas)
+			}
+			if c.whyHasNot != "" && strings.Contains(r.Why, c.whyHasNot) {
+				t.Errorf("why = %q, must not have %q", r.Why, c.whyHasNot)
+			}
+		})
+	}
+}
+
+func TestSkillsOffByDefault(t *testing.T) {
+	t.Parallel()
+	for _, k := range Default().Kinds() {
+		if k.DefaultOff != (k.Name == "skills") {
+			t.Errorf("%s DefaultOff = %v", k.Name, k.DefaultOff)
+		}
+	}
+	// Off in the task input too: a missing skills folder gets no task until
+	// someone sets a level.
+	if _, ok := Task([]Result{{Kind: "skills", Status: Missing}}, TaskInput{}); ok {
+		t.Error("a task for an off kind")
+	}
+}
+
+func TestSkillsTaskOnlyAddsReadme(t *testing.T) {
+	t.Parallel()
+	task, ok := Task([]Result{{Kind: "skills", Status: Missing}}, TaskInput{Levels: map[string]Level{"skills": Required}})
+	if !ok {
+		t.Fatal("no task")
+	}
+	if len(task.Paths) != 1 || task.Paths[0] != ".agents/skills/README.md" {
+		t.Fatalf("paths = %v", task.Paths)
+	}
+	if !strings.Contains(task.Body, "No skill content is written.") {
+		t.Errorf("body:\n%s", task.Body)
 	}
 }

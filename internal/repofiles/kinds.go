@@ -18,6 +18,7 @@ func Default() *Registry {
 		{Name: "license", File: "LICENSE", Names: []string{"LICENSE*", "LICENCE*", "COPYING*"}},
 		{Name: "editorconfig", File: ".editorconfig", Names: []string{".editorconfig"}, RootOnly: true},
 		{Name: "ci_tests", Tell: tellCI},
+		{Name: "skills", File: SharedSkillsFolder + "/README.md", DefaultOff: true, Tell: tellSkills},
 	} {
 		if err := r.Register(k); err != nil {
 			panic(err) // the names above are fixed and distinct
@@ -126,4 +127,75 @@ func tellCI(_ Kind, f Facts) Result {
 		return Result{Status: Missing}
 	}
 	return Result{Status: CantCheck, Why: "no record of CI runs"}
+}
+
+// tellSkills: present when the shared skills folder holds at least one folder
+// with a SKILL.md. Without it, the vendor folders that do are named apart. A
+// skill in force whose folder is in this repository but isn't there is named
+// in Why ("Can't find <skill> in <repo>"), whatever the status.
+func tellSkills(_ Kind, f Facts) Result {
+	var res Result
+	var shared *SkillDir
+	var vendor []string
+	for i, d := range f.SkillDirs {
+		switch {
+		case sameDir(d.Path, SharedSkillsFolder):
+			shared = &f.SkillDirs[i]
+		case d.Readable && len(d.Skills) > 0:
+			vendor = append(vendor, strings.Trim(d.Path, "/")+"/")
+		}
+	}
+	switch {
+	case shared == nil || !shared.Readable:
+		res = Result{Status: CantCheck, Why: "the " + SharedSkillsFolder + " folder couldn't be read"}
+	case len(shared.Skills) > 0:
+		res.Status = Present
+		for _, n := range shared.Skills {
+			res.Paths = append(res.Paths, joinPath(shared.Path, n)+"/SKILL.md")
+		}
+	default:
+		res.Status = Missing
+		res.VendorFiles = vendor
+		if len(vendor) > 0 {
+			res.Why = "Skills only in " + strings.Join(vendor, ", ") + ": other agent tools won't see them."
+		}
+	}
+	var lost []string
+	for _, s := range f.SkillsInForce {
+		switch inSkillDirs(f.SkillDirs, s.Dir) {
+		case No:
+			lost = append(lost, "Can't find "+s.Name+" in "+f.Repo+".")
+		case Unknown:
+			// Its folder couldn't be read: nothing to say, never a guess.
+		}
+	}
+	if len(lost) > 0 {
+		if res.Why != "" {
+			res.Why += " "
+		}
+		res.Why += strings.Join(lost, " ")
+	}
+	return res
+}
+
+// inSkillDirs: is the skill folder dir (parent/name) listed in the skills
+// folder parent? Unknown when that folder isn't among the dirs or couldn't be
+// read.
+func inSkillDirs(dirs []SkillDir, dir string) Tri {
+	parent, name := splitDir(strings.Trim(dir, "/"))
+	for _, d := range dirs {
+		if !sameDir(d.Path, parent) {
+			continue
+		}
+		if !d.Readable {
+			return Unknown
+		}
+		for _, n := range d.Skills {
+			if n == name {
+				return Yes
+			}
+		}
+		return No
+	}
+	return Unknown
 }
