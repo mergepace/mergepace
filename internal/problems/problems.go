@@ -1,4 +1,4 @@
-// Package problems turns the server's own errors into GitHub issues, so an
+// Package problems turns the server's own errors into issues on the code host, so an
 // agent can fix one without a person reading the log first (#544).
 //
 // Watch wraps the server's log handler: every line still goes to the log,

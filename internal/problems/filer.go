@@ -121,7 +121,7 @@ func (f *Filer) File(ctx context.Context, c *Collector) bool {
 }
 
 func (f *Filer) failed(err error) {
-	f.Log.Warn("server problems: couldn't write the issue; trying again in 10 minutes. Check that the GitHub App is installed on the repository in MERGEPACE_PROBLEMS_REPO and may write issues", "err", err)
+	f.Log.Warn("server problems: couldn't write the issue; trying again in 10 minutes. Check that the code host connection may write issues to the repository in MERGEPACE_PROBLEMS_REPO", "err", err)
 }
 
 // once does do at most once a day for title and version, whichever server
