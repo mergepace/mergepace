@@ -91,6 +91,10 @@ func (s *Server) liveApply(w http.ResponseWriter, r *http.Request, repo string, 
 	return s.liveHXWith(w, r, repo, "", false, nil)
 }
 
+// noCardChange is liveApply's change for a press that saves something the
+// rows are drawn from (pressNotes), so the cards themselves stay.
+func noCardChange(*liveData) {}
+
 // liveEdit applies change to the cards kept for repo, when there are some.
 // change gets a copy of the cards: it must build new slices for what it
 // drops, never change one in place, because copies share them.

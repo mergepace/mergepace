@@ -171,7 +171,7 @@ func (s *Server) startBuilder(w http.ResponseWriter, r *http.Request) {
 	s.Events.Add(events.Event{At: s.Now(), Repo: repo, Kind: events.BuilderAsked, PR: pr, Agent: login, AccountID: id})
 	s.Log.Info("builder asked for a pull request", "repo", repo, "pr", pr, "by", login)
 	s.Launch.kick(repo)
-	if s.liveApply(w, r, repo, startBuilderCards(pr)) {
+	if s.liveApply(w, r, repo, noCardChange) {
 		return
 	}
 	http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
@@ -224,32 +224,20 @@ func (s *Server) startBuilderHeld(ctx context.Context, r *http.Request, repo str
 		return fmt.Sprintf("%s working in %s, as many as “Most agents at once” allows, so no builder was started. Press it again when one finishes, or raise “Most agents at once” on Team › How much agents may do.",
 			plural(st.Agents, "agent is", "agents are"), repo), http.StatusConflict
 	}
-	claiming := map[string]bool{}
-	for _, l := range st.Leases {
-		if _, id, ok := launcher.StartIDFromAgent(l.Agent); ok {
-			claiming[strings.ToLower(id)] = true
-		}
-	}
-	if dispatch.AskedBusy(s.Events.KeptLonger(repo), s.previewStarts(repo, starts), claiming, pr, now) {
+	if dispatch.AskedBusy(s.Events.KeptLonger(repo), s.previewStarts(repo, starts), startsClaiming(st.Leases), pr, now) {
 		return fmt.Sprintf("A builder for #%d already started, so no second one was. It shows under the agents working until its run ends.", pr), http.StatusConflict
 	}
 	return "", 0
 }
 
-// startBuilderNote is what pull request pr's row says right after the press.
+// startBuilderNote is what pull request pr's row says from the press until
+// its builder is started.
 func startBuilderNote(pr int) string {
 	return fmt.Sprintf("Starting a builder for #%d. It shows under the agents working once it calls in.", pr)
 }
 
-// startBuilderCards is the change a press makes to the cards: pull request
-// pr's row says a builder is starting, in place of its button.
-func startBuilderCards(pr int) func(*liveData) {
-	return func(d *liveData) {
-		d.Stuck = slices.Clone(d.Stuck)
-		for i, l := range d.Stuck {
-			if l.startBuilderPR() == pr {
-				d.Stuck[i].Note = startBuilderNote(pr)
-			}
-		}
-	}
+// startBuilderGoingNote is what pull request pr's row says while a builder
+// started for it works.
+func startBuilderGoingNote(pr int) string {
+	return fmt.Sprintf("A builder is on #%d. It shows under the agents working until its run ends.", pr)
 }

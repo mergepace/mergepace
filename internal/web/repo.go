@@ -1241,6 +1241,9 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	if d.startBuilderShown() {
 		d.CanStartBuilder = s.mayStartBuilder(ctx, r, d.Repo)
 	}
+	if !count {
+		s.pressNotes(ctx, d)
+	}
 	if d.Suggested != nil {
 		d.CanUseFiles = s.mayUseFiles(ctx, r, d.Repo)
 	}
