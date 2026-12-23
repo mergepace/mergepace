@@ -9,7 +9,9 @@ package web
 //   - Webhook (on/off): its address with Copy, its secret (made when the
 //     webhook is turned on and shown once, on that answer), Rotate (asks
 //     first: the old secret stops at once) and Test (the last request
-//     Mergepace acted on, read from the activity log).
+//     Mergepace acted on, read from the activity log);
+//   - one row for each task tracker this server has (Linear, Jira …), built
+//     from its Spec: connecting it turns it on (package trackers).
 //
 // Every control posts to the rules form's address (saveMerge hands the
 // actions here), works without scripts as a plain form post and, with
@@ -22,15 +24,22 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/trackers"
 )
 
 // The actions of the Where tasks come from rows, sent to the rules
@@ -39,11 +48,14 @@ const (
 	sourcesAction     = "sources"      // a row's On/Off: source=<name>, to=on|off, v
 	secretAction      = "sources_key"  // make or rotate the webhook's secret (confirm=yes after asking)
 	sourcesTestAction = "sources_test" // the webhook's last request
+	// a tracker's row: source=<name>, and its fields to connect
+	trackerConnectAction = "sources_connect"
+	trackerRemoveAction  = "sources_disconnect"
 )
 
 // isSourcesAction says whether action is one of the rows'.
 func isSourcesAction(action string) bool {
-	return action == sourcesAction || action == secretAction || action == sourcesTestAction
+	return action == sourcesAction || action == secretAction || action == sourcesTestAction || action == trackerConnectAction || action == trackerRemoveAction
 }
 
 // taskSourcesTestSince is how far back Test looks for the webhook's last
@@ -122,6 +134,10 @@ type taskSourcesView struct {
 	Saved     string
 	Unchanged bool
 	Problem   string
+	// Trackers are the task trackers the repository can connect to
+	// (TrackersNote says why they can't be, when they can't).
+	Trackers     []trackers.Row
+	TrackersNote string
 	// Jumped: a link asked for this part (?open=tasks), so it is drawn open.
 	Jumped bool
 }
@@ -137,7 +153,7 @@ const (
 // Open says the fold is drawn open: the answer to a press is never folded
 // away (above all a secret shown once).
 func (v *taskSourcesView) Open() bool {
-	return v.Secret != "" || v.KeptSecret || v.AskRotate || v.Tested || v.Saved != "" || v.Unchanged || v.Problem != ""
+	return slices.ContainsFunc(v.Trackers, func(t trackers.Row) bool { return t.Notice != "" }) || v.Secret != "" || v.KeptSecret || v.AskRotate || v.Tested || v.Saved != "" || v.Unchanged || v.Problem != ""
 }
 
 // Summary is the fold's value: the sources that are on, in words.
@@ -155,6 +171,7 @@ func (v *taskSourcesView) Summary() string {
 	if v.Hook {
 		on = append(on, sourceNameHook)
 	}
+	on = append(on, trackers.On(v.Trackers)...)
 	if len(on) == 0 {
 		return "None"
 	}
@@ -162,7 +179,9 @@ func (v *taskSourcesView) Summary() string {
 }
 
 // None says no source is on; NoneText is what agents are told then.
-func (v *taskSourcesView) None() bool { return !v.GitHub && !v.Builtin && !v.Hook }
+func (v *taskSourcesView) None() bool {
+	return !v.GitHub && !v.Builtin && !v.Hook && len(trackers.On(v.Trackers)) == 0
+}
 
 func (v *taskSourcesView) NoneText() string { return route.NoSourceReason }
 
@@ -245,7 +264,123 @@ func (s *Server) taskSourcesViewFor(ctx context.Context, repo string, cfg config
 	if v.Hook {
 		v.Key, v.KeyAt = s.taskHookKey(ctx, repo)
 	}
+	v.Trackers, v.TrackersNote = trackerRows(ctx, s, repo, nil)
 	return v
+}
+
+// trackerSpecs are the task trackers this server has, in name order.
+func trackerSpecs(s *Server) []integration.Spec {
+	var out []integration.Spec
+	for _, c := range s.connectables().All() {
+		if spec := c.Spec(); spec.Area == integration.AreaTaskSource {
+			out = append(out, spec)
+		}
+	}
+	return out
+}
+
+// trackerRows are the trackers' rows for repo, with what press did; no rows
+// and a note when they can't be shown.
+func trackerRows(ctx context.Context, s *Server, repo string, press *trackers.Press) ([]trackers.Row, string) {
+	specs, db := trackerSpecs(s), s.connectionStore()
+	if len(specs) == 0 {
+		return nil, ""
+	}
+	switch {
+	case db == nil:
+		return nil, integrationsNoDB
+	case s.Launch.Sealer == nil:
+		return nil, integrationsNoKey
+	case s.Auth == nil:
+		return nil, integrationsNoSign
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(taskSourcesReadWait))
+	defer cancel()
+	ref, ok := s.repoRef(ctx, repo)
+	if !ok {
+		return nil, errRepoIDNow
+	}
+	conns, err := db.LevelConnections(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID))
+	if err != nil {
+		s.Log.Warn("where tasks come from: reading the connected trackers", "repo", repo, "err", err)
+		return nil, integrationsNoDBNow
+	}
+	return trackers.Rows(trackers.Page{Repo: repo, Kinds: specs, Connections: conns, When: whenText, Press: press,
+		Fields: func(spec integration.Spec, c *store.Connection) any { return s.integrationFields(spec, c) },
+		State: func(name string) (connected.State, bool) {
+			for _, src := range s.Router.TaskSources {
+				if c, ok := src.(*connected.Source); ok && c.Name() == name {
+					return c.State(repo)
+				}
+			}
+			return connected.State{}, false
+		}}), ""
+}
+
+// pressTracker is Connect, Save or Disconnect on a tracker's row, through
+// the integrations API's own handlers. Connecting saves the options and the
+// key, then reads the tasks once, so a wrong key or name shows at once.
+func pressTracker(s *Server, r *http.Request, repo, action string, spec integration.Spec) *trackers.Press {
+	p := &trackers.Press{Name: spec.Name}
+	fail := func(msg string) *trackers.Press { p.Text, p.Bad = msg, true; return p }
+	if action == trackerRemoveAction {
+		if ans := callIntegration(s, r, repo, spec.Name, "DELETE", nil, false, access.Connect, s.deleteIntegration); ans.Error != "" {
+			return fail(ans.Error)
+		}
+		p.Text = spec.Title + " is disconnected and its key is deleted. Its tasks aren't handed out any more; an agent already working on one goes on."
+		return p
+	}
+	opts, keys := map[string]string{}, map[string]string{}
+	for _, o := range spec.Options {
+		opts[o.Key] = strings.TrimSpace(r.PostFormValue("option:" + o.Key))
+	}
+	for _, k := range spec.Secrets {
+		if v := strings.TrimSpace(r.PostFormValue("secret:" + k.Key)); v != "" {
+			keys[k.Key] = v
+		}
+	}
+	p.Typed = opts
+	rows, note := trackerRows(r.Context(), s, repo, nil)
+	if note != "" {
+		return fail("Nothing was saved. " + note)
+	}
+	was := slices.IndexFunc(rows, func(x trackers.Row) bool { return x.Name == spec.Name && x.Connected }) >= 0
+	if missing := trackers.Missing(spec, was, opts, keys); missing != "" {
+		return fail("Nothing was saved: fill in " + missing + " too.")
+	}
+	// Said in the page's words, before anything is saved: the API's answer
+	// is written for a program.
+	if s.RepoPublic != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		public, err := s.RepoPublic(ctx, repo)
+		cancel()
+		if err != nil {
+			return fail("Nothing was saved. " + fmt.Sprintf(integrationsPublicNow, repo))
+		}
+		if public {
+			return fail("Nothing was saved. " + fmt.Sprintf(trackerPublic, repo, spec.Title))
+		}
+	} else {
+		return fail("Nothing was saved. " + fmt.Sprintf(trackerUnchecked, repo))
+	}
+	if ans := callIntegration(s, r, repo, spec.Name, "PUT", map[string]any{"options": opts, "may_serve": []string{repo}}, true, access.Connect, s.putIntegration); ans.Error != "" {
+		return fail("Nothing was saved: " + ans.Error)
+	}
+	p.Typed = nil // saved: the row shows it
+	if len(keys) > 0 {
+		if ans := callIntegration(s, r, repo, spec.Name, "PUT /secret", map[string]any{"secrets": keys}, true, access.Connect, s.putIntegrationSecret); ans.Error != "" {
+			return fail("The settings are saved, but not the key: " + ans.Error)
+		}
+	}
+	ans := callIntegration(s, r, repo, spec.Name, "POST /test", nil, true, access.Connect, s.testIntegration)
+	switch {
+	case ans.Error != "":
+		return fail("Saved, but it couldn't be tried: " + ans.Error)
+	case ans.OK == nil || !*ans.OK:
+		return fail("Saved, but its tasks can't be read: " + ans.Message + " Correct it here and save again.")
+	}
+	p.Text = "Saved. " + ans.Message
+	return p
 }
 
 // taskHookKey is the state of repo's webhook secret for the page, read
@@ -312,6 +447,17 @@ func (s *Server) saveTaskSources(w http.ResponseWriter, r *http.Request, repo, a
 	}
 	if action == secretAction {
 		s.taskHookSecret(r, repo, show, problem)
+		return
+	}
+	if action == trackerConnectAction || action == trackerRemoveAction {
+		name := r.PostFormValue("source")
+		i := slices.IndexFunc(trackerSpecs(s), func(x integration.Spec) bool { return x.Name == name })
+		if i < 0 {
+			problem(http.StatusUnprocessableEntity, msgSourcesReload)
+			return
+		}
+		press := pressTracker(s, r, repo, action, trackerSpecs(s)[i])
+		show(http.StatusOK, func(v *taskSourcesView) { v.Trackers, v.TrackersNote = trackerRows(r.Context(), s, repo, press) })
 		return
 	}
 	name, to := r.PostFormValue("source"), r.PostFormValue("to")

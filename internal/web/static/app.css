@@ -680,7 +680,9 @@ label > .pill { flex: none; white-space: nowrap; }
 
 /* Add a task's "Files it may change": many top folders wrap into rows, each
    box its own size, with no sideways scroll at 375 px. */
-fieldset:has(> .pick-list) { min-width: 0; }
+fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
+.rows > li > details { min-width: 0; max-width: 100%; }
+.rows > li > details[open] { flex-basis: 100%; }
 .pick-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); margin: var(--sp-2) 0; }
 .pick-list label { min-width: 0; max-width: 100%; min-height: 44px; overflow-wrap: anywhere; }
 

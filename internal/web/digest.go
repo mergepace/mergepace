@@ -12,11 +12,8 @@ package web
 // happened and nothing is stuck.
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"sort"
@@ -614,7 +611,7 @@ func (s *Server) digestPress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var method, suffix, refused string
-	var body []byte
+	var body map[string]any
 	adds, action := true, access.Connect
 	var h func(http.ResponseWriter, *http.Request, integrationCall)
 	switch r.PostFormValue("action") {
@@ -627,7 +624,7 @@ func (s *Server) digestPress(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(opts[digest.OptionURL]) == "" {
 			refused = "Add an address to send the digest to."
 		}
-		body, _ = json.Marshal(map[string]any{"options": opts})
+		body = map[string]any{"options": opts}
 		method, h = http.MethodPut, s.putIntegration
 	case "test":
 		method, suffix, h = http.MethodPost, "/test", s.testIntegration
@@ -641,26 +638,11 @@ func (s *Server) digestPress(w http.ResponseWriter, r *http.Request) {
 		s.digestShow(w, r, repo, &digestSettings{Problem: refused}, http.StatusUnprocessableEntity)
 		return
 	}
-	req := r.Clone(r.Context())
-	req.Method, req.Body, req.ContentLength = method, io.NopCloser(bytes.NewReader(body)), int64(len(body))
-	req.URL.Path = "/api/v1/repos/" + repo + "/integrations/" + digest.Name + suffix
-	req.SetPathValue("integration", digest.Name)
-	rec := &recorded{header: http.Header{}}
-	s.integrationAPI(adds, action, h)(rec, req)
-	var ans struct {
-		Error   string            `json:"error"`
-		OK      *bool             `json:"ok"`
-		Message string            `json:"message"`
-		Made    map[string]string `json:"made"`
-	}
-	_ = json.Unmarshal(rec.body.Bytes(), &ans)
+	ans := callIntegration(s, r, repo, digest.Name, method+" "+suffix, body, adds, action, h)
 	n := &digestSettings{}
 	switch {
-	case rec.code >= 300:
+	case ans.Error != "":
 		n.Problem = ans.Error
-		if n.Problem == "" {
-			n.Problem = integrationsCantDo
-		}
 	case ans.OK != nil && !*ans.OK:
 		n.Problem = ans.Message
 	case ans.OK != nil:
@@ -678,8 +660,8 @@ func (s *Server) digestPress(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	code := http.StatusOK
-	if rec.code == http.StatusUnprocessableEntity {
-		code = rec.code // the options were refused
+	if ans.Code == http.StatusUnprocessableEntity {
+		code = ans.Code // the options were refused
 	}
 	s.digestShow(w, r, repo, n, code)
 }
@@ -705,26 +687,6 @@ func (s *Server) digestShow(w http.ResponseWriter, r *http.Request, repo string,
 		w.WriteHeader(code)
 	}
 	s.renderRules(w, page, repo, nil, nil)
-}
-
-// recorded keeps what an integrations API handler answered, for the page.
-type recorded struct {
-	header http.Header
-	code   int
-	body   bytes.Buffer
-}
-
-func (r *recorded) Header() http.Header { return r.header }
-func (r *recorded) WriteHeader(code int) {
-	if r.code == 0 {
-		r.code = code
-	}
-}
-func (r *recorded) Write(b []byte) (int, error) {
-	if r.code == 0 {
-		r.code = http.StatusOK
-	}
-	return r.body.Write(b)
 }
 
 // digestRoutes registers the digest's pages, its API and the Rules tab's

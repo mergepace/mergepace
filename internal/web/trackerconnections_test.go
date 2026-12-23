@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"net/http"
 	"strings"
 	"testing"
@@ -31,7 +32,7 @@ func TestTrackerConnections(t *testing.T) {
 		t.Fatalf("key: %d %s", code, body)
 	}
 	c, found, err := open(ctx, "acme/app", "tracker")
-	if err != nil || !found || c.Options["team"] != "ABC" || c.Secrets["token"] != "key-one" || c.Version == "" {
+	if err != nil || !found || c.Options["team"] != "ABC" || c.Secrets != nil || keyIn(t, c) != "key-one" || c.Version == "" {
 		t.Fatalf("connected: %v %v %v", c, found, err)
 	}
 	if g := c.Guard; g == nil || g.For != "acme/app" || len(g.MayServe) != 1 || g.Test {
@@ -41,16 +42,16 @@ func TestTrackerConnections(t *testing.T) {
 	if code, body := call("PUT", "/tracker/secret", `{"secrets":{"token":"key-two"}}`); code != http.StatusOK {
 		t.Fatalf("new key: %d %s", code, body)
 	}
-	if c, _, _ := open(ctx, "acme/app", "tracker"); c.Secrets["token"] != "key-two" || c.Version == version {
+	if c, _, _ := open(ctx, "acme/app", "tracker"); keyIn(t, c) != "key-two" || c.Version == version {
 		t.Error("a new key keeps the old connection's version, so an old refusal would be remembered")
 	}
 
 	public = true
-	if c, _, err := open(ctx, "acme/app", "tracker"); err == nil || !strings.Contains(err.Error(), "acme/app is public") || len(c.Secrets) != 0 {
+	if c, _, err := open(ctx, "acme/app", "tracker"); err == nil || !strings.Contains(err.Error(), "acme/app is public") || c.Unseal != nil {
 		t.Errorf("a repository that became public: %v", err)
 	}
 	public, checkErr = false, errors.New("no answer")
-	if c, _, err := open(ctx, "acme/app", "tracker"); err == nil || len(c.Secrets) != 0 {
+	if c, _, err := open(ctx, "acme/app", "tracker"); err == nil || c.Unseal != nil {
 		t.Errorf("a repository that can't be checked: %v", err)
 	}
 	app.RepoPublic = nil
@@ -60,4 +61,14 @@ func TestTrackerConnections(t *testing.T) {
 	if strings.Contains(logs.String(), "key-one") || strings.Contains(logs.String(), "key-two") {
 		t.Error("a key is in the log")
 	}
+}
+
+// keyIn opens c's key: Open leaves it sealed.
+func keyIn(t *testing.T, c connected.Opened) string {
+	t.Helper()
+	secrets, err := c.Unseal(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secrets["token"]
 }
