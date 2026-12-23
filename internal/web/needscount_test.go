@@ -223,3 +223,41 @@ func TestRepoFindingsRows(t *testing.T) {
 		t.Errorf("signed out: alerts %q, want none", f.Alerts)
 	}
 }
+
+// dropCards leaves acme/app's Today cards unreadable for counting (the
+// read hit the host's limit, as just after a deploy with nothing saved):
+// they stay fresh, so no visit reads them again, and every other saved fact
+// stays. The kept lines are old: only the cards could replace them.
+func dropCards(app *Server) {
+	d := cardsOf(app, "acme/app")
+	d.Limited = true
+	seedCards(app, d)
+	app.needLinesStale("acme/app")
+}
+
+// Before a repository's Today cards are kept the app bar, All repositories
+// and Account say the number they said after Today: the last saved one, never
+// the shorter list the row alone knows.
+func TestNeedsYouCountSameBeforeCardsAreKept(t *testing.T) {
+	t.Parallel()
+	srv, app, c := stuckNeedsSite(t, 3)
+	_, today := get(t, c, srv.URL+"/r/acme/app/today")
+	want := pillOf(t, today)
+	if want < 4 {
+		t.Fatalf("Today says %d, want the 3 stuck ones and the looser change", want)
+	}
+	for _, kept := range []bool{true, false} {
+		for _, path := range []string{"/r/acme/app/tasks", "/settings", "/", "/account"} {
+			if !kept {
+				dropCards(app)
+			}
+			_, body := get(t, c, srv.URL+path)
+			if n := pillOf(t, body); n != want {
+				t.Errorf("cards kept %v, %s: the pill says %d, want %d", kept, path, n, want)
+			}
+			if path == "/" && !strings.Contains(body, "acme/app: "+strconv.Itoa(want)+" things.") {
+				t.Errorf("cards kept %v: All repositories doesn't say %d things for acme/app", kept, want)
+			}
+		}
+	}
+}
