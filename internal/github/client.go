@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/listcache"
 )
 
 // Client talks to the GitHub REST API. Don't copy a Client after first
@@ -75,8 +76,8 @@ type Client struct {
 	pushes map[string]pushNote  // the last push to each repository's branch (NotePush), until its run is kept
 
 	noRunMu    sync.Mutex
-	noRuns     NoRunNotes           // the apps that make no check runs in each repository (KeepNoRunApps), nil without
-	headSuites map[string]HeadSuite // what the last strict CI read of each head found of its empty suites (HeadSuites), bounded
+	noRuns     NoRunNotes                        // the apps that make no check runs in each repository (KeepNoRunApps), nil without
+	headSuites *listcache.LRU[string, HeadSuite] // what the last strict CI read of each head found of its empty suites (HeadSuites), bounded
 }
 
 // pushNote is a push to a branch: its new head and when it arrived.

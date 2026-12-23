@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/par"
 	"net/http"
 	"net/url"
@@ -147,8 +148,8 @@ type NoRunNotes interface {
 // noRunWait bounds one read or write of the NoRunNotes.
 const noRunWait = 2 * time.Second
 
-// headSuitesKept is how many heads HeadSuites keeps; past it the kept ones
-// are dropped and filled again by the next reads.
+// headSuitesKept is how many heads HeadSuites keeps; past it the least
+// recently used head goes, one at a time, and the rest stay.
 const headSuitesKept = 1000
 
 // KeepNoRunApps lets strict CI reads learn which apps make no check runs
@@ -175,10 +176,17 @@ func (c *Client) noRunNotes() NoRunNotes {
 // its empty queued check suites (CI.HeadSuite), from memory: false when no
 // such read was made on this server copy lately.
 func (c *Client) HeadSuites(owner, name, sha string) (HeadSuite, bool) {
+	return c.headSuiteLRU().Get(headSuiteKey(owner, name, sha))
+}
+
+// headSuiteLRU is the kept heads, made on first use.
+func (c *Client) headSuiteLRU() *listcache.LRU[string, HeadSuite] {
 	c.noRunMu.Lock()
 	defer c.noRunMu.Unlock()
-	h, ok := c.headSuites[headSuiteKey(owner, name, sha)]
-	return h, ok
+	if c.headSuites == nil {
+		c.headSuites = listcache.NewLRU[string, HeadSuite](headSuitesKept, headSuitesKept, nil)
+	}
+	return c.headSuites
 }
 
 func headSuiteKey(owner, name, sha string) string {
@@ -186,12 +194,7 @@ func headSuiteKey(owner, name, sha string) string {
 }
 
 func (c *Client) keepHeadSuite(owner, name, sha string, h HeadSuite) {
-	c.noRunMu.Lock()
-	defer c.noRunMu.Unlock()
-	if c.headSuites == nil || len(c.headSuites) >= headSuitesKept {
-		c.headSuites = map[string]HeadSuite{}
-	}
-	c.headSuites[headSuiteKey(owner, name, sha)] = h
+	c.headSuiteLRU().Put(headSuiteKey(owner, name, sha), h)
 }
 
 // StatusAccount is a commit status name and the account that posted it:
