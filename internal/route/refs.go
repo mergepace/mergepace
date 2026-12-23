@@ -148,7 +148,9 @@ type KnownRef struct {
 // login bug" names nothing when no task or claim "the" exists. Only the
 // sources that own one of refs are read, each once. An error (the settings
 // or a source can't be read) is returned with no refs: nothing is decided
-// on half a read.
+// on half a read. A ConnectedSource that can't be read is passed over for a
+// ref another source has, so an outage there never keeps the others' tasks
+// open; a ref no other source has may be its own, so that is the error.
 func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]KnownRef, error) {
 	var others []string
 	for _, ref := range refs {
@@ -159,6 +161,7 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 	claimed := map[string]bool{}
 	owner := map[string]TaskSource{}
 	also := map[string][]TaskSource{}
+	unread := map[string]error{}
 	if len(others) > 0 {
 		active, err := r.Leases.ReadActive(repo, r.now())
 		if err != nil {
@@ -182,6 +185,12 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 				continue
 			}
 			tasks, err := src.Tasks(ctx, repo)
+			if _, ok := src.(ConnectedSource); ok && err != nil && ctx.Err() == nil {
+				for _, ref := range mine {
+					unread[ref] = err
+				}
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -198,6 +207,11 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 					also[ref] = append(also[ref], src)
 				}
 			}
+		}
+	}
+	for _, ref := range others {
+		if err := unread[ref]; err != nil && owner[ref] == nil {
+			return nil, err
 		}
 	}
 	var out []KnownRef
@@ -251,10 +265,14 @@ func (r *Router) EndMerged(ctx context.Context, repo string, refs []string) ([]s
 		}
 		if k.Owner != nil {
 			acted = true
+			var failed error // the first; the task still ends in the sources that answer
 			for _, src := range append([]TaskSource{k.Owner}, k.also...) {
-				if err := src.Done(ctx, repo, k.Ref); err != nil {
-					return released, err
+				if err := src.Done(ctx, repo, k.Ref); err != nil && failed == nil {
+					failed = err
 				}
+			}
+			if failed != nil {
+				return released, failed
 			}
 		}
 	}
