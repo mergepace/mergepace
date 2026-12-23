@@ -488,7 +488,7 @@ func TestTreePaths(t *testing.T) {
 	if got := tr.Paths(); !slices.Equal(got, want) {
 		t.Fatalf("Paths = %v, want %v", got, want)
 	}
-	if &tr.Paths()[0] != &tr.Paths()[0] {
+	if first, second := tr.Paths(), tr.Paths(); &first[0] != &second[0] {
 		t.Error("worked out again on every call")
 	}
 	lit := &Tree{Folders: []string{"z"}, Files: []string{"a.go"}}

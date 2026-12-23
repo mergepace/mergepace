@@ -303,3 +303,27 @@ func TestCheckRunTitleNamesAppsOfEmptySuites(t *testing.T) {
 		t.Fatalf("a check run still running too: %q", got)
 	}
 }
+
+// A failed CI check is named in the merge check's title and summary, with
+// its page, so nobody looks for a failing test that isn't there (#328).
+func TestCheckRunNamesFailedCI(t *testing.T) {
+	t.Parallel()
+
+	app, _ := checkSite(t, "", "")
+	never := mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.Never}}
+	ans := mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", CI: github.ChecksFailing, WaitsForCI: true, Decision: never,
+		ciFailed: []github.FailedCheck{{Name: "test (rest)", URL: "https://git.example/acme/app/runs/9"}}}
+	run := app.checkRun(ans)
+	if run.Output.Title != "CI failed: test (rest)" {
+		t.Errorf("title %q, want it to name the failed job", run.Output.Title)
+	}
+	for _, want := range []string{"test (rest)", "https://git.example/acme/app/runs/9"} {
+		if !strings.Contains(run.Output.Summary, want) {
+			t.Errorf("summary %q misses %q", run.Output.Summary, want)
+		}
+	}
+	ans.ciFailed = nil
+	if run := app.checkRun(ans); run.Output.Title != "CI failed: fix it or run it again" {
+		t.Errorf("no failed job known: title %q, want the general one", run.Output.Title)
+	}
+}

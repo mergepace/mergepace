@@ -88,7 +88,7 @@ func TestMergeCheckFollowsEvents(t *testing.T) {
 		t.Fatalf("checked again without news: %v", p)
 	}
 	send("check_suite", `{"action":"completed",`+repo+`,"check_suite":{"head_sha":"abc123","app":{"id":15368},"pull_requests":[{"number":42}]}}`)
-	if p := waitFor(3); p[2] != "PATCH completed failure CI failed: fix it or run it again" {
+	if p := waitFor(3); p[2] != "PATCH completed failure CI failed: ci" {
 		t.Fatalf("red CI: %v", p)
 	}
 	// CI still running: waiting, not failing.

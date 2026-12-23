@@ -477,7 +477,7 @@ func TestKeptAnswersPerClient(t *testing.T) {
 	if err != nil || len(got) != 1 || got["from-b"] == nil {
 		t.Fatalf("b: %v, %v; want b's own answer, not a's kept one", got, err)
 	}
-	if ca.kept() == cb.kept() || ca.kept() != ca.kept() {
+	if first, again, other := ca.kept(), ca.kept(), cb.kept(); first == other || first != again {
 		t.Fatal("two Clients share kept answers, or one Client has two")
 	}
 }
