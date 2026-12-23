@@ -108,18 +108,21 @@ func TestPhonePassBrowser(t *testing.T) {
 // browserPass runs e2e/phone.mjs on pages of the test site at base.
 func browserPass(t *testing.T, base string, pages []phonePage) {
 	t.Helper()
-	script, err := filepath.Abs(filepath.Join("..", "..", "e2e", "phone.mjs"))
+	pagesJSON, _ := json.Marshal(pages)
+	runE2E(t, "phone.mjs", "E2E_BASE="+base, "E2E_PAGES="+string(pagesJSON))
+}
+
+// runE2E runs a script of e2e/ with env added to the environment. It fails
+// the test when the script does.
+func runE2E(t *testing.T, name string, env ...string) {
+	t.Helper()
+	script, err := filepath.Abs(filepath.Join("..", "..", "e2e", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	pagesJSON, _ := json.Marshal(pages)
-
 	cmd := exec.CommandContext(t.Context(), "node", script)
 	cmd.Dir = filepath.Dir(script)
-	cmd.Env = append(os.Environ(),
-		"E2E_BASE="+base,
-		"E2E_PAGES="+string(pagesJSON),
-	)
+	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.CombinedOutput()
 	t.Logf("%s", out)
 	if err != nil {
