@@ -126,7 +126,7 @@ func TestMergeCheckTurnsGreenWhenTheEmptySuiteStopsCounting(t *testing.T) {
 	}
 
 	// While it counts, the check names the app it waits for (#270).
-	if app.runCheck(context.Background(), "acme/app", 42, 0) != 0 || !strings.HasSuffix(last(), "Waiting up to 10 min for Cloudflare Pages to start (no checks from it yet)") {
+	if app.runCheck(context.Background(), "acme/app", 42, 0) != 0 || !strings.HasSuffix(last(), "Waiting: tests haven't started") {
 		t.Fatalf("with the empty suite counting: posted %q", last())
 	}
 	end := t0.Add(10 * time.Minute)

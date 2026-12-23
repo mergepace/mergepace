@@ -42,7 +42,7 @@ func TestMergeCheckNotDecided(t *testing.T) {
 	h.mu.Lock()
 	posted := append([]string(nil), h.posted...)
 	h.mu.Unlock()
-	if want := "PATCH completed failure Not decided: more than 1,000 reviews"; len(posted) != 1 || posted[0] != want {
+	if want := "PATCH completed failure Can't tell: too many reviews to read"; len(posted) != 1 || posted[0] != want {
 		t.Fatalf("posted %q, want once %q", posted, want)
 	}
 	if got := checkEvents(app); len(got) != 1 || got[0] != "failure" {
@@ -68,16 +68,18 @@ func TestUndecidedRunSaysWhy(t *testing.T) {
 		err   error
 		title string
 	}{
-		{github.ErrTooManyReviews, "Not decided: more than 1,000 reviews"},
-		{errTooManyClaims, "Not decided: can't tell who built it"},
-		{errNoDatabase, "Not decided: needs the server's database"},
+		{github.ErrTooManyReviews, "Can't tell: too many reviews to read"},
+		{errTooManyClaims, "Can't tell: who built it"},
+		{errNoDatabase, "Can't tell: Mergepace's database is down"},
 	} {
 		u := &undecidedError{head: "abc123", err: c.err}
-		run := app.undecidedRun("acme/app", 42, u)
-		if run.HeadSHA != "abc123" || run.Status != "completed" || run.Conclusion != "failure" || run.Output.Title != c.title || run.Output.Summary != mergeFail(c.err) {
+		run := app.renderCheck(undecidedDraft(u), "acme/app", 42)
+		if run.HeadSHA != "abc123" || run.Status != "completed" || run.Conclusion != "failure" || run.Output.Title != c.title {
 			t.Errorf("%v: %+v", c.err, run)
 		}
-		if !strings.HasPrefix(run.Output.Summary, "Not decided: ") {
+		// Why and Next first; the full reason goes in the fold.
+		if !strings.Contains(run.Output.Summary, "\n\n**Next:** ") || !strings.Contains(run.Output.Summary, "Decided: "+mergeFail(c.err)) ||
+			strings.Index(run.Output.Summary, "<details>") > strings.Index(run.Output.Summary, "Decided: ") {
 			t.Errorf("%v: summary %q", c.err, run.Output.Summary)
 		}
 	}
@@ -96,7 +98,7 @@ func TestMergeCheckNotDecidedWatchOnly(t *testing.T) {
 	if wait := app.runCheck(context.Background(), "acme/app", 42, 0); wait != 0 {
 		t.Fatalf("tried again in %v", wait)
 	}
-	if p := posted(h); len(p) != 1 || p[0] != "PATCH completed neutral Mergepace is watching: it would hold this change" {
+	if p := posted(h); len(p) != 1 || p[0] != "PATCH completed neutral Watching only: it would wait" {
 		t.Fatalf("posted %q", p)
 	}
 }
@@ -273,7 +275,7 @@ func TestMergeCheckNotDecidedTooManyClaims(t *testing.T) {
 	h.perm = "write"
 	h.mu.Unlock()
 
-	const want = "PATCH completed failure Not decided: can't tell who built it"
+	const want = "PATCH completed failure Can't tell: who built it"
 	for i := range 2 {
 		if wait := app.runCheck(context.Background(), "acme/app", 42, i); wait != 0 {
 			t.Fatalf("try %d: tried again in %v", i+1, wait)
@@ -313,7 +315,7 @@ func TestMergeCheckNotDecidedNoDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const want = "PATCH completed failure Not decided: needs the server's database"
+	const want = "PATCH completed failure Can't tell: Mergepace's database is down"
 	for i := range 2 {
 		if wait := app.runCheck(context.Background(), "acme/app", 42, i); wait != 0 {
 			t.Fatalf("try %d: tried again in %v", i+1, wait)

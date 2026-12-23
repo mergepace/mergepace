@@ -45,6 +45,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -1074,7 +1075,9 @@ func (s *Server) trainHoldWords(ans *mergeAnswer, title, why, needs string) (str
 		return title, why, needs, true
 	}
 	words := inTrainWhy(run)
-	if _, now := run.Pull(ans.PR); !now {
+	_, now := run.Pull(ans.PR)
+	ans.hold = checkmsg.Train(len(run.Numbers())-1, run.Branch, now)
+	if !now {
 		words = halfWaitsWhy(run)
 	}
 	return fmt.Sprintf("Waiting: in merge train #%d", run.Number), words,

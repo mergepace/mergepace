@@ -89,7 +89,7 @@ func TestFreshBaseHoldsMovedBase(t *testing.T) {
 	if got := merges(h); len(got) != 0 {
 		t.Fatalf("merged on a stale base: %v", got)
 	}
-	if got := lastPosted(h); !strings.Contains(got, "in_progress  Waiting: main moved under this pull request") {
+	if got := lastPosted(h); !strings.Contains(got, "in_progress  Waiting: tests must run with the latest main") {
 		t.Fatalf("check: %q", got)
 	}
 	ans, held := canMergeNow(t, app)
@@ -226,7 +226,7 @@ func TestFreshBaseUnreadHolds(t *testing.T) {
 	if got := merges(h); len(got) != 0 {
 		t.Fatalf("merged without knowing what changed on main: %v", got)
 	}
-	if got := lastPosted(h); !strings.Contains(got, "Waiting: can't tell yet whether main moved under this pull request") {
+	if got := lastPosted(h); !strings.Contains(got, "Can't tell: what changed on main") {
 		t.Fatalf("check: %q", got)
 	}
 	ans, held := canMergeNow(t, app)
@@ -431,7 +431,7 @@ func TestFreshBaseFromHeadMergeBase(t *testing.T) {
 	if got := merges(h); len(got) != 0 {
 		t.Fatalf("merged though the branch lacks main's commit in its folder: %v", got)
 	}
-	if got := lastPosted(h); !strings.Contains(got, "Waiting: main moved under this pull request") {
+	if got := lastPosted(h); !strings.Contains(got, "Waiting: tests must run with the latest main") {
 		t.Fatalf("check: %q", got)
 	}
 	// The branch updated with main: main is in it.
@@ -470,7 +470,7 @@ func TestFreshPassUnreadHolds(t *testing.T) {
 	if got := merges(h); len(got) != 0 {
 		t.Fatalf("merged without reading the passes: %v", got)
 	}
-	if got := lastPosted(h); !strings.Contains(got, "Waiting: can't tell yet whether another pull request goes first") {
+	if got := lastPosted(h); !strings.Contains(got, "Can't tell: which one merges first") {
 		t.Fatalf("check: %q", got)
 	}
 	ans, held := canMergeNow(t, app)
