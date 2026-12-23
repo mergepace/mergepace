@@ -780,7 +780,7 @@ func TestWhatsNewBuild(t *testing.T) {
 // a database, nobody else.
 func TestDocsHeaderOrganizationsLink(t *testing.T) {
 	t.Parallel()
-	const link = `<a class="help-link org-link" href="/admin">Organizations</a>`
+	const link = `<a class="help-link org-link" href="/admin">Workspaces</a>`
 	_, site := adminApp(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	for _, path := range []string{"/docs", "/docs/getting-started"} {
 		if code, body := get(t, noFollow(), site.URL+path); code != http.StatusOK || !strings.Contains(body, link) {
@@ -803,7 +803,7 @@ func TestDocsHeaderOrganizationsLink(t *testing.T) {
 // usual header once they have.
 func TestDocsHeaderBehindPassword(t *testing.T) {
 	t.Parallel()
-	const link = `<a class="help-link org-link" href="/admin">Organizations</a>`
+	const link = `<a class="help-link org-link" href="/admin">Workspaces</a>`
 	app, site := adminApp(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	app.UIToken = "pw"
 	cfg := config.Default()

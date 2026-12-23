@@ -19,7 +19,7 @@ func TestNewOrganization(t *testing.T) {
 	o.gh("/orgs/beta/memberships/octo", `{"state":"active","role":"admin","user":{"login":"octo","id":1},"organization":{"login":"beta","id":60}}`)
 
 	page := mustGet(t, o, newOrgPath)
-	wantIn(t, "form", page, "New organization", `action="/organizations/new"`, `name="name"`, "Make organization")
+	wantIn(t, "form", page, "New workspace", `action="/organizations/new"`, `name="name"`, "Make workspace")
 	_, formHTML, _ := strings.Cut(page, `action="/organizations/new"`)
 	formHTML, _, _ = strings.Cut(formHTML, "</form>")
 	if n := strings.Count(formHTML, "<input"); n != 1 {

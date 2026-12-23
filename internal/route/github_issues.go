@@ -317,6 +317,10 @@ func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent s
 // hold catches too), an approver who no longer writes, or a store that
 // can't be read (fail closed). Reading the approver's access costs at most
 // one lookup per approver per read (isWriter keeps the answers).
+//
+// An issue Mergepace opened and wrote itself counts too, while its text is
+// still exactly that (OwnTaskText, #616): no person approved it, so its
+// author must be an app's account as well.
 func (c *trustCheck) appApproved(ctx context.Context, is github.Issue, adders []string) bool {
 	if c.texts == nil || !slices.ContainsFunc(adders, isAppLogin) {
 		return false
@@ -331,8 +335,17 @@ func (c *trustCheck) appApproved(ctx context.Context, is github.Issue, adders []
 	if !ok || tt.Held || by == "" || isAppLogin(by) || tt.Approved == "" || tt.Approved != TextKey(is.Body) {
 		return false
 	}
+	if by == OwnTaskText {
+		return isAppLogin(is.User.Login)
+	}
 	return c.isWriter(ctx, by)
 }
+
+// OwnTaskText stands in TaskText.ApprovedBy for the text of an issue
+// Mergepace opened and wrote itself, from its own facts, with no person
+// asking (an unreliable test, #616). It has spaces, so it is never a login
+// a git host sends, and no delivery can save it.
+const OwnTaskText = "Mergepace wrote it"
 
 // isAppLogin says whether login is an app's account ("…[bot]").
 func isAppLogin(login string) bool {
