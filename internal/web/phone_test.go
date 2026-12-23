@@ -100,11 +100,15 @@ func TestPhoneLayoutInCSS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(string(b), ".appbar > .help-link:not(") {
+		t.Error("app.css hides app bar links on phones without checking for the account menu (.appbar:has(.account-button))")
+	}
 	for _, c := range []struct{ rule, keeps string }{
 		{`label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding:`, "a choice card's own padding"},
 		{".mp-step { min-width: 0;", "a task's six step labels from running into each other"},
 		{".mp-board { grid-auto-columns: min(84%, 340px);", "Work's columns wide enough to read"},
 		{".top.appbar { flex-wrap: nowrap; }", "the app bar on one line"},
+		{".appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }", "Help, Organizations and Settings in the bar when there is no account menu to hold them"},
 		{"body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; }", "the sign-in card as tall as what is in it"},
 	} {
 		if !strings.Contains(string(b), c.rule) {
@@ -149,5 +153,21 @@ func runE2E(t *testing.T, name string, env ...string) {
 	t.Logf("%s", out)
 	if err != nil {
 		t.Fatalf("browser pass failed (%v); each line above is one problem", err)
+	}
+}
+
+// TestPhoneAppBarLinksHaveAMenuHome keeps every app bar link a phone hides
+// (Organizations, Settings) in the account menu as a phone-only item.
+func TestPhoneAppBarLinksHaveAMenuHome(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile(filepath.Join("templates", "layout.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Organizations`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
+		if !strings.Contains(string(b), item) {
+			t.Errorf("layout.html lacks the phone-only account menu item %q", item)
+		}
 	}
 }
