@@ -608,7 +608,7 @@ func levelAnswer(n int, v *levelPage) string {
 	}
 	switch {
 	case set == 0 && locked == 0:
-		return reach + " Nothing is set here yet: every value comes from this server."
+		return reach + " Nothing is set here yet: every value comes from this server. " + belowAnything + ", unless a row says otherwise."
 	case locked == 0:
 		return reach + " " + plural(set, "value is set here", "values are set here") + "; repositories may change any of them."
 	}
