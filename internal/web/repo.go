@@ -2873,9 +2873,9 @@ func (d liveData) EstimateText(i int) string {
 // estimateRange is a task's estimate as people read it on Up next: the
 // usual range, each end rounded to two significant digits ("usually 270k to
 // 900k tokens"), "usually about 270k tokens" when both ends round alike, and
-// a guess as its own sentence.
+// a guess, or an estimate with no range, as its own sentence.
 func estimateRange(e *route.Estimate) string {
-	if e.Confidence == usage.ConfidenceGuess {
+	if e.Confidence == usage.ConfidenceGuess || e.Low <= 0 || e.High <= 0 {
 		return e.Sentence
 	}
 	lo, hi := round2(e.Low), round2(e.High)

@@ -20,6 +20,7 @@ func TestEstimateTextUsualRange(t *testing.T) {
 		{"same ends", &route.Estimate{Median: 271000, Low: 268000, High: 272000, Confidence: "good", Samples: 30}, "Standard task · usually about 270k tokens"},
 		{"guess", &route.Estimate{Median: 200000, Confidence: "a guess",
 			Sentence: "about 200k tokens (a guess: no history yet)"}, "Standard task · about 200k tokens (a guess: no history yet)"},
+		{"no range", &route.Estimate{Median: 120000, Sentence: "about 120k tokens"}, "Standard task · about 120k tokens"},
 		{"millions", &route.Estimate{Median: 1200000, Low: 950000, High: 1840000, Confidence: "fair", Samples: 9}, "Standard task · usually 950k to 1.8M tokens"},
 		{"small", &route.Estimate{Median: 500, Low: 40, High: 700, Confidence: "fair", Samples: 6}, "Standard task · usually 40 to 700 tokens"},
 	}
