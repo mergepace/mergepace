@@ -434,16 +434,22 @@ func (s *Server) principlesPublic(ctx context.Context, repo string, rules []agen
 	if !hidden {
 		return false
 	}
+	return !isPrivate(integration.WithCaller(ctx, "merge check"), s, repo)
+}
+
+// isPrivate reports whether repo is private, as kept or read now. One that
+// can't be read is not: whatever a public repository keeps back stays back.
+func isPrivate(ctx context.Context, s *Server, repo string) bool {
 	if private, ok := s.knownPrivate(repo); ok {
-		return !private
+		return private
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	got, err := s.GitHub.GetRepo(integration.WithCaller(ctx, "merge check"), owner, name)
+	got, err := s.GitHub.GetRepo(ctx, owner, name)
 	if err != nil {
-		return true
+		return false
 	}
 	s.keepRepoFacts(repo, got.Private, got.Owner.ID)
-	return !got.Private
+	return got.Private
 }
 
 // repoVisibility is whether a repository is private, its owner's account
