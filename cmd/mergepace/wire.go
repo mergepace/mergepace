@@ -148,7 +148,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// repository with an ID, not whichever has the name now. Tokens and
 	// settings are refused while the ID can't be read (fail closed).
 	if gh.Host() != "" {
-		app.RepoIDs = &github.RepoIDs{Fetch: fetchRepoID(gh)}
+		app.RepoIDs = &github.RepoIDs{Fetch: fetchRepoID(gh), FetchCreated: fetchRepoIDCreated(gh)}
 		app.Issued.CurrentID = app.CurrentRepoID
 		prefs.CurrentID = app.CurrentRepoID
 	}

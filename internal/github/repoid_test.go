@@ -860,3 +860,37 @@ func TestRepoIDsListening(t *testing.T) {
 		<-done
 	})
 }
+
+// #346: the creation time read with the ID is kept for Created, never
+// waits, survives Set for the same ID, and is unknown without FetchCreated
+// only in the sense that nothing is compared.
+func TestRepoIDsCreated(t *testing.T) {
+	t.Parallel()
+	made := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	reads := 0
+	ids := &RepoIDs{FetchCreated: func(context.Context, string, string) (string, time.Time, error) {
+		reads++
+		return "9", made, nil
+	}}
+	if _, ok := ids.Created("acme/app"); ok {
+		t.Fatal("known before anything was read")
+	}
+	if _, err := ids.Current(context.Background(), "acme/app"); err != nil { // joins the read Created started
+		t.Fatal(err)
+	}
+	if got, ok := ids.Created("acme/app"); !ok || !got.Equal(made) {
+		t.Errorf("Created = %v, %v; want %v", got, ok, made)
+	}
+	ids.Set("acme/app", "9")
+	if got, ok := ids.Created("acme/app"); !ok || !got.Equal(made) {
+		t.Errorf("after Set for the same ID: %v, %v", got, ok)
+	}
+	ids.Set("acme/app", "10") // another repository now
+	if _, ok := ids.Created("acme/app"); ok {
+		t.Error("a new ID kept the old creation time")
+	}
+	plain := &RepoIDs{}
+	if got, ok := plain.Created("acme/app"); !ok || !got.IsZero() {
+		t.Errorf("without FetchCreated nothing is compared: %v, %v", got, ok)
+	}
+}
