@@ -158,6 +158,7 @@ func (s *Server) trainNext(ctx context.Context, repo string, run mergequeue.Runn
 		s.trainDropBranch(ctx, repo, run.Branch)
 		s.trainBuildHalf(ctx, repo, runningOf(store.MergeTrain{Number: n, State: store.MergeTrainBuilding, BaseBranch: saved.BaseBranch,
 			Halves: saved.Halves, RetryCheck: saved.RetryCheck, RetryBase: saved.RetryBase, RetryHead: saved.RetryHead, Blamed: saved.Blamed, SplitOf: saved.SplitOf}))
+		trainWake(s, repo, run)
 		return
 	}
 }
