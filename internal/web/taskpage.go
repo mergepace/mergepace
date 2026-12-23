@@ -199,18 +199,18 @@ func questionWords(l stuckLine) string {
 // taskEvents reads the saved events of task and pull request pr, and links
 // the one not given from them: the newest event that names both. Either
 // may come back filled in.
-func (s *Server) taskEvents(ctx context.Context, repo string, task *string, pr *int) ([]events.Event, error) {
+func (s *Server) taskEvents(ctx context.Context, repo string, task *string, pr *int, since time.Time) ([]events.Event, error) {
 	ctx, cancel := context.WithTimeout(ctx, whyReadWait)
 	defer cancel()
 	var evs []events.Event
 	readTask := func() error {
 		got, err := s.Why.WhyEventsForTask(ctx, repo, *task, s.Now())
-		evs = append(evs, got...)
+		evs = append(evs, events.Since(got, since)...)
 		return err
 	}
 	readPR := func() error {
 		got, err := s.Why.WhyEventsForPR(ctx, repo, *pr, s.Now())
-		evs = append(evs, got...)
+		evs = append(evs, events.Since(got, since)...)
 		return err
 	}
 	if *task != "" {
@@ -404,11 +404,15 @@ func taskPost(back, label, repo, path string, pairs ...string) *ui.Action {
 func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task string, pr int) *whyView {
 	v := &whyView{Repo: repo, Task: task, PR: pr, Back: &ui.Action{Label: taskBackLabel, Href: repoPath(repo) + "/tasks"}}
 	var evs []events.Event
+	since, sinceKnown := s.RepoIDs.HistorySince(repo)
 	switch {
 	case s.Why == nil:
 		v.Status = &uiStatus{Tone: toneWarn, Title: "Can't show its history yet", Text: "Mergepace keeps no history without a database. Set one up, then come back."}
+	case !sinceKnown:
+		v.Loading = true
+		v.Status = &uiStatus{Title: "Reading its history…", Text: historyReading}
 	default:
-		got, err := s.taskEvents(ctx, repo, &v.Task, &v.PR)
+		got, err := s.taskEvents(ctx, repo, &v.Task, &v.PR, since)
 		if err != nil {
 			s.Log.Warn("task page: reading the events", "repo", repo, "task", task, "pr", pr, "err", err)
 			v.Status = &uiStatus{Tone: toneWarn, Title: "Couldn't read its history", Text: "Mergepace couldn't read what it saved. Reload the page in a minute."}
@@ -437,7 +441,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 
 	merged, closed := taskMerged(evs, pr)
 	var undo *undoView
-	if pr > 0 {
+	if pr > 0 && sinceKnown {
 		undo = s.undoFacts(repo, pr)
 		merged = merged || !undo.Merged.IsZero() || undo.Revert != 0
 		closed = closed && !merged
@@ -711,3 +715,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 func validTaskID(id string) bool {
 	return id != "" && len(id) <= whyTaskMax && utf8.ValidString(id) && !strings.ContainsFunc(id, func(c rune) bool { return c < ' ' || c == 0x7f })
 }
+
+// historyReading is what a page says while the repository's creation time
+// isn't kept yet (#346).
+const historyReading = "Mergepace is still reading when this repository was created, so it shows no history yet. This page checks again in a few seconds."
