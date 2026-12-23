@@ -165,7 +165,7 @@ func TestPhoneAppBarLinksHaveAMenuHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Organizations`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
+	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Workspaces`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
 		if !strings.Contains(string(b), item) {
 			t.Errorf("layout.html lacks the phone-only account menu item %q", item)
 		}

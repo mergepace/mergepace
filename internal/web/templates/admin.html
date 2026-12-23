@@ -3,7 +3,7 @@
 {{define "adminblock"}}
 {{with .AdminPage}}
 <section class="card" id="admin" aria-labelledby="admin-title">
-  <h1 id="admin-title">Organizations on this server</h1>
+  <h1 id="admin-title">Workspaces on this server</h1>
   {{if .Off}}<div class="hint" role="status"><p>Off on this server:</p><ul>{{range .Off}}<li>{{.Name}}: {{.Why}}</li>{{end}}</ul></div>{{end}}
   {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{with .Removing}}
@@ -18,15 +18,15 @@
   {{if .NoDB}}
   <p>This list needs Mergepace's database, and this server has none.</p>
   {{else}}
-  {{if .NewUnread}}<p class="hint">Mergepace couldn't count today's new organizations just now. Reload in a minute.</p>
-  {{else if .NewCap}}<p>New organizations today: {{.NewToday}} of {{.NewCap}} a day.</p>
-  {{else}}<p>New organizations today: {{.NewToday}}. There's no daily cap.</p>{{end}}
+  {{if .NewUnread}}<p class="hint">Mergepace couldn't count today's new workspaces just now. Reload in a minute.</p>
+  {{else if .NewCap}}<p>New workspaces today: {{.NewToday}} of {{.NewCap}} a day.</p>
+  {{else}}<p>New workspaces today: {{.NewToday}}. There's no daily cap.</p>{{end}}
   {{if or .AgentsUnread .UseUnread}}<p class="hint">Mergepace couldn't read some numbers just now. Reload in a minute.</p>{{end}}
   {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read the list just now. Reload in a minute.</p>
-  {{else if not .Rows}}<p class="muted">{{if .After}}No more organizations.{{else}}No organization uses this server yet.{{end}}</p>
+  {{else if not .Rows}}<p class="muted">{{if .After}}No more workspaces.{{else}}No workspace uses this server yet.{{end}}</p>
   {{else}}
   <div class="ui-table-wrap"><table class="ui-table stack">
-    <thead><tr><th scope="col">Organization</th><th scope="col">Repositories</th><th scope="col">Agents with a claim</th><th scope="col">Added</th><th scope="col">Near a limit</th>{{if .CanRemove}}<th scope="col"><span class="sr-only">Remove</span></th>{{end}}</tr></thead>
+    <thead><tr><th scope="col">Workspace</th><th scope="col">Repositories</th><th scope="col">Agents with a claim</th><th scope="col">Added</th><th scope="col">Near a limit</th>{{if .CanRemove}}<th scope="col"><span class="sr-only">Remove</span></th>{{end}}</tr></thead>
     <tbody>
     {{range .Rows}}<tr id="org-{{.Org}}">
       <th scope="row">{{.Org}}</th>
@@ -50,7 +50,7 @@
               <li>Stats and history</li>
             </ul>
             <p>Its projects and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Org}}'s. Press Remove again once it is.</p>
-            <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the organization can start again unless you remove the app from it there too.</p>
+            <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the workspace can start again unless you remove the app from it there too.</p>
             <button type="submit" class="danger">Remove {{.Org}}</button>
           </form>
         </details>{{end}}{{end}}
@@ -80,7 +80,7 @@
       <li>Usage</li>
       <li>Stats and history</li>
     </ul>
-    <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the organization can start again unless you remove the app from it there too.</p>
+    <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the workspace can start again unless you remove the app from it there too.</p>
     <button type="submit" class="danger">Remove {{.}}</button>
   </form>
 </details>

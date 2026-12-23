@@ -95,7 +95,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 		`<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`,
 		`aria-label="Change repository, now acme/app"`,
 		`aria-expanded="false"`,
-		`Find an organization, project or repository`,
+		`Find a workspace, project or repository`,
 		`href="/r/acme/other"`,
 		`aria-current="page"><span class="menu-name">✓ acme/app</span></a>`,
 		`<a href="/">All repositories</a>`,
@@ -190,7 +190,7 @@ func TestRepositoryMenuWithPassword(t *testing.T) {
 	c := noFollow()
 	typePassword(t, c, srv, "pw", "")
 	_, body := get(t, c, srv.URL+"/r/acme/app/today")
-	has(t, body, `aria-label="Change repository, now acme/app"`, `Find an organization, project or repository`)
+	has(t, body, `aria-label="Change repository, now acme/app"`, `Find a workspace, project or repository`)
 }
 
 // Pages ask GitHub for the app's name once, not on every visit.
@@ -810,7 +810,19 @@ func TestHeaderPlacesEndsWithNewProjectAndNewOrganization(t *testing.T) {
 		t.Errorf("owners = %q, want %q", strings.Join(got, ","), want)
 	}
 	if h.NewOrg == "" {
-		t.Error("several organizations: New organization is missing")
+		t.Error("several workspaces: New workspace is missing")
+	}
+	// The home page is in none of them, so it offers no New project: it
+	// would pick one by name (#654). A workspace's own page still does.
+	if h.NewProject != "" {
+		t.Errorf("home with several workspaces: New project %q, want none", h.NewProject)
+	}
+	in := home()
+	in.SetPathValue("owner", "zed")
+	h = header{Who: "octo"}
+	app.headerPlaces(in, pageData{Repos: []string{"zed/x", "acme/app"}}, &h)
+	if h.NewProject != "/w/zed/projects" {
+		t.Errorf("in zed: New project %q, want zed's", h.NewProject)
 	}
 
 	// Someone not signed in has no New organization.

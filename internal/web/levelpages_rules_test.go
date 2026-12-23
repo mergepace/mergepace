@@ -73,8 +73,8 @@ func TestLevelAgentRulesOrganization(t *testing.T) {
 	fold := agentRulesFold(t, page)
 	wantIn(t, "fold", fold, "<strong>Rules for agents</strong>", "Only the basic rules from this server apply here.", `<a href="#new_title">Add rules here</a>`,
 		"Never push to main", `<span class="ui-pill">from this server</span>`, agentRulesOrder, `action="/w/acme/rules"`,
-		`name="setting" value="agent_rules"`, `name="v" value="0"`, "Rules set for organization acme", "Never put secrets in rules")
-	wantIn(t, "fold", fold, "Documents the rules point to", `name="rv" value="0"`, "must be in organization acme")
+		`name="setting" value="agent_rules"`, `name="v" value="0"`, "Rules set for workspace acme", "Never put secrets in rules")
+	wantIn(t, "fold", fold, "Documents the rules point to", `name="rv" value="0"`, "must be in workspace acme")
 	wantNotIn(t, "fold", fold, `id="more-agent-rules" open`, "references not shown")
 	if _, page := o.get("/w/acme/rules?open=agent-rules"); !strings.Contains(page, `id="more-agent-rules" open`) {
 		t.Errorf("?open=agent-rules doesn't open the fold")
