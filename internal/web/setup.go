@@ -1348,7 +1348,8 @@ func (s *Server) putOff(ctx context.Context, repo string) []string {
 // setupStep is one of Setup's 9 steps (#3356): its state (done, or to do:
 // a fact that isn't known yet is never done), one action, and for an
 // optional step the word "Optional". A step that is one of Setup's checks
-// carries that check's own card (Row), so its buttons work as before.
+// carries that check's own card (Row), so its buttons work as before. A
+// repository known to run no tests has one more, "Run your tests" (#609).
 type setupStep struct {
 	uiMsg
 	N              int
@@ -1379,10 +1380,12 @@ var setupStepKeys = map[string]bool{
 // done (when fill; the first run's own step holds it otherwise).
 func (d *setupData) setFlow(fr *firstRun, fill bool) {
 	repo := d.Repo
+	noTests := d.noTestRun()
+	isStep := func(key string) bool { return setupStepKeys[key] || noTests && key == setupcheck.KeyTests }
 	byKey := map[string]*setupRow{}
 	for _, list := range [][]setupRow{d.Todo, d.Done, d.Optional} {
 		for i := range list {
-			if setupStepKeys[list[i].Key] {
+			if isStep(list[i].Key) {
 				r := list[i]
 				byKey[r.Key] = &r
 			}
@@ -1415,6 +1418,14 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 			Detail: "Needed only when a merge rule asks for two reviewers.", Links: home("/agents?add#add", "Pick another account")},
 		{Title: "What Mergepace does", Row: byKey[keyAgentsTakeTasks], Done: done(keyAgentsTakeTasks),
 			Detail: "Mergepace starts on Watch only. Let agents take tasks when you're ready.", Links: home("/rules#mode", "Change what Mergepace does")},
+	}
+	// Nothing merges in a repository that runs no tests, so running them is a
+	// step there, after who may merge, until they do (#609).
+	if noTests {
+		card := *byKey[setupcheck.KeyTests]
+		title := card.Title
+		card.Title = "" // the step's title is the heading
+		steps = slices.Insert(steps, 3, setupStep{Title: title, Row: &card})
 	}
 	// An optional step that shows only once the checker has looked: before
 	// the last one, which stays last.
@@ -1487,7 +1498,7 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 	d.Flow = steps
 	keep := func(list []setupRow) (out []setupRow) {
 		for _, r := range list {
-			if !setupStepKeys[r.Key] {
+			if !isStep(r.Key) {
 				out = append(out, r)
 			}
 		}
@@ -1496,6 +1507,18 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 	d.Todo, d.Done, d.Optional = keep(d.Todo), keep(d.Done), keep(d.Optional)
 	d.Other = len(d.Todo) + len(d.Optional)
 	d.Progress = d.StepsLine()
+}
+
+// noTestRun says whether the rows show for certain that the repository runs
+// no tests (setupcheck.NoTestRun).
+func (d *setupData) noTestRun() bool {
+	var rows []setupcheck.Row
+	for _, list := range [][]setupRow{d.Todo, d.Done, d.Optional} {
+		for _, r := range list {
+			rows = append(rows, r.Row)
+		}
+	}
+	return setupcheck.NoTestRun(rows)
 }
 
 // StepCount is the page's one count of its steps (setFlow): how many needed
