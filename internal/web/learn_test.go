@@ -117,9 +117,11 @@ func TestLearnSourceDays(t *testing.T) {
 	if len(days) != 2 || !days[0].Day.Equal(day0) {
 		t.Fatalf("days %+v", days)
 	}
-	d := days[0]
-	if d.Waits != 2 || d.WaitSeconds != 600 || d.Breaks != 1 || d.Reviewed != 3 || d.Asked != 1 || d.Merged != 2 || d.Undone != 1 {
-		t.Fatalf("day 0 %+v", d)
+	want := days[0]
+	want.Waits, want.WaitSeconds, want.Breaks = 2, 600, 1
+	want.Reviewed, want.Asked, want.Merged, want.Undone = 3, 1, 2, 1
+	if days[0] != want {
+		t.Fatalf("day 0 %+v, want %+v", days[0], want)
 	}
 	x.app.Usage = nil
 	if _, err := src.Days(context.Background(), "acme/app", day0, day0); err == nil {

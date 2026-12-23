@@ -236,9 +236,8 @@ func TestNewValue(t *testing.T) {
 		{0, config.TrialRange{Fewest: 1, Most: 4}, true, 0, false},
 		{1, config.TrialRange{Fewest: 1, Most: 4}, true, 2, true},
 	} {
-		got, ok := NewValue(c.saved, c.rg, c.ok)
-		if got != c.want || ok != c.wantOK {
-			t.Errorf("NewValue(%d, %+v, %v) = %d %v, want %d %v", c.saved, c.rg, c.ok, got, ok, c.want, c.wantOK)
+		if got, ok := NewValue(c.saved, c.rg, c.ok); got != c.want || ok != c.wantOK {
+			t.Errorf("%+v: got %d %v", c, got, ok)
 		}
 	}
 }

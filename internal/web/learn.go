@@ -7,12 +7,10 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -73,16 +71,7 @@ func (s *Server) KeepLearning(trials learn.Store) func(context.Context) {
 			return
 		}
 		r := &runner.Runner{Store: trials, Source: learnSource{s}}
-		err := s.Due.Register(duework.Job{
-			Name:  runner.JobName,
-			Repos: s.savedDeployRepos,
-			Run: func(rctx context.Context, repo string, now time.Time) (next time.Time, err error) {
-				safe.Step(rctx, runner.JobName, func() { next, err = r.Run(rctx, repo, now) })
-				return next, err
-			},
-		})
-		if err != nil {
-			s.Log.Warn("learning trials: couldn't register its job", "err", err)
+		if !registerDue(s.Due, s.Log, runner.JobName, s.savedDeployRepos, r.Run) {
 			return
 		}
 		if s.requestsMode() {
