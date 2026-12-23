@@ -115,6 +115,10 @@ func (w *sizeWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// Unwrap lets http.ResponseController reach the writer underneath (read
+// deadlines, flushes), so the wrapper never hides them from a handler.
+func (w *sizeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 // Flush lets streams keep flushing through the wrapper.
 func (w *sizeWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {

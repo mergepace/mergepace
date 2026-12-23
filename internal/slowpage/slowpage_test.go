@@ -151,3 +151,26 @@ func TestSlowLogOneLineForAMinuteOfAnswers(t *testing.T) {
 		t.Fatalf("next line = %d answers, slowest %v, write %v; want 100, 1.099s, true", count, slowest, write)
 	}
 }
+
+type deadlineWriter struct {
+	http.ResponseWriter
+	set bool
+}
+
+func (w *deadlineWriter) SetReadDeadline(time.Time) error { w.set = true; return nil }
+
+// A handler must still reach the connection's read deadline through the
+// wrapper: the webhook cuts off slow senders that way.
+func TestHandlerKeepsReadDeadlineReachable(t *testing.T) {
+	t.Parallel()
+	var err error
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /x", func(w http.ResponseWriter, r *http.Request) {
+		err = http.NewResponseController(w).SetReadDeadline(time.Now())
+	})
+	dw := &deadlineWriter{ResponseWriter: httptest.NewRecorder()}
+	Handler(mux, time.Now, nil).ServeHTTP(dw, httptest.NewRequest("GET", "/x", nil))
+	if err != nil || !dw.set {
+		t.Fatalf("read deadline not reachable through the wrapper: err=%v set=%v", err, dw.set)
+	}
+}
