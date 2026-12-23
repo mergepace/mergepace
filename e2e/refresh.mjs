@@ -64,6 +64,17 @@ for (const width of [390, 1280]) {
   check(await page.locator("#needs-suggestions details").first().evaluate((d) => d.open), at("a refresh closed a row's details"));
   check(await page.evaluate(() => document.activeElement?.parentElement?.id === "needs-suggestions"), at("a refresh dropped the focus"));
 
+  // Text selected in a fold, to copy it by hand.
+  const copy = page.locator("#live textarea[id^=copy-stuck]").first();
+  await copy.evaluate((el) => {
+    for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) if (!d.open) d.querySelector("summary").click();
+  });
+  await page.waitForTimeout(500); // a refresh this soon after a tap waits
+  await copy.evaluate((el) => { window.wasCopy = el; el.focus(); el.setSelectionRange(2, 9); });
+  await refresh();
+  check(await page.evaluate(() => !window.wasCopy.isConnected), at("the refresh didn't redraw the text to copy"));
+  check(await copy.evaluate((el) => el === document.activeElement && el.selectionStart === 2 && el.selectionEnd === 9), at("a refresh let go of selected text"));
+
   // A press while a refresh lands: the tap still counts, once.
   let posts = 0;
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/apply")) posts++; });

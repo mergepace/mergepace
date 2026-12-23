@@ -47,7 +47,7 @@ npx --prefix e2e playwright install --with-deps chromium webkit
 Then:
 
 ```sh
-MERGEPACE_E2E=1 go test -run TestPhonePassBrowser ./internal/web
+MERGEPACE_E2E=1 go test -count=1 -run TestPhonePassBrowser ./internal/web
 ```
 
 Without `MERGEPACE_E2E=1` the test skips, so `go test ./...` needs no Node.
