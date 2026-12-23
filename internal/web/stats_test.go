@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"io"
 	"net/http"
@@ -39,6 +40,8 @@ type fakeStats struct {
 	breaks   []store.StatsBreak
 	runs     []store.StatsRun
 	host     []store.StatsHostReview
+	flow     []stats.FlowDay
+	flowErr  error // FlowFactDays returns it when set: saved flow facts that can't be read
 	err      error // StatsDays returns it when set: a database set but not reachable
 }
 
@@ -118,6 +121,14 @@ func (f *fakeStats) StatsBreaks(_ context.Context, repos []string, from, to time
 
 func (f *fakeStats) StatsRuns(_ context.Context, repos []string, since time.Time) ([]store.StatsRun, error) {
 	return filter(f, f.runs, repos, func(x store.StatsRun) (string, bool) { return x.Repo, !x.Started.Before(since) }), nil
+}
+
+// FlowFactDays reads the saved flow facts as the store does: [from, to).
+func (f *fakeStats) FlowFactDays(_ context.Context, repos []string, from, to time.Time) ([]stats.FlowDay, error) {
+	if f.flowErr != nil {
+		return nil, f.flowErr
+	}
+	return filter(f, f.flow, repos, func(x stats.FlowDay) (string, bool) { return x.Repo, !x.Date.Before(from) && x.Date.Before(to) }), nil
 }
 
 var _ StatsStore = (*fakeStats)(nil)
@@ -853,5 +864,68 @@ func TestStatsMergedBlockerIsNotSuggested(t *testing.T) {
 		if got != want {
 			t.Errorf("outcome %q: suggested %v, want %v", outcome, got, want)
 		}
+	}
+}
+
+// flowRuleIDs are the ids of the flow rules the saved flow facts feed.
+func flowRuleIDs(a statsAnswer) []string {
+	var ids []string
+	for _, sg := range a.Suggestions {
+		if sg.ID == stats.SuggestFolderQueue || sg.ID == stats.SuggestRunnerWait {
+			ids = append(ids, sg.ID)
+		}
+	}
+	return ids
+}
+
+func TestStatsFlowRulesFromSavedFlowFacts(t *testing.T) {
+	t.Parallel()
+	slow := func(d time.Time) stats.FlowDay {
+		return stats.FlowDay{Repo: "acme/app", Date: d, FolderWaits: 6, FolderWaitSeconds: 6 * 3600, FolderWaitLongest: 7200,
+			Folders: map[string]int{"internal/web": 6}, TestRunsQueued: 6, QueuedSeconds: 6 * 1800, QueuedLongest: 3000}
+	}
+	read := func(t *testing.T, f *fakeStats) statsAnswer {
+		t.Helper()
+		a, err := statsPage(t, f).readStats(httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"}, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+
+	f := twoReposTwoDays()
+	f.flow = []stats.FlowDay{slow(day(11)), slow(day(12))}
+	if got := flowRuleIDs(read(t, f)); !slices.Equal(got, []string{stats.SuggestFolderQueue, stats.SuggestRunnerWait}) &&
+		!slices.Equal(got, []string{stats.SuggestRunnerWait, stats.SuggestFolderQueue}) {
+		t.Fatalf("saved waits over the thresholds show both rules, got %v", got)
+	}
+
+	// Days outside the period aren't counted: 6 + 6 would pass, 6 alone doesn't (rule 21 needs 5 waits: use one day each).
+	f = twoReposTwoDays()
+	out := slow(day(10)) // the period starts on the 11th
+	out.FolderWaits, out.TestRunsQueued = 40, 40
+	f.flow = []stats.FlowDay{out}
+	if got := flowRuleIDs(read(t, f)); len(got) != 0 {
+		t.Fatalf("a day before the period shows %v", got)
+	}
+
+	// Under the thresholds, no rule.
+	f = twoReposTwoDays()
+	quick := slow(day(11))
+	quick.FolderWaitSeconds, quick.QueuedSeconds = 60, 60
+	f.flow = []stats.FlowDay{quick}
+	if got := flowRuleIDs(read(t, f)); len(got) != 0 {
+		t.Fatalf("short waits show %v", got)
+	}
+
+	// No rows, or rows that can't be read: no flow rule and no error.
+	f = twoReposTwoDays()
+	if got := flowRuleIDs(read(t, f)); len(got) != 0 {
+		t.Fatalf("no rows show %v", got)
+	}
+	f.flow, f.flowErr = []stats.FlowDay{slow(day(11))}, errors.New("database gone")
+	a := read(t, f)
+	if got := flowRuleIDs(a); len(got) != 0 || a.State == statsFailed {
+		t.Fatalf("unreadable flow rows: rules %v, state %s", got, a.State)
 	}
 }
