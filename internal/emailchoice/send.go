@@ -239,23 +239,24 @@ func (m *MemorySends) ConfirmEmailAddress(ctx context.Context, person int64, has
 	if err := m.Memory.ConfirmEmailAddress(ctx, person, hash, now); err != nil {
 		return err
 	}
+	m.set(func() { m.since[person] = now })
+	return nil
+}
+
+// set runs f with the maps made and the lock held.
+func (m *MemorySends) set(f func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.since == nil {
-		m.since = map[int64]time.Time{}
+		m.since, m.zones, m.count = map[int64]time.Time{}, map[int64]int{}, map[string]int{}
+		m.sent = map[int64]map[int64]bool{}
 	}
-	m.since[person] = now
-	return nil
+	f()
 }
 
 // SetEmailZone is Sends'.
 func (m *MemorySends) SetEmailZone(_ context.Context, person int64, minutes int) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.zones == nil {
-		m.zones = map[int64]int{}
-	}
-	m.zones[person] = minutes
+	m.set(func() { m.zones[person] = minutes })
 	return nil
 }
 
@@ -290,31 +291,29 @@ func (m *MemorySends) ClaimEmail(ctx context.Context, p Person, c Choice, items 
 		return nil, nil
 	}
 	mine, _ := m.UnsentEmails(ctx, p.ID, items)
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	day := fmt.Sprint(p.ID, now.UTC().Format(time.DateOnly))
-	if len(mine) == 0 || m.count[day] >= MostADay {
-		return nil, nil
-	}
-	if m.sent == nil {
-		m.sent, m.count = map[int64]map[int64]bool{}, map[string]int{}
-	}
-	if m.sent[p.ID] == nil {
-		m.sent[p.ID] = map[int64]bool{}
-	}
-	for _, id := range mine {
-		m.sent[p.ID][id] = true
-	}
-	m.count[day]++
+	m.set(func() {
+		if len(mine) == 0 || m.count[day] >= MostADay {
+			mine = nil
+			return
+		}
+		if m.sent[p.ID] == nil {
+			m.sent[p.ID] = map[int64]bool{}
+		}
+		for _, id := range mine {
+			m.sent[p.ID][id] = true
+		}
+		m.count[day]++
+	})
 	return mine, nil
 }
 
 // ReleaseEmail is Sends'.
 func (m *MemorySends) ReleaseEmail(_ context.Context, person int64, items []int64) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, id := range items {
-		delete(m.sent[person], id)
-	}
+	m.set(func() {
+		for _, id := range items {
+			delete(m.sent[person], id)
+		}
+	})
 	return nil
 }

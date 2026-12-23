@@ -39,12 +39,14 @@ func TestChosenEmails(t *testing.T) {
 		t.Fatalf("the browser's zone: %+v", ps)
 	}
 	at := app.Now().Add(-10 * time.Minute)
-	if _, err := notes.AddItems(ctx, []notify.Item{
-		{Person: 1, Repo: "acme/app", Kind: notify.KindMainRed, Text: "Tests are failing on main in acme/app.", Key: "a", At: at},
-		{Person: 1, Repo: "acme/app", Kind: notify.KindMerged, Text: "Pull request #7 merged.", Key: "b", At: at},
-		{Person: 1, Repo: "acme/gone", Kind: notify.KindMainRed, Text: "Tests are failing on main in acme/gone.", Key: "c", At: at},
-	}); err != nil {
-		t.Fatal(err)
+	for repo, kinds := range map[string][]string{"acme/app": {notify.KindMainRed, notify.KindMerged}, "acme/gone": {notify.KindMainRed}} {
+		for _, kind := range kinds {
+			it := notify.Item{Person: 1, Repo: repo, Kind: kind, Key: kind, At: at}
+			it.Text = "This is " + kind + " in " + repo + "."
+			if n, err := notes.AddItems(ctx, []notify.Item{it}); err != nil || n != 1 {
+				t.Fatalf("%s in %s: %d, %v", kind, repo, n, err)
+			}
+		}
 	}
 	for range 2 {
 		sendChosenEmails(ctx, app)
@@ -55,10 +57,10 @@ func TestChosenEmails(t *testing.T) {
 		t.Fatalf("%d emails, want one", len(msgs))
 	}
 	m := msgs[0]
-	if !strings.Contains(m, "failing on main in acme/app") || !strings.Contains(m, "/notifications#email-me") {
+	if !strings.Contains(m, "This is "+notify.KindMainRed+" in acme/app.") || !strings.Contains(m, "/notifications#email-me") {
 		t.Errorf("the email:\n%s", m)
 	}
-	if strings.Contains(m, "merged") || strings.Contains(m, "acme/gone") {
+	if strings.Contains(m, "This is "+notify.KindMerged) || strings.Contains(m, "acme/gone") {
 		t.Errorf("more than what needs them:\n%s", m)
 	}
 }
