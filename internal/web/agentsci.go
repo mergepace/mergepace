@@ -218,9 +218,9 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 func ciWorkflowChange(file string) repoChange {
 	return repoChange{
 		Name:  "ci-workflow",
-		Title: "Add Mergepace's CI launcher workflow",
+		Title: "Add Mergepace's workflow to start agents in CI",
 		Body: "This adds `" + workflowPath + "`, which starts your agents in CI when Mergepace has work for them. " +
-			"It holds no secret: add the agent's key and the GitHub token as repository secrets, as the Agents page says. " +
+			"It holds no secret: add the agent's key and the GitHub token as repository secrets, as Team says. " +
 			"Merge it when you're ready. Mergepace never merges this pull request itself.\n",
 		Files: []changeFile{{Path: workflowPath, Edit: fileContent(file)}},
 	}

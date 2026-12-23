@@ -612,7 +612,7 @@ func (s *Server) seenStatuses(ctx context.Context, repo string, now time.Time, r
 		case own != nil:
 			as.Status, as.Detail = statusPaused, "Paused · gets no new tasks"
 			if own.Launcher != "" {
-				as.Detail = joinDetail(as.Detail, "its launcher starts no new runs here")
+				as.Detail = joinDetail(as.Detail, "its connection starts no new runs here")
 				as.launcherPaused = true
 				as.StillRuns = stillRuns(own.Launcher)
 			}

@@ -385,7 +385,7 @@ func sameLauncher(seen map[string]string, l launcher.Launcher, title string) str
 		return ""
 	}
 	if first == "" {
-		first = "another launcher here"
+		first = "another connection here"
 	}
 	return "Same as " + first + ": same kind, role and size. One is enough; remove or change one."
 }
@@ -530,7 +530,7 @@ func testFailureText(detail string) string {
 	case strings.Contains(low, "token was refused"), strings.Contains(low, " 401"), strings.Contains(low, " 403"), strings.Contains(low, "signing secret"):
 		fix = "Fix: the token is wrong or was regenerated. Paste the current one under Change on this row."
 	case strings.Contains(low, " 404"):
-		fix = "Fix: the address is wrong, or the routine's API trigger was deleted. Remove this launcher and add it again with the trigger's address."
+		fix = "Fix: the address is wrong, or the routine's API trigger was deleted. Remove this connection and add it again with the trigger's address."
 	}
 	if d == "" {
 		return fix

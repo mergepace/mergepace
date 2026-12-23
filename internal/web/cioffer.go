@@ -100,7 +100,7 @@ func fileSHA(b []byte) string {
 // which says what to change.
 func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages: open the repository's Agents page, In my CI.", http.StatusForbidden)
+		http.Error(w, "Open In my CI on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -109,7 +109,7 @@ func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "The form couldn't be read. Go back to the Agents page and try again.", http.StatusBadRequest)
+		http.Error(w, "Something was missing in what you sent. Go back to Team and press Open the file again.", http.StatusBadRequest)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -167,7 +167,7 @@ func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 		FileSHA: fileSHA([]byte(v.File)), BaseSHA: s.ciBaseSHA(r.Context(), repo), Roles: roles, Tiers: tiers, Created: s.Now().UTC()}
 	if err := offers.SaveCIOffer(r.Context(), o); err != nil {
 		s.Log.Warn("ci launcher: saving the offer", "repo", repo, "err", err)
-		s.ciFileFail(w, r, repo, q, true, "Mergepace couldn't save that it should add the launcher, so it opened nothing. Try again in a minute.", http.StatusServiceUnavailable)
+		s.ciFileFail(w, r, repo, q, true, tryAgainText("Couldn't save that Mergepace should add the connection", "Nothing was opened"), http.StatusServiceUnavailable)
 		return
 	}
 	s.ciChecks.setFailed(repo, false)
@@ -466,20 +466,20 @@ func (s *Server) checkCIOfferSoon(repo, head string) {
 // Mergepace's own fixed words per kind of failure, never an error's text.
 const (
 	ciWhyExpired   = "Asked more than 30 days ago: open the file again."
-	ciWhyNoRepoID  = "Mergepace didn't know which repository this was when the launcher was asked for: open the file again."
-	ciWhyReplaced  = "The repository was replaced by another of the same name since the launcher was asked for."
+	ciWhyNoRepoID  = "Mergepace didn't know which repository this was when the connection was asked for: open the file again."
+	ciWhyReplaced  = "The repository was replaced by another of the same name since the connection was asked for."
 	ciWhyNoAsker   = "Mergepace doesn't know who asked for it."
 	ciWhyNotAdmin  = "Whoever asked for it is no longer an admin of the repository."
-	ciWhyNoKind    = "This server can't start agents in CI: it was built without the start event launcher."
+	ciWhyNoKind    = "This server can't start agents in CI: it was built without the start event connection."
 	ciWhyBadName   = "The workflow file's name can't be used."
-	ciWhyIDNow     = "Mergepace couldn't read the repository's ID just then."
+	ciWhyIDNow     = "Mergepace couldn't read the repository's ID."
 	ciWhyOff       = "The start event is off in .mergepace.yml on the default branch."
 	ciWhyNoFile    = "The workflow file isn't on the default branch."
-	ciWhyUnchecked = "Mergepace couldn't check the workflow file on the default branch just then."
-	ciWhyCantRead  = "Mergepace couldn't read the repository's launchers just then."
-	ciWhyFull      = "The repository already has the most launchers it can have: remove one you no longer use on the Agents page."
-	ciWhyCantSave  = "Mergepace couldn't save the launcher just then."
-	ciWhyDeleting  = "This organization's data is being deleted, so no launcher can be added for it now. Add it again once that has finished."
+	ciWhyUnchecked = "Mergepace couldn't check the workflow file on the default branch."
+	ciWhyCantRead  = "Mergepace couldn't read the repository's connections."
+	ciWhyFull      = "The repository already has the most connections it can have: remove one you no longer use on Team."
+	ciWhyCantSave  = "Mergepace couldn't save the connection."
+	ciWhyDeleting  = "This organization's data is being deleted, so no connection can be added for it now. Add it again once that has finished."
 )
 
 // ciChanged is the reason when the merged file isn't the one Mergepace made.
@@ -802,15 +802,15 @@ func (s *Server) ciOfferRow(ctx context.Context, repo string) (setupcheck.Row, b
 		return setupcheck.Row{}, false
 	}
 	roles := strings.Join(o.Roles, " and ")
-	row := setupcheck.Row{Key: keyCILauncher, State: setupcheck.Problem, Title: "Add the launcher",
-		Detail: "Mergepace didn't add the CI launcher by itself: " + o.Failed + " Check " + o.Workflow + " on the default branch, then add the launcher. It starts " + roles + " agents."}
+	row := setupcheck.Row{Key: keyCILauncher, State: setupcheck.Problem, Title: "Add the connection",
+		Detail: "Mergepace didn't add the connection for your CI by itself: " + o.Failed + " Check " + o.Workflow + " on the default branch, then add the connection. It starts " + roles + " agents."}
 	switch {
 	case o.Failed == ciWhyExpired:
 		// One next action: make the file again (Agents, In my CI).
 		row.Problem = ciProblemExpired
-		row.Detail = "Mergepace didn't add the CI launcher by itself. " + o.Failed + " It would start " + roles + " agents."
+		row.Detail = "Mergepace didn't add the connection for your CI by itself. " + o.Failed + " It would start " + roles + " agents."
 	case ciWhyPasses(o.Failed):
-		row.Detail = "Mergepace didn't add the CI launcher by itself: " + o.Failed + " It tries again by itself when the default branch changes; you can also add it now. It starts " + roles + " agents."
+		row.Detail = "Mergepace didn't add the connection for your CI by itself: " + o.Failed + " It tries again by itself when the default branch changes; you can also add it now. It starts " + roles + " agents."
 		row.Problem = ciProblemPasses
 	}
 	return row, true
@@ -840,7 +840,7 @@ func (s *Server) setupCILauncher(ctx context.Context, repo, who string, whoID in
 	case !ok:
 		return 0, "" // already added or dropped: the page shows what is
 	case action == setupAddLauncher && o.Failed == ciWhyExpired:
-		return http.StatusUnprocessableEntity, "Asked more than 30 days ago, so Mergepace can't add it: open the file again on the Agents page, In my CI."
+		return http.StatusUnprocessableEntity, "Asked more than 30 days ago, so Mergepace can't add it: open the file again in In my CI on Team."
 	}
 	taken, err := offers.TakeCIOffer(ctx, repo, o.Created)
 	switch {

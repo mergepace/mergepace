@@ -63,7 +63,7 @@ func TestValidate(t *testing.T) {
 		{"URL that doesn't parse", func(l *Launcher) { l.URL = "https://exa mple.com/%zz" }, "https://"},
 		{"URL with a password", func(l *Launcher) { l.URL = "https://u:p@hooks.example.com/" }, "https://"},
 		{"URL with a line break", func(l *Launcher) { l.URL = "https://hooks.example.com/\n" }, "https://"},
-		{"no secret", func(l *Launcher) { l.Secret = "" }, "paste the launcher's secret"},
+		{"no secret", func(l *Launcher) { l.Secret = "" }, "paste the connection's secret"},
 		{"secret too long", func(l *Launcher) { l.Secret = strings.Repeat("a", MaxSecret+1) }, "longer than 4096 bytes"},
 		{"secret with a line break", func(l *Launcher) { l.Secret = "abc\ndef" }, "control character"},
 		{"secret with a tab", func(l *Launcher) { l.Secret = "abc\tdef" }, "control character"},

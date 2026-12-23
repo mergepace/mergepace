@@ -504,7 +504,7 @@ func (s *Server) usageHX(w http.ResponseWriter, r *http.Request, repo, back stri
 // saveUsage is POST /r/{owner}/{name}/agents/usage.
 func (s *Server) saveUsage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Choose how much agents can use on the repository's Agents page.", http.StatusForbidden)
+		http.Error(w, "Choose how much agents can use on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -581,7 +581,7 @@ func (s *Server) saveUsage(w http.ResponseWriter, r *http.Request) {
 	base, inForce, from := u.base, u.inForce, u.from[settings.UsageMost]
 	if err != nil {
 		w.Header().Set("Retry-After", "60")
-		fail(http.StatusServiceUnavailable, "Nothing was saved: the settings in force can't be read just now. Try again in a minute.")
+		fail(http.StatusServiceUnavailable, "Nothing was saved: Mergepace couldn't read the settings in force. Try again in 1 minute.")
 		return
 	}
 	if len(restores) > 0 && s.levelsOn(r.Context()) {

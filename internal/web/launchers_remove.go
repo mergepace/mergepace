@@ -254,10 +254,10 @@ func (s *Server) launcherHeldRefusal(repo, id string) (code int, msg string) {
 	}
 	_, st, err := s.pauseChecked(repo)
 	if err != nil {
-		return http.StatusServiceUnavailable, "Mergepace can't read this repository's paused agents just now, so the launcher stays paused. Try again in a minute."
+		return http.StatusServiceUnavailable, tryAgainText("Couldn't read this repository's paused agents", "The connection stays paused")
 	}
 	if p := st.LauncherHolder(id); p != nil {
-		return http.StatusConflict, "This launcher is paused because the agent " + p.Name + " is paused. Resume the agent on the Agents page."
+		return http.StatusConflict, "This connection is paused because the agent " + p.Name + " is paused. Resume the agent on Team."
 	}
 	return 0, ""
 }

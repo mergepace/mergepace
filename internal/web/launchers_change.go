@@ -534,7 +534,7 @@ func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 // page form.
 func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Change a connection on the repository's Team page.", http.StatusForbidden)
+		http.Error(w, "Change a connection on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -880,7 +880,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
-			http.Error(w, "This address is for the pages.", http.StatusForbidden)
+			http.Error(w, "Pause or resume a connection on Team.", http.StatusForbidden)
 			return
 		}
 		repo, ok := s.pathRepo(w, r)
@@ -894,7 +894,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 		}
 		id := strings.TrimSpace(r.PostFormValue("launcher"))
 		if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-			http.Error(w, "Pick the launcher to "+verb+" from the list on the Team page, then try again.", http.StatusUnprocessableEntity)
+			http.Error(w, "Pick the connection to "+verb+" from the list on Team, then try again.", http.StatusUnprocessableEntity)
 			return
 		}
 		ctx := r.Context()
@@ -905,7 +905,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 			s.rowFail(w, r, repo, match, problem, http.StatusServiceUnavailable)
 			return
 		case !may:
-			s.rowFail(w, r, repo, match, "Only the admins of "+repo+" can "+verb+" its launchers here. Ask one of them.", http.StatusForbidden)
+			s.rowFail(w, r, repo, match, "Only the admins of "+repo+" can "+verb+" its connections here. Ask one of them.", http.StatusForbidden)
 			return
 		}
 		st, ok := s.Launch.Store.(launcherLevelsReader)
@@ -925,7 +925,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 			return
 		case err != nil:
 			s.Log.Warn("launchers: "+verb+" here", "repo", repo, "launcher", id, "err", err)
-			s.rowFail(w, r, repo, match, "Mergepace couldn't "+verb+" this launcher just now. Try again in a minute.", http.StatusServiceUnavailable)
+			s.rowFail(w, r, repo, match, tryAgainText("Couldn't "+verb+" this connection", "Nothing changed"), http.StatusServiceUnavailable)
 			return
 		}
 		if s.rowDone(w, r, repo, match, "Saved.", "launcher="+done) {
