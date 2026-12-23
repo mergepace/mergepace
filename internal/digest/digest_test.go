@@ -649,3 +649,30 @@ func TestTextOpensWithTheAnswer(t *testing.T) {
 		t.Errorf("headline says what it couldn't read: %q", h)
 	}
 }
+
+// One idea is "1 idea", an action with nowhere to go isn't said, and the
+// version is the short commit the page footer shows (#542).
+func TestDigestLinesLeadSomewhere(t *testing.T) {
+	t.Parallel()
+	f := weekFacts()
+	f.Running = "0123456789abcdef0123456789abcdef01234567"
+	f.Week.Suggestions = []WeekSuggestion{{Sentence: "Turn on routing.", Action: stats.NotAvailable}}
+	f.Improvements = &Improvements{Ideas: 1, Accepted: 1}
+	d := Build(f)
+	if sg := d.Week.Suggestions[0]; sg.Action != "" || sg.Link != "" {
+		t.Errorf("suggestion = %+v, want no action without a link", sg)
+	}
+	if got := d.VersionShort(); got != "0123456" {
+		t.Errorf("VersionShort = %q", got)
+	}
+	if got := (Improvements{Ideas: 2}).Words(); got != "2 ideas, 0 accepted, 0 not taken" {
+		t.Errorf("two ideas: %q", got)
+	}
+	text := d.Text()
+	if !strings.Contains(text, "- Improvements: 1 idea, 1 accepted, 0 not taken") || strings.Contains(text, "1 ideas") {
+		t.Errorf("text should say 1 idea:\n%s", text)
+	}
+	if strings.Contains(text, stats.NotAvailable) || !strings.Contains(text, "- To change: Turn on routing.\n") {
+		t.Errorf("text has a line that leads nowhere:\n%s", text)
+	}
+}
