@@ -1283,6 +1283,10 @@ never treats an unknown as "nothing waits" or "all clear".
   **During a planned switch** (such as moving to another host), pause the
   check in the uptime checker before you start and resume it once webhooks
   show `200` again, so nobody gets an alert for it.
+- **Get a GitHub issue for each server error (`MERGEPACE_PROBLEMS_REPO`).** Set it
+  to a repository, as `owner/name`, and a crash or an error that keeps happening
+  opens one issue there, without repository or personal names. See
+  [Issues for the server's own errors](server-problems.md).
 - **Logs:** Cloud Run › the service › **Logs**, or
   `gcloud run services logs read mergepace --region us-central1`. They never
   contain tokens or codes.
