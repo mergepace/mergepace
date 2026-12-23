@@ -37,10 +37,10 @@
     {{with .NewAgents}}<li>New agents: {{.Words}}{{if .Link}} <a href="{{.Link}}">Accept them on the Team tab</a>{{end}}</li>{{end}}
     <li>Agents seen: {{.Agents.Count}}{{if .Agents.Names}} <span class="muted">({{join .Agents.Names ", "}})</span>{{end}}</li>
     <li>Main: {{if .Main.TestsFailing}}tests failing{{else}}tests passing{{end}}</li>
-    <li>Mergepace version: <code>{{.Version}}</code></li>
+    <li>Mergepace version: <code>{{.VersionShort}}</code></li>
     <li>Questions waiting: {{.QuestionsWaiting}}</li>
     {{with .Deploy}}<li>Deploy: {{.Words}}</li>{{end}}
-    {{with .Improvements}}<li>Improvements: {{.Ideas}} ideas, {{.Accepted}} accepted, {{.NotTaken}} not taken{{if .Best}} <span class="muted">(best: {{range $i, $b := .Best}}{{if $i}}, {{end}}<a href="{{$.IssueURL $d.Repo $b.Number}}" rel="noopener noreferrer">#{{$b.Number}}</a> {{$b.Title}}{{end}})</span>{{end}}</li>{{end}}
+    {{with .Improvements}}<li>Improvements: {{.Words}}{{if .Best}} <span class="muted">(best: {{range $i, $b := .Best}}{{if $i}}, {{end}}<a href="{{$.IssueURL $d.Repo $b.Number}}" rel="noopener noreferrer">#{{$b.Number}}</a> {{$b.Title}}{{end}})</span>{{end}}</li>{{end}}
     {{with .NewFindings}}<li>New security findings: {{.}}</li>{{end}}
     {{with .UsageGuard}}<li>Usage guard: {{.}}</li>{{end}}
   </ul>
@@ -50,7 +50,7 @@
     <thead><tr><th scope="col">Number</th><th scope="col" class="num">This week</th><th scope="col" class="num">Last week</th><th scope="col" class="num">Change</th></tr></thead>
     <tbody>{{range .Numbers}}<tr><th scope="row">{{.Label}}</th><td class="num">{{.This}}</td><td class="num">{{.Last}}</td><td class="num">{{.Change}}</td></tr>{{end}}</tbody>
   </table></div>{{end}}
-  {{if .Suggestions}}<ol class="rows">{{range .Suggestions}}<li><strong>{{.Sentence}}</strong>{{with .Numbers}} <span class="muted">{{.}}</span>{{end}}{{if .Link}} <a href="{{.Link}}"{{if hasPrefix .Link "https://"}} rel="noopener noreferrer"{{end}}>{{.Action}}</a>{{else if .Action}} <span class="muted">{{.Action}}</span>{{end}}</li>{{end}}</ol>{{end}}
+  {{if .Suggestions}}<ol class="rows">{{range .Suggestions}}<li><strong>{{.Sentence}}</strong>{{with .Numbers}} <span class="muted">{{.}}</span>{{end}}{{if .Link}} <a href="{{.Link}}"{{if hasPrefix .Link "https://"}} rel="noopener noreferrer"{{end}}>{{.Action}}</a>{{end}}</li>{{end}}</ol>{{end}}
   {{with .Note}}<p>{{.}}</p>{{end}}
   {{end}}
 </section>

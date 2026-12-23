@@ -387,8 +387,10 @@ writing it:
 A task with no `Paths:` line shows **Suggested files** on Today, under **Up
 next**: the files and folders its title and text name that are in the
 repository (a file comes with its test file, a folder as `folder/**`, at
-most 10). Mergepace works them out from what it already read; it asks GitHub
-for nothing more, and when it finds nothing, the row shows nothing.
+most 10). They show on the task's row, next to the button. Mergepace works
+them out from the repository's list of files, which it reads from GitHub in
+the background at most once per commit on the default branch. When it finds
+nothing, the row shows nothing.
 
 Press **Use these** to keep them as the task's files. From then on agents
 get the task with those files, on every Mergepace server and after a

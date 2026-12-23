@@ -37,6 +37,13 @@ func (t *tracker) Done(_ context.Context, _, ref string) error {
 	return nil
 }
 
+func (t *tracker) RefState(_ context.Context, _, ref string) (string, error) {
+	if ref == "T-9" {
+		return "", route.ErrRefNotHere
+	}
+	return "closed", nil
+}
+
 func (t *tracker) kind() sources.Source {
 	return sources.Source{
 		Spec: integration.Spec{Name: "tracker", Title: "Tracker", Area: integration.AreaTaskSource, Docs: "docs/tasks.md",
@@ -206,5 +213,25 @@ func TestConnectable(t *testing.T) {
 	r.Register(sources.Builtin())
 	if k := connected.Kinds(&r); len(k) != 1 || k[0].Name() != "tracker" {
 		t.Errorf("kinds %v", k)
+	}
+}
+
+// A task waits for one of a connected tracker through the repository's own
+// connection; a repository that isn't connected, and a ref the connection
+// doesn't hold, are not this source's, so the next source of that form is asked.
+func TestRefStateAsksTheRepositorysConnection(t *testing.T) {
+	t.Parallel()
+	tr := &tracker{tasks: some()}
+	_, src, _ := site(t, tr, map[string]connected.Opened{"acme/app": opened("1")})
+	rs := src.(route.RefStater)
+	ctx := context.Background()
+	if st, err := rs.RefState(ctx, "acme/app", "T-1"); err != nil || st != "closed" {
+		t.Errorf("connected: %q %v, want closed", st, err)
+	}
+	if _, err := rs.RefState(ctx, "acme/other", "T-1"); !errors.Is(err, route.ErrRefNotHere) {
+		t.Errorf("not connected: %v, want ErrRefNotHere", err)
+	}
+	if _, err := rs.RefState(ctx, "acme/app", "T-9"); !errors.Is(err, route.ErrRefNotHere) {
+		t.Errorf("another project's ref: %v, want ErrRefNotHere", err)
 	}
 }

@@ -228,3 +228,35 @@ func TestOpenSecurityAlertsWebhookReachesEveryCopy(t *testing.T) {
 		t.Fatalf("%d reads with the mark unreadable, want 4 (nothing kept)", got)
 	}
 }
+
+// Dependabot alerts that can't be read are asked again after 5 minutes
+// (so turning them on counts soon); code scanning's answer is kept 30.
+func TestOpenAlertsOffAnswerShortForDependabot(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	reads := 0
+	srv2 := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads++
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	c := &Client{BaseURL: srv2.URL, HTTP: githubtest.HTTP(srv2), Now: func() time.Time { return now }}
+	ctx := context.Background()
+	for _, kind := range []string{"dependabot", "code-scanning"} {
+		before := reads
+		c.openAlerts(ctx, "acme", "app", kind, 1)
+		now = now.Add(4 * time.Minute)
+		c.openAlerts(ctx, "acme", "app", kind, 1)
+		if reads-before != 1 {
+			t.Fatalf("%s within 4 minutes: %d reads, want 1", kind, reads-before)
+		}
+		now = now.Add(2 * time.Minute)
+		c.openAlerts(ctx, "acme", "app", kind, 1)
+		want := 1
+		if kind == "dependabot" {
+			want = 2
+		}
+		if reads-before != want {
+			t.Fatalf("%s after 6 minutes: %d reads, want %d", kind, reads-before, want)
+		}
+	}
+}
