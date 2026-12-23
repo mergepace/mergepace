@@ -224,3 +224,19 @@ func TestClaudeDefaultsAllowNoConnectorTools(t *testing.T) {
 		t.Error("allowing a connector tool isn't looser than the defaults")
 	}
 }
+
+// A skill goes in the folder the adapter's Spec names, else the shared one.
+func TestSkillsFolder(t *testing.T) {
+	t.Parallel()
+	cl, _ := agent.For("claude")
+	co, _ := agent.For("codex")
+	if got := agent.SkillsFolder(cl); got != ".claude/skills" {
+		t.Fatalf("claude: %q", got)
+	}
+	if got := agent.SkillsFolder(co); got != ".agents/skills" {
+		t.Fatalf("codex: %q", got)
+	}
+	if got := agent.SkillsFolder(nil); got != ".agents/skills" {
+		t.Fatalf("no adapter: %q", got)
+	}
+}

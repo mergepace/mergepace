@@ -163,6 +163,8 @@ type startInfoAnswer struct {
 		PRTasks *[]string `json:"pr_tasks"`
 	} `json:"why"`
 	RoleText string `json:"role_text"`
+	// Skills are the skills for the start's role (#175).
+	Skills []startSkill `json:"skills"`
 }
 
 // startInfo asks start_info for the start, with its start key (which binds
@@ -263,6 +265,7 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 		// worker was told.
 		if a, ierr := w.startInfo(ctx, repo, sk.Token, sk.StartID); ierr == nil {
 			roleText = a.RoleText
+			ctx = withSkills(ctx, a.Skills)
 			msg.Rule = a.Why.Rule
 			if a.Why.PR > 0 {
 				if a.Why.PR != msg.PR {
@@ -601,6 +604,10 @@ func (w *workCmd) runRole(ctx context.Context, role, repo, agent, token, startID
 		}
 		defer os.RemoveAll(dir)
 		writeRunName(dir, agent, startID)
+		if sk, _ := ctx.Value(skillsKey{}).([]startSkill); role != recoveryRole {
+			// The role's skills, until the run ends (#175).
+			defer w.putSkills(ctx, dir, repo, token, sk, w.out)()
+		}
 		pf, err := writePromptFile(dir, prompt)
 		if err != nil {
 			return err
