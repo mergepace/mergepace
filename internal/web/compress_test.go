@@ -431,9 +431,7 @@ func TestCompressNeverTheNewKey(t *testing.T) {
 	resp := press(true)
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.Header.Get("Content-Encoding") != "" || !bytes.Contains(b, []byte(agenttoken.Prefix)) {
-		t.Fatalf("htmx press: %d, Content-Encoding %q, key shown %v", resp.StatusCode, resp.Header.Get("Content-Encoding"), bytes.Contains(b, []byte(agenttoken.Prefix)))
-	}
+	plainWithKey(t, "htmx press", resp, b)
 	mu.Lock()
 	now = now.Add(keyAgainWait) // not a double-click
 	mu.Unlock()
@@ -460,7 +458,15 @@ func TestCompressNeverTheNewKey(t *testing.T) {
 	}
 	defer page.Body.Close()
 	pb, _ := io.ReadAll(page.Body)
-	if page.Header.Get("Content-Encoding") != "" || !bytes.Contains(pb, []byte(agenttoken.Prefix)) {
-		t.Fatalf("Team page: %d, Content-Encoding %q, key shown %v", page.StatusCode, page.Header.Get("Content-Encoding"), bytes.Contains(pb, []byte(agenttoken.Prefix)))
+	plainWithKey(t, "Team page", page, pb)
+}
+
+// plainWithKey fails unless the answer came back plain (no Content-Encoding)
+// and shows the new key.
+func plainWithKey(t *testing.T, what string, resp *http.Response, body []byte) {
+	t.Helper()
+	shown := bytes.Contains(body, []byte(agenttoken.Prefix))
+	if enc := resp.Header.Get("Content-Encoding"); enc != "" || !shown {
+		t.Fatalf("%s: %d, Content-Encoding %q, key shown %v", what, resp.StatusCode, enc, shown)
 	}
 }
