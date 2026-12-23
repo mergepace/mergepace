@@ -55,7 +55,8 @@ func TestPreflightWorkingAgentPassesSilently(t *testing.T) {
 	var out bytes.Buffer
 	tail, err, runs := okResult, error(nil), 0
 	p := preflightWith(&out, &tail, &err, &runs)
-	if !p.allowed(context.Background()) || !p.allowed(context.Background()) || runs != 1 || out.Len() != 0 {
+	first, second := p.allowed(context.Background()), p.allowed(context.Background())
+	if !first || !second || runs != 1 || out.Len() != 0 {
 		t.Fatalf("runs %d, output %q", runs, &out)
 	}
 	now := p.now()

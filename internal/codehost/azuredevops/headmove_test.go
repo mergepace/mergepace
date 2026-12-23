@@ -21,7 +21,7 @@ import (
 func hx(c byte) string { return strings.Repeat(string(c), 40) }
 
 var (
-	cA, cM, cP, cQ, cR, cMB = hx('a'), hx('b'), hx('c'), hx('d'), hx('e'), hx('f')
+	cA, cM, cP, cQ, cMB = hx('a'), hx('b'), hx('c'), hx('d'), hx('f')
 )
 
 // mvChange is one changed file of a diff, as Azure DevOps lists it.

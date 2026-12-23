@@ -35,6 +35,8 @@ func pkgVars(files []parsedFile) map[string]bool {
 // assignedVar returns the package-level variable that e assigns to ("" if
 // none). A name declared inside the function (it has a local object) does not
 // count.
+//
+//lint:ignore SA1019 the check reads only syntax, without type information, so it needs ast.Object to tell a local name from a package-level one
 func assignedVar(e ast.Expr, vars map[string]bool, topLevel map[*ast.Object]bool) string {
 	id, ok := e.(*ast.Ident)
 	if !ok || id.Name == "_" || !vars[id.Name] {
@@ -59,6 +61,7 @@ func scanSwaps(files []parsedFile) []finding {
 		if !strings.HasSuffix(pf.Name, "_test.go") {
 			continue
 		}
+		//lint:ignore SA1019 same reason as assignedVar: syntax only, no type information
 		topLevel := map[*ast.Object]bool{}
 		for _, d := range pf.File.Decls {
 			if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.VAR {

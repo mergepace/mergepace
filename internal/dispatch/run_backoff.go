@@ -141,14 +141,6 @@ func Offset(repo string) time.Duration {
 	return time.Duration(h.Sum32()%60) * time.Second
 }
 
-// startsUsed counts the starts that use up the daily budget. A failed
-// start through a waiting-worker launcher (no worker confirmed it)
-// started nothing, so it frees its place (#470); other failed starts
-// still count, so a failing platform can't be asked over and over.
-func (p *pool) startsUsed(starts []launcher.Start) int {
-	return len(p.countedTimes(starts))
-}
-
 // waitingIDs are the IDs of the launchers that start only a waiting worker.
 func (p *pool) waitingIDs() map[string]bool {
 	waiting := map[string]bool{}
@@ -158,25 +150,6 @@ func (p *pool) waitingIDs() map[string]bool {
 		}
 	}
 	return waiting
-}
-
-// countedTimes are the times of the starts startsUsed counts, in the same
-// order as starts.
-func (p *pool) countedTimes(starts []launcher.Start) []time.Time {
-	waiting := map[string]bool{}
-	for _, s := range p.slots {
-		if _, ok := s.kind.(launcher.Availability); ok {
-			waiting[s.l.ID] = true
-		}
-	}
-	var out []time.Time
-	for _, s := range starts {
-		if !counts(s, func(id string) bool { return waiting[id] }) {
-			continue
-		}
-		out = append(out, s.At)
-	}
-	return out
 }
 
 // RuleTest is the Rule of a launcher's test start (a start with no task,

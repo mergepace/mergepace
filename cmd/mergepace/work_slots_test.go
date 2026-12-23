@@ -21,7 +21,8 @@ func TestSlotsLimitAndWake(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		s := newSlots(2)
-		if !s.tryAcquire() || !s.tryAcquire() || s.tryAcquire() {
+		first, second, third := s.tryAcquire(), s.tryAcquire(), s.tryAcquire()
+		if !first || !second || third {
 			t.Fatal("two slots should be free, then none")
 		}
 		done := make(chan bool, 1)

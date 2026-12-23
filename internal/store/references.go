@@ -530,7 +530,7 @@ func ReferencePins(refs []StoredReference) []string {
 // refuse a new reference past agentrules.MaxReferenceBytes before saving
 // (SaveReferences refuses it too, and remains the check that counts).
 func (db *DB) ReferencesHeld(ctx context.Context, level, repo string) (held int64, holder string, err error) {
-	repo, org, err := referenceLevel(level, repo)
+	_, org, err := referenceLevel(level, repo)
 	if err != nil {
 		return 0, "", err
 	}

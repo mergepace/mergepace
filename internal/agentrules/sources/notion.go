@@ -338,8 +338,6 @@ type notionRead struct {
 	calls  int
 }
 
-var errNotionRead = errors.New("Notion answered with something Mergepace can't read. Try again later.")
-
 // scopePage is the page whose scope every call of this read is placed in:
 // the parent a folder's child was found under, otherwise the page itself.
 func (r *notionRead) scopePage() string {
