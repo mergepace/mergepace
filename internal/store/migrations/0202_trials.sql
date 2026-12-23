@@ -45,19 +45,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS trials_open ON trials (repo) WHERE state IN ('
 CREATE INDEX IF NOT EXISTS trials_list ON trials (repo, started DESC, id DESC);
 CREATE INDEX IF NOT EXISTS trials_tried ON trials (repo, change_key) WHERE state IN ('dropped', 'stopped', 'undone');
 
--- A repository's trials follow its rename: RenameRepo moves its saved
--- settings row to the new name, and its trials move with it. What was
--- saved under the new name belonged to a repository that had that name
--- before (whose own trials moved when it was renamed), so it goes first and
--- the move can't clash with trials_open and roll the rename back.
-CREATE OR REPLACE FUNCTION trials_follow_rename() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    DELETE FROM trials WHERE repo = NEW.repo;
-    UPDATE trials SET repo = NEW.repo WHERE repo = OLD.repo;
-    RETURN NULL;
-END $$;
-CREATE OR REPLACE TRIGGER trials_follow_rename AFTER UPDATE OF repo ON repo_settings
-    FOR EACH ROW WHEN (OLD.repo IS DISTINCT FROM NEW.repo) EXECUTE FUNCTION trials_follow_rename();
+-- A repository's trials follow its rename: RenameRepoFrom moves them
+-- (internal/store/repoids.go, moveTrials), from the names it had, also for
+-- a repository with no settings row.
 
 -- Each start keeps its trial and its side ('new' or 'old'): NULL and ''
 -- for a start outside any trial, and for every start made before. The

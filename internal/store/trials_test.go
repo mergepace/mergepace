@@ -322,3 +322,64 @@ func TestTrialsFollowRenameAndDelete(t *testing.T) {
 		t.Fatalf("another organization's trials: %+v", res)
 	}
 }
+
+// A repository with no settings row (it runs on organization or server
+// settings) keeps its trials through a rename the webhook names its old
+// name for; what an earlier repository left under the new name goes, and of
+// two open trials under its old names only the newest stays open.
+func TestTrialsFollowRenameWithoutSettings(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	done := startTrial(t, db, newTrial("acme/app", "a", trialNow.Add(-2*time.Hour)))
+	finishTrial(t, db, done.ID, TrialDropped, learn.Why{Code: "no_change"}, trialNow.Add(-time.Hour))
+	open := startTrial(t, db, newTrial("acme/app", "b", trialNow))
+	startTrial(t, db, newTrial("acme/renamed", "left by an earlier repository", trialNow))
+
+	if _, err := db.RenameRepoFrom(ctx, "github.com", "401", "Acme/Renamed", "Acme/App"); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := db.TrialResults(ctx, "acme/app", 10); len(res) != 0 {
+		t.Fatalf("left under the old name: %+v", res)
+	}
+	res, err := db.TrialResults(ctx, "acme/renamed", 10)
+	if err != nil || len(res) != 2 || res[0].ID != open.ID || res[1].ID != done.ID {
+		t.Fatalf("under the new name: %v %+v", err, res)
+	}
+	if got, _, _ := db.OpenTrial(ctx, "acme/renamed"); got.ID != open.ID {
+		t.Fatalf("open under the new name: %+v", got)
+	}
+	if tried, _ := db.TriedSince(ctx, "acme/renamed", "a", trialNow.Add(-time.Hour)); !tried {
+		t.Fatal("the dropped change isn't remembered after the rename")
+	}
+	if _, err := db.StartTrial(ctx, newTrial("acme/renamed", "second", trialNow)); !errors.Is(err, ErrTrialOpen) {
+		t.Fatalf("a second trial started after the rename: %v", err)
+	}
+
+	// A rename that only changes case keeps them.
+	if _, err := db.RenameRepoFrom(ctx, "github.com", "401", "acme/RENAMED", "Acme/Renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := db.TrialResults(ctx, "acme/renamed", 10); len(res) != 2 {
+		t.Fatalf("lost on a rename of case: %+v", res)
+	}
+
+	// Open under two old names: the newest goes on, the other stops, and
+	// the rename isn't rolled back.
+	older := startTrial(t, db, newTrial("beta/one", "c", trialNow.Add(-time.Hour)))
+	newer := startTrial(t, db, newTrial("beta/two", "d", trialNow))
+	if _, err := db.pool.Exec(ctx, `INSERT INTO repo_settings (repo, settings, updated_at, host, repo_id) VALUES
+		('beta/one', '{"repo":"beta/one","label":"one","min_agents":1,"max_agents":2,"target_merge_hours":1,"claim_minutes":30}', now(), 'github.com', '402')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RenameRepoFrom(ctx, "github.com", "402", "beta/three", "beta/two"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := db.OpenTrial(ctx, "beta/three"); got.ID != newer.ID {
+		t.Fatalf("open after merging two names: %+v", got)
+	}
+	res, _ = db.TrialResults(ctx, "beta/three", 10)
+	if len(res) != 2 || res[1].ID != older.ID || res[1].State != TrialStopped {
+		t.Fatalf("the older open trial: %+v", res)
+	}
+}

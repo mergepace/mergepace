@@ -540,6 +540,11 @@ func (db *DB) RenameRepoFrom(ctx context.Context, host, id, newName, oldName str
 			return err
 		}
 		n += moved3
+		moved4, err := moveTrials(ctx, tx, oldNames, newName)
+		if err != nil {
+			return err
+		}
+		n += moved4
 		return nil
 	})
 	if err == nil && refused {
@@ -549,6 +554,33 @@ func (db *DB) RenameRepoFrom(ctx context.Context, host, id, newName, oldName str
 		db.rechecksQueued()
 	}
 	return n, err
+}
+
+// moveTrials moves a renamed repository's trials (internal/learn) from
+// the names it had to newName, also for a repository with no settings row.
+// Trials saved under newName belonged to a repository that had that name
+// before (its own trials moved when it was renamed), so they go first, and
+// only when there are trials to move: the move then can't clash with
+// trials_open and roll the rename back, and a rename that only changes case
+// (oldNames lists no name then) keeps the repository's own.
+func moveTrials(ctx context.Context, tx pgx.Tx, oldNames []string, newName string) (int64, error) {
+	if len(oldNames) == 0 {
+		return 0, nil
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM trials WHERE repo = lower($2)
+		AND EXISTS (SELECT 1 FROM trials o WHERE o.repo = ANY($1::text[]))`, oldNames, newName); err != nil {
+		return 0, err
+	}
+	// Open under more than one old name (renames saved before trials
+	// moved): the newest goes on, the others stop, so the move keeps one
+	// open trial for the repository.
+	if _, err := tx.Exec(ctx, `UPDATE trials SET state = 'stopped', finished = clock_timestamp()
+		WHERE repo = ANY($1::text[]) AND state IN ('trying', 'watching')
+			AND id <> (SELECT id FROM trials WHERE repo = ANY($1::text[]) AND state IN ('trying', 'watching') ORDER BY started DESC, id DESC LIMIT 1)`, oldNames); err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE trials SET repo = lower($2) WHERE repo = ANY($1::text[]) AND repo <> lower($2)`, oldNames, newName)
+	return tag.RowsAffected(), err
 }
 
 // movedHistory is a table kept by repository name in lower case whose rows
