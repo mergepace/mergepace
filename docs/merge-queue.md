@@ -242,7 +242,9 @@ Mergepace saves the running train (its number, its pull requests and their
 commits, and while it splits, the halves still to test and the pull requests
 that failed alone) and why each pull request left a train, so a restart, a deploy or another Mergepace server picks
 it up where it was, and only one of them merges it. A train nobody heard from for 6
-hours (its CI never reported) ends when the next one starts.
+hours (its CI never reported) ends when the next one starts. One that a server
+was still building or merging when it stopped (a deploy, say) ends after 10
+minutes: what it hadn't merged yet goes into a new train.
 
 ### Where you see trains
 
