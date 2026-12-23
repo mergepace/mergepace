@@ -152,3 +152,31 @@ func TestOpenLimitFixForSomeoneElsesPullIsNotNewWork(t *testing.T) {
 		t.Fatalf("claim of new work %+v, %v: want wait", res, err)
 	}
 }
+
+// #239: a pull request held as not owned (only a person can move it) takes
+// no slot of the open limit, as a person-pushes hold doesn't; a hold with a
+// code Mergepace doesn't know still counts (fail closed).
+func TestOpenLimitNotOwnedTakesNoSlot(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		code dispatch.HoldCode
+		want string
+	}{
+		{"not owned", dispatch.HeldNotOwned, Assigned},
+		{"unknown code", dispatch.HoldCode("something_new"), Wait},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r, _ := ceilingRouter(t, &upToDateFake{fake: openLimitFake(2), known: true}, thirtyMerges())
+			r.Config.Pace.MinAgents, r.Config.Pace.MaxAgents = 1, 10
+			r.HeldReasons = func(string) []dispatch.HeldReason {
+				return []dispatch.HeldReason{{Why: "x", Code: tc.code, PR: 101}}
+			}
+			res, err := r.Next(context.Background(), "acme/app", "builder-1")
+			if err != nil || res.Status != tc.want {
+				t.Fatalf("got %+v, %v, want status %v", res, err, tc.want)
+			}
+		})
+	}
+}
