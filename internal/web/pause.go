@@ -269,7 +269,7 @@ func (s *Server) setPause(repo, who string, until time.Time, access int) (bool, 
 		return false, &pauseErr{http.StatusServiceUnavailable, "This server keeps no repository settings, so it can't pause. Whoever runs it sets up the database."}
 	}
 	if !s.settingsReady() {
-		return false, &pauseErr{http.StatusServiceUnavailable, "Saved settings are still loading. Try again in a minute."}
+		return false, &pauseErr{http.StatusServiceUnavailable, "Settings are still loading. Try again in 1 minute."}
 	}
 	now := s.Now().UTC()
 	if access < mayPause {
@@ -345,7 +345,7 @@ func (s *Server) resume(repo, who string) (bool, error) {
 		return false, nil
 	}
 	if !s.settingsReady() {
-		return false, &pauseErr{http.StatusServiceUnavailable, "Saved settings are still loading. Try again in a minute."}
+		return false, &pauseErr{http.StatusServiceUnavailable, "Settings are still loading. Try again in 1 minute."}
 	}
 	now := s.Now().UTC()
 	before, after, err := s.Settings.Update(repo, func(st *settings.Settings) {
@@ -610,7 +610,7 @@ func pagePauseBy(login string) string {
 // already paused repository it changes "until" (admin).
 func (s *Server) pausePage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Keys pause with POST /api/v1/pause.", http.StatusForbidden)
+		http.Error(w, "Pause from the repository's Today page. An access key pauses with POST /api/v1/pause.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -661,7 +661,7 @@ func (s *Server) pausePage(w http.ResponseWriter, r *http.Request) {
 // (admins, asked fresh).
 func (s *Server) resumePage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Only a person on Mergepace's pages can resume: keys can't. An admin presses Resume on the repository's Today page.", http.StatusForbidden)
+		http.Error(w, "Only a person can resume, not an access key. An admin presses Resume on the repository's Today page.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -694,7 +694,7 @@ func (s *Server) resumePage(w http.ResponseWriter, r *http.Request) {
 // /api/v1/launchers/resume-all does.
 func (s *Server) resumeStartsPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Keys resume starts with POST /api/v1/launchers/resume-all.", http.StatusForbidden)
+		http.Error(w, "Resume starts from the repository's Rules page. An access key resumes with POST /api/v1/launchers/resume-all.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -710,11 +710,11 @@ func (s *Server) resumeStartsPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Only the repository's admins can resume starts for "+repo+". Ask one of them.", http.StatusForbidden)
 		return
 	case s.Settings == nil:
-		http.Error(w, "This server keeps no settings, so starts can't be resumed here. Ask whoever runs it.", http.StatusServiceUnavailable)
+		http.Error(w, "Starts can't be resumed: this server keeps no settings. Ask whoever runs the server to set up the database.", http.StatusServiceUnavailable)
 		return
 	case !s.settingsReady():
 		w.Header().Set("Retry-After", "60")
-		http.Error(w, "Saved settings are still loading. Try again in a minute.", http.StatusServiceUnavailable)
+		http.Error(w, "Settings are still loading. Try again in 1 minute.", http.StatusServiceUnavailable)
 		return
 	}
 	if _, err := s.setStartsPaused(repo, pagePauseBy(s.user(r)), false); err != nil {
@@ -882,7 +882,7 @@ func (s *Server) apiResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, access := apiPauseBy(r); access < mayResume {
-		writeErr(w, http.StatusForbidden, "Keys can't resume: an admin presses Resume on the repository's Today page.")
+		writeErr(w, http.StatusForbidden, "Only a person can resume, not an access key. An admin presses Resume on the repository's Today page.")
 		return
 	}
 	if _, err := s.resume(req.Repo, launcherBy); err != nil {
@@ -928,7 +928,7 @@ func writeAPIPauseErr(w http.ResponseWriter, err error) {
 		writeErr(w, pe.code, pe.msg)
 		return
 	}
-	writeErr(w, http.StatusInternalServerError, "Couldn't change the pause just now. Try again in a minute.")
+	writeErr(w, http.StatusInternalServerError, "Couldn't change the pause. Nothing changed. Try again in 1 minute.")
 }
 
 // mcpPause is the connector's pause_everything: the person needs write

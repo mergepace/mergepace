@@ -214,7 +214,8 @@ func TestWorkBoardPlacesEveryCard(t *testing.T) {
 		Trains: []trainView{{Number: 1, PRs: []int{170}}},
 	}
 	merged := []events.Event{
-		{Kind: events.PRMerged, PR: 15, At: now.Add(-2 * time.Hour)},
+		{Kind: events.PRMerged, PR: 15, At: now.Add(-2 * time.Hour), Title: "Add dark mode"},
+		{Kind: events.PRMerged, PR: 16, At: now.Add(-3 * time.Hour)},  // no title saved
 		{Kind: events.PRMerged, PR: 14, At: now.Add(-20 * time.Hour)}, // yesterday
 	}
 	b := buildWorkBoard(workIn{d: d, merged: merged, now: now})
@@ -237,7 +238,8 @@ func TestWorkBoardPlacesEveryCard(t *testing.T) {
 		"Review: Billing copy · #103 · changes asked · hold",
 		"Merging: Dark mode · #164 · next to merge · now",
 		"Merging: In a group · #170 · merging · now",
-		"Merged today: Pull request #15 · #15 · merged 2 hours ago · done",
+		"Merged today: Add dark mode · #15 · merged 2 hours ago · done",
+		"Merged today: Pull request #16 · #16 · merged 3 hours ago · done",
 	}
 	if got := workCardsOf(b); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("cards:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

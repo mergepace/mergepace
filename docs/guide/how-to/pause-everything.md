@@ -87,7 +87,7 @@ out, also while Mergepace can't read whether the repository is paused (for
 example while it can't read the repository's ID); `text` says why.
 `POST /api/v1/resume`
 with `{"repo":"owner/name"}` works only with the server-wide access key
-(whoever runs the server); keys get "Keys can't resume".
+(whoever runs the server); other keys get "Only a person can resume, not an access key. An admin presses Resume on the repository's Today page."
 
 ## Pausing only starts
 

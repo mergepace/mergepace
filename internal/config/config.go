@@ -82,12 +82,21 @@ type Config struct {
 	// Suggestions says what Mergepace does with its own suggestions.
 	Suggestions struct {
 		// Apply is suggestions.apply (stats design, "Suggestions that
-		// act"): SuggestionsAuto (the default: Mergepace applies the
-		// suggestions that are never looser, with a notice and Undo) or
-		// SuggestionsAsk (a person decides each one). Neither is looser,
-		// so it has no stricter direction. A value Mergepace can't read
-		// counts as SuggestionsAsk (SuggestionsApply).
+		// act"; learning design, "Settings"): SuggestionsAsk (a person
+		// decides each one), SuggestionsAuto (the default: Mergepace
+		// applies the suggestions that are never looser, with a notice and
+		// Undo) or SuggestionsTry (that, and Mergepace tries changes inside
+		// Ranges and keeps what helps), strictest first. A value Mergepace
+		// can't read counts as SuggestionsAsk (SuggestionsApply).
 		Apply string `yaml:"apply"`
+		// Ranges is suggestions.ranges: for each number a trial may
+		// change, the fewest and the most it may use. A number with no
+		// usable range isn't tried (TrialRanges.Usable).
+		Ranges TrialRanges `yaml:"ranges"`
+		// TryOrgs is suggestions.try_orgs: the organizations that are
+		// offered SuggestionsTry (TryOffered). Empty, the default, offers
+		// it to none.
+		TryOrgs []string `yaml:"try_orgs"`
 	} `yaml:"suggestions"`
 	// Pace tunes how many agents run at once.
 	Pace struct {

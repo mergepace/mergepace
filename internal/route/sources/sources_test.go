@@ -76,7 +76,7 @@ func TestBuiltinPassesTheKit(t *testing.T) {
 					if it.Urgent {
 						prio = route.UrgentPriority
 					}
-					m.tasks[ref] = store.OwnTask{Repo: "acme/app", Ref: ref, Title: it.Title, Paths: it.Paths, Priority: prio,
+					m.tasks[ref] = store.OwnTask{Repo: "acme/app", Ref: ref, Title: it.Title, Paths: it.Paths, DoneWhen: it.DoneWhen, Priority: prio,
 						Order: time.Unix(int64(i), 0).UTC(), State: store.OwnTaskOpen}
 					refs = append(refs, ref)
 				}

@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,18 +48,52 @@ func TestQueuedTasksCarryWhatTaskcheckNeeds(t *testing.T) {
 
 func TestCutCheckText(t *testing.T) {
 	t.Parallel()
-	if got := cutCheckText("short"); got != "short" {
+	if got := CutCheckText("short"); got != "short" {
 		t.Fatalf("got %q", got)
 	}
 	long := strings.Repeat("é", MaxCheckText) // two bytes each
-	got := cutCheckText(long)
+	got := CutCheckText(long)
 	if len(got) > MaxCheckText || len(got) < MaxCheckText-1 || !strings.HasPrefix(long, got) {
 		t.Fatalf("cut to %d bytes", len(got))
 	}
-	if len(cutCheckText(strings.Repeat("a", MaxCheckText+5))) != MaxCheckText {
+	if len(CutCheckText(strings.Repeat("a", MaxCheckText+5))) != MaxCheckText {
 		t.Fatal("not cut")
 	}
 	if MaxCheckText <= taskcheck.LongBody {
 		t.Fatal("a long text must still read as long")
+	}
+}
+
+// A task from a source that fills CheckText, or from Mergepace's own list
+// with only a DoneWhen, passes the Done when check; one with neither does not (#594).
+func TestCheckTaskText(t *testing.T) {
+	t.Parallel()
+	noDone := func(tk Task) bool {
+		for _, p := range taskcheck.Check(CheckTask(tk), func(int) bool { return true }, nil) {
+			if p.Kind == taskcheck.NoDoneWhen {
+				return true
+			}
+		}
+		return false
+	}
+	paths := []string{"a/new.go"}
+	if noDone(Task{Paths: paths, CheckText: "Paths: a/new.go (new)\n\nDone when:\n- [ ] it works\n"}) {
+		t.Error("a task with CheckText and a Done when list is told it has none")
+	}
+	if !noDone(Task{Paths: paths, CheckText: "Paths: a/new.go (new)\n\nJust words."}) {
+		t.Error("a task with text and no Done when is not told so")
+	}
+	if noDone(Task{Paths: paths, DoneWhen: "it works\nand is fast"}) {
+		t.Error("a task on Mergepace's own list with a done-when is told it has none")
+	}
+	if !noDone(Task{Paths: paths}) {
+		t.Error("a task with no text and no done-when is not told so")
+	}
+	if got := CheckTask(Task{CheckText: "x", DoneWhen: "y"}).Body; got != "x" {
+		t.Errorf("CheckText should win over DoneWhen, got %q", got)
+	}
+	b, _ := json.Marshal(Task{Ref: "a", CheckText: "secret text"})
+	if strings.Contains(string(b), "secret text") {
+		t.Error("CheckText is in the JSON")
 	}
 }

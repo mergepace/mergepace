@@ -72,6 +72,17 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Link", fmt.Sprintf(`<%s%s?%s>; rel="next"`, f.base, prefix, nq.Encode()))
 		}
 		json.NewEncoder(w).Encode(open[lo:hi])
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.EscapedPath(), prefix+"/"):
+		n, _ := strconv.Atoi(strings.TrimPrefix(r.URL.EscapedPath(), prefix+"/"))
+		if n < 1 || n > len(f.issues) {
+			http.NotFound(w, r)
+			return
+		}
+		state := "opened"
+		if f.closed[n] {
+			state = "closed"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"iid": n, "state": state})
 	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.EscapedPath(), prefix+"/"):
 		n, _ := strconv.Atoi(strings.TrimPrefix(r.URL.EscapedPath(), prefix+"/"))
 		if r.URL.Query().Get("state_event") == "close" {
@@ -121,6 +132,7 @@ func (f *fakeGitLab) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
+		body += it.DoneWhenText() + it.AfterText()
 		labels := []string{DefaultLabel}
 		if it.Urgent {
 			labels = append(labels, "priority::1")
@@ -145,7 +157,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
-			Source: tr, Repo: "acme/app", DoneCloses: true, Seed: f.seed, Closed: f.isClosed,
+			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, Seed: f.seed, Closed: f.isClosed,
 			Foreign: []string{"#12", "mp-1a2b3c", "ENG-12", "acme/app#"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptBaseURL: k.URL, OptProject: project}, map[string]string{SecToken: k.Secret}, k.Client)
@@ -182,7 +194,7 @@ func TestTasksReadsTheTaskLabelAndMapsTheFields(t *testing.T) {
 	}
 	got := tasks[0]
 	want := route.Task{Ref: project + "#7", Title: "Add export", URL: "https://gitlab.example/x/7",
-		DoneWhen: "- the export works\n- it is documented", Paths: []string{"api/export.go", "docs/export.md"},
+		DoneWhen: "- the export works\n- it is documented", CheckText: "Intro.\n\n## Done when\n- the export works\n- it is documented\n\nPaths: api/export.go, docs/export.md\n", Paths: []string{"api/export.go", "docs/export.md"},
 		Order: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC), Priority: 2, SourceName: "gitlab"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

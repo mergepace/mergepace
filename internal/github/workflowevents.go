@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
@@ -283,11 +284,11 @@ func (w *WorkflowEvents) Ensure(ctx context.Context, repo, event string) {
 		w.reading = map[string]time.Time{}
 	}
 	w.reading[key] = at.Add(workflowEventRetry)
-	go func() {
+	safe.Go("workflow events", func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowEventTimeout)
 		defer cancel()
 		_, _ = w.Check(ctx, repo, event) // not read: NotRead stays, asked again
-	}()
+	})
 }
 
 // workflowFiles are t's workflow files; complete is false when the list
