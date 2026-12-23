@@ -337,7 +337,7 @@ func TestSetupUseMyAccountForReviewers(t *testing.T) {
 	}
 
 	code, body := postPage(t, browser, site.URL, "/r/acme/app/setup/reviewers-run-as-me", nil)
-	const done = "Done: Reviewer launcher · standard now runs as octo. Their next reviews count. Not changed: Reviewer launcher · strong runs as mallory; ask them, or remove the launcher and add it again."
+	const done = "Done: Reviewer connection · standard now runs as octo. Their next reviews count. Not changed: Reviewer connection · strong runs as mallory; ask them, or remove the connection and add it again."
 	if code != http.StatusOK || !strings.Contains(html.UnescapeString(body), done) {
 		t.Fatalf("press: %d, want the answer %q\n%s", code, done, body)
 	}
@@ -380,7 +380,7 @@ func TestSetupUseMyAccountForReviewers(t *testing.T) {
 
 	// Pressed again: nothing changes, and it says so.
 	code, body = postPage(t, browser, site.URL, "/r/acme/app/setup/reviewers-run-as-me", nil)
-	if code != http.StatusOK || !strings.Contains(html.UnescapeString(body), "Not changed: Reviewer launcher · strong runs as mallory") || strings.Contains(body, "Done:") {
+	if code != http.StatusOK || !strings.Contains(html.UnescapeString(body), "Not changed: Reviewer connection · strong runs as mallory") || strings.Contains(body, "Done:") {
 		t.Fatalf("second press: %d\n%s", code, body)
 	}
 	if l := db.saved["l-1"]; l.RunsAs != "octo" || len(kicked) != 1 {
@@ -400,7 +400,7 @@ func TestSetupUseMyAccountRefusals(t *testing.T) {
 		code       int
 	}{
 		{"write", "Only the repository&#39;s admins can do this.", http.StatusForbidden},
-		{"outage", "Couldn&#39;t check your access just now. Try again in a minute.", http.StatusServiceUnavailable},
+		{"outage", "Couldn&#39;t check your access. Nothing changed. Try again in 1 minute.", http.StatusServiceUnavailable},
 	} {
 		site, app, db, browser, set := runsAsSite(t)
 		app.Launch.Kick = func(string) { t.Errorf("%s: dispatcher kicked", tc.perm) }

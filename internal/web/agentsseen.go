@@ -26,6 +26,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -40,7 +41,7 @@ const agentNotKnownMsg = "This agent isn't known here yet. Ask an admin to accep
 
 // agentsUnreadMsg is the answer while "Only known agents" is on and the
 // agents seen can't be read (fail closed).
-const agentsUnreadMsg = "Mergepace can't read which agents are known here just now, so it hands out no work while \"Only known agents\" is on. Ask again in a few minutes."
+const agentsUnreadMsg = "Mergepace couldn't read which agents are known here, so it hands out no work while \"Only known agents\" is on. Try again in 1 minute."
 
 // agentsSeenWait bounds one read or write of the agents seen.
 const agentsSeenWait = 5 * time.Second
@@ -281,7 +282,7 @@ func (s *Server) seenFor(ctx context.Context, repo string, st settings.Settings,
 		if !errors.Is(err, agents.ErrLoading) {
 			s.Log.Warn("reading the agents seen", "repo", repo, "err", err)
 		}
-		v.Err = "Mergepace can't read the agents seen here just now. It tries again in a few seconds."
+		v.Err = "Couldn't read the agents seen here. Mergepace tries again in a few seconds."
 		return v
 	}
 	keyOf := s.seenKeys(ctx, repo, st)
@@ -357,7 +358,7 @@ const agentForgotten = "Forgotten. If it calls in again, it shows up as new."
 // looser.
 func (s *Server) forgetAgentPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Forget an agent on the repository's Agents page.", http.StatusForbidden)
+		http.Error(w, "Forget an agent on Team.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -371,7 +372,7 @@ func (s *Server) forgetAgentPage(w http.ResponseWriter, r *http.Request) {
 	}
 	name := agentname.Stable(r.PostFormValue("agent"))
 	if name == "" || len(name) > agents.MaxName || notPlain(name) {
-		http.Error(w, "Pick the agent to forget from the Older list on the Agents page, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the agent to forget from the Older list on Team, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	match := func(a agentRow) bool { return a.Name == name && !a.IsLauncher }
@@ -392,7 +393,7 @@ func (s *Server) forgetAgentPage(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if _, err := s.SeenAgents.ForgetAgent(ctx, repo, name); err != nil {
 		s.Log.Warn("forgetting an agent", "repo", repo, "err", err)
-		s.rowFail(w, r, repo, match, "Mergepace couldn't save that just now, so nothing was forgotten. Try again in a minute.", http.StatusServiceUnavailable)
+		s.rowFail(w, r, repo, match, tryAgainText("Couldn't forget the agent", "Nothing changed"), http.StatusServiceUnavailable)
 		return
 	}
 	who, _ := s.userID(r)
@@ -412,7 +413,7 @@ func (s *Server) forgetAgentPage(w http.ResponseWriter, r *http.Request) {
 // cards (liveFail), as for the other actions of the cards.
 func (s *Server) seenAdmin(w http.ResponseWriter, r *http.Request, live bool) (repo, who string, ok bool) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "This address is for the pages. Accept agents on the repository page.", http.StatusForbidden)
+		http.Error(w, "Accept agents on the repository page.", http.StatusForbidden)
 		return "", "", false
 	}
 	repo, ok = s.pathRepo(w, r)
@@ -469,7 +470,7 @@ func (s *Server) acceptAgentPage(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), agentsSeenWait)
 	defer cancel()
 	if _, known, err := s.SeenAgents.Store.AgentSeen(ctx, repo, name); err != nil {
-		s.liveFail(w, r, repo, "Mergepace can't read the agents seen here just now, so nothing was accepted. Try again in a minute.", http.StatusServiceUnavailable)
+		s.liveFail(w, r, repo, tryAgainText("Couldn't read the agents seen here", "Nothing was accepted"), http.StatusServiceUnavailable)
 		return
 	} else if !known {
 		s.liveFail(w, r, repo, "Mergepace hasn't seen an agent named "+name+" here. Pick one from the repository page.", http.StatusUnprocessableEntity)
@@ -477,7 +478,7 @@ func (s *Server) acceptAgentPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.SeenAgents.Store.AcceptAgents(ctx, repo, name, who, s.Now()); err != nil {
 		s.Log.Warn("accepting an agent", "repo", repo, "err", err)
-		s.liveFail(w, r, repo, "Mergepace couldn't save that just now, so nothing was accepted. Try again in a minute.", http.StatusServiceUnavailable)
+		s.liveFail(w, r, repo, message.CouldntSave("the accepted agent").Text(), http.StatusServiceUnavailable)
 		return
 	}
 	s.SeenAgents.Forget(repo)
@@ -543,7 +544,7 @@ func (s *Server) onlyKnownPage(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		if err != nil {
 			s.Log.Warn("accepting the agents seen", "repo", repo, "err", err)
-			http.Error(w, "Mergepace couldn't accept the agents already working here just now, so \"Only known agents\" stays off. Try again in a minute.", http.StatusServiceUnavailable)
+			http.Error(w, tryAgainText("Couldn't accept the agents already working here", "\"Only known agents\" stays off"), http.StatusServiceUnavailable)
 			return
 		}
 		accepted = n

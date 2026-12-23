@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/message"
 )
 
 // A row's button over htmx (#2979): the Agents tab's Pause, Resume, Test
@@ -103,7 +104,7 @@ func rowFailText(key string) string {
 	case "gone":
 		return "That row isn't here any more: it was removed since this page was shown. Pick again from the list."
 	case "later":
-		return "That didn't work just now. Try again in a minute."
+		return tryAgainText("That didn't work", "Nothing changed")
 	}
 	return ""
 }
@@ -474,4 +475,19 @@ func (s *Server) repoProject(ctx context.Context, repo string) (id, name string)
 func (s *Server) waitsForWork(l launcher.Launcher) bool {
 	k, ok := s.Launch.kindFor(l.Kind)
 	return ok && dispatch.WaitsForWork(k)
+}
+
+// tryAgainText is a press on Team that didn't work and can be pressed
+// again: what didn't work ("Couldn't read this connection"), the state
+// things are in ("Nothing changed", or a "Nothing was paused: " prefix),
+// then "Try again in 1 minute."
+func tryAgainText(what, state string) string {
+	state = strings.TrimSuffix(strings.TrimSpace(state), ":")
+	return message.Message{What: what, Why: state, Next: message.TryAgain}.Text()
+}
+
+// launcherGone is the answer to a press on a connection that was removed
+// since the page was shown.
+func launcherGone(repo string) string {
+	return message.Changed("The list of " + repo + "'s connections").Text()
 }

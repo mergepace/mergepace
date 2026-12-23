@@ -192,7 +192,7 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, secret string, re
 		return launcher.Outcome{Result: launcher.ResultFailed, Detail: detail}, errors.New(detail)
 	}
 	if secret == "" {
-		return fail("The launcher has no token; paste the token from the task's API trigger on claude.ai.")
+		return fail("The connection has no token: paste the token from the task's API trigger on claude.ai.")
 	}
 	if strings.IndexFunc(secret, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 		return fail("The token contains a space, line break or other invisible character; paste it again on one line.")

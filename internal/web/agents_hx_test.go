@@ -145,7 +145,7 @@ func TestAgentsLauncherRowHX(t *testing.T) {
 
 	set("write")
 	code, hd, body := postHX(t, browser, site.URL, pause, l3)
-	onlyRow(t, code, hd, body, "Only the admins of acme/app can pause its launchers.", `role="alert"`)
+	onlyRow(t, code, hd, body, "Only the admins of acme/app can pause its connections.", `role="alert"`)
 	set("admin")
 	code, hd, body = postHX(t, browser, site.URL, pause, l3)
 	onlyRow(t, code, hd, body, `aria-label="Resume l-3"`, `hx-post="/r/acme/app/agents/launcher-resume"`, launcherPausedNotice)

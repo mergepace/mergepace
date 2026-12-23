@@ -148,7 +148,7 @@ func TestAgentPauseByKeyAndLauncher(t *testing.T) {
 	if body := next(own, "b3"); strings.Contains(body, WhyAgentPaused) {
 		t.Fatalf("an agent on its own key: %s", body)
 	}
-	if r := detail("b1"); !r.Paused || r.Detail != "Paused · gets no new tasks · its launcher starts no new runs here" || r.StillRuns != "Its own timer still runs." || r.Also != nil {
+	if r := detail("b1"); !r.Paused || r.Detail != "Paused · gets no new tasks · its connection starts no new runs here" || r.StillRuns != "Its own timer still runs." || r.Also != nil {
 		t.Fatalf("b1 paused: %+v", r)
 	}
 	if r := detail("b2"); !r.Paused || r.Status != statusPaused || !strings.Contains(r.Detail, "Paused with b1") {
@@ -250,7 +250,7 @@ func TestAgentResumeKeepsSharedLauncher(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, r := range rows {
-				if (r.Name == "b1" || r.Name == "r1") && !strings.Contains(r.Detail, "its launcher starts no new runs here") {
+				if (r.Name == "b1" || r.Name == "r1") && !strings.Contains(r.Detail, "its connection starts no new runs here") {
 					t.Errorf("%s: %q", r.Name, r.Detail)
 				}
 			}

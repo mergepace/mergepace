@@ -78,7 +78,7 @@ func TestSetUpAgainTwiceAtOnce(t *testing.T) {
 			ok++
 		case http.StatusConflict:
 			refused++
-			has(t, bodies[i], "Someone else set this launcher up again a moment ago: refresh the page.")
+			has(t, bodies[i], setUpAgainRaced)
 		default:
 			t.Fatalf("answer %d: %d\n%s", i, c, bodies[i])
 		}

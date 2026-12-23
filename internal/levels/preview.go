@@ -415,6 +415,9 @@ func valueText(s Setting, v any) string {
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		}
 	case AgentRange:
+		if x.Fewest == x.Most {
+			return fmt.Sprint(x.Most)
+		}
 		return fmt.Sprintf("%d to %d", x.Fewest, x.Most)
 	case float64:
 		if x == 1 {

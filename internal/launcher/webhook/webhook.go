@@ -262,7 +262,7 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, secret string, re
 			Detail:     fmt.Sprintf("The webhook answered 429 (too many starts); Mergepace waits %s before starting through it again.", inWords(wait)),
 		}, nil
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return launcher.Outcome{Result: launcher.ResultFailed, Detail: fmt.Sprintf("The webhook answered %d: check that it uses the signing secret Mergepace made for this launcher.", code)}, nil
+		return launcher.Outcome{Result: launcher.ResultFailed, Detail: fmt.Sprintf("The webhook answered %d: check that it uses the signing secret Mergepace made for this connection.", code)}, nil
 	default:
 		return launcher.Outcome{Result: launcher.ResultFailed, Detail: fmt.Sprintf("The webhook answered %d.", code)}, nil
 	}
