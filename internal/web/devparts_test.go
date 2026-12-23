@@ -18,7 +18,7 @@ func TestDevPartsShowsEveryPart(t *testing.T) {
 	has(t, body,
 		`class="mp-head"`, `class="mp-steps"`, `class="mp-timeline"`, `class="mp-column"`, `class="mp-card`,
 		`class="mp-bars"`, `class="mp-spark"`, `class="mp-range"`,
-		`class="status-card`, `class="ui-rows"`, `class="choices"`, `class="ui-fold"`, `class="ui-saved"`,
+		`class="status-card`, `class="ui-rows"`, `class="choices"`, `class="ui-fold"`, `class="ui-saved"`, `class="mp-said in-page"`,
 		`role="img" aria-label="Merged per day: Sun 18`, `Merged per day, a quiet week: nothing yet.`,
 		`class="mp-stack"`, `class="mp-strip"`, `class="mp-junction"`, `class="mp-junction live"`, `class="chip stop"`, `class="bar"`, `class="mp-dialog"`, `class="mp-section"`, `class="stepper"`,
 		`No merges yet: nothing yet.`, `<ol class="mp-gates" aria-label="What happens to each change">`, `<li class="mp-gate off">`, `<span class="sr-only">Off. </span>`)
