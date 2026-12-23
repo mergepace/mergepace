@@ -14,7 +14,7 @@ func TestFirstMergeLine(t *testing.T) {
 		want              string
 	}{
 		{"minutes", at, at.Add(time.Minute), at.Add(40 * time.Minute), "First agent pull request merged 40 min after the first run."},
-		{"hours", at, at.Add(time.Minute), at.Add(130 * time.Minute), "First agent pull request merged 2.2 h after the first run."},
+		{"hours", at, at.Add(time.Minute), at.Add(130 * time.Minute), "First agent pull request merged 2 h 10 min after the first run."},
 		{"no first run step", time.Time{}, at, at, ""},
 		{"no merge yet", at, at, time.Time{}, ""},
 		{"merge before the first run", at.Add(time.Hour), at.Add(time.Hour), at, ""},

@@ -1225,26 +1225,8 @@ func approvals(p PR) string {
 	return fmt.Sprintf("%d reviewer agents' approvals", n)
 }
 
-// Duration says d in plain words, rounded down to the minute: "45 min",
-// "1 h", "2 h 10 min", "3 days 4 h".
-func Duration(d time.Duration) string {
-	d = max(d, 0)
-	days, hours, mins := int(d/(24*time.Hour)), int(d/time.Hour)%24, int(d/time.Minute)%60
-	switch {
-	case days >= 2:
-		if hours == 0 {
-			return fmt.Sprintf("%d days", days)
-		}
-		return fmt.Sprintf("%d days %d h", days, hours)
-	case d >= time.Hour:
-		h := int(d / time.Hour)
-		if mins == 0 {
-			return fmt.Sprintf("%d h", h)
-		}
-		return fmt.Sprintf("%d h %d min", h, mins)
-	}
-	return fmt.Sprintf("%d min", mins)
-}
+// Duration says d in plain words: wording.Duration, the one format.
+func Duration(d time.Duration) string { return wording.Duration(d) }
 
 // QuietFor is how a claim whose agent hasn't been heard from for d reads
 // everywhere: "quiet for 1 h". Stuck now, Working now and Agents all use it,

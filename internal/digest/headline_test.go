@@ -19,7 +19,7 @@ func TestHeadlineRows(t *testing.T) {
 		Wait:   &stats.BiggestWait{Sentence: "Waiting for the reviewer agent: 41% of waiting"},
 	}
 	rows := HeadlineRows(h)
-	want := []string{"1 a day|↑ better", "3.0 h usual|↑ worse", "71%|", "18%|about the same", "96%|", "Waiting for the reviewer agent: 41% of waiting|"}
+	want := []string{"1 a day|↑ better", "3 h usual|↑ worse", "71%|", "18%|about the same", "96%|", "Waiting for the reviewer agent: 41% of waiting|"}
 	if len(rows) != len(want) {
 		t.Fatalf("%d rows", len(rows))
 	}
@@ -28,7 +28,7 @@ func TestHeadlineRows(t *testing.T) {
 			t.Errorf("row %d (%s): %q, want %q", i, r.Label, got, want[i])
 		}
 	}
-	if rows[1].Sub != "slowest 10%: 9.0 h" || rows[3].Sub != "9 of 50 runs" || rows[4].Sub != "1 break" || rows[0].Last != "0.7 a day" {
+	if rows[1].Sub != "slowest 10%: 9 h" || rows[3].Sub != "9 of 50 runs" || rows[4].Sub != "1 break" || rows[0].Last != "0.7 a day" {
 		t.Errorf("rows %+v", rows)
 	}
 	if rows[5].Last != "" || strings.Contains(lastWeek(WeekRows(rows)[5]), "last week") {

@@ -81,7 +81,7 @@ func TestPartsUsePlainWords(t *testing.T) {
 // repository (acme/app).
 var designPages = []string{"/", "/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/rules", "/r/acme/app/report", "/r/acme/app/tasks", "/r/acme/app/agents", "/r/acme/app/setup", "/r/acme/app/decisions", "/r/acme/app/security", "/r/acme/app/digest", "/r/acme/app/history", "/r/acme/app/rules/customize", "/r/acme/app/rules/loaded", "/r/acme/app/task/%2341", "/r/acme/app/pr/7",
 	"/w/acme", "/w/acme/rules", "/w/acme/people", "/w/acme/projects", "/w/acme/team", "/o/acme/settings",
-	"/notifications", "/settings", "/account/digest", "/admin", "/dev/parts"}
+	"/notifications", "/settings", "/account/digest", "/admin", "/dev/parts", "/dev/messages"}
 
 // knownWords are "Never on screen" words pages still show today, page by
 // page. Each page's own App issue removes its line; this list only shrinks:
@@ -130,7 +130,7 @@ func TestPagesFollowTheDesign(t *testing.T) {
 		}
 		// The gallery shows parts side by side (a needs-you item and a
 		// dialog each have their one filled button), so it is exempt.
-		if n := len(filledButton.FindAllString(body, -1)); n > 1 && p != "/dev/parts" {
+		if n := len(filledButton.FindAllString(body, -1)); n > 1 && p != "/dev/parts" && p != "/dev/messages" {
 			t.Errorf("%s has %d filled buttons, want at most 1", p, n)
 		}
 		known := map[string]bool{}

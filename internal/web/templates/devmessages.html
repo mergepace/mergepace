@@ -1,0 +1,4 @@
+{{define "content"}}<div class="devparts">
+{{template "mp-head" .MessagesGallery.Head}}
+{{range .MessagesGallery.Sections}}{{template "mp-section" .}}{{end}}
+</div>{{end}}

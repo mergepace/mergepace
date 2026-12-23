@@ -13,12 +13,12 @@ func TestWeekRowsCompares(t *testing.T) {
 	rows := WeekRows(this, last)
 	want := []WeekRow{
 		{"Pull requests merged", "6", "4", "up 2"},
-		{"Time to merge (usual)", "90 min", "30 min", "up 60 min"},
+		{"Time to merge (usual)", "1 h 30 min", "30 min", "up 1 h"},
 		{"Pull requests that needed changes after review", "25%", "50%", "down 25 points"},
-		{"Tests failing on main", "3.0 h", "3.0 h", "same"},
+		{"Tests failing on main", "3 h", "3 h", "same"},
 		{"Times main went red", "3", "1", "up 2"},
 		{"Of those, passed on re-run (flaky)", "50%", "100%", "down 50 points"},
-		{"Median time to green", "40 min", "100 min", "down 60 min"},
+		{"Median time to green", "40 min", "1 h 40 min", "down 1 h"},
 		{"Runs that did nothing", "2", "5", "down 3"},
 		{"Tasks dropped", "0", "1", "down 1"},
 	}
@@ -35,7 +35,7 @@ func TestWeekRowsCompares(t *testing.T) {
 func TestWeekRowsUnknownIsDashNotZero(t *testing.T) {
 	t.Parallel()
 	rows := WeekRows(Week{Merged: 2, MergeMedian: time.Hour}, Week{})
-	if r := rows[1]; r.This != "60 min" || r.Last != "–" || r.Change != "" {
+	if r := rows[1]; r.This != "1 h" || r.Last != "–" || r.Change != "" {
 		t.Errorf("time to merge with nothing merged last week = %+v, want a dash and no change", r)
 	}
 	if r := rows[2]; r.This != "–" || r.Last != "–" || r.Change != "" {
@@ -153,7 +153,7 @@ func TestWeekRowsMainRed(t *testing.T) {
 			t.Errorf("%s with no episodes = %+v, want a dash", l, r)
 		}
 	}
-	if r := row(some, some, green); r.This != "60 min" || r.Change != "same" {
+	if r := row(some, some, green); r.This != "1 h" || r.Change != "same" {
 		t.Errorf("green = %+v", r)
 	}
 	for _, l := range []string{times, flaky, green} {

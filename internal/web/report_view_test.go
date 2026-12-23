@@ -56,10 +56,10 @@ func TestReportShowsFlakyTests(t *testing.T) {
 	)
 	inBodyOrder(t, body, `<span id="waste">Wasted work`, `<span id="flaky">Flaky tests`, `<span id="agents-title">Agents`)
 	for _, want := range []string{
-		"2 tests failed and then passed on the same commit in the last 7 days: 1 run on main and 3 runs on pull requests broke, and agents' new work was held for 2.0 h.",
+		"2 tests failed and then passed on the same commit in the last 7 days: 1 run on main and 3 runs on pull requests broke, and agents' new work was held for 2 h.",
 		"TestSlow", "lint", "CI job (matched by job only)",
 		"Pull request runs hold none.",
-		"Test TestSlow failed 3 times and passed on re-run: fix it, it held agents for 2.0 h this week.",
+		"Test TestSlow failed 3 times and passed on re-run: fix it, it held agents for 2 h this week.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in:\n%s", want, body)

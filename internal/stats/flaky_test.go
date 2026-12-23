@@ -74,7 +74,7 @@ func TestFlakyTestRule(t *testing.T) {
 	t.Parallel()
 	test := FlakyTest{Name: "TestX", Commits: 5, Main: 4, PRs: 1, Held: 2 * time.Hour}
 	s := only(t, SuggestInput{Flaky: []FlakyTest{{Name: "TestY", Commits: 4}, test}}, SuggestFlakyTest)
-	if want := "Test TestX failed 5 times and passed on re-run: fix it, it held agents for 2.0 h this week."; s.Sentence != want {
+	if want := "Test TestX failed 5 times and passed on re-run: fix it, it held agents for 2 h this week."; s.Sentence != want {
 		t.Errorf("sentence = %q, want %q", s.Sentence, want)
 	}
 	if s.DocLink != DocFlakyTests || s.Anchor != "" || s.HostLink != "" || s.Kind != KindAsk {
