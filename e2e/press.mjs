@@ -32,7 +32,7 @@ await context.addInitScript(() => {
     const n = {}, out = [];
     for (const el of document.querySelectorAll("main button, main summary, main input[type=radio], main input[type=checkbox], main select, #said button, header button")) {
       const r = el.getBoundingClientRect();
-      const shown = el.checkVisibility({ visibilityProperty: true }) && r.width > 2 && r.height > 2;
+      const shown = !el.closest(".sr-only") && el.checkVisibility({ visibilityProperty: true }) && r.width > 2 && r.height > 2;
       const label = el.labels && el.labels[0] ? el.labels[0].innerText : "";
       const words = (el.getAttribute("aria-label") || el.innerText || label || el.name || "").trim().replace(/\s+/g, " ").slice(0, 60);
       const form = el.form || el.closest("form");
@@ -56,8 +56,8 @@ await context.addInitScript(() => {
       range.selectNodeContents(t);
       if (on(range.getBoundingClientRect())) out.push(t.data.trim());
     }
-    for (const el of document.querySelectorAll("input, select, textarea, details, [aria-expanded]")) {
-      if (on(el.getBoundingClientRect())) out.push([el.value, el.checked, el.open, el.getAttribute("aria-expanded"), el.validity ? el.validity.valid || document.activeElement !== el : ""].join());
+    for (const el of document.querySelectorAll("input, select, textarea, details, [aria-expanded], [aria-busy]")) {
+      if (on(el.getBoundingClientRect())) out.push([el.value, el.checked, el.open, el.getAttribute("aria-expanded"), el.getAttribute("aria-busy"), el.validity ? el.validity.valid || document.activeElement !== el : ""].join());
     }
     return out.join("\n");
   };
@@ -76,6 +76,8 @@ page.on("response", (r) => {
 
 const open = async (path) => {
   await page.goto(base + path, { waitUntil: "load" });
+  // A page still being read shows its frame first.
+  await page.waitForFunction(() => !document.querySelector("[data-page-soon]"), null, { timeout: 60000 });
   await page.waitForTimeout(350);
   // Folds, and the folds in them once their content is there.
   for (let i = 0; i < 3; i++) {
@@ -117,7 +119,7 @@ for (const path of pages) {
       } else {
         // A choice drawn as a card is pressed on its words, as a person does.
         const own = await el.evaluateHandle((e) => (e.matches("input[type=radio], input[type=checkbox]") && e.closest("label")) || e);
-        await own.asElement().click({ timeout: 3000 });
+        await own.asElement().click({ timeout: 3000, noWaitAfter: true });
       }
       pressed++;
       let after = before;
@@ -143,7 +145,7 @@ for (const path of pages) {
       }
     } catch (e) {
       const lines = String(e.message).replace(/\x1b\[\d+m/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
-      const why = lines.reverse().find((l) => /intercepts|not visible|not stable|not enabled|outside of the viewport|detached/.test(l)) || "";
+      const why = lines.reverse().find((l) => /intercepts|not visible|not stable|not enabled|outside of the viewport|detached|waiting for/.test(l)) || "";
       failures.add(`${where}: ${lines[lines.length - 1].slice(0, 120)} ${why.slice(0, 200)}`);
     }
   }

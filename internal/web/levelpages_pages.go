@@ -49,7 +49,7 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 // nothing else. Anyone else, any other address, and every form go
 // through ui as before (another organization's page asks to sign in).
 func (s *Server) orgUI(h http.HandlerFunc) http.Handler {
-	h = s.oneSpelling(h)
+	h = s.soon(s.oneSpelling(h))
 	gated := s.ui(h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u := s.companyPageUser(r); u != nil && s.companyOwner(r, u, r.PathValue("owner")) != "" {

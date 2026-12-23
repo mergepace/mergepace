@@ -120,8 +120,20 @@ document.addEventListener("htmx:responseError", function (e) {
     el.querySelectorAll("[data-load-failed]").forEach(function (x) { x.hidden = false; });
     el.querySelectorAll("[aria-busy]").forEach(function (x) { x.removeAttribute("aria-busy"); });
   }
+  // A fold that loads when it opens (lazyfold) says so in its place.
+  function foldFailed(e) {
+    var el = e.detail && e.detail.elt;
+    var body = el && el.matches && el.matches("details[hx-get]") && el.querySelector(".fold-body");
+    if (!body) return;
+    var p = document.createElement("p");
+    p.className = "error";
+    p.setAttribute("role", "alert");
+    p.textContent = "Couldn't read this just now. Reload the page in a minute.";
+    body.replaceChildren(p);
+  }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
     document.addEventListener(name, failed);
+    document.addEventListener(name, foldFailed);
   });
 })();
 
@@ -515,6 +527,34 @@ document.addEventListener("htmx:configRequest", function (e) {
   document.addEventListener("htmx:afterSwap", function () { back(false); });
   document.addEventListener("htmx:afterSettle", function () { back(true); bringAnswer(); });
 })();
+
+// A page that couldn't be built at once shows its frame (data-page-soon,
+// soon.go): it asks for the page itself, which waits for the build under
+// way, and shows it in place, as a link would.
+mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
+  var url = el.getAttribute("data-page-soon");
+  function failed() {
+    if (!el.isConnected) return;
+    el.querySelectorAll("[data-loading], .ui-skeleton").forEach(function (x) { x.remove(); });
+    el.querySelectorAll("[data-load-failed]").forEach(function (x) { x.hidden = false; });
+  }
+  function ask(left) {
+    fetch(url, { headers: { "Mp-Page-Soon": "1" }, credentials: "same-origin" }).then(function (r) {
+      if (r.status === 202) return left > 0 && el.isConnected ? ask(left - 1) : failed();
+      return r.text().then(function (html) {
+        if (!el.isConnected) return; // they went elsewhere meanwhile
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        if (!doc.querySelector("main") || !window.htmx) { window.location.reload(); return; }
+        if (r.redirected) history.replaceState(history.state, "", r.url + location.hash);
+        document.title = doc.title;
+        document.body.className = doc.body.className;
+        mpHashOpened = null;
+        htmx.swap(document.body, html, { swapStyle: "innerHTML" });
+      });
+    }).catch(failed);
+  }
+  ask(3);
+}); });
 
 // A page swapped in whole (boosted) brings its own look: the Sign in and
 // CLI pages are plain pages (<body class="plain">), the others aren't.

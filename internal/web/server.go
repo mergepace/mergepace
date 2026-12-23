@@ -68,6 +68,8 @@ type Server struct {
 	// runAgains keeps the last "Run again" press per pull request
 	// (runagain.go).
 	runAgains runAgainGuard
+	// soons are the pages being built behind their frame (soon.go).
+	soons soonSet
 
 	// Queues is the merge queues the Setup row reads; nil: the server-wide
 	// registry (mergequeue.Queues). Tests set their own.
@@ -1073,7 +1075,8 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"changemerge":     nil,
 	"invite":          nil,
 	"levels":          {"templates/people.html", "templates/integration_fields.html"},
-	"checking":        nil}
+	"checking":        nil,
+	"soon":            nil}
 
 // pageTemplates returns a page's templates, parsing them the first time the page is
 // shown: parsing all of them for every Server cost about a megabyte each,
@@ -1395,6 +1398,7 @@ const msgSessionUnconfirmed = "Mergepace can't reach its database right now. Try
 // ui protects a page: with GitHub sign-in when it is on, otherwise with the
 // web password when one is set (see passwordGate).
 func (s *Server) ui(h http.HandlerFunc) http.Handler {
+	h = s.soon(h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Auth != nil {
 			if r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
