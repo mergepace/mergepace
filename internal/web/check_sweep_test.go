@@ -865,3 +865,27 @@ func TestSweepFactsSaveTheChecksDecided(t *testing.T) {
 		t.Fatalf("%d saves, want 1: nothing changed after the first", len(db.batches))
 	}
 }
+
+// The sweep never looks again at a check that ended when its pull request
+// was merged or closed: nothing there can change, so it reads nothing for
+// it; a waiting one of the same age is queued (#366).
+func TestSweepSkipsEndedChecks(t *testing.T) {
+	t.Parallel()
+
+	app := &Server{Now: time.Now}
+	old := app.Now().Add(-6 * time.Hour)
+	decidedHere(app, "acme/app", 1, "s1", checkEndedMerged, old)
+	decidedHere(app, "acme/app", 2, "s2", checkEndedClosed, old)
+	decidedHere(app, "acme/app", 3, "s3", "in_progress", old)
+	app.sweep()
+	q := app.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var due []string
+	for k := range q.due {
+		due = append(due, k)
+	}
+	if len(due) != 1 || due[0] != checkKey("acme/app", 3) {
+		t.Errorf("queued %v, want only the waiting acme/app#3", due)
+	}
+}
