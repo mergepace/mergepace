@@ -312,6 +312,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// arrive, main's runs and the runner wait are read there instead of
 		// asking GitHub, and copies share them (#3500).
 		gh.KeepRuns(ciRunsDB{conn: keeper.conn.Load, host: hostID})
+		// The same runs say which workflow files run on pull requests, so a
+		// failing deploy alone starts no fixer (#304).
+		app.Router.PullWorkflows = pullWorkflowsDB{conn: keeper.conn.Load, host: hostID}
 		// An alert webhook reaches one copy: the change is marked in the
 		// database, so every copy reads the open alerts again before its
 		// next merge decision instead of keeping "no alerts".

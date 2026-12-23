@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -201,5 +202,40 @@ func TestCIPushes(t *testing.T) {
 	want("acme/app", "dev", "", time.Time{})
 	if n := rows(); n != 1 {
 		t.Fatalf("%d rows, want acme/web's only", n)
+	}
+}
+
+func TestCIPullPaths(t *testing.T) {
+	t.Parallel()
+
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	run := func(id int64, path, branch, event string) CIRun {
+		return CIRun{ID: id, Name: path, Path: path, Branch: branch, Event: event, Status: "completed", Conclusion: "success", Created: t0, Updated: t0}
+	}
+	b := CIBounds{Runs: 50, Jobs: 50}
+	runs := []CIRun{
+		run(1, ".github/workflows/ci.yml", "feat/x", "pull_request"),
+		run(2, ".github/workflows/ci.yml", "feat/y", "pull_request"),
+		run(3, ".github/workflows/train.yml", "mergepace/train/1", "push"),
+		run(4, ".github/workflows/deploy.yml", "main", "push"),
+		run(5, "", "feat/z", "pull_request"),
+	}
+	if err := db.SaveCIRuns(ctx, "github.com", "acme/app", runs, false, t0, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveCIRuns(ctx, "github.com", "acme/other", []CIRun{run(9, "other.yml", "main", "pull_request")}, false, t0, b); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.CIPullPaths(ctx, "GitHub.com", "Acme/App")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{".github/workflows/ci.yml", ".github/workflows/train.yml"}; !slices.Equal(got, want) {
+		t.Fatalf("pull paths = %v, want %v (not the deploy on main, an empty path or another repository)", got, want)
+	}
+	if none, err := db.CIPullPaths(ctx, "github.com", "acme/none"); err != nil || len(none) != 0 {
+		t.Fatalf("none kept = %v, %v", none, err)
 	}
 }
