@@ -90,7 +90,7 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 
 func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, v *admin.View) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := s.page(r, pageData{Title: "Organizations on this server", AdminPage: v})
+	d := s.page(r, pageData{Title: "Workspaces on this server", AdminPage: v})
 	if s.renderHX(w, r, "admin", "adminblock", d) {
 		return
 	}

@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -11,6 +12,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/mergepace/mergepace/internal/access"
 )
 
 // The People tab (#4365, part 4e of #981; docs/design/access/README.md,
@@ -92,6 +95,21 @@ func peopleSpot(sp levelSpot) string {
 	return "org=" + url.QueryEscape(sp.owner)
 }
 
+// mayInvite says whether the person on r sees Invite people at c's level:
+// an owner on the code host (owner), or an Admin or Owner given in
+// Mergepace. It only shows the button: the People API checks again.
+func mayInvite(ctx context.Context, s *Server, r *http.Request, c *levelCall, owner bool) bool {
+	level, known := grantLevel(c)
+	if s.Auth == nil || !known {
+		return false
+	}
+	if owner {
+		return true
+	}
+	yes, err := s.grantCan(ctx, r, level, access.GrantMembers, c.target.Repo)
+	return err == nil && yes
+}
+
 // peopleViaAPI sends the People API one request on behalf of r's person
 // (their own sign-in, the same origin) and returns its status and JSON
 // body. The page never reads or writes grants any other way.
@@ -155,7 +173,7 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 	for _, p := range a.People {
 		who := p.Name
 		if who == "" {
-			who = "A group of the organization's sign-in"
+			who = "A group of the workspace's sign-in"
 		}
 		row := uiRow{Title: who, Line: p.Why, Pill: &uiPill{Text: roleName(p.Role)}}
 		if p.Account != "" && len(a.You.CanGive) > 0 {
