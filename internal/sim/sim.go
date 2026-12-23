@@ -1600,7 +1600,7 @@ func (s *runState) startCopy() (*serverCopy, error) {
 	// database, and its log holds the claims it needs.
 	app.Events.UseClaims(simClaims{app.Events})
 	c := &serverCopy{app: app, gh: gh, api: httptest.NewServer(app.Handler())}
-	c.disp = &dispatch.Runner{RepoFacts: app.RepoFacts, Store: s.store, Kinds: simKind{sim: s}, Sealer: noSealer{},
+	c.disp = &dispatch.Runner{RepoFacts: app.RepoFacts, NoteFixWaits: app.Router.NoteFixersReady, Store: s.store, Kinds: simKind{sim: s}, Sealer: noSealer{},
 		Now: s.clock.now, Log: s.log, Events: app.Events, LastSeen: app.StartLastSeen,
 		// Seeded start IDs, so start IDs, agent names and branch names
 		// repeat with the seed, not only the report (#2370).

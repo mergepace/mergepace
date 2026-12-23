@@ -108,16 +108,17 @@ func newDispatcher(app *web.Server, db dispatchDB, log *slog.Logger) *dispatchKi
 	}
 	k := &dispatchKicker{db: db, log: log, now: now, repos: map[string]string{}}
 	k.runner = &dispatch.Runner{
-		RepoFacts: app.RepoFacts,
-		NotePlan:  app.NotePlan,
-		Store:     checkingStore{Store: db, check: app.CheckLaunchers, added: app.StartAdded, saved: app.HoldStartTask, repoID: app.CurrentRepoID, leads: app.LeadsRepo, log: log},
-		Kinds:     kinds,
-		Sealer:    app.Launch.Sealer,
-		Hold:      app.StartsHold, // the words and the code from one read
-		LastSeen:  app.StartLastSeen,
-		Events:    app.Events,
-		Log:       log,
-		Now:       now,
+		RepoFacts:    app.RepoFacts,
+		NotePlan:     app.NotePlan,
+		NoteFixWaits: app.Router.NoteFixersReady,
+		Store:        checkingStore{Store: db, check: app.CheckLaunchers, added: app.StartAdded, saved: app.HoldStartTask, repoID: app.CurrentRepoID, leads: app.LeadsRepo, log: log},
+		Kinds:        kinds,
+		Sealer:       app.Launch.Sealer,
+		Hold:         app.StartsHold, // the words and the code from one read
+		LastSeen:     app.StartLastSeen,
+		Events:       app.Events,
+		Log:          log,
+		Now:          now,
 	}
 	if l, ok := db.(launcherDB); ok {
 		// Usage budgets: the runner reads them fresh and records each

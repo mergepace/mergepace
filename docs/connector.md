@@ -322,7 +322,9 @@ the team", part 3):
     file and what holds it ("The last 3 agents started found no task: #12
     waits for internal/a.go, held by PR #40.");
   - agents Mergepace started in the last 24 hours found no task: `held`
-    counts them and names up to 3 tasks they skipped, most often first, with
+    counts them, with how many got each answer ("enough agents are working
+    (pace reached): 60; no free task: 30"), and names up to 3 tasks they
+    skipped, most often first, with
     the reason in plain words ("#4121 skipped 3 times: needs a standard
     builder, only light started", "#3920: waits for files of PR #3588"),
     then says what to fix: the task's Paths, tier or `After:` line. It reads
