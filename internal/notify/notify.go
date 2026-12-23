@@ -309,7 +309,8 @@ func DeployMissing(repo, branch, commit string, l Links) (Draft, bool) {
 		branch = "the default branch"
 	}
 	d := Draft{To: Writers, Item: Item{Repo: repo, Kind: KindDeployMissing, Link: l.repo(repo)}}
-	d.Text = fmt.Sprintf("The newest commit on %s in %s (%s) isn't deployed: its tests passed over an hour ago, and a deploy usually follows by now. Check your deploy.", branch, repo, short)
+	d.Text = fit(fmt.Sprintf("The latest commit on %s in %s isn't deployed yet. Check your deploy.", branch, repo),
+		"The latest commit in "+repo+" isn't deployed yet. Check your deploy.")
 	d.Key = KindDeployMissing + ":" + short
 	return d, true
 }
@@ -335,14 +336,14 @@ func SecurityFinding(repo, id string, at time.Time, l Links) (Draft, bool) {
 		link = strings.TrimRight(link, "/") + SecurityPath
 	}
 	d := Draft{To: Admins, Happened: at, Item: Item{Repo: repo, Kind: KindSecurity, Link: link, At: at}}
-	d.Text = "Security finding in " + repo + ": open Mergepace"
+	d.Text = "A security reviewer found something in " + repo + ". Open it to read more."
 	d.Key = KindSecurity + ":" + id
 	return d, true
 }
 
 // SettingsLooser is the settings_looser notice for repo's admins: who made
-// what looser (name: before → after) at at. It reads "Looser: octo-owner
-// Agent starts a day: 200 → 1,000 (2 Jan 15:04 UTC)." and leads to Rules ›
+// what looser (name: before → after) at at. It reads "octo-owner made this
+// looser in acme/app: Agent starts a day: 200 → 1,000." and leads to Rules ›
 // Recent changes, where Undo restores the old value (asking first). A
 // change that isn't a saved setting leads to where it is undone instead:
 // undoAt is that page's path under the repository ("/setup#...", "" for
@@ -386,7 +387,7 @@ func settingsLooser(repo, who, setting, change, link string, at time.Time) (Draf
 		return Draft{}, false
 	}
 	d := Draft{To: Admins, Happened: at, By: strings.TrimSpace(who), Item: Item{Repo: repo, Kind: KindSettingsLooser, Link: link, At: at}}
-	d.Text = "Looser: " + CleanText(who, 60) + " " + CleanText(change, 300) + " (" + resetOn(at) + ")."
+	d.Text = withTail(CleanText(who, 20)+" made this looser in "+repo+": ", CleanText(change, 300)+".", CleanText(who, 15)+" loosened a setting in "+repo+". Undo it if wrong.")
 	d.Key = fmt.Sprintf("%s:%s:%s:%d", KindSettingsLooser, strings.ToLower(repo), slug, at.UnixNano())
 	return d, true
 }

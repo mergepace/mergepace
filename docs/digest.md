@@ -139,7 +139,7 @@ exact body, keyed with the signing secret.
 ```json
 {
   "kind": "digest",
-  "text": "Mergepace daily digest for acme/app, since Mon Nov 16, 20:30 UTC:\n- 2 merged (#12, #14)\n…",
+  "text": "acme/app: 2 merged, 1 needs you, main is green.\nSince Mon 16 Nov, 20:30 UTC.\n- Merged: #12, #14\n…",
   "sent_at": "2026-11-17T20:31:07Z",
   "digest": {
     "repo": "acme/app",
@@ -161,7 +161,11 @@ exact body, keyed with the signing secret.
 }
 ```
 
-- `text` is a few lines most chat tools show as is. It holds counts, pull
+- `text` is a few lines most chat tools show as is. Its first line is the
+  answer ("2 merged, 1 needs you, main is green."). Then come what needs you,
+  what is stuck, what merged and the numbers; a line with nothing to say
+  ("Stuck now: 0") is left out, and the server's version is last. A part
+  Mergepace couldn't read is never said as "nothing". It holds counts, pull
   request numbers and Mergepace's own words only: titles and agent names are
   only in `digest`, so a title can't mention people or post links in your
   chat.

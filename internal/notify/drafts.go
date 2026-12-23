@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/wording"
@@ -69,9 +70,9 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		if e.PR <= 0 {
 			return Draft{}, false
 		}
-		d.Kind, d.Text, d.Key = KindMerged, ref+" was merged.", fmt.Sprintf("%s:%d", KindMerged, e.PR)
+		d.Kind, d.Text, d.Key = KindMerged, ref+" in "+e.Repo+" was merged.", fmt.Sprintf("%s:%d", KindMerged, e.PR)
 		if e.Kind == events.PRClosed {
-			d.Kind, d.Text, d.Key = KindClosed, ref+" was closed without merging.", fmt.Sprintf("%s:%d", KindClosed, e.PR)
+			d.Kind, d.Text, d.Key = KindClosed, ref+" in "+e.Repo+" was closed without merging.", fmt.Sprintf("%s:%d", KindClosed, e.PR)
 		}
 		d.Ends = true
 		d.Link = l.pr(e.Repo, e.PR)
@@ -81,45 +82,40 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 			return Draft{}, false
 		}
 		d.Kind, d.Link = KindChangesAsked, l.pr(e.Repo, e.PR)
-		d.Text = "Changes asked on " + ref
+		d.Text = "Changes were asked on " + ref + " in " + e.Repo + "."
 		if who := CleanText(e.Agent, 60); who != "" {
-			d.Text += " by " + who
+			d.Text = fit(who+" asked for changes on "+ref+" in "+e.Repo+".", d.Text)
 		}
-		d.Text += "."
 		d.Key = fmt.Sprintf("%s:%d:%s:%s", KindChangesAsked, e.PR, strings.ToLower(e.Agent), cmpOr(commit, e.At.UTC().Format(time.RFC3339)))
 	case events.CIFailed:
 		if e.PR <= 0 {
 			return Draft{}, false
 		}
 		d.Kind, d.Link = KindCIRed, l.pr(e.Repo, e.PR)
-		d.Text = "Tests failed on " + ref + "."
+		d.Text = "Tests failed on " + ref + " in " + e.Repo + "."
 		d.Key = fmt.Sprintf("%s:%d:%s", KindCIRed, e.PR, cmpOr(head, e.At.UTC().Format(time.RFC3339)))
 	case events.MainRed:
 		d.To, d.Kind, d.PR, d.Link = Writers, KindMainRed, 0, l.repo(e.Repo)
-		d.Text = "Tests are failing on main in " + e.Repo + ". Merges wait."
+		d.Text = fit("Tests are failing on main in "+e.Repo+". Nothing merges until they pass.", "Tests are failing on main in "+e.Repo+".")
 		d.Key = KindMainRed + ":" + cmpOr(e.Detail, e.At.UTC().Format(time.RFC3339))
 	case events.PausedEverything:
 		d.To, d.Kind, d.PR, d.Link = Writers, KindPaused, 0, l.repo(e.Repo)
-		d.Text = "Everything is paused in " + e.Repo
+		d.Text = "Everything is paused in " + e.Repo + "."
 		if who := CleanText(e.Agent, 60); who != "" {
-			d.Text += " by " + who
+			d.Text = fit(who+" paused everything in "+e.Repo+".", d.Text)
 		}
-		d.Text += "."
 		d.Key = KindPaused + ":" + e.At.UTC().Format(time.RFC3339Nano)
 	case events.LauncherBroken:
 		d.To, d.Kind, d.PR, d.Link = Writers, KindLauncherBroken, 0, l.repo(e.Repo)
 		d.Text = "Mergepace stopped starting agents in " + e.Repo + "."
-		which, why := launcherOf(e.Detail)
+		which, _ := launcherOf(e.Detail)
 		if which != "" {
 			// Named by its roles (never its ID, kind or host), so launchers
 			// that stop together are told apart, and linked to the Agents
 			// page, which shows it (#1883).
-			d.Text = "The " + launcherRoles(which) + " stopped starting in " + e.Repo
-			if why != "" {
-				d.Text += ": " + lowerFirst(strings.TrimSuffix(why, "."))
-				d.Text = strings.Replace(d.Text, "its last 3 starts", "its last 3 runs", 1)
-			}
-			d.Text += "."
+			// The reason is on the page this links to: a notification
+			// is one short sentence.
+			d.Text = fit("The "+launcherRoles(which)+" stopped starting in "+e.Repo+".", d.Text)
 		}
 		if d.Link != "" {
 			d.Link += "/agents"
@@ -133,7 +129,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		which, _ := launcherOf(e.Detail)
 		d.Text = "Agents start again in " + e.Repo + "."
 		if which != "" {
-			d.Text = "The " + launcherRoles(which) + " starts again in " + e.Repo + "."
+			d.Text = fit("The "+launcherRoles(which)+" starts again in "+e.Repo+".", d.Text)
 		}
 		if d.Link != "" {
 			d.Link += "/agents"
@@ -153,7 +149,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		d.Key = KindMainGreen + ":fixed:" + e.At.UTC().Format(time.RFC3339Nano)
 	case events.CIHoldStarted:
 		d.To, d.Kind, d.PR, d.Link = Writers, KindCINotStarted, 0, l.repo(e.Repo)
-		d.Text = "CI isn't starting in " + e.Repo + ", so new work waits."
+		d.Text = "Tests aren't starting in " + e.Repo + ", so new work waits."
 		d.Key = KindCINotStarted + ":" + cmpOr(e.Detail, e.At.UTC().Format(time.RFC3339))
 	case events.AgentMergedInHandOut:
 		if e.PR <= 0 {
@@ -162,7 +158,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		// An alert for writers, linking to the pull request: people merge
 		// in this mode, so an agent merging is news to all of them.
 		d.To, d.Kind, d.Link = Writers, KindAgentMerged, l.pr(e.Repo, e.PR)
-		d.Text = fmt.Sprintf("An agent merged %s in %s. People merge here.", ref, e.Repo)
+		d.Text = fmt.Sprintf("An agent merged %s in %s, where people merge.", ref, e.Repo)
 		d.Key = fmt.Sprintf("%s:%d", KindAgentMerged, e.PR)
 	case events.AutoReverted:
 		revert, err := strconv.Atoi(e.Detail)
@@ -172,7 +168,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		// News for writers, linking to the revert: it goes through the
 		// merge rules like any change, so someone may need to look at it.
 		d.To, d.Kind, d.Link = Writers, KindAutoReverted, l.pr(e.Repo, revert)
-		d.Text = fmt.Sprintf("Mergepace undid %s: it broke main. See #%d.", ref, revert)
+		d.Text = fmt.Sprintf("Mergepace undid %s in %s because it broke main.", ref, e.Repo)
 		d.Key = fmt.Sprintf("%s:%d", KindAutoReverted, e.PR)
 	default:
 		return Draft{}, false
@@ -245,15 +241,6 @@ func launcherRoles(which string) string {
 	return roles + " agent"
 }
 
-// lowerFirst makes s start with a lower-case letter, to follow a colon.
-func lowerFirst(s string) string {
-	r := []rune(s)
-	if len(r) > 0 {
-		r[0] = []rune(strings.ToLower(string(r[0])))[0]
-	}
-	return string(r)
-}
-
 // launcherID is the ID at the start of launcherOf's launcher ("l-1a2b (…)"),
 // for an event recorded before events.Event.Launcher was kept.
 func launcherID(which string) string {
@@ -287,18 +274,19 @@ func FromStuck(repo string, it Stuck, l Links) (Draft, bool) {
 	case it.NoRunner:
 		// Not the code: nothing was tested, and no builder comes.
 		d.Kind = KindCINotRun
-		d.Text = fmt.Sprintf("CI didn't run on #%d: no job got a runner.", pr)
+		d.Text = fmt.Sprintf("Tests didn't run on #%d in %s: no machine was free.", pr, repo)
 		d.Key = fmt.Sprintf("%s:%d:%d", KindCINotRun, pr, it.Since.Unix())
 		return d, true
 	case it.OtherApp != "":
 		// Not the repository's own CI and not required: no builder
 		// comes, a person must look.
 		d.Kind = KindOtherCheckFailed
-		d.Text = fmt.Sprintf("A check from %s failed on #%d. Mergepace can't fix it.", CleanText(it.OtherApp, 100), pr)
+		d.Text = fit(fmt.Sprintf("A check from %s failed on #%d in %s. Mergepace can't fix it.", CleanText(it.OtherApp, 30), pr, repo),
+			fmt.Sprintf("A check from another app failed on #%d in %s.", pr, repo))
 		d.Key = fmt.Sprintf("%s:%d:%d", KindOtherCheckFailed, pr, it.Since.Unix())
 		return d, true
 	}
-	d.Text = fmt.Sprintf("#%d is stuck: %s", pr, CleanText(it.Why, 300))
+	d.Text = withTail(fmt.Sprintf("#%d is stuck in %s: ", pr, repo), CleanText(it.Why, 300), fmt.Sprintf("#%d is stuck in %s. Open it to see why.", pr, repo))
 	d.Key = fmt.Sprintf("%s:%d:%s:%d", KindStuck, pr, it.Kind, it.Since.Unix())
 	return d, true
 }
@@ -522,6 +510,35 @@ func FromHeld(repo string, h Held, now time.Time, l Links) (Draft, bool) {
 	return d, true
 }
 
+// FromHeldNotice is FromHeld as a notification: the same alert and key, in
+// one sentence of at most 90 characters with the repository's name. What
+// holds and what to do is on the page its button opens, which keeps FromHeld's
+// longer words (the Overview's banners and the status issue use them).
+func FromHeldNotice(repo string, h Held, now time.Time, l Links) (Draft, bool) {
+	d, ok := FromHeld(repo, h, now, l)
+	if !ok {
+		return d, false
+	}
+	switch d.Kind {
+	case KindBudgetNear:
+		d.Text = fmt.Sprintf("%s used %d of its %d agent starts a day.", repo, h.Used, h.Limit)
+	case KindBudgetUsedUp:
+		d.Text = repo + " used all its agent starts of the last 24 hours."
+		if h.Limit > 0 {
+			d.Text = fmt.Sprintf("%s used all %d agent starts of the last 24 hours.", repo, h.Limit)
+		}
+		if !h.Resets.IsZero() && h.Resets.After(now) {
+			d.Text = fit(d.Text+" More from "+resetOn(h.Resets)+".", d.Text)
+		}
+	case KindLimitHeld:
+		d.Text = fmt.Sprintf("Work in %s has waited %s for a free agent or limit.", repo, waited(now.Sub(h.Since)))
+		if h.Code == heldCodeHostLimit && h.Resets.After(now) {
+			d.Text = fit(fmt.Sprintf("Work in %s waits for GitHub's limit. It resets %s.", repo, resetOn(h.Resets)), d.Text)
+		}
+	}
+	return d, true
+}
+
 // ResetAt says when a hold that ends by itself ends (wording.ResetAt),
 // kept here for the dispatcher and the notifications.
 func ResetAt(until, now time.Time) string { return wording.ResetAt(until, now) }
@@ -557,11 +574,40 @@ func SuggestionApplied(repo, rule, target, did, because string, at time.Time, l 
 	if d.Link != "" {
 		d.Link = strings.TrimRight(d.Link, "/") + "/report#applied"
 	}
-	d.Text = "Mergepace " + did
-	if because != "" {
-		d.Text += " because " + because
+	d.Text = "Mergepace made a change in " + repo + ". See it on the Report."
+	if full := "Mergepace " + did + " in " + repo + "."; because == "" {
+		d.Text = fit(full, d.Text)
+	} else {
+		d.Text = fit(strings.TrimSuffix(full, ".")+" because "+because+".", fit(full, d.Text))
 	}
-	d.Text += "."
 	d.Key = fmt.Sprintf("%s:%s:%s:%s:%d", KindSuggestionApplied, strings.ToLower(repo), rule, target, at.UnixNano())
 	return d, true
+}
+
+// maxText is the longest a notification's sentence may be, the repository's
+// name included (design, "Notification").
+const maxText = 90
+
+// fit is full when it fits a notification, else short: the same news with
+// less in it. short always fits, because it is made of Mergepace's own words
+// and the repository's name.
+func fit(full, short string) string {
+	if utf8.RuneCountInString(full) <= maxText {
+		return full
+	}
+	return short
+}
+
+// withTail is prefix and tail when they fit a notification, else prefix and
+// as much of tail as fits when that is a useful part of it (at least 20
+// characters), else short.
+func withTail(prefix, tail, short string) string {
+	room := maxText - utf8.RuneCountInString(prefix)
+	switch {
+	case utf8.RuneCountInString(tail) <= room:
+		return prefix + tail
+	case room >= 20:
+		return prefix + wording.Shorten(tail, room-1)
+	}
+	return short
 }
