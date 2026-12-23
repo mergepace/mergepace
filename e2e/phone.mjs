@@ -11,7 +11,7 @@
 //
 // Each check that fails prints one line; the exit code is 1 when any did.
 
-import { chromium } from "playwright";
+import * as playwright from "playwright";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -74,7 +74,7 @@ const pageHelpers = `
 const failures = [];
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
-const browser = await chromium.launch(process.env.E2E_CHANNEL ? { channel: process.env.E2E_CHANNEL } : {});
+const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
 try {
   for (const width of widths) {
     for (const scheme of schemes) {

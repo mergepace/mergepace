@@ -59,6 +59,22 @@ type Running struct {
 	SplitOf int
 }
 
+// SoloWait is the longest a running train keeps a pull request that could
+// merge by itself waiting, from when the train was built.
+const SoloWait = time.Hour
+
+// HoldsSolo says whether a pull request that could merge by itself waits for
+// r at now, and until when at the latest: merging it would move the base
+// branch under the train, whose tests then count for nothing (#513). The
+// parts of a red train that is being split hold nobody.
+func (r Running) HoldsSolo(now time.Time) (until time.Time, holds bool) {
+	until = r.Started.Add(SoloWait)
+	if r.SplitOf > 0 || len(r.Halves) > 0 || r.Started.IsZero() || !now.Before(until) {
+		return time.Time{}, false
+	}
+	return until, true
+}
+
 // Running is the train b built, to save: baseBranch is the base branch's
 // name, at when it was built. Only a train that was made (b.Branch isn't
 // "") has one.

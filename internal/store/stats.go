@@ -385,6 +385,38 @@ func (db *DB) SaveStats(ctx context.Context, repo string, rows StatsRows) error 
 	})
 }
 
+// DeleteStatsBefore deletes repo's saved stats rows that come from before
+// since: pull requests opened, tasks seen, breaks begun and runs started
+// before it, and the days before its date. A new repository can take an old
+// one's name, and what the old one left is not the new one's (#481). The day
+// of since itself stays: part of it is the repository's own. It is safe to
+// repeat. A zero since deletes nothing.
+func (db *DB) DeleteStatsBefore(ctx context.Context, repo string, since time.Time) error {
+	if since.IsZero() {
+		return nil
+	}
+	repo = strings.TrimSpace(repo)
+	if repo == "" {
+		return errors.New("DeleteStatsBefore needs the repository the rows belong to")
+	}
+	day := dateOf(since)
+	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		for _, q := range []struct{ sql, col string }{
+			{"stats_pulls", "opened"}, {"stats_tasks", "seen"}, {"stats_breaks", "failing_from"}, {"stats_runs", "started"},
+		} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+q.sql+" WHERE lower(repo) = lower($1) AND "+q.col+" < $2", repo, since.UTC()); err != nil {
+				return err
+			}
+		}
+		for _, t := range []string{"stats_daily", "stats_files", "stats_blockers", "stats_host_reviews"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+t+" WHERE lower(repo) = lower($1) AND day < $2", repo, day); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (p StatsPull) args(repo string) ([]any, error) {
 	if err := sameRepo(repo, p.Repo, fmt.Sprintf("pull request %d", p.PR)); err != nil {
 		return nil, err

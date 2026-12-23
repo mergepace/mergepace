@@ -16,13 +16,13 @@ func TestRecoveryDraft(t *testing.T) {
 	if !ok || d.To != Admins || d.Kind != KindRecovery || d.Link != "/r/acme/app" || !d.Happened.Equal(t0) {
 		t.Fatalf("draft = %+v, %v", d, ok)
 	}
-	want := "Work is stuck in acme/app (main, PR #12). Mergepace brought PR #12 up to date with its base branch. Open Mergepace to see why."
+	want := "Work is stuck in acme/app (main and PR #12). Open it to see why."
 	if d.Text != want {
 		t.Errorf("text %q, want %q", d.Text, want)
 	}
 	// Nothing done: it only says what is stuck.
 	told, _ := Recovery("acme/app", "main_red@main", []string{"main"}, "", t0, links)
-	if told.Text != "Work is stuck in acme/app (main). Open Mergepace to see why." {
+	if told.Text != "Work is stuck in acme/app (main). Open it to see why." {
 		t.Errorf("told: %q", told.Text)
 	}
 	// One notice per set of stuck things: the same set has the same key,
@@ -90,7 +90,7 @@ func TestFoldRecovery(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("folded to %d lines: %+v", len(got), got)
 	}
-	if want := "Work is stuck in 3 repositories: acme/web, acme/api, acme/app. Open Mergepace to see why."; got[0].Text != want || got[0].Repo != "acme/web" || !got[0].New {
+	if want := "Work is stuck in 3 repositories: acme/web, acme/api and acme/app."; got[0].Text != want || got[0].Repo != "acme/web" || !got[0].New {
 		t.Errorf("folded line %+v, want text %q and New", got[0], want)
 	}
 	if got[1].Kind != KindMerged || got[2].Repo != "acme/old" || got[2].Text != items[4].Text {

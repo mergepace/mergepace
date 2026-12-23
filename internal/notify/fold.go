@@ -102,21 +102,12 @@ func Fold(items []Item) []Item {
 			}
 		case g.fixed && it.Kind == KindLauncherFixed:
 			if g.problems > 1 {
-				it.Text = fmt.Sprintf("%s stopped starting %d times, each fixed.", launcherNoun(it.Text), g.problems)
+				it.Text = fmt.Sprintf("Agents stopped starting in %s %d times, each fixed.", it.Repo, g.problems)
 			}
 		case g.problems > 1:
-			it.Text = strings.TrimSuffix(it.Text, ".") + fmt.Sprintf(". It has failed %d times lately.", g.problems)
+			it.Text = fit(strings.TrimSuffix(it.Text, ".")+fmt.Sprintf(". It has failed %d times lately.", g.problems), it.Text)
 		}
 		out = append(out, it)
 	}
 	return out
-}
-
-// launcherNoun is "The reviewer agent" from "The reviewer agent starts
-// again in acme/app.", or "Agents" when it names none.
-func launcherNoun(text string) string {
-	if n, _, ok := strings.Cut(text, " starts again"); ok && strings.HasPrefix(n, "The ") {
-		return n
-	}
-	return "Agents"
 }

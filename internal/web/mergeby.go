@@ -111,6 +111,15 @@ func (s *Server) mergingOn(ctx context.Context, repo string) bool {
 // can_merge's answer.
 func (s *Server) mergeAllowed(ctx context.Context, ans mergeAnswer) {
 	mode := mergeAlone
+	if until, waits := waitsForTrain(ctx, s, ans); waits {
+		// It could merge by itself, but a train is testing: it goes in the
+		// next one, so the base branch stays still (#513). Checked again when
+		// the train ends (trainWake), and by then at the latest.
+		if s.mergeOwn(ctx, ans, mergeJoinTrain) == nil {
+			s.scheduleRetry(checkJob{repo: ans.Repo, pr: ans.PR, at: until})
+		}
+		return
+	}
 	if !ans.Allowed && s.trainCandidate(ctx, ans) {
 		// Held only because its base branch moved (the fresh-base rule):
 		// with a merge train on, it joins the train after the same holds,
