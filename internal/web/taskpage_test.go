@@ -229,3 +229,63 @@ func TestPlaceTask(t *testing.T) {
 		t.Errorf("unknown task placed: %+v", p)
 	}
 }
+
+// #337: a number Mergepace has nothing about answers 404 (the page stays),
+// but only after a finished read of both the history and the board found
+// nothing. Still reading, a history that can't be read and a server with no
+// history all stay 200.
+func TestTaskPageUnknownPullRequestIs404(t *testing.T) {
+	t.Parallel()
+	const path = "/r/acme/app/pr/99"
+	cases := []struct {
+		name string
+		why  WhyStore
+		seed bool
+		want int
+	}{
+		{"nothing saved, board read", fakeWhy{}, true, http.StatusNotFound},
+		{"board still being read", fakeWhy{}, false, http.StatusOK},
+		{"history can't be read", fakeWhy{err: context.DeadlineExceeded}, true, http.StatusOK},
+		{"no history kept", nil, true, http.StatusOK},
+		{"history has it", fakeWhy{evs: []events.Event{{At: time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC), Repo: "acme/app", Kind: events.PROpened, PR: 99}}}, true, http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, app, _, browser := signedInMergeSite(t)
+			if tc.why != nil {
+				app.Why = tc.why
+			}
+			if tc.seed {
+				seedCards(app, liveData{Repo: "acme/app"})
+			}
+			code, body := whyPage(t, browser, srv.URL, path)
+			if code != tc.want {
+				t.Fatalf("%d, want %d", code, tc.want)
+			}
+			if tc.want == http.StatusNotFound && (!strings.Contains(body, "Nothing saved about it yet") || !strings.Contains(body, ">Back to Work</a>")) {
+				t.Errorf("the 404 page lost its content:\n%s", body)
+			}
+		})
+	}
+}
+
+// #337: a signed-out call to a JSON address says to sign in, not that a
+// session ended; the status stays 401.
+func TestSignedOutJSONSaysToSignIn(t *testing.T) {
+	t.Parallel()
+	srv, _, _, _ := signedInMergeSite(t)
+	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Get(srv.URL + "/r/acme/app/report.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var b strings.Builder
+	buf := make([]byte, 1024)
+	for n, _ := resp.Body.Read(buf); n > 0; n, _ = resp.Body.Read(buf) {
+		b.Write(buf[:n])
+	}
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(b.String(), msgSignInAgain) || strings.Contains(b.String(), "session has ended") {
+		t.Fatalf("%d %q", resp.StatusCode, b.String())
+	}
+}

@@ -445,6 +445,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	// Where it is, from Today's cards as kept: never a wait for a read.
 	var d liveData
 	var place taskPlace
+	histRead := s.Why != nil && v.Status == nil
 	if s.Router != nil {
 		res, has := todaySnap.entryFor(s, r, repo)
 		if has && !res.unreadable {
@@ -453,6 +454,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 			s.liveForViewer(ctx, r, &d)
 			place = placeTask(d, task, pr, s.Now())
 			v.Updated = savedUpdated(res)
+			// A finished read of the history and of the board that found
+			// nothing: the number is unknown (the page answers 404).
+			v.Unknown = histRead && len(lines) == 0 && !place.Found
 		} else if !merged && !closed {
 			v.Loading = true
 		}
