@@ -262,6 +262,16 @@ type statsRows struct {
 	blockers []store.StatsBlocker
 	breaks   []store.StatsBreak
 	runs     []store.StatsRun
+	// flow are the saved daily flow facts of the period (rules 21 and 23);
+	// none when the store keeps none or they couldn't be read.
+	flow []stats.FlowDay
+}
+
+// FlowFactReader is what a StatsStore may also offer: the saved flow
+// facts (*store.DB.FlowFactDays). A store without it leaves the flow rules
+// out, so the server's stats store asserts it at build time.
+type FlowFactReader interface {
+	FlowFactDays(ctx context.Context, repos []string, from, to time.Time) ([]stats.FlowDay, error)
 }
 
 // statsPeriod is the period of days days ending on now's UTC day.
@@ -428,6 +438,11 @@ func splitStatsRows(rows statsRows) map[string]statsRows {
 		r.runs = append(r.runs, x)
 		out[k] = r
 	}
+	for _, x := range rows.flow {
+		k, r := at(x.Repo)
+		r.flow = append(r.flow, x)
+		out[k] = r
+	}
 	return out
 }
 
@@ -469,6 +484,13 @@ func readStatsRows(ctx context.Context, x StatsStore, repos []string, from, to, 
 	}
 	if rows.runs, err = x.StatsRuns(ctx, repos, since); err != nil {
 		return rows, err
+	}
+	// The flow facts only add suggestions: a store that can't give them
+	// leaves the rules out and the page without an error.
+	if fr, ok := x.(FlowFactReader); ok {
+		if days, err := fr.FlowFactDays(ctx, repos, from, to.AddDate(0, 0, 1)); err == nil {
+			rows.flow = days
+		}
 	}
 	return rows, nil
 }
@@ -818,6 +840,7 @@ func sumStats(repos []string, days int, now time.Time, rows statsRows, f statsFa
 		RepeatedFindings:      f.RepeatedFindings,
 		OpenTasks:             f.OpenTasks,
 		EmptyStarts:           f.EmptyStarts,
+		Flow:                  stats.FlowInputOf(rows.flow),
 	}
 	if in.ClaimLength <= 0 {
 		in.ClaimLength = 120 * time.Minute
