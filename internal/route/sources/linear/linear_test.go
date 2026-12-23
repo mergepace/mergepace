@@ -177,7 +177,7 @@ func (f *fakeLinear) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
-		body += it.DoneWhenText()
+		body += it.DoneWhenText() + it.AfterText()
 		p := 0
 		if it.Urgent {
 			p = 1
@@ -205,7 +205,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
-			Source: tr, Repo: "acme/app", DoneCloses: true, Seed: f.seed, Closed: f.isClosed,
+			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, Seed: f.seed, Closed: f.isClosed,
 			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "abc-12", "ABC-0", "ABC-", "ABC 12"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptTeam: team}, map[string]string{SecKey: k.Secret}, k.Client)

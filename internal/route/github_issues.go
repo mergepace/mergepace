@@ -227,8 +227,8 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 			URL:        is.HTMLURL,
 			Order:      is.CreatedAt,
 			SourceName: "github",
-			after:      ParseAfter(is.Body),
-			afterMany:  tooManyAfter(is.Body),
+			after:      ParseAfterRefs(is.Body),
+			afterMany:  tooManyAfterRefs(is.Body),
 		}
 		t.Paths, t.PathsUnread = ParsePathsChecked(is.Body)
 		t.text = suggestText(is.Body, t.Paths, t.PathsUnread)

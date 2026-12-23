@@ -80,10 +80,6 @@ func ParseAfter(body string) []string {
 	return out
 }
 
-// tooManyAfter says the text's After lines hold more than MaxAfter distinct
-// refs, which ParseAfter would cut: such a task is not handed out.
-func tooManyAfter(body string) bool { return len(parseAfterAll(body)) > MaxAfter }
-
 // parseAfterAll is every distinct ref on the After lines of body.
 func parseAfterAll(body string) []string {
 	var out []string
@@ -342,6 +338,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 	ws := r.readWaits(ctx, repo, snap)
 	tasks = r.markPathsWait(ctx, repo, markReserved(markPRWaits(tasks, ws.waits), ws.reserved, ws.since))
 	busy = append(busy, r.heldFor(repo, ws)...)
+	tasks = r.markAfterRefs(ctx, repo, snap, tasks)
 	detail := r.orderWaitsDetail(ctx, repo, snap, tasks)
 	waits := map[int]string{}
 	for n, w := range detail {

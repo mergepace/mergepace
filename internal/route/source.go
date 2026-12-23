@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strconv"
@@ -36,6 +37,26 @@ type ConnectedSource interface {
 	// Connected says whether repo is connected to it.
 	Connected(ctx context.Context, repo string) (bool, error)
 }
+
+// RefStater is what a TaskSource gives, besides TaskSource, so a task of
+// another source can wait for one of its tasks ("After: ENG-12"): whether
+// it is done. Without it, a task that names one of the source's refs waits
+// with "can't read it".
+type RefStater interface {
+	// RefState is "open" or "closed" for ref, which the source Owns. It
+	// answers ErrRefNotHere for a ref in its form that it doesn't hold (the
+	// other team's or project's key, a repository that isn't connected to
+	// it), so the next source of that form is asked, and ErrRefMissing for
+	// one it holds no such task of.
+	RefState(ctx context.Context, repo, ref string) (string, error)
+}
+
+var (
+	// ErrRefNotHere: the ref is in the source's form but not the source's.
+	ErrRefNotHere = errors.New("the ref is not this source's")
+	// ErrRefMissing: the source says the task doesn't exist.
+	ErrRefMissing = errors.New("the source has no such task")
+)
 
 // issueNumber is the issue number in a "#12" ref, or 0 for any other ref.
 func issueNumber(ref string) int {
