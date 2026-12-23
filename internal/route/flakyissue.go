@@ -8,6 +8,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -166,7 +167,7 @@ func FlakyIssueComment(name string, jobOnly bool, detail, run string) string {
 // Mergepace to open one issue for the job instead of one per test: tests
 // that fail together usually share one cause (a data race, a full disk).
 // It counts names only, so it holds for any language and any CI.
-const FlakyTogether = 3
+const FlakyTogether = stuck.FlakyTogether
 
 // FlakyGroupListMax is the most test names a grouped issue lists.
 const FlakyGroupListMax = 20

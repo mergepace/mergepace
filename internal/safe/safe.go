@@ -74,6 +74,13 @@ func (g *Guard) Step(ctx context.Context, name string, fn func()) (panicked bool
 	return true
 }
 
+// Do runs fn with the panic handling of Step, without the wait, and reports
+// whether it panicked: for one read or call whose caller must hear that it
+// failed.
+func (g *Guard) Do(name string, fn func()) (panicked bool) {
+	return g.run(name, fn)
+}
+
 // Go runs fn in a new goroutine with the panic handling of Step (without the
 // wait, since nothing loops).
 func (g *Guard) Go(name string, fn func()) {
@@ -205,6 +212,9 @@ func (g *Guard) log() *slog.Logger {
 // Step runs fn on Default; see Guard.Step. After a panic it waits up to MaxWait
 // before returning, so callers that hold a slot keep it for that time.
 func Step(ctx context.Context, name string, fn func()) bool { return Default.Step(ctx, name, fn) }
+
+// Do runs fn with Default, as Guard.Do does.
+func Do(name string, fn func()) (panicked bool) { return Default.Do(name, fn) }
 
 // Go runs fn in a goroutine on Default; see Guard.Go.
 func Go(name string, fn func()) { Default.Go(name, fn) }

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/notifier"
@@ -60,8 +61,12 @@ type AlertEmail struct {
 
 // alertProblem is one problem worth an email: Mergepace's own words, the
 // repository's page on Mergepace, and the key it is sent once under.
+// Subject names the problem for the email's subject ("tests failing on main
+// in acme/app") and Action is its link's words ("See what failed"); both
+// have a plain default for a problem that sets neither.
 type alertProblem struct {
 	Repo, Text, Link, Key string
+	Subject, Action       string
 }
 
 // mainRedProblem: repo's newest word on main (from evs, newest first) is a
@@ -81,7 +86,8 @@ func mainRedProblem(repo string, evs []events.Event, now time.Time, l notify.Lin
 				return alertProblem{}, false
 			}
 			return alertProblem{Repo: repo, Link: d.Link, Key: d.Key,
-				Text: fmt.Sprintf("Tests have been failing on main in %s for %s. Merges wait.", repo, stuck.Duration(now.Sub(e.At)))}, true
+				Subject: "tests failing on main in " + repo, Action: "See what failed",
+				Text: fmt.Sprintf("Tests have been failing on main in %s for %s. Nothing merges until they pass.", repo, stuck.Duration(now.Sub(e.At)))}, true
 		}
 	}
 	return alertProblem{}, false
@@ -130,6 +136,7 @@ func (s *Server) noMergesProblem(ctx context.Context, repo string, evs []events.
 		return alertProblem{}, false
 	}
 	return alertProblem{Repo: repo, Link: l.Repo(repo), Key: stuck.NoMerges + ":" + part,
+		Subject: "nothing has merged in " + repo, Action: "See what's waiting",
 		Text: fmt.Sprintf("Nothing has merged in %s for %s, while %s %s.", repo, stuck.Duration(now.Sub(since)), wording.AndList(waits), wording.Plural(pulls+st.Claims, "waits", "wait"))}, true
 }
 
@@ -202,25 +209,56 @@ func alertAddrKey(addr string) string {
 	return hex.EncodeToString(h[:8])
 }
 
-// alertMessage is the email: one line and a link for each problem, in
-// Mergepace's own words.
+// alertSubjectMost is the longest an alert email's subject may be (design,
+// "Email").
+const alertSubjectMost = 70
+
+// alertMessage is the email: for each problem its sentences and one link on
+// its own line, then a last line for the reader on why they get it and how
+// to stop it. The subject is the problem itself, or how many problems.
 func alertMessage(ps []alertProblem) notifier.Message {
 	repos := map[string]bool{}
 	for _, p := range ps {
 		repos[strings.ToLower(p.Repo)] = true
 	}
-	subject := "Mergepace: " + notify.CleanText(ps[0].Repo, 120) + " needs a look"
-	if len(repos) > 1 {
-		subject = fmt.Sprintf("Mergepace: %d repositories need a look", len(repos))
+	repo := notify.CleanText(ps[0].Repo, 120)
+	subject := alertSubject(ps[0], repo)
+	if len(ps) > 1 {
+		subject = fmt.Sprintf("Mergepace: %d things need you", len(ps))
 	}
 	var b strings.Builder
-	b.WriteString("Mergepace needs a person to look:\n")
-	for _, p := range ps {
-		b.WriteString("\n- " + p.Text + "\n")
+	for i, p := range ps {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(p.Text + "\n")
 		if strings.HasPrefix(p.Link, "https://") || strings.HasPrefix(p.Link, "http://") {
-			b.WriteString("  Open: " + p.Link + "\n")
+			action := p.Action
+			if action == "" {
+				action = "See why"
+			}
+			b.WriteString("\n" + action + ": " + p.Link + "\n")
 		}
 	}
-	b.WriteString("\nEach problem is emailed once. This server sends these alerts to the address in MERGEPACE_ALERT_EMAIL.\n")
+	why := "You get this because alerts for " + repo + " are sent to this address."
+	if len(repos) > 1 {
+		why = "You get this because alerts for these repositories are sent to this address."
+	}
+	b.WriteString("\n" + why + "\nTo stop them, ask whoever runs this Mergepace server.\n")
 	return notifier.Message{Subject: subject, Body: b.String()}
+}
+
+// alertSubject is "Mergepace: " and the problem with its repository; the
+// problem alone when the repository's name is too long to fit.
+func alertSubject(p alertProblem, repo string) string {
+	what := p.Subject
+	if what == "" {
+		what = "work is stuck in " + repo
+	}
+	if s := "Mergepace: " + what; utf8.RuneCountInString(s) <= alertSubjectMost {
+		return s
+	}
+	what, _, _ = strings.Cut(what, " in ")
+	what, _, _ = strings.Cut(what, " for ")
+	return "Mergepace: " + what
 }

@@ -148,7 +148,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// repository with an ID, not whichever has the name now. Tokens and
 	// settings are refused while the ID can't be read (fail closed).
 	if gh.Host() != "" {
-		app.RepoIDs = &github.RepoIDs{Fetch: fetchRepoID(gh)}
+		app.RepoIDs = &github.RepoIDs{Fetch: fetchRepoID(gh), FetchCreated: fetchRepoIDCreated(gh)}
 		app.Issued.CurrentID = app.CurrentRepoID
 		prefs.CurrentID = app.CurrentRepoID
 	}
@@ -463,6 +463,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 			sw.Record = app.Events.Add
 			sw.LostDays = app.Events.LostDays
 		}
+		// Only the repository's own events count, not an older one's with
+		// the same name (#481).
+		sw.HistorySince = app.RepoIDs.HistorySince
 		// Auto suggestions are applied through the Rules page's saves.
 		sw.Applier = app.SuggestApplier(suggestApplyDB(keeper.conn.Load))
 		if background == duework.Requests {

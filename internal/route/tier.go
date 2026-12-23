@@ -38,21 +38,57 @@ const (
 // The strong label wins over the light one, and a risky path over the light
 // label: a label never makes risky work go to a weaker agent. An empty
 // strong or light name means the default.
+//
+// For many tasks of one repository, make newTiers once.
 func TaskTier(labels, paths, risky []string, strong, light string) string {
-	if strings.TrimSpace(strong) == "" {
-		strong = StrongLabel
+	return newTiers(risky, strong, light).of(labels, paths)
+}
+
+// tiers works out TaskTier for the tasks of one repository: its risky-files
+// list is read once, not again for every path of every task.
+type tiers struct {
+	strong, light string
+	risky         []riskyPattern
+}
+
+// riskyPattern is one entry of the risky-files list, ready to compare.
+type riskyPattern struct {
+	text string // lower case, without a leading "/"
+	glob match.Matcher
+	// anchored: its first folder has no wildcard (internal/web/**), so a
+	// glob is compared with it as leases compare them.
+	anchored bool
+}
+
+func newTiers(risky []string, strong, light string) tiers {
+	t := tiers{strong: strings.TrimSpace(strong), light: strings.TrimSpace(light), risky: make([]riskyPattern, 0, len(risky))}
+	if t.strong == "" {
+		t.strong = StrongLabel
 	}
-	if strings.TrimSpace(light) == "" {
-		light = LightLabel
+	if t.light == "" {
+		t.light = LightLabel
 	}
-	strong, light = strings.TrimSpace(strong), strings.TrimSpace(light)
+	for _, pat := range risky {
+		pat = strings.TrimLeft(strings.ToLower(strings.TrimSpace(pat)), "/")
+		if pat == "" {
+			continue
+		}
+		first, _, _ := strings.Cut(pat, "/")
+		t.risky = append(t.risky, riskyPattern{text: pat, glob: match.Compile(pat), anchored: !strings.ContainsAny(first, "*?[")})
+	}
+	return t
+}
+
+// of is TaskTier for one task.
+func (t tiers) of(labels, paths []string) string {
+	strong, light := t.strong, t.light
 	for _, l := range labels {
 		if strings.EqualFold(strings.TrimSpace(l), strong) {
 			return TierStrong
 		}
 	}
 	for _, p := range paths {
-		if riskyPath(p, risky) {
+		if t.riskyPath(p) {
 			return TierStrong
 		}
 	}
@@ -78,7 +114,7 @@ func TaskTier(labels, paths, risky []string, strong, light string) string {
 // leading folder (**, **/*.*, [.]github/**, .mergepace.y*), count as risky,
 // and so does a glob that could overlap an anchored risky pattern (glob
 // against glob, as leases compare them).
-func riskyPath(p string, risky []string) bool {
+func (t tiers) riskyPath(p string) bool {
 	p = strings.ToLower(strings.TrimSpace(p))
 	if p == "" {
 		return false
@@ -99,27 +135,25 @@ func riskyPath(p string, risky []string) bool {
 	// is risky. Any directory may hold a .sql file, so that pattern counts
 	// only for files.
 	isDir := dir != p || !strings.Contains(last, ".")
-	for _, pat := range risky {
-		pat = strings.TrimLeft(strings.ToLower(strings.TrimSpace(pat)), "/")
-		if pat == "" {
-			continue
-		}
+	inside := dir + "/x"
+	for i := range t.risky {
+		pat := &t.risky[i]
 		// A directory or glob that holds an anchored risky path:
 		// internal/** holds internal/web/** (a repository rule). Floating
 		// patterns such as **/auth/** could match below any directory, so
 		// they count only when the path itself matches.
-		if isDir && dir != "" && strings.HasPrefix(pat, dir+"/") {
+		if isDir && dir != "" && len(pat.text) > len(dir) && pat.text[len(dir)] == '/' && strings.HasPrefix(pat.text, dir) {
 			return true
 		}
-		if match.Glob(pat, p) || match.Glob(pat, dir) {
+		if pat.glob.Match(p) || (dir != p && pat.glob.Match(dir)) {
 			return true
 		}
-		if isDir && (match.Glob(pat, dir+"/x")) {
+		if isDir && pat.glob.Match(inside) {
 			return true
 		}
 		// A glob against an anchored risky pattern: internal/w*/** could
 		// hold internal/web/**, deploy/* could hold deploy/prod/**.
-		if wild && !strings.ContainsAny(strings.SplitN(pat, "/", 2)[0], "*?[") && lease.Overlap(p, pat) {
+		if wild && pat.anchored && lease.Overlap(p, pat.text) {
 			return true
 		}
 	}

@@ -92,7 +92,7 @@ func readReportFacts(s *Server, ctx context.Context, repo string) (reportFacts, 
 		return f, false
 	}
 	f.OpenTasks = openFlowTasks(ctx, s.Router, repo, rows.tasks)
-	blockers(rows.blockers, rows.tasks, false, func(waiting map[string][]string) map[string]route.BlockerRoot {
+	blockers(rows.blockers, rows.tasks, nil, false, func(waiting map[string][]string) map[string]route.BlockerRoot {
 		f.Roots = s.Router.BlockerRoots(ctx, repo, waiting)
 		return f.Roots
 	})

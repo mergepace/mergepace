@@ -2,7 +2,6 @@ package notify
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -57,8 +56,8 @@ func AwayKeeps(kind string, a Away) bool {
 // AwayBack is the "You're back" notice for repo's admins: away mode, set to
 // end at until, has ended and looser lists what an admin would loosen by
 // undoing its choices ("resume new work", "agents merge again";
-// settings.AwayLooser). It reads "You're back. Looser: resume new work /
-// agents merge again." and leads to the repository's page. Its key holds
+// settings.AwayLooser). It reads "Welcome back. Away mode in acme/app is
+// over. Choose what resumes." and leads to the repository's page. Its key holds
 // the end, so it is kept once per person however many server copies or
 // restarts deliver it, and a later away mode gets its own. None when
 // nothing would get looser, or AwayBackFor after until (at now).
@@ -73,7 +72,8 @@ func AwayBack(repo string, until time.Time, looser []string, now time.Time, l Li
 		return Draft{}, false
 	}
 	d := Draft{To: Admins, Happened: until, Item: Item{Repo: repo, Kind: KindAwayBack, Link: l.repo(repo)}}
-	d.Text = "You're back. Looser: " + strings.Join(lines, " / ") + "."
+	// What would get looser is on the page this links to, as is the choice.
+	d.Text = fit("Welcome back. Away mode in "+repo+" is over. Choose what resumes.", "Welcome back. Away mode is over in "+repo+".")
 	d.Key = fmt.Sprintf("%s:%d", KindAwayBack, until.UnixNano())
 	return d, true
 }

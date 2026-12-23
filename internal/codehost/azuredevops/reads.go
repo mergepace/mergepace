@@ -274,14 +274,23 @@ type buildJSON struct {
 	} `json:"_links"`
 }
 
+// event is a run's reason. A run a push started is "push", the word the
+// core looks for on the default branch; the others keep their own.
+func event(reason string) string {
+	if reason == "individualCI" || reason == "batchedCI" {
+		return "push"
+	}
+	return reason
+}
+
 // run maps a pipeline run. Only "succeeded" is a pass: a run that
 // finished with some tasks failed ("partiallySucceeded"), or ended any
 // way Mergepace doesn't know, is a failure.
 func (a *Adapter) run(b buildJSON) codehost.Run {
 	r := codehost.Run{
 		ID: strconv.Itoa(b.ID), Name: b.Definition.Name, SHA: strings.ToLower(b.SourceVersion),
-		Branch: branchName(b.SourceBranch), Kind: codehost.KindCI, Event: b.Reason,
-		Started: ts(b.StartTime), Finished: ts(b.FinishTime), Updated: ts(b.LastChanged),
+		Branch: branchName(b.SourceBranch), Kind: codehost.KindCI, Event: event(b.Reason),
+		Started: ts(b.StartTime), Created: ts(b.QueueTime), Finished: ts(b.FinishTime), Updated: ts(b.LastChanged),
 	}
 	if r.Name == "" {
 		r.Name = b.BuildNumber
