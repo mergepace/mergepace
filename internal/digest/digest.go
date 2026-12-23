@@ -13,6 +13,7 @@ package digest
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -387,27 +388,55 @@ func (d Digest) Quiet() bool {
 		!d.Main.TestsFailing && len(d.Unread) == 0
 }
 
-// Text is the digest as a few lines of plain text, for chat tools: counts,
-// pull request numbers and Mergepace's own words only. Titles and agent
-// names stay out (they are outside text, which could mention people or
-// look like links in a chat tool); they are in the JSON.
+// Headline is the digest's first line, the answer: "2 merged, 1 needs you,
+// main is green." It says only what the facts read: a fact that couldn't be
+// read (Unread) leaves its part out, never "nothing".
+func (d Digest) Headline() string {
+	unread := func(name string) bool { return slices.Contains(d.Unread, name) }
+	var parts []string
+	if !unread("merged") {
+		if d.Merged.Count == 0 {
+			parts = append(parts, "nothing merged")
+		} else {
+			parts = append(parts, strconv.Itoa(d.Merged.Count)+" merged")
+		}
+	}
+	if !unread("needs_you") {
+		switch n := max(d.NeedsYouCount, len(d.NeedsYou)); n {
+		case 0:
+			parts = append(parts, "nothing needs you")
+		case 1:
+			parts = append(parts, "1 needs you")
+		default:
+			parts = append(parts, strconv.Itoa(n)+" need you")
+		}
+	}
+	if n := max(d.StuckCount, len(d.Stuck)); n > 0 {
+		parts = append(parts, strconv.Itoa(n)+" stuck")
+	}
+	if d.Main.TestsFailing {
+		parts = append(parts, "tests are failing on main")
+	} else {
+		parts = append(parts, "main is green")
+	}
+	h := strings.Join(parts, ", ")
+	return strings.ToUpper(h[:1]) + h[1:] + "."
+}
+
+// Text is the digest as a few lines of plain text, for chat tools: the
+// answer first, then what needs you, what merged and the numbers, with a
+// line left out when it has nothing to say. Counts, pull request numbers and
+// Mergepace's own words only. Titles and agent names stay out (they are
+// outside text, which could mention people or look like links in a chat
+// tool); they are in the JSON.
 func (d Digest) Text() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Mergepace daily digest for %s, since %s:\n", d.Repo, d.Since.UTC().Format("Mon Jan 2, 15:04")+" UTC")
-	merged := strconv.Itoa(d.Merged.Count) + " merged"
-	if d.Merged.Count > 0 {
-		var nums []string
-		for i, p := range d.Merged.Pulls {
-			if i == textLines {
-				nums = append(nums, "…")
-				break
-			}
-			nums = append(nums, "#"+strconv.Itoa(p.Number))
-		}
-		merged += " (" + strings.Join(nums, ", ") + ")"
-	}
-	b.WriteString("- " + merged + "\n")
+	fmt.Fprintf(&b, "%s: %s\n", d.Repo, d.Headline())
+	fmt.Fprintf(&b, "Since %s.\n", d.Since.UTC().Format("Mon 2 Jan, 15:04")+" UTC")
 	list := func(title string, lines []Line) {
+		if len(lines) == 0 {
+			return
+		}
 		fmt.Fprintf(&b, "- %s: %d\n", title, len(lines))
 		for i, l := range lines {
 			if i == textLines {
@@ -417,14 +446,27 @@ func (d Digest) Text() string {
 			b.WriteString("  - " + l.Text + "\n")
 		}
 	}
-	list("Stuck now", d.Stuck)
 	list("Needs you", d.NeedsYou)
-	if len(d.Applied) > 0 {
-		list("Mergepace did", d.Applied)
+	list("Stuck now", d.Stuck)
+	list("Mergepace did", d.Applied)
+	if d.Merged.Count > 0 {
+		var nums []string
+		for i, p := range d.Merged.Pulls {
+			if i == textLines {
+				nums = append(nums, "…")
+				break
+			}
+			nums = append(nums, "#"+strconv.Itoa(p.Number))
+		}
+		b.WriteString("- Merged: " + strings.Join(nums, ", ") + "\n")
 	}
-	fmt.Fprintf(&b, "- Tasks ready: %d\n", d.TasksReady)
-	fmt.Fprintf(&b, "- Agents seen: %d\n", d.Agents.Count)
-	if n := d.NewAgents; n != nil {
+	if d.TasksReady > 0 {
+		fmt.Fprintf(&b, "- Tasks ready: %d\n", d.TasksReady)
+	}
+	if d.Agents.Count > 0 {
+		fmt.Fprintf(&b, "- Agents seen: %d\n", d.Agents.Count)
+	}
+	if n := d.NewAgents; n != nil && n.Count+n.Waiting > 0 {
 		b.WriteString("- New agents: " + strconv.Itoa(n.Count))
 		if n.Waiting > 0 {
 			fmt.Fprintf(&b, ", %d waiting to be accepted", n.Waiting)
@@ -434,17 +476,13 @@ func (d Digest) Text() string {
 		}
 		b.WriteString("\n")
 	}
-	if d.Main.TestsFailing {
-		b.WriteString("- Main: tests failing\n")
-	} else {
-		b.WriteString("- Main: tests passing\n")
+	if d.QuestionsWaiting > 0 {
+		fmt.Fprintf(&b, "- Questions waiting: %d\n", d.QuestionsWaiting)
 	}
-	b.WriteString("- Mergepace version: " + short(d.Version) + "\n")
-	fmt.Fprintf(&b, "- Questions waiting: %d\n", d.QuestionsWaiting)
 	if d.Deploy != nil {
 		b.WriteString("- Deploy: " + d.Deploy.Words() + "\n")
 	}
-	if im := d.Improvements; im != nil {
+	if im := d.Improvements; im != nil && im.Ideas+im.Accepted+im.NotTaken > 0 {
 		fmt.Fprintf(&b, "- Improvements: %d ideas, %d accepted, %d not taken", im.Ideas, im.Accepted, im.NotTaken)
 		if len(im.Best) > 0 {
 			var nums []string
@@ -455,7 +493,7 @@ func (d Digest) Text() string {
 		}
 		b.WriteString("\n")
 	}
-	if d.NewFindings != nil {
+	if d.NewFindings != nil && *d.NewFindings > 0 {
 		fmt.Fprintf(&b, "- New security findings: %d\n", *d.NewFindings)
 	}
 	if d.UsageGuard != "" {
@@ -502,6 +540,8 @@ func (d Digest) Text() string {
 	if d.Link != "" {
 		b.WriteString("Open: " + d.Link + "\n")
 	}
+	// The server's version goes last (design, "Digest").
+	b.WriteString("Mergepace version: " + short(d.Version) + "\n")
 	return b.String()
 }
 
