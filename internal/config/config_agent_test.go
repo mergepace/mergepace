@@ -505,8 +505,12 @@ func TestRepoFilesSettings(t *testing.T) {
 		t.Fatalf("default: %v, want every kind", got)
 	}
 	for k, v := range got {
-		if v != RepoFileRecommended {
-			t.Errorf("default %s is %q, want recommended (none required)", k, v)
+		want := RepoFileRecommended
+		if k == "skills" {
+			want = RepoFileOff
+		}
+		if v != want {
+			t.Errorf("default %s is %q, want %s (none required)", k, v, want)
 		}
 	}
 	p := filepath.Join(t.TempDir(), FileName)

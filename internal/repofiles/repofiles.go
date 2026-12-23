@@ -86,6 +86,34 @@ type Facts struct {
 	// (for example "SOMEAGENT.md" or ".tool/rules/", a trailing "/" for a
 	// folder), as paths from the repository root.
 	VendorFiles []string
+	// SkillDirs are the folders where an agent looks for skills, as paths
+	// from the repository root (SharedSkillsFolder, and each folder an
+	// agent adapter declares). Only the skills kind reads them.
+	SkillDirs []SkillDir
+	// Repo is the repository's name, for "Can't find <skill> in <repo>".
+	Repo string
+	// SkillsInForce are the skills in force for the repository whose folder
+	// is in this repository.
+	SkillsInForce []SkillRef
+}
+
+// SharedSkillsFolder is the folder every agent tool can read skills from.
+const SharedSkillsFolder = ".agents/skills"
+
+// SkillDir is one skills folder: the names of the folders in it that hold a
+// SKILL.md. Readable is false (the zero value) when it couldn't be read; a
+// readable SkillDir with no Skills means the folder is empty or not there.
+type SkillDir struct {
+	Path     string
+	Skills   []string
+	Readable bool
+}
+
+// SkillRef is a skill in force whose folder (for example
+// ".agents/skills/debugging") is in this repository.
+type SkillRef struct {
+	Name string
+	Dir  string
 }
 
 // Result is one kind's answer.
@@ -95,10 +123,12 @@ type Result struct {
 	// Paths are the files found (the matching entries, or the .gitignore).
 	Paths []string
 	// VendorFiles: for agents, the vendor instruction files found when
-	// AGENTS.md is missing ("only vendor files").
+	// AGENTS.md is missing; for skills, the vendor skills folders found when
+	// the shared one has none ("only vendor files").
 	VendorFiles []string
-	// Why says in plain words what made it can't check, or what lines
-	// .gitignore lacks. Empty otherwise.
+	// Why says in plain words what made it can't check, what lines
+	// .gitignore lacks, or which skills in force can't be found. Empty
+	// otherwise.
 	Why string
 }
 
@@ -115,6 +145,9 @@ type Kind struct {
 	Names []string
 	// RootOnly: only the root folder counts.
 	RootOnly bool
+	// DefaultOff: with no setting at any level the kind is off, not
+	// recommended (most repositories don't need it).
+	DefaultOff bool
 	// Tell decides the result. Nil means: look for Names in the folders.
 	Tell func(k Kind, f Facts) Result
 }

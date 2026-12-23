@@ -2,18 +2,22 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"math"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
 )
@@ -322,5 +326,55 @@ func TestTokenSettingChecked(t *testing.T) {
 		if tokenSettingOK(c.setting, c.value) {
 			t.Errorf("%q = %v was accepted", c.setting, c.value)
 		}
+	}
+}
+
+// On a server whose background work is on timers nothing else runs the
+// scheduler, so the weekly runs start by themselves, once a week, and no
+// other job on it runs with them. In requests mode they wait for a tick.
+func TestWeeklySuggestionsStartByThemselves(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []duework.Mode{duework.Always, duework.Requests} {
+		synctest.Test(t, func(t *testing.T) {
+			now := time.Now()
+			asker := &fakeAsker{answer: `{"suggestions":[]}`}
+			s, _, mem, _ := reportServer(t, &now, asker, string(recovery.HelperHosted), config.HelperUses{})
+			s.Now = time.Now
+			s.Background = mode
+			s.Settings = &settings.Store{Base: config.Default()}
+			s.deployRepos = func(context.Context) ([]string, error) { return []string{"acme/app"}, nil }
+			due, err := duework.New(newMemDueWork(), duework.Options{Holder: "copy-a", Now: time.Now, Log: slog.New(slog.DiscardHandler)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Due = due
+			others := 0
+			if err := due.Register(duework.Job{Name: "another job", Run: func(_ context.Context, _ string, now time.Time) (time.Time, error) {
+				others++
+				return now.Add(time.Minute), nil
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() { defer close(done); s.KeepTokenReports(ctx) }()
+			time.Sleep(2*weeklyFirstLook + time.Second)
+			synctest.Wait()
+			early := len(asker.asked)
+			time.Sleep(24 * time.Hour)
+			synctest.Wait()
+			cancel()
+			<-done
+			want := 2 // the token report and the prompt suggestions
+			if mode == duework.Requests {
+				want = 0
+			}
+			if early != want || len(asker.asked) != want || others != 0 {
+				t.Errorf("%s: asked %d times soon after the start and %d in a day, want %d; another job ran %d times", mode, early, len(asker.asked), want, others)
+			}
+			if _, found, _ := mem.LastRun(t.Context(), "acme/app", helperuse.PromptSuggestions); found != (want > 0) {
+				t.Errorf("%s: the week's run saved: %v", mode, found)
+			}
+		})
 	}
 }

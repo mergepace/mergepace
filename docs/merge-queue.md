@@ -204,7 +204,11 @@ Mergepace acts on your CI's events for the train's branch, not on a timer:
   - Tests failing on the default branch, the stop after a bad merge, the
     merges-per-hour cap, or trains turned off stop the split; the pull requests still waiting merge
     one by one, as without a train.
-- **Still running:** Mergepace waits for the next event.
+- **Still running:** Mergepace waits for the next event. It also reads the
+  train's CI again each time it checks one of the train's pull requests, and
+  exactly when an app's empty check suite stops counting (see
+  [Merge rules](merge-rules.md)), so a missed event never leaves a green train
+  waiting.
 
 A pull request leaves the train, and the train ends, when someone pushes a
 new commit to it, asks for changes on it, dismisses a review, turns it into a

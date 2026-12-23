@@ -14,7 +14,9 @@ package web
 // before a restart, still meet in one train; while two or more are ready,
 // none is brought up to date on its own (mayCatchUp).
 //
-// Everything after that acts on events, never on a timer:
+// Everything after that acts on events, and on the checks of the pull
+// requests in the train (a missed event, or an empty check suite no event
+// ends, #410), never on a timer of its own:
 //   - CI finishing on the train's branch (noteTrainEvent): a green train
 //     merges its pull requests one by one, in train order, each decided
 //     again and through the same holds (mergeOwn, mergeInTrain), then
@@ -504,7 +506,7 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 		return
 	}
 
-	run, _, running, err := s.trainRunning(ctx, ans.Repo)
+	run, state, running, err := s.trainRunning(ctx, ans.Repo)
 	if err != nil {
 		s.Log.Warn("merge train: couldn't read the running train; trying again with the next check", "repo", ans.Repo, "pr", ans.PR, "err", err)
 		s.holdMergeSoon(ans, "Mergepace couldn't read this repository's merge train, so it doesn't merge until it can.")
@@ -516,6 +518,10 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 		switch {
 		case in && p.Head == ans.Head && now:
 			s.holdMerge(ans, inTrainWhy(run), time.Time{})
+			if state == store.MergeTrainTesting {
+				// Its last CI event may have come too soon, or not at all.
+				s.trainCISoon(ans.Repo)
+			}
 			return
 		case in && p.Head == ans.Head:
 			s.holdMerge(ans, halfWaitsWhy(run), time.Time{})
@@ -816,7 +822,8 @@ func (s *Server) trainCISoon(repo string) {
 
 // trainCIDone acts on CI on repo's running train, as read now: green lands
 // it (once, by one copy), red ends it and its pull requests merge on their
-// own again, anything else (still running) waits for the next event.
+// own again, anything else (still running) waits for the next event, or for
+// the next check of one of its pull requests (trainJoin).
 func (s *Server) trainCIDone(ctx context.Context, repo string) {
 	ctx, cancel := context.WithTimeout(ctx, trainWorkFor)
 	defer cancel()
@@ -848,6 +855,13 @@ func (s *Server) trainCIDone(ctx context.Context, repo string) {
 		s.trainRed(ctx, repo, run, failed)
 	case github.ChecksStopped:
 		s.trainStopped(ctx, repo, run)
+	case github.ChecksPending:
+		// Only an app's empty check suite left: no event says when it stops
+		// counting (#410), so the first pull request is checked again then
+		// (suiteWaitWake), which reads CI here again (trainJoin).
+		if prs := run.Numbers(); len(prs) > 0 {
+			s.suiteWaitWake(ctx, repo, prs[0], run.Head)
+		}
 	}
 }
 

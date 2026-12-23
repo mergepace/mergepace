@@ -56,6 +56,15 @@ const (
 	// tokenReportJitter spreads the repositories' weekly runs, so they
 	// never all come due in one tick.
 	tokenReportJitter = 6 * time.Hour
+	// weeklyFirstLook and weeklyLook are when KeepTokenReports looks for
+	// weekly runs that are due on a server whose background work is on
+	// timers: twice soon after the start (the first look only saves the
+	// repositories it finds new; the next one runs them), then at this
+	// gap. A look with nothing due is one read of saved rows. weeklyRunBudget is how long a look starts
+	// new runs.
+	weeklyFirstLook = 2 * time.Minute
+	weeklyLook      = 30 * time.Minute
+	weeklyRunBudget = 5 * time.Minute
 	// tokenShown bounds the suggestions a page lists.
 	tokenShown = helperuse.MaxPerRun
 	// tokenReadWait bounds a page's read of the saved suggestions.
@@ -79,7 +88,9 @@ type tokenReportReader interface {
 
 // KeepTokenReports gives each installed repository its weekly token report
 // and prompt suggestions (agentrules_suggest.go), until ctx ends. It needs the due-work scheduler, the saved
-// suggestions and the saved usage; without them it does nothing.
+// suggestions and the saved usage; without them it does nothing. In
+// requests mode the tick and the requests run what is due; otherwise
+// nothing runs the scheduler, so it runs these jobs itself.
 func (s *Server) KeepTokenReports(ctx context.Context) {
 	ctx = background(ctx, "token report")
 	list := s.deployList()
@@ -103,7 +114,23 @@ func (s *Server) KeepTokenReports(ctx context.Context) {
 			return
 		}
 	}
-	<-ctx.Done()
+	if s.requestsMode() {
+		<-ctx.Done()
+		return
+	}
+	t := time.NewTimer(weeklyFirstLook)
+	defer t.Stop()
+	for gap := weeklyFirstLook; ; gap = weeklyLook {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if _, err := s.Due.RunJobs(ctx, weeklyRunBudget, tokenReportJob, promptSuggestJob); err != nil && ctx.Err() == nil {
+			s.Log.Warn("weekly suggestions: some work couldn't be read or saved; it is tried again later", "err", err)
+		}
+		t.Reset(gap)
+	}
 }
 
 // tokenReportAt is when repo's next weekly run is due after last: a week
