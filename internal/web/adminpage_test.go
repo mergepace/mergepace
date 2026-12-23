@@ -293,7 +293,7 @@ func TestAdminPageRemovingStates(t *testing.T) {
 // database; not without one, nor for anyone else.
 func TestAdminHeaderLink(t *testing.T) {
 	t.Parallel()
-	const link = `<a class="help-link" href="/admin"`
+	const link = `<a class="help-link org-link" href="/admin"`
 	_, site := adminApp(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	if _, body := get(t, noFollow(), site.URL+"/"); !strings.Contains(body, link+">Organizations</a>") {
 		t.Errorf("server admin, with a database: no link\n%s", body)
