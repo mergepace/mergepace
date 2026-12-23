@@ -45,7 +45,7 @@ func TestJoinedSetAside(t *testing.T) {
 	if c := r.CachedTasks("acme/app"); len(c) != 1 || c[0].Ref != "#51" || c[0].BodyText() != "Paths: b/**" {
 		t.Fatalf("cached = %+v, want #51 only, with its body", c)
 	}
-	if got := (Task{Body: "made", checkText: "read"}).BodyText(); got != "made" {
+	if got := (Task{Body: "made", CheckText: "read"}).BodyText(); got != "made" {
 		t.Errorf("BodyText of a task Mergepace wrote = %q", got)
 	}
 	if c := r.CachedTasks("other/app"); c != nil {

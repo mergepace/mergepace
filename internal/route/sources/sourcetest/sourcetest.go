@@ -28,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/integrationtest"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/taskcheck"
 )
 
 // Item is a task in the tracker the fake plays. The adapter's Seed turns it
@@ -41,6 +42,19 @@ type Item struct {
 	// Urgent is the tracker's own most urgent mark (a label, the top
 	// priority); the kit checks it maps to a higher Priority than none.
 	Urgent bool
+	// DoneWhen, when set, is a "Done when" list the fake must add to the
+	// item's text, written the way the tracker holds text (a line "Done
+	// when:" and the list under it, after the description).
+	DoneWhen string
+}
+
+// DoneWhenText is the text a fake adds to an item's description for
+// Item.DoneWhen: "" when the item has none.
+func (it Item) DoneWhenText() string {
+	if it.DoneWhen == "" {
+		return ""
+	}
+	return "\n\nDone when:\n" + it.DoneWhen
 }
 
 // Fixture is one fresh fake tracker and the source pointed at it.
@@ -84,6 +98,7 @@ type check struct {
 var checks = []check{
 	{"spec", checkSpec}, {"mapping", checkMapping}, {"paging", checkPaging}, {"owns", checkOwns},
 	{"done", checkDone}, {"no Paths line", checkNoPaths}, {"conflicting ref", checkConflict},
+	{"task text", checkText},
 }
 
 // Checks are the names of the source checks, in the order Run makes them.
@@ -167,6 +182,27 @@ func checkMapping(ctx context.Context, spec integration.Spec, fx Fixture) (p pro
 	}
 	if urgent.Priority <= first.Priority {
 		p.addf("the urgent task's Priority %d isn't above the other's %d", urgent.Priority, first.Priority)
+	}
+	return p
+}
+
+// checkText: the task's text reaches route.Task.CheckText, so the task check
+// sees its "Done when" list (#594). Sources that read a "Paths:" line
+// also give it the text that holds the "(new)" marks.
+func checkText(ctx context.Context, _ integration.Spec, fx Fixture) (p problems) {
+	refs := fx.Seed([]Item{{Title: "With text", Paths: []string{"a/new.go"}, DoneWhen: "- [ ] it works"}})
+	tasks, err := fx.Source.Tasks(ctx, fx.Repo)
+	if err != nil {
+		return problems{"Tasks: " + err.Error()}
+	}
+	tk := find(tasks, refs[0])
+	if tk == nil {
+		return problems{fmt.Sprintf("got tasks %v, want %v", refsOf(tasks), refs)}
+	}
+	for _, pr := range taskcheck.Check(route.CheckTask(*tk), func(int) bool { return true }, nil) {
+		if pr.Kind == taskcheck.NoDoneWhen {
+			p.addf("%s: the task check finds no Done when in what the source gave (CheckText %q, DoneWhen %q): set Task.CheckText to route.CutCheckText of the task's text", tk.Ref, tk.CheckText, tk.DoneWhen)
+		}
 	}
 	return p
 }

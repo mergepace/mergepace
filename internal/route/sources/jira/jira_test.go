@@ -202,6 +202,7 @@ func (f *fakeJira) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
+		body += it.DoneWhenText()
 		pr := ""
 		if it.Urgent {
 			pr = "Highest"
@@ -264,7 +265,7 @@ func TestTasksReadsTheProjectAndMapsTheFields(t *testing.T) {
 		t.Fatalf("tasks %v, err %v; want only the open issue of the project with the label", tasks, err)
 	}
 	want := route.Task{Ref: "MOB-7", Title: "Add export", URL: tr.site + "/browse/MOB-7",
-		DoneWhen: "- the export works\n- it is documented", Paths: []string{"api/export.go", "docs/export.md"},
+		DoneWhen: "- the export works\n- it is documented", CheckText: "Intro.\n\n## Done when\n- the export works\n- it is documented\n\nPaths: api/export.go, docs/export.md\n", Paths: []string{"api/export.go", "docs/export.md"},
 		Order: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC), Priority: 2, SourceName: "jira"}
 	if fmt.Sprint(tasks[0]) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", tasks[0], want)

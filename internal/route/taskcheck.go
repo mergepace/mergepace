@@ -9,9 +9,9 @@ import (
 	"github.com/mergepace/mergepace/internal/taskcheck"
 )
 
-// checkTask is what taskcheck reads for t.
-func checkTask(t Task) taskcheck.Task {
-	c := taskcheck.Task{Body: t.checkText, Paths: slices.Clone(t.Paths)}
+// CheckTask is what taskcheck reads for t.
+func CheckTask(t Task) taskcheck.Task {
+	c := taskcheck.Task{Body: t.checkText(), Paths: slices.Clone(t.Paths)}
 	for _, a := range t.after {
 		if n, err := strconv.Atoi(strings.TrimPrefix(a, "#")); err == nil {
 			c.After = append(c.After, n)
@@ -20,9 +20,18 @@ func checkTask(t Task) taskcheck.Task {
 	return c
 }
 
-// cutCheckText is body cut to MaxCheckText at a character boundary, for
-// Task.checkText.
-func cutCheckText(body string) string {
+// checkText is the text taskcheck reads: CheckText, or for a task with none
+// (Mergepace's own list) its DoneWhen, as a "Done when" line.
+func (t Task) checkText() string {
+	if t.CheckText != "" || strings.TrimSpace(t.DoneWhen) == "" {
+		return t.CheckText
+	}
+	return CutCheckText("Done when: " + strings.Join(strings.Fields(t.DoneWhen), " "))
+}
+
+// CutCheckText is body cut to MaxCheckText at a character boundary, for
+// Task.CheckText.
+func CutCheckText(body string) string {
 	if len(body) <= MaxCheckText {
 		return body
 	}

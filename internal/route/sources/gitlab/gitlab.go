@@ -230,7 +230,7 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 		}
 		paths, unread := taskhelp.ParsePathsChecked(is.Description)
 		out = append(out, route.Task{
-			Ref: ref, Title: title, URL: is.WebURL, DoneWhen: taskhelp.DoneWhen(is.Description, route.BuiltinDoneWhenMax),
+			Ref: ref, Title: title, URL: is.WebURL, DoneWhen: taskhelp.DoneWhen(is.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(is.Description),
 			Paths: paths, PathsUnread: unread, Order: is.CreatedAt, Priority: priority(is.Labels), SourceName: Name,
 		})
 	}

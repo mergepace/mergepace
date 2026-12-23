@@ -427,7 +427,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 				heldListed++
 			}
 			t.PathsNeedLook = len(t.Paths) == 0 || (filesOK && len(unmatched(t.Paths, files)) > 0)
-			t.Check = checkTask(task)
+			t.Check = CheckTask(task)
 			t.AfterMissing = detail[task.Number].missing
 			q.Tasks = append(q.Tasks, t)
 		}

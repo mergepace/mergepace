@@ -177,6 +177,7 @@ func (f *fakeLinear) seed(items []sourcetest.Item) []string {
 		if len(it.Paths) > 0 {
 			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
 		}
+		body += it.DoneWhenText()
 		p := 0
 		if it.Urgent {
 			p = 1
@@ -243,7 +244,7 @@ func TestTasksReadsTheTeamAndMapsTheFields(t *testing.T) {
 		t.Fatalf("tasks %v, err %v; want only the open issue of the team with the label", tasks, err)
 	}
 	want := route.Task{Ref: "ABC-7", Title: "Add export", URL: "https://linear.app/acme/issue/ABC-7",
-		DoneWhen: "- the export works\n- it is documented", Paths: []string{"api/export.go", "docs/export.md"},
+		DoneWhen: "- the export works\n- it is documented", CheckText: "Intro.\n\n## Done when\n- the export works\n- it is documented\n\nPaths: api/export.go, docs/export.md\n", Paths: []string{"api/export.go", "docs/export.md"},
 		Order: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC), Priority: 2, SourceName: "linear"}
 	if fmt.Sprint(tasks[0]) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", tasks[0], want)
