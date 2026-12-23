@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"html"
 	"io"
 	"net/http"
@@ -117,8 +118,9 @@ func (b *madeBook) saved() []store.MadeTask {
 
 // joinIssueBook is an issue writer that keeps what it was asked to write.
 type joinIssueBook struct {
-	mu    sync.Mutex
-	calls []string
+	mu       sync.Mutex
+	calls    []string
+	closeErr error // CloseIssue answers this, when set
 }
 
 func (j *joinIssueBook) note(s string) {
@@ -151,6 +153,9 @@ func (j *joinIssueBook) AddComment(_ context.Context, _, _ string, n int, body s
 	return nil
 }
 func (j *joinIssueBook) CloseIssue(_ context.Context, _, _ string, n int) error {
+	if j.closeErr != nil {
+		return j.closeErr
+	}
 	j.note("close #" + strconv.Itoa(n))
 	return nil
 }
@@ -369,6 +374,27 @@ func TestMakeTaskIssues(t *testing.T) {
 	}
 }
 
+// #93: when GitHub won't close the new issue on Undo, the old tasks still
+// come back and the page names the issue that is still open.
+func TestMakeTaskUndoNewIssueStaysOpen(t *testing.T) {
+	t.Parallel()
+	srv, _, c, _, iw, _ := makeTaskSite(t, "write", true)
+	if code, _, body := makeTaskPost(t, c, srv, "/r/acme/app/report/make-task", makeTaskForm("#50", "#51", "#52", "#53")); code != http.StatusSeeOther {
+		t.Fatalf("post: %d %s", code, body)
+	}
+	iw.mu.Lock()
+	iw.closeErr = errors.New("github down")
+	iw.mu.Unlock()
+	code, _, body := makeTaskPost(t, c, srv, "/r/acme/app/report/make-task/undo", url.Values{"id": {"1"}})
+	if code != http.StatusBadGateway || !strings.Contains(body, "#81") || !strings.Contains(body, "can still be handed out") {
+		t.Fatalf("undo: %d %s", code, body)
+	}
+	w := iw.wrote()
+	if !slices.Contains(w, "reopen #50") || slices.Contains(w, "close #81") {
+		t.Errorf("old tasks must reopen and #81 not close: %q", w)
+	}
+}
+
 // reportFor is the Report's "What to change" as withMakeTask leaves it for
 // the person signed in on c.
 func reportFor(t *testing.T, srv *httptest.Server, app *Server, c *http.Client) *reportStatsView {
@@ -404,7 +430,7 @@ func TestMakeTaskSetAside(t *testing.T) {
 	t.Parallel()
 	srv, app, c, made, _, own := makeTaskSite(t, "write", false)
 	_, body := makeTaskGet(t, c, srv, makeTaskURL)
-	if !strings.Contains(body, "It goes on Mergepace's own task list.") || !strings.Contains(body, "turn it on in Rules") {
+	if !strings.Contains(body, "It goes on Mergepace's own task list.") || !strings.Contains(body, `turn it on in <a href="/r/acme/app/rules?open=tasks#more-tasks">Rules`) {
 		t.Errorf("the page doesn't say where the task goes: %s", body)
 	}
 	code, _, body := makeTaskPost(t, c, srv, "/r/acme/app/report/make-task", makeTaskForm(renameRefs...))
