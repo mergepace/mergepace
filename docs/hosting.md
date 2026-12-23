@@ -563,6 +563,13 @@ Alert emails (main failing for over an hour, nothing merged for two hours, stuck
 
 On the hosted server (`MERGEPACE_HOSTED=1`), these three are required. While one is off, `/readyz` answers 503 with the reason, so a deploy that lost one never takes traffic. Fix the setting and deploy again.
 
+### Find errors in the log
+
+By default the server writes plain text. To let a log service tell an error from a normal line, set `MERGEPACE_LOG=json` and restart. Each line is then one JSON object with `severity` (`DEBUG`, `INFO`, `WARNING` or `ERROR`), `message`, `time` and `version`, plus the line's own fields. A crash that Mergepace caught in background work is an `ERROR` line with `stack_trace`, which many log services group by.
+
+- To find errors, filter on `severity=ERROR`. To be told about them, set an alert on that filter in your log service.
+- Leave `MERGEPACE_LOG` unset for plain text. Any other value stops the server at start and says to write `json`.
+
 ### The server's own model for recovery
 
 Recovery ([When work gets stuck](guide/how-to/when-work-gets-stuck.md)) can
