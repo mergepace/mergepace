@@ -98,7 +98,7 @@ func TestOrgRulesColumnAndMissingFilesLine(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	o := app.orgFor(keptIDsOnly(context.Background()), r, []string{"acme/app", "acme/web"})
 	body := renderOrg(t, app, o)
-	for _, want := range []string{`<th scope="col">Rules</th>`, `<td data-label="Rules">Starter only</td>`,
+	for _, want := range []string{`<th scope="col">Rules</th>`, `<td data-label="Rules">Basic rules only</td>`,
 		"2 repositories miss required files", "Missing: AGENTS.md", "/r/acme/app/setup"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q\n%s", want, body)
@@ -125,7 +125,7 @@ func TestOrgMissingFilesLineLeavesOutUnknown(t *testing.T) {
 }
 
 // A repository's own rules show as "Here N" next to what it gets from the
-// server; a repository with none stays "Starter only".
+// server; a repository with none stays "Basic rules only".
 func TestOrgRulesColumnCountsOwnRules(t *testing.T) {
 	t.Parallel()
 
@@ -144,8 +144,8 @@ func TestOrgRulesColumnCountsOwnRules(t *testing.T) {
 			cells[r.Name] = r.Rules
 		}
 	}
-	if !strings.HasSuffix(cells["acme/app"], "Here 1") || cells["acme/web"] != "Starter only" {
-		t.Errorf("Rules cells = %v, want acme/app ending in \"Here 1\" and acme/web \"Starter only\"", cells)
+	if !strings.HasSuffix(cells["acme/app"], "Here 1") || cells["acme/web"] != "Basic rules only" {
+		t.Errorf("Rules cells = %v, want acme/app ending in \"Here 1\" and acme/web \"Basic rules only\"", cells)
 	}
 }
 

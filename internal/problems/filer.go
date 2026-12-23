@@ -4,22 +4,21 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/faults"
 )
 
 const (
-	// Together is how many kinds of problems at once make one issue instead
-	// of one each: they likely share a cause.
-	Together = 5
-	// MaxNewADay bounds the issues opened in one day (UTC), by all server
-	// copies.
-	MaxNewADay = 10
-	// gather is how long after the first problem the others are waited for,
-	// so an outage is seen as one thing.
-	gather = time.Minute
+	// Together, MaxNewADay and gather are the shared rules of
+	// internal/faults: many kinds at once make one issue, at most
+	// MaxNewADay new issues a day (by all server copies), and gather is
+	// how long after the first problem the others are waited for.
+	Together   = faults.Together
+	MaxNewADay = faults.MaxNewADay
+	gather     = faults.Gather
 	// retry is how long after a failed write it is tried again.
 	retry = 10 * time.Minute
 	// settle is how long after an issue was closed a server must have
@@ -98,7 +97,7 @@ func (f *Filer) File(ctx context.Context, c *Collector) bool {
 	ctx, cancel := context.WithTimeout(ctx, callWait)
 	defer cancel()
 	ps := c.Due()
-	if len(ps) >= Together {
+	if faults.OneForAll(len(ps)) {
 		if err := f.once(ctx, togetherTitle, func() error { return f.write(ctx, togetherTitle, togetherBody(ps, f.Version), "") }); err != nil {
 			f.failed(err)
 			for _, p := range ps {
@@ -182,7 +181,8 @@ func (f *Filer) write(ctx context.Context, title, body, again string) error {
 // open opens a new issue when the day still has room for one.
 func (f *Filer) open(ctx context.Context, owner, name, title, body string) error {
 	for i := range MaxNewADay {
-		key := fmt.Sprintf("problem-new:%s:%d", f.day(), i)
+		day, _ := faults.DayKey(f.Now(), i)
+		key := "problem-" + day
 		first, err := f.Keys.ClaimEventOnce(ctx, f.Repo, key, f.Now())
 		if err != nil {
 			return err

@@ -102,10 +102,10 @@ func TestOrgRulesFlightsBounded(t *testing.T) {
 // A read's result lands on the groups and rows of the page by name.
 func TestApplyOrgRules(t *testing.T) {
 	t.Parallel()
-	read := []orgGroup{{Name: "g", Rules: true, Rows: []orgRow{{Name: "acme/a", Rules: "Starter only"}}}}
+	read := []orgGroup{{Name: "g", Rules: true, Rows: []orgRow{{Name: "acme/a", Rules: "Basic rules only"}}}}
 	o := orgData{Groups: []orgGroup{{Name: "g", Rows: []orgRow{{Name: "acme/a"}, {Name: "acme/b"}}}, {Name: "other"}}}
 	applyOrgRules(&o, read)
-	if !o.Groups[0].Rules || o.Groups[0].Rows[0].Rules != "Starter only" || o.Groups[0].Rows[1].Rules != "" || o.Groups[1].Rules {
+	if !o.Groups[0].Rules || o.Groups[0].Rows[0].Rules != "Basic rules only" || o.Groups[0].Rows[1].Rules != "" || o.Groups[1].Rules {
 		t.Errorf("applied wrong: %+v", o.Groups)
 	}
 }
