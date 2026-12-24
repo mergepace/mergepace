@@ -146,6 +146,9 @@ func keptText(s setting, known bool, old, nv int, title string) string {
 		return title + ": on, and kept."
 	}
 	if !known {
+		if strings.HasPrefix(title, "New text for ") {
+			return title + ": added, and kept."
+		}
 		return title + " changed and kept."
 	}
 	return s.Kept(nv, old) + "."
@@ -158,8 +161,21 @@ func undoneText(title string, old, nv int, known bool) string {
 	return fmt.Sprintf("%s: undone, back to %d (it was %d). ", title, old, nv)
 }
 
-// dayOf is "Day 5 of 14." for a trial that is trying now.
+// textDays is how many days an instruction trial may take (the runner's
+// TextFor).
+const textDays = 60
+
+// dayOf is "Day 5 of 14." for a trial that is trying now; an instruction
+// trial counts its 60 days from its start, and says it ends sooner once it
+// has enough tasks.
 func dayOf(r Row, now time.Time) string {
+	if r.Setting == "" && r.Role != "" {
+		d := int(now.UTC().Sub(r.Started.UTC()) / (24 * time.Hour))
+		if d >= textDays {
+			return "Its 60 days are over: watching the last tasks for up to 7 more days before it is decided."
+		}
+		return fmt.Sprintf("Day %d of at most %d: it is decided once %d tasks with it and %d without are done.", max(d, 0)+1, textDays, MinTasks, MinTasks)
+	}
 	first := r.Ends.UTC().Add(-TrialDays * 24 * time.Hour)
 	d := int(now.UTC().Sub(first) / (24 * time.Hour))
 	switch {
@@ -193,7 +209,11 @@ func numbers(r Row, s setting) string {
 		goal = "The goal was"
 	}
 	if w.NewTasks > 0 || w.OldTasks > 0 {
-		return fmt.Sprintf("%s: %s of %d tasks with it, %s of %d without.", "Tasks given back", pct(w.NewValue), w.NewTasks, pct(w.OldValue), w.OldTasks)
+		label := "Tasks given back"
+		if r.Goal == "changes_asked" {
+			label = "Tasks with changes asked"
+		}
+		return fmt.Sprintf("%s: %s of %d tasks with it, %s of %d without.", label, pct(w.NewValue), w.NewTasks, pct(w.OldValue), w.OldTasks)
 	}
 	return fmt.Sprintf("%s %s on the days it was on, %s on the others.", goal, span(w.NewValue), span(w.OldValue))
 }
@@ -218,6 +238,8 @@ func droppedWhy(w Why) string {
 	switch w.Code {
 	case "not_enough_days":
 		return fmt.Sprintf("Not enough work to tell: %d of %d pairs of days had work on both days. It needed %d more.", w.Pairs, TrialPairs, max(MinPairs-w.Pairs, 0))
+	case "not_enough_tasks":
+		return fmt.Sprintf("Not enough work to tell in %d days: %d tasks with it and %d without. It needed %d more with it and %d more without.", textDays, w.NewTasks, w.OldTasks, max(MinTasks-w.NewTasks, 0), max(MinTasks-w.OldTasks, 0))
 	case "waiting_tasks":
 		return fmt.Sprintf("Not enough work to tell: %d tasks with it and %d without. It needed %d more with it and %d more without.", w.NewTasks, w.OldTasks, max(MinTasks-w.NewTasks, 0), max(MinTasks-w.OldTasks, 0))
 	case "not_better_enough":
@@ -256,6 +278,10 @@ func stoppedWhy(code string) string {
 		return "Stopped: Mergepace was paused."
 	case "setting_changed":
 		return "Stopped: someone changed the setting themselves."
+	case "role_refused":
+		return "Stopped: only the text for builders is ever tried. Nothing was changed."
+	case "text_changed":
+		return "Stopped: someone changed the rules for agents themselves."
 	case "out_of_range":
 		return "Stopped: the allowed range no longer holds the new value."
 	}

@@ -245,3 +245,40 @@ func (db *DB) StartTrialSide(ctx context.Context, repo, startID string) (int64, 
 	}
 	return *id, learn.Side(side), true, nil
 }
+
+// TrialStart is one start saved with a trial: its ID, its side, and when
+// it was made.
+type TrialStart struct {
+	ID   string
+	Side learn.Side
+	At   time.Time
+}
+
+// MaxTrialStarts bounds TrialStarts: an instruction trial is decided at
+// 230 tasks on each side, so a few thousand starts is far more than it
+// reads.
+const MaxTrialStarts = 5000
+
+// TrialStarts are repo's starts saved with trial trialID (SaveStartTrial),
+// oldest first, at most MaxTrialStarts, with their side. Only starts
+// Mergepace made have a row, so runs it didn't start are never in it.
+func (db *DB) TrialStarts(ctx context.Context, repo string, trialID int64) ([]TrialStart, error) {
+	rows, err := db.pool.Query(ctx, `SELECT id, trial_side, at FROM launcher_starts
+		WHERE lower(repo) = lower($1) AND trial_id = $2 AND trial_side IN ('new', 'old')
+		ORDER BY at, id LIMIT $3`, repo, trialID, MaxTrialStarts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TrialStart
+	for rows.Next() {
+		var s TrialStart
+		var side string
+		if err := rows.Scan(&s.ID, &side, &s.At); err != nil {
+			return nil, err
+		}
+		s.Side = learn.Side(side)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}

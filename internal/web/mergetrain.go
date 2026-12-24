@@ -238,16 +238,27 @@ func (o serverTrainOps) baseHead(ctx context.Context, repo, branch string) (stri
 
 // ci reads CI on a train's head as a merge into base does (every check
 // required on base must be there and green), as main's CI is read: the
-// train's commits are Mergepace's own merges.
+// train's commits are Mergepace's own merges. CI that only didn't finish (a
+// lost runner, a job stopped or out of time: DidNotFinish) reads as stopped,
+// not failing, so it blames no pull request (#744); when that can't be read
+// it stays failing.
 func (o serverTrainOps) ci(ctx context.Context, repo, base, sha string) (string, string, error) {
 	if o.s.GitHub == nil {
 		return "", "", errors.New("no code host")
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	ci, err := o.s.GitHub.CommitCIFor(integration.WithCaller(ctx, "merge train"), owner, name, sha, CheckName, o.s.appID(), base, nil, nil)
+	ctx = integration.WithCaller(ctx, "merge train")
+	ci, err := o.s.GitHub.CommitCIFor(ctx, owner, name, sha, CheckName, o.s.appID(), base, nil, nil)
 	failed := ""
 	if len(ci.Failed) > 0 {
 		failed = ci.Failed[0].Name
+	}
+	if err == nil && ci.State == github.ChecksFailing {
+		if runs, rerr := o.s.GitHub.HeadRuns(ctx, owner, name, sha); rerr == nil {
+			if stopped, derr := o.s.GitHub.DidNotFinish(ctx, owner, name, ci, runs); derr == nil && stopped {
+				return github.ChecksStopped, "", nil
+			}
+		}
 	}
 	return ci.State, failed, err
 }

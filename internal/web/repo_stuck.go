@@ -437,7 +437,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			updated = map[int]time.Time{}
 			open, _ := s.Router.OpenPulls(ctx, repo) // the cached snapshot; unread, the timeline is read
 			for _, o := range open {
-				updated[o.Number] = o.UpdatedAt
+				updated[o.Number] = o.Updated
 			}
 		}
 		return updated[pr]

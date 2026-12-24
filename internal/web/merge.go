@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/checkmsg"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"slices"
 	"sort"
 	"strconv"
@@ -13,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/checkmsg"
 
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/config"
@@ -570,16 +570,15 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		f.Labels = append(f.Labels, l.Name)
 	}
 	policy := cfg.Merge
-	var p github.PullRequest
-	p.Number, p.Head.Ref, p.User.Login = number, pr.Head.Ref, pr.User.Login
+	p := pr.Author() // a fork's branch is never an agent's
+	p.Number = number
 	who.opener = pr.User.Login
-	p.Head.Repo, p.Base.Repo = pr.Head.Repo, pr.Base.Repo // a fork's branch is never an agent's
-	byBranch := replay.IsAgent(githubhost.ChangeOf(p), cfg)
+	byBranch := replay.IsAgent(p, cfg)
 	f.ByAgent = byBranch
 	// The server's minimum sees agents as the server's own agent
 	// detection does, added to the repository's (more is stricter).
 	floor, _, hasFloor := s.Config.Lock.MergeFloor(s.Config.Merge)
-	who.serverAgent = hasFloor && replay.IsAgent(githubhost.ChangeOf(p), s.Config)
+	who.serverAgent = hasFloor && replay.IsAgent(p, s.Config)
 	// A setup change Mergepace opened on a mergepace/ branch (#2993) is a
 	// person's to merge: at least 1 person approves it whatever the rules
 	// say (Facts.Setup), and it never counts as a listed agent's, so
@@ -597,7 +596,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	who.agentBy = func(d levels.Detection) bool {
 		c := cfg
 		c.Agents.BranchPrefixes, c.Agents.Authors = d.BranchPrefixes, d.Authors
-		return replay.IsAgent(githubhost.ChangeOf(p), c)
+		return replay.IsAgent(p, c)
 	}
 	asksBy := asksOpenedBy(policy) || hasFloor && asksOpenedBy(floor)
 	otherPerson := policy.Review.OtherPerson
@@ -622,7 +621,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// recent ones decide; any other read error counts as an agent's (fail
 	// closed). A fork's pull request stays a person's: it can name any
 	// claimed issue, and an "agent" line may be the looser one.
-	if !f.ByAgent && !p.FromFork() && asksBy {
+	if !f.ByAgent && !p.FromFork && asksBy {
 		claimed, err := s.taskClaimed(ctx, repo, who.tasks)
 		f.ByAgent = claimed || (err != nil && !errors.Is(err, errNoHistory))
 		who.claimedAgent = f.ByAgent
