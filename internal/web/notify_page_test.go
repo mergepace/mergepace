@@ -146,7 +146,7 @@ func TestNotificationsOpenWithAnAnswer(t *testing.T) {
 	_, page := get(t, c, srv.URL+"/notifications")
 	for _, want := range []string{
 		"2 need you", ">Needs you</span>", "✓ Resolved",
-		"The same items as Today › Needs you",
+		"The same items as Today › Needs you", "2 things need you", `href="/r/acme/app/today"`, "Alerts still open",
 		`href="/r/acme/app/team#how-much"`, ">Team › How much<", `href="/r/acme/app/team#launcher-l1"`,
 		`href="https://github.com/acme/app/pull/7"`, `/docs/how-to/get-told-on-github`, "Mark all read",
 	} {

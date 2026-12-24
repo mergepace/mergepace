@@ -37,6 +37,8 @@ type Facts struct {
 	Paused, CIBlocked Truth
 	// Deployed is the newest deploy seen; zero when none is known.
 	Deployed time.Time
+	// Deploys says whether a deploy still normally follows a merge here.
+	Deploys Truth
 	// Ended is when each pull request merged or closed (EndedPulls).
 	Ended map[int]time.Time
 }
@@ -51,10 +53,11 @@ const (
 )
 
 // oneAtATime are the alerts about a repository where a newer one says all
-// that an older one did.
-var oneAtATime = map[string]bool{
-	KindMainRed: true, KindPaused: true, KindCINotStarted: true,
-	KindDeployMissing: true, KindBudgetNear: true, KindBudgetUsedUp: true,
+// that an older one did, by what they are about: "used 12 of its 15" after
+// "used all 10" means the limit was raised, so only the newer one is true.
+var oneAtATime = map[string]string{
+	KindMainRed: KindMainRed, KindPaused: KindPaused, KindCINotStarted: KindCINotStarted,
+	KindDeployMissing: KindDeployMissing, KindBudgetNear: "budget", KindBudgetUsedUp: "budget",
 }
 
 // Over marks the alerts of items, one person's and newest first, whose
@@ -66,8 +69,8 @@ func Over(items []Item, now time.Time, facts func(repo string) Facts) []bool {
 	seen := map[string]bool{}
 	for i, it := range items {
 		repo := strings.ToLower(it.Repo)
-		if oneAtATime[it.Kind] {
-			k := repo + "|" + it.Kind
+		if about := oneAtATime[it.Kind]; about != "" {
+			k := repo + "|" + about
 			if seen[k] {
 				over[i] = true
 				continue
@@ -83,7 +86,9 @@ func Over(items []Item, now time.Time, facts func(repo string) Facts) []bool {
 		case KindPaused:
 			over[i] = f.Paused == No
 		case KindDeployMissing:
-			over[i] = f.Deployed.After(it.At)
+			// No deploy for a week: this isn't how the repository deploys
+			// any more, so nothing would ever close the alert.
+			over[i] = f.Deployed.After(it.At) || f.Deploys == No
 		case KindCINotStarted:
 			over[i] = f.CIBlocked == No
 		case KindBudgetNear, KindBudgetUsedUp:
