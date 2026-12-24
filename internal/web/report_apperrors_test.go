@@ -22,7 +22,7 @@ func TestReportAppErrorsFor(t *testing.T) {
 		{Ref: "err-w", WaitsFor: ref, State: apperrors.Released, Since: since},
 	}}}
 	from := errPageNow.AddDate(0, 0, -6).Truncate(24 * time.Hour)
-	v := app.reportAppErrorsFor(context.Background(), "acme/app", from, errPageNow.Truncate(24*time.Hour))
+	v := reportAppErrorsFor(context.Background(), app.TaskHooks, nil, "acme/app", from, errPageNow.Truncate(24*time.Hour))
 	if v == nil || v.Count != "1 fixed" {
 		t.Fatalf("section %+v", v)
 	}
@@ -38,13 +38,13 @@ func TestReportAppErrorsFor(t *testing.T) {
 	if len(v.Table().Rows) != len(v.Rows) {
 		t.Error("the table lacks rows")
 	}
-	if app.reportAppErrorsFor(context.Background(), "acme/app", from.AddDate(0, 0, -60), from.AddDate(0, 0, -30)) != nil {
+	if reportAppErrorsFor(context.Background(), app.TaskHooks, nil, "acme/app", from.AddDate(0, 0, -60), from.AddDate(0, 0, -30)) != nil {
 		t.Error("an old period shows a section")
 	}
 	if reportAppErrorsOf(stats.ErrorNumbers{}) != nil {
 		t.Error("nothing to say shows a section")
 	}
-	if (&Server{}).reportAppErrorsFor(context.Background(), "acme/app", from, from) != nil {
+	if reportAppErrorsFor(context.Background(), nil, nil, "acme/app", from, from) != nil {
 		t.Error("without a store the section shows")
 	}
 }
