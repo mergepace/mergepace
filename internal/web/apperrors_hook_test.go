@@ -156,7 +156,7 @@ func TestAppErrorsHookCounts(t *testing.T) {
 		"headers":{"Authorization":"header-marker-4q"},
 		"request":{"body":"body-marker-5q","url":"https://shop.example/?q=query-marker-6q"},
 		"variables":{"card":"variable-marker-7q"},
-		"extra":{"vars":{"password":"variable-marker-8q"}}}`
+		"extra":{"vars":{"password":"v-marker-8q"}}}`
 	code, out := h.signed(t, h.secret, body, h.now)
 	var a apperrors.Answer
 	if code != http.StatusOK || json.Unmarshal([]byte(out), &a) != nil || a.Status != "counted" || a.Counted != 1 {

@@ -20,8 +20,9 @@ import (
 // repository, so each connection has its own limit.
 
 // appErrorStages delete an organization's errors with its data, the days
-// before their kinds. Added after the stages already listed, so a
-// deletion under way keeps its place in them.
+// before their kinds. init functions run in file-name order, so these
+// stages may come before those other files add; a deletion under way only
+// runs a stage again, so nothing is lost.
 var appErrorStages = []orgDeleteStage{
 	{table: "app_error_days", key: "repo"},
 	{table: "app_error_kinds", key: "repo"},
