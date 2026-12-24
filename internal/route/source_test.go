@@ -300,7 +300,7 @@ func TestSourcesWithConfig(t *testing.T) {
 	}
 	r.TaskSources = []TaskSource{own}
 	cfg.Tasks.Sources = nil
-	if g := r.sources(cfg)[0].(GitHubIssues); g.Label("acme/app") != "mine" || g.Src == r.Src {
+	if g := r.sources(cfg)[0].(GitHubIssues); g.Label("acme/app") != "mine" || g.Src == r.Src.(IssueList) {
 		t.Fatal("a GitHubIssues with its own Label was changed")
 	}
 }
