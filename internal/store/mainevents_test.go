@@ -51,3 +51,59 @@ func TestMainEvents(t *testing.T) {
 		t.Errorf("the red names pull request %d, %q", evs[1].PR, evs[1].Detail)
 	}
 }
+
+// SaveMainDays corrects the main numbers of saved days only: the day's other
+// numbers, an agent's row, other repositories and days it isn't given stay,
+// and no row is made.
+func TestSaveMainDays(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	row := func(repo string, d time.Time, agent string) StatsDay {
+		return StatsDay{Repo: repo, Day: d, Agent: agent, MainBreaks: 5, MainRedSeconds: 900, MainRedSecondsAfterMerge: 800, TasksTaken: 7, ComputedAt: day}
+	}
+	for repo, days := range map[string][]StatsDay{
+		"acme/app":   {row("acme/app", day, ""), row("acme/app", day, "builder"), row("acme/app", day.AddDate(0, 0, 1), "")},
+		"acme/other": {row("acme/other", day, "")},
+	} {
+		if err := db.SaveStats(ctx, repo, StatsRows{Days: days}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixed := []StatsDay{{Day: day, MainBreaks: 1, MainRedSeconds: 60, MainRedSecondsAfterMerge: 30}, {Day: day.AddDate(0, 0, -1), MainRedSeconds: 5}}
+	broke := StatsBreak{Repo: "acme/app", PR: 3, MergeCommit: "abc", FailingFrom: day.Add(time.Hour), FailingTo: day.Add(2 * time.Hour)}
+	for range 2 { // safe to repeat
+		if err := db.SaveMainDays(ctx, "ACME/app", fixed, []StatsBreak{broke}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := db.StatsDays(ctx, []string{"acme/app", "acme/other"}, day.AddDate(0, 0, -3), day.AddDate(0, 0, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents, err := db.StatsAgentDays(ctx, []string{"acme/app"}, day, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := 0
+	for _, d := range append(got, agents...) {
+		if d.TasksTaken != 7 {
+			t.Errorf("%s %s %q: tasks taken %d, want 7", d.Repo, d.Day.Format(time.DateOnly), d.Agent, d.TasksTaken)
+		}
+		if d.Repo == "acme/app" && d.Day.Equal(day) && d.Agent == "" {
+			changed++
+			if d.MainBreaks != 1 || d.MainRedSeconds != 60 || d.MainRedSecondsAfterMerge != 30 {
+				t.Errorf("the day wasn't corrected: %+v", d)
+			}
+		} else if d.MainRedSeconds != 900 && d.Agent == "" {
+			t.Errorf("%s %s changed: %+v", d.Repo, d.Day.Format(time.DateOnly), d)
+		}
+	}
+	if len(got) != 3 || changed != 1 {
+		t.Errorf("%d days, %d corrected; want 3 and 1", len(got), changed)
+	}
+	if bs, err := db.StatsBreaks(ctx, []string{"acme/app"}, day, day); err != nil || len(bs) != 1 || bs[0].PR != 3 {
+		t.Errorf("breaks %+v, %v", bs, err)
+	}
+}
