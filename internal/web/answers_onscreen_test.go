@@ -39,17 +39,22 @@ func TestWholePageAnswersAskForTheFocus(t *testing.T) {
 	has(t, b, `id="made-secret"`+focusMark)
 }
 
+// threeRules are the tests line and two rules of its own kinds.
+func threeRules() mergerule.Policy {
+	return mergerule.Policy{Rules: []mergerule.Rule{
+		{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}},
+		{Name: "Big", When: mergerule.Cond{MaxLines: 250, MaxFiles: 12}, Then: mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}},
+		{Name: "Docs", When: mergerule.Cond{OnlyIn: []string{"docs/**"}}, Then: mergerule.Outcome{Kind: mergerule.AgentMerges}}},
+		Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}}
+}
+
 // A button on one rule is answered at that rule, not at the top of a long
 // page; an edit redraws the page in place, so nothing takes the focus.
 func TestCustomizeAnswersAtTheRulePressed(t *testing.T) {
 	t.Parallel()
 
 	srv, app, _ := mergeSite(t)
-	saveLines(t, app, mergerule.Policy{Rules: []mergerule.Rule{
-		{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}},
-		{Name: "Big", When: mergerule.Cond{MaxLines: 250, MaxFiles: 12}, Then: mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}},
-		{Name: "Docs", When: mergerule.Cond{OnlyIn: []string{"docs/**"}}, Then: mergerule.Outcome{Kind: mergerule.AgentMerges}}},
-		Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 1}})
+	saveLines(t, app, threeRules())
 	c := noFollow()
 	fields := customizeFields(t, customizePage(t, c, srv.URL))
 	for action, line := range map[string]string{

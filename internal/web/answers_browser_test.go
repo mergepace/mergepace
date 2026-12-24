@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -27,11 +26,7 @@ func TestAnswersOnScreenBrowser(t *testing.T) {
 			t.Fatalf("add %s: %d\n%s", title, code, body)
 		}
 	}
-	saveLines(t, tp.app, mergerule.Policy{Rules: []mergerule.Rule{
-		{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}},
-		{Name: "Big", When: mergerule.Cond{MaxLines: 250, MaxFiles: 12}, Then: mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}},
-		{Name: "Docs", When: mergerule.Cond{OnlyIn: []string{"docs/**"}}, Then: mergerule.Outcome{Kind: mergerule.AgentMerges}}},
-		Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}})
+	saveLines(t, tp.app, threeRules())
 	if _, _, err := tp.app.Settings.Update("acme/app", func(st *settings.Settings) { st.Mode = settings.ModeWatch }); err != nil {
 		t.Fatal(err)
 	}
