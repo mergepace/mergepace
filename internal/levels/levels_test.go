@@ -80,6 +80,7 @@ func server() Level {
 		RecoveryActions:     set(recovery.DefaultActionsADay),
 		RecoveryChecks:      set(config.DefaultRecoveryChecksAMonth),
 		AppErrorsAct:        set(config.AppErrorsOff),
+		AppErrorsHelperSees: set(config.AppErrorsNames),
 		AppErrorsTasksIn:    set(config.AppErrorsList),
 		PlannerTasks:        set(config.PlannerTasksPlanner),
 	}}
