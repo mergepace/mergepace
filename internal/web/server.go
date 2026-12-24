@@ -32,6 +32,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/apperrors/tools"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -2341,7 +2342,7 @@ func appErrorsDeps(s *Server) apperrors.Deps {
 		return st
 	}
 	return apperrors.Deps{
-		Tools: apperrors.Tools(),
+		Tools: tools.Tools(),
 		Connection: func(ctx context.Context, repo, tool string) (apperrors.Connected, bool, error) {
 			ref, ok := s.repoRef(ctx, repo)
 			if !ok {
