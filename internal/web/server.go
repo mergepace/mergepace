@@ -2037,8 +2037,10 @@ type pageData struct {
 	SetupPutOff bool
 	// SetupInMenu: every required Setup step is done (setupStepsDone), so
 	// the tabs leave Setup out and the account menu has "Set up" for the
-	// repository (#3357). Only where there is an account menu: without
-	// one the tab stays, so Setup is never out of reach.
+	// repository (#3357). A page that can't tell yet, and a frame drawn
+	// before the person's access is known, do the same, so the tab never
+	// comes and goes. Only where there is an account menu: without one the
+	// tab stays, so Setup is never out of reach.
 	SetupInMenu bool
 	// Pause is "Pause everything" on the repository's pages: the banner
 	// while paused (every tab), the form on the Overview (pause.go). nil:
@@ -2114,9 +2116,9 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 	d.Head.Report = s.reportURL(r.URL.Path)
 	s.headerPlaces(r, d, &d.Head)
 	if d.Tab != "" && validRepo(d.Repo) {
-		st := s.frameSetupState(r.Context(), d.Repo)
+		st, known := s.frameSetupState(r.Context(), d.Repo)
 		d.SetupTodo, d.SetupPutOff = st.Todo, st.PutOff
-		d.SetupInMenu = st.Done && d.Head.Who != ""
+		d.SetupInMenu = (st.Done || !known) && d.Head.Who != ""
 		// The repository's read is made with the person's own token when
 		// they have one for it, so pages keep loading on their own limit.
 		d.Unreadable, d.HostSlow, d.HostLimit = s.hostNotice(s.asPerson(integration.WithCaller(r.Context(), "page"), r, d.Repo), d.Repo)
