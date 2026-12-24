@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -531,5 +532,77 @@ func TestHostTitleAndBillingHint(t *testing.T) {
 	}
 	if got := (&Server{}).hostTitle(); got != hostName {
 		t.Errorf("no host: title = %q, want %q", got, hostName)
+	}
+}
+
+// undoPlainHost is a code host that opens revert #51 and has no labels;
+// undoLabelHost is the same and records each label it is asked for.
+type undoPlainHost struct {
+	codehost.Host
+}
+
+func (undoPlainHost) Info() codehost.Info {
+	return codehost.Info{ID: "forge", Kind: "forge", Title: "Forge"}
+}
+
+func (undoPlainHost) Repo(_ context.Context, path string) (codehost.Repo, error) {
+	return codehost.Repo{ID: "101", Path: path, DefaultBranch: "main"}, nil
+}
+
+func (undoPlainHost) RevertChange(context.Context, string, int, string, string) (codehost.Change, error) {
+	return codehost.Change{Number: 51}, nil
+}
+
+type undoLabelHost struct {
+	undoPlainHost
+	mu    sync.Mutex
+	calls []string
+}
+
+func (h *undoLabelHost) AddChangeLabel(_ context.Context, repoID string, number int, label string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, repoID+" #"+strconv.Itoa(number)+" "+label)
+	return nil
+}
+
+// With labels on and a code host that has them, Undo labels the revert
+// through that host, by its repository ID, and never through GitHub's
+// labels endpoint.
+func TestUndoMergeLabelsThroughCodeHost(t *testing.T) {
+	t.Parallel()
+	srv, app, g, c := undoMergeSite(t, "admin", events.MergedByMergepace())
+	app.RepoFiles = fakeRepoFiles{file: "tasks:\n  create_label: true\n", found: true}
+	h := &undoLabelHost{}
+	app.RevertHost = h
+	if code, _, body := pressUndo(t, c, srv.URL, srv.URL); code != http.StatusSeeOther {
+		t.Fatalf("%d\n%s", code, body)
+	}
+	h.mu.Lock()
+	calls := append([]string(nil), h.calls...)
+	h.mu.Unlock()
+	if len(calls) != 1 || calls[0] != "101 #51 mergepace-revert" {
+		t.Fatalf("label calls %q", calls)
+	}
+	if writes, _ := g.snapshot(); len(writes) != 0 {
+		t.Fatalf("GitHub was written to: %q", writes)
+	}
+}
+
+// With labels on and a code host without them, the revert still opens and
+// nothing calls GitHub's labels.
+func TestUndoMergeNoLabelsOnHostWithout(t *testing.T) {
+	t.Parallel()
+	srv, app, g, c := undoMergeSite(t, "admin", events.MergedByMergepace())
+	app.RepoFiles = fakeRepoFiles{file: "tasks:\n  create_label: true\n", found: true}
+	app.RevertHost = undoPlainHost{}
+	if code, _, body := pressUndo(t, c, srv.URL, srv.URL); code != http.StatusSeeOther {
+		t.Fatalf("%d\n%s", code, body)
+	}
+	if writes, _ := g.snapshot(); len(writes) != 0 {
+		t.Fatalf("GitHub was written to: %q", writes)
+	}
+	if got := undoneEvents(app); len(got) != 1 {
+		t.Fatalf("recorded %+v", got)
 	}
 }
