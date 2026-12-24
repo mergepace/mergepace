@@ -271,6 +271,7 @@ var hookKinds = map[string]func() hookFacts{
 	"rerunpr": func() hookFacts { return &stoppedPullFacts{} },
 	"outside": func() hookFacts { return &outsideFacts{} },
 	"kick":    func() hookFacts { return &kickFacts{} },
+	"tasks":   func() hookFacts { return &tasksFacts{} },
 	"asked":   func() hookFacts { return &askedFacts{} },
 }
 
