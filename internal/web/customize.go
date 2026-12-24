@@ -308,7 +308,7 @@ func (s *Server) lineCounts(ctx context.Context, repo string, p mergerule.Policy
 	if len(open) > rulesPRsShown {
 		open, v.CountMore = open[:rulesPRsShown], true
 	}
-	facts, _ := s.openFacts(ctx, repo, open, asksOpenedBy(p))
+	facts, _ := s.openFacts(ctx, repo, open)
 	for i := range open {
 		h, ok := facts[i]
 		if !ok || h.cut {
