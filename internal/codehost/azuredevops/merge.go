@@ -16,11 +16,11 @@ import (
 // The refusals Merge tells apart, in plain words that say what to do. None
 // holds Azure DevOps's own message, which may quote outside text.
 var (
-	errPolicy    = errors.New("Azure DevOps won't complete this pull request: its branch policies aren't met yet (required reviewers, builds or work items). Meet them on Azure DevOps, or complete it by hand")
-	errConflicts = errors.New("Azure DevOps can't complete this pull request: it has merge conflicts with its target branch. Resolve them and push, then Mergepace checks it again")
-	errNoMerge   = errors.New("Mergepace's Azure DevOps connection may not complete pull requests in this repository: give its account Contribute to pull requests there, or complete it by hand")
-	errNotActive = errors.New("Azure DevOps won't complete this pull request: it isn't active any more (completed or abandoned). Mergepace reads it again")
-	errFailed    = errors.New("Azure DevOps couldn't complete this pull request: open it on Azure DevOps to see why, or complete it by hand")
+	errPolicy    error = &codehost.MergeRefusal{Why: codehost.MergeNotReady, Message: "Azure DevOps won't complete this pull request: its branch policies aren't met yet (required reviewers, builds or work items). Meet them on Azure DevOps, or complete it by hand"}
+	errConflicts error = &codehost.MergeRefusal{Why: codehost.MergeOther, Message: "Azure DevOps can't complete this pull request: it has merge conflicts with its target branch. Resolve them and push, then Mergepace checks it again"}
+	errNoMerge   error = &codehost.MergeRefusal{Why: codehost.MergeNoPermission, Message: "Mergepace's Azure DevOps connection may not complete pull requests in this repository: give its account Contribute to pull requests there, or complete it by hand"}
+	errNotActive error = &codehost.MergeRefusal{Why: codehost.MergeOther, Message: "Azure DevOps won't complete this pull request: it isn't active any more (completed or abandoned). Mergepace reads it again"}
+	errFailed    error = &codehost.MergeRefusal{Why: codehost.MergeOther, Message: "Azure DevOps couldn't complete this pull request: open it on Azure DevOps to see why, or complete it by hand"}
 )
 
 // commitID is a commit as Mergepace sends it: SHA-1 or SHA-256 in hex.

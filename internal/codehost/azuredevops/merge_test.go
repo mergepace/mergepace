@@ -181,6 +181,9 @@ func TestMergeRefusals(t *testing.T) {
 	for _, number := range []int{brokenPR, oddPR} {
 		before := n.merges.Load()
 		err := a.Merge(ctx, repoID, number, sha(number))
+		if r, ok := codehost.RefusedMerge(err); ok {
+			t.Errorf("Merge(%d) with no clear answer is read as a refusal: %+v", number, r)
+		}
 		if err == nil || errors.Is(err, codehost.ErrStale) {
 			t.Errorf("Merge(%d) = %v; want an error", number, err)
 		} else if strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "TF401000") {
@@ -191,6 +194,9 @@ func TestMergeRefusals(t *testing.T) {
 		}
 	}
 	for _, e := range []error{errPolicy, errConflicts, errNoMerge, errNotActive, errFailed} {
+		if r, ok := codehost.RefusedMerge(e); !ok || (r.Why == codehost.MergeNoPermission) != (e == errNoMerge) {
+			t.Errorf("%q is refused as %+v", e, r)
+		}
 		if !strings.Contains(e.Error(), ". ") && !strings.Contains(e.Error(), ": ") {
 			t.Errorf("%q doesn't say what to do", e)
 		}
