@@ -40,7 +40,8 @@ func TestStuckReviewerStartedByHead(t *testing.T) {
 	} {
 		app, _ := boardServer(t)
 		c.start.At = now.Add(-3 * time.Hour)
-		app.Launch.Store = headStartsLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{}, starts: []launcher.Start{c.start}}}
+		reviews := launcher.Launcher{ID: "l-1", Repo: "acme/app", Role: launcher.RoleReviewer}
+		app.Launch.Store = headStartsLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{"l-1": reviews}, starts: []launcher.Start{c.start}}}
 		app.keepAnswer(mergeAnswer{Repo: "acme/app", PR: 2, Head: "abc123", Checked: now, CI: "passing",
 			Decision: mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.ReviewerAgent}, Needs: "A reviewer agent approves (0 so far)."}})
 		app.Events.Add(events.Event{At: now.Add(-2 * time.Hour), Repo: "acme/app", Kind: events.CIPassed, PR: 2})

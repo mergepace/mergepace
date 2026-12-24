@@ -298,8 +298,11 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		r.Details = []string{l.PageFix()}
 	default:
 		r.Title = needKindTitles[l.Kind]
-		if r.Title == "" {
+		switch {
+		case r.Title == "":
 			r.Title = "Needs a look"
+		case l.Kind == stuck.StartBlocked && len(l.Refs) > 0:
+			r.Title = "No reviewer can start" // it stands for pull requests that wait for one
 		}
 		if strings.HasPrefix(l.Ref, "#") || strings.HasPrefix(l.Ref, "PR #") {
 			r.Title += " " + strings.TrimPrefix(l.Ref, "PR ")
@@ -315,9 +318,10 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 			fix = l.PageFix()
 		}
 		r.Details = []string{l.Why, fix}
-		if l.Kind == stuck.ApprovedNotMerged && len(l.Refs) > 1 {
-			// Several pull requests behind one holder: one row, the list
-			// folded under it (#5808). A single one stays as it is.
+		if l.Kind == stuck.ApprovedNotMerged && len(l.Refs) > 1 || l.Kind == stuck.StartBlocked && len(l.Refs) > 0 {
+			// Several pull requests behind one holder, or behind a reviewer
+			// that can't start: one row, the list folded under it (#5808). A
+			// single one behind a holder stays as it is.
 			r.Fold = groupedRefsFold(l)
 		}
 	}
@@ -345,6 +349,9 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		id := "copy-stuck-" + strconv.Itoa(i)
 		r.Fold = &uiFold{Summary: "Task to copy", Extra: template.HTML(`<textarea readonly rows="3" id="` + id + `" aria-label="Task to copy">` + template.HTMLEscapeString(l.Copy) + `</textarea>`)}
 		r.Action = &uiAction{Label: "Copy", Copy: id}
+	case l.Fix == stuck.NoReviewerFix:
+		r.Action = needLink("Add an agent", repo+"/agents?add#add")
+		r.Also = []*uiAction{needLink("Open the Rules page", repo+"/rules")}
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the
 		// quiet one.

@@ -325,6 +325,39 @@ func TestTaskListAgeIsCapped(t *testing.T) {
 	}
 }
 
+// ReadySince is when the oldest task that is free now was written, so what
+// stands still counts from then: a task that waits says nothing, and one
+// written nobody knows when leaves it unknown.
+func TestQueueSaysSinceWhenTasksAreReady(t *testing.T) {
+	f := baseFake()
+	at := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
+	f.issues[0].CreatedAt = at(100) // #10 waits for pull request #7
+	f.issues[1].CreatedAt = at(30)
+	f.issues[2].CreatedAt = at(5)
+	r := newRouter(t, f)
+	ctx := context.Background()
+	since := func(want time.Time) {
+		t.Helper()
+		q, err := r.Queue(ctx, "acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !q.ReadySince.Equal(want) {
+			t.Fatalf("%d ready since %v, want since %v: %+v", q.Ready, q.ReadySince, want, q.Tasks)
+		}
+	}
+	since(at(30))
+	r.Next(ctx, "acme/app", "builder-1") // takes #11
+	since(at(5))
+	r.Next(ctx, "acme/app", "builder-2") // takes #12: none is ready
+	since(time.Time{})
+
+	f = baseFake()
+	f.issues[1].CreatedAt = at(30) // and #12 nobody knows when
+	r = newRouter(t, f)
+	since(time.Time{})
+}
+
 func TestQueueCountsPastTheList(t *testing.T) {
 	f := baseFake()
 	f.open = nil

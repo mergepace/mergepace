@@ -265,7 +265,8 @@ minutes end.
 Stuck now (`repo_status`'s `stuck`) shows `review_not_started` instead of
 `review_waiting` for a pull request that waits for a reviewer agent while no
 reviewer was started for it or handed it. While no reviewer can be started
-at all (every reviewer launcher broken or paused), those items fold into one
+at all (every reviewer launcher broken or paused, or no launcher with the
+role and no reviewer session waiting for work), those items fold into one
 `start_blocked` item instead, listing the pull requests in `refs`.
 When a pull request fails a principle whose "When it fails" is Send back, Mergepace sends a builder back to it up to "Most review rounds" times. After that it starts no more builders for that pull request. Stuck now shows `send_back_rounds` ("… failed N times on #M."), and the next step is to look at the pull request, then fix it yourself or close it. A new commit that passes can merge.
 It also shows `review_not_counted` for a pull request where two reviewers
