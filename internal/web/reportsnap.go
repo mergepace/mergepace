@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/route"
@@ -41,6 +42,17 @@ type reportFacts struct {
 	// period; nil when the router couldn't answer. Test runs per task are
 	// not known here and stay 0.
 	OpenTasks []stats.FlowTask
+	// OpenPulls are the open pull requests as the router last saw them;
+	// PullsKnown is false when it couldn't say, or a fork's is open (those
+	// aren't listed). A pull request known not to be open is never named as
+	// the one to merge first.
+	OpenPulls  []int
+	PullsKnown bool
+}
+
+// pullEnded says whether the pull request pr is known not to be open.
+func (f *reportFacts) pullEnded(pr int) bool {
+	return f.PullsKnown && !slices.Contains(f.OpenPulls, pr)
 }
 
 // rootsFor is statsFacts.BlockerRoots from the saved facts: only the
@@ -92,6 +104,12 @@ func readReportFacts(s *Server, ctx context.Context, repo string) (reportFacts, 
 		return f, false
 	}
 	f.OpenTasks = openFlowTasks(ctx, s.Router, repo, rows.tasks)
+	if pulls, _, ok := s.Router.CachedOpenPulls(repo); ok && !s.Router.CachedHasForks(repo) {
+		f.PullsKnown = true
+		for _, p := range pulls {
+			f.OpenPulls = append(f.OpenPulls, p.Number)
+		}
+	}
 	blockers(rows.blockers, rows.tasks, nil, false, func(waiting map[string][]string) map[string]route.BlockerRoot {
 		f.Roots = s.Router.BlockerRoots(ctx, repo, waiting)
 		return f.Roots

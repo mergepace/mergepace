@@ -348,6 +348,45 @@ func TestReportStates(t *testing.T) {
 			}
 		}
 	})
+	// An old read shows at once and is read again behind it: before, only a
+	// page with nothing to show asked for a read, so the first one stayed
+	// for a week.
+	t.Run("ready but old", func(t *testing.T) {
+		t.Parallel()
+		j := readyJob(&replay.Report{DefaultBranch: "main", PullsOpened: 9, AgentPulls: 4})
+		j.Started = time.Now().Add(-2 * time.Hour)
+		base, app := reportSite(t, j)
+		started := 0
+		app.mu.Lock()
+		app.runReport = func(*job) { started++ } // under app.mu
+		app.mu.Unlock()
+		body := func(path string) string {
+			t.Helper()
+			req, _ := http.NewRequest(http.MethodGet, base+path, nil)
+			req.Header.Set("HX-Request", "true")
+			res, err := noFollow().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return string(b)
+		}
+		_, page := get(t, noFollow(), base+"/r/acme/app/report")
+		if !strings.Contains(page, `hx-trigger="load"`) || !strings.Contains(page, "Pull requests from agents: 4 of 9.") {
+			t.Fatalf("an old read doesn't show at once and ask for a new one:\n%s", page)
+		}
+		for range 2 {
+			if part := body("/r/acme/app/report/part?days=7&full=1"); !strings.Contains(part, `hx-trigger="every 15s"`) || !strings.Contains(part, "4 of 9.") {
+				t.Fatalf("while it is read again:\n%s", part)
+			}
+		}
+		app.mu.Lock()
+		defer app.mu.Unlock()
+		if started != 1 {
+			t.Errorf("%d reads started, want 1", started)
+		}
+	})
 	t.Run("changed files still loading", func(t *testing.T) {
 		t.Parallel()
 		base, _ := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main", FilesPending: true}))
@@ -633,5 +672,35 @@ func TestOverviewHidesOpenAPullRequestFromReaders(t *testing.T) {
 	page := render(false)
 	if strings.Contains(page, "ci-first-step") || strings.Contains(page, "Open a pull request") || !strings.Contains(page, "See how") {
 		t.Errorf("a reader should see only the guide link:\n%s", page)
+	}
+}
+
+// The weekly review counts every time main broke in the week from the saved
+// events: memory holds only a busy repository's newest few hours.
+func TestWeeklyReviewCountsSavedBreaks(t *testing.T) {
+	t.Parallel()
+	now, f := statsNow, twoReposTwoDays()
+	var saved []events.Event
+	for _, h := range []time.Duration{120, 60} {
+		saved = append(saved,
+			events.Event{Kind: events.MainRed, Repo: "acme/app", At: now.Add(-h * time.Hour)},
+			events.Event{Kind: events.MainGreen, Repo: "acme/app", At: now.Add(-(h - 2) * time.Hour)})
+	}
+	app := statsPage(t, f)
+	app.Now = func() time.Time { return now }
+	app.Usage = savedMain{fakeStats: f, main: saved}
+	w, ok := app.weeklyReview(t.Context(), "acme/app", false, func(h string) string { return h })
+	if !ok {
+		t.Fatal("no weekly review")
+	}
+	got := ""
+	for _, r := range w.Numbers {
+		if r.Label == "Times main went red" {
+			got = r.This
+		}
+	}
+	// A week counted from fewer days adds " (may be low)".
+	if !strings.HasPrefix(got, "2") {
+		t.Errorf("times main went red %q, want 2: %+v", got, w.Numbers)
 	}
 }
