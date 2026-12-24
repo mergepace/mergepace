@@ -142,10 +142,10 @@ func TestTreePathsOnePageAndMoreThanOne(t *testing.T) {
 
 func TestTreePathsStopsAtTheCap(t *testing.T) {
 	t.Parallel()
-	f := &treeFake{big: codehost.MaxTreeEntries + 10}
+	f := &treeFake{big: maxTreeEntries + 10}
 	a := treeAdapter(t, f)
 	paths, complete, err := a.TreePaths(t.Context(), treeOwn, "api", treeHead)
-	if err != nil || complete || len(paths) != codehost.MaxTreeEntries {
+	if err != nil || complete || len(paths) != maxTreeEntries {
 		t.Fatalf("len=%d complete=%v err=%v", len(paths), complete, err)
 	}
 }
@@ -160,7 +160,7 @@ func TestTreePathsBodyCutShortIsIncomplete(t *testing.T) {
 	a.http.HTTP.Timeout = 10 * time.Minute
 	a.http.Timeout = 10 * time.Minute
 	paths, complete, err := a.TreePaths(t.Context(), treeOwn, "api", treeHead)
-	if err != nil || complete || len(paths) == 0 || len(paths) > codehost.MaxTreeEntries {
+	if err != nil || complete || len(paths) == 0 || len(paths) > maxTreeEntries {
 		t.Fatalf("len=%d complete=%v err=%v", len(paths), complete, err)
 	}
 }

@@ -294,6 +294,41 @@ func TestTreesCapRepos(t *testing.T) {
 	}
 }
 
+// The trees of a few very large repositories don't add up without end: past
+// MaxTreeTotal entries the ones used longest ago go, never the one just read.
+func TestTreesCapTotal(t *testing.T) {
+	t.Parallel()
+	var c Trees
+	keep := func(repo string, n int) { c.sized(c.get(repo), n) }
+	kept := func() (out []string) {
+		for k := range c.byKey {
+			out = append(out, k)
+		}
+		slices.Sort(out)
+		return out
+	}
+	keep("acme/a", MaxTreeTotal/2)
+	keep("acme/b", MaxTreeTotal/4)
+	c.get("acme/a") // used again: b is now the oldest
+	keep("acme/c", MaxTreeTotal/2)
+	if got := kept(); !slices.Equal(got, []string{"acme/a", "acme/c"}) || c.total != MaxTreeTotal {
+		t.Fatalf("kept %v, %d entries", got, c.total)
+	}
+	keep("acme/c", 10) // the same repository, read again
+	if c.total != MaxTreeTotal/2+10 {
+		t.Errorf("%d entries counted after a smaller read", c.total)
+	}
+	keep("acme/d", 2*MaxTreeTotal)
+	if got := kept(); !slices.Equal(got, []string{"acme/d"}) {
+		t.Errorf("kept %v, want only the one just read", got)
+	}
+	gone := &treeRepo{key: "acme/a"} // dropped while its tree was read
+	c.sized(gone, 5)
+	if c.total != 2*MaxTreeTotal {
+		t.Errorf("%d entries counted, a dropped repository's among them", c.total)
+	}
+}
+
 // At most MaxTreeEntries are kept, folders first, the rest counted.
 func TestNewTreeCap(t *testing.T) {
 	t.Parallel()

@@ -21,6 +21,7 @@ type briefHost struct {
 	t     *testing.T
 	off   bool
 	paths []string
+	cut   bool // the host cut its list short
 }
 
 func (h *briefHost) DefaultBranch(context.Context, string, string) (string, error) {
@@ -44,7 +45,7 @@ func (h *briefHost) TreePaths(context.Context, string, string, string) ([]string
 		h.t.Error("the brief read a tree from the code host")
 		return nil, false, errors.New("off")
 	}
-	return h.paths, true, nil
+	return h.paths, !h.cut, nil
 }
 
 func briefResult(status string, paths ...string) route.Result {

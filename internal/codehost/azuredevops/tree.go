@@ -23,6 +23,9 @@ var (
 )
 
 const (
+	// maxTreeEntries is the most entries one tree read lists: below what one
+	// answer's size allows, so the cut is always at the same place.
+	maxTreeEntries = 20_000
 	// maxTreePages bounds the pages of one tree read, if Azure DevOps
 	// answers with a continuation token.
 	maxTreePages = 20
@@ -113,7 +116,7 @@ type itemJSON struct {
 }
 
 // TreePaths lists every path at commit (files and folders). complete is
-// false when the list was cut at codehost.MaxTreeEntries, or Azure DevOps
+// false when the list was cut at maxTreeEntries, or Azure DevOps
 // answered more than Mergepace reads.
 func (a *Adapter) TreePaths(ctx context.Context, owner, name, commit string) ([]string, bool, error) {
 	u, err := a.repoAddress(owner, name)
@@ -145,7 +148,7 @@ func (a *Adapter) TreePaths(ctx context.Context, owner, name, commit string) ([]
 			if p == "" {
 				continue // the root
 			}
-			if len(paths) >= codehost.MaxTreeEntries {
+			if len(paths) >= maxTreeEntries {
 				return paths, false, nil
 			}
 			paths = append(paths, p)

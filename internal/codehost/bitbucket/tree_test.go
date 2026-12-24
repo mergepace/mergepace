@@ -100,7 +100,7 @@ func TestTreePathsCutAtMax(t *testing.T) {
 	if err != nil || complete || len(paths) == 0 {
 		t.Fatalf("TreePaths = %d paths, complete %v, %v", len(paths), complete, err)
 	}
-	if len(paths) > codehost.MaxTreeEntries {
+	if len(paths) > maxTreeEntries {
 		t.Errorf("%d paths, over the cap", len(paths))
 	}
 }
@@ -113,7 +113,7 @@ func TestTreePathsCutAtMaxEntries(t *testing.T) {
 			return false
 		}
 		var vals []any
-		for i := 0; i < codehost.MaxTreeEntries+5; i++ {
+		for i := 0; i < maxTreeEntries+5; i++ {
 			vals = append(vals, entry2(fmt.Sprintf("f%d", i), "commit_file"))
 		}
 		jsonOut(w, map[string]any{"values": vals})
@@ -121,7 +121,7 @@ func TestTreePathsCutAtMaxEntries(t *testing.T) {
 	}
 	a, _ := setup(t, f)
 	paths, complete, err := a.TreePaths(t.Context(), "acme", "app", hx('a'))
-	if err != nil || complete || len(paths) != codehost.MaxTreeEntries {
+	if err != nil || complete || len(paths) != maxTreeEntries {
 		t.Fatalf("TreePaths = %d paths, complete %v, %v", len(paths), complete, err)
 	}
 }
