@@ -218,10 +218,6 @@ func toldFor(app *web.Server, conn func() *store.DB, log *slog.Logger) operatorT
 			}
 			return app.Auth.PublicURL()
 		},
-		now: func() time.Time {
-			if app.Now != nil {
-				return app.Now()
-			}
-			return time.Now()
-		}}
+		// app.Now is always set by wiring; if it were nil, nobody is told (fail closed).
+		now: app.Now}
 }
