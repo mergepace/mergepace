@@ -160,8 +160,7 @@ func newDueHookServer(t *testing.T, background duework.Mode) *dueHookServer {
 
 // setBudget sets how long a delivery's work may start inside it.
 func (d *dueHookServer) setBudget(b time.Duration) {
-	v, _ := hookSetupOf.Load(d.Server)
-	v.(*hookSetup).budget = b
+	d.Server.per.hookSetup.peek().budget = b
 }
 
 // tick runs the due work as the signed tick does.

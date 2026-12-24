@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -161,8 +160,6 @@ func repoOwnerOfKey(k string) string {
 	return owner
 }
 
-var runsAsMemos sync.Map // *Server → *runsAsMemo
-
 // launcherAccount is the account ID launcher l runs as (RunsAsID): the
 // saved one, or for a launcher saved before launchers kept one (#909)
 // read from GitHub by its runs_as login and saved, so from then on a
@@ -179,8 +176,9 @@ func (s *Server) launcherAccount(ctx context.Context, l launcher.Launcher) int64
 	if l.RunsAs == "" || l.RunsAsID != 0 || s.GitHub == nil {
 		return l.RunsAsID
 	}
-	mv, _ := runsAsMemos.LoadOrStore(s, &runsAsMemo{reads: listcache.NewLRU[string, runsAsRead](runsAsMax, runsAsMax, repoOwnerOfKey)})
-	m := mv.(*runsAsMemo)
+	m := s.per.runsAs.get(func() *runsAsMemo {
+		return &runsAsMemo{reads: listcache.NewLRU[string, runsAsRead](runsAsMax, runsAsMax, repoOwnerOfKey)}
+	})
 	k := strings.ToLower(l.Repo) + "\x00" + l.ID + "\x00" + strings.ToLower(l.RunsAs)
 	now := s.Now()
 	got, ok := m.reads.Get(k)

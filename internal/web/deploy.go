@@ -48,10 +48,6 @@ const (
 	deployJitter        = 10 * time.Second
 )
 
-// deployPacers holds each running server's pacer (the deploy fact's own
-// state lives here, not on Server, so it stays in this file).
-var deployPacers sync.Map // *Server -> *deployPacer
-
 // deployState is what the pacer remembers of one repository.
 type deployState struct {
 	active  time.Time // the last event (or first sight)
@@ -209,11 +205,10 @@ func deployBackstopEvery(idle time.Duration, deployDue bool) (every time.Duratio
 // busy; a push to its default branch or a finished run on it also checks its
 // deploy fact soon (one check per burst).
 func (s *Server) noteDeployEvent(event, action, repo, defaultBranch, ref string, run *checkEvent) {
-	v, ok := deployPacers.Load(s)
-	if !ok || repo == "" {
+	p := s.per.deployPacer.peek()
+	if p == nil || repo == "" {
 		return
 	}
-	p := v.(*deployPacer)
 	check := defaultBranch != "" && (event == "push" && ref == "refs/heads/"+defaultBranch ||
 		event == "workflow_run" && action == "completed" && run != nil && run.HeadBranch == defaultBranch)
 	p.event(repo, check)
@@ -297,8 +292,8 @@ func (s *Server) keepDeployJob(ctx context.Context, list func(context.Context) (
 		s.Log.Warn("deploy fact: couldn't register its job", "err", err)
 	}
 	// Stored once the job is registered: events before that only note activity.
-	deployPacers.Store(s, pace)
-	defer deployPacers.Delete(s)
+	s.per.deployPacer.set(pace)
+	defer s.per.deployPacer.clear()
 	<-ctx.Done()
 }
 
@@ -356,8 +351,8 @@ func (s *Server) savedDeployRepos(context.Context) ([]string, error) {
 func (s *Server) keepDeployFacts(ctx context.Context, list func(context.Context) ([]string, error), wait func(time.Duration) bool, start func(time.Duration) time.Duration) {
 	pace := &deployPacer{now: s.Now, after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, jitter: rand.N[time.Duration]}
 	pace.run = func(repo string) bool { return s.deployStep(ctx, repo) }
-	deployPacers.Store(s, pace)
-	defer deployPacers.Delete(s)
+	s.per.deployPacer.set(pace)
+	defer s.per.deployPacer.clear()
 	// The first round starts at a random point, so copies restarting
 	// together don't read at once.
 	if !wait(start(deployEvery / 4)) {

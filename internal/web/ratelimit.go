@@ -346,21 +346,17 @@ type serverLimits struct {
 	caps *orglimits.Limits
 }
 
-// rateLimits holds each Server's limiters.
-var rateLimits sync.Map
-
+// limits is this Server's limiters.
 func (s *Server) limits() *serverLimits {
-	if v, ok := rateLimits.Load(s); ok {
-		return v.(*serverLimits)
-	}
-	v, _ := rateLimits.LoadOrStore(s, &serverLimits{
-		calls:     newRateLimiter(rateCalls, rateWindow),
-		fails:     newRateLimiter(rateFails, rateWindow),
-		hookFails: newRateLimiter(rateFails, rateWindow),
-		downloads: newRateLimiter(downloadBuilds, downloadWindow),
-		orgs:      newOrgCallLimiter(rateWindow),
+	return s.per.limits.get(func() *serverLimits {
+		return &serverLimits{
+			calls:     newRateLimiter(rateCalls, rateWindow),
+			fails:     newRateLimiter(rateFails, rateWindow),
+			hookFails: newRateLimiter(rateFails, rateWindow),
+			downloads: newRateLimiter(downloadBuilds, downloadWindow),
+			orgs:      newOrgCallLimiter(rateWindow),
+		}
 	})
-	return v.(*serverLimits)
 }
 
 // orgCaps are the caps per organization this Server counts against: the
