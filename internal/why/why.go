@@ -93,13 +93,30 @@ func build(evs []events.Event, about func(events.Event) bool, pr int) []Line {
 		}
 	}
 	sort.SliceStable(picked, func(i, j int) bool { return picked[i].At.Before(picked[j].At) })
+	picked = dropRepeatedMerge(picked)
 	var out []Line
-	for _, e := range picked {
+	allowedAt := -1 // index in out of the "Allowed to merge" line for the current commit
+	for i, e := range picked {
 		l, ok := word(e, pr)
 		if !ok {
 			continue
 		}
 		l.At = e.At
+		if e.Kind == events.ClaimReleased && handedIn(picked, i) {
+			l = Line{At: e.At, Title: "Handed in", Reason: "Its pull request is open."}
+		}
+		if e.Kind == events.PRPushed {
+			allowedAt = -1
+		}
+		// The same answer for the same commit, from the check and from an
+		// agent that asked: one line, from the first time to the last.
+		if l.Title == "Allowed to merge" {
+			if allowedAt >= 0 {
+				out[allowedAt].Until = e.At
+				continue
+			}
+			allowedAt = len(out)
+		}
 		// The same step again: the line it had, not another. A task held by
 		// two others is held by each in turn, so a hold looks back over the
 		// holds just before it.
@@ -126,6 +143,59 @@ func build(evs []events.Event, about func(events.Event) bool, pr int) []Line {
 			Reason: fmt.Sprintf("%d older steps are not shown.", left),
 		}
 		out = append([]Line{first}, out[left:]...)
+	}
+	return out
+}
+
+// handedIn: the claim given back at picked[i] was handed in with its pull
+// request: that is open now, or opens within an hour. A claim that was
+// never answered (start_silent) or was taken over is not.
+func handedIn(picked []events.Event, i int) bool {
+	rel := picked[i]
+	d := strings.ToLower(strings.TrimSpace(rel.Detail))
+	if d == "start_silent" || strings.HasPrefix(d, "takeover") {
+		return false
+	}
+	open := false
+	for _, e := range picked {
+		if e.At.After(rel.At) {
+			if (e.Kind == events.PROpened || e.Kind == events.PRReopened) && e.At.Sub(rel.At) <= time.Hour {
+				return true
+			}
+			continue
+		}
+		switch e.Kind {
+		case events.PROpened, events.PRReopened:
+			open = true
+		case events.PRClosed, events.PRMerged, events.MergeRecorded, events.ClaimDone:
+			open = false
+		}
+	}
+	return open
+}
+
+// dropRepeatedMerge leaves one line for one merge: the merge record
+// (who merged, under which rule) stands for the plain "merged" event and
+// for "done" that follow it within minutes.
+func dropRepeatedMerge(picked []events.Event) []events.Event {
+	const near = 10 * time.Minute
+	out := make([]events.Event, 0, len(picked))
+	for _, e := range picked {
+		if e.Kind == events.PRMerged || e.Kind == events.ClaimDone {
+			dup := false
+			for _, m := range picked {
+				if m.Kind == events.MergeRecorded || (e.Kind == events.ClaimDone && m.Kind == events.PRMerged) {
+					if d := e.At.Sub(m.At); d >= -near && d <= near {
+						dup = true
+						break
+					}
+				}
+			}
+			if dup {
+				continue
+			}
+		}
+		out = append(out, e)
 	}
 	return out
 }
