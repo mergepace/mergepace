@@ -339,6 +339,9 @@ func (r *Runner) maybeStart(ctx context.Context, repo string, now time.Time) (ti
 			return r.start(ctx, repo, t, now)
 		}
 	}
+	if next, ok, err := r.startLesson(ctx, repo, now); err != nil || ok {
+		return next, err
+	}
 	return idle, nil
 }
 
