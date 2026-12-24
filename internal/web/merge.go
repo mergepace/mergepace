@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/checkmsg"
+	"github.com/mergepace/mergepace/internal/codehost"
 
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/config"
@@ -20,7 +21,6 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/replay"
@@ -928,16 +928,16 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		need = max(need, set.Policy.MostReviewers())
 	}
 	var tally reviewerTally
-	trustedOK := map[string]github.Review{}   // trusted account → its latest review, while it approves this commit
-	trustedAsks := map[string]github.Review{} // trusted account → its latest review, while it asks for changes on this commit
-	latest := map[string]github.Review{}      // each person's latest review counts
-	others := map[string]github.Review{}      // the latest review of each account left out (the author, agents, bots)
+	trustedOK := map[string]codehost.Review{}   // trusted account → its latest review, while it approves this commit
+	trustedAsks := map[string]codehost.Review{} // trusted account → its latest review, while it asks for changes on this commit
+	latest := map[string]codehost.Review{}      // each person's latest review counts
+	others := map[string]codehost.Review{}      // the latest review of each account left out (the author, agents, bots)
 	for _, r := range reviews {
-		l := strings.ToLower(r.User.Login)
-		if r.State == "COMMENTED" || l == "" {
+		l := strings.ToLower(r.Login)
+		if r.Verdict == codehost.Comment || l == "" {
 			continue
 		}
-		if excluded[l] || builtByID(r.User.ID) || leftOutID(r.User.ID) {
+		if excluded[l] || builtByID(codehost.AccountNumber(r.AccountID)) || leftOutID(codehost.AccountNumber(r.AccountID)) {
 			// Left out of the rules, but the dispatcher may count it
 			// (changeRequest), so changesAskedKnown reads it. A builder
 			// found by the review's own author ID (#1991) is left out as
@@ -950,19 +950,19 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 			// A trusted reviewer account (often a bot): its approval of this
 			// commit counts as a reviewer agent's, not as a person's. A later
 			// review withdraws it.
-			if r.State == "APPROVED" && r.CommitID == pr.Head.SHA {
+			if r.Verdict == codehost.Approve && r.SHA == pr.Head.SHA {
 				trustedOK[l] = r
 			} else {
 				delete(trustedOK, l)
 			}
-			if r.State == "CHANGES_REQUESTED" && r.CommitID == pr.Head.SHA {
+			if r.Verdict == codehost.RequestChanges && r.SHA == pr.Head.SHA {
 				trustedAsks[l] = r
 			} else {
 				delete(trustedAsks, l)
 			}
 			continue
 		}
-		if !can(r.User.Login) {
+		if !can(r.Login) {
 			others[l] = r
 			continue
 		}
@@ -974,16 +974,16 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// outsider (#524) and the dispatcher looks every asker up
 	// (changeRequest), so changesAsked still looks them up, after
 	// everyone else (fail closed past the cap).
-	var lateAsks []github.Review
+	var lateAsks []codehost.Review
 	for l, r := range latest {
-		if outsider(r.AuthorAssociation) {
+		if r.Standing == codehost.StandingOutsider {
 			// No write access: never looked up for approvals, so outsiders
 			// can't use up the lookups (maxReviewerChecks) before real
 			// reviewers (#1651). Skipped here, after latest holds each
 			// login's newest review, so an older review can never stand in
 			// for a newer one.
 			delete(latest, l)
-			if r.State == "CHANGES_REQUESTED" && r.CommitID == pr.Head.SHA {
+			if r.Verdict == codehost.RequestChanges && r.SHA == pr.Head.SHA {
 				lateAsks = append(lateAsks, r)
 			}
 			continue
@@ -991,12 +991,12 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		people = append(people, l)
 	}
 	sort.Slice(lateAsks, func(i, j int) bool { // by login: the same order every time
-		return strings.ToLower(lateAsks[i].User.Login) < strings.ToLower(lateAsks[j].User.Login)
+		return strings.ToLower(lateAsks[i].Login) < strings.ToLower(lateAsks[j].Login)
 	})
 	// Likely writers first, then by login: the same order every time, in
 	// case the lookup cap is reached.
 	sort.Slice(people, func(i, j int) bool {
-		gi, gj := match.StandingOf(latest[people[i]].AuthorAssociation), match.StandingOf(latest[people[j]].AuthorAssociation)
+		gi, gj := latest[people[i]].Standing.Order(), latest[people[j]].Standing.Order()
 		if gi != gj {
 			return gi < gj
 		}
@@ -1004,19 +1004,19 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	})
 	for _, l := range people {
 		r := latest[l]
-		if r.State != "APPROVED" || r.CommitID != pr.Head.SHA {
+		if r.Verdict != codehost.Approve || r.SHA != pr.Head.SHA {
 			continue
 		}
 		// GitHub keeps an approval after the base branch changes unless
 		// the branch's rules dismiss stale approvals, but it was about
 		// another diff (#1837): it ends, as approvals through Mergepace do.
-		ok, err := countsOnBase(r.SubmittedAt, func() (bool, error) { return writerOf(r.User.Login, r.User.ID) })
+		ok, err := countsOnBase(r.At, func() (bool, error) { return writerOf(r.Login, codehost.AccountNumber(r.AccountID)) })
 		if err != nil {
 			return f, time.Time{}, err
 		}
 		if ok {
 			f.Approvals++
-			tally.addAccountOf(r.User.Login, r.User.ID)
+			tally.addAccountOf(r.Login, codehost.AccountNumber(r.AccountID))
 		}
 	}
 	accounts := make([]string, 0, len(trustedOK))
@@ -1037,17 +1037,17 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		if tooMany && !strings.HasSuffix(l, "[bot]") {
 			continue
 		}
-		ok, _ := countsOnBase(r.SubmittedAt, func() (bool, error) { // as for people (#1837)
+		ok, _ := countsOnBase(r.At, func() (bool, error) { // as for people (#1837)
 			if strings.HasSuffix(l, "[bot]") {
 				return true, nil
 			}
-			ok, checked, err := lookup(ctx, r.User.Login)
-			return err == nil && checked && ok && !builtBy(r.User.Login, r.User.ID) && !leftOutID(accountIDs[l]), nil
+			ok, checked, err := lookup(ctx, r.Login)
+			return err == nil && checked && ok && !builtBy(r.Login, codehost.AccountNumber(r.AccountID)) && !leftOutID(accountIDs[l]), nil
 		})
 		if !ok {
 			continue
 		}
-		tally.addAccountOf(r.User.Login, r.User.ID)
+		tally.addAccountOf(r.Login, codehost.AccountNumber(r.AccountID))
 		who.trustedCounted = append(who.trustedCounted, l)
 	}
 	// The default branch, for approvals saved before bases were recorded:
@@ -1085,10 +1085,10 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	}
 	// The comments are read at most once: for approvals still missing (a
 	// read error then fails the decision), and for the stats.
-	var comments []github.Comment
+	var comments []codehost.Note
 	read := false
 	if tally.count() < need {
-		if comments, err = s.GitHub.PullComments(ctx, owner, name, number); err != nil {
+		if comments, err = s.GitHub.ChangeNotes(ctx, owner, name, number); err != nil {
 			return f, time.Time{}, err
 		}
 		read = true
@@ -1097,14 +1097,14 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	if tally.count() < need {
 		// Newest first, likely writers before the rest (#1651); outsiders
 		// have no write access, so they are skipped without a lookup.
-		var verdicts []github.Comment
+		var verdicts []codehost.Note
 		for i := len(comments) - 1; i >= 0; i-- {
-			if c := comments[i]; !outsider(c.AuthorAssociation) {
+			if c := comments[i]; c.Standing != codehost.StandingOutsider {
 				verdicts = append(verdicts, c)
 			}
 		}
 		sort.SliceStable(verdicts, func(i, j int) bool {
-			return match.StandingOf(verdicts[i].AuthorAssociation) < match.StandingOf(verdicts[j].AuthorAssociation)
+			return verdicts[i].Standing.Order() < verdicts[j].Standing.Order()
 		})
 		for _, c := range verdicts {
 			if tally.count() >= need {
@@ -1115,18 +1115,18 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 			// already counted (as an account or through its sessions) adds
 			// nothing. A verdict written before the base branch changed
 			// (or when that can't be told) was about another diff (#1631).
-			if tally.hasOf(c.User.Login, c.User.ID) || !c.UpdatedAt.Equal(c.CreatedAt) || !hasLine(c.Body, want) {
+			if tally.hasOf(c.Login, codehost.AccountNumber(c.AccountID)) || !c.Unedited || !hasLine(c.Body, want) {
 				continue
 			}
-			if !can(c.User.Login) {
+			if !can(c.Login) {
 				continue
 			}
-			ok, err := countsOnBase(c.CreatedAt, func() (bool, error) { return writerOf(c.User.Login, c.User.ID) })
+			ok, err := countsOnBase(c.At, func() (bool, error) { return writerOf(c.Login, codehost.AccountNumber(c.AccountID)) })
 			if err != nil {
 				return f, time.Time{}, err
 			}
 			if ok {
-				tally.addAccountOf(c.User.Login, c.User.ID)
+				tally.addAccountOf(c.Login, codehost.AccountNumber(c.AccountID))
 			}
 		}
 	}
@@ -1148,30 +1148,30 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		return ok, checked
 	}
 	commentsOK := read
-	asks := make([]github.Review, 0, len(trustedAsks))
+	asks := make([]codehost.Review, 0, len(trustedAsks))
 	for _, r := range trustedAsks {
 		asks = append(asks, r)
 	}
 	sort.Slice(asks, func(i, j int) bool { // as people: by lowercased login
-		return strings.ToLower(asks[i].User.Login) < strings.ToLower(asks[j].User.Login)
+		return strings.ToLower(asks[i].Login) < strings.ToLower(asks[j].Login)
 	})
 	// As for approvals, a trusted account that isn't a bot asks only while
 	// it has write access (#1652).
 	kept := asks[:0]
 	for _, r := range asks {
-		if strings.HasSuffix(strings.ToLower(r.User.Login), "[bot]") {
+		if strings.HasSuffix(strings.ToLower(r.Login), "[bot]") {
 			kept = append(kept, r)
-		} else if ok, checked := statsWriter(r.User.Login); ok && checked {
+		} else if ok, checked := statsWriter(r.Login); ok && checked {
 			kept = append(kept, r)
 		}
 	}
 	asks = kept
 	var askedAt time.Time
-	f.ChangesAsked, askedAt = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]github.Comment, bool) {
+	f.ChangesAsked, askedAt = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
 		if !read {
 			read = true
 			var rerr error
-			comments, rerr = s.GitHub.PullComments(sctx, owner, name, number)
+			comments, rerr = s.GitHub.ChangeNotes(sctx, owner, name, number)
 			commentsOK = rerr == nil // for the stats only: no answer, not an error
 		}
 		return comments, commentsOK
@@ -1207,12 +1207,12 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 // the rules leave out, and the cost is bounded: such a reading only keeps
 // the dispatcher's hold until the dispatcher reads the head again (at
 // most dispatchSeenFor), and that reading decides.
-func changesAskedKnown(ok bool, comments []github.Comment, others map[string]github.Review, head string) bool {
+func changesAskedKnown(ok bool, comments []codehost.Note, others map[string]codehost.Review, head string) bool {
 	if !ok || len(comments) >= commentsMax {
 		return false
 	}
 	for _, r := range others {
-		if r.State == "CHANGES_REQUESTED" && r.CommitID == head {
+		if r.Verdict == codehost.RequestChanges && r.SHA == head {
 			return false
 		}
 	}
@@ -1238,19 +1238,19 @@ const (
 // the comment was written counts as this one. The event carries the time it
 // is recorded, so the Activity list stays in order. Never the comment's
 // text. It is for the events and stats only: it decides nothing.
-func (s *Server) noteReviewComment(repo string, pr int, head string, c github.Comment, verdict string) {
-	if c.User.Login == "" || c.CreatedAt.IsZero() {
+func (s *Server) noteReviewComment(repo string, pr int, head string, note codehost.Note, verdict string) {
+	if note.Login == "" || note.At.IsZero() {
 		return
 	}
-	e := events.Event{Repo: repo, Kind: events.Review, PR: pr, Agent: c.User.Login,
+	e := events.Event{Repo: repo, Kind: events.Review, PR: pr, Agent: note.Login,
 		Detail: verdict + " " + head12(head)}
 	kind := "review-comment" // the key a request for changes has always had
 	if verdict != verdictChangesAsked {
 		kind = "review-comment-" + verdict
 	}
-	key := fmt.Sprintf("%s %d %s %s %s", kind, pr, head, strings.ToLower(c.User.Login),
-		c.CreatedAt.UTC().Format(time.RFC3339Nano))
-	s.Events.AddOnce(e, key, c.CreatedAt)
+	key := fmt.Sprintf("%s %d %s %s %s", kind, pr, head, strings.ToLower(note.Login),
+		note.At.UTC().Format(time.RFC3339Nano))
+	s.Events.AddOnce(e, key, note.At)
 }
 
 // askingComments are the unedited comments asking for changes on head
@@ -1274,7 +1274,7 @@ func (s *Server) noteReviewComment(repo string, pr int, head string, c github.Co
 // lookup that fails or is past the cap isn't asked again for each, so that
 // person's older asking comments aren't recorded either (events and stats
 // only: holds are the dispatcher's).
-func askingComments(comments []github.Comment, head string, own map[string]bool, writer func(string) (ok, checked bool)) []github.Comment {
+func askingComments(comments []codehost.Note, head string, own map[string]bool, writer func(string) (ok, checked bool)) []codehost.Note {
 	asking, _ := verdictComments(comments, head, own, writer)
 	return asking
 }

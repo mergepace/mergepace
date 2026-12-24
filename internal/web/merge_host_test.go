@@ -456,7 +456,7 @@ func (h *prHost) serve(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, `[{`)
 			return
 		}
-		io.WriteString(w, h.comments)
+		io.WriteString(w, withTimes(h.comments))
 	case "/repos/acme/app/collaborators/rev/permission", "/repos/acme/app/collaborators/lead/permission":
 		if h.badPerm != "" && strings.Contains(p, "/"+h.badPerm+"/") {
 			http.Error(w, "boom", http.StatusInternalServerError)
@@ -503,3 +503,23 @@ func or(s, def string) string {
 }
 
 func fmtInt(n int) string { return strconv.Itoa(n) }
+
+// withTimes is a JSON list of comments with the two times GitHub always
+// sends, for the comments that name none: written long ago and never
+// edited. A list it can't read is given as it is.
+func withTimes(list string) string {
+	var comments []map[string]any
+	if json.Unmarshal([]byte(list), &comments) != nil {
+		return list
+	}
+	for _, c := range comments {
+		if c["created_at"] == nil && c["updated_at"] == nil {
+			c["created_at"], c["updated_at"] = "2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z"
+		}
+	}
+	out, err := json.Marshal(comments)
+	if err != nil {
+		return list
+	}
+	return string(out)
+}

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
-	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/replay"
@@ -120,7 +120,7 @@ const (
 // router's source beyond route.Source. A source without them reports no
 // requested changes, and names a pull request's task by its branch.
 type reviewReader interface {
-	PullReviews(ctx context.Context, owner, name string, number int) ([]github.Review, error)
+	ChangeReviews(ctx context.Context, owner, name string, number int) ([]codehost.Review, error)
 }
 
 // ciReader reads a head's CI again just before a fixer is started for it:
@@ -199,9 +199,16 @@ type pullGetter interface {
 // written as comments ("Review on <sha>: Request changes"). A source
 // without it counts reviews only.
 type commentReader interface {
-	PullComments(ctx context.Context, owner, name string, number int) ([]github.Comment, error)
+	ChangeNotes(ctx context.Context, owner, name string, number int) ([]codehost.Note, error)
 	Permission(ctx context.Context, owner, name, login string) (string, int64, error)
 }
+
+// The router's source is asked whether it has these reads; a type that
+// stopped matching would only turn them off, so it fails to build here.
+var (
+	_ reviewReader  = (*github.Client)(nil)
+	_ commentReader = (*github.Client)(nil)
+)
 
 // writerChecks remembers, for one run of one repository, who may write to
 // it, and counts the permission lookups so a run makes at most
@@ -232,14 +239,14 @@ const (
 	writerOwn                           // the pull request's author or an agent account
 	writerListed                        // owner, organization member or collaborator
 	writerContributor                   // listed only as a contributor
-	writerUnknown                       // an association not sent or not known (match.Unknown): looked up after contributors
+	writerUnknown                       // an association not sent or not known (codehost.StandingUnknown): looked up after contributors
 	writerOutsider                      // listed as none of these (match.Outsider): only a request for changes is looked up, last
 )
 
 // mayHaveWritten screens a comment's author before any permission lookup:
 // never a bot, and otherwise the pull request's author or one of the agent
 // accounts (agents.authors) (writerOwn), or by the author association
-// (match.StandingOf, as the merge rules and the task source read it):
+// (codehost.Standing, as the merge rules read it):
 // someone GitHub lists as the repository's owner, an organization member
 // or a collaborator (writerListed), a contributor (writerContributor), an
 // association not sent or not known (writerUnknown), or an outsider
@@ -266,35 +273,35 @@ const (
 // and their reviewer often share the owner's account, and a verdict here
 // only decides whether a builder is started to fix a review; it never lets
 // anything merge. Their comments are checked first (commentVerdict).
-func (w *writerChecks) mayHaveWritten(c github.Comment, prAuthor string) writerKind {
-	l := strings.ToLower(c.User.Login)
+func (w *writerChecks) mayHaveWritten(c codehost.Note, prAuthor string) writerKind {
+	l := strings.ToLower(c.Login)
 	if l == "" || strings.HasSuffix(l, "[bot]") {
 		return writerNone
 	}
-	if strings.EqualFold(c.User.Login, prAuthor) {
+	if strings.EqualFold(c.Login, prAuthor) {
 		return writerOwn
 	}
 	for _, a := range w.authors {
-		if strings.EqualFold(a, c.User.Login) {
+		if strings.EqualFold(a, c.Login) {
 			return writerOwn
 		}
 	}
-	switch match.StandingOf(c.AuthorAssociation) {
-	case match.Listed:
+	switch c.Standing {
+	case codehost.StandingListed:
 		return writerListed
-	case match.Contributor:
+	case codehost.StandingContributor:
 		return writerContributor
-	case match.Unknown:
-		return writerUnknown
+	case codehost.StandingOutsider:
+		return writerOutsider
 	}
-	return writerOutsider
+	return writerUnknown
 }
 
 // mayWrite says whether c's author, of kind k, may write to the
 // repository, looking it up once per run. ranOut is true when the lookup
 // was needed but the run's lookups (for k) are used up.
-func (w *writerChecks) mayWrite(ctx context.Context, reader commentReader, owner, name string, c github.Comment, k writerKind) (ok, ranOut bool, err error) {
-	key := strings.ToLower(c.User.Login)
+func (w *writerChecks) mayWrite(ctx context.Context, reader commentReader, owner, name string, c codehost.Note, k writerKind) (ok, ranOut bool, err error) {
+	key := strings.ToLower(c.Login)
 	if ok, seen := w.known[key]; seen {
 		return ok, false, nil
 	}
@@ -321,7 +328,7 @@ func (w *writerChecks) mayWrite(ctx context.Context, reader commentReader, owner
 			w.contributors++
 		}
 	}
-	perm, _, err := reader.Permission(ctx, owner, name, c.User.Login)
+	perm, _, err := reader.Permission(ctx, owner, name, c.Login)
 	if err != nil {
 		return false, false, err
 	}
