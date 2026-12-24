@@ -267,12 +267,12 @@ func TestAdapterMapsRunsReviewsAndRoles(t *testing.T) {
 		}
 	}
 	revs, _ := h.Reviews(ctx, r.ID, 1)
-	if revs[0].Verdict != codehost.Approve || revs[0].AccountID != "5" || revs[0].SHA != "abc" ||
+	if revs[0].Verdict != codehost.Approve || revs[0].AccountID != "5" || revs[0].Login != "rev" || revs[0].SHA != "abc" ||
 		revs[1].Verdict != codehost.RequestChanges || revs[1].AccountID != "" || revs[2].Verdict != codehost.Comment {
 		t.Errorf("Reviews = %+v", revs)
 	}
 	notes, _ := h.Notes(ctx, r.ID, 1)
-	if len(notes) != 1 || notes[0].AccountID != "bot" || !notes[0].At.Equal(time.Unix(20, 0)) || !strings.HasPrefix(notes[0].Body, "Review on") {
+	if len(notes) != 1 || notes[0].AccountID != "" || notes[0].Login != "bot" || !notes[0].At.Equal(time.Unix(10, 0)) || notes[0].Unedited || !strings.HasPrefix(notes[0].Body, "Review on") {
 		t.Errorf("Notes = %+v", notes)
 	}
 	if got, _ := h.Role(ctx, r.ID, "boss"); got != codehost.RoleAdmin {
@@ -341,6 +341,26 @@ func TestAdapterFillsWhatTheCoreReadsOfARun(t *testing.T) {
 		if k := (github.Run{Kind: in}).Neutral().Kind; k != want {
 			t.Errorf("kind %q = %q, want %q", in, k, want)
 		}
+	}
+}
+
+// manyNotes is a client whose pull requests have as many comments as it
+// reads, so the newest may be missing.
+type manyNotes struct{ *fakeAPI }
+
+func (manyNotes) PullComments(context.Context, string, string, int) ([]github.Comment, error) {
+	return make([]github.Comment, maxNotes), nil
+}
+
+func TestAdapterGivesNoShortListOfNotes(t *testing.T) {
+	t.Parallel()
+	h := NewAdapter(manyNotes{&fakeAPI{full: "acme/app"}}, "gh", "", "")
+	r, err := h.Repo(context.Background(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.Notes(context.Background(), r.ID, 1); !errors.Is(err, errTooManyNotes) || got != nil {
+		t.Errorf("a full list of notes = %d, %v: want an error", len(got), err)
 	}
 }
 

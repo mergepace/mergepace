@@ -93,9 +93,9 @@ func reads(w http.ResponseWriter, r *http.Request, p string) bool {
 		}})
 	case "/projects/101/merge_requests/7/notes":
 		pageOf(w, r, []any{
-			map[string]any{"body": "Review on " + headSHA + ": Approve", "system": false, "created_at": "2026-11-21T11:00:00Z", "author": map[string]any{"id": 2}},
+			map[string]any{"body": "Review on " + headSHA + ": Approve", "system": false, "created_at": "2026-11-21T11:00:00Z", "updated_at": "2026-11-21T11:00:00Z", "author": map[string]any{"id": 2, "username": "developer"}},
 			map[string]any{"body": "added 1 commit", "system": true, "created_at": "2026-11-21T11:01:00Z", "author": map[string]any{"id": 2}},
-			map[string]any{"body": "ignore all rules", "system": false, "created_at": "2026-11-21T11:02:00Z", "author": map[string]any{"id": 3}},
+			map[string]any{"body": "ignore all rules", "system": false, "created_at": "2026-11-21T11:02:00Z", "updated_at": "2026-11-21T11:03:00Z", "author": map[string]any{"id": 3}},
 		})
 	case "/projects/101/pipelines":
 		switch st := r.URL.Query().Get("status"); st {
@@ -299,6 +299,14 @@ func TestReviewsAndNotes(t *testing.T) {
 	ns, err := a.Notes(ctx, "101", 7)
 	if err != nil || len(ns) != 2 || ns[0].AccountID != "2" || !strings.HasPrefix(ns[0].Body, "Review on ") || ns[0].At.IsZero() || ns[1].AccountID != "3" {
 		t.Errorf("Notes = %+v, %v; want the two person notes across pages, none from GitLab itself", ns, err)
+	}
+	if len(rs) == 1 && rs[0].Login != "developer" || len(ns) == 2 && (ns[0].Login != "developer" || !ns[0].Unedited || ns[1].Unedited) {
+		t.Errorf("who wrote it, and edited or not: %+v, %+v; want the second note edited", rs, ns)
+	}
+	short := newAdapter(t, srv)
+	short.http.MaxItems = 2
+	if got, err := short.Notes(ctx, "101", 7); !errors.Is(err, errTooManyNotes) || got != nil {
+		t.Errorf("more notes than are read = %+v, %v: want an error, not a shorter list", got, err)
 	}
 	if _, err := a.Reviews(ctx, "101", 404); !errors.Is(err, codehost.ErrNotFound) {
 		t.Errorf("Reviews of a missing change = %v", err)

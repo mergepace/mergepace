@@ -485,7 +485,7 @@ func (a *Adapter) Reviews(ctx context.Context, repoID string, number int) ([]cod
 		if r.Vote > 0 {
 			v = codehost.Approve
 		}
-		out = append(out, codehost.Review{AccountID: strings.ToLower(r.ID), Verdict: v})
+		out = append(out, codehost.Review{AccountID: strings.ToLower(r.ID), Login: r.UniqueName, Verdict: v})
 	}
 	slices.SortFunc(out, func(x, y codehost.Review) int { return strings.Compare(x.AccountID, y.AccountID) })
 	return out, nil
@@ -510,6 +510,7 @@ func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codeh
 				CommentType   string      `json:"commentType"`
 				IsDeleted     bool        `json:"isDeleted"`
 				PublishedDate string      `json:"publishedDate"`
+				Changed       string      `json:"lastContentUpdatedDate"`
 				Author        identityRef `json:"author"`
 			} `json:"comments"`
 		} `json:"value"`
@@ -529,7 +530,9 @@ func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codeh
 			if len(out) >= maxNotes {
 				return nil, errTooBig
 			}
-			out = append(out, codehost.Note{AccountID: strings.ToLower(c.Author.ID), Body: c.Content, At: ts(c.PublishedDate)})
+			at := ts(c.PublishedDate)
+			out = append(out, codehost.Note{AccountID: strings.ToLower(c.Author.ID), Login: c.Author.UniqueName, Body: c.Content, At: at,
+				Unedited: !at.IsZero() && ts(c.Changed).Equal(at)})
 		}
 	}
 	slices.SortStableFunc(out, func(x, y codehost.Note) int { return x.At.Compare(y.At) })
