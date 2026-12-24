@@ -35,10 +35,10 @@ func showPick(levels *uiChoices, name string) {
 }
 
 // riskyReader is who reads risky files under level name, as the three levels
-// don't say: a reviewer agent (agent) when one reads them now,
-// as a new level changes nothing it doesn't say, and when nobody but whoever
-// opens a pull request can approve one here (alone), as a person never could;
-// else a person. The level in force keeps the reader it has.
+// don't say: a reviewer agent (agent) when one reads them now, as a new level
+// changes nothing it doesn't say, and when nobody but whoever opens a pull
+// request can approve one here (alone), as a person never could; else a
+// person. The level in force keeps the reader it has.
 func (s *Server) riskyReader(ctx context.Context, repo, name string, base config.Config) (agent, alone bool) {
 	st, _, err := s.editChecked(ctx, repo)
 	if err != nil {
@@ -56,8 +56,8 @@ func (s *Server) riskyReader(ctx context.Context, repo, name string, base config
 
 // renderPick answers a pick that saved nothing on the page it was made on:
 // with pick's question when it asks first, else with what f.Answers says. On
-// Rules only the part under the choice is drawn, unless the page was out of
-// date (its version would refuse the next pick too).
+// Rules a question is drawn alone, under the choice, which stays as picked;
+// else the choice goes back to the level in force.
 func (s *Server) renderPick(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, pick *answerConfirm) {
 	v := s.changeMergeViewFor(r, repo, f)
 	if pick != nil {
@@ -75,7 +75,7 @@ func (s *Server) renderPick(w http.ResponseWriter, r *http.Request, repo string,
 	switch {
 	case v.Page == firstRunPage:
 		s.firstRunAnswer(w, r, repo, f)
-	case r.Header.Get("HX-Target") != rulesBodyID || f.Answers.Stale:
+	case pick == nil || r.Header.Get("HX-Target") != rulesBodyID:
 		s.renderRules(w, r, repo, f, nil)
 	default:
 		w.Header().Set("HX-Retarget", "#level-ask")

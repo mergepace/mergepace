@@ -681,7 +681,7 @@
 {{template "choices" .Levels}}
 {{if .CanPick}}<noscript><button type="submit" class="secondary">Use this</button></noscript>{{end}}
 </form>
-<div id="level-ask" role="status" aria-live="polite">{{template "level-ask" $.Merge}}</div>
+<div id="level-ask">{{template "level-ask" $.Merge}}</div>
 {{with .Now}}<p class="hint" id="rules-now">Now: {{.}}. <a href="/r/{{$t.Repo}}/rules/merge">See every choice</a></p>{{end}}
 {{with .Note}}{{template "notice" (uiNotice "" . nil)}}{{end}}
 <section class="mp-section" id="rules-gates" aria-labelledby="rules-gates-title">

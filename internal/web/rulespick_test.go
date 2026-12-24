@@ -152,7 +152,8 @@ func TestRulesPickAlone(t *testing.T) {
 }
 
 // A level the levels above don't allow, and one picked on a page that is out
-// of date, save nothing and say why under the choice.
+// of date, save nothing: the page comes back with the level in force picked,
+// and says why under it.
 func TestRulesPickRefusedInPlace(t *testing.T) {
 	t.Parallel()
 
@@ -161,22 +162,20 @@ func TestRulesPickRefusedInPlace(t *testing.T) {
 	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs, Lock: levels.Stricter})
 	app.LevelsChanged()
 	before := len(fl.savesMade())
-	resp, ask := pickLevel(t, srv.URL, "tests_pass")
-	asked(t, resp, ask)
-	has(t, ask, focusMark, htmlText("These rules can't be saved: organization acme lets its projects and repositories only make the merge rules stricter."),
-		htmlText("or ask an admin of organization acme to change the organization's rules."))
-	lacks(t, ask, "Use it")
-	if len(fl.savesMade()) != before {
-		t.Fatal("a refused level was saved")
+	resp, b := pickLevel(t, srv.URL, "tests_pass")
+	if !isPartialAnswer(resp, b, `<div id="rules-body"`) || len(fl.savesMade()) != before {
+		t.Fatalf("refused: %d, %d saves\n%s", resp.StatusCode, len(fl.savesMade())-before, b)
 	}
+	inOrder(t, rulesTopPart(t, b), `value="answer:only_docs" checked>`, focusMark,
+		htmlText("These rules can't be saved: organization acme lets its projects and repositories only make the merge rules stricter."),
+		htmlText("or ask an admin of organization acme to change the organization's rules."))
 
 	site, app2 := pickSite(t, "octo", "ann")
 	_, page := get(t, noFollow(), site.URL+"/r/acme/app/rules")
 	f := levelFields(t, page, "tests_pass")
-	_, ask = pickLevel(t, site.URL, "small_changes")
+	_, ask := pickLevel(t, site.URL, "small_changes")
 	useIt(t, site.URL, ask)
-	resp, b := hxRulesPost(t, noFollow(), site.URL, "/r/acme/app/settings/merge", f)
-	// The whole body comes back, with the version a new pick needs.
+	resp, b = hxRulesPost(t, noFollow(), site.URL, "/r/acme/app/settings/merge", f)
 	if !isPartialAnswer(resp, b, `<div id="rules-body"`) {
 		t.Fatalf("out of date: %d\n%s", resp.StatusCode, b)
 	}
