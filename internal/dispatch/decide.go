@@ -221,7 +221,7 @@ type RepoFacts struct {
 	// ClaimRoom is how many more agents could claim one after the other
 	// before one is refused with pace_reached (route.Status.ClaimRoom).
 	// Builders that are on their way and hold no claim yet take these
-	// places first; no builder is started past them. 0 without
+	// places first; no builder is started for new work past them. 0 without
 	// FixPaceReached: not known, nothing waits for it.
 	ClaimRoom int
 	// ActiveAgents is how many agents hold claims. It stays claims only,

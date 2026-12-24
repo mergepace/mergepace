@@ -151,20 +151,16 @@ func TestNewWorkCountsBuildersOnTheirWay(t *testing.T) {
 	}
 }
 
-// Fixes wait for a place too, and keep the first one that frees.
-func TestFixWaitsForBuildersOnTheirWay(t *testing.T) {
+// A fix waits only when its own claim would be refused right now (owner,
+// 2026-12-17): builders on their way don't hold it back.
+func TestFixStartsBesideBuildersOnTheirWay(t *testing.T) {
 	t.Parallel()
 	f := oneChange()
 	f.FreeTask, f.FreeTasks, f.FreeTiers, f.ClaimRoom = false, 0, nil, 1
 	other := fixStart()
 	other.ID, other.PR, other.ReviewID, other.Task = "s-2222bbbb", 8, "r8", "#80"
 	f.Starts = []Start{other}
-	got := Decide(f)
-	if len(got.Starts) != 0 || holdText(got.Held) == "" || !slices.Contains(got.FixWaits, "#70") {
-		t.Fatalf("starts %+v, held %q, fix waits %q, want none started and #70 kept", got.Starts, holdText(got.Held), got.FixWaits)
-	}
-	f.ClaimRoom = 2
 	if got := Decide(f); len(got.Starts) != 1 || got.Starts[0].Rule != RuleChanges {
-		t.Fatalf("with a free place: starts %+v, want the fix", got.Starts)
+		t.Fatalf("starts %+v, held %q, want the fix", got.Starts, holdText(got.Held))
 	}
 }

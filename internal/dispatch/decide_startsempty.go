@@ -16,13 +16,14 @@ func (d *decider) fixPaceReached(s StartRequest) bool {
 	return true
 }
 
-// placesTaken reports whether a builder start by rule (for pr and task, 0
-// and "" for new work) must wait because the builders on their way will take
-// every place claim_task and next_task still have (RepoFacts.ClaimRoom):
-// one more would be told to wait, and cost a paid start. On their way are
-// those started that hold no claim yet and weren't refused one, whether or
-// not they called in, this run's starts too. It says so in Held.
-func (d *decider) placesTaken(rule Rule, pr int, task string) bool {
+// placesTaken reports whether new work must wait because the builders on
+// their way will take every place claim_task and next_task still have
+// (RepoFacts.ClaimRoom): one more would be told to wait, and cost a paid
+// start. On their way are those started that hold no claim yet and weren't
+// refused one, whether or not they called in, this run's starts too. A fix
+// waits only when its claim would be refused right now (fixPaceReached,
+// owner 2026-12-17). It says so in Held.
+func (d *decider) placesTaken() bool {
 	if d.f.ClaimRoom <= 0 {
 		return false
 	}
@@ -40,10 +41,6 @@ func (d *decider) placesTaken(rule Rule, pr int, task string) bool {
 	if coming < d.f.ClaimRoom {
 		return false
 	}
-	why := "Agents already started take the last free places: the next builder starts once there is room for it."
-	if fixRule(rule) {
-		why = fmt.Sprintf("Agents already started take the last free places: the fix for #%d starts once there is room for it.", pr)
-	}
-	d.holdReason(HeldWaiting, pr, task, why)
+	d.holdReason(HeldWaiting, 0, "", "Agents already started take the last free places: the next builder starts once there is room for it.")
 	return true
 }
