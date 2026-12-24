@@ -40,7 +40,7 @@ Fixed rules decide, never a model. There is one open case per workspace and caus
 | Source | A case opens when |
 | --- | --- |
 | **Report** | Someone sends "Report a problem". Always |
-| **Stuck work** | The same thing is still stuck 2 hours after recovery checked it, and it isn't a kind only a person there can clear (`recovery.PersonOnly`). With recovery off: 2 hours 30 minutes after it got stuck |
+| **Stuck work** | The same thing is still stuck 2 hours after recovery's turn came (its "Recover after"; 30 minutes when recovery is off), and it isn't a kind only a person there can clear (`recovery.PersonOnly`) |
 | **Server errors** | A new kind of error, by the rules of `internal/problems`, or a background job that stopped |
 | **Plan** | The plan provider says a payment failed or a plan was cancelled, or the days of grace after the monthly cap started |
 
