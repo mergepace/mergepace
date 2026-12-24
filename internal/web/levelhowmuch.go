@@ -275,6 +275,9 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 	}
 	usageShown := v.CanEdit || s.levelUsageShown(r, c, repos)
 	for _, x := range orgHowMuchSettings {
+		if x.setting == levels.UsageBudgets && c.ref.Kind == levels.Project {
+			continue // a project holds no budget: its shared one moved to the workspace (#805)
+		}
 		d, _ := levels.Lookup(x.setting)
 		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
 		row.Post, row.Page, row.Card = v.Post, v.Page, levelCardID(v.Tab)
@@ -294,6 +297,13 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 				continue
 			}
 			groups[i].Rows = append(groups[i].Rows, row)
+		}
+	}
+	if c.ref.Kind == levels.Org {
+		for i := range groups {
+			if groups[i].ID == howMuchBudget {
+				groups[i].Rows = append(groups[i].Rows, s.sharedBudgetRows(r.Context(), c, usageShown)...)
+			}
 		}
 	}
 	v.Groups = groups
@@ -715,4 +725,83 @@ func (s *Server) levelUsageShown(r *http.Request, c *levelCall, repos []string) 
 		}
 	}
 	return s.budgetViewerFor(r, repos[0]).sees(c.ref)
+}
+
+// workspaceBudgetsStore lists a workspace's shared budgets (store.DB).
+type workspaceBudgetsStore interface {
+	WorkspaceBudgetsOf(ctx context.Context, host, ownerID string) ([]store.WorkspaceBudget, error)
+}
+
+// sharedBudgetsRow is the anchor of the row shown when the shared budgets
+// can't be read; sharedBudgetRowID names each budget's row.
+const sharedBudgetsRow = "row-shared-budgets"
+
+func sharedBudgetRowID(id string) string { return "row-shared-" + id }
+
+// sharedBudgetRepos is how many repository names a shared budget's row
+// lists before "and N more".
+const sharedBudgetRepos = 5
+
+// sharedBudgetUnread is the row shown when the shared budgets can't be read.
+const sharedBudgetUnread = "Shared budgets can't be read just now. Try again in a minute."
+
+// sharedBudgetRows are the workspace's shared budgets on its How much tab
+// (#805): each a budget for the repositories it names, moved from a
+// project when projects became groups. They are shown, not changed, here
+// (Elsewhere: no marker, no Change); amounts only when usageShown.
+func (s *Server) sharedBudgetRows(ctx context.Context, c *levelCall, usageShown bool) []levelRow {
+	db, ok := c.db.(workspaceBudgetsStore)
+	if !ok || c.orgHost == "" || c.orgOwnerID == "" {
+		return nil
+	}
+	list, err := db.WorkspaceBudgetsOf(ctx, c.orgHost, c.orgOwnerID)
+	if err != nil {
+		s.Log.Warn("how much: couldn't read the workspace's shared budgets", "err", err)
+		return []levelRow{{ID: sharedBudgetsRow, Title: "Shared budgets", Value: sharedBudgetUnread, Elsewhere: true}}
+	}
+	rows := make([]levelRow, 0, len(list))
+	for _, b := range list {
+		row := levelRow{ID: sharedBudgetRowID(b.ID), Title: "Shared budget: " + b.Name, Elsewhere: true, BelowOnPage: true}
+		row.Value = budgetHiddenText
+		if usageShown {
+			row.Value = sharedBudgetText(b.Budgets)
+		}
+		row.Hint = sharedBudgetHint(b)
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// sharedBudgetText is a shared budget's amounts in words: "Every 5 hours:
+// 700K · Each week, strong tasks: 2M".
+func sharedBudgetText(bs settings.Budgets) string {
+	parts := make([]string, 0, len(bs))
+	for _, b := range bs {
+		parts = append(parts, windowEach(b)+tierPart(b.Tier, ", ")+": "+usage.Short(b.Amount))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// sharedBudgetHint says which repositories share a budget: "Shared by
+// 2 repositories: acme/app and acme/web. Moved from project Mobile app
+// when projects became groups."
+func sharedBudgetHint(b store.WorkspaceBudget) string {
+	names := b.Repos
+	more := 0
+	if len(names) > sharedBudgetRepos {
+		names, more = names[:sharedBudgetRepos], len(names)-sharedBudgetRepos
+	}
+	t := "Shared by no repository now."
+	switch {
+	case more > 0:
+		t = fmt.Sprintf("Shared by %d repositories: %s and %d more.", len(b.Repos), strings.Join(names, ", "), more)
+	case len(names) == 1:
+		t = "Shared by 1 repository: " + names[0] + "."
+	case len(names) > 1:
+		t = fmt.Sprintf("Shared by %d repositories: %s and %s.", len(names), strings.Join(names[:len(names)-1], ", "), names[len(names)-1])
+	}
+	if b.MovedFrom == "project" {
+		t += " Moved from project " + b.Name + " when projects became groups: a repository added to the project later doesn't join it."
+	}
+	return t
 }

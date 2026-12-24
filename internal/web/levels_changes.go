@@ -222,6 +222,12 @@ func (ck *checkedChange) allLooser() []string {
 // changeLevel makes before it saves, and saves nothing: a problem says what
 // is wrong, else the change is ready for saveLevelChange.
 func (s *Server) checkLevelChange(ctx context.Context, c *levelCall, d levels.Def, change store.Change) (*checkedChange, *levelProblem) {
+	if c.ref.Kind == levels.Project && d.Setting == levels.UsageBudgets {
+		// A project's shared budget became a workspace budget (#805): a
+		// project takes no new one, gone for good (the store refuses it
+		// too).
+		return nil, &levelProblem{code: http.StatusGone, detail: store.ErrProjectNoBudgets.Error()}
+	}
 	if change.Op == store.UseParent && c.ref.Kind != levels.Repo {
 		// A lock needs a value at its level: refused here, in the
 		// store's words, before saving (the store refuses it too).
@@ -357,6 +363,8 @@ func (s *Server) saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall
 			return &levelProblem{code: http.StatusNotFound, detail: err.Error()}, false
 		case errors.Is(err, store.ErrLockNeedsValue):
 			return &levelProblem{code: http.StatusConflict, detail: err.Error()}, false
+		case errors.Is(err, store.ErrProjectNoBudgets):
+			return &levelProblem{code: http.StatusGone, detail: err.Error()}, false
 		}
 		s.Log.Warn("settings API: couldn't save", "level", c.ref.Kind, "setting", changes[0].Setting, "err", err)
 		return &levelProblem{code: http.StatusServiceUnavailable, detail: levelSaveFailedText}, true
