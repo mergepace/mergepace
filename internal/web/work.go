@@ -357,7 +357,7 @@ func workFilters(b *workBoard, in workIn) {
 // own Save with every field as it is and the priority one higher.
 func workOwnMenu(repo string, t ownTaskRow, upNext bool) []*ui.Action {
 	ref := url.QueryEscape(t.Ref)
-	out := []*ui.Action{{Label: "Edit", Href: repoPath(repo) + "/tasks?edit=" + ref + "#edit-task", Aria: "Edit " + t.Title}}
+	out := []*ui.Action{{Label: "Edit", Href: repoPath(repo) + "/tasks?edit=" + ref, Aria: "Edit " + t.Title}}
 	if upNext && t.Priority < route.UrgentPriority {
 		f := t.form()
 		up := workPost("Move up", repo, "/tasks/edit", "ref", f.Ref, "title", f.Title, "url", f.URL, "paths", f.Paths, "done_when", f.DoneWhen, "priority", strconv.Itoa(t.Priority+1))
@@ -574,6 +574,15 @@ func (v *taskListView) EditTask(repo string) *taskFormData {
 	return &d
 }
 
+// Starts says whether the form opens with the cursor in field: the one
+// that was refused, else the title.
+func (d taskFormData) Starts(field string) bool {
+	if d.Form.Field == "" {
+		return field == route.TaskFieldTitle
+	}
+	return field == d.Form.Field
+}
+
 // RemoveAsk is the ask before Remove.
 func (v *taskListView) RemoveAsk(repo string) *ui.Dialog {
 	t := v.Removing
@@ -587,11 +596,11 @@ func (v *taskListView) RemoveAsk(repo string) *ui.Dialog {
 }
 
 // Head is the page head: "Add a task" while the list takes changes from
-// the viewer and the add form isn't open already.
+// the viewer and no form is open already.
 func (v *taskListView) Head(repo string) ui.PageHead {
 	h := ui.PageHead{Title: workTitle, Line: workLine}
-	if v.CanWrite && !v.Adding {
-		h.Action = &ui.Action{Label: "Add a task", Href: repoPath(repo) + "/tasks?add=1#add-task", Primary: true}
+	if v.CanWrite && !v.Adding && v.Editing == "" {
+		h.Action = &ui.Action{Label: "Add a task", Href: repoPath(repo) + "/tasks?add=1", Primary: true}
 	}
 	return h
 }

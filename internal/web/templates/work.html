@@ -2,13 +2,13 @@
 {{define "content"}}{{with .TaskList}}
 {{template "mp-head" (.Head $.Repo)}}
 {{if .NoDB}}<p class="error card error-card" role="alert">Mergepace's list is kept in the database, and this server has none, so tasks can't be added here. Whoever runs it sets DATABASE_URL and restarts Mergepace.</p>
-{{else if .Off}}<p class="hint" role="status">Tasks come from {{hostName}} issues here. To add tasks on this page too, turn on Mergepace's own list in <a href="/r/{{$.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.</p>
+{{else if .Off}}<p class="hint" role="status">To add tasks on this page too, turn on Mergepace's own list in <a href="/r/{{$.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.</p>
 {{else if and .Why (not .CanWrite)}}<p class="hint">{{.Why}}</p>{{end}}
 {{with .Notice}}<p class="card" role="status">{{.}}</p>{{end}}
 {{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}
 {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read its list just now. Reload the page in a minute.</p>{{end}}
 {{if and .CanWrite .Adding}}<section class="mp-section" id="add-task" aria-labelledby="add-task-title"><h2 id="add-task-title">Add a task</h2>{{template "taskfields" (.FormFor $.Repo "add" "" .Add)}}</section>{{end}}
-{{if .CanWrite}}{{with .EditTask $.Repo}}<section class="mp-section" id="edit-task" aria-labelledby="edit-task-title"><h2 id="edit-task-title">Edit “{{.Form.Title}}”</h2>{{template "taskfields" .}}<p><a href="/r/{{$.Repo}}/tasks">Cancel</a></p></section>{{end}}
+{{if .CanWrite}}{{with .EditTask $.Repo}}<section class="mp-section" id="edit-task" aria-labelledby="edit-task-title"><h2 id="edit-task-title">Edit “{{.Form.Title}}”</h2>{{template "taskfields" .}}</section>{{end}}
 {{with .RemoveAsk $.Repo}}{{template "mp-dialog" .}}{{end}}{{end}}
 {{with .Board}}{{template "workboard" .}}{{end}}
 <p class="hint">{{.Legend}}</p>
@@ -24,12 +24,12 @@
 {{else}}<div class="mp-board" role="region" aria-label="Board" tabindex="0">{{range .Columns}}{{template "mp-column" .}}{{end}}</div>{{end}}
 </div>{{end}}
 
-{{/* taskfields is the add or edit form of a task (tasklist.go FormFor): each refusal sits next to its field. */}}
+{{/* taskfields is the add or edit form of a task (tasklist.go FormFor): each refusal sits next to its field, and the cursor starts in the refused one, else in the title. */}}
 {{define "taskfields"}}{{$f := .Form}}{{$id := .ID}}
 <form method="post" action="/r/{{.Repo}}/tasks/{{.Kind}}" class="task-form" hx-boost="true">
   {{if eq .Kind "edit"}}<input type="hidden" name="ref" value="{{.Ref}}">{{end}}
   <p><label for="{{$id}}-title">Title</label>
-    <input id="{{$id}}-title" name="title" value="{{$f.Title}}" required{{with $f.ErrFor "title"}} aria-invalid="true" aria-describedby="{{$id}}-title-err"{{end}}>
+    <input id="{{$id}}-title" name="title" value="{{$f.Title}}" required{{if .Starts "title"}} autofocus data-focus{{end}}{{with $f.ErrFor "title"}} aria-invalid="true" aria-describedby="{{$id}}-title-err"{{end}}>
     {{with $f.ErrFor "title"}}<span class="error" id="{{$id}}-title-err" role="alert">{{.}}</span>{{end}}</p>
   {{if .Picks}}
   <fieldset><legend>Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out{{else}}none ticked: any file{{end}})</span></legend>
@@ -37,21 +37,21 @@
     {{end}}</div>
     <details{{if or .Other ($f.ErrFor "paths")}} open{{end}}><summary>Type them instead</summary>
       <label for="{{$id}}-paths">Other files or folders, one per line, such as api/users.go</label>
-      <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{.Other}}</textarea>
+      <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{if .Starts "paths"}} autofocus data-focus{{end}}{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{.Other}}</textarea>
     </details>
     {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}
   </fieldset>
   {{else}}
   <p><label for="{{$id}}-paths">Files it may change <span class="muted">({{if .PlannerWorks}}Optional: we'll work it out. {{end}}one per line, such as web/** or api/users.go{{if not .PlannerWorks}}; empty for any{{end}})</span></label>
-    <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{$f.Paths}}</textarea>
+    <textarea id="{{$id}}-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false"{{if .Starts "paths"}} autofocus data-focus{{end}}{{with $f.ErrFor "paths"}} aria-invalid="true" aria-describedby="{{$id}}-paths-err"{{end}}>{{$f.Paths}}</textarea>
     {{if .Unread}}<span class="hint">Mergepace couldn't read this repository's folders just now, so type them. Reload in a minute to pick them.</span>{{end}}
     {{with $f.ErrFor "paths"}}<span class="error" id="{{$id}}-paths-err" role="alert">{{.}}</span>{{end}}</p>
   {{end}}
   <p><label for="{{$id}}-done">Done when <span class="muted">(optional)</span></label>
-    <textarea id="{{$id}}-done" name="done_when" rows="3"{{with $f.ErrFor "done_when"}} aria-invalid="true" aria-describedby="{{$id}}-done-err"{{end}}>{{$f.DoneWhen}}</textarea>
+    <textarea id="{{$id}}-done" name="done_when" rows="3"{{if .Starts "done_when"}} autofocus data-focus{{end}}{{with $f.ErrFor "done_when"}} aria-invalid="true" aria-describedby="{{$id}}-done-err"{{end}}>{{$f.DoneWhen}}</textarea>
     {{with $f.ErrFor "done_when"}}<span class="error" id="{{$id}}-done-err" role="alert">{{.}}</span>{{end}}</p>
   <p><label for="{{$id}}-priority">Priority</label>
-    <select id="{{$id}}-priority" name="priority"{{with $f.ErrFor "priority"}} aria-invalid="true" aria-describedby="{{$id}}-priority-err"{{end}}>
+    <select id="{{$id}}-priority" name="priority"{{if .Starts "priority"}} autofocus data-focus{{end}}{{with $f.ErrFor "priority"}} aria-invalid="true" aria-describedby="{{$id}}-priority-err"{{end}}>
       <option value="0"{{if eq $f.Priority 0}} selected{{end}}>0: normal</option>
       <option value="1"{{if eq $f.Priority 1}} selected{{end}}>1</option>
       <option value="2"{{if eq $f.Priority 2}} selected{{end}}>2</option>
@@ -62,14 +62,14 @@
   <details{{if $f.MoreOpen}} open{{end}}>
     <summary>More</summary>
     <p><label for="{{$id}}-ref">Your own ID <span class="muted">(optional, such as LIN-482; empty and Mergepace makes one)</span></label>
-      <input id="{{$id}}-ref" name="ref" value="{{$f.Ref}}"{{with $f.ErrFor "ref"}} aria-invalid="true" aria-describedby="{{$id}}-ref-err"{{end}}>
+      <input id="{{$id}}-ref" name="ref" value="{{$f.Ref}}"{{if .Starts "ref"}} autofocus data-focus{{end}}{{with $f.ErrFor "ref"}} aria-invalid="true" aria-describedby="{{$id}}-ref-err"{{end}}>
       {{with $f.ErrFor "ref"}}<span class="error" id="{{$id}}-ref-err" role="alert">{{.}}</span>{{end}}</p>
     {{template "taskurl" .}}
   </details>
   {{else}}{{template "taskurl" .}}{{end}}
-  <button type="submit" class="{{if eq .Kind "add"}}primary{{else}}secondary{{end}}">{{if eq .Kind "add"}}Add the task{{else}}Save{{end}}</button>
+  <p class="actions"><button type="submit" class="primary">{{if eq .Kind "add"}}Add the task{{else}}Save{{end}}</button> <a class="button secondary" href="/r/{{.Repo}}/tasks">Cancel</a></p>
 </form>{{end}}
 
 {{define "taskurl"}}{{$f := .Form}}{{$id := .ID}}<p><label for="{{$id}}-url">Link <span class="muted">(optional, http:// or https://)</span></label>
-  <input id="{{$id}}-url" name="url" value="{{$f.URL}}"{{with $f.ErrFor "url"}} aria-invalid="true" aria-describedby="{{$id}}-url-err"{{end}}>
+  <input id="{{$id}}-url" name="url" value="{{$f.URL}}"{{if .Starts "url"}} autofocus data-focus{{end}}{{with $f.ErrFor "url"}} aria-invalid="true" aria-describedby="{{$id}}-url-err"{{end}}>
   {{with $f.ErrFor "url"}}<span class="error" id="{{$id}}-url-err" role="alert">{{.}}</span>{{end}}</p>{{end}}
