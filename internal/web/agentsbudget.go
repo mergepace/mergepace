@@ -484,7 +484,7 @@ func tierPart(tier, sep string) string {
 // for some of its repositories), "this repository", "this server".
 func budgetPlace(r levels.Ref) string {
 	switch r.Kind {
-	case store.SharedKind:
+	case levels.Shared:
 		return "shared budget " + r.Name
 	case levels.Server:
 		return "this server"

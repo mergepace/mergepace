@@ -590,8 +590,11 @@ func levelSummary(at levels.Ref, d levels.Def, op store.Op, looser []string) str
 // levelName names a level as the screens do: "organization fabrikam",
 // "project Mobile app", "repository fabrikam/app", "this server's settings".
 func levelName(r levels.Ref) string {
-	if r.Kind == levels.Repo {
+	switch r.Kind {
+	case levels.Repo:
 		return "repository " + r.Name
+	case levels.Shared:
+		return budgetPlace(r)
 	}
 	return heldPlace(r)
 }

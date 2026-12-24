@@ -309,3 +309,12 @@ func TestLooserThanAgentRules(t *testing.T) {
 		}
 	}
 }
+
+// A workspace's shared budget below an organization's lock of usage
+// budgets is named as one (#805), as a project's budget was.
+func TestLockPreviewShared(t *testing.T) {
+	t.Parallel()
+	shared := Ref{Kind: Shared, ID: "0192f0a0-0000-7000-8000-000000000001", Name: "Mobile app"}
+	c := LockChange{Setting: UsageBudgets, At: fabrikamRef, Was: Open, Now: Locked, Below: []Held{{Level: shared}}}
+	linesEqual(t, LockPreview(c), "Locking stops 1 lower level from using its own value: shared budget Mobile app.")
+}

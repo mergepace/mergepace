@@ -27,12 +27,12 @@ import (
 
 // BudgetShared is the budget level kind of a workspace budget (levels.Ref
 // Kind SharedKind in a chain's budgets).
-const BudgetShared = "shared"
+const BudgetShared = string(levels.Shared)
 
 // SharedKind is the kind a workspace budget's level has in the budgets in
 // force (levels.LevelBudget.Level): its ID is the budget's, its Name the
 // budget's name.
-const SharedKind levels.Kind = BudgetShared
+const SharedKind = levels.Shared
 
 // MaxRepoWorkspaceBudgets caps the workspace budgets read for one
 // repository (after the move it is in at most one).

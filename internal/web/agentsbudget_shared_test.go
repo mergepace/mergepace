@@ -205,3 +205,13 @@ func TestSharedBudgetWords(t *testing.T) {
 		t.Errorf("change link %q", got)
 	}
 }
+
+// An organization's lock that an Admin by grant can't save names a shared
+// budget below it as one, never as "this repository" (#805).
+func TestLevelNameShared(t *testing.T) {
+	t.Parallel()
+	ref := levels.Ref{Kind: levels.Shared, ID: sharedBudgetOne.ID, Name: "Mobile app"}
+	if got := levelName(ref); got != "shared budget Mobile app" {
+		t.Errorf("levelName = %q; want shared budget Mobile app", got)
+	}
+}
