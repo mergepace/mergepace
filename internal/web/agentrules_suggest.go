@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/helperuse"
+	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -51,7 +52,60 @@ const (
 // promptSuggestRun is one run of the job for repo: it says when it is next
 // due.
 func (s *Server) promptSuggestRun(ctx context.Context, repo string, now time.Time) (time.Time, error) {
-	return s.weeklyHelperRun(ctx, repo, now, helperuse.PromptSuggestions, recovery.PromptInstructions, weeklyAskOf(s.promptFacts, recovery.PromptCase, recovery.CheckPrompts))
+	next, err := s.weeklyHelperRun(ctx, repo, now, helperuse.PromptSuggestions, recovery.PromptInstructions, weeklyAskOf(s.promptFacts, recovery.PromptCase, recovery.CheckPrompts))
+	if err == nil {
+		learnSource{s}.tryPromptSuggestions(ctx, repo, now)
+	}
+	return next, err
+}
+
+// tryPromptSuggestions tries, under "Try changes and keep what helps", the
+// first waiting suggestion that only adds text to what builders are told
+// (docs/design/learning/README.md, "Instructions"; #557): the helper reads
+// only Mergepace's own facts, so Mergepace starts its trial itself. The
+// suggestion stays listed, marked as being tried (promptTried). Any other
+// suggestion (one that
+// changes or removes text, a rule, another role's text) still waits for an
+// admin's Apply, and so does this one when a trial can't start now.
+func (l learnSource) tryPromptSuggestions(ctx context.Context, repo string, now time.Time) {
+	if l.s.HelperUses.Store == nil {
+		return
+	}
+	list, err := l.s.HelperUses.Waiting(ctx, repo, helperuse.PromptSuggestions)
+	if err != nil || len(list) == 0 {
+		return
+	}
+	f, err := l.TextFacts(ctx, repo, runner.RoleBuilder, now)
+	if err != nil || !runner.AllowsText(f) {
+		return
+	}
+	for _, sg := range slices.Backward(list) { // oldest first
+		idea, ok := promptIdea(sg, f.Was)
+		if !ok {
+			continue
+		}
+		_, err := l.startTextTrial(ctx, repo, idea, now)
+		if errors.Is(err, runner.ErrTriedLately) {
+			continue
+		}
+		if err != nil && !errors.Is(err, runner.ErrTrialOpen) {
+			l.s.Log.Warn("prompt suggestions: couldn't start a trial of a suggestion; it waits for an admin", "repo", repo, "suggestion", sg.ID, "err", err)
+		}
+		return
+	}
+}
+
+// promptTried is the line of a waiting suggestion whose text the open
+// trial t tries: it stays listed, as only a person marks a suggestion
+// applied or skipped (helperuse.Person); Apply still saves it, which ends
+// the trial.
+const promptTried = "Being tried on half the builder starts. The Report shows how it goes under What Mergepace learned; Apply saves it now instead."
+
+// promptIdea is sg as a trial of the builders' text, when it only adds to
+// was (their own text now); ok false for anything else.
+func promptIdea(sg helperuse.Suggestion, was string) (runner.TextIdea, bool) {
+	idea, ok := runner.AddedIdea(sg.Change.Role, was, sg.Change.Text, runner.SourceHelper, sg.ID)
+	return idea, ok && sg.Change.Kind == helperuse.KindRoleText
 }
 
 // promptFacts reads what the helper may know about repo: the texts and
@@ -208,17 +262,21 @@ func promptEdit(blocks []agentrules.Block, sg helperuse.Suggestion) (next []agen
 // what each changes, the text now and the new one, the numbers behind it,
 // and Apply and Skip for an admin. The rules' own viewers see them only.
 func (s *Server) fillPromptSuggestions(ctx context.Context, v *agentRulesView, blocks []agentrules.Block) {
+	learnSource{s}.fillProposalTries(ctx, v, blocks)
 	list := s.helperWaiting(ctx, v.Repo, helperuse.PromptSuggestions)
 	if len(list) == 0 {
 		return
 	}
 	v.SuggestedBy = s.tokenBy(ctx, v.Repo)
+	trial, open := openTrialOf(ctx, s.levelsStore(), v.Repo)
 	for _, sg := range list {
 		_, was, _, ok := promptEdit(blocks, sg)
 		row := uiRow{ID: "suggestion-" + strconv.FormatInt(sg.ID, 10), Title: promptTitle(sg), LineHTML: "Made " + when(sg.Made), Details: tokenNumbers(sg),
 			Fold: &uiFold{Summary: "The text now and the new text", Extra: promptTexts(was, sg.Change.Text)}}
 		if !ok {
 			row.LineHTML, row.Line = "", "The rule it is about isn't here any more."
+		} else if idea, tried := promptIdea(sg, was); tried && open && trial.ChangeKey == runner.TextKey(idea.Role, idea.Added) {
+			row.LineHTML, row.Line = "", promptTried
 		}
 		if v.CanEdit {
 			press := func(label, action string) *uiAction {
