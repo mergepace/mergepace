@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -69,13 +71,13 @@ const (
 // failed read returns the error and no events; the next run tries again.
 // The tests of a default branch commit's flaky events also go on the
 // repository's quarantine list (quarantineFlaky, #3940).
-func (r *Router) NoteFlaky(ctx context.Context, repo string, run github.Run, pr int) ([]events.Event, error) {
+func (r *Router) NoteFlaky(ctx context.Context, repo string, run codehost.Run, pr int) ([]events.Event, error) {
 	src, ok := r.Src.(JobAttempts)
-	if !ok || run.HeadSHA == "" || run.Conclusion != "success" || run.RunAttempt < 2 {
+	if !ok || run.SHA == "" || run.Result != codehost.RunPassed || run.Attempt < 2 {
 		return nil, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	attempts, err := src.JobAttempts(ctx, owner, name, run.HeadSHA)
+	attempts, err := src.JobAttempts(ctx, owner, name, run.SHA)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +139,7 @@ func (r *Router) NoteFlaky(ctx context.Context, repo string, run github.Run, pr 
 		if runnerOnly {
 			continue // the runner failed, not a test
 		}
-		out = append(out, events.Event{Repo: repo, Kind: events.Flaky, PR: pr, Detail: events.FlakyDetailFiles(run.HeadSHA, j.job, tests, files)})
+		out = append(out, events.Event{Repo: repo, Kind: events.Flaky, PR: pr, Detail: events.FlakyDetailFiles(run.SHA, j.job, tests, files)})
 		// Only tests the code host named can be quarantined: a name read
 		// from a log is text the tested code printed (see Quarantine).
 		var qt, qf []string
@@ -146,7 +148,7 @@ func (r *Router) NoteFlaky(ctx context.Context, repo string, run github.Run, pr 
 				qt, qf = append(qt, n), append(qf, files[i])
 			}
 		}
-		trusted = append(trusted, events.Event{Repo: repo, Kind: events.Flaky, PR: pr, Detail: events.FlakyDetailFiles(run.HeadSHA, j.job, qt, qf)})
+		trusted = append(trusted, events.Event{Repo: repo, Kind: events.Flaky, PR: pr, Detail: events.FlakyDetailFiles(run.SHA, j.job, qt, qf)})
 	}
 	r.quarantineFlaky(ctx, repo, run, trusted)
 	return out, nil
@@ -311,14 +313,14 @@ type FlakyIssueFinder interface {
 // (as the router last read it; not known, nothing is added). A job that
 // named no tests is never quarantined: a whole job's failures would pass
 // unseen.
-func (r *Router) quarantineFlaky(ctx context.Context, repo string, run github.Run, list []events.Event) {
+func (r *Router) quarantineFlaky(ctx context.Context, repo string, run codehost.Run, list []events.Event) {
 	if r.Quarantine == nil || len(list) == 0 || strings.HasPrefix(run.Event, "pull_request") {
 		return
 	}
-	if b := r.knownBranch(repo); b == "" || run.HeadBranch != b {
+	if b := r.knownBranch(repo); b == "" || run.Branch != b {
 		return
 	}
-	sha := run.HeadSHA[:min(len(run.HeadSHA), 12)]
+	sha := run.SHA[:min(len(run.SHA), 12)]
 	for _, e := range list {
 		if all, _, _ := FlakyUnitFiles(e.Detail, FlakyTogether); len(all) >= FlakyTogether {
 			// Tests that fail together get one issue for the job, not one
@@ -417,7 +419,7 @@ func (r *Router) knownBranch(repo string) string {
 // left names the quarantined tests it left out, each with its flaky issue
 // (0 when not known yet), the commit and a run that failed on it, so the
 // failure can be written on the issue (Router.QuarantinedFailed).
-func (r *Router) leaveQuarantined(ctx context.Context, repo string, failing []github.Run) (kept []github.Run, left []QuarantinedFailure) {
+func (r *Router) leaveQuarantined(ctx context.Context, repo string, failing []codehost.Run) (kept []codehost.Run, left []QuarantinedFailure) {
 	if r.Quarantine == nil || len(failing) == 0 {
 		return failing, nil
 	}
@@ -432,11 +434,11 @@ func (r *Router) leaveQuarantined(ctx context.Context, repo string, failing []gi
 	}
 	var shas []string
 	for _, f := range failing {
-		if f.Kind == github.RunStatus || f.HeadSHA == "" || (f.Status != "" && f.Status != "completed") {
+		if f.Kind == codehost.KindStatus || f.SHA == "" || (f.Status != "" && f.Status != codehost.RunFinished) {
 			continue
 		}
-		if !slices.Contains(shas, f.HeadSHA) {
-			shas = append(shas, f.HeadSHA)
+		if !slices.Contains(shas, f.SHA) {
+			shas = append(shas, f.SHA)
 		}
 	}
 	quiet := map[string]bool{}
@@ -449,8 +451,8 @@ func (r *Router) leaveQuarantined(ctx context.Context, repo string, failing []gi
 			r.logInfo("flaky tests: only quarantined tests failed on main, so main counts as green", "repo", repo, "commit", sha[:min(len(sha), 12)], "tests", strings.Join(tests, ", "))
 			var runID int64
 			for _, f := range failing {
-				if f.HeadSHA == sha && f.Kind != github.RunStatus {
-					runID = f.ID
+				if f.SHA == sha && f.Kind != codehost.KindStatus {
+					runID = runNumber(f.ID)
 					break
 				}
 			}
@@ -466,9 +468,9 @@ func (r *Router) leaveQuarantined(ctx context.Context, repo string, failing []gi
 	if len(quiet) == 0 {
 		return failing, nil
 	}
-	var out []github.Run
+	var out []codehost.Run
 	for _, f := range failing {
-		if quiet[f.HeadSHA] && f.Kind != github.RunStatus && (f.Status == "" || f.Status == "completed") {
+		if quiet[f.SHA] && f.Kind != codehost.KindStatus && (f.Status == "" || f.Status == codehost.RunFinished) {
 			continue
 		}
 		out = append(out, f)
@@ -534,7 +536,7 @@ func (r *Router) markQuarantined(ctx context.Context, repo string, tasks []Task)
 // leaveQuarantined leaves out counted as passed, so a state seeded from
 // them after a restart doesn't call main red for it. A copy; runs isn't
 // changed.
-func (r *Router) quietQuarantined(ctx context.Context, repo string, runs []github.Run) []github.Run {
+func (r *Router) quietQuarantined(ctx context.Context, repo string, runs []codehost.Run) []codehost.Run {
 	if r.Quarantine == nil {
 		return runs
 	}
@@ -545,9 +547,9 @@ func (r *Router) quietQuarantined(ctx context.Context, repo string, runs []githu
 	}
 	out := slices.Clone(runs)
 	for i, o := range out {
-		if slices.ContainsFunc(failing, func(f github.Run) bool { return f.ID == o.ID && f.Kind == o.Kind && f.Name == o.Name }) &&
-			!slices.ContainsFunc(kept, func(f github.Run) bool { return f.ID == o.ID && f.Kind == o.Kind && f.Name == o.Name }) {
-			out[i].Conclusion = "success"
+		if slices.ContainsFunc(failing, func(f codehost.Run) bool { return f.ID == o.ID && f.Kind == o.Kind && f.Name == o.Name }) &&
+			!slices.ContainsFunc(kept, func(f codehost.Run) bool { return f.ID == o.ID && f.Kind == o.Kind && f.Name == o.Name }) {
+			out[i].Result, out[i].Failure = codehost.RunPassed, ""
 		}
 	}
 	return out
@@ -813,8 +815,8 @@ func (r *Router) quarantinedFailed(ctx context.Context, repo string, left []Quar
 
 // onlyQuarantinedFailed reports whether run failed only in quarantined
 // tests (it tells QuarantinedFailed about them).
-func (r *Router) onlyQuarantinedFailed(ctx context.Context, repo string, run github.Run) bool {
-	kept, left := r.leaveQuarantined(ctx, repo, []github.Run{run})
+func (r *Router) onlyQuarantinedFailed(ctx context.Context, repo string, run codehost.Run) bool {
+	kept, left := r.leaveQuarantined(ctx, repo, []codehost.Run{run})
 	r.quarantinedFailed(ctx, repo, left)
 	return len(kept) == 0
 }

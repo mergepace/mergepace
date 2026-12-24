@@ -3,36 +3,37 @@ package route
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // flakyRerunFake is a code host that lists one commit's runs and re-runs
 // failed jobs, counting the re-run calls (pullRerunFake's).
 type flakyRerunFake struct {
 	*pullRerunFake
-	runs    []github.Run
+	runs    []codehost.Run
 	runsErr error
 }
 
-func (f *flakyRerunFake) CommitRuns(context.Context, string, string, string, int) ([]github.Run, error) {
+func (f *flakyRerunFake) CICommitRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
 	return f.runs, f.runsErr
 }
 
 func (f *flakyRerunFake) ids() []int64 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.rerunCalls.mu.Lock()
+	defer f.rerunCalls.mu.Unlock()
 	return append([]int64(nil), f.calls...)
 }
 
-func flakyRun(id int64, conclusion string, attempt int) github.Run {
-	return github.Run{ID: id, Name: "ci", HeadSHA: rerunSHA, Event: "pull_request", Status: "completed", Conclusion: conclusion, RunAttempt: attempt}
+func flakyRun(id int64, conclusion string, attempt int) codehost.Run {
+	return ended(codehost.Run{ID: strconv.FormatInt(id, 10), Name: "ci", SHA: rerunSHA, Event: "pull_request", Status: codehost.RunFinished, Attempt: attempt}, conclusion)
 }
 
-func flakyRouter(t *testing.T, on bool, runs ...github.Run) (*Router, *flakyRerunFake) {
+func flakyRouter(t *testing.T, on bool, runs ...codehost.Run) (*Router, *flakyRerunFake) {
 	t.Helper()
-	f := &flakyRerunFake{pullRerunFake: &pullRerunFake{fake: baseFake(), result: github.RerunStarted}, runs: runs}
+	f := &flakyRerunFake{pullRerunFake: &pullRerunFake{fake: baseFake(), rerunCalls: rerunCalls{result: codehost.RerunStarted}}, runs: runs}
 	r := newRouter(t, f.fake)
 	r.Src = f
 	r.Config.CI.RerunReportedFlakyOnPulls = on
@@ -43,11 +44,11 @@ func flakyRouter(t *testing.T, on bool, runs ...github.Run) (*Router, *flakyReru
 func TestRerunReportedFlakyRerunsTheFailedRuns(t *testing.T) {
 	t.Parallel()
 	pending := flakyRun(4, "", 1)
-	pending.Status = "in_progress"
+	pending.Status = codehost.RunRunning
 	other := flakyRun(5, "failure", 1)
-	other.HeadSHA = "deadbeef00000000"
+	other.SHA = "deadbeef00000000"
 	check := flakyRun(6, "failure", 0)
-	check.Kind = github.RunCheck
+	check.Kind = codehost.KindCheck
 	r, f := flakyRouter(t, true, flakyRun(1, "failure", 1), flakyRun(2, "success", 1), flakyRun(3, "failure", 0), pending, other, check)
 	claims := 0
 	got, err := r.RerunReportedFlaky(context.Background(), "acme/app", 5, rerunSHA, nil, func() bool { claims++; return true })
@@ -64,18 +65,18 @@ func TestRerunReportedFlakyWritesNothingWhenItMayNot(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		on    bool
-		runs  []github.Run
+		runs  []codehost.Run
 		err   error
 		claim bool
 		want  FlakyRerun
 	}{
-		"setting off":              {false, []github.Run{flakyRun(1, "failure", 1)}, nil, true, FlakyRerunOff},
+		"setting off":              {false, []codehost.Run{flakyRun(1, "failure", 1)}, nil, true, FlakyRerunOff},
 		"runs unread":              {true, nil, errors.New("down"), true, FlakyRerunUnread},
-		"already re-run by anyone": {true, []github.Run{flakyRun(1, "failure", 2)}, nil, true, FlakyRerunDone},
-		"a second attempt beside":  {true, []github.Run{flakyRun(1, "failure", 1), flakyRun(2, "success", 2)}, nil, true, FlakyRerunDone},
-		"nothing failed":           {true, []github.Run{flakyRun(1, "success", 1)}, nil, true, FlakyRerunNothing},
-		"still running":            {true, []github.Run{{ID: 1, HeadSHA: rerunSHA, Status: "in_progress", RunAttempt: 1}}, nil, true, FlakyRerunNothing},
-		"asked before (claim)":     {true, []github.Run{flakyRun(1, "failure", 1)}, nil, false, FlakyRerunDone},
+		"already re-run by anyone": {true, []codehost.Run{flakyRun(1, "failure", 2)}, nil, true, FlakyRerunDone},
+		"a second attempt beside":  {true, []codehost.Run{flakyRun(1, "failure", 1), flakyRun(2, "success", 2)}, nil, true, FlakyRerunDone},
+		"nothing failed":           {true, []codehost.Run{flakyRun(1, "success", 1)}, nil, true, FlakyRerunNothing},
+		"still running":            {true, []codehost.Run{{ID: "1", SHA: rerunSHA, Status: codehost.RunRunning, Attempt: 1}}, nil, true, FlakyRerunNothing},
+		"asked before (claim)":     {true, []codehost.Run{flakyRun(1, "failure", 1)}, nil, false, FlakyRerunDone},
 	} {
 		r, f := flakyRouter(t, c.on, c.runs...)
 		f.runsErr = c.err
@@ -100,7 +101,7 @@ func TestRerunReportedFlakyOwnFileAndSource(t *testing.T) {
 		t.Fatalf("own file on: got %q err %v calls %d", got, err, len(f.ids()))
 	}
 	plain, _ := flakyRouter(t, true, flakyRun(1, "failure", 1))
-	plain.Src = &pullRerunFake{fake: baseFake(), result: github.RerunStarted}
+	plain.Src = &pullRerunFake{fake: baseFake(), rerunCalls: rerunCalls{result: codehost.RerunStarted}}
 	if got, _ := plain.RerunReportedFlaky(context.Background(), "acme/app", 5, rerunSHA, nil, yes); got != FlakyRerunOff {
 		t.Fatalf("a source without CommitRuns: got %q, want off", got)
 	}
@@ -110,7 +111,7 @@ func TestRerunReportedFlakyOwnFileAndSource(t *testing.T) {
 func TestRerunReportedFlakyNotAllowed(t *testing.T) {
 	t.Parallel()
 	r, f := flakyRouter(t, true, flakyRun(1, "failure", 1), flakyRun(2, "failure", 1))
-	f.result = github.RerunNotAllowed
+	f.result = codehost.RerunNotAllowed
 	got, _ := r.RerunReportedFlaky(context.Background(), "acme/app", 5, rerunSHA, nil, yes)
 	if got != FlakyRerunNotAllowed || len(f.ids()) != 1 {
 		t.Fatalf("got %q with calls %v, want not_allowed after one call", got, f.ids())

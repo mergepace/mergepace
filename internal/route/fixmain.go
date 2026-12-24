@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/listcache"
-	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/stats"
 )
 
@@ -40,7 +40,7 @@ const (
 // "fix the tests" (#309). Mergepace can't tell a test run from any other
 // run on main (a run's name, file or event doesn't say), so the words
 // never guess which one is a test. With no names, the old words.
-func fixMainWords(failing []github.Run) (title, steps, done string) {
+func fixMainWords(failing []codehost.Run) (title, steps, done string) {
 	names := failingNames(failing)
 	if len(names) == 0 {
 		return fixMainTitle, fixMainSteps, fixMainDone
@@ -56,7 +56,7 @@ func fixMainWords(failing []github.Run) (title, steps, done string) {
 
 // fixMainFailing is snap's default branch and failing runs, as the
 // fix-main task names them: "main" and none without a snapshot.
-func fixMainFailing(snap *snapshot) (branch string, failing []github.Run) {
+func fixMainFailing(snap *snapshot) (branch string, failing []codehost.Run) {
 	branch = "main"
 	if snap != nil {
 		if snap.branch != "" {
@@ -369,9 +369,9 @@ const failedTwiceNote = "Failed twice: not a flake. A failing run was run again 
 
 // rerunFailedTwice reports whether a failing workflow run is on its second
 // attempt or later: it failed, was run again, and failed again.
-func rerunFailedTwice(failing []github.Run) bool {
+func rerunFailedTwice(failing []codehost.Run) bool {
 	for _, f := range failing {
-		if f.Kind == "" && f.RunAttempt >= 2 {
+		if f.IsCI() && f.Attempt >= 2 {
 			return true
 		}
 	}
@@ -380,7 +380,7 @@ func rerunFailedTwice(failing []github.Run) bool {
 
 // fixMainBody says what to do, which branch to push the fix to (fixBranch;
 // left out when ""), and which runs fail on branch, newest first.
-func fixMainBody(branch, fixBranch string, failing []github.Run) string {
+func fixMainBody(branch, fixBranch string, failing []codehost.Run) string {
 	var b strings.Builder
 	_, steps, _ := fixMainWords(failing)
 	b.WriteString(steps)
@@ -406,20 +406,20 @@ func fixMainBody(branch, fixBranch string, failing []github.Run) string {
 			name = strings.ToValidUTF8(name[:maxRunName], "") + "…"
 		}
 		var facts []string
-		if run.Kind == "" { // a check's or status's ID isn't shown anywhere
-			facts = append(facts, fmt.Sprintf("run %d", run.ID))
+		if run.IsCI() && run.ID != "" { // a check's or status's ID isn't shown anywhere
+			facts = append(facts, fmt.Sprintf("run %s", run.ID))
 		}
-		if sha := run.HeadSHA; sha != "" {
+		if sha := run.SHA; sha != "" {
 			facts = append(facts, "commit "+sha[:min(len(sha), 7)])
 		}
-		if !run.CreatedAt.IsZero() {
-			facts = append(facts, run.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"))
+		if !run.Created.IsZero() {
+			facts = append(facts, run.Created.UTC().Format("2006-01-02 15:04 UTC"))
 		}
 		fmt.Fprintf(&b, "\n- %s", name)
 		if len(facts) > 0 {
 			fmt.Fprintf(&b, ": %s", strings.Join(facts, ", "))
 		}
-		if link := cleanLine(run.HTMLURL); link != "" {
+		if link := cleanLine(run.WebURL); link != "" {
 			if len(link) > maxRunLink {
 				link = strings.ToValidUTF8(link[:maxRunLink], "") + "…"
 			}
@@ -441,7 +441,7 @@ const OwnCheck = "Mergepace merge rules"
 // statuses (github.Client.BranchChecks). With a Source without it, only
 // workflow runs (BranchRuns) say whether main is red, as before.
 type checkReader interface {
-	BranchChecks(ctx context.Context, owner, name, branch, skip string, actions bool) ([]github.Run, error)
+	CIChecks(ctx context.Context, owner, name, branch, skip string, actions bool) ([]codehost.Run, error)
 }
 
 // runKey is what makes runs the same check: a workflow, or a check run or
@@ -449,24 +449,27 @@ type checkReader interface {
 // its name (CI that posts a status named "ci" re-reports that check), so
 // the newer of the two decides. Workflow runs are kept apart, so a status
 // named like a workflow doesn't hide it.
-func runKey(r github.Run) string {
+func runKey(r codehost.Run) string {
 	kind := r.Kind
-	if kind == github.RunStatus {
-		kind = github.RunCheck
+	switch {
+	case r.IsCI():
+		kind = ""
+	case kind == codehost.KindStatus:
+		kind = codehost.KindCheck
 	}
-	return kind + "\x00" + r.Name
+	return string(kind) + "\x00" + r.Name
 }
 
 // failingRuns is the newest finished run of each workflow (or check run,
 // or commit status) when it failed, newest first. runs is sorted newest
 // first in place.
-func failingRuns(runs []github.Run) []github.Run {
-	var out []github.Run
+func failingRuns(runs []codehost.Run) []codehost.Run {
+	var out []codehost.Run
 	seen := map[string]bool{}
-	sort.SliceStable(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.After(runs[j].Created) })
 	for _, r := range runs {
-		failed := replay.IsFailure(r.Conclusion)
-		if (r.Conclusion != "success" && !failed) || seen[runKey(r)] {
+		failed := r.Failing()
+		if (r.Result != codehost.RunPassed && !failed) || seen[runKey(r)] {
 			continue // not finished, or not the workflow's newest finished run
 		}
 		seen[runKey(r)] = true
@@ -482,15 +485,15 @@ func failingRuns(runs []github.Run) []github.Run {
 // newest successful run, and the earliest of those. It is zero when a
 // failing workflow has no successful run in runs (the break may be older:
 // nothing is ruled out), or when nothing fails.
-func breakStart(runs []github.Run) time.Time {
+func breakStart(runs []codehost.Run) time.Time {
 	type latest struct {
 		finished, success time.Time
 		failed            bool
 	}
 	byName := map[string]*latest{}
 	for _, r := range runs {
-		failed := replay.IsFailure(r.Conclusion)
-		if r.Conclusion != "success" && !failed {
+		failed := r.Failing()
+		if r.Result != codehost.RunPassed && !failed {
 			continue
 		}
 		l := byName[runKey(r)]
@@ -498,11 +501,11 @@ func breakStart(runs []github.Run) time.Time {
 			l = &latest{}
 			byName[runKey(r)] = l
 		}
-		if r.CreatedAt.After(l.finished) {
-			l.finished, l.failed = r.CreatedAt, failed
+		if r.Created.After(l.finished) {
+			l.finished, l.failed = r.Created, failed
 		}
-		if r.Conclusion == "success" && r.CreatedAt.After(l.success) {
-			l.success = r.CreatedAt
+		if r.Result == codehost.RunPassed && r.Created.After(l.success) {
+			l.success = r.Created
 		}
 	}
 	var start time.Time
@@ -532,7 +535,7 @@ func breakStart(runs []github.Run) time.Time {
 // cancelled, skipped, neutral …) ends the streak, since it can't show main
 // stayed red (fail closed). Zero when nothing fails or no failing streak
 // has a time.
-func redStart(runs []github.Run) time.Time {
+func redStart(runs []codehost.Run) time.Time {
 	type streak struct {
 		from      time.Time
 		ended     bool // a passing run came before (older than) the streak
@@ -540,20 +543,20 @@ func redStart(runs []github.Run) time.Time {
 		seen      bool
 	}
 	sorted := slices.Clone(runs)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].CreatedAt.After(sorted[j].CreatedAt) })
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Created.After(sorted[j].Created) })
 	byName := map[string]*streak{}
 	for _, r := range sorted {
-		if r.Conclusion == "" {
+		if r.Result == "" {
 			continue // not finished yet
 		}
-		failed := replay.IsFailure(r.Conclusion)
+		failed := r.Failing()
 		st := byName[runKey(r)]
 		if st == nil {
 			st = &streak{}
 			byName[runKey(r)] = st
 		}
 		if !st.seen {
-			if r.Conclusion != "success" && !failed {
+			if r.Result != codehost.RunPassed && !failed {
 				// Cancelled, skipped, neutral …: as in failingRuns, it
 				// doesn't decide whether the workflow fails now.
 				continue
@@ -567,9 +570,9 @@ func redStart(runs []github.Run) time.Time {
 			st.ended = true
 			continue
 		}
-		at := r.CreatedAt
-		if r.UpdatedAt.After(at) {
-			at = r.UpdatedAt
+		at := r.Created
+		if r.Updated.After(at) {
+			at = r.Updated
 		}
 		if !at.IsZero() {
 			st.from = at
@@ -664,7 +667,7 @@ const maxLostKept = 500
 // because its runner was lost (github.Client.RunnerLost). With a Source
 // without it, every failing run counts as a failure, as before.
 type runnerReader interface {
-	RunnerLost(ctx context.Context, owner, name string, runID int64, attempt int) (bool, error)
+	CIRunnerLost(ctx context.Context, owner, name, runID string, attempt int) (bool, error)
 }
 
 // LostRun is a run on main that failed only because its CI runner was
@@ -688,6 +691,16 @@ func (l *LostRun) Ref() string {
 	return fmt.Sprintf("run %d", l.ID)
 }
 
+// runNumber is a run's ID as the number older answers give; 0 when the code
+// host's IDs aren't numbers (its link still names the run).
+func runNumber(id string) int64 {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
 // lostRun is snap's newest lost run, or nil when main isn't red only
 // because runners were lost.
 func lostRun(snap *snapshot) *LostRun {
@@ -695,7 +708,7 @@ func lostRun(snap *snapshot) *LostRun {
 		return nil
 	}
 	run := snap.lost[0]
-	link := cleanLine(run.HTMLURL)
+	link := cleanLine(run.WebURL)
 	if len(link) > maxRunLink {
 		link = "" // a link cut short wouldn't open
 	}
@@ -703,7 +716,7 @@ func lostRun(snap *snapshot) *LostRun {
 	if len(name) > maxRunName {
 		name = strings.ToValidUTF8(name[:maxRunName], "") + "…"
 	}
-	return &LostRun{ID: run.ID, Name: name, Link: link}
+	return &LostRun{ID: runNumber(run.ID), Name: name, Link: link}
 }
 
 // runnerLost is failing (newest first) when every failing run failed only
@@ -712,26 +725,26 @@ func lostRun(snap *snapshot) *LostRun {
 // main counts as broken, as for any failure. Answers are kept per run
 // attempt (a finished attempt's jobs don't change; a re-run is a new
 // attempt), so each is read from the git host once.
-func (r *Router) runnerLost(ctx context.Context, repo string, failing []github.Run) []github.Run {
+func (r *Router) runnerLost(ctx context.Context, repo string, failing []codehost.Run) []codehost.Run {
 	rr, ok := r.Src.(runnerReader)
 	if !ok || len(failing) == 0 {
 		return nil
 	}
 	for _, run := range failing {
-		if run.Kind != "" {
+		if !run.IsCI() {
 			return nil // a check run or status: no jobs to read, a real failure
 		}
 	}
 	owner, name, _ := strings.Cut(repo, "/")
 	for _, run := range failing {
-		key := fmt.Sprintf("%s#%d.%d", strings.ToLower(repo), run.ID, run.RunAttempt)
+		key := fmt.Sprintf("%s#%s.%d", strings.ToLower(repo), run.ID, run.Attempt)
 		r.mu.Lock()
 		cache := r.lostLocked()
 		r.mu.Unlock()
 		lost, known := cache.Get(key)
 		if !known {
 			var err error
-			if lost, err = rr.RunnerLost(ctx, owner, name, run.ID, run.RunAttempt); err != nil {
+			if lost, err = rr.CIRunnerLost(ctx, owner, name, run.ID, run.Attempt); err != nil {
 				return nil
 			}
 			cache.Put(key, lost)
@@ -772,7 +785,7 @@ const deployOnlyReason = "%s failed on main. That isn't a workflow that runs on 
 // closed: with no way to read them, no kept pull request runs, or a failing
 // run that has no file (a check or status), it is false and the fixer starts
 // as for any failure.
-func (r *Router) onlyDeploys(ctx context.Context, repo string, failing []github.Run) bool {
+func (r *Router) onlyDeploys(ctx context.Context, repo string, failing []codehost.Run) bool {
 	if r.PullWorkflows == nil || len(failing) == 0 {
 		return false
 	}
@@ -781,7 +794,7 @@ func (r *Router) onlyDeploys(ctx context.Context, repo string, failing []github.
 		return false
 	}
 	for _, run := range failing {
-		if run.Kind != "" || run.Path == "" || slices.Contains(paths, run.Path) {
+		if !run.IsCI() || run.WorkflowPath == "" || slices.Contains(paths, run.WorkflowPath) {
 			return false
 		}
 	}
@@ -980,10 +993,10 @@ func (r *Router) MainFailingHead(ctx context.Context, repo string) (string, erro
 	}
 	sha := ""
 	for _, f := range snap.failing {
-		if f.Kind == github.RunStatus || f.HeadSHA == "" || (sha != "" && !strings.EqualFold(f.HeadSHA, sha)) {
+		if f.Kind == codehost.KindStatus || f.SHA == "" || (sha != "" && !strings.EqualFold(f.SHA, sha)) {
 			return "", nil
 		}
-		sha = f.HeadSHA
+		sha = f.SHA
 	}
 	return sha, nil
 }

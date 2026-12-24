@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/route"
@@ -20,13 +21,13 @@ type flakyMainHost struct {
 	reruns atomic.Int32
 }
 
-func (h *flakyMainHost) CommitRuns(context.Context, string, string, string, int) ([]github.Run, error) {
-	return []github.Run{{ID: 9, Name: "ci", HeadSHA: "bad0bad0bad0", Status: "completed", Conclusion: "failure", RunAttempt: 1}}, nil
+func (h *flakyMainHost) CICommitRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
+	return []codehost.Run{{ID: "9", Name: "ci", SHA: "bad0bad0bad0", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Attempt: 1}}, nil
 }
 
-func (h *flakyMainHost) RerunFailedJobs(context.Context, string, int64) (github.RerunResult, error) {
+func (h *flakyMainHost) RerunCI(context.Context, string, string) (codehost.RerunResult, error) {
 	h.reruns.Add(1)
-	return github.RerunStarted, nil
+	return codehost.RerunStarted, nil
 }
 
 // flakyMainSetup is a server with main red on one commit and octo's fix-main

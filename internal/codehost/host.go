@@ -210,6 +210,24 @@ type Run struct {
 	Updated time.Time
 }
 
+// Failing reports whether the run says the code didn't pass. A run the host
+// ended some other way (skipped, stale) reads RunFailed with FailureOther:
+// it is neither failing nor passed.
+func (r Run) Failing() bool { return r.Result == RunFailed && r.Failure != FailureOther }
+
+// IsCI reports whether r is a CI run, which has jobs and attempts; a run
+// whose kind isn't told is one.
+func (r Run) IsCI() bool { return r.Kind == "" || r.Kind == KindCI }
+
+// RerunResult is what asking for a run's failed jobs to run again came to.
+type RerunResult string
+
+const (
+	RerunStarted    RerunResult = "started"
+	RerunNotAllowed RerunResult = "not_allowed" // the code host refused: a permission is missing
+	RerunFailed     RerunResult = "failed"      // anything else
+)
+
 // Verdict is what a review says.
 type Verdict string
 

@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // countingChecks counts the BranchChecks reads a router makes.
@@ -16,15 +17,15 @@ type countingChecks struct {
 	reads int
 }
 
-func (c *countingChecks) BranchChecks(ctx context.Context, o, n, b, skip string, a bool) ([]github.Run, error) {
+func (c *countingChecks) CIChecks(ctx context.Context, o, n, b, skip string, a bool) ([]codehost.Run, error) {
 	c.reads++
-	return c.checksFake.BranchChecks(ctx, o, n, b, skip, a)
+	return c.checksFake.CIChecks(ctx, o, n, b, skip, a)
 }
 
 func mainChecksSetup(t *testing.T, head string) (*Router, *countingChecks, *time.Time) {
 	t.Helper()
-	runs := []github.Run{{ID: 1, Name: "ci", Conclusion: "success", HeadSHA: head, CreatedAt: now.Add(-time.Hour)}}
-	checks := []github.Run{{ID: 2, Kind: github.RunStatus, Name: "ci/x", Conclusion: "success", HeadSHA: head, CreatedAt: now.Add(-time.Hour)}}
+	runs := []codehost.Run{{ID: "1", Name: "ci", Result: codehost.RunPassed, SHA: head, Created: now.Add(-time.Hour)}}
+	checks := []codehost.Run{{ID: "2", Kind: codehost.KindStatus, Name: "ci/x", Result: codehost.RunPassed, SHA: head, Created: now.Add(-time.Hour)}}
 	r, cf := checksRouter(t, runs, checks)
 	cc := &countingChecks{checksFake: cf}
 	r.Src = cc
@@ -56,7 +57,7 @@ func TestMainChecksReadOnlyWhenMainMovesOrAnEventSays(t *testing.T) {
 		t.Fatalf("same head, no event: %d reads, want 1", got)
 	}
 	// An event about main's head: read again.
-	if _, err := r.NoteMainRun(ctx, "acme/app", "main", github.Run{ID: 3, Kind: github.RunStatus, Name: "ci/x", Conclusion: "success", HeadSHA: "aaa", CreatedAt: *clock}, nil); err != nil {
+	if _, err := r.NoteMainRun(ctx, "acme/app", "main", codehost.Run{ID: "3", Kind: codehost.KindStatus, Name: "ci/x", Result: codehost.RunPassed, SHA: "aaa", Created: *clock}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// The event dropped the kept answer; reading main for it (it seeds main's
@@ -79,7 +80,7 @@ func TestMainChecksReadOnlyWhenMainMovesOrAnEventSays(t *testing.T) {
 		t.Fatalf("after the backstop: %d reads, want %d", got, n+1)
 	}
 	// Main moves.
-	cc.runs = []github.Run{{ID: 4, Name: "ci", Conclusion: "success", HeadSHA: "bbb", CreatedAt: clock.Add(-time.Minute)}}
+	cc.runs = []codehost.Run{{ID: "4", Name: "ci", Result: codehost.RunPassed, SHA: "bbb", Created: clock.Add(-time.Minute)}}
 	if got := read(); got != n+2 {
 		t.Fatalf("new head: %d reads, want %d", got, n+2)
 	}
@@ -113,7 +114,7 @@ func TestMainChecksRedAtOnceOnAnEvent(t *testing.T) {
 	if err != nil || st.MainRed {
 		t.Fatalf("main red %v, err %v: want green", st.MainRed, err)
 	}
-	cc.checks = []github.Run{{ID: 9, Kind: github.RunStatus, Name: "ci/x", Conclusion: "failure", HeadSHA: "aaa", CreatedAt: clock.Add(time.Second)}}
+	cc.checks = []codehost.Run{{ID: "9", Kind: codehost.KindStatus, Name: "ci/x", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "aaa", Created: clock.Add(time.Second)}}
 	*clock = clock.Add(time.Minute)
 	if _, err := r.NoteMainRun(ctx, "acme/app", "main", cc.checks[0], nil); err != nil {
 		t.Fatal(err)
@@ -146,10 +147,10 @@ type blockingChecks struct {
 	release chan struct{}
 }
 
-func (b *blockingChecks) BranchChecks(ctx context.Context, o, n, br, skip string, a bool) ([]github.Run, error) {
+func (b *blockingChecks) CIChecks(ctx context.Context, o, n, br, skip string, a bool) ([]codehost.Run, error) {
 	close(b.started)
 	<-b.release
-	return b.countingChecks.BranchChecks(ctx, o, n, br, skip, a)
+	return b.countingChecks.CIChecks(ctx, o, n, br, skip, a)
 }
 
 // readDuring starts a read of acme/app's main checks, runs during while it
@@ -220,12 +221,12 @@ type gatedChecks struct {
 	calls   int
 }
 
-func (g *gatedChecks) BranchChecks(ctx context.Context, o, n, br, skip string, a bool) ([]github.Run, error) {
+func (g *gatedChecks) CIChecks(ctx context.Context, o, n, br, skip string, a bool) ([]codehost.Run, error) {
 	g.calls++
 	id := g.calls
 	g.started <- id
 	<-g.gates[id]
-	return []github.Run{{ID: int64(id), Name: "ci", Conclusion: "success", HeadSHA: "aaa"}}, nil
+	return []codehost.Run{{ID: strconv.Itoa(id), Name: "ci", Result: codehost.RunPassed, SHA: "aaa"}}, nil
 }
 
 func TestMainChecksOlderOverlappingReadIsNotKeptOverANewerOne(t *testing.T) {
@@ -264,7 +265,7 @@ func TestMainChecksOlderOverlappingReadIsNotKeptOverANewerOne(t *testing.T) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	kept, ok := r.mainChecksKept["acme/app"]
-	if !ok || len(kept.checks) != 1 || kept.checks[0].ID != 2 {
+	if !ok || len(kept.checks) != 1 || kept.checks[0].ID != "2" {
 		t.Fatalf("kept %+v, want the newer read's answer (read 2)", kept)
 	}
 }
