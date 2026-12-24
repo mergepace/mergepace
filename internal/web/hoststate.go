@@ -52,10 +52,10 @@ type personReader interface {
 // read fails, and access answers never use the person's token, so only
 // whose limit pays for a read changes.
 func (s *Server) asPerson(ctx context.Context, r *http.Request, repo string) context.Context {
-	if s.Auth == nil || s.Router == nil || s.Router.Src == nil {
+	if s.Auth == nil || s.Router == nil || s.Router.SrcOf(repo) == nil {
 		return ctx
 	}
-	pr, ok := s.Router.Src.(personReader)
+	pr, ok := s.Router.SrcOf(repo).(personReader)
 	if !ok {
 		return ctx
 	}
@@ -69,10 +69,10 @@ func (s *Server) asPerson(ctx context.Context, r *http.Request, repo string) con
 // hostLimit is the rate limit in force for repo, without calling the git
 // host; nil when none is (or the source can't tell).
 func (s *Server) hostLimit(repo string) integration.Limit {
-	if s.Router == nil || s.Router.Src == nil {
+	if s.Router == nil || s.Router.SrcOf(repo) == nil {
 		return nil
 	}
-	lm, ok := s.Router.Src.(limiter)
+	lm, ok := s.Router.SrcOf(repo).(limiter)
 	if !ok {
 		return nil
 	}
@@ -117,7 +117,7 @@ func (s *Server) limitBanner(repo string, l integration.Limit) string {
 // shows what it found. While a limit is in force that read fails at once,
 // without calling the git host.
 func (s *Server) hostNotice(ctx context.Context, repo string) (unreadable bool, banner, limit string) {
-	if s.Router == nil || s.Router.Src == nil {
+	if s.Router == nil || s.Router.SrcOf(repo) == nil {
 		return false, "", ""
 	}
 	// A low budget is said in the banner, but the check below still runs
@@ -198,7 +198,7 @@ func (s *Server) hostRead(ctx context.Context, repo string, done chan struct{}) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	owner, name, _ := strings.Cut(repo, "/")
-	_, err := s.Router.Src.DefaultBranch(ctx, owner, name)
+	_, err := s.Router.SrcOf(repo).DefaultBranch(ctx, owner, name)
 	now := s.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -284,10 +284,10 @@ var callerWords = map[string]string{
 // 700 of them answered from the cache) · 3,760 left until 13:00 UTC." Empty
 // when the source doesn't count calls or none was made yet.
 func (s *Server) apiUseLine(repo string) string {
-	if s.Router == nil || s.Router.Src == nil {
+	if s.Router == nil || s.Router.SrcOf(repo) == nil {
 		return ""
 	}
-	u, ok := s.Router.Src.(apiUser)
+	u, ok := s.Router.SrcOf(repo).(apiUser)
 	if !ok {
 		return ""
 	}
@@ -371,11 +371,11 @@ type reportCalls struct {
 // reportCallsFor is repo's "GitHub calls" card; nil when Mergepace isn't
 // connected to a git host (the Report then has nothing to count).
 func (s *Server) reportCallsFor(ctx context.Context, repo string) *reportCalls {
-	if s.Router == nil || s.Router.Src == nil {
+	if s.Router == nil || s.Router.SrcOf(repo) == nil {
 		return nil
 	}
 	v := &reportCalls{}
-	u, ok := s.Router.Src.(apiUser)
+	u, ok := s.Router.SrcOf(repo).(apiUser)
 	if !ok {
 		v.Lines = []string{"Mergepace doesn't count the calls of this connection, so there is nothing to show here."}
 		return v
@@ -384,7 +384,7 @@ func (s *Server) reportCallsFor(ctx context.Context, repo string) *reportCalls {
 	use, known := u.HourUse(ctx, owner, name)
 	var past []github.HourCalls
 	pastErr := errNoPast
-	if p, ok := s.Router.Src.(apiPast); ok {
+	if p, ok := s.Router.SrcOf(repo).(apiPast); ok {
 		past, pastErr = p.PastHours(ctx, owner, name, github.PastHoursMax-1)
 	}
 	if errors.Is(pastErr, github.ErrNoCallStore) || errors.Is(pastErr, errNoPast) {

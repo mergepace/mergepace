@@ -556,7 +556,7 @@ func (s *Server) prTask(ctx context.Context, owner, name string, p codehost.Chan
 // (nil when the source can't read one), so the same read serves the
 // changed-files count (noChangesPRs).
 func (s *Server) prTaskRead(ctx context.Context, owner, name string, p codehost.Change) (string, *github.PullDetail, error) {
-	if getter, ok := s.Router.Src.(pullGetter); ok {
+	if getter, ok := s.Router.SrcOf(owner + "/" + name).(pullGetter); ok {
 		d, err := getter.GetPull(ctx, owner, name, p.Number)
 		if err != nil {
 			return "", nil, err

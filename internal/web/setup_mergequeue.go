@@ -77,7 +77,7 @@ func (s *Server) MergeQueueEvent(repo string) (event string, on bool) {
 func (s *Server) SetupTrees() (kept func(string) (*codehost.Tree, bool), read func(context.Context, string) (*codehost.Tree, bool)) {
 	kept = func(repo string) (*codehost.Tree, bool) { return s.trees().Cached(repo) }
 	read = func(ctx context.Context, repo string) (*codehost.Tree, bool) {
-		host := s.pickerSource()
+		host := s.pickerSource(repo)
 		if host == nil {
 			return nil, false
 		}

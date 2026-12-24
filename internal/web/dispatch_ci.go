@@ -46,7 +46,7 @@ import (
 // success statuses don't count (CommitCIFor); a pull request missing from
 // it has no base known, so its CI can't be green.
 func (s *Server) freshCIFailing(ctx context.Context, repo, owner, name string, f dispatch.RepoFacts, ciFor map[int]headCIFor) ([]dispatch.CIFailure, error) {
-	reader, _ := s.Router.Src.(ciReader)
+	reader, _ := s.Router.SrcOf(repo).(ciReader)
 	if reader == nil || len(f.CIFailing) == 0 {
 		return f.CIFailing, nil
 	}
@@ -523,7 +523,7 @@ type pendingHead struct {
 // keeps nothing new: nothing is shown (pending still isn't green, so no
 // rule changes either way). Only a cancelled ctx is an error.
 func (s *Server) readOtherAppsPending(ctx context.Context, repo, owner, name string, list []pendingHead) error {
-	reader, _ := s.Router.Src.(otherAppPendingReader)
+	reader, _ := s.Router.SrcOf(repo).(otherAppPendingReader)
 	if reader == nil {
 		return nil
 	}
@@ -635,7 +635,7 @@ func (s *Server) failedJobs(ctx context.Context, owner, name, sha string, ci git
 	if ci.FailedMore || ci.StatusFailed || len(ci.Failed) == 0 {
 		return nil
 	}
-	src, ok := s.Router.Src.(route.JobAttempts)
+	src, ok := s.Router.SrcOf(owner + "/" + name).(route.JobAttempts)
 	if !ok {
 		return s.failedJobsFrom(ctx, owner, name, ci, nil, false)
 	}
@@ -679,7 +679,7 @@ type branchHeadReader interface {
 // commit, for the fixer's start text. None when it can't be read: the text
 // then says nothing about flaky tests.
 func (s *Server) mainFailedJobs(ctx context.Context, owner, name, branch string) []dispatch.FailedJob {
-	heads, _ := s.Router.Src.(branchHeadReader)
+	heads, _ := s.Router.SrcOf(owner + "/" + name).(branchHeadReader)
 	if heads == nil || branch == "" {
 		return nil
 	}
@@ -714,7 +714,7 @@ func (s *Server) mainFailures(ctx context.Context, repo, owner, name, branch str
 // commitFailedJobs reads the jobs failing on the default branch's commit
 // sha (failedJobs). None when its CI isn't failing or can't be read.
 func (s *Server) commitFailedJobs(ctx context.Context, owner, name, branch, sha string) []dispatch.FailedJob {
-	reader, _ := s.Router.Src.(ciReader)
+	reader, _ := s.Router.SrcOf(owner + "/" + name).(ciReader)
 	if reader == nil || branch == "" {
 		return nil
 	}

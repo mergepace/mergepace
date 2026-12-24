@@ -193,7 +193,7 @@ func (s *Server) mergedSince(ctx context.Context, repo string, since, until time
 	if s.Router == nil {
 		return nil, false
 	}
-	src, isTeam := s.Router.Src.(route.TeamSource)
+	src, isTeam := s.Router.SrcOf(repo).(route.TeamSource)
 	if !isTeam {
 		return nil, false
 	}
@@ -975,11 +975,11 @@ func (s *Server) improvements(ctx context.Context, repo string, since, until tim
 	if s.Router == nil {
 		return nil, false, true
 	}
-	lister, isLister := s.Router.Src.(ideaIssues)
-	commenter, isCommenter := s.Router.Src.(interface {
+	lister, isLister := s.Router.SrcOf(repo).(ideaIssues)
+	commenter, isCommenter := s.Router.SrcOf(repo).(interface {
 		IssueComments(ctx context.Context, owner, name string, number int) ([]github.Comment, error)
 	})
-	trust, isTrust := s.Router.Src.(route.IssueTrust)
+	trust, isTrust := s.Router.SrcOf(repo).(route.IssueTrust)
 	if !isLister || !isCommenter || !isTrust {
 		return nil, false, true
 	}
