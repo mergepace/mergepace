@@ -17,7 +17,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // commentFindings is the verdict comment asking for changes on head of
@@ -28,7 +28,7 @@ import (
 // over. lookups counts the write-access lookups shared with the reviews
 // already read (at most reviewWriterReads).
 func (s *Server) commentFindings(ctx context.Context, owner, name string, pr int, head, named string, lookups *int) *fixFindings {
-	comments, err := s.GitHub.PullComments(ctx, owner, name, pr)
+	comments, err := s.GitHub.ChangeNotes(ctx, owner, name, pr)
 	if err != nil {
 		s.Log.Warn("start_info: reading the comments", "repo", owner+"/"+name, "pr", pr, "err", err)
 		return nil
@@ -39,15 +39,15 @@ func (s *Server) commentFindings(ctx context.Context, owner, name string, pr int
 	approve := "Review on " + head + ": Approve"
 	for i := len(comments) - 1; i >= 0; i-- {
 		c := comments[i]
-		login := c.User.Login
-		if login == "" || strings.HasSuffix(strings.ToLower(login), "[bot]") || !c.UpdatedAt.Equal(c.CreatedAt) {
+		login := c.Login
+		if login == "" || strings.HasSuffix(strings.ToLower(login), "[bot]") || !c.Unedited {
 			continue // an edited verdict counts for nothing
 		}
 		asks := asksChanges(c.Body, head, false)
 		if !asks && (named != "" || !hasLine(c.Body, approve)) {
 			continue
 		}
-		if named != "" && reviewID(github.Review{User: c.User, SubmittedAt: c.CreatedAt}) != named {
+		if named != "" && reviewID(c.Login, c.At) != named {
 			continue
 		}
 		ok, ranOut := s.findingsWriter(ctx, owner, name, login, lookups)
@@ -75,12 +75,12 @@ const earlierAskNote = "\n\n---\nAn earlier request by the same reviewer on this
 // to the findings above; without them the builder sees nothing to fix.
 // Only the same account counts, already found to have write access, so no
 // more lookups; the caller cuts the whole to the size cap.
-func withEarlierAsks(earlier []github.Comment, body, login, head string) string {
+func withEarlierAsks(earlier []codehost.Note, body, login, head string) string {
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(body))
 	for i := len(earlier) - 1; i >= 0 && b.Len() < reviewBodyMax; i-- {
 		c := earlier[i]
-		if !strings.EqualFold(c.User.Login, login) || !c.UpdatedAt.Equal(c.CreatedAt) || !asksChanges(c.Body, head, false) {
+		if !strings.EqualFold(c.Login, login) || !c.Unedited || !asksChanges(c.Body, head, false) {
 			continue
 		}
 		b.WriteString(earlierAskNote)

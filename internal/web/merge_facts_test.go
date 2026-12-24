@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/approvals"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -274,14 +275,14 @@ func TestFactsChangesAskedGoesPastAFailedLookup(t *testing.T) {
 
 	// The same through changesAsked: the first lookup fails or is capped, a
 	// later known writer asks.
-	asks := func(login string) github.Review {
-		var r github.Review
-		r.State, r.CommitID, r.User.Login = "CHANGES_REQUESTED", "abc123", login
+	asks := func(login string) codehost.Review {
+		var r codehost.Review
+		r.Verdict, r.SHA, r.Login = codehost.RequestChanges, "abc123", login
 		return r
 	}
-	latest := map[string]github.Review{"a": asks("a"), "b": asks("b")}
+	latest := map[string]codehost.Review{"a": asks("a"), "b": asks("b")}
 	writer := func(login string) (bool, bool) { return login == "b", login == "b" }
-	none := func() ([]github.Comment, bool) { return nil, true }
+	none := func() ([]codehost.Note, bool) { return nil, true }
 	if ok, _ := changesAsked(nil, []string{"a", "b"}, latest, nil, "abc123", nil, writer, none); !ok {
 		t.Error("changesAsked stopped at the first unchecked person")
 	}
@@ -336,26 +337,26 @@ func TestApprovedLater(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	var r github.Review
-	r.State, r.CommitID, r.User.Login, r.SubmittedAt = "CHANGES_REQUESTED", "abc123", "rev", at
-	comment := func(login string, after time.Duration) github.Comment {
-		var c github.Comment
-		c.User.Login, c.Body, c.CreatedAt, c.UpdatedAt = login, "Review on abc123: Approve", at.Add(after), at.Add(after)
+	var r codehost.Review
+	r.Verdict, r.SHA, r.Login, r.At = codehost.RequestChanges, "abc123", "rev", at
+	comment := func(login string, after time.Duration) codehost.Note {
+		var c codehost.Note
+		c.Login, c.Body, c.At, c.Unedited = login, "Review on abc123: Approve", at.Add(after), true
 		return c
 	}
-	if !approvedLater([]github.Comment{comment("Rev", time.Minute)}, r, "abc123") {
+	if !approvedLater([]codehost.Note{comment("Rev", time.Minute)}, r, "abc123") {
 		t.Error("a later Approve comment by Rev should clear rev's review")
 	}
-	if approvedLater([]github.Comment{comment("rev", -time.Minute)}, r, "abc123") {
+	if approvedLater([]codehost.Note{comment("rev", -time.Minute)}, r, "abc123") {
 		t.Error("an Approve comment before the review shouldn't clear it")
 	}
 	// The comments' order isn't relied on: a later Approve is found
 	// wherever it sits in the list.
 	other := comment("lead", -time.Hour)
-	if !approvedLater([]github.Comment{comment("rev", time.Minute), other}, r, "abc123") {
+	if !approvedLater([]codehost.Note{comment("rev", time.Minute), other}, r, "abc123") {
 		t.Error("a later Approve comment listed before an older comment should still clear the review")
 	}
-	full := make([]github.Comment, commentsMax)
+	full := make([]codehost.Note, commentsMax)
 	if !approvedLater(full, r, "abc123") {
 		t.Error("a full comment list can't tell, so the review should ask nothing")
 	}
@@ -552,14 +553,14 @@ func TestRulesReviewOtherPerson(t *testing.T) {
 // is still given, oldest first.
 func TestAskingCommentsOneLookupPerPerson(t *testing.T) {
 	t.Parallel()
-	note := func(login, assoc string, min int) github.Comment {
-		var c github.Comment
-		c.User.Login, c.AuthorAssociation, c.Body = login, assoc, "Review on abc123: Request changes"
-		c.CreatedAt = time.Date(2026, 11, 1, 11, min, 0, 0, time.UTC)
-		c.UpdatedAt = c.CreatedAt
+	note := func(login, assoc string, min int) codehost.Note {
+		var c codehost.Note
+		c.Login, c.Standing, c.Body = login, github.Comment{AuthorAssociation: assoc}.Neutral().Standing, "Review on abc123: Request changes"
+		c.At = time.Date(2026, 11, 1, 11, min, 0, 0, time.UTC)
+		c.Unedited = true
 		return c
 	}
-	comments := []github.Comment{
+	comments := []codehost.Note{
 		note("ghost", "NONE", 1), note("rev", "MEMBER", 2), note("ghost", "NONE", 3),
 		note("Ghost", "NONE", 4), note("rev", "MEMBER", 5), note("rando", "NONE", 6),
 	}
@@ -574,7 +575,7 @@ func TestAskingCommentsOneLookupPerPerson(t *testing.T) {
 	}
 	var who []string
 	for _, c := range got {
-		who = append(who, c.User.Login)
+		who = append(who, c.Login)
 	}
 	if want := []string{"ghost", "rev", "ghost", "Ghost", "rev"}; !reflect.DeepEqual(who, want) {
 		t.Fatalf("asking comments %v, want %v", who, want)
@@ -618,13 +619,13 @@ func TestChangesAskedOutsiderAfterOwnApproval(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	var c github.Comment
-	c.User.Login, c.AuthorAssociation, c.Body = "ghost", "NONE", "Review on abc123: Request changes"
-	c.CreatedAt, c.UpdatedAt = at, at
-	var r github.Review
-	r.State, r.CommitID, r.User.Login, r.SubmittedAt = "APPROVED", "abc123", "ghost", at.Add(time.Hour)
-	latest := map[string]github.Review{"ghost": r}
-	comments := func() ([]github.Comment, bool) { return []github.Comment{c}, true }
+	var c codehost.Note
+	c.Login, c.Standing, c.Body = "ghost", codehost.StandingOutsider, "Review on abc123: Request changes"
+	c.At, c.Unedited = at, true
+	var r codehost.Review
+	r.Verdict, r.SHA, r.Login, r.At = codehost.Approve, "abc123", "ghost", at.Add(time.Hour)
+	latest := map[string]codehost.Review{"ghost": r}
+	comments := func() ([]codehost.Note, bool) { return []codehost.Note{c}, true }
 	writer := func(login string) (bool, bool) { return login == "ghost", true }
 	ok, when := changesAsked(nil, []string{"ghost"}, latest, nil, "abc123", nil, writer, comments)
 	if !ok || !when.Equal(at) {

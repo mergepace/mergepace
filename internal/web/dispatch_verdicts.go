@@ -10,7 +10,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/github"
 )
 
 // changeRequest says whether changes are asked on p's current head, read
@@ -70,7 +69,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 		return nil, false, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	reviews, err := reader.PullReviews(ctx, owner, name, p.Number)
+	reviews, err := reader.ChangeReviews(ctx, owner, name, p.Number)
 	if err != nil {
 		return nil, false, err
 	}
@@ -79,27 +78,27 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	// latest review (#2400): a request holds until the same person's newer
 	// verdict withdraws it, so someone else's approval, a writer's or not,
 	// never lifts it. Those that ask, newest first.
-	var askers []github.Review
+	var askers []codehost.Review
 	var newestAt time.Time // the newest review verdict on the head, anyone's
 	seenBy := map[string]bool{}
 	for i := len(reviews) - 1; i >= 0; i-- {
 		r := reviews[i]
-		if st := r.State; st == "COMMENTED" || st == "PENDING" || st == "" || r.CommitID != p.HeadSHA {
+		if st := r.Verdict; st == codehost.Comment || st == codehost.Pending || st == codehost.VerdictUnknown || r.SHA != p.HeadSHA {
 			continue
 		}
 		if newestAt.IsZero() {
-			newestAt = r.SubmittedAt
+			newestAt = r.At
 		}
-		l := strings.ToLower(r.User.Login)
+		l := strings.ToLower(r.Login)
 		if seenBy[l] {
 			continue // an older verdict of theirs: their newest stands
 		}
 		seenBy[l] = true
-		if r.State == "CHANGES_REQUESTED" {
+		if r.Verdict == codehost.RequestChanges {
 			askers = append(askers, r)
 		}
 	}
-	var asker github.Review // the newest asking review, for commentVerdict
+	var asker codehost.Review // the newest asking review, for commentVerdict
 	if len(askers) > 0 {
 		asker = askers[0]
 	}
@@ -142,7 +141,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	// a builder only while it is the newest verdict on the head, as before
 	// (#845): a writer's newer verdict ends that, so such an account can't
 	// keep builders starting.
-	newest := len(askers) > 0 && askers[0].SubmittedAt.Equal(newestAt) && !(cv.found && cv.at.After(askers[0].SubmittedAt))
+	newest := len(askers) > 0 && askers[0].At.Equal(newestAt) && !(cv.found && cv.at.After(askers[0].At))
 	// People's requests are looked up first, newest first, and outsiders'
 	// (writerOutsider) last, within their own lookups, as the merge
 	// decision checks them: outsiders' reviews, which anyone can leave on
@@ -151,28 +150,28 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	// write on this head are kept (cleared), as for comments (#2326): those
 	// never looked up come first, then the oldest answers.
 	type ask struct {
-		r   github.Review
+		r   codehost.Review
 		k   writerKind
 		at  time.Time // when found not to write (cleared); zero if never
 		top bool      // the newest asking review
 	}
 	var people, fresh, again []ask
 	for i, r := range askers {
-		k := writers.mayHaveWritten(github.Comment{User: r.User, AuthorAssociation: r.AuthorAssociation}, p.AuthorLogin)
+		k := writers.mayHaveWritten(codehost.Note{Login: r.Login, Standing: r.Standing}, p.AuthorLogin)
 		a := ask{r: r, k: k, top: i == 0}
 		if k != writerOutsider {
 			people = append(people, a)
 			continue
 		}
-		at, ok := cleared[strings.ToLower(r.User.Login)]
+		at, ok := cleared[strings.ToLower(r.Login)]
 		switch {
 		case !ok:
 			fresh = append(fresh, a)
-		case s.Now().Sub(at) < dispatchSeenFor && !p.Updated.After(at) && !r.SubmittedAt.After(at):
+		case s.Now().Sub(at) < dispatchSeenFor && !p.Updated.After(at) && !r.At.After(at):
 			// Found not to write a little earlier, and nobody has
 			// written on the pull request since: the answer stands.
 			if a.top && newest && !cvHolds {
-				v = verdict{found: true, changes: true, review: true, id: reviewID(r), at: r.SubmittedAt, by: r.User.Login}
+				v = verdict{found: true, changes: true, review: true, id: reviewID(r.Login, r.At), at: r.At, by: r.Login}
 			}
 		default:
 			a.at = at
@@ -185,7 +184,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	var reviewOut verdict // the newest outsider's request whose lookup ran out
 	for _, a := range slices.Concat(people, fresh, again) {
 		r := a.r
-		if cvHolds && !r.SubmittedAt.After(cv.at) {
+		if cvHolds && !r.At.After(cv.at) {
 			continue // the comment's request is newer and holds
 		}
 		// A review asking for changes starts a builder whoever wrote it;
@@ -203,27 +202,27 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 			continue // the writer approved by comment since: withdrawn
 		}
 		if ok {
-			v = verdict{found: true, changes: true, writer: true, review: true, id: reviewID(r), at: r.SubmittedAt, by: r.User.Login}
+			v = verdict{found: true, changes: true, writer: true, review: true, id: reviewID(r.Login, r.At), at: r.At, by: r.Login}
 			break
 		}
 		if !v.found && a.top && newest {
-			v = verdict{found: true, changes: true, review: true, id: reviewID(r), at: r.SubmittedAt, by: r.User.Login}
+			v = verdict{found: true, changes: true, review: true, id: reviewID(r.Login, r.At), at: r.At, by: r.Login}
 		}
 		switch {
 		case out && a.k == writerOutsider:
 			// An outsider may be a writer (#524): unread counts as the
 			// strictest, as for their comments (#2046).
-			if !reviewOut.found || r.SubmittedAt.After(reviewOut.at) {
-				reviewOut = verdict{found: true, changes: true, review: true, id: reviewID(r), at: r.SubmittedAt, by: r.User.Login}
+			if !reviewOut.found || r.At.After(reviewOut.at) {
+				reviewOut = verdict{found: true, changes: true, review: true, id: reviewID(r.Login, r.At), at: r.At, by: r.Login}
 			}
 		case out:
 			if outID == "" {
 				ranOut = !cvHolds
-				outID = reviewID(r)
+				outID = reviewID(r.Login, r.At)
 			}
 		case a.k == writerOutsider:
-			if _, kept := cleared[strings.ToLower(r.User.Login)]; kept || len(cleared) < dispatchOutsidersKept {
-				cleared[strings.ToLower(r.User.Login)] = s.Now()
+			if _, kept := cleared[strings.ToLower(r.Login)]; kept || len(cleared) < dispatchOutsidersKept {
+				cleared[strings.ToLower(r.Login)] = s.Now()
 			}
 		}
 	}
@@ -342,14 +341,14 @@ type verdict struct {
 // run's lookups (writerChecks): an outsider's within the outsiders' own
 // (dispatchOutsiderChecks), anyone else's within the listed people's, as
 // before. A bot never counts here.
-func (s *Server) reviewerMayWrite(ctx context.Context, owner, name string, r github.Review, k writerKind, writers *writerChecks) (ok, ranOut bool, err error) {
+func (s *Server) reviewerMayWrite(ctx context.Context, owner, name string, r codehost.Review, k writerKind, writers *writerChecks) (ok, ranOut bool, err error) {
 	reader, _ := s.Router.Src.(commentReader)
-	login := r.User.Login
+	login := r.Login
 	if reader == nil || login == "" || strings.HasSuffix(strings.ToLower(login), "[bot]") {
 		return false, false, nil
 	}
-	var c github.Comment
-	c.User.Login = login
+	var c codehost.Note
+	c.Login = login
 	if k != writerOutsider {
 		k = writerListed
 	}
@@ -404,12 +403,12 @@ const commentsMax = 1000
 // outsider. Each outsider found not to write is added or renewed (up to
 // dispatchOutsidersKept), so the next reading looks up the others (#2326).
 // When more than one outsider may write, the first one found holds the head.
-func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codehost.Change, asker github.Review, writers *writerChecks, cleared map[string]time.Time) (best, unread verdict, comments []github.Comment, read commentsRead, err error) {
+func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codehost.Change, asker codehost.Review, writers *writerChecks, cleared map[string]time.Time) (best, unread verdict, comments []codehost.Note, read commentsRead, err error) {
 	reader, _ := s.Router.Src.(commentReader)
 	if reader == nil {
 		return verdict{}, verdict{}, nil, commentsChecked, nil
 	}
-	comments, err = reader.PullComments(ctx, owner, name, p.Number)
+	comments, err = reader.ChangeNotes(ctx, owner, name, p.Number)
 	if err != nil {
 		return verdict{}, verdict{}, nil, commentsChecked, err
 	}
@@ -434,7 +433,7 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 			if !in(k) {
 				continue
 			}
-			asks := asksChanges(c.Body, p.HeadSHA, !c.UpdatedAt.Equal(c.CreatedAt))
+			asks := asksChanges(c.Body, p.HeadSHA, !c.Unedited)
 			if !asks && !hasLine(c.Body, approve) {
 				continue
 			}
@@ -460,11 +459,11 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 			if !ok {
 				continue
 			}
-			best = verdict{found: true, changes: asks, id: reviewID(github.Review{User: c.User, SubmittedAt: c.CreatedAt}), at: c.CreatedAt, by: c.User.Login}
+			best = verdict{found: true, changes: asks, id: reviewID(c.Login, c.At), at: c.At, by: c.Login}
 			// An edited comment may have been changed by someone else
 			// with write access, so it proves nothing: it clears, never
 			// asks.
-			if !c.UpdatedAt.Equal(c.CreatedAt) {
+			if !c.Unedited {
 				best.changes = false
 			}
 			stop = i
@@ -491,7 +490,7 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 		return best, verdict{}, comments, commentsChecked, nil
 	}
 	type ask struct {
-		c     github.Comment
+		c     codehost.Note
 		login string
 		at    time.Time // when found not to write (cleared); zero if never
 	}
@@ -500,10 +499,10 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 	for i := len(comments) - 1; i > stop; i-- {
 		c := comments[i]
 		k := writers.mayHaveWritten(c, p.AuthorLogin)
-		if k != writerOutsider || !c.UpdatedAt.Equal(c.CreatedAt) || !asksChanges(c.Body, p.HeadSHA, false) {
+		if k != writerOutsider || !c.Unedited || !asksChanges(c.Body, p.HeadSHA, false) {
 			continue
 		}
-		login := strings.ToLower(c.User.Login)
+		login := strings.ToLower(c.Login)
 		if seen[login] {
 			continue // their newest request is the one that counts
 		}
@@ -512,7 +511,7 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 		switch {
 		case !ok:
 			fresh = append(fresh, ask{c, login, time.Time{}})
-		case s.Now().Sub(at) < dispatchSeenFor && !p.Updated.After(at) && !c.CreatedAt.After(at):
+		case s.Now().Sub(at) < dispatchSeenFor && !p.Updated.After(at) && !c.At.After(at):
 			// Found not to write a little earlier, and neither they nor
 			// anyone else has written on the pull request since: the
 			// answer stands as long as a reading of it would (#2326).
@@ -526,10 +525,10 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 	// few readings.
 	slices.SortStableFunc(again, func(x, y ask) int { return x.at.Compare(y.at) })
 	for n, a := range append(fresh, again...) {
-		if n == 0 && !best.found && asker.User.Login != "" && !approvedLater(comments, asker, p.HeadSHA) {
+		if n == 0 && !best.found && asker.Login != "" && !approvedLater(comments, asker, p.HeadSHA) {
 			// The newest review asks: changeRequest looks its author up
 			// anyway, and the answer is kept for the run.
-			k := writers.mayHaveWritten(github.Comment{User: asker.User, AuthorAssociation: asker.AuthorAssociation}, p.AuthorLogin)
+			k := writers.mayHaveWritten(codehost.Note{Login: asker.Login, Standing: asker.Standing}, p.AuthorLogin)
 			ok, _, err := s.reviewerMayWrite(ctx, owner, name, asker, k, writers)
 			if err != nil {
 				return verdict{}, verdict{}, nil, commentsChecked, err
@@ -542,12 +541,12 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 		if err != nil {
 			return verdict{}, verdict{}, nil, commentsChecked, err
 		}
-		id := reviewID(github.Review{User: a.c.User, SubmittedAt: a.c.CreatedAt})
+		id := reviewID(a.c.Login, a.c.At)
 		if ranOut {
-			return best, verdict{found: true, changes: true, id: id, at: a.c.CreatedAt, by: a.c.User.Login}, comments, commentsOutsidersUnchecked, nil
+			return best, verdict{found: true, changes: true, id: id, at: a.c.At, by: a.c.Login}, comments, commentsOutsidersUnchecked, nil
 		}
 		if ok {
-			best = verdict{found: true, changes: true, id: id, at: a.c.CreatedAt, by: a.c.User.Login}
+			best = verdict{found: true, changes: true, id: id, at: a.c.At, by: a.c.Login}
 			break
 		}
 		if _, kept := cleared[a.login]; cleared != nil && (kept || len(cleared) < dispatchOutsidersKept) {
@@ -566,10 +565,10 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 // an agent account and isn't a builder's refused claim ("Can't claim this
 // task yet"). Zero otherwise. Only who wrote it and when count, never what
 // it asks: it only starts one more reviewer for the same head.
-func builderAnswer(comments []github.Comment, p codehost.Change, at time.Time, writers *writerChecks) time.Time {
+func builderAnswer(comments []codehost.Note, p codehost.Change, at time.Time, writers *writerChecks) time.Time {
 	for i := len(comments) - 1; i >= 0; i-- {
 		c := comments[i]
-		if !c.CreatedAt.After(at) {
+		if !c.At.After(at) {
 			break
 		}
 		k := writers.mayHaveWritten(c, p.AuthorLogin)
@@ -590,13 +589,13 @@ func builderAnswer(comments []github.Comment, p codehost.Change, at time.Time, w
 		if strings.HasPrefix(strings.TrimSpace(body), "can't claim this task yet") {
 			return time.Time{}
 		}
-		return c.CreatedAt
+		return c.At
 	}
 	return time.Time{}
 }
 
 // reviewID names a review: GitHub's review list as read here has no ID, so
 // it is the reviewer and the time, which don't change.
-func reviewID(r github.Review) string {
-	return r.User.Login + "@" + r.SubmittedAt.UTC().Format(time.RFC3339)
+func reviewID(login string, at time.Time) string {
+	return login + "@" + at.UTC().Format(time.RFC3339)
 }

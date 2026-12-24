@@ -24,7 +24,7 @@ var notPersonAgents = map[string]string{
 	"agent":                "an agent's name",
 	"held.Agent":           "an agent's name, from its claim",
 	"l.Agent":              "an agent's name, from its claim",
-	"c.User.Login":         "the code host account behind a review comment: an agent's",
+	"note.Login":           "the code host account behind a review comment: an agent's",
 	"review.User.Login":    "the code host account behind a review: an agent's",
 	"pr.User.Login":        "the code host account behind a pull request: an agent's",
 	"healthBy":             `"Mergepace"`,

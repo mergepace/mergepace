@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -87,14 +87,14 @@ func TestMergeAllowedHoldsChangesAsked(t *testing.T) {
 func TestChangesAskedKnown(t *testing.T) {
 	t.Parallel()
 
-	asks := map[string]github.Review{"agent": {State: "CHANGES_REQUESTED", CommitID: "abc123"}}
-	older := map[string]github.Review{"agent": {State: "CHANGES_REQUESTED", CommitID: "old999"}}
-	full := make([]github.Comment, commentsMax)
+	asks := map[string]codehost.Review{"agent": {Verdict: codehost.RequestChanges, SHA: "abc123"}}
+	older := map[string]codehost.Review{"agent": {Verdict: codehost.RequestChanges, SHA: "old999"}}
+	full := make([]codehost.Note, commentsMax)
 	for _, c := range []struct {
 		name     string
 		ok       bool
-		comments []github.Comment
-		others   map[string]github.Review
+		comments []codehost.Note
+		others   map[string]codehost.Review
 		want     bool
 	}{
 		{"all read", true, nil, nil, true},
