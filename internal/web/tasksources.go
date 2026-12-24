@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,11 +52,15 @@ const (
 	// a tracker's row: source=<name>, and its fields to connect
 	trackerConnectAction = "sources_connect"
 	trackerRemoveAction  = "sources_disconnect"
+	// who writes the planner's tasks: planner_tasks=<value>, v, and
+	// confirm after asking "Looser:"
+	plannerTasksAction = "planner_tasks"
 )
 
 // isSourcesAction says whether action is one of the rows'.
 func isSourcesAction(action string) bool {
-	return action == sourcesAction || action == secretAction || action == sourcesTestAction || action == trackerConnectAction || action == trackerRemoveAction
+	return action == sourcesAction || action == secretAction || action == sourcesTestAction || action == trackerConnectAction || action == trackerRemoveAction ||
+		action == plannerTasksAction
 }
 
 // taskSourcesTestSince is how far back Test looks for the webhook's last
@@ -140,6 +145,8 @@ type taskSourcesView struct {
 	TrackersNote string
 	// Jumped: a link asked for this part (?open=tasks), so it is drawn open.
 	Jumped bool
+	// Planner is the row "Who writes the planner's tasks".
+	Planner *plannerTasksView
 }
 
 // The states of the webhook's secret on the page.
@@ -153,7 +160,8 @@ const (
 // Open says the fold is drawn open: the answer to a press is never folded
 // away (above all a secret shown once).
 func (v *taskSourcesView) Open() bool {
-	return slices.ContainsFunc(v.Trackers, func(t trackers.Row) bool { return t.Notice != "" }) || v.Secret != "" || v.KeptSecret || v.AskRotate || v.Tested || v.Saved != "" || v.Unchanged || v.Problem != ""
+	return slices.ContainsFunc(v.Trackers, func(t trackers.Row) bool { return t.Notice != "" }) || v.Secret != "" || v.KeptSecret || v.AskRotate || v.Tested || v.Saved != "" || v.Unchanged || v.Problem != "" ||
+		v.Planner.open()
 }
 
 // Summary is the fold's value: the sources that are on, in words.
@@ -265,6 +273,7 @@ func (s *Server) taskSourcesViewFor(ctx context.Context, repo string, cfg config
 		v.Key, v.KeyAt = s.taskHookKey(ctx, repo)
 	}
 	v.Trackers, v.TrackersNote = trackerRows(ctx, s, repo, nil)
+	v.Planner = plannerTasksViewFor(ctx, s, repo, cfg, canEdit)
 	return v
 }
 
@@ -447,6 +456,10 @@ func (s *Server) saveTaskSources(w http.ResponseWriter, r *http.Request, repo, a
 	}
 	if action == secretAction {
 		s.taskHookSecret(r, repo, show, problem)
+		return
+	}
+	if action == plannerTasksAction {
+		savePlannerTasks(s, r, repo, show)
 		return
 	}
 	if action == trackerConnectAction || action == trackerRemoveAction {
@@ -651,4 +664,237 @@ func taskHookTestText(e events.Event, now time.Time) string {
 		text += " “" + title + "”"
 	}
 	return text + "."
+}
+
+// ---- Who writes the planner's tasks (#626) ---------------------------------
+//
+// docs/design/tasks/README.md, "Mergepace writes the planner's tasks": one
+// row under the sources, "Who writes the planner's tasks" · The planner
+// (the default, as before) · Mergepace, in <a place>. Only a task source
+// that is on and that Mergepace can write in is offered (GitHub issues for
+// now, config.PlannerTasksWritable); with one, it is filled in, with
+// several the admin picks. It is a level setting (levels.PlannerTasks), so
+// it is saved at the repository's level, follows a lock from above, and
+// picking a place asks "Looser:" first; on a public repository, or one
+// whose visibility can't be read, the line says strangers' text can
+// influence what the planner writes. Showing the row reads the database
+// only.
+
+// plannerTasksView is the row.
+type plannerTasksView struct {
+	Repo string
+	// Value is the value in force, as Mergepace reads it.
+	Value string
+	// Places are the places that can be picked: sources that are on and
+	// that Mergepace can write in, in the sources' order.
+	Places []string
+	// Version is the repository's own value's version, sent back with a
+	// change: one from a page that is out of date saves nothing.
+	Version string
+	// CanEdit: the person may change it here; Note says why not, when it
+	// isn't "not an admin" (said for the whole fold).
+	CanEdit bool
+	Note    string
+	// Looser, Ask and Confirm: a pick that gets looser asks first.
+	Looser       []string
+	Ask, Confirm string
+	// Saved, Unchanged and Problem are what the last press did.
+	Saved     string
+	Unchanged bool
+	Problem   string
+}
+
+// open says the fold is drawn open for the row's answer.
+func (v *plannerTasksView) open() bool {
+	return v != nil && (len(v.Looser) > 0 || v.Saved != "" || v.Unchanged || v.Problem != "")
+}
+
+// Title is the value in force, in words.
+func (v *plannerTasksView) Title() string { return levels.PlannerTasksTitle(v.Value) }
+
+// Waiting says the place picked is off, so the planner writes its tasks
+// until it is on again: Mergepace never picks another place by itself.
+func (v *plannerTasksView) Waiting() string {
+	if v.Value == config.PlannerTasksPlanner || slices.Contains(v.Places, v.Value) {
+		return ""
+	}
+	return config.PlannerTasksPlaceTitle(v.Value) + " is off, so the planner writes its own tasks until it is on again."
+}
+
+// NoPlace is the row's line when no place can be picked.
+func (v *plannerTasksView) NoPlace() string {
+	return "Mergepace can write them only in GitHub issues: turn that on above to choose it."
+}
+
+// The words of the row's answers.
+const (
+	msgPlannerTasksStale = "Nothing was saved: who writes the planner's tasks changed since you opened the page. The row now shows it as it is; pick again if you still want to."
+	msgPlannerTasksOff   = "Nothing was saved: Mergepace writes tasks only in a place tasks come from. Turn GitHub issues on above, then pick it here."
+)
+
+// Choices are the row's choices: the planner, then each place.
+func (v *plannerTasksView) Choices() *uiChoices {
+	ch := &uiChoices{Name: plannerTasksAction, Label: "Who writes the planner's tasks", Items: []uiChoice{{
+		Value: config.PlannerTasksPlanner, Title: levels.PlannerTasksTitle(config.PlannerTasksPlanner),
+		Line: "The planner opens its own tasks, as it does today.", On: v.Value == config.PlannerTasksPlanner || v.Waiting() != "",
+	}}}
+	for _, p := range v.Places {
+		ch.Items = append(ch.Items, uiChoice{Value: p, Title: levels.PlannerTasksTitle(p),
+			Line: "The planner sends each task to Mergepace, which writes it there in one format.", On: v.Value == p})
+	}
+	return ch
+}
+
+// LooserUI is what a looser pick asks first: the "Looser:" lines with Use
+// it and Cancel; nil when nothing is asked.
+func (v *plannerTasksView) LooserUI() *uiLooser {
+	if len(v.Looser) == 0 {
+		return nil
+	}
+	use := uiPostAction("Use it", "/r/"+v.Repo+"/settings/merge", "action", plannerTasksAction, "v", v.Version, "confirm", v.Confirm, plannerTasksAction, v.Ask)
+	use.Primary, use.Target = true, "#rules-body"
+	return uiLooserAsk("planner-tasks-looser", use, &uiAction{Label: "Cancel", Href: "/r/" + v.Repo + "/rules#more-tasks"}, v.Looser...)
+}
+
+// plannerTasksPlaces are the places of cfg's sources that are on and that
+// Mergepace can write in, in the sources' order.
+func plannerTasksPlaces(cfg config.Config) []string {
+	var out []string
+	for _, name := range []string{config.SourceGitHub, config.SourceBuiltin, config.SourceHook} {
+		if config.PlannerTasksWritable(name) && cfg.SourceOn(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// plannerTasksRead is the setting at repo's level and in force there.
+// ok is false when it can't be read, and note says why: no choice is
+// shown then (fail closed).
+func plannerTasksRead(ctx context.Context, s *Server, repo string) (c *levelCall, res levels.Resolved, note string, ok bool) {
+	c, eff, note, ok := s.repoLevelRead(ctx, repo)
+	if !ok {
+		return nil, levels.Resolved{}, note, false
+	}
+	return c, eff.Get(levels.PlannerTasks), "", true
+}
+
+// plannerTasksInForce is the value in force as Mergepace reads it: not set
+// and a value it can't read are the planner.
+func plannerTasksInForce(res levels.Resolved) string {
+	v, _ := res.Value.(string)
+	return config.CleanPlannerTasks(v)
+}
+
+// plannerTasksViewFor is the row for repo, cfg the settings in force (for
+// the sources), canEdit whether the person may change them.
+func plannerTasksViewFor(ctx context.Context, s *Server, repo string, cfg config.Config, canEdit bool) *plannerTasksView {
+	v := &plannerTasksView{Repo: repo, Value: config.PlannerTasksPlanner, Places: plannerTasksPlaces(cfg)}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(taskSourcesReadWait))
+	defer cancel()
+	c, res, note, ok := plannerTasksRead(ctx, s, repo)
+	if !ok {
+		v.Note = note
+		return v
+	}
+	v.Value = plannerTasksInForce(res)
+	v.Version = strconv.FormatInt(c.own.Version(levels.PlannerTasks), 10)
+	v.CanEdit = canEdit
+	if l := res.LockedBy; l != nil && l.Kind != levels.Repo {
+		v.CanEdit, v.Note = false, "Locked by "+heldPlace(*l)+", so it can't be changed here."
+	}
+	return v
+}
+
+// plannerTasksPublic says whether repo counts as public for the "Looser:"
+// line: public, or its visibility can't be read (fail closed).
+func plannerTasksPublic(ctx context.Context, s *Server, repo string) bool {
+	if s.RepoPublic == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	public, err := s.RepoPublic(ctx, repo)
+	return public || err != nil
+}
+
+// plannerTasksLooser is the change's "Looser:" lines: the checks' (the
+// levels above, the value in force), with the design's line for a place
+// said for this repository's visibility.
+func plannerTasksLooser(ctx context.Context, s *Server, repo, was, now string, checked []string) []string {
+	own := config.PlannerTasksLooser(was, now, false)
+	out := slices.DeleteFunc(slices.Clone(checked), func(l string) bool { return slices.Contains(own, l) })
+	if len(own) > 0 {
+		out = append(config.PlannerTasksLooser(was, now, plannerTasksPublic(ctx, s, repo)), out...)
+	}
+	return out
+}
+
+// savePlannerTasks is a pick on the row (saveTaskSources hands it over,
+// with admin access and the settings checked): it saves the value at the
+// repository's level, asking first when it gets looser.
+func savePlannerTasks(s *Server, r *http.Request, repo string, show func(int, func(*taskSourcesView))) {
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	answer := func(code int, edit func(v *plannerTasksView)) {
+		show(code, func(v *taskSourcesView) {
+			if v.Planner != nil {
+				edit(v.Planner)
+			}
+		})
+	}
+	fail := func(code int, msg string) { answer(code, func(v *plannerTasksView) { v.Problem = msg }) }
+	c, res, note, ok := plannerTasksRead(ctx, s, repo)
+	if !ok {
+		fail(http.StatusServiceUnavailable, "Nothing was saved. "+note)
+		return
+	}
+	d, _ := levels.Lookup(levels.PlannerTasks)
+	if r.PostFormValue("v") != strconv.FormatInt(c.own.Version(d.Setting), 10) {
+		fail(http.StatusConflict, msgPlannerTasksStale)
+		return
+	}
+	pick := strings.TrimSpace(r.PostFormValue(plannerTasksAction))
+	if !slices.Contains(config.PlannerTasksChoices, pick) {
+		fail(http.StatusUnprocessableEntity, msgSourcesReload)
+		return
+	}
+	was := plannerTasksInForce(res)
+	if pick == was {
+		answer(http.StatusOK, func(v *plannerTasksView) { v.Unchanged = true })
+		return
+	}
+	if pick != config.PlannerTasksPlanner {
+		cfg, err := s.repoConfigSaved(ctx, repo)
+		if settingsStop(err) {
+			fail(http.StatusServiceUnavailable, "Nothing was saved: Mergepace can't read this repository's settings just now. Try again in a minute.")
+			return
+		}
+		if !slices.Contains(plannerTasksPlaces(cfg), pick) {
+			fail(http.StatusConflict, msgPlannerTasksOff)
+			return
+		}
+	}
+	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: pick, Version: c.own.Version(d.Setting)})
+	if p != nil {
+		fail(p.code, "Nothing was saved: "+p.detail)
+		return
+	}
+	lines := plannerTasksLooser(ctx, s, repo, was, pick, ck.allLooser())
+	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
+		answer(http.StatusOK, func(v *plannerTasksView) { v.Looser, v.Ask, v.Confirm = lines, pick, key })
+		return
+	}
+	if p, _ := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
+		fail(p.code, "Nothing was saved: "+p.detail)
+		return
+	}
+	for _, l := range lines {
+		s.Log.Info("settings change", "repo", repo, "by", s.user(r), "change", l)
+	}
+	s.Log.Info("settings saved", "repo", repo, "by", s.user(r), "setting", string(d.Setting))
+	s.afterSettings(repo)
+	answer(http.StatusOK, func(v *plannerTasksView) {
+		v.Saved = "Saved: who writes the planner's tasks: " + levels.PlannerTasksTitle(was) + " → " + levels.PlannerTasksTitle(pick) + "."
+	})
 }

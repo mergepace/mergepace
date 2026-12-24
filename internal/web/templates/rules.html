@@ -462,7 +462,31 @@
 {{/* The blocks the Rules page's lazy folds fill (rulesparts.go): the page and /rules/fold draw the same ones, from the same page data. */}}
 {{define "rules-part-no-tests"}}{{with .Merge}}{{template "needs-no-tests-body" .}}{{end}}{{end}}
 {{define "rules-part-agent-rules"}}{{with .Form}}{{with .AgentRules}}{{template "agent-rules" .}}{{end}}{{end}}{{end}}
-{{define "rules-part-tasks"}}{{with .Merge}}{{with .Tasks}}{{template "where-tasks-body" .}}{{end}}{{end}}{{end}}
+{{define "rules-part-tasks"}}{{with .Merge}}{{with .Tasks}}{{template "where-tasks-body" .}}{{template "planner-tasks" .Planner}}{{end}}{{end}}{{end}}
+
+{{/* Who writes the planner's tasks (#626): under the sources, one row. */}}
+{{define "planner-tasks"}}{{with .}}
+  <div id="planner-tasks">
+  <ul class="rows">
+    <li id="planner-tasks-row"><span><strong>Who writes the planner's tasks</strong> <span class="hint">{{.Title}}</span></span>
+      {{with .Saved}}<p role="status">{{.}}</p>{{end}}
+      {{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
+      {{with .Problem}}<p class="error" role="alert">{{.}}</p>{{end}}
+      {{with .Waiting}}<p class="hint">{{.}}</p>{{end}}
+      {{with .LooserUI}}{{template "looser" .}}{{else}}
+      {{if and .CanEdit .Places}}
+      <form method="post" action="/r/{{.Repo}}/settings/merge" class="set-control" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
+        <input type="hidden" name="action" value="planner_tasks"><input type="hidden" name="v" value="{{.Version}}">
+        {{template "choices" .Choices}}
+        <button type="submit" class="secondary">Save</button>
+      </form>
+      {{else if .CanEdit}}<p class="hint">{{.NoPlace}}</p>{{end}}
+      {{end}}
+      {{with .Note}}<p class="hint">{{.}}</p>{{end}}
+    </li>
+  </ul>
+  </div>
+{{end}}{{end}}
 {{define "rules-part-ci-statuses"}}{{with .Form}}{{with .CIStatuses}}{{template "ci-statuses-body" .}}{{end}}{{end}}{{end}}
 
 {{/* agent-rules-fold is Rules › More › Rules for agents, at every level: the repository's Rules page (in rules-more) and the organization's and project's Rules pages (levels.html, through partial). */}}

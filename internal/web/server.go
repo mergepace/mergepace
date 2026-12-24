@@ -29,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -45,6 +46,8 @@ import (
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
+	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/notify"
@@ -1379,6 +1382,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /settings", s.ui(s.settingsPage)) // settingspage.go
 	mux.Handle("GET /agents", s.ui(s.connectMoved))
 	s.apiRoutes(mux)
+	// Errors from a team's app, signed by its error tool (#569).
+	mux.Handle(apperrors.Route, apperrors.Hook(appErrorsDeps(s)))
 	// "Run again" on a check from another app that never finished
 	// (runagain.go, #4176).
 	mux.Handle("POST /r/{owner}/{name}"+runAgainPath, s.ui(s.runAgain))
@@ -2306,6 +2311,58 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(status)
 	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
+}
+
+// appErrorsDeps is what the error tools' webhook needs from s: the
+// repository's connection to the tool and its secret, the task webhook's
+// store (which also keeps errors, apperrors.Store) and the webhooks' limit
+// of bad signatures per address.
+func appErrorsDeps(s *Server) apperrors.Deps {
+	errorsStore := func() apperrors.Store {
+		st, _ := s.TaskHooks.(apperrors.Store)
+		return st
+	}
+	return apperrors.Deps{
+		Tools: apperrors.Tools(),
+		Connection: func(ctx context.Context, repo, tool string) (apperrors.Connected, bool, error) {
+			ref, ok := s.repoRef(ctx, repo)
+			if !ok {
+				return apperrors.Connected{}, false, nil
+			}
+			conn, found, err := s.connectionStore().LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), tool)
+			if err != nil || !found || conn.SealedSecret == nil {
+				return apperrors.Connected{}, false, err
+			}
+			secrets, err := openSecrets(ctx, s.Launch.Sealer, conn)
+			if err != nil {
+				return apperrors.Connected{}, false, err
+			}
+			return apperrors.Connected{ID: conn.ID, Secret: secrets[apperrors.SecretKey]}, secrets[apperrors.SecretKey] != "", nil
+		},
+		CantOpen: func(err error) bool { return errors.Is(err, secret.ErrCantOpen) },
+		Store:    errorsStore,
+		Blocked: func(r *http.Request) (bool, time.Duration) {
+			return s.limits().hookFails.blocked(s.clientAddr(r), s.now())
+		},
+		Failed: func(r *http.Request) (bool, time.Duration) {
+			return s.limits().hookFails.allow(s.clientAddr(r), s.now())
+		},
+		Ready: func() (string, bool) {
+			switch {
+			case s.Launch.Sealer == nil:
+				return "This server can't check signed errors: whoever runs Mergepace must set MERGEPACE_TOKEN_KEY and restart it.", false
+			case s.connectionStore() == nil:
+				return "Errors are kept in the database. Whoever runs Mergepace must set DATABASE_URL and restart it.", false
+			}
+			return "", true
+		},
+		Now:        s.now,
+		Log:        func() *slog.Logger { return s.Log },
+		ValidRepo:  validRepo,
+		WriteErr:   writeErr,
+		WriteJSON:  writeJSON,
+		RetryAfter: retryAfter,
+	}
 }
 
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)

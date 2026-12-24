@@ -375,6 +375,8 @@ func noun(s Setting) string {
 		return "what the helper may see of an error"
 	case AppErrorsTasksIn:
 		return "where error tasks go"
+	case PlannerTasks:
+		return "who writes the planner's tasks"
 	}
 	return strings.ToLower(string(s))
 }
@@ -426,6 +428,8 @@ func valueText(s Setting, v any) string {
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		case SuggestionsApply:
 			return fmt.Sprintf("%q", suggestionsTitle(x))
+		case PlannerTasks:
+			return fmt.Sprintf("%q", PlannerTasksTitle(x))
 		}
 	case config.TrialRanges:
 		return rangesText(x)
@@ -570,6 +574,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -v.(int), true // fewer is stricter
 	case AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
 		return -slices.Index(appErrorsOrder(s), v.(string)), true
+	case PlannerTasks:
+		return -slices.Index(config.PlannerTasksChoices, config.CleanPlannerTasks(v.(string))), true
 	case Triage:
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
@@ -730,6 +736,13 @@ type listsSaid struct {
 	reviewers []string
 }
 
+// ownLines are the settings whose lines a function of their own writes.
+var ownLines = map[Setting]func(c *change, d Def, b, a Resolved){
+	RepoFiles:         repoFilesLines,
+	SuggestionsRanges: rangesLines,
+	PlannerTasks:      plannerTasksLines,
+}
+
 // settingLines adds the lines for one setting other than the merge rules:
 // a "Looser:" line when its value in force gets looser, else one line
 // saying what it was and what it is.
@@ -738,10 +751,11 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		return
 	}
 	s := d.Setting
-	switch s {
-	case RepoFiles:
-		repoFilesLines(c, d, b, a)
+	if lines, ok := ownLines[s]; ok {
+		lines(c, d, b, a)
 		return
+	}
+	switch s {
 	case AgentRules:
 		rulesLines(c, b, a)
 		return
@@ -810,9 +824,6 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		if gone := missingExact(bp, ap); len(gone) > 0 {
 			c.other = append(c.other, fmt.Sprintf("Trusted CI statuses: %s no longer trusted (from %s): %s.", wording.Count(len(gone), "status", "statuses"), listFrom(b), codeList(gone)))
 		}
-		return
-	case SuggestionsRanges:
-		rangesLines(c, d, b, a)
 		return
 	case AgentDetection:
 		bd, _ := b.Value.(Detection)
@@ -1106,7 +1117,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks:
 		return true
 	}
 	return false
