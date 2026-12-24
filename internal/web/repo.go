@@ -1851,6 +1851,17 @@ func (s *Server) testsRunningOn(ctx context.Context, repo string, st route.Statu
 	return pr, outcome, ok
 }
 
+// handHeldTasks counts the tasks held by a person's own chats (HandGuided).
+func handHeldTasks(running []route.RunningAgent) int {
+	n := 0
+	for _, a := range running {
+		if a.HandGuided && a.Task != "" {
+			n++
+		}
+	}
+	return n
+}
+
 // AgentsLine is the status line's agents part: how many work now and,
 // said with it, how many may take new tasks at once, so one cap reads the
 // same everywhere (#2928). The number counts every agent working
@@ -1868,8 +1879,19 @@ func (d liveData) AgentsLine() string {
 	default:
 		line = strconv.Itoa(n) + " agents working"
 	}
-	if d.RunningLine != "" && d.Status.Agents > 0 {
-		line += " (" + d.RunningLine + ")"
+	if d.Status.Agents > 0 {
+		var parts []string
+		if d.RunningLine != "" {
+			parts = append(parts, d.RunningLine)
+		}
+		// A person's own chats share one name, so they count as one agent:
+		// say how many tasks they hold by hand (#724). The count is unchanged.
+		if n := handHeldTasks(d.Status.Running); n >= 2 {
+			parts = append(parts, strconv.Itoa(n)+" tasks by hand")
+		}
+		if len(parts) > 0 {
+			line += " (" + strings.Join(parts, ", ") + ")"
+		}
 	}
 	switch {
 	case d.Status.TargetUnknown:

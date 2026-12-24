@@ -819,3 +819,25 @@ func TestPageStartsKeepClaimAndPersonHolds(t *testing.T) {
 		t.Fatalf("old line: %+v, %v", r, err)
 	}
 }
+
+// #724: a person's chats share one name and count as one agent; the line
+// says how many tasks they hold by hand, and the count stays as it was.
+func TestAgentsLineSaysTasksByHand(t *testing.T) {
+	t.Parallel()
+
+	hand := func(task string) route.RunningAgent {
+		return route.RunningAgent{Name: "me/person", Task: task, HandGuided: true}
+	}
+	for name, c := range map[string]struct {
+		d    liveData
+		want string
+	}{
+		"three": {liveData{Status: route.Status{Agents: 1, Running: []route.RunningAgent{hand("#1"), hand("#2"), hand("#3")}}}, "1 agent working (3 tasks by hand)."},
+		"one":   {liveData{Status: route.Status{Agents: 1, Running: []route.RunningAgent{hand("#1")}}}, "1 agent working."},
+		"mixed": {liveData{Status: route.Status{Agents: 2, Target: 3, Running: []route.RunningAgent{hand("#1"), hand("#2"), {Name: "b", Task: "#9"}}}}, "2 agents working (2 tasks by hand), up to 3 at once on new tasks."},
+	} {
+		if got := c.d.AgentsLine(); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
