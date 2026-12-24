@@ -81,7 +81,8 @@ type MoreSignIns struct {
 	Hosts *hostsignin.Handler
 	// Groups connects the groups of those hosts that need it; nil: none.
 	Groups *groupconnect.Handler
-	// Hooks takes what their repositories' webhooks send; nil: none do.
+	// Hooks is Groups' keeper of their repositories' webhooks once it has the
+	// database; nil: there is none.
 	Hooks *hosthooks.Keeper
 }
 
