@@ -49,7 +49,7 @@ func companySetupSite(t *testing.T, unlinked bool) (*peopleSite, string) {
 			t.Fatal(err)
 		}
 		app.Launch.Sealer = sealer
-		app.CompanySignIns, app.CompanySetup, app.CompanyKind = db, db, &oidc.Kind{}
+		app.CompanySignIns, app.CompanySetup, app.MoreSignIns.Company = db, db, &oidc.Kind{}
 		app.CompanyRequired = db.CompanyRequires()
 		app.companyIdPFor = func(c store.CompanySignIn) (companyIdP, error) { return setupIdP{c.Options["issuer"]}, nil }
 		if unlinked {

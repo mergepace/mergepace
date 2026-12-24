@@ -1,12 +1,18 @@
 package web
 
 import (
+	"context"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // The organization's and a project's Rules show "When work gets stuck"
@@ -118,4 +124,165 @@ func TestRulesRecoveryHostedChoice(t *testing.T) {
 	o2.app.Recovery.Hosted = &askwho.ServerModel{PerMonth: 0}
 	_, page = o2.get("/w/acme/rules?change=recovery.helper")
 	wantNotIn(t, "no checks", page, "The hosted model")
+}
+
+// errorsSeen is a task webhook store that only knows the saved counts the
+// question's estimate reads.
+type errorsSeen struct {
+	TaskHookStore
+	seen []apperrors.Seen
+}
+
+func (e errorsSeen) AppErrorsSeen(context.Context, string, time.Time) ([]apperrors.Seen, error) {
+	return e.seen, nil
+}
+
+// errorsEnv is a site where acme is offered the choice, with an admin
+// signed in.
+func errorsEnv(t *testing.T, offered bool) ciEnv {
+	t.Helper()
+	site, app := connectorApp(t, "admin")
+	if offered {
+		app.Config.AppErrors.Orgs = []string{"acme"}
+	}
+	fl := &fakeLevels{version: 1}
+	app.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
+		return store.Repository{Host: "github.com", OwnerID: "5", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}, nil
+	}
+	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
+	browser, _ := signIn(t, site, "good")
+	return ciEnv{t: t, site: site.URL, browser: browser, fl: fl, app: app}
+}
+
+// #574: where the server doesn't offer the choice there is no question;
+// where it does, the page leaves a frame that loads it, with Nothing
+// first, the estimate from saved counts, and where tasks go folded.
+func TestErrorsQuestionShows(t *testing.T) {
+	t.Parallel()
+	e := errorsEnv(t, false)
+	if code, body := getHX(t, e.browser, e.site+"/r/acme/app/rules/errors"); code != http.StatusOK || strings.TrimSpace(body) != "" {
+		t.Fatalf("not offered: %d %q", code, body)
+	}
+	e = errorsEnv(t, true)
+	now := e.app.now()
+	day := now.UTC().Format(time.DateOnly)
+	e.app.TaskHooks = errorsSeen{seen: []apperrors.Seen{{Fatal: true, Days: map[string]int64{day: 1}}, {Days: map[string]int64{day: 5}}, {Days: map[string]int64{day: 1}}}}
+	_, page := get(t, e.browser, e.site+"/r/acme/app/rules")
+	wantIn(t, "Rules", page, `hx-get="/r/acme/app/rules/errors"`)
+	code, body := getHX(t, e.browser, e.site+"/r/acme/app/rules/errors")
+	if code != http.StatusOK {
+		t.Fatalf("question: %d\n%s", code, body)
+	}
+	wantIn(t, "question", body, "What should happen with errors from your app?", "Nothing", "Make tasks, I start them", "Make tasks and let agents fix them",
+		"would have made 2 tasks", "Where tasks go", "own list")
+	if strings.Index(body, "Nothing") > strings.Index(body, "Make tasks, I start them") || !strings.Contains(body, `value="off" checked`) {
+		t.Fatalf("Nothing isn't first and chosen:\n%s", body)
+	}
+	if _, page := get(t, e.browser, e.site+"/r/acme/app/rules"); strings.Contains(page, "would have made") {
+		t.Fatalf("the page itself holds the estimate: it must load behind the page")
+	}
+}
+
+// #574: ask saves at once (it is stricter than fix and only makes tasks a
+// person starts); fix asks "Looser:" first and saves only when Use it
+// sends the lines back; the Saved line has Undo; a stale version and a
+// value that isn't a choice save nothing.
+func TestErrorsQuestionSaves(t *testing.T) {
+	t.Parallel()
+	e := errorsEnv(t, true)
+	post := func(v url.Values) string {
+		t.Helper()
+		e.app.LevelsChanged()
+		code, _, body := postHX(t, e.browser, e.site, "/r/acme/app/"+errorsQuestionPost, v)
+		if code != http.StatusOK {
+			t.Fatalf("post %v: %d\n%s", v, code, body)
+		}
+		return body
+	}
+	saved := func() (any, bool) {
+		e.fl.mu.Lock()
+		defer e.fl.mu.Unlock()
+		if e.fl.repo == nil {
+			return nil, false
+		}
+		en, ok := e.fl.repo.Level.Settings[levels.AppErrorsAct]
+		return en.Value, ok && en.IsSet()
+	}
+	_, form := e.app.now(), getHXBody(t, e)
+	v := regexp.MustCompile(`name="v" value="(\d+)"`).FindStringSubmatch(form)
+	if v == nil {
+		t.Fatalf("no version:\n%s", form)
+	}
+	body := post(url.Values{"setting": {"app_errors.act"}, "value": {"bogus"}, "v": {v[1]}})
+	if _, ok := saved(); ok || !strings.Contains(body, "pick one of the choices") {
+		t.Fatalf("a value that isn't a choice: %v\n%s", ok, body)
+	}
+	body = post(url.Values{"setting": {"app_errors.act"}, "value": {"fix"}, "v": {v[1]}})
+	if _, ok := saved(); ok || !strings.Contains(body, "Looser:") || !strings.Contains(body, errorsLooserText) || !strings.Contains(body, "Use it") {
+		t.Fatalf("fix asks first: saved %v\n%s", ok, body)
+	}
+	key := regexp.MustCompile(`name="confirm" value="([^"]+)"`).FindStringSubmatch(body)
+	if key == nil {
+		t.Fatalf("no key to confirm:\n%s", body)
+	}
+	if body = post(url.Values{"setting": {"app_errors.act"}, "value": {"fix"}, "v": {v[1]}, "confirm": {"wrong"}}); !strings.Contains(body, "Use it") {
+		t.Fatalf("a wrong key must ask again:\n%s", body)
+	}
+	if _, ok := saved(); ok {
+		t.Fatal("a wrong key saved")
+	}
+	body = post(url.Values{"setting": {"app_errors.act"}, "value": {"fix"}, "v": {v[1]}, "confirm": {key[1]}})
+	if got, ok := saved(); !ok || got != "fix" || !strings.Contains(body, "Saved:") || !strings.Contains(body, "Undo") {
+		t.Fatalf("Use it: %v %v\n%s", got, ok, body)
+	}
+	if body = post(url.Values{"setting": {"app_errors.act"}, "value": {"ask"}, "v": {v[1]}}); !strings.Contains(body, "this changed since you opened the page") {
+		t.Fatalf("a stale version saved or wasn't said:\n%s", body)
+	}
+	v2 := regexp.MustCompile(`name="v" value="(\d+)"`).FindStringSubmatch(getHXBody(t, e))
+	if body = post(url.Values{"setting": {"app_errors.act"}, "value": {"ask"}, "v": {v2[1]}}); !strings.Contains(body, "Saved:") {
+		t.Fatalf("a stricter choice saves at once:\n%s", body)
+	}
+	if got, _ := saved(); got != "ask" {
+		t.Fatalf("saved %v, want ask", got)
+	}
+	// Issues on the code host aren't built: refused, never saved.
+	v3 := regexp.MustCompile(`name="v" value="(\d+)"`).FindAllStringSubmatch(getHXBody(t, e), -1)
+	body = post(url.Values{"setting": {"app_errors.tasks_in"}, "value": {"issues"}, "v": {v3[len(v3)-1][1]}})
+	if !strings.Contains(body, "available yet") {
+		t.Fatalf("issues must be refused:\n%s", body)
+	}
+}
+
+func getHXBody(t *testing.T, e ciEnv) string {
+	t.Helper()
+	e.app.LevelsChanged()
+	_, body := getHX(t, e.browser, e.site+"/r/acme/app/rules/errors")
+	return body
+}
+
+// #574: someone who can't change rules sees the question and the
+// estimate, no form, and a post saves nothing.
+func TestErrorsQuestionReadOnly(t *testing.T) {
+	t.Parallel()
+	site, app := connectorApp(t, "read")
+	app.Config.AppErrors.Orgs = []string{"acme"}
+	fl := &fakeLevels{version: 1}
+	app.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
+		return store.Repository{Host: "github.com", OwnerID: "5", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}, nil
+	}
+	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
+	browser, _ := signIn(t, site, "good")
+	_, body := getHX(t, browser, site.URL+"/r/acme/app/rules/errors")
+	if !strings.Contains(body, "What should happen") || strings.Contains(body, `hx-post=`) || !strings.Contains(body, "admins can change") {
+		t.Fatalf("read-only view:\n%s", body)
+	}
+	code, _, body := postHX(t, browser, site.URL, "/r/acme/app/"+errorsQuestionPost, url.Values{"setting": {"app_errors.act"}, "value": {"ask"}, "v": {"0"}})
+	if code != http.StatusOK || !strings.Contains(body, "Nothing was saved") {
+		t.Fatalf("read-only post: %d\n%s", code, body)
+	}
+	fl.mu.Lock()
+	defer fl.mu.Unlock()
+	if fl.repo != nil && fl.repo.Level.Settings[levels.AppErrorsAct].IsSet() {
+		t.Fatal("a read-only person saved")
+	}
 }
