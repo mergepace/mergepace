@@ -75,8 +75,9 @@ The **Team** tab asks three questions, each on its own card:
 - **How many agents at once?** One number with − and +, and a picture of the
   lanes: more agents finish more work until they wait on each other's
   folders. The sizes below it set several numbers at once.
-- **When do they work?** A bar per group of days: agents start new tasks only
-  in the green hours. **Change hours** opens the quiet hours.
+- **When do they work?** A bar per group of days, on your own clock: agents
+  start new tasks only in the green hours. **Change hours** opens the quiet
+  hours under the bars: pick from, to and the days, and save.
 - **How much may agents use?** A bar of the budget used so far. Change it, or
   remove it, under the bar.
 

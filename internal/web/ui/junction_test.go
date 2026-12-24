@@ -78,7 +78,7 @@ func TestJunctionWords(t *testing.T) {
 	if got, want := j.Said(), "Right now: 1 agent working, 2 pull requests open, 1 needs you."; got != want {
 		t.Errorf("said\n got %q\nwant %q", got, want)
 	}
-	if got, want := j.NotShown(), "Not shown: 4 tasks waiting for a folder · 18 more up next"; got != want {
+	if got, want := j.NotShown(), "Not shown: 4 tasks waiting · 18 more up next"; got != want {
 		t.Errorf("not shown\n got %q\nwant %q", got, want)
 	}
 	if got := j.MergedText(); got != "#172 merged" {
