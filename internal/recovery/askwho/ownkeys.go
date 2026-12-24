@@ -76,7 +76,7 @@ func (m *OwnKeys) Ask(ctx context.Context, repo, conn, system, user string) (str
 	if err != nil {
 		// The adapter keeps the key out of its errors; hide it again in
 		// case a service quoted it back.
-		return "", errors.New(m.Host.HideSecrets(err.Error(), secrets))
+		return "", &hiddenError{msg: m.Host.HideSecrets(err.Error(), secrets), cause: err}
 	}
 	return ans.Text, nil
 }
@@ -93,4 +93,28 @@ func DefaultURL(m model.Model) string {
 		}
 	}
 	return ""
+}
+
+// hiddenError is an adapter's error with its words cleaned of secrets. It
+// still says what the call's answer was (errors.As finds the
+// *integration.Error), without the cause's own text.
+type hiddenError struct {
+	msg   string
+	cause error
+}
+
+func (e *hiddenError) Error() string { return e.msg }
+
+// As gives out the cause's *integration.Error with its message cleaned.
+func (e *hiddenError) As(target any) bool {
+	t, ok := target.(**integration.Error)
+	if !ok {
+		return false
+	}
+	var ie *integration.Error
+	if !errors.As(e.cause, &ie) {
+		return false
+	}
+	*t = &integration.Error{Status: ie.Status, RateLimited: ie.RateLimited}
+	return true
 }

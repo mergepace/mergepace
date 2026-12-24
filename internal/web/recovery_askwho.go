@@ -40,7 +40,7 @@ func (h askwhoHost) HideSecrets(msg string, secrets map[string]string) string {
 
 // asking is who recovery and the helper's other uses may ask on s.
 func (s *Server) asking() askwho.Chooser {
-	return askwho.Chooser{Host: askwhoHost{s}, Hosted: s.Recovery.Hosted, Models: s.Recovery.Models, Now: s.Now, Log: s.Log}
+	return askwho.Chooser{Host: askwhoHost{s}, Hosted: s.Recovery.Hosted, Models: s.Recovery.Models, Now: s.Now, Log: s.Log, Refused: s.Recovery.Refused}
 }
 
 // OwnModelKeys is the asker for organizations' own model keys on s.
