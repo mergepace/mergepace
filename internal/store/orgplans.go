@@ -9,15 +9,27 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/plans"
 )
 
+// One plan per workspace (#804): each code account keeps the plan its own
+// subscription gives it (org_plans, keyed by its lower-case login), and
+// the workspace that holds it uses one of its accounts' plans, the one
+// workspace_plans keeps (plans.Keep). An account in no workspace uses its
+// own, as before.
+
+// workspaceAccountsSQL is the lower-case logins of $1's workspace's
+// accounts, $1 among them (alone when it is in no workspace). It is a
+// WITH entry named accounts.
+const workspaceAccountsSQL = `accounts AS (
+		SELECT lower(h.owner_login) AS org FROM host_owners h
+			JOIN workspace_sources l ON l.host = h.host AND l.owner_id = h.owner_id
+			WHERE h.owner_login <> '' AND l.org_id = org_id_of_login($1::text)
+		UNION SELECT $1::text
+	)`
+
 // applyPlanSQL saves event $1 and, only when it is new and not older than
-// the organization's saved plan, sets the plan ($2 org, $3 name, $4 cap,
-// $5 hosted checks, $6 at, $7 ref, $9 paid). A change that ends a plan ($8)
-// applies only when it ends the plan in force (same ref, or none saved). A
-// plan with a bigger cap (0 is no cap, the biggest; no saved plan counts
-// as smaller) forgets the organization's grace, so the new cap gets its
-// own 7 days; a renewal or a smaller cap keeps it (owner, 19 Dec: no fresh
-// grace on a downgrade or a cancellation). The statement reads org_plans
-// as it was before. It returns a row when the event was new.
+// the account's saved plan, sets the plan ($2 org, $3 name, $4 cap, $5
+// hosted checks, $6 at, $7 ref, $9 paid). A change that ends a plan ($8)
+// applies only when it ends the plan in force (same ref, or none saved).
+// It returns a row when the event was new.
 const applyPlanSQL = `WITH ev AS (
 		INSERT INTO plan_events (id, org, at) VALUES ($1, $2, $6)
 		ON CONFLICT DO NOTHING RETURNING 1
@@ -29,34 +41,124 @@ const applyPlanSQL = `WITH ev AS (
 		WHERE org_plans.changed_at <= EXCLUDED.changed_at
 			AND (NOT $8 OR org_plans.ref = '' OR org_plans.ref = EXCLUDED.ref)
 		RETURNING 1
-	), grace AS (
-		DELETE FROM org_cap_grace WHERE org = $2 AND EXISTS (SELECT 1 FROM up)
-			AND NOT EXISTS (SELECT 1 FROM org_plans WHERE org = $2
-				AND (merges_per_month = 0 OR ($4 <> 0 AND $4 <= merges_per_month)))
 	)
 	SELECT count(*) FROM ev`
 
-// ApplyPlanChange saves a verified plan change (#91). A replayed event
+// ApplyPlanChange saves a verified plan change (#91) for its account, and
+// then which account's plan the account's workspace keeps (#804). A plan
+// in use with a bigger cap forgets the grace of the workspace's accounts,
+// so the new cap gets its own 7 days; a renewal, a smaller cap, or a
+// change to a plan the workspace doesn't use keeps it. A replayed event
 // (same EventID) changes nothing and reports false; an event older than
-// the saved plan is kept as seen but doesn't change the plan.
+// the saved plan is kept as seen but doesn't change the plan. One
+// transaction, with the workspace locked, so two events for its accounts
+// at once keep one plan.
 func (db *DB) ApplyPlanChange(ctx context.Context, c plans.Change) (bool, error) {
 	org := strings.ToLower(strings.TrimSpace(c.Org))
 	if org == "" || c.EventID == "" {
 		return false, errors.New("store: a plan change needs an event and an organization")
 	}
-	var n int
-	err := db.pool.QueryRow(ctx, applyPlanSQL, c.EventID, org, c.Plan.Name,
-		max(c.Plan.MergesPerMonth, 0), max(c.Plan.HostedChecks, 0), c.At.UTC(), c.Ref, c.Ends, c.Plan.Paid).Scan(&n)
-	return n > 0, err
+	applied := false
+	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		var ws *string
+		if err := tx.QueryRow(ctx, `SELECT id::text FROM workspaces WHERE id = org_id_of_login($1) FOR UPDATE`, org).Scan(&ws); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		before, err := standingOn(ctx, tx, org)
+		if err != nil {
+			return err
+		}
+		// A workspace made after its accounts' plans were saved has no row
+		// yet: keep the plan it uses now, so a change to another account's
+		// plan can't take it over.
+		if ws != nil && before.Has {
+			tag, err := tx.Exec(ctx, `INSERT INTO workspace_plans (workspace_id, org, kept_at) VALUES ($1, $2, $3)
+				ON CONFLICT (workspace_id) DO NOTHING`, *ws, before.From, c.At.UTC())
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				if before, err = standingOn(ctx, tx, org); err != nil {
+					return err
+				}
+			}
+		}
+		var n int
+		if err := tx.QueryRow(ctx, applyPlanSQL, c.EventID, org, c.Plan.Name, max(c.Plan.MergesPerMonth, 0),
+			max(c.Plan.HostedChecks, 0), c.At.UTC(), c.Ref, c.Ends, c.Plan.Paid).Scan(&n); err != nil {
+			return err
+		}
+		if applied = n > 0; !applied {
+			return nil
+		}
+		after, err := standingOn(ctx, tx, org)
+		if err != nil {
+			return err
+		}
+		if ws != nil && after.Has {
+			if _, err := tx.Exec(ctx, `INSERT INTO workspace_plans (workspace_id, org, kept_at) VALUES ($1, $2, $3)
+				ON CONFLICT (workspace_id) DO UPDATE SET org = EXCLUDED.org, kept_at = EXCLUDED.kept_at
+				WHERE workspace_plans.org <> EXCLUDED.org`, *ws, after.From, c.At.UTC()); err != nil {
+				return err
+			}
+		}
+		if after.Has && plans.Bigger(after.Plan, before.Plan, before.Has) {
+			_, err = tx.Exec(ctx, `WITH `+workspaceAccountsSQL+`
+				DELETE FROM org_cap_grace WHERE org IN (SELECT org FROM accounts)`, org)
+		}
+		return err
+	})
+	return applied, err
 }
 
-// PlanOf is org's saved plan (any case); false when none is saved.
-func (db *DB) PlanOf(ctx context.Context, org string) (plans.Plan, bool, error) {
-	var p plans.Plan
-	err := db.pool.QueryRow(ctx, `SELECT name, merges_per_month, hosted_checks, paid FROM org_plans WHERE org = $1`,
-		strings.ToLower(strings.TrimSpace(org))).Scan(&p.Name, &p.MergesPerMonth, &p.HostedChecks, &p.Paid)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return plans.Plan{}, false, nil
+// standingSQL reads $1's workspace's accounts' plans, each with whether
+// the workspace kept it.
+const standingSQL = `WITH ` + workspaceAccountsSQL + `
+	SELECT p.org, p.name, p.merges_per_month, p.hosted_checks, p.paid,
+		EXISTS (SELECT 1 FROM workspace_plans w WHERE w.workspace_id = org_id_of_login($1::text) AND w.org = p.org)
+	FROM org_plans p WHERE p.org IN (SELECT org FROM accounts)`
+
+// standingOn is org's plans.Standing, read on q.
+func standingOn(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, org string) (plans.Standing, error) {
+	rows, err := q.Query(ctx, standingSQL, org)
+	if err != nil {
+		return plans.Standing{}, err
 	}
-	return p, err == nil, err
+	var accounts []plans.Account
+	kept := ""
+	for rows.Next() {
+		var a plans.Account
+		var isKept bool
+		if err := rows.Scan(&a.Org, &a.Plan.Name, &a.Plan.MergesPerMonth, &a.Plan.HostedChecks, &a.Plan.Paid, &isKept); err != nil {
+			rows.Close()
+			return plans.Standing{}, err
+		}
+		if isKept {
+			kept = a.Org
+		}
+		accounts = append(accounts, a)
+	}
+	if err := rows.Err(); err != nil {
+		return plans.Standing{}, err
+	}
+	return plans.StandingOf(org, accounts, kept), nil
+}
+
+// PlanStanding is where org (any case) stands in its workspace's plan:
+// the plan in use and whose it is, its own plan, and the workspace's other
+// accounts that pay too.
+func (db *DB) PlanStanding(ctx context.Context, org string) (plans.Standing, error) {
+	return standingOn(ctx, db.pool, strings.ToLower(strings.TrimSpace(org)))
+}
+
+// PlanOf is the plan org's workspace uses (org any case; its own when it
+// is in no workspace); false when none of its accounts has one.
+func (db *DB) PlanOf(ctx context.Context, org string) (plans.Plan, bool, error) {
+	s, err := db.PlanStanding(ctx, org)
+	if err != nil {
+		return plans.Plan{}, false, err
+	}
+	return s.Plan, s.Has, nil
 }

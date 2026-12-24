@@ -136,3 +136,50 @@ func TestGraceStartAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// A workspace's accounts count their merges together, and its grace is
+// the earliest of theirs; an account in no workspace counts alone, as
+// before.
+func TestWorkspaceMergesAndGrace(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	day3 := time.Date(2027, 1, 3, 10, 0, 0, 0, time.UTC)
+	workspaceOf(t, db, "acme", "beta", "gamma")
+	for _, m := range []struct {
+		repo string
+		pr   int
+	}{{"acme/app", 1}, {"Beta/web", 2}, {"beta/web", 3}, {"beta/web", 3}, {"solo/x", 4}} {
+		if err := db.AddOrgMerge(ctx, m.repo, m.pr, day3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for org, want := range map[string]int{"acme": 3, "BETA": 3, "gamma": 3, "solo": 1} {
+		if n, err := db.OrgMonthMerges(ctx, org, day3); err != nil || n != want {
+			t.Errorf("%s's merges this month: %d (%v); want %d", org, n, err, want)
+		}
+	}
+	if n, _ := db.OrgMonthMerges(ctx, "acme", day3.AddDate(0, 1, 0)); n != 0 {
+		t.Errorf("next month: %d; want 0", n)
+	}
+	// Two graces saved before the accounts counted together: the earliest
+	// is the workspace's, and no third one starts.
+	for org, at := range map[string]time.Time{"beta": day3.Add(time.Hour), "acme": day3} {
+		if _, err := db.pool.Exec(ctx, `INSERT INTO org_cap_grace (org, month, started_at) VALUES ($1, '2027-01-01', $2)`, org, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := day3.AddDate(0, 0, 2)
+	for _, org := range []string{"beta", "gamma"} {
+		if got, err := db.GraceStart(ctx, org, later, later); err != nil || !got.Equal(day3) {
+			t.Errorf("%s's grace starts %v (%v); want the earliest, day 3", org, got, err)
+		}
+	}
+	var n int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM org_cap_grace`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("graces saved: %d (%v); want the 2 there were", n, err)
+	}
+	if got, err := db.GraceStart(ctx, "solo", later, later); err != nil || !got.Equal(later) {
+		t.Errorf("solo's grace starts %v (%v); want its own, now", got, err)
+	}
+}

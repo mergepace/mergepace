@@ -94,7 +94,7 @@ func companySiteOn(t *testing.T, gh *httptest.Server, now func() time.Time) (*ht
 		a.UseDatabase(func() auth.Backend { return db }, sealer)
 		app.Launch.Sealer = sealer
 		app.CompanySignIns = db
-		app.CompanyKind = &oidc.Kind{}
+		app.MoreSignIns.Company = &oidc.Kind{}
 		app.companyIdPFor = func(c store.CompanySignIn) (companyIdP, error) {
 			idp.mu.Lock()
 			idp.asked = append(idp.asked, c.Provider)

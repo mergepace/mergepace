@@ -326,6 +326,7 @@ body.plain .brand { font-weight: 700; font-size: 20px; }
 body.plain .lede { margin: 8px 0 0; }
 body.plain .github { margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px; background: var(--ink); color: var(--ink-fg); font-size: 16px; font-weight: 600; text-decoration: none; }
 body.plain .github:hover { color: var(--ink-fg); }
+body.plain.signin .button.host { margin-top: 12px; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 10px; font-size: 16px; } /* another code host: the same size, not the main one */
 body.plain.signin form { margin: 0; }
 body.plain.signin label { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; font-weight: 600; }
 body.plain.signin input { min-height: 48px; padding: 0 12px; }

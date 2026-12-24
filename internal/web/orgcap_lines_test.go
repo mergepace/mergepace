@@ -172,3 +172,26 @@ func TestPlanUpgradeAdminsOnly(t *testing.T) {
 		t.Fatalf("no repository named: status %d, want 404", w.Code)
 	}
 }
+
+// One plan per workspace (#804): an account whose workspace's plan is
+// paid through another account starts no checkout (it would pay twice);
+// one that pays for its own unused plan opens its own portal to cancel it.
+func TestPlanUpgradeWorkspace(t *testing.T) {
+	t.Parallel()
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: oneWorkspace()}, planAdmin: yesAdmin}
+	for _, c := range []struct {
+		repo string
+		code int
+		to   string
+	}{
+		{"beta/web", http.StatusConflict, ""},
+		{"gamma/api", http.StatusSeeOther, "https://plans.example/portal?org=gamma"},
+		{"acme/app", http.StatusSeeOther, "https://plans.example/portal?org=acme"},
+	} {
+		w := httptest.NewRecorder()
+		s.planUpgrade(w, httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo="+c.repo, nil))
+		if w.Code != c.code || w.Header().Get("Location") != c.to {
+			t.Errorf("%s: status %d to %q; want %d to %q", c.repo, w.Code, w.Header().Get("Location"), c.code, c.to)
+		}
+	}
+}

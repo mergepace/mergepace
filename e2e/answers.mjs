@@ -80,7 +80,7 @@ for (const width of [390, 1280]) {
   check(await turnOn.count() === 1, "Turn on: Undo didn't go back to Watch only");
 
   // Customize: an edit leaves the page and the focus where they are, also
-  // when its answer takes a moment (the button is off until it comes).
+  // when its answer takes a moment.
   const edits = "**/rules/customize";
   let wait = 0;
   await page.route(edits, async (route) => {
@@ -113,6 +113,48 @@ for (const width of [390, 1280]) {
   }
   wait = 0;
   check((await page.locator("input[name=r2_then_reviewer]").inputValue()) === "4", "Customize: + pressed twice didn't add 2");
+
+  // + twice and Save, one press after the other as a person's are, while the
+  // page still works out what the first would do: none is lost, and Save
+  // shows at once that it was pressed. (Answered with 204: nothing is saved.)
+  await open("/r/acme/app/rules/customize");
+  let saved = null;
+  const keepSave = async (route) => {
+    if (!route.request().isNavigationRequest() || route.request().method() !== "POST") return route.fallback();
+    saved = new URLSearchParams(route.request().postData());
+    await route.fulfill({ status: 204 });
+  };
+  await page.route(edits, keepSave);
+  wait = 2000;
+  const more = page.locator('[aria-label="One more: How many reviewer agents for rule 2"]');
+  const save = page.locator("#customize-bar button", { hasText: "Save" });
+  const from = Number(await page.locator("input[name=r2_then_reviewer]").inputValue());
+  await more.scrollIntoViewIfNeeded();
+  for (const button of [more, more, save]) {
+    const at = await button.boundingBox();
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  }
+  await settled();
+  await shot("customize-save-at-once");
+  check(saved?.get("action") === "save", "Customize: Save pressed right after + did nothing");
+  check(Number(saved?.get("r2_then_reviewer")) === from + 2, `Customize: + twice and Save at once sent ${saved?.get("r2_then_reviewer")}, want ${from + 2}`);
+  const busy = await page.locator("#customize-form [aria-busy=true]").allTextContents();
+  check(busy.join() === "Save", `Customize: Save pressed, and busy shows on [${busy}], not on Save alone`);
+  await page.unroute(edits, keepSave);
+  wait = 0;
+
+  // Enter in a number's box keeps the number and redraws in place. It never
+  // presses a button of a rule: the first one takes a condition off rule 2.
+  await open("/r/acme/app/rules/customize");
+  const box = page.locator("input[name=r2_then_reviewer]");
+  const conditions = page.locator("#customize-form button[value^='drop:2:']");
+  const had = await conditions.count();
+  await page.evaluate(() => { window.samePage = true; });
+  await box.fill("5");
+  await edited(() => box.press("Enter"));
+  check((await box.inputValue()) === "5", `Customize: Enter left ${await box.inputValue()} in the box, want 5`);
+  check(had > 0 && (await conditions.count()) === had, `Customize: Enter left ${await conditions.count()} of rule 2's ${had} conditions`);
+  check(await page.evaluate(() => window.samePage === true), "Customize: Enter loaded the page again");
 
   // A button on a rule is answered at that rule; Save stays in reach.
   await open("/r/acme/app/rules/customize");
