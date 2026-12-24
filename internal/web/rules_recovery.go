@@ -398,8 +398,10 @@ func learnRangeSteppers(want, locked config.TrialRanges) []stepper {
 // it would save, or when the level's checks can't be run (then nothing is
 // tried: the strictest). A refusal (a range upside down, past its limit or
 // outside a lock above) comes as the problem, and nothing is saved. want
-// is what the boxes show.
-func learnRangesChange(ctx context.Context, s learnSaver, r *http.Request, c *levelCall) (ck *checkedChange, want config.TrialRanges, locked config.TrialRanges, p *levelProblem) {
+// is what the boxes show. With useBoxes false the boxes are ignored: that
+// is the question as first shown, whose lines make the confirm key, so
+// changing a box and pressing Use it saves in one press.
+func learnRangesChange(ctx context.Context, s learnSaver, r *http.Request, c *levelCall, useBoxes bool) (ck *checkedChange, want config.TrialRanges, locked config.TrialRanges, p *levelProblem) {
 	server, _ := s.serverLevel()
 	eff, err := levels.Resolve(chainTo(c), server)
 	if err != nil {
@@ -412,7 +414,10 @@ func learnRangesChange(ctx context.Context, s learnSaver, r *http.Request, c *le
 		locked = have.Usable()
 		want = locked
 	}
-	want, sent, bad := learnPostedRanges(r, want)
+	sent, bad := false, ""
+	if useBoxes {
+		want, sent, bad = learnPostedRanges(r, want)
+	}
 	if bad != "" {
 		return nil, want, locked, &levelProblem{code: http.StatusUnprocessableEntity, detail: strings.TrimPrefix(bad, "Nothing was saved: ")}
 	}

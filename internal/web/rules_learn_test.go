@@ -108,16 +108,14 @@ func tryPost(o *levelPageSite, confirm string, extra ...string) (int, string) {
 }
 
 // The question shows each number's range in the shared stepper, filled in;
-// a range an admin changes there is the one that is saved, after the
-// question is asked again with it.
+// a range an admin changes there is the one that is saved, in one press
+// of Use it with the first question's key and no \"Something changed\" line.
 func TestRulesApplySuggestionsTryChangedRange(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
 	o.app.Config.Suggestions.TryOrgs = []string{"acme"}
 	_, page := tryPost(o, "")
 	wantIn(t, "boxes", page, `name="range_max_open_per_folder_fewest"`, `name="range_max_open_per_folder_most"`, `class="stepper"`, "Use it")
-	_, page = tryPost(o, "", "range_max_open_per_folder_fewest", "2", "range_max_open_per_folder_most", "3")
-	wantIn(t, "asked again with the new range", page, "from 2 to 3")
 	key := confirmOf(t, page)
 	code, page := tryPost(o, key, "range_max_open_per_folder_fewest", "2", "range_max_open_per_folder_most", "3")
 	saves := o.fl.savesMade()
@@ -127,6 +125,9 @@ func TestRulesApplySuggestionsTryChangedRange(t *testing.T) {
 	r, _ := saves[0].changes[1].Value.(config.TrialRanges)
 	if r.MaxOpenPerFolder != (config.TrialRange{Fewest: 2, Most: 3}) {
 		t.Errorf("saved %+v, want 2 to 3", r.MaxOpenPerFolder)
+	}
+	if strings.Contains(page, "Something changed") {
+		t.Errorf("an admin's own edit asked again:\n%s", page)
 	}
 }
 
