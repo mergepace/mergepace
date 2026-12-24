@@ -211,7 +211,7 @@ func (s *Server) apiNext(w http.ResponseWriter, r *http.Request) {
 	s.noteTaskHeld(req.Repo, res)
 	s.noteTaskAsked(req.Repo, req.Agent, askedVia(res, "next_task"))
 	s.noteStartEmpty(r.Context(), req.Repo, req.Agent, res)
-	writeJSON(w, http.StatusOK, withInstructions{res, s.handoutInstructions(req.Repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(req.Repo, res), s.instructionsFrom(req.Repo, res), s.briefOf(req.Repo, res), s.assignedRules(r.Context(), req.Repo, res, req.RulesVersion)})
+	writeJSON(w, http.StatusOK, s.handout(r.Context(), req.Repo, res, req.RulesVersion))
 }
 
 // askedVia is res as its task_asked records it: a wait for the usage
@@ -294,7 +294,7 @@ func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 	if res.Status == route.Conflict {
 		code = http.StatusConflict
 	}
-	writeJSON(w, code, withInstructions{res, s.handoutInstructions(req.Repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(req.Repo, res), s.instructionsFrom(req.Repo, res), s.briefOf(req.Repo, res), s.assignedRules(r.Context(), req.Repo, res, req.RulesVersion)})
+	writeJSON(w, code, s.handout(r.Context(), req.Repo, res, req.RulesVersion))
 }
 
 func (s *Server) apiRenew(w http.ResponseWriter, r *http.Request) {
@@ -627,4 +627,10 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 type apiLease struct {
 	lease.Lease
 	ID string `json:"id,omitempty"` // shadows Lease.ID
+}
+
+// handout is res with everything an agent is told along with a handed-out
+// task: shared by next_task and claim_task.
+func (s *Server) handout(ctx context.Context, repo string, res route.Result, rulesVersion string) withInstructions {
+	return withInstructions{res, s.handoutInstructions(repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), s.assignedRules(ctx, repo, res, rulesVersion)}
 }
