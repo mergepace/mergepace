@@ -45,6 +45,7 @@ func TestBuild(t *testing.T) {
 		})
 	}
 	held := func(h Hold) Input { return in(func(i *Input) { i.Brake, i.Hold = "a saved title", h }) }
+	clash := func(i *Input) { i.ConflictsWith = "main" }
 	for _, c := range []struct {
 		name               string
 		in                 Input
@@ -59,6 +60,17 @@ func TestBuild(t *testing.T) {
 		{"tests running", ciWait(TestsRunning, nil), "Waiting: tests are running", "in_progress", "", ""},
 		{"suites empty", ciWait(TestsRunning, func(i *Input) { i.NotStartedApps, i.SuiteWait = "`CI`", 10*time.Minute }), "Waiting: tests haven't started", "in_progress", "", ""},
 		{"no tests yet", ciWait(TestsNone, nil), "Waiting: tests haven't started", "in_progress", "", ""},
+		{"a conflict, no tests start", ciWait(TestsNone, clash), "Waiting: it conflicts with main", "in_progress", "", "Whoever built it merges `main` into its branch, fixes the conflict and pushes."},
+		{"a conflict while tests run", ciWait(TestsRunning, clash), "Waiting: it conflicts with main", "in_progress", "", "fixes the conflict"},
+		{"a conflict, suites empty", ciWait(TestsRunning, func(i *Input) { clash(i); i.NotStartedApps, i.SuiteWait = "`CI`", 10*time.Minute }), "Waiting: it conflicts with main", "in_progress", "", "fixes the conflict"},
+		{"a conflict before the review", in(func(i *Input) { clash(i); i.Outcome, i.ReviewerStarts = rule(mergerule.ReviewerAgent, 0), true }), "Waiting: it conflicts with main", "in_progress", "", "fixes the conflict"},
+		{"a conflict, ready", in(func(i *Input) { clash(i); i.Allowed, i.MergesItself = true, true }), "Ready to merge", "completed", "success", "fixes the conflict"},
+		{"a conflict, changes asked", in(func(i *Input) { clash(i); i.Allowed, i.Held = true, true }), "Ready to merge", "completed", "success", "The agent that built it pushes a fix"},
+		{"a conflict, tests failed", ciWait(TestsFailed, clash), "Blocked: tests failed", "completed", "failure", "fixes the failure"},
+		{"a conflict, tests stopped", ciWait(TestsStopped, clash), "Blocked: tests were stopped", "completed", "failure", ""},
+		{"a conflict, nobody merges", in(func(i *Input) { clash(i); i.Outcome = rule(mergerule.Never, 0) }), "Blocked: your rules say nobody merges this", "completed", "failure", ""},
+		{"a conflict, 1 person", in(func(i *Input) { clash(i); i.Outcome = rule(mergerule.People, 1) }), "Needs a person: approve it", "in_progress", "", ""},
+		{"a conflict, a draft", in(func(i *Input) { clash(i); i.Draft = true }), "Waiting: it's still a draft", "in_progress", "", ""},
 		{"tests failed", ciWait(TestsFailed, func(i *Input) { i.FailedJob, i.FailedURL = "test", "https://ci.example/1" }), "Blocked: tests failed", "completed", "failure", ""},
 		{"tests didn't finish", ciWait(TestsFailed, func(i *Input) { i.DidNotFinish = true }), "Blocked: tests didn't finish", "completed", "failure", ""},
 		{"tests stopped", ciWait(TestsStopped, nil), "Blocked: tests were stopped", "completed", "failure", ""},
@@ -146,6 +158,35 @@ func TestFactsAndDetail(t *testing.T) {
 	}
 	if got := Facts(Input{Draft: true, Outcome: mergerule.Outcome{Kind: mergerule.People, People: 2}}); len(got) != 0 {
 		t.Errorf("a draft asks no approvals: %+v", got)
+	}
+}
+
+// A conflict is among the facts, whatever else holds the head, with the
+// branch's name quoted as outside text: nothing in it links or notifies.
+func TestConflictNamesTheBranch(t *testing.T) {
+	t.Parallel()
+
+	in := Input{ConflictsWith: "release/@octo-#12-" + strings.Repeat("x", 80), Tests: TestsNone, WaitsForCI: true, Outcome: mergerule.Outcome{Kind: mergerule.Never}}
+	got := Build(in).Message
+	if n := len([]rune(got.Title())); n > MaxTitle || !strings.HasPrefix(got.Title(), "Waiting: it conflicts with release/@\u200bocto") {
+		t.Errorf("title %q is %d long", got.Title(), n)
+	}
+	last := got.Facts[len(got.Facts)-1]
+	if last.Mark != '!' || !strings.HasPrefix(last.Text, "Conflicts with `release/@\u200bocto-#\u200b12") {
+		t.Errorf("facts %+v", got.Facts)
+	}
+	for _, text := range []string{got.Title(), got.Why, got.Next, last.Text} {
+		if strings.Contains(text, "@octo") || strings.Contains(text, "#12") {
+			t.Errorf("%q could notify or link", text)
+		}
+	}
+	if p := problems("a conflict with a long branch", got); len(p) > 0 {
+		t.Errorf("breaks the design: %v", p)
+	}
+	for _, f := range Facts(Input{Tests: TestsPassed}) {
+		if strings.Contains(f.Text, "onflict") {
+			t.Errorf("no conflict, but %+v", f)
+		}
 	}
 }
 

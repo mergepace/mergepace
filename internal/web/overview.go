@@ -27,36 +27,41 @@ import (
 // pull requests, what waits for a person and main's red state (design,
 // "UI work 12"). Nothing here is a page: the screens use it later.
 
-// The state of a pull request that is not one of the stats phases.
-const stateUnknown = "unknown"
+// The states of a pull request that are not one of the stats phases: its
+// merge check couldn't be read, or its head conflicts with its base branch
+// (conflictPhase).
+const (
+	stateUnknown  = "unknown"
+	stateConflict = "conflict"
+)
 
-// Short labels, one for each state, as the Overview mockup words them.
-var overviewLabel = map[string]string{
-	stats.PhaseReady:        "Ready to merge",
-	stats.PhaseReviewAgent:  "Waiting for the reviewer",
-	stats.PhaseReviewPeople: "Waiting for people",
-	stats.PhaseChangesAsked: "Changes asked",
-	stats.PhaseTestsFailed:  "Tests failing",
-	stats.PhaseTests:        "Tests running",
-	stats.PhaseHeld:         "Held by the rules",
-	stats.PhaseNoTests:      "No tests ran",
-	stats.PhaseDraft:        "Draft",
-	stateUnknown:            "Couldn't check",
+// overviewStates are the states with their short labels, as the Overview
+// mockup words them, in the order the Overview lists them: what can merge
+// first, then what moves by itself, then what is stuck.
+var overviewStates = []struct{ phase, label string }{
+	{stats.PhaseReady, "Ready to merge"},
+	{stats.PhaseReviewAgent, "Waiting for the reviewer"},
+	{stats.PhaseReviewPeople, "Waiting for people"},
+	{stats.PhaseChangesAsked, "Changes asked"},
+	{stats.PhaseTestsFailed, "Tests failing"},
+	{stateConflict, "Conflicts with its base branch"},
+	{stats.PhaseTests, "Tests running"},
+	{stats.PhaseHeld, "Held by the rules"},
+	{stats.PhaseNoTests, "No tests ran"},
+	{stats.PhaseDraft, "Draft"},
+	{stateUnknown, "Couldn't check"},
 }
 
-// overviewOrder puts the states in the order the Overview lists them:
-// what can merge first, then what moves by itself, then what is stuck.
-var overviewOrder = map[string]int{
-	stats.PhaseReady:        0,
-	stats.PhaseReviewAgent:  1,
-	stats.PhaseReviewPeople: 2,
-	stats.PhaseChangesAsked: 3,
-	stats.PhaseTestsFailed:  4,
-	stats.PhaseTests:        5,
-	stats.PhaseHeld:         6,
-	stats.PhaseNoTests:      7,
-	stats.PhaseDraft:        8,
-	stateUnknown:            9,
+// overviewLabel and overviewOrder are a state's label and place in
+// overviewStates.
+var overviewLabel, overviewOrder = labelsAndOrder()
+
+func labelsAndOrder() (label map[string]string, order map[string]int) {
+	label, order = map[string]string{}, map[string]int{}
+	for i, st := range overviewStates {
+		label[st.phase], order[st.phase] = st.label, i
+	}
+	return label, order
 }
 
 // overviewMax bounds the pull requests listed, so a repository with a long
@@ -68,9 +73,12 @@ type overviewPull struct {
 	Number int
 	Title  string
 	Link   string
-	// Phase is a stats.Phase… constant, or "unknown" when the merge check
-	// couldn't be read.
+	// Phase is a stats.Phase… constant, stateUnknown or stateConflict.
 	Phase string
+	// Base, for one in conflict, is the branch it conflicts with, as pages
+	// name it, and ByAgent says an agent opened it.
+	Base    string
+	ByAgent bool
 	// State is the short label ("Ready to merge"); Next says what happens
 	// next, in a sentence ("" when nothing needs saying).
 	State string
@@ -139,6 +147,18 @@ type overview struct {
 	SetupNeed *setupNeed
 	// MainRed is nil while main is green.
 	MainRed *overviewMainRed
+}
+
+// conflicts are the pull requests that conflict with their base branch, in
+// the order of Pulls.
+func (o overview) conflicts() []overviewPull {
+	var out []overviewPull
+	for _, p := range o.Pulls {
+		if p.Phase == stateConflict {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // overviewFor gathers repo's overview. Decisions come from decideMerge's
@@ -215,9 +235,12 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			// flagged as stuck either (#3405).
 			ph.Phase, solo = stats.PhaseReviewAgent, true
 		}
+		if p := conflictPhase(ph.Phase, ans); p != ph.Phase {
+			ph.Phase, solo, item.Base, item.ByAgent = p, false, baseName(ans.base), ans.byAgent
+		}
 		item.Phase, item.State = ph.Phase, overviewLabel[ph.Phase]
 		held := s.heldReason(repo, p.Number, ans.Head)
-		if w, ok := pullStateWords(ph.Phase, held); ok {
+		if w, ok := pullStateWords(ph.Phase, held, ans.base); ok {
 			item.State = w
 		}
 		item.Next = overviewNext(ph.Phase, ans, held)
@@ -361,14 +384,34 @@ func heldWords(held string) string {
 	return "Waits for: " + held
 }
 
+// baseName is a pull request's base branch as pages name it.
+func baseName(base string) string { return cmpOr(base, "its base branch") }
+
+// conflictPhase is phase, or stateConflict when the head of ans conflicts
+// with its base branch and that is what holds it: the code host merges it for
+// nobody, and starts no pull request tests on it. What tests or a review
+// already asked of the head, a draft and what waits for a person come first.
+func conflictPhase(phase string, ans mergeAnswer) string {
+	if !ans.conflict {
+		return phase
+	}
+	switch phase {
+	case stats.PhaseTests, stats.PhaseNoTests, stats.PhaseReviewAgent, stats.PhaseReady:
+		return stateConflict
+	}
+	return phase
+}
+
 // pullStateWords is a pull request's state in the words Today and the
-// Rules page both use (#5633), from its phase and the saved reason its
-// merge is held (""). Running and failing tests are never one word. ok is
-// false for a phase the Rules page words by its own rule line.
-func pullStateWords(phase, held string) (state string, ok bool) {
+// Rules page both use (#5633), from its phase, the saved reason its merge is
+// held ("") and its base branch. Running and failing tests are never one
+// word. ok is false for a phase the Rules page words by its own rule line.
+func pullStateWords(phase, held, base string) (state string, ok bool) {
 	switch phase {
 	case stats.PhaseTests, stats.PhaseTestsFailed:
 		return overviewLabel[phase], true
+	case stateConflict:
+		return "Conflicts with " + baseName(base), true
 	case stats.PhaseReady:
 		if w := heldWords(held); w != "" {
 			return w, true
@@ -413,6 +456,8 @@ func overviewNext(phase string, ans mergeAnswer, held string) string {
 		return "The agent fixes what was asked on its next run."
 	case stats.PhaseTestsFailed:
 		return "The agent fixes the tests on its next run."
+	case stateConflict:
+		return "It can't merge until " + baseName(ans.base) + " is merged into its branch and the conflict is fixed."
 	case stats.PhaseNoTests:
 		return setupcheck.NoTestsReason()
 	case stats.PhaseDraft:

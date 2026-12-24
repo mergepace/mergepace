@@ -457,6 +457,8 @@ func workPullPlace(p overviewPull, inTrain bool) (col int, state, note string) {
 		return colReview, ui.StateHold, "held by the rules"
 	case stats.PhaseTests:
 		return colPull, ui.StateHold, "tests running"
+	case stateConflict:
+		return colPull, ui.StateHold, lowerFirst(p.State)
 	case stats.PhaseTestsFailed:
 		return colPull, ui.StateHold, "tests failing" + agentFixes
 	case stats.PhaseNoTests:

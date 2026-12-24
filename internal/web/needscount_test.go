@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
 
@@ -203,7 +205,7 @@ func TestConflictsAndAlertsAreOneCount(t *testing.T) {
 func TestRepoFindingsRows(t *testing.T) {
 	t.Parallel()
 	f := repoFindings{Conflicts: "1", Alerts: "100+", Host: "GitHub", Web: "https://github.com/acme/app"}
-	rows := f.rows()
+	rows := f.rows(nil)
 	if f.count() != 2 || len(rows) != 2 || rows[0].Title != "100+ security alerts are open" || rows[1].Title != "1 pull request has a merge conflict" {
 		t.Errorf("rows %+v", rows)
 	}
@@ -211,10 +213,35 @@ func TestRepoFindingsRows(t *testing.T) {
 		t.Errorf("links %q %q", rows[0].Action.Href, rows[1].Action.Href)
 	}
 	f.Fixing = true
-	if l := f.rows()[1].Line; !strings.Contains(l, "Mergepace starts an agent") {
+	if l := f.rows(nil)[1].Line; !strings.Contains(l, "Mergepace starts an agent") {
 		t.Errorf("with conflict fixes on, the line is %q", l)
 	}
-	if (repoFindings{}).count() != 0 || len((repoFindings{}).rows()) != 0 {
+	// The cards know which: one is named and linked as other pull requests
+	// are, and says who fixes it; more are listed under the row.
+	clash := []overviewPull{{Number: 7, Title: "Edit the README", Link: "https://github.com/acme/app/pull/7", State: "Conflicts with main", Base: "main"}, {Number: 9, Title: "Edit it again"}}
+	for _, c := range []struct {
+		fixing, byAgent bool
+		line            string
+	}{
+		{false, false, "Conflicts with main. Merge main into its branch to fix it."},
+		{false, true, "Conflicts with main. Merge main into its branch to fix it."},
+		{true, false, "Conflicts with main. Merge main into its branch to fix it."},
+		{true, true, "Conflicts with main. Mergepace starts an agent to fix it."},
+	} {
+		f.Fixing, clash[0].ByAgent = c.fixing, c.byAgent
+		if r := f.rows(clash[:1])[1]; r.Title != "#7 Edit the README" || r.Href != clash[0].Link || r.Action.Href != clash[0].Link || r.Line != c.line {
+			t.Errorf("one named, %+v: %+v", c, r)
+		}
+	}
+	for count, want := range map[string]string{"2": "2 pull requests have merge conflicts|#7 “Edit the README”|#9 “Edit it again”",
+		"1":   "2 pull requests have merge conflicts|#7 “Edit the README”|#9 “Edit it again”", // the cards are newer than the count
+		"30+": "30+ pull requests have merge conflicts|#7 “Edit the README”|#9 “Edit it again”|The others are on GitHub."} {
+		f.Conflicts = count
+		if r := f.rows(clash)[1]; r.Title+"|"+strings.Join(r.Details, "|") != want || r.Action.Href != "https://github.com/acme/app/pulls" {
+			t.Errorf("%s: %+v, want %q", count, r, want)
+		}
+	}
+	if (repoFindings{}).count() != 0 || len((repoFindings{}).rows(nil)) != 0 {
 		t.Error("nothing found, but there are items")
 	}
 	_, app, _ := stuckNeedsSite(t, 0)
@@ -222,6 +249,44 @@ func TestRepoFindingsRows(t *testing.T) {
 	if f := app.repoFindingsFor(httptest.NewRequest(http.MethodGet, "/", nil), "acme/app"); f.Alerts != "" {
 		t.Errorf("signed out: alerts %q, want none", f.Alerts)
 	}
+}
+
+// Today says an agent comes for a conflict only where one can start now.
+func TestConflictsAreFixedOnlyWhereAnAgentStarts(t *testing.T) {
+	t.Parallel()
+	_, app, _ := stuckNeedsSite(t, 0)
+	app.Setup = alertsSetup{"acme/app": conflictRows(1, false)}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	check := func(why string, want bool) {
+		t.Helper()
+		if f := app.repoFindingsFor(r, "acme/app"); f.Conflicts != "1" || f.Fixing != want {
+			t.Errorf("%s: %+v, want fixing %v", why, f, want)
+		}
+	}
+	plan := func(launchers int) {
+		p := agentplan.Make(agentplan.Facts{})
+		p.Builders.Launchers = launchers
+		app.plans.Note("acme/app", p, app.Now())
+	}
+	saved := func(change func(*settings.Settings)) {
+		t.Helper()
+		if _, _, err := app.Settings.Update("acme/app", change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("no plan known yet", false)
+	plan(0)
+	check("nothing here starts a builder", false)
+	plan(1)
+	check("a builder can start", true)
+	saved(func(st *settings.Settings) { st.Paused = &settings.Pause{By: "octo", Since: app.Now()} })
+	check("everything is paused", false)
+	saved(func(st *settings.Settings) { st.Paused, st.StartsPaused = nil, true })
+	check("starting agents is paused", false)
+	saved(func(st *settings.Settings) { st.StartsPaused, st.Mode = false, settings.ModeWatch })
+	check("only watching", false)
+	saved(func(st *settings.Settings) { st.Mode = settings.ModeFull })
+	check("on again", true)
 }
 
 // dropCards leaves acme/app's Today cards unreadable for counting (the

@@ -505,6 +505,12 @@ task, or its run ended), the fix says "No builder will come for this head":
 merge `main` into the branch yourself, or close the pull request so its task
 is handed out again.
 
+**"#15 …: Conflicts with main."** (with the pill **Conflict**, under **Needs you** on Today)
+The same for any pull request, also one a person opened. It says "Mergepace
+starts an agent to fix it" only when an agent opened it, **Fix merge
+conflicts** is on and a builder can start here now (nothing is paused).
+Otherwise merge `main` into its branch and fix the conflict yourself.
+
 <a id="everything-paused"></a>
 **"PR #15 could be merged 1 h ago, but everything is paused, so nothing merges it."** (under **Needs you** on Today)
 Someone paused everything in the repository: nothing is handed out,
@@ -536,12 +542,14 @@ it keeps happening, the server gets more updates than it can take at once;
 ask whoever runs Mergepace to look at its load.
 
 <a id="tests-running-or-failing"></a>
-**"Tests running", "Tests failing" or "Waits for: …"** (on Today, and under
+**"Tests running", "Tests failing", "Conflicts with main" or "Waits for: …"** (on Today, and under
 **What this means for your open pull requests** on Rules).
 Both pages word a pull request the same way. "Tests running" means wait;
-"Tests failing" means the agent fixes them on its next run. "Waits for: …"
-is an approved pull request with passing tests that Mergepace still holds
-back: the words after it say what it waits for, as Needs you does.
+"Tests failing" means the agent fixes them on its next run. "Conflicts with
+main" means it can't merge until `main` is merged into its branch and the
+conflict is fixed; GitHub starts no pull request tests on it before that.
+"Waits for: …" is an approved pull request with passing tests that Mergepace
+still holds back: the words after it say what it waits for, as Needs you does.
 
 <a id="other-app-check-hung"></a>
 **"A check from <app> on PR #N has been running for … and hasn't finished; Mergepace waits for it."**
