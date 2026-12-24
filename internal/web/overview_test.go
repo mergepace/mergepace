@@ -79,7 +79,7 @@ func TestOverviewStatesAndOrder(t *testing.T) {
 	seedDecision(s, 17, mergerule.Facts{}, mergerule.Decision{}, errors.New("host down"))
 
 	open := []github.PullRequest{pull(10, "a"), pull(11, "b"), pull(12, "c"), pull(13, "d"), pull(14, "e"), pull(15, "f"), pull(16, "g"), pull(17, "h")}
-	o := s.overviewOf(context.Background(), overviewRepo, open, false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral(open), false, nil)
 
 	want := []struct {
 		n     int
@@ -126,7 +126,7 @@ func TestOverviewWaitsForPeople(t *testing.T) {
 	seedDecision(s, 21, f, mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.People, People: 1}}, nil)
 	seedDecision(s, 22, mergerule.Facts{CIState: "pending"}, mergerule.Decision{}, nil)
 
-	o := s.overviewOf(context.Background(), overviewRepo, []github.PullRequest{pull(22, "x"), pull(21, "y"), pull(20, "z")}, false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral([]github.PullRequest{pull(22, "x"), pull(21, "y"), pull(20, "z")}), false, nil)
 	if len(o.ForYou) != 2 || o.ForYou[0].Number != 20 || o.ForYou[1].Number != 21 {
 		t.Fatalf("ForYou = %+v, want #20 and #21", o.ForYou)
 	}
@@ -151,7 +151,7 @@ func TestOverviewPeopleWithoutNumber(t *testing.T) {
 	f := mergerule.Facts{CI: mergerule.Passing, CIState: "passing"}
 	seedDecision(s, 30, f, mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.People, People: 0}}, nil)
 
-	o := s.overviewOf(context.Background(), overviewRepo, []github.PullRequest{pull(30, "x")}, false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral([]github.PullRequest{pull(30, "x")}), false, nil)
 	if len(o.ForYou) != 1 {
 		t.Fatalf("ForYou = %+v, want #30", o.ForYou)
 	}
@@ -479,7 +479,7 @@ func TestOverviewRiskyWhereNobodyElseCanApprove(t *testing.T) {
 		s.mu.Lock()
 		s.merges[strings.ToLower(overviewRepo)+"#40"].ans.Why = c.why
 		s.mu.Unlock()
-		o := s.overviewOf(context.Background(), overviewRepo, open, false, nil)
+		o := s.overviewOf(context.Background(), overviewRepo, neutral(open), false, nil)
 		s.markShort(context.Background(), overviewRepo, &o)
 		g := o.Pulls[0]
 		if g.Phase != c.phase || g.Next != c.next {
@@ -530,7 +530,7 @@ func TestOverviewNoTestsReason(t *testing.T) {
 	seedDecision(s, 20, none, mergerule.Decision{}, nil)
 	seedDecision(s, 21, young, mergerule.Decision{}, nil)
 	open := []github.PullRequest{pull(20, "a"), pull(21, "b")}
-	o := s.overviewOf(context.Background(), overviewRepo, open, false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral(open), false, nil)
 	got := map[int]overviewPull{}
 	for _, p := range o.Pulls {
 		got[p.Number] = p

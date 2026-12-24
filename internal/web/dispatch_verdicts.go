@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/github"
 )
@@ -51,7 +52,7 @@ import (
 // than one run can look up gets through them over a few readings; each
 // answer stands only while nobody writes on the pull request and for
 // dispatchSeenFor at most, as a kept reading would.
-func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRequest, writers *writerChecks) (*dispatch.ChangeRequest, bool, error) {
+func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Change, writers *writerChecks) (*dispatch.ChangeRequest, bool, error) {
 	key := checkKey(repo, p.Number)
 	q := s.queue()
 	q.mu.Lock()
@@ -61,7 +62,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 	if prev.capped {
 		life = dispatchCappedFor
 	}
-	if cached && prev.head == p.Head.SHA && prev.updated.Equal(p.UpdatedAt) && s.Now().Sub(prev.read) < life {
+	if cached && prev.head == p.HeadSHA && prev.updated.Equal(p.Updated) && s.Now().Sub(prev.read) < life {
 		return prev.change, prev.unchecked, nil
 	}
 	reader, _ := s.Router.Src.(reviewReader)
@@ -83,7 +84,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 	seenBy := map[string]bool{}
 	for i := len(reviews) - 1; i >= 0; i-- {
 		r := reviews[i]
-		if st := r.State; st == "COMMENTED" || st == "PENDING" || st == "" || r.CommitID != p.Head.SHA {
+		if st := r.State; st == "COMMENTED" || st == "PENDING" || st == "" || r.CommitID != p.HeadSHA {
 			continue
 		}
 		if newestAt.IsZero() {
@@ -106,7 +107,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 	// stands for a while, and the next lookups go to the others first
 	// (#2326).
 	cleared := map[string]time.Time{}
-	if cached && prev.head == p.Head.SHA {
+	if cached && prev.head == p.HeadSHA {
 		for l, at := range prev.cleared {
 			if s.Now().Sub(at) < dispatchOutsidersKeptFor {
 				cleared[l] = at
@@ -157,7 +158,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 	}
 	var people, fresh, again []ask
 	for i, r := range askers {
-		k := writers.mayHaveWritten(github.Comment{User: r.User, AuthorAssociation: r.AuthorAssociation}, p.User.Login)
+		k := writers.mayHaveWritten(github.Comment{User: r.User, AuthorAssociation: r.AuthorAssociation}, p.AuthorLogin)
 		a := ask{r: r, k: k, top: i == 0}
 		if k != writerOutsider {
 			people = append(people, a)
@@ -167,7 +168,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 		switch {
 		case !ok:
 			fresh = append(fresh, a)
-		case s.Now().Sub(at) < dispatchSeenFor && !p.UpdatedAt.After(at) && !r.SubmittedAt.After(at):
+		case s.Now().Sub(at) < dispatchSeenFor && !p.Updated.After(at) && !r.SubmittedAt.After(at):
 			// Found not to write a little earlier, and nobody has
 			// written on the pull request since: the answer stands.
 			if a.top && newest && !cvHolds {
@@ -198,7 +199,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 		if err != nil {
 			return nil, false, err
 		}
-		if ok && approvedLater(comments, r, p.Head.SHA) {
+		if ok && approvedLater(comments, r, p.HeadSHA) {
 			continue // the writer approved by comment since: withdrawn
 		}
 		if ok {
@@ -233,7 +234,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 		// (only its own author's approval lifts it, and approvedLater
 		// needs no lookup), so it is answered below, held (fail closed),
 		// and kept only briefly (capped).
-		if cached && prev.head == p.Head.SHA {
+		if cached && prev.head == p.HeadSHA {
 			return prev.change, prev.unchecked, nil
 		}
 		return nil, false, nil
@@ -272,7 +273,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 			c := *change
 			c.Writer = true
 			change = &c
-		case cached && prev.head == p.Head.SHA && prev.change != nil && prev.change.Writer:
+		case cached && prev.head == p.HeadSHA && prev.change != nil && prev.change.Writer:
 			// Only an earlier answer that held: one that didn't (a
 			// non-writer's review) would leave the head unheld.
 			change, unchecked = prev.change, prev.unchecked
@@ -287,13 +288,13 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 		// Keep the last answer for this head when it is about the request
 		// found this run, or about the review whose lookup ran out: that
 		// one isn't known this run, so it isn't dropped either.
-		if cached && prev.head == p.Head.SHA && prev.change != nil &&
+		if cached && prev.head == p.HeadSHA && prev.change != nil &&
 			((change != nil && prev.change.ReviewID == change.ReviewID) || prev.change.ReviewID == outID) {
 			return prev.change, prev.unchecked, nil
 		}
 		return change, false, nil
 	}
-	s.keepChangeRead(repo, p, prev, cached, reviewSeen{head: p.Head.SHA, updated: p.UpdatedAt, read: s.Now(), change: change, full: full, unchecked: unchecked,
+	s.keepChangeRead(repo, p, prev, cached, reviewSeen{head: p.HeadSHA, updated: p.Updated, read: s.Now(), change: change, full: full, unchecked: unchecked,
 		capped: capped, cleared: keptCleared(cleared)})
 	return change, unchecked, nil
 }
@@ -302,12 +303,12 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p github.PullRe
 // the one it replaces), and re-runs p's check when the reading holds the
 // head (changesHeld) and the last one didn't, or the other way round: the
 // check's "On hold" line follows only when the check runs again.
-func (s *Server) keepChangeRead(repo string, p github.PullRequest, prev reviewSeen, cached bool, r reviewSeen) {
+func (s *Server) keepChangeRead(repo string, p codehost.Change, prev reviewSeen, cached bool, r reviewSeen) {
 	q := s.queue()
 	q.mu.Lock()
 	q.dispatch.seen.put(checkKey(repo, p.Number), r)
 	q.mu.Unlock()
-	wasHeld := cached && prev.head == p.Head.SHA && prev.change != nil && prev.change.Writer
+	wasHeld := cached && prev.head == p.HeadSHA && prev.change != nil && prev.change.Writer
 	if nowHeld := r.change != nil && r.change.Writer; nowHeld != wasHeld {
 		s.recheckHold(repo, p.Number)
 	}
@@ -403,7 +404,7 @@ const commentsMax = 1000
 // outsider. Each outsider found not to write is added or renewed (up to
 // dispatchOutsidersKept), so the next reading looks up the others (#2326).
 // When more than one outsider may write, the first one found holds the head.
-func (s *Server) commentVerdict(ctx context.Context, owner, name string, p github.PullRequest, asker github.Review, writers *writerChecks, cleared map[string]time.Time) (best, unread verdict, comments []github.Comment, read commentsRead, err error) {
+func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codehost.Change, asker github.Review, writers *writerChecks, cleared map[string]time.Time) (best, unread verdict, comments []github.Comment, read commentsRead, err error) {
 	reader, _ := s.Router.Src.(commentReader)
 	if reader == nil {
 		return verdict{}, verdict{}, nil, commentsChecked, nil
@@ -415,7 +416,7 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p githu
 	if len(comments) >= commentsMax {
 		return verdict{}, verdict{}, nil, commentsTooMany, nil
 	}
-	approve := "Review on " + p.Head.SHA + ": Approve"
+	approve := "Review on " + p.HeadSHA + ": Approve"
 	passes := []func(writerKind) bool{
 		func(k writerKind) bool { return k == writerOwn },
 		func(k writerKind) bool { return k == writerListed || k == writerContributor },
@@ -429,11 +430,11 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p githu
 	for pass, in := range passes {
 		for i := len(comments) - 1; i > max(stop, ranOutAt); i-- {
 			c := comments[i]
-			k := writers.mayHaveWritten(c, p.User.Login)
+			k := writers.mayHaveWritten(c, p.AuthorLogin)
 			if !in(k) {
 				continue
 			}
-			asks := asksChanges(c.Body, p.Head.SHA, !c.UpdatedAt.Equal(c.CreatedAt))
+			asks := asksChanges(c.Body, p.HeadSHA, !c.UpdatedAt.Equal(c.CreatedAt))
 			if !asks && !hasLine(c.Body, approve) {
 				continue
 			}
@@ -498,8 +499,8 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p githu
 	seen := map[string]bool{}
 	for i := len(comments) - 1; i > stop; i-- {
 		c := comments[i]
-		k := writers.mayHaveWritten(c, p.User.Login)
-		if k != writerOutsider || !c.UpdatedAt.Equal(c.CreatedAt) || !asksChanges(c.Body, p.Head.SHA, false) {
+		k := writers.mayHaveWritten(c, p.AuthorLogin)
+		if k != writerOutsider || !c.UpdatedAt.Equal(c.CreatedAt) || !asksChanges(c.Body, p.HeadSHA, false) {
 			continue
 		}
 		login := strings.ToLower(c.User.Login)
@@ -511,7 +512,7 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p githu
 		switch {
 		case !ok:
 			fresh = append(fresh, ask{c, login, time.Time{}})
-		case s.Now().Sub(at) < dispatchSeenFor && !p.UpdatedAt.After(at) && !c.CreatedAt.After(at):
+		case s.Now().Sub(at) < dispatchSeenFor && !p.Updated.After(at) && !c.CreatedAt.After(at):
 			// Found not to write a little earlier, and neither they nor
 			// anyone else has written on the pull request since: the
 			// answer stands as long as a reading of it would (#2326).
@@ -525,10 +526,10 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p githu
 	// few readings.
 	slices.SortStableFunc(again, func(x, y ask) int { return x.at.Compare(y.at) })
 	for n, a := range append(fresh, again...) {
-		if n == 0 && !best.found && asker.User.Login != "" && !approvedLater(comments, asker, p.Head.SHA) {
+		if n == 0 && !best.found && asker.User.Login != "" && !approvedLater(comments, asker, p.HeadSHA) {
 			// The newest review asks: changeRequest looks its author up
 			// anyway, and the answer is kept for the run.
-			k := writers.mayHaveWritten(github.Comment{User: asker.User, AuthorAssociation: asker.AuthorAssociation}, p.User.Login)
+			k := writers.mayHaveWritten(github.Comment{User: asker.User, AuthorAssociation: asker.AuthorAssociation}, p.AuthorLogin)
 			ok, _, err := s.reviewerMayWrite(ctx, owner, name, asker, k, writers)
 			if err != nil {
 				return verdict{}, verdict{}, nil, commentsChecked, err
@@ -565,13 +566,13 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p githu
 // an agent account and isn't a builder's refused claim ("Can't claim this
 // task yet"). Zero otherwise. Only who wrote it and when count, never what
 // it asks: it only starts one more reviewer for the same head.
-func builderAnswer(comments []github.Comment, p github.PullRequest, at time.Time, writers *writerChecks) time.Time {
+func builderAnswer(comments []github.Comment, p codehost.Change, at time.Time, writers *writerChecks) time.Time {
 	for i := len(comments) - 1; i >= 0; i-- {
 		c := comments[i]
 		if !c.CreatedAt.After(at) {
 			break
 		}
-		k := writers.mayHaveWritten(c, p.User.Login)
+		k := writers.mayHaveWritten(c, p.AuthorLogin)
 		if k == writerNone || k == writerOutsider {
 			continue
 		}
@@ -579,7 +580,7 @@ func builderAnswer(comments []github.Comment, p github.PullRequest, at time.Time
 			return time.Time{} // someone else spoke last
 		}
 		body := strings.ToLower(c.Body)
-		if strings.Contains(body, "review") && strings.Contains(body, strings.ToLower(p.Head.SHA)) {
+		if strings.Contains(body, "review") && strings.Contains(body, strings.ToLower(p.HeadSHA)) {
 			// A reviewer's note on this head ("Reviewing <head>", "Second
 			// review on <head>: Approve") isn't an answer, and doesn't
 			// hide the builder's answer before it: the reviewer started

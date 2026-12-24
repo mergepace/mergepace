@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
@@ -186,8 +186,8 @@ func (s *Server) changePRs(ctx context.Context, repo string, cur, next mergerule
 	if err != nil {
 		return &changePRList{Err: true}
 	}
-	slices.SortFunc(open, func(a, b github.PullRequest) int {
-		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+	slices.SortFunc(open, func(a, b codehost.Change) int {
+		if c := b.Created.Compare(a.Created); c != 0 {
 			return c
 		}
 		return cmp.Compare(b.Number, a.Number)
@@ -238,7 +238,7 @@ func (s *Server) changePRs(ctx context.Context, repo string, cur, next mergerule
 // a read that failed, read without the claims a line asking who opened it
 // needs, approvals sorted otherwise than policy sorts them, or files cut),
 // as the Rules page's list decides (rulesPRs).
-func (s *Server) heldExpect(repo string, p github.PullRequest, policy mergerule.Policy, savedKey string, floors []rulesFloor, now time.Time) (mergerule.Expectation, bool) {
+func (s *Server) heldExpect(repo string, p codehost.Change, policy mergerule.Policy, savedKey string, floors []rulesFloor, now time.Time) (mergerule.Expectation, bool) {
 	openedBy := asksOpenedBy(policy)
 	h, _, ok, _ := s.heldFacts(repo, p, now, openedBy)
 	if !ok || (openedBy && !readsOpenedBy(h.sortedBy)) || h.cut || h.sortedBy == rulesUnread {

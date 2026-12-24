@@ -37,12 +37,12 @@ func TestNotOwnedAppPull(t *testing.T) {
 		"older head":                {pull("mergepace-app[bot]", "feat/12-a"), mergeAnswer{Head: "old999", CI: github.ChecksFailing}, false},
 		"needs nothing":             {pull("mergepace-app[bot]", "feat/12-a"), mergeAnswer{Head: "abc123", CI: github.ChecksPending}, false},
 	} {
-		if got := app.notOwnedAppPull(ctx, "acme/app", c.p, c.ans); got != c.want {
+		if got := app.notOwnedAppPull(ctx, "acme/app", c.p.Neutral(), c.ans); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
 	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.HandoffPROpened, PR: 42, Task: "#12", Detail: "feat/12-a"})
-	if app.notOwnedAppPull(ctx, "acme/app", pull("mergepace-app[bot]", "feat/12-a"), failing) {
+	if app.notOwnedAppPull(ctx, "acme/app", pull("mergepace-app[bot]", "feat/12-a").Neutral(), failing) {
 		t.Fatal("a hand-off on record is named as one no builder may own")
 	}
 }
