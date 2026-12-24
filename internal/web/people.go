@@ -13,8 +13,11 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/invitemail"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -33,7 +36,8 @@ import (
 //     given, so a later rename doesn't move it;
 //   - DELETE /api/v1/levels/people?…&account={id}: remove a grant;
 //   - POST /api/v1/levels/people/invites?…: make an invite link
-//     ({"role": "member"}), shown this once;
+//     ({"role": "member"}), shown this once; with "emails", one for each
+//     address, sent by email instead (internal/invitemail);
 //   - DELETE /api/v1/levels/people/invites/{id}?…: withdraw one;
 //   - POST /api/v1/invites/preview: what an open invite link gives, its
 //     level, role and how many repositories it shows ({"token": "mpi_…"}),
@@ -58,6 +62,7 @@ type PeopleStore interface {
 	CodeHostAccount(ctx context.Context, provider, subject, display string, like int64, now time.Time) (int64, error)
 	AccountNames(ctx context.Context, accounts []int64) (map[int64]string, error)
 	MakeInvite(ctx context.Context, level levels.Kind, levelID, role string, by store.Who, now time.Time) (store.Invite, string, error)
+	MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, role, workspace string, sealed [][]byte, by store.Who, now time.Time) ([]store.MadeInvite, error)
 	WithdrawInvite(ctx context.Context, level levels.Kind, levelID string, id int64, by store.Who, now time.Time) (store.Invite, bool, error)
 	OpenInvites(ctx context.Context, level levels.Kind, levelID string, now time.Time) ([]store.Invite, error)
 	AcceptInvite(ctx context.Context, token string, who store.InviteAccept) (store.Invite, store.GrantChange, error)
@@ -70,8 +75,9 @@ type PeopleStore interface {
 
 // Limits of the People API.
 const (
-	// peopleBodyMax bounds a request's body.
-	peopleBodyMax = 4 << 10
+	// peopleBodyMax bounds a request's body: invitemail.AtOnce addresses
+	// of the longest kind fit.
+	peopleBodyMax = 16 << 10
 	// peopleAskNames is the most names a refusal lists as who to ask.
 	peopleAskNames = 5
 )
@@ -97,6 +103,7 @@ const (
 	peopleNoGrantText   = "This person has no role given here, so there is nothing to remove."
 	peopleNoInviteText  = "This invite link isn't open any more: it was used, withdrawn or has expired."
 	peopleInviteIDText  = "Name the invite link by its id, as the list of open invite links gives it."
+	peopleNotSentText   = "Mergepace couldn't send the email just now, so nobody was invited. Try again in a minute, or make an invite link."
 	peopleTokenText     = `Send the invite link's token: {"token": "mpi_…"}, the part after "#" in the link.`
 )
 
@@ -491,10 +498,17 @@ type inviteOut struct {
 	By      string    `json:"by"`
 	Created time.Time `json:"created"`
 	Expires time.Time `json:"expires"`
+	// Email is the address it was emailed to, "" for a link to copy (and
+	// when the address can't be read any more: the server's key changed).
+	Email string `json:"email,omitempty"`
 }
 
-func inviteOf(inv store.Invite) inviteOut {
-	return inviteOut{ID: inv.ID, Role: inv.Role, By: inv.By.Login, Created: inv.Created, Expires: inv.Expires}
+func inviteOf(inv store.Invite, sealer *secret.Sealer) inviteOut {
+	out := inviteOut{ID: inv.ID, Role: inv.Role, By: inv.By.Login, Created: inv.Created, Expires: inv.Expires}
+	if sealer != nil && len(inv.SealedAddress) > 0 {
+		out.Email, _ = sealer.Open(store.InviteAddressSealID(inv.Level, inv.LevelID), inv.SealedAddress)
+	}
+	return out
 }
 
 // youOut is the caller's own role and what they may give.
@@ -601,9 +615,10 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 		}
 		invites := make([]inviteOut, 0, len(open))
 		for _, inv := range open {
-			invites = append(invites, inviteOf(inv))
+			invites = append(invites, inviteOf(inv, s.Launch.Sealer))
 		}
 		out["invites"] = invites
+		out["can_email"] = inviteNotifier(s) != nil
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -751,10 +766,12 @@ func (s *Server) apiPeopleRemove(w http.ResponseWriter, r *http.Request, p peopl
 
 // apiPeopleInvite is POST /api/v1/levels/people/invites?…: make an invite
 // link for a role (Member when left out). The link is in this answer only.
+// With emails, one is made for each address and emailed (emailInvites).
 func (s *Server) apiPeopleInvite(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
 	ctx := r.Context()
 	var body struct {
-		Role string `json:"role"`
+		Role   string    `json:"role"`
+		Emails *[]string `json:"emails"`
 	}
 	if !readPeopleBody(w, r, &body, `{"role": "member"}`) {
 		return
@@ -770,6 +787,10 @@ func (s *Server) apiPeopleInvite(w http.ResponseWriter, r *http.Request, p peopl
 	}
 	if !access.Allows(mine, access.ForGrant(role)) {
 		writeProblem(w, http.StatusForbidden, s.askWho(ctx, p, lv, role), nil)
+		return
+	}
+	if body.Emails != nil {
+		emailInvites(ctx, s, w, p, lv, role, *body.Emails)
 		return
 	}
 	inv, token, err := p.db.MakeInvite(ctx, lv.ref.Kind, lv.ref.ID, grantRoleOf(role), p.by(), s.Now())
@@ -789,10 +810,154 @@ func (s *Server) apiPeopleInvite(w http.ResponseWriter, r *http.Request, p peopl
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"level":  levelRefOf(lv.ref),
-		"invite": inviteOf(inv),
-		"link":   strings.TrimRight(s.Auth.PublicURL(), "/") + invitePath + "#" + token,
+		"invite": inviteOf(inv, nil),
+		"link":   inviteLink(s, token),
 		"note":   "Copy this link now: Mergepace shows it only once. It works once, for 7 days.",
 	})
+}
+
+// inviteLink is the link that gives token's invite.
+func inviteLink(s *Server, token string) string {
+	return strings.TrimRight(s.Auth.PublicURL(), "/") + invitePath + "#" + token
+}
+
+// inviteNotifier sends invites by email, or nil when this server can't:
+// it has no mail server, no public address for the link, or no key to seal
+// the addresses with.
+func inviteNotifier(s *Server) notifier.Notifier {
+	if s.AlertEmail == nil || s.AlertEmail.Notifier == nil || !s.AlertEmail.Notifier.On() ||
+		s.Auth == nil || s.Auth.PublicURL() == "" || s.Launch.Sealer == nil {
+		return nil
+	}
+	return s.AlertEmail.Notifier
+}
+
+// emailInvites makes an invite for role for each of typed (email
+// addresses) and emails each its link: p may give role here (checked by
+// apiPeopleInvite). Past a limit nothing is made. The links are in the
+// emails only; an invite whose email couldn't be sent is withdrawn, and
+// the answer names its address. The log never does.
+func emailInvites(ctx context.Context, s *Server, w http.ResponseWriter, p peopleCaller, lv *peopleLevel, role access.Role, typed []string) {
+	refuse := func(code int, err error) { writeProblem(w, code, err.Error(), nil) }
+	n := inviteNotifier(s)
+	if n == nil {
+		refuse(http.StatusConflict, invitemail.ErrOff)
+		return
+	}
+	to, err := invitemail.Check(typed)
+	if err != nil {
+		refuse(http.StatusUnprocessableEntity, err)
+		return
+	}
+	now := s.Now()
+	open, err := p.db.OpenInvites(ctx, lv.ref.Kind, lv.ref.ID, now)
+	if err != nil {
+		s.peopleFailed(w, "list invites", err, peopleSaveText)
+		return
+	}
+	for _, inv := range open {
+		have := inviteOf(inv, s.Launch.Sealer).Email
+		for _, a := range to {
+			if strings.EqualFold(a, have) {
+				refuse(http.StatusConflict, invitemail.AlreadyOpen(a))
+				return
+			}
+		}
+	}
+	sealed := make([][]byte, len(to))
+	for i, a := range to {
+		sealed[i] = s.Launch.Sealer.Seal(store.InviteAddressSealID(lv.ref.Kind, lv.ref.ID), a)
+	}
+	made, err := p.db.MakeEmailInvites(ctx, lv.ref.Kind, lv.ref.ID, grantRoleOf(role), lv.codeHostOrgID(), sealed, p.by(), now)
+	var refused invitemail.Refusal
+	switch {
+	case errors.As(err, &refused), errors.Is(err, store.ErrInvitesFull):
+		refuse(http.StatusConflict, err)
+		return
+	case errors.Is(err, store.ErrInviteMakerGone):
+		refuse(http.StatusUnauthorized, err)
+		return
+	case err != nil:
+		s.peopleFailed(w, "make invites to email", err, peopleSaveText)
+		return
+	}
+	letter := invitemail.Letter{From: p.u.Login, Workspace: lv.org, Role: roleName(grantRoleOf(role))}
+	if name := lv.call.chain.Workspace; name != "" {
+		letter.Workspace = name
+	}
+	if lv.ref.Kind == levels.Project {
+		letter.Project = lv.ref.Name
+	}
+	letters := make([]invitemail.Letter, len(made))
+	for i, m := range made {
+		letters[i] = letter
+		letters[i].To, letters[i].Link, letters[i].Until = to[i], inviteLink(s, m.Token), m.Expires
+	}
+	// The invites are made: closing the page doesn't stop their emails, nor
+	// the clean-up after one that failed. The person waits for them only
+	// a page wait; past it the sending goes on behind the answer.
+	ctx = context.WithoutCancel(ctx)
+	done := make(chan []error, 1)
+	s.goBackground("invite emails", func() {
+		errs := invitemail.Send(ctx, n, letters)
+		for i, err := range errs {
+			if err != nil {
+				withdrawUnsent(ctx, s, p, lv, made[i].ID, err)
+			}
+		}
+		done <- errs
+	})
+	wait := time.NewTimer(inviteSendWaitOf(s))
+	defer wait.Stop()
+	var errs []error
+	select {
+	case errs = <-done:
+	case <-wait.C:
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusAccepted, map[string]any{"level": levelRefOf(lv.ref), "sending": to, "note": invitemail.Sending(to)})
+		return
+	}
+	sent, failed := []string{}, []string{}
+	for i, err := range errs {
+		if err == nil {
+			sent = append(sent, to[i])
+		} else {
+			failed = append(failed, to[i])
+		}
+	}
+	if len(sent) == 0 {
+		w.Header().Set("Retry-After", "60")
+		refuse(http.StatusServiceUnavailable, errors.New(peopleNotSentText))
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"level": levelRefOf(lv.ref), "sent": sent, "failed": failed})
+}
+
+// inviteUndoWithin bounds the withdrawal of one invite whose email failed.
+const inviteUndoWithin = 5 * time.Second
+
+// inviteSendWait is how long the invite form waits for its emails before
+// it answers that they are still being sent.
+const inviteSendWait = 2 * time.Second
+
+// inviteSendWaitOf is s's wait for invite emails: inviteSendWait through
+// pageWait, or a test's own (AlertEmail.inviteWait).
+func inviteSendWaitOf(s *Server) time.Duration {
+	if s.AlertEmail != nil && s.AlertEmail.inviteWait != 0 {
+		return s.AlertEmail.inviteWait
+	}
+	return pageWait(inviteSendWait)
+}
+
+// withdrawUnsent withdraws invite id, whose email couldn't be sent (err).
+// The log names the invite, never its address.
+func withdrawUnsent(ctx context.Context, s *Server, p peopleCaller, lv *peopleLevel, id int64, err error) {
+	s.Log.Warn("people API: an invite's email wasn't sent; the invite is withdrawn", "invite", id, "err", err)
+	undo, cancel := context.WithTimeout(ctx, inviteUndoWithin)
+	defer cancel()
+	if _, _, err := p.db.WithdrawInvite(undo, lv.ref.Kind, lv.ref.ID, id, p.by(), s.Now()); err != nil {
+		s.Log.Warn("people API: couldn't withdraw an invite that wasn't sent", "invite", id, "err", err)
+	}
 }
 
 // apiPeopleWithdraw is DELETE /api/v1/levels/people/invites/{id}?…:
@@ -822,7 +987,7 @@ func (s *Server) apiPeopleWithdraw(w http.ResponseWriter, r *http.Request, p peo
 		writeProblem(w, http.StatusNotFound, peopleNoInviteText, nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"level": levelRefOf(lv.ref), "invite": inviteOf(inv), "withdrawn": true})
+	writeJSON(w, http.StatusOK, map[string]any{"level": levelRefOf(lv.ref), "invite": inviteOf(inv, nil), "withdrawn": true})
 }
 
 // apiInviteAccept is POST /api/v1/invites/accept: the signed-in person

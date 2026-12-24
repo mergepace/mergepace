@@ -65,6 +65,9 @@ type AlertEmail struct {
 	Keys     AlertEmailKeys
 	// sending: a round of the emails people chose runs on this copy.
 	sending atomic.Bool
+	// inviteWait, when set (tests), is how long the invite form waits for
+	// its emails (inviteSendWaitOf); noWait answers at once.
+	inviteWait time.Duration
 }
 
 // alertProblem is one problem worth an email: Mergepace's own words, the
