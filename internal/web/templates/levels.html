@@ -127,7 +127,10 @@
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
   {{if .CanMake}}<form method="post" action="{{.Post}}">
     <p><label for="new-org-name">Name</label> <input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
-    <p class="hint">Its address comes from the name. You link your code on the next page.</p>
+    <p class="hint">Its address comes from the name.</p>
+    {{if .Code}}<h3>Where's the code?</h3>
+    {{template "choices" .Code}}{{end}}
+    {{if or .Partly .Install (not .Code)}}<p class="hint">{{if .Partly}}Mergepace couldn't check every {{hostName}} account just now: reload the page to see the rest. {{else if not .Code}}No {{hostName}} account of yours is free for a new workspace. {{end}}{{with .Install}}Not here? <a href="{{.}}" rel="noopener noreferrer">Install Mergepace on the account ↗</a> first, then open this page again.{{end}}</p>{{end}}
     <p><button type="submit" class="primary">Make workspace</button></p>
   </form>{{end}}
 </section>
