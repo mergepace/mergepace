@@ -91,11 +91,8 @@ type stoppedMemo struct {
 	ids  map[string]bool // start ID
 }
 
-var stoppedMemos sync.Map // *Server → *stoppedMemo
-
 func (s *Server) stoppedMemo() *stoppedMemo {
-	m, _ := stoppedMemos.LoadOrStore(s, &stoppedMemo{})
-	return m.(*stoppedMemo)
+	return s.per.stopped.get(func() *stoppedMemo { return &stoppedMemo{} })
 }
 
 func (m *stoppedMemo) has(repo, startID string) bool {

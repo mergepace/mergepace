@@ -15,6 +15,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/jobwatch"
 )
 
 func TestReadyz(t *testing.T) {
@@ -307,5 +308,54 @@ func TestReadyzNamesTheStartStep(t *testing.T) {
 	s.readyz(rec, httptest.NewRequest("GET", "/readyz", nil))
 	if !strings.Contains(rec.Body.String(), "waiting for the database") {
 		t.Fatalf("got %q", rec.Body.String())
+	}
+}
+
+// A background job that stopped finishing makes /healthz/deep say which one
+// and what to check, logs one Error line while it lasts, and never fails
+// /healthz or /readyz, so a host doesn't restart the server for it.
+func TestHealthzDeepLateJob(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	s := deepServer(&now, time.Minute, true)
+	var logs strings.Builder
+	s.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	var late []jobwatch.Late
+	SetLateJobs(s, func(context.Context, time.Time) []jobwatch.Late { return late })
+	if code, _ := getDeep(s); code != 200 {
+		t.Fatalf("nothing late: got %d", code)
+	}
+	late = []jobwatch.Late{{Name: "token report", Quiet: 22 * 24 * time.Hour}}
+	now = now.Add(deepReuse)
+	code, body := getDeep(s)
+	want := `background job not finished: "token report" (22 days). Check the server log for its errors, then that the server has been running and the database is reachable`
+	if code != 503 || body != want {
+		t.Fatalf("got %d %q, want 503 %q", code, body, want)
+	}
+	now = now.Add(deepReuse)
+	getDeep(s)
+	if n := strings.Count(logs.String(), "level=ERROR"); n != 1 || !strings.Contains(logs.String(), `job="token report"`) {
+		t.Fatalf("want one Error line naming the job, got %d: %s", n, logs.String())
+	}
+	// It finishes, then is late again: logged again.
+	late = nil
+	now = now.Add(deepReuse)
+	if code, _ := getDeep(s); code != 200 {
+		t.Fatalf("recovered: got %d", code)
+	}
+	late = []jobwatch.Late{{Name: "a", Quiet: time.Hour}, {Name: "b", Quiet: 3 * time.Hour}, {Name: "c", Quiet: 40 * time.Minute}, {Name: "d", Quiet: time.Hour}}
+	now = now.Add(deepReuse)
+	if _, body := getDeep(s); body != `background job not finished: "a" (60 minutes), "b" (3 hours), "c" (40 minutes), 1 more. Check the server log for its errors, then that the server has been running and the database is reachable` {
+		t.Fatalf("several: %q", body)
+	}
+	if n := strings.Count(logs.String(), "level=ERROR"); n != 5 {
+		t.Fatalf("want 5 Error lines in all, got %d", n)
+	}
+	// The host's own probes never look at it.
+	w := httptest.NewRecorder()
+	s.readyz(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != 200 {
+		t.Errorf("/readyz failed for a late job: %d", w.Code)
 	}
 }

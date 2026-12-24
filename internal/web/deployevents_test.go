@@ -65,8 +65,7 @@ func TestDeployEventsOneCheckPerBurst(t *testing.T) {
 	t.Parallel()
 	f := newFakeDeployPace()
 	s := &Server{}
-	deployPacers.Store(s, f.p)
-	defer deployPacers.Delete(s)
+	s.per.deployPacer.set(f.p)
 
 	s.noteDeployEvent("pull_request", "opened", "acme/app", "main", "", nil)
 	s.noteDeployEvent("push", "", "acme/app", "main", "refs/heads/feature", nil)

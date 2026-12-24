@@ -25,6 +25,8 @@ func TestOver(t *testing.T) {
 		"pause not known":              {Item{Kind: KindPaused}, Facts{}, false},
 		"deployed since":               {Item{Kind: KindDeployMissing, At: ago(2 * time.Hour)}, Facts{Deployed: ago(time.Hour)}, true},
 		"last deploy was before it":    {Item{Kind: KindDeployMissing, At: ago(time.Hour)}, Facts{Deployed: ago(2 * time.Hour)}, false},
+		"no deploy for a week":         {Item{Kind: KindDeployMissing, At: ago(time.Hour)}, Facts{Deployed: ago(8 * 24 * time.Hour), Deploys: No}, true},
+		"deploys still follow":         {Item{Kind: KindDeployMissing, At: ago(time.Hour)}, Facts{Deployed: ago(2 * time.Hour), Deploys: Yes}, false},
 		"deploy not known":             {Item{Kind: KindDeployMissing, At: ago(time.Hour)}, Facts{}, false},
 		"CI starts again":              {Item{Kind: KindCINotStarted}, Facts{CIBlocked: No}, true},
 		"CI not known":                 {Item{Kind: KindCINotStarted}, Facts{}, false},
@@ -58,6 +60,18 @@ func TestOverOlderOfTheSameKind(t *testing.T) {
 	}
 	if asked != 2 {
 		t.Errorf("read the facts %d times for 2 repositories", asked)
+	}
+}
+
+// The limit was raised after it was used up: the newer alert says how much of
+// the new limit is used, and the older one is no longer true.
+func TestOverBudgetRaised(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 23, 20, 0, 0, 0, time.UTC)
+	items := []Item{{Repo: "acme/app", Kind: KindBudgetNear, At: now.Add(-time.Hour)}, {Repo: "acme/app", Kind: KindBudgetUsedUp, At: now.Add(-7 * time.Hour)},
+		{Repo: "acme/web", Kind: KindBudgetUsedUp, At: now.Add(-7 * time.Hour)}}
+	if got := Over(items, now, func(string) Facts { return Facts{} }); got[0] || !got[1] || got[2] {
+		t.Errorf("over %v, want only the second", got)
 	}
 }
 

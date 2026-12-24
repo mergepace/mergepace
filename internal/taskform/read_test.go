@@ -144,3 +144,16 @@ func TestReadEmptyAndCRLF(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// A label in bold on a line of its own needs no colon; a sentence that
+// starts with the words is not a label.
+func TestReadBoldLabelWithoutColon(t *testing.T) {
+	t.Parallel()
+	got := Read("**Done when**\n- [x] It is found.\n- [ ] It passes.\n\nPaths: a.go")
+	if !reflect.DeepEqual(got.DoneWhen, []string{"It is found.", "It passes."}) {
+		t.Errorf("Done when %q, want both lines", got.DoneWhen)
+	}
+	if got := Read("Done when the tests pass."); len(got.DoneWhen) != 0 || got.What != "Done when the tests pass." {
+		t.Errorf("a sentence was read as a label: %+v", got)
+	}
+}

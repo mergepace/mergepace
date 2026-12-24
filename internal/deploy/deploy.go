@@ -176,8 +176,13 @@ func Apply(f Fact, seen []Seen) Fact {
 // its deploys were read just now, not a stale "not deployed").
 func (f Fact) Missing(now time.Time) bool {
 	return f.Watched(now) && !f.Deployed && !f.Alerted && !f.CIPassed.IsZero() &&
-		now.Sub(f.CIPassed) >= MissingAfter &&
-		!f.LastDeploy.IsZero() && now.Sub(f.LastDeploy) <= NormallyWithin
+		now.Sub(f.CIPassed) >= MissingAfter && f.Follows(now)
+}
+
+// Follows says whether a deploy still normally follows a commit at now: one
+// was seen within NormallyWithin.
+func (f Fact) Follows(now time.Time) bool {
+	return !f.LastDeploy.IsZero() && now.Sub(f.LastDeploy) <= NormallyWithin
 }
 
 // Check reads what f needs at now from h (Due) and returns the fact after

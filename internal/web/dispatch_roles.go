@@ -389,6 +389,8 @@ func (s *Server) mergedFollowUps(ctx context.Context, repo string, evs []events.
 
 // plannerQuestions keeps one plannerLists per router, so the questions
 // waiting for the planner are read at most once a minute per repository.
+// It stays a package variable for now: it is keyed by the router, not the
+// server, and its callers in dispatch.go were held by another task (#406).
 var plannerQuestions sync.Map // *route.Router → *plannerLists
 
 // questionsOf is r's questions and plans waiting for the planner.

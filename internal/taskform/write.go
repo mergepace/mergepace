@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
 )
 
@@ -160,7 +159,7 @@ func checkText(refuse func(*Error), field, text string, oneLine bool) {
 		if l, _, ok := labelOf(line); ok {
 			refuse(&Error{where, fmt.Sprintf("the line starts with %q, which Mergepace reads as a label of the task", l+":"),
 				"reword it so it doesn't start with a label; put files in Paths and refs in After"})
-		} else if len(route.ParsePaths(line)) > 0 || len(route.ParseAfterRefs(line)) > 0 || taskhelp.DoneWhen(line, 100) != "" {
+		} else if len(taskhelp.ParsePaths(line)) > 0 || len(taskhelp.ParseAfterRefs(line)) > 0 {
 			refuse(&Error{where, "Mergepace would read this line as the task's files, refs or Done when",
 				"reword it so it doesn't start with Paths, Files, After, Depends on or Done when"})
 		}
@@ -204,14 +203,14 @@ func afterLine(refuse func(*Error), refs []string) string {
 	var parts []string
 	for _, r := range refs {
 		r = strings.TrimSpace(r)
-		if got := route.ParseAfterRefs("After: " + r); len(got) != 1 || got[0] != r {
+		if got := taskhelp.ParseAfterRefs("After: " + r); len(got) != 1 || got[0] != r {
 			refuse(&Error{"After", fmt.Sprintf("%q is not a task ref Mergepace can read", r), "use the task's own ref, like #12 or ENG-4"})
 			continue
 		}
 		parts = append(parts, r)
 	}
-	if len(refs) > route.MaxAfter {
-		refuse(&Error{"After", fmt.Sprintf("there are %d refs, and %d is the most", len(refs), route.MaxAfter), "wait for the last task of the chain, which waits for the others"})
+	if len(refs) > taskhelp.MaxAfter {
+		refuse(&Error{"After", fmt.Sprintf("there are %d refs, and %d is the most", len(refs), taskhelp.MaxAfter), "wait for the last task of the chain, which waits for the others"})
 	}
 	return strings.Join(parts, ", ")
 }

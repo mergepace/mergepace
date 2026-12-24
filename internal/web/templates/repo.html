@@ -17,7 +17,7 @@
 {{with .RepoPage}}
 {{with .Replaced}}<p class="card warn" role="status">{{.Text}} <a href="/r/{{$.Repo}}/{{.Link}}">{{.LinkText}}</a></p>{{end}}
 {{range .Limits}}
-<p class="card warn" role="status">{{localTimes .Text}}{{if .Change}} <a class="button" href="/r/{{$.Repo}}/team#how-much">Change on Team</a>{{end}}</p>
+<p class="card warn" role="status">{{localTimes .Text}}{{if .Change}} <a class="button" href="/r/{{$.Repo}}/team#how-much">Change on Team</a>{{end}}{{with .Detail}}<details><summary>For engineers</summary>{{localTimes .}}</details>{{end}}</p>
 {{end}}
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
 {{if .Live}}

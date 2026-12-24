@@ -181,7 +181,11 @@ type reportBody struct {
 	Updated time.Time
 	// Poll is true while the part has more to bring in: a read that runs,
 	// or the changed files of a finished one.
-	Poll  bool
+	Poll bool
+	// Again says how a ready Report brings in a newer read ("" when none
+	// is due): "load" on the page, so opening it starts one when the read
+	// shown is over refreshAge old, then "every 15s" while that runs.
+	Again string
 	Cells []dayCell
 	Hot   []hotRow
 	// Window names the period's days ("7–13 Nov") for the tiles counted
@@ -357,6 +361,12 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 		b.State, b.Err = "failed", c.Err
 	default:
 		b.State, b.Rep, b.Updated = "ready", c.Report, c.Started
+		switch {
+		case !start && s.Now().Sub(c.Started) > refreshAge:
+			b.Again = "load"
+		case start && newerReadRuns(s, repo, days, c.Started):
+			b.Again = "every 15s"
+		}
 		b.Poll = c.Report.FilesPending
 		b.Cells = dayCells(c.Report, s.storedRedDays(ctx, repo, c.Report))
 		for _, h := range c.Report.HotFiles {
@@ -373,6 +383,20 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 	b.Calls = s.reportCallsFor(ctx, repo)
 	b.FirstMerge = s.firstMergeLine(ctx, repo)
 	return b
+}
+
+// newerReadRuns says whether a read of repo over days started after shown
+// still runs.
+func newerReadRuns(s *Server, repo string, days int, shown time.Time) bool {
+	rid := s.reportRepoID(repo)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		if sameRepoRead(j, repo, rid) && j.Days == days && !j.Done && j.Started.After(shown) {
+			return true
+		}
+	}
+	return false
 }
 
 // FirstMergeReader reads when a repository's first run and first merged
@@ -914,7 +938,7 @@ func (s *Server) weeklyReviewWeeks(ctx context.Context, repo string, withUsage b
 	}
 	this, last := weekOf(a, rows, from, to, since), weekOf(b, prev, pFrom, pTo, since)
 	if s.Events != nil {
-		eps := stats.MainRedEpisodes(s.Events.KeptLonger(repo), now)
+		eps := mainEpisodes(ctx, s, repo, pFrom)
 		fillRed(&this, eps, from, to, now)
 		fillRed(&last, eps, pFrom, pTo, now)
 	}

@@ -12,13 +12,11 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"weak"
 
 	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/agentplan"
@@ -42,6 +40,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/why"
 )
 
 // One page per repository: how it is doing now, who is working on what,
@@ -277,6 +276,9 @@ type limitBanner struct {
 	// Agents"), the one home of limits, and the text leaves out where to
 	// raise it.
 	Change bool
+	// Detail is the long text when Text is the short line (why.HoldLine):
+	// shown folded under it, "" when Text is all there is.
+	Detail string
 }
 
 // limitHold is one hold the Overview shows as a limit banner, with the
@@ -372,9 +374,29 @@ func (s *Server) limitBanners(ctx context.Context, repo string, admin bool) []li
 			}
 			b.Text += " " + stuck.HeldFix(hr, now)
 		}
+		if short := why.HoldLine(string(h.Code), heldLimit(h.Code, cfg, reviewers, admin && known)); short != "" {
+			// One short line; the long words and what to do are folded under it.
+			b.Detail = b.Text
+			b.Text = short
+		}
 		out = append(out, b)
 	}
 	return out
+}
+
+// heldLimit is the value of the setting a hold's code names, for its short
+// line; 0 when it isn't known.
+func heldLimit(code dispatch.HoldCode, cfg config.Config, reviewers int, known bool) int {
+	if !known {
+		return 0
+	}
+	switch code {
+	case dispatch.HeldMostAgents:
+		return cfg.Pace.MaxAgents
+	case dispatch.HoldReviewParallel:
+		return reviewers
+	}
+	return 0
 }
 
 // higherPicks are the choices above now: the picks above it and, past the
@@ -2305,22 +2327,9 @@ func (c *agentsPlans) len() int {
 	return len(c.byRepo)
 }
 
-// agentsPlansOf holds each Server's agentsPlans, keyed weakly so a Server
-// that is gone (tests make many) takes its plans with it. A field on Server
-// would do as well; server.go wasn't this change's to edit.
-var agentsPlansOf sync.Map // weak.Pointer[Server] → *agentsPlans
-
 // agentsPlanCache is s's agentsPlans.
 func (s *Server) agentsPlanCache() *agentsPlans {
-	k := weak.Make(s)
-	if c, ok := agentsPlansOf.Load(k); ok {
-		return c.(*agentsPlans)
-	}
-	c, loaded := agentsPlansOf.LoadOrStore(k, &agentsPlans{})
-	if !loaded {
-		runtime.AddCleanup(s, func(k weak.Pointer[Server]) { agentsPlansOf.Delete(k) }, k)
-	}
-	return c.(*agentsPlans)
+	return s.per.agentsPlans.get(func() *agentsPlans { return &agentsPlans{} })
 }
 
 // agentsPlan is repo's "What this repository needs" (planNow). It waits

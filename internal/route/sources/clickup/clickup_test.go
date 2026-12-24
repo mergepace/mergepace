@@ -126,11 +126,7 @@ func (f *fakeClickUp) seed(items []sourcetest.Item) []string {
 	f.tasks = nil
 	var refs []string
 	for i, it := range items {
-		t := &fakeTask{id: "86abc" + strconv.Itoa(i+1), name: it.Title, desc: "Some description.", list: list, status: "to do", tags: []string{DefaultTag}}
-		if len(it.Paths) > 0 {
-			t.desc += "\n\nPaths: " + strings.Join(it.Paths, ", ")
-		}
-		t.desc += it.DoneWhenText() + it.AfterText()
+		t := &fakeTask{id: "86abc" + strconv.Itoa(i+1), name: it.Title, desc: it.Description(), list: list, status: "to do", tags: []string{DefaultTag}}
 		if it.Urgent {
 			t.priority = "urgent"
 		}
@@ -155,7 +151,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	t.Parallel()
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
-		return sourcetest.Fixture{Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, Seed: f.seed, Closed: f.closed,
+		return sourcetest.Fixture{Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsText: true, Seed: f.seed, Closed: f.closed,
 			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "cu-86abc1", "CU-86ABC1", "CU-", "CU-1", "86abc1"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptList: list}, map[string]string{SecToken: k.Secret}, k.Client)
@@ -185,7 +181,7 @@ func TestTasksChecksWhatClickUpAnswers(t *testing.T) {
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks %v, err %v; want only the first", tasks, err)
 	}
-	want := route.Task{Ref: "CU-86a1", Title: "Add export", URL: "https://app.clickup.com/t/86a1", DoneWhen: "the export works", CheckText: f.tasks[0].desc, Paths: []string{"api/**", "docs/export.md"},
+	want := route.Task{Ref: "CU-86a1", Title: "Add export", URL: "https://app.clickup.com/t/86a1", DoneWhen: "- the export works", CheckText: f.tasks[0].desc, Paths: []string{"api/**", "docs/export.md"},
 		Order: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), Priority: 2, SourceName: "clickup"}
 	if fmt.Sprint(tasks[0]) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", tasks[0], want)
