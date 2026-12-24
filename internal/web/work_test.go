@@ -299,7 +299,7 @@ func TestWorkBoardListTasksAndFilters(t *testing.T) {
 		t.Fatalf("Up next: %+v", up)
 	}
 	menu := up[0].Menu
-	if len(menu) != 3 || menu[0].Href != "/r/acme/app/tasks?edit=LIN-1#edit-task" || menu[2].Href != "/r/acme/app/tasks?remove=LIN-1#remove-task" || menu[1].Post != "/r/acme/app/tasks/edit" {
+	if len(menu) != 3 || menu[0].Href != "/r/acme/app/tasks?edit=LIN-1" || menu[2].Href != "/r/acme/app/tasks?remove=LIN-1#remove-task" || menu[1].Post != "/r/acme/app/tasks/edit" {
 		t.Fatalf("menu: %+v", menu)
 	}
 	fields := map[string]string{}
