@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mergepace/mergepace/internal/invitemail"
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
@@ -864,5 +866,175 @@ func waitForLockWaits(ctx context.Context, t *testing.T, db *DB, n int, finished
 		if waiting >= n {
 			return
 		}
+	}
+}
+
+// Invites sent by email are made all or none, each with its own link and
+// its sealed address, which is gone once the invite is used, withdrawn or
+// expired, or its maker's account is deleted; past each limit none is made
+// (#655).
+func TestEmailInvites(t *testing.T) {
+	t.Parallel()
+	db := inviteDB(t)
+	ctx := context.Background()
+	t0 := time.Now().UTC().Truncate(time.Second)
+	ws, other, third := OrgKey("github.com", "100"), OrgKey("github.com", "200"), OrgKey("github.com", "300")
+	sealed := func(n int) (out [][]byte) {
+		for range n {
+			out = append(out, []byte("sealed"))
+		}
+		return out
+	}
+	mk := func(level, workspace string, n int, by Who, at time.Time) ([]MadeInvite, error) {
+		return db.MakeEmailInvites(ctx, levels.Org, level, GrantViewer, workspace, sealed(n), by, at)
+	}
+	addresses := func() (n int) {
+		t.Helper()
+		if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM invites WHERE address IS NOT NULL`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	withdrawAll := func(level string, at time.Time) {
+		t.Helper()
+		open, err := db.OpenInvites(ctx, levels.Org, level, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, inv := range open {
+			if string(inv.SealedAddress) != "sealed" {
+				t.Errorf("an open invite's address is %q", inv.SealedAddress)
+			}
+			if _, ok, err := db.WithdrawInvite(ctx, levels.Org, level, inv.ID, inviteOwner, at); err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+		}
+	}
+
+	if _, err := mk(ws, ws, 0, inviteOwner, t0); err != invitemail.ErrNone {
+		t.Errorf("none: %v", err)
+	}
+	if _, err := mk(ws, ws, invitemail.AtOnce+1, inviteOwner, t0); err != invitemail.ErrMany {
+		t.Errorf("too many at once: %v", err)
+	}
+	made, err := mk(ws, ws, 3, inviteOwner, t0)
+	if err != nil || len(made) != 3 || made[0].Token == made[1].Token {
+		t.Fatalf("made %d, %v", len(made), err)
+	}
+	if _, _, err := db.AcceptInvite(ctx, made[0].Token, testAccept(502, "2", t0)); err != nil {
+		t.Fatal(err)
+	}
+	if n := addresses(); n != 2 {
+		t.Errorf("%d addresses after one joined, want 2", n)
+	}
+	if _, err := mk(ws, ws, 19, inviteOwner, t0); err != invitemail.NoRoom(18, MaxOpenInvites) {
+		t.Errorf("no room: %v", err)
+	}
+	withdrawAll(ws, t0)
+	if n := addresses(); n != 0 {
+		t.Errorf("%d addresses after withdrawing", n)
+	}
+
+	// 3 went out, and withdrawing gives none back: 47 more fit in the day,
+	// whichever level of the workspace they are for.
+	for _, n := range []int{20, 20} {
+		if _, err := mk(ws, ws, n, inviteOwner, t0.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		withdrawAll(ws, t0.Add(time.Hour))
+	}
+	testIdentity(t, db, 0, "7", "seven")
+	seven := Who{ID: "7", Login: "seven"}
+	if _, err := mk(other, ws, 8, seven, t0.Add(2*time.Hour)); err != invitemail.ErrWorkspace {
+		t.Errorf("past the workspace's day: %v", err)
+	}
+	if open, _ := db.OpenInvites(ctx, levels.Org, other, t0.Add(2*time.Hour)); len(open) != 0 {
+		t.Errorf("%d were made anyway", len(open))
+	}
+	if _, err := mk(other, other, 8, inviteOwner, t0.Add(2*time.Hour)); err != invitemail.ErrPerson {
+		t.Errorf("past the person's day: %v", err)
+	}
+	if _, err := mk(other, ws, 7, seven, t0.Add(2*time.Hour)); err != nil {
+		t.Errorf("the last places: %v", err)
+	}
+	if _, err := mk(ws, ws, 1, seven, t0.Add(3*time.Hour)); err != invitemail.ErrWorkspace {
+		t.Errorf("one past the last place: %v", err)
+	}
+
+	// Deleting the account clears its addresses, and its sends still count.
+	if _, err := db.DeleteAccount(ctx, Account{ID: 7, Login: "seven"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := addresses(); n != 0 {
+		t.Errorf("%d addresses after the account was deleted", n)
+	}
+	testIdentity(t, db, 0, "8", "eight")
+	eight := Who{ID: "8", Login: "eight"}
+	if _, err := mk(ws, ws, 1, eight, t0.Add(3*time.Hour)); err != invitemail.ErrWorkspace {
+		t.Errorf("after the account was deleted: %v", err)
+	}
+	// A day later there is room again, and the clean-up clears what expired.
+	later := t0.Add(27 * time.Hour)
+	if _, err := mk(third, ws, 1, eight, later); err != nil {
+		t.Errorf("a day later: %v", err)
+	}
+	if n, err := db.CleanInviteAddresses(ctx, later.Add(InviteLifetime-time.Second)); err != nil || n != 0 || addresses() != 1 {
+		t.Errorf("while open: cleared %d, %v", n, err)
+	}
+	if n, err := db.CleanInviteAddresses(ctx, later.Add(InviteLifetime)); err != nil || n != 1 || addresses() != 0 {
+		t.Errorf("once expired: cleared %d, %v", n, err)
+	}
+	var sends int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM invite_sends`).Scan(&sends); err != nil || sends != 0 {
+		t.Errorf("%d old sends kept, %v", sends, err)
+	}
+}
+
+// Two sends at the same time can't both take the day's last places.
+func TestEmailInvitesAtTheSameTime(t *testing.T) {
+	t.Parallel()
+	// Six sends of 15 at once, each for its own level, race for the 50
+	// places of a day: three fit. One workspace and one person; one
+	// workspace and six people (the workspace's lock); one person and six
+	// workspaces (the person's lock).
+	for _, c := range []struct {
+		name               string
+		people, workspaces bool
+		want               invitemail.Refusal
+	}{
+		{"one workspace, one person", false, false, invitemail.ErrWorkspace},
+		{"one workspace, six people", true, false, invitemail.ErrWorkspace},
+		{"one person, six workspaces", false, true, invitemail.ErrPerson},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			db := inviteDB(t)
+			ctx := context.Background()
+			now := time.Now().UTC()
+			var made atomic.Int64
+			var wg sync.WaitGroup
+			for i := range 6 {
+				by, ws := inviteOwner, OrgKey("github.com", "100")
+				if c.people {
+					by = Who{ID: strconv.Itoa(20 + i), Login: "p" + strconv.Itoa(i)}
+					testIdentity(t, db, 0, by.ID, by.Login)
+				}
+				if c.workspaces {
+					ws = OrgKey("github.com", strconv.Itoa(100+i))
+				}
+				wg.Go(func() {
+					got, err := db.MakeEmailInvites(ctx, levels.Org, OrgKey("github.com", strconv.Itoa(500+i)), GrantViewer, ws,
+						slices.Repeat([][]byte{[]byte("sealed")}, 15), by, now)
+					if err != nil && err != c.want {
+						t.Error(err)
+					}
+					made.Add(int64(len(got)))
+				})
+			}
+			wg.Wait()
+			if n := made.Load(); n != 45 {
+				t.Errorf("%d invites made, want 45", n)
+			}
+		})
 	}
 }

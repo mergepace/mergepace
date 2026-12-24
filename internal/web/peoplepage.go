@@ -10,15 +10,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/invitemail"
 )
 
 // The People tab (#4365, part 4e of #981; docs/design/access/README.md,
 // "Screens"): who has which role at an organization or a project and why,
-// Grant (a login, or an invite link), Remove, and the open invite links
+// Invite someone (a link, or emails), Grant (a login), Remove, and the open invite links
 // with Withdraw. Every read and every change goes through the People API
 // (people.go), so the page and the API check the caller the same way and
 // write the same audit log; this file only asks it and shows the answer.
@@ -61,7 +63,12 @@ type peopleView struct {
 	// Give and Invite are the roles the person may give, for the forms;
 	// both empty makes the tab read-only (ReadOnly says why).
 	Give, Invite []peopleRole
-	ReadOnly     string
+	// Email: this server can email the invites. Emails is what was typed,
+	// kept when nothing was sent. GiveOpen opens the login form.
+	Email    bool
+	Emails   string
+	GiveOpen bool
+	ReadOnly string
 	// Link is a new invite link, shown once.
 	Link *peopleLink
 	// Done is what the last change did.
@@ -85,6 +92,7 @@ type peopleAnswer struct {
 	People   []personOut `json:"people"`
 	Invites  []inviteOut `json:"invites"`
 	Detail   string      `json:"detail"`
+	CanEmail bool        `json:"can_email"`
 }
 
 // peopleSpot is the People API's level query for sp.
@@ -149,7 +157,7 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 	pv := &peopleView{Post: sp.base() + "/people"}
 	v.People = pv
 	if res != nil {
-		pv.Done, pv.Failed, pv.Link = res.done, res.failed, res.link
+		pv.Done, pv.Failed, pv.Link, pv.Emails, pv.GiveOpen = res.done, res.failed, res.link, res.emails, res.giveOpen
 	}
 	code, raw := s.peopleViaAPI(r, s.peopleAPI(s.apiPeople), http.MethodGet, "/api/v1/levels/people", peopleSpot(sp), nil, "")
 	var a peopleAnswer
@@ -184,13 +192,22 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 		pv.People = append(pv.People, row)
 	}
 	for _, inv := range a.Invites {
-		row := uiRow{Title: "Invite link for " + roleName(inv.Role), Line: "made by " + inv.By + ", works once, until " + whenText(inv.Expires),
-			Action: &uiAction{Label: "Withdraw", Aria: "Withdraw the invite link for " + roleName(inv.Role), Post: pv.Post, Target: "#people", Swap: "outerHTML",
+		title, line, what := "Invite link for "+roleName(inv.Role), "made by ", "the invite link for "+roleName(inv.Role)
+		if inv.Email != "" {
+			title, line, what = inv.Email, roleName(inv.Role)+", emailed by ", "the invite for "+inv.Email
+		}
+		row := uiRow{Title: title, Line: line + inv.By + ", works once, until " + whenText(inv.Expires),
+			Action: &uiAction{Label: "Withdraw", Aria: "Withdraw " + what, Post: pv.Post, Target: "#people", Swap: "outerHTML",
 				Fields: []uiField{{Name: "act", Value: "withdraw"}, {Name: "invite", Value: strconv.FormatInt(inv.ID, 10)}}}}
 		pv.Invites = append(pv.Invites, row)
 	}
-	pv.Give = pickRoles(a.You.CanGive)
-	pv.Invite = pickRoles(a.You.CanInvite)
+	picked := "member"
+	if res != nil && res.role != "" {
+		picked = res.role
+	}
+	pv.Email = a.CanEmail
+	pv.Give = pickRoles(a.You.CanGive, picked)
+	pv.Invite = pickRoles(a.You.CanInvite, picked)
 	if len(pv.Give) == 0 {
 		pv.ReadOnly = "Only an Admin or Owner of " + v.Place + " can give or remove roles."
 	}
@@ -214,9 +231,9 @@ func roleName(role string) string {
 }
 
 // pickRoles are the roles to choose from: keys in the order of the four
-// roles, with Member picked at first (the role most people are given), or
-// the first one when Member isn't there.
-func pickRoles(keys []string) []peopleRole {
+// roles, with picked on at first, or else Member (the role most people are
+// given), or the first one.
+func pickRoles(keys []string, picked string) []peopleRole {
 	var out []peopleRole
 	for _, c := range peopleRoleChoices {
 		for _, k := range keys {
@@ -225,14 +242,14 @@ func pickRoles(keys []string) []peopleRole {
 			}
 		}
 	}
-	on := 0
-	for i, c := range out {
-		if c.Key == "member" {
-			on = i
+	for _, want := range []string{picked, "member"} {
+		if i := slices.IndexFunc(out, func(c peopleRole) bool { return c.Key == want }); i >= 0 {
+			out[i].On = true
+			return out
 		}
 	}
 	if len(out) > 0 {
-		out[on].On = true
+		out[0].On = true
 	}
 	return out
 }
@@ -241,13 +258,18 @@ func pickRoles(keys []string) []peopleRole {
 type peopleResult struct {
 	done, failed string
 	link         *peopleLink
+	// emails and role are what was typed and picked, when nothing was
+	// changed; giveOpen opens the login form, when it was that one.
+	emails, role string
+	giveOpen     bool
 	// company is what a change of the company sign-in did, when it was one.
 	company *companyAsk
 }
 
 // peoplePost handles the tab's forms: give a role (act=grant, login and
 // role), remove one (act=remove, account), make an invite link
-// (act=invite, role) and withdraw one (act=withdraw, invite). Each is one
+// (act=invite, role), email some (act=invite-email, role and emails) and
+// withdraw one (act=withdraw, invite). Each is one
 // People API call; the answer is the tab again.
 func (s *Server) peoplePost(project bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -293,6 +315,14 @@ func (s *Server) peoplePost(project bool) http.HandlerFunc {
 				link = &peopleLink{URL: out.Link, Note: out.Note}
 			}
 			done = "Invite link made. Copy it now: it is shown only this once."
+		case "invite-email":
+			emails := invitemail.Split(r.PostForm.Get("emails"))
+			if len(emails) > invitemail.AtOnce {
+				// Within the call's size; the API refuses it in its words.
+				emails = emails[:min(len(emails), 2*invitemail.AtOnce)]
+			}
+			code, raw = s.peopleViaAPI(r, s.peopleAPI(s.apiPeopleInvite), http.MethodPost, api+"/invites", q, map[string]any{"role": role, "emails": append([]string{}, emails...)}, "")
+			done = emailedText(raw)
 		case "withdraw":
 			id := r.PostForm.Get("invite")
 			code, raw = s.peopleViaAPI(r, s.peopleAPI(s.apiPeopleWithdraw), http.MethodDelete, api+"/invites/"+url.PathEscape(id), q, nil, id)
@@ -307,6 +337,7 @@ func (s *Server) peoplePost(project bool) http.HandlerFunc {
 			var p struct{ Detail string }
 			_ = json.Unmarshal(raw, &p)
 			res.done, res.link = "", nil
+			res.role, res.emails, res.giveOpen = role, r.PostForm.Get("emails"), r.PostForm.Get("act") == "grant"
 			res.failed = p.Detail
 			if res.failed == "" {
 				res.failed = peopleSaveText
@@ -316,6 +347,23 @@ func (s *Server) peoplePost(project bool) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		s.renderLevelPeople(w, r, sp, status, res)
 	}
+}
+
+// emailedText says what emailing invites did, from the API's answer.
+func emailedText(raw []byte) string {
+	var out struct {
+		Sent, Failed, Sending []string
+		Note                  string
+	}
+	_ = json.Unmarshal(raw, &out)
+	if len(out.Sending) > 0 {
+		return out.Note
+	}
+	text := "Invited " + strings.Join(out.Sent, ", ") + ". Each link works once, for 7 days."
+	if len(out.Failed) > 0 {
+		text += " The email to " + strings.Join(out.Failed, ", ") + " couldn't be sent, so check the address and send it again."
+	}
+	return text
 }
 
 // renderLevelPeople shows the People tab with what a change did.

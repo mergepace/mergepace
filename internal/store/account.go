@@ -219,6 +219,9 @@ var accountDeletes = []string{
 	`DELETE FROM email_choices WHERE person = $1`,
 	`DELETE FROM email_asks WHERE person = $1`,
 	`DELETE FROM repo_viewers WHERE person = $1`,
+	// Invites they emailed in the last day still count for the workspace
+	// (invitemail.ADay), without who sent them.
+	`UPDATE invite_sends SET person = '' WHERE person = $1::bigint::text`,
 	// The roles given to their account (#4372): by its Mergepace account
 	// ID, read before the account goes.
 	`DELETE FROM grants WHERE grantee_kind = 'account' AND grantee IN
@@ -438,7 +441,7 @@ func clearReferencesAddedBy(ctx context.Context, tx pgx.Tx, id string) (int64, e
 // expired ones are withdrawn too, without one, so a clock a little behind
 // the database's can't take one for open. It returns how many were open.
 func withdrawAccountInvites(ctx context.Context, tx pgx.Tx, args pgx.NamedArgs) (int64, error) {
-	rows, err := tx.Query(ctx, `UPDATE invites SET withdrawn_at = now()
+	rows, err := tx.Query(ctx, `UPDATE invites SET withdrawn_at = now(), address = NULL
 		WHERE by = @id_text AND used_at IS NULL AND withdrawn_at IS NULL AND expires > now()
 		RETURNING `+inviteCols, args)
 	if err != nil {
@@ -455,7 +458,7 @@ func withdrawAccountInvites(ctx context.Context, tx pgx.Tx, args pgx.NamedArgs) 
 		}
 		n++
 	}
-	_, err = tx.Exec(ctx, `UPDATE invites SET withdrawn_at = now()
+	_, err = tx.Exec(ctx, `UPDATE invites SET withdrawn_at = now(), address = NULL
 		WHERE by = @id_text AND used_at IS NULL AND withdrawn_at IS NULL`, args)
 	return n, err
 }

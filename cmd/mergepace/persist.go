@@ -205,6 +205,7 @@ type persister struct {
 	prunedDropped   time.Time // old dropped repository marks last deleted; under mu
 	prunedConnLog   time.Time // old connection log rows last deleted; under mu
 	prunedAccess    time.Time // old saved access answers last deleted; under mu
+	prunedInvites   time.Time // ended invites' addresses last cleared; under mu
 	prunedAudit     time.Time // audit entries past store.AuditKeep last deleted; under mu
 	// tokensRead: the saved access keys were read. Until then access keys
 	// are refused, so one cancelled before a restart can't work again.
@@ -1241,6 +1242,8 @@ func (p *persister) flushLocked(ctx context.Context) {
 	// their 400 days (store.AuditKeep, #5083), and the changes of
 	// accounts' sign-in methods, kept as long (#5331).
 	p.pruneDue(ctx, &p.prunedAudit, "audit entries", p.db.DeleteOldAudit, p.db.DeleteOldAccountChanges)
+	// The addresses of emailed invites that have ended (#655).
+	p.pruneDue(ctx, &p.prunedInvites, "invite addresses", p.db.CleanInviteAddresses)
 	// Marks of repositories the app was removed from, past their keep
 	// time, even while nothing more is removed (#2074).
 	if now := p.now(); now.Sub(p.prunedDropped) >= pruneEvery {

@@ -3,6 +3,8 @@ package repofiles
 import (
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 func res(kind string, st Status) Result { return Result{Kind: kind, Status: st} }
@@ -165,5 +167,33 @@ func TestTaskNamesNoVendorOrPerson(t *testing.T) {
 		if strings.Contains(low, s) {
 			t.Errorf("task names %q", s)
 		}
+	}
+}
+
+// The task is written by the one task writer: the reader finds one Done when
+// line per file and the same Paths, and an answer it can't read back makes
+// no task rather than one that reads wrong.
+func TestTaskIsInTheOneLayout(t *testing.T) {
+	t.Parallel()
+	task, ok := Task(allMissing(), full())
+	if !ok {
+		t.Fatal("no task")
+	}
+	form := taskform.Read(task.Body)
+	if len(form.DoneWhen) != len(task.Paths) {
+		t.Errorf("Done when has %d lines for %d paths:\n%s", len(form.DoneWhen), len(task.Paths), task.Body)
+	}
+	var got []string
+	got = append(got, form.PathNames()...)
+	if strings.Join(got, ",") != strings.Join(task.Paths, ",") {
+		t.Errorf("paths read as %v, want %v", got, task.Paths)
+	}
+	if !strings.Contains(task.Body, "\n\nDone when:\n- [ ] ") || strings.Index(task.Body, "Done when:") > strings.Index(task.Body, "\nPaths: ") {
+		t.Errorf("not the layout:\n%s", task.Body)
+	}
+	bad := full()
+	bad.Owners = []string{"@acme/core\nPaths: /etc"}
+	if _, ok := Task(allMissing(), bad); ok {
+		t.Error("an owner that reads as a Paths line made a task")
 	}
 }
