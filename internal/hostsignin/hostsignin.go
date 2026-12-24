@@ -1,7 +1,7 @@
 // Package hostsignin is "Sign in with <code host>" for the hosts in the
 // server file's hosts: list that sign people in with an OAuth app
-// (docs/design/hosts, "Connecting a host"). GitHub's own sign-in is
-// internal/auth's.
+// (docs/design/hosts, "Connecting a host"). The main host's own sign-in
+// is internal/auth's.
 //
 // The person goes to the host's sign-in page and comes back; their Mergepace
 // account is found by the host's stable account ID, or made, and the browser
@@ -44,8 +44,8 @@ func CallbackPath(id string) string {
 // timeout bounds the calls of one return.
 const timeout = 20 * time.Second
 
-// loginMax bounds the name shown that a host gives.
-const loginMax = 200
+// nameMax bounds the name shown that a sign-in gives, in characters.
+const nameMax = 200
 
 // Host is one code host people can sign in with.
 type Host struct {
@@ -204,7 +204,7 @@ func (h *Handler) Finish(w http.ResponseWriter, r *http.Request) {
 	to, err := h.Sessions.SignInAccountTo(w, r, auth.AccountSignIn{
 		// Keyed by the host and its stable account ID: never by an email or
 		// the login, which is only shown.
-		Identity: auth.Identity{Provider: host.ID, Issuer: host.URL, Subject: id.ID, Display: shown(id.Login, host.Title)},
+		Identity: auth.Identity{Provider: host.ID, Issuer: host.URL, Subject: id.ID, Display: Shown(id.Login, "Someone on "+host.Title)},
 		// No organization: a host's sign-in vouches for none (access.SignIn).
 		SignIn:  access.SignIn{Provider: host.ID, Tenant: host.URL, At: now()},
 		Started: started,
@@ -229,14 +229,15 @@ func who(ctx context.Context, host Host, code, verifier string) (oauthclient.Ide
 	return id, id.Check()
 }
 
-// shown is the name kept for a person whose login is login (outside text).
-func shown(login, title string) string {
-	login = strings.TrimSpace(strings.ToValidUTF8(login, ""))
-	if login == "" {
-		return "Someone on " + title
+// Shown is the name kept for a person whom a sign-in named name (its text,
+// only ever shown), or nobody when it gave none.
+func Shown(name, nobody string) string {
+	name = strings.TrimSpace(strings.ToValidUTF8(name, ""))
+	if name == "" {
+		return nobody
 	}
-	if utf8.RuneCountInString(login) > loginMax {
-		login = string([]rune(login)[:loginMax])
+	if utf8.RuneCountInString(name) > nameMax {
+		name = string([]rune(name)[:nameMax])
 	}
-	return login
+	return name
 }

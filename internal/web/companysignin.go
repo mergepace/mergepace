@@ -54,8 +54,6 @@ const (
 	companyProvidersMax = 64
 	// companyTimeout bounds one sign-in step's calls to the provider.
 	companyTimeout = 20 * time.Second
-	// companyDisplayMax bounds the name shown that a provider gives.
-	companyDisplayMax = 200
 )
 
 // Company sign-in's sentences.
@@ -262,7 +260,7 @@ func (s *Server) companyFinish(w http.ResponseWriter, r *http.Request) {
 	if issuer == "" {
 		issuer = id.Issuer
 	}
-	identity := auth.Identity{Provider: c.Provider, Issuer: issuer, Subject: id.Subject, Display: companyDisplay(id.Name, c.OrgName)}
+	identity := auth.Identity{Provider: c.Provider, Issuer: issuer, Subject: id.Subject, Display: hostsignin.Shown(id.Name, "Someone at "+c.OrgName)}
 	if p.Link {
 		// TakePending gave it back only to the session that started it;
 		// that session must still be signed in.
@@ -295,20 +293,6 @@ func (s *Server) companyFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
-}
-
-// companyDisplay is the name shown for a person the provider named name
-// (its text, shown only): at most companyDisplayMax characters, and the
-// organization's name when the provider gave none.
-func companyDisplay(name, org string) string {
-	name = strings.TrimSpace(strings.ToValidUTF8(name, ""))
-	if name == "" {
-		return "Someone at " + org
-	}
-	if utf8.RuneCountInString(name) > companyDisplayMax {
-		name = string([]rune(name)[:companyDisplayMax])
-	}
-	return name
 }
 
 // companyProviders keeps one oidc.Provider per organization sign-in, so

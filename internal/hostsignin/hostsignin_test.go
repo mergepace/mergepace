@@ -244,8 +244,8 @@ func TestSignedIn(t *testing.T) {
 func TestShown(t *testing.T) {
 	t.Parallel()
 
-	for login, want := range map[string]string{" ana ": "ana", "": "Someone on Forge", "a\xffb": "ab", strings.Repeat("é", 300): strings.Repeat("é", loginMax)} {
-		if got := shown(login, "Forge"); got != want {
+	for login, want := range map[string]string{" ana ": "ana", "": "Someone on Forge", "a\xffb": "ab", strings.Repeat("é", 300): strings.Repeat("é", nameMax)} {
+		if got := Shown(login, "Someone on Forge"); got != want {
 			t.Errorf("%.20q: %.20q, want %.20q", login, got, want)
 		}
 	}
