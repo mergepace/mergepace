@@ -103,6 +103,26 @@ for (const width of [390, 1280]) {
   check(await onScreen("#before-save h2", "Before you save"), "Customize: Cancel left the question's place");
   await page.unroute(edits);
 
+  // − and + on Team save the number beside them, twice in a row too, and
+  // leave the button where it is.
+  await open("/r/acme/app/agents");
+  const most = page.locator('input[aria-label="Most agents at once"]');
+  const less = page.locator('[aria-label="One less: Most agents at once"]');
+  for (const press of [1, 2]) {
+    await less.scrollIntoViewIfNeeded();
+    const top = () => less.evaluate((el) => el.getBoundingClientRect().top);
+    const number = Number(await most.inputValue()), before = await top();
+    const done = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/agents/usage"));
+    await less.click();
+    await done;
+    await settled();
+    await shot(`team-less-${press}`);
+    check(Number(await most.inputValue()) === number - 1, `Team: − pressed (${press}) left the number at ${await most.inputValue()}, want ${number - 1}`);
+    check(Math.abs(await top() - before) < 2, `Team: − moved from ${before} to ${await top()} when pressed (${press})`);
+    check(await focusIn('[aria-label="One less: Most agents at once"]'), `Team: − lost the focus (${press})`);
+    check(!(await page.locator("#usage-more").evaluate((fold) => fold.open)), `Team: − opened the fold under it (${press})`);
+  }
+
   // A task card's menu opens in view, also on the last card of a column.
   await open("/r/acme/app/tasks");
   const last = page.locator("#col-up-next").locator("xpath=ancestor::*[contains(@class,'mp-column')]").locator(".mp-card-menu").last();
