@@ -10,11 +10,11 @@ import (
 
 // slotsUsed is how many of db's rename slots are taken.
 func slotsUsed(db *DB) int {
-	v, ok := renameSlots.Load(db)
-	if !ok {
+	p := db.renameSlots.Load()
+	if p == nil {
 		return 0
 	}
-	return len(v.(chan struct{}))
+	return len(*p)
 }
 
 // #3379: two server copies on one database take one repository's rename

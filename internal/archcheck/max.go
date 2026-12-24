@@ -18,7 +18,7 @@ const (
 	maxServerFields = 233
 	// maxGlobalMaps is the package variables that are a sync.Map: state that
 	// belongs in a field of the value it is about.
-	maxGlobalMaps = 4
+	maxGlobalMaps = 1
 	// maxLongFuncs is the functions of more than longFunc lines.
 	maxLongFuncs = 71
 )

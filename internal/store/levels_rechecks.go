@@ -13,7 +13,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -142,18 +141,13 @@ func (db *DB) TryRecheckLock(ctx context.Context, repo string) (*RepoLock, bool,
 	return db.tryLock(ctx, LoopLockKey("level recheck "+strings.ToLower(repo)))
 }
 
-// recheckKicks maps each *DB to the function its saves call once a
-// recheck is queued (OnRechecks): the saving copy does it at once. Kept
-// here rather than in DB, as locks is.
-var recheckKicks sync.Map // *DB -> func()
-
 // OnRechecks makes every save of db that queued a recheck call kick after
 // it commits (levels.Rechecker.Kick). kick must not wait.
-func (db *DB) OnRechecks(kick func()) { recheckKicks.Store(db, kick) }
+func (db *DB) OnRechecks(kick func()) { db.recheckKick.Store(&kick) }
 
 func (db *DB) rechecksQueued() {
-	if f, ok := recheckKicks.Load(db); ok {
-		f.(func())()
+	if f := db.recheckKick.Load(); f != nil {
+		(*f)()
 	}
 }
 

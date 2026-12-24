@@ -183,7 +183,7 @@ type copyDB struct {
 func (pg *fakePG) copy(t *testing.T) *copyDB {
 	t.Helper()
 	c := &copyDB{db: &DB{}}
-	locks.Store(c.db, &repoLocks{held: map[int64]bool{}, connect: func(context.Context) (lockConn, error) {
+	c.db.repoLocks.Store(&repoLocks{held: map[int64]bool{}, connect: func(context.Context) (lockConn, error) {
 		if c.refuse.Load() {
 			return nil, errors.New("network down")
 		}
@@ -193,7 +193,6 @@ func (pg *fakePG) copy(t *testing.T) *copyDB {
 		c.mu.Unlock()
 		return conn, nil
 	}})
-	t.Cleanup(func() { locks.Delete(c.db) })
 	return c
 }
 
