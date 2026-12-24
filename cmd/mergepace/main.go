@@ -386,7 +386,7 @@ func runServe(args []string) error {
 	parts.Start()
 	// After an update, read again the pages opened lately whose saved data
 	// has another shape, so the first visit doesn't wait (#725).
-	app.RewarmPages(ctx)
+	web.RewarmPages(ctx, app)
 	p := parts
 	done := make(chan struct{})
 	go func() {

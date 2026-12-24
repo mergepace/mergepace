@@ -36,7 +36,7 @@ func TestRewarmPagesAfterAnUpdate(t *testing.T) {
 	app, _ := savedCardsServer(t, nil, now, &calls)
 	app.KeepPageSnaps(st)
 
-	app.RewarmPages(context.Background())
+	RewarmPages(context.Background(), app)
 	app.waitBackground()
 	if calls.Load() == 0 {
 		t.Fatal("the repository opened lately was not read")
@@ -53,7 +53,7 @@ func TestRewarmPagesAfterAnUpdate(t *testing.T) {
 
 	// A start with data of the same shape reads nothing.
 	calls.Store(0)
-	app.RewarmPages(context.Background())
+	RewarmPages(context.Background(), app)
 	app.waitBackground()
 	if n := calls.Load(); n != 0 {
 		t.Fatalf("%d calls to the code host for data of the same shape", n)

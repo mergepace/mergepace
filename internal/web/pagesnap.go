@@ -202,7 +202,7 @@ const (
 // shape than this version's, so the first visit after an update finds it
 // (snap.Page.Rewarm). Call it once the server has started. Saved data of
 // the same shape costs no read.
-func (s *Server) RewarmPages(ctx context.Context) {
+func RewarmPages(ctx context.Context, s *Server) {
 	s.goBackground("page data after an update", func() {
 		n := todaySnap.on().Rewarm(ctx, snapHost{s}, snap.RewarmOptions{
 			Since: s.Now().Add(-rewarmSince), Max: rewarmMax, Parallel: rewarmParallel,
