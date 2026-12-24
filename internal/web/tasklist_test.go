@@ -182,7 +182,10 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	if _, ok := tp.task("LIN-482"); ok {
 		t.Fatal("removed task still kept")
 	}
-	if b := tp.pageAt(loc); !strings.Contains(b, "Task removed.") || strings.Contains(b, "Fix the login page") {
+	// The cards under the notice are the last ones at once and are read
+	// again behind the page (#838, TestOwnTaskChangeRereadsCardsOnce), so
+	// they may still show the task here.
+	if b := tp.pageAt(loc); !strings.Contains(b, "Task removed.") {
 		t.Fatalf("after removing:\n%s", b)
 	}
 
