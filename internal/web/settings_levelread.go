@@ -407,7 +407,7 @@ func (s *Server) UseLevels(on func(context.Context) bool, db func() LevelsStore)
 	s.LevelsOn, s.LevelsDB = on, db
 	if s.Router != nil {
 		s.Router.Effective = s.routerEffective
-		s.Router.Trial = s.routerTrial
+		s.Router.Trial = routerTrial(s.levelsStore)
 	}
 }
 

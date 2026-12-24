@@ -76,13 +76,15 @@ func reviewersInForce(ctx context.Context, db LevelsStore, repo string, saved in
 // before it uses the saved settings.
 const trialWait = 2 * time.Second
 
-// routerTrial is route.Router.Trial: repo's open trial, read from the
-// database (saved data, never the code host). One that can't be read in
-// time is none: the saved settings are in force.
-func (s *Server) routerTrial(repo string) (learn.Trial, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), pageWait(trialWait))
-	defer cancel()
-	return openTrialOf(ctx, s.levelsStore(), repo)
+// routerTrial gives route.Router.Trial: repo's open trial, read from the
+// database store gives (saved data, never the code host). One that can't
+// be read in time is none: the saved settings are in force.
+func routerTrial(store func() LevelsStore) func(repo string) (learn.Trial, bool) {
+	return func(repo string) (learn.Trial, bool) {
+		ctx, cancel := context.WithTimeout(context.Background(), pageWait(trialWait))
+		defer cancel()
+		return openTrialOf(ctx, store(), repo)
+	}
 }
 
 // KeepLearning returns s's trial job loop on trials: it registers the
