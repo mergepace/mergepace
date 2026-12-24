@@ -28,7 +28,7 @@ type levelsStore struct {
 func (f *levelsStore) LaunchersInForceHere(context.Context, store.LauncherRepo) (store.LauncherLevelsHere, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return store.LauncherLevelsHere{Launchers: slices.Clone(f.levels), PausedHere: maps.Clone(f.pausedHere), ProjectName: "Mobile app"}, nil
+	return store.LauncherLevelsHere{Launchers: slices.Clone(f.levels), PausedHere: maps.Clone(f.pausedHere)}, nil
 }
 
 func (f *levelsStore) SetPausedHere(_ context.Context, _ store.LauncherRepo, id, _ string, paused bool) (bool, error) {
@@ -62,7 +62,7 @@ func TestTeamPauseHere(t *testing.T) {
 	site, app, db, browser, set := runsAsSite(t)
 	ls := &levelsStore{startsDB: db, levels: []launcher.Launcher{
 		{ID: "o-1", Repo: "acme", Level: launcher.LevelOrg, Kind: "claude_code_task", Role: launcher.RoleBuilder, Tier: "standard"},
-		{ID: "p-1", Repo: "acme", Level: launcher.LevelProject, Kind: "claude_code_task", Role: launcher.RoleReviewer, Tier: "standard", Paused: true},
+		{ID: "p-1", Repo: "acme", Level: launcher.LevelShared, Kind: "claude_code_task", Role: launcher.RoleReviewer, Tier: "standard", Paused: true},
 	}}
 	app.Launch.Store = ls
 	const pauseHere, resumeHere = "/r/acme/app/agents/launcher-pause-here", "/r/acme/app/agents/launcher-resume-here"
@@ -73,7 +73,8 @@ func TestTeamPauseHere(t *testing.T) {
 	}
 
 	p := page()
-	for _, w := range []string{"From organization acme", "From project Mobile app", "Paused at project Mobile app", `action="` + pauseHere + `"`} {
+	// A shared launcher (once a project's, #806) is its organization's too.
+	for _, w := range []string{"From organization acme", "Paused at organization acme", `action="` + pauseHere + `"`} {
 		if !strings.Contains(p, w) {
 			t.Errorf("Team lacks %q", w)
 		}

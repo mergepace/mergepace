@@ -538,10 +538,10 @@ func renameOrgTx(ctx context.Context, tx pgx.Tx, host, ownerID, old, login strin
 		return false, err
 	}
 	changed = changed || tag.RowsAffected() > 0
-	// Its launchers at its level and its projects' keep its login (#220).
-	tag, err = tx.Exec(ctx, `UPDATE launchers SET repo = $3 WHERE level_kind <> 'repo' AND repo <> $3 AND (
-			(level_kind = 'org' AND level_key = $1 || ':' || $2)
-			OR (level_kind = 'project' AND level_key IN (SELECT id::text FROM projects WHERE host = $1 AND owner_id = $2)))`, host, ownerID, login)
+	// Its launchers at its level and those its repositories share keep its
+	// login (#220, #806).
+	tag, err = tx.Exec(ctx, `UPDATE launchers SET repo = $3 WHERE level_kind IN ('org', 'shared') AND repo <> $3
+			AND level_key = $1 || ':' || $2`, host, ownerID, login)
 	if err != nil {
 		return false, err
 	}
@@ -616,13 +616,13 @@ func OrgKind(accountType string) string {
 // marked, and its settings stay (fail closed). Marked already, it
 // keeps its first time (a repeated uninstall never puts the deletion
 // off) and writes no second entry. The first time, it deletes the
-// secrets of the launchers at the organization and its projects and
-// pauses them (dropLauncherSecrets), with an audit entry that says how
-// many: installing it again brings them back paused and without secrets.
-// Those of a workspace that another code account
-// is still linked to are kept (docs/design/orgs, "On a shared server":
-// the organization keeps everything else): its projects', and, while
-// this code account is still linked to it, those at its level.
+// secrets of the launchers at the organization and shared by its
+// repositories and pauses them (dropLauncherSecrets), with an audit entry
+// that says how many: installing it again brings them back paused and
+// without secrets. Those of a workspace that another code account is
+// still linked to are kept (docs/design/orgs, "On a shared server": the
+// organization keeps everything else) while this code account is still
+// linked to it.
 func (db *DB) UninstallHostOrg(ctx context.Context, host, ownerID, login, kind string, at time.Time) error {
 	if host == "" || ownerID == "" {
 		return errors.New("An uninstalled organization needs its code host and owner ID.")
@@ -646,18 +646,9 @@ func (db *DB) UninstallHostOrg(ctx context.Context, host, ownerID, login, kind s
 		if err := addAudit(ctx, tx, CodeHostWho, ref, "app uninstalled", levels.UninstalledText(name)); err != nil {
 			return err
 		}
-		// Every launcher secret at the organization and its projects goes
-		// at once (projects design, "Launchers at a level"), as a deleted
-		// project's do.
-		rows, err := tx.Query(ctx, `SELECT p.id::text FROM projects p WHERE p.host = $1 AND p.owner_id = $2
-			AND NOT EXISTS (SELECT 1 FROM workspace_sources l WHERE l.org_id = p.org_id AND NOT (l.host = $1 AND l.owner_id = $2))`, host, ownerID)
-		if err != nil {
-			return err
-		}
-		projects, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
+		// Every launcher secret at the organization and shared by its
+		// repositories goes at once (projects design, "Launchers at a
+		// level").
 		var shared bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workspace_sources me JOIN workspace_sources l ON l.org_id = me.org_id
 			WHERE me.host = $1 AND me.owner_id = $2 AND NOT (l.host = $1 AND l.owner_id = $2))`, host, ownerID).Scan(&shared); err != nil {
@@ -667,7 +658,7 @@ func (db *DB) UninstallHostOrg(ctx context.Context, host, ownerID, login, kind s
 		if shared {
 			levelKey = "" // dropLauncherSecrets: none at the level
 		}
-		n, err := dropLauncherSecrets(ctx, tx, levelKey, projects)
+		n, err := dropLauncherSecrets(ctx, tx, levelKey)
 		if err != nil || n == 0 {
 			return err
 		}
@@ -682,7 +673,7 @@ func uninstalledSecretsText(org string, n int64) string {
 	if n != 1 {
 		what, them, each = fmt.Sprintf("the secrets of %d launchers", n), "them", "each secret"
 	}
-	return fmt.Sprintf("Deleted %s set at %s and its projects, and paused %s: Mergepace was uninstalled from %s. After installing it again, set %s again, then resume %s.", what, org, them, org, each, them)
+	return fmt.Sprintf("Deleted %s set at %s or shared by its repositories, and paused %s: Mergepace was uninstalled from %s. After installing it again, set %s again, then resume %s.", what, org, them, org, each, them)
 }
 
 // InstallHostOrg marks the organization (host, ownerID) installed again:

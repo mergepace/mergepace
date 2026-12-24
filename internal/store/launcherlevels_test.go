@@ -18,7 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
-// levelLauncher is testLauncher at level (LevelOrg or LevelProject) key,
+// levelLauncher is testLauncher at level (LevelOrg or LevelShared) key,
 // of the organization fabrikam on github.com.
 func levelLauncher(t *testing.T, id, level, key string) launcher.Launcher {
 	t.Helper()
@@ -34,6 +34,18 @@ func fabrikamOrg(t *testing.T, db *DB) {
 	if _, err := db.pool.Exec(context.Background(), `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ($1, $2, $3)
 		ON CONFLICT (host, owner_id) DO UPDATE SET owner_login = EXCLUDED.owner_login`, appRepo.Host, appRepo.OwnerID, appRepo.OwnerLogin); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// shareLauncher shares the launcher id with repos, as migration 0213 does
+// for a project's.
+func shareLauncher(t *testing.T, db *DB, id string, repos ...LauncherRepo) {
+	t.Helper()
+	for _, r := range repos {
+		if _, err := db.pool.Exec(context.Background(), `INSERT INTO launcher_repos (launcher_id, host, repo_id, repo_name) VALUES ($1, $2, $3, $4)`,
+			id, r.Host, r.RepoID, r.Name); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -111,26 +123,18 @@ func TestLaunchersInForce(t *testing.T) {
 		t.Fatalf("no ID: %v", err)
 	}
 
-	// A project's list replaces the organization's as a whole.
-	p, err := db.MakeProject(ctx, appRepo.Host, appRepo.OwnerID, "fabrikam", "Web", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	webRepo := appRepo
-	webRepo.RepoID, webRepo.Name = web.RepoID, web.Name
-	if err := db.AddRepo(ctx, p.ID, webRepo, alice); err != nil {
-		t.Fatal(err)
-	}
-	fabrikamOrg(t, db) // MakeProject may have left the login empty
-	for _, id := range []string{"l-project00001", "l-project00002"} {
-		if err := db.AddLauncher(ctx, levelLauncher(t, id, launcher.LevelProject, p.ID)); err != nil {
+	// The launchers shared with a repository replace the organization's
+	// as a whole.
+	for _, id := range []string{"l-shared000001", "l-shared000002"} {
+		if err := db.AddLauncher(ctx, levelLauncher(t, id, launcher.LevelShared, orgKey)); err != nil {
 			t.Fatal(err)
 		}
+		shareLauncher(t, db, id, web)
 	}
-	if got := inForce(web); got != "l-project00001,l-project00002" {
-		t.Fatalf("fabrikam/web in a project = %q, want the project's only", got)
+	if got := inForce(web); got != "l-shared000001,l-shared000002" {
+		t.Fatalf("fabrikam/web with shared launchers = %q, want the shared ones only", got)
 	}
-	// A repository outside the project keeps the organization's.
+	// A repository they aren't shared with keeps the organization's.
 	if got := inForce(LauncherRepo{Name: "fabrikam/api", Host: "github.com", RepoID: "202"}); got != "l-org000000001" {
 		t.Fatalf("fabrikam/api = %q", got)
 	}
@@ -354,7 +358,7 @@ func TestLauncherLevelsMigration(t *testing.T) {
 	}
 }
 
-// A new launcher at an organization or a project is sealed with its
+// A new launcher at an organization or a shared one is sealed with its
 // organization's key from the start, as a repository's is, and never with
 // the server key in its place (#3587).
 func TestSealLauncherSecretAtALevel(t *testing.T) {
@@ -364,7 +368,7 @@ func TestSealLauncherSecretAtALevel(t *testing.T) {
 	hosted := hostedTestSealer(t, orgKeysTestKey, db)
 	for _, l := range []launcher.Launcher{
 		levelLauncher(t, "l-org", launcher.LevelOrg, "github.com:"+appRepo.OwnerID),
-		levelLauncher(t, "l-project", launcher.LevelProject, "17"),
+		levelLauncher(t, "l-shared", launcher.LevelShared, "github.com:"+appRepo.OwnerID),
 		testLauncher(t, "l-repo", "Fabrikam/app"),
 	} {
 		sealed, err := SealLauncherSecret(ctx, hosted, l, "new-s3cret")
@@ -622,14 +626,10 @@ func TestSetPausedHereRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p, err := db.MakeProject(ctx, appRepo.Host, appRepo.OwnerID, "fabrikam", "Mobile app", alice)
-	if err != nil {
+	if err := db.AddLauncher(ctx, levelLauncher(t, "l-shared000001", launcher.LevelShared, OrgKey(appRepo.Host, appRepo.OwnerID))); err != nil {
 		t.Fatal(err)
 	}
-	fabrikamOrg(t, db)
-	if err := db.AddLauncher(ctx, levelLauncher(t, "l-project00001", launcher.LevelProject, p.ID)); err != nil {
-		t.Fatal(err)
-	}
+	shareLauncher(t, db, "l-shared000001", LauncherRepo{Name: "fabrikam/web", Host: appRepo.Host, RepoID: webRepo.RepoID})
 	if err := db.AddLauncher(ctx, levelLauncher(t, "l-elsewhere001", launcher.LevelOrg, OrgKey("github.com", "999"))); err != nil {
 		t.Fatal(err)
 	}
@@ -642,7 +642,7 @@ func TestSetPausedHereRefused(t *testing.T) {
 		"its own launcher":                        {a, "l-own000000001", ErrPauseHereOwn},
 		"another repository's launcher":           {a, "l-other0000001", ErrPauseHereNotInForce},
 		"the organization's, replaced by its own": {a, org.ID, ErrPauseHereNotInForce},
-		"a project it isn't in":                   {a, "l-project00001", ErrPauseHereNotInForce},
+		"shared with another repository only":     {a, "l-shared000001", ErrPauseHereNotInForce},
 		"another organization's":                  {a, "l-elsewhere001", ErrPauseHereNotInForce},
 		"no such launcher":                        {a, "l-gone00000001", ErrPauseHereNotInForce},
 		"the repository's ID unknown":             {LauncherRepo{Name: "fabrikam/app"}, org.ID, ErrLauncherLevelsUnknown},
@@ -761,9 +761,6 @@ func TestLaunchersInForceHere(t *testing.T) {
 	}
 	if !got.PausedHere[org.ID] || got.PausedHere[other.ID] || len(got.PausedHere) != 1 {
 		t.Errorf("PausedHere = %v, want only %s", got.PausedHere, org.ID)
-	}
-	if got.ProjectName != "" {
-		t.Errorf("ProjectName = %q, want none", got.ProjectName)
 	}
 }
 

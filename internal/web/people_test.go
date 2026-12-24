@@ -694,7 +694,7 @@ func TestPeopleOwns(t *testing.T) {
 		Launchers: []launcher.Launcher{
 			{ID: "l-org", Level: launcher.LevelOrg, LevelKey: "github.com:50", Repo: "acme", Kind: "webhook", Role: launcher.RoleBuilder, Sealed: []byte("sealed-secret")},
 			{ID: "l-other-org", Level: launcher.LevelOrg, LevelKey: "github.com:99", Repo: "zed", Kind: "webhook", Role: launcher.RoleBuilder},
-			{ID: "l-project", Level: launcher.LevelProject, LevelKey: apiProjectID, Repo: "acme", Kind: "claudecode", Role: launcher.RoleReviewer},
+			{ID: "l-shared", Level: launcher.LevelShared, LevelKey: "github.com:50", Repo: "acme", Kind: "claudecode", Role: launcher.RoleReviewer},
 			{ID: "l-app", Level: launcher.LevelRepo, Repo: "acme/app", Kind: "webhook", Role: launcher.RoleBuilder, Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}},
 			{ID: "l-web", Level: launcher.LevelRepo, Repo: "acme/web", Kind: "webhook", Role: launcher.RoleBuilder},
 			{ID: "l-zed", Level: launcher.LevelRepo, Repo: "zed/app", Kind: "webhook", Role: launcher.RoleBuilder},
@@ -724,7 +724,9 @@ func TestPeopleOwns(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 	reads := ps.ownedReads.Load()
-	if got := ids(peopleOrg, "launchers"); got != "l-org,l-app,l-web" {
+	// A launcher shared by repositories (once a project's, #806) is
+	// listed on its organization.
+	if got := ids(peopleOrg, "launchers"); got != "l-org,l-shared,l-app,l-web" {
 		t.Errorf("org launchers: %s", got)
 	}
 	if got := ids(peopleOrg, "keys"); got != "n-1,n-2" {
@@ -738,13 +740,14 @@ func TestPeopleOwns(t *testing.T) {
 		t.Errorf("OwnedBy reads: %d, want 6 (2 people × 3 views)", n)
 	}
 	pq := "project=" + apiProjectID
-	if got := ids(pq, "launchers"); got != "l-project,l-app" {
+	// A project holds no launchers or connections any more (#806).
+	if got := ids(pq, "launchers"); got != "l-app" {
 		t.Errorf("project launchers: %s", got)
 	}
 	if got := ids(pq, "keys"); got != "n-1" {
 		t.Errorf("project keys: %s", got)
 	}
-	if got := ids(pq, "connections"); got != "c-project,c-app" {
+	if got := ids(pq, "connections"); got != "c-app" {
 		t.Errorf("project connections: %s", got)
 	}
 	o, _ := ps.person(peopleOrg, "bob")["owns"].(map[string]any)
