@@ -7,6 +7,7 @@ import (
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost/gitlab"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/groupconnect"
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
@@ -142,4 +143,17 @@ func (conn hostTokensDB) RenewHostToken(ctx context.Context, id string, renew fu
 		return false, errNoDB
 	}
 	return db.RenewHostToken(ctx, id, renew)
+}
+
+// jobHostHooks looks at the connected repositories' webhooks. Its saved rows
+// have this name: keep it the same between versions.
+const jobHostHooks = "host webhooks"
+
+// registerHostHooks runs k as a due-work job in requests mode; in always mode
+// it is a loop, as every job is.
+func registerHostHooks(k *hosthooks.Keeper, due *duework.Scheduler, mode duework.Mode) error {
+	if due == nil || mode != duework.Requests {
+		return nil
+	}
+	return due.Register(pass(jobHostHooks, hosthooks.Every, k.Run))
 }

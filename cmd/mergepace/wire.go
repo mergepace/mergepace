@@ -402,7 +402,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 			loops.start(func() { store.RunAlone(ctx, "sign-in sweep", keeper.conn.Load, app.SweepSignIns, log) })
 		}
 		if k := app.MoreSignIns.Hooks; k != nil { // set by useDatabase too
-			jobs.HostHooks = k.Run
+			if err := registerHostHooks(k, due, background); err != nil {
+				return nil, err
+			}
 			loops.start(func() { store.RunAlone(ctx, jobHostHooks, keeper.conn.Load, k.Loop, log) })
 		}
 		disp = newDispatcher(app, launcherDB{keeper}, log)
