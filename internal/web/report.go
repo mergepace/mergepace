@@ -13,7 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/learn"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -211,6 +214,9 @@ type reportBody struct {
 	// TokenReport is the token report's suggestion card (usage_suggest.go,
 	// #159), from the saved suggestions; nil when none waits.
 	TokenReport *tokenReportCard
+	// Learned is "What Mergepace learned" (#555), from the saved trials; nil
+	// when this server keeps none.
+	Learned *learnedView
 }
 
 // SkipAction is the suggestion card's Skip: the same page showing the next
@@ -432,6 +438,7 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	facts, saved := s.reportFactsFor(r, repo)
 	rd.Body = s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), false, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
 	rd.Body.Saved, rd.Body.Skip = saved, skipOf(r)
+	rd.Body.Learned = reportLearned(s, r, repo, days)
 	if s.usageShown(r, repo) {
 		rd.Body.TokenReport = s.tokenReportCardFor(r.Context(), repo)
 	}
@@ -456,6 +463,7 @@ func (s *Server) reportBodyPart(w http.ResponseWriter, r *http.Request, repo str
 	facts, saved := s.reportFactsFor(r, repo)
 	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
 	b.Saved, b.Skip = saved, skipOf(r)
+	b.Learned = reportLearned(s, r, repo, days)
 	s.withMakeTask(r, repo, b.Stats)
 	b.chartsAfterMakeTask(s, repo)
 	b.Part = true
@@ -929,7 +937,7 @@ func (s *Server) weeklyReviewWeeks(ctx context.Context, repo string, withUsage b
 	}
 	this, last := weekOf(a, rows, from, to, since), weekOf(b, prev, pFrom, pTo, since)
 	if s.Events != nil {
-		eps := stats.MainRedEpisodes(s.Events.KeptLonger(repo), now)
+		eps := mainEpisodes(ctx, s, repo, pFrom)
 		fillRed(&this, eps, from, to, now)
 		fillRed(&last, eps, pFrom, pTo, now)
 	}
@@ -1148,4 +1156,216 @@ func replayHotTable(r *replay.Report) *uiTable {
 type reportHeadline struct {
 	weekTile
 	Key string
+}
+
+// "What Mergepace learned" (#555, docs/design/learning/README.md, "What a
+// person sees"): the saved trials of one repository, newest first, drawn
+// from the database, never from the code host. The sentences come from
+// internal/learn (learn.Words); this only draws them and takes Stop and Undo.
+
+// learnedShown is how many trials show before "Show more".
+const learnedShown = 10
+
+// trialLog is the saved trials (*store.DB).
+type trialLog interface {
+	TrialResults(ctx context.Context, repo string, limit int) ([]store.TrialResult, error)
+	FinishTrial(ctx context.Context, id int64, state string, why learn.Why, now time.Time) error
+}
+
+// trialLogOf is db's saved trials, when db keeps them.
+func trialLogOf(db LevelsStore) (trialLog, bool) {
+	if k, ok := db.(keptChains); ok {
+		db = k.LevelsStore
+	}
+	t, ok := db.(trialLog)
+	return t, ok
+}
+
+// learnedView is the Report's "What Mergepace learned".
+type learnedView struct {
+	Repo string
+	Days int
+	// Note is the one sentence shown when there is nothing to list.
+	Note string
+	Rows []learnedRow
+	More *uiAction
+}
+
+// learnedRow is one trial: its sentence and, for those who may, its button.
+type learnedRow struct {
+	Pill   *uiPill
+	Text   string
+	Detail string
+	Action *uiAction
+	Hint   string
+}
+
+func learnedTone(state string) string {
+	switch state {
+	case "kept":
+		return toneOK
+	case "stopped", "undone":
+		return toneWarn
+	}
+	return ""
+}
+
+// learnedFor is the view of repo's trials: at most learnedShown, or all with
+// all set. apply is the repository's "Apply suggestions"; can says whether
+// the viewer may stop and undo. A trial log that can't be read says so and
+// shows no buttons.
+func learnedFor(ctx context.Context, log trialLog, repo string, days int, all, can bool, apply string, now time.Time) *learnedView {
+	v := &learnedView{Repo: repo, Days: days}
+	limit := learnedShown + 1
+	if all {
+		limit = 200
+	}
+	rows, err := log.TrialResults(ctx, repo, limit)
+	if err != nil {
+		v.Note = "The trials can't be read just now. Reload this page in a minute."
+		return v
+	}
+	if len(rows) == 0 {
+		v.Note = learn.Empty(apply)
+		return v
+	}
+	if !all && len(rows) > learnedShown {
+		rows = rows[:learnedShown]
+		v.More = &uiAction{Label: "Show more", Href: "?days=" + strconv.Itoa(days) + "&learned=all#learned"}
+	}
+	for _, r := range rows {
+		l := learn.Words(learn.Row{Trial: r.Trial, Why: r.Why, Finished: r.Finished, Undone: r.Undone}, now)
+		row := learnedRow{Pill: &uiPill{Text: strings.ToUpper(l.State[:1]) + l.State[1:], Tone: pillTone(learnedTone(l.State))}, Text: l.Text, Detail: l.Detail}
+		switch {
+		case (l.Stop || l.Undo) && !can:
+			row.Hint = "Only the repository's admins can change this."
+		case l.Stop:
+			row.Action = learnedAction("Stop", repo+"/report/learn/stop", r.ID, days)
+		case l.Undo && r.Setting == config.TrialReviewParallel:
+			row.Action = learnedAction("Undo", repo+"/report/learn/undo", r.ID, days)
+		}
+		v.Rows = append(v.Rows, row)
+	}
+	return v
+}
+
+func learnedAction(label, path string, id int64, days int) *uiAction {
+	a := uiPostAction(label, repoPath(path), "id", strconv.FormatInt(id, 10), "days", strconv.Itoa(days))
+	a.Plain = true
+	return a
+}
+
+// reportLearned is the Report's "What Mergepace learned" for the viewer, or
+// nil when this server keeps no trials.
+func reportLearned(s *Server, r *http.Request, repo string, days int) *learnedView {
+	log, ok := trialLogOf(s.levelsStore())
+	if !ok {
+		return nil
+	}
+	apply := ""
+	if _, eff, _, ok := s.repoLevelRead(keptIDsOnly(r.Context()), repo); ok {
+		apply, _ = eff.Get(levels.SuggestionsApply).Value.(string)
+	}
+	return learnedFor(r.Context(), log, repo, days, r.URL.Query().Get("learned") == "all", s.canEdit(r.Context(), r, repo), apply, s.Now())
+}
+
+// learnEnd returns the handler that ends a trial at a person's press. Stop
+// (undo false) ends repo's running trial: the saved value is in force again
+// from the next decision. Undo puts the old value back after a kept change,
+// when nobody changed the setting since, and tells the trial log; the same
+// change isn't tried again for 90 days (the log's "undone").
+func learnEnd(s *Server, undo bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { endTrialRequest(s, w, r, undo) }
+}
+
+func endTrialRequest(s *Server, w http.ResponseWriter, r *http.Request, undo bool) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	if ok, problem := s.mayEdit(ctx, r, repo); !ok {
+		if problem != "" {
+			http.Error(w, problem, http.StatusServiceUnavailable)
+			return
+		}
+		http.Error(w, "Only the repository's admins can stop or undo a trial. Ask one of them to press the button on this Report.", http.StatusForbidden)
+		return
+	}
+	log, ok := trialLogOf(s.levelsStore())
+	if !ok {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, msgUndoNoStore, http.StatusServiceUnavailable)
+		return
+	}
+	id, _ := strconv.ParseInt(r.PostFormValue("id"), 10, 64)
+	rows, err := log.TrialResults(ctx, repo, 200)
+	i := slices.IndexFunc(rows, func(x store.TrialResult) bool { return x.ID == id })
+	if err != nil {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, msgUndoNoStore, http.StatusServiceUnavailable)
+		return
+	}
+	if i < 0 {
+		http.Error(w, "That trial isn't there any more. Reload the Report to see where it stands.", http.StatusConflict)
+		return
+	}
+	code, problem := endTrial(ctx, s, log, repo, rows[i], undo)
+	if problem != "" {
+		http.Error(w, problem, code)
+		return
+	}
+	s.Log.Info("trial ended by a person", "repo", repo, "by", s.user(r), "trial", id, "undo", undo)
+	http.Redirect(w, r, repoPath(repo)+"/report?days="+strconv.Itoa(statsDaysOr(r.PostFormValue("days")))+"#learned", http.StatusSeeOther)
+}
+
+// statsDaysOr is the period in v, or the week.
+func statsDaysOr(v string) int {
+	if d, ok := statsDays(v); ok && v != "" {
+		return d
+	}
+	return weekDays
+}
+
+// endTrial stops a running trial (undo false) or undoes a kept one (undo
+// true: the old value is saved back, only when the saved value is still the
+// kept one). code and problem say why nothing was done ("" when it was).
+func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store.TrialResult, undo bool) (code int, problem string) {
+	now := s.Now()
+	if !undo {
+		if t.State != "trying" && t.State != "watching" {
+			return http.StatusConflict, "That trial has ended already. Reload the Report to see how."
+		}
+		if err := log.FinishTrial(ctx, t.ID, "stopped", learn.Why{Code: learn.CodeStoppedByPerson}, now); err != nil {
+			s.Log.Warn("trial: couldn't save that it was stopped", "repo", repo, "err", err)
+			return http.StatusServiceUnavailable, "Nothing was stopped: the database isn't answering. Try again in a minute."
+		}
+		return 0, ""
+	}
+	old, errOld := strconv.Atoi(string(t.Old))
+	nv, errNew := strconv.Atoi(string(t.New))
+	if t.State != "kept" || !t.Undone.IsZero() || t.Setting != config.TrialReviewParallel || errOld != nil || errNew != nil {
+		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Rules."
+	}
+	_, eff, note, ok := s.repoLevelRead(keptIDsOnly(ctx), repo)
+	if !ok {
+		return http.StatusServiceUnavailable, "Nothing was undone. " + note
+	}
+	if cur, _ := eff.Get(levels.ReviewParallel).Value.(int); cur != nv {
+		return http.StatusConflict, "Nothing was undone: Reviewers at once was changed since. To change it now, open Rules."
+	}
+	because := "undone after a trial: " + strconv.Itoa(old) + " reviewers at once again"
+	if err := (learnSource{s}).SaveKept(ctx, repo, old, because); err != nil {
+		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the setting yourself, open Rules."
+	}
+	if err := log.FinishTrial(ctx, t.ID, "undone", t.Why, now); err != nil {
+		s.Log.Warn("trial: couldn't save that a change was undone", "repo", repo, "err", err)
+	}
+	return 0, ""
 }

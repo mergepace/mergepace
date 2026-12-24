@@ -38,7 +38,7 @@ func (s *Server) headlineOver(ctx context.Context, repo string, days int, now ti
 	}
 	in := stats.HeadlineInput{Pulls: headlinePulls(rows.pulls), Runs: headlineRuns(rows.agents)}
 	if s.Events != nil {
-		in.Episodes = stats.MainRedEpisodes(s.Events.KeptLonger(repo), now)
+		in.Episodes = mainEpisodes(ctx, s, repo, from.AddDate(0, 0, -days))
 	}
 	return stats.Headline(in, from, end), true
 }

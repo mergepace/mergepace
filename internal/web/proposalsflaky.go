@@ -20,7 +20,7 @@ func (s *Server) offerFlakyRerun(ctx context.Context, repo string) {
 	if s.Proposals == nil || s.Proposals.Store == nil || s.Events == nil {
 		return
 	}
-	n := proposals.FlakyMainReds(s.Events.KeptLonger(repo), s.now())
+	n := proposals.FlakyMainReds(mainEpisodes(ctx, s, repo, s.now().Add(-proposals.FlakyMainWindow)), s.now())
 	in, ok := proposals.FlakyMainInput(strings.ToLower(repo), n)
 	if !ok {
 		return

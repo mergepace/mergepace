@@ -48,7 +48,7 @@ func TestNoteFlakyNamesTestsFromLog(t *testing.T) {
 			t.Parallel()
 			r, qs, q := quarantineRouter(t)
 			q.list = nil
-			qs.attempts["0123456789abcdef"] = []github.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}
+			qs.attempts["0123456789abcdef"] = []codehost.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}
 			qs.failed[1] = []events.FailedTest{} // the check output names no test
 			r.Src = &logSrc{quarantineSrc: qs, logs: map[int64]string{1: tc.log}, err: tc.err}
 			readMainState(t, r)

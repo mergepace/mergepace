@@ -11,7 +11,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -23,7 +22,7 @@ import (
 // run's annotations). NoteFlaky reads it; a Source without it records no
 // flaky events.
 type JobAttempts interface {
-	JobAttempts(ctx context.Context, owner, name, sha string) ([]github.JobAttempt, error)
+	JobAttempts(ctx context.Context, owner, name, sha string) ([]codehost.JobAttempt, error)
 	FailedTests(ctx context.Context, owner, name string, attemptID int64) ([]string, error)
 }
 
@@ -179,16 +178,16 @@ type flakyJob struct {
 // finished failure (failure or timed out) that started before a success.
 // Cancelled, skipped and unfinished attempts say nothing. Jobs come in the
 // order of their first failure.
-func flakyJobs(attempts []github.JobAttempt) []flakyJob {
+func flakyJobs(attempts []codehost.JobAttempt) []flakyJob {
 	type seen struct {
-		failed  []github.JobAttempt
+		failed  []codehost.JobAttempt
 		lastOK  time.Time
 		hasPass bool
 	}
 	byJob := map[string]*seen{}
 	var order []string
 	for _, a := range attempts {
-		if a.Status != "completed" || a.Job == "" || a.Job == ownCheck {
+		if a.Status != codehost.RunFinished || a.Job == "" || a.Job == ownCheck {
 			continue
 		}
 		s := byJob[a.Job]
@@ -197,12 +196,12 @@ func flakyJobs(attempts []github.JobAttempt) []flakyJob {
 			byJob[a.Job] = s
 			order = append(order, a.Job)
 		}
-		switch a.Conclusion {
-		case "failure", "timed_out":
+		switch {
+		case a.TestsFailed():
 			s.failed = append(s.failed, a)
-		case "success":
-			if !s.hasPass || a.StartedAt.After(s.lastOK) {
-				s.lastOK = a.StartedAt
+		case a.Result == codehost.RunPassed:
+			if !s.hasPass || a.Started.After(s.lastOK) {
+				s.lastOK = a.Started
 			}
 			s.hasPass = true
 		}
@@ -213,16 +212,16 @@ func flakyJobs(attempts []github.JobAttempt) []flakyJob {
 		if !s.hasPass {
 			continue
 		}
-		var before []github.JobAttempt
+		var before []codehost.JobAttempt
 		for _, f := range s.failed {
-			if f.StartedAt.Before(s.lastOK) {
+			if f.Started.Before(s.lastOK) {
 				before = append(before, f)
 			}
 		}
 		if len(before) == 0 {
 			continue
 		}
-		slices.SortFunc(before, func(a, b github.JobAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
+		slices.SortFunc(before, func(a, b codehost.JobAttempt) int { return b.Started.Compare(a.Started) })
 		j := flakyJob{job: job}
 		for _, f := range before {
 			j.failed = append(j.failed, f.ID)
@@ -599,8 +598,8 @@ func (r *Router) onlyQuarantined(ctx context.Context, repo, sha string, list []Q
 // newest attempt hasn't finished or ended in a way that says nothing
 // about tests (cancelled, startup failure …). Mergepace's own check is
 // left out.
-func newestFailed(attempts []github.JobAttempt) (ids []int64, ok bool) {
-	newest := map[string]github.JobAttempt{}
+func newestFailed(attempts []codehost.JobAttempt) (ids []int64, ok bool) {
+	newest := map[string]codehost.JobAttempt{}
 	var order []string
 	for _, a := range attempts {
 		if a.Job == "" || a.Job == ownCheck {
@@ -610,18 +609,18 @@ func newestFailed(attempts []github.JobAttempt) (ids []int64, ok bool) {
 		if !seen {
 			order = append(order, a.Job)
 		}
-		if !seen || a.StartedAt.After(n.StartedAt) || (a.StartedAt.Equal(n.StartedAt) && a.ID > n.ID) {
+		if !seen || a.Started.After(n.Started) || (a.Started.Equal(n.Started) && a.ID > n.ID) {
 			newest[a.Job] = a
 		}
 	}
 	for _, job := range order {
 		a := newest[job]
-		if a.Status != "completed" {
+		if a.Status != codehost.RunFinished {
 			return nil, false
 		}
-		switch a.Conclusion {
-		case "success", "skipped", "neutral":
-		case "failure", "timed_out":
+		switch {
+		case a.Result == codehost.RunPassed, a.Skipped:
+		case a.TestsFailed():
 			ids = append(ids, a.ID)
 		default:
 			return nil, false

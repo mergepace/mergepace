@@ -136,9 +136,24 @@
 {{template "mp-section-close"}}
 </div>{{end}}
 
+{{/* report-learned is "What Mergepace learned" (#555): the saved trials, newest first, each one sentence with its button (report.go, learn.Words). */}}
+{{define "report-learned"}}<details class="card fold" id="learned" data-fold="what-mergepace-learned"{{if .Rows}} open{{end}}>
+  <summary><span>What Mergepace learned</span></summary>
+  {{with .Note}}<p>{{.}}</p>{{end}}
+  {{with .Rows}}<ol class="rows">{{range .}}<li>
+    <p>{{template "pill" .Pill}}</p>
+    <p><strong>{{.Text}}</strong></p>
+    {{with .Detail}}<p class="hint">{{.}}</p>{{end}}
+    {{with .Action}}<p>{{template "ui-action" .}}</p>{{end}}
+    {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
+  </li>{{end}}</ol>{{end}}
+  {{with .More}}<p>{{template "ui-action" .}}</p>{{end}}
+</details>{{end}}
+
 {{/* reportbody is everything under the Period: What to change, Numbers and More. While a read runs, or its changed files load, it fetches itself again (report/part). */}}
 {{define "reportbody"}}
 <div id="report-body"{{if or .Poll .Again}} hx-get="/r/{{.Repo}}/report/part?days={{.Days}}&amp;full=1{{if .Skip}}&amp;skip={{.Skip}}{{end}}{{if .Show}}&amp;show={{.Show}}{{end}}{{if gt .Limit 50}}&amp;limit={{.Limit}}{{end}}{{with .Before}}&amp;before={{.}}{{end}}" hx-trigger="{{if eq .State "start"}}load, every 5s{{else if .Poll}}every 2s{{else}}{{.Again}}{{end}}" hx-swap="outerHTML"{{end}}>
+{{with .Learned}}{{template "report-learned" .}}{{end}}
 {{if or (eq .State "start") (eq .State "reading")}}
   {{template "notice" .ReadingNotice}}
   {{if .Busy}}<p class="hint">Other repositories are being read; this starts in a moment.</p>{{end}}

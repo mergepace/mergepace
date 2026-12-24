@@ -674,3 +674,33 @@ func TestOverviewHidesOpenAPullRequestFromReaders(t *testing.T) {
 		t.Errorf("a reader should see only the guide link:\n%s", page)
 	}
 }
+
+// The weekly review counts every time main broke in the week from the saved
+// events: memory holds only a busy repository's newest few hours.
+func TestWeeklyReviewCountsSavedBreaks(t *testing.T) {
+	t.Parallel()
+	now, f := statsNow, twoReposTwoDays()
+	var saved []events.Event
+	for _, h := range []time.Duration{120, 60} {
+		saved = append(saved,
+			events.Event{Kind: events.MainRed, Repo: "acme/app", At: now.Add(-h * time.Hour)},
+			events.Event{Kind: events.MainGreen, Repo: "acme/app", At: now.Add(-(h - 2) * time.Hour)})
+	}
+	app := statsPage(t, f)
+	app.Now = func() time.Time { return now }
+	app.Usage = savedMain{fakeStats: f, main: saved}
+	w, ok := app.weeklyReview(t.Context(), "acme/app", false, func(h string) string { return h })
+	if !ok {
+		t.Fatal("no weekly review")
+	}
+	got := ""
+	for _, r := range w.Numbers {
+		if r.Label == "Times main went red" {
+			got = r.This
+		}
+	}
+	// A week counted from fewer days adds " (may be low)".
+	if !strings.HasPrefix(got, "2") {
+		t.Errorf("times main went red %q, want 2: %+v", got, w.Numbers)
+	}
+}
