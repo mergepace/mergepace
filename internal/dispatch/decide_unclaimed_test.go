@@ -137,21 +137,23 @@ func TestDecideUnclaimedFixPaceRefusal(t *testing.T) {
 	ended := func(at time.Duration, pace bool) Start {
 		return Start{Role: RoleBuilder, Rule: RuleCIFailing, PR: 11, Head: "ccc", Task: "#5", At: ago(at), CalledIn: true, Ended: true, HeldPace: pace, Launcher: "cc"}
 	}
+	// twoEnded fails #11's CI and adds two builders that ended, told to
+	// wait for the pace or not.
+	twoEnded := func(pace bool) func(f *Facts) {
+		return func(f *Facts) {
+			f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5"}}
+			f.Starts = []Start{ended(5*time.Hour, pace), ended(3*time.Hour, pace)}
+		}
+	}
 	runDecideCases(t, []decideCase{
 		{
 			name: "two builders told to wait for the pace: no unclaimed hold, a builder starts",
-			edit: func(f *Facts) {
-				f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5"}}
-				f.Starts = []Start{ended(5*time.Hour, true), ended(3*time.Hour, true)}
-			},
+			edit: twoEnded(true),
 			want: want{rules: []Rule{RuleCIFailing}, notHeld: []string{"ended without claiming anything"}},
 		},
 		{
 			name: "two builders that ended with no claim and no refusal still hold it, CI run first",
-			edit: func(f *Facts) {
-				f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5"}}
-				f.Starts = []Start{ended(5*time.Hour, false), ended(3*time.Hour, false)}
-			},
+			edit: twoEnded(false),
 			want: want{held: []string{"2 builders ended without claiming anything", "First open its failed CI run", "If the tests did fail, check the agent on the launcher cc"}},
 		},
 	})
