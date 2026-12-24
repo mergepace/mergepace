@@ -19,7 +19,12 @@ import (
 
 const (
 	setupJobs = `{"total_count":1,"jobs":[{"status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"failure"},{"name":"Run tests","status":"completed","conclusion":"skipped"}]}]}`
-	testJobs  = `{"total_count":1,"jobs":[{"status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success"},{"name":"Run tests","status":"completed","conclusion":"failure"}]}]}`
+	// lostRunnerJobs: the runner died while the first job was being set up,
+	// so the summary job after it failed too.
+	lostRunnerJobs = `{"total_count":2,"jobs":[` +
+		`{"status":"completed","conclusion":"failure","started_at":"2026-12-23T16:50:27Z","completed_at":"2026-12-23T16:50:32Z","steps":[{"name":"Set up job","status":"in_progress","conclusion":null}]},` +
+		`{"status":"completed","conclusion":"failure","started_at":"2026-12-23T16:50:34Z","completed_at":"2026-12-23T16:50:38Z","steps":[{"name":"Summary","status":"completed","conclusion":"failure"}]}]}`
+	testJobs = `{"total_count":1,"jobs":[{"status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success"},{"name":"Run tests","status":"completed","conclusion":"failure"}]}]}`
 )
 
 // A `failure` run whose failed jobs never reached a test is re-run once,
@@ -35,6 +40,8 @@ func TestWebhookSetupFailedPullRunRerunOnce(t *testing.T) {
 		want             int32
 	}{
 		{"setup failed", setupJobs, "open", 200, true, "1", 1},
+		{"runner lost", lostRunnerJobs, "open", 200, true, "1", 1},
+		{"runner lost, setting off", lostRunnerJobs, "open", 200, false, "1", 0},
 		{"real test failure", testJobs, "open", 200, true, "1", 0},
 		{"setting off", setupJobs, "open", 200, false, "1", 0},
 		{"closed pull request", setupJobs, "closed", 200, true, "1", 0},

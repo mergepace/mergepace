@@ -383,3 +383,36 @@ func TestTrialsFollowRenameWithoutSettings(t *testing.T) {
 		t.Fatalf("the older open trial: %+v", res)
 	}
 }
+
+// TrialStarts lists only the starts saved with the trial, oldest first,
+// with their side; another trial's, another repository's and a start with
+// none are left out (#557).
+func TestTrialStartsListsOnlyTheTrials(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	for i, id := range []string{"s-00000000b2", "s-00000000b1", "s-00000000b3", "s-00000000b4"} {
+		addTextStart(t, db, "acme/app", id, trialNow.Add(time.Duration(i)*time.Minute))
+	}
+	addTextStart(t, db, "acme/other", "s-00000000b1", trialNow)
+	for _, s := range []struct {
+		repo, id string
+		trial    int64
+		side     learn.Side
+	}{{"acme/app", "s-00000000b1", 7, learn.SideOld}, {"acme/app", "s-00000000b2", 7, learn.SideNew},
+		{"acme/app", "s-00000000b3", 8, learn.SideNew}, {"acme/other", "s-00000000b1", 7, learn.SideNew}} {
+		if err := db.SaveStartTrial(ctx, s.repo, s.id, s.trial, s.side); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := db.TrialStarts(ctx, "ACME/app", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "s-00000000b2" || got[0].Side != learn.SideNew || got[1].ID != "s-00000000b1" || got[1].Side != learn.SideOld {
+		t.Fatalf("trial 7's starts: %+v", got)
+	}
+	if !got[0].At.Equal(trialNow) {
+		t.Fatalf("at %v, want %v", got[0].At, trialNow)
+	}
+}

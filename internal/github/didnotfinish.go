@@ -12,11 +12,41 @@ type unfinishedJob struct {
 	Conclusion  string     `json:"conclusion"`
 	StartedAt   time.Time  `json:"started_at"`
 	CompletedAt *time.Time `json:"completed_at"`
+	Steps       []jobStep  `json:"steps"`
+}
+
+// jobStep is one step of a job: how far it got and how it ended.
+type jobStep struct {
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+}
+
+// lostRunner reports whether j's runner died while it worked: GitHub then
+// ends the job as failed and leaves the step it was on unfinished (#744).
+// A job where any step ended badly first failed on its own, and one with
+// no steps never got a runner (NoRunner): neither counts.
+func (j unfinishedJob) lostRunner() bool {
+	if j.Status != "completed" || j.Conclusion != "failure" {
+		return false
+	}
+	unfinished := false
+	for _, st := range j.Steps {
+		if st.Status != "completed" {
+			unfinished = true
+			continue
+		}
+		switch st.Conclusion {
+		case "success", "skipped", "neutral":
+		default:
+			return false
+		}
+	}
+	return unfinished
 }
 
 // DidNotFinish reports whether the CI failure on a head is only CI that
-// didn't finish (#84): a job was cancelled or hit its time limit, and
-// every job that failed started after that, so it could only be a
+// didn't finish (#84): a job was cancelled, hit its time limit or lost its
+// runner (lostRunner), and every other job that failed started after that, so it could only be a
 // summary job that reports the stop (it runs "always" and fails because
 // what it needs didn't pass). No test failed, so there is nothing for an
 // agent to fix; the run needs running again.
@@ -80,17 +110,18 @@ func didNotFinishJobs(conclusion string, jobs []unfinishedJob) bool {
 		if j.Status != "completed" {
 			return false
 		}
-		switch j.Conclusion {
-		case "success", "skipped", "neutral", "failure":
-		case "cancelled", "timed_out":
+		lost := j.lostRunner()
+		switch {
+		case lost, j.Conclusion == "cancelled", j.Conclusion == "timed_out":
 			stops++
 			if j.CompletedAt != nil && j.CompletedAt.After(lastStop) {
 				lastStop = *j.CompletedAt
 			}
+		case j.Conclusion == "success", j.Conclusion == "skipped", j.Conclusion == "neutral", j.Conclusion == "failure":
 		default:
 			return false
 		}
-		if j.Conclusion == "failure" {
+		if j.Conclusion == "failure" && !lost {
 			failed++
 		}
 	}
@@ -101,7 +132,7 @@ func didNotFinishJobs(conclusion string, jobs []unfinishedJob) bool {
 		return false // not known when it stopped: fail closed
 	}
 	for _, j := range jobs {
-		if j.Conclusion == "failure" && (j.StartedAt.IsZero() || j.StartedAt.Before(lastStop)) {
+		if j.Conclusion == "failure" && !j.lostRunner() && (j.StartedAt.IsZero() || j.StartedAt.Before(lastStop)) {
 			return false // it may have failed on its own
 		}
 	}

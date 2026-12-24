@@ -766,7 +766,7 @@ func TestRulesPageWaitsForOtherViewsRead(t *testing.T) {
 			e.sortedBy, e.ok = key, true
 			close(e.done)
 		}()
-		out, reading := app.openFacts(t.Context(), "acme/app", []github.PullRequest{p}, true)
+		out, reading := app.openFacts(t.Context(), "acme/app", neutral([]github.PullRequest{p}), true)
 		if reading {
 			t.Error("still reading after the other view's read ended")
 		}
@@ -791,7 +791,7 @@ func TestOpenFactsCapsReadsPerView(t *testing.T) {
 	}
 	src := &pullSource{pulls: pulls}
 	app, _, _, _, _, _ := rulesSite(t, src)
-	app.openFacts(t.Context(), "acme/app", pulls, false)
+	app.openFacts(t.Context(), "acme/app", neutral(pulls), false)
 	if n := app.rulesFacts.n.Load(); n > rulesRefreshes {
 		t.Errorf("%d reads started in one view, want at most %d", n, rulesRefreshes)
 	}
