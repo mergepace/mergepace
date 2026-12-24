@@ -618,6 +618,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.HeldPart = whyTaskPath(repo, task) + "/held"
 	}
 	v.TaskHref = whyTaskPath(repo, task)
+	v.Errors = taskErrorsFor(ctx, s.TaskHooks, s.Log, s.ownList(), repo, task, s.Now())
 	return v
 }
 

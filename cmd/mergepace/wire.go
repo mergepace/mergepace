@@ -682,7 +682,13 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		loops.start(func() { rechecker.Run(ctx) })
 		later(func() { go app.RecheckStale(ctx) })
 	}
-	later(func() { report.start(ctx, app.StatusIssues, keeper, cfg.Tasks.Label, due) })
+	later(func() {
+		var told operatorTold
+		if keeper != nil {
+			told = toldFor(app, keeper.conn.Load, log)
+		}
+		report.start(ctx, app.StatusIssues, keeper, cfg.Tasks.Label, due, told)
+	})
 	// The status issue (docs/design/ui, "When you're away"), on one server
 	// copy at a time with a database, so two copies never open two issues.
 	if keeper != nil {

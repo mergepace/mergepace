@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/faults"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -615,4 +616,60 @@ func withTail(prefix, tail, short string) string {
 		return prefix + wording.Shorten(tail, room-1)
 	}
 	return short
+}
+
+// KindOperatorCase: a new operator case needs a person (docs/design/operator,
+// "What becomes a case"). It goes only to the server's operators, names no
+// repository, and carries numbers and Mergepace's own words only.
+const KindOperatorCase = "operator_case"
+
+// OperatorCaseDrafts are the notifications for cases that just opened (ids),
+// one per case. inMinute is how many cases opened in the last minute,
+// those in ids included: from faults.Together on, they make one
+// "N new cases need you" for that minute, so a burst never fills the list.
+// base is Mergepace's address ("" for a link with no address). Repeating a
+// call gives the same keys, so a person gets each once.
+func OperatorCaseDrafts(ids []int64, inMinute int, now time.Time, base string) []Draft {
+	base = strings.TrimSuffix(base, "/")
+	if faults.OneForAll(inMinute) {
+		minute := now.UTC().Truncate(time.Minute).Format("200601021504")
+		return []Draft{{Item: Item{
+			Kind: KindOperatorCase, Text: strconv.Itoa(inMinute) + " new cases need you.",
+			Link: base + "/admin", Key: "operator_cases:" + minute,
+		}}}
+	}
+	out := make([]Draft, 0, len(ids))
+	for _, id := range ids {
+		n := strconv.FormatInt(id, 10)
+		out = append(out, Draft{Item: Item{
+			Kind: KindOperatorCase, Text: "A new case needs you.",
+			Link: base + "/admin/case/" + n, Key: "operator_case:" + n,
+		}})
+	}
+	return out
+}
+
+// DeliverToOperators gives d to each of people (the operators who have
+// signed in), dated now, at most most of them (200 when 0). A person's
+// notification is kept once per key, so a second server copy telling the
+// same case adds nothing. It says how many were new.
+func DeliverToOperators(ctx context.Context, st Store, d Draft, people []int64, most int, now time.Time) (int, error) {
+	if most <= 0 {
+		most = 200
+	}
+	d.At = now
+	d.Repo = ""
+	items := make([]Item, 0, len(people))
+	for _, p := range people {
+		if p == 0 || len(items) >= most {
+			continue
+		}
+		it := d.Item
+		it.Person = p
+		items = append(items, it)
+	}
+	if len(items) == 0 {
+		return 0, nil
+	}
+	return st.AddItems(ctx, items)
 }

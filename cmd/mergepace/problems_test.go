@@ -39,7 +39,7 @@ func TestProblemsFrom(t *testing.T) {
 		if got := buf.String(); (c.says == "") != (got == "") || !strings.Contains(got, c.says) {
 			t.Errorf("%s: logged %q, want %q", c.name, got, c.says)
 		}
-		p.start(context.Background(), nil, nil, "", nil)
+		p.start(context.Background(), nil, nil, "", nil, operatorTold{})
 		if c.on && !strings.Contains(buf.String(), "need the GitHub App and the database") {
 			t.Errorf("%s: no line says what is missing: %q", c.name, buf.String())
 		}

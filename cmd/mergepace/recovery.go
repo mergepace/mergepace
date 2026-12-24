@@ -43,7 +43,7 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 	if keeper == nil {
 		return web.Recovery{}
 	}
-	r := web.Recovery{Store: recoveryDB{keeper.conn.Load}, Uses: helperUses(keeper.conn.Load), Cases: stuckCases(keeper.conn.Load, log)}
+	r := web.Recovery{Store: recoveryDB{keeper.conn.Load}, Uses: helperUses(keeper.conn.Load), Cases: stuckCases(keeper.conn.Load, log, operatorTold{})}
 	kind := strings.TrimSpace(getenv(EnvRecoveryModelKind))
 	cfg := model.Config{URL: strings.TrimSpace(getenv(EnvRecoveryModelURL)), Model: strings.TrimSpace(getenv(EnvRecoveryModelName)), Key: strings.TrimSpace(getenv(EnvRecoveryModelKey))}
 	if kind == "" && cfg.Model == "" && cfg.Key == "" {
@@ -78,6 +78,9 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 // is offered on Rules.
 func useRecovery(app *web.Server, getenv func(string) string, keeper *persister, log *slog.Logger) {
 	app.Recovery = recoveryFrom(getenv, keeper, log)
+	if keeper != nil {
+		app.Recovery.Cases = stuckCases(keeper.conn.Load, log, toldFor(app, keeper.conn.Load, log))
+	}
 	app.Recovery.Refused = &askwho.Refusals{}
 	if keeper != nil && app.Launch.Sealer != nil {
 		app.Recovery.Models = app.OwnModelKeys()
@@ -86,9 +89,10 @@ func useRecovery(app *web.Server, getenv func(string) string, keeper *persister,
 
 // stuckCases turns stuck work into operator cases (#735), with recovery on
 // or off, saved in the database once it connects.
-func stuckCases(conn func() *store.DB, log *slog.Logger) *operator.Feed {
-	return &operator.Feed{Store: stuckCasesDB{conn}, Opened: func(_ context.Context, ids []int64) {
+func stuckCases(conn func() *store.DB, log *slog.Logger, told operatorTold) *operator.Feed {
+	return &operator.Feed{Store: stuckCasesDB{conn}, Opened: func(ctx context.Context, ids []int64) {
 		log.Info("operator: stuck work opened a case", "cases", ids)
+		told.Told(ctx, ids)
 	}}
 }
 
