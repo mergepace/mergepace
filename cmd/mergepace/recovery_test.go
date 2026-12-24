@@ -101,7 +101,7 @@ func TestUseRecoveryAsksOwnModelKeys(t *testing.T) {
 // so; without one at all, there are none (#735).
 func TestStuckCasesNeedTheDatabase(t *testing.T) {
 	t.Parallel()
-	f := stuckCases(func() *store.DB { return nil }, slog.New(slog.DiscardHandler), operatorTold{})
+	f := stuckCases(func() *store.DB { return nil }, slog.New(slog.DiscardHandler))
 	now := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
 	items := []recovery.Item{{Kind: "no_reviewer", Ref: "PR #4", Since: now.Add(-5 * time.Hour)}}
 	if _, err := f.Note(context.Background(), "acme/app", items, time.Hour, now); !errors.Is(err, errRecoveryNoDatabase) {
