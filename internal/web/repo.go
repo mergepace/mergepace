@@ -1884,7 +1884,7 @@ func runningWhat(a route.RunningAgent) string {
 // be read, so the page keeps trying.
 func (s *Server) repoUnreadable(ctx context.Context, repo string) bool {
 	owner, name, _ := strings.Cut(repo, "/")
-	_, err := s.Router.Src.GetRepo(ctx, owner, name)
+	_, err := s.Router.Src.DefaultBranch(ctx, owner, name)
 	return cantRead(err)
 }
 

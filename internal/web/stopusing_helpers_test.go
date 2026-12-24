@@ -122,11 +122,11 @@ func stopSite(t *testing.T) (srv string, app *Server, h *setupHost, c *http.Clie
 // repository, for the page's "can Mergepace read it" check.
 type octoReadable struct{ route.Source }
 
-func (o octoReadable) GetRepo(ctx context.Context, owner, name string) (github.Repo, error) {
+func (o octoReadable) DefaultBranch(ctx context.Context, owner, name string) (string, error) {
 	if owner == "octo" && name == "app" {
-		return github.Repo{ID: 5, FullName: "octo/app", DefaultBranch: "main"}, nil
+		return "main", nil
 	}
-	return o.Source.GetRepo(ctx, owner, name)
+	return o.Source.DefaultBranch(ctx, owner, name)
 }
 
 func postStop(t *testing.T, c *http.Client, srv string) (int, string) {
