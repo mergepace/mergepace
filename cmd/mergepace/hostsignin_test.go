@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestHostSignIns(t *testing.T) {
 		{Kind: "gitlab", URL: "https://git.example.com", AppID: "app-2", SecretEnv: "MISSING"}}}
 	env := func(name string) string { return map[string]string{"GL_SECRET": "fake"}[name] }
 	var log bytes.Buffer
-	h := hostSignIns(cfg, sessions, env, slog.New(slog.NewTextHandler(&log, nil)))
+	h, groups := hostSignIns(cfg, sessions, env, slog.New(slog.NewTextHandler(&log, nil)))
 	if h == nil || len(h.Hosts) != 1 {
 		t.Fatalf("hosts %+v, want gitlab.com alone", h)
 	}
@@ -38,6 +39,15 @@ func TestHostSignIns(t *testing.T) {
 		host.Flow.RedirectURL != "https://mergepace.example/auth/host/gitlab.com/callback" || host.Identity == nil {
 		t.Errorf("host %+v", host)
 	}
+	// Connecting a group comes back elsewhere and asks for more; signing in
+	// doesn't.
+	if len(groups.Hosts) != 1 {
+		t.Fatalf("groups of %+v, want gitlab.com alone", groups.Hosts)
+	}
+	if g := groups.Hosts[0]; g.ID != "gitlab.com" || g.Flow.RedirectURL != "https://mergepace.example/auth/host/gitlab.com/connected" ||
+		!slices.Equal(g.Flow.Scopes, []string{"api"}) || !slices.Equal(host.Flow.Scopes, []string{"read_api"}) {
+		t.Errorf("connects with %+v, signs in for %v", g.Flow, host.Flow.Scopes)
+	}
 	if got, err := host.Flow.ClientSecret(t.Context()); err != nil || got != "fake" {
 		t.Errorf("secret read as %q, %v", got, err)
 	}
@@ -45,10 +55,10 @@ func TestHostSignIns(t *testing.T) {
 		t.Errorf("log %q: want the host left out and its variable's name, never a secret", out)
 	}
 	// Nothing to offer: no hosts besides GitHub, or no sign-in here.
-	if h := hostSignIns(config.Config{}, sessions, env, slog.Default()); h != nil {
+	if h, g := hostSignIns(config.Config{}, sessions, env, slog.Default()); h != nil || g != nil {
 		t.Errorf("without hosts: %+v", h)
 	}
-	if h := hostSignIns(cfg, nil, env, slog.Default()); h != nil {
+	if h, g := hostSignIns(cfg, nil, env, slog.Default()); h != nil || g != nil {
 		t.Errorf("without sign-in: %+v", h)
 	}
 }

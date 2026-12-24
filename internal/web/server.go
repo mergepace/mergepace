@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/clienterr"
+	"github.com/mergepace/mergepace/internal/groupconnect"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 
 	"github.com/mergepace/mergepace/internal/access"
@@ -1060,7 +1061,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 // pageSources lists the template files of each page. Every page gets the
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
-var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "clilogin": nil, "docs": nil, "support": nil,
+var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil,
 	"notifications":   nil,
 	"account":         nil,
 	"removed":         nil,
@@ -1220,6 +1221,19 @@ func (s *Server) Routes() (http.Handler, error) {
 			}
 			mux.HandleFunc("GET "+hostsignin.StartPath, h.Start)
 			mux.HandleFunc("GET "+hostsignin.FinishPath, h.Finish)
+		}
+		// Connect a group of one (internal/groupconnect).
+		if h := s.MoreSignIns.Groups; h != nil {
+			h.Show = func(w http.ResponseWriter, _ *http.Request, code int, v groupconnect.View) {
+				renderPlain(s, w, "connectgroup", code, struct {
+					uiMsg
+					groupconnect.View
+				}{View: v})
+			}
+			mux.HandleFunc("GET "+groupconnect.PagePath, h.Page)
+			mux.Handle("POST "+groupconnect.PagePath, s.sameOrigin(http.HandlerFunc(h.Connect)))
+			mux.Handle("POST "+groupconnect.DisconnectPath, s.sameOrigin(http.HandlerFunc(h.Disconnect)))
+			mux.HandleFunc("GET "+groupconnect.FinishPath, h.Finish)
 		}
 	}
 	mux.Handle("GET /{$}", s.ui(s.home))

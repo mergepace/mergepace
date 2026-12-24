@@ -906,15 +906,20 @@ in the file.
 
 A listed `gitlab` host adds "Sign in with GitLab" to the Sign in page, once its
 secret is set and Mergepace has a database. Register an application on that
-GitLab server (User settings › Applications) with the scope `read_api` and
-this redirect URI, with your own address and the host's name:
+GitLab server (User settings › Applications) with the scopes `read_api` and
+`api`, and these two redirect URIs, one on each line, with your own address
+and the host's name:
 
 ```
 https://mergepace.example.com/auth/host/gitlab.com/callback
+https://mergepace.example.com/auth/host/gitlab.com/connected
 ```
 
-Its Application ID is `app_id`. Signing in says who somebody is and no more:
-Mergepace can't open repositories on GitLab yet.
+Its Application ID is `app_id`. Signing in asks for `read_api` only, and says
+who somebody is. Someone who is Maintainer or Owner of a group can then connect
+it at `/connect/host/gitlab.com`: they pick its repositories, and GitLab asks
+them for `api`. The first group of a top-level group needs an Owner of it.
+Mergepace can't hand out work on GitLab yet.
 
 ## Going back to an older version
 

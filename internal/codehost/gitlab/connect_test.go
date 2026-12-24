@@ -24,6 +24,12 @@ func connectFake(t *testing.T) *Adapter {
 	srv, _ := fakeGitLabWith(t, func(w http.ResponseWriter, r *http.Request, p string) bool {
 		switch p {
 		case "/groups":
+			if r.URL.Query().Get("min_access_level") == "50" {
+				jsonTo(w, []any{map[string]any{"id": 11, "full_path": "top", "name": "Top", "parent_id": nil},
+					map[string]any{"id": 25, "full_path": "less", "name": "Less", "parent_id": nil,
+						"permissions": map[string]any{"group_access": map[string]any{"access_level": 40}}}})
+				return true
+			}
 			if r.URL.Query().Get("min_access_level") != "40" {
 				t.Errorf("groups read without min_access_level=40: %s", r.URL.RawQuery)
 			}
@@ -53,7 +59,7 @@ func connectFake(t *testing.T) *Adapter {
 			}
 			jsonTo(w, map[string]any{"id": id, "full_path": path, "name": "g", "parent_id": parent})
 		case "/groups/12/projects", "/groups/11/projects":
-			if q := r.URL.Query(); q.Get("include_subgroups") != "true" || q.Get("archived") != "false" || q.Get("per_page") == "" {
+			if q := r.URL.Query(); q.Get("include_subgroups") != "true" || q.Get("with_shared") != "false" || q.Get("archived") != "false" || q.Get("per_page") == "" {
 				t.Errorf("projects read with %s", r.URL.RawQuery)
 			}
 			jsonTo(w, []any{
@@ -94,6 +100,19 @@ func TestConnectableGroupsListsMaintainerAndOwnerWithTheirTop(t *testing.T) {
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("groups = %v, want %v (a Developer group and an unknown level are left out, the second page is read)", got, want)
+	}
+}
+
+func TestOwnsGroup(t *testing.T) {
+	t.Parallel()
+	a, ctx := connectFake(t), context.Background()
+	for id, want := range map[string]bool{"11": true, "12": false, "25": false, "": false} {
+		if got, err := a.OwnsGroup(ctx, token, id); got != want || err != nil {
+			t.Errorf("owns %q: %v, %v; want %v", id, got, err, want)
+		}
+	}
+	if got, err := a.OwnsGroup(ctx, "other-token", "11"); got || err == nil {
+		t.Errorf("a refused read: %v, %v; want an error", got, err)
 	}
 }
 

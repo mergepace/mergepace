@@ -33,6 +33,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/groupconnect"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/store"
@@ -77,6 +78,8 @@ type MoreSignIns struct {
 	// Hosts signs in with the code hosts the server's file lists besides
 	// GitHub; nil: there are none.
 	Hosts *hostsignin.Handler
+	// Groups connects the groups of those hosts that need it; nil: none.
+	Groups *groupconnect.Handler
 }
 
 // companyAvailable is whether the Sign in page offers "Sign in with your
