@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/jobwatch"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -399,6 +400,12 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		if app.SignIns != nil { // shared by useDatabase (shareSignIns)
 			jobs.SignIns = true
 			loops.start(func() { store.RunAlone(ctx, "sign-in sweep", keeper.conn.Load, app.SweepSignIns, log) })
+		}
+		if k := app.MoreSignIns.Hooks; k != nil { // set by useDatabase too
+			if err := registerHostHooks(k, due, background); err != nil {
+				return nil, err
+			}
+			loops.start(func() { store.RunAlone(ctx, jobHostHooks, keeper.conn.Load, k.Loop, log) })
 		}
 		disp = newDispatcher(app, launcherDB{keeper}, log)
 		if disp != nil && background == duework.Requests {
@@ -790,6 +797,7 @@ func watchJobs(due *duework.Scheduler, app *web.Server) {
 		jobClaimExpiry:       time.Minute,
 		jobReseal:            resealEvery,
 		jobSignIns:           web.SweepSignInsEvery,
+		jobHostHooks:         hosthooks.Every,
 		jobPurge:             purgeEvery,
 		jobOrgDeletes:        orgDeleteEvery,
 		jobOwnedKeys:         time.Hour,

@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
@@ -83,6 +84,11 @@ type Keeper struct {
 	// host this server doesn't list.
 	Flow func(host string) (oauthclient.Config, bool)
 	Now  func() time.Time // nil: time.Now
+
+	// turn lets one renewal at a time through: each holds a database
+	// connection during its call to the host, and a server copy has few.
+	once sync.Once
+	turn chan struct{}
 }
 
 // Token is the access token the web session named by its hash has for host.
@@ -108,6 +114,13 @@ func (k *Keeper) Token(ctx context.Context, session, host string) (string, error
 	}
 	if k.fresh(pair) {
 		return pair.Access, nil
+	}
+	k.once.Do(func() { k.turn = make(chan struct{}, 1) })
+	select {
+	case k.turn <- struct{}{}:
+		defer func() { <-k.turn }()
+	case <-ctx.Done():
+		return "", ctx.Err()
 	}
 	// A renewal that began is finished whether or not the person waits for
 	// the page: the host may have replaced the refresh token already.

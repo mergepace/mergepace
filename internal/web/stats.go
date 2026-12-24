@@ -336,6 +336,12 @@ func (s *Server) readStatsAt(r *http.Request, repos []string, days int, now time
 
 // readSeeableStats is readStatsAt for repos already checked.
 func (s *Server) readSeeableStats(ctx context.Context, repos []string, days int, now time.Time) (statsAnswer, error) {
+	return seeableStatsWith(ctx, s, repos, days, now, nil)
+}
+
+// seeableStatsWith is readSeeableStats with the Report's saved facts for
+// one repository (nil: read as ever, statsFactsOf).
+func seeableStatsWith(ctx context.Context, s *Server, repos []string, days int, now time.Time, facts *reportFacts) (statsAnswer, error) {
 	from, to := statsPeriod(days, now)
 	x := s.statsStore()
 	if x == nil {
@@ -349,7 +355,7 @@ func (s *Server) readSeeableStats(ctx context.Context, repos []string, days int,
 		a.State, a.Message = statsFailed, msgStatsFailed
 		return a, err
 	}
-	return sumStats(repos, days, now, rows, s.statsFacts(ctx, repos)), nil
+	return sumStats(repos, days, now, rows, s.statsFactsOf(ctx, repos, facts)), nil
 }
 
 // readSeeableStatsEach is readSeeableStats for each of repos apart
@@ -1338,15 +1344,20 @@ func (s *Server) shownFor(r *http.Request, a *statsAnswer) {
 }
 
 // reportStats is the Report JSON's "stats" for repo and the report's
-// period, ending on the day the report was made. A period the stats don't
+// period, ending on made's day, with the page's saved facts (nil: read as
+// ever). A period the stats don't
 // offer (an old replay's) has none. Without a database it says so
 // (no_database), and a failed read says that (failed): the report stands
 // on its own either way.
-func (s *Server) reportStats(r *http.Request, repo string, days int, made time.Time) *statsAnswer {
+func (s *Server) reportStats(r *http.Request, repo string, days int, made time.Time, facts *reportFacts) *statsAnswer {
 	if !slices.Contains(statsPeriods, days) {
 		return nil
 	}
-	a, err := s.readStatsAt(r, []string{repo}, days, made)
+	repos, unchecked := s.seeableRepos(r, []string{repo})
+	a, err := seeableStatsWith(r.Context(), s, repos, days, made, facts)
+	if unchecked {
+		a.AccessMessage = msgStatsAccessUnchecked
+	}
 	if err != nil && a.State != statsNoDatabase {
 		s.Log.Warn("report stats", "repo", repo, "err", err)
 	}

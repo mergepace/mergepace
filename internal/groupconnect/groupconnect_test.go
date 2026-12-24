@@ -42,15 +42,19 @@ type site struct {
 	repos   map[string][]hostconnect.Repo
 	allowed oauthclient.Identity // who allows it on the host
 
-	conns  map[string]hostconnect.Connection
-	sealed map[string]string // a connection's ID to its pair
-	picks  map[string][]byte
-	orgs   map[string]workspaces.Workspace // by the top-level group linked
-	made   []workspaces.Workspace
-	taken  []string // organizations' names in use
-	saving error
-	link   error
-	by     workspaces.Person // who changed something last
+	conns   map[string]hostconnect.Connection
+	sealed  map[string]string // a connection's ID to its pair
+	picks   map[string][]byte
+	orgs    map[string]workspaces.Workspace // by the top-level group linked
+	made    []workspaces.Workspace
+	taken   []string // organizations' names in use
+	saving  error
+	missing map[string][]hostconnect.Missing
+	hooked  []string // the connections webhooks were added for
+	removed []string // the repositories they were taken away from, with which token
+	left    int
+	link    error
+	by      workspaces.Person // who changed something last
 }
 
 func newSite(t *testing.T) *site {
@@ -71,7 +75,7 @@ func newSite(t *testing.T) *site {
 		groups: []Group{{"22", "lone/team", "21", "lone"}, {"12", "top/sub", "11", "top"}, {"11", "top", "11", "top"}},
 		repos: map[string][]hostconnect.Repo{"11": {{ID: "102", Path: "top/web"}, {ID: "101", Path: "top/sub/app"}}, "12": {{ID: "101", Path: "top/sub/app"}},
 			"22": {{ID: "201", Path: "lone/team/x"}}}}
-	s.h = &Handler{Sessions: s, Tokens: s, Sealer: plain{}, Store: func() Store { return s }, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return clock },
+	s.h = &Handler{Sessions: s, Tokens: s, GroupTokens: groupTokens{}, Hooks: s, Sealer: plain{}, Store: func() Store { return s }, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return clock },
 		Show: func(w http.ResponseWriter, _ *http.Request, code int, v View) {
 			s.view, s.code = v, code
 			w.WriteHeader(code)
@@ -145,16 +149,21 @@ func (s *site) HostConnections(_ context.Context, _ string, owners []string) (ou
 	}
 	return out, nil
 }
-func (s *site) SaveHostConnection(_ context.Context, c hostconnect.Connection, pair, _ []byte, by workspaces.Person) error {
+func (s *site) SaveHostConnection(_ context.Context, c hostconnect.Connection, pair, _ []byte, by workspaces.Person) (out []hostconnect.Repo, _ error) {
 	if s.saving != nil {
-		return s.saving
+		return nil, s.saving
 	}
 	if _, ok := s.orgs[c.OwnerID]; !ok {
-		return hostconnect.ErrNotLinked
+		return nil, hostconnect.ErrNotLinked
+	}
+	for _, r := range s.conns[c.ID()].Repos {
+		if !slices.Contains(c.Repos, r) {
+			out = append(out, r)
+		}
 	}
 	s.conns[c.ID()], s.by = c, by
 	s.sealed[c.ID()], _ = plain{}.Open(hosttoken.SealID(c.ID()), pair)
-	return c.Check()
+	return out, c.Check()
 }
 func (s *site) DeleteHostConnection(_ context.Context, id string, by workspaces.Person) (bool, error) {
 	_, ok := s.conns[id]
@@ -192,6 +201,24 @@ func (s *site) LinkWorkspaceSource(_ context.Context, id string, a workspaces.Ac
 func (s *site) DeleteWorkspace(_ context.Context, id string, _ workspaces.Person) error {
 	s.made = slices.DeleteFunc(s.made, func(o workspaces.Workspace) bool { return o.ID == id })
 	return nil
+}
+
+func (s *site) HostHooksMissing(context.Context, string, []string) (map[string][]hostconnect.Missing, error) {
+	return s.missing, nil
+}
+func (s *site) Added(_ context.Context, id string) { s.hooked = append(s.hooked, id) }
+func (s *site) Remove(_ context.Context, _, token string, repos []hostconnect.Repo) int {
+	for _, r := range repos {
+		s.removed = append(s.removed, r.Path+" with "+token)
+	}
+	return s.left
+}
+
+// groupTokens gives the connected groups' own access.
+type groupTokens struct{}
+
+func (groupTokens) Token(_ context.Context, group, host string) (string, error) {
+	return "group " + group + "'s on " + host, nil
 }
 
 const page = "/connect/host/forge.example"
@@ -278,6 +305,9 @@ func TestConnectAGroup(t *testing.T) {
 	if s.view.Done != "top is connected, with 2 repositories. Mergepace can't hand out work there yet." || s.view.Groups[1].Repos != 2 {
 		t.Errorf("after: %q %+v", s.view.Done, s.view.Groups)
 	}
+	if !slices.Equal(s.hooked, []string{"11:forge.example"}) || len(s.removed) != 0 {
+		t.Errorf("webhooks added for %q, taken from %q", s.hooked, s.removed)
+	}
 	// Used once.
 	if s.finish("code=good&state=" + state); s.code != http.StatusBadRequest {
 		t.Errorf("a second return: %d", s.code)
@@ -286,13 +316,18 @@ func TestConnectAGroup(t *testing.T) {
 	// Its subgroup's repositories left out, then changed: what was picked is
 	// ticked, and no second organization is made.
 	s.finish("code=good&state=" + s.start(t, "11", "102"))
+	if !slices.Equal(s.removed, []string{"top/sub/app with wide"}) {
+		t.Errorf("webhooks taken from %q, want the one left out, with the access just given", s.removed)
+	}
+	s.removed, s.left = nil, 1
 	s.read(t, page+"?group=11")
 	if p := s.view.Picked; !p.Again || p.MakesOrg || p.Repos[0].On || !p.Repos[1].On || len(s.made) != 1 {
 		t.Errorf("changing it: %+v, %d organizations", p, len(s.made))
 	}
 	s.do("POST", page+"/disconnect", url.Values{"group": {"11"}})
-	if len(s.conns) != 0 || s.view.Done != "top is disconnected. Mergepace deleted its access to it." || len(s.view.Groups) != 3 {
-		t.Errorf("disconnected: %d left, %q", len(s.conns), s.view.Done)
+	if len(s.conns) != 0 || s.view.Done != "top is disconnected. Mergepace deleted its access to it. Its webhooks are still on Forge in 1 repository. They do nothing now; you can delete them there." ||
+		!slices.Equal(s.removed, []string{"top/web with group 11's on forge.example"}) || len(s.view.Groups) != 3 {
+		t.Errorf("disconnected: %d left, %q, webhooks taken from %q", len(s.conns), s.view.Done, s.removed)
 	}
 }
 
@@ -499,5 +534,29 @@ func TestOffers(t *testing.T) {
 	}
 	if _, href := (*Handler)(nil).Offers(s.user); href != "" {
 		t.Errorf("with no hosts: %q", href)
+	}
+}
+
+// The list says how the webhooks are: a few that couldn't be added by name,
+// and nothing about them for a group whose access is lost.
+func TestRowsSayHowWebhooksAre(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.finish("code=good&state=" + s.start(t, "11", "101", "102"))
+	var list []hostconnect.Missing
+	for range maxProblems + 2 {
+		list = append(list, hostconnect.Missing{Path: "top/x", Why: "The host said no."})
+	}
+	s.missing = map[string][]hostconnect.Missing{"11": append(list, hostconnect.Missing{Path: "top/y"})}
+	s.read(t, page)
+	if r := s.view.Groups[1]; r.Waiting != 1 || len(r.Problems) != maxProblems || r.More != 2 {
+		t.Errorf("%d waiting, %d named, %d more", r.Waiting, len(r.Problems), r.More)
+	}
+	c := s.conns["11:forge.example"]
+	c.Ended = clock
+	s.conns[c.ID()] = c
+	s.read(t, page)
+	if r := s.view.Groups[1]; r.Waiting != 0 || r.Problems != nil {
+		t.Errorf("ended: %+v", r)
 	}
 }

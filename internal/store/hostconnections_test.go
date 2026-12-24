@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -59,7 +60,7 @@ func (s *connectSite) group(id string, repos ...string) hostconnect.Connection {
 
 func (s *connectSite) save(t *testing.T, c hostconnect.Connection) {
 	t.Helper()
-	if err := s.SaveHostConnection(context.Background(), c, s.pair, s.key, s.by); err != nil {
+	if _, err := s.SaveHostConnection(context.Background(), c, s.pair, s.key, s.by); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -118,7 +119,7 @@ func TestHostConnectionRefused(t *testing.T) {
 		"no repository":                      {s.group("6"), s.pair, hostconnect.ErrRepos},
 		"a pair that isn't sealed":           {s.group("6", "80"), []byte("plain"), nil},
 	} {
-		err := s.SaveHostConnection(ctx, c.conn, c.pair, s.key, s.by)
+		_, err := s.SaveHostConnection(ctx, c.conn, c.pair, s.key, s.by)
 		if err == nil || c.want != nil && !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
@@ -155,7 +156,7 @@ func TestHostConnectionEndsAndIsConnectedAgain(t *testing.T) {
 	}
 
 	again := s.group("5", "71", "72")
-	if err := s.SaveHostConnection(ctx, again, s.pair, hostTokenSealer(t).Seal("k", "another key"), s.by); err != nil {
+	if _, err := s.SaveHostConnection(ctx, again, s.pair, hostTokenSealer(t).Seal("k", "another key"), s.by); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok, err := s.HostConnectionOfRepo(ctx, "forge.example", "72"); !ok || err != nil || !got.Ended.IsZero() || !reflect.DeepEqual(got.Repos, again.Repos) {
@@ -300,5 +301,154 @@ func TestHostPicksAreTakenOnceInTime(t *testing.T) {
 	}
 	if _, ok, err := db.TakeHostPicks(ctx, "good", now); ok || err != nil {
 		t.Errorf("taken twice: %v, %v", ok, err)
+	}
+}
+
+// A repository's webhook is looked at when it is due, by one server copy;
+// changing the group keeps how those that stay are, and answers those left
+// out; a connection that ended has none due.
+func TestHostHooks(t *testing.T) {
+	t.Parallel()
+	s, ctx := newConnectSite(t), context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	c := s.group("5", "70", "71")
+	s.save(t, c)
+	take := func(connection string, at time.Time) map[string]hosthooks.Due {
+		t.Helper()
+		list, err := s.TakeDueHostHooks(ctx, connection, at, at.Add(10*time.Minute), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]hosthooks.Due{}
+		for _, d := range list {
+			out[d.RepoID] = d
+		}
+		return out
+	}
+	missing := func() []hostconnect.Missing {
+		t.Helper()
+		m, err := s.HostHooksMissing(ctx, "forge.example", []string{"4"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m["5"]
+	}
+	if got := take("another", now); len(got) != 0 {
+		t.Errorf("another connection's: %v", got)
+	}
+	due := take(c.ID(), now)
+	want := hosthooks.Due{Host: "forge.example", RepoID: "70", Connection: c.ID(), GroupID: "5", New: true, HookKey: s.key}
+	if len(due) != 2 || !reflect.DeepEqual(due["70"], want) {
+		t.Fatalf("due: %+v, want 71 and %+v", due, want)
+	}
+	if again := take("", now); len(again) != 0 {
+		t.Errorf("handed out twice: %v", again)
+	}
+	set := func(d hosthooks.Due, at time.Time, problem string, next time.Time) {
+		t.Helper()
+		if err := s.SetHostHook(ctx, d, at, problem, next); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := missing(); len(got) != 2 {
+		t.Errorf("before any is added, missing %v", got)
+	}
+	set(due["70"], now, "", now.Add(24*time.Hour))
+	set(due["71"], time.Time{}, "The host said no.", now.Add(time.Hour))
+	if got := missing(); !reflect.DeepEqual(got, []hostconnect.Missing{{Path: "acme/5/71", Why: "The host said no."}}) {
+		t.Errorf("missing %v", got)
+	}
+	if got := take("", now.Add(time.Hour)); len(got) != 1 || !got["71"].New {
+		t.Errorf("an hour later: %v", got)
+	}
+
+	out, err := s.SaveHostConnection(ctx, s.group("5", "70", "72"), s.pair, s.key, s.by)
+	if err != nil || !reflect.DeepEqual(out, []hostconnect.Repo{{ID: "71", Path: "acme/5/71"}}) {
+		t.Fatalf("left out %v, %v", out, err)
+	}
+	if got := take("", now); len(got) != 2 || got["70"].New || !got["72"].New {
+		t.Errorf("after a change: %+v; want 70 as it was and 72 new", got)
+	}
+	set(due["71"], now, "", now) // left out meanwhile: nothing to say it on
+
+	if id, key, ok, err := s.HostHookKeyOfRepo(ctx, "forge.example", "72"); id != c.ID() || string(key) != string(s.key) || !ok || err != nil {
+		t.Errorf("the key: %q, %v, %v", id, ok, err)
+	}
+	if _, _, ok, err := s.HostHookKeyOfRepo(ctx, "forge.example", "71"); ok || err != nil {
+		t.Errorf("a repository left out has a key: %v, %v", ok, err)
+	}
+	if _, err := s.HostConnectionTokens().RenewHostToken(ctx, c.ID(), func([]byte) ([]byte, bool, error) { return nil, true, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := take("", now.Add(48*time.Hour)); len(got) != 0 {
+		t.Errorf("a connection that ended has %v due", got)
+	}
+}
+
+// Two organizations here have an owner called acme, one on GitHub and one on
+// another host. Connecting that host's changes nothing for GitHub's: whose it
+// is, its key, its repositories and what deleting the other one takes.
+func TestOwnersWithOneNameOnTwoHosts(t *testing.T) {
+	t.Parallel()
+	s, ctx := newConnectSite(t), context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '100', 'acme')`)
+	theirs, err := s.MakeWorkspace(ctx, "Theirs", "theirs", workspaces.Person{ID: alice.ID, Login: alice.Login})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkWorkspaceSource(ctx, theirs.ID, workspaces.Account{Host: "github.com", OwnerID: "100"}, workspaces.Person{ID: alice.ID, Login: alice.Login}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.TakeOnRepo(ctx, "acme/app", now, true); err != nil {
+		t.Fatalf("take on: %v, %v", ok, err)
+	}
+	if _, _, err := s.AddOrgKey(ctx, "acme", "key-theirs", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		var org string
+		if err := s.pool.QueryRow(ctx, `SELECT coalesce(org_id_of_login('acme')::text, 'nobody')`).Scan(&org); err != nil || org != theirs.ID {
+			t.Errorf("%s: acme is %s, %v; want GitHub's", when, org, err)
+		}
+		if id, _, ok, err := s.OrgKey(ctx, "acme"); id != "key-theirs" || !ok || err != nil {
+			t.Errorf("%s: its key is %q, %v, %v", when, id, ok, err)
+		}
+		if err := s.pool.QueryRow(ctx, `SELECT coalesce((SELECT org_id::text FROM org_repos WHERE repo = 'acme/app'), 'none')`).Scan(&org); err != nil || org != theirs.ID {
+			t.Errorf("%s: its repository is %s's, %v", when, org, err)
+		}
+	}
+	check("before")
+	c := s.group("5", "70")
+	s.save(t, c)
+	check("connected")
+	var org string
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce(org_id_of_login('forge.example:acme')::text, 'nobody')`).Scan(&org); err != nil || org != s.org {
+		t.Errorf("the other host's acme is %s, %v; want its own organization", org, err)
+	}
+
+	asked, err := s.DeleteWorkspaceWithData(ctx, s.org, s.by, now)
+	if err != nil || len(asked) != 1 || asked[0].Org != "forge.example:acme" {
+		t.Fatalf("deletions asked: %+v, %v", asked, err)
+	}
+	for range 200 {
+		d, ok, err := s.DeleteOrgBatch(ctx, now, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok || !d.Finished.IsZero() {
+			break
+		}
+	}
+	check("the other one deleted")
+	if s.ofRepo(t, "70") != "" {
+		t.Error("the other one's connection is left")
 	}
 }
