@@ -30,14 +30,16 @@ func (db *DB) SaveHostToken(ctx context.Context, session, host string, sealed []
 // HostToken reads the pair named id (hosttoken.ID); ok is false when there
 // is none.
 func (db *DB) HostToken(ctx context.Context, id string) ([]byte, bool, error) {
-	return hostToken(ctx, db.pool, id, "")
+	return sealedPair(ctx, db.pool, `SELECT pair FROM host_tokens WHERE id = $1`, id)
 }
 
-func hostToken(ctx context.Context, q interface {
+// sealedPair reads the one sealed value sql gives for id; ok is false when
+// there is none.
+func sealedPair(ctx context.Context, q interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}, id, lock string) ([]byte, bool, error) {
+}, sql, id string) ([]byte, bool, error) {
 	var sealed []byte
-	err := q.QueryRow(ctx, `SELECT pair FROM host_tokens WHERE id = $1`+lock, id).Scan(&sealed)
+	err := q.QueryRow(ctx, sql, id).Scan(&sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -49,9 +51,21 @@ func hostToken(ctx context.Context, q interface {
 // server copy, and saves or drops it before letting go. renew's own limit
 // bounds how long the lock is held.
 func (db *DB) RenewHostToken(ctx context.Context, id string, renew func(sealed []byte) (next []byte, drop bool, err error)) (bool, error) {
+	return db.renewPair(ctx, pairSQL{
+		lock: `SELECT pair FROM host_tokens WHERE id = $1 FOR UPDATE`,
+		save: `UPDATE host_tokens SET pair = $2, changed = now() WHERE id = $1`,
+		drop: `DELETE FROM host_tokens WHERE id = $1`,
+	}, id, renew)
+}
+
+// pairSQL is how one table's sealed pairs are renewed: lock reads the pair
+// $1 and locks its row, save replaces it with $2 and drop ends it.
+type pairSQL struct{ lock, save, drop string }
+
+func (db *DB) renewPair(ctx context.Context, sql pairSQL, id string, renew func(sealed []byte) (next []byte, drop bool, err error)) (bool, error) {
 	found, renewed := false, error(nil)
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		sealed, ok, err := hostToken(ctx, tx, id, " FOR UPDATE")
+		sealed, ok, err := sealedPair(ctx, tx, sql.lock, id)
 		if err != nil || !ok {
 			return err
 		}
@@ -60,7 +74,7 @@ func (db *DB) RenewHostToken(ctx context.Context, id string, renew func(sealed [
 		renewed = err // the transaction still ends well: a drop is saved
 		switch {
 		case drop:
-			_, err = tx.Exec(ctx, `DELETE FROM host_tokens WHERE id = $1`, id)
+			_, err = tx.Exec(ctx, sql.drop, id)
 			return err
 		case renewed != nil || next == nil:
 			return nil
@@ -68,7 +82,7 @@ func (db *DB) RenewHostToken(ctx context.Context, id string, renew func(sealed [
 		if err := secret.CheckSealed(next); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE host_tokens SET pair = $2, changed = now() WHERE id = $1`, id, next)
+		_, err = tx.Exec(ctx, sql.save, id, next)
 		return err
 	})
 	return found, errors.Join(renewed, err)

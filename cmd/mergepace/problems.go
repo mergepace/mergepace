@@ -17,9 +17,13 @@ import (
 	"github.com/mergepace/mergepace/internal/web"
 )
 
-// EnvProblemsRepo is the repository (owner/name) that gets a GitHub issue
-// for each kind of error this server hits (docs/server-problems.md). Unset:
-// the errors still make cases for the operator, and no issue.
+// EnvProblemsRepo is the repository (owner/name) that gets an issue for
+// each kind of error this server hits (docs/server-problems.md): the short
+// way to send the server's own errors where a team's errors go with
+// app_errors.tasks_in issues. They are counted by the same rules
+// (internal/faults) and written by the same issue writer
+// (apperrors.FileIssue, #578). Unset: the errors still make cases for the
+// operator, and no issue.
 const EnvProblemsRepo = "MERGEPACE_PROBLEMS_REPO"
 
 // serverProblems is the server's error reports: always counted (they make

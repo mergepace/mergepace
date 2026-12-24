@@ -245,11 +245,27 @@ func TestErrorsQuestionSaves(t *testing.T) {
 	if got, _ := saved(); got != "ask" {
 		t.Fatalf("saved %v, want ask", got)
 	}
-	// Issues on the code host aren't built: refused, never saved.
-	v3 := regexp.MustCompile(`name="v" value="(\d+)"`).FindAllStringSubmatch(getHXBody(t, e), -1)
-	body = post(url.Values{"setting": {"app_errors.tasks_in"}, "value": {"issues"}, "v": {v3[len(v3)-1][1]}})
-	if !strings.Contains(body, "available yet") {
-		t.Fatalf("issues must be refused:\n%s", body)
+	// #578: issues on the code host is a choice: it writes to the
+	// repository, so it asks "Looser:" first and saves only once confirmed.
+	form = getHXBody(t, e)
+	if strings.Contains(form, "Not available yet") || !strings.Contains(form, `value="issues"`) {
+		t.Fatalf("issues isn't offered:\n%s", form)
+	}
+	v3 := regexp.MustCompile(`name="v" value="(\d+)"`).FindAllStringSubmatch(form, -1)
+	where := func() any {
+		e.fl.mu.Lock()
+		defer e.fl.mu.Unlock()
+		return e.fl.repo.Level.Settings[levels.AppErrorsTasksIn].Value
+	}
+	in := url.Values{"setting": {"app_errors.tasks_in"}, "value": {"issues"}, "v": {v3[len(v3)-1][1]}}
+	body = post(in)
+	key = regexp.MustCompile(`name="confirm" value="([^"]+)"`).FindStringSubmatch(body)
+	if key == nil || !strings.Contains(body, "Looser:") || where() == "issues" {
+		t.Fatalf("issues must ask first: saved %v\n%s", where(), body)
+	}
+	in.Set("confirm", key[1])
+	if body = post(in); !strings.Contains(body, "Saved:") || where() != "issues" {
+		t.Fatalf("Use it: saved %v\n%s", where(), body)
 	}
 }
 

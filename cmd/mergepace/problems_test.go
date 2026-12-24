@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/problems"
@@ -64,4 +66,62 @@ func TestErrorsAreCountedWithoutARepository(t *testing.T) {
 		t.Fatalf("no database: err %v, woke %v", err, woke)
 	}
 	keepErrorCases(nil, e.conn, duework.Requests, slog.New(slog.DiscardHandler))(context.Background()) // returns at once
+}
+
+// The git host's issue writer is what the tasks from a team's errors go to
+// where app_errors.tasks_in is issues, and its client takes a label off.
+var (
+	_ apperrors.IssueHost   = github.IssueWriter{}
+	_ apperrors.IssueLabels = (*github.Client)(nil)
+)
+
+type listTasks struct{ got []string }
+
+func (l *listTasks) PutErrorTask(_ context.Context, _ string, t apperrors.Task) error {
+	l.got = append(l.got, t.Ref)
+	return nil
+}
+
+type issuesHost struct{ opened []string }
+
+func (h *issuesHost) FindTitledIssue(context.Context, string, string, string) (int, bool, error) {
+	return 0, false, nil
+}
+func (h *issuesHost) OpenIssue(_ context.Context, _, _, title, _ string, _ []string) (int, error) {
+	h.opened = append(h.opened, title)
+	return len(h.opened), nil
+}
+func (h *issuesHost) AddComment(context.Context, string, string, int, string) error { return nil }
+func (h *issuesHost) ReopenIssue(context.Context, string, string, int) error        { return nil }
+func (h *issuesHost) ClosedAt(context.Context, string, string, int) (time.Time, error) {
+	return time.Time{}, nil
+}
+
+// #578: a task goes to issues only where app_errors.tasks_in in force says
+// issues and the code host can write them; anything else (list, a value
+// that can't be read, no connection) keeps it on Mergepace's own list.
+func TestErrorTasksGoWhereTasksInSays(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, in string
+		host     bool
+		issue    bool
+	}{
+		{"issues", config.AppErrorsIssues, true, true},
+		{"issues, no code host", config.AppErrorsIssues, false, false},
+		{"list", config.AppErrorsList, true, false},
+		{"can't be read", "", true, false},
+	} {
+		list, host := &listTasks{}, &issuesHost{}
+		e := errorTasksIn{list: list, in: func(string) string { return c.in }}
+		if c.host {
+			e.issues.Host = host
+		}
+		if err := e.PutErrorTask(context.Background(), "acme/app", apperrors.Task{Ref: "err-1", Title: "Fix the error", By: apperrors.FixBy}); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := len(host.opened) == 1; got != c.issue || len(list.got) == 1 == c.issue {
+			t.Errorf("%s: issues %v, list %v; want an issue %v", c.name, host.opened, list.got, c.issue)
+		}
+	}
 }
