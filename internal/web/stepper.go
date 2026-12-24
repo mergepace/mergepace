@@ -2,7 +2,9 @@ package web
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/config"
 )
@@ -46,6 +48,23 @@ type stepperPost struct {
 
 // stepperField is one hidden field a stepper's posts send.
 type stepperField struct{ Name, Value string }
+
+// stepSuffix ends the field − and + send their number in: a browser sends the
+// box's own number with the press, so the two can't share a name.
+const stepSuffix = ".step"
+
+// StepName is the field s's − and + send.
+func (s stepper) StepName() string { return s.Name + stepSuffix }
+
+// pressedSteps puts the number of the − or + pressed in form in place of its
+// box's.
+func pressedSteps(form url.Values) {
+	for name, sent := range form {
+		if box, ok := strings.CutSuffix(name, stepSuffix); ok && len(sent) > 0 {
+			form.Set(box, sent[0])
+		}
+	}
+}
 
 // intStepper is a whole-number stepper from lo to hi showing v.
 func intStepper(name, label string, v, lo, hi int) stepper {

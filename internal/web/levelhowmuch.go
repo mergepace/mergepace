@@ -423,6 +423,7 @@ func howMuchNumberRow(row *levelRow, res levels.Resolved, d levels.Def, hidden f
 // "2M/week/hold". A post that already has a value ("Use it", a size, Remove)
 // is left as it is.
 func howMuchForm(r *http.Request, s levels.Setting) {
+	pressedSteps(r.PostForm)
 	if r.PostForm == nil || r.PostFormValue("act") != orgActSet || r.PostFormValue("value") != "" {
 		return
 	}
