@@ -228,6 +228,28 @@ const (
 	RerunFailed     RerunResult = "failed"      // anything else
 )
 
+// JobAttempt is one run of one CI job on a commit: a job run again has one
+// for each try. Only a host whose job IDs are numbers gives them so far.
+type JobAttempt struct {
+	ID      int64
+	Job     string
+	Status  RunStatus
+	Result  RunResult
+	Failure RunFailure // as in Run
+	// Skipped is true when the job ended without running or judging anything
+	// (skipped, neutral). Result is then RunFailed with FailureOther, as for
+	// a run, which also covers an end that says something is wrong (stale,
+	// needs a person): this tells the two apart.
+	Skipped bool
+	Started time.Time
+}
+
+// TestsFailed reports whether the job ran and failed or ran out of time. A
+// job that never started says nothing about tests.
+func (a JobAttempt) TestsFailed() bool {
+	return a.Failure == FailureTests || a.Failure == FailureTimedOut
+}
+
 // Verdict is what a review says.
 type Verdict string
 

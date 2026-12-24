@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
@@ -605,7 +606,7 @@ func (s *Server) failedJobs(ctx context.Context, owner, name, sha string, ci git
 
 // failedJobsFrom is failedJobs with sha's job attempts already read (read
 // false: they couldn't be, and each job is named alone).
-func (s *Server) failedJobsFrom(ctx context.Context, owner, name string, ci github.CI, attempts []github.JobAttempt, read bool) []dispatch.FailedJob {
+func (s *Server) failedJobsFrom(ctx context.Context, owner, name string, ci github.CI, attempts []codehost.JobAttempt, read bool) []dispatch.FailedJob {
 	if ci.FailedMore || ci.StatusFailed || len(ci.Failed) == 0 {
 		return nil
 	}
