@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/duework"
+	"github.com/mergepace/mergepace/internal/faults"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/safe"
@@ -57,7 +59,7 @@ func (p serverProblems) watchCrashes() {
 // repository is named, until ctx ends, on every server copy: each sees only
 // its own errors, and the database keeps two from writing the same case or
 // issue. Without the database nothing is kept.
-func (p serverProblems) start(ctx context.Context, status any, keeper *persister, label string, due *duework.Scheduler) {
+func (p serverProblems) start(ctx context.Context, status any, keeper *persister, label string, due *duework.Scheduler, told operatorTold) {
 	if keeper == nil {
 		if p.repo != "" {
 			p.log.Warn("issues for server errors are off: they need the GitHub App and the database. Set both up and restart Mergepace.")
@@ -65,7 +67,7 @@ func (p serverProblems) start(ctx context.Context, status any, keeper *persister
 		return
 	}
 	f := &problems.Filer{Repo: p.repo, Labels: problemLabels(label), Version: version, Log: p.log, Now: p.now, Started: p.now(),
-		Cases: errorCases{conn: keeper.conn.Load, wake: func() { wakeJob(due, operator.ErrorJob, "") }}}
+		Cases: errorCases{conn: keeper.conn.Load, told: told, wake: func() { wakeJob(due, operator.ErrorJob, "") }}}
 	if issues, ok := status.(problems.Issues); ok && p.repo != "" {
 		f.Issues, f.Keys = issues, alertKeysDB{keeper.conn.Load}
 		p.log.Info("server errors open issues", "repo", p.repo)
@@ -79,6 +81,7 @@ func (p serverProblems) start(ctx context.Context, status any, keeper *persister
 // and wakes the job that closes them when one opens.
 type errorCases struct {
 	conn func() *store.DB
+	told operatorTold
 	wake func()
 }
 
@@ -90,6 +93,7 @@ func (e errorCases) SawServerError(ctx context.Context, key, title, ver string, 
 	id, opened, err := db.SawServerError(ctx, key, title, ver, now)
 	if err == nil && opened {
 		e.wake()
+		e.told.Told(ctx, []int64{id})
 	}
 	return id, opened, err
 }
@@ -153,4 +157,67 @@ func problemLabels(task string) []string {
 		return []string{"bug"}
 	}
 	return []string{"bug", task}
+}
+
+// operatorTold tells the server's operators about cases that just opened
+// ("An operator is notified only when a case needs a person"): one
+// notification each, and one "N new cases need you" for a burst. It reads
+// who the operators are and Mergepace's address when it runs, so it follows
+// the server's settings.
+type operatorTold struct {
+	conn   func() *store.DB
+	admins func() []string // the operators' logins (MERGEPACE_SERVER_ADMINS)
+	base   func() string   // Mergepace's own address
+	now    func() time.Time
+	log    *slog.Logger
+}
+
+// Told gives the operators who have signed in a notification for each case
+// in ids. A failure is logged, never returned: the case is saved and listed
+// either way.
+func (t operatorTold) Told(ctx context.Context, ids []int64) {
+	if t.conn == nil || t.admins == nil || t.now == nil || len(ids) == 0 {
+		return
+	}
+	db := t.conn()
+	if db == nil {
+		return
+	}
+	now := t.now()
+	people, err := db.OperatorPeople(ctx, t.admins(), now)
+	if err != nil || len(people) == 0 {
+		if err != nil {
+			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
+		}
+		return
+	}
+	times, err := db.OperatorCaseTimes(ctx, now.Add(-faults.Gather))
+	if err != nil {
+		t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
+		return
+	}
+	base := ""
+	if t.base != nil {
+		base = t.base()
+	}
+	for _, d := range notify.OperatorCaseDrafts(ids, len(times), now, base) {
+		if _, err := notify.DeliverToOperators(ctx, db, d, people, 0, now); err != nil {
+			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
+		}
+	}
+}
+
+// toldFor is how the operators are told on app's server: the logins in
+// MERGEPACE_SERVER_ADMINS and the server's address, read when a case opens.
+func toldFor(app *web.Server, conn func() *store.DB, log *slog.Logger) operatorTold {
+	return operatorTold{conn: conn, log: log,
+		admins: func() []string { return app.ServerAdmins },
+		base: func() string {
+			if app.Auth == nil {
+				return ""
+			}
+			return app.Auth.PublicURL()
+		},
+		// app.Now is always set by wiring; if it were nil, nobody is told (fail closed).
+		now: app.Now}
 }
