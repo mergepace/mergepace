@@ -125,7 +125,7 @@ func (s *Server) integrationRoutes(mux *http.ServeMux) {
 	// revoking (docs/design/access), also without sign-in.
 	mux.Handle("DELETE "+base+"/{integration}/secret", s.ui(s.integrationAPI(false, access.RevokeSecret, s.deleteIntegrationSecret)))
 	mux.Handle("POST "+base+"/{integration}/test", s.ui(s.integrationAPI(true, access.Connect, s.testIntegration)))
-	s.errorToolRoutes(mux)
+	errorToolRoutes(s, mux)
 }
 
 // connectables is the registry of integrations a repository can connect.
@@ -1275,22 +1275,22 @@ type errorToolCard struct {
 }
 
 // errorToolRoutes adds the card's two addresses.
-func (s *Server) errorToolRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /r/{owner}/{name}/error-tool", s.ui(s.errorToolPart))
-	mux.Handle("POST /r/{owner}/{name}/error-tool", s.ui(s.errorToolPress))
-	mux.Handle("GET /r/{owner}/{name}/"+errorsQuestionPost, s.ui(s.errorsPart))
-	mux.Handle("POST /r/{owner}/{name}/"+errorsQuestionPost, s.settingsUI(s.saveErrorsQuestion))
+func errorToolRoutes(s *Server, mux *http.ServeMux) {
+	mux.Handle("GET /r/{owner}/{name}/error-tool", s.ui(func(w http.ResponseWriter, r *http.Request) { errorToolPart(s, w, r) }))
+	mux.Handle("POST /r/{owner}/{name}/error-tool", s.ui(func(w http.ResponseWriter, r *http.Request) { errorToolPress(s, w, r) }))
+	mux.Handle("GET /r/{owner}/{name}/"+errorsQuestionPost, s.ui(func(w http.ResponseWriter, r *http.Request) { errorsPart(s, w, r) }))
+	mux.Handle("POST /r/{owner}/{name}/"+errorsQuestionPost, s.settingsUI(func(w http.ResponseWriter, r *http.Request) { saveErrorsQuestion(s, w, r) }))
 }
 
 // errorToolConnection is repo's connection to its error tool, nil when it
 // has none.
-func (s *Server) errorToolConnection(ctx context.Context, repo string) (*store.Connection, error) {
-	return s.repoConnection(ctx, repo, apperrors.WebhookName)
+func errorToolConnection(s *Server, ctx context.Context, repo string) (*store.Connection, error) {
+	return repoConnection(s, ctx, repo, apperrors.WebhookName)
 }
 
 // repoConnection is repo's saved connection to the integration named
 // name, nil when it has none; err when it can't be read.
-func (s *Server) repoConnection(ctx context.Context, repo, name string) (*store.Connection, error) {
+func repoConnection(s *Server, ctx context.Context, repo, name string) (*store.Connection, error) {
 	db := s.connectionStore()
 	if db == nil {
 		return nil, nil
@@ -1308,12 +1308,12 @@ func (s *Server) repoConnection(ctx context.Context, repo, name string) (*store.
 
 // errorToolView builds the card; n is what a press just left (nil when
 // the card is only shown).
-func (s *Server) errorToolView(r *http.Request, repo string, n *errorToolCard) *errorToolCard {
+func errorToolView(s *Server, r *http.Request, repo string, n *errorToolCard) *errorToolCard {
 	v := &errorToolCard{Repo: repo}
 	if n != nil {
 		v.Made, v.Notice, v.Problem = n.Made, n.Notice, n.Problem
 	}
-	conn, err := s.errorToolConnection(r.Context(), repo)
+	conn, err := errorToolConnection(s, r.Context(), repo)
 	switch {
 	case s.connectionStore() == nil:
 		v.Off = integrationsNoDB
@@ -1343,7 +1343,7 @@ func (s *Server) errorToolView(r *http.Request, repo string, n *errorToolCard) *
 
 // errorToolPart is GET /r/{owner}/{name}/error-tool: the card, loaded
 // behind the Team page's frame.
-func (s *Server) errorToolPart(w http.ResponseWriter, r *http.Request) {
+func errorToolPart(s *Server, w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
@@ -1352,14 +1352,14 @@ func (s *Server) errorToolPart(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
 		return
 	}
-	s.renderHX(w, r, "agents", "error-tool-card", s.errorToolView(r, repo, nil))
+	s.renderHX(w, r, "agents", "error-tool-card", errorToolView(s, r, repo, nil))
 }
 
 // errorToolPress is POST /r/{owner}/{name}/error-tool: Connect (the
 // connection and its signing secret, made and shown once), Test or Remove.
 // The answer is the card alone and is never kept, as it may show the
 // secret.
-func (s *Server) errorToolPress(w http.ResponseWriter, r *http.Request) {
+func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
@@ -1407,5 +1407,5 @@ func (s *Server) errorToolPress(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store") // the secret, shown once; never compressed or kept
 	// 200 whatever the outcome, as htmx drops any other answer and the
 	// card says why.
-	s.renderHX(w, r, "agents", "error-tool-card", s.errorToolView(r, repo, n))
+	s.renderHX(w, r, "agents", "error-tool-card", errorToolView(s, r, repo, n))
 }

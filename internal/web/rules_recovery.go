@@ -560,7 +560,7 @@ type errorsQuestion struct {
 
 // errorsEstimate is the question's one line about the last 7 days, from
 // the saved counts.
-func (s *Server) errorsEstimate(ctx context.Context, repo string) string {
+func errorsEstimate(s *Server, ctx context.Context, repo string) string {
 	rd, ok := s.TaskHooks.(interface {
 		AppErrorsSeen(ctx context.Context, repo string, since time.Time) ([]apperrors.Seen, error)
 	})
@@ -577,14 +577,14 @@ func (s *Server) errorsEstimate(ctx context.Context, repo string) string {
 
 // errorsQuestionFor builds the question; res is what a press left (nil
 // when only shown). ok is false where the server doesn't offer it.
-func (s *Server) errorsQuestionFor(r *http.Request, repo string, res *errorsResult) (*errorsQuestion, bool) {
+func errorsQuestionFor(s *Server, r *http.Request, repo string, res *errorsResult) (*errorsQuestion, bool) {
 	owner, _, _ := strings.Cut(repo, "/")
 	if !s.Config.AppErrorsOffered(owner) {
 		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
-	v := &errorsQuestion{Repo: repo, Res: res, Estimate: s.errorsEstimate(ctx, repo)}
+	v := &errorsQuestion{Repo: repo, Res: res, Estimate: errorsEstimate(s, ctx, repo)}
 	if v.Res == nil {
 		v.Res = &errorsResult{}
 	}
@@ -673,7 +673,7 @@ func (v *errorsQuestion) versionOf(s levels.Setting) int64 {
 
 // errorsPart is GET /r/{owner}/{name}/rules/errors: the question, loaded
 // behind Rules' frame; nothing where the server doesn't offer it.
-func (s *Server) errorsPart(w http.ResponseWriter, r *http.Request) {
+func errorsPart(s *Server, w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
@@ -682,13 +682,13 @@ func (s *Server) errorsPart(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, repoPath(repo)+"/rules", http.StatusSeeOther)
 		return
 	}
-	s.errorsShow(w, r, repo, nil)
+	errorsShow(s, w, r, repo, nil)
 }
 
 // errorsShow answers with the question holding res, or with nothing where
 // it isn't offered.
-func (s *Server) errorsShow(w http.ResponseWriter, r *http.Request, repo string, res *errorsResult) {
-	v, ok := s.errorsQuestionFor(r, repo, res)
+func errorsShow(s *Server, w http.ResponseWriter, r *http.Request, repo string, res *errorsResult) {
+	v, ok := errorsQuestionFor(s, r, repo, res)
 	if !ok {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -700,7 +700,7 @@ func (s *Server) errorsShow(w http.ResponseWriter, r *http.Request, repo string,
 // saveErrorsQuestion is POST /r/{owner}/{name}/rules/errors: a choice of
 // the question or of the fold, and Use it after "Looser:". The admin check
 // is made again here, whatever the page showed.
-func (s *Server) saveErrorsQuestion(w http.ResponseWriter, r *http.Request) {
+func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
@@ -716,10 +716,10 @@ func (s *Server) saveErrorsQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 	setting := levels.Setting(r.PostFormValue("setting"))
 	fail := func(problem string) {
-		s.errorsShow(w, r, repo, &errorsResult{Setting: setting, Problem: problem})
+		errorsShow(s, w, r, repo, &errorsResult{Setting: setting, Problem: problem})
 	}
 	if r.URL.Query().Get("keep") == "1" {
-		s.errorsShow(w, r, repo, nil)
+		errorsShow(s, w, r, repo, nil)
 		return
 	}
 	owner, _, _ := strings.Cut(repo, "/")
@@ -769,7 +769,7 @@ func (s *Server) saveErrorsQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if eff, err := s.resolveCall(c); err == nil && fmt.Sprint(eff.Get(setting).Value) == raw && c.own.Level.Settings[setting].IsSet() {
-		s.errorsShow(w, r, repo, &errorsResult{Setting: setting, Unchanged: true})
+		errorsShow(s, w, r, repo, &errorsResult{Setting: setting, Unchanged: true})
 		return
 	}
 	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: setting, Op: store.SetValue, Value: raw, Version: version})
@@ -784,7 +784,7 @@ func (s *Server) saveErrorsQuestion(w http.ResponseWriter, r *http.Request) {
 	// Anything looser is asked about first; Use it sends back a key of the
 	// lines it was shown, so a change made above since asks again.
 	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
-		s.errorsShow(w, r, repo, &errorsResult{Setting: setting, Ask: lines, AskValue: raw, AskKey: key})
+		errorsShow(s, w, r, repo, &errorsResult{Setting: setting, Ask: lines, AskValue: raw, AskKey: key})
 		return
 	}
 	if p, retry := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
@@ -812,5 +812,5 @@ func (s *Server) saveErrorsQuestion(w http.ResponseWriter, r *http.Request) {
 	if c2 := s.undoCall(ctx, r, repo); c2 != nil {
 		saved.Version = c2.own.Version(setting)
 	}
-	s.errorsShow(w, r, repo, saved)
+	errorsShow(s, w, r, repo, saved)
 }

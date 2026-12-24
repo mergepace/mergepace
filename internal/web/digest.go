@@ -183,7 +183,7 @@ func digestSchedule(conn *store.Connection) digest.Schedule {
 // digestConnection is repo's digest webhook connection, if any; err when
 // it can't be read.
 func (s *Server) digestConnection(ctx context.Context, repo string) (*store.Connection, error) {
-	return s.repoConnection(ctx, repo, digest.Name)
+	return repoConnection(s, ctx, repo, digest.Name)
 }
 
 // mergedSince is repo's pull requests merged since since and before
