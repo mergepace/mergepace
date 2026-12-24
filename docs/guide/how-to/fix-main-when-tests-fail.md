@@ -6,7 +6,7 @@ the first problem of the repository. You don't need to switch anything on:
 - **Merges wait, work goes on.** While main is red, agents keep taking
   tasks, and Mergepace keeps starting reviewers and builders by the usual
   rules, but it doesn't add more agents for new work until main passes.
-  Today's answer card names the run that failed, such as **"ci" failed on
+  The top of Today names the run that failed, such as **"ci" failed on
   main** (**Tests are failing on main** when the run has no name): since
   when, after which merge, and that merges wait for the fix.
 - **The fix comes first.** The next free task is the fix for main, named
@@ -59,7 +59,7 @@ can't tell for sure that a run doesn't check the code, so it holds rather
 than merge on a red main. When the run that failed is a deploy (or another
 run that isn't a test), the merge rules check and `can_merge` name it:
 `Waiting: "deploy" failed on main (since 02:55)`, while your tests may be
-green. Today's answer card says **"deploy" failed on main**.
+green. The top of Today says **"deploy" failed on main**.
 
 Mergepace starts an agent to fix main only when a test run fails. A
 workflow counts as a deploy when the repository's recent runs show other
@@ -77,7 +77,7 @@ made it fail and re-run it on main; merges go on once it passes.
 ## What you do
 
 1. Open the repository's **Today** and press **See the failing run ↗** in
-   the answer card (or open the repository's "failed on main"
+   the first lines (or open the repository's "failed on main"
    line under **Needs you** on **All repositories**, which names the failing
    run too). It shows what failed.
 2. If the fix is small, make it yourself on a branch and open a pull

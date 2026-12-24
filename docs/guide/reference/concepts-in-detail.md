@@ -386,7 +386,7 @@ It shows once the Report has numbers.
 **Main** is your default branch. When tests fail on main, Mergepace
 stops handing out ordinary tasks and offers one **fix-main** task first.
 It takes the fix ahead of everything else, and it holds no files.
-Today's answer card says **Tests are failing on main**; open the run with
+The top of Today says **Tests are failing on main**; open the run with
 **See the failing run ↗** there.
 
 Next: [Troubleshooting](../troubleshooting.md), or start with

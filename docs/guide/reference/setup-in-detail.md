@@ -318,10 +318,10 @@ Next: watch it happen.
 
 ## 7. Watch it go through
 
-Open the repository's **Today** tab. The first line says whether tests pass
-on main and how many agents work, with how many may take new tasks at once
-(**Change** opens where that is set). Under **Right now**, your task moves
-through:
+Open the repository's **Today** tab. What needs you comes first, then
+one row for each change on its way to main; **Main**, at the end of the line,
+says whether its tests pass. Under **Working now, up next and pull requests**,
+your task moves through:
 
 1. **Up next**: the task is waiting for an agent.
 2. **Working now**: an agent has taken it and holds its files. The hold
