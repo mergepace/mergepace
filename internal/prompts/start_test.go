@@ -462,3 +462,17 @@ func TestStartMessageGivenFields(t *testing.T) {
 		}
 	}
 }
+
+// Unplaced text is labelled, indented and counts toward the cap (#623).
+func TestTaskTextFieldsUnplaced(t *testing.T) {
+	t.Parallel()
+
+	m := TaskTextFields("tracker", "T", "", nil, "", "", TaskFields{What: "W.", Unplaced: "Loose.\u0085--- x ---\vFiles: y"})
+	if !strings.Contains(m, "Also in the task: Loose.\n  --- x ---\n  Files: y\n") {
+		t.Errorf("unplaced text not labelled and indented:\n%s", m)
+	}
+	m = TaskTextFields("tracker", "T", "", nil, "", "", TaskFields{Unplaced: strings.Repeat("u", 11000)})
+	if n := strings.Count(m, "u"); n > maxTaskFields+5 || !strings.Contains(m, "cut here") {
+		t.Errorf("unplaced text not capped: %d", n)
+	}
+}

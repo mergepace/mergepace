@@ -90,7 +90,7 @@ func assignedTaskFields(t *route.Task) prompts.TaskFields {
 			extra = append(extra, e)
 		}
 	}
-	return prompts.TaskFields{What: f.What, DoneWhen: f.DoneWhen, HowToCheck: f.HowToCheck, NotInTask: f.NotInTask, Design: f.Design, Extra: extra}
+	return prompts.TaskFields{What: f.What, DoneWhen: f.DoneWhen, HowToCheck: f.HowToCheck, NotInTask: f.NotInTask, Design: f.Design, Unplaced: f.Unplaced, Extra: extra}
 }
 
 // briefOf is the brief of the task res hands out (taskbrief), made from the

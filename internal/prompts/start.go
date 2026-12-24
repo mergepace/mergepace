@@ -308,6 +308,8 @@ type TaskFields struct {
 	HowToCheck string   `json:"how_to_check,omitempty"`
 	NotInTask  string   `json:"not_in_task,omitempty"`
 	Design     string   `json:"design,omitempty"`
+	// Unplaced is text that fits no field, word for word.
+	Unplaced string `json:"unplaced,omitempty"`
 	// Extra are the lines a repository asks for ("Home: …"), as written.
 	Extra []string `json:"extra,omitempty"`
 }
@@ -362,6 +364,7 @@ func TaskTextFields(source, title, url string, paths []string, body, doneWhen st
 	put("How to check: ", f.HowToCheck)
 	put("Not in this task: ", f.NotInTask)
 	put("Design: ", f.Design)
+	put("Also in the task: ", f.Unplaced)
 	for _, e := range f.Extra {
 		put("Also: ", e)
 	}
@@ -375,7 +378,7 @@ func TaskTextFields(source, title, url string, paths []string, body, doneWhen st
 // indent puts two spaces before every line of s after the first (any kind
 // of line break counts).
 func indent(s string) string {
-	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n").Replace(s)
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n", "\u0085", "\n", "\v", "\n", "\f", "\n").Replace(s)
 	return strings.ReplaceAll(s, "\n", "\n  ")
 }
 
