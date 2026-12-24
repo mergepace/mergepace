@@ -147,17 +147,11 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 		p.Found, p.Step, p.State, p.Note, p.Title = true, colWorking, ui.StateNow, "Taken by "+by, t.Title
 	}
 	if pr > 0 {
-		inTrain := false
-		for _, t := range d.Trains {
-			for _, n := range t.PRs {
-				inTrain = inTrain || n == pr
-			}
-		}
 		for _, o := range d.Over.Pulls {
 			if o.Number != pr {
 				continue
 			}
-			col, state, note := workPullPlace(o, inTrain)
+			col, state, note := d.pullPlace(o)
 			pull := o
 			p.Found, p.Step, p.State, p.Note, p.Pull = true, col, state, note, &pull
 			p.Title, p.Link = cmpOr(o.Title, p.Title), cmpOr(o.Link, p.Link)

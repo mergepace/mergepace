@@ -767,6 +767,9 @@ type liveData struct {
 	// where Watch only's "Turn on" goes, for a viewer who may.
 	State  *overviewCard
 	TurnOn string
+	// Paused: everything is, so the page's paused card is the answer and
+	// "All clear" doesn't show.
+	Paused bool
 	// IssuesURL lists the open tasks on the code host.
 	IssuesURL string
 	// RepoAsk is the Needs you item for a required license or security
@@ -1251,6 +1254,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	// counts the rest. The agents come first: the state card counts them.
 	d.Seen = *s.seenOn(r, d.Repo)
 	d.needsMore(len(d.Seen.Waiting) + d.Seen.WaitingMore)
+	d.Paused = s.Settings != nil && s.pauseShown(ctx, d.Repo) != nil
 	d.State, d.TurnOn = s.todayStateFor(ctx, r, d)
 	if d.TurnOn != "" {
 		d.needsMore(1)
@@ -1807,7 +1811,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		}
 		return &nextLine{Lead: "Next:", Text: "nothing until you add a task. Label an issue " + label + " to give it to an agent."}
 	}
-	if dispatcherOn {
+	if s.startsAgentsFor(repo) {
 		return &nextLine{Lead: "Next:", Text: "Mergepace starts an agent on a ready task at its next run, in a few minutes."}
 	}
 	return &nextLine{Lead: "Next:", Text: "the next agent that asks for work gets a ready task."}
@@ -2758,6 +2762,9 @@ func agentsBeforeLimit(agents string) string {
 // Agents tab's numbers use (AgentsLine).
 func (d liveData) AnswerText() string {
 	agents := strings.TrimSuffix(d.AgentsLine(), ".")
+	if d.Paused {
+		return "The rest waits: nothing merges or starts while this repository is paused."
+	}
 	if d.Top != nil && d.Top.Facts == factsNeeds {
 		return "Everything else runs: tests pass on main, " + lowerFirst(agents) + "."
 	}
@@ -3044,7 +3051,7 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 	if d.Removed || d.Err != "" || d.Limited || d.Top == nil {
 		return nil, ""
 	}
-	if s.Settings != nil && s.pauseShown(ctx, d.Repo) != nil {
+	if d.Paused {
 		return nil, ""
 	}
 	in := todayIn{Repo: d.Repo, NoAgent: d.Connect, Reached: len(d.Reached) > 0, Quiet: d.Quiet,
@@ -3071,6 +3078,9 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 // shows.
 func (d liveData) TopShown() bool {
 	top := d.Answer()
+	if d.Paused && top != nil && top.Facts == factsYes {
+		return false // its paused card is the answer
+	}
 	return top != nil && (d.State == nil || top.Tone == "bad" || top.Tone == "warn" && !d.State.Instead)
 }
 

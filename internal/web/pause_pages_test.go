@@ -256,12 +256,14 @@ func TestPausePagesAnswerTheBlockOnly(t *testing.T) {
 	if app.Settings.For("acme/app").Paused != nil || strings.Contains(body, "Pause</button>") || strings.Contains(body, "Paused by") {
 		t.Fatalf("resumed from Rules: %s", body)
 	}
-	// From the Overview the Pause form comes back.
-	post("pause", "", url.Values{"until": {""}})
-	code, body, hdr = post("resume", "", nil)
-	onlyBlock(code, body, hdr)
-	if !strings.Contains(body, `class="secondary">Pause everything</button>`) {
-		t.Fatalf("resumed from the Overview: %s", body)
+	// From Today the Pause form comes back.
+	for _, today := range []string{"/today", ""} {
+		post("pause", today, url.Values{"until": {""}})
+		code, body, hdr = post("resume", today, nil)
+		onlyBlock(code, body, hdr)
+		if !strings.Contains(body, `class="secondary">Pause everything</button>`) {
+			t.Fatalf("resumed from Today (%q): %s", today, body)
+		}
 	}
 }
 
