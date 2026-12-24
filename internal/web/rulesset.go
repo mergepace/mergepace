@@ -264,7 +264,7 @@ func (s *Server) labelsRow(ctx context.Context, repo, task, question string, can
 // both are known to be there or missing; a label that couldn't be read is
 // never taken as there.
 func (s *Server) labelsMissing(ctx context.Context, repo, task, question string, canEdit bool) (taskMissing, questionMissing, known bool) {
-	if canEdit && s.pickerSource() != nil {
+	if canEdit && s.pickerSource(repo) != nil {
 		// A slow code host doesn't hold the whole page: past the wait,
 		// the row says it doesn't know.
 		ctx, cancel := context.WithTimeout(ctx, s.labelsWaitFor())
@@ -744,7 +744,7 @@ func foundVersion(off []string) string {
 // once per head through the pages' code host, else the last saved ones.
 func (s *Server) foundNow(ctx context.Context, repo string) codehost.FoundNow {
 	var rd codehost.TreeReader
-	if host := s.pickerSource(); host != nil {
+	if host := s.pickerSource(repo); host != nil {
 		rd = pickerTrees{host}
 	}
 	return s.trees().Found(ctx, rd, repo, "", time.Time{})
