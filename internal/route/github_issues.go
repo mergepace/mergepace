@@ -40,7 +40,7 @@ type openIssue struct {
 
 // openIssues is every open issue of a repository, pull requests included.
 func (r *Router) openIssues(ctx context.Context, owner, name string) ([]openIssue, error) {
-	list, ok := r.Src.(IssueList)
+	list, ok := r.SrcOf(owner + "/" + name).(IssueList)
 	if !ok {
 		return nil, errNoIssueList
 	}

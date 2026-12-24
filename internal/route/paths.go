@@ -116,7 +116,7 @@ func (l listerTrees) CodeownersPaths() []string {
 // paths are the folders and files, sorted, shared with the cache: callers
 // must not change them.
 func (r *Router) treeFor(ctx context.Context, repo, branch string) (paths []string, ok bool) {
-	lister, _ := r.Src.(FileLister)
+	lister, _ := r.SrcOf(repo).(FileLister)
 	if lister == nil || branch == "" {
 		return nil, false
 	}

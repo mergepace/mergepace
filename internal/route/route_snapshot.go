@@ -869,7 +869,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 	snap := &snapshot{repo: repo, built: now, gen: cur.sum(), parts: cur, settingsErr: cfgErr}
 	var fresh [nParts]bool // the parts read from the git host now, to be saved
 	if need(partInfo) {
-		branch, err := r.Src.DefaultBranch(ctx, owner, name)
+		branch, err := r.SrcOf(repo).DefaultBranch(ctx, owner, name)
 		if err != nil {
 			return nil, err
 		}
@@ -886,7 +886,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 		snap.endedPulls = carryEnded(base.endedPulls, carried, now)
 	case need(partPulls):
 		var err error
-		if open, err = r.Src.OpenChanges(ctx, owner, name); err != nil {
+		if open, err = r.SrcOf(repo).OpenChanges(ctx, owner, name); err != nil {
 			return nil, err
 		}
 		snap.partAt[partPulls] = now
@@ -929,7 +929,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 
 	mergedNums := map[int]bool{} // pull requests the recent read shows merged
 	if need(partRecent) {
-		recent, err := r.Src.ChangesActiveSince(ctx, owner, name, now.Add(-24*time.Hour))
+		recent, err := r.SrcOf(repo).ChangesActiveSince(ctx, owner, name, now.Add(-24*time.Hour))
 		if err != nil {
 			return nil, err
 		}
@@ -983,7 +983,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 	}
 	snap.signals.Runners = cfg.CI.Runners
 	if need(partQueue) {
-		if q, err := r.Src.QueuedRuns(ctx, owner, name); err == nil {
+		if q, err := r.SrcOf(repo).QueuedRuns(ctx, owner, name); err == nil {
 			snap.signals.CIQueue = q
 			fresh[partQueue] = true
 		}

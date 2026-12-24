@@ -309,7 +309,7 @@ func seedMain(runs []codehost.Run, run codehost.Run) *mainState {
 // mergedAs is the pull request whose merge commit is sha, or 0 when the
 // Source can't tell, none is, or reads are backing off.
 func (r *Router) mergedAs(ctx context.Context, st *mainState, owner, name, sha string, now time.Time) int {
-	cp, ok := r.Src.(CommitPulls)
+	cp, ok := r.SrcOf(owner + "/" + name).(CommitPulls)
 	if !ok || sha == "" || now.Before(st.pullsOff) {
 		return 0
 	}

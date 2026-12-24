@@ -132,7 +132,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 	maxTier := MaxTierFrom(ctx)
 	tasks = r.markAfterRefs(ctx, repo, snap, tasks)
 	waits := r.orderWaits(ctx, repo, snap, tasks)
-	if reader, ok := r.Src.(taskReader); ok {
+	if reader, ok := r.SrcOf(repo).(taskReader); ok {
 		return r.nextChecked(ctx, repo, agent, holder, snap, tasks, waits, reserved, reader, h)
 	}
 	res, recheck, err := r.pick(repo, agent, holder, snap, tasks, waits, reserved, func(int) bool { return read }, false, maxTier, h)
@@ -273,7 +273,7 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 	if res, ok := openCheck(snap, lim, r.openWaiting(repo, snap, setAsidePulls(snap, tasks))); !ok {
 		return res, 0, nil
 	}
-	if len(tasks) == 0 && len(r.sources(cfg)) == 0 {
+	if len(tasks) == 0 && len(r.sources(repo, cfg)) == 0 {
 		return Result{Status: Empty, Why: NoFreeTask, Reason: NoSourceReason}, 0, nil
 	}
 	if len(tasks) == 0 {
