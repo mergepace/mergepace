@@ -1285,6 +1285,12 @@ func (s *Server) errorToolRoutes(mux *http.ServeMux) {
 // errorToolConnection is repo's connection to its error tool, nil when it
 // has none.
 func (s *Server) errorToolConnection(ctx context.Context, repo string) (*store.Connection, error) {
+	return s.repoConnection(ctx, repo, apperrors.WebhookName)
+}
+
+// repoConnection is repo's saved connection to the integration named
+// name, nil when it has none; err when it can't be read.
+func (s *Server) repoConnection(ctx context.Context, repo, name string) (*store.Connection, error) {
 	db := s.connectionStore()
 	if db == nil {
 		return nil, nil
@@ -1293,7 +1299,7 @@ func (s *Server) errorToolConnection(ctx context.Context, repo string) (*store.C
 	if !ok {
 		return nil, errors.New(errRepoIDNow)
 	}
-	conn, found, err := db.LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), apperrors.WebhookName)
+	conn, found, err := db.LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), name)
 	if err != nil || !found {
 		return nil, err
 	}

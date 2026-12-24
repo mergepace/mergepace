@@ -24,6 +24,16 @@ func connectedDB(conn func() *store.DB) (*store.DB, error) {
 	return nil, errNoDB
 }
 
+// readOnDB runs read on the database conn holds now, or fails with errNoDB.
+func readOnDB[T any](conn func() *store.DB, read func(*store.DB) (T, error)) (T, error) {
+	db, err := connectedDB(conn)
+	if err != nil {
+		var none T
+		return none, err
+	}
+	return read(db)
+}
+
 func (d mergeHoldsDB) EditTrainMark(ctx context.Context, repo string, pr int, at time.Time, edit func(cur store.TrainMark, found bool) (store.TrainMark, store.TrainMarkEdit)) (store.TrainMark, bool, error) {
 	db, err := connectedDB(d.conn)
 	if err != nil {

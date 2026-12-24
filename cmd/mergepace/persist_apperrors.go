@@ -63,9 +63,7 @@ func (d taskHooksDB) AppErrorWatchesAll(ctx context.Context, repo string) ([]app
 // AppErrorsSeen is what the question on Rules estimates from: the saved
 // counts of repo's kinds since since.
 func (d taskHooksDB) AppErrorsSeen(ctx context.Context, repo string, since time.Time) ([]apperrors.Seen, error) {
-	db, err := connectedDB(d.conn)
-	if err != nil {
-		return nil, err
-	}
-	return db.AppErrorsSeen(ctx, repo, since)
+	return readOnDB(d.conn, func(db *store.DB) ([]apperrors.Seen, error) {
+		return db.AppErrorsSeen(ctx, repo, since)
+	})
 }
