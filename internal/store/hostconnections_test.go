@@ -5,10 +5,12 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
@@ -217,7 +219,7 @@ func TestHostConnectionKeepsItsAccount(t *testing.T) {
 	}
 	_, err = s.LinkIdentity(ctx, req)
 	if !errors.Is(err, ErrIdentityElsewhere) || !errors.Is(err, ErrIdentityElsewhereConnected) ||
-		!strings.Contains(err.Error(), "disconnect the group there first") || strings.Contains(err.Error(), "GitHub") {
+		!strings.Contains(err.Error(), "press Disconnect on its Connect a group page") || strings.Contains(err.Error(), "GitHub") {
 		t.Fatalf("link: %v", err)
 	}
 	if n := countRows(t, s.DB, `SELECT count(*) FROM identities WHERE account_id = $1`, s.account); n != 1 {
@@ -450,5 +452,74 @@ func TestOwnersWithOneNameOnTwoHosts(t *testing.T) {
 	check("the other one deleted")
 	if s.ofRepo(t, "70") != "" {
 		t.Error("the other one's connection is left")
+	}
+}
+
+// queryCounter counts the statements a pool sends.
+type queryCounter struct{ n atomic.Int64 }
+
+func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.n.Add(1)
+	return ctx
+}
+func (c *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Reading an owner's groups asks the database the same number of times for
+// one group as for many.
+func TestHostConnectionsReadInTheSameQueries(t *testing.T) {
+	t.Parallel()
+	s := newConnectSite(t)
+	cfg := s.pool.p.Config()
+	n := &queryCounter{}
+	cfg.ConnConfig.Tracer = n
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	counted := &DB{pool: poolRef{p: pool}}
+	read := func(want int) int64 {
+		t.Helper()
+		n.n.Store(0)
+		got, err := counted.HostConnections(context.Background(), "forge.example", []string{"4"})
+		if err != nil || len(got) != want {
+			t.Fatalf("%d groups, %v; want %d", len(got), err, want)
+		}
+		return n.n.Load()
+	}
+	s.save(t, s.group("50", "501", "502"))
+	one := read(1)
+	for _, id := range []string{"51", "52", "53", "54"} {
+		s.save(t, s.group(id, id+"1", id+"2"))
+	}
+	if many := read(5); many != one {
+		t.Errorf("one group took %d statements, five took %d", one, many)
+	}
+}
+
+// A person who made an organization, or was granted Admin on one, is its
+// Admin; at most two come back.
+func TestAdminWorkspaces(t *testing.T) {
+	t.Parallel()
+	s := newConnectSite(t)
+	ctx := context.Background()
+	got, err := s.AdminWorkspaces(ctx, s.by, s.account)
+	if err != nil || len(got) != 1 || got[0].ID != s.org {
+		t.Fatalf("their maker: %+v, %v", got, err)
+	}
+	other := workspaces.Person{ID: "88", Login: "bo"}
+	if got, err := s.AdminWorkspaces(ctx, other, s.account+100); err != nil || len(got) != 0 {
+		t.Fatalf("someone else: %+v, %v", got, err)
+	}
+	if got, err := s.AdminWorkspaces(ctx, workspaces.Person{}, s.account+100); err != nil || len(got) != 0 {
+		t.Fatalf("no one: %+v, %v", got, err)
+	}
+	for _, name := range []string{"Two", "Three"} {
+		if _, err := s.MakeWorkspace(ctx, name, strings.ToLower(name), s.by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.AdminWorkspaces(ctx, s.by, s.account); err != nil || len(got) != 2 {
+		t.Fatalf("three made: %d, %v", len(got), err)
 	}
 }
