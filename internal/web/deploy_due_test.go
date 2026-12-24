@@ -28,7 +28,7 @@ func TestDeployFactsAsDueWork(t *testing.T) {
 	go func() { app.KeepDeployFacts(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 	for {
-		if _, ok := deployPacers.Load(app); ok {
+		if app.per.deployPacer.peek() != nil {
 			break
 		}
 		runtime.Gosched()

@@ -208,7 +208,7 @@ func TestStartRoleThroughTheAPI(t *testing.T) {
 		t.Fatalf("after the reviewer start's approval: %v", out)
 	}
 	// A start Mergepace can't read refuses (fail closed).
-	roleMemos.Delete(app)
+	app.per.roleMemo.clear()
 	app.Launch.Store.(*startsDB).setDown()
 	if code, out := post(t, srv.URL+"/api/v1/next", "tok", `{"repo":"acme/app","agent":"b-s-00000000b1"}`); code != http.StatusServiceUnavailable {
 		t.Fatalf("start unreadable: %d %v", code, out)
@@ -541,7 +541,7 @@ func TestStartRoleThroughTheConnector(t *testing.T) {
 	db.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: "acme/app", Kind: "webhook", Role: launcher.RoleBuilder,
 		Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}, RunsAs: "octo"}
 	db.mu.Unlock()
-	roleMemos.Delete(app)
+	app.per.roleMemo.clear()
 	refused("approve_pr", `{"repo":"acme/app","agent":"rev","pr":7,"head":"abc1234"}`, "several roles")
 	refused("approve_pr", `{"repo":"acme/app","agent":"rev-s-00000000ff","pr":7,"head":"abc1234"}`, "several roles") // not one of its starts
 	refused("next_task", `{"repo":"acme/app","agent":"b1"}`, "several roles")
@@ -566,7 +566,7 @@ func TestStartRoleThroughTheConnector(t *testing.T) {
 		t.Fatalf("another login: %q %v, want allowed", msg, err)
 	}
 	// Launchers that can't be read refuse.
-	roleMemos.Delete(app)
+	app.per.roleMemo.clear()
 	db.setDown()
 	if _, err := app.roleRefusal(ctx, "acme/app", "octo/rev", "", "octo", useApprove); err == nil {
 		t.Fatal("launchers unreadable: allowed, want refused")

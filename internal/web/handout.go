@@ -433,10 +433,6 @@ func (s *Server) needsID(repo string, rid repoIDRead, pr int, login string, revi
 	return asked
 }
 
-// hostPermissions is each server's cache of the code host's answers for
-// hostAccount: *Server → *permCache.
-var hostPermissions sync.Map
-
 // permCacheMax bounds a permCache; past it, the busiest organization gives
 // up its oldest answer, never another organization's (listcache.LRU).
 const permCacheMax = 10000
@@ -467,8 +463,7 @@ type hostAnswer struct {
 // belongs to now (0: none). It is kept for permTTL so a repeated can_merge
 // or pace snapshot asks it again only after that. Errors aren't kept.
 func (s *Server) hostAccount(ctx context.Context, repo, login string) (string, int64, error) {
-	v, _ := hostPermissions.LoadOrStore(s, newPermCache())
-	c := v.(*permCache)
+	c := s.per.hostPerms.get(newPermCache) // the cache of the code host's answers
 	key := strings.ToLower(repo) + "\x00" + strings.ToLower(login)
 	now := s.Now()
 	if e, ok := c.m.Get(key); ok && now.Sub(e.at) < permTTL {

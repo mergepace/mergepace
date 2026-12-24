@@ -184,11 +184,8 @@ type headRead struct {
 	err          error
 }
 
-var mainHeadsOf sync.Map // *Server → *recentHeads
-
 func (s *Server) mainHeads() *recentHeads {
-	v, _ := mainHeadsOf.LoadOrStore(s, &recentHeads{})
-	return v.(*recentHeads)
+	return s.per.mainHeads.get(func() *recentHeads { return &recentHeads{} })
 }
 
 // now is s.Now, or the clock when it isn't set.
@@ -384,13 +381,10 @@ func (f *mainFacts) run(ctx context.Context, s *Server, repo string) {
 	}
 }
 
-var mainFollowingOf sync.Map // *Server → *sync.WaitGroup
-
 // mainFollowing counts the default-branch results followMainIf is still
 // handling, so a test can wait for them rather than sleep.
 func (s *Server) mainFollowing() *sync.WaitGroup {
-	v, _ := mainFollowingOf.LoadOrStore(s, &sync.WaitGroup{})
-	return v.(*sync.WaitGroup)
+	return s.per.mainFollowing.get(func() *sync.WaitGroup { return &sync.WaitGroup{} })
 }
 
 // lastMainRecorded says whether the newest main_red / main_green in the
