@@ -116,7 +116,7 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 		{"/account?open=delete#delete-account", []string{`id="delete-account"`, "Delete my account"}},
 		{"/r/acme/app/report#download", []string{`id="download"`}},
 		{"/r/acme/app/stop", []string{`action="/r/acme/app/stop"`}},
-		{"/admin", []string{"Organizations on this server"}},
+		{"/admin", []string{"Workspaces on this server"}},
 		{"/docs", nil},
 		{"/docs/whats-new", nil},
 	} {

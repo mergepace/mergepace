@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 )
@@ -50,7 +52,7 @@ func TestNoteFlakyNamesTestsFromLog(t *testing.T) {
 			qs.failed[1] = []events.FailedTest{} // the check output names no test
 			r.Src = &logSrc{quarantineSrc: qs, logs: map[int64]string{1: tc.log}, err: tc.err}
 			readMainState(t, r)
-			run := github.Run{HeadSHA: "0123456789abcdef", HeadBranch: "main", Event: "push", Conclusion: "success", RunAttempt: 2}
+			run := codehost.Run{SHA: "0123456789abcdef", Branch: "main", Event: "push", Result: codehost.RunPassed, Attempt: 2}
 			got, err := r.NoteFlaky(context.Background(), "acme/app", run, 0)
 			if err != nil || len(got) != 1 {
 				t.Fatalf("events = %+v, err %v", got, err)

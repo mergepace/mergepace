@@ -100,7 +100,9 @@ type Store interface {
 	SetEmailChoice(ctx context.Context, person int64, c Choice, now time.Time) error
 	// AskEmailAddress keeps address as waiting, with its link's hash, in
 	// place of an earlier one. It answers ErrTooSoon, ErrTooMany or
-	// ErrBusy, and keeps nothing, past a limit above.
+	// ErrBusy, and keeps nothing, past a limit above. PeopleADay counts
+	// the people sent a link to address in the last day, whatever they
+	// did since (asked for another address, confirmed, dropped it).
 	AskEmailAddress(ctx context.Context, person int64, address, hash string, now time.Time) error
 	// DropEmailPending forgets person's waiting address.
 	DropEmailPending(ctx context.Context, person int64) error
@@ -286,6 +288,14 @@ func Text(err error) string {
 type Memory struct {
 	mu   sync.Mutex
 	rows map[int64]memoryRow
+	// sent is each link sent in the last day, for PeopleADay.
+	sent []memorySent
+}
+
+type memorySent struct {
+	address string // lowercase
+	person  int64
+	at      time.Time
 }
 
 type memoryRow struct {
@@ -330,15 +340,22 @@ func (m *Memory) AskEmailAddress(_ context.Context, person int64, address, hash 
 		if err != nil {
 			return err
 		}
-		others := 0
-		for p, o := range m.rows {
-			if p != person && strings.EqualFold(o.Pending, address) && now.Sub(o.asked.Last) < 24*time.Hour {
-				others++
+		lower := strings.ToLower(address)
+		kept, people := m.sent[:0], map[int64]bool{}
+		for _, a := range m.sent {
+			if now.Sub(a.at) >= 24*time.Hour {
+				continue
+			}
+			kept = append(kept, a)
+			if a.address == lower && a.person != person {
+				people[a.person] = true
 			}
 		}
-		if others >= PeopleADay {
+		m.sent = kept
+		if len(people) >= PeopleADay {
 			return ErrBusy
 		}
+		m.sent = append(m.sent, memorySent{address: lower, person: person, at: now})
 		r.asked, r.hash = next, hash
 		r.Pending, r.PendingUntil = address, now.Add(LinkLifetime)
 		return nil

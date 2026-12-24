@@ -524,3 +524,28 @@ func TestMakeTaskButtonOnTheReport(t *testing.T) {
 		}
 	}
 }
+
+// #616: the issue Make the task opens is handed out, as approved by the
+// person who pressed it. When that can't be saved the page says so and the
+// old tasks stay open.
+func TestMakeTaskIssueIsHandedOut(t *testing.T) {
+	t.Parallel()
+	srv, app, c, made, iw, _ := makeTaskSite(t, "write", true)
+	texts := &acceptTexts{rows: map[string]route.TaskText{}}
+	app.Router.TaskTexts = failTexts{texts}
+	code, _, body := makeTaskPost(t, c, srv, "/r/acme/app/report/make-task", makeTaskForm("#50", "#51"))
+	if code != http.StatusServiceUnavailable || !strings.Contains(body, "The new task #81 is opened, but Mergepace couldn't save that you approved it") {
+		t.Fatalf("not saved: %d %s", code, body)
+	}
+	if w := iw.wrote(); len(w) != 1 || len(made.saved()) != 0 {
+		t.Fatalf("wrote %q after the approval failed", w)
+	}
+	app.Router.TaskTexts = texts
+	if code, _, body = makeTaskPost(t, c, srv, "/r/acme/app/report/make-task", makeTaskForm("#50", "#51")); code != http.StatusSeeOther {
+		t.Fatalf("post: %d %s", code, body)
+	}
+	_, text, _ := strings.Cut(iw.wrote()[1], "[agent-ready] ")
+	if !handedOut(t, texts, 81, text) {
+		t.Errorf("#81 is not a task:\n%s", text)
+	}
+}

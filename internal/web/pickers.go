@@ -177,11 +177,6 @@ func ReadFound(ctx context.Context, p route.Pickers, repo string) codehost.Found
 // pickerTrees reads trees for the tree cache through the pickers' source.
 type pickerTrees struct{ route.Pickers }
 
-func (p pickerTrees) DefaultBranch(ctx context.Context, owner, name string) (string, error) {
-	r, err := p.GetRepo(ctx, owner, name)
-	return r.DefaultBranch, err
-}
-
 func (p pickerTrees) ReadFile(ctx context.Context, owner, name, ref, path string) ([]byte, bool, error) {
 	if f, ok := p.Pickers.(codehost.FileReader); ok {
 		return f.ReadFile(ctx, owner, name, ref, path)

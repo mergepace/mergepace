@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/github"
 )
 
@@ -23,9 +25,9 @@ func (c *partCounts) bump(n *int) {
 	c.cmu.Unlock()
 }
 
-func (c *partCounts) GetRepo(ctx context.Context, o, n string) (github.Repo, error) {
+func (c *partCounts) DefaultBranch(ctx context.Context, o, n string) (string, error) {
 	c.bump(&c.repo)
-	return c.fake.GetRepo(ctx, o, n)
+	return c.fake.DefaultBranch(ctx, o, n)
 }
 func (c *partCounts) OpenPulls(ctx context.Context, o, n string) ([]github.PullRequest, error) {
 	c.bump(&c.pulls)
@@ -39,9 +41,9 @@ func (c *partCounts) QueuedRuns(ctx context.Context, o, n string) (int, error) {
 	c.bump(&c.queued)
 	return c.fake.QueuedRuns(ctx, o, n)
 }
-func (c *partCounts) BranchRuns(ctx context.Context, o, n, b string, k int) ([]github.Run, error) {
+func (c *partCounts) CIRuns(ctx context.Context, o, n, b string, k int) ([]codehost.Run, error) {
 	c.bump(&c.runs)
-	return c.fake.BranchRuns(ctx, o, n, b, k)
+	return c.fake.CIRuns(ctx, o, n, b, k)
 }
 
 // got is the reads since the last call, as repo, pulls, recent, queued, runs.

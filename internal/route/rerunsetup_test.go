@@ -4,21 +4,21 @@ import (
 	"context"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 func TestSetupFailedRun(t *testing.T) {
 	t.Parallel()
-	ok := github.Run{ID: 1, HeadSHA: "abc", Conclusion: "failure", RunAttempt: 1}
+	ok := codehost.Run{ID: "1", SHA: "abc", Result: codehost.RunFailed, Failure: codehost.FailureTests, Attempt: 1}
 	if !SetupFailedRun(ok) {
 		t.Fatal("first-attempt failure should be a candidate")
 	}
-	for name, mod := range map[string]func(*github.Run){
-		"second attempt": func(r *github.Run) { r.RunAttempt = 2 },
-		"success":        func(r *github.Run) { r.Conclusion = "success" },
-		"cancelled":      func(r *github.Run) { r.Conclusion = "cancelled" },
-		"no sha":         func(r *github.Run) { r.HeadSHA = "" },
-		"no id":          func(r *github.Run) { r.ID = 0 },
+	for name, mod := range map[string]func(*codehost.Run){
+		"second attempt": func(r *codehost.Run) { r.Attempt = 2 },
+		"success":        func(r *codehost.Run) { r.Result, r.Failure = codehost.RunPassed, "" },
+		"cancelled":      func(r *codehost.Run) { r.Result, r.Failure = codehost.RunCancelled, "" },
+		"no sha":         func(r *codehost.Run) { r.SHA = "" },
+		"no id":          func(r *codehost.Run) { r.ID = "" },
 	} {
 		r := ok
 		mod(&r)
@@ -31,7 +31,7 @@ func TestSetupFailedRun(t *testing.T) {
 // Without the setup read, or on a nil router, nothing is asked.
 func TestRerunSetupPullFailsClosed(t *testing.T) {
 	t.Parallel()
-	run := github.Run{ID: 1, HeadSHA: "abc", Conclusion: "failure", RunAttempt: 1}
+	run := codehost.Run{ID: "1", SHA: "abc", Result: codehost.RunFailed, Failure: codehost.FailureTests, Attempt: 1}
 	var r *Router
 	if _, asked, err := r.RerunSetupPull(context.Background(), "a/b", run, 1, nil, func(context.Context) (bool, error) { return true, nil }, nil); asked || err != nil {
 		t.Fatalf("nil router asked=%v err=%v", asked, err)

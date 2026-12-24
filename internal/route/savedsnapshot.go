@@ -2,6 +2,7 @@ package route
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
 
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -223,6 +226,8 @@ type savedRun struct {
 	RunStartedAt *time.Time `json:"run_started_at,omitempty"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 	Kind         string     `json:"kind,omitempty"`
+	// TextID is the run's ID where the code host's IDs aren't numbers.
+	TextID string `json:"text_id,omitempty"`
 }
 
 func toSavedRepo(r *github.Repo) *savedRepo {
@@ -273,20 +278,80 @@ func (s savedPull) pull() github.PullRequest {
 	return p
 }
 
-// savedRun and github.Run have the same fields (only the tags differ), so
-// Go converts one to the other as it is.
-func toSavedRuns(runs []github.Run) []savedRun {
+// The words a saved run is kept in, unchanged since the first snapshots, so
+// every server copy reads what another wrote, whatever its version.
+var (
+	savedStatuses = map[codehost.RunStatus]string{codehost.RunQueued: "queued", codehost.RunRunning: "in_progress", codehost.RunFinished: "completed"}
+	savedFailures = map[codehost.RunFailure]string{codehost.FailureTests: "failure", codehost.FailureTimedOut: "timed_out", codehost.FailureStartup: "startup_failure"}
+)
+
+func toSavedRuns(runs []codehost.Run) []savedRun {
 	var out []savedRun
 	for _, r := range runs {
-		out = append(out, savedRun(r))
+		s := savedRun{ID: runNumber(r.ID), Name: r.Name, HeadBranch: r.Branch, HeadSHA: r.SHA, Event: r.Event, Path: r.WorkflowPath,
+			Status: savedStatuses[r.Status], CreatedAt: r.Created, HTMLURL: r.WebURL, RunAttempt: r.Attempt, UpdatedAt: r.Updated}
+		if s.ID == 0 {
+			s.TextID = r.ID
+		}
+		if !r.IsCI() {
+			s.Kind = string(r.Kind)
+		}
+		if !r.Started.IsZero() {
+			s.RunStartedAt = &r.Started
+		}
+		switch {
+		case r.Result == codehost.RunPassed:
+			s.Conclusion = "success"
+		case r.Result == codehost.RunCancelled:
+			s.Conclusion = "cancelled"
+		case r.Failing():
+			s.Conclusion = cmp.Or(savedFailures[r.Failure], "failure")
+		case r.Result == codehost.RunFailed:
+			s.Conclusion = "neutral" // neither failing nor passed
+		}
+		out = append(out, s)
 	}
 	return out
 }
 
-func savedRuns(runs []savedRun) []github.Run {
-	var out []github.Run
-	for _, r := range runs {
-		out = append(out, github.Run(r))
+func savedRuns(runs []savedRun) []codehost.Run {
+	var out []codehost.Run
+	for _, s := range runs {
+		r := codehost.Run{ID: s.TextID, Name: s.Name, Branch: s.HeadBranch, SHA: s.HeadSHA, Event: s.Event, WorkflowPath: s.Path,
+			Kind: codehost.RunKind(s.Kind), Created: s.CreatedAt, WebURL: s.HTMLURL, Attempt: s.RunAttempt, Updated: s.UpdatedAt}
+		if s.ID != 0 {
+			r.ID = strconv.FormatInt(s.ID, 10)
+		}
+		if r.Kind == "" {
+			r.Kind = codehost.KindCI
+		}
+		if s.RunStartedAt != nil {
+			r.Started = *s.RunStartedAt
+		}
+		switch s.Status {
+		case "":
+		case "completed":
+			r.Status, r.Finished = codehost.RunFinished, s.UpdatedAt
+		case "in_progress":
+			r.Status = codehost.RunRunning
+		default:
+			r.Status = codehost.RunQueued
+		}
+		switch s.Conclusion {
+		case "":
+		case "success":
+			r.Result = codehost.RunPassed
+		case "cancelled":
+			r.Result = codehost.RunCancelled
+		default:
+			r.Result, r.Failure = codehost.RunFailed, codehost.FailureOther
+			for f, word := range savedFailures {
+				if word == s.Conclusion {
+					r.Failure = f
+				}
+			}
+		}
+		out = append(out, r)
 	}
 	return out
 }

@@ -189,6 +189,9 @@ func TestMergeTrainSplitSaved(t *testing.T) {
 	if err := db.SaveMergeTrain(ctx, "acme/app", red, t0); err != nil {
 		t.Fatal(err)
 	}
+	if got, _, _ := db.MergeTrainRunning(ctx, "acme/app"); !got.SplitStarted.IsZero() {
+		t.Errorf("a train that isn't a part has a split's start: %v", got.SplitStarted)
+	}
 	next := MergeTrain{BaseBranch: "main", SplitOf: n, RetryCheck: "test",
 		Halves: [][]MergeTrainPull{{{PR: 1, Head: "h1"}, {PR: 2, Head: "h2"}}, {{PR: 3, Head: "h3"}}},
 		Blamed: []MergeTrainBlamed{{PR: 9, Head: "h9", Check: "lint"}}}
@@ -200,7 +203,7 @@ func TestMergeTrainSplitSaved(t *testing.T) {
 	got, ok, err := db.MergeTrainRunning(ctx, "acme/app")
 	if err != nil || !ok || got.Number != m || got.State != MergeTrainBuilding || got.BaseBranch != "main" || got.SplitOf != n ||
 		got.RetryCheck != "test" || len(got.Halves) != 2 || !slices.Equal(got.Halves[0], next.Halves[0]) || !slices.Equal(got.Halves[1], next.Halves[1]) ||
-		!slices.Equal(got.Blamed, next.Blamed) || len(got.Pulls) != 0 {
+		!slices.Equal(got.Blamed, next.Blamed) || len(got.Pulls) != 0 || !got.Started.Equal(t0.Add(time.Minute)) || !got.SplitStarted.Equal(t0) {
 		t.Fatalf("running after the split: %+v %v %v", got, ok, err)
 	}
 	if failed, _ := db.MergeTrainFailed(ctx, "acme/app", 1, "h1"); failed {
@@ -214,7 +217,7 @@ func TestMergeTrainSplitSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, _, _ := db.MergeTrainRunning(ctx, "acme/app")
-	if len(again.Halves) != 1 || again.Halves[0][0].PR != 3 || again.RetryCheck != "" || len(again.Pulls) != 2 || again.SplitOf != n {
+	if len(again.Halves) != 1 || again.Halves[0][0].PR != 3 || again.RetryCheck != "" || len(again.Pulls) != 2 || again.SplitOf != n || !again.SplitStarted.Equal(t0) {
 		t.Fatalf("saved half %+v", again)
 	}
 	// A copy that read the red train late can't move it on again.

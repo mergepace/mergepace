@@ -53,6 +53,7 @@ func TestDeleteAccount(t *testing.T) {
 		exec(`INSERT INTO notification_reads (person, read_until) VALUES ($1, $2)`, p.id, now)
 		exec(`INSERT INTO pr_follows (person, login, repo, pr, since, ends) VALUES ($1, $2, 'acme/app', 7, $3, $3::timestamptz + interval '1 day')`, p.id, p.login, now)
 		exec(`INSERT INTO email_choices (person, choice, address, confirmed_at, updated) VALUES ($1, 'needs', $2, $3, $3)`, p.id, p.login+"@example.com", now)
+		exec(`INSERT INTO email_asks (address_lower, person, at) VALUES ($1, $2, $3)`, p.login+"@example.com", p.id, now)
 		exec(`INSERT INTO repo_viewers (person, login, repo, access, seen, first_seen) VALUES ($1, $2, 'acme/app', 'write', $3, $3)`, p.id, p.login, now)
 		exec(`INSERT INTO agent_tokens (nonce, repo, made_by, issued, expires, maker_id) VALUES ($1, 'acme/app', $2, $3, $3::timestamptz + interval '1 day', $4)`, "n-"+p.login, p.login, now, p.id)
 		exec(`INSERT INTO events (at, repo, kind, agent, maker_id, maker) VALUES ($1, 'acme/app', 'claim_granted', $2, $3, $4)`, now, p.login+"/builder-1", p.id, p.login)
@@ -133,13 +134,13 @@ func TestDeleteAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SignIns != 1 || got.Connections != 3 || got.Personal != 5 {
+	if got.SignIns != 1 || got.Connections != 3 || got.Personal != 6 {
 		t.Errorf("deleted: %+v", got)
 	}
 
 	// Nothing of octo's is left; hubot's rows are all there.
 	for _, table := range []string{"sign_in_sessions WHERE user_id", "oauth_grants WHERE user_id", "oauth_codes WHERE user_id",
-		"new_keys WHERE user_id", "notifications WHERE person", "notification_reads WHERE person", "pr_follows WHERE person", "email_choices WHERE person", "repo_viewers WHERE person"} {
+		"new_keys WHERE user_id", "notifications WHERE person", "notification_reads WHERE person", "pr_follows WHERE person", "email_choices WHERE person", "email_asks WHERE person", "repo_viewers WHERE person"} {
 		if n := count(`SELECT count(*) FROM ` + table + ` = 1`); n != 0 {
 			t.Errorf("%s: %d of octo's left", table, n)
 		}

@@ -24,5 +24,17 @@ CREATE TABLE IF NOT EXISTS email_choices (
 	CHECK ((pending = '') = (pending_hash = '')),
 	CHECK ((address = '') = (confirmed_at IS NULL))
 );
--- How many people had a link sent to one address today.
-CREATE INDEX IF NOT EXISTS email_choices_pending ON email_choices (lower(pending)) WHERE pending <> '';
+
+-- Each confirmation link sent: to which address (in lowercase), for whom,
+-- when. It counts the people a link went to at one address in the last day,
+-- however their email_choices row looks now (emailchoice.PeopleADay). Rows
+-- older than a day are deleted as links are sent, so it stays small.
+-- Deleted with the person's account.
+CREATE TABLE IF NOT EXISTS email_asks (
+	address_lower text NOT NULL,
+	person        bigint NOT NULL,
+	at            timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS email_asks_address ON email_asks (address_lower, at);
+CREATE INDEX IF NOT EXISTS email_asks_at ON email_asks (at);
+CREATE INDEX IF NOT EXISTS email_asks_person ON email_asks (person);

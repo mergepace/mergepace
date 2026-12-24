@@ -42,8 +42,10 @@ func (db *DB) SetEmailChoice(ctx context.Context, person int64, c emailchoice.Ch
 }
 
 // AskEmailAddress keeps address as person's waiting one, within the limits
-// (emailchoice.AskEvery, AsksADay, PeopleADay). A lock on the address keeps
-// two people asking at once from both being the last one allowed.
+// (emailchoice.AskEvery, AsksADay, PeopleADay). PeopleADay counts the
+// people sent a link to the address in the last day (email_asks), whatever
+// they did since. A lock on the address keeps two people asking at once
+// from both being the last one allowed.
 func (db *DB) AskEmailAddress(ctx context.Context, person int64, address, hash string, now time.Time) error {
 	if person == 0 || address == "" || hash == "" {
 		return emailchoice.ErrAddress
@@ -67,13 +69,20 @@ func (db *DB) AskEmailAddress(ctx context.Context, person int64, address, hash s
 		if err != nil {
 			return err
 		}
+		lower, cutoff := strings.ToLower(address), now.Add(-24*time.Hour)
+		if _, err := tx.Exec(ctx, `DELETE FROM email_asks WHERE at <= $1`, cutoff); err != nil {
+			return err
+		}
 		var people int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM email_choices
-			WHERE lower(pending) = lower($1) AND pending <> '' AND person <> $2 AND asked_at > $3`, address, person, now.Add(-24*time.Hour)).Scan(&people); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(DISTINCT person) FROM email_asks
+			WHERE address_lower = $1 AND person <> $2 AND at > $3`, lower, person, cutoff).Scan(&people); err != nil {
 			return err
 		}
 		if people >= emailchoice.PeopleADay {
 			return emailchoice.ErrBusy
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO email_asks (address_lower, person, at) VALUES ($1, $2, $3)`, lower, person, now); err != nil {
+			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE email_choices SET pending = $2, pending_hash = $3, pending_until = $4,
 			asked_at = $5, asks = $6, asks_since = $7, updated = $5 WHERE person = $1`,

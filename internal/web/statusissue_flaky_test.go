@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
@@ -121,9 +123,9 @@ func TestWaitingLinesMainRed(t *testing.T) {
 
 	at := time.Now()
 	failing := func(sha string) {
-		app.Router.Src = brakeHost{Client: app.GitHub, runs: []github.Run{
-			{ID: 2, Name: "ci", Conclusion: "failure", HeadSHA: sha, CreatedAt: at, HTMLURL: "https://ci.example/run/" + sha},
-			{ID: 1, Name: "ci", Conclusion: "success", HeadSHA: "good00good00", CreatedAt: at.Add(-time.Hour), HTMLURL: "https://ci.example/run/good"},
+		app.Router.Src = brakeHost{Client: app.GitHub, runs: []codehost.Run{
+			{ID: "2", Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: sha, Created: at, WebURL: "https://ci.example/run/" + sha},
+			{ID: "1", Name: "ci", Result: codehost.RunPassed, SHA: "good00good00", Created: at.Add(-time.Hour), WebURL: "https://ci.example/run/good"},
 		}}
 		app.Router.Invalidate("acme/app")
 	}

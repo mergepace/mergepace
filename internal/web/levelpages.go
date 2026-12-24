@@ -77,7 +77,7 @@ const (
 	belowStricter = "Only stricter"
 	belowLocked   = "Locked"
 
-	levelsPageOffText = "Organization settings aren't in use on this server yet. Each repository's rules are on its own Rules page."
+	levelsPageOffText = "Workspace settings aren't in use on this server yet. Each repository's rules are on its own Rules page."
 	levelStaleText    = "Nothing was saved: this changed since you opened the page. Here it is as it is now; choose again if you still want to change it."
 	levelMovedText    = "Something changed since this question was shown. Here it is again, as it is now."
 	levelUnchanged    = "Nothing changed: it was already set that way."
@@ -335,6 +335,9 @@ type levelPage struct {
 	Linked    *linkedView
 	OrgName   *orgNameView
 	OrgDelete *orgDeleteOwnView
+	// Invite leads to the People tab's invite form, for whoever may
+	// invite; "" leaves the button out.
+	Invite string
 	// Decisions is the organization's Decisions page (orgdecisions.go);
 	// DecisionsLink leads there from its Rules tab.
 	Decisions     *orgDecisionsView
@@ -393,9 +396,9 @@ func (s *Server) renderLevel(w http.ResponseWriter, r *http.Request, sp levelSpo
 // organization) did.
 func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp levelSpot, tab string, code int, res *levelResult, open string, pr *projectsView, pres *peopleResult, ores *orgResult) {
 	ctx := r.Context()
-	org, orgPlace := "Organization "+sp.owner, "organization "+sp.owner
+	org, orgPlace := "Workspace "+sp.owner, "workspace "+sp.owner
 	v := &levelPage{Owner: sp.owner, Tab: tab, Res: res}
-	v.Heading, v.Place, v.Nav = "Organization: "+sp.owner, orgPlace, "Organization"
+	v.Heading, v.Place, v.Nav = "Workspace: "+sp.owner, orgPlace, "Workspace"
 	if sp.project != "" {
 		v.Heading, v.Place, v.Nav = "Project", "this project", "Project"
 	}
@@ -423,8 +426,8 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 	}
 	if c != nil {
 		v.Owner = c.target.Owner
-		org, orgPlace = "Organization "+v.Owner, "organization "+v.Owner
-		v.Heading = "Organization: " + v.Owner
+		org, orgPlace = "Workspace "+v.Owner, "workspace "+v.Owner
+		v.Heading = "Workspace: " + v.Owner
 		if s.Auth != nil {
 			if u := s.Auth.Current(r); u != nil && u.ID > 0 && u.ID == c.target.OwnerID {
 				// A person's own account: no organization to name.
@@ -436,7 +439,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 			// Its own name: a code account's login or "your account" is
 			// no longer what the level is called (docs/design/orgs,
 			// "Words on screen").
-			org, orgPlace = "Organization "+mo.org.Name, "organization "+mo.org.Name
+			org, orgPlace = "Workspace "+mo.org.Name, "workspace "+mo.org.Name
 			v.Heading = "Workspace: " + mo.org.Name
 		}
 		v.Place = orgPlace
@@ -469,6 +472,9 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 	case c != nil:
 		ed := s.canEditLevel(ctx, r, c.target, false)
 		v.CanEdit = ed.OK
+		if sp.project == "" && mayInvite(ctx, s, r, c, ed.OK) {
+			v.Invite = sp.base() + "/people#invite"
+		}
 		if !ed.OK {
 			v.State = &levelState{Text: ed.Why}
 			if ed.URL != "" {
@@ -575,13 +581,13 @@ func orgTabs(sp levelSpot, tab string, made bool) []levelTab {
 // projectAnswer is a project page's answer card: the repositories its
 // settings reach, and where the rest comes from.
 func projectAnswer(n int, name string, personal bool) string {
-	parent := "the organization's value applies."
+	parent := "the workspace's value applies."
 	if personal {
 		parent = "your account's value applies."
 	}
 	switch n {
 	case 0:
-		return "No repository is in " + name + " yet. Move repositories into it on the organization's Projects tab: these settings then apply to them, unless they set their own."
+		return "No repository is in " + name + " yet. Move repositories into it on the workspace's Projects tab: these settings then apply to them, unless they set their own."
 	case 1:
 		return "These settings apply to the 1 repository in " + name + ", unless it sets its own. Where nothing is set here, " + parent
 	}

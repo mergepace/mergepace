@@ -7,8 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 )
 
@@ -157,7 +158,7 @@ func (r *Router) breakSince(repo string, greenAt time.Time) time.Time {
 // merges it. Preferring redFrom over a later main_red is safe: a pass
 // between them would make breakSince known (greenAt or main_green), and
 // that is used first.
-func (r *Router) redSeen(repo string, redFrom time.Time, failing []github.Run) time.Time {
+func (r *Router) redSeen(repo string, redFrom time.Time, failing []codehost.Run) time.Time {
 	if !redFrom.IsZero() {
 		return redFrom
 	}
@@ -173,8 +174,8 @@ func (r *Router) redSeen(repo string, redFrom time.Time, failing []github.Run) t
 	}
 	var oldest time.Time
 	for _, run := range failing {
-		if !run.CreatedAt.IsZero() && (oldest.IsZero() || run.CreatedAt.Before(oldest)) {
-			oldest = run.CreatedAt
+		if !run.Created.IsZero() && (oldest.IsZero() || run.Created.Before(oldest)) {
+			oldest = run.Created
 		}
 	}
 	if oldest.After(at) {
@@ -261,7 +262,7 @@ const ciRunningMax = 2 * time.Hour
 // re-run that fails again is then the newest finished run with nothing
 // running after it, so a fixer starts; a failed run nobody re-runs never
 // counts (fail closed, #1535). Main stays red either way.
-func ciRunning(runs, failing []github.Run, now time.Time) bool {
+func ciRunning(runs, failing []codehost.Run, now time.Time) bool {
 	return ciRunningCapped(runs, failing, nil, now)
 }
 
@@ -269,15 +270,15 @@ func ciRunning(runs, failing []github.Run, now time.Time) bool {
 // (capped, by run ID: when each was asked for or started) held for at most
 // rerunWait from then rather than ciRunningMax, so a re-run that doesn't
 // finish in time no longer keeps the fixer waiting.
-func ciRunningCapped(runs, failing []github.Run, capped map[int64]time.Time, now time.Time) bool {
+func ciRunningCapped(runs, failing []codehost.Run, capped map[string]time.Time, now time.Time) bool {
 	recent := func(at time.Time) bool { return !at.IsZero() && now.Sub(at) < ciRunningMax }
 	for _, f := range failing {
-		if f.Status != "" && f.Status != "completed" {
-			at := f.CreatedAt
-			if f.RunStartedAt != nil && f.RunStartedAt.After(at) {
-				at = *f.RunStartedAt // the re-run's attempt, not the first one
+		if f.Status != "" && f.Status != codehost.RunFinished {
+			at := f.Created
+			if f.Started.After(at) {
+				at = f.Started // the re-run's attempt, not the first one
 			}
-			if c, ok := capped[f.ID]; ok && f.Kind == "" {
+			if c, ok := capped[f.ID]; ok && f.IsCI() {
 				if !c.IsZero() && now.Sub(c) < rerunWait && recent(at) {
 					return true
 				}
@@ -287,10 +288,10 @@ func ciRunningCapped(runs, failing []github.Run, capped map[int64]time.Time, now
 		}
 		for _, r := range runs {
 			// A newer commit, or the failing run's own commit when it has one.
-			if runKey(r) != runKey(f) || r.HeadSHA == "" || !r.CreatedAt.After(f.CreatedAt) {
+			if runKey(r) != runKey(f) || r.SHA == "" || !r.Created.After(f.Created) {
 				continue
 			}
-			if r.Conclusion == "" && r.Status != "completed" && recent(r.CreatedAt) {
+			if r.Result == "" && r.Status != codehost.RunFinished && recent(r.Created) {
 				return true
 			}
 		}
@@ -313,7 +314,7 @@ func FailingList(names []string) string {
 }
 
 // failingNames is MainState.Failing for failing, newest first.
-func failingNames(failing []github.Run) []string {
+func failingNames(failing []codehost.Run) []string {
 	var out []string
 	for _, run := range failing {
 		name := cleanLine(run.Name)

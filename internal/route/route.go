@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
@@ -28,12 +30,12 @@ import (
 // Source is what the router reads from the git host. *github.Client
 // satisfies it; tests use a fake.
 type Source interface {
-	GetRepo(ctx context.Context, owner, name string) (github.Repo, error)
+	DefaultBranch(ctx context.Context, owner, name string) (string, error)
 	OpenIssues(ctx context.Context, owner, name, label string) ([]github.Issue, error)
 	OpenPulls(ctx context.Context, owner, name string) ([]github.PullRequest, error)
 	PullFiles(ctx context.Context, owner, name string, number int) ([]string, error)
 	PullsActiveSince(ctx context.Context, owner, name string, since time.Time) ([]github.PullRequest, error)
-	BranchRuns(ctx context.Context, owner, name, branch string, n int) ([]github.Run, error)
+	CIRuns(ctx context.Context, owner, name, branch string, n int) ([]codehost.Run, error)
 	QueuedRuns(ctx context.Context, owner, name string) (int, error)
 }
 
@@ -62,10 +64,10 @@ type LabelLister interface {
 }
 
 // Pickers is what the Rules page's pickers read from the code host: the
-// default branch (GetRepo), its head and files (FileLister), and the
+// default branch, its head and files (FileLister), and the
 // labels (LabelLister). The GitHub client is one.
 type Pickers interface {
-	GetRepo(ctx context.Context, owner, name string) (github.Repo, error)
+	DefaultBranch(ctx context.Context, owner, name string) (string, error)
 	FileLister
 	LabelLister
 }
@@ -466,7 +468,7 @@ type snapshot struct {
 	// told, and nothing is held for it.
 	runnerWait      time.Duration
 	runnerWaitKnown bool
-	failing         []github.Run // the default branch's failing runs, newest first (fixmain.go)
+	failing         []codehost.Run // the default branch's failing runs, newest first (fixmain.go)
 	// greenAt is when the failing workflows last passed on the default
 	// branch: a marked pull request opened before it is from an earlier
 	// break. Zero when the runs don't show it (fixmain.go, breakStart).
@@ -479,7 +481,7 @@ type snapshot struct {
 	// lost are the failing runs when every one of them failed only because
 	// its CI runner was lost (fixmain.go, runnerLost): main stays red, but
 	// no fix-main task is handed out. Nil otherwise.
-	lost []github.Run
+	lost []codehost.Run
 	// mainFixRunning: main is red, but CI is still running for a failing
 	// run, on a newer commit or as a re-run on its own commit, started less
 	// than two hours ago (mainstate.go, ciRunning).

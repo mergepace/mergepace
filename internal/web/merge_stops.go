@@ -64,6 +64,20 @@ func mergeFail(err error) string {
 	return "Couldn't read the pull request from GitHub just now. Try again in a minute."
 }
 
+// mergeFailIn is mergeFail for an answer to one caller about a pull request
+// number in repo: the two refusals that a number in the wrong repository
+// gets name the repository, so the caller sees where it looked (#614).
+func mergeFailIn(repo string, err error) string {
+	var ge *github.Error
+	switch {
+	case errors.Is(err, errClosed):
+		return "That pull request in " + repo + " is already merged or closed."
+	case errors.As(err, &ge) && ge.Status == http.StatusNotFound:
+		return "No pull request with that number in " + repo + "."
+	}
+	return mergeFail(err)
+}
+
 // ---- API -----------------------------------------------------------------
 
 func (s *Server) apiCanMerge(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +130,7 @@ func (s *Server) apiCanMerge(w http.ResponseWriter, r *http.Request) {
 		if code == http.StatusBadGateway {
 			s.Log.Warn("can merge", "repo", req.Repo, "pr", req.PR, "err", err)
 		}
-		writeErr(w, code, mergeFail(err))
+		writeErr(w, code, mergeFailIn(req.Repo, err))
 		return
 	}
 	// The phase is the rules' decision (decideMerge's), recorded before the
@@ -175,7 +189,7 @@ func closedStop(repo string, pr int, err error) (map[string]any, bool) {
 		reason, words = lease.EndPRMerged, "merged, so the work on it is done."
 	}
 	sentence := "Pull request #" + strconv.Itoa(pr) + " was " + words + " " + stopNext
-	return map[string]any{"error": mergeFail(err) + " " + sentence, "repo": repo, "pr": pr,
+	return map[string]any{"error": mergeFailIn(repo, err) + " " + sentence, "repo": repo, "pr": pr,
 		"stop": reason, "stop_reason": sentence}, true
 }
 
@@ -195,7 +209,7 @@ func (s *Server) closedStopFor(repo string, pr int, err error, agent string, own
 	if s.hadHand(repo, pr, ce.tasks, agent, owns) {
 		return out, true
 	}
-	return map[string]any{"error": mergeFail(err), "repo": repo, "pr": pr}, true
+	return map[string]any{"error": mergeFailIn(repo, err), "repo": repo, "pr": pr}, true
 }
 
 // hadHand reports whether agent had a claim on one of tasks (held now, or

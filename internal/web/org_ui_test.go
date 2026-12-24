@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -504,6 +506,95 @@ func TestOrgRowOffersNoLetMerge(t *testing.T) {
 			if strings.Contains(n.Link, letMergePath) || strings.Contains(n.Text, letMergeName) || strings.Contains(n.Text, "Outside calls") {
 				t.Errorf("%s: All repositories offers Let it merge: %+v", perm, n)
 			}
+		}
+	}
+}
+
+// #236: with several workspaces the home page is Your workspaces: each with
+// its repositories in short, the ones that need the person first, one with
+// no repository too, and New workspace as the one filled button. With one
+// workspace the page stays as it was.
+func TestHomeYourWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	s, _ := orgSite(t)
+	owners := []crumb{{"acme", "/w/acme"}, {"beta", "/w/beta"}, {"Fresh", "/w/fresh"}}
+	build := func(repos []string, v orgView, owners []crumb) orgData {
+		at := s.Now()
+		s.orgLast.put("acme/app", orgRow{Name: "acme/app", Link: "/r/acme/app", hasData: true, agents: 2, Going: "All good", Tone: toneGreen}, nil, at)
+		s.orgLast.put("beta/api", orgRow{Name: "beta/api", Link: "/r/beta/api", hasData: true, needs: 1}, nil, at)
+		o := s.orgForView(context.Background(), httptest.NewRequest("GET", "/", nil), repos, v, func(_ context.Context, repo string) (orgRow, []orgNeed, time.Time) {
+			k, _ := s.orgLast.get(repo, at)
+			return k.row, nil, at
+		})
+		o.inWorkspaces(owners)
+		return o
+	}
+	all := orgView{Show: orgShowAll, Page: 1}
+
+	o := build([]string{"acme/app", "beta/api"}, all, owners)
+	o.Groups[0].Invite = "/w/beta/people#invite"
+	body := renderOrg(t, s, o)
+	wantIn(t, "several", body, "<h1>Your workspaces</h1>", "Find a workspace or repository", `<h2><a href="/w/acme">acme</a></h2>`,
+		"2 agents working", "1 needs you", `aria-label="Open Fresh"`, "No repositories yet. Open it to link your code.",
+		`href="/w/beta/people#invite">Invite people`, "This week's numbers")
+	wantNotIn(t, "several", body, "Projects and their limits", `id="org-show"`, `id="answer"`)
+	if strings.Index(body, `aria-label="beta"`) > strings.Index(body, `aria-label="acme"`) {
+		t.Error("the workspace that needs the person isn't first")
+	}
+	if strings.Count(body, "Invite people") != 1 {
+		t.Error("Invite people shows for a workspace the person may not invite to")
+	}
+
+	// One with repositories and one without is several too.
+	o = build([]string{"acme/app"}, all, owners[:1:1])
+	if o.Several {
+		t.Error("one workspace is Your workspaces")
+	}
+	body = renderOrg(t, s, o)
+	wantIn(t, "one", body, "<h1>All repositories</h1>", `id="org-show"`, `id="open-repo"`)
+	o = build([]string{"acme/app"}, all, []crumb{owners[0], owners[2]})
+	if !o.Several || len(o.Bare) != 1 || o.Groups[0].Plain || o.Groups[0].Name != "acme" || o.Groups[0].Link != "/w/acme" {
+		t.Errorf("one with repositories, one without: %+v", o)
+	}
+
+	// Find leaves out the workspaces that don't match.
+	o = build([]string{"acme/app", "beta/api"}, orgView{Q: "api", Show: orgShowAll, Page: 1}, owners)
+	if len(o.Groups) != 1 || o.Groups[0].Name != "beta" || len(o.Bare) != 0 {
+		t.Errorf("Find api: groups %+v, bare %v", o.Groups, o.Bare)
+	}
+	o = build([]string{"acme/app", "beta/api"}, orgView{Q: "fre", Show: orgShowAll, Page: 1}, owners)
+	if len(o.Groups) != 0 || len(o.Bare) != 1 {
+		t.Errorf("Find fre: groups %+v, bare %v", o.Groups, o.Bare)
+	}
+	// Show is offered from 11 repositories on, and while it is in use.
+	if (orgData{All: orgShowFrom}).ShowPicks() || !(orgData{All: orgShowFrom + 1}).ShowPicks() || !(orgData{View: orgView{Show: orgShowNeeds}}).ShowPicks() {
+		t.Error("Show isn't offered when it helps")
+	}
+}
+
+// #236: Invite people on the home page follows the roles of the workspace's
+// own page: its owners and Admins, never a Member.
+func TestHomeInviteFollowsRoles(t *testing.T) {
+	t.Parallel()
+	var app *Server
+	ps := newPeopleSite(t, func(a *Server) { app = a })
+	for login, role := range map[string]string{"ana": "admin", "bob": "member"} {
+		if code, body := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {login}, "role": {role}}); code != http.StatusOK {
+			t.Fatalf("give %s %s: %d %s", login, role, code, body)
+		}
+	}
+	for login, want := range map[string]bool{"owner": true, "ana": true, "bob": false} {
+		r := httptest.NewRequest("GET", ps.site.URL+"/", nil)
+		u, _ := url.Parse(ps.site.URL)
+		for _, c := range ps.browsers[login].Jar.Cookies(u) {
+			r.AddCookie(c)
+		}
+		if got := mayInviteTo(r.Context(), app, r, "acme", false); got != want {
+			t.Errorf("%s: Invite people = %v, want %v", login, got, want)
+		}
+		if mayInviteTo(r.Context(), app, r, "acme", true) {
+			t.Errorf("%s: the one plain list offers Invite people", login)
 		}
 	}
 }

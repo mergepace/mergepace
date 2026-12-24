@@ -64,7 +64,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	add("account", "Account", accountLine, settingsAccount(who, d.Head.SettingsURL))
 	if s.Plans.Provider != nil {
-		add("plan", "Plan", "Each organization's plan and its merged agent pull requests this month. Only an organization's admins can change its plan.", s.settingsPlan(r))
+		add("plan", "Plan", "Each workspace's plan and its merged agent pull requests this month. Only a workspace's admins can change its plan.", s.settingsPlan(r))
 	}
 	repoLine := "Open Settings from a repository's page to download its data or stop using Mergepace there."
 	if repo != "" {
@@ -73,7 +73,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	add("repository", "Repository", repoLine, settingsRepository(repo, admin))
 	if !s.Hosted && s.serverAdmin(r) {
 		add("server", "Server", "Only whoever runs this server sees this.", []uiRow{
-			{Title: "Organizations on this server", Line: "Who uses it and how close each is to its limits.", Action: &uiAction{Label: "Open", Href: "/admin"}}})
+			{Title: "Workspaces on this server", Line: "Who uses it and how close each is to its limits.", Action: &uiAction{Label: "Open", Href: "/admin"}}})
 	}
 	add("help", "Help", "Guides and support.", s.settingsHelp(r))
 	d.SettingsView = v
@@ -144,7 +144,7 @@ func (s *Server) settingsPlan(r *http.Request) []uiRow {
 	if rows := planUIRows(s.planRowsFor(r.Context(), s.repoListOf(r, true).repos)); len(rows) > 0 {
 		return rows
 	}
-	return []uiRow{{Title: "Your organizations' plans", Line: "They show here once Mergepace can read them. Reload this page in a minute."}}
+	return []uiRow{{Title: "Your workspaces' plans", Line: "They show here once Mergepace can read them. Reload this page in a minute."}}
 }
 
 func settingsRepository(repo string, admin bool) []uiRow {

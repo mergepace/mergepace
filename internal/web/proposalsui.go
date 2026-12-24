@@ -156,6 +156,7 @@ const (
 	splitNotReady  = "Nothing was changed: %s"
 	splitWriteOff  = "Mergepace can't open the new tasks on this server: it needs the GitHub App. Whoever runs this server sets it up; until then, press Hand it out again or Close."
 	splitNoLabel   = "Nothing was changed: Mergepace couldn't read this repository's task label just now, and the new tasks need it. Try again in a minute."
+	splitSaveFail  = "Opened %s, but Mergepace couldn't save that you approved it, so agents wouldn't take it yet. The pull request and the task are left as they are. Press Apply split again in a minute: tasks already opened are used again, not opened twice."
 	splitOpenFail  = "Couldn't open all the new tasks just now%s, so the pull request and the task are left as they are. Press Apply split again in a minute: tasks already opened are used again, not opened twice."
 	splitCloseFail = "Opened the new tasks (%s), but couldn't close %s just now. Press Apply split again in a minute: the tasks opened are used again."
 )
@@ -698,6 +699,7 @@ func (s *Server) applySplit(ctx context.Context, r *http.Request, repo string, p
 		return &proposalNote{Problem: splitNoLabel}, http.StatusServiceUnavailable
 	}
 	owner, name, _ := strings.Cut(repo, "/")
+	login, _ := s.userID(r)
 	var opened []int
 	for _, t := range c.NewTasks {
 		n, open, err := w.FindTitledIssue(ctx, owner, name, t.Title)
@@ -713,6 +715,12 @@ func (s *Server) applySplit(ctx context.Context, r *http.Request, repo string, p
 			return &proposalNote{Problem: strings.Replace(splitOpenFail, "%s", so, 1)}, http.StatusServiceUnavailable
 		}
 		opened = append(opened, n)
+		// Also for one used again: only this exact text is approved, so one
+		// somebody changed since is not handed out.
+		if err := s.approveOpened(ctx, repo, n, t.Body, login); err != nil {
+			s.Log.Warn("proposals: saving a split's task as approved", "repo", repo, "proposal", p.ID, "issue", n, "err", err)
+			return &proposalNote{Problem: strings.Replace(splitSaveFail, "%s", "#"+strconv.Itoa(n), 1)}, http.StatusServiceUnavailable
+		}
 	}
 	closeFail := func(what string, err error) (*proposalNote, int) {
 		s.Log.Warn("proposals: closing for a split", "repo", repo, "proposal", p.ID, "what", what, "err", err)
@@ -723,7 +731,6 @@ func (s *Server) applySplit(ctx context.Context, r *http.Request, repo string, p
 	if err := w.CloseIssue(ctx, owner, name, c.ClosePR); err != nil {
 		return closeFail(pr, err)
 	}
-	login, _ := s.userID(r)
 	task := issueOf(c.Task)
 	line := "Split into " + issueRefs(opened) + " in Mergepace, applied by " + pagePauseBy(login) + "; " + pr + " is closed."
 	if err := w.AddComment(ctx, owner, name, task, line); err != nil {

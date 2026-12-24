@@ -113,7 +113,7 @@ func TestLevelAuditFold(t *testing.T) {
 	fold = auditFold(t, page)
 	wantIn(t, "member", fold, "Deleted project Mobile app.", "Moved acme/app.", "A repository you can't see was moved.",
 		"Merge rules: locked by organization acme.", "alice · ", "bob · ",
-		"Some entries are shortened here: the admins of organization acme see each one in full.")
+		"Some entries are shortened here: the admins of workspace acme see each one in full.")
 	wantNotIn(t, "member", fold, "acme/secret", "Keep it quiet", "900", "Looser:")
 }
 

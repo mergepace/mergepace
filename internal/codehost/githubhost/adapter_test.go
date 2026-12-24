@@ -338,8 +338,8 @@ func TestAdapterFillsWhatTheCoreReadsOfARun(t *testing.T) {
 		t.Errorf("run = %+v", got)
 	}
 	for in, want := range map[string]codehost.RunKind{"": codehost.KindCI, github.RunCheck: codehost.KindCheck, github.RunStatus: codehost.KindStatus, "other": codehost.KindCheck} {
-		if k := runKind(in); k != want {
-			t.Errorf("runKind(%q) = %q, want %q", in, k, want)
+		if k := (github.Run{Kind: in}).Neutral().Kind; k != want {
+			t.Errorf("kind %q = %q, want %q", in, k, want)
 		}
 	}
 }

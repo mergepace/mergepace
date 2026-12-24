@@ -12,27 +12,24 @@
 <header class="top appbar" hx-boost="true">
   <a class="brand" href="/"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>
   {{with .Head.Path}}<div class="crumbs" role="navigation" aria-label="Where you are"><ol>{{range $i, $c := .}}<li><a href="{{$c.Link}}">{{$c.Text}}</a></li>{{end}}</ol></div>{{end}}
-  {{if or .Repo .Head.NewProject}}
+  {{if or .Repo .Head.NewProject .Head.Owners}}
   <div class="menu-wrap">
-    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}Change repository, now {{.Repo}}{{else}}Switch organization, project or repository{{end}}"><span class="repo-name">{{if not .Repo}}Switch{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span>
+    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}Change repository, now {{.Repo}}{{else}}Switch workspace, project or repository{{end}}"><span class="repo-name">{{if not .Repo}}Switch{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
     <div id="repo-menu" class="menu" hidden>
-      <label class="find">Find an organization, project or repository
+      <label class="find">Find a workspace, project or repository
         <input type="search" id="repo-find" role="combobox" aria-expanded="true" aria-controls="repo-menu" aria-autocomplete="list" aria-activedescendant="" placeholder="Type a name, or owner/name" autocomplete="off"></label>
-      {{if .Head.Owners}}<ul role="menu" aria-label="Switch to an organization">
-        {{range $i, $o := .Head.Owners}}<li role="none"><a role="menuitem" id="repo-opt-o{{$i}}" href="{{.Link}}" data-name="{{.Text}}">{{.Text}}</a></li>{{end}}
-      </ul>{{end}}
-      {{if .Head.Projects}}<ul role="menu" aria-label="Switch to a project">
-        {{range $i, $o := .Head.Projects}}<li role="none"><a role="menuitem" id="repo-opt-p{{$i}}" href="{{.Link}}" data-name="{{.Text}}">{{.Text}}</a></li>{{end}}
-      </ul>{{end}}
-      <ul role="menu" aria-label="Switch to a repository">
-        {{range $i, $r := first menuLimit .Repos}}<li role="none"><a role="menuitem" id="repo-opt-r{{$i}}" href="/r/{{.}}" data-name="{{.}}" {{if eq . $.Repo}}aria-current="page"{{end}}><span class="menu-name">{{if eq . $.Repo}}✓ {{end}}{{.}}</span>{{with index $.Head.Labels .}}{{if .Text}}<span class="menu-going {{.Tone}}">{{.Text}}</span>{{end}}{{end}}</a></li>{{end}}
+      <ul role="menu" aria-label="Workspaces and their repositories">
+        {{range $i, $g := .Head.Groups}}<li role="none" class="menu-ws"><a role="menuitem" id="repo-opt-{{$i}}" href="{{.Link}}" data-name="{{.Name}}">{{.Name}}</a></li>
+        {{range $j, $p := .Projects}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-p{{$j}}" href="{{.Link}}" data-name="{{.Text}}">{{.Text}} <span class="hint">project</span></a></li>{{end}}
+        {{range $j, $r := .Repos}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-{{$j}}" href="/r/{{.}}" data-name="{{.}}" title="{{.}}" {{if eq . $.Repo}}aria-current="page"{{end}}><span class="menu-name">{{if eq . $.Repo}}✓ {{end}}{{$g.Short .}}</span>{{with index $.Head.Labels .}}{{if .Text}}<span class="menu-going {{.Tone}}">{{.Text}}</span>{{end}}{{end}}</a></li>{{end}}
+        {{end}}
       </ul>
       <p class="hint" id="repo-none" hidden>Nothing matches.</p>
       <div class="menu-links">
+        {{if .Head.NewOrg}}<a href="{{.Head.NewOrg}}">+ New workspace</a>{{end}}
         {{if .Head.NewProject}}<a href="{{.Head.NewProject}}">+ New project</a>{{end}}
-        {{if .Head.NewOrg}}<a href="{{.Head.NewOrg}}">+ New organization</a>{{end}}
-        {{if gt (len .Repos) 1}}<a href="/">All repositories</a>{{end}}
+        {{if gt (len .Head.Groups) 1}}<a href="/">All workspaces</a>{{else if gt (len .Repos) 1}}<a href="/">All repositories</a>{{end}}
         {{if .Head.InstallURL}}<a href="{{.Head.InstallURL}}">+ Add a repository on GitHub ↗</a>{{end}}
       </div>
       <p class="hint">Not in the list? Mergepace isn't installed on it, or your GitHub account can't see it.</p>
@@ -42,7 +39,7 @@
   {{if and .Repo .Tab}}{{template "repotabs" .}}{{end}}
   <div class="spacer"></div>
   {{template "bell" .}}
-  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if .AdminPage}} aria-current="page"{{end}}>Organizations</a>{{end}}
+  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if .AdminPage}} aria-current="page"{{end}}>Workspaces</a>{{end}}
   {{if and (not .Head.Who) .Repo .Tab}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
   {{$inMenu := and .Head.Who .Repo .Tab}}
   {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
@@ -57,7 +54,7 @@
         {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
         {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
-        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Organizations</a></li>{{end}}
+        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Workspaces</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
         {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>

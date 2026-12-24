@@ -38,6 +38,7 @@ from your code host as it needs them.
 |---|---|---|
 | Notifications for a person | The bell and alerts | 30 days, and the newest 500 for each person |
 | What a person chose to be emailed, the address they confirmed, and a new address waiting to be confirmed (with a fingerprint of its link, never the link, and how many links were sent that day) | Sending each person only what they chose, to an address that is theirs | Until they change it or delete their account |
+| Each confirmation link sent: the address, who asked for it and when | Sending links to one address for at most 3 people a day | A day, or until they delete their account |
 | Which notifications and daily digests were emailed to a person (their numbers and when, never the text), their browser's time zone, and how many emails went out that day | Sending each thing once, in their morning, and not too many | 40 days, or until they delete their account |
 | Pull requests a person follows | Telling them when it changes | 7 days, if still open |
 | Deploy fact, per repository: the newest commit on main, whether it's deployed, and the environment's name and address | The "main isn't deployed" alert | Replaced on every read, and deleted when the organization's data is deleted |
