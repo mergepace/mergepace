@@ -963,12 +963,12 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, repoPath(repo)+"/setup", http.StatusSeeOther)
 		return
 	}
-	s.renderStart(w, r, mine, repo, nil)
+	renderStart(s, w, r, mine, repo, nil)
 }
 
 // renderStart draws the first run's page for repo. answer, when set, is a pick
 // of "How careful" that saved nothing.
-func (s *Server) renderStart(w http.ResponseWriter, r *http.Request, mine []string, repo string, answer *mergeForm) {
+func renderStart(s *Server, w http.ResponseWriter, r *http.Request, mine []string, repo string, answer *mergeForm) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
@@ -990,13 +990,13 @@ func (s *Server) renderStart(w http.ResponseWriter, r *http.Request, mine []stri
 
 // firstRunAnswer answers a pick of "How careful" that saved nothing (f.Level)
 // on that step.
-func (s *Server) firstRunAnswer(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm) {
+func firstRunAnswer(s *Server, w http.ResponseWriter, r *http.Request, repo string, f *mergeForm) {
 	step := r.Clone(r.Context())
 	step.Method, step.Body, step.ContentLength = http.MethodGet, http.NoBody, 0
 	step.Form, step.PostForm = nil, nil
 	step.URL = &url.URL{Path: "/start", RawQuery: url.Values{"repo": {repo}, "step": {stepCareful}}.Encode()}
 	step.RequestURI = step.URL.RequestURI()
-	s.renderStart(w, step, s.myReposNow(r), repo, f)
+	renderStart(s, w, step, s.myReposNow(r), repo, f)
 }
 
 // firstPick is step 1's choice of mine's repositories, repo picked: the
