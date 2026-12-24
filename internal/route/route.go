@@ -199,6 +199,13 @@ type Router struct {
 	// handed out or claimed. nil holds no task for it; an error holds every
 	// task whose source reports its text.
 	TaskTexts TaskTextStore
+	// PlannerTasks, when set, keeps the tasks Mergepace writes for planner
+	// starts (plannertasks.go), and SelfLogin gives Mergepace's own account
+	// on the git host ("…[bot]"; "" when it can't be read): an issue that
+	// account opened for a planner start counts as a task while its text
+	// is the one saved. Either nil trusts no such issue.
+	PlannerTasks PlannerTaskStore
+	SelfLogin    func(ctx context.Context) string
 	// Holds, when set, reads what the task-level holds are decided from
 	// (taskholds.go): review rounds and the biggest task. nil holds no
 	// task for those; an error hands nothing new out.
@@ -728,6 +735,10 @@ type Task struct {
 	late bool
 	// needsPerson: held until a person allows it (needsperson.go).
 	needsPerson bool
+	// plannerOnly: it counts as a task only because Mergepace wrote it for
+	// a planner start (plannertasks.go), so it is held for a person on a
+	// risky Paths line whatever the ideas setting says.
+	plannerOnly bool
 	// textKey is the TextKey of the task's whole text from its source (an
 	// issue's body), "" when its source doesn't report it: such a task
 	// counts as approved as it is. edited is set when it is held as

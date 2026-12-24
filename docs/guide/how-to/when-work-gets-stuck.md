@@ -19,7 +19,7 @@ button to press. This page is where you choose how.
    make one check. After a check, only something newly stuck starts the
    next one: something that clears never does.
    Some things only a person can clear: a question waiting for an answer, a
-   Paths line that can't be read, an issue or pull request that is already
+   task whose files can't be read (**Task files can't be read**), an issue or pull request that is already
    done. When one of those is all that is newly stuck, it goes straight to
    **Needs you** with Mergepace's own words, every time. No helper is asked
    and no check is counted. When it comes with something else newly stuck,
