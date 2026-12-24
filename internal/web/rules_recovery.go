@@ -315,31 +315,119 @@ func learnDefaultRanges(eff levels.Effective) config.TrialRanges {
 	return out
 }
 
+// learnRangeNames are the words each number goes by on the question.
+var learnRangeNames = map[string]string{
+	config.TrialReviewParallel:   "Reviewers at once",
+	config.TrialAgents:           "Most agents at once",
+	config.TrialMaxOpenPerFolder: "Open pull requests per folder",
+}
+
+// learnRangeField is the name of a range's box on the question.
+func learnRangeField(number, end string) string { return "range_" + number + "_" + end }
+
+// learnRangeBounds are the lowest and highest a number's range may be set
+// to: the setting's own limits, or the range a level above locks.
+func learnRangeBounds(number string, locked config.TrialRange) (lo, hi int) {
+	lo, hi = 1, 0
+	switch number {
+	case config.TrialReviewParallel:
+		hi = config.MaxTrialReviewParallel
+	case config.TrialAgents:
+		hi = config.MaxTrialAgents
+	case config.TrialMaxOpenPerFolder:
+		lo, hi = config.MinMaxOpenPerFolder, config.MaxMaxOpenPerFolder
+	}
+	if locked.Set() {
+		lo, hi = max(lo, locked.Fewest), min(hi, locked.Most)
+	}
+	return lo, hi
+}
+
+// learnPostedRanges is base with the ranges the question's boxes sent:
+// a number whose boxes weren't sent keeps its range; a box that can't be
+// read, or a range upside down or past its limit, gives the problem to
+// say, and nothing is saved.
+func learnPostedRanges(r *http.Request, base config.TrialRanges) (out config.TrialRanges, sent bool, problem string) {
+	out = base
+	for _, n := range config.TrialNumbers {
+		fewest, most := strings.TrimSpace(r.PostFormValue(learnRangeField(n, "fewest"))), strings.TrimSpace(r.PostFormValue(learnRangeField(n, "most")))
+		if fewest == "" && most == "" {
+			continue
+		}
+		sent = true
+		lo, err1 := strconv.Atoi(fewest)
+		hi, err2 := strconv.Atoi(most)
+		got := config.TrialRange{Fewest: lo, Most: hi}
+		if err1 != nil || err2 != nil || !config.TrialRangeUsable(n, got) {
+			return base, true, "Nothing was saved: " + learnRangeNames[n] + " needs two whole numbers, the fewest no more than the most, inside its limits. Fix them and press Use it."
+		}
+		switch n {
+		case config.TrialReviewParallel:
+			out.ReviewParallel = got
+		case config.TrialAgents:
+			out.Agents = got
+		case config.TrialMaxOpenPerFolder:
+			out.MaxOpenPerFolder = got
+		}
+	}
+	return out, sent, ""
+}
+
+// learnRangeSteppers are the question's boxes, one pair for each number
+// that may be tried, filled in with want and bounded by its limits and by
+// a range a level above locks (locked).
+func learnRangeSteppers(want, locked config.TrialRanges) []stepper {
+	var out []stepper
+	for _, n := range config.TrialNumbers {
+		w, ok := want.Range(n)
+		if !ok {
+			continue
+		}
+		l, _ := locked.Range(n)
+		lo, hi := learnRangeBounds(n, l)
+		out = append(out,
+			intStepper(learnRangeField(n, "fewest"), learnRangeNames[n]+": fewest", w.Fewest, lo, hi),
+			intStepper(learnRangeField(n, "most"), learnRangeNames[n]+": most", w.Most, lo, hi))
+	}
+	return out
+}
+
 // learnRangesChange is the change of suggestions.ranges that goes with
-// choosing "try" at the call's level: nil when the ranges in force already
-// are what it would save, when a level above locks them (their ranges are
-// then the ones the question shows) or when the level's checks refuse it
-// (then nothing is tried: the strictest).
-func learnRangesChange(ctx context.Context, s learnSaver, c *levelCall) *checkedChange {
+// choosing "try" at the call's level: the ranges filled in, or the ones
+// the question's boxes sent. Nil when the ranges in force already are what
+// it would save, or when the level's checks can't be run (then nothing is
+// tried: the strictest). A refusal (a range upside down, past its limit or
+// outside a lock above) comes as the problem, and nothing is saved. want
+// is what the boxes show.
+func learnRangesChange(ctx context.Context, s learnSaver, r *http.Request, c *levelCall) (ck *checkedChange, want config.TrialRanges, locked config.TrialRanges, p *levelProblem) {
 	server, _ := s.serverLevel()
 	eff, err := levels.Resolve(chainTo(c), server)
 	if err != nil {
-		return nil
+		return nil, config.TrialRanges{}, config.TrialRanges{}, nil
 	}
 	cur := eff.Get(levels.SuggestionsRanges)
+	have, _ := cur.Value.(config.TrialRanges)
+	want = learnDefaultRanges(eff)
 	if cur.LockedBy != nil && levelRank(cur.LockedBy.Kind) < levelRank(c.ref.Kind) {
-		return nil
+		locked = have.Usable()
+		want = locked
 	}
-	want := learnDefaultRanges(eff)
-	if have, _ := cur.Value.(config.TrialRanges); have.Usable() == want {
-		return nil
+	want, sent, bad := learnPostedRanges(r, want)
+	if bad != "" {
+		return nil, want, locked, &levelProblem{code: http.StatusUnprocessableEntity, detail: strings.TrimPrefix(bad, "Nothing was saved: ")}
+	}
+	if have.Usable() == want {
+		return nil, want, locked, nil
 	}
 	d, _ := levels.Lookup(levels.SuggestionsRanges)
-	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: want, Version: c.own.Version(d.Setting)})
+	ck, p = s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: want, Version: c.own.Version(d.Setting)})
 	if p != nil {
-		return nil
+		if !sent {
+			return nil, want, locked, nil // the filled-in ranges only: not tried
+		}
+		return nil, want, locked, p
 	}
-	return ck
+	return ck, want, locked, nil
 }
 
 // learnTryLines are the "Looser:" lines of choosing "try" with ranges saved

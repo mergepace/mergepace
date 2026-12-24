@@ -97,3 +97,68 @@ func TestLearnCurrentNotOffered(t *testing.T) {
 		t.Errorf("unreadable: %s", got)
 	}
 }
+
+// tryPost posts the pick of try with extra fields (the ranges' boxes).
+func tryPost(o *levelPageSite, confirm string, extra ...string) (int, string) {
+	kv := append([]string{"setting", "suggestions.apply", "act", "set", "value", "try", "v", "0"}, extra...)
+	if confirm != "" {
+		kv = append(kv, "confirm", confirm)
+	}
+	return o.post("/w/acme/rules", form(kv...))
+}
+
+// The question shows each number's range in the shared stepper, filled in;
+// a range an admin changes there is the one that is saved, after the
+// question is asked again with it.
+func TestRulesApplySuggestionsTryChangedRange(t *testing.T) {
+	t.Parallel()
+	o, _ := newProjectPageSite(t)
+	o.app.Config.Suggestions.TryOrgs = []string{"acme"}
+	_, page := tryPost(o, "")
+	wantIn(t, "boxes", page, `name="range_max_open_per_folder_fewest"`, `name="range_max_open_per_folder_most"`, `class="stepper"`, "Use it")
+	_, page = tryPost(o, "", "range_max_open_per_folder_fewest", "2", "range_max_open_per_folder_most", "3")
+	wantIn(t, "asked again with the new range", page, "from 2 to 3")
+	key := confirmOf(t, page)
+	code, page := tryPost(o, key, "range_max_open_per_folder_fewest", "2", "range_max_open_per_folder_most", "3")
+	saves := o.fl.savesMade()
+	if code != http.StatusOK || len(saves) != 1 || len(saves[0].changes) != 2 {
+		t.Fatalf("use it: %d, %+v\n%s", code, saves, page)
+	}
+	r, _ := saves[0].changes[1].Value.(config.TrialRanges)
+	if r.MaxOpenPerFolder != (config.TrialRange{Fewest: 2, Most: 3}) {
+		t.Errorf("saved %+v, want 2 to 3", r.MaxOpenPerFolder)
+	}
+}
+
+// A range that is upside down, past its limit or not a number is refused
+// with a plain message, and nothing is saved.
+func TestRulesApplySuggestionsTryBadRange(t *testing.T) {
+	t.Parallel()
+	for _, kv := range [][]string{
+		{"range_max_open_per_folder_fewest", "4", "range_max_open_per_folder_most", "2"},
+		{"range_agents_fewest", "1", "range_agents_most", "101"},
+		{"range_agents_fewest", "many", "range_agents_most", "4"},
+	} {
+		o, _ := newProjectPageSite(t)
+		o.app.Config.Suggestions.TryOrgs = []string{"acme"}
+		code, page := tryPost(o, "x", kv...)
+		if code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 0 {
+			t.Errorf("%v: %d, %d saves; want a refusal and no save", kv, code, len(o.fl.savesMade()))
+		}
+		wantIn(t, "plain message", page, "Nothing was saved", "whole numbers")
+	}
+}
+
+// A range a level above locks is not widened: a range outside it is
+// refused and nothing is saved.
+func TestRulesApplySuggestionsTryRangeLocked(t *testing.T) {
+	t.Parallel()
+	o, _ := newProjectPageSite(t)
+	o.app.Config.Suggestions.TryOrgs = []string{"acme"}
+	o.app.Config.Suggestions.Ranges.ReviewParallel = config.TrialRange{Fewest: 2, Most: 4}
+	o.app.Config.Lock.Modes = map[string]string{"suggestions.ranges": config.LockStricter}
+	code, _ := tryPost(o, "x", "range_review_parallel_fewest", "1", "range_review_parallel_most", "9")
+	if code == http.StatusOK || len(o.fl.savesMade()) != 0 {
+		t.Fatalf("%d, %d saves; want a refusal and no save", code, len(o.fl.savesMade()))
+	}
+}
