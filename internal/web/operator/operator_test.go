@@ -27,6 +27,11 @@ type fake struct {
 	acts  []store.OperatorAct
 	repos map[string][]string
 	down  bool
+	// wsDown fails one part of the workspace page: "workspace", "open",
+	// "closed" or "log".
+	wsDown map[string]bool
+	// workspaces are the owners the workspace page finds.
+	workspaces map[string]store.OrgRow
 }
 
 var errDown = errors.New("down")
@@ -97,8 +102,15 @@ func (f *fake) OperatorRepoOrder(_ context.Context, owner string) ([]string, err
 // would show, so a test reads what a person reads.
 func site(t *testing.T, f *fake, admin bool, login string) *httptest.Server {
 	t.Helper()
+	return siteWith(t, f, admin, login, nil)
+}
+
+// siteWith is site with tune changing the Deps first (the workspace page's
+// other reads).
+func siteWith(t *testing.T, f *fake, admin bool, login string, tune func(*Deps)) *httptest.Server {
+	t.Helper()
 	mux := http.NewServeMux()
-	Register(mux, Deps{
+	d := Deps{
 		IsAdmin: func(*http.Request) bool { return admin },
 		Login:   func(*http.Request) string { return login },
 		Now:     func() time.Time { return t0 },
@@ -112,7 +124,11 @@ func site(t *testing.T, f *fake, admin bool, login string) *httptest.Server {
 		IsHX:   func(r *http.Request) bool { return r.Header.Get("HX-Request") != "" },
 		Render: func(w http.ResponseWriter, _ *http.Request, v *View) { fmt.Fprint(w, text(v)) },
 		Wrap:   func(h http.HandlerFunc) http.Handler { return h },
-	})
+	}
+	if tune != nil {
+		tune(&d)
+	}
+	Register(mux, d)
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return s
@@ -168,6 +184,9 @@ func text(v *View) string {
 	}
 	for _, e := range v.Timeline.Events {
 		fmt.Fprintf(&b, "%s | %s\n", e.What, e.Why)
+	}
+	if w := v.Workspace; w != nil {
+		b.WriteString(workspaceText(w))
 	}
 	return b.String()
 }

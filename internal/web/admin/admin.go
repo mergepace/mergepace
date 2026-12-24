@@ -37,6 +37,13 @@ type ListStore interface {
 	AgentsByOrg(ctx context.Context, orgs []string, now time.Time) (map[string]int, error)
 }
 
+// SearchStore is the part of the database that finds organizations by a
+// piece of their name (store.DB has it). A server whose store lacks it
+// shows the list without the search.
+type SearchStore interface {
+	OrgsSearch(ctx context.Context, q string, limit int) ([]store.OrgRow, error)
+}
+
 // DeleteStore is the part of the deletions' database the page uses.
 type DeleteStore interface {
 	AskOrgDelete(ctx context.Context, d store.OrgDelete, now time.Time) (store.OrgDelete, error)
@@ -109,6 +116,11 @@ type View struct {
 	// AgentsUnread, UseUnread: the agents with a claim, or the use of the
 	// limits, couldn't be read just now, so the rows don't show them.
 	AgentsUnread, UseUnread bool
+	// Query is what the list was searched for ("" when it wasn't): the
+	// matches come on one page, with no next one. CanSearch: the store
+	// can search by name.
+	Query     string
+	CanSearch bool
 	// After is this page's start ("" on the first page); Next the next
 	// page's, when more follow.
 	After, Next string
@@ -117,8 +129,6 @@ type View struct {
 	NewToday  int
 	NewCap    int
 	NewUnread bool
-	// CanRemove: the database can delete an organization's data.
-	CanRemove bool
 	// Removing is the organization whose data was just asked to be
 	// deleted, with how far it got.
 	Removing *store.OrgDelete
@@ -149,16 +159,9 @@ type Org struct {
 	// Near is a line per limit it uses 80% or more of (orglimits).
 	Near []string
 	// Removing: its removal is under way (or asked for and due to start),
-	// so the row says so in place of Remove. Its rows go only at the last
-	// stage.
+	// so the row says so. Remove itself is on the workspace's own page
+	// (internal/web/operator), which asks RemoveState.
 	Removing bool
-	// HostKept: a deletion saved for it (asked for before, after an
-	// uninstall, or finished) knows its code host, and Remove keeps that
-	// host (store.AskOrgDelete), so its projects and its repositories'
-	// settings go too, even on a server not connected to its code host.
-	// Also set when the saved deletions couldn't be read: the
-	// confirmation then never says they stay when they may go.
-	HostKept bool
 }
 
 // Register adds the page's two routes: GET /admin/workspaces and POST
@@ -178,12 +181,21 @@ func (h *handler) page(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.Render(w, r, h.viewFor(r, r.URL.Query().Get("removed"), r.URL.Query().Get("after")))
+	h.Render(w, r, h.viewFor(r, r.URL.Query().Get("removed"), r.URL.Query().Get("after"), queryOf(r)))
+}
+
+// queryMax bounds what the list is searched for, in characters.
+const queryMax = 100
+
+// queryOf is the name searched for on r, trimmed and cut short.
+func queryOf(r *http.Request) string {
+	q := []rune(strings.TrimSpace(r.URL.Query().Get("q")))
+	return string(q[:min(len(q), queryMax)])
 }
 
 // viewFor reads the page of organizations after after, with how far the
 // removal of removed (the one just asked for, if any) got.
-func (h *handler) viewFor(r *http.Request, removed, after string) *View {
+func (h *handler) viewFor(r *http.Request, removed, after, query string) *View {
 	// How far the removal just asked for got, read before the list
 	// starts any removal under way again (so the line shows where it
 	// stood when the page was asked for).
@@ -202,7 +214,7 @@ func (h *handler) viewFor(r *http.Request, removed, after string) *View {
 			cancel()
 		}
 	}
-	v := h.list(r.Context(), after)
+	v := h.list(r.Context(), after, query)
 	if asked != nil {
 		v.Removing = asked
 		v.RemovingLater = asked.Finished.IsZero() && asked.Due.After(h.Now())
@@ -213,8 +225,8 @@ func (h *handler) viewFor(r *http.Request, removed, after string) *View {
 }
 
 // list reads the page of organizations after after.
-func (h *handler) list(ctx context.Context, after string) *View {
-	v := &View{Off: h.Off(), After: after, NewCap: h.Caps().NewOrgsPerDay(), CanRemove: h.Deletes() != nil, CanFillHost: h.Host() != ""}
+func (h *handler) list(ctx context.Context, after, query string) *View {
+	v := &View{Off: h.Off(), After: after, Query: query, NewCap: h.Caps().NewOrgsPerDay(), CanFillHost: h.Host() != ""}
 	db := h.List()
 	if db == nil {
 		v.NoDB = true
@@ -229,7 +241,7 @@ func (h *handler) list(ctx context.Context, after string) *View {
 	} else {
 		v.NewToday = n
 	}
-	rows, more, err := db.OrgsPage(ctx, after, PageSize)
+	rows, more, err := h.rowsFor(ctx, db, v, after)
 	if err != nil {
 		h.Log.Warn("admin page: couldn't list the organizations", "err", err)
 		v.Unread = true
@@ -257,22 +269,17 @@ func (h *handler) list(ctx context.Context, after string) *View {
 	// Removals under way, in one read for the page; one that can't be
 	// read leaves Remove showing (pressing it again changes nothing).
 	var dels map[string]store.OrgDelete
-	delsUnread := false
 	if od := h.Deletes(); od != nil && len(names) > 0 {
 		if dels, err = od.OrgDeletesOf(ctx, names); err != nil {
 			h.Log.Warn("admin page: couldn't read the removals under way; left out", "err", err)
-			delsUnread = true
 		}
 	}
 	caps := h.Caps()
 	kick := false
 	for _, o := range rows {
-		row := Org{Org: o.Org, Repos: o.Repos, Agents: agents[o.Org], Added: o.Added, HostKept: delsUnread}
+		row := Org{Org: o.Org, Repos: o.Repos, Agents: agents[o.Org], Added: o.Added}
 		if d, ok := dels[o.Org]; ok {
-			row.HostKept = d.Host != ""
-			// One without its code host keeps Remove while this server
-			// can give it, so pressing it finishes the removal.
-			row.Removing = Removing(d, now) && !(d.Host == "" && v.CanFillHost)
+			row.Removing, _ = RemoveState(d, true, false, v.CanFillHost, now)
 			kick = kick || DueNow(d, now)
 		}
 		for _, n := range orglimits.NearOf(caps, o.Org, use[o.Org]) {
@@ -289,6 +296,39 @@ func (h *handler) list(ctx context.Context, after string) *View {
 		h.KickDeletes()
 	}
 	return v
+}
+
+// rowsFor reads the page of organizations after after, or, for a search
+// (v.Query), the ones whose name holds it. A store that can't search
+// lists the page as if nothing was searched for.
+func (h *handler) rowsFor(ctx context.Context, db ListStore, v *View, after string) ([]store.OrgRow, bool, error) {
+	if sdb, ok := db.(SearchStore); ok {
+		v.CanSearch = true
+		if v.Query != "" {
+			rows, err := sdb.OrgsSearch(ctx, v.Query, PageSize)
+			return rows, false, err
+		}
+	}
+	return db.OrgsPage(ctx, after, PageSize)
+}
+
+// RemoveState says how the Remove of an organization stands, from its saved
+// deletion d (found says there is one; unread says the saved deletions
+// couldn't be read): removing, its removal is under way or about to start,
+// so Remove isn't offered; hostKept, a deletion saved for it knows its code
+// host, and Remove keeps that host (store.AskOrgDelete), so its projects
+// and its repositories' settings go too, even on a server not connected to
+// its code host. Unread sets hostKept: the confirmation then never says
+// they stay when they may go. canFillHost: this server knows its code host,
+// so a removal without it keeps Remove (pressing it finishes the removal).
+func RemoveState(d store.OrgDelete, found, unread, canFillHost bool, now time.Time) (removing, hostKept bool) {
+	if unread {
+		return false, true
+	}
+	if !found {
+		return false, false
+	}
+	return Removing(d, now) && !(d.Host == "" && canFillHost), d.Host != ""
 }
 
 // Removing says d is under way, or asked for and about to start. One
@@ -319,7 +359,7 @@ func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 	org := strings.ToLower(strings.TrimSpace(r.PostFormValue("org")))
 	db := h.Deletes()
 	fail := func(status int, problem string) {
-		v := h.list(r.Context(), "")
+		v := h.list(r.Context(), "", "")
 		v.Problem = problem
 		w.Header().Set("Cache-Control", "no-store") // before WriteHeader, or it is lost
 		if !h.IsHX(r) {
@@ -365,7 +405,7 @@ func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 	h.Log.Info("admin page: organization removal asked", "org", d.Org, "by", login)
 	h.KickDeletes()
 	if h.IsHX(r) {
-		h.Render(w, r, h.viewFor(r, d.Org, ""))
+		h.Render(w, r, h.viewFor(r, d.Org, "", ""))
 		return
 	}
 	http.Redirect(w, r, "/admin/workspaces?removed="+url.QueryEscape(d.Org), http.StatusSeeOther)
