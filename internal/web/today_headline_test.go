@@ -2,11 +2,13 @@ package web
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -108,5 +110,57 @@ func TestBiggestWaitTileReadsAsWords(t *testing.T) {
 	}
 	if tiles[0].Words || headlineTiles("acme/app", stats.HeadlineNumbers{})[5].Words {
 		t.Error("a number, or no wait at all, reads as words")
+	}
+}
+
+// savedMain is a usage store that also keeps saved events (MainEventReader).
+type savedMain struct {
+	*fakeStats
+	main []events.Event
+	err  error
+}
+
+func (f savedMain) MainEvents(_ context.Context, _ string, from, to time.Time) ([]events.Event, error) {
+	return f.main, f.err
+}
+
+// Main green counts every time main broke in the week, not only the ones
+// still in memory: a busy repository keeps a few hours there, so four days
+// red read "99.6%, 1 break" on Today and the Report.
+func TestMainGreenCountsSavedEvents(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	f := newFakeStats()
+	for i := range 6 {
+		ended := now.Add(-time.Duration(30+i) * time.Hour)
+		f.pulls = append(f.pulls, store.StatsPull{Repo: "acme/app", PR: 10 + i, Opened: ended.Add(-2 * time.Hour), Ended: ended, Outcome: stats.OutcomeMerged})
+	}
+	red := func(from, to time.Duration) []events.Event {
+		return []events.Event{{Kind: events.MainRed, Repo: "acme/app", At: now.Add(-from)}, {Kind: events.MainGreen, Repo: "acme/app", At: now.Add(-to)}}
+	}
+	saved := append(red(120*time.Hour, 72*time.Hour), red(60*time.Hour, 48*time.Hour)...)
+
+	for name, tc := range map[string]struct {
+		usage  UsageStore
+		breaks int
+	}{
+		"saved":        {savedMain{fakeStats: f, main: saved}, 3},
+		"can't read":   {savedMain{fakeStats: f, err: errors.New("down")}, 1},
+		"memory alone": {f, 1},
+	} {
+		app, _ := tokenServer(t)
+		app.Now = func() time.Time { return now }
+		app.Usage = tc.usage
+		for _, e := range red(2*time.Hour, time.Hour) {
+			app.Events.Add(e)
+		}
+		h, ok := app.headlineFor(t.Context(), "acme/app", now)
+		if !ok || h.This.MainBreaks != tc.breaks {
+			t.Errorf("%s: %d breaks (%v), want %d", name, h.This.MainBreaks, ok, tc.breaks)
+		}
+		if name == "saved" && (h.This.MainGreen > 0.65 || h.This.MainGreen < 0.55) {
+			t.Errorf("main green %.3f, want about 0.64: 61 of 168 hours red", h.This.MainGreen)
+		}
 	}
 }

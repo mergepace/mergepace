@@ -6,7 +6,7 @@ package web
 // week, where a change spends its time, was main green hour by hour, and
 // what each agent did. Everything here is worked out from what the Report
 // already reads (the saved numbers, the saved events and the stored read):
-// no new read of the database, the git host or anything else.
+// nothing here asks the git host.
 
 import (
 	"html/template"
@@ -337,8 +337,8 @@ func (s *Server) chartsFor(repo string, days int, rep *replay.Report, v *reportS
 	from, to := statsPeriod(days, now)
 	c := &reportCharts{}
 	var eps []stats.RedEpisode
-	if s.Events != nil {
-		eps = stats.MainRedEpisodes(s.Events.KeptLonger(repo), now)
+	if v != nil && v.RedTime != nil { // nil: main wasn't red in the period
+		eps = v.RedTime.episodes
 	}
 	c.Main = mainStripOf(redSpansOf(eps, rep, s.Events != nil, now), from, to, now)
 	c.MainLine = "Red is broken."
