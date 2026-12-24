@@ -888,8 +888,19 @@ start, Mergepace logs the listed hosts (kind and host name only).
 
 Mergepace says what to fix, with the line number, when an entry has an
 unknown kind, an address that isn't https, a host listed twice or a secret
-in the file. Listing a host here only lets it be connected later; nothing
-uses a second host yet.
+in the file.
+
+A listed `gitlab` host adds "Sign in with GitLab" to the Sign in page, once its
+secret is set and Mergepace has a database. Register an application on that
+GitLab server (User settings › Applications) with the scope `read_api` and
+this redirect URI, with your own address and the host's name:
+
+```
+https://mergepace.example.com/auth/host/gitlab.com/callback
+```
+
+Its Application ID is `app_id`. Signing in says who somebody is and no more:
+Mergepace can't open repositories on GitLab yet.
 
 ## Upgrade notes
 

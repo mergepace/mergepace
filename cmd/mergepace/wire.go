@@ -238,6 +238,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	warnKeysWithoutDatabase(log, app.Tokens != nil, in.DatabaseURL)
 	app.UIToken = uiToken
 	app.Auth = signIn
+	app.MoreSignIns.Hosts = hostSignIns(cfg, signIn, in.Getenv, log)
 	// Server settings show only to whoever runs the server (never on the
 	// hosted one): see web.Server.serverAdmin.
 	app.Hosted = hosted

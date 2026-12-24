@@ -33,6 +33,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -69,12 +70,23 @@ const (
 	msgCompanyChanged   = "Your organization's company sign-in changed while you were signing in. Sign in with your company again."
 )
 
+// MoreSignIns are the ways to sign in besides GitHub's.
+type MoreSignIns struct {
+	// Company is the provider adapter organizations' own sign-ins use: with
+	// it, CompanySignIns and Auth, the Sign in page offers "Sign in with
+	// your company". Nil: it doesn't.
+	Company *oidc.Kind
+	// Hosts signs in with the code hosts the server's file lists besides
+	// GitHub; nil: there are none.
+	Hosts *hostsignin.Handler
+}
+
 // companyAvailable is whether the Sign in page offers "Sign in with your
 // company": with GitHub sign-in, sessions kept in the database (a
 // company sign-in's session is never kept only in memory), the
 // organizations' sign-ins and the provider adapter.
 func (s *Server) companyAvailable() bool {
-	return s.Auth != nil && s.Auth.CanSignOutEverywhere() && s.CompanySignIns != nil && s.CompanyKind != nil
+	return s.Auth != nil && s.Auth.CanSignOutEverywhere() && s.CompanySignIns != nil && s.MoreSignIns.Company != nil
 }
 
 // companyIdP is an organization's sign-in provider as the sign-in uses it
@@ -330,7 +342,7 @@ func (s *Server) companyProvider(c store.CompanySignIn) (*oidc.Provider, error) 
 		}
 		return s.Launch.Sealer.OpenContext(ctx, providerID, sealed)
 	}
-	p := s.CompanyKind.Provider(settings, secret, s.Auth.PublicURL()+companyCallbackPath)
+	p := s.MoreSignIns.Company.Provider(settings, secret, s.Auth.PublicURL()+companyCallbackPath)
 	if s.company.byID == nil {
 		s.company.byID = map[string]*oidc.Provider{}
 	}

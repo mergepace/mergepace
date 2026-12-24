@@ -189,7 +189,7 @@ type companyOut struct {
 // companyRead is lv's company sign-in for p (o nil when lv belongs to no
 // organization in Mergepace).
 func (s *Server) companyRead(r *http.Request, p peopleCaller, lv *peopleLevel, o *workspaces.Workspace) (companyOut, error) {
-	out := companyOut{Method: s.CompanyKind.Spec().Title, Options: map[string]string{},
+	out := companyOut{Method: s.MoreSignIns.Company.Spec().Title, Options: map[string]string{},
 		ReturnAddress: s.Auth.PublicURL() + companyCallbackPath}
 	can, why, err := s.companySetupOwner(r, p, lv, false)
 	if err != nil {
@@ -275,7 +275,7 @@ func companyLooser(org, method string) string {
 func (s *Server) companyEndsOf(ctx context.Context, provider string, looser bool, org string) (companyEnds, error) {
 	var e companyEnds
 	if looser {
-		e.Looser = []string{companyLooser(org, s.CompanyKind.Spec().Title)}
+		e.Looser = []string{companyLooser(org, s.MoreSignIns.Company.Spec().Title)}
 	}
 	if provider == "" {
 		return e, nil
@@ -326,7 +326,7 @@ func (s *Server) companyTestIdP(settings oidc.Settings, options map[string]strin
 	if s.companyIdPFor != nil {
 		return s.companyIdPFor(store.CompanySignIn{Kind: store.CompanySignInKind, Options: options})
 	}
-	return s.CompanyKind.Provider(settings, nil, s.Auth.PublicURL()+companyCallbackPath), nil
+	return s.MoreSignIns.Company.Provider(settings, nil, s.Auth.PublicURL()+companyCallbackPath), nil
 }
 
 // companyTest reads the provider's settings document through the
@@ -444,7 +444,7 @@ func (s *Server) apiCompanySave(w http.ResponseWriter, r *http.Request, p people
 		}
 	}
 	options := map[string]string{}
-	for _, opt := range s.CompanyKind.Spec().Options {
+	for _, opt := range s.MoreSignIns.Company.Spec().Options {
 		if v := strings.TrimSpace(req.Options[opt.Key]); v != "" {
 			options[opt.Key] = v
 		}
@@ -546,7 +546,7 @@ type companyAsk struct {
 // (option:<key>, one entry per line for a list).
 func (s *Server) companyFormOptions(r *http.Request) map[string]string {
 	out := map[string]string{}
-	for _, o := range s.CompanyKind.Spec().Options {
+	for _, o := range s.MoreSignIns.Company.Spec().Options {
 		v := strings.ReplaceAll(r.PostForm.Get("option:"+o.Key), "\r\n", "\n")
 		if v = strings.TrimSpace(v); v != "" {
 			out[o.Key] = v
@@ -685,7 +685,7 @@ func (s *Server) companyViewOf(r *http.Request, sp levelSpot, post string, ask *
 		conn.SealedSecret = []byte{1} // only marks it saved: never read
 		conn.SecretsSet = map[string]store.SecretSet{oidc.SecretClient: {At: *out.SetAt, By: out.SetBy}}
 	}
-	spec := s.CompanyKind.Spec()
+	spec := s.MoreSignIns.Company.Spec()
 	all := s.integrationFields(spec, conn)
 	v.Fields = all
 	v.Fields.Options = nil

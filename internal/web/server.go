@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/clienterr"
 	"html/template"
 	"log/slog"
 	mathrand "math/rand/v2"
@@ -24,6 +23,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/clienterr"
+	"github.com/mergepace/mergepace/internal/hostsignin"
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/agentplan"
@@ -43,7 +45,6 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/helperuse"
-	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/integration/secret"
@@ -201,12 +202,11 @@ type Server struct {
 	// Auth, when set, signs people in with GitHub; each person then sees only
 	// the repositories they can open. It replaces the web password.
 	Auth *auth.Sessions
-	// CompanySignIns finds organizations' own sign-ins and CompanyKind is
-	// the provider adapter they use: with both (and Auth), the Sign in page
-	// offers "Sign in with your company" (companysignin.go). Nil: it
-	// doesn't.
+	// CompanySignIns finds organizations' own sign-ins (companysignin.go);
+	// nil: the Sign in page doesn't offer them.
 	CompanySignIns CompanySignInStore
-	CompanyKind    *oidc.Kind
+	// MoreSignIns are the ways to sign in besides GitHub's.
+	MoreSignIns MoreSignIns
 	// CompanySetup keeps them for their organization's People tab, where
 	// its code host owners set them up (companysetup.go); nil: they can't
 	// be set up here.
@@ -1213,6 +1213,14 @@ func (s *Server) Routes() (http.Handler, error) {
 		// Sign in with your company (companysignin.go).
 		mux.Handle("POST /login/company", s.sameOrigin(http.HandlerFunc(s.companyStart)))
 		mux.HandleFunc("GET "+companyCallbackPath, s.companyFinish)
+		// Sign in with another code host (internal/hostsignin).
+		if h := s.MoreSignIns.Hosts; h != nil {
+			h.Problem = func(w http.ResponseWriter, r *http.Request, code int, next, problem string) {
+				s.renderSignin(w, r, code, signinData{Next: next, HostProblem: problem})
+			}
+			mux.HandleFunc("GET "+hostsignin.StartPath, h.Start)
+			mux.HandleFunc("GET "+hostsignin.FinishPath, h.Finish)
+		}
 	}
 	mux.Handle("GET /{$}", s.ui(s.home))
 	mux.Handle("GET /home/part", s.ui(s.homePart))

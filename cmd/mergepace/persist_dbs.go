@@ -899,7 +899,7 @@ func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 			if kind, ok := k.(*oidc.Kind); ok {
 				db := followingDB(conn, errNoDB)
 				app.CompanySignIns = db
-				app.CompanyKind = kind
+				app.MoreSignIns.Company = kind
 				// Set up on each organization's People tab (#5330).
 				app.CompanySetup = db
 			}
