@@ -1009,6 +1009,11 @@ older than those in force, and checks that pull request again.
   "Blocked: tests didn't finish", "Blocked: tests were stopped") and the text
   names the check that failed, with a "See what failed" link; a rule that
   lets nothing merge says "Blocked: your rules say nobody merges this".
+  `can_merge` says under `needs` what comes next: "Its tests fail. Fix them
+  on its branch, then ask again when they have finished." when only the
+  failed tests stand in the way, and "These rules don't allow merging it. A
+  person can change the rules." when the rules wouldn't let it merge with
+  passing tests either.
 
 The check's text says why in a sentence or two, then **Next:** (what
 happens next, and who does it: "Nothing to do. Mergepace merges it.", or "A
