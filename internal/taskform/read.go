@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
 )
 
@@ -33,7 +32,7 @@ const (
 //   - "How to check" and "Not in this task" end at a blank line or at the next
 //     Done when, How to check, Not in this task or Design label. A Paths or
 //     After line inside them is their text: it gives no files and no refs.
-//   - Files come from taskhelp.ParsePaths and refs from route.ParseAfterRefs,
+//   - Files come from taskhelp.ParsePaths and refs from taskhelp.ParseAfterRefs,
 //     over the Paths and After lines only.
 //   - Text that fits no field is kept word for word in Unplaced.
 func Read(text string) Task {
@@ -107,7 +106,7 @@ func (r *reader) label(line, label, rest string) {
 	case labelAfter, labelDepends:
 		r.sec = inTail
 		r.scan = append(r.scan, line)
-		if len(route.ParseAfterRefs(line)) == 0 {
+		if len(taskhelp.ParseAfterRefs(line)) == 0 {
 			r.left = append(r.left, strings.TrimSpace(line))
 		}
 	case labelDesign:
@@ -190,7 +189,7 @@ func (r *reader) task() Task {
 	for _, n := range names {
 		t.Paths = append(t.Paths, Path{Name: n, New: markedNew(scan, n)})
 	}
-	t.After = route.ParseAfterRefs(scan)
+	t.After = taskhelp.ParseAfterRefs(scan)
 	return t
 }
 
@@ -198,4 +197,41 @@ func (r *reader) task() Task {
 func markedNew(scan, name string) bool {
 	re := regexp.MustCompile(`(?:^|[\s,*+\x60'"-])` + regexp.QuoteMeta(name) + `[\x60'"]?\s*\(new\)`)
 	return re.MatchString(scan)
+}
+
+// PathNames are the files of the task, without the "(new)" mark.
+func (t Task) PathNames() []string {
+	var out []string
+	for _, p := range t.Paths {
+		out = append(out, p.Name)
+	}
+	return out
+}
+
+// DoneWhenText is the Done when list as the text a task source keeps: one
+// "- " line per item, cut at max characters. "" when there is none, or when
+// it holds a control or invisible character (taskhelp.PlainText).
+func (t Task) DoneWhenText(max int) string {
+	lines := make([]string, len(t.DoneWhen))
+	for i, d := range t.DoneWhen {
+		lines[i] = "- " + strings.ReplaceAll(d, "\n", "\n  ")
+	}
+	s := strings.Join(lines, "\n")
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max])
+	}
+	if strings.ContainsFunc(s, func(r rune) bool { return r != '\n' && r != '\t' && !taskhelp.PlainText(string(r)) }) {
+		return ""
+	}
+	return s
+}
+
+// IsNew says whether the task marks name as a file it creates, "(new)".
+func (t Task) IsNew(name string) bool {
+	for _, p := range t.Paths {
+		if p.Name == name && p.New {
+			return true
+		}
+	}
+	return false
 }

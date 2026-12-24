@@ -1050,3 +1050,36 @@ document.addEventListener("change", function (e) {
   var j = document.getElementById("junction");
   if (j) { said = j.getAttribute("data-say"); merged = j.getAttribute("data-merged"); }
 })();
+
+// An error in this page's own scripts is reported once per page view to
+// POST /client-error: the script's file name, its line and the error's type,
+// nothing else (no message, address or stack). A script from a browser
+// extension or another site is never reported.
+(function () {
+  var sent = false;
+  var types = ["Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"];
+  function ownScript(src) {
+    try {
+      var u = new URL(src, location.href);
+      if (u.origin !== location.origin || u.pathname.indexOf("/static/") !== 0) return "";
+      return u.pathname.split("/").pop();
+    } catch (_) { return ""; }
+  }
+  function report(script, line, type) {
+    if (sent || !script) return;
+    sent = true;
+    var body = JSON.stringify({ script: script, line: line > 0 ? Math.floor(line) : 0, type: type });
+    try {
+      fetch("/client-error", { method: "POST", headers: { "Content-Type": "application/json" }, body: body, credentials: "same-origin", keepalive: true }).catch(function () {});
+    } catch (_) {}
+  }
+  window.addEventListener("error", function (e) {
+    var t = e.target;
+    if (t && t !== window && t.tagName === "SCRIPT") { // a script the browser refused or couldn't load
+      report(ownScript(t.src), 0, "ScriptLoad");
+      return;
+    }
+    var type = e.error && e.error.name;
+    report(ownScript(e.filename || ""), e.lineno, types.indexOf(type) >= 0 ? type : "Error");
+  }, true);
+})();

@@ -3,10 +3,11 @@ package route
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
 )
 
 // After: across trackers. A task of any source can wait for a task of any
@@ -15,58 +16,15 @@ import (
 // decoding" in a sentence never makes a task wait. The source that Owns a
 // ref says whether it is done (RefStater).
 
-// extRefShape is the form of a tracker ref on an After: line, before any
-// source is asked: "ENG-12", "CU-86abc12" or "group/project#12".
-var extRefShape = regexp.MustCompile(`^(?:[A-Za-z0-9_.-]+/)*(?:[A-Z][A-Z0-9_]*-[0-9A-Za-z]*[0-9][0-9A-Za-z]*|[A-Za-z][A-Za-z0-9_.-]*#[0-9]+)$`)
-
-// maxExtRef is the longest ref read from an After: line.
-const maxExtRef = 200
-
-func isExtRef(w string) bool { return len(w) <= maxExtRef && extRefShape.MatchString(w) }
-
 // ParseAfterRefs is ParseAfter that also reads the refs of other trackers
 // ("After: #12, ENG-4"). A line counts when its text starts with a ref; a
 // ref that isn't a GitHub issue's counts only on a line with the colon.
 // At most MaxAfter refs.
-func ParseAfterRefs(body string) []string {
-	out := parseAfterRefsAll(body)
-	if len(out) > MaxAfter {
-		out = out[:MaxAfter]
-	}
-	return out
-}
+func ParseAfterRefs(body string) []string { return taskhelp.ParseAfterRefs(body) }
 
 // tooManyAfterRefs says the text's After lines hold more than MaxAfter distinct
 // refs, which ParseAfterRefs would cut: such a task is not handed out.
-func tooManyAfterRefs(body string) bool { return len(parseAfterRefsAll(body)) > MaxAfter }
-
-func parseAfterRefsAll(body string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
-		m := afterLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		colon := strings.Contains(strings.TrimSuffix(line, m[1]), ":")
-		words := strings.FieldsFunc(outsideNotes(m[1]), func(c rune) bool { return c == ',' || c == ' ' || c == '\t' })
-		if len(words) == 0 {
-			continue
-		}
-		if first := afterWord(words[0]); !taskRef.MatchString(first) && !(colon && isExtRef(first)) {
-			continue
-		}
-		for _, w := range words {
-			w = afterWord(w)
-			if (!taskRef.MatchString(w) && !(colon && isExtRef(w))) || seen[w] {
-				continue
-			}
-			seen[w] = true
-			out = append(out, w)
-		}
-	}
-	return out
-}
+func tooManyAfterRefs(body string) bool { return taskhelp.TooManyAfterRefs(body) }
 
 // SetAfter reads the After: lines of text, the task's whole text from its
 // source, into t. A source calls it for every task it makes.

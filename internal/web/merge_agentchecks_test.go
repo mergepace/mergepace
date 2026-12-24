@@ -115,7 +115,7 @@ func TestReportChecksHeldToTheRunsRole(t *testing.T) {
 	db.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: "acme/app", Kind: "webhook", Role: launcher.RoleBuilder,
 		Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer, launcher.RolePlanner}, RunsAs: "octo"}
 	db.mu.Unlock()
-	roleMemos.Delete(app)
+	app.per.roleMemo.clear()
 	refused("builder-a", "several roles")
 	if msg, err := app.reportRoleRefusal(ctx, "acme/app", "b-s-00000000b1", "", "octo"); msg != "" || err != nil {
 		t.Errorf("builder start of the launcher: %q %v, want allowed", msg, err)
@@ -123,7 +123,7 @@ func TestReportChecksHeldToTheRunsRole(t *testing.T) {
 
 	// The start can't be read: refused.
 	db.setDown()
-	roleMemos.Delete(app)
+	app.per.roleMemo.clear()
 	refused("b-s-00000000b1", "couldn't read which role")
 }
 

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/match"
 )
@@ -60,7 +60,7 @@ const (
 // (github.Client.MergedSince), and when a file last changed
 // (github.Client.LastChange). A Source without it makes neither.
 type TeamSource interface {
-	MergedSince(ctx context.Context, owner, name string, since time.Time) ([]github.PullRequest, error)
+	MergedChanges(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error)
 	LastChange(ctx context.Context, owner, name, path string) (time.Time, bool, error)
 }
 
@@ -104,7 +104,7 @@ func (r *Router) teamTasks(ctx context.Context, repo string, c config.Config) []
 	}
 	owner, name, _ := strings.Cut(repo, "/")
 	now := r.now()
-	merged, err := src.MergedSince(ctx, owner, name, now.Add(-docsWindow))
+	merged, err := src.MergedChanges(ctx, owner, name, now.Add(-docsWindow))
 	if err != nil {
 		return nil
 	}
@@ -125,7 +125,7 @@ func (r *Router) teamTasks(ctx context.Context, repo string, c config.Config) []
 // docs.paths path, at most MaxDocsPerDay per day of merges, leaving out
 // the ones done (a merged pull request fixes the task) or closed
 // (task_closed).
-func (r *Router) docsTasks(ctx context.Context, repo string, c config.Config, merged []github.PullRequest, now time.Time) []Task {
+func (r *Router) docsTasks(ctx context.Context, repo string, c config.Config, merged []codehost.Change, now time.Time) []Task {
 	done := map[string]bool{}
 	for _, p := range merged {
 		for _, f := range p.Fixes {
@@ -136,7 +136,7 @@ func (r *Router) docsTasks(ctx context.Context, repo string, c config.Config, me
 	perDay := map[string]int{}
 	var out []Task
 	for _, p := range merged {
-		if p.MergedAt == nil || now.Sub(*p.MergedAt) >= docsWindow || fixesTeamTask(p) {
+		if p.Merged.IsZero() || now.Sub(p.Merged) >= docsWindow || fixesTeamTask(p) {
 			continue
 		}
 		files, err := r.mergedFiles(ctx, repo, p)
@@ -157,7 +157,7 @@ func (r *Router) docsTasks(ctx context.Context, repo string, c config.Config, me
 		if docsChanged || len(watched) == 0 {
 			continue
 		}
-		day := p.MergedAt.UTC().Format(time.DateOnly)
+		day := p.Merged.UTC().Format(time.DateOnly)
 		if perDay[day] >= MaxDocsPerDay {
 			continue
 		}
@@ -172,7 +172,7 @@ func (r *Router) docsTasks(ctx context.Context, repo string, c config.Config, me
 }
 
 // docsTask is the docs task for p, which changed watched and no docs.
-func docsTask(p github.PullRequest, watched, docsPaths []string) Task {
+func docsTask(p codehost.Change, watched, docsPaths []string) Task {
 	n := strconv.Itoa(p.Number)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Pull request #%s merged with changes to watched files and none to the docs (%s).\n\n", n, strings.Join(docsPaths, ", "))
@@ -189,13 +189,13 @@ func docsTask(p github.PullRequest, watched, docsPaths []string) Task {
 	b.WriteString("\n\n" + fixesLine(DocsRef(p.Number)))
 	return Task{Ref: DocsRef(p.Number), Title: "Docs for #" + n, Body: b.String(),
 		DoneWhen: "The docs say what #" + n + " changed, in plain words.", Paths: append([]string(nil), docsPaths...),
-		Order: *p.MergedAt, SourceName: "mergepace", Tier: TierLight, late: true}
+		Order: p.Merged, SourceName: "mergepace", Tier: TierLight, late: true}
 }
 
 // fixesTeamTask reports whether p says it fixes a task Mergepace made
 // (docs, release notes, fix main): its own changes need no docs task, and
 // it isn't listed in release notes.
-func fixesTeamTask(p github.PullRequest) bool {
+func fixesTeamTask(p codehost.Change) bool {
 	for _, f := range p.Fixes {
 		if strings.HasPrefix(f, "mergepace:") {
 			return true
@@ -221,7 +221,7 @@ func (r *Router) releaseCacheLocked() *listcache.LRU[string, releaseState] {
 // reused for releaseCacheFor, unless merged (the last docsWindow's merges)
 // shows release notes merged since it.
 func (r *Router) releaseTask(ctx context.Context, src TeamSource, repo string, c config.Config, weekly bool, every int,
-	merged []github.PullRequest, now time.Time) *Task {
+	merged []codehost.Change, now time.Time) *Task {
 	key, lower := strings.ToLower(repo), teamKey(c)
 	r.mu.Lock()
 	st, ok := r.releaseCacheLocked().Get(key)
@@ -238,13 +238,13 @@ func (r *Router) releaseTask(ctx context.Context, src TeamSource, repo string, c
 		since = now.Add(-releaseWeek)
 	}
 	since = maxTime(since, now.Add(-releaseLookback))
-	list, err := src.MergedSince(ctx, owner, name, since)
+	list, err := src.MergedChanges(ctx, owner, name, since)
 	if err != nil {
 		return nil
 	}
 	var nums []int
 	for _, p := range list {
-		if p.MergedAt != nil && p.MergedAt.After(since) && !fixesTeamTask(p) {
+		if !p.Merged.IsZero() && p.Merged.After(since) && !fixesTeamTask(p) {
 			nums = append(nums, p.Number)
 		}
 	}
@@ -260,9 +260,9 @@ func (r *Router) releaseTask(ctx context.Context, src TeamSource, repo string, c
 
 // notesMergedSince reports whether merged has release notes merged after
 // since.
-func notesMergedSince(merged []github.PullRequest, since time.Time) bool {
+func notesMergedSince(merged []codehost.Change, since time.Time) bool {
 	for _, p := range merged {
-		if p.MergedAt == nil || !p.MergedAt.After(since) {
+		if p.Merged.IsZero() || !p.Merged.After(since) {
 			continue
 		}
 		for _, f := range p.Fixes {
@@ -316,7 +316,7 @@ func maxTime(a, b time.Time) time.Time {
 // mergedFiles is a merged pull request's files, read once (a merged pull
 // request's files don't change) and kept for at most maxMergedFiles pull
 // requests in all.
-func (r *Router) mergedFiles(ctx context.Context, repo string, p github.PullRequest) ([]string, error) {
+func (r *Router) mergedFiles(ctx context.Context, repo string, p codehost.Change) ([]string, error) {
 	key := strings.ToLower(repo) + "#" + strconv.Itoa(p.Number)
 	r.mu.Lock()
 	files, ok := r.mergedCacheLocked().Get(key)

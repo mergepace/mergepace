@@ -14,7 +14,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost"
 
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/store"
@@ -230,52 +229,70 @@ type savedRun struct {
 	TextID string `json:"text_id,omitempty"`
 }
 
-func toSavedRepo(r *github.Repo) *savedRepo {
-	if r == nil {
-		return nil
-	}
-	return &savedRepo{ID: r.ID, FullName: r.FullName, DefaultBranch: r.DefaultBranch,
-		OwnerLogin: r.Owner.Login, OwnerID: r.Owner.ID, OwnerType: r.Owner.Type, Private: r.Private, Visibility: r.Visibility, CreatedAt: r.CreatedAt}
-}
+// sameRepo stands for the change's own repository in a saved pull request,
+// as its head's and its base's: only whether the two are the same is read
+// back (fromFork). Saved this way every server copy reads what another
+// wrote, whatever its version.
+var sameRepo = &savedRepo{FullName: "own/repository"}
 
-func (s *savedRepo) repo() *github.Repo {
-	if s == nil {
-		return nil
+func toSavedPull(c codehost.Change) savedPull {
+	s := savedPull{Number: c.Number, Title: c.Title, State: "open", Draft: c.Draft, CreatedAt: c.Created, UpdatedAt: c.Updated,
+		MergeSHA: c.MergeSHA, Login: c.AuthorLogin, UserType: "User", HeadRef: c.Head, HeadSHA: c.HeadSHA, BaseRepo: sameRepo,
+		BaseRef: c.Base, Files: c.Files, Closes: c.Closes, Fixes: c.Fixes, PartOf: c.PartOf, AfterText: c.AfterText}
+	if c.State != codehost.ChangeOpen {
+		s.State = "closed"
 	}
-	return &github.Repo{ID: s.ID, FullName: s.FullName, DefaultBranch: s.DefaultBranch,
-		Owner: github.RepoOwner{Login: s.OwnerLogin, ID: s.OwnerID, Type: s.OwnerType}, Private: s.Private, Visibility: s.Visibility, CreatedAt: s.CreatedAt}
-}
-
-func toSavedPull(p github.PullRequest) savedPull {
-	s := savedPull{Number: p.Number, Title: p.Title, State: p.State, Draft: p.Draft, CreatedAt: p.CreatedAt,
-		UpdatedAt: p.UpdatedAt, ClosedAt: p.ClosedAt, MergedAt: p.MergedAt, MergeSHA: p.MergeCommitSHA, Login: p.User.Login, UserType: p.User.Type,
-		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, HeadRepo: toSavedRepo(p.Head.Repo), BaseRepo: toSavedRepo(p.Base.Repo),
-		BaseRef: p.BaseRef, Files: p.Files, Closes: p.Closes, Fixes: p.Fixes, PartOf: p.PartOf, AfterText: p.AfterText}
-	for _, l := range p.Labels {
-		s.Labels = append(s.Labels, savedLabel{Name: l.Name, Description: l.Description})
+	if c.AuthorIsBot {
+		s.UserType = "Bot"
 	}
-	for _, f := range p.FollowUps {
+	if !c.FromFork {
+		s.HeadRepo = sameRepo
+	}
+	if !c.Closed.IsZero() {
+		s.ClosedAt = &c.Closed
+	}
+	if !c.Merged.IsZero() {
+		s.MergedAt = &c.Merged
+	}
+	for _, l := range c.Labels {
+		s.Labels = append(s.Labels, savedLabel{Name: l})
+	}
+	for _, f := range c.FollowUps {
 		s.FollowUps = append(s.FollowUps, savedFollowUp{Text: f.Text, Path: f.Path, Line: f.Line})
 	}
 	return s
 }
 
-func (s savedPull) pull() github.PullRequest {
-	var p github.PullRequest
-	p.Number, p.Title, p.State, p.Draft = s.Number, s.Title, s.State, s.Draft
-	p.CreatedAt, p.UpdatedAt, p.ClosedAt, p.MergedAt = s.CreatedAt, s.UpdatedAt, s.ClosedAt, s.MergedAt
-	p.MergeCommitSHA = s.MergeSHA
-	p.User.Login, p.User.Type = s.Login, s.UserType
-	p.Head.Ref, p.Head.SHA, p.Head.Repo, p.Base.Repo = s.HeadRef, s.HeadSHA, s.HeadRepo.repo(), s.BaseRepo.repo()
-	p.BaseRef, p.Files, p.Closes, p.Fixes, p.PartOf = s.BaseRef, s.Files, s.Closes, s.Fixes, s.PartOf
-	p.AfterText = s.AfterText
+// fromFork reports whether the pull request comes from another repository
+// than the one it goes to, and also when that isn't known.
+func (s savedPull) fromFork() bool {
+	if s.HeadRepo == nil || s.HeadRepo.FullName == "" || s.BaseRepo == nil || s.BaseRepo.FullName == "" {
+		return true
+	}
+	return !strings.EqualFold(s.HeadRepo.FullName, s.BaseRepo.FullName)
+}
+
+func (s savedPull) pull() codehost.Change {
+	c := codehost.Change{Number: s.Number, Ref: "#" + strconv.Itoa(s.Number), Title: s.Title, Head: s.HeadRef, HeadSHA: s.HeadSHA, Base: s.BaseRef,
+		AuthorID: s.Login, AuthorLogin: s.Login, AuthorIsBot: s.Login == "" || s.UserType == "" || s.UserType == "Bot", FromFork: s.fromFork(),
+		Draft: s.Draft, State: codehost.ChangeOpen, Created: s.CreatedAt, Updated: s.UpdatedAt,
+		Files: s.Files, Closes: s.Closes, Fixes: s.Fixes, PartOf: s.PartOf, AfterText: s.AfterText}
+	if s.State == "closed" {
+		c.State = codehost.ChangeClosed
+	}
+	if s.ClosedAt != nil {
+		c.Closed = *s.ClosedAt
+	}
+	if s.MergedAt != nil {
+		c.State, c.Merged, c.MergeSHA = codehost.ChangeMerged, *s.MergedAt, s.MergeSHA
+	}
 	for _, l := range s.Labels {
-		p.Labels = append(p.Labels, github.Label{Name: l.Name, Description: l.Description})
+		c.Labels = append(c.Labels, l.Name)
 	}
 	for _, f := range s.FollowUps {
-		p.FollowUps = append(p.FollowUps, github.FollowUpItem{Text: f.Text, Path: f.Path, Line: f.Line})
+		c.FollowUps = append(c.FollowUps, codehost.FollowUpItem{Text: f.Text, Path: f.Path, Line: f.Line})
 	}
-	return p
+	return c
 }
 
 // The words a saved run is kept in, unchanged since the first snapshots, so
@@ -373,9 +390,9 @@ func encodePart(snap *snapshot, part int) ([]byte, error) {
 		s.Pulls = make([]savedPull, 0, len(snap.open))
 		for _, p := range snap.open {
 			sp := toSavedPull(p)
-			if fs, ok := files[p.Number]; ok && p.Head.SHA != "" && len(fs) <= left {
+			if fs, ok := files[p.Number]; ok && p.HeadSHA != "" && len(fs) <= left {
 				left -= len(fs)
-				sp.Changed = &savedChangedFiles{SHA: p.Head.SHA, Files: fs}
+				sp.Changed = &savedChangedFiles{SHA: p.HeadSHA, Files: fs}
 				if sp.Changed.Files == nil {
 					sp.Changed.Files = []string{}
 				}
@@ -496,7 +513,7 @@ func (r *Router) loadSaved(ctx context.Context, repo string, ttl time.Duration) 
 	}
 	if s := got[partPulls]; young[partPulls] {
 		seed.partAt[partPulls], found = at[partPulls], true
-		seed.open = make([]github.PullRequest, 0, len(s.Pulls))
+		seed.open = make([]codehost.Change, 0, len(s.Pulls))
 		for _, sp := range s.Pulls {
 			seed.open = append(seed.open, sp.pull())
 		}
@@ -599,7 +616,7 @@ func (r *Router) takeWas(key string) map[string]int {
 // proves nothing and ends nothing; an end that fails is tried again at the
 // next read of the list. merged: whether a pull request number is known to
 // have merged.
-func (r *Router) releaseClosedBranches(repo string, was map[string]int, open []github.PullRequest, merged func(pr int) bool) {
+func (r *Router) releaseClosedBranches(repo string, was map[string]int, open []codehost.Change, merged func(pr int) bool) {
 	if len(was) == 0 || r.Leases == nil {
 		return
 	}
@@ -609,7 +626,7 @@ func (r *Router) releaseClosedBranches(repo string, was map[string]int, open []g
 	}
 	still := map[string]bool{}
 	for _, p := range open {
-		still[p.Head.Ref] = true
+		still[p.Head] = true
 	}
 	retry := map[string]int{}
 	for branch, pr := range was {

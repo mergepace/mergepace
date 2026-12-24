@@ -33,9 +33,17 @@ func (c *partCounts) OpenPulls(ctx context.Context, o, n string) ([]github.PullR
 	c.bump(&c.pulls)
 	return c.fake.OpenPulls(ctx, o, n)
 }
+
+func (f *partCounts) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.OpenPulls(ctx, owner, name))
+}
 func (c *partCounts) PullsActiveSince(ctx context.Context, o, n string, t time.Time) ([]github.PullRequest, error) {
 	c.bump(&c.recent)
 	return c.fake.PullsActiveSince(ctx, o, n, t)
+}
+
+func (f *partCounts) ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.PullsActiveSince(ctx, owner, name, since))
 }
 func (c *partCounts) QueuedRuns(ctx context.Context, o, n string) (int, error) {
 	c.bump(&c.queued)
@@ -83,7 +91,7 @@ func TestDispatchReadsOnlyChangedParts(t *testing.T) {
 		t.Fatalf("first read = %v, want every part once", g)
 	}
 	move(2 * time.Minute)
-	r.Changed("acme/app", Change{Pull: carried(8, now.Add(2*time.Minute))})
+	r.Changed("acme/app", Change{Pull: neutralOf(*carried(8, now.Add(2*time.Minute)))})
 	move(15 * time.Second)
 	r.dispatchRun(t)
 	if g := pc.got(); g != [5]int{} {

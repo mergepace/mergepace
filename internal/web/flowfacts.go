@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
@@ -49,18 +48,13 @@ type flowState struct {
 	keys  *listcache.LRU[string, bool]     // "repo#key" (lower case) → recorded
 }
 
-// flowStates holds each server's flowState (Server has no field for it).
-var flowStates sync.Map // *Server → *flowState
-
 func (s *Server) flow() *flowState {
-	if st, ok := flowStates.Load(s); ok {
-		return st.(*flowState)
-	}
-	st, _ := flowStates.LoadOrStore(s, &flowState{
-		waits: listcache.NewLRU[string, flowWait](flowWaitsMax, flowWaitsPerRepo, trainMarkRepo),
-		keys:  listcache.NewLRU[string, bool](flowKeysMax, flowKeysPerRepo, trainMarkRepo),
+	return s.per.flow.get(func() *flowState {
+		return &flowState{
+			waits: listcache.NewLRU[string, flowWait](flowWaitsMax, flowWaitsPerRepo, trainMarkRepo),
+			keys:  listcache.NewLRU[string, bool](flowKeysMax, flowKeysPerRepo, trainMarkRepo),
+		}
 	})
-	return st.(*flowState)
 }
 
 // recordFlowOnce records e once under key (in e's repository): not again

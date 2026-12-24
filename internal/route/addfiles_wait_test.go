@@ -284,7 +284,7 @@ func TestPRWaitsEndOnTheMergeEvent(t *testing.T) {
 	}}
 	r := newRouter(t, baseFake())
 	r.PRWaits = w
-	snap := &snapshot{open: []github.PullRequest{{Number: 9, State: "open"}}, endedPulls: map[int]time.Time{8: merged}}
+	snap := &snapshot{open: neutral([]github.PullRequest{{Number: 9, State: "open"}}), endedPulls: map[int]time.Time{8: merged}}
 	snap.partAt[partPulls] = listed
 	got := r.prWaits(context.Background(), "acme/app", snap)
 	if _, ok := got["#1"]; ok {
@@ -307,9 +307,9 @@ func TestCarryEnded(t *testing.T) {
 	t.Parallel()
 	t0, t1 := now, now.Add(time.Minute)
 	closed := func(n int, at time.Time) pendPull {
-		return pendPull{pr: github.PullRequest{Number: n, State: "closed", UpdatedAt: at}}
+		return pendPull{pr: github.PullRequest{Number: n, State: "closed", UpdatedAt: at}.Neutral()}
 	}
-	reopened := pendPull{pr: github.PullRequest{Number: 4, State: "open", UpdatedAt: t1}}
+	reopened := pendPull{pr: github.PullRequest{Number: 4, State: "open", UpdatedAt: t1}.Neutral()}
 	got := carryEnded(map[int]time.Time{3: t0, 4: t0}, []pendPull{closed(3, t1), closed(5, t1), reopened}, t1)
 	if len(got) != 2 || !got[3].Equal(t0) || !got[5].Equal(t1) {
 		t.Fatalf("ended %+v, want #3 at the earlier time and #5", got)
@@ -331,7 +331,7 @@ func TestPRWaitEndsInTheDecisionOnTheMergeEvent(t *testing.T) {
 	}}
 	r.PRWaits = w
 	opened := pull(8, "bbb", now)
-	r.Changed("acme/app", Change{Pull: &opened})
+	r.Changed("acme/app", Change{Pull: neutralOf(opened)})
 	s := decide(t, r)
 	got := r.prWaits(context.Background(), "acme/app", s)
 	if len(got) != 2 {
@@ -341,7 +341,7 @@ func TestPRWaitEndsInTheDecisionOnTheMergeEvent(t *testing.T) {
 	advance(time.Second)
 	closed := pull(7, "aaa", r.now())
 	closed.State = "closed"
-	r.Changed("acme/app", Change{Pull: &closed, Merged: true})
+	r.Changed("acme/app", Change{Pull: neutralOf(closed), Merged: true})
 	s = decide(t, r)
 	got = r.prWaits(context.Background(), "acme/app", s)
 	if _, ok := got["#11"]; ok || len(got) != 1 {

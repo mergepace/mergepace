@@ -2,11 +2,13 @@
 
 Mergepace keeps only what it needs to hand out work, decide merges and show
 you what happened. This page lists each kind of data, why, and for how long.
-The times are the ones Mergepace uses today; a server's owner can't make them
-longer from a setting.
+The times are the ones Mergepace uses today; a server's owner can change only
+the ones that name a setting.
 
-Mergepace never keeps your code. It reads pull requests, checks and reviews
-from your code host as it needs them.
+Mergepace keeps no copy of your repositories. It reads pull requests, issues,
+checks, reviews and some files from your code host as it needs them, and saves
+the answers for a short time to ask less often. Those answers can hold parts of
+your code: see "GitHub's answers" below.
 
 ## What happened
 
@@ -17,7 +19,9 @@ from your code host as it needs them.
 | Fingerprints of handled webhook deliveries that changed something (a SHA-256 only, not the delivery) | So the same delivery sent again changes nothing | 4 days |
 | Agent starts: who started which run, and how it ended | Pace, "Agents seen" and stuck work | 400 days by default, set by `retention.raw_days` (90 to 730; see the [settings file](reference/settings-file.md)) |
 | Statistics: the daily numbers, numbers per agent, reviews made on the code host per account, which files change often, what blocked merges | The Stats and Report pages | 90 days (runs of agents: 30 days after they end) |
-| GitHub's answers, as they came (the text of pull requests, issues and files Mergepace read), with their version marks | So Mergepace asks GitHub only for what changed, and stays within its limits | 24 hours unused. With the GitHub App, also deleted when the organization's data is deleted. On a server that signs in with a token, they aren't kept by organization, so they go only after 24 hours unused |
+| GitHub's answers, as they came (the text of pull requests, issues and files Mergepace read, and the lines a pull request changes), with their version marks | So Mergepace asks GitHub only for what changed, and stays within its limits | 24 hours unused. With the GitHub App, also deleted when the organization's data is deleted. On a server that signs in with a token, they aren't kept by organization, so they go only after 24 hours unused |
+| Facts about a commit or a pull request read from GitHub: the paths of the files it changes, and who wrote the commit (never the changed lines) | The merge rules, without asking GitHub again after a restart | 14 days unused. Deleted with the organization's data |
+| Documents the rules for agents point to (references): their address, title and text, and a newer version waiting for an admin | Giving agents the version an admin accepted | Until the reference is removed or the organization's data is deleted |
 | Reviewer approvals Mergepace recorded | The merge rules that need a reviewer | 30 days |
 | Follow-ups: each item listed under "Follow-ups (not blocking)" in an agent's pull request description, or in a review verdict comment from someone who can write to the repository (its text as written, up to 300 characters, and the file and line it names) | So small follow-ups can be filed as issues without searching comments. The text is kept as data and never followed as instructions | Until it's filed or skipped, then 90 days. At most 1,000 waiting per repository: past that, the oldest are set aside and counted, and deleted 90 days later |
 | Green CI statuses a merge decision left out, only because the account that posted them made commits in the pull request (or is an agent's account), with the status name, that account, the pull request and since when (names and logins only) | The Setup row that offers `ci.trusted_statuses`, so a restart still knows what was seen | Until a later read trusts the status or no longer leaves it out. At most 50 per repository: the oldest go first. Deleted with the organization's data |

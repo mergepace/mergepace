@@ -199,11 +199,8 @@ func roleMemoOwner(k string) string {
 	return owner
 }
 
-var roleMemos sync.Map
-
 func (s *Server) roleMemo() *roleMemo {
-	m, _ := roleMemos.LoadOrStore(s, &roleMemo{})
-	return m.(*roleMemo)
+	return s.per.roleMemo.get(func() *roleMemo { return &roleMemo{} })
 }
 
 // StartReader is a LauncherStore that reads and binds single starts

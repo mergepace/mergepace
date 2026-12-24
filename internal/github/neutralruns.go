@@ -47,14 +47,7 @@ func (c *Client) RerunCI(ctx context.Context, repo, runID string) (codehost.Reru
 }
 
 func neutralRuns(runs []Run, err error) ([]codehost.Run, error) {
-	if err != nil {
-		return nil, err
-	}
-	out := make([]codehost.Run, len(runs))
-	for i, r := range runs {
-		out[i] = r.Neutral()
-	}
-	return out, nil
+	return neutralAll(runs, err, Run.Neutral)
 }
 
 func runNumber(id string) (int64, error) {

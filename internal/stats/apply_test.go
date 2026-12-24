@@ -84,6 +84,12 @@ func TestDecide(t *testing.T) {
 		{"try mode, rule 9", file, twice, with(func(f *ApplyFacts) { f.Apply = config.SuggestionsTry }), true, WhyApplied},
 		{"try mode, rule 10", task, twice, with(func(f *ApplyFacts) { f.Apply = config.SuggestionsTry }), true, WhyApplied},
 		{"try mode, rule 21", folders, twice, with(func(f *ApplyFacts) { f.Apply = config.SuggestionsTry }), true, WhyApplied},
+		// Offered try measures the two changes that can be switched by day
+		// with a trial first; a task handed out first is still made.
+		{"tried, rule 9", file, twice, with(func(f *ApplyFacts) { f.Apply, f.Tried = config.SuggestionsTry, true }), false, WhyTried},
+		{"tried, rule 21", folders, twice, with(func(f *ApplyFacts) { f.Apply, f.Tried = config.SuggestionsTry, true }), false, WhyTried},
+		{"tried, rule 10", task, twice, with(func(f *ApplyFacts) { f.Apply, f.Tried = config.SuggestionsTry, true }), true, WhyApplied},
+		{"tried, locked above", file, twice, with(func(f *ApplyFacts) { f.Apply, f.Tried, f.LockedAbove = config.SuggestionsTry, true, true }), false, WhyLocked},
 		{"try written with capitals and spaces", file, twice, with(func(f *ApplyFacts) { f.Apply = " TRY " }), true, WhyApplied},
 		{"try mode, one tick", file, []time.Time{now}, with(func(f *ApplyFacts) { f.Apply = config.SuggestionsTry }), false, WhyNotHeldTwice},
 		{"try mode, locked above", file, twice, with(func(f *ApplyFacts) { f.Apply = config.SuggestionsTry; f.LockedAbove = true }), false, WhyLocked},

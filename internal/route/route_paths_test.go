@@ -105,7 +105,7 @@ func TestOutsidePaths(t *testing.T) {
 	} {
 		p := github.PullRequest{Number: c.pr}
 		p.Head.SHA = "abc"
-		out, total, atLeast, ok, err := r.OutsidePaths(context.Background(), "acme/app", p, c.paths)
+		out, total, atLeast, ok, err := r.OutsidePaths(context.Background(), "acme/app", p.Neutral(), c.paths)
 		if err != nil || out != c.outside || total != c.total || atLeast != c.atLeast || ok != c.ok {
 			t.Errorf("%s: %d of %d atLeast=%v ok=%v err=%v", c.name, out, total, atLeast, ok, err)
 		}
@@ -145,7 +145,7 @@ func TestOutsidePathsEntries(t *testing.T) {
 	} {
 		p := github.PullRequest{Number: c.pr}
 		p.Head.SHA = "abc"
-		out, total, atLeast, ok, err := r.OutsidePaths(context.Background(), "acme/app", p, []string{"web/**"})
+		out, total, atLeast, ok, err := r.OutsidePaths(context.Background(), "acme/app", p.Neutral(), []string{"web/**"})
 		if err != nil || !ok || out != c.outside || total != c.total || atLeast != c.atLeast {
 			t.Errorf("%s: %d of %d atLeast=%v ok=%v err=%v", c.name, out, total, atLeast, ok, err)
 		}
@@ -155,7 +155,7 @@ func TestOutsidePathsEntries(t *testing.T) {
 	r2.Src = entryFake{fake: f, entries: map[int][]string{4: long}}
 	p := github.PullRequest{Number: 4}
 	p.Head.SHA = "abc"
-	if _, total, atLeast, _, err := r2.OutsidePaths(context.Background(), "acme/app", p, []string{"web/**"}); err != nil || total != MaxPullFiles-1 || atLeast {
+	if _, total, atLeast, _, err := r2.OutsidePaths(context.Background(), "acme/app", p.Neutral(), []string{"web/**"}); err != nil || total != MaxPullFiles-1 || atLeast {
 		t.Errorf("under the cap: total %d atLeast=%v err=%v", total, atLeast, err)
 	}
 }
@@ -174,13 +174,13 @@ func TestPullEntriesAndFilesSameHead(t *testing.T) {
 		p.Head.SHA = "abc"
 		ctx := context.Background()
 		readFiles := func() {
-			got, err := r.pullFiles(ctx, "acme/app", p)
+			got, err := r.pullFiles(ctx, "acme/app", p.Neutral())
 			if err != nil || !reflect.DeepEqual(got, []string{"web/new.ts", "docs/old.md"}) {
 				t.Fatalf("entriesFirst=%v: files %v, %v", entriesFirst, got, err)
 			}
 		}
 		readEntries := func() {
-			if _, total, _, _, err := r.OutsidePaths(ctx, "acme/app", p, []string{"web/**"}); err != nil || total != 1 {
+			if _, total, _, _, err := r.OutsidePaths(ctx, "acme/app", p.Neutral(), []string{"web/**"}); err != nil || total != 1 {
 				t.Fatalf("entriesFirst=%v: total %d, %v", entriesFirst, total, err)
 			}
 		}

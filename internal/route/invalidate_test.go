@@ -52,6 +52,10 @@ func (c *countFake) OpenPulls(ctx context.Context, o, n string) ([]github.PullRe
 	c.note("pulls")
 	return c.fake.OpenPulls(ctx, o, n)
 }
+
+func (f *countFake) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.OpenPulls(ctx, owner, name))
+}
 func (c *countFake) PullFiles(ctx context.Context, o, n string, pr int) ([]string, error) {
 	c.note("files")
 	return c.fake.PullFiles(ctx, o, n, pr)
@@ -59,6 +63,10 @@ func (c *countFake) PullFiles(ctx context.Context, o, n string, pr int) ([]strin
 func (c *countFake) PullsActiveSince(ctx context.Context, o, n string, since time.Time) ([]github.PullRequest, error) {
 	c.note("recent")
 	return c.fake.PullsActiveSince(ctx, o, n, since)
+}
+
+func (f *countFake) ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.PullsActiveSince(ctx, owner, name, since))
 }
 func (c *countFake) CIRuns(ctx context.Context, o, n, branch string, max int) ([]codehost.Run, error) {
 	c.note("main")
@@ -212,7 +220,7 @@ func TestCarriedPullUpdatesTheList(t *testing.T) {
 	cf.fake.files[8] = []string{"web/a.go"}
 
 	opened := pull(8, "bbb", now)
-	r.Changed("acme/app", Change{Pull: &opened})
+	r.Changed("acme/app", Change{Pull: neutralOf(opened)})
 	s := decide(t, r)
 	if got := cf.took(); got["files"] != 1 || len(got) != 1 || !slices.Equal(numbers(s), []int{8, 7}) {
 		t.Fatalf("opened: read %v, open %v; want #8's files only, and [8 7]", got, numbers(s))
@@ -221,7 +229,7 @@ func TestCarriedPullUpdatesTheList(t *testing.T) {
 	labeled := opened
 	labeled.UpdatedAt = now.Add(time.Second)
 	labeled.Labels = []github.Label{{Name: "x"}}
-	r.Changed("acme/app", Change{Pull: &labeled})
+	r.Changed("acme/app", Change{Pull: neutralOf(labeled)})
 	s = decide(t, r)
 	if got := cf.took(); len(got) != 0 || len(s.open[0].Labels) != 1 {
 		t.Fatalf("labeled: read %v, labels %v; want nothing read and the label", got, s.open[0].Labels)
@@ -229,16 +237,16 @@ func TestCarriedPullUpdatesTheList(t *testing.T) {
 
 	late := opened // a synchronize from before the label, delivered late
 	late.Head.SHA = "old"
-	r.Changed("acme/app", Change{Pull: &late})
+	r.Changed("acme/app", Change{Pull: neutralOf(late)})
 	s = decide(t, r)
-	if got := cf.took(); len(got) != 0 || s.open[0].Head.SHA != "bbb" {
-		t.Fatalf("late delivery: read %v, head %s; want nothing read and head bbb", got, s.open[0].Head.SHA)
+	if got := cf.took(); len(got) != 0 || s.open[0].HeadSHA != "bbb" {
+		t.Fatalf("late delivery: read %v, head %s; want nothing read and head bbb", got, s.open[0].HeadSHA)
 	}
 
 	moved := labeled
 	moved.Head.SHA = "ccc"
 	moved.UpdatedAt = now.Add(2 * time.Second)
-	r.Changed("acme/app", Change{Pull: &moved})
+	r.Changed("acme/app", Change{Pull: neutralOf(moved)})
 	decide(t, r)
 	if got := cf.took(); got["files"] != 1 || len(got) != 1 {
 		t.Fatalf("head moved: read %v; want #8's files once", got)
@@ -246,7 +254,7 @@ func TestCarriedPullUpdatesTheList(t *testing.T) {
 
 	closed := pull(7, "aaa", now.Add(time.Second))
 	closed.State = "closed"
-	r.Changed("acme/app", Change{Pull: &closed, Merged: true})
+	r.Changed("acme/app", Change{Pull: neutralOf(closed), Merged: true})
 	s = decide(t, r)
 	if got := cf.took(); got["recent"] != 1 || len(got) != 1 || !slices.Equal(numbers(s), []int{8}) {
 		t.Fatalf("closed: read %v, open %v; want the last day's list once, and [8]", got, numbers(s))
@@ -272,7 +280,7 @@ func TestPlainPullChangeListsAgain(t *testing.T) {
 	}
 	for i := range maxCarried + 1 {
 		p := pull(100+i, "h", now)
-		r.Changed("acme/app", Change{Pull: &p})
+		r.Changed("acme/app", Change{Pull: neutralOf(p)})
 	}
 	decide(t, r)
 	if got := cf.took(); got["pulls"] != 1 {

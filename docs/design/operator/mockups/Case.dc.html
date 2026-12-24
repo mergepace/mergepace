@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One case</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+body{margin:0;background:#F2F4F3}
+a{color:#1F6F5C}a:hover{color:#14573F}
+:focus-visible{outline:2px solid #1F6F5C;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 1180px; background: #F2F4F3; color: #10241E; font-family: Barlow, system-ui, sans-serif; font-size: 16px; line-height: 1.5">
+<header style="background: #10241E; color: #E4ECE8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 24px">
+<strong style="font-family: 'Barlow Semi Condensed', sans-serif; font-size: 20px">Mergepace operator</strong>
+<nav aria-label="Operator" style="display: flex; flex-wrap: wrap; gap: 4px">
+<a href="Main.dc.html" aria-current="page" style="color: #FFFFFF; background: #1F6F5C; text-decoration: none; font-weight: 600; padding: 10px 14px; border-radius: 8px">Cases</a>
+<a href="Workspace.dc.html" style="color: #E4ECE8; text-decoration: none; padding: 10px 14px; border-radius: 8px">Workspaces</a>
+<a href="Person.dc.html" style="color: #E4ECE8; text-decoration: none; padding: 10px 14px; border-radius: 8px">People</a>
+<a href="#" style="color: #E4ECE8; text-decoration: none; padding: 10px 14px; border-radius: 8px">Server</a>
+<a href="#" style="color: #E4ECE8; text-decoration: none; padding: 10px 14px; border-radius: 8px">Log</a>
+</nav>
+</header>
+<main style="max-width: 1120px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 24px">
+<div>
+<a href="Main.dc.html" style="display: inline-block; padding: 8px 0">All cases</a>
+<h1 style="margin: 4px 0 0; font-family: 'Barlow Semi Condensed', sans-serif; font-weight: 700; font-size: 34px; line-height: 1.15">“My pull request says ready, but it never merges”</h1>
+<p style="margin: 8px 0 0; color: #33463F">Reported by a workspace admin at <a href="Workspace.dc.html">fabrikam</a>, today at 21:38. {{state}}</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px">
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<section style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px">
+<h2 style="margin: 0 0 8px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">What the agent found</h2>
+<p style="margin: 0 0 12px"><strong style="font-weight: 600">Suggested by the agent:</strong> fabrikam requires a check named “build”. Its tests now report as “build (linux)”, so the required check never arrives and nothing can merge.</p>
+<p style="margin: 0; color: #33463F">Based on 3 facts: the required check has not reported for 2 days, a check with a similar name passed 14 times, and 6 approved pull requests wait on it.</p>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px">
+<sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+<h2 style="margin: 0 0 4px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px"><label for="reply">Reply to send</label></h2>
+<p style="margin: 0 0 12px; color: #33463F">Written by the agent. Change anything before you send it.</p>
+<textarea id="reply" rows="8" style="font: inherit; width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid #7D8E87; border-radius: 8px; background: #F2F4F3; color: #10241E; resize: vertical">Your pull requests are waiting for a check named "build", but your tests now report as "build (linux)". The old name never arrives, so nothing can merge.
+
+To fix it, open your branch rules on GitHub, remove "build" and add "build (linux)". The 6 approved pull requests then merge by themselves.
+
+Tell us here if one still waits after that.</textarea>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px">
+<button type="button" onClick="{{send}}" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #1F6F5C; color: #FFFFFF; cursor: pointer">Send reply</button>
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">Ask the agent to look again</button>
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">Make it a Mergepace task</button>
+</div>
+</sc-if>
+<sc-if value="{{sent}}" hint-placeholder-val="{{ false }}">
+<h2 style="margin: 0 0 8px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">Reply sent</h2>
+<p style="margin: 0 0 16px">They see it in Mergepace and by email. The case closes by itself when the 6 pull requests have merged, or comes back to you if they answer.</p>
+<button type="button" onClick="{{undo}}" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">Show the reply again</button>
+</sc-if>
+</section>
+<section style="padding: 0 4px">
+<h2 style="margin: 0 0 12px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">What happened</h2>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px">
+<li style="display: flex; gap: 16px"><time style="flex: 0 0 52px; color: #4A5E57">21:38</time><span>A workspace admin reported a problem from the Work page.</span></li>
+<li style="display: flex; gap: 16px"><time style="flex: 0 0 52px; color: #4A5E57">21:39</time><span>Mergepace added what they agreed to send: the page, its check names and the 6 waiting pull requests.</span></li>
+<li style="display: flex; gap: 16px"><time style="flex: 0 0 52px; color: #4A5E57">21:44</time><span>The agent found the likely cause and wrote a reply.</span></li>
+<li style="display: flex; gap: 16px"><time style="flex: 0 0 52px; color: #4A5E57">21:44</time><span>Waiting for you, because a reply always needs a person.</span></li>
+</ol>
+</section>
+</div>
+<aside style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<section style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px">
+<h2 style="margin: 0 0 12px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 20px">fabrikam</h2>
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px">
+<dt style="color: #4A5E57">Plan</dt><dd style="margin: 0">Plan B</dd>
+<dt style="color: #4A5E57">Repositories</dt><dd style="margin: 0">8</dd>
+<dt style="color: #4A5E57">Agents working</dt><dd style="margin: 0">3</dd>
+<dt style="color: #4A5E57">Last merge</dt><dd style="margin: 0">2 days ago</dd>
+<dt style="color: #4A5E57">Cases before</dt><dd style="margin: 0">1, closed</dd>
+</dl>
+</section>
+<section style="background: #E3E9E6; border-radius: 10px; padding: 20px 24px">
+<h2 style="margin: 0 0 8px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 20px">Need to see their pages?</h2>
+<sc-if value="{{notAsked}}" hint-placeholder-val="{{ true }}">
+<p style="margin: 0 0 16px; color: #33463F">You see facts, and the names they sent with this report. Their admin can let you look, read-only, for 24 hours.</p>
+<button type="button" onClick="{{ask}}" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">Ask to look</button>
+</sc-if>
+<sc-if value="{{asked}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #33463F"><strong style="font-weight: 600; color: #10241E">Asked.</strong> Waiting for one of their admins to answer. The request ends by itself in 3 days.</p></sc-if>
+</section>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1180}}'>
+class Component extends DCLogic {
+state = { sent: false, asked: false };
+renderVals() {
+return {
+open: !this.state.sent, sent: this.state.sent,
+asked: this.state.asked, notAsked: !this.state.asked,
+state: this.state.sent ? 'Waiting for them.' : 'Needs you.',
+send: () => this.setState({ sent: true }),
+undo: () => this.setState({ sent: false }),
+ask: () => this.setState({ asked: true })
+};
+}
+}
+</script>
+</body>
+</html>

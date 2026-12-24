@@ -76,6 +76,14 @@ type DB struct {
 	// byteOrder caches whether the database sorts text byte by byte
 	// (byteOrdered): 0 not read yet, 1 yes, 2 no.
 	byteOrder atomic.Int32
+	// repoLocks is the lock connection and the locks held on it (dispatch.go),
+	// made by the first lock taken.
+	repoLocks atomic.Pointer[repoLocks]
+	// renameSlots limits the rename locks taken at once (locks.go), made by
+	// the first one.
+	renameSlots atomic.Pointer[chan struct{}]
+	// recheckKick is what a save calls once a recheck is queued (OnRechecks).
+	recheckKick atomic.Pointer[func()]
 }
 
 // serverOrgLimits are the caps per organization from the server's

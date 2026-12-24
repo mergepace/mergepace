@@ -3,9 +3,13 @@ package web
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/jobwatch"
 )
 
 // readyz is the readiness answer for a host's startup and readiness
@@ -51,6 +55,75 @@ type health struct {
 	problem  string    // "" when healthy
 	// startWaiting names the start step /readyz waits on (SetStartWaiting).
 	startWaiting func() string
+	// lateJobs lists the background jobs that stopped finishing
+	// (SetLateJobs); nil when none are watched.
+	lateJobs func(ctx context.Context, now time.Time) []jobwatch.Late
+	// lateLogged holds the jobs whose lateness is already in the log, so a
+	// late job is one Error line, not one on every answer.
+	lateLogged map[string]bool
+}
+
+// SetLateJobs sets what /healthz/deep asks for the background jobs that
+// have not finished for too long (internal/jobwatch), so it can say which
+// one and log it once. It never makes /healthz or /readyz fail.
+func SetLateJobs(s *Server, f func(ctx context.Context, now time.Time) []jobwatch.Late) {
+	s.health.mu.Lock()
+	s.health.lateJobs = f
+	s.health.mu.Unlock()
+}
+
+// lateJobsProblem says which background jobs are late for /healthz/deep ("":
+// none), and logs each job once while it is late (one Error line, so the
+// server's problems issue opens), again only after it finished and went late
+// again. It names jobs, never a repository.
+func (h *health) lateJobsProblem(ctx context.Context, now time.Time, log *slog.Logger) string {
+	h.mu.Lock()
+	f := h.lateJobs
+	h.mu.Unlock()
+	if f == nil {
+		return ""
+	}
+	late := f(ctx, now)
+	h.mu.Lock()
+	logged := make(map[string]bool, len(late))
+	var fresh []jobwatch.Late
+	for _, l := range late {
+		logged[l.Name] = true
+		if !h.lateLogged[l.Name] {
+			fresh = append(fresh, l)
+		}
+	}
+	h.lateLogged = logged
+	h.mu.Unlock()
+	if log == nil {
+		log = slog.Default()
+	}
+	for _, l := range fresh {
+		log.Error("background job has stopped running: it hasn't finished for too long, so its work is not being done; see the job's own log lines for why", "job", l.Name, "quiet", l.Quiet.Round(time.Minute).String(), "last_finish", l.Since)
+	}
+	if len(late) == 0 {
+		return ""
+	}
+	var parts []string
+	for i, l := range late {
+		if i == 3 {
+			parts = append(parts, fmt.Sprintf("%d more", len(late)-3))
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%q (%s)", l.Name, lateQuietText(l.Quiet)))
+	}
+	return "background job not finished: " + strings.Join(parts, ", ") + ". Check the server log for its errors, then that the server has been running and the database is reachable"
+}
+
+// lateQuietText is a duration in the unit a person reads: days, hours or minutes.
+func lateQuietText(d time.Duration) string {
+	switch {
+	case d >= 48*time.Hour:
+		return fmt.Sprintf("%d days", int(d/(24*time.Hour)))
+	case d >= 2*time.Hour:
+		return fmt.Sprintf("%d hours", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%d minutes", int(d/time.Minute))
 }
 
 // SetStartWaiting sets what /readyz asks, while not ready, for the start
@@ -93,12 +166,14 @@ func (s *Server) sinceWebhook(now time.Time) time.Duration {
 
 // healthzDeep is the address for an outside uptime checker: 200 only when
 // the database answers, fewer than errSpike server errors came in the last
-// errWindow (errcount.go) and, while the GitHub App is installed somewhere
+// errWindow (errcount.go), no background job has gone without finishing for
+// 3 times its pace (jobwatch; it names the job, never a repository) and, while the GitHub App is installed somewhere
 // and webhooks are on, a webhook arrived in the last 30 minutes; otherwise
 // 503 with one line saying what is wrong and what to check. It never
 // names a repository, a path or a secret; the only count it gives is the
 // server errors'. Each server copy answers for itself (the last webhook
-// time and the errors are in memory). /healthz and /readyz look at
+// time and the errors are in memory; the late jobs are read from the saved
+// due-work rows too). /healthz and /readyz look at
 // neither, so a host's probes never fail when webhooks are quiet or
 // errors spike.
 func (s *Server) healthzDeep(w http.ResponseWriter, r *http.Request) {
@@ -153,6 +228,9 @@ func (s *Server) deepProblem(ctx context.Context, now time.Time) string {
 		return "database not reached: check DATABASE_URL and that the database is running"
 	}
 	if problem := s.errSpikeProblem(now); problem != "" {
+		return problem
+	}
+	if problem := s.health.lateJobsProblem(ctx, now, s.Log); problem != "" {
 		return problem
 	}
 	if s.WebhookSecret == "" {

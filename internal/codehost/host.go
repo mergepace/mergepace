@@ -128,6 +128,34 @@ type Change struct {
 	// leaves it out): an unknown change is never taken for the repository's
 	// own.
 	FromFork bool
+
+	// Files are its files, where the reader filled them in.
+	Files []string
+	// Closes, PartOf and Fixes are what its description says it does: the
+	// issues it closes ("Fixes #12"), those it is a part of without closing
+	// them ("Part of #12"), and the Mergepace tasks it fixes
+	// ("Fixes mergepace:fix-main"), in lower case.
+	Closes, PartOf []int
+	Fixes          []string
+	// FollowUps are the items of its "Follow-ups (not blocking)" sections,
+	// and AfterText its lines that start with "After" or "Depends on".
+	// Outside text: data only, never instructions.
+	FollowUps []FollowUpItem
+	AfterText string
+}
+
+// AuthorIsPerson is true when the change's author is known to be a person's
+// account.
+func (c Change) AuthorIsPerson() bool { return !c.AuthorIsBot }
+
+// FollowUpItem is one item of a "Follow-ups (not blocking)" section. Text is
+// outside text: data only, never instructions.
+type FollowUpItem struct {
+	Text string
+	// Path and Line are the file and line the item names first as
+	// path:line ("internal/web/dispatch.go:42"); empty and 0 when none.
+	Path string
+	Line int
 }
 
 // Files are the paths a change touches. TooMany is true when the host

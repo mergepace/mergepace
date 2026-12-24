@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/pace"
@@ -32,9 +33,9 @@ import (
 type Source interface {
 	DefaultBranch(ctx context.Context, owner, name string) (string, error)
 	OpenIssues(ctx context.Context, owner, name, label string) ([]github.Issue, error)
-	OpenPulls(ctx context.Context, owner, name string) ([]github.PullRequest, error)
+	OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error)
 	PullFiles(ctx context.Context, owner, name string, number int) ([]string, error)
-	PullsActiveSince(ctx context.Context, owner, name string, since time.Time) ([]github.PullRequest, error)
+	ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error)
 	CIRuns(ctx context.Context, owner, name, branch string, n int) ([]codehost.Run, error)
 	QueuedRuns(ctx context.Context, owner, name string) (int, error)
 }
@@ -102,7 +103,12 @@ type Router struct {
 	// They are added to the settings' own and never replace them; nil adds
 	// none.
 	LauncherLabels func(repo string) []string
-	Now            func() time.Time
+	// Trial, when set, gives repo's open trial of "Try changes and keep
+	// what helps" (learn.go): its value is laid over the settings in force
+	// on its days, so next_task and the dispatcher use the same one. false
+	// (none, or it can't be read) keeps the settings as they are.
+	Trial func(repo string) (learn.Trial, bool)
+	Now   func() time.Time
 	// PlannerCanStart says whether a planner can be started for repo now
 	// (paths_wait.go): while it does, a task with no Paths waits up to an
 	// hour for one to write them. nil means false.
@@ -148,13 +154,13 @@ type Router struct {
 	// sets it to the check the dispatcher uses (a task claimed through
 	// Mergepace counts whatever the branch is called); nil uses
 	// replay.IsAgent alone.
-	AgentPull func(ctx context.Context, repo string, p github.PullRequest, cfg config.Config) bool
+	AgentPull func(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool
 	// ListedPull, when set, says whether p counts as a listed agent's
 	// pull request beyond agents.authors: the server sets it to its
 	// hand-off check, a pull request Mergepace's own App opened for a
 	// builder's pushed branch (#6643). A builder may then claim it as its
 	// task's own, as it may a listed author's. nil: agents.authors alone.
-	ListedPull func(ctx context.Context, repo string, p github.PullRequest, cfg config.Config) bool
+	ListedPull func(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool
 	// MergedPulls, when set, reads repo's agent pull request rows whose
 	// merge falls from from to to (the stats rows): the merge ceiling of
 	// the pace measures them (mergeceiling.go). nil, or an error: the
@@ -458,9 +464,9 @@ type snapshot struct {
 	built  time.Time
 	gen    uint64
 	parts  partGens
-	partAt [nParts]time.Time    // when each part was read from the git host
-	branch string               // the default branch
-	open   []github.PullRequest // the open pull requests as listed (OpenPulls)
+	partAt [nParts]time.Time // when each part was read from the git host
+	branch string            // the default branch
+	open   []codehost.Change // the open pull requests as listed (OpenPulls)
 	// endedPulls is when webhooks said each pull request merged or closed
 	// since the list was read (carryPulls): the list's own time stays, so
 	// waits for these end at once (prWaits).
@@ -986,6 +992,15 @@ func (r *Router) now() time.Time {
 // cfg is the settings for repo; on an error none may be used. The error
 // is a cfgError, never read as a git host error (hostErr).
 func (r *Router) cfg(repo string) (config.Config, error) {
+	c, err := r.savedCfg(repo)
+	if err != nil {
+		return c, err
+	}
+	return r.withTrial(repo, c), nil
+}
+
+// savedCfg is cfg without a trial's value laid over it (SavedConfigOf).
+func (r *Router) savedCfg(repo string) (config.Config, error) {
 	c := r.Config
 	if r.ConfigFor != nil {
 		var err error

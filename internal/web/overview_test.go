@@ -211,11 +211,19 @@ func (o *ovSource) OpenIssues(context.Context, string, string, string) ([]github
 func (o *ovSource) OpenPulls(context.Context, string, string) ([]github.PullRequest, error) {
 	return nil, nil
 }
+
+func (f *ovSource) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.OpenPulls(ctx, owner, name))
+}
 func (o *ovSource) PullFiles(context.Context, string, string, int) ([]string, error) {
 	return nil, nil
 }
 func (o *ovSource) PullsActiveSince(context.Context, string, string, time.Time) ([]github.PullRequest, error) {
 	return nil, nil
+}
+
+func (f *ovSource) ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.PullsActiveSince(ctx, owner, name, since))
 }
 func (o *ovSource) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
 	o.mu.Lock()

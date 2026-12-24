@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/clienterr"
 	"html/template"
 	"log/slog"
 	mathrand "math/rand/v2"
@@ -18,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -550,11 +552,10 @@ type Server struct {
 	// MCP connector at /mcp.
 	OAuth       *oauth.Server
 	permMu      sync.Mutex
+	per         perServer                                                       // state each server keeps for itself (server.go, perServer)
 	pauses      pauseState                                                      // expired pauses being ended (pause.go)
 	watchSweeps watchState                                                      // Watch only's sweep (mode.go)
-	hookSeen    seenHooks                                                       // deliveries claimed or handled (webhook.go)
 	leaders     leaders                                                         // the repositories this copy leads (leader.go)
-	hookDone    doneMarks                                                       // deliveries whose handled mark is being saved (webhook.go)
 	perms       *listcache.LRU[string, permEntry]                               // "login|repo" → GitHub permission (under permMu, see permsCache)
 	approvers   *listcache.LRU[string, approversEntry]                          // repo → people who can approve (under permMu, see approvers.go)
 	approversFn func(ctx context.Context, owner, name string) ([]string, error) // tests
@@ -1169,6 +1170,23 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.HandleFunc("GET /install", s.install)
 	mux.HandleFunc("GET /download/{file}", s.download)
 	healthz := func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "ok", s.commit()) }
+	mux.Handle("POST /client-error", s.ui(clienterr.Handler(clienterr.Deps{
+		Mux: mux,
+		Known: func(name string) bool {
+			_, ok := embeddedStatic().hashes[name]
+			return ok && strings.HasSuffix(name, ".js")
+		},
+		Person: func(r *http.Request) string {
+			if s.Auth != nil {
+				if u := s.Auth.Current(r); u != nil {
+					return "u:" + u.Login + ":" + strconv.FormatInt(u.ID, 10)
+				}
+			}
+			return "shared"
+		},
+		Now: func() time.Time { return s.Now() },
+		Log: func() *slog.Logger { return s.Log },
+	})))
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", s.readyz) // 503 until the database is reached (health.go)
 	// The same two without the final "z": Google Cloud Run answers public
@@ -2428,4 +2446,52 @@ func dict(kv ...any) (map[string]any, error) {
 		m[k] = kv[i+1]
 	}
 	return m, nil
+}
+
+// lazy is one piece of a server's state, made the first time it is asked
+// for. The zero value is empty, so a Server made as &Server{} works.
+type lazy[T any] struct{ p atomic.Pointer[T] }
+
+// get is the value, made by mk when there is none yet. Callers that race
+// each get the same one.
+func (l *lazy[T]) get(mk func() *T) *T {
+	if v := l.p.Load(); v != nil {
+		return v
+	}
+	l.p.CompareAndSwap(nil, mk())
+	return l.p.Load()
+}
+
+// peek is the value, or nil when none was made.
+func (l *lazy[T]) peek() *T { return l.p.Load() }
+
+// set replaces the value.
+func (l *lazy[T]) set(v *T) { l.p.Store(v) }
+
+// clear drops the value; the next get makes a new one.
+func (l *lazy[T]) clear() { l.p.Store(nil) }
+
+// perServer is the state each Server keeps for itself, one field each. They
+// were package variables keyed by the server; a field goes when its Server
+// does, and two servers never share one.
+type perServer struct {
+	roleMemo       lazy[roleMemo]
+	deployPacer    lazy[deployPacer]
+	flow           lazy[flowState]
+	handoffLooks   lazy[listcache.LRU[handoffLook, time.Time]]
+	hostPerms      lazy[permCache]
+	issueTemplates lazy[issueTemplateState]
+	adderIDs       lazy[adderIDMemo]
+	runsAs         lazy[runsAsMemo]
+	train          lazy[trainState]
+	limits         lazy[serverLimits]
+	agentsPlans    lazy[agentsPlans]
+	setupParts     lazy[setupParts]
+	stopped        lazy[stoppedMemo]
+	hookSeen       seenHooks // deliveries claimed or handled (webhook_seen.go)
+	hookDone       doneMarks // deliveries whose handled mark is being saved (webhook_seen.go)
+	mainHeads      lazy[recentHeads]
+	mainFollowing  lazy[sync.WaitGroup]
+	webhookWork    lazy[workQueue]
+	hookSetup      lazy[hookSetup]
 }
