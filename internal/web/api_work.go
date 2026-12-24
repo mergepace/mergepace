@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/message"
@@ -43,8 +44,8 @@ type silentEndStore interface {
 type silentEndHost interface {
 	GetPull(ctx context.Context, owner, name string, number int) (github.PullDetail, error)
 	CommitTime(ctx context.Context, owner, name, sha string) (time.Time, error)
-	PullComments(ctx context.Context, owner, name string, number int) ([]github.Comment, error)
-	PullReviews(ctx context.Context, owner, name string, number int) ([]github.Review, error)
+	ChangeNotes(ctx context.Context, owner, name string, number int) ([]codehost.Note, error)
+	ChangeReviews(ctx context.Context, owner, name string, number int) ([]codehost.Review, error)
 	CommentIssue(ctx context.Context, owner, name string, number int, body string) error
 }
 
@@ -137,21 +138,21 @@ func (s *Server) answeredSince(ctx context.Context, host silentEndHost, owner, n
 	if made.After(at) {
 		return true, nil
 	}
-	comments, err := host.PullComments(ctx, owner, name, number)
+	comments, err := host.ChangeNotes(ctx, owner, name, number)
 	if err != nil {
 		return false, err
 	}
 	for _, c := range comments {
-		if c.CreatedAt.After(at) {
+		if c.At.After(at) {
 			return true, nil
 		}
 	}
-	reviews, err := host.PullReviews(ctx, owner, name, number)
+	reviews, err := host.ChangeReviews(ctx, owner, name, number)
 	if err != nil {
 		return false, err
 	}
 	for _, r := range reviews {
-		if r.SubmittedAt.After(at) {
+		if r.At.After(at) {
 			return true, nil
 		}
 	}

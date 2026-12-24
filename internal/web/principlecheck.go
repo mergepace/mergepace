@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/checkmsg"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/match"
@@ -976,7 +977,7 @@ type principleReview struct {
 // answer at least one principle in may (reviewerResults).
 func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may map[string]bool) ([]principleReview, error) {
 	owner, name, _ := strings.Cut(ans.Repo, "/")
-	comments, err := s.GitHub.PullComments(ctx, owner, name, ans.PR)
+	comments, err := s.GitHub.ChangeNotes(ctx, owner, name, ans.PR)
 	if err != nil {
 		return nil, err
 	}
@@ -990,9 +991,9 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 	lookups := 0
 	var reviews []principleReview
 	for _, c := range comments {
-		login := strings.ToLower(c.User.Login)
-		if login == "" || !c.UpdatedAt.Equal(c.CreatedAt) || outsider(c.AuthorAssociation) ||
-			strings.HasSuffix(login, "[bot]") || who.excluded[login] || (c.User.ID > 0 && who.ids[c.User.ID]) ||
+		login := strings.ToLower(c.Login)
+		if login == "" || !c.Unedited || c.Standing == codehost.StandingOutsider ||
+			strings.HasSuffix(login, "[bot]") || who.excluded[login] || (codehost.AccountNumber(c.AccountID) > 0 && who.ids[codehost.AccountNumber(c.AccountID)]) ||
 			!isVerdictOn(c.Body, ans.Head) {
 			continue
 		}
@@ -1008,7 +1009,7 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 				return nil, err
 			}
 		}
-		if baseChangedAfter(baseChanges, baseKnown, c.CreatedAt, 0, true) {
+		if baseChangedAfter(baseChanges, baseKnown, c.At, 0, true) {
 			continue // about another diff, or that can't be told
 		}
 		ok, seen := writers[login]
@@ -1017,7 +1018,7 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 				continue // past the cap: doesn't count
 			}
 			lookups++
-			perm, id, err := s.GitHub.Permission(ctx, owner, name, c.User.Login)
+			perm, id, err := s.GitHub.Permission(ctx, owner, name, c.Login)
 			if err != nil {
 				return nil, err
 			}
@@ -1025,7 +1026,7 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 			writers[login] = ok
 		}
 		if ok {
-			reviews = append(reviews, principleReview{login: c.User.Login, answers: answers, scope: may})
+			reviews = append(reviews, principleReview{login: c.Login, answers: answers, scope: may})
 		}
 	}
 	return reviews, nil

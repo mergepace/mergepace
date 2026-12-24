@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
@@ -88,10 +89,10 @@ func isVerdictComment(body string) bool {
 // authors this run already found to have write access (writers.known): a
 // comment whose author wasn't looked up, or can't write, adds nothing, and
 // nothing new is looked up for them.
-func commentFollowUps(comments []github.Comment, writers *writerChecks) []github.FollowUpItem {
+func commentFollowUps(comments []codehost.Note, writers *writerChecks) []github.FollowUpItem {
 	var out []github.FollowUpItem
 	for _, c := range comments {
-		if ok := writers.known[strings.ToLower(c.User.Login)]; !ok || !isVerdictComment(c.Body) {
+		if ok := writers.known[strings.ToLower(c.Login)]; !ok || !isVerdictComment(c.Body) {
 			continue
 		}
 		out = append(out, github.FollowUps(c.Body)...)
@@ -467,19 +468,19 @@ func blockingPatterns(body string) []string {
 // comments whose authors this run already found to have write access
 // (writers.known), as commentFollowUps reads them. An edited comment adds
 // nothing: its verdict doesn't count either.
-func commentFindings(pr int, comments []github.Comment, writers *writerChecks) []reviewFindings {
+func commentFindings(pr int, comments []codehost.Note, writers *writerChecks) []reviewFindings {
 	var out []reviewFindings
 	for _, c := range comments {
-		login := strings.ToLower(c.User.Login)
-		if ok := writers.known[login]; !ok || c.CreatedAt.IsZero() || (!c.UpdatedAt.IsZero() && !c.UpdatedAt.Equal(c.CreatedAt)) {
+		login := strings.ToLower(c.Login)
+		if ok := writers.known[login]; !ok || c.At.IsZero() || !c.Unedited {
 			continue
 		}
 		ps := blockingPatterns(c.Body)
 		if len(ps) == 0 {
 			continue
 		}
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%s", pr, login, c.CreatedAt.UTC().Format(time.RFC3339Nano))))
-		out = append(out, reviewFindings{key: "c-" + hex.EncodeToString(sum[:16]), at: c.CreatedAt, patterns: ps})
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%s", pr, login, c.At.UTC().Format(time.RFC3339Nano))))
+		out = append(out, reviewFindings{key: "c-" + hex.EncodeToString(sum[:16]), at: c.At, patterns: ps})
 	}
 	return out
 }
@@ -488,7 +489,7 @@ func commentFindings(pr int, comments []github.Comment, writers *writerChecks) [
 // verdict comments (commentFindings). The same findings as last time
 // aren't saved again. Best effort: a failure is logged and tried again at
 // the next reading.
-func (s *Server) collectFindings(ctx context.Context, repo string, pr int, comments []github.Comment, writers *writerChecks) {
+func (s *Server) collectFindings(ctx context.Context, repo string, pr int, comments []codehost.Note, writers *writerChecks) {
 	fs, ok := s.Launch.Store.(FindingStore)
 	if !ok {
 		return

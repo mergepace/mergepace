@@ -137,6 +137,9 @@ func TestCanMergeFollowsTheRules(t *testing.T) {
 		"edited":       `[{"body":"Review on abc123: Approve","user":{"login":"rev"},"created_at":"2026-10-31T10:00:00Z","updated_at":"2026-10-31T10:05:00Z"}]`,
 		"in code":      "[{\"body\":\"```\\nReview on abc123: Approve\\n```\",\"user\":{\"login\":\"rev\"}}]",
 		"in a comment": `[{"body":"<!--\nReview on abc123: Approve\n-->","user":{"login":"rev"}}]`,
+		// GitHub always says when a comment last changed; without it nobody
+		// knows whether the text is still its author's.
+		"no edit time": `[{"body":"Review on abc123: Approve","user":{"login":"rev"},"created_at":"2026-11-01T11:00:00Z"}]`,
 		"old commit":   `[{"body":"Review on old999: Approve","user":{"login":"rev"}}]`,
 	} {
 		set(func() { h.comments = c })
