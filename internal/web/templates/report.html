@@ -170,7 +170,7 @@
   <summary>For engineers: <span class="hint">every number, the flow, where the time went, tests, agents, usage and what happened</span></summary>
   {{with $.Stats}}{{template "flow-strip" .Flow}}{{end}}
   {{template "report-numbers" $}}
-  {{with $.Stats}}{{template "report-time" .}}{{template "report-waste" .}}{{template "report-healed" .}}{{template "report-trains" .}}{{template "report-usage" .}}{{template "report-flaky" .}}{{template "report-mainred" .}}{{template "report-quarantine" .}}{{template "report-agents" .}}{{end}}
+  {{with $.Stats}}{{template "report-time" .}}{{template "report-waste" .}}{{template "report-healed" .}}{{template "report-trains" .}}{{template "report-usage" .}}{{template "report-flaky" .}}{{template "report-mainred" .}}{{template "report-apperrors" .}}{{template "report-quarantine" .}}{{template "report-agents" .}}{{end}}
   <details class="card fold" id="red-main" data-fold="tests-on-main">
     <summary><span id="red-title">Tests on {{.DefaultBranch}}</span> <span class="hint">{{if and $.Stats $.Stats.MainRed}}{{$.Stats.MainRed}}{{else if .RedMain}}{{hours .RedMainHours}} failing{{else}}none failing{{end}}</span></summary>
     <div class="daystrip" aria-hidden="true">{{range $.Cells}}<span class="{{if .Red}}red{{else}}ok{{end}}"></span>{{end}}</div>
@@ -324,6 +324,15 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{with .More}}<p class="hint">{{.}}</p>{{end}}
   {{if .Days}}{{template "table" .DaysTable}}{{end}}
   <p class="hint">Each day runs midnight to midnight UTC. "Passed on a re-run" means main turned green with no pull request merged in between.</p>
+</details>
+{{end}}{{end}}
+
+{{/* report-apperrors is "Errors from your app" (#575): only when an error was fixed, came back or waited in the period. */}}
+{{define "report-apperrors"}}{{with .AppErrors}}
+<details class="card fold" id="apperrors-fold" data-fold="errors-from-your-app">
+  <summary><span id="apperrors">Errors from your app</span> <span class="hint">{{.Count}}</span></summary>
+  {{template "table" .Table}}
+  {{with .Note}}<p class="hint">{{.}}</p>{{end}}
 </details>
 {{end}}{{end}}
 

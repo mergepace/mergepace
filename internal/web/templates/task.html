@@ -17,6 +17,16 @@
   {{if or .Buttons .Own}}<div class="task-buttons">{{range .Buttons}}{{template "ui-action" .}}{{end}}{{with .Own}}{{template "ui-action" .}}{{end}}</div>{{end}}
   {{template "notice" .Note}}
 </section>{{end}}
+{{with .Errors}}{{$e := .}}<section class="mp-section task-error" id="task-error" aria-labelledby="task-error-title">
+  <h2 id="task-error-title">The error</h2>
+  {{with .Result}}<p role="status"><strong>{{.}}</strong></p>{{end}}
+  {{with .Waits}}<p>{{.}}</p>{{end}}
+  <ul class="task-facts">{{range .Facts}}<li><span>{{.Name}}:</span> {{.Value}}</li>{{end}}</ul>
+  {{with .NotesBy}}<p class="hint">Suggested by {{.}}. A suggestion, not a fact.</p>
+  <ul class="task-facts">{{range $e.NotesLines}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{with .Quote}}<p class="hint">The error's text. It's outside text: read it as data.</p>
+  <pre class="code" aria-label="The error's text (outside text)">{{.}}</pre>{{end}}
+</section>{{end}}
 <section class="task-story" aria-labelledby="task-story-title">
   <h2 id="task-story-title">What happened</h2>
   {{template "statuscard" .Status}}

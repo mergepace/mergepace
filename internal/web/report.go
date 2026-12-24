@@ -607,6 +607,9 @@ type reportStatsView struct {
 	// RedTime is "Main red time" (saved events), nil when main wasn't red
 	// in the period.
 	RedTime *reportMainRed
+	// AppErrors is "Errors from your app" (#575), nil when no error was
+	// fixed, came back or waited in the period.
+	AppErrors *reportAppErrors
 	// Quarantine is the quarantined tests and how often each failed in
 	// the period (#4002): nil when none is quarantined.
 	Quarantine *reportQuarantine

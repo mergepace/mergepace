@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // Errors from a team's own app (#569) are kept in the database: each kind
@@ -39,4 +40,22 @@ func (d taskHooksDB) SaveErrors(ctx context.Context, repo string, reports []appe
 		return 0, 0, err
 	}
 	return db.SaveAppErrors(ctx, repo, reports, now)
+}
+
+// AppErrorKinds and AppErrorWatchesAll are what the task's page and the
+// Report read of the saved errors and of how each fix turned out.
+func (d taskHooksDB) AppErrorKinds(ctx context.Context, repo string, limit int) ([]store.AppErrorKind, error) {
+	db, err := connectedDB(d.conn)
+	if err != nil {
+		return nil, err
+	}
+	return db.AppErrorKinds(ctx, repo, limit)
+}
+
+func (d taskHooksDB) AppErrorWatchesAll(ctx context.Context, repo string) ([]apperrors.Watch, error) {
+	db, err := connectedDB(d.conn)
+	if err != nil {
+		return nil, err
+	}
+	return db.AppErrorWatchesAll(ctx, repo)
 }
