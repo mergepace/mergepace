@@ -190,13 +190,17 @@ func mainStripOf(red []redSpan, from, to, now time.Time) ui.Strip {
 }
 
 // agentBarsOf is "What each agent did": a bar per agent that writes code
-// (reviewers left out), the most merged first, with the numbers in the
-// table's label as well as beside each bar. nil when there is none.
-func agentBarsOf(agents []reportAgent) *uiTable {
+// (reviewers that merged nothing left out), the most merged first, with the
+// numbers in the table's label as well as beside each bar. merged is the
+// number at the top of the page: what no agent here built is the last row,
+// so the rows add up to it. nil when there is none.
+func agentBarsOf(agents []reportAgent, merged int) *uiTable {
 	var rows []reportAgent
+	other := merged
 	for _, a := range agents {
-		if !a.reviewer {
+		if !a.reviewer || a.merged > 0 {
 			rows = append(rows, a)
+			other -= a.merged
 		}
 	}
 	if len(rows) == 0 {
@@ -208,7 +212,7 @@ func agentBarsOf(agents []reportAgent) *uiTable {
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	top := float64(max(rows[0].merged, 1))
+	top := float64(max(rows[0].merged, other, 1))
 	// Agents that merged nothing are rows of empty bars: the label counts
 	// them, and every agent stays under For engineers.
 	idle := 0
@@ -225,6 +229,11 @@ func agentBarsOf(agents []reportAgent) *uiTable {
 		t.Rows = append(t.Rows, []template.HTML{cellText(a.Name), cellBar(float64(a.merged), top, n, false)})
 		words = append(words, a.Name+" "+n)
 	}
+	if other > 0 {
+		n := strconv.Itoa(other)
+		t.Rows = append(t.Rows, []template.HTML{cellText(otherPulls), cellBar(float64(other), top, n, false)})
+		words = append(words, otherPulls+" "+n)
+	}
 	t.Label = "What each agent did, pull requests merged: " + strings.Join(words, ", ")
 	if idle > 0 {
 		more := plural(idle, "more agent", "more agents") + " merged nothing"
@@ -233,6 +242,10 @@ func agentBarsOf(agents []reportAgent) *uiTable {
 	}
 	return t
 }
+
+// otherPulls is the row of merged pull requests whose agent isn't known: no
+// agent took a task for them, only a reviewer asked about them.
+const otherPulls = "Agent not known"
 
 // answerFacts are the numbers the answer is said from.
 type answerFacts struct {
@@ -355,8 +368,11 @@ func (s *Server) chartsFor(repo string, days int, rep *replay.Report, v *reportS
 	c.Time, c.TimeLine = v.timeStack, v.timeLine
 	if c.Time == nil {
 		c.TimeNone = "Shows once 5 pull requests from agents have ended."
+		if c.TimeLine != "" {
+			c.TimeNone, c.TimeLine = c.TimeLine, ""
+		}
 	}
-	c.Agents = agentBarsOf(v.Agents)
+	c.Agents = agentBarsOf(v.Agents, v.Merged)
 	if c.Agents == nil {
 		c.AgentsNone = "No agent has asked for work in this period."
 	}
