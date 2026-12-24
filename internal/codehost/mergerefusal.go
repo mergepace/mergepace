@@ -1,6 +1,9 @@
 package codehost
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // MergeWhy is why a host didn't merge a change, as far as the core acts on
 // it differently.
@@ -59,4 +62,25 @@ func RefusedMerge(err error) (*MergeRefusal, bool) {
 		}
 	}
 	return nil, false
+}
+
+// MergeByPath merges change number at exactly sha on h, in the repository
+// whose stable ID repoID gives. That ID may be one kept from before: when h
+// doesn't know it, repoID is asked once more with reread set, and the merge
+// is tried again (nothing merged the first time). A nil h is ErrUnsupported.
+func MergeByPath(ctx context.Context, h Host, number int, sha string, repoID func(ctx context.Context, reread bool) (string, error)) error {
+	if h == nil {
+		return ErrUnsupported
+	}
+	for reread := false; ; reread = true {
+		id, err := repoID(ctx, reread)
+		if err != nil {
+			return err
+		}
+		err = h.Merge(ctx, id, number, sha)
+		var answered *MergeRefusal
+		if reread || !errors.Is(err, ErrNotFound) || errors.As(err, &answered) {
+			return err
+		}
+	}
 }

@@ -55,31 +55,6 @@ const (
 // fail does the merge wait for the next check.
 var mergeRaceBackoff = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
 
-// hostMerge asks the code host to merge ans's pull request at exactly the
-// commit the decision is about. It is a merge check's last step: urgent, so
-// it goes on while the host's budget is kept for merge checks (#573). A
-// repository ID kept from before that the host doesn't know is read again
-// once; nothing was merged then.
-func (s *Server) hostMerge(ctx context.Context, ans mergeAnswer) error {
-	h := s.revertHost()
-	if h == nil {
-		return codehost.ErrUnsupported
-	}
-	ctx = integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent)
-	for reread := false; ; reread = true {
-		id, err := s.checkRepoID(ctx, ans.Repo, reread)
-		if err != nil {
-			return err
-		}
-		err = h.Merge(ctx, id, ans.PR, ans.Head)
-		var answered *codehost.MergeRefusal
-		if errors.Is(err, codehost.ErrNotFound) && !errors.As(err, &answered) && !reread {
-			continue
-		}
-		return err
-	}
-}
-
 // waitMerge waits d, or until ctx ends. Tests swap it out (mergeSleep).
 func (s *Server) waitMerge(ctx context.Context, d time.Duration) {
 	if s.mergeSleep != nil {
@@ -358,7 +333,13 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		return nil
 	}
 
-	err = s.hostMerge(ctx, ans)
+	// Merging is a merge check's last step: urgent, so it goes on while the
+	// git host's budget is kept for merge checks (#573).
+	merge := func() error {
+		return codehost.MergeByPath(integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent), s.revertHost(), ans.PR, ans.Head,
+			func(ctx context.Context, reread bool) (string, error) { return s.checkRepoID(ctx, ans.Repo, reread) })
+	}
+	err = merge()
 	// Another merge landed first. Try the same commit again within seconds
 	// before leaving it to the timer.
 	for _, d := range mergeRaceBackoff {
@@ -366,7 +347,7 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 			break
 		}
 		s.waitMerge(ctx, d)
-		err = s.hostMerge(ctx, ans)
+		err = merge()
 	}
 	if err != nil {
 		s.unreserveMerge(ans.Repo, ans.PR)
