@@ -540,8 +540,9 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "ci_launcher_offers", key: "lower(repo)", keep: keepMoved(`ci_launcher_offers.repo_host = m.host AND ci_launcher_offers.repo_id = m.repo_id`)},
 	// Connections keep their level's key (store.RepoKey for a
 	// repository) and the repository's name: their sealed secrets go with
-	// the launchers' (#346), found by either.
-	{table: "connections", only: `level IN ('project', 'repo')`, key: "level_id", keys: orgLevelKeys, keep: keepConnection},
+	// the launchers' (#346), found by either. A shared one (a project's,
+	// moved to its repositories, #806) keeps its project's ID.
+	{table: "connections", only: `level IN ('project', 'shared', 'repo')`, key: "level_id", keys: orgLevelKeys, keep: keepConnection},
 	{table: "connections", match: `level = 'repo' AND ` + orgOf, keep: keepConnection},
 	{table: "new_keys", match: orgOf},
 	{table: "agent_tokens", cancel: `UPDATE agent_tokens SET cancelled = $2, cancelled_by = $3, cancelled_by_id = 0, changed = clock_timestamp()

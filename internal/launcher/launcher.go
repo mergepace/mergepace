@@ -1,8 +1,8 @@
 // Package launcher keeps the ways Mergepace starts agents (launchers) and
 // the record of every start.
 //
-// A launcher belongs to one repository, or to an organization or a project
-// whose repositories it serves (level.go), and starts one or more roles of
+// A launcher belongs to one repository, to an organization whose
+// repositories it serves, or is shared by chosen repositories (level.go), and starts one or more roles of
 // agent (Roles; one per start). Its
 // secret (a fire token or a webhook signing secret) is kept sealed with a
 // key derived from MERGEPACE_TOKEN_KEY, and is never printed or logged.
@@ -111,19 +111,20 @@ const MaxSecret = secret.MaxSecret
 const MaxID = 64
 
 // Launcher is one way to start an agent for a repository, or for every
-// repository of an organization or a project that uses it (Level).
+// repository of an organization, or the repositories it is shared with,
+// that use it (Level).
 type Launcher struct {
 	ID string
 	// Repo is owner/name and follows a rename (RenameRepo); for a
-	// launcher at an organization or a project (Shared) it is the
+	// launcher at an organization or a shared one (Shared) it is the
 	// organization's login instead, and follows the organization's
 	// rename.
 	Repo string
-	// Level is the level the launcher is set at: LevelOrg, LevelProject,
+	// Level is the level the launcher is set at: LevelOrg, LevelShared,
 	// or LevelRepo ("" too, as for every launcher saved before levels
-	// existed). LevelKey names an organization's or a project's level
-	// (the organization's code host and owner ID, or the project's ID);
-	// "" for a repository's, which its Host and RepoID name.
+	// existed). LevelKey names an organization's or a shared launcher's
+	// organization (its code host and owner ID); "" for a repository's,
+	// which its Host and RepoID name.
 	Level    string
 	LevelKey string
 	// Host and RepoID name the repository by its code host's stable ID

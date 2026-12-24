@@ -94,6 +94,21 @@ project later doesn't join the shared budget, and a repository whose code
 account leaves the workspace leaves it. Saving a budget on a project is
 refused: set it on the workspace or on the repository.
 
+### Shared connections
+
+A project no longer holds agent connections. Each connection a project had now
+serves exactly the repositories that were in the project then: it is still one
+connection, with the same secret, so nothing has to be set up again. A paused
+one stays paused, and a repository that paused it for itself with **Pause
+here** keeps that pause. If the project allowed only its own connections, its
+repositories still do: their own connections don't start agents while the
+shared ones serve them.
+
+On a repository's **Team** tab, a shared connection shows **From organization
+acme**: the workspace's admins look after it, as for one set on the workspace.
+A repository added to the project later doesn't get it. A tracker connected to
+a project moved the same way.
+
 ## Who can do what
 
 Each person has one role in the workspace:

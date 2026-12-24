@@ -166,30 +166,30 @@ func (r *Runner) sharedHealth(ctx context.Context, repo string, launchers []laun
 		}
 		changed, err := ls.SetSharedBroken(ctx, l.ID, reason)
 		if err != nil {
-			r.log().Warn("dispatch: couldn't save whether a connection of the organization or project works", "repo", repo, "launcher", l.ID, "err", err)
+			r.log().Warn("dispatch: couldn't save whether a shared connection works", "repo", repo, "launcher", l.ID, "err", err)
 			continue
 		}
 		l.Broken = reason
 		if !changed {
 			continue
 		}
-		detail := fmt.Sprintf("%s (set at the %s, for every repository using it): ", l.ID, levelWords(l.Level))
+		detail := fmt.Sprintf("%s (%s): ", l.ID, levelWords(l.Level))
 		if reason != "" {
 			detail += reason
 		} else {
 			detail += "its Test start called Mergepace."
 		}
-		r.log().Info("dispatch: a connection of the organization or project changed state", "repo", repo, "launcher", l.ID, "broken", reason != "")
+		r.log().Info("dispatch: a shared connection changed state", "repo", repo, "launcher", l.ID, "broken", reason != "")
 		if r.Events != nil {
 			r.Events.Add(events.Event{Repo: repo, Kind: kind, Agent: "Mergepace", Launcher: l.ID, Detail: detail})
 		}
 	}
 }
 
-// levelWords is a launcher level as people read it.
+// levelWords is where a launcher at a level is set, as people read it.
 func levelWords(level string) string {
-	if level == launcher.LevelProject {
-		return "project"
+	if level == launcher.LevelShared {
+		return "shared by several repositories, for each of them"
 	}
-	return "organization"
+	return "set at the organization, for every repository using it"
 }

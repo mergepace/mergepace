@@ -1165,13 +1165,11 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		}
 		in = func(repo string) bool { return set[strings.ToLower(repo)] }
 	}
+	// A launcher shared by repositories (a project's, moved to them, #806)
+	// is listed on its organization, as one set there is: a project holds
+	// none.
 	here := func(level, key string) bool {
-		switch lv.ref.Kind {
-		case levels.Org:
-			return level == launcher.LevelOrg && key == orgKey
-		default:
-			return level == launcher.LevelProject && key == lv.ref.ID
-		}
+		return lv.ref.Kind == levels.Org && (level == launcher.LevelOrg || level == launcher.LevelShared) && key == orgKey
 	}
 	where := lv.ref.Name
 	if lv.ref.Kind == levels.Project {
@@ -1189,7 +1187,7 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		for _, l := range got.Launchers {
 			o := ownedLauncherOut{ID: l.ID, Kind: l.Kind, Roles: launcherRoleNames(l), Where: where}
 			switch {
-			case l.Level == launcher.LevelOrg || l.Level == launcher.LevelProject:
+			case l.Shared():
 				if !here(l.Level, l.LevelKey) {
 					continue
 				}
@@ -1208,8 +1206,8 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		for _, c := range got.Connections {
 			o := ownedConnectionOut{ID: c.ID, Integration: c.Integration, Where: where}
 			switch {
-			case c.Level == "org" || c.Level == "project":
-				if !here(c.Level, c.LevelID) {
+			case c.Level == "org":
+				if !here(launcher.LevelOrg, c.LevelID) {
 					continue
 				}
 			case c.Level == "repo" && in(c.Repo):
