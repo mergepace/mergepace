@@ -283,3 +283,36 @@ func TestRecoveryToldOnceWhenChecksAreUsedUp(t *testing.T) {
 		t.Fatalf("told about checks that never existed: %+v", items)
 	}
 }
+
+// Two due times for one repository in the same run (recovery's check and
+// the operator cases', #735) save the earlier one once, not both on every
+// run; an earlier one still replaces it.
+func TestRecoveryDueKeepsTheEarlierOfTwo(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, _ := recoveryServer(t, &now, &fakeAsker{})
+	s.Background = duework.Requests
+	mem := &countingDue{memDueWork: newMemDueWork()}
+	d, err := duework.New(mem, duework.Options{Holder: "copy-a", Now: func() time.Time { return now }, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Register(s.recoveryJob(func(context.Context) ([]string, error) { return []string{"acme/app"}, nil })); err != nil {
+		t.Fatal(err)
+	}
+	s.Due = d
+	ctx := context.Background()
+	early, late := now.Add(10*time.Minute), now.Add(40*time.Minute)
+	for range 3 {
+		s.recoveryDueAt(ctx, "acme/app", early)
+		s.recoveryDueAt(ctx, "acme/app", late)
+	}
+	if len(mem.wakes) != 1 || !mem.wakes[0].Equal(early) {
+		t.Fatalf("saved due times %v, want once %v", mem.wakes, early)
+	}
+	sooner := now.Add(5 * time.Minute)
+	s.recoveryDueAt(ctx, "acme/app", sooner)
+	if len(mem.wakes) != 2 || !mem.wakes[1].Equal(sooner) {
+		t.Fatalf("saved due times %v, want %v added", mem.wakes, sooner)
+	}
+}
