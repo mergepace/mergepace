@@ -130,7 +130,7 @@ func TestSavedLineUndoesAnAnswer(t *testing.T) {
 		t.Fatalf("pick: %d %s", code, loc)
 	}
 	_, page := get(t, c, srv.URL+loc)
-	if !strings.Contains(page, "Saved: A reviewer agent checks → Only people approve") {
+	if !strings.Contains(page, "Saved: Careful → Only people approve") {
 		t.Fatalf("no Saved line:\n%s", page)
 	}
 	f := undoFields(page)
@@ -170,7 +170,7 @@ func TestSavedLineUndoesAnAnswer(t *testing.T) {
 	// The undo has its own line, and undoing that goes the stricter way:
 	// saved at once.
 	_, page = get(t, c, srv.URL+loc)
-	if !strings.Contains(page, "Saved: Only people approve → A reviewer agent checks") || strings.Contains(page, "level above") {
+	if !strings.Contains(page, "Saved: Only people approve → Careful") || strings.Contains(page, "level above") {
 		t.Fatalf("no line after the undo:\n%s", page)
 	}
 	f = undoFields(page)
@@ -221,7 +221,7 @@ func TestSavedLineRefusedRestoreHasNoUndo(t *testing.T) {
 	hl.hist[levels.Merge][0].ValueBefore = mergerule.Policy{Reviewers: []string{"octo"}}
 	hl.hmu.Unlock()
 	_, page := get(t, c, srv.URL+"/r/acme/app/rules?saved=answer&from=only_docs&to=people_approve&changed=merge")
-	if !strings.Contains(page, "Saved: A reviewer agent checks → Only people approve") || undoFields(page) != nil ||
+	if !strings.Contains(page, "Saved: Careful → Only people approve") || undoFields(page) != nil ||
 		!strings.Contains(page, "Undo isn&#39;t available here: these rules include this repository&#39;s own file rules. Change them in Customize.") {
 		t.Fatalf("refused restore:\n%s", page)
 	}
@@ -234,7 +234,7 @@ func TestSavedLineWithoutHistory(t *testing.T) {
 	srv, app, _, _, c := undoSite(t)
 	app.UseLevels(func(context.Context) bool { return false }, func() LevelsStore { return nil })
 	_, page := get(t, c, srv.URL+"/r/acme/app/rules?saved=answer&from=only_docs&to=people_approve&changed=merge")
-	if !strings.Contains(page, "Saved: A reviewer agent checks → Only people approve") || undoFields(page) != nil || strings.Contains(page, "Undo isn") {
+	if !strings.Contains(page, "Saved: Careful → Only people approve") || undoFields(page) != nil || strings.Contains(page, "Undo isn") {
 		t.Fatalf("no history:\n%s", page)
 	}
 }
@@ -340,7 +340,7 @@ func TestSavedLineReadOnly(t *testing.T) {
 	h.octo = "write"
 	h.mu.Unlock()
 	_, page := get(t, c, srv.URL+"/r/acme/app/rules?saved=answer&from=only_docs&to=people_approve&changed=merge")
-	if !strings.Contains(page, "Saved: A reviewer agent checks → Only people approve") || undoFields(page) != nil {
+	if !strings.Contains(page, "Saved: Careful → Only people approve") || undoFields(page) != nil {
 		t.Fatalf("read-only person:\n%s", page)
 	}
 	saves := len(hl.savesMade())

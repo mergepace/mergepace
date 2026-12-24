@@ -26,7 +26,9 @@ On **Rules**, pick one of three choices. It saves as soon as you pick it:
 
 The picture under it, **What happens to each change**, shows the gates
 each pull request passes before it joins main. A looser choice lists its
-"Looser:" lines first and waits for **Use it**.
+"Looser:" lines under the choice first and waits for **Use it**. Since nobody
+but you can approve, it also says that a reviewer agent reads risky files
+instead of a person; the choices you pick later keep that.
 
 Right when you have a second approver: **Only people approve**, where a
 person approves each pull request. Open **Customize › Who may merge** to

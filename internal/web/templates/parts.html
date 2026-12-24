@@ -35,3 +35,11 @@
 {{if not .Lanes}}<p class="junction-empty">Nothing is moving right now.</p>{{end}}
 <ul class="junction-legend"><li><span class="key now" aria-hidden="true"></span> moving</li><li><span class="key hold" aria-hidden="true"></span> waiting on tests or review</li><li><span class="key stop" aria-hidden="true"></span> stopped, needs you</li>{{with .NotShown}}<li class="junction-not-shown">{{.}}</li>{{end}}</ul>{{end}}
 </div>{{end}}
+{{/* level-ask is what a pick of Careful, Balanced or Fast has to say, under the choice (rulespick.go), on Rules and on the first run: the question it asks first, or why nothing was saved. Its data is the rules form (mergeForm). */}}
+{{define "level-ask"}}{{with .}}{{with .Answers}}{{with .SaidUI}}<div tabindex="-1" data-focus>{{template "notice" .}}</div>{{end}}{{end}}{{with .Level}}{{if .Pick}}<section class="mp-section" aria-labelledby="level-ask-title">
+<h2 id="level-ask-title">{{.Question}}</h2>
+<p>{{.About}} Nothing is saved yet.</p>
+{{template "looser" .PickLooser}}
+{{if .Pick.Alone}}<p class="hint">{{.AloneText}} {{with .AddReviewerUI}}<a href="{{.Href}}">{{.Label}}</a>{{end}}</p>{{end}}
+{{with .OpenNow}}<p class="hint">{{.}}</p>{{end}}
+</section>{{end}}{{end}}{{end}}{{end}}
