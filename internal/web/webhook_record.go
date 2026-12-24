@@ -74,7 +74,8 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 		who, detail := "", pr.Head.Ref
 		if !settingsStop(err) {
 			who = "person"
-			if replay.IsAgent(p.Neutral(), cfg) || (!p.FromFork() && s.claimedTasks(context.Background(), repo, pullRequestTasks(pr.Head.Ref, github.ClosedBy(pr.Body), github.PartOf(pr.Body), github.FixedTasks(pr.Body)))) {
+			tasks := append(pullRequestTasks(pr.Head.Ref, github.ClosedBy(pr.Body), github.PartOf(pr.Body), github.FixedTasks(pr.Body)), route.ClosingRefs(pr.Body)...)
+			if replay.IsAgent(p.Neutral(), cfg) || (!p.FromFork() && s.claimedTasks(context.Background(), repo, tasks)) {
 				who = "agent"
 			}
 			detail = who + " " + pr.Head.Ref
@@ -87,21 +88,10 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 			e.Title = mergedTitle(pr.Title)
 		}
 		e.RepoPublic = kind == events.PRMerged && pr.Base.Repo != nil && pr.Base.Repo.Visibility == "public"
-		if refs := closingRefs(pr.Body); len(refs) > 0 {
+		if who == "agent" {
+			e.Task, _ = workTask(context.Background(), s, repo, pr.Head.Ref, pr.Body)
+		} else if refs := closingRefs(pr.Body); len(refs) > 0 {
 			e.Task = refs[0]
-		} else if who == "agent" {
-			// "Part of #N" or a Mergepace task: the claim is for the task
-			// itself or for the branch, so the stats find the hand-off.
-			if fixes := github.FixedTasks(pr.Body); len(fixes) > 0 {
-				e.Task = fixes[0]
-			} else if len(github.PartOf(pr.Body)) > 0 {
-				e.Task = pr.Head.Ref
-			} else {
-				// A connected tracker's task ("LIN-482"), or one the agent
-				// named itself: its branch has the task's name, or the
-				// description says it finishes it.
-				e.Task = claimedTask(context.Background(), s, repo, append([]string{pr.Head.Ref}, route.ClosingRefs(pr.Body)...))
-			}
 		}
 		if kind == events.PRReopened {
 			s.forgetPhase(repo, pr.Number) // the first decision after a reopen is recorded
@@ -366,18 +356,50 @@ func (s *Server) recordSize(repo, kind string, pr *webhookPR) {
 	s.Events.AddOnce(events.Event{Repo: repo, Kind: events.PRSize, PR: pr.Number, Detail: detail}, key, time.Time{})
 }
 
-// claimedTask is the first of names an agent claimed in repo, as its claim
-// spells it, or "" when none was, or when that can't be read: names from a
-// description are only candidates ("Fixes the login bug" names "the").
-func claimedTask(ctx context.Context, s *Server, repo string, names []string) string {
+// workTask is the task an agent's pull request is for, from its branch and
+// description, or "" when it names none Mergepace knows: the issue it says
+// it closes ("Fixes #12"), the Mergepace task it fixes ("Fixes
+// mergepace:fix-main"), its branch when it is "Part of #12" (the claim is
+// for the task itself or for the branch, so the stats find the hand-off),
+// or else a task an agent claimed, from a connected tracker ("LIN-482"),
+// Mergepace's own list or named by the agent itself: the one its branch is
+// named after, or the first one it says it finishes. That is read from the
+// saved claims, not from the lists as prTask does: a claim ends once the
+// pull request is open, a task being worked on may leave its list, and
+// nothing here waits for a tracker to answer. An error says the claims
+// couldn't be read.
+func workTask(ctx context.Context, s *Server, repo, branch, body string) (string, error) {
+	if refs := closingRefs(body); len(refs) > 0 {
+		return refs[0], nil
+	}
+	if fixes := github.FixedTasks(body); len(fixes) > 0 {
+		return fixes[0], nil
+	}
+	if len(github.PartOf(body)) > 0 {
+		return branch, nil
+	}
+	return claimedTask(ctx, s, repo, append([]string{branch}, route.ClosingRefs(body)...))
+}
+
+// claimedTask is the first of names an agent claimed in repo, as its newest
+// claim spells it, or "" when none was: names from a description are only
+// candidates ("Fixes the login bug" names "the"). All are looked up in one
+// read; its error comes back only when no claim was found.
+func claimedTask(ctx context.Context, s *Server, repo string, names []string) (string, error) {
+	key := func(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+	claimed := map[string]string{}
+	_, err := s.taskClaimedWhere(ctx, repo, names, func(e events.Event) bool {
+		if claimed[key(e.Task)] == "" {
+			claimed[key(e.Task)] = e.Task
+		}
+		return key(e.Task) == key(names[0]) // nothing goes before the first: stop there
+	})
 	for _, name := range names {
-		task := ""
-		claimed, err := s.taskClaimedWhere(ctx, repo, []string{name}, func(e events.Event) bool { task = e.Task; return true })
-		if err == nil && claimed {
-			return task
+		if task := claimed[key(name)]; task != "" {
+			return task, nil
 		}
 	}
-	return ""
+	return "", err
 }
 
 // recordOutsidePaths notes how many of a pull request's changed files fall

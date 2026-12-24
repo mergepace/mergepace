@@ -389,7 +389,15 @@ type repoServerSaver interface {
 // the store notes them, the save notes r's owner and name on the rows it
 // writes (SaveRepo, SaveRepoAsServer), so an organization's lock preview
 // lists the repository even when it is in no project (#3010).
+//
+// No change here may let the helper see the text of errors from the app
+// (appErrorsTextIn): these saves (the Settings page's row, copies and
+// put-backs, Mergepace's own) never offer it, and none of them asks
+// whether who saves is an organization admin, so it is refused (#577).
 func heldSave(ctx context.Context, db LevelsStore, r store.Repository, ref levels.Ref, by heldBy, changes []store.Change) (int64, error) {
+	if err := appErrorsTextIn(changes); err != nil {
+		return 0, err
+	}
 	if r.Host != "" && r.OwnerID != "" && r.RepoID != "" && ref.Kind == levels.Repo && strings.EqualFold(ref.ID, store.RepoKey(r.Host, r.RepoID)) {
 		inner := db
 		if k, ok := inner.(keptChains); ok {
@@ -624,6 +632,9 @@ func heldUnlocker(r levels.Ref) string {
 // heldSaveErr is a refused Save as the page says it: a newer version with
 // the conflict's sentence, anything else as "try again".
 func heldSaveErr(s *Server, repo string, err error) error {
+	if p := appErrorsProblem(err); p != nil {
+		return &heldSaveError{p.code, p.detail, true}
+	}
 	var c *store.ConflictError
 	if errors.As(err, &c) {
 		return &heldSaveError{http.StatusConflict, c.Error(), false}

@@ -21,6 +21,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/pagewait"
@@ -173,7 +174,7 @@ func sentence(c store.OperatorCase) string {
 		if n == 0 {
 			return who + ": work is stuck."
 		}
-		return fmt.Sprintf("%s: work is stuck in %d %s (%s).", who, n, plural(n, "place", "places"), strings.ReplaceAll(c.Cause, "_", " "))
+		return fmt.Sprintf("%s: work is stuck in %d %s (%s).", who, n, plural(n, "place", "places"), recovery.Words(c.Cause))
 	case operator.Error:
 		if c.Title != "" {
 			return "Mergepace: " + c.Title

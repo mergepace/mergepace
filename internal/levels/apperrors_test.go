@@ -13,7 +13,7 @@ import (
 // value Mergepace can't read counts as the strictest, never as not set.
 func TestAppErrorsLevels(t *testing.T) {
 	t.Parallel()
-	for _, s := range []Setting{AppErrorsAct, AppErrorsTasksIn} {
+	for _, s := range []Setting{AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn} {
 		order := appErrorsOrder(s)
 		strictest, loosest := order[0], order[len(order)-1]
 		if d, ok := Lookup(s); !ok || !d.CanBeStricter() {
@@ -123,28 +123,26 @@ func TestAppErrorsTextNeedsOrgAdmin(t *testing.T) {
 	}
 }
 
-// #568's review: until the save paths ask AppErrorsChangeError,
-// helper_sees isn't a setting at any level, so no save path (the settings
-// API looks it up by name; every save validates the level) can store text
-// for a repository admin who isn't an organization admin.
-func TestAppErrorsHelperSeesNotSettableYet(t *testing.T) {
+// #577: helper_sees is a setting at every level now that every save path
+// asks AppErrorsChangeError; a value it can't read is names, and Validate
+// names what is allowed.
+func TestAppErrorsHelperSeesRegistered(t *testing.T) {
 	t.Parallel()
-	if _, ok := Lookup(AppErrorsHelperSees); ok {
-		t.Fatalf("%s is a setting, but no save path asks AppErrorsChangeError yet", AppErrorsHelperSees)
+	d, ok := Lookup(AppErrorsHelperSees)
+	if !ok || !slices.ContainsFunc(Defs(), func(d Def) bool { return d.Setting == AppErrorsHelperSees }) {
+		t.Fatalf("%s isn't a setting", AppErrorsHelperSees)
 	}
-	for _, d := range Defs() {
-		if d.Setting == AppErrorsHelperSees {
-			t.Fatalf("Defs lists %s", AppErrorsHelperSees)
-		}
+	if !d.CanBeStricter() {
+		t.Fatalf("%s has no stricter direction", AppErrorsHelperSees)
 	}
 	for _, ref := range []Ref{orgRef, projectRef, repoRef} {
 		l := Level{Ref: ref, Settings: one(AppErrorsHelperSees, set(config.AppErrorsText))}
-		if err := l.Validate(); err == nil || !strings.Contains(err.Error(), "Unknown setting") {
-			t.Errorf("%s = text at %v: Validate %v, want it refused", AppErrorsHelperSees, ref, err)
+		if err := l.Validate(); err != nil {
+			t.Errorf("text at %v: %v", ref, err)
 		}
 	}
-	c := Chain{Repo: level(repoRef, one(AppErrorsHelperSees, set(config.AppErrorsText)))}
-	if err := c.Validate(server()); err == nil {
-		t.Errorf("a chain with %s = text validated", AppErrorsHelperSees)
+	c := Chain{Repo: level(repoRef, one(AppErrorsHelperSees, set("NAMES or so")))}
+	if got := resolveOK(t, c, server()).Get(AppErrorsHelperSees); got.Value != config.AppErrorsNames {
+		t.Errorf("an unreadable value resolved to %+v, want names", got)
 	}
 }
