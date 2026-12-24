@@ -83,6 +83,7 @@ func TestRecentChangeTextNamesChoices(t *testing.T) {
 		}
 		return p
 	}
+	week := settings.Budgets{{Amount: 500_000, Window: settings.WindowFixed, Every: settings.EveryWeek, Day: "mon", At: "00:00"}}
 	for _, c := range []struct {
 		change store.RecentChange
 		want   string
@@ -91,6 +92,9 @@ func TestRecentChangeTextNamesChoices(t *testing.T) {
 		{store.RecentChange{Setting: levels.Mode, After: settings.ModeFull}, "not set → Agents take tasks and merge"},
 		{store.RecentChange{Setting: levels.Label, Before: "ready", After: "agent_ready"}, `"ready" → "agent_ready"`},
 		{store.RecentChange{Setting: levels.Merge, Before: preset("only_docs"), After: preset("tests_pass")}, "Careful → Fast"},
+		{store.RecentChange{Setting: levels.UsageBudgets, After: week}, "none → 500k tokens a week · hold new starts"},
+		{store.RecentChange{Setting: levels.UsageBudgets, Before: week, After: settings.Budgets{}}, "500k tokens a week · hold new starts → none"},
+		{store.RecentChange{Setting: levels.UsageBudgets, After: "not readable"}, "changed"},
 	} {
 		if got := recentChangeText(c.change); got != c.want {
 			t.Errorf("%s: %q, want %q", c.change.Setting, got, c.want)

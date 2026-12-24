@@ -97,3 +97,57 @@ func TestCheckTaskText(t *testing.T) {
 		t.Error("CheckText is in the JSON")
 	}
 }
+
+// A task's check result for task_seen: passed, failed, or unknown when a
+// part of the check couldn't run. It reads no code host after the list and
+// the tree are cached.
+func TestCachedTaskChecks(t *testing.T) {
+	t.Parallel()
+	done := "\n\n## Done when\n- [ ] it works\n"
+	f := baseFake()
+	f.issues = []github.Issue{
+		{Number: 10, Title: "Good", Body: "Paths: api/x.go" + done},
+		{Number: 11, Title: "No checklist", Body: "Paths: api/x.go"},
+		{Number: 12, Title: "After a task not listed", Body: "Paths: api/x.go\nAfter: #99" + done},
+		{Number: 13, Title: "After a listed task", Body: "Paths: api/x.go\nAfter: #10" + done},
+		{Number: 14, Title: "Warning only", Body: "Paths: api/missing.go" + done},
+	}
+	r, l := listedRouter(t, f, "api/x.go")
+	if _, ok := r.CachedTaskChecks("acme/app"); ok {
+		t.Fatal("answered with no list cached")
+	}
+	if _, err := r.Queue(context.Background(), "acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	reads := l.trees + l.heads
+	got, ok := r.CachedTaskChecks("acme/app")
+	if !ok {
+		t.Fatal("no answer with a list cached")
+	}
+	want := map[string]string{"#10": CheckPassed, "#11": CheckFailed, "#12": CheckUnknown, "#13": CheckPassed, "#14": CheckPassed}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("checks = %v, want %v", got, want)
+	}
+	if l.trees+l.heads != reads {
+		t.Fatal("the check read the code host")
+	}
+}
+
+// With no saved file list the Paths part can't run: not known, never passed;
+// a problem that doesn't need the list still fails.
+func TestCachedTaskChecksNoFileList(t *testing.T) {
+	t.Parallel()
+	f := baseFake()
+	f.issues = []github.Issue{
+		{Number: 10, Title: "Good", Body: "Paths: api/x.go\n\n## Done when\n- [ ] it works\n"},
+		{Number: 11, Title: "No paths", Body: "Done\n\n## Done when\n- [ ] it works\n"},
+	}
+	r := newRouter(t, f) // its source lists no files
+	if _, err := r.Queue(context.Background(), "acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := r.CachedTaskChecks("acme/app")
+	if got["#10"] != CheckUnknown || got["#11"] != CheckFailed {
+		t.Fatalf("checks = %v, want #10 unknown and #11 failed", got)
+	}
+}

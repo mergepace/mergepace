@@ -1,4 +1,27 @@
-# Hosting Mergepace on Google Cloud Run
+# Hosting Mergepace
+
+Two ways: start a [release](releases.md) on any machine with Docker, to try it
+or to run it for yourself, or put it online for a team on Google Cloud Run.
+
+## Start from a release
+
+```sh
+docker run -p 8080:8080 -e MERGEPACE_UI_TOKEN=<a password you pick> -e GITHUB_TOKEN=<a token that can read your repositories> ghcr.io/mergepace/mergepace:latest
+```
+
+Open http://localhost:8080 and sign in with the password. This is the simple
+setup, to look around: one password for everyone, and a restart forgets claims,
+approvals and history. To have Mergepace hand out work and start agents, and
+keep what it saves, add `-e DATABASE_URL=<a PostgreSQL address>` and
+`-e MERGEPACE_TOKEN_KEY=<the output of openssl rand -hex 32>`. For people to
+sign in with GitHub, and for merges, connect it as your own
+[GitHub App](github-app.md). Put it behind `https` before others use it: the
+password and the keys travel with each request.
+
+To stay on one version, use its number in place of `latest`
+(`:v0.1.0`). Updating: [Releases](releases.md#update).
+
+## On Google Cloud Run
 
 This puts Mergepace online at your own domain (for example
 `https://mergepace.example.com`), on Google Cloud Run with a Cloud SQL
@@ -22,20 +45,11 @@ Google Cloud ones in Cloud Shell.
 
 ---
 
-## 1. Get the code and tag the first version
+## 1. Get the code
 
 ```sh
 git clone https://github.com/mergepace/mergepace
 cd mergepace
-```
-
-The CI guide pins `@v0.1.0`, so that tag must exist. If git asks who you
-are, run `git config --global user.name "Your Name"` and
-`git config --global user.email you@example.com` first.
-
-```sh
-git tag -a v0.1.0 -m "v0.1.0" 958e964dc714e1c80a859949bccb31fd291afb67
-git push origin v0.1.0
 ```
 
 ## 2. Pick the address
@@ -891,6 +905,20 @@ unknown kind, an address that isn't https, a host listed twice or a secret
 in the file. Listing a host here only lets it be connected later; nothing
 uses a second host yet.
 
+## Going back to an older version
+
+The database only moves forward: a version adds its changes at its first
+start, and nothing takes them out again. An older version that doesn't know
+them may fail, or save data the newer one can't read.
+
+- **By hand:** go back only to a version whose release came after the last
+  one with a line **Upgrade notes**, or restore the database from before the
+  update too ([Backups and restoring](#backups-and-restoring)).
+- **With the deploy workflow:** it refuses to deploy a commit that lacks a
+  database migration the running version has, for example after a merge that
+  added one was undone. It names the files. Put them back on `main` (keep the
+  file and undo only the code), and the next deploy goes through.
+
 ## Upgrade notes
 
 ### Organizations become workspaces (migration 0197)
@@ -1559,8 +1587,9 @@ never treats an unknown as "nothing waits" or "all clear".
   and mean to share it, also set `MERGEPACE_ALLOW_SHARED_TOKEN=1`; even
   then it can't approve pull requests, and listing claims through it needs
   `?repo=owner/name`.
-- **CI step:** the `@v0.1.0` pin in [ci.md](ci.md) works once the
-  repository is public (or with `GOPRIVATE` and a token in CI).
+- **CI step:** the `@v0.1.0` pin in [ci.md](ci.md) is a
+  [release](releases.md) of this repository. A private copy needs its own tag,
+  and `GOPRIVATE` and a token in CI.
 - **Turning it off:** `gcloud run services delete mergepace --region us-central1`
   stops the service's billing; delete the Cloud SQL instance
   (`gcloud sql instances delete mergepace-db`) for the database's, or the

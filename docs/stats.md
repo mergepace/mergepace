@@ -2,6 +2,12 @@
 
 Mergepace works out its numbers (time to merge, pull requests, tasks, agent runs) in the background from the events it saved, and pages show "Updated [time]". Design: [docs/design/stats](design/stats/README.md).
 
+## Whether a task passed the check when first listed
+
+When a task is first listed as ready, Mergepace saves with its `task_seen` event whether it passed the task check: `passed`, `failed` or `unknown`. A warning alone counts as passed. `unknown` means a part of the check couldn't run, for example no saved list of the repository's files yet, or an `After:` task that isn't in the ready list; it is never counted as passed. The check uses what Mergepace already read (the ready list and the saved file list), so it makes no extra read of the code host, and the event holds no text from the task.
+
+After a restart a task can get a second `task_seen`. The first one stays the task's result. The Report doesn't show this number yet.
+
 ## Pull requests that ended unseen
 
 If a pull request is no longer open on the code host but Mergepace never saw it merge or close (for example, a webhook was missed), its row ends with the outcome `unknown_end`, at the time Mergepace noticed (the first time; later activity on the pull request doesn't move it, only a reopen does). That day is marked "may be incomplete".
