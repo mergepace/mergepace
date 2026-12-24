@@ -247,14 +247,7 @@ func TestStatsWorkerWritesUsageRows(t *testing.T) {
 		URL: "https://hooks.example.com/start", Sealed: sealer.Seal("l-000000000001", "s3cret-token-value"), Created: now.Add(-48 * time.Hour), CreatedBy: "octo"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AddStart(ctx, launcher.Start{ID: "s-aaaa000001", Repo: "acme/app", LauncherID: "l-000000000001", Role: launcher.RoleBuilder, Rule: "new_work",
-		At: now.Add(-2 * time.Hour), CalledIn: now.Add(-119 * time.Minute), Result: launcher.ResultSent}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := db.AddUsageReport(ctx, mpusage.Report{Repo: "acme/app", ReportID: "r1", StartID: "s-aaaa000001", Kind: "final", Role: "builder", Tokens: mpusage.Tokens{Read: &read}},
-		store.UsageMeta{ReceivedAt: now.Add(-time.Minute), Login: "octo"}); err != nil {
-		t.Fatal(err)
-	}
+	seedUsageRun(t, ctx, db, now, read)
 	if err := db.AddEvents(ctx, []events.Event{
 		{At: now.Add(-12 * 24 * time.Hour), Repo: "acme/app", Kind: events.Approved, Agent: "octo/r", PR: 7, Detail: "abc"},
 		{At: now.Add(-2 * 24 * time.Hour), Repo: "acme/app", Kind: events.PRReverts, PR: 9, Detail: "7"},
@@ -907,14 +900,7 @@ func TestStatsWorkerSavesUsageOfABusyRepository(t *testing.T) {
 	t.Cleanup(db.Close)
 	now := time.Now().UTC().Truncate(time.Second)
 	read := int64(70)
-	if err := db.AddStart(ctx, launcher.Start{ID: "s-aaaa000001", Repo: "acme/app", LauncherID: "l-000000000001", Role: launcher.RoleBuilder, Rule: "new_work",
-		At: now.Add(-2 * time.Hour), CalledIn: now.Add(-119 * time.Minute), Result: launcher.ResultSent}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := db.AddUsageReport(ctx, mpusage.Report{Repo: "acme/app", ReportID: "r1", StartID: "s-aaaa000001", Kind: "final", Role: "builder", Tokens: mpusage.Tokens{Read: &read}},
-		store.UsageMeta{ReceivedAt: now.Add(-time.Minute), Login: "octo"}); err != nil {
-		t.Fatal(err)
-	}
+	seedUsageRun(t, ctx, db, now, read)
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
@@ -939,5 +925,18 @@ func TestStatsWorkerSavesUsageOfABusyRepository(t *testing.T) {
 	}
 	if err != nil || reported != 1 || tokens != 70 {
 		t.Fatalf("usage days: %+v, %v; want the one run that reported 70", days, err)
+	}
+}
+
+// seedUsageRun saves one finished start of acme/app and its final usage report.
+func seedUsageRun(t *testing.T, ctx context.Context, db *store.DB, now time.Time, read int64) {
+	t.Helper()
+	if err := db.AddStart(ctx, launcher.Start{ID: "s-aaaa000001", Repo: "acme/app", LauncherID: "l-000000000001", Role: launcher.RoleBuilder, Rule: "new_work",
+		At: now.Add(-2 * time.Hour), CalledIn: now.Add(-119 * time.Minute), Result: launcher.ResultSent}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.AddUsageReport(ctx, mpusage.Report{Repo: "acme/app", ReportID: "r1", StartID: "s-aaaa000001", Kind: "final", Role: "builder", Tokens: mpusage.Tokens{Read: &read}},
+		store.UsageMeta{ReceivedAt: now.Add(-time.Minute), Login: "octo"}); err != nil {
+		t.Fatal(err)
 	}
 }
