@@ -2,15 +2,21 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/pathsuggest"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
@@ -41,6 +47,14 @@ func newLearnSite(t *testing.T) (*applySite, learnSource) {
 	return x, learnSource{x.app}
 }
 
+// pauseAcme pauses acme/app, as a person would on its page.
+func pauseAcme(x *applySite) error {
+	_, _, err := x.app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.Paused = &settings.Pause{By: "octo", Since: x.now}
+	})
+	return err
+}
+
 func TestLearnSourceFacts(t *testing.T) {
 	t.Parallel()
 	x, src := newLearnSite(t)
@@ -56,9 +70,7 @@ func TestLearnSourceFacts(t *testing.T) {
 	if f, _ := src.Facts(ctx, "other/app", reviewers, x.now); f.Offered {
 		t.Fatal("offered to an organization the server doesn't list")
 	}
-	if _, _, err := x.app.Settings.Update("acme/app", func(st *settings.Settings) {
-		st.Paused = &settings.Pause{By: "octo", Since: x.now}
-	}); err != nil {
+	if err := pauseAcme(x); err != nil {
 		t.Fatal(err)
 	}
 	x.fl.set(&x.fl.org, levelsOrg, levels.ReviewParallel, levels.Entry{Value: 2, Lock: levels.Locked})
@@ -246,5 +258,148 @@ func TestTriedLeavesChangesToTrials(t *testing.T) {
 	}
 	if b := ap.because(ctx, "acme/app", first, folders); strings.Contains(b, stats.NotMeasured) {
 		t.Fatalf("folders first because %q", b)
+	}
+}
+
+// learnSource is a runner.LessonSource, so the trial job tries lessons:
+// without it startLesson returns at once (#914).
+func TestLearnSourceIsALessonSource(t *testing.T) {
+	t.Parallel()
+	var src runner.Source = learnSource{}
+	if _, ok := src.(runner.LessonSource); !ok {
+		t.Fatal("learnSource isn't a runner.LessonSource: no lesson ever starts")
+	}
+}
+
+// lessonTrials is learn.Store on a database, as the server's.
+type lessonTrials struct{ db *store.DB }
+
+func (d lessonTrials) Open(ctx context.Context, repo string) (learn.Trial, bool, error) {
+	r, ok, err := d.db.OpenTrial(ctx, repo)
+	return r.Trial, ok, err
+}
+
+func (d lessonTrials) Start(ctx context.Context, t learn.Trial) (learn.Trial, error) {
+	r, err := d.db.StartTrial(ctx, t)
+	return r.Trial, err
+}
+
+func (d lessonTrials) Finish(ctx context.Context, id int64, state string, why learn.Why, now time.Time) error {
+	return d.db.FinishTrial(ctx, id, state, why, now)
+}
+
+func (d lessonTrials) Results(ctx context.Context, repo string, limit int) ([]learn.Trial, error) {
+	rs, err := d.db.TrialResults(ctx, repo, limit)
+	out := make([]learn.Trial, len(rs))
+	for i, r := range rs {
+		out[i] = r.Trial
+	}
+	return out, err
+}
+
+func (d lessonTrials) TriedSince(ctx context.Context, repo, changeKey string, since time.Time) (bool, error) {
+	return d.db.TriedSince(ctx, repo, changeKey, since)
+}
+
+// lessonRun is a text site on a database whose reviews' blocking findings
+// named internal/web's Go files on pulls pull requests in the last day,
+// whose saved merges changed a file there, with no code host to call; set
+// changes the site before the trial job runs once, and the database is
+// returned to read what it started.
+func lessonRun(t *testing.T, pulls int, set func(x *applySite)) *store.DB {
+	t.Helper()
+	x, _ := textSite(t)
+	x.app.GitHub.HTTP = &http.Client{Transport: noHostCalls{t}}
+	db := sharedDB(t)
+	x.app.Launch.Store, x.app.Usage = db, db
+	x.app.MergedFiles = historyMerges{merges: []pathsuggest.Merge{{Number: 1, Files: []string{"internal/web/learn.go", "README.md"}}}}
+	ctx := context.Background()
+	for pr := 1; pr <= pulls; pr++ {
+		if _, err := db.AddReviewFindings(ctx, "acme/app", pr, fmt.Sprintf("r-%d", pr), []string{"internal/web/*.go", "*.md"}, x.now.Add(-time.Hour), x.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if set != nil {
+		set(x)
+	}
+	r := &runner.Runner{Store: lessonTrials{db}, Source: learnSource{x.app}, Seed: func() uint64 { return 7 }}
+	if _, err := r.Run(ctx, "acme/app", x.now); err != nil {
+		t.Logf("run: %v", err)
+	}
+	return db
+}
+
+// Through the real source and the database: 3 pull requests with blocking
+// findings in internal/web start one lesson for builders, from the fixed
+// sentence and the folder alone; 2 don't, nor when try isn't in force or
+// offered, everything is paused, or a rule for agents already says it
+// (#914).
+func TestLessonStartsFromSavedFindings(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := lessonRun(t, 3, nil)
+	tr, open, err := db.OpenTrial(ctx, "acme/app")
+	if err != nil || !open || !runner.IsText(tr.Trial) || tr.Role != runner.RoleBuilder || tr.Source != runner.SourceLesson+":internal/web" {
+		t.Fatalf("no lesson started: %+v %v %v", tr, open, err)
+	}
+	var added string
+	if err := json.Unmarshal(tr.New, &added); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Reviews often ask for changes in `internal/web`: run its tests before you push."; added != want {
+		t.Fatalf("tried %q, want %q", added, want)
+	}
+	for name, c := range map[string]struct {
+		pulls int
+		set   func(x *applySite)
+	}{
+		"2 pull requests":  {2, nil},
+		"try not in force": {3, notTry},
+		"not offered": {3, func(x *applySite) {
+			x.app.Config.Suggestions.TryOrgs = nil
+			x.app.Settings.Base = x.app.Config
+		}},
+		"paused": {3, func(x *applySite) {
+			if err := pauseAcme(x); err != nil {
+				t.Error(err)
+			}
+		}},
+		"a rule already says it": {3, func(x *applySite) {
+			setOwnRules(t, x.app, agentrules.Block{Title: instructionsTitle("builder"), Text: "Run the tests.", Roles: []string{"builder"}},
+				agentrules.Block{Title: "Web", Text: "Run the tests in internal/web before you push."})
+		}},
+		"no saved merges": {3, func(x *applySite) { x.app.MergedFiles = historyMerges{} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := lessonRun(t, c.pulls, c.set)
+			if tr, open, err := db.OpenTrial(ctx, "acme/app"); err != nil || open {
+				t.Fatalf("started %+v (%v)", tr, err)
+			}
+		})
+	}
+}
+
+// The saved counts become one entry per pull request with its patterns,
+// newest first (#914).
+func TestLessonFindings(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	got := lessonFindings([]store.FindingCount{
+		{Pattern: "internal/web/*.go", PRs: []int{3, 1}, Last: at},
+		{Pattern: "internal/web/*.html", PRs: []int{2, 1}, Last: at.Add(-time.Hour)},
+	})
+	want := []learn.Finding{
+		{Pull: 3, At: at, Patterns: []string{"internal/web/*.go"}},
+		{Pull: 1, At: at, Patterns: []string{"internal/web/*.go", "internal/web/*.html"}},
+		{Pull: 2, At: at.Add(-time.Hour), Patterns: []string{"internal/web/*.html"}},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i].Pull != want[i].Pull || !got[i].At.Equal(want[i].At) || !slices.Equal(got[i].Patterns, want[i].Patterns) {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
 	}
 }

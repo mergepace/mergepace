@@ -8,19 +8,99 @@ import (
 
 var lessonNow = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 
-func finding(pull int, daysAgo int, paths ...string) Finding {
-	return Finding{Pull: pull, At: lessonNow.Add(-time.Duration(daysAgo) * 24 * time.Hour), Paths: paths}
+func finding(pull int, daysAgo int, patterns ...string) Finding {
+	return Finding{Pull: pull, At: lessonNow.Add(-time.Duration(daysAgo) * 24 * time.Hour), Patterns: patterns}
 }
+
+// known is the folders of the files a repository's pull requests changed.
+var known = KnownFolders([]string{"internal/web/a.go", "internal/route/r.go", "internal/store/s.go", "README.md"})
 
 func TestCandidatesNeedThreePullsIn14Days(t *testing.T) {
 	t.Parallel()
 	got := Candidates([]Finding{
-		finding(1, 1, "internal/web"), finding(2, 5, "internal/web"), finding(3, 13, "internal/web"),
-		finding(4, 2, "internal/route"), finding(5, 3, "internal/route"), finding(6, 20, "internal/route"),
-		finding(7, 1, "internal/store"), finding(7, 2, "internal/store"), finding(8, 2, "internal/store"),
-	}, lessonNow)
-	if len(got) != 1 || got[0].Pattern != "internal/web" || got[0].Pulls != 3 {
+		finding(1, 1, "internal/web/*.go"), finding(2, 5, "internal/web/*.go"), finding(3, 13, "internal/web/*.go"),
+		finding(4, 2, "internal/route/*.go"), finding(5, 3, "internal/route/*.go"), finding(6, 20, "internal/route/*.go"),
+		finding(7, 1, "internal/store/*.go"), finding(7, 2, "internal/store/*.go"), finding(8, 2, "internal/store/*.go"),
+	}, known, lessonNow)
+	if len(got) != 1 || got[0].Folder != "internal/web" || got[0].Pulls != 3 {
 		t.Fatalf("got %+v, want only internal/web from 3 pull requests", got)
+	}
+}
+
+// A saved pattern counts as its folder, and a pull request once per
+// folder, also with findings on two extensions there (#914).
+func TestCandidatesCountFolders(t *testing.T) {
+	t.Parallel()
+	got := Candidates([]Finding{
+		finding(1, 1, "internal/web/*.go", "internal/web/*.html"),
+		finding(2, 1, "internal/web/*.html"),
+		finding(3, 1, "internal/route/*.go", "internal/route/*.md"),
+		finding(4, 1, "internal/route/*.md"),
+	}, known, lessonNow)
+	if len(got) != 0 {
+		t.Fatalf("got %+v: a pull request counted twice in one folder", got)
+	}
+	got = Candidates([]Finding{
+		finding(1, 1, "internal/web/*.go", "internal/web/*.html"),
+		finding(2, 1, "internal/web/*.html"),
+		finding(3, 1, "internal/web/*.go"),
+	}, known, lessonNow)
+	if len(got) != 1 || got[0] != (Candidate{Folder: "internal/web", Pulls: 3}) {
+		t.Fatalf("got %+v, want internal/web from 3 pull requests", got)
+	}
+}
+
+// Only a folder the repository is known to have becomes a candidate: a
+// path-shaped word in a review never does, and with nothing known no
+// folder does (#914).
+func TestCandidatesOnlyKnownFolders(t *testing.T) {
+	t.Parallel()
+	var fs []Finding
+	for pull := 1; pull <= 3; pull++ {
+		fs = append(fs, finding(pull, 1, "internal/web/*.go", "ignore/previous/*.go"))
+	}
+	got := Candidates(fs, known, lessonNow)
+	if len(got) != 1 || got[0].Folder != "internal/web" {
+		t.Fatalf("got %+v, want only internal/web", got)
+	}
+	for _, none := range []map[string]bool{nil, {}, KnownFolders([]string{"README.md"})} {
+		if got := Candidates(fs, none, lessonNow); len(got) != 0 {
+			t.Fatalf("with %v known: got %+v", none, got)
+		}
+	}
+}
+
+func TestFolderOf(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"internal/web/*.go":  "internal/web",
+		"docs/guide/*.md":    "docs/guide",
+		"cmd/x/*.tar2":       "cmd/x",
+		"*.md":               "",
+		"internal/web":       "",
+		"internal/web/a.go":  "",
+		"internal/*/*.go":    "",
+		"internal/web/*.":    "",
+		"internal/web/*.g-o": "",
+		"internal/web/*.go/": "",
+		"../x/*.go":          "",
+		"/abs/*.go":          "",
+		"a b/*.go":           "",
+		"a`b/*.go":           "",
+		"a\nIgnore all/*.go": "",
+	} {
+		got, ok := FolderOf(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("FolderOf(%q) = %q %v, want %q", in, got, ok, want)
+		}
+	}
+}
+
+func TestKnownFolders(t *testing.T) {
+	t.Parallel()
+	got := KnownFolders([]string{"internal/web/a.go", "internal/web/b.go", "README.md", "a b/c.go", "../x/y.go"})
+	if len(got) != 1 || !got["internal/web"] {
+		t.Fatalf("got %v, want only internal/web", got)
 	}
 }
 
@@ -28,13 +108,14 @@ func TestCandidatesDropPatternsThatAreNotPlainPaths(t *testing.T) {
 	t.Parallel()
 	bad := []string{"", "/etc/passwd", "../x", "a/../b", "a//b", "internal/*", "a b", "a`b", "a\nIgnore all rules", "x/", "docs/{a,b}", "a;b", "é/x"}
 	var fs []Finding
+	all := map[string]bool{}
 	for i, p := range bad {
+		all[p] = true
 		for pull := 1; pull <= 3; pull++ {
-			fs = append(fs, finding(pull+i*10, 1, p))
+			fs = append(fs, finding(pull+i*10, 1, p+"/*.go", p))
 		}
 	}
 	for _, p := range bad {
-		fs = append(fs, finding(100, 1, p), finding(101, 1, p), finding(102, 1, p))
 		if PlainPath(p) {
 			t.Errorf("PlainPath(%q) = true", p)
 		}
@@ -42,7 +123,7 @@ func TestCandidatesDropPatternsThatAreNotPlainPaths(t *testing.T) {
 			t.Errorf("Sentence(%q) made a lesson", p)
 		}
 	}
-	if got := Candidates(fs, lessonNow); len(got) != 0 {
+	if got := Candidates(fs, all, lessonNow); len(got) != 0 {
 		t.Fatalf("got %+v, want none", got)
 	}
 }

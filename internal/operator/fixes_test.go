@@ -69,3 +69,36 @@ func TestFixStateMayAsk(t *testing.T) {
 		t.Error("an unknown state is live or ends a fix")
 	}
 }
+
+// Each fix has its own try key, apart from recovery's own (#827).
+func TestFixTryKey(t *testing.T) {
+	t.Parallel()
+	if TryKey(4) == TryKey(5) || TryKey(4) != "operator_fix|4" {
+		t.Fatalf("keys %q and %q", TryKey(4), TryKey(5))
+	}
+	c := recovery.Candidate{Action: recovery.HandOutAgain, Target: "#4"}
+	if k := (recovery.Facts{}).Key(c); k == TryKey(4) {
+		t.Fatalf("a fix's key is recovery's own: %q", k)
+	}
+}
+
+// The activity names Mergepace's team and the operator's reason; a
+// suggestion an admin applied names that admin, and the reason the
+// suggestion gave.
+func TestFixBy(t *testing.T) {
+	t.Parallel()
+	press := Asked{AskedBy: "op", AskedWhy: "stuck all day"}
+	if who, why := By(press); who != Team || why != "stuck all day" {
+		t.Fatalf("press: %q, %q", who, why)
+	}
+	applied := Asked{AskedBy: "octo", AskedWhy: "ok", Suggested: true, SuggestedWhy: "stuck all day"}
+	if who, why := By(applied); who != "octo" || why != "stuck all day" {
+		t.Fatalf("applied: %q, %q", who, why)
+	}
+	if got := DoneText(Asked{}, "handed #7 out again"); got != "handed #7 out again" {
+		t.Fatalf("no reason: %q", got)
+	}
+	if !MayRunAsked(applied, recovery.ModeOff) || MayRunAsked(press, recovery.ModeTell) || !MayRunAsked(press, recovery.ModeFix) {
+		t.Fatal("MayRunAsked")
+	}
+}
