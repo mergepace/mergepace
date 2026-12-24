@@ -271,14 +271,10 @@ func (r *Router) Changed(repo string, c Change) (wait time.Duration, follow bool
 	return max(p.settle.Sub(now), 0), true
 }
 
-// carryPulls is open with the pull requests webhooks carried put in: for
-// each number the newest one (latest updated, then latest arrived), unless
-// the list already holds a newer copy. An open one replaces its copy or
-// joins the list (newest created first, as the git host lists them); a
-// closed one leaves it. open isn't changed.
-func carryPulls(open []codehost.Change, carried []pendPull) []codehost.Change {
-	newest := map[int]codehost.Change{}
-	var order []int
+// newestCarried is each carried pull request's newest copy (latest updated,
+// then latest arrived), and their numbers in the order they came.
+func newestCarried(carried []pendPull) (newest map[int]codehost.Change, order []int) {
+	newest = map[int]codehost.Change{}
 	for _, e := range carried {
 		old, ok := newest[e.pr.Number]
 		if !ok {
@@ -288,6 +284,16 @@ func carryPulls(open []codehost.Change, carried []pendPull) []codehost.Change {
 			newest[e.pr.Number] = e.pr
 		}
 	}
+	return newest, order
+}
+
+// carryPulls is open with the pull requests webhooks carried put in: for
+// each number the newest one (latest updated, then latest arrived), unless
+// the list already holds a newer copy. An open one replaces its copy or
+// joins the list (newest created first, as the git host lists them); a
+// closed one leaves it. open isn't changed.
+func carryPulls(open []codehost.Change, carried []pendPull) []codehost.Change {
+	newest, order := newestCarried(carried)
 	out := slices.Clone(open)
 	for _, n := range order {
 		pr := newest[n]
@@ -318,17 +324,7 @@ func carryPulls(open []codehost.Change, carried []pendPull) []codehost.Change {
 // closed is added at now (an earlier time stays), one whose newest copy is
 // open again is dropped. ended isn't changed.
 func carryEnded(ended map[int]time.Time, carried []pendPull, now time.Time) map[int]time.Time {
-	newest := map[int]codehost.Change{}
-	var order []int
-	for _, e := range carried {
-		old, ok := newest[e.pr.Number]
-		if !ok {
-			order = append(order, e.pr.Number)
-		}
-		if !ok || !e.pr.Updated.Before(old.Updated) {
-			newest[e.pr.Number] = e.pr
-		}
-	}
+	newest, order := newestCarried(carried)
 	out := make(map[int]time.Time, len(ended)+len(order))
 	maps.Copy(out, ended)
 	for _, n := range order {

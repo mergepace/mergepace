@@ -36,12 +36,16 @@ func (c *Client) AllMergedChanges(ctx context.Context, owner, name string, since
 
 // NeutralPulls is a read's pull requests in neutral words, or its error.
 func NeutralPulls(pulls []PullRequest, err error) ([]codehost.Change, error) {
+	return neutralAll(pulls, err, PullRequest.Neutral)
+}
+
+func neutralAll[T, N any](list []T, err error, neutral func(T) N) ([]N, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]codehost.Change, len(pulls))
-	for i, p := range pulls {
-		out[i] = p.Neutral()
+	out := make([]N, len(list))
+	for i, v := range list {
+		out[i] = neutral(v)
 	}
 	return out, nil
 }

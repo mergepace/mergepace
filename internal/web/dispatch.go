@@ -890,7 +890,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				}
 				s.Log.Warn("dispatch: couldn't read a failing pull request's task; trying next time", "repo", repo, "pr", p.Number, "err", err)
 			} else {
-				c := dispatch.CIFailure{PR: p.Number, Head: p.HeadSHA, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain[p.Number]), Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain[p.Number]}
+				held, tier := fixHeld(fixWait, task, fixMain[p.Number]), dispatch.ParseTier(s.Router.CachedTier(repo, task))
+				c := dispatch.CIFailure{PR: p.Number, Head: p.HeadSHA, Task: task, TaskHeld: held, Tier: tier, FixMain: fixMain[p.Number]}
 				if ciFor == nil {
 					ciFor = map[int]headCIFor{}
 				}
@@ -987,7 +988,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				}
 				s.Log.Warn("dispatch: couldn't read a pull request's task for its checks; trying next time", "repo", repo, "pr", p.Number, "err", err)
 			} else {
-				c := dispatch.ChecksMissing{PR: p.Number, Head: p.HeadSHA, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain[p.Number]), Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain[p.Number]}
+				held, tier := fixHeld(fixWait, task, fixMain[p.Number]), dispatch.ParseTier(s.Router.CachedTier(repo, task))
+				c := dispatch.ChecksMissing{PR: p.Number, Head: p.HeadSHA, Task: task, TaskHeld: held, Tier: tier, FixMain: fixMain[p.Number]}
 				if ans.risky {
 					c.Tier = dispatch.TierStrong
 				}
