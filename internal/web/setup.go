@@ -693,6 +693,7 @@ type setupData struct {
 	NoApp    bool // no runner: Mergepace has no GitHub App
 	CanEdit  bool
 	Headline string
+	Left     int        // the steps left that Headline counts (setupLeft)
 	Todo     []setupRow // problems, then unknown rows
 	Done     []setupRow
 	Optional []setupRow
@@ -756,6 +757,20 @@ func (d *setupData) AllDone() bool {
 		}
 	}
 	return true
+}
+
+// Heading is the line over the steps: Headline, but once every needed step
+// is done and no other check has a problem, what is left is optional, and
+// says so under "Setup is done".
+func (d *setupData) Heading() string {
+	problem := func(r setupRow) bool { return r.State == setupcheck.Problem }
+	switch {
+	case !d.AllDone() || d.Left == 0 || slices.ContainsFunc(d.Todo, problem):
+		return d.Headline
+	case d.Left == 1:
+		return "One optional step left"
+	}
+	return plainCount(d.Left) + " optional steps left"
 }
 
 // TodayHref is where the done card's Open Today goes.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -578,6 +579,49 @@ func TestSetupOneStepCount(t *testing.T) {
 	}
 	if d.StepNeed() != 3 || d.StepNeedDone() != 3 {
 		t.Fatalf("progress bar %d of %d, want 3 of 3", d.StepNeedDone(), d.StepNeed())
+	}
+}
+
+// Once every needed step is done the heading says what is left is optional:
+// "Setup is done" stood over "One thing left".
+func TestSetupHeadingWhenDone(t *testing.T) {
+	t.Parallel()
+	other := []setupRow{{Row: row(setupcheck.KeyTests, setupcheck.Problem, "Run your tests on pull requests")}}
+	for _, tc := range []struct {
+		done bool
+		left int
+		todo []setupRow
+		want string
+	}{
+		{true, 1, nil, "One optional step left"},
+		{true, 2, nil, "Two optional steps left"},
+		{true, 0, nil, "as counted"},
+		{false, 1, nil, "as counted"},
+		{true, 1, other, "as counted"}, // a check that isn't a step needs doing
+	} {
+		d := &setupData{Flow: []setupStep{{Done: tc.done}, {Optional: true}}, Todo: tc.todo, Left: tc.left, Headline: "as counted"}
+		if got := d.Heading(); got != tc.want {
+			t.Errorf("needed done %v, %d left, %d other: %q, want %q", tc.done, tc.left, len(tc.todo), got, tc.want)
+		}
+	}
+}
+
+// Every reason a start is held for has its own words on the Report: it said
+// "for another reason (review parallel)".
+func TestEveryHoldHasWords(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile("../dispatch/decide.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := regexp.MustCompile(`(?m)^\s+Hold[A-Z]\w+\s+HoldCode = "(\w+)"`).FindAllSubmatch(src, -1)
+	if len(codes) < 10 {
+		t.Fatalf("found %d hold codes in internal/dispatch/decide.go", len(codes))
+	}
+	for _, c := range codes {
+		if startHeldWords[string(c[1])] == "" {
+			t.Errorf("no words for a start held for %q", c[1])
+		}
 	}
 }
 

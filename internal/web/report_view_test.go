@@ -226,7 +226,7 @@ func TestReportShowsWhatMergepacePrevented(t *testing.T) {
 		preventedEvent(20*24*h, events.StartHeld, "", "budget"), // before the period
 		preventedEvent(-2*24*h, events.StartHeld, "", "budget"), // after the period
 	}})
-	inBodyOrder(t, body, `<span id="usage-title">Usage`, "What Mergepace prevented", "2 agent starts held back over the usage budget",
+	inBodyOrder(t, body, `<span id="usage-title">Usage`, "What Mergepace prevented", "2 agent starts held back because the day's starts were used up",
 		"1 agent start held back while paused", "1 time an agent was sent to other work because another agent was changing the same files",
 		"1 run stopped at the run limit", "1 task set aside after too many rounds of review", `id="agents-title"`)
 	if strings.Contains(body, "Nothing prevented") {
