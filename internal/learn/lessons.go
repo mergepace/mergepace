@@ -150,7 +150,7 @@ func Room(text string) bool { return len(InForce(text)) < MaxLessons }
 func Restates(text, pattern string) bool {
 	want := strings.ToLower(pattern)
 	for _, line := range strings.Split(strings.ToLower(text), "\n") {
-		if !strings.Contains(line, want) {
+		if !namesPath(line, want) {
 			continue
 		}
 		if strings.Contains(line, "test") || strings.Contains(line, "before you push") {
@@ -158,6 +158,29 @@ func Restates(text, pattern string) bool {
 		}
 	}
 	return false
+}
+
+// namesPath reports whether line names path as whole path parts: not as the
+// start of a longer path such as path+"/foo", or inside another word.
+func namesPath(line, path string) bool {
+	for from := 0; ; {
+		i := strings.Index(line[from:], path)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(path)
+		from = start + 1
+		if start > 0 && !strings.ContainsRune(" `'\"(:,", rune(line[start-1])) {
+			continue
+		}
+		if end < len(line) && !strings.ContainsRune(" `'\")),.:;", rune(line[end])) {
+			// A trailing slash is the directory itself.
+			if line[end] != '/' || (end+1 < len(line) && !strings.ContainsRune(" `'\")),.:;", rune(line[end+1]))) {
+				continue
+			}
+		}
+		return true
+	}
 }
 
 // AgainDue reports whether a lesson kept at keptAt is due to be tried

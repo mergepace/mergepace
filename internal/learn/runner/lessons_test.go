@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -12,6 +13,12 @@ import (
 type lessonSource struct {
 	*textSource
 	findings []learn.Finding
+	rules    string
+	rulesErr error
+}
+
+func (s *lessonSource) AgentRules(context.Context, string) (string, error) {
+	return s.rules, s.rulesErr
 }
 
 func (s *lessonSource) BlockingFindings(context.Context, string, time.Time) ([]learn.Finding, error) {
@@ -109,6 +116,28 @@ func TestLessonSkipsWhatARuleAlreadySaysAndLessonsInForce(t *testing.T) {
 	}
 	if _, ok := LessonIdea("", "Run tests in internal/route.", findingsOn("internal/route", 3, start), start); ok {
 		t.Fatal("tried a lesson a rule already says")
+	}
+}
+
+func TestLessonStopsOnARuleForAgentsThroughTheRunner(t *testing.T) {
+	t.Parallel()
+	r, st, src := newLessonRun(t, findingsOn("internal/web", 3, start))
+	src.rules = "Run the tests in internal/web before you push."
+	if _, err := r.Run(context.Background(), repo, start); err != nil {
+		t.Fatal(err)
+	}
+	if _, open, _ := st.Open(context.Background(), repo); open {
+		t.Fatal("a lesson was tried that a rule for agents already says")
+	}
+}
+
+func TestLessonFailsClosedWhenRulesCannotBeRead(t *testing.T) {
+	t.Parallel()
+	r, st, src := newLessonRun(t, findingsOn("internal/web", 3, start))
+	src.rulesErr = errors.New("rules unavailable")
+	_, _ = r.Run(context.Background(), repo, start)
+	if _, open, _ := st.Open(context.Background(), repo); open {
+		t.Fatal("a lesson was tried without reading the rules for agents")
 	}
 }
 

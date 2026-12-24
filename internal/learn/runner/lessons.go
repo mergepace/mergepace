@@ -24,6 +24,10 @@ type LessonSource interface {
 	// BlockingFindings are the files named by reviewers' blocking findings
 	// since the given time, one entry per pull request, newest first.
 	BlockingFindings(ctx context.Context, repo string, since time.Time) ([]learn.Finding, error)
+	// AgentRules are the repository's rules for agents in force, as one
+	// text: a lesson one of them already says isn't tried. An error means
+	// no lesson is tried.
+	AgentRules(ctx context.Context, repo string) (string, error)
 }
 
 // LessonIdea is the lesson to try now, from findings, the role's text was
@@ -95,8 +99,12 @@ func (r *Runner) startLesson(ctx context.Context, repo string, now time.Time) (t
 	if err != nil {
 		return time.Time{}, false, err
 	}
+	rules, err := src.AgentRules(ctx, repo)
+	if err != nil {
+		return time.Time{}, false, err
+	}
 	for len(findings) > 0 {
-		idea, ok := LessonIdea(f.Was, "", findings, now)
+		idea, ok := LessonIdea(f.Was, rules, findings, now)
 		if !ok {
 			return time.Time{}, false, nil
 		}

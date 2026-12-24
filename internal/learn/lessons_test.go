@@ -84,6 +84,9 @@ func TestRestatesWhatARuleAlreadySays(t *testing.T) {
 		"Always run go test for INTERNAL/WEB.":             true,
 		"Be polite in internal/web.":                       false,
 		"Run the tests.":                                   false,
+		"Run the tests in internal/web/foo.":               false,
+		"Run the tests in internal/webhook.":               false,
+		"Run the tests in internal/web/ before a push.":    true,
 	} {
 		if got := Restates(text, "internal/web"); got != want {
 			t.Errorf("Restates(%q) = %v, want %v", text, got, want)
