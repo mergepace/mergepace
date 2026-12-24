@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,8 +24,10 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/invitemail"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -832,4 +835,142 @@ type fixedRole access.Role
 
 func (f fixedRole) Role(context.Context, access.Who, access.Level, bool) (access.Role, error) {
 	return access.Role(f), nil
+}
+
+// inviteOutbox is a mail server for the tests: it keeps each message, and
+// refuses addresses at refused.example.
+type inviteOutbox struct {
+	notifier.Notifier
+	mu   sync.Mutex
+	sent map[string]notifier.Message
+}
+
+func (o *inviteOutbox) On() bool { return true }
+
+func (o *inviteOutbox) Send(_ context.Context, to string, m notifier.Message) error {
+	if strings.HasSuffix(to, "@refused.example") {
+		return errors.New("the mail server refused the recipient")
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.sent[to] = m
+	return nil
+}
+
+func (o *inviteOutbox) to(address string) (notifier.Message, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	m, ok := o.sent[address]
+	return m, ok
+}
+
+// withOutbox gives a peopleSite an email notifier, and writes its log to
+// log.
+func withOutbox(o *inviteOutbox, log io.Writer) func(*Server) {
+	return func(app *Server) {
+		app.AlertEmail = &AlertEmail{Notifier: o}
+		app.Launch.Sealer, _ = secret.NewSealer(testKey)
+		app.Log = slog.New(slog.NewTextHandler(log, nil))
+	}
+}
+
+// An invite by email is the invite link, sent: each address gets its own
+// link, which works once and gives the role; the answer never has a link,
+// the log never an address, and the address is gone once the invite is
+// used. One that couldn't be sent is withdrawn (#655).
+func TestInviteByEmail(t *testing.T) {
+	t.Parallel()
+	o, log := &inviteOutbox{sent: map[string]notifier.Message{}}, &lockedLog{}
+	ps := newPeopleSite(t, withOutbox(o, log))
+	const invites = "/api/v1/levels/people/invites?" + peopleOrg
+	open := func() (emails []string) {
+		_, list := ps.call("owner", "GET", "/api/v1/levels/people?"+peopleOrg, "")
+		if list["can_email"] != true {
+			t.Fatalf("can_email: %v", list["can_email"])
+		}
+		for _, x := range list["invites"].([]any) {
+			e, _ := x.(map[string]any)["email"].(string)
+			emails = append(emails, e)
+		}
+		return emails
+	}
+
+	code, out := ps.call("owner", "POST", invites, `{"role":"viewer","emails":["cat@example.com","x@refused.example","Cat@example.com"]}`)
+	if code != http.StatusCreated || fmt.Sprint(out["sent"], out["failed"]) != "[cat@example.com] [x@refused.example]" {
+		t.Fatalf("send: %d %v", code, out)
+	}
+	if out["link"] != nil || strings.Contains(fmt.Sprint(out), "mpi_") {
+		t.Errorf("the answer has a link: %v", out)
+	}
+	if got := open(); fmt.Sprint(got) != "[cat@example.com]" {
+		t.Errorf("open: %v, want only the one that was sent", got)
+	}
+	m, _ := o.to("cat@example.com")
+	mustHave(t, "email", m.Body, "owner invited you", `the workspace "acme"`, "Viewer role", ps.site.URL+"/invite#mpi_")
+
+	// The same address again, or a role the person may not give.
+	code, out = ps.call("owner", "POST", invites, `{"emails":["CAT@example.com"]}`)
+	if code != http.StatusConflict || !strings.Contains(fmt.Sprint(out["detail"]), "already has an open invite") {
+		t.Errorf("again: %d %v", code, out)
+	}
+	if code, _ = ps.call("cat", "POST", invites, `{"emails":["dan@example.com"]}`); code != http.StatusForbidden {
+		t.Errorf("without a role: %d", code)
+	}
+	ps.call("owner", "POST", "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"admin"}`)
+	if code, _ = ps.call("ana", "POST", invites, `{"role":"admin","emails":["dan@example.com"]}`); code != http.StatusForbidden {
+		t.Errorf("an Admin inviting an Admin: %d", code)
+	}
+	if code, _ = ps.call("owner", "POST", invites, `{"role":"owner","emails":["dan@example.com"]}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("inviting an Owner: %d", code)
+	}
+	if _, sent := o.to("dan@example.com"); sent {
+		t.Error("a refused invite was emailed")
+	}
+	for _, bad := range []string{`[]`, `["no"]`} {
+		if code, _ = ps.call("owner", "POST", invites, `{"emails":`+bad+`}`); code != http.StatusUnprocessableEntity {
+			t.Errorf("emails %s: %d", bad, code)
+		}
+	}
+	if code, out = ps.call("owner", "POST", invites, `{"emails":["y@refused.example"]}`); code != http.StatusServiceUnavailable || out["detail"] != peopleNotSentText {
+		t.Errorf("none could be sent: %d %v", code, out)
+	}
+
+	// The link joins; then the address is gone.
+	_, token, _ := strings.Cut(m.Body, "/invite#")
+	token, _, _ = strings.Cut(token, "\n")
+	if code, out = ps.call("cat", "POST", "/api/v1/invites/accept", `{"token":"`+token+`"}`); code != 200 {
+		t.Fatalf("accept: %d %v", code, out)
+	}
+	if got := open(); len(got) != 0 {
+		t.Errorf("open after joining: %v", got)
+	}
+	for _, secret := range []string{"example.com", "refused.example", "mpi_"} {
+		if log.count(secret) != 0 {
+			t.Errorf("the log has %q", secret)
+		}
+	}
+	if log.count("an invite's email wasn't sent") != 2 {
+		t.Error("the log doesn't say which emails failed")
+	}
+
+	// A project's invite names both.
+	if code, out = ps.call("owner", "POST", "/api/v1/levels/people/invites?project="+apiProjectID, `{"emails":["p@example.com"]}`); code != http.StatusCreated {
+		t.Fatalf("project: %d %v", code, out)
+	}
+	m, _ = o.to("p@example.com")
+	mustHave(t, "project email", m.Body, `the project "Mobile app" in the workspace "acme"`, "Member role")
+}
+
+// Without an email notifier nothing about email shows, and asking for it
+// is refused (#655).
+func TestInviteByEmailOff(t *testing.T) {
+	t.Parallel()
+	ps := newPeopleSite(t)
+	code, out := ps.call("owner", "POST", "/api/v1/levels/people/invites?"+peopleOrg, `{"emails":["cat@example.com"]}`)
+	if code != http.StatusConflict || out["detail"] != invitemail.ErrOff.Error() {
+		t.Errorf("%d %v", code, out)
+	}
+	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "tab", body, `id="invite"`, "Make an invite link")
+	mustNot(t, "tab", body, "invite-emails", "invite-email")
 }
