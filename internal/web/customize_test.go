@@ -1034,10 +1034,26 @@ func TestCustomizeEnterOnlyRedraws(t *testing.T) {
 	t.Parallel()
 
 	srv, _, _ := mergeSite(t)
-	form := between(customizePage(t, noFollow(), srv.URL), `id="customize-form"`, `</form>`)
-	first := between(form, `<button type="submit"`, `>`)
-	if !strings.Contains(first, `name="action" value="preview"`) {
+	c := noFollow()
+	page := customizePage(t, c, srv.URL)
+	first := between(between(page, `id="customize-form"`, `</form>`), `<button type="submit"`, `>`)
+	if !strings.Contains(first, `name="action" value="show"`) {
 		t.Fatalf("the form's first submit button is %s", first)
+	}
+	// Without script the form posts: the answer says what the box changed,
+	// or that it changed nothing. The page's own redraw has no such line.
+	const same = "Nothing changed. These were already the rules."
+	v := customizeFields(t, page)
+	if _, b := postCustomize(t, c, srv.URL, v, "show"); !strings.Contains(b, same) {
+		t.Errorf("Enter with nothing changed says nothing:\n%s", b)
+	}
+	v.Set("action", "preview")
+	if _, _, b := postHX(t, c, srv.URL, "/r/acme/app/rules/customize", v); strings.Contains(b, same) {
+		t.Error("a redraw says nothing changed")
+	}
+	v.Set("default_then", "people")
+	if _, b := postCustomize(t, c, srv.URL, v, "show"); strings.Contains(b, same) || !strings.Contains(b, `<span class="hint">1 change</span>`) {
+		t.Errorf("Enter with a change doesn't show it:\n%s", b)
 	}
 }
 

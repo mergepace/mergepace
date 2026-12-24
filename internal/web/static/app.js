@@ -334,12 +334,12 @@ document.addEventListener("htmx:configRequest", function (e) {
 // way is dropped, and the request cancelled: it would swap the old view in
 // over what the submit is saving (#3424). A newer redraw cancelling an
 // older one is hx-sync="this:replace" on the form. Enter in a box submits
-// "preview", which the change's own redraw already answers.
+// "show", which the change's own redraw already answers.
 (function () {
   document.addEventListener("submit", function (e) {
     var f = e.target;
     if (!f || !f.hasAttribute || !f.hasAttribute("data-drop-late")) return;
-    if (window.htmx && e.submitter && e.submitter.value === "preview") { e.preventDefault(); return; }
+    if (window.htmx && e.submitter && e.submitter.value === "show") { e.preventDefault(); return; }
     f._mpSubmitted = true;
     if (window.htmx) window.htmx.trigger(f, "htmx:abort");
   }, true);
