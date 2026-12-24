@@ -116,7 +116,9 @@ func orgPick(d *orgData, v orgView) {
 	type at struct{ g, r int }
 	var list []at
 	totals := make([]int, len(d.Groups))
+	d.All = 0
 	for gi, g := range d.Groups {
+		d.All += len(g.Rows)
 		for ri, r := range g.Rows {
 			if v.matches(r) {
 				list = append(list, at{gi, ri})
@@ -159,6 +161,43 @@ func orgPick(d *orgData, v orgView) {
 		n.Page++
 		d.Next = &orgLink{Text: "Next " + strconv.Itoa(min(orgPageSize, d.Total-from-orgPageSize)), Href: n.href(), Get: n.PartHref()}
 	}
+}
+
+// inWorkspaces makes the page Your workspaces when owners, the person's
+// workspaces, are more than one: every group is named, and those with no
+// repository are Bare (on the first page, when the view doesn't leave them
+// out).
+func (d *orgData) inWorkspaces(owners []crumb) {
+	if len(owners) < 2 {
+		return
+	}
+	d.Several = true
+	has := map[string]bool{}
+	for _, o := range d.owners {
+		has[o] = true
+	}
+	for _, o := range owners {
+		if !has[strings.ToLower(o.Text)] {
+			if d.View.Page <= 1 && (d.View.Show == "" || d.View.Show == orgShowAll) && strings.Contains(strings.ToLower(o.Text), strings.ToLower(d.View.Q)) {
+				d.Bare = append(d.Bare, o)
+			}
+			continue
+		}
+		for i := range d.Groups {
+			if g := &d.Groups[i]; g.Plain { // the only one with repositories
+				g.Plain, g.Name, g.Link = false, o.Text, o.Link
+			}
+		}
+	}
+}
+
+// orgShowFrom is from how many repositories Your workspaces offers Show:
+// with fewer, everything is in sight.
+const orgShowFrom = 10
+
+// ShowPicks reports whether Your workspaces offers Show.
+func (d orgData) ShowPicks() bool {
+	return d.All > orgShowFrom || (d.View.Show != "" && d.View.Show != orgShowAll)
 }
 
 // Showing is the line under the list: "Showing 25 of 312", "Showing 26–50

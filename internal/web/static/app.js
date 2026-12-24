@@ -61,9 +61,14 @@ document.addEventListener("click", function (e) {
     var find = e.target;
     if (!find || find.id !== "repo-find") return;
     var q = find.value.trim().toLowerCase(), shown = 0;
+    var ws = null; // the workspace the rows after it are in
     document.querySelectorAll("#repo-menu li").forEach(function (li) {
       var a = li.querySelector("a"), hit = !q || (a.getAttribute("data-name") || "").toLowerCase().indexOf(q) >= 0;
+      if (li.classList.contains("menu-ws")) ws = li;
       li.hidden = !hit;
+      // A match keeps its workspace above it, shown but not a match itself.
+      li.toggleAttribute("data-kept", false);
+      if (hit && ws && ws.hidden) { ws.hidden = false; ws.toggleAttribute("data-kept", true); }
       if (hit) shown++;
     });
     var none = document.getElementById("repo-none");
@@ -74,7 +79,7 @@ document.addEventListener("click", function (e) {
   // (or the only one). The input keeps focus; aria-activedescendant tells
   // screen readers which match is highlighted.
   function matches() {
-    return Array.prototype.filter.call(document.querySelectorAll("#repo-menu li a"), function (a) { return !a.closest("li").hidden; });
+    return Array.prototype.filter.call(document.querySelectorAll("#repo-menu li a"), function (a) { var li = a.closest("li"); return !li.hidden && !li.hasAttribute("data-kept"); });
   }
   function mark(a) {
     document.querySelectorAll("#repo-menu a.active").forEach(function (x) { x.classList.remove("active"); });
