@@ -29,7 +29,7 @@ func TestHeldTasksWaitForYou(t *testing.T) {
 	body = html.UnescapeString(body)
 	waiting, _, _ := strings.Cut(body[strings.Index(body, `id="waiting"`):], "</section>")
 	for _, want := range []string{
-		`<h2 id="waiting-title">Needs you</h2>`,
+		`<h2 id="waiting-title" class="sr-only">Needs you</h2>`,
 		`2 tasks wait for you to allow`,
 		`#50 “CI tweak”`, "It reaches .github/workflows/ci.yml",
 		`#51 “No paths”`, heldWhyNoPaths,
@@ -394,7 +394,7 @@ func TestHeldTaskPastTheQueueCutCanBeAllowed(t *testing.T) {
 	}
 	_, body := get(t, c, srv.URL+"/r/acme/app/live")
 	body = html.UnescapeString(body)
-	if !strings.Contains(body, `<h2 id="waiting-title">Needs you</h2>`) || !strings.Contains(body, `value="#90"`) {
+	if !strings.Contains(body, `<h2 id="waiting-title" class="sr-only">Needs you</h2>`) || !strings.Contains(body, `value="#90"`) {
 		t.Fatalf("Needs you lacks #90's Allow:\n%s", body)
 	}
 	_, page := get(t, c, srv.URL+"/r/acme/app/task/%2390")

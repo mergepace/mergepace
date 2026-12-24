@@ -73,8 +73,11 @@ type overviewPull struct {
 	// Phase is a stats.Phase… constant, stateUnknown or stateConflict.
 	Phase string
 	// Base, for one in conflict, is the branch it conflicts with, as pages
-	// name it, and ByAgent says an agent opened it.
-	Base    string
+	// name it.
+	Base string
+	// Tasks are the tasks it is the work of (route.OwnTasks), and ByAgent says
+	// an agent opened it (false when it couldn't be checked).
+	Tasks   []int
 	ByAgent bool
 	// State is the short label ("Ready to merge"); Next says what happens
 	// next, in a sentence ("" when nothing needs saying).
@@ -200,7 +203,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	mode, modeKnown := s.modeShown(ctx, repo)
 	noReviewer := reviewerMissing(&s.plans, repo, now)
 	for _, p := range open {
-		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.AuthorLogin}
+		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.AuthorLogin, Tasks: route.OwnTasks(p.Head, p.Closes, p.PartOf)}
 		ans, err := s.decideMerge(ctx, repo, p.Number)
 		if err != nil || !ans.hasFacts {
 			item.Phase, item.State = stateUnknown, overviewLabel[stateUnknown]
@@ -233,8 +236,9 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			ph.Phase, solo = stats.PhaseReviewAgent, true
 		}
 		if p := conflictPhase(ph.Phase, ans); p != ph.Phase {
-			ph.Phase, solo, item.Base, item.ByAgent = p, false, baseName(ans.base), ans.byAgent
+			ph.Phase, solo, item.Base = p, false, baseName(ans.base)
 		}
+		item.ByAgent = ans.byAgent
 		item.Phase, item.State = ph.Phase, overviewLabel[ph.Phase]
 		held := s.heldReason(repo, p.Number, ans.Head)
 		if w, ok := pullStateWords(ph.Phase, held, ans.base); ok {
@@ -573,7 +577,7 @@ type overviewCard struct {
 	Instead bool
 	// Facts says the card's text is the facts line the page builds from the
 	// agents working now (liveData.AnswerText): factsNeeds after "N things
-	// need you", factsYes after "All clear".
+	// need you", factsYes after "Nothing needs you".
 	Facts string
 	// Change is where the agents' limits are set ("Change on Team"),
 	// shown after the answer; empty when there is nothing to change.
@@ -671,7 +675,7 @@ func overviewStatus(in overviewIn) overviewCard {
 			Text: "Agents get work from open issues with the task label. Add the label to an issue on GitHub, and it shows up here within a minute.",
 			Link: in.Web + "/" + in.Repo + "/issues", LinkText: "Open issues on GitHub ↗"}
 	}
-	return overviewCard{Tone: "ok", Title: "All clear", Facts: factsYes, Change: in.Change}
+	return overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: in.Change}
 }
 
 // needsYouCard is the answer card while n things wait for a person.

@@ -233,7 +233,7 @@ func TestWorkBoardPlacesEveryCard(t *testing.T) {
 		"Up next: Big one · Too many review rounds: hand it out again or split it · stop",
 		"Up next: Odd · Its list of files can't be read: correct it on the task · stop",
 		"Working: Explain stuck work · builder-1 · 12 min · now",
-		"Pull request: Weekly report email · #168 · tests running · hold",
+		"Pull request: Weekly report email · #168 · tests running · now",
 		"Review: Owner-less organizations · #10 · allow its task or close it · stop",
 		"Review: Billing copy · #103 · changes asked · hold",
 		"Merging: Dark mode · #164 · next to merge · now",

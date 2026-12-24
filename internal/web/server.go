@@ -1431,9 +1431,13 @@ func (s *Server) Routes() (http.Handler, error) {
 	}
 	// Signed by GitHub, so not behind the web password.
 	mux.HandleFunc("POST /webhooks/github", s.webhook)
-	if k := s.MoreSignIns.Hooks; k != nil {
-		k.Blocked, k.Refuse = s.hookBlocked, s.hookFailed
-		mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
+	if g := s.MoreSignIns.Groups; g != nil {
+		// Groups', not MoreSignIns.Hooks: that one is only set with the
+		// database, after the routes are made.
+		if k, ok := g.Hooks.(*hosthooks.Keeper); ok {
+			k.Blocked, k.Refuse = s.hookBlocked, s.hookFailed
+			mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
+		}
 	}
 	mux.HandleFunc("POST /hooks/plans/{kind}", s.plansHook)
 	mux.Handle("GET /plans/upgrade", s.ui(s.planUpgrade))

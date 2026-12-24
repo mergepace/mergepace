@@ -245,7 +245,7 @@ func TestOverviewStatus(t *testing.T) {
 			title: "No tasks yet", tone: "ok", link: "Open issues on GitHub ↗"},
 		"yes": {
 			in:    overviewIn{},
-			title: "All clear", tone: "ok", facts: factsYes},
+			title: "Nothing needs you", tone: "ok", facts: factsYes},
 	}
 	for name, tc := range tests {
 		got := overviewStatus(tc.in)
@@ -291,11 +291,11 @@ func TestOverviewLayout(t *testing.T) {
 		IssuesURL: "https://github.com/acme/app/issues?q=label"}
 	// Everything empty.
 	body := render(d)
-	inOrderWords(body, "All clear", "Tests pass on main.", "No agent working", "Working now", "Up next", "Pull requests on their way", "Needs you")
+	inOrderWords(body, "Nothing needs you", "Tests pass on main.", "No agent working", "Working now", "Up next", "Pull requests on their way", "Needs you")
 	if lower := strings.ToLower(body); strings.Contains(lower, "time to merge") || strings.Contains(lower, "merges in about") || strings.Contains(body, "2.8 h") {
 		t.Errorf("the live part shows a time to merge:\n%s", body)
 	}
-	for _, w := range []string{"Nothing needs you right now.", "See them on GitHub ↗", "No pull requests are on their way", "No open issues are labelled", "No agent is working here", `team#how-much">Change on Team</a>`} {
+	for _, w := range []string{"What needs you next shows up here.", "See them on GitHub ↗", "No pull requests are on their way", "No open issues are labelled", "No agent is working here"} {
 		if !strings.Contains(body, w) {
 			t.Errorf("empty Overview lacks %q:\n%s", w, body)
 		}

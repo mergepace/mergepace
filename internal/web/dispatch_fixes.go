@@ -115,7 +115,7 @@ func (s *Server) noChangesPRs(ctx context.Context, repo, owner, name string, f d
 			prs[c.PR] = heads[c.PR]
 		}
 	}
-	getter, _ := s.Router.Src.(pullGetter)
+	getter, _ := s.Router.SrcOf(repo).(pullGetter)
 	var out map[int]bool
 	for pr, head := range prs {
 		if head == "" {
@@ -207,7 +207,7 @@ func (s *Server) lastMerge(ctx context.Context, repo string) (time.Time, error) 
 		return m.last, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	recent, err := s.Router.Src.ChangesActiveSince(ctx, owner, name, now.Add(-7*24*time.Hour))
+	recent, err := s.Router.SrcOf(repo).ChangesActiveSince(ctx, owner, name, now.Add(-7*24*time.Hour))
 	if err != nil {
 		return time.Time{}, err
 	}
