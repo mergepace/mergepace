@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,7 +50,8 @@ type Guard struct {
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration)
 
-	logMu sync.Mutex // guards Log once the guard is running; see SetLog
+	logSet atomic.Pointer[slog.Logger] // set by SetLog, safe while steps run
+
 	mu    sync.Mutex
 	times []panicAt            // panics, oldest first, newest keepMax
 	row   map[string]int       // panics in a row, per loop name
@@ -203,20 +205,16 @@ func (g *Guard) now() time.Time {
 	return time.Now()
 }
 
-// SetLog changes where panics are logged. Unlike writing Log, it is safe
-// while other goroutines run steps, so servers built side by side may call it.
-func (g *Guard) SetLog(l *slog.Logger) {
-	g.logMu.Lock()
-	g.Log = l
-	g.logMu.Unlock()
-}
+// SetLog replaces Log. Unlike writing Log, it is safe while steps run or
+// while another server in the same process sets its own.
+func (g *Guard) SetLog(l *slog.Logger) { g.logSet.Store(l) }
 
 func (g *Guard) log() *slog.Logger {
-	g.logMu.Lock()
-	l := g.Log
-	g.logMu.Unlock()
-	if l != nil {
+	if l := g.logSet.Load(); l != nil {
 		return l
+	}
+	if g.Log != nil {
+		return g.Log
 	}
 	return slog.Default()
 }

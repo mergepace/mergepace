@@ -1,0 +1,235 @@
+package apperrors
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/safe"
+)
+
+// The helper's notes on a task made from an error (docs/design/errors/
+// README.md, "What the helper does", "What it may see"): one check for each
+// new kind of error, through the same helper, checks and switch as the
+// helper's other uses (helper_uses.errors). The helper gets names from the
+// code only (recovery.ErrorNotesCase), never the error's text, and its
+// answer is checked (recovery.CheckErrorNotes): anything else is dropped
+// and the task stands without notes.
+//
+// Its notes are shown as text and never change what happens, but for one
+// thing: "same as" another open error task makes this task wait for that
+// one's fix. A waiting task is held as a person's to start (AskBy, so
+// Start now hands it out) and is handed out when its error is seen again
+// or after WaitFor. A crash never waits. The wait is saved (Waits), so a
+// restart or another server copy hands it out on time.
+
+// NotesWait is the longest the helper is waited for. Past it the task is
+// made at once without notes.
+const NotesWait = 30 * time.Second
+
+// WaitFor is the longest a task waits for the task the helper thinks has
+// the same cause.
+const WaitFor = 7 * 24 * time.Hour
+
+// Notes is the helper's checked answer, with who gave it.
+type Notes struct {
+	By string // the helper's name, shown as "Suggested by <By>"
+	recovery.ErrorNotes
+}
+
+// Asker asks the helper one question for repo, the way its other uses do
+// (askwho): raw is "" when there is no helper, no checks are left this
+// month or no answer came. by is the name of who answered.
+type Asker interface {
+	AskErrorNotes(ctx context.Context, repo, system, user string) (by, raw string)
+}
+
+// Wait is a task held because the helper thinks it shares a cause with
+// another open error task. Task is the task as it is handed out once the
+// wait ends.
+type Wait struct {
+	Ref   string    // the waiting task
+	For   string    // the task it waits for
+	Since time.Time // when it started waiting
+	Task  Task
+}
+
+// Waits keeps the waits across restarts and server copies.
+type Waits interface {
+	SaveErrorWait(ctx context.Context, repo string, w Wait) error
+	ErrorWaits(ctx context.Context, repo string) ([]Wait, error)
+	// EndErrorWait ends ref's wait; ended is false when it had none
+	// (another copy ended it first), so only one copy hands it out.
+	EndErrorWait(ctx context.Context, repo, ref string) (ended bool, err error)
+}
+
+// Noter adds the helper's notes to a new task. It holds no Server and no
+// store: the server gives it what it needs. A Maker with no Noter, or a
+// Noter missing On, Ask or Open, makes its tasks without notes.
+type Noter struct {
+	// On says whether repo's helper may add notes (config's
+	// HelperUse(helperuse.Errors): off with rules only).
+	On  func(ctx context.Context, repo string) bool
+	Ask Asker
+	// Open lists repo's open tasks made from an error, by their names.
+	Open func(ctx context.Context, repo string) ([]recovery.OpenError, error)
+	// Exists says whether path is a file in repo. Without it no file is
+	// kept.
+	Exists func(ctx context.Context, repo, path string) bool
+	// Waits keeps the waits. Without it no task waits.
+	Waits Waits
+	// Wait is how long the helper is waited for: NotesWait when 0.
+	Wait time.Duration
+}
+
+// facts is r's names and counts for the helper: never its text.
+func facts(r Report) recovery.ErrorFacts {
+	return recovery.ErrorFacts{Type: r.Type, File: r.File, Function: r.Function, Version: r.Version,
+		Fatal: r.Fatal, Count: r.Count, People: r.People}
+}
+
+// notes asks the helper about r, once; ok false when there is nothing to
+// show (no helper, no checks left, no answer in time, or an answer that
+// doesn't pass the check).
+func (n *Noter) notes(ctx context.Context, repo string, r Report) (Notes, bool) {
+	if n == nil || n.On == nil || n.Ask == nil || n.Open == nil || !n.On(ctx, repo) {
+		return Notes{}, false
+	}
+	wait := n.Wait
+	if wait <= 0 {
+		wait = NotesWait
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	open, err := n.Open(ctx, repo)
+	if err != nil {
+		return Notes{}, false
+	}
+	type answer struct{ by, raw string }
+	got := make(chan answer, 1)
+	user := recovery.ErrorNotesCase(facts(r), open)
+	safe.Go("app errors: the helper's notes", func() {
+		by, raw := n.Ask.AskErrorNotes(ctx, repo, recovery.ErrorNotesInstructions, user)
+		got <- answer{by, raw}
+	})
+	var a answer
+	select {
+	case a = <-got:
+	case <-ctx.Done():
+		return Notes{}, false // no answer in time: made at once without notes
+	}
+	if a.raw == "" {
+		return Notes{}, false
+	}
+	exists := func(p string) bool { return n.Exists != nil && n.Exists(ctx, repo, p) }
+	checked, ok := recovery.CheckErrorNotes(a.raw, recovery.ErrorOpenRefs(open), exists)
+	if !ok {
+		return Notes{}, false
+	}
+	return Notes{By: plain(strings.Join(strings.Fields(a.by), " ")), ErrorNotes: checked}, true
+}
+
+// noted is t with the helper's notes about r, and the wait to save when the
+// helper names a task with the same cause (nil when t doesn't wait). A
+// crash never waits, and with no Waits nothing does.
+func (m *Maker) noted(ctx context.Context, repo string, t Task, r Report) (Task, *Wait) {
+	n, ok := m.Notes.notes(ctx, repo, r)
+	if !ok {
+		return t, nil
+	}
+	t.Notes = &n
+	t.DoneWhen += notesText(n)
+	if n.SameAs == "" || r.Fatal || m.Notes.Waits == nil {
+		return t, nil
+	}
+	w := &Wait{Ref: t.Ref, For: n.SameAs, Since: m.Now().UTC(), Task: t}
+	t.By, t.WaitsFor = AskBy, n.SameAs
+	t.DoneWhen += fmt.Sprintf("\nWaits for %s: the helper thinks they share a cause. It is handed out when this error is seen again, after 7 days, or when a person starts it.\n", quote1(n.SameAs, 60))
+	return t, w
+}
+
+// notesText is n as the task shows it: the helper's text, quoted line by
+// line, so no line of it reads as a field.
+func notesText(n Notes) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nSuggested by %s, from names in the code only. A suggestion, not a fact:\n", quote1(n.By, 80))
+	lines := []string{"Title: " + n.Title, "Likely cause: " + n.Cause, "How bad: " + howBad(n.HowBad)}
+	if len(n.Files) > 0 {
+		lines = append(lines, "Files to look at: "+strings.Join(n.Files, ", "))
+	}
+	b.WriteString(quoteBlock(strings.Join(lines, "\n")))
+	return b.String()
+}
+
+func howBad(s string) string {
+	switch s {
+	case recovery.BadEveryone:
+		return "broken for everyone"
+	case recovery.BadSome:
+		return "broken for some people"
+	}
+	return "small"
+}
+
+// hold saves w before its task is written, so a waiting task is never left
+// with no saved wait to end it. ok false when it couldn't be saved: the
+// task is then made without waiting, so no error is lost.
+func (m *Maker) hold(ctx context.Context, repo string, w Wait) bool {
+	if err := m.Notes.Waits.SaveErrorWait(ctx, repo, w); err != nil {
+		m.Log.Warn("app errors: couldn't save a task's wait; it is handed out at once", "repo", repo, "err", err)
+		return false
+	}
+	return true
+}
+
+// unhold ends w after its task couldn't be written.
+func (m *Maker) unhold(ctx context.Context, repo, ref string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := m.Notes.Waits.EndErrorWait(ctx, repo, ref); err != nil {
+		m.Log.Warn("app errors: couldn't end a wait after a failed write", "repo", repo, "err", err)
+	}
+}
+
+// Release hands out repo's waiting tasks whose wait is over: those of a
+// kind in seen (seen again), and those waiting WaitFor or longer. Saw calls
+// it with what it was told; the server may call it with no reports on its
+// pace, so a task whose error stays quiet is still handed out after 7 days.
+// A wait that another server copy ended first is left to it; a task that
+// couldn't be written waits again and is tried at the next call.
+func (m *Maker) Release(ctx context.Context, repo string, seen []Report) error {
+	if m.Notes == nil || m.Notes.Waits == nil {
+		return nil
+	}
+	repo = strings.ToLower(repo)
+	waits, err := m.Notes.Waits.ErrorWaits(ctx, repo)
+	if err != nil || len(waits) == 0 {
+		return err
+	}
+	again := map[string]bool{}
+	for _, r := range seen {
+		again[kindRef(r)] = true
+	}
+	now := m.Now()
+	var errs []error
+	for _, w := range waits {
+		if !again[w.Ref] && now.Sub(w.Since) < WaitFor {
+			continue
+		}
+		ended, err := m.Notes.Waits.EndErrorWait(ctx, repo, w.Ref)
+		if err != nil || !ended {
+			errs = append(errs, err)
+			continue
+		}
+		if err := m.Tasks.PutErrorTask(ctx, repo, w.Task); err != nil {
+			errs = append(errs, fmt.Errorf("app errors: couldn't hand out a waiting task: %w", err))
+			if serr := m.Notes.Waits.SaveErrorWait(ctx, repo, w); serr != nil {
+				errs = append(errs, serr)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}

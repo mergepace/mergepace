@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -123,14 +122,20 @@ func TestJobsCountsPerName(t *testing.T) {
 	}
 }
 
-func TestSetLogIsSafeWhileStepsRun(t *testing.T) {
+func TestSetLogIsSafeWhileGuardsRun(t *testing.T) {
 	t.Parallel()
 	g := &Guard{Sleep: func(context.Context, time.Duration) {}}
-	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(2)
-		go func() { defer wg.Done(); g.SetLog(slog.New(slog.NewTextHandler(io.Discard, nil))) }()
-		go func() { defer wg.Done(); g.Do("job", func() { panic("x") }) }()
+	var logs strings.Builder
+	l := slog.New(slog.NewTextHandler(&logs, nil))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		g.SetLog(l)
+	}()
+	g.SetLog(l)
+	g.Do("job", func() { panic("boom") })
+	<-done
+	if !strings.Contains(logs.String(), "boom") {
+		t.Fatalf("panic not logged to the set logger: %q", logs.String())
 	}
-	wg.Wait()
 }
