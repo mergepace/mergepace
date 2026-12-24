@@ -116,8 +116,9 @@ func (d liveData) FirstNeed() *needLine {
 			return &needLine{Text: strings.TrimSpace(d.Held[0].Ref + " isn't handed out yet"), Action: "See it", Href: "#waiting"}
 		}
 		return &needLine{Text: d.HeldTitle(), Action: "See it", Href: "#waiting"}
-	case d.TurnOn != "":
-		return &needLine{Text: "Watching only: agents get no tasks", Action: "Turn on", Href: d.TurnOn}
+	case d.TurnOn != nil:
+		// Its button posts, so the banner goes to the item.
+		return &needLine{Text: "Watching only: agents get no tasks", Action: "See it", Href: "#waiting"}
 	case d.RunsAs != nil:
 		// The item's button posts (#3786), so the banner goes to it.
 		return &needLine{Text: d.RunsAs.Text, Action: "See it", Href: "#waiting"}
@@ -521,8 +522,12 @@ func (d liveData) NeedRows() []uiRow {
 	for _, r := range d.Findings.rows() {
 		add(r)
 	}
-	if d.TurnOn != "" {
-		add(uiRow{Title: "Watching only", Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: needLink("Turn on", d.TurnOn)})
+	if n := d.TurnOn; n != nil {
+		r := uiRow{Title: "Watching only", Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: d.needPost("Turn on", "/mode", "mode", n.Mode)}
+		if n.Mode == "" {
+			r.Line, r.Action = "Agents get no tasks until an admin turns it on.", needLink("Open Rules", repo+"/rules#mode")
+		}
+		add(r)
 	}
 	if n := d.RunsAs; n != nil {
 		add(uiRow{Title: "Reviewer approvals now count", Line: "A reviewer now runs as an account.", Pill: &uiPill{Text: "Looser", Tone: toneWarn},

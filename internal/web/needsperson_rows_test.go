@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agents"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
@@ -83,7 +84,8 @@ func needRowsFixture() map[string]liveData {
 	with("held", func(d *liveData) {
 		d.Held = []heldRow{{Ref: "#50", Title: "CI tweak", Link: "https://github.com/acme/app/issues/50", Why: "It reaches " + secret}, {Ref: "#52", Title: "Odd paths", Link: "https://github.com/acme/app/issues/52", Why: "Odd.", Fix: true}}
 	})
-	with("turn on", func(d *liveData) { d.TurnOn = "/r/acme/app/rules#watch" })
+	with("turn on", func(d *liveData) { d.TurnOn = &turnOnNeed{Mode: settings.ModeFull} })
+	with("turn on writer", func(d *liveData) { d.TurnOn = &turnOnNeed{} })
 	with("runs as", func(d *liveData) {
 		d.RunsAs = &runsAsNeed{Text: "reviewer now runs as octo-login.", Action: "/r/acme/app/today/runs-as-seen"}
 	})
@@ -179,13 +181,26 @@ func TestNeedRowNoReviewer(t *testing.T) {
 	}
 }
 
+// Turn on asks on the page it is on; who isn't an admin is told who can.
+func TestNeedRowsTurnOn(t *testing.T) {
+	t.Parallel()
+	admin := needRowsFixture()["turn on"].NeedRows()
+	inOrder(t, renderPart(t, "rows", admin), "Watching only", "Agents get no tasks until you turn it on.",
+		`hx-post="/r/acme/app/mode" hx-target="#live" hx-swap="innerHTML"`, `<input type="hidden" name="mode" value="full">`, ">Turn on</button>")
+	writer := renderPart(t, "rows", needRowsFixture()["turn on writer"].NeedRows())
+	inOrder(t, writer, "Agents get no tasks until an admin turns it on.", `href="/r/acme/app/rules#mode">Open Rules</a>`)
+	if strings.Contains(writer, "<form") {
+		t.Errorf("a button for someone who may not press it:\n%s", writer)
+	}
+}
+
 // The first button of the list is the filled one; no other is. The
 // split that goes ahead by itself stays outlined.
 func TestNeedRowsOneFilledButton(t *testing.T) {
 	t.Parallel()
 	d := needRowsFixture()["pull allow"]
 	d.Held = []heldRow{{Ref: "#50", Title: "CI tweak", Link: "https://github.com/acme/app/issues/50", Why: "Why."}}
-	d.TurnOn = "/r/acme/app/rules#watch"
+	d.TurnOn = &turnOnNeed{Mode: settings.ModeHandOut}
 	out := renderPart(t, "rows", d.NeedRows())
 	if n := strings.Count(out, "primary"); n != 1 || !strings.Contains(out, `class="primary">Allow</button>`) {
 		t.Errorf("%d filled buttons, want only the first (Allow):\n%s", n, out)

@@ -12,8 +12,8 @@ import (
 // TestAnswersOnScreenBrowser presses buttons in a real browser
 // (e2e/answers.mjs): a question a page asks is on screen, an edit on
 // Customize neither moves the page nor drops the focus, a task card's menu
-// opens in view, hours are on the browser's clock. It runs only with
-// MERGEPACE_E2E=1 (e2e/README.md).
+// opens in view, hours are on the browser's clock, Turn on is asked and
+// answered on Today. It runs only with MERGEPACE_E2E=1 (e2e/README.md).
 func TestAnswersOnScreenBrowser(t *testing.T) {
 	if os.Getenv("MERGEPACE_E2E") != "1" {
 		t.Skip("browser test: set MERGEPACE_E2E=1 (see e2e/README.md)")
@@ -27,8 +27,8 @@ func TestAnswersOnScreenBrowser(t *testing.T) {
 		}
 	}
 	saveLines(t, tp.app, threeRules())
-	if _, _, err := tp.app.Settings.Update("acme/app", func(st *settings.Settings) { st.Mode = settings.ModeWatch }); err != nil {
-		t.Fatal(err)
+	if code, _, body := postHX(t, tp.c, tp.srv.URL, "/r/acme/app/mode", url.Values{"mode": {settings.ModeWatch}}); code != http.StatusOK {
+		t.Fatalf("Watch only: %d\n%s", code, body)
 	}
 	first, _, h, _, _ := firstApp(t)
 	h.installed.Store(true)
