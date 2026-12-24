@@ -894,21 +894,36 @@ func emailInvites(ctx context.Context, s *Server, w http.ResponseWriter, p peopl
 		letters[i].To, letters[i].Link, letters[i].Until = to[i], inviteLink(s, m.Token), m.Expires
 	}
 	// The invites are made: closing the page doesn't stop their emails, nor
-	// the clean-up after one that failed.
+	// the clean-up after one that failed. The person waits for them only
+	// a page wait; past it the sending goes on behind the answer.
 	ctx = context.WithoutCancel(ctx)
+	done := make(chan []error, 1)
+	s.goBackground("invite emails", func() {
+		errs := invitemail.Send(ctx, n, letters)
+		for i, err := range errs {
+			if err != nil {
+				withdrawUnsent(ctx, s, p, lv, made[i].ID, err)
+			}
+		}
+		done <- errs
+	})
+	wait := time.NewTimer(inviteSendWaitOf(s))
+	defer wait.Stop()
+	var errs []error
+	select {
+	case errs = <-done:
+	case <-wait.C:
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusAccepted, map[string]any{"level": levelRefOf(lv.ref), "sending": to, "note": invitemail.Sending(to)})
+		return
+	}
 	sent, failed := []string{}, []string{}
-	for i, err := range invitemail.Send(ctx, n, letters) {
+	for i, err := range errs {
 		if err == nil {
 			sent = append(sent, to[i])
-			continue
+		} else {
+			failed = append(failed, to[i])
 		}
-		failed = append(failed, to[i])
-		s.Log.Warn("people API: an invite's email wasn't sent; the invite is withdrawn", "invite", made[i].ID, "err", err)
-		undo, cancel := context.WithTimeout(ctx, inviteUndoWithin)
-		if _, _, err := p.db.WithdrawInvite(undo, lv.ref.Kind, lv.ref.ID, made[i].ID, p.by(), s.Now()); err != nil {
-			s.Log.Warn("people API: couldn't withdraw an invite that wasn't sent", "invite", made[i].ID, "err", err)
-		}
-		cancel()
 	}
 	if len(sent) == 0 {
 		w.Header().Set("Retry-After", "60")
@@ -920,6 +935,30 @@ func emailInvites(ctx context.Context, s *Server, w http.ResponseWriter, p peopl
 
 // inviteUndoWithin bounds the withdrawal of one invite whose email failed.
 const inviteUndoWithin = 5 * time.Second
+
+// inviteSendWait is how long the invite form waits for its emails before
+// it answers that they are still being sent.
+const inviteSendWait = 2 * time.Second
+
+// inviteSendWaitOf is s's wait for invite emails: inviteSendWait through
+// pageWait, or a test's own (AlertEmail.inviteWait).
+func inviteSendWaitOf(s *Server) time.Duration {
+	if s.AlertEmail != nil && s.AlertEmail.inviteWait != 0 {
+		return s.AlertEmail.inviteWait
+	}
+	return pageWait(inviteSendWait)
+}
+
+// withdrawUnsent withdraws invite id, whose email couldn't be sent (err).
+// The log names the invite, never its address.
+func withdrawUnsent(ctx context.Context, s *Server, p peopleCaller, lv *peopleLevel, id int64, err error) {
+	s.Log.Warn("people API: an invite's email wasn't sent; the invite is withdrawn", "invite", id, "err", err)
+	undo, cancel := context.WithTimeout(ctx, inviteUndoWithin)
+	defer cancel()
+	if _, _, err := p.db.WithdrawInvite(undo, lv.ref.Kind, lv.ref.ID, id, p.by(), s.Now()); err != nil {
+		s.Log.Warn("people API: couldn't withdraw an invite that wasn't sent", "invite", id, "err", err)
+	}
+}
 
 // apiPeopleWithdraw is DELETE /api/v1/levels/people/invites/{id}?…:
 // withdraw an open invite link. An Admin or Owner of the level may

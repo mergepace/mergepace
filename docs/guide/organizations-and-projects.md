@@ -83,7 +83,8 @@ Owners and Admins add more people: press **Invite people** on any tab of the
 workspace, pick a role, then type email addresses and press **Send**, or make
 an invite link and send it yourself. Each link works once, for 7 days. You can
 email 20 people at a time and 50 a day for each workspace. On a server without
-email set up, only the link is offered. Or give a role to a login on **People**. Identity provider groups
+email set up, only the link is offered. If the mail server is slow, the page says
+who is still being emailed; an invite whose email can't be sent is withdrawn. Or give a role to a login on **People**. Identity provider groups
 can be given a role there too.
 
 ## Rules and limits

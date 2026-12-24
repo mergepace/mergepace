@@ -7,6 +7,7 @@ package invitemail
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/notifier/email"
+	"github.com/mergepace/mergepace/internal/safe"
 )
 
 // Limits. They keep invites from being used to fill inboxes.
@@ -26,7 +28,8 @@ const (
 	ADay = 50
 	// Day is how long an emailed invite counts for ADay.
 	Day = 24 * time.Hour
-	// SendWithin bounds the wait for the mail server while the page waits.
+	// SendWithin bounds the sending of one batch of invites, which goes on
+	// behind the page once the page stops waiting.
 	SendWithin = 15 * time.Second
 	// sending is how many emails go out side by side.
 	sending = 5
@@ -166,9 +169,20 @@ func plain(s string) string {
 	return b.String()
 }
 
+// Sending is the answer while the emails to addresses are still going
+// out when the page can't wait any longer.
+func Sending(addresses []string) string {
+	return "Sending to " + strings.Join(addresses, ", ") + "; each one that can't be sent is withdrawn. Reload the page in a minute to see the invites."
+}
+
+// errPanicked is a letter's error when the notifier panicked sending it.
+var errPanicked = errors.New("the email notifier failed while sending")
+
 // Send emails the letters, a few side by side, for at most SendWithin in
 // all, and returns each one's error in their order (nil when the mail
-// server took it). An error never holds an address or a link.
+// server took it). An error never holds an address or a link. A panic in
+// the notifier is that letter's error: it never stops the server, and the
+// other letters are still sent.
 func Send(ctx context.Context, n notifier.Notifier, letters []Letter) []error {
 	ctx, cancel := context.WithTimeout(ctx, SendWithin)
 	defer cancel()
@@ -176,11 +190,11 @@ func Send(ctx context.Context, n notifier.Notifier, letters []Letter) []error {
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for range min(sending, len(letters)) {
-		wg.Go(func() {
+		wg.Add(1)
+		safe.Go("invite emails", func() {
+			defer wg.Done()
 			for i := range next {
-				if errs[i] = ctx.Err(); errs[i] == nil {
-					errs[i] = n.Send(ctx, letters[i].To, letters[i].message())
-				}
+				errs[i] = sendOne(ctx, n, letters[i])
 			}
 		})
 	}
@@ -190,4 +204,15 @@ func Send(ctx context.Context, n notifier.Notifier, letters []Letter) []error {
 	close(next)
 	wg.Wait()
 	return errs
+}
+
+// sendOne emails l, with a panic in n taken as its error.
+func sendOne(ctx context.Context, n notifier.Notifier, l Letter) (err error) {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if safe.Do("invite email", func() { err = n.Send(ctx, l.To, l.message()) }) {
+		return errPanicked
+	}
+	return err
 }

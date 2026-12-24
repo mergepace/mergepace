@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -973,4 +974,61 @@ func TestInviteByEmailOff(t *testing.T) {
 	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
 	mustHave(t, "tab", body, `id="invite"`, "Make an invite link")
 	mustNot(t, "tab", body, "invite-emails", "invite-email")
+}
+
+// blockedOutbox is a mail server that answers only once release is
+// closed: then it refuses addresses at refused.example.
+type blockedOutbox struct {
+	inviteOutbox
+	release chan struct{}
+}
+
+func (o *blockedOutbox) Send(ctx context.Context, to string, m notifier.Message) error {
+	<-o.release
+	return o.inviteOutbox.Send(ctx, to, m)
+}
+
+// A mail server that doesn't answer never keeps the person waiting: the
+// form answers that the emails are still going out, and once they are,
+// the invite sent stays and the one that couldn't be sent is withdrawn
+// (#729).
+func TestInviteByEmailSlowMailServer(t *testing.T) {
+	t.Parallel()
+	o := &blockedOutbox{inviteOutbox: inviteOutbox{sent: map[string]notifier.Message{}}, release: make(chan struct{})}
+	var app *Server
+	ps := newPeopleSite(t, withOutbox(&o.inviteOutbox, io.Discard), func(s *Server) {
+		app = s
+		s.AlertEmail = &AlertEmail{Notifier: o, inviteWait: noWait}
+	})
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(o.release)
+		}
+	}
+	t.Cleanup(func() { release(); _ = app.WaitBackground(context.Background()) })
+
+	code, out := ps.call("owner", "POST", "/api/v1/levels/people/invites?"+peopleOrg, `{"emails":["cat@example.com","x@refused.example"]}`)
+	if code != http.StatusAccepted || fmt.Sprint(out["sending"]) != "[cat@example.com x@refused.example]" ||
+		out["note"] != invitemail.Sending([]string{"cat@example.com", "x@refused.example"}) {
+		t.Fatalf("send: %d %v", code, out)
+	}
+	if strings.Contains(fmt.Sprint(out), "mpi_") {
+		t.Errorf("the answer has a link: %v", out)
+	}
+	_, body := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"invite-email"}, "role": {"member"}, "emails": {"dan@example.com"}})
+	mustHave(t, "page", body, "Sending to dan@example.com; each one that can")
+
+	release()
+	settleBackground(t, app)
+	_, list := ps.call("owner", "GET", "/api/v1/levels/people?"+peopleOrg, "")
+	var open []string
+	for _, x := range list["invites"].([]any) {
+		e, _ := x.(map[string]any)["email"].(string)
+		open = append(open, e)
+	}
+	if sort.Strings(open); fmt.Sprint(open) != "[cat@example.com dan@example.com]" {
+		t.Errorf("open after sending: %v, want the refused one withdrawn", open)
+	}
 }

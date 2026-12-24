@@ -351,8 +351,14 @@ func (s *Server) peoplePost(project bool) http.HandlerFunc {
 
 // emailedText says what emailing invites did, from the API's answer.
 func emailedText(raw []byte) string {
-	var out struct{ Sent, Failed []string }
+	var out struct {
+		Sent, Failed, Sending []string
+		Note                  string
+	}
 	_ = json.Unmarshal(raw, &out)
+	if len(out.Sending) > 0 {
+		return out.Note
+	}
 	text := "Invited " + strings.Join(out.Sent, ", ") + ". Each link works once, for 7 days."
 	if len(out.Failed) > 0 {
 		text += " The email to " + strings.Join(out.Failed, ", ") + " couldn't be sent, so check the address and send it again."

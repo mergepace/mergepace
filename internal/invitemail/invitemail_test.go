@@ -101,7 +101,33 @@ func (o *outbox) Send(_ context.Context, to string, _ notifier.Message) error {
 	if strings.HasPrefix(to, "bad") {
 		return errors.New("refused")
 	}
+	if strings.HasPrefix(to, "panic") {
+		panic("the notifier broke")
+	}
 	return nil
+}
+
+// A notifier that panics fails only that letter: the server goes on and
+// the other letters are still sent (#729).
+func TestSendPanic(t *testing.T) {
+	t.Parallel()
+	var ls []Letter
+	for i := range 8 {
+		ls = append(ls, Letter{To: fmt.Sprintf("p%d@example.com", i)})
+	}
+	ls[1].To, ls[5].To = "panic1@example.com", "panic5@example.com"
+	o := &outbox{}
+	for i, err := range Send(t.Context(), o, ls) {
+		if (err != nil) != (i == 1 || i == 5) {
+			t.Errorf("%d: %v", i, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "example.com") {
+			t.Errorf("%d: the error has the address: %v", i, err)
+		}
+	}
+	if len(o.to) != len(ls) {
+		t.Errorf("tried %d of %d", len(o.to), len(ls))
+	}
 }
 
 func TestSend(t *testing.T) {
