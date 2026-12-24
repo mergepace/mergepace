@@ -192,6 +192,12 @@ func (c *Client) GetRepo(ctx context.Context, owner, name string) (Repo, error) 
 	return r, err
 }
 
+// DefaultBranch returns a repository's default branch.
+func (c *Client) DefaultBranch(ctx context.Context, owner, name string) (string, error) {
+	r, err := c.GetRepo(ctx, owner, name)
+	return r.DefaultBranch, err
+}
+
 // PullsSince lists pull requests created at or after since, newest first.
 // Paging uses the page parameter (some proxies refuse the Link URLs).
 func (c *Client) PullsSince(ctx context.Context, owner, name string, since time.Time) ([]PullRequest, error) {

@@ -16,7 +16,6 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/duework"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -182,8 +181,8 @@ func TestShutdownSaveWait(t *testing.T) {
 // replayHost is a code host with one repository for replayConfig.
 type replayHost struct{ files map[string]string }
 
-func (replayHost) GetRepo(context.Context, string, string) (github.Repo, error) {
-	return github.Repo{FullName: "acme/app", DefaultBranch: "main"}, nil
+func (replayHost) DefaultBranch(context.Context, string, string) (string, error) {
+	return "main", nil
 }
 
 func (replayHost) BranchHead(context.Context, string, string, string) (string, error) {
