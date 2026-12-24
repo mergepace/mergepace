@@ -1150,13 +1150,15 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 }
 
 /* mp-daylanes (parts.html): the last 24 hours of cases, a lane per source. The shape says the state (square needs a person, diamond is being worked on, circle is closed), colour only adds. */
+/* The label sizes are in the picture's own units (it scales with its box), not page text sizes, so they are variables of the picture. */
+.mp-daylanes { --daylane-name: 16px; --daylane-axis: 14px; }
 .mp-daylanes svg { display: block; max-width: 100%; height: auto; font-family: var(--text); }
 .mp-daylanes .lines path { stroke: var(--line); stroke-width: 2; fill: none; }
-.mp-daylanes .names text { fill: var(--fg); font-size: 16px; }
-.mp-daylanes .axis text { fill: var(--muted); font-size: 14px; }
+.mp-daylanes .names text { fill: var(--fg); font-size: var(--daylane-name); }
+.mp-daylanes .axis text { fill: var(--muted); font-size: var(--daylane-axis); }
 .mp-daylanes .stop { fill: var(--stop); }
 .mp-daylanes .now { fill: var(--hold); }
 .mp-daylanes .done { fill: var(--go); }
 .mp-daylegend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); list-style: none; margin: 0 0 var(--sp-2); padding: 0; font-size: var(--fs-sm); color: var(--body); }
 .mp-daylegend li { display: flex; align-items: center; gap: var(--sp-2); }
-@media (max-width: 480px) { .mp-daylanes .names text { font-size: 22px; } .mp-daylanes .axis text { font-size: 20px; } }
+@media (max-width: 480px) { .mp-daylanes { --daylane-name: 22px; --daylane-axis: 20px; } }
