@@ -19,6 +19,9 @@ type sending struct {
 	needs  []notify.Item // newest first
 	lines  []RepoLine
 	warned []error
+	// over is what Check drops; checks and digests count the calls.
+	over            map[int64]bool
+	checks, digests int
 }
 
 func newSending(t *testing.T, c Choice) *sending {
@@ -44,7 +47,16 @@ func newSending(t *testing.T, c Choice) *sending {
 			}
 			return out, nil
 		},
-		Digest: func(context.Context, Person) ([]RepoLine, error) { return s.lines, nil },
+		Check: func(_ context.Context, _ Person, items []notify.Item) (out []notify.Item, _ error) {
+			s.checks++
+			for _, it := range items {
+				if !s.over[it.ID] {
+					out = append(out, it)
+				}
+			}
+			return out, nil
+		},
+		Digest: func(context.Context, Person) ([]RepoLine, error) { s.digests++; return s.lines, nil },
 		Warn:   func(_ string, err error) { s.warned = append(s.warned, err) },
 	}
 	return s
@@ -90,6 +102,35 @@ func TestNeedsAreFoldedAndSentOnce(t *testing.T) {
 	s.want(t, start.Add(time.Hour+FoldFor), 2)
 	if m := s.mail.msgs[1]; m.Subject != "Mergepace: something needs you in acme/app" || strings.Contains(m.Body, "Thing 3") {
 		t.Errorf("the next one: %q\n%s", m.Subject, m.Body)
+	}
+}
+
+// A round with nothing due checks nothing (no access or facts read), and
+// what was checked, sent or over, isn't checked again.
+func TestNothingDueChecksNothing(t *testing.T) {
+	t.Parallel()
+	s := newSending(t, Needs)
+	s.add(1, start.Add(time.Minute))
+	for i := range 3 {
+		s.want(t, start.Add(time.Duration(2+i)*time.Minute), 0)
+	}
+	if s.checks != 0 {
+		t.Fatalf("%d checks before anything was due", s.checks)
+	}
+	s.want(t, start.Add(10*time.Minute), 1)
+	s.over = map[int64]bool{2: true}
+	s.add(2, start.Add(20*time.Minute))
+	s.want(t, start.Add(30*time.Minute), 1) // over by its send
+	for i := range 5 {
+		s.want(t, start.Add(time.Duration(31+i)*time.Minute), 1)
+	}
+	if s.checks != 2 {
+		t.Errorf("%d checks, want one when each was due", s.checks)
+	}
+	s.add(3, start.Add(time.Hour))
+	s.want(t, start.Add(time.Hour+FoldFor), 2) // what was over takes none of the day's most
+	if m := s.mail.msgs[1]; strings.Contains(m.Body, "Thing 2") {
+		t.Errorf("what was over:\n%s", m.Body)
 	}
 }
 
@@ -159,17 +200,24 @@ func TestDigestInTheirMorning(t *testing.T) {
 	if err := s.Store.SetEmailZone(context.Background(), 1, -300); err != nil {
 		t.Fatal(err)
 	}
+	s.want(t, start.Add(50*time.Minute), 0) // 7:50 there
 	s.want(t, start.Add(65*time.Minute), 0) // 8:05 there, but nothing happened
 	s.lines = []RepoLine{{Repo: "acme/app", Text: "2 merged, nothing needs you, main is green.", Link: "https://m.example.com/r/acme/app/digest"}}
-	s.want(t, start.Add(50*time.Minute), 0) // 7:50 there
-	s.want(t, start.Add(70*time.Minute), 1)
-	s.want(t, start.Add(80*time.Minute), 1)
-	s.want(t, start.Add(20*time.Hour), 1)                // 3 at night there
-	s.want(t, start.Add(24*time.Hour+time.Minute*61), 2) // the next morning
+	s.want(t, start.Add(70*time.Minute), 0) // that quiet day is done
+	if s.digests != 1 {
+		t.Fatalf("a quiet day built %d times, want once", s.digests)
+	}
+	s.want(t, start.Add(24*time.Hour+time.Minute*65), 1) // the next morning
+	s.want(t, start.Add(24*time.Hour+time.Minute*80), 1)
+	s.want(t, start.Add(44*time.Hour), 1)                // 3 at night there
+	s.want(t, start.Add(48*time.Hour+time.Minute*61), 2) // the morning after
+	if s.digests != 3 {
+		t.Errorf("built %d times, want once a day", s.digests)
+	}
 	if m := s.mail.msgs[0]; m.Subject != "Mergepace: your daily digest" || !strings.Contains(m.Body, "acme/app\n2 merged") {
 		t.Errorf("%q\n%s", m.Subject, m.Body)
 	}
-	s.want(t, start.Add(48*time.Hour+5*time.Hour), 2) // past noon there: too late for that day
+	s.want(t, start.Add(72*time.Hour+5*time.Hour), 2) // past noon there: too late for that day
 }
 
 func TestZone(t *testing.T) {

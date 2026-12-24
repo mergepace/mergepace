@@ -61,6 +61,10 @@ type Sends interface {
 	ClaimEmail(ctx context.Context, p Person, c Choice, items []int64, now time.Time) ([]int64, error)
 	// ReleaseEmail takes back a claim whose send failed.
 	ReleaseEmail(ctx context.Context, person int64, items []int64) error
+	// SkipEmails marks items as done without an email (what was over by its
+	// send, a quiet day's digest), so no later round builds or checks them
+	// again. It doesn't count against the day's most.
+	SkipEmails(ctx context.Context, person int64, items []int64, now time.Time) error
 }
 
 // Zone is the minutes east of UTC a browser sent, 0 for anything else.
@@ -79,9 +83,13 @@ type RepoLine struct{ Repo, Text, Link string }
 type Sender struct {
 	Store    Sends
 	Notifier notifier.Notifier
-	// Needs are the notifications that need p now, none older than since,
-	// each about a repository they can still open.
+	// Needs are p's notifications, none older than since, from what is
+	// saved only: it reads no other service, as it runs every round.
 	Needs func(ctx context.Context, p Person, since time.Time) ([]notify.Item, error)
+	// Check keeps those of items that still need p now, each about a
+	// repository they can still open. It may read the git host, so it runs
+	// only once something is due.
+	Check func(ctx context.Context, p Person, items []notify.Item) ([]notify.Item, error)
 	// Digest is a line for each of p's repositories where something
 	// happened; none for a quiet day.
 	Digest func(ctx context.Context, p Person) ([]RepoLine, error)
@@ -119,7 +127,9 @@ func (s Sender) Run(ctx context.Context, now time.Time) {
 }
 
 // needs emails p what needs them and wasn't sent yet, once the first of it
-// has waited FoldFor.
+// has waited FoldFor. Only then is it checked (access, whether it is over):
+// a round with nothing due reads nothing but the database. What the check
+// drops is marked done, so it isn't checked again.
 func (s Sender) needs(ctx context.Context, p Person, now time.Time) error {
 	since := now.Add(-FreshFor)
 	if p.Since.After(since) {
@@ -137,19 +147,39 @@ func (s Sender) needs(ctx context.Context, p Person, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	due := slices.ContainsFunc(items, func(it notify.Item) bool {
-		return slices.Contains(unsent, it.ID) && now.Sub(it.At) >= FoldFor
-	})
-	if !due {
+	waiting := slices.DeleteFunc(items, func(it notify.Item) bool { return !slices.Contains(unsent, it.ID) })
+	if !slices.ContainsFunc(waiting, func(it notify.Item) bool { return now.Sub(it.At) >= FoldFor }) {
 		return nil
 	}
-	return s.send(ctx, p, Needs, unsent, now, func(mine []int64) notifier.Message {
-		return s.needsMessage(slices.DeleteFunc(slices.Clone(items), func(it notify.Item) bool { return !slices.Contains(mine, it.ID) }))
+	kept, err := s.Check(ctx, p, waiting)
+	if err != nil || ctx.Err() != nil {
+		return err // not known: the next round checks again
+	}
+	keep := make([]int64, len(kept))
+	for i, it := range kept {
+		keep[i] = it.ID
+	}
+	var over []int64
+	for _, it := range waiting {
+		if !slices.Contains(keep, it.ID) {
+			over = append(over, it.ID)
+		}
+	}
+	if len(over) > 0 {
+		if err := s.Store.SkipEmails(ctx, p.ID, over, now); err != nil {
+			return err
+		}
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return s.send(ctx, p, Needs, keep, now, func(mine []int64) notifier.Message {
+		return s.needsMessage(slices.DeleteFunc(slices.Clone(kept), func(it notify.Item) bool { return !slices.Contains(mine, it.ID) }))
 	})
 }
 
 // digest emails p their daily digest, once a day, in their morning. A quiet
-// day sends nothing.
+// day sends nothing, and is marked done so it is built once.
 func (s Sender) digest(ctx context.Context, p Person, now time.Time) error {
 	local := now.UTC().Add(time.Duration(p.ZoneMinutes) * time.Minute)
 	if h := local.Hour(); h < DigestFrom || h >= DigestUntil {
@@ -160,8 +190,11 @@ func (s Sender) digest(ctx context.Context, p Person, now time.Time) error {
 		return err
 	}
 	lines, err := s.Digest(ctx, p)
-	if err != nil || len(lines) == 0 {
-		return err
+	if err != nil || ctx.Err() != nil {
+		return err // half built: the next round builds it whole
+	}
+	if len(lines) == 0 {
+		return s.Store.SkipEmails(ctx, p.ID, []int64{-day}, now)
 	}
 	return s.send(ctx, p, Digest, []int64{-day}, now, func([]int64) notifier.Message { return s.digestMessage(lines) })
 }
@@ -306,6 +339,19 @@ func (m *MemorySends) ClaimEmail(ctx context.Context, p Person, c Choice, items 
 		m.count[day]++
 	})
 	return mine, nil
+}
+
+// SkipEmails is Sends'.
+func (m *MemorySends) SkipEmails(_ context.Context, person int64, items []int64, _ time.Time) error {
+	m.set(func() {
+		if m.sent[person] == nil {
+			m.sent[person] = map[int64]bool{}
+		}
+		for _, id := range items {
+			m.sent[person][id] = true
+		}
+	})
+	return nil
 }
 
 // ReleaseEmail is Sends'.

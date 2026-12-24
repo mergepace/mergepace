@@ -57,6 +57,16 @@ func TestEmailSends(t *testing.T) {
 		t.Fatalf("after a failed send: %v, %v", mine, err)
 	}
 
+	// Skipped: done without an email, and not one of the day's most (the
+	// count below would stop short).
+	must(db.SkipEmails(ctx, 1, []int64{9, -20261224}, now))
+	if un, err := db.UnsentEmails(ctx, 1, []int64{9, -20261224, 10}); err != nil || !slices.Equal(un, []int64{10}) {
+		t.Fatalf("after a skip: %v, %v", un, err)
+	}
+	if mine, err := db.ClaimEmail(ctx, p, emailchoice.Needs, []int64{9}, now); err != nil || len(mine) != 0 {
+		t.Fatalf("a skipped one claimed: %v, %v", mine, err)
+	}
+
 	// Not for another choice or an old address.
 	if mine, err := db.ClaimEmail(ctx, p, emailchoice.Digest, []int64{8}, now); err != nil || len(mine) != 0 {
 		t.Fatalf("the other choice: %v, %v", mine, err)

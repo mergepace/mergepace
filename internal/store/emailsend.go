@@ -104,6 +104,16 @@ func (db *DB) ClaimEmail(ctx context.Context, p emailchoice.Person, c emailchoic
 	return mine, nil
 }
 
+// SkipEmails marks items as done for person without an email: what was
+// over by its send, or a quiet day's digest. It doesn't count against the
+// day's most, and a person whose choice is gone has nothing to mark.
+func (db *DB) SkipEmails(ctx context.Context, person int64, items []int64, now time.Time) error {
+	_, err := db.pool.Exec(ctx, `INSERT INTO email_sends (person, item, at)
+		SELECT $1, unnest($2::bigint[]), $3 WHERE EXISTS (SELECT 1 FROM email_choices WHERE person = $1)
+		ON CONFLICT DO NOTHING`, person, items, now)
+	return err
+}
+
 // ReleaseEmail takes back a claim whose send failed. The email still counts
 // for the day, so an address that always fails isn't tried without end.
 func (db *DB) ReleaseEmail(ctx context.Context, person int64, items []int64) error {

@@ -457,7 +457,10 @@ func sendChosenEmails(ctx context.Context, s *Server) {
 		Store: sends, Notifier: svc.Notifier,
 		SettingsURL: strings.TrimSuffix(s.Auth.PublicURL(), "/") + "/notifications#email-me",
 		Needs: func(ctx context.Context, p emailchoice.Person, since time.Time) ([]notify.Item, error) {
-			return emailNeeds(ctx, s, sends, p, since)
+			return emailNeeds(ctx, s, p, since)
+		},
+		Check: func(ctx context.Context, p emailchoice.Person, items []notify.Item) ([]notify.Item, error) {
+			return emailStillNeeds(ctx, s, sends, p, items)
 		},
 		Digest: func(ctx context.Context, p emailchoice.Person) ([]emailchoice.RepoLine, error) {
 			return emailDigest(ctx, s, sends, p)
@@ -498,15 +501,21 @@ func emailRepos(ctx context.Context, s *Server, sends emailchoice.Sends, p email
 	return out, nil
 }
 
-// emailNeeds are p's notifications since then that still need them, as the
-// Notifications page shows them, about repositories they can still open.
-func emailNeeds(ctx context.Context, s *Server, sends emailchoice.Sends, p emailchoice.Person, since time.Time) ([]notify.Item, error) {
-	now := s.Now()
-	all, err := notify.List(ctx, s.Notify, p.ID, notifyShown, now)
+// emailNeeds are p's notifications since then, from the database only: it
+// runs every round, for everyone who chose them.
+func emailNeeds(ctx context.Context, s *Server, p emailchoice.Person, since time.Time) ([]notify.Item, error) {
+	all, err := notify.List(ctx, s.Notify, p.ID, notifyShown, s.Now())
 	if err != nil {
 		return nil, err
 	}
-	items := slices.DeleteFunc(all, func(it notify.Item) bool { return !it.At.After(since) })
+	return slices.DeleteFunc(all, func(it notify.Item) bool { return !it.At.After(since) }), nil
+}
+
+// emailStillNeeds are those of items that still need p, as the
+// Notifications page shows them, about repositories they can still open.
+// It reads access and facts, so it runs only for what is due.
+func emailStillNeeds(ctx context.Context, s *Server, sends emailchoice.Sends, p emailchoice.Person, items []notify.Item) ([]notify.Item, error) {
+	now := s.Now()
 	about := map[string]bool{}
 	for _, it := range items {
 		about[strings.ToLower(it.Repo)] = true
