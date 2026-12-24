@@ -1,4 +1,4 @@
-{{define "content"}}{{template "adminblock" .}}{{end}}
+{{define "content"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" .OperatorOpen)}}{{template "adminblock" .}}{{end}}
 
 {{define "adminblock"}}
 {{with .AdminPage}}
@@ -59,7 +59,7 @@
     </tbody>
   </table></div>
   {{end}}
-  {{if or .After .Next}}<p>{{if .After}}<a href="/admin">First page</a>{{end}}{{if and .After .Next}} · {{end}}{{if .Next}}<a href="/admin?after={{.Next}}">Next page</a>{{end}}</p>{{end}}
+  {{if or .After .Next}}<p>{{if .After}}<a href="/admin/workspaces">First page</a>{{end}}{{if and .After .Next}} · {{end}}{{if .Next}}<a href="/admin/workspaces?after={{.Next}}">Next page</a>{{end}}</p>{{end}}
   {{end}}
 </section>
 {{end}}
