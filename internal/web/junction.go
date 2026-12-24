@@ -237,20 +237,14 @@ func (s *Server) lineView(r *http.Request, d *liveData) *junctionView {
 	d.Paused = d.Paused || s.Settings != nil && s.pauseShown(r.Context(), d.Repo) != nil
 	now := s.Now()
 	v := &junctionView{Repo: d.Repo, Line: d.line(now, cmp.Or(clockOf(r, now).Zone, time.UTC))}
-	if v.Action != nil && !s.mayAddTask(r, d.Repo) {
-		v.Action = nil
+	if v.Action != nil {
+		// Only for someone the Work tab shows the form to (fillTaskList).
+		may, _, _ := s.taskPageBy(r.Context(), r, d.Repo, false)
+		if !may || s.ownList() == nil || !s.taskListOn(d.Repo) {
+			v.Action = nil
+		}
 	}
 	return v
-}
-
-// mayAddTask says whether the Work tab has the form to add a task for the
-// person on r (fillTaskList).
-func (s *Server) mayAddTask(r *http.Request, repo string) bool {
-	if s.ownList() == nil || !s.taskListOn(repo) {
-		return false
-	}
-	may, _, _ := s.taskPageBy(r.Context(), r, repo, false)
-	return may
 }
 
 // repoJunction is GET /r/<owner>/<name>/junction: the line alone, from the
