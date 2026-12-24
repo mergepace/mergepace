@@ -464,6 +464,10 @@ type RepoFacts struct {
 	FollowUpsUnread    bool
 	FollowUpStarts     []Start
 	FollowUpStartsFrom time.Time
+	// WaitingFollowUps is how many open follow-up issues have waited so
+	// long with no label that no agent will take them, at most
+	// MaxWaitingFollowUps (route.Router.WaitingFollowUps); 0 when not known.
+	WaitingFollowUps int
 	// PathsHeld are the ready tasks with no Paths that the router holds
 	// while a planner can write them (route Queued.WaitsForPaths: refs and
 	// when each was written; never text). A task is held for an hour at

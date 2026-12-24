@@ -1205,6 +1205,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// follow-up starts made since the oldest merged, so each gets one.
 		if config.PlannerRank(f.PlannerLevel) >= config.PlannerRank(config.PlannerAll) {
 			f.FollowUps, f.FollowUpsUnread = s.mergedFollowUps(ctx, repo, evs)
+			f.WaitingFollowUps = len(s.Router.WaitingFollowUps(repo))
 			if !f.FollowUpsUnread {
 				f.FollowUpStarts, f.FollowUpStartsFrom = s.plannerStarts(ctx, repo, dispatch.RuleFollowUps, f.FollowUps)
 			}

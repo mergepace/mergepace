@@ -38,7 +38,7 @@ func (d *decider) planner() {
 		d.holdReason(HeldFactsUnread, 0, "", "Couldn't read which questions wait for the planner, so none is started this run; Mergepace reads them again next run.")
 		return
 	}
-	if len(f.Questions) == 0 && (!plans || (len(f.Plans) == 0 && !f.PlansUnread && len(f.PathsHeld) == 0 && !f.PathsUnread)) && (!ideas || (len(f.Ideas) == 0 && !f.IdeasUnread)) && (!all || (len(f.FollowUps) == 0 && !f.FollowUpsUnread)) {
+	if len(f.Questions) == 0 && (!plans || (len(f.Plans) == 0 && !f.PlansUnread && len(f.PathsHeld) == 0 && !f.PathsUnread)) && (!ideas || (len(f.Ideas) == 0 && !f.IdeasUnread)) && (!all || (len(f.FollowUps) == 0 && !f.FollowUpsUnread && f.WaitingFollowUps == 0)) {
 		return
 	}
 	daily := f.PlannerDaily
@@ -87,6 +87,9 @@ func (d *decider) planner() {
 			on := "working on " + s.Task
 			if s.Task == "" { // RuleRunway: started for no task in particular
 				on = "writing tasks"
+				if s.Rule == RuleFollowUps {
+					on = "answering follow-up issues"
+				}
 			}
 			d.holdReason(HeldAgentWorking, 0, "", "A planner is already "+on+": the next one waits for it.")
 			return
@@ -301,6 +304,7 @@ func (d *decider) followUps(used, daily int, filed map[string]bool) {
 	f := d.f
 	pick := once(f.Now, f.FollowUps, f.FollowUpStarts, f.FollowUpStartsFrom, RuleFollowUps, filed)
 	if pick == nil {
+		d.waitingFollowUps(used, daily)
 		return
 	}
 	if used >= daily {
@@ -314,6 +318,49 @@ func (d *decider) followUps(used, daily int, filed map[string]bool) {
 		Head:   pick.Ref,
 		Tier:   TierStandard,
 		Reason: fmt.Sprintf("Mergepace started you: %s in %s merged with follow-ups waiting: file them.", pick.Ref, f.Repo),
+	})
+}
+
+// Follow-up issues nobody takes (RepoFacts.WaitingFollowUps).
+const (
+	// WaitingFollowUpsHead marks the starts made for them, in Start.Head.
+	WaitingFollowUpsHead = "waiting-follow-ups"
+	// MaxWaitingFollowUps is the most one start is given.
+	MaxWaitingFollowUps = 10
+	// waitingFollowUpsEvery is the least time between two such starts, and
+	// waitingFollowUpsFull that while a full list waits: what a run leaves
+	// (it couldn't tell) must not start another at once.
+	waitingFollowUpsEvery = 24 * time.Hour
+	waitingFollowUpsFull  = 6 * time.Hour
+)
+
+// waitingFollowUps is rule 3b for the follow-up issues nobody takes, after
+// everything else a planner is started for: one planner answers them. The
+// last such start is read from the start records, which hold a day.
+func (d *decider) waitingFollowUps(used, daily int) {
+	f := d.f
+	if f.WaitingFollowUps <= 0 {
+		return
+	}
+	every := waitingFollowUpsEvery
+	if f.WaitingFollowUps >= MaxWaitingFollowUps {
+		every = waitingFollowUpsFull
+	}
+	for _, s := range f.Starts {
+		if s.Role == RolePlanner && s.Rule == RuleFollowUps && s.Head == WaitingFollowUpsHead && f.Now.Sub(s.At) < every {
+			return
+		}
+	}
+	if used >= daily {
+		d.holdReason(HeldDailyLimit, 0, "", fmt.Sprintf("%d planner runs today wrote no task (the most a day is %d): the follow-up issues nobody takes wait.", used, daily))
+		return
+	}
+	d.start(StartRequest{
+		Role:   RolePlanner,
+		Rule:   RuleFollowUps,
+		Head:   WaitingFollowUpsHead,
+		Tier:   TierStandard,
+		Reason: fmt.Sprintf("Mergepace started you: follow-up issues in %s have waited over 48 hours with no label, so no agent takes them: answer them.", f.Repo),
 	})
 }
 
