@@ -394,7 +394,7 @@ func (s *Scheduler) runPair(ctx context.Context, p store.DuePair) (r Ran, ran bo
 	if r.Err != nil {
 		r.Failures = failures + 1
 		r.Next = end.Add(s.backoff(r.Failures))
-		s.o.Log.Warn("background job failed; trying it again later for this repository", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err)
+		s.logFailed(p, r)
 	} else {
 		r.Next = next
 	}
@@ -405,6 +405,22 @@ func (s *Scheduler) runPair(ctx context.Context, p store.DuePair) (r Ran, ran bo
 		return r, true, fmt.Errorf("due work: job %q: saving its run: %w", p.Job, err)
 	}
 	return r, true, nil
+}
+
+// BrokenAfter is how many failures in a row make a background job broken:
+// trying again hasn't fixed it.
+const BrokenAfter = 5
+
+// logFailed logs a failed run: at Warning while Mergepace tries again, and
+// once at Error on the failure that makes the job broken (BrokenAfter in a
+// row), so the log says a feature doesn't work without saying it on every
+// later try.
+func (s *Scheduler) logFailed(p store.DuePair, r Ran) {
+	if r.Failures == BrokenAfter {
+		s.o.Log.Error("background job keeps failing; it doesn't work until its cause is fixed", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err)
+		return
+	}
+	s.o.Log.Warn("background job failed; trying it again later for this repository", "job", p.Job, "repo", p.Repo, "failures", r.Failures, "retry_at", r.Next, "err", r.Err)
 }
 
 // backoff is the wait after failures failures in a row.
