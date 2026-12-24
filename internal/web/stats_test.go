@@ -566,7 +566,7 @@ func TestStatsEachRepositoryFromOneRead(t *testing.T) {
 
 	app := statsPage(t, twoReposTwoDays())
 	ctx := context.Background()
-	each, err := app.readSeeableStatsEach(ctx, []string{"ACME/app", "acme/web"}, 7, statsNow)
+	each, err := app.readSeeableStatsEach(ctx, nil, []string{"ACME/app", "acme/web"}, 7, statsNow)
 	if err != nil || len(each) != 2 {
 		t.Fatalf("%d answers, %v", len(each), err)
 	}
@@ -592,7 +592,7 @@ func TestStatsEachRepositoryFromOneRead(t *testing.T) {
 
 	none := statsPage(t, nil)
 	none.Usage = nil
-	if each, err := none.readSeeableStatsEach(ctx, []string{"acme/app"}, 7, statsNow); err != ErrNoDatabase || each[0].State != statsNoDatabase {
+	if each, err := none.readSeeableStatsEach(ctx, nil, []string{"acme/app"}, 7, statsNow); err != ErrNoDatabase || each[0].State != statsNoDatabase {
 		t.Errorf("without a database: %v %+v", err, each)
 	}
 }
@@ -951,5 +951,49 @@ func TestStatsFlowRulesFromSavedFlowFacts(t *testing.T) {
 	a := read(t, f)
 	if got := flowRuleIDs(a); len(got) != 0 || a.State == statsFailed {
 		t.Fatalf("unreadable flow rows: rules %v, state %s", got, a.State)
+	}
+}
+
+// All repositories' and Team's numbers never wait for the code host: what it
+// knows comes from the Report's saved facts, read behind the page. With that
+// read held, both answer; an API call reads the facts now.
+func TestStatsOnAPageDoNotWaitForTheCodeHost(t *testing.T) {
+	t.Parallel()
+
+	app, reads := orgSite(t)
+	app.Now = func() time.Time { return statsNow }
+	app.Router.Now = app.Now
+	app.Router.MergedPulls = func(context.Context, string, time.Time, time.Time) ([]stats.Pull, error) { return nil, nil }
+	app.Usage = twoReposTwoDays()
+	app.KeepPageSnaps(&MemoryPageSnaps{})
+	release := make(chan struct{})
+	app.readReportFactsFn = func(context.Context, string) (reportFacts, bool) {
+		<-release
+		return reportFacts{}, false
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	repos := []string{"acme/app", "acme/web"}
+	for _, repo := range repos { // a repository's ID is kept for an hour
+		app.CurrentRepoID(r.Context(), repo)
+	}
+	reads.Store(0)
+	if each, err := app.readSeeableStatsEach(r.Context(), r, repos, 7, statsNow); err != nil || !stats.EnoughData(each[0].EndedPulls) {
+		t.Fatalf("%+v, %v", each, err)
+	}
+	if a, err := app.readStatsAt(r, repos[:1], 7, statsNow); err != nil || !stats.EnoughData(a.EndedPulls) {
+		t.Fatalf("%+v, %v", a, err)
+	}
+	if n := reads.Load(); n != 0 {
+		t.Errorf("the page read the code host %d times", n)
+	}
+	close(release)
+	app.WaitReportReads()
+
+	api := r.WithContext(context.WithValue(r.Context(), callInServer{}, app))
+	if _, err := app.readStatsAt(api, repos[:1], 7, statsNow); err != nil {
+		t.Fatal(err)
+	}
+	if reads.Load() == 0 {
+		t.Error("the API answered from saved facts")
 	}
 }

@@ -62,7 +62,7 @@ func TestOrgStatsStates(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			app := orgStatsSite(t, c.f)
-			st, _ := app.orgStatsFor(context.Background(), []string{"acme/app", "acme/web"})
+			st, _ := app.orgStatsFor(context.Background(), nil, []string{"acme/app", "acme/web"})
 			o := orgData{Stats: st}
 			body := renderOrg(t, app, o)
 			for _, w := range c.want {
