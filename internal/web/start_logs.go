@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -95,7 +96,7 @@ func (s *Server) needStartLogs(ctx context.Context, repo, head string) bool {
 // store.StartLogLines lines each), hides what looks like a secret, and
 // saves them, none included. A job with no log is left out. Any other
 // read that fails saves nothing: the next run reads again.
-func (s *Server) saveStartLogs(ctx context.Context, repo, owner, name, head string, ci github.CI, attempts []github.JobAttempt) {
+func (s *Server) saveStartLogs(ctx context.Context, repo, owner, name, head string, ci github.CI, attempts []codehost.JobAttempt) {
 	reader, _ := s.Router.Src.(jobLogReader)
 	db := s.startLogStore()
 	if reader == nil || db == nil {
@@ -131,14 +132,14 @@ func (s *Server) saveStartLogs(ctx context.Context, repo, owner, name, head stri
 
 // newestFailed is job's newest finished attempt in attempts that failed or
 // timed out, nil when it has none.
-func newestFailed(attempts []github.JobAttempt, job string) *github.JobAttempt {
-	var newest *github.JobAttempt
+func newestFailed(attempts []codehost.JobAttempt, job string) *codehost.JobAttempt {
+	var newest *codehost.JobAttempt
 	for j := range attempts {
 		a := &attempts[j]
-		if a.Job != job || a.Status != "completed" || (a.Conclusion != "failure" && a.Conclusion != "timed_out") {
+		if a.Job != job || a.Status != codehost.RunFinished || !a.TestsFailed() {
 			continue
 		}
-		if newest == nil || a.StartedAt.After(newest.StartedAt) {
+		if newest == nil || a.Started.After(newest.Started) {
 			newest = a
 		}
 	}
