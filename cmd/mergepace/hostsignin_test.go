@@ -22,7 +22,7 @@ func TestHostSignIns(t *testing.T) {
 	cfg := config.Config{HostList: []config.HostEntry{{Kind: "github"},
 		{Kind: "gitlab", URL: "https://gitlab.com/", AppID: "app-1", SecretEnv: "GL_SECRET"},
 		{Kind: "gitlab", URL: "https://git.example.com", AppID: "app-2", SecretEnv: "MISSING"}}}
-	env := func(name string) string { return map[string]string{"GL_SECRET": "s3cret-value"}[name] }
+	env := func(name string) string { return map[string]string{"GL_SECRET": "fake"}[name] }
 	var log bytes.Buffer
 	h := hostSignIns(cfg, sessions, env, slog.New(slog.NewTextHandler(&log, nil)))
 	if h == nil || len(h.Hosts) != 1 {
@@ -33,7 +33,7 @@ func TestHostSignIns(t *testing.T) {
 		host.Flow.RedirectURL != "https://mergepace.example/auth/host/gitlab.com/callback" || host.Identity == nil {
 		t.Errorf("host %+v", host)
 	}
-	if got, err := host.Flow.ClientSecret(t.Context()); err != nil || got != "s3cret-value" {
+	if got, err := host.Flow.ClientSecret(t.Context()); err != nil || got != "fake" {
 		t.Errorf("secret read as %q, %v", got, err)
 	}
 	if out := log.String(); !strings.Contains(out, "git.example.com") || !strings.Contains(out, "MISSING") || strings.Contains(out, "s3cret") {
