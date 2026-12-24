@@ -84,6 +84,30 @@ func (p PullRequest) Neutral() codehost.Change {
 	return c
 }
 
+// ChangeNow is GetPull in neutral words: who opened the pull request and from
+// where, its state and its newest commit.
+func (c *Client) ChangeNow(ctx context.Context, owner, name string, number int) (codehost.Change, error) {
+	d, err := c.GetPull(ctx, owner, name, number)
+	if err != nil {
+		return codehost.Change{}, err
+	}
+	return d.Now(), nil
+}
+
+// Now is d's author, state and newest commit in neutral words. A state other
+// than open reads as closed.
+func (d PullDetail) Now() codehost.Change {
+	change := d.Author()
+	change.HeadSHA, change.Merged = d.Head.SHA, d.MergedAt
+	switch {
+	case d.Merged:
+		change.State = codehost.ChangeMerged
+	case d.State != "open":
+		change.State = codehost.ChangeClosed
+	}
+	return change
+}
+
 // Author is who opened d and from where, in neutral words: its number,
 // branch, author and whether it comes from a fork. The author's kind of
 // account isn't known here, so it doesn't read as a person's.

@@ -18,7 +18,6 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -32,7 +31,6 @@ import (
 // satisfies it; tests use a fake.
 type Source interface {
 	DefaultBranch(ctx context.Context, owner, name string) (string, error)
-	OpenIssues(ctx context.Context, owner, name, label string) ([]github.Issue, error)
 	OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error)
 	PullFiles(ctx context.Context, owner, name string, number int) ([]string, error)
 	ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error)

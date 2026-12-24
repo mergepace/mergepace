@@ -287,7 +287,7 @@ func TestSourcesWithConfig(t *testing.T) {
 	r.TaskSources = []TaskSource{GitHubIssues{}, b}
 	got := r.sources(cfg)
 	g, ok := got[0].(GitHubIssues)
-	if len(got) != 1 || !ok || g.Src != r.Src || g.Label("acme/app") != "ready" || g.urgentLabel("acme/app") != "hot" {
+	if len(got) != 1 || !ok || g.Src != r.Src.(IssueList) || g.Label("acme/app") != "ready" || g.urgentLabel("acme/app") != "hot" {
 		t.Fatalf("Sources unset: %+v", got)
 	}
 	cfg.Tasks.Sources = []string{config.SourceBuiltin, config.SourceGitHub}
@@ -300,7 +300,7 @@ func TestSourcesWithConfig(t *testing.T) {
 	}
 	r.TaskSources = []TaskSource{own}
 	cfg.Tasks.Sources = nil
-	if g := r.sources(cfg)[0].(GitHubIssues); g.Label("acme/app") != "mine" || g.Src == r.Src {
+	if g := r.sources(cfg)[0].(GitHubIssues); g.Label("acme/app") != "mine" || g.Src == r.Src.(IssueList) {
 		t.Fatal("a GitHubIssues with its own Label was changed")
 	}
 }
