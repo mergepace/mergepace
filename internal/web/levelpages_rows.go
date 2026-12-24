@@ -194,7 +194,7 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
 		}
 	case levels.SuggestionsApply:
-		s.learnRowFill(&row, res.Value, c.target.Owner)
+		learnRowFill(&row, res.Value, s.Config.TryOffered(c.target.Owner))
 	case levels.RecoveryMode:
 		recoveryRowChoices(&row, d, res.Value)
 	case levels.RecoveryHelper:

@@ -210,7 +210,7 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 		}
 		return raw, ""
 	case levels.SuggestionsApply:
-		return s.learnValueFrom(c.target.Owner, raw)
+		return learnValueFrom(c.target.Owner, raw, s.Config.TryOffered(c.target.Owner))
 	case levels.RecoveryMode, levels.RecoveryHelper:
 		return s.recoveryValueFrom(context.Background(), c, d, raw)
 	case levels.Reviewers, levels.RiskyFiles:
@@ -295,8 +295,8 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 	var extra *checkedChange
 	if d.Setting == levels.SuggestionsApply && change.Op == store.SetValue && change.Value == config.SuggestionsTry {
 		// Trying changes also saves how far each number may move.
-		extra = s.learnRangesChange(ctx, c)
-		if l, ok := s.learnTryLines(c, change, extra); ok && len(l) > 0 {
+		extra = learnRangesChange(ctx, s, c)
+		if l, ok := learnTryLines(s, c, change, extra); ok && len(l) > 0 {
 			lines = l
 		}
 	}
@@ -311,7 +311,7 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 		return
 	}
 	before := levelChoiceText(d.Setting, s.orgInForce(c, d))
-	if p, retry := s.commitLevelChanges(ctx, r, c, d, ck, extra); p != nil {
+	if p, retry := commitLevelChanges(ctx, s, r, c, d, ck, extra); p != nil {
 		if retry {
 			w.Header().Set("Retry-After", "60")
 		}

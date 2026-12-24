@@ -258,10 +258,9 @@ func learnChoiceTitle(v any) string {
 	return learnChoices[0].Title
 }
 
-// learnRowFill sets the question's choices and value on row for the
-// organization owner.
-func (s *Server) learnRowFill(row *levelRow, v any, owner string) {
-	offered := s.Config.TryOffered(owner)
+// learnRowFill sets the question's choices and value on row; offered is
+// whether the server offers "try" to the organization.
+func learnRowFill(row *levelRow, v any, offered bool) {
 	cur := learnCurrent(v, offered)
 	row.Value = learnChoiceTitle(cur)
 	for _, ch := range learnChoices {
@@ -273,13 +272,13 @@ func (s *Server) learnRowFill(row *levelRow, v any, owner string) {
 }
 
 // learnValueFrom reads the value a post sets: one of the choices, and
-// "try" only where the server offers it.
-func (s *Server) learnValueFrom(owner, raw string) (any, string) {
+// "try" only where the server offers it (offered).
+func learnValueFrom(owner, raw string, offered bool) (any, string) {
 	raw = strings.TrimSpace(raw)
 	if !slices.ContainsFunc(learnChoices, func(ch choice) bool { return ch.Value == raw }) {
 		return nil, levelPickText
 	}
-	if raw == config.SuggestionsTry && !s.Config.TryOffered(owner) {
+	if raw == config.SuggestionsTry && !offered {
 		return nil, "Nothing was saved: this server doesn't offer trying changes to " + owner + ". Pick Ask me or Safe ones by itself."
 	}
 	return raw, ""
@@ -321,7 +320,7 @@ func learnDefaultRanges(eff levels.Effective) config.TrialRanges {
 // are what it would save, when a level above locks them (their ranges are
 // then the ones the question shows) or when the level's checks refuse it
 // (then nothing is tried: the strictest).
-func (s *Server) learnRangesChange(ctx context.Context, c *levelCall) *checkedChange {
+func learnRangesChange(ctx context.Context, s learnSaver, c *levelCall) *checkedChange {
 	server, _ := s.serverLevel()
 	eff, err := levels.Resolve(chainTo(c), server)
 	if err != nil {
@@ -346,7 +345,7 @@ func (s *Server) learnRangesChange(ctx context.Context, c *levelCall) *checkedCh
 // learnTryLines are the "Looser:" lines of choosing "try" with ranges saved
 // too: one for each number that may then be tried, from the settings as the
 // two changes leave them. ok is false when they can't be worked out.
-func (s *Server) learnTryLines(c *levelCall, apply store.Change, ranges *checkedChange) ([]string, bool) {
+func learnTryLines(s learnSaver, c *levelCall, apply store.Change, ranges *checkedChange) ([]string, bool) {
 	after := chainTo(c)
 	own := levels.Level{Ref: c.ref, Settings: map[levels.Setting]levels.Entry{}}
 	var cur **levels.Level
@@ -379,7 +378,7 @@ func (s *Server) learnTryLines(c *levelCall, apply store.Change, ranges *checked
 
 // commitLevelChanges saves ck, with extra (when not nil) in the same save,
 // as the person on r.
-func (s *Server) commitLevelChanges(ctx context.Context, r *http.Request, c *levelCall, d levels.Def, ck, extra *checkedChange) (*levelProblem, bool) {
+func commitLevelChanges(ctx context.Context, s learnSaver, r *http.Request, c *levelCall, d levels.Def, ck, extra *checkedChange) (*levelProblem, bool) {
 	if extra == nil {
 		return s.commitLevelChange(ctx, r, c, d, ck)
 	}
@@ -389,4 +388,15 @@ func (s *Server) commitLevelChanges(ctx context.Context, r *http.Request, c *lev
 	}
 	s.levelChangeSavedBy(c, d, ck, pagePauseBy(login))
 	return nil, false
+}
+
+// learnSaver is what the Rules question's save needs from the server: kept
+// as a small interface so the logic above stays out of Server's methods.
+type learnSaver interface {
+	serverLevel() (levels.Level, string)
+	checkLevelChange(ctx context.Context, c *levelCall, d levels.Def, change store.Change) (*checkedChange, *levelProblem)
+	commitLevelChange(ctx context.Context, r *http.Request, c *levelCall, d levels.Def, ck *checkedChange) (*levelProblem, bool)
+	saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall, cks ...*checkedChange) (*levelProblem, bool)
+	levelChangeSavedBy(c *levelCall, d levels.Def, ck *checkedChange, by string, also ...settingMove)
+	userID(r *http.Request) (string, int64)
 }
