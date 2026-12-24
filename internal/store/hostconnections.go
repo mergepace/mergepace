@@ -64,9 +64,11 @@ func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, 
 		if err := fillOrgIDs(ctx, tx, c.Host, c.OwnerID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO host_connections (id, host, group_id, group_path, owner_id, account_id, login, made_at, pair, hook_secret)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-			ON CONFLICT (id) DO UPDATE SET group_path = $4, owner_id = $5, account_id = $6, login = $7, made_at = $8, pair = $9, ended_at = NULL`,
+		// Connecting it is something happening: its webhooks are looked at.
+		if _, err := tx.Exec(ctx, `INSERT INTO host_connections (id, host, group_id, group_path, owner_id, account_id, login, made_at, pair, hook_secret, active_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $8)
+			ON CONFLICT (id) DO UPDATE SET group_path = $4, owner_id = $5, account_id = $6, login = $7, made_at = $8, pair = $9, ended_at = NULL,
+				active_at = greatest(host_connections.active_at, $8)`,
 			c.ID(), c.Host, c.GroupID, c.GroupPath, c.OwnerID, c.Account, c.Login, c.Made, pair, hookKey); err != nil {
 			return err
 		}
@@ -248,14 +250,14 @@ func (t hostConnectionTokens) RenewHostToken(ctx context.Context, id string, ren
 
 // TakeDueHostHooks is hosthooks.Store's: each repository goes to one server
 // copy only, until until.
-func (db *DB) TakeDueHostHooks(ctx context.Context, connection string, now, until time.Time, limit int) ([]hosthooks.Due, error) {
+func (db *DB) TakeDueHostHooks(ctx context.Context, connection string, now, until, activeSince time.Time, limit int) ([]hosthooks.Due, error) {
 	rows, err := db.pool.Query(ctx, `WITH due AS (
 			SELECT r.host, r.repo_id FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
-			WHERE r.hook_next <= $2 AND c.pair IS NOT NULL AND ($1 = '' OR c.id = $1)
+			WHERE r.hook_next <= $2 AND c.pair IS NOT NULL AND ($1 = '' OR c.id = $1) AND ($1 <> '' OR c.active_at >= $5)
 			ORDER BY r.hook_next, r.host, r.repo_id LIMIT $4 FOR UPDATE OF r SKIP LOCKED)
 		UPDATE host_connection_repos r SET hook_next = $3 FROM due, host_connections c
 		WHERE r.host = due.host AND r.repo_id = due.repo_id AND c.id = r.connection_id
-		RETURNING r.host, r.repo_id, c.id, c.group_id, r.hook_at IS NULL, c.hook_secret`, connection, now, until, limit)
+		RETURNING r.host, r.repo_id, c.id, c.group_id, r.hook_at IS NULL, c.hook_secret`, connection, now, until, limit, activeSince)
 	if err != nil {
 		return nil, err
 	}
@@ -271,6 +273,17 @@ func (db *DB) SetHostHook(ctx context.Context, d hosthooks.Due, at time.Time, pr
 	}
 	_, err := db.pool.Exec(ctx, `UPDATE host_connection_repos SET hook_at = coalesce($4, hook_at), hook_problem = $5, hook_next = $6
 		WHERE host = $1 AND repo_id = $2 AND connection_id = $3`, d.Host, d.RepoID, d.Connection, in, problem, next)
+	return err
+}
+
+// HostConnectionsActive is hosthooks.Store's: it says something happened at
+// at for the connections with these IDs. One that was active in the hour
+// before is left as it is, so a burst of events writes nothing.
+func (db *DB) HostConnectionsActive(ctx context.Context, ids []string, at time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := db.pool.Exec(ctx, `UPDATE host_connections SET active_at = $2 WHERE id = ANY($1) AND active_at < $2::timestamptz - interval '1 hour'`, ids, at)
 	return err
 }
 

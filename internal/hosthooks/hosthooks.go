@@ -6,6 +6,8 @@
 // connected, looked at again every day and added back if somebody removed it,
 // and taken away when the repository is left out or the group disconnected. A
 // repository whose webhook can't be added is kept with why, and tried again.
+// A group with nothing happening for Quiet (no event, no change and no visit
+// to the Connect a group page) is left alone until something does.
 package hosthooks
 
 import (
@@ -41,6 +43,9 @@ const (
 	// again is when a webhook in place is looked at next, and retry when one
 	// that couldn't be added is tried next.
 	again, retry = 24 * time.Hour, time.Hour
+	// Quiet is how long a group may have nothing happen before its webhooks
+	// are left alone: the next event or visit starts them again.
+	Quiet = 7 * 24 * time.Hour
 	// callFor bounds one repository's calls.
 	callFor = 30 * time.Second
 	// maxBody bounds an event, and readFor how long it may take to arrive.
@@ -77,9 +82,13 @@ type Due struct {
 // Store keeps how each webhook is (store.DB).
 type Store interface {
 	// TakeDueHostHooks takes up to limit repositories due by now (of the
-	// connection with this ID; "" for any), leaving them alone until until.
-	// Connections that ended have none.
-	TakeDueHostHooks(ctx context.Context, connection string, now, until time.Time, limit int) ([]Due, error)
+	// connection with this ID; "" for any connection active since
+	// activeSince), leaving them alone until until. Connections that ended
+	// have none.
+	TakeDueHostHooks(ctx context.Context, connection string, now, until, activeSince time.Time, limit int) ([]Due, error)
+	// HostConnectionsActive says something happened at at for the
+	// connections with these IDs.
+	HostConnectionsActive(ctx context.Context, ids []string, at time.Time) error
 	// SetHostHook says how d's webhook is: in place at at (zero: not known
 	// to be) or with problem, and when to look next.
 	SetHostHook(ctx context.Context, d Due, at time.Time, problem string, next time.Time) error
@@ -170,7 +179,7 @@ func (k *Keeper) look(ctx context.Context, connection string) int {
 		return 0
 	}
 	now := k.now()
-	due, err := store.TakeDueHostHooks(ctx, connection, now, now.Add(held), batch)
+	due, err := store.TakeDueHostHooks(ctx, connection, now, now.Add(held), now.Add(-Quiet), batch)
 	if err != nil {
 		k.Log.Warn("host webhooks: couldn't read which are due", "err", err)
 		return 0
@@ -303,6 +312,10 @@ func (k *Keeper) Receive(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		k.Refuse(w, r, http.StatusUnauthorized, refused)
 		return
+	}
+	// Its group isn't quiet now, so its webhooks are looked at again.
+	if err := store.HostConnectionsActive(r.Context(), []string{connection}, k.now()); err != nil {
+		k.Log.Warn("host webhooks: couldn't save that a group had an event", "host", host.ID, "err", err)
 	}
 	// Nothing reads these repositories yet (#531): it is only answered.
 	w.WriteHeader(http.StatusNoContent)
