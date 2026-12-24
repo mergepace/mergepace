@@ -65,7 +65,8 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 	verb, arg, _ := strings.Cut(r.PostFormValue("action"), ":")
 	k, kind, _ := strings.Cut(arg, ":")
 	i, _ := strconv.Atoi(k)
-	i-- // lines are numbered from 1 on the page
+	to, _ := strconv.Atoi(kind)
+	i, to = i-1, to-1 // lines are numbered from 1 on the page
 	fixed := testsFixed(lines)
 	movable := func(j int) bool { return j >= 0 && j < len(lines) && !(fixed && j == 0) }
 	editable := func(j int) bool { return j >= 0 && j < len(lines) && !(fixed && j == 0) }
@@ -129,8 +130,7 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 		move(i, i+1)
 		open = ""
 	case "move":
-		to, _ := strconv.Atoi(kind)
-		move(i, to-1)
+		move(i, to)
 		open = ""
 	case "risky":
 		if editable(i) && slices.Contains(lines[i].Has, condTouches) {
@@ -151,12 +151,10 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 		s.customizeSave(w, r, repo, f, lines, def, missing, open, r.PostFormValue("own_save") == "1")
 		return
 	}
+	// What a line still misses is said on Save; until then its empty picker
+	// is the hint.
 	v := s.customizeShow(r, repo, f, lines, def, open)
-	if verb == "preview" && missing != "" {
-		// Said on Save; while editing, the empty picker is the hint.
-		missing = ""
-	}
-	v.Problem = missing
+	v.At = shownPart(verb, i, to, len(lines))
 	s.renderCustomize(w, r, repo, v)
 }
 
