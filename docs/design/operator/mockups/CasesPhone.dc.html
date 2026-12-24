@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cases on a phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#1F6F5C}a:hover{color:#14573F}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #F2F4F3; color: #10241E; font-family: Barlow, system-ui, sans-serif; font-size: 16px; line-height: 1.45; display: flex; flex-direction: column">
+<header style="background: #10241E; color: #FFFFFF; padding: 14px 16px; font-family: 'Barlow Semi Condensed', sans-serif; font-weight: 700; font-size: 19px">Mergepace operator</header>
+<main style="flex: 1; min-height: 0; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+<div>
+<h1 style="margin: 0; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 30px; line-height: 1.15">3 cases need you</h1>
+<p style="margin: 4px 0 0; color: #33463F">The agent is working on 2 more. The server is healthy.</p>
+</div>
+<article style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 16px">
+<h2 style="margin: 0; font-size: 17px; font-weight: 600">“My pull request says ready, but it never merges”</h2>
+<p style="margin: 2px 0 8px; color: #4A5E57; font-size: 15px">fabrikam, 1 hour ago</p>
+<p style="margin: 0 0 12px; color: #33463F">Suggested by the agent: a required check has an old name. A reply is ready.</p>
+<a href="Case.dc.html" style="display: block; text-align: center; background: #1F6F5C; color: #FFFFFF; font-weight: 600; text-decoration: none; padding: 11px; border-radius: 8px">Read the reply</a>
+</article>
+<article style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 16px">
+<h2 style="margin: 0; font-size: 17px; font-weight: 600">Three tasks wait for an agent that was removed</h2>
+<p style="margin: 2px 0 12px; color: #4A5E57; font-size: 15px">northwind, stuck for 4 hours</p>
+<a href="Case.dc.html" style="display: block; text-align: center; border: 1px solid #1F6F5C; font-weight: 600; text-decoration: none; padding: 10px; border-radius: 8px">Look at the fix</a>
+</article>
+<article style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 16px">
+<h2 style="margin: 0; font-size: 17px; font-weight: 600">A payment failed for the second time</h2>
+<p style="margin: 2px 0 12px; color: #4A5E57; font-size: 15px">contoso, plan ends in 5 days</p>
+<a href="Case.dc.html" style="display: block; text-align: center; border: 1px solid #1F6F5C; font-weight: 600; text-decoration: none; padding: 10px; border-radius: 8px">Decide</a>
+</article>
+</main>
+<nav aria-label="Operator" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: #FFFFFF; border-top: 1px solid #CBD3CF; font-size: 13px; text-align: center">
+<a href="CasesPhone.dc.html" aria-current="page" style="padding: 17px 2px; font-weight: 600; text-decoration: none; background: #DCEFE7; color: #14573F">Cases</a>
+<a href="Workspace.dc.html" style="padding: 17px 2px; text-decoration: none; color: #10241E">Workspaces</a>
+<a href="Person.dc.html" style="padding: 17px 2px; text-decoration: none; color: #10241E">People</a>
+<a href="#" style="padding: 17px 2px; text-decoration: none; color: #10241E">Server</a>
+<a href="#" style="padding: 17px 2px; text-decoration: none; color: #10241E">Log</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

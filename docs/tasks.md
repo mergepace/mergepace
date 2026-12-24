@@ -337,6 +337,14 @@ next free task goes out instead. Only the repository's admins can change the
 list. It is saved for the repository only, so it isn't in `.mergepace.yml`
 and an organization or project can't set or lock it.
 
+### A pull request never waits for its own task
+
+A pull request waits for the tasks on its `After:` lines, but never for the
+task it is the work of: one its description closes ("Fixes #10") or is part
+of, or one its branch names ("fix/10-a-title"). That task closes only when the
+pull request merges, so waiting for it would start no builder or reviewer. Its
+other `After:` tasks still count.
+
 ### When a task needs a file an open pull request holds
 
 An agent that needs files beyond its task's paths asks for them with

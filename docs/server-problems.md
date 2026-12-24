@@ -19,6 +19,7 @@ If the repository is public, so are the issues. They hold only words from Mergep
 | Any other error in the log | The 3rd time in an hour |
 | A page or call answered with a server error (`500`, but not `503`) | The 3rd time in an hour, for that kind of page |
 | An update from GitHub was lost | The 3rd time in an hour |
+| A script of Mergepace's own pages stopped, or the browser refused it, for a signed-in person (below) | The 3rd time in an hour |
 | 5 or more kinds of errors within a minute or so | One issue for all: they likely share a cause, such as the database not answering |
 
 - An error that already has an open issue adds nothing to it.
@@ -31,3 +32,11 @@ If the repository is public, so are the issues. They hold only words from Mergep
 The log line's own words, the kind of page (`GET /r/{owner}/{name}`), the files and functions it came from, the type of the error, the version, and how often it happened. It has the label `bug` and the label that makes an issue a task (`tasks.label`), and a `Paths:` line, so an agent can start on it.
 
 It never holds the error's own text, an address, a repository's or a person's name, or a secret. Those can be in the server's log, next to the same line.
+
+## Errors in the browser
+
+When a script of Mergepace's own pages throws an error or can't load, the page tells the server once per page view (`POST /client-error`), and the server logs it as an error, so the 3rd time in an hour opens an issue like any other.
+
+What is sent and kept: the script's file name (only one this server serves), the line number, the kind of error (such as `TypeError`) and the page's kind (`GET /r/{owner}/{name}/today`, filled in by the server). The error's own message, the address, the query and the browser's stack are never sent, kept or logged, so a repository's or a person's name can't reach the log this way.
+
+Only a signed-in person's page from this site can send it, at most 10 a minute for each person and 100 for the whole server; the rest is dropped. Errors from browser extensions and other sites' scripts are ignored.
