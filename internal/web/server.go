@@ -26,6 +26,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/clienterr"
 	"github.com/mergepace/mergepace/internal/groupconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 
 	"github.com/mergepace/mergepace/internal/access"
@@ -1423,6 +1424,10 @@ func (s *Server) Routes() (http.Handler, error) {
 	}
 	// Signed by GitHub, so not behind the web password.
 	mux.HandleFunc("POST /webhooks/github", s.webhook)
+	if k := s.MoreSignIns.Hooks; k != nil {
+		k.Blocked, k.Refuse = s.hookBlocked, s.hookFailed
+		mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
+	}
 	mux.HandleFunc("POST /hooks/plans/{kind}", s.plansHook)
 	mux.Handle("GET /plans/upgrade", s.ui(s.planUpgrade))
 	// Called by the host's scheduler with MERGEPACE_TICK_SECRET, so not

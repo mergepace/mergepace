@@ -37,7 +37,9 @@
       {{range .Groups}}<li>
         <div><strong>{{.Path}}</strong>
           {{if not .Ended.IsZero}}<span class="hint">Mergepace lost its access on {{when .Ended}}. Connect it again.</span>
-          {{else if .Repos}}<span class="hint">Connected by {{.By}} · {{.Repos}} {{if eq .Repos 1}}repository{{else}}repositories{{end}}</span>{{end}}</div>
+          {{else if .Repos}}<span class="hint">Connected by {{.By}} · {{.Repos}} {{if eq .Repos 1}}repository{{else}}repositories{{end}}{{if .Waiting}} · adding webhooks, {{.Waiting}} to go{{end}}</span>
+          {{if .Problems}}<span class="hint">These send Mergepace nothing yet. It tries again every hour:</span>
+          <ul class="hint">{{range .Problems}}<li>{{.Path}}: {{.Why}}</li>{{end}}{{if .More}}<li>and {{.More}} more</li>{{end}}</ul>{{end}}{{end}}</div>
         <div class="group-actions"><a class="button" href="{{.Pick}}" aria-label="{{if not .Ended.IsZero}}Connect {{.Path}} again{{else if .Repos}}Change {{.Path}}{{else}}Connect {{.Path}}{{end}}">{{if not .Ended.IsZero}}Connect again{{else if .Repos}}Change{{else}}Connect{{end}}</a>
         {{if .Repos}}<form class="row" method="post" action="{{$.Action}}/disconnect" hx-boost="true"><input type="hidden" name="group" value="{{.ID}}"><button type="submit" class="secondary" aria-label="Disconnect {{.Path}}">Disconnect</button></form>{{end}}</div>
       </li>

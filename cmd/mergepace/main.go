@@ -27,6 +27,7 @@ import (
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -765,6 +766,7 @@ type dueJobs struct {
 	Purge       func(context.Context)
 	Setup       *setupcheck.Runner
 	SignIns     bool
+	HostHooks   func(context.Context) // nil: no connected groups here
 	OrgDeletes  bool
 	OwnedKeys   bool
 }
@@ -775,6 +777,7 @@ const (
 	jobClaimExpiry = "claim expiry"
 	jobReseal      = "organization secrets re-seal"
 	jobSignIns     = "sign-in sweep"
+	jobHostHooks   = "host webhooks"
 	jobPurge       = "project purge"
 	jobOrgDeletes  = "organization deletes"
 	jobSetup       = "setup checks"
@@ -829,6 +832,9 @@ func (j dueJobs) list() []duework.Job {
 	}
 	if j.SignIns && j.App != nil {
 		out = append(out, pass(jobSignIns, web.SweepSignInsEvery, j.App.SweepSignInsOnce))
+	}
+	if j.HostHooks != nil {
+		out = append(out, pass(jobHostHooks, hosthooks.Every, j.HostHooks))
 	}
 	if j.Purge != nil {
 		out = append(out, pass(jobPurge, purgeEvery, j.Purge))

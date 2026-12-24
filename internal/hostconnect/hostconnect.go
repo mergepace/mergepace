@@ -33,6 +33,10 @@ var (
 // Repo is a repository picked, by its stable ID on the host.
 type Repo struct{ ID, Path string }
 
+// Missing is a repository whose webhook isn't in place: Why it couldn't be
+// added, "" while it hasn't been tried.
+type Missing struct{ Path, Why string }
+
 // Connection is one group's connection. It never holds its secrets.
 type Connection struct {
 	// Host is the host's config ID, and GroupID the group's stable ID there.

@@ -919,7 +919,9 @@ Its Application ID is `app_id`. Signing in asks for `read_api` only, and says
 who somebody is. Someone who is Maintainer or Owner of a group can then connect
 it at `/connect/host/gitlab.com`: they pick its repositories, and GitLab asks
 them for `api`. The first group of a top-level group needs an Owner of it.
-Mergepace can't hand out work on GitLab yet.
+Mergepace adds a webhook to each of them, so GitLab must be able to reach
+`https://mergepace.example.com/webhooks/host/gitlab.com`. It can't hand out work
+on GitLab yet.
 
 ## Going back to an older version
 

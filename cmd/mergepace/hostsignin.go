@@ -9,8 +9,10 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/groupconnect"
 	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/hosttoken"
+	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
@@ -27,6 +29,7 @@ func hostSignIns(cfg config.Config, sessions *auth.Sessions, getenv func(string)
 	}
 	var hosts []hostsignin.Host
 	var groups []groupconnect.Host
+	var hooks []hosthooks.Host
 	for _, h := range cfg.Hosts() {
 		if h.Kind != gitlab.Name {
 			continue
@@ -62,11 +65,16 @@ func hostSignIns(cfg config.Config, sessions *auth.Sessions, getenv func(string)
 				}
 				return out, err
 			}})
+		hooks = append(hooks, hosthooks.Host{ID: h.ID, EventRepo: gitlab.EventRepo, Check: a.CheckEvent,
+			Open: func(token string) (hosthooks.Hooks, error) {
+				return gitlab.New(gitlab.Config{ID: h.ID, BaseURL: h.URL, Token: func(context.Context) (string, error) { return token, nil }})
+			}})
 	}
 	if len(hosts) == 0 {
 		return nil, nil
 	}
-	return &hostsignin.Handler{Hosts: hosts, Sessions: sessions, Log: log}, &groupconnect.Handler{Hosts: groups, Sessions: sessions, Log: log}
+	return &hostsignin.Handler{Hosts: hosts, Sessions: sessions, Log: log}, &groupconnect.Handler{Hosts: groups, Sessions: sessions, Log: log,
+		Hooks: &hosthooks.Keeper{Hosts: hooks, PublicURL: sessions.PublicURL(), Log: log}}
 }
 
 // shareHostSignIns gives m's hosts the database, where people's sign-ins with
@@ -75,8 +83,39 @@ func shareHostSignIns(m *web.MoreSignIns, conn func() *store.DB, sealer *secret.
 	if m.Hosts == nil || m.Groups == nil {
 		return
 	}
+	k, ok := m.Groups.Hooks.(*hosthooks.Keeper)
+	if !ok {
+		return
+	}
+	connect := func(host string) (oauthclient.Config, bool) {
+		for _, h := range m.Groups.Hosts {
+			if h.ID == host {
+				return h.Flow, true
+			}
+		}
+		return oauthclient.Config{}, false
+	}
+	m.Groups.GroupTokens = &hosttoken.Keeper{Store: hostTokensDB(func() hosttoken.Store {
+		if db := conn(); db != nil {
+			return db.HostConnectionTokens()
+		}
+		return nil
+	}), Sealer: sealer, Flow: connect}
+	k.Tokens, k.Sealer = m.Groups.GroupTokens, sealer
+	k.Store = func() hosthooks.Store {
+		if db := conn(); db != nil {
+			return db
+		}
+		return nil
+	}
+	m.Hooks = k
 	m.Groups.Sealer = sealer
-	m.Groups.Tokens = &hosttoken.Keeper{Store: hostTokensDB(conn), Sealer: sealer, Flow: m.Hosts.Flow}
+	m.Groups.Tokens = &hosttoken.Keeper{Store: hostTokensDB(func() hosttoken.Store {
+		if db := conn(); db != nil {
+			return db
+		}
+		return nil
+	}), Sealer: sealer, Flow: m.Hosts.Flow}
 	m.Groups.Store = func() groupconnect.Store {
 		if db := conn(); db != nil {
 			return db
@@ -85,9 +124,9 @@ func shareHostSignIns(m *web.MoreSignIns, conn func() *store.DB, sealer *secret.
 	}
 }
 
-// hostTokensDB is the sign-ins' token pairs in whichever database is
-// connected now.
-type hostTokensDB func() *store.DB
+// hostTokensDB is token pairs in whichever database is connected now, nil for
+// none.
+type hostTokensDB func() hosttoken.Store
 
 func (conn hostTokensDB) HostToken(ctx context.Context, id string) ([]byte, bool, error) {
 	db := conn()

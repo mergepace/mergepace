@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/groupconnect"
 	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -121,6 +123,19 @@ func TestSignInPageWithoutOtherHosts(t *testing.T) {
 	}
 }
 
+// oneHook is a host with one repository's webhook.
+type oneHook struct{ at, secret string }
+
+func (h *oneHook) EnsureWebhook(_ context.Context, _, at string, secret []byte, _ bool) (bool, error) {
+	h.at, h.secret = at, string(secret)
+	return true, nil
+}
+
+func (h *oneHook) RemoveWebhook(context.Context, string, string) error {
+	*h = oneHook{}
+	return nil
+}
+
 // Connect a group, from the Sign in page to the database: the person picks
 // it, the host asks them, and its repositories and sealed tokens are kept.
 func TestConnectAGroup(t *testing.T) {
@@ -135,6 +150,7 @@ func TestConnectAGroup(t *testing.T) {
 		io.WriteString(w, `{"access_token":"tok","token_type":"Bearer","refresh_token":"r"}`)
 	}))
 	t.Cleanup(forge.Close)
+	hooks := &oneHook{}
 	const host = "groups.example" // of this test alone: the database is shared
 	who := func(context.Context, string) (oauthclient.Identity, error) {
 		return oauthclient.Identity{ID: "7701", Login: "ana"}, nil
@@ -149,7 +165,17 @@ func TestConnectAGroup(t *testing.T) {
 		in := &hostsignin.Handler{Sessions: a, Log: slog.New(slog.DiscardHandler), Hosts: []hostsignin.Host{{
 			ID: host, Title: "Forge", URL: "https://groups.example", Identity: who, Flow: flow(hostsignin.CallbackPath(host))}}}
 		app.MoreSignIns.Hosts = in
-		app.MoreSignIns.Groups = &groupconnect.Handler{Sessions: a, Log: slog.New(slog.DiscardHandler), Sealer: sealer,
+		conns := &hosttoken.Keeper{Store: db.HostConnectionTokens(), Sealer: sealer, Flow: in.Flow}
+		app.MoreSignIns.Hooks = &hosthooks.Keeper{PublicURL: a.PublicURL(), Store: func() hosthooks.Store { return db }, Tokens: conns, Sealer: sealer, Log: slog.New(slog.DiscardHandler),
+			Hosts: []hosthooks.Host{{ID: host, Open: func(string) (hosthooks.Hooks, error) { return hooks, nil },
+				EventRepo: func(b []byte) string { return string(b) },
+				Check: func(h http.Header, _, secret []byte) error {
+					if h.Get("Secret") != string(secret) {
+						return errors.New("wrong")
+					}
+					return nil
+				}}}}
+		app.MoreSignIns.Groups = &groupconnect.Handler{GroupTokens: conns, Hooks: app.MoreSignIns.Hooks, Sessions: a, Log: slog.New(slog.DiscardHandler), Sealer: sealer,
 			Tokens: &hosttoken.Keeper{Store: db, Sealer: sealer, Flow: in.Flow}, Store: func() groupconnect.Store { return db },
 			Hosts: []groupconnect.Host{{ID: host, Title: "Forge", Identity: who, Flow: flow(groupconnect.CallbackPath(host)),
 				Groups: func(context.Context, string) ([]groupconnect.Group, error) {
@@ -226,8 +252,25 @@ func TestConnectAGroup(t *testing.T) {
 	if tok, err := keeper.Token(context.Background(), "5", host); err != nil || tok != "tok" {
 		t.Errorf("its token: %q, %v", tok, err)
 	}
+	// Its webhook was added, and only what that sends is taken.
+	event := func(secret string) int {
+		req, _ := http.NewRequest("POST", site.URL+"/webhooks/host/"+host, strings.NewReader("70"))
+		req.Header.Set("Secret", secret)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if hooks.at != site.URL+"/webhooks/host/"+host || event(hooks.secret) != http.StatusNoContent || event("another") != http.StatusUnauthorized {
+		t.Errorf("its webhook at %q", hooks.at)
+	}
 	if _, body := send("POST", page+"/disconnect", url.Values{"group": {"5"}, "from": {site.URL}}); !strings.Contains(body, "groupsite is disconnected.") {
 		t.Errorf("disconnect:\n%s", body)
+	}
+	if hooks.at != "" {
+		t.Error("its webhook is left")
 	}
 	if _, ok, err := db.HostConnectionOfRepo(context.Background(), host, "70"); ok || err != nil {
 		t.Errorf("still connected: %v, %v", ok, err)

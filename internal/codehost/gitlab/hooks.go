@@ -60,6 +60,7 @@ type hookBody struct {
 var (
 	errHookSecret = errors.New("Mergepace has no usable secret for this repository's webhook, so it added none: connect the group again")
 	errHookURL    = errors.New("Mergepace's webhook address must start with https:// and name the server: check the server's public address in its settings")
+	errHookLeft   = errors.New("this repository has more webhooks on GitLab than Mergepace can read, so its own may be left there: remove it on GitLab")
 	errHookMany   = errors.New("this repository has more webhooks on GitLab than Mergepace can read, so it added none: remove the ones you don't use on GitLab, then connect the group again")
 )
 
@@ -152,6 +153,33 @@ func (a *Adapter) EnsureWebhook(ctx context.Context, repoID, hookURL string, sec
 		return false, hookFailed("add", err)
 	}
 	return true, nil
+}
+
+// RemoveWebhook takes away every webhook repoID has at hookURL. A repository
+// with none there is nothing to do; one it can't read is an error.
+func (a *Adapter) RemoveWebhook(ctx context.Context, repoID, hookURL string) error {
+	if !numeric(repoID) || hookURL == "" {
+		return codehost.ErrNotFound
+	}
+	hooks := "/projects/" + repoID + "/hooks"
+	page, err := list[projectHook](ctx, a, hooks+query("per_page", pageSize))
+	if err != nil {
+		return hookFailed("read", err)
+	}
+	for _, h := range page.Items {
+		if h.URL != hookURL || h.ID <= 0 {
+			continue
+		}
+		err := a.call(ctx, http.MethodDelete, hooks+"/"+strconv.FormatInt(h.ID, 10), nil, nil)
+		var e *integration.Error
+		if err != nil && !(errors.As(err, &e) && e.Status == http.StatusNotFound) { // 404: just gone
+			return hookFailed("remove", err)
+		}
+	}
+	if page.More {
+		return errHookLeft
+	}
+	return nil
 }
 
 // usableSecret says whether secret is long enough and safe to send in a
