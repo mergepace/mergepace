@@ -376,7 +376,7 @@ func TestAdminPageNoHostRemoveInHint(t *testing.T) {
 	}}
 	// nohost isn't on this page of the list.
 	app, site := adminApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}, deletes)
-	_, body := get(t, noFollow(), site.URL+"/admin?removed=nohost")
+	_, body := get(t, noFollow(), site.URL+"/admin/workspaces?removed=nohost")
 	app.orgDeleter().wg.Wait()
 	inOrder(t, body, "without knowing its GitHub server", `name="org" value="nohost"`, "Remove nohost?", "Remove nohost</button>", `<th scope="row">acme</th>`)
 }
@@ -388,7 +388,7 @@ func TestAdminPageRemoveConfirmWithoutHost(t *testing.T) {
 	t.Parallel()
 	list := &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}
 	app, site := adminApp(t, list, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
-	_, body := get(t, noFollow(), site.URL+"/admin")
+	_, body := get(t, noFollow(), site.URL+"/admin/workspaces")
 	app.orgDeleter().wg.Wait()
 	if !strings.Contains(body, "<li>Settings of its repositories</li>") || strings.Contains(body, "settings stay") {
 		t.Errorf("with the code host:\n%s", body)
@@ -396,7 +396,7 @@ func TestAdminPageRemoveConfirmWithoutHost(t *testing.T) {
 
 	app, site = adminApp(t, list, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	app.GitHub = nil
-	_, body = get(t, noFollow(), site.URL+"/admin")
+	_, body = get(t, noFollow(), site.URL+"/admin/workspaces")
 	app.orgDeleter().wg.Wait()
 	if !strings.Contains(body, "Its projects and its repositories' settings stay: this server isn't connected to GitHub") ||
 		strings.Contains(body, "<li>Settings of its repositories</li>") || !strings.Contains(body, "Remove acme?") {
@@ -415,7 +415,7 @@ func TestAdminPageRemoveConfirmWithoutHost(t *testing.T) {
 	} {
 		app, site = adminApp(t, list, &fakeOrgDeletes{rows: map[string]store.OrgDelete{"acme": d}})
 		app.GitHub = nil
-		_, body = get(t, noFollow(), site.URL+"/admin")
+		_, body = get(t, noFollow(), site.URL+"/admin/workspaces")
 		app.orgDeleter().wg.Wait()
 		if !strings.Contains(body, "<li>Settings of its repositories</li>") || strings.Contains(body, "settings stay") || !strings.Contains(body, "Remove acme?") {
 			t.Errorf("without the code host, %s with its host saved:\n%s", name, body)
@@ -425,7 +425,7 @@ func TestAdminPageRemoveConfirmWithoutHost(t *testing.T) {
 	app, site = adminApp(t, list, &fakeOrgDeletes{rows: map[string]store.OrgDelete{"acme": {Org: "acme", Reason: store.OrgDeleteAsked,
 		Asked: finished, Due: finished, Finished: finished}}})
 	app.GitHub = nil
-	_, body = get(t, noFollow(), site.URL+"/admin")
+	_, body = get(t, noFollow(), site.URL+"/admin/workspaces")
 	app.orgDeleter().wg.Wait()
 	if !strings.Contains(body, "settings stay: this server isn't connected to GitHub") || strings.Contains(body, "<li>Settings of its repositories</li>") {
 		t.Errorf("without the code host, saved without one:\n%s", body)
@@ -433,7 +433,7 @@ func TestAdminPageRemoveConfirmWithoutHost(t *testing.T) {
 	// Saved deletions that can't be read: never "they stay".
 	app, site = adminApp(t, list, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}, listErr: errors.New("db down")})
 	app.GitHub = nil
-	_, body = get(t, noFollow(), site.URL+"/admin")
+	_, body = get(t, noFollow(), site.URL+"/admin/workspaces")
 	app.orgDeleter().wg.Wait()
 	if strings.Contains(body, "settings stay") || !strings.Contains(body, "<li>Settings of its repositories</li>") {
 		t.Errorf("without the code host, deletions unread:\n%s", body)

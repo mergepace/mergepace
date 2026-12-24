@@ -551,7 +551,7 @@ line, and the first one that fails says what to do. See
 Some features turn on only when a setting or a part of the database is there. When one is off, Mergepace says so instead of staying quiet:
 
 - when the server starts, it writes one warning to its log for each feature that is off, with why;
-- the server admin page (`/admin`) shows "Off on this server" with the same lines.
+- the server admin page (`/admin/workspaces`) shows "Off on this server" with the same lines.
 
 | Feature | It needs |
 |---|---|
@@ -1335,9 +1335,17 @@ never treats an unknown as "nothing waits" or "all clear".
   key still open there. `true`, `yes` and `1` turn it on, `false`
   and `0` (or leaving it out) turn it off; any other value stops the
   server with a message saying what to set.
-- **Organizations on this server (`/admin`).** Whoever runs the server (the
-  same people who see server settings, above) can open `/admin` (the
-  **Organizations** link at the top of every page, the guide and the
+- **Cases (`/admin`).** Whoever runs the server opens `/admin` from the
+  **Operator** link at the top of every page, which shows how many cases are
+  open. It lists the open cases, the oldest first, one sentence and one
+  button each; **Look at it** opens one case with what Mergepace knows, and
+  **Close the case** asks why (Fixed, Not a problem, They'll handle it) and
+  writes a line in the log (`/admin/log`, newest first). A repository is
+  never named there: it reads "Repository 2", numbered by when the
+  workspace added it. Anyone else gets "not found".
+- **Organizations on this server (`/admin/workspaces`).** Whoever runs the server (the
+  same people who see server settings, above) can open `/admin/workspaces` (the
+  **Workspaces** tab of the Operator pages, the guide and the
   privacy and terms pages included, when the server has a database): one list of
   the organizations using this server, 100 a page, with their repositories
   (0 when all of them stopped using Mergepace but their data is still

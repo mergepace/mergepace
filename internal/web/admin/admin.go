@@ -161,10 +161,12 @@ type Org struct {
 	HostKept bool
 }
 
-// Register adds the page's two routes: GET /admin and POST /admin/remove.
+// Register adds the page's two routes: GET /admin/workspaces and POST
+// /admin/remove. The cases take /admin (internal/web/operator), which sends
+// the old list's links here.
 func Register(mux *http.ServeMux, d Deps) {
 	h := &handler{d}
-	mux.Handle("GET /admin", d.Wrap(h.page))
+	mux.Handle("GET /admin/workspaces", d.Wrap(h.page))
 	mux.Handle("POST /admin/remove", d.Wrap(h.remove))
 }
 
@@ -366,5 +368,5 @@ func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 		h.Render(w, r, h.viewFor(r, d.Org, ""))
 		return
 	}
-	http.Redirect(w, r, "/admin?removed="+url.QueryEscape(d.Org), http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/workspaces?removed="+url.QueryEscape(d.Org), http.StatusSeeOther)
 }
