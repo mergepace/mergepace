@@ -94,6 +94,10 @@ const (
 	// unsaved before it ends: twice what that work may take, so the copy
 	// that did it has stopped (a deploy stops one: #599).
 	trainAbandonedFor = 2 * trainWorkFor
+	// trainBuildingWait is when a pull request that waits for a train being
+	// built is checked again: building takes seconds, and no event says
+	// that it failed.
+	trainBuildingWait = time.Minute
 	// trainSavedFor bounds one read or save of the running train.
 	trainSavedFor = 5 * time.Second
 	// trainKnownFor is how long this copy reuses what it read of a
@@ -355,14 +359,20 @@ func waitsForTrain(ctx context.Context, s *Server, ans mergeAnswer) (time.Time, 
 	if !ans.Allowed || ans.fixMain || ans.Draft || ans.sharedHeld || ans.Head == "" || ans.base == "" || ts == nil || !s.trainOn(ctx, ans.Repo) {
 		return time.Time{}, false
 	}
-	run, _, running, err := s.trainRunning(ctx, ans.Repo)
-	if err != nil || !running || run.BaseBranch != ans.base {
+	run, state, running, err := s.trainRunning(ctx, ans.Repo)
+	// A train still being built has no base branch saved yet, so it holds
+	// for any: a merge now would be missing from what it tests.
+	building := state == store.MergeTrainBuilding && run.BaseBranch == ""
+	if err != nil || !running || (run.BaseBranch != ans.base && !building) {
 		return time.Time{}, false
 	}
 	now := s.Now()
 	until, holds := run.HoldsSolo(now)
 	if !holds {
 		return time.Time{}, false
+	}
+	if soon := now.Add(trainBuildingWait); building && soon.Before(until) {
+		until = soon
 	}
 	if m, ok, err := s.trainMarkOf(ctx, ans.Repo, ans.PR); err != nil || (ok && m.Head == ans.Head && m.Left) {
 		return time.Time{}, false
@@ -702,11 +712,31 @@ func (s *Server) trainBuild(ctx context.Context, repo, baseBranch string) bool {
 		return end("unsaved")
 	}
 	s.forgetTrainKnown(repo)
+	if trainOutrun(ctx, s, repo, run) {
+		return false
+	}
 	s.noteTrainFormed(repo, n, len(run.Pulls))
 	for _, p := range run.Pulls {
 		s.holdMerge(mergeAnswer{Repo: repo, PR: p.Number, Head: p.Head}, inTrainWhy(run), time.Time{})
 	}
 	s.Log.Info("merge train: built; its CI tests the pull requests together", "repo", repo, "train", n, "branch", run.Branch, "prs", run.Numbers())
+	return true
+}
+
+// trainOutrun ends run, just built and saved, when its base branch moved
+// while it was built, and says whether it did: a merge already on its way
+// when the build began landed, maybe of a pull request the train holds, so
+// its tests would count for nothing. Its pull requests are checked again
+// and build a new train. A base branch that can't be read ends nothing:
+// landing reads it again.
+func trainOutrun(ctx context.Context, s *Server, repo string, run mergequeue.Running) bool {
+	head, err := s.train().opsFor(s).baseHead(ctx, repo, run.BaseBranch)
+	if err != nil || head == "" || head == run.Base {
+		return false
+	}
+	s.Log.Info("merge train: the base branch moved while it was built, so it ends and a new one is built", "repo", repo, "train", run.Number, "prs", run.Numbers())
+	s.trainEnd(ctx, repo, run, string(mergequeue.StopMoved))
+	s.trainRequeue(repo, run.Pulls)
 	return true
 }
 
