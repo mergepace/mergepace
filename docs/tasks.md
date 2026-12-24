@@ -64,7 +64,10 @@ grey not started. A card opens the task's page. **Needs you** shows only the
 red cards; **Mine** only the tasks you last changed and the pull requests you
 opened. Up next shows its first five cards, then **N more**; a wide board
 scrolls sideways inside its box. The board updates by itself when something
-happens in the repository.
+happens in the repository, and within about 2 seconds of a change to
+Mergepace's own list (Add, Save, Move up, Remove, or a change through the
+connector, the API or the task webhook): the page you come back to after a
+press, and your other open tabs of Work and Today, show the list as it is now.
 
 People with write access to the repository add a task with **Add a task**:
 a title, the files it may change (tick the repository's folders; a ticked
