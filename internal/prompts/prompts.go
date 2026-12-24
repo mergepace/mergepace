@@ -155,6 +155,9 @@ type PlannerLabels struct {
 	SkipLimit int
 	// SkipOff leaves the skip-limit sentence out (the limit is 0).
 	SkipOff bool
+	// WritesTasks says Mergepace writes the planner's new tasks (an admin
+	// picked a place, #627): the text tells it to send them with add_task.
+	WritesTasks bool
 }
 
 // DefaultSkipLimit is the planner skip limit the text names when it's
@@ -180,7 +183,7 @@ func PlannerFor(repo string, l PlannerLabels, awayEnds time.Time, designPaths []
 	return render(planner, "planner.txt", data{Repo: repo, QuestionLabel: or(l.Question, DefaultQuestionLabel),
 		TaskLabel: or(l.Task, DefaultTaskLabel), PlanLabel: or(l.Plan, DefaultPlanLabel),
 		StrongLabel: or(l.Strong, DefaultStrongLabel), LightLabel: or(l.Light, DefaultLightLabel), AwayUntil: awayDay(awayEnds),
-		SkipLimit: skipLimit(l), TaskExample: taskExample,
+		SkipLimit: skipLimit(l), TaskExample: taskExample, WritesTasks: l.WritesTasks,
 		DesignPaths: or(strings.Join(designPaths, ", "), strings.Join(config.DefaultDesignPaths, ", "))})
 }
 
@@ -229,6 +232,7 @@ type data struct {
 	DesignPaths             string // the design globs, comma separated (planner)
 	TaskExample             string // one task in the layout internal/taskform writes (planner)
 	SkipLimit               int    // the planner skip limit; 0: the rule is off
+	WritesTasks             bool   // Mergepace writes the planner's new tasks (planner)
 	Address                 string // the app's address (QA tester)
 	PeopleMerge             bool
 	Limits

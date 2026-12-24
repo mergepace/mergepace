@@ -13,13 +13,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mcp"
+	"github.com/mergepace/mergepace/internal/plannertask"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -146,11 +150,17 @@ type taskWriteBody struct {
 	HowToCheck *string   `json:"how_to_check"`
 	NotInTask  *string   `json:"not_in_task"`
 	Design     *string   `json:"design"`
+	// A planner run's task, which Mergepace writes where an admin picked
+	// (add only; plannerTasks.write): its start ID, the lines the agent
+	// rules ask for and its size.
+	StartID string    `json:"start_id"`
+	Lines   *[]string `json:"lines"`
+	Tier    *string   `json:"tier"`
 }
 
 // taskFieldNames lists a task's fields for a refusal of one Mergepace
 // doesn't know.
-const taskFieldNames = "ref, title, url, paths, done_when, priority, created_at, what, after, how_to_check, not_in_task and design"
+const taskFieldNames = "ref, title, url, paths, done_when, priority, created_at, what, after, how_to_check, not_in_task, design, and for a planner run's task start_id, lines and tier"
 
 // input is req's task as the list takes it: a field left out is empty.
 func (req taskWriteBody) input() route.TaskInput {
@@ -245,7 +255,8 @@ func (s *Server) taskWrite(w http.ResponseWriter, r *http.Request) (b *route.Bui
 			return nil, req, "", false
 		}
 	}
-	if b = s.ownList(); b == nil {
+	// A planner run's task isn't kept on the list (plannerTaskByKey).
+	if b = s.ownList(); b == nil && strings.TrimSpace(req.StartID) == "" {
 		writeErr(w, http.StatusServiceUnavailable, msgTasksNoDB)
 		return nil, req, "", false
 	}
@@ -313,10 +324,20 @@ func taskBy(r *http.Request, agent string) string {
 
 // apiTaskPut is POST /api/v1/tasks: add a task, or update the open task
 // with its ref. 201 when added, 200 when updated or ignored (the ref is a
-// done task's).
+// done task's). With a start_id it is a planner run's task, which
+// Mergepace writes where an admin picked (plannerTaskByKey).
 func (s *Server) apiTaskPut(w http.ResponseWriter, r *http.Request) {
 	b, req, by, ok := s.taskWrite(w, r)
 	if !ok {
+		return
+	}
+	if strings.TrimSpace(req.StartID) != "" {
+		out, err := plannerTaskByKey(r, req, s.lookupStart, plannerTasksOf(s))
+		if err != nil {
+			s.taskWriteErr(w, req.Repo, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, out)
 		return
 	}
 	out, err := s.putOwnTask(r.Context(), b, req.Repo, by, req)
@@ -370,6 +391,9 @@ func (s *Server) apiTaskRemove(w http.ResponseWriter, r *http.Request) {
 // putOwnTask adds req's task to repo's list, or updates the open task
 // with its ref.
 func (s *Server) putOwnTask(ctx context.Context, b *route.Builtin, repo, by string, req taskWriteBody) (apiOwnTask, error) {
+	if err := req.plannerFieldsOnly(true); err != nil {
+		return apiOwnTask{}, err
+	}
 	in := req.input()
 	res, err := b.Put(ctx, repo, by, in)
 	if err != nil {
@@ -382,6 +406,9 @@ func (s *Server) putOwnTask(ctx context.Context, b *route.Builtin, repo, by stri
 func (s *Server) editOwnTask(ctx context.Context, b *route.Builtin, repo, by string, req taskWriteBody) (apiOwnTask, error) {
 	if req.CreatedAt != nil {
 		return apiOwnTask{}, &taskRefusal{http.StatusBadRequest, `"created_at" can't be changed: a task keeps its place in the list. Leave it out.`}
+	}
+	if err := req.plannerFieldsOnly(false); err != nil {
+		return apiOwnTask{}, err
 	}
 	ref := strings.TrimSpace(req.Ref)
 	if ref == "" {
@@ -399,7 +426,7 @@ func (s *Server) editOwnTask(ctx context.Context, b *route.Builtin, repo, by str
 // repository: the API's repo (or the key's), the page's address, and the
 // connector's repo, required there (mcpTaskRemove).
 func (s *Server) removeOwnTask(ctx context.Context, b *route.Builtin, repo, by string, req taskWriteBody) (apiOwnTask, error) {
-	if req.sendsTask() {
+	if req.sendsTask() || req.plannerFieldsOnly(false) != nil {
 		return apiOwnTask{}, &taskRefusal{http.StatusBadRequest, `Removing a task takes only "repo" and "ref". Leave the other fields out.`}
 	}
 	ref := strings.TrimSpace(req.Ref)
@@ -579,4 +606,241 @@ func (s *Server) taskWriteErr(w http.ResponseWriter, repo string, err error) {
 	s.Log.Warn("task list", "repo", repo, "err", err)
 	w.Header().Set("Retry-After", "60")
 	writeErr(w, http.StatusServiceUnavailable, msgTasksDBDown)
+}
+
+// ---- A planner run's task (#627) --------------------------------------
+//
+// add_task with a planner run's start ID (tasks design, "Mergepace writes
+// the planner's tasks"; #627): where an admin picked "Mergepace, in GitHub
+// issues" under Rules › More › Where tasks come from, the planner sends a
+// task's fields and Mergepace writes the task (internal/plannertask).
+// Without a start ID, add_task adds to Mergepace's own list as before.
+//
+// The start ID is part of the agent's name, so it is no secret: it counts
+// only with that start's own key (POST /api/v1/tasks with the planner's
+// start key), or through the connector from the account that took the
+// start with start_info, while the run is open. When Mergepace can't
+// write, the planner gets the reason and nothing goes to another place.
+
+const (
+	// msgPlannerTaskWho refuses a start ID sent by anyone but its run.
+	msgPlannerTaskWho = `"start_id" works only for the planner run Mergepace started: with that run's own start key, or through the connector from the account that took the start with start_info, while the run is open. Leave it out to add the task to Mergepace's list.`
+	// msgPlannerTaskOnlyFields refuses a list field on a planner's task.
+	msgPlannerTaskOnlyFields = `A planner run's task takes title, what, done_when, paths, after, how_to_check, not_in_task, design, lines and tier. Leave ref, url, priority and created_at out: the place it is written in gives the task its ref.`
+	// msgPlannerTaskOff answers a start ID where no admin picked a place.
+	msgPlannerTaskOff = "Nothing was written: in this repository the planner writes its own tasks (Rules › More › Where tasks come from). Open the task yourself, as your instructions say."
+	// msgPlannerTaskUnread answers a start ID while the choice can't be read.
+	msgPlannerTaskUnread = "Nothing was written: Mergepace couldn't read who writes this repository's planner tasks just now. Send the same task again in a minute."
+	// msgPlannerTaskNoPaths is the note on a task written without Paths.
+	msgPlannerTaskNoPaths = "It has no Paths, so it waits for a person before builders get it. Add its Paths with the planner's Paths step, or a person adds them."
+)
+
+// plannerFieldsOnly refuses start_id, lines and tier on a write of
+// Mergepace's own list: they belong to a planner run's task, which add_task
+// takes with start_id (add says the write is an add).
+func (req taskWriteBody) plannerFieldsOnly(add bool) error {
+	if strings.TrimSpace(req.StartID) == "" && req.Lines == nil && req.Tier == nil {
+		return nil
+	}
+	if add {
+		return &taskRefusal{http.StatusBadRequest, `"start_id", "lines" and "tier" are for a planner run's task, which Mergepace writes where an admin picked. Leave "lines" and "tier" out to add the task to Mergepace's list.`}
+	}
+	return &taskRefusal{http.StatusBadRequest, `"start_id", "lines" and "tier" are only for adding a planner run's task. Leave them out.`}
+}
+
+// fields is req as a planner's task.
+func (req taskWriteBody) plannerFields() plannertask.Fields {
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	list := func(p *[]string) []string {
+		if p == nil {
+			return nil
+		}
+		return *p
+	}
+	return plannertask.Fields{Title: str(req.Title), What: str(req.What), DoneWhen: str(req.DoneWhen), HowToCheck: str(req.HowToCheck),
+		NotInTask: str(req.NotInTask), Paths: list(req.Paths), After: list(req.After), Design: str(req.Design), Lines: list(req.Lines), Tier: str(req.Tier)}
+}
+
+// plannerTasks is what writing a planner run's task needs from the
+// server (plannerTasksOf): its router, its writer of the git host's issues,
+// the settings at levels, its clock and log.
+type plannerTasks struct {
+	router *route.Router
+	issues route.StatusIssueWriter
+	levels func(ctx context.Context, repo string) (*levelsRead, error)
+	now    func() time.Time
+	log    *slog.Logger
+}
+
+// plannerTasksOf is s's plannerTasks.
+func plannerTasksOf(s *Server) plannerTasks {
+	return plannerTasks{router: s.Router, issues: s.StatusIssues, now: s.Now, log: s.Log,
+		levels: func(ctx context.Context, repo string) (*levelsRead, error) {
+			return s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+		}}
+}
+
+// startLookup finds a start of repo (Server.lookupStart).
+type startLookup func(ctx context.Context, repo, id string, may func(launcher.Start) (bool, error)) (launcher.Start, error)
+
+// plannerTaskByKey is POST /api/v1/tasks with a start_id: only from that
+// planner start's own key, while its run is open.
+func plannerTaskByKey(r *http.Request, req taskWriteBody, lookup startLookup, p plannerTasks) (apiOwnTask, error) {
+	id := strings.TrimSpace(req.StartID)
+	c, ok := keyClaims(r)
+	if !ok || c.Kind != agenttoken.KindStart || c.Role != agenttoken.RolePlanner || c.Start != id || !strings.EqualFold(c.Repo, req.Repo) {
+		return apiOwnTask{}, &taskRefusal{http.StatusForbidden, msgPlannerTaskWho}
+	}
+	st, err := lookup(r.Context(), c.Repo, id, func(launcher.Start) (bool, error) { return true, nil })
+	if err != nil || st.Role != launcher.RolePlanner || !st.Open(p.now()) {
+		return apiOwnTask{}, &taskRefusal{http.StatusForbidden, msgPlannerTaskWho}
+	}
+	return p.write(r.Context(), st.Repo, st.ID, req)
+}
+
+// mcpTaskAdd is the connector's add_task: with a start_id, only from the
+// account that took that planner start with start_info, while it is open
+// (takenStart); without one, Mergepace's own list (mcpTaskWrite).
+func mcpTaskAdd(s *Server) func(context.Context, json.RawMessage) (any, error) {
+	list := s.mcpTaskWrite((*Server).putOwnTask)
+	return func(ctx context.Context, args json.RawMessage) (any, error) {
+		if len(args) > taskBodyMax {
+			return nil, &mcp.UserError{Msg: msgTaskTooBig}
+		}
+		var req taskWriteBody
+		if len(bytes.TrimSpace(args)) > 0 {
+			if err := decodeTaskBody(bytes.NewReader(args), &req); err != nil {
+				return nil, &mcp.UserError{Msg: err.msg}
+			}
+		}
+		id := strings.TrimSpace(req.StartID)
+		if id == "" {
+			return list(ctx, args)
+		}
+		u := mcpUser(ctx)
+		if u == nil || u.ID == 0 {
+			return nil, &mcp.UserError{Msg: signInAgain}
+		}
+		repo := strings.TrimSpace(req.Repo)
+		if !validStartID(id) || (repo != "" && !validRepo(repo)) {
+			return nil, &mcp.UserError{Msg: msgPlannerTaskWho}
+		}
+		st, err := s.takenStart(ctx, u, repo, id, "have Mergepace write its tasks", ". "+msgPlannerTaskWho, launcher.RolePlanner)
+		if err != nil {
+			return nil, err
+		}
+		out, err := plannerTasksOf(s).write(ctx, st.Repo, st.ID, req)
+		if err != nil {
+			return nil, s.mcpTaskErr(st.Repo, err)
+		}
+		return ownTaskOut{Repo: st.Repo, apiOwnTask: out}, nil
+	}
+}
+
+// write writes req, a task of the planner start start of repo (already
+// checked to be that run's own), in the place an admin picked. Every
+// refusal is a *taskRefusal.
+func (p plannerTasks) write(ctx context.Context, repo, start string, req taskWriteBody) (apiOwnTask, error) {
+	if strings.TrimSpace(req.Ref) != "" || req.URL != nil || req.Priority != nil || req.CreatedAt != nil {
+		return apiOwnTask{}, &taskRefusal{http.StatusBadRequest, msgPlannerTaskOnlyFields}
+	}
+	place, err := p.place(ctx, repo)
+	if err != nil {
+		p.log.Warn("planner tasks: reading where they are written", "repo", repo, "err", err)
+		return apiOwnTask{}, &taskRefusal{http.StatusServiceUnavailable, msgPlannerTaskUnread}
+	}
+	if place == "" {
+		return apiOwnTask{}, &taskRefusal{http.StatusConflict, msgPlannerTaskOff}
+	}
+	cfg, err := p.router.ConfigOf(repo)
+	if err != nil {
+		return apiOwnTask{}, &taskRefusal{http.StatusServiceUnavailable, msgPlannerTaskUnread}
+	}
+	host, _ := p.issues.(plannertask.Host)
+	wr := plannertask.Writer{Store: p.router.PlannerTasks, Host: host, Place: config.PlannerTasksPlaceTitle(place),
+		Labels: plannertask.Labels{Task: cfg.Tasks.Label, Strong: cfg.Tasks.StrongLabel, Light: cfg.Tasks.LightLabel},
+		Known:  p.known, Now: p.now}
+	f := req.plannerFields()
+	ref, err := wr.Write(ctx, repo, start, f)
+	if err != nil {
+		return apiOwnTask{}, plannerRefusal(err)
+	}
+	t, _, _ := f.Form()
+	out := apiOwnTask{Status: route.TaskWasAdded, Ref: ref, Title: t.Title, Paths: t.PathNames(), DoneWhen: t.DoneWhenText(route.BuiltinDoneWhenMax),
+		What: strings.TrimSpace(f.What), After: t.After, HowToCheck: strings.TrimSpace(f.HowToCheck), NotInTask: strings.TrimSpace(f.NotInTask),
+		Design: strings.TrimSpace(f.Design), Source: place}
+	if len(t.Paths) == 0 {
+		out.Note = msgPlannerTaskNoPaths
+	}
+	return out, nil
+}
+
+// plannerRefusal is a plannertask refusal as a task write's answer.
+func plannerRefusal(err error) error {
+	var rf *plannertask.Refusal
+	if !errors.As(err, &rf) {
+		return &taskRefusal{http.StatusServiceUnavailable, "Mergepace couldn't write the task just now. Send the same task again in a minute: nothing is opened twice."}
+	}
+	code := http.StatusServiceUnavailable
+	switch rf.Code {
+	case plannertask.CodeInvalid:
+		code = http.StatusBadRequest
+	case plannertask.CodeNotPlanner:
+		code = http.StatusForbidden
+	case plannertask.CodeLimit, plannertask.CodeTaken, plannertask.CodeCantWrite:
+		code = http.StatusConflict
+	}
+	return &taskRefusal{code, rf.Msg}
+}
+
+// place is where Mergepace writes repo's planner tasks: the place an
+// admin picked while its source is on, "" when the planner writes them.
+// An error when the settings can't be read: nothing is written then.
+func (p plannerTasks) place(ctx context.Context, repo string) (string, error) {
+	if p.router == nil {
+		return "", errors.New("no router")
+	}
+	cfg, err := p.router.ConfigOf(repo)
+	if err != nil {
+		return "", err
+	}
+	lv, err := p.levels(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	if lv == nil {
+		return cfg.PlannerTasksPlace(), nil
+	}
+	return levels.PlannerTasksPlace(lv.eff, cfg), nil
+}
+
+// writes says whether the planner's role text tells it to send its tasks
+// with add_task: an admin picked a place, and this server can write
+// there. Anything it can't read says no, so the planner writes its own
+// tasks as before.
+func (p plannerTasks) writes(ctx context.Context, repo string) bool {
+	if _, ok := p.issues.(plannertask.Host); !ok || p.router == nil || p.router.PlannerTasks == nil {
+		return false
+	}
+	place, err := p.place(ctx, repo)
+	return err == nil && place != ""
+}
+
+// known keeps, of refs, the ones a task source of repo has
+// (route.Router.KnownRefs), for an After line.
+func (p plannerTasks) known(ctx context.Context, repo string, refs []string) ([]string, error) {
+	known, err := p.router.KnownRefs(ctx, repo, refs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(known))
+	for _, k := range known {
+		out = append(out, k.Ref)
+	}
+	return out, nil
 }

@@ -394,6 +394,10 @@ func taskProps(add bool) map[string]any {
 	}
 	if add {
 		p["created_at"] = map[string]any{"type": "string", "maxLength": 40, "description": "Optional: when the task was written (RFC 3339): tasks written earlier go first."}
+		p["start_id"] = map[string]any{"type": "string", "maxLength": 34, "description": "Only for a planner run whose instructions say Mergepace writes its tasks: your start ID. Mergepace then writes the task where an admin picked and answers its ref."}
+		p["lines"] = map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax}, "maxItems": 10,
+			"description": "Only with start_id: the lines the repository's agent rules ask for, each a label, a colon and a value (Home: Rules › Agents), written beside design."}
+		p["tier"] = map[string]any{"type": "string", "enum": []string{route.TierLight, route.TierStandard, route.TierStrong}, "description": "Only with start_id: the task's size, which sets its label. Left out: standard."}
 	}
 	return p
 }
@@ -1308,11 +1312,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 			Name: "add_task", Title: "Add a task to Mergepace's list",
 			Description: "Add a task to the repository's own list in Mergepace (you need write access), or replace the open task with the same ref. " +
 				"Only title is needed; leave ref out and Mergepace makes one (mp-…). Refs that start with # are GitHub issues and can't be added. " +
-				"Returns status added, updated, or ignored (the ref is a done task's: a done task is never opened again), with the task as kept, and a note when the list is off for the repository.",
+				"Returns status added, updated, or ignored (the ref is a done task's: a done task is never opened again), with the task as kept, and a note when the list is off for the repository. " +
+				"A planner run whose instructions say so sends start_id instead: Mergepace writes the task in the one task format where an admin picked (with the task label and the tier's label) and answers its ref; at most 5 per run, and the same task sent again is written once.",
 			InputSchema: obj(taskProps(true), "title"),
 			// Not idempotent: without a ref, each call adds a task.
 			Annotations: map[string]any{"destructiveHint": false},
-			Call:        s.mcpTaskWrite((*Server).putOwnTask),
+			Call:        mcpTaskAdd(s),
 		},
 		{
 			Name: "edit_task", Title: "Change a task in Mergepace's list",
