@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/workspaces"
@@ -33,16 +34,17 @@ func scanHostConnection(row pgx.CollectableRow) (hostconnect.Connection, error) 
 // (hostconnect.HookKeySealID). Connecting a group again replaces its person,
 // pair and repositories and keeps its hook key, so its webhooks go on
 // working. Its organization's history says by connected it. Whether they may
-// is the caller's to check.
-func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, pair, hookKey []byte, by workspaces.Person) error {
+// is the caller's to check. It answers the repositories it had that aren't
+// in c any more: their webhooks are the caller's to take away.
+func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, pair, hookKey []byte, by workspaces.Person) (out []hostconnect.Repo, err error) {
 	if err := errors.Join(c.Check(), secret.CheckSealed(pair), secret.CheckSealed(hookKey)); err != nil {
-		return err
+		return nil, err
 	}
 	ids, paths := make([]string, len(c.Repos)), make([]string, len(c.Repos))
 	for i, r := range c.Repos {
 		ids[i], paths[i] = r.ID, r.Path
 	}
-	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		// Held, so unlinking the owner waits and then takes this with it.
 		var one int
 		err := tx.QueryRow(ctx, `SELECT 1 FROM workspace_sources WHERE host = $1 AND owner_id = $2 FOR KEY SHARE`, c.Host, c.OwnerID).Scan(&one)
@@ -52,18 +54,34 @@ func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, 
 		if err != nil {
 			return err
 		}
+		// The owner's name, for what is kept by it: its limits, plan and
+		// data, and deleting them.
+		if _, err := tx.Exec(ctx, `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ($1, $2, $3)
+			ON CONFLICT (host, owner_id) DO UPDATE SET owner_login = EXCLUDED.owner_login`, c.Host, c.OwnerID, hostconnect.OwnerName(c.Host, c.Top())); err != nil {
+			return err
+		}
+		if err := fillOrgIDs(ctx, tx, c.Host, c.OwnerID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO host_connections (id, host, group_id, group_path, owner_id, account_id, login, made_at, pair, hook_secret)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO UPDATE SET group_path = $4, owner_id = $5, account_id = $6, login = $7, made_at = $8, pair = $9, ended_at = NULL`,
 			c.ID(), c.Host, c.GroupID, c.GroupPath, c.OwnerID, c.Account, c.Login, c.Made, pair, hookKey); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM host_connection_repos WHERE connection_id = $1`, c.ID()); err != nil {
+		rows, err := tx.Query(ctx, `DELETE FROM host_connection_repos WHERE connection_id = $1 AND repo_id <> ALL($2)
+			RETURNING repo_id, repo_path`, c.ID(), ids)
+		if err != nil {
 			return err
 		}
+		if out, err = pgx.CollectRows(rows, pgx.RowToStructByPos[hostconnect.Repo]); err != nil {
+			return err
+		}
+		// Those it keeps keep their webhook, looked at again soon.
 		tag, err := tx.Exec(ctx, `INSERT INTO host_connection_repos (host, repo_id, repo_path, connection_id)
 			SELECT $1, r.id, r.path, $2 FROM unnest($3::text[], $4::text[]) AS r (id, path)
-			ON CONFLICT (host, repo_id) DO NOTHING`, c.Host, c.ID(), ids, paths)
+			ON CONFLICT (host, repo_id) DO UPDATE SET repo_path = EXCLUDED.repo_path, hook_next = 'epoch'
+				WHERE host_connection_repos.connection_id = $2`, c.Host, c.ID(), ids, paths)
 		if err != nil {
 			return err
 		}
@@ -72,6 +90,10 @@ func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, 
 		}
 		return auditHostConnection(ctx, tx, c, by, "group connected", fmt.Sprintf("Connected %s on %s (repositories: %d).", c.GroupPath, c.Host, len(ids)))
 	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // HostConnections lists the connected groups of the code account with
@@ -195,3 +217,61 @@ func (t hostConnectionTokens) RenewHostToken(ctx context.Context, id string, ren
 		drop: `UPDATE host_connections SET pair = NULL, ended_at = now() WHERE id = $1`,
 	}, id, renew)
 }
+
+// TakeDueHostHooks is hosthooks.Store's: each repository goes to one server
+// copy only, until until.
+func (db *DB) TakeDueHostHooks(ctx context.Context, connection string, now, until time.Time, limit int) ([]hosthooks.Due, error) {
+	rows, err := db.pool.Query(ctx, `WITH due AS (
+			SELECT r.host, r.repo_id FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
+			WHERE r.hook_next <= $2 AND c.pair IS NOT NULL AND ($1 = '' OR c.id = $1)
+			ORDER BY r.hook_next, r.host, r.repo_id LIMIT $4 FOR UPDATE OF r SKIP LOCKED)
+		UPDATE host_connection_repos r SET hook_next = $3 FROM due, host_connections c
+		WHERE r.host = due.host AND r.repo_id = due.repo_id AND c.id = r.connection_id
+		RETURNING r.host, r.repo_id, c.id, c.group_id, r.hook_at IS NULL, c.hook_secret`, connection, now, until, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[hosthooks.Due])
+}
+
+// SetHostHook is hosthooks.Store's. A repository another connection has by
+// now is left as it is.
+func (db *DB) SetHostHook(ctx context.Context, d hosthooks.Due, at time.Time, problem string, next time.Time) error {
+	var in *time.Time
+	if !at.IsZero() {
+		in = &at
+	}
+	_, err := db.pool.Exec(ctx, `UPDATE host_connection_repos SET hook_at = coalesce($4, hook_at), hook_problem = $5, hook_next = $6
+		WHERE host = $1 AND repo_id = $2 AND connection_id = $3`, d.Host, d.RepoID, d.Connection, in, problem, next)
+	return err
+}
+
+// HostHookKeyOfRepo is hosthooks.Store's.
+func (db *DB) HostHookKeyOfRepo(ctx context.Context, host, repoID string) (connection string, key []byte, ok bool, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT c.id, c.hook_secret FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
+		WHERE r.host = $1 AND r.repo_id = $2`, host, repoID).Scan(&connection, &key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, false, nil
+	}
+	return connection, key, err == nil, err
+}
+
+// HostHooksMissing says, for each connected group of one of ownerIDs on host
+// that has them, the repositories whose webhook isn't in place, by group ID.
+func (db *DB) HostHooksMissing(ctx context.Context, host string, ownerIDs []string) (map[string][]hostconnect.Missing, error) {
+	rows, err := db.pool.Query(ctx, `SELECT c.group_id, r.repo_path, r.hook_problem FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
+		WHERE c.host = $1 AND c.owner_id = ANY($2) AND (r.hook_at IS NULL OR r.hook_problem <> '') ORDER BY r.hook_problem = '', r.repo_path`, host, ownerIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]hostconnect.Missing{}
+	var group string
+	var m hostconnect.Missing
+	_, err = pgx.ForEachRow(rows, []any{&group, &m.Path, &m.Why}, func() error {
+		out[group] = append(out[group], m)
+		return nil
+	})
+	return out, err
+}
+
+var _ hosthooks.Store = (*DB)(nil)

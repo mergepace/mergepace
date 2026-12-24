@@ -6,8 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -148,8 +150,8 @@ func TestRenewalOutlivesItsRequest(t *testing.T) {
 
 	k, _ := newKeeper(t, &forge{}, clock)
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if got, err := k.Token(ctx, "s", "forge.example"); got != "new" || err != nil {
+	k.Store = leaving{k.Store, cancel}
+	if got, err := k.Token(ctx, "s", "forge.example"); got != "new" || err != nil || ctx.Err() == nil {
 		t.Errorf("%q, %v", got, err)
 	}
 }
@@ -213,5 +215,58 @@ func TestUnsavedRenewalFailsClosed(t *testing.T) {
 	m.saveErr = nil
 	if got, err := k.Token(t.Context(), "s", "forge.example"); got != "" || !errors.Is(err, ErrSignInAgain) {
 		t.Errorf("next: %q, %v; want sign in again", got, err)
+	}
+}
+
+// leaving is a Store whose person leaves the page as a renewal begins.
+type leaving struct {
+	Store
+	leave func()
+}
+
+func (l leaving) RenewHostToken(ctx context.Context, id string, renew func([]byte) ([]byte, bool, error)) (bool, error) {
+	l.leave()
+	return l.Store.RenewHostToken(ctx, id, renew)
+}
+
+// counting is a Store that says how many renewals ran at once: each would
+// hold a database connection.
+type counting struct {
+	Store
+	now, most atomic.Int32
+}
+
+func (c *counting) RenewHostToken(ctx context.Context, id string, renew func([]byte) ([]byte, bool, error)) (bool, error) {
+	n := c.now.Add(1)
+	defer c.now.Add(-1)
+	for m := c.most.Load(); n > m && !c.most.CompareAndSwap(m, n); m = c.most.Load() {
+	}
+	runtime.Gosched()
+	return c.Store.RenewHostToken(ctx, id, renew)
+}
+
+func TestOneRenewalAtATime(t *testing.T) {
+	t.Parallel()
+
+	k, _ := newKeeper(t, &forge{}, clock)
+	c := &counting{Store: k.Store}
+	k.Store = c
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Go(func() { _, _ = k.Token(t.Context(), "s", "forge.example") })
+	}
+	wg.Wait()
+	if got := c.most.Load(); got != 1 {
+		t.Errorf("%d renewals at once", got)
+	}
+
+	// Waiting for a turn ends with the request.
+	k, _ = newKeeper(t, &forge{}, clock)
+	k.once.Do(func() { k.turn = make(chan struct{}, 1) })
+	k.turn <- struct{}{}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := k.Token(ctx, "s", "forge.example"); got != "" || !errors.Is(err, context.Canceled) {
+		t.Errorf("%q, %v", got, err)
 	}
 }

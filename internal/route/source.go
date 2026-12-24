@@ -76,32 +76,32 @@ func issueNumber(ref string) int {
 // (it is off by default). A GitHubIssues in TaskSources with no Label is
 // the server's GitHub source: it reads Src and cfg's labels, as the
 // default source does.
-func (r *Router) sources(cfg config.Config) []TaskSource {
+func (r *Router) sources(repo string, cfg config.Config) []TaskSource {
 	if len(r.TaskSources) > 0 {
 		var on []TaskSource
 		for _, s := range r.TaskSources {
 			if _, ok := s.(ConnectedSource); ok {
 				continue // no switch in cfg: see taskSources
 			}
-			if g, ok := s.(GitHubIssues); ok && g.Src == nil && !r.hasIssues() {
+			if g, ok := s.(GitHubIssues); ok && g.Src == nil && !r.hasIssues(repo) {
 				continue // this code host has no issues to read
 			}
 			_, builtin := s.(*Builtin)
 			if (cfg.Tasks.Sources == nil && !builtin) || cfg.SourceOn(s.Name()) {
-				on = append(on, r.withConfig(s, cfg))
+				on = append(on, r.withConfig(repo, s, cfg))
 			}
 		}
 		return on
 	}
-	if !cfg.SourceOn(config.SourceGitHub) || !r.hasIssues() {
+	if !cfg.SourceOn(config.SourceGitHub) || !r.hasIssues(repo) {
 		return nil
 	}
-	return []TaskSource{r.withConfig(GitHubIssues{}, cfg)}
+	return []TaskSource{r.withConfig(repo, GitHubIssues{}, cfg)}
 }
 
 // hasIssues reports whether the code host lists issues.
-func (r *Router) hasIssues() bool {
-	_, ok := r.Src.(IssueList)
+func (r *Router) hasIssues(repo string) bool {
+	_, ok := r.SrcOf(repo).(IssueList)
 	return ok
 }
 
@@ -111,9 +111,9 @@ func (r *Router) hasIssues() bool {
 // "Sources"), and every ConnectedSource, before the built-in list so a task
 // both have is the tracker's. Everything else about sources (who is asked)
 // stays with sources.
-func (r *Router) taskSources(cfg config.Config) []TaskSource {
+func (r *Router) taskSources(repo string, cfg config.Config) []TaskSource {
 	var on, own []TaskSource
-	for _, s := range r.sources(cfg) {
+	for _, s := range r.sources(repo, cfg) {
 		if _, ok := s.(*Builtin); ok {
 			own = append(own, s)
 		} else {
@@ -137,13 +137,13 @@ func (r *Router) taskSources(cfg config.Config) []TaskSource {
 // withConfig is s with cfg's labels (the task, urgent and agents' labels)
 // when s is a GitHubIssues with no Label (and Src and Approvals, the
 // router's TaskTexts, when it has none), else s.
-func (r *Router) withConfig(s TaskSource, cfg config.Config) TaskSource {
+func (r *Router) withConfig(repo string, s TaskSource, cfg config.Config) TaskSource {
 	g, ok := s.(GitHubIssues)
 	if !ok || g.Label != nil {
 		return s
 	}
 	if g.Src == nil {
-		g.Src, _ = r.Src.(IssueList)
+		g.Src, _ = r.SrcOf(repo).(IssueList)
 	}
 	g.Label = func(string) string { return cfg.Tasks.Label }
 	if g.Urgent == nil {
@@ -168,7 +168,7 @@ func (r *Router) withConfig(s TaskSource, cfg config.Config) TaskSource {
 // and no tracker is connected. One whose connection can't be looked up
 // counts as connected, so nobody is told to turn on what may be on.
 func (r *Router) NoSourceOn(ctx context.Context, repo string, cfg config.Config) bool {
-	return len(r.sources(cfg)) == 0 && !r.trackerConnected(ctx, repo)
+	return len(r.sources(repo, cfg)) == 0 && !r.trackerConnected(ctx, repo)
 }
 
 // trackerConnected says whether repo is connected to a ConnectedSource, or

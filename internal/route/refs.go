@@ -174,7 +174,7 @@ func (r *Router) KnownRefs(ctx context.Context, repo string, refs []string) ([]K
 		if err != nil {
 			return nil, err
 		}
-		for _, src := range r.taskSources(cfg) {
+		for _, src := range r.taskSources(repo, cfg) {
 			var mine []string
 			for _, ref := range others {
 				if src.Owns(ref) {

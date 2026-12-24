@@ -40,7 +40,7 @@ func TestConnectedSourcesAreRead(t *testing.T) {
 	r.TaskSources = []TaskSource{listSource{name: "github", tasks: tasksOf("#1")}, trackerSource{bad, true, nil}, listSource{name: "other", tasks: tasksOf("ENG-2", "OPS-1")}, trackerSource{good, true, nil}}
 	cfg := r.Config
 	cfg.Tasks.Sources = []string{"github", "other"}
-	tasks, err := readSources(context.Background(), r.taskSources(cfg), "acme/app", nil, nil)
+	tasks, err := readSources(context.Background(), r.taskSources("acme/app", cfg), "acme/app", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestConnectedSourcesAreRead(t *testing.T) {
 		t.Fatalf("tasks %v, want %v", got, want)
 	}
 	cfg.Tasks.Sources = []string{} // every switch off
-	if tasks, err := readSources(context.Background(), r.taskSources(cfg), "acme/app", nil, nil); err != nil || len(tasks) != 2 {
+	if tasks, err := readSources(context.Background(), r.taskSources("acme/app", cfg), "acme/app", nil, nil); err != nil || len(tasks) != 2 {
 		t.Fatalf("switches off: %v %v, want the tracker's 2", refsOf(tasks), err)
 	}
 	// Any other source that fails still fails the read.

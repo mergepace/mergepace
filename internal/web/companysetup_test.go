@@ -267,7 +267,7 @@ func TestCompanySignInChangeListsEndedGrants(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("change: %d %s", code, body)
 	}
-	mustHave(t, "change", body, "Ends 1 group grant:", "Group g-eng: Member at the organization", "Save anyway", "Keep it as it is", `value="https://login.example.com/new"`)
+	mustHave(t, "change", body, "Ends 1 group grant:", "Group g-eng: Member at the workspace", "Save anyway", "Keep it as it is", `value="https://login.example.com/new"`)
 	if again, _, _ := ps.db.CompanySignInOf(ctx, orgID); again.Provider != c.Provider || again.Options["issuer"] != "https://login.example.com/fabrikam" {
 		t.Fatalf("changed before it was confirmed: %+v", again)
 	}
