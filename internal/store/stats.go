@@ -817,6 +817,21 @@ func (db *DB) StatsEvents(ctx context.Context, repo string, since time.Time, prs
 	return readStats(ctx, db, statsEventsSQL, []any{strings.TrimSpace(repo), since.UTC(), prs, notNil(tasks)}, scanStatsEvent)
 }
 
+// newestStatsEventsSQL reads repo's ($1) newest events at or after $2, at
+// most $3 of them, in statsEventsSQL's order.
+const newestStatsEventsSQL = `SELECT id, at, repo, kind, agent, task, pr, detail FROM (
+		SELECT id, at, repo, kind, agent, task, pr, detail FROM events
+		WHERE lower(repo) = lower($1) AND at >= $2
+		ORDER BY at DESC, id DESC LIMIT $3) AS newest
+	ORDER BY at, id`
+
+// NewestStatsEvents reads repo's events since since as StatsEvents does, but
+// the newest MaxStatsRows when there are more, where StatsEvents fails: for
+// a reader that would rather have a shorter history than none.
+func (db *DB) NewestStatsEvents(ctx context.Context, repo string, since time.Time) ([]stats.Event, error) {
+	return readStats(ctx, db, newestStatsEventsSQL, []any{strings.TrimSpace(repo), since.UTC(), MaxStatsRows}, scanStatsEvent)
+}
+
 // statsEventsBetweenSQL reads repo's ($1) events at or after $2 and
 // before $3, plus every event before $3 of the pull requests ($4) and tasks
 // ($5) given, whatever their age. Each part has its upper bound, so a past
