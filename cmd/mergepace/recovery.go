@@ -77,6 +77,7 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 // is offered on Rules.
 func useRecovery(app *web.Server, getenv func(string) string, keeper *persister, log *slog.Logger) {
 	app.Recovery = recoveryFrom(getenv, keeper, log)
+	app.Recovery.Refused = &askwho.Refusals{}
 	if keeper != nil && app.Launch.Sealer != nil {
 		app.Recovery.Models = app.OwnModelKeys()
 	}

@@ -55,6 +55,8 @@ type Recovery struct {
 	// suggestions, ...) in the database, so a restart or another server
 	// copy never asks again. Without a store those uses ask nothing.
 	Uses helperuse.Keeper
+	// Refused remembers which helper refusals were already logged (nil: every one is logged).
+	Refused *askwho.Refusals
 }
 
 const (

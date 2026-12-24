@@ -101,7 +101,7 @@ func registerDue(due *duework.Scheduler, log *slog.Logger, name string, list fun
 		},
 	})
 	if err != nil {
-		log.Warn(name+": couldn't register its job", "err", err)
+		log.Error(name+": couldn't register its job, so it never runs until this is fixed and the server restarts", "err", err)
 	}
 	return err == nil
 }

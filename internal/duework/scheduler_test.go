@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // A run's context ends no later than its lease, so a copy that is slow
@@ -276,5 +279,33 @@ func TestWakeAtRunsThePairThen(t *testing.T) {
 	}
 	if s.WakeAt(ctx, "nope", "acme/app", at) == nil {
 		t.Fatal("an unknown job was woken")
+	}
+}
+
+// A job that fails is a warning while it is tried again, and one error on
+// the failure that makes it broken (BrokenAfter in a row), not on each
+// later try.
+func TestBrokenJobLogsOneError(t *testing.T) {
+	t.Parallel()
+	var buf strings.Builder
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	s := &Scheduler{o: Options{Log: log}}
+	p := store.DuePair{Job: "job", Repo: "acme/app"}
+	var levels []string
+	for n := 1; n <= BrokenAfter+2; n++ {
+		buf.Reset()
+		s.logFailed(p, Ran{Job: "job", Repo: "acme/app", Failures: n, Err: errors.New("boom")})
+		line := buf.String()
+		switch {
+		case strings.Contains(line, "level=ERROR"):
+			levels = append(levels, "E")
+		case strings.Contains(line, "level=WARN"):
+			levels = append(levels, "W")
+		default:
+			levels = append(levels, "?")
+		}
+	}
+	if got, want := strings.Join(levels, ""), "WWWWEWW"; got != want {
+		t.Fatalf("levels by failure = %s, want %s", got, want)
 	}
 }

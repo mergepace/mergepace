@@ -77,6 +77,8 @@ type Chooser struct {
 	Models Asker // organizations' own model connections
 	Now    func() time.Time
 	Log    *slog.Logger
+	// Refused remembers refusals already logged (nil: every one is logged).
+	Refused *Refusals
 }
 
 // AskTimeout bounds a helper's answer about stuck work. It is shorter than
@@ -191,9 +193,10 @@ func (c Chooser) Ask(ctx context.Context, db Counter, repo string, picks []Pick,
 		}
 		raw, err := p.Asker.Ask(ctx, repo, p.Conn, system, user)
 		if err != nil {
-			c.Log.Info("recovery: the helper didn't answer; telling with the rules' words", "repo", repo, "err", err)
+			c.logAskFailed(repo, p, err)
 			return p, "", "the helper didn't answer"
 		}
+		c.Refused.clear(repo + "\x00" + p.Helper + "\x00" + p.Conn)
 		return p, raw, ""
 	}
 	return Rules, "", refused
