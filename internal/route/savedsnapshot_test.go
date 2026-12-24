@@ -2,14 +2,18 @@ package route
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
 
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -112,13 +116,14 @@ func (c *countHost) QueuedRuns(ctx context.Context, o, n string) (int, error) {
 	c.add(&c.queue)
 	return c.fake.QueuedRuns(ctx, o, n)
 }
-func (c *countHost) BranchRuns(ctx context.Context, o, n, b string, most int) ([]github.Run, error) {
-	c.add(&c.main)
-	return c.fake.BranchRuns(ctx, o, n, b, most)
-}
 func (c *countHost) PullFiles(ctx context.Context, o, n string, num int) ([]string, error) {
 	c.add(&c.file)
 	return c.fake.PullFiles(ctx, o, n, num)
+}
+func (c *countHost) CIRuns(ctx context.Context, o, n, b string, most int) ([]codehost.Run, error) {
+	runs, err := c.fake.CIRuns(ctx, o, n, b, most)
+	c.add(&c.main)
+	return runs, err
 }
 
 // reads is info, pulls, recent, queue, main and file reads so far, then
@@ -139,7 +144,7 @@ func savedFake() *fake {
 		Repo *github.Repo `json:"repo"`
 	}{Ref: "feat/7", SHA: "abc7"}}}
 	f.queued = 3
-	f.runs = []github.Run{{ID: 1, Name: "ci", Status: "completed", Conclusion: "success", CreatedAt: now.Add(-time.Hour)}}
+	f.runs = []codehost.Run{{ID: "1", Name: "ci", Status: codehost.RunFinished, Result: codehost.RunPassed, Created: now.Add(-time.Hour)}}
 	return f
 }
 
@@ -437,9 +442,43 @@ func TestSavedSnapshotDecisionsStayStrict(t *testing.T) {
 	}
 }
 
+// Runs saved before they had neutral words read as before, and are written in
+// the same form, so server copies of either version read each other's.
+func TestSavedRunsKeepTheirForm(t *testing.T) {
+	t.Parallel()
+	const old = `[{"id":7,"name":"ci","head_branch":"main","head_sha":"aaa","event":"push","path":".github/workflows/ci.yml","status":"completed","conclusion":"failure","created_at":"2026-12-01T10:00:00Z","html_url":"https://ci.example/7","run_attempt":2,"run_started_at":"2026-12-01T10:01:00Z","updated_at":"2026-12-01T10:05:00Z"},` +
+		`{"id":8,"status":"completed","conclusion":"timed_out","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:05:00Z","kind":"check"},` +
+		`{"id":9,"status":"completed","conclusion":"startup_failure","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:05:00Z","kind":"status"},` +
+		`{"id":10,"status":"completed","conclusion":"success","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:05:00Z"},` +
+		`{"id":11,"status":"completed","conclusion":"cancelled","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:05:00Z"},` +
+		`{"id":12,"status":"completed","conclusion":"neutral","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:05:00Z"},` +
+		`{"id":13,"status":"in_progress","created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:05:00Z"},` +
+		`{"id":14,"created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:05:00Z"}]`
+	var saved []savedRun
+	if err := json.Unmarshal([]byte(old), &saved); err != nil {
+		t.Fatal(err)
+	}
+	runs := savedRuns(saved)
+	var failing []string
+	for _, r := range runs {
+		if r.Failing() {
+			failing = append(failing, r.ID)
+		}
+	}
+	if !slices.Equal(failing, []string{"7", "8", "9"}) || runs[5].Result == codehost.RunPassed || runs[7].Status != "" {
+		t.Fatalf("failing %v, runs %+v", failing, runs)
+	}
+	if again, err := json.Marshal(toSavedRuns(runs)); err != nil || string(again) != old {
+		t.Fatalf("saved again (%v):\n got %s\nwant %s", err, again, old)
+	}
+	if text := savedRuns(toSavedRuns([]codehost.Run{{ID: "{a-b}"}})); text[0].ID != "{a-b}" {
+		t.Fatalf("an ID that isn't a number came back as %q", text[0].ID)
+	}
+}
+
 // Every field of a pull request and a run comes back as it was saved, so
 // what a new copy shows and decides on is what was read. A field added to
-// github.PullRequest or github.Run fails here until it is saved too.
+// github.PullRequest or codehost.Run fails here until it is saved too.
 func TestSavedSnapshotRoundTrip(t *testing.T) {
 	t.Parallel()
 	var p github.PullRequest
@@ -447,12 +486,13 @@ func TestSavedSnapshotRoundTrip(t *testing.T) {
 	if got := toSavedPull(p).pull(); !reflect.DeepEqual(got, p) {
 		t.Fatalf("pull request after saving:\n got %+v\nwant %+v", got, p)
 	}
-	var run github.Run
+	var run codehost.Run
 	fillAll(t, reflect.ValueOf(&run).Elem())
-	if got := savedRuns(toSavedRuns([]github.Run{run})); !reflect.DeepEqual(got, []github.Run{run}) {
+	run.Kind, run.Status, run.Result, run.Failure = codehost.KindCheck, codehost.RunFinished, codehost.RunFailed, codehost.FailureTimedOut
+	if got := savedRuns(toSavedRuns([]codehost.Run{run})); !reflect.DeepEqual(got, []codehost.Run{run}) {
 		t.Fatalf("run after saving:\n got %+v\nwant %+v", got, run)
 	}
-	snap := &snapshot{branch: "main", open: []github.PullRequest{p}, failing: []github.Run{run}, lost: []github.Run{run},
+	snap := &snapshot{branch: "main", open: []github.PullRequest{p}, failing: []codehost.Run{run}, lost: []codehost.Run{run},
 		merged: []mergedCloses{{pr: 4, closes: []int{5}, at: now}}, greenAt: now, redFrom: now.Add(time.Minute), mainKnown: true, mainFixRunning: true}
 	snap.signals.MainRed, snap.signals.CIQueue, snap.signals.MergeHours = true, 4, 1.5
 	for part := range nParts {

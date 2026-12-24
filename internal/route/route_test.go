@@ -5,11 +5,14 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
@@ -25,7 +28,7 @@ type fake struct {
 	open       []github.PullRequest
 	files      map[int][]string
 	recent     []github.PullRequest
-	runs       []github.Run
+	runs       []codehost.Run
 	queued     int
 	mu         sync.Mutex
 	reads      int
@@ -121,7 +124,7 @@ func (f *fake) PullsActiveSince(context.Context, string, string, time.Time) ([]g
 	return f.recent, nil
 }
 
-func (f *fake) BranchRuns(context.Context, string, string, string, int) ([]github.Run, error) {
+func (f *fake) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
 	return f.runs, nil
 }
 
@@ -332,22 +335,22 @@ func checkingRouter(t *testing.T, f *fake) (*Router, *checking) {
 }
 
 // redRuns are default-branch runs whose newest one failed.
-func redRuns() []github.Run {
-	return []github.Run{
-		{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)},
-		{Name: "ci", Conclusion: "success", CreatedAt: now.Add(-time.Hour)},
+func redRuns() []codehost.Run {
+	return []codehost.Run{
+		{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)},
+		{Name: "ci", Result: codehost.RunPassed, Created: now.Add(-time.Hour)},
 	}
 }
 
 // redRunsWithIDs are failing default-branch runs of two workflows, with
 // run IDs and commits, plus a passing workflow.
-func redRunsWithIDs() []github.Run {
-	return []github.Run{
-		{ID: 41, Name: "lint", Conclusion: "failure", HeadSHA: "0123456789abcdef", CreatedAt: now.Add(-3 * time.Minute)},
-		{ID: 42, Name: "test", Conclusion: "failure", HeadSHA: "fedcba9876543210", CreatedAt: now.Add(-time.Minute)},
-		{ID: 40, Name: "test", Conclusion: "success", HeadSHA: "aaaaaaaaaaaaaaaa", CreatedAt: now.Add(-time.Hour)},
-		{ID: 43, Name: "docs", Conclusion: "success", HeadSHA: "fedcba9876543210", CreatedAt: now.Add(-time.Minute)},
-		{ID: 44, Name: "test", Status: "in_progress", CreatedAt: now},
+func redRunsWithIDs() []codehost.Run {
+	return []codehost.Run{
+		{ID: "41", Name: "lint", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "0123456789abcdef", Created: now.Add(-3 * time.Minute)},
+		{ID: "42", Name: "test", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "fedcba9876543210", Created: now.Add(-time.Minute)},
+		{ID: "40", Name: "test", Result: codehost.RunPassed, SHA: "aaaaaaaaaaaaaaaa", Created: now.Add(-time.Hour)},
+		{ID: "43", Name: "docs", Result: codehost.RunPassed, SHA: "fedcba9876543210", Created: now.Add(-time.Minute)},
+		{ID: "44", Name: "test", Status: codehost.RunRunning, Created: now},
 	}
 }
 
@@ -382,7 +385,7 @@ func must(res Result, err error) Result {
 // runsDown is a git host whose runs can't be read.
 type runsDown struct{ *fake }
 
-func (runsDown) BranchRuns(context.Context, string, string, string, int) ([]github.Run, error) {
+func (runsDown) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
 	return nil, errors.New("runs unavailable")
 }
 
@@ -408,10 +411,10 @@ func (c *commitFake) CommitChecks(_ context.Context, _, _, sha, _ string, _ int6
 }
 
 // mainRunAt builds a finished default-branch run for NoteMainRun tests.
-func mainRunAt(id int64, name, concl string, at time.Time) github.Run {
+func mainRunAt(id int64, name, concl string, at time.Time) codehost.Run {
 	sha := strings.Repeat("0", 12) + string(rune('a'+id))
-	return github.Run{ID: id, Name: name, HeadBranch: "main", HeadSHA: sha, Event: "push",
-		Status: "completed", Conclusion: concl, CreatedAt: at}
+	return ended(codehost.Run{ID: strconv.FormatInt(id, 10), Name: name, Branch: "main", SHA: sha, Event: "push",
+		Status: codehost.RunFinished, Created: at}, concl)
 }
 
 // releaseFake is a repository with one free task, #12, and no open pull

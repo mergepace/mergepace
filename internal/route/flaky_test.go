@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -54,7 +56,7 @@ func TestNoteFlakyRecordsFailThenPass(t *testing.T) {
 		tests: map[int64][]string{1: {"TestRace", "TestB"}},
 	}
 	r := &Router{Src: src}
-	got, err := r.NoteFlaky(context.Background(), "acme/app", github.Run{HeadSHA: "0123456789abcdef", Conclusion: "success", RunAttempt: 2}, 7)
+	got, err := r.NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: "0123456789abcdef", Result: codehost.RunPassed, Attempt: 2}, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +72,7 @@ func TestNoteFlakyRecordsFailThenPass(t *testing.T) {
 func TestNoteFlakyJobOnlyWithoutTestNames(t *testing.T) {
 	t.Parallel()
 	src := &attemptsSrc{attempts: []github.JobAttempt{at(0, 1, "test", "timed_out"), at(5, 2, "test", "success")}}
-	got, _ := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", github.Run{HeadSHA: "abc", Conclusion: "success", RunAttempt: 3}, 0)
+	got, _ := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: "abc", Result: codehost.RunPassed, Attempt: 3}, 0)
 	if len(got) != 1 || got[0].Detail != "abc test" || got[0].PR != 0 {
 		t.Fatalf("events = %+v", got)
 	}
@@ -80,17 +82,17 @@ func TestNoteFlakyReadsOnlyAfterAPassingRerun(t *testing.T) {
 	t.Parallel()
 	src := &attemptsSrc{attempts: []github.JobAttempt{at(0, 1, "test", "failure"), at(5, 2, "test", "success")}}
 	r := &Router{Src: src}
-	for _, run := range []github.Run{
-		{HeadSHA: "abc", Conclusion: "success", RunAttempt: 1}, // first attempt: nothing failed before
-		{HeadSHA: "abc", Conclusion: "failure", RunAttempt: 2},
-		{HeadSHA: "", Conclusion: "success", RunAttempt: 2},
+	for _, run := range []codehost.Run{
+		{SHA: "abc", Result: codehost.RunPassed, Attempt: 1}, // first attempt: nothing failed before
+		{SHA: "abc", Result: codehost.RunFailed, Failure: codehost.FailureTests, Attempt: 2},
+		{SHA: "", Result: codehost.RunPassed, Attempt: 2},
 	} {
 		if got, err := r.NoteFlaky(context.Background(), "acme/app", run, 0); got != nil || err != nil || src.reads != 0 {
 			t.Fatalf("%+v: events %v, err %v, reads %d", run, got, err, src.reads)
 		}
 	}
 	// A Source that can't list attempts records nothing.
-	if got, err := (&Router{Src: noAttempts{}}).NoteFlaky(context.Background(), "acme/app", github.Run{HeadSHA: "abc", Conclusion: "success", RunAttempt: 2}, 0); got != nil || err != nil {
+	if got, err := (&Router{Src: noAttempts{}}).NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: "abc", Result: codehost.RunPassed, Attempt: 2}, 0); got != nil || err != nil {
 		t.Fatalf("got %v, %v", got, err)
 	}
 }
@@ -124,7 +126,7 @@ func TestNoteFlakyNeverMixesCommits(t *testing.T) {
 		b: {at(10, 2, "test (all)", "success"), at(20, 3, "test (all)", "success")},
 	}}
 	r := &Router{Src: src}
-	got, err := r.NoteFlaky(context.Background(), "acme/app", github.Run{HeadSHA: b, Conclusion: "success", RunAttempt: 2}, 6252)
+	got, err := r.NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: b, Result: codehost.RunPassed, Attempt: 2}, 6252)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("a pass on the next commit: events %+v, err %v, want none", got, err)
 	}
@@ -132,7 +134,7 @@ func TestNoteFlakyNeverMixesCommits(t *testing.T) {
 		t.Fatalf("read commits %v, want only the re-run's %s", src.read, b)
 	}
 	src.bySHA[b] = append(src.bySHA[b], at(5, 4, "test (all)", "failure"))
-	got, err = r.NoteFlaky(context.Background(), "acme/app", github.Run{HeadSHA: b, Conclusion: "success", RunAttempt: 2}, 6252)
+	got, err = r.NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: b, Result: codehost.RunPassed, Attempt: 2}, 6252)
 	if err != nil || len(got) != 1 || got[0].PR != 6252 || !strings.HasPrefix(got[0].Detail, b[:12]+" test (all)") {
 		t.Fatalf("a fail then pass on the same commit: events %+v, err %v, want one", got, err)
 	}
@@ -143,7 +145,7 @@ type noAttempts struct{ Source }
 func TestNoteFlakyReadFailureRecordsNothing(t *testing.T) {
 	t.Parallel()
 	src := &attemptsSrc{err: errors.New("down")}
-	got, err := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", github.Run{HeadSHA: "abc", Conclusion: "success", RunAttempt: 2}, 0)
+	got, err := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: "abc", Result: codehost.RunPassed, Attempt: 2}, 0)
 	if err == nil || got != nil {
 		t.Fatalf("got %v, %v", got, err)
 	}
@@ -167,7 +169,7 @@ func (a *attemptsFilesSrc) FailedTestFiles(ctx context.Context, owner, name stri
 func TestNoteFlakyCarriesTheTestFile(t *testing.T) {
 	t.Parallel()
 	src := &attemptsFilesSrc{attemptsSrc{attempts: []github.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}}}
-	got, err := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", github.Run{HeadSHA: "0123456789abcdef", Conclusion: "success", RunAttempt: 2}, 0)
+	got, err := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: "0123456789abcdef", Result: codehost.RunPassed, Attempt: 2}, 0)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("events = %+v, err %v", got, err)
 	}
@@ -192,7 +194,7 @@ func (a *attemptsRunnerSrc) FailedAttempt(ctx context.Context, owner, name strin
 
 func TestNoteFlakyIgnoresRunnerProblems(t *testing.T) {
 	t.Parallel()
-	run := github.Run{HeadSHA: "0123456789abcdef", Conclusion: "success", RunAttempt: 2}
+	run := codehost.Run{SHA: "0123456789abcdef", Result: codehost.RunPassed, Attempt: 2}
 	pass := func(job string, id int64) github.JobAttempt { return at(50, id, job, "success") }
 	cases := []struct {
 		name     string
@@ -230,7 +232,7 @@ func TestNoteFlakyCountsUnreadRunnerFailures(t *testing.T) {
 	}
 	attempts = append(attempts, at(50, 99, "a", "success"))
 	src := &attemptsRunnerSrc{attemptsSrc: attemptsSrc{attempts: attempts}, runner: runner}
-	got, err := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", github.Run{HeadSHA: "0123456789abcdef", Conclusion: "success", RunAttempt: 2}, 0)
+	got, err := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: "0123456789abcdef", Result: codehost.RunPassed, Attempt: 2}, 0)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("events = %+v, err %v; want one (an attempt wasn't read)", got, err)
 	}
@@ -388,9 +390,9 @@ const flakySHA = "fedcba9876543210"
 func quarantineRouter(t *testing.T) (*Router, *quarantineSrc, *memQuarantine) {
 	t.Helper()
 	f := baseFake()
-	f.runs = []github.Run{
-		{ID: 42, Name: "ci", Conclusion: "failure", Status: "completed", HeadSHA: flakySHA, HeadBranch: "main", CreatedAt: now.Add(-time.Minute)},
-		{ID: 40, Name: "ci", Conclusion: "success", Status: "completed", HeadSHA: "aaaaaaaaaaaa", HeadBranch: "main", CreatedAt: now.Add(-time.Hour)},
+	f.runs = []codehost.Run{
+		{ID: "42", Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Status: codehost.RunFinished, SHA: flakySHA, Branch: "main", Created: now.Add(-time.Minute)},
+		{ID: "40", Name: "ci", Result: codehost.RunPassed, Status: codehost.RunFinished, SHA: "aaaaaaaaaaaa", Branch: "main", Created: now.Add(-time.Hour)},
 	}
 	src := &quarantineSrc{
 		fake: f,
@@ -420,7 +422,7 @@ func TestNoteFlakyQuarantinesMainTests(t *testing.T) {
 	}
 	src.failed[1] = []events.FailedTest{{Name: "TestRace"}, {Name: "TestB"}}
 	ctx := context.Background()
-	run := github.Run{HeadSHA: "0123456789abcdef", HeadBranch: "main", Event: "push", Conclusion: "success", RunAttempt: 2}
+	run := codehost.Run{SHA: "0123456789abcdef", Branch: "main", Event: "push", Result: codehost.RunPassed, Attempt: 2}
 	if _, err := r.NoteFlaky(ctx, "acme/app", run, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -428,9 +430,9 @@ func TestNoteFlakyQuarantinesMainTests(t *testing.T) {
 		t.Fatalf("listed %v before the default branch was known", got)
 	}
 	readMainState(t, r) // the router now knows main's name
-	for _, other := range []github.Run{
-		{HeadSHA: run.HeadSHA, HeadBranch: "feature", Event: "pull_request", Conclusion: "success", RunAttempt: 2},
-		{HeadSHA: run.HeadSHA, HeadBranch: "main", Event: "pull_request", Conclusion: "success", RunAttempt: 2}, // a fork's "main"
+	for _, other := range []codehost.Run{
+		{SHA: run.SHA, Branch: "feature", Event: "pull_request", Result: codehost.RunPassed, Attempt: 2},
+		{SHA: run.SHA, Branch: "main", Event: "pull_request", Result: codehost.RunPassed, Attempt: 2}, // a fork's "main"
 	} {
 		if _, err := r.NoteFlaky(ctx, "acme/app", other, 7); err != nil {
 			t.Fatal(err)
@@ -466,7 +468,7 @@ func TestNoteFlakyDoesNotQuarantineTestsThatFailTogether(t *testing.T) {
 			found = append(found, events.FailedTest{Name: fmt.Sprintf("TestT%02d", i)})
 		}
 		src.failed[1] = found
-		run := github.Run{HeadSHA: "0123456789abcdef", HeadBranch: "main", Event: "push", Conclusion: "success", RunAttempt: 2}
+		run := codehost.Run{SHA: "0123456789abcdef", Branch: "main", Event: "push", Result: codehost.RunPassed, Attempt: 2}
 		if _, err := r.NoteFlaky(context.Background(), "acme/app", run, 0); err != nil {
 			t.Fatal(err)
 		}
@@ -495,7 +497,7 @@ func TestQuarantineListIsCapped(t *testing.T) {
 	readMainState(t, r)
 	src.attempts["0123456789abcdef"] = []github.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}
 	src.failed[1] = []events.FailedTest{{Name: "TestNew"}}
-	run := github.Run{HeadSHA: "0123456789abcdef", HeadBranch: "main", Event: "push", Conclusion: "success", RunAttempt: 2}
+	run := codehost.Run{SHA: "0123456789abcdef", Branch: "main", Event: "push", Result: codehost.RunPassed, Attempt: 2}
 	if _, err := r.NoteFlaky(context.Background(), "acme/app", run, 0); err != nil {
 		t.Fatal(err)
 	}

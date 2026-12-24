@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
@@ -22,9 +24,9 @@ import (
 // fix-main task, next_task hands out the other tasks as on a green main.
 func TestNextHandsOutWorkWhileMainIsRed(t *testing.T) {
 	f := baseFake()
-	f.runs = []github.Run{
-		{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)},
-		{Name: "ci", Conclusion: "success", CreatedAt: now.Add(-time.Hour)},
+	f.runs = []codehost.Run{
+		{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)},
+		{Name: "ci", Result: codehost.RunPassed, Created: now.Add(-time.Hour)},
 	}
 	r := newRouter(t, f)
 	r.Leases.Grant("acme/app", "builder-1", FixMainRef, nil, time.Hour, now)
@@ -295,16 +297,16 @@ func TestFixMainPullFromAnEarlierBreakDoesNotHold(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
 		name   string
-		runs   []github.Run
+		runs   []codehost.Run
 		opened time.Time
 		holds  bool
 	}{
 		{"opened before the last green", redRuns(), now.Add(-3 * time.Hour), false},
 		{"opened after the last green", redRuns(), now.Add(-30 * time.Minute), true},
-		{"no green run in the list", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)}}, now.Add(-72 * time.Hour), false},
-		{"no green run in the list, opened since", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)}}, now, true},
+		{"no green run in the list", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)}}, now.Add(-72 * time.Hour), false},
+		{"no green run in the list, opened since", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)}}, now, true},
 		{"opening time unknown", redRuns(), time.Time{}, true},
-		{"another workflow never passed in the list", append(redRuns(), github.Run{Name: "lint", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)}), now.Add(-3 * time.Hour), false},
+		{"another workflow never passed in the list", append(redRuns(), codehost.Run{Name: "lint", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)}), now.Add(-3 * time.Hour), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := baseFake()
@@ -571,7 +573,7 @@ func TestFixMainEndsWhenMainIsGreen(t *testing.T) {
 		t.Fatalf("ended %v, events %v while main is still red", ended, log.Recent("acme/app", 10))
 	}
 	// Green again (whoever fixed it): the claim ends as done, once.
-	f.runs = append([]github.Run{{Name: "ci", Conclusion: "success", CreatedAt: now}}, redRuns()...)
+	f.runs = append([]codehost.Run{{Name: "ci", Result: codehost.RunPassed, Created: now}}, redRuns()...)
 	r.Invalidate("acme/app")
 	if _, err := r.Status(ctx, "acme/app"); err != nil {
 		t.Fatal(err)
@@ -655,7 +657,7 @@ func TestFixMainBodyWithoutRuns(t *testing.T) {
 		t.Fatalf("task = %+v, want the fix-main task saying where to look", task)
 	}
 	// A default branch with another name is named in the list.
-	got := fixMainBody("trunk", "", []github.Run{{ID: 7, Name: "ci\nline two"}})
+	got := fixMainBody("trunk", "", []codehost.Run{{ID: "7", Name: "ci\nline two"}})
 	if !strings.Contains(got, "Failing runs on trunk:\n- ci line two: run 7") {
 		t.Fatalf("body = %q", got)
 	}
@@ -705,7 +707,7 @@ func TestNoteMainRunStaleRedeliveryAfterRestart(t *testing.T) {
 	t.Run("a run missing from the fresh list changes nothing", func(t *testing.T) {
 		t.Parallel()
 		f := baseFake()
-		f.runs = []github.Run{mainRunAt(1, "ci", "success", now.Add(-time.Minute))}
+		f.runs = []codehost.Run{mainRunAt(1, "ci", "success", now.Add(-time.Minute))}
 		r := newRouter(t, f)
 		// A restart: nothing in memory, main_green was the state. An old
 		// "oldflow" failure, whose workflow is no longer in the list, is
@@ -724,22 +726,22 @@ func TestNoteMainRunStaleRedeliveryAfterRestart(t *testing.T) {
 		t.Parallel()
 		f := baseFake()
 		lint := mainRunAt(2, "lint", "failure", now.Add(-time.Minute))
-		f.runs = []github.Run{lint, mainRunAt(1, "ci", "success", now.Add(-2*time.Minute))}
+		f.runs = []codehost.Run{lint, mainRunAt(1, "ci", "success", now.Add(-2*time.Minute))}
 		r := newRouter(t, f)
 		// A restart: lint's own failure, listed by GitHub, is delivered.
 		e, err := r.NoteMainRun(context.Background(), "acme/app", "main", lint, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e == nil || e.Kind != events.MainRed || e.Detail != lint.HeadSHA[:12] {
-			t.Fatalf("listed failure: got %+v; want main_red at %s", e, lint.HeadSHA[:12])
+		if e == nil || e.Kind != events.MainRed || e.Detail != lint.SHA[:12] {
+			t.Fatalf("listed failure: got %+v; want main_red at %s", e, lint.SHA[:12])
 		}
 	})
 
 	t.Run("a new run newer than every listed run of its workflow counts", func(t *testing.T) {
 		t.Parallel()
 		f := baseFake()
-		f.runs = []github.Run{mainRunAt(1, "ci", "success", now.Add(-2*time.Minute))}
+		f.runs = []codehost.Run{mainRunAt(1, "ci", "success", now.Add(-2*time.Minute))}
 		r := newRouter(t, f)
 		// GitHub's list doesn't show this brand-new failure yet.
 		fresh := mainRunAt(7, "ci", "failure", now.Add(-time.Minute))
@@ -755,7 +757,7 @@ func TestNoteMainRunStaleRedeliveryAfterRestart(t *testing.T) {
 	t.Run("an older run of a listed workflow, absent from the list, is ignored", func(t *testing.T) {
 		t.Parallel()
 		f := baseFake()
-		f.runs = []github.Run{mainRunAt(1, "ci", "success", now.Add(-time.Minute))}
+		f.runs = []codehost.Run{mainRunAt(1, "ci", "success", now.Add(-time.Minute))}
 		r := newRouter(t, f)
 		old := mainRunAt(8, "ci", "failure", now.Add(-time.Hour))
 		if e, err := r.NoteMainRun(context.Background(), "acme/app", "main", old, nil); err != nil || e != nil {
@@ -771,23 +773,23 @@ func TestStatusMainFailingLink(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
-		runs []github.Run
+		runs []codehost.Run
 		want string
 	}{
-		{"newest failing", []github.Run{
-			{Name: "lint", Conclusion: "failure", HTMLURL: "https://ci.example/run/2", CreatedAt: now.Add(-2 * time.Minute)},
-			{Name: "ci", Conclusion: "failure", HTMLURL: "https://ci.example/run/3", CreatedAt: now.Add(-time.Minute)},
-			{Name: "ci", Conclusion: "success", HTMLURL: "https://ci.example/run/1", CreatedAt: now.Add(-time.Hour)},
+		{"newest failing", []codehost.Run{
+			{Name: "lint", Result: codehost.RunFailed, Failure: codehost.FailureTests, WebURL: "https://ci.example/run/2", Created: now.Add(-2 * time.Minute)},
+			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, WebURL: "https://ci.example/run/3", Created: now.Add(-time.Minute)},
+			{Name: "ci", Result: codehost.RunPassed, WebURL: "https://ci.example/run/1", Created: now.Add(-time.Hour)},
 		}, "https://ci.example/run/3"},
-		{"newest has no link", []github.Run{
-			{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)},
-			{Name: "lint", Conclusion: "failure", HTMLURL: "https://ci.example/run/2", CreatedAt: now.Add(-2 * time.Minute)},
+		{"newest has no link", []codehost.Run{
+			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)},
+			{Name: "lint", Result: codehost.RunFailed, Failure: codehost.FailureTests, WebURL: "https://ci.example/run/2", Created: now.Add(-2 * time.Minute)},
 		}, "https://ci.example/run/2"},
-		{"no link", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)}}, ""},
-		{"too long", []github.Run{{Name: "ci", Conclusion: "failure", HTMLURL: "https://ci.example/" + strings.Repeat("a", maxRunLink), CreatedAt: now.Add(-time.Minute)}}, ""},
-		{"green", []github.Run{
-			{Name: "ci", Conclusion: "success", HTMLURL: "https://ci.example/run/5", CreatedAt: now.Add(-time.Minute)},
-			{Name: "ci", Conclusion: "failure", HTMLURL: "https://ci.example/run/4", CreatedAt: now.Add(-time.Hour)},
+		{"no link", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)}}, ""},
+		{"too long", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, WebURL: "https://ci.example/" + strings.Repeat("a", maxRunLink), Created: now.Add(-time.Minute)}}, ""},
+		{"green", []codehost.Run{
+			{Name: "ci", Result: codehost.RunPassed, WebURL: "https://ci.example/run/5", Created: now.Add(-time.Minute)},
+			{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, WebURL: "https://ci.example/run/4", Created: now.Add(-time.Hour)},
 		}, ""},
 	}
 	for _, c := range cases {

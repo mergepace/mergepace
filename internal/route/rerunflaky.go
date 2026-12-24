@@ -4,8 +4,9 @@ import (
 	"context"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/github"
 )
 
 // Re-run a pull request's failed jobs once when its builder reports a flake
@@ -60,7 +61,7 @@ const (
 // commitRunner is the optional part of a Source that lists one commit's
 // workflow runs (github.Client.CommitRuns).
 type commitRunner interface {
-	CommitRuns(ctx context.Context, owner, name, sha string, n int) ([]github.Run, error)
+	CICommitRuns(ctx context.Context, owner, name, sha string, n int) ([]codehost.Run, error)
 }
 
 // RerunReportedFlakyOnFor reports whether repo turned
@@ -110,26 +111,26 @@ func (r *Router) RerunReportedFlaky(ctx context.Context, repo string, pr int, he
 // ci.rerun_failed_on_main): head's finished first-attempt failed runs are
 // run again, as RerunReportedFlaky says. started, when set, is called with
 // each run the code host accepted.
-func (r *Router) rerunCommitFailed(ctx context.Context, repo, head string, first func() bool, started func(id int64)) (FlakyRerun, error) {
+func (r *Router) rerunCommitFailed(ctx context.Context, repo, head string, first func() bool, started func(id string)) (FlakyRerun, error) {
 	rr, ok := r.Src.(MainRerunner)
 	cr, ok2 := r.Src.(commitRunner)
 	if !ok || !ok2 {
 		return FlakyRerunOff, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	runs, err := cr.CommitRuns(ctx, owner, name, head, flakyRerunRunsRead)
+	runs, err := cr.CICommitRuns(ctx, owner, name, head, flakyRerunRunsRead)
 	if err != nil {
 		return FlakyRerunUnread, err
 	}
-	var failed []int64
+	var failed []string
 	for _, run := range runs {
-		if run.Kind != "" || run.ID <= 0 || !strings.EqualFold(run.HeadSHA, head) {
+		if !run.IsCI() || run.ID == "" || !strings.EqualFold(run.SHA, head) {
 			continue
 		}
-		if run.RunAttempt >= 2 {
+		if run.Attempt >= 2 {
 			return FlakyRerunDone, nil // re-run already, by anyone
 		}
-		if run.Status == "completed" && run.Conclusion == "failure" && len(failed) < flakyRerunMost {
+		if run.Status == codehost.RunFinished && run.Failure == codehost.FailureTests && len(failed) < flakyRerunMost {
 			failed = append(failed, run.ID)
 		}
 	}
@@ -142,14 +143,14 @@ func (r *Router) rerunCommitFailed(ctx context.Context, repo, head string, first
 	out := FlakyRerunUnread
 	var firstErr error
 	for _, id := range failed {
-		res, err := rr.RerunFailedJobs(ctx, repo, id)
+		res, err := rr.RerunCI(ctx, repo, id)
 		switch {
-		case res == github.RerunStarted && err == nil:
+		case res == codehost.RerunStarted && err == nil:
 			out = FlakyRerunStarted
 			if started != nil {
 				started(id)
 			}
-		case res == github.RerunNotAllowed:
+		case res == codehost.RerunNotAllowed:
 			if out != FlakyRerunStarted {
 				out = FlakyRerunNotAllowed
 			}

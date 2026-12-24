@@ -912,6 +912,10 @@ type notesPage struct {
 	// Digest is true when this server has the daily digest: the page then
 	// links "See the daily digest" (/account/digest).
 	Digest bool
+	// Email is the card "Email me" (notify_email.go).
+	Email *emailCard
+	// Confirm is the page an emailed link opens: only that card.
+	Confirm *emailCard
 }
 
 // noteRow is one line of "Latest": the notification, whether it still needs
@@ -1255,6 +1259,7 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		d.Notes.Follows, err = s.Notify.Follows(r.Context(), person, now)
 		d.Notes.NeedUI, d.Notes.FixedUI = noteUIRows(d.Notes.NeedRows), noteUIRows(d.Notes.FixedRows)
 		d.Notes.FollowUI = followUIRows(s.webBase(), d.Notes.Follows)
+		d.Notes.Email = newEmailCard(r.Context(), s, person, nil)
 	}
 	if err != nil {
 		if !errors.Is(err, ErrNoDatabase) {

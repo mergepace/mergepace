@@ -3,14 +3,15 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // Pull requests the brake held are checked again, oldest first, once it
@@ -242,7 +243,7 @@ func TestBrakeRecheckWhileAnotherRunIsLooking(t *testing.T) {
 
 	app, _ := approvedSite(t, true)
 	host := slowHost{
-		brakeHost: brakeHost{Client: app.GitHub, runs: []github.Run{{Name: "ci", Conclusion: "success", CreatedAt: time.Now()}}},
+		brakeHost: brakeHost{Client: app.GitHub, runs: []codehost.Run{{Name: "ci", Result: codehost.RunPassed, Created: time.Now()}}},
 		once:      &sync.Once{}, entered: make(chan struct{}), release: make(chan struct{}),
 	}
 	app.Router.Src = host

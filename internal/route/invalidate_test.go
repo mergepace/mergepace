@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/github"
 )
 
@@ -58,9 +60,9 @@ func (c *countFake) PullsActiveSince(ctx context.Context, o, n string, since tim
 	c.note("recent")
 	return c.fake.PullsActiveSince(ctx, o, n, since)
 }
-func (c *countFake) BranchRuns(ctx context.Context, o, n, branch string, max int) ([]github.Run, error) {
+func (c *countFake) CIRuns(ctx context.Context, o, n, branch string, max int) ([]codehost.Run, error) {
 	c.note("main")
-	return c.fake.BranchRuns(ctx, o, n, branch, max)
+	return c.fake.CIRuns(ctx, o, n, branch, max)
 }
 func (c *countFake) QueuedRuns(ctx context.Context, o, n string) (int, error) {
 	c.note("queue")

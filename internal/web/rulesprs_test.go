@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -39,7 +41,7 @@ func (p *pullSource) PullsActiveSince(context.Context, string, string, time.Time
 	return nil, nil
 }
 
-func (p *pullSource) BranchRuns(context.Context, string, string, string, int) ([]github.Run, error) {
+func (p *pullSource) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
 	return nil, nil
 }
 

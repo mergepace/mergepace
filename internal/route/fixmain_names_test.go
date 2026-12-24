@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // A failing deploy with the tests green hands out a fix-main task worded
@@ -17,10 +17,10 @@ func TestFixMainNamesTheFailingRun(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := baseFake()
-	f.runs = []github.Run{
-		{ID: 51, Name: "deploy", Conclusion: "failure", HeadSHA: "fedcba9876543210", CreatedAt: now.Add(-time.Minute)},
-		{ID: 50, Name: "deploy", Conclusion: "success", CreatedAt: now.Add(-time.Hour)},
-		{ID: 52, Name: "ci", Conclusion: "success", HeadSHA: "fedcba9876543210", CreatedAt: now.Add(-time.Minute)},
+	f.runs = []codehost.Run{
+		{ID: "51", Name: "deploy", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "fedcba9876543210", Created: now.Add(-time.Minute)},
+		{ID: "50", Name: "deploy", Result: codehost.RunPassed, Created: now.Add(-time.Hour)},
+		{ID: "52", Name: "ci", Result: codehost.RunPassed, SHA: "fedcba9876543210", Created: now.Add(-time.Minute)},
 	}
 	r := newRouter(t, f)
 	for name, get := range map[string]func() (Result, error){
@@ -53,16 +53,16 @@ func TestFixMainNamesTheFailingRun(t *testing.T) {
 // what it always said when no run has a name or none is known.
 func TestFixMainTaskWords(t *testing.T) {
 	t.Parallel()
-	two := fixMainTask(&snapshot{failing: []github.Run{{ID: 1, Name: "ci"}, {ID: 2, Name: "deploy"}}}, "")
+	two := fixMainTask(&snapshot{failing: []codehost.Run{{ID: "1", Name: "ci"}, {ID: "2", Name: "deploy"}}}, "")
 	if two.Title != `Fix "ci" and "deploy" on main` || !strings.HasPrefix(two.Body, `Find why "ci" and "deploy" fail on main,`) ||
 		!strings.HasPrefix(two.DoneWhen, `"ci" and "deploy" pass on main again.`) {
 		t.Errorf("two runs: %+v", two)
 	}
-	odd := fixMainTask(&snapshot{failing: []github.Run{{ID: 1, Name: "say \"hi\"\nnext"}}}, "")
+	odd := fixMainTask(&snapshot{failing: []codehost.Run{{ID: "1", Name: "say \"hi\"\nnext"}}}, "")
 	if odd.Title != `Fix "say \"hi\" next" on main` {
 		t.Errorf("a name from the git host is quoted and kept on one line: %q", odd.Title)
 	}
-	for name, snap := range map[string]*snapshot{"no snapshot": nil, "no names": {failing: []github.Run{{ID: 1}}}} {
+	for name, snap := range map[string]*snapshot{"no snapshot": nil, "no names": {failing: []codehost.Run{{ID: "1"}}}} {
 		task := fixMainTask(snap, "")
 		if task.Title != fixMainTitle || !strings.HasPrefix(task.Body, fixMainSteps) || task.DoneWhen != fixMainDone {
 			t.Errorf("%s: %+v, want the old words", name, task)

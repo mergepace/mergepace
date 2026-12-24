@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 const (
@@ -23,7 +23,7 @@ const (
 type mainChecksRead struct {
 	branch string
 	head   string // newest workflow run's commit; "" when no run is listed
-	checks []github.Run
+	checks []codehost.Run
 	at     time.Time
 }
 
@@ -32,7 +32,7 @@ type mainChecksRead struct {
 // backstop hasn't passed; otherwise it reads them (cr.BranchChecks) and
 // keeps the answer. head is main's head as the workflow runs show it. A
 // failed read is an error and keeps nothing.
-func (r *Router) mainChecks(ctx context.Context, cr checkReader, owner, name, branch, head string, noActions bool) ([]github.Run, error) {
+func (r *Router) mainChecks(ctx context.Context, cr checkReader, owner, name, branch, head string, noActions bool) ([]codehost.Run, error) {
 	key := strings.ToLower(owner + "/" + name)
 	now := r.now()
 	r.mu.Lock()
@@ -42,7 +42,7 @@ func (r *Router) mainChecks(ctx context.Context, cr checkReader, owner, name, br
 	if ok && kept.branch == branch && kept.head == head && now.Sub(kept.at) < mainChecksBackstop && now.Sub(kept.at) >= 0 {
 		return kept.checks, nil
 	}
-	checks, err := cr.BranchChecks(ctx, owner, name, branch, ownCheck, noActions)
+	checks, err := cr.CIChecks(ctx, owner, name, branch, ownCheck, noActions)
 	if err != nil {
 		return nil, err
 	}
@@ -108,12 +108,12 @@ func (r *Router) forgetMainChecksLocked(repo string) {
 }
 
 // newestHead is the commit of the newest run in runs ("" when none).
-func newestHead(runs []github.Run) string {
+func newestHead(runs []codehost.Run) string {
 	var head string
 	var at time.Time
 	for _, run := range runs {
-		if run.HeadSHA != "" && (head == "" || run.CreatedAt.After(at)) {
-			head, at = run.HeadSHA, run.CreatedAt
+		if run.SHA != "" && (head == "" || run.Created.After(at)) {
+			head, at = run.SHA, run.Created
 		}
 	}
 	return head

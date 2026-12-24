@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/github"
 )
 
@@ -39,9 +41,9 @@ func (c *partCounts) QueuedRuns(ctx context.Context, o, n string) (int, error) {
 	c.bump(&c.queued)
 	return c.fake.QueuedRuns(ctx, o, n)
 }
-func (c *partCounts) BranchRuns(ctx context.Context, o, n, b string, k int) ([]github.Run, error) {
+func (c *partCounts) CIRuns(ctx context.Context, o, n, b string, k int) ([]codehost.Run, error) {
 	c.bump(&c.runs)
-	return c.fake.BranchRuns(ctx, o, n, b, k)
+	return c.fake.CIRuns(ctx, o, n, b, k)
 }
 
 // got is the reads since the last call, as repo, pulls, recent, queued, runs.

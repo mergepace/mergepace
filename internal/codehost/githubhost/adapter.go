@@ -349,39 +349,9 @@ func (a *Adapter) BranchRuns(ctx context.Context, repoID, branch string, n int) 
 	}
 	out := make([]codehost.Run, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, run(r))
+		out = append(out, r.Neutral())
 	}
 	return out, nil
-}
-
-// run maps one GitHub run.
-func run(r github.Run) codehost.Run {
-	out := codehost.Run{ID: strconv.FormatInt(r.ID, 10), Name: r.Name, SHA: r.HeadSHA, Branch: r.HeadBranch, Status: runStatus(r.Status), Result: runResult(r.Conclusion),
-		Kind: runKind(r.Kind), Event: r.Event, WorkflowPath: r.Path, Attempt: r.RunAttempt, WebURL: r.HTMLURL, Updated: r.UpdatedAt, Created: r.CreatedAt}
-	if out.Result == codehost.RunFailed {
-		out.Failure = runFailure(r.Conclusion)
-	}
-	if r.RunStartedAt != nil {
-		out.Started = *r.RunStartedAt
-	}
-	if out.Status == codehost.RunFinished {
-		out.Finished = r.UpdatedAt
-	}
-	return out
-}
-
-// runFailure keeps the three kinds of failure replay counts apart; any other
-// conclusion that reads as failed is "other".
-func runFailure(s string) codehost.RunFailure {
-	switch s {
-	case "timed_out":
-		return codehost.FailureTimedOut
-	case "startup_failure":
-		return codehost.FailureStartup
-	case "failure":
-		return codehost.FailureTests
-	}
-	return codehost.FailureOther
 }
 
 // ChangesBetween lists the pull requests open at some point in [from, to),
@@ -425,46 +395,10 @@ func (a *Adapter) RunsBetween(ctx context.Context, repoID, branch string, from, 
 	out := make([]codehost.Run, 0, len(rs))
 	for _, r := range rs {
 		if branch == "" || r.HeadBranch == branch {
-			out = append(out, run(r))
+			out = append(out, r.Neutral())
 		}
 	}
 	return out, nil
-}
-
-// runKind maps GitHub's kinds of Run: no kind is an Actions workflow run, and
-// a kind it doesn't know is read as a check, which has no jobs or attempts.
-func runKind(k string) codehost.RunKind {
-	switch k {
-	case "":
-		return codehost.KindCI
-	case github.RunStatus:
-		return codehost.KindStatus
-	}
-	return codehost.KindCheck
-}
-
-func runStatus(s string) codehost.RunStatus {
-	switch s {
-	case "completed":
-		return codehost.RunFinished
-	case "in_progress":
-		return codehost.RunRunning
-	}
-	return codehost.RunQueued
-}
-
-// runResult reads a conclusion. Anything but a plain success of a finished
-// run counts as failed, the stricter reading; "" stays "" (not finished).
-func runResult(s string) codehost.RunResult {
-	switch s {
-	case "":
-		return ""
-	case "success":
-		return codehost.RunPassed
-	case "cancelled":
-		return codehost.RunCancelled
-	}
-	return codehost.RunFailed
 }
 
 // QueuedRuns counts the runs waiting to start.

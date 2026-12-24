@@ -360,8 +360,8 @@ func (f *mainFacts) run(ctx context.Context, s *Server, repo string) {
 	if s.Router == nil {
 		return
 	}
-	r := f.Run.github()
-	if f.OnMain && !s.onMain(ctx, repo, f.DefaultBranch, r.HeadSHA) {
+	r := f.Run.run()
+	if f.OnMain && !s.onMain(ctx, repo, f.DefaultBranch, r.SHA) {
 		return
 	}
 	e, err := s.Router.NoteMainRun(ctx, repo, f.DefaultBranch, r, func() (bool, bool) { return lastMainRecorded(s.Events, repo) })

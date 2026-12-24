@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/github"
 )
 
@@ -15,7 +17,7 @@ import (
 // BranchChecks.
 type checksFake struct {
 	*fake
-	checks    []github.Run
+	checks    []codehost.Run
 	runsErr   error
 	checksErr error
 	skip      string
@@ -24,19 +26,19 @@ type checksFake struct {
 	lostReads int
 }
 
-func (f *checksFake) BranchRuns(ctx context.Context, owner, name, branch string, n int) ([]github.Run, error) {
+func (f *checksFake) CIRuns(ctx context.Context, owner, name, branch string, n int) ([]codehost.Run, error) {
 	if f.runsErr != nil {
 		return nil, f.runsErr
 	}
-	return f.fake.BranchRuns(ctx, owner, name, branch, n)
+	return f.fake.CIRuns(ctx, owner, name, branch, n)
 }
 
-func (f *checksFake) BranchChecks(_ context.Context, _, _, _, skip string, actions bool) ([]github.Run, error) {
+func (f *checksFake) CIChecks(_ context.Context, _, _, _, skip string, actions bool) ([]codehost.Run, error) {
 	f.skip, f.actions = skip, actions
 	return f.checks, f.checksErr
 }
 
-func (f *checksFake) RunnerLost(context.Context, string, string, int64, int) (bool, error) {
+func (f *checksFake) CIRunnerLost(context.Context, string, string, string, int) (bool, error) {
 	f.lostReads++
 	return f.lost, nil
 }
@@ -44,7 +46,7 @@ func (f *checksFake) RunnerLost(context.Context, string, string, int64, int) (bo
 // checksRouter's clock is newRouter's, or a minute after the newest run
 // when the runs are later (as TestRerunOfFailedRunOnMain's 13 Nov runs
 // are), so no run is in the future and ciRunningMax counts as in real use.
-func checksRouter(t *testing.T, runs, checks []github.Run) (*Router, *checksFake) {
+func checksRouter(t *testing.T, runs, checks []codehost.Run) (*Router, *checksFake) {
 	t.Helper()
 	f := baseFake()
 	f.runs = runs
@@ -52,12 +54,12 @@ func checksRouter(t *testing.T, runs, checks []github.Run) (*Router, *checksFake
 	r := newRouter(t, f)
 	r.Src = cf
 	newest := now
-	for _, run := range append(append([]github.Run(nil), runs...), checks...) {
-		if run.CreatedAt.After(newest) {
-			newest = run.CreatedAt
+	for _, run := range append(append([]codehost.Run(nil), runs...), checks...) {
+		if run.Created.After(newest) {
+			newest = run.Created
 		}
-		if run.RunStartedAt != nil && run.RunStartedAt.After(newest) {
-			newest = *run.RunStartedAt
+		if run.Started.After(newest) {
+			newest = run.Started
 		}
 	}
 	if newest.After(now) {
@@ -69,29 +71,29 @@ func checksRouter(t *testing.T, runs, checks []github.Run) (*Router, *checksFake
 
 func TestMainRedFromChecksAndStatuses(t *testing.T) {
 	ctx := context.Background()
-	failedStatus := []github.Run{
-		{ID: 9, Kind: github.RunStatus, Name: "ci/jenkins", Conclusion: "failure", HeadSHA: "abcdef1234567", CreatedAt: now.Add(-time.Minute), HTMLURL: "https://jenkins.example/job/1"},
-		{ID: 8, Kind: github.RunStatus, Name: "ci/jenkins", Conclusion: "success", HeadSHA: "1111111", CreatedAt: now.Add(-time.Hour)},
+	failedStatus := []codehost.Run{
+		{ID: "9", Kind: codehost.KindStatus, Name: "ci/jenkins", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "abcdef1234567", Created: now.Add(-time.Minute), WebURL: "https://jenkins.example/job/1"},
+		{ID: "8", Kind: codehost.KindStatus, Name: "ci/jenkins", Result: codehost.RunPassed, SHA: "1111111", Created: now.Add(-time.Hour)},
 	}
-	failedCheck := []github.Run{
-		{ID: 7, Kind: github.RunCheck, Name: "buildkite", Conclusion: "failure", HeadSHA: "abcdef1234567", CreatedAt: now.Add(-time.Minute)},
+	failedCheck := []codehost.Run{
+		{ID: "7", Kind: codehost.KindCheck, Name: "buildkite", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "abcdef1234567", Created: now.Add(-time.Minute)},
 	}
-	passing := []github.Run{
-		{ID: 6, Kind: github.RunStatus, Name: "ci/jenkins", Conclusion: "success", CreatedAt: now.Add(-time.Minute)},
-		{ID: 5, Kind: github.RunCheck, Name: "buildkite", Conclusion: "success", CreatedAt: now.Add(-time.Minute)},
+	passing := []codehost.Run{
+		{ID: "6", Kind: codehost.KindStatus, Name: "ci/jenkins", Result: codehost.RunPassed, Created: now.Add(-time.Minute)},
+		{ID: "5", Kind: codehost.KindCheck, Name: "buildkite", Result: codehost.RunPassed, Created: now.Add(-time.Minute)},
 	}
 	cases := map[string]struct {
-		runs, checks []github.Run
+		runs, checks []codehost.Run
 		red          bool
 		lists        []string
 	}{
 		"statuses only":                {checks: failedStatus, red: true, lists: []string{"- ci/jenkins: commit abcdef1", "https://jenkins.example/job/1"}},
 		"check runs only":              {checks: failedCheck, red: true, lists: []string{"- buildkite: commit abcdef1"}},
-		"both":                         {checks: append(append([]github.Run{}, failedStatus...), failedCheck...), red: true, lists: []string{"- ci/jenkins", "- buildkite"}},
-		"workflow runs and statuses":   {runs: redRuns(), checks: passing, red: true, lists: []string{"- ci: run 0"}},
-		"all passing":                  {runs: []github.Run{{Name: "ci", Conclusion: "success", CreatedAt: now}}, checks: passing},
-		"a status passed again":        {checks: append([]github.Run{{ID: 10, Kind: github.RunStatus, Name: "ci/jenkins", Conclusion: "success", CreatedAt: now}}, failedStatus...)},
-		"a status named like workflow": {runs: redRuns(), checks: []github.Run{{Kind: github.RunStatus, Name: "ci", Conclusion: "success", CreatedAt: now}}, red: true},
+		"both":                         {checks: append(append([]codehost.Run{}, failedStatus...), failedCheck...), red: true, lists: []string{"- ci/jenkins", "- buildkite"}},
+		"workflow runs and statuses":   {runs: redRuns(), checks: passing, red: true, lists: []string{"- ci: 2026-"}},
+		"all passing":                  {runs: []codehost.Run{{Name: "ci", Result: codehost.RunPassed, Created: now}}, checks: passing},
+		"a status passed again":        {checks: append([]codehost.Run{{ID: "10", Kind: codehost.KindStatus, Name: "ci/jenkins", Result: codehost.RunPassed, Created: now}}, failedStatus...)},
+		"a status named like workflow": {runs: redRuns(), checks: []codehost.Run{{Kind: codehost.KindStatus, Name: "ci", Result: codehost.RunPassed, Created: now}}, red: true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -132,8 +134,8 @@ func TestMainRedFromChecksAndStatuses(t *testing.T) {
 // failure: no jobs are read for it, and fix-main is handed out.
 func TestFailingStatusIsNeverRunnerLost(t *testing.T) {
 	ctx := context.Background()
-	r, cf := checksRouter(t, []github.Run{{ID: 42, Name: "test", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)}},
-		[]github.Run{{ID: 42, Kind: github.RunStatus, Name: "ci/jenkins", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)}})
+	r, cf := checksRouter(t, []codehost.Run{{ID: "42", Name: "test", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)}},
+		[]codehost.Run{{ID: "42", Kind: codehost.KindStatus, Name: "ci/jenkins", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-time.Minute)}})
 	cf.lost = true
 	st, err := r.Status(ctx, "acme/app")
 	if err != nil {
@@ -146,7 +148,7 @@ func TestFailingStatusIsNeverRunnerLost(t *testing.T) {
 
 func TestMainRunsReadErrors(t *testing.T) {
 	ctx := context.Background()
-	failing := []github.Run{{Kind: github.RunCheck, Name: "test", Conclusion: "failure", CreatedAt: now}}
+	failing := []codehost.Run{{Kind: codehost.KindCheck, Name: "test", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now}}
 
 	// Actions off (or not given to the app): the checks, Actions' own
 	// included, still say main is red.

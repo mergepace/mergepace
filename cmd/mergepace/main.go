@@ -875,10 +875,12 @@ func (j dueJobs) register(due *duework.Scheduler, mode duework.Mode) error {
 // red for over an hour, nothing merged for two hours.
 const EnvAlertEmail = "MERGEPACE_ALERT_EMAIL"
 
-// alertEmailFrom turns the alert emails on when the host set
-// MERGEPACE_SMTP_URL and MERGEPACE_ALERT_EMAIL and there is a database to
-// save what was sent (so a restart or another server copy never sends a
-// problem twice). Otherwise it returns nil and logs what to set, when the
+// alertEmailFrom is the server's email, once the host set
+// MERGEPACE_SMTP_URL and there is a database to save what was sent (so a
+// restart or another server copy never sends anything twice): people then
+// choose their own emails on Notifications. Its To is the one address the
+// alert emails go to, "" (no alert emails) without a usable
+// MERGEPACE_ALERT_EMAIL. Otherwise it is nil. It logs what to set when the
 // host set only part of it.
 func alertEmailFrom(getenv func(string) string, keeper *persister, log *slog.Logger) *web.AlertEmail {
 	to := strings.TrimSpace(getenv(EnvAlertEmail))
@@ -886,18 +888,17 @@ func alertEmailFrom(getenv func(string) string, keeper *persister, log *slog.Log
 	switch {
 	case to == "" && !n.On():
 		return nil
-	case to == "":
-		log.Info("alert emails are off: set " + EnvAlertEmail + " to the address that should get them, and restart Mergepace")
-		return nil
 	case !n.On():
 		log.Warn("alert emails are off: " + n.Setup())
 		return nil
+	case keeper == nil:
+		log.Warn("emails are off: they need a database to send each one once. Set DATABASE_URL and restart Mergepace.")
+		return nil
+	case to == "":
+		log.Info("alert emails are off: set " + EnvAlertEmail + " to the address that should get them, and restart Mergepace")
 	case !email.IsAddress(to):
 		log.Warn("alert emails are off: " + EnvAlertEmail + " isn't one email address. Give it as name@example.com and restart Mergepace.")
-		return nil
-	case keeper == nil:
-		log.Warn("alert emails are off: they need a database to send each problem once. Set DATABASE_URL and restart Mergepace.")
-		return nil
+		to = ""
 	}
 	return &web.AlertEmail{Notifier: n, To: to, Keys: alertKeysDB{keeper.conn.Load}}
 }

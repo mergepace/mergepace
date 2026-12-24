@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -183,7 +185,7 @@ func failingHead(snap *snapshot) string {
 	if snap == nil || !snap.signals.MainRed || len(snap.failing) == 0 {
 		return ""
 	}
-	return snap.failing[0].HeadSHA
+	return snap.failing[0].SHA
 }
 
 func failingLink(snap *snapshot) string {
@@ -191,7 +193,7 @@ func failingLink(snap *snapshot) string {
 		return ""
 	}
 	for _, run := range snap.failing { // newest first
-		if link := cleanLine(run.HTMLURL); link != "" {
+		if link := cleanLine(run.WebURL); link != "" {
 			if len(link) > maxRunLink {
 				return "" // a link cut short wouldn't open
 			}
@@ -664,8 +666,8 @@ func (r *Router) forgetClosed(repo string, open []github.PullRequest) {
 // When the workflow runs can't be read (Actions off, or not given to the
 // app), the checks GitHub Actions posts are read instead. Any other failed
 // read is an error: main's state then stays as it was.
-func (r *Router) mainRuns(ctx context.Context, owner, name, branch string) ([]github.Run, error) {
-	runs, err := r.Src.BranchRuns(ctx, owner, name, branch, mainRunsRead)
+func (r *Router) mainRuns(ctx context.Context, owner, name, branch string) ([]codehost.Run, error) {
+	runs, err := r.Src.CIRuns(ctx, owner, name, branch, mainRunsRead)
 	cr, ok := r.Src.(checkReader)
 	if !ok {
 		return runs, err

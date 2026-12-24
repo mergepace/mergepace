@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/replay"
 )
 
 // Main breaks (docs/design/stats/README.md, the main_red / main_green row
@@ -27,7 +27,7 @@ const maxMainWorkflows = 100
 
 // mainRun is the newest finished run NoteMainRun knows of one workflow.
 type mainRun struct {
-	id      int64
+	id      string
 	attempt int
 	at      time.Time
 	failed  bool
@@ -58,24 +58,34 @@ func (m *mainState) red() bool {
 // olderThan reports whether run comes after the run known as was: a
 // re-run of the same run (same ID, higher attempt), then by creation time,
 // then by ID.
-func (was mainRun) olderThan(run github.Run) bool {
+func (was mainRun) olderThan(run codehost.Run) bool {
 	if was.id == run.ID {
-		return was.attempt < run.RunAttempt
+		return was.attempt < run.Attempt
 	}
-	if !was.at.IsZero() && !run.CreatedAt.IsZero() && !was.at.Equal(run.CreatedAt) {
-		return was.at.Before(run.CreatedAt)
+	if !was.at.IsZero() && !run.Created.IsZero() && !was.at.Equal(run.Created) {
+		return was.at.Before(run.Created)
 	}
-	return was.id < run.ID
+	return idBefore(was.id, run.ID)
+}
+
+// idBefore reports whether run ID a is an older number than b (a shorter
+// one is smaller). For IDs that aren't numbers it only picks one, always the
+// same way.
+func idBefore(a, b string) bool {
+	if len(a) != len(b) {
+		return len(a) < len(b)
+	}
+	return a < b
 }
 
 // mainVerdict is whether a finished run says the branch passes (false) or
 // fails (true); ok is false for runs that aren't a verdict (skipped,
 // neutral, cancelled, not finished), as failingRuns reads them.
-func mainVerdict(conclusion string) (failed, ok bool) {
-	if replay.IsFailure(conclusion) {
+func mainVerdict(run codehost.Run) (failed, ok bool) {
+	if run.Failing() {
 		return true, true
 	}
-	return false, conclusion == "success"
+	return false, run.Result == codehost.RunPassed
 }
 
 func (r *Router) mainLock(key string) func() {
@@ -119,14 +129,14 @@ func (r *Router) mainLock(key string) func() {
 // recorded, when not nil, says whether the last main_red / main_green
 // already recorded for repo was main_red (known false when none is); it is
 // read once, when the state is first built after a start.
-func (r *Router) NoteMainRun(ctx context.Context, repo, branch string, run github.Run, recorded func() (red, known bool)) (*events.Event, error) {
-	failed, ok := mainVerdict(run.Conclusion)
+func (r *Router) NoteMainRun(ctx context.Context, repo, branch string, run codehost.Run, recorded func() (red, known bool)) (*events.Event, error) {
+	failed, ok := mainVerdict(run)
 	if !ok || strings.TrimSpace(run.Name) == "" || run.Name == ownCheck {
 		return nil, nil
 	}
 	key := strings.ToLower(repo)
 	r.forgetMainChecks(repo) // an event about main: its checks are read again
-	if failed && run.Kind != github.RunStatus && r.onlyQuarantinedFailed(ctx, repo, run) {
+	if failed && run.Kind != codehost.KindStatus && r.onlyQuarantinedFailed(ctx, repo, run) {
 		// Only quarantined tests failed (#3940): main isn't red, and
 		// nothing is re-run.
 		failed = false
@@ -140,7 +150,7 @@ func (r *Router) NoteMainRun(ctx context.Context, repo, branch string, run githu
 	r.mu.Lock()
 	st := r.mains[key]
 	r.mu.Unlock()
-	var seeded []github.Run // the runs read to seed the state, this call only
+	var seeded []codehost.Run // the runs read to seed the state, this call only
 	if st == nil {
 		runs, err := r.mainRuns(ctx, owner, name, branch)
 		if err != nil {
@@ -194,14 +204,14 @@ func (r *Router) NoteMainRun(ctx context.Context, repo, branch string, run githu
 			return nil, nil
 		}
 	}
-	st.runs[runKey(run)] = mainRun{id: run.ID, attempt: run.RunAttempt, at: run.CreatedAt, failed: failed}
+	st.runs[runKey(run)] = mainRun{id: run.ID, attempt: run.Attempt, at: run.Created, failed: failed}
 	isRed := st.red()
 	now := r.now()
-	sha := run.HeadSHA[:min(len(run.HeadSHA), 12)]
+	sha := run.SHA[:min(len(run.SHA), 12)]
 	switch {
 	case !st.recordedRed && isRed:
 		st.recordedRed = true
-		return &events.Event{At: now, Repo: repo, Kind: events.MainRed, PR: r.mergedAs(ctx, st, owner, name, run.HeadSHA, now), Detail: sha}, nil
+		return &events.Event{At: now, Repo: repo, Kind: events.MainRed, PR: r.mergedAs(ctx, st, owner, name, run.SHA, now), Detail: sha}, nil
 	case st.recordedRed && !isRed:
 		st.recordedRed = false
 		return &events.Event{At: now, Repo: repo, Kind: events.MainGreen, Detail: sha}, nil
@@ -212,13 +222,13 @@ func (r *Router) NoteMainRun(ctx context.Context, repo, branch string, run githu
 // newestOfWorkflow reports whether run was created after every run in runs
 // of its workflow, and runs holds at least one. A workflow the list doesn't
 // show at all gives no evidence, so its run doesn't count as newest.
-func newestOfWorkflow(runs []github.Run, run github.Run) bool {
+func newestOfWorkflow(runs []codehost.Run, run codehost.Run) bool {
 	found := false
 	for _, o := range runs {
 		if runKey(o) != runKey(run) {
 			continue
 		}
-		if !run.CreatedAt.After(o.CreatedAt) {
+		if !run.Created.After(o.Created) {
 			return false
 		}
 		found = true
@@ -227,7 +237,7 @@ func newestOfWorkflow(runs []github.Run, run github.Run) bool {
 }
 
 // hasRunID reports whether runs holds a run with ID id.
-func hasRunID(runs []github.Run, id int64) bool {
+func hasRunID(runs []codehost.Run, id string) bool {
 	for _, o := range runs {
 		if o.ID == id {
 			return true
@@ -239,23 +249,23 @@ func hasRunID(runs []github.Run, id int64) bool {
 // seededChange records the change the just-read runs show against what was
 // recorded: main_red with the newest failing run's commit, or main_green
 // with the newest finished run's commit.
-func (r *Router) seededChange(ctx context.Context, st *mainState, repo, owner, name string, runs []github.Run) *events.Event {
+func (r *Router) seededChange(ctx context.Context, st *mainState, repo, owner, name string, runs []codehost.Run) *events.Event {
 	red := st.red()
-	var pick github.Run
+	var pick codehost.Run
 	for _, o := range runs {
 		w, seen := st.runs[runKey(o)]
 		if !seen || w.id != o.ID || (red && !w.failed) {
 			continue
 		}
-		if pick.ID == 0 || o.CreatedAt.After(pick.CreatedAt) {
+		if pick.ID == "" || o.Created.After(pick.Created) {
 			pick = o
 		}
 	}
 	st.recordedRed = red
 	now := r.now()
-	sha := pick.HeadSHA[:min(len(pick.HeadSHA), 12)]
+	sha := pick.SHA[:min(len(pick.SHA), 12)]
 	if red {
-		return &events.Event{At: now, Repo: repo, Kind: events.MainRed, PR: r.mergedAs(ctx, st, owner, name, pick.HeadSHA, now), Detail: sha}
+		return &events.Event{At: now, Repo: repo, Kind: events.MainRed, PR: r.mergedAs(ctx, st, owner, name, pick.SHA, now), Detail: sha}
 	}
 	return &events.Event{At: now, Repo: repo, Kind: events.MainGreen, Detail: sha}
 }
@@ -266,8 +276,8 @@ func (r *Router) seededChange(ctx context.Context, st *mainState, repo, owner, n
 // come before the start and won't come again (whether that turned the branch
 // red or green is in recordedRed, from what was recorded). A run older than
 // the newest finished run of its workflow is then rejected by olderThan.
-func seedMain(runs []github.Run, run github.Run) *mainState {
-	before := make([]github.Run, 0, len(runs))
+func seedMain(runs []codehost.Run, run codehost.Run) *mainState {
+	before := make([]codehost.Run, 0, len(runs))
 	for _, o := range runs {
 		// Only run itself is left out. Newer finished runs of its workflow
 		// stay: runs can finish out of order, and their deliveries may have
@@ -280,18 +290,18 @@ func seedMain(runs []github.Run, run github.Run) *mainState {
 		before = append(before, o)
 	}
 	st := &mainState{runs: map[string]mainRun{}}
-	failing := map[int64]bool{}
+	failing := map[string]bool{}
 	for _, f := range failingRuns(before) { // sorts before newest first
 		failing[f.ID] = true
 	}
 	for _, o := range before {
-		if _, ok := mainVerdict(o.Conclusion); !ok || o.Name == "" {
+		if _, ok := mainVerdict(o); !ok || o.Name == "" {
 			continue
 		}
 		if _, seen := st.runs[runKey(o)]; seen || len(st.runs) >= maxMainWorkflows {
 			continue
 		}
-		st.runs[runKey(o)] = mainRun{id: o.ID, attempt: o.RunAttempt, at: o.CreatedAt, failed: failing[o.ID]}
+		st.runs[runKey(o)] = mainRun{id: o.ID, attempt: o.Attempt, at: o.Created, failed: failing[o.ID]}
 	}
 	return st
 }
