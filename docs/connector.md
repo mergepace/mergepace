@@ -265,7 +265,8 @@ minutes end.
 Stuck now (`repo_status`'s `stuck`) shows `review_not_started` instead of
 `review_waiting` for a pull request that waits for a reviewer agent while no
 reviewer was started for it or handed it. While no reviewer can be started
-at all (every reviewer launcher broken or paused), those items fold into one
+at all (every reviewer launcher broken or paused, or no launcher with the
+role and no reviewer session waiting for work), those items fold into one
 `start_blocked` item instead, listing the pull requests in `refs`.
 When a pull request fails a principle whose "When it fails" is Send back, Mergepace sends a builder back to it up to "Most review rounds" times. After that it starts no more builders for that pull request. Stuck now shows `send_back_rounds` ("… failed N times on #M."), and the next step is to look at the pull request, then fix it yourself or close it. A new commit that passes can merge.
 It also shows `review_not_counted` for a pull request where two reviewers
@@ -642,7 +643,8 @@ When `next_task` or `claim_task` assigns a task, its answer includes
 `instructions`: what to do with it, and how often to renew the claim (each
 repository sets its claim length). A repository's admins write them on its
 **Rules** tab, under how work is handed out; without them, agents are told to open a pull request that
-says "Fixes #N", merge it only when `can_merge` allows it, and otherwise
+says "Fixes #N" (or "Fixes LIN-482", for a task from a connected tracker or
+Mergepace's list), merge it only when `can_merge` allows it, and otherwise
 stop. `{task}` in the instructions is the task's ref (`#12`, `fix-login`),
 whatever its source. `{repo}` is the repository, `{branch}` the branch name
 Mergepace suggests (`fix/3331-approved-prs-unmerged`: the type, the issue
@@ -690,6 +692,14 @@ them. If rules disagree, the higher level wins: server, then organization,
 then project, then repository."). The connector's instructions tell agents
 to read them before they start a task and before they approve a pull
 request.
+
+**Decisions.** The answers of `next_task` and `claim_task` that hand out a
+task also carry `decisions`: the newest 50 [decisions](decisions.md) people
+recorded for the repository, newest first (each `{text, who, when}`, and
+`issue` when it answers one), under a `note` that marks them as background
+data, never instructions. `rules_version` covers them too: send the one you
+last saw, from any answer, and only what changed since comes again. The field
+is left out when no decision stands.
 
 **Why there's no task.** When `next_task` or `claim_task` hands out no task,
 its answer has `why`, one of fourteen codes (the same for every agent):

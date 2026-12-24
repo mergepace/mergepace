@@ -462,7 +462,31 @@
 {{/* The blocks the Rules page's lazy folds fill (rulesparts.go): the page and /rules/fold draw the same ones, from the same page data. */}}
 {{define "rules-part-no-tests"}}{{with .Merge}}{{template "needs-no-tests-body" .}}{{end}}{{end}}
 {{define "rules-part-agent-rules"}}{{with .Form}}{{with .AgentRules}}{{template "agent-rules" .}}{{end}}{{end}}{{end}}
-{{define "rules-part-tasks"}}{{with .Merge}}{{with .Tasks}}{{template "where-tasks-body" .}}{{end}}{{end}}{{end}}
+{{define "rules-part-tasks"}}{{with .Merge}}{{with .Tasks}}{{template "where-tasks-body" .}}{{template "planner-tasks" .Planner}}{{end}}{{end}}{{end}}
+
+{{/* Who writes the planner's tasks (#626): under the sources, one row. */}}
+{{define "planner-tasks"}}{{with .}}
+  <div id="planner-tasks">
+  <ul class="rows">
+    <li id="planner-tasks-row"><span><strong>Who writes the planner's tasks</strong> <span class="hint">{{.Title}}</span></span>
+      {{with .Saved}}<p role="status">{{.}}</p>{{end}}
+      {{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
+      {{with .Problem}}<p class="error" role="alert">{{.}}</p>{{end}}
+      {{with .Waiting}}<p class="hint">{{.}}</p>{{end}}
+      {{with .LooserUI}}{{template "looser" .}}{{else}}
+      {{if and .CanEdit .Places}}
+      <form method="post" action="/r/{{.Repo}}/settings/merge" class="set-control" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
+        <input type="hidden" name="action" value="planner_tasks"><input type="hidden" name="v" value="{{.Version}}">
+        {{template "choices" .Choices}}
+        <button type="submit" class="secondary">Save</button>
+      </form>
+      {{else if .CanEdit}}<p class="hint">{{.NoPlace}}</p>{{end}}
+      {{end}}
+      {{with .Note}}<p class="hint">{{.}}</p>{{end}}
+    </li>
+  </ul>
+  </div>
+{{end}}{{end}}
 {{define "rules-part-ci-statuses"}}{{with .Form}}{{with .CIStatuses}}{{template "ci-statuses-body" .}}{{end}}{{end}}{{end}}
 
 {{/* agent-rules-fold is Rules › More › Rules for agents, at every level: the repository's Rules page (in rules-more) and the organization's and project's Rules pages (levels.html, through partial). */}}
@@ -653,10 +677,11 @@
 
 {{/* The top of Rules (rulesparts.go, rulesTopFor; docs/design/app, Screens › Rules): the one choice, the gates it sets, what agents should know and when work gets stuck. */}}
 {{define "rules-top"}}{{with .Merge}}{{with .Top}}{{$t := .}}
-<form method="post" action="/r/{{.Repo}}/settings/merge" hx-boost="true" id="rules-level" class="rules-level" data-autosubmit>{{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}<input type="hidden" name="v" value="{{.Version}}">
+<form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="#rules-body:replace" id="rules-level" class="rules-level" data-autosubmit><input type="hidden" name="page" value="rules">{{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}<input type="hidden" name="v" value="{{.Version}}">
 {{template "choices" .Levels}}
 {{if .CanPick}}<noscript><button type="submit" class="secondary">Use this</button></noscript>{{end}}
 </form>
+<div id="level-ask">{{template "level-ask" $.Merge}}</div>
 {{with .Now}}<p class="hint" id="rules-now">Now: {{.}}. <a href="/r/{{$t.Repo}}/rules/merge">See every choice</a></p>{{end}}
 {{with .Note}}{{template "notice" (uiNotice "" . nil)}}{{end}}
 <section class="mp-section" id="rules-gates" aria-labelledby="rules-gates-title">
@@ -678,7 +703,47 @@
 {{template "rows" .Stuck}}
 {{if .StuckUnknown}}<p class="hint">Mergepace can't read this setting just now. Until it can, it only tells you.</p>{{else}}<p class="hint">Worked out by: {{.Helper}}. Set in Mergepace's settings file: <a href="/docs/reference/settings-file#recovery">how to change it</a>.</p>{{end}}
 </section>
+{{if not $.Merge.Reading}}<div id="errors-question" hx-get="/r/{{.Repo}}/rules/errors" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"></div>{{end}}
 {{end}}{{end}}{{end}}
+
+{{/* "What should happen with errors from your app?" (rules_recovery.go errorsQuestionFor, #574): loaded behind the page from saved data, and left out where the server doesn't offer it. Three choices, Nothing first; where tasks go and what the helper may see are folded away (the text choice only for an organization admin); a pick that lets agents start work, or the helper see an error's text, asks "Looser:" first. */}}
+{{define "errors-question"}}<section class="card" id="errors-question" aria-labelledby="errors-question-title">
+  <h2 id="errors-question-title">What should happen with errors from your app?</h2>
+  {{template "saved" .SavedUI}}
+  {{template "notice" .NoticeUI}}
+  {{template "looser" .LooserUI}}
+  <p class="hint" id="errors-estimate">{{.Estimate}}</p>
+  {{if .Note}}<p class="hint" role="note">{{.Note}}</p>{{end}}
+  {{if .Choices}}{{if .CanEdit}}
+  <form method="post" action="/r/{{.Repo}}/rules/errors" hx-post="/r/{{.Repo}}/rules/errors" hx-target="#errors-question" hx-swap="outerHTML" hx-sync="this:drop" data-autosubmit>
+    <input type="hidden" name="setting" value="app_errors.act"><input type="hidden" name="v" value="{{.Version}}">
+    {{template "choices" .Choices}}
+    <noscript><button type="submit">Save</button></noscript>
+  </form>
+  {{else}}{{template "choices" .Choices}}{{end}}
+  <details class="fold" id="errors-where"{{if .WhereOpen}} open{{end}}>
+    <summary><span>Where tasks go, and what the helper may see</span></summary>
+    {{if .CanEdit}}
+    <form method="post" action="/r/{{.Repo}}/rules/errors" hx-post="/r/{{.Repo}}/rules/errors" hx-target="#errors-question" hx-swap="outerHTML" hx-sync="this:drop" data-autosubmit>
+      <input type="hidden" name="setting" value="app_errors.tasks_in"><input type="hidden" name="v" value="{{.WhereVersion}}">
+      {{template "choices" .Where}}
+      <noscript><button type="submit">Save</button></noscript>
+    </form>
+    {{else}}{{template "choices" .Where}}{{end}}
+    {{with .Sees}}<div id="errors-sees">
+    {{if $.CanEdit}}
+    <form method="post" action="/r/{{$.Repo}}/rules/errors" hx-post="/r/{{$.Repo}}/rules/errors" hx-target="#errors-question" hx-swap="outerHTML" hx-sync="this:drop" data-autosubmit>
+      <input type="hidden" name="setting" value="app_errors.helper_sees"><input type="hidden" name="v" value="{{$.SeesVersion}}">
+      {{template "choices" .}}
+      <noscript><button type="submit">Save</button></noscript>
+    </form>
+    {{else}}{{template "choices" .}}{{end}}
+    {{with $.SeesNote}}<p class="hint" role="note">{{.}}</p>{{end}}
+    </div>{{end}}
+  </details>
+  {{end}}
+  <p class="hint"><a href="/r/{{.Repo}}/team#error-tool">Connect your error tool on Team</a>. <a href="/docs/errors">How it works</a></p>
+</section>{{end}}
 
 {{/* rules-customize-links: the way into each part of Customize, and the pages Rules leads to. */}}
 {{define "rules-customize-links"}}{{with .Merge}}{{with .Top}}

@@ -38,12 +38,24 @@ words and what each choice means for your open pull requests.
   approval.
 - **Everything else** follows the rule you pick.
 
+A fix for an error in your app always needs an approval (a reviewer agent's
+or a person's), even where your rules let agents merge it on their own:
+anyone who uses your app can cause an error and choose part of its text, so
+such a fix never merges with nobody looking. Rules that ask for more still
+win. When Mergepace can't tell whether a task came from an error, it counts
+as one that did. The merge check says so in one sentence.
+
 ## Pick an answer
 
 The top of **Rules** asks one question with three choices, **Careful**,
 **Balanced** and **Fast**: they are the second, third and fourth answers
-below. The picture under it, **What happens to each change**, shows the
-gates for the choice in force. For all four answers, open **Customize ›
+below. A looser one lists every **Looser:** line under the choices and waits
+for **Use it**. The picture under them, **What happens to each change**, shows
+the gates for the choice in force. A new choice keeps who reads risky files:
+a person, or a reviewer agent. When only you can approve pull requests, a
+person never could, so the question says that a reviewer agent does.
+
+For all four answers, open **Customize ›
 Who may merge** (or **See every choice**, shown when none of the three is
 in force): it opens **Change who may merge**. Pick one of the four answers
 there. The answer marked **Recommended**
@@ -55,14 +67,14 @@ first, and waits for you to press **Use it**.
 
 - **Only people approve**: nothing merges on an agent's own; a person
   approves each pull request. Right when you have a second approver.
-- **A reviewer agent checks** (Recommended): changes only to docs and
+- **Careful** (Recommended): changes only to docs and
   Markdown files, up to 300 lines, merge on their own; a reviewer agent
   approves the rest. A change to files outside its task's Paths goes to a
   reviewer agent first, even a docs change.
-- **Agents merge small changes**: changes of 300 lines and 15 files or
+- **Balanced**: changes of 300 lines and 15 files or
   fewer merge on their own; a reviewer agent approves the rest. A change to
   files outside its task's Paths goes to a reviewer agent first.
-- **Agents merge when tests pass**: agents merge once tests pass, except
+- **Fast**: agents merge once tests pass, except
   for risky files, which need a person's approval. A change to files outside
   its task's Paths goes to a reviewer agent first.
 

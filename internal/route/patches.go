@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // A head's added lines, read through the git host adapter, for rules that
@@ -17,34 +17,13 @@ import (
 // request; with more, Patches.Complete is false.
 const MaxPatchFiles = 300
 
-// AddedLine is a line a pull request adds, with its number in the new file.
-type AddedLine struct {
-	Line int
-	Text string
-}
-
-// FilePatch is what one changed file adds.
-type FilePatch struct {
-	Path string
-	// Previous is a renamed file's old name ("" when it wasn't renamed).
-	Previous string
-	// Additions and Deletions are the file's lines added and deleted, as
-	// the host counts them (also when its patch was cut or left out).
-	Additions, Deletions int
-	Added                []AddedLine
-	// Cut: the host left the patch out or cut it short, so Added may miss
-	// lines. A rule that needs every added line treats it as a match
-	// failure (fail closed).
-	Cut bool
-}
-
-// Patches is a pull request's added lines.
-type Patches struct {
-	Files []FilePatch
-	// Complete is false when the pull request has more than MaxPatchFiles
-	// files: files past them are missing, so a rule fails closed.
-	Complete bool
-}
+// Patches, FilePatch and AddedLine are a pull request's added lines, as every
+// code host gives them.
+type (
+	Patches   = codehost.Patches
+	FilePatch = codehost.FilePatch
+	AddedLine = codehost.AddedLine
+)
 
 // PatchSource is the optional part of a Source that reads a pull request's
 // added lines. Read it when the head, or the principles in force, change
@@ -72,34 +51,4 @@ func ReadPatches(ctx context.Context, src Source, owner, name string, number int
 		return Patches{}, ErrNoPatchSource
 	}
 	return ps.PullPatches(ctx, owner, name, number)
-}
-
-// githubPatches is the GitHub client as a PatchSource: its answer is in
-// github's types, converted here, so the core's types stay vendor-free
-// (github can't import route).
-type githubPatches interface {
-	PullPatches(ctx context.Context, owner, name string, number int) (github.PullPatches, error)
-}
-
-// PatchSourceFrom wraps the GitHub client's reader as a PatchSource.
-// Source is still github-typed today; the git host adapter (#349) will
-// give each host the route types directly and this goes.
-func PatchSourceFrom(c githubPatches) PatchSource { return ghPatchSource{c} }
-
-type ghPatchSource struct{ c githubPatches }
-
-func (g ghPatchSource) PullPatches(ctx context.Context, owner, name string, number int) (Patches, error) {
-	p, err := g.c.PullPatches(ctx, owner, name, number)
-	if err != nil {
-		return Patches{}, err
-	}
-	out := Patches{Complete: p.Complete, Files: make([]FilePatch, len(p.Files))}
-	for i, f := range p.Files {
-		fp := FilePatch{Path: f.Path, Previous: f.Previous, Additions: f.Additions, Deletions: f.Deletions, Cut: f.Cut, Added: make([]AddedLine, len(f.Added))}
-		for j, a := range f.Added {
-			fp.Added[j] = AddedLine{Line: a.Line, Text: a.Text}
-		}
-		out.Files[i] = fp
-	}
-	return out, nil
 }

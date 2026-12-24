@@ -415,5 +415,10 @@ func renameMadeWorkspaceTx(ctx context.Context, tx pgx.Tx, was workspaces.Worksp
 	if err != nil {
 		return workspaces.Workspace{}, workspaceNameErr(err)
 	}
+	// The name and slug are kept with the settings chains (StoredChain).
+	var v int64
+	if err := bumpVersion(ctx, tx, &v); err != nil {
+		return workspaces.Workspace{}, err
+	}
 	return o, addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization renamed", fmt.Sprintf("Renamed organization %s to %s.", was.Name, o.Name))
 }

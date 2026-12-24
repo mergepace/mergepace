@@ -27,8 +27,8 @@ func (f *pullRerunFake) RerunCI(_ context.Context, _ string, runID string) (code
 	return f.ask(runID)
 }
 
-func (f *pullRerunFake) GetPull(context.Context, string, string, int) (github.PullDetail, error) {
-	return f.pull, f.getErr
+func (f *pullRerunFake) ChangeNow(context.Context, string, string, int) (codehost.Change, error) {
+	return f.pull.Now(), f.getErr
 }
 
 func stoppedPull(t *testing.T, on bool) (*Router, *pullRerunFake) {

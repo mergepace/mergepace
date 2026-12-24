@@ -4,14 +4,15 @@ import "fmt"
 
 // unclaimedStartsFor counts the builders started by rule for pull request
 // pr at head whose runs ended without a claim granted and weren't refused
-// one by Mergepace (#6575). A run still running or still within its call-in
-// window isn't counted: it may yet claim.
+// one by Mergepace (#6575), nor told to wait for the pace target (#816). A
+// run still running or still within its call-in window isn't counted: it
+// may yet claim.
 func (d *decider) unclaimedStartsFor(rule Rule, pr int, head string) (n int, launcher string) {
 	for _, s := range d.f.Starts {
 		if s.Role != RoleBuilder || s.Rule != rule || s.PR != pr || s.Head != head {
 			continue
 		}
-		if s.ClaimGranted || s.ClaimRefused() || d.running(s) || d.pending(s) {
+		if s.ClaimGranted || s.ClaimRefused() || s.HeldPace || d.running(s) || d.pending(s) {
 			continue
 		}
 		n++
@@ -24,10 +25,34 @@ func (d *decider) unclaimedStartsFor(rule Rule, pr int, head string) (n int, lau
 
 // UnclaimedFixWhy is the held line for a pull request whose fix builders
 // ended without claiming anything (#6575). launcher is the one that started
-// them ("" when not known).
+// them ("" when not known). It sends people to the failed CI run first
+// (#816): CI that stopped before any test leaves a builder nothing to fix,
+// and that is more often the cause than the launcher.
 func UnclaimedFixWhy(n, pr int, launcher string) string {
 	where := launcherWhere(launcher)
-	return fmt.Sprintf("#%d: %d builders ended without claiming anything, so none more is started for this commit. Check the agent on %s: its tools (it may not be allowed to use Mergepace's) and its sign-in. Push to start again.", pr, n, where)
+	return fmt.Sprintf("#%d: %d builders ended without claiming anything, so none more is started for this commit. First open its failed CI run: if it stopped before any test ran (a full disk, a setup step), run it again. If the tests did fail, check the agent on %s: its tools (it may not be allowed to use Mergepace's) and its sign-in. Push to start again.", pr, n, where)
+}
+
+// setupOnly reports whether c's CI failed only in a setup step
+// (CIFailure.SetupStep, #816): then no builder is started for it, and a
+// hold says the tests never ran and to run it again. A pull request whose
+// task is held, that waits for an answer or that changes no files isn't
+// one a builder would be started for anyway: its own hold says so, and
+// none is added here (but no builder is started either).
+func (d *decider) setupOnly(c CIFailure) bool {
+	if c.SetupStep == "" {
+		return false
+	}
+	if !c.TaskHeld && !d.waitsForAnswer(c.PR, c.Task) && !d.emptyPR(c.PR, c.Task) {
+		d.holdReason(HeldWaiting, c.PR, c.Task, SetupOnlyWhy(c.PR, c.SetupStep))
+	}
+	return true
+}
+
+// SetupOnlyWhy is the held line for pull request pr whose CI failed in the
+// setup step step before any test ran (#816).
+func SetupOnlyWhy(pr int, step string) string {
+	return fmt.Sprintf("#%d: the tests never ran: CI stopped in the setup step “%s”, so there is no code to fix and no builder is started for this commit. Run the failed jobs again on the pull request's Checks tab.", pr, step)
 }
 
 // holdUnclaimedFix reports whether rule (ci_failing or checks) has started

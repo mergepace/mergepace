@@ -17,10 +17,16 @@ func TestValidateLevel(t *testing.T) {
 	if err := orgLauncher().Validate(); err != nil {
 		t.Fatalf("organization launcher: %v", err)
 	}
+	shared := orgLauncher()
+	shared.Level = LevelShared
+	if err := shared.Validate(); err != nil {
+		t.Fatalf("shared launcher: %v", err)
+	}
+	// Projects hold no launchers any more (#806): one is refused.
 	project := orgLauncher()
-	project.Level, project.LevelKey = LevelProject, "0190c1a2-0000-7000-8000-000000000001"
-	if err := project.Validate(); err != nil {
-		t.Fatalf("project launcher: %v", err)
+	project.Level, project.LevelKey = "project", "0190c1a2-0000-7000-8000-000000000001"
+	if err := project.Validate(); err == nil || !strings.Contains(err.Error(), `"repo", "shared" or "org"`) {
+		t.Fatalf("project launcher: %v, want refused", err)
 	}
 	repo := good()
 	repo.Level = LevelRepo
@@ -31,7 +37,7 @@ func TestValidateLevel(t *testing.T) {
 		change func(*Launcher)
 		want   string
 	}{
-		"unknown level":       {func(l *Launcher) { l.Level = "team" }, `"repo", "project" or "org"`},
+		"unknown level":       {func(l *Launcher) { l.Level = "team" }, `"repo", "shared" or "org"`},
 		"no key":              {func(l *Launcher) { l.LevelKey = "" }, "needs its level's key"},
 		"key with a slash":    {func(l *Launcher) { l.LevelKey = "a/b" }, "needs its level's key"},
 		"key with a newline":  {func(l *Launcher) { l.LevelKey = "github.com:4\n2" }, "needs its level's key"},
@@ -66,7 +72,7 @@ func TestLevelOfAndShared(t *testing.T) {
 
 func TestInForce(t *testing.T) {
 	t.Parallel()
-	o, p, r := Launcher{ID: "l-org"}, Launcher{ID: "l-project"}, Launcher{ID: "l-repo"}
+	o, p, r := Launcher{ID: "l-org"}, Launcher{ID: "l-shared"}, Launcher{ID: "l-repo"}
 	list := func(level string, ls ...Launcher) LevelList { return LevelList{Level: level, Launchers: ls} }
 	locked := func(ll LevelList, lock string) LevelList { ll.Lock = lock; return ll }
 	ids := func(ls []Launcher) string {
@@ -80,19 +86,19 @@ func TestInForce(t *testing.T) {
 		lists     []LevelList
 		want, src string
 	}{
-		"nothing anywhere":                  {[]LevelList{list(LevelOrg), list(LevelProject), list(LevelRepo)}, "", ""},
-		"the organization's serves":         {[]LevelList{list(LevelOrg, o), list(LevelProject), list(LevelRepo)}, "l-org", LevelOrg},
-		"the project's replaces it":         {[]LevelList{list(LevelOrg, o), list(LevelProject, p), list(LevelRepo)}, "l-project", LevelProject},
-		"the repository's replaces both":    {[]LevelList{list(LevelOrg, o), list(LevelProject, p), list(LevelRepo, r)}, "l-repo", LevelRepo},
-		"no project level":                  {[]LevelList{list(LevelOrg, o), list(LevelRepo)}, "l-org", LevelOrg},
-		"a locked organization wins":        {[]LevelList{locked(list(LevelOrg, o), ListLocked), list(LevelProject, p), list(LevelRepo, r)}, "l-org", LevelOrg},
-		"locked and empty starts nothing":   {[]LevelList{locked(list(LevelOrg), ListLocked), list(LevelProject, p), list(LevelRepo, r)}, "", LevelOrg},
-		"a locked project wins below":       {[]LevelList{list(LevelOrg, o), locked(list(LevelProject, p), ListLocked), list(LevelRepo, r)}, "l-project", LevelProject},
-		"the highest lock wins":             {[]LevelList{locked(list(LevelOrg, o), ListLocked), locked(list(LevelProject, p), ListLocked), list(LevelRepo, r)}, "l-org", LevelOrg},
+		"nothing anywhere":                  {[]LevelList{list(LevelOrg), list(LevelShared), list(LevelRepo)}, "", ""},
+		"the organization's serves":         {[]LevelList{list(LevelOrg, o), list(LevelShared), list(LevelRepo)}, "l-org", LevelOrg},
+		"the shared ones replace it":        {[]LevelList{list(LevelOrg, o), list(LevelShared, p), list(LevelRepo)}, "l-shared", LevelShared},
+		"the repository's replaces both":    {[]LevelList{list(LevelOrg, o), list(LevelShared, p), list(LevelRepo, r)}, "l-repo", LevelRepo},
+		"no shared level":                   {[]LevelList{list(LevelOrg, o), list(LevelRepo)}, "l-org", LevelOrg},
+		"a locked organization wins":        {[]LevelList{locked(list(LevelOrg, o), ListLocked), list(LevelShared, p), list(LevelRepo, r)}, "l-org", LevelOrg},
+		"locked and empty starts nothing":   {[]LevelList{locked(list(LevelOrg), ListLocked), list(LevelShared, p), list(LevelRepo, r)}, "", LevelOrg},
+		"a locked shared list wins below":   {[]LevelList{list(LevelOrg, o), locked(list(LevelShared, p), ListLocked), list(LevelRepo, r)}, "l-shared", LevelShared},
+		"the highest lock wins":             {[]LevelList{locked(list(LevelOrg, o), ListLocked), locked(list(LevelShared, p), ListLocked), list(LevelRepo, r)}, "l-org", LevelOrg},
 		"an unknown lock counts as locked":  {[]LevelList{locked(list(LevelOrg, o), "stricter"), list(LevelRepo, r)}, "l-org", LevelOrg},
 		"open is no lock":                   {[]LevelList{locked(list(LevelOrg, o), ListOpen), list(LevelRepo, r)}, "l-repo", LevelRepo},
 		"a repository's lock binds nothing": {[]LevelList{list(LevelOrg, o), locked(list(LevelRepo), ListLocked)}, "l-org", LevelOrg},
-		"lists are never merged":            {[]LevelList{list(LevelOrg, o, Launcher{ID: "l-org2"}), list(LevelProject, p), list(LevelRepo)}, "l-project", LevelProject},
+		"lists are never merged":            {[]LevelList{list(LevelOrg, o, Launcher{ID: "l-org2"}), list(LevelShared, p), list(LevelRepo)}, "l-shared", LevelShared},
 	} {
 		got, src := InForce(tc.lists...)
 		if ids(got) != tc.want || src != tc.src {
@@ -130,12 +136,12 @@ func TestFixedByTest(t *testing.T) {
 func TestPausedHere(t *testing.T) {
 	t.Parallel()
 	org := Launcher{ID: "l-org", Level: LevelOrg}
-	project := Launcher{ID: "l-project", Level: LevelProject}
+	shared := Launcher{ID: "l-shared", Level: LevelShared}
 	atLevel := Launcher{ID: "l-paused", Level: LevelOrg, Paused: true}
 	own := Launcher{ID: "l-repo"}
-	in := []Launcher{org, project, atLevel, own}
+	in := []Launcher{org, shared, atLevel, own}
 	got := PausedHere(in, map[string]bool{"l-org": true, "l-repo": true})
-	want := map[string]bool{"l-org": true, "l-project": false, "l-paused": true, "l-repo": false}
+	want := map[string]bool{"l-org": true, "l-shared": false, "l-paused": true, "l-repo": false}
 	for _, l := range got {
 		if l.Paused != want[l.ID] {
 			t.Errorf("%s: paused %v, want %v", l.ID, l.Paused, want[l.ID])

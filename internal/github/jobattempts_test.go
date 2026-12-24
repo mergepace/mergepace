@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -92,6 +93,8 @@ func TestFailedAttemptSaysWhenOnlyTheRunnerFailed(t *testing.T) {
 		tests  []events.FailedTest
 	}{
 		{"lost runner", `[{"annotation_level":"failure","title":"","message":"The self-hosted runner lost communication with the server. Verify the machine is running."}]`, true, nil},
+		{"lost hosted runner", `[{"annotation_level":"failure","title":"","message":"The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."}]`, true, nil},
+		{"lost hosted runner and a test", `[{"annotation_level":"failure","message":"The hosted runner lost communication with the server."},{"annotation_level":"failure","title":"TestA","message":"x"}]`, false, []events.FailedTest{{Name: "TestA"}}},
 		{"cancelled", `[{"annotation_level":"failure","title":"Check failure","message":"The operation was canceled."}]`, true, nil},
 		{"container set-up out of disk", `[{"annotation_level":"failure","title":"","message":"Failed to initialize container postgres: initdb: No space left on device"}]`, true, nil},
 		{"set-up and a test", `[{"annotation_level":"failure","message":"No space left on device"},{"annotation_level":"failure","title":"TestA","message":"x"}]`, false, []events.FailedTest{{Name: "TestA"}}},
@@ -115,6 +118,48 @@ func TestFailedAttemptSaysWhenOnlyTheRunnerFailed(t *testing.T) {
 			}
 			if runner != tc.runner || !reflect.DeepEqual(tests, tc.tests) {
 				t.Fatalf("got %v, %v; want %v, %v", tests, runner, tc.tests, tc.runner)
+			}
+		})
+	}
+}
+
+// GitHub leaves no annotation when a runner dies mid-job, only a step that
+// never finished: the job is read then, and only then.
+func TestFailedAttemptReadsALostRunnerWithNoAnnotation(t *testing.T) {
+	t.Parallel()
+	const lost = `{"status":"completed","conclusion":"failure","steps":[{"status":"in_progress","conclusion":null}]}`
+	for _, tc := range []struct {
+		name, notes, job string
+		status           int
+		runner           bool
+		jobReads         int32
+	}{
+		{"lost runner", `[]`, lost, 200, true, 1},
+		{"a warning beside it", `[{"annotation_level":"warning","message":"old action"}]`, lost, 200, true, 1},
+		{"a step failed", `[]`, `{"status":"completed","conclusion":"failure","steps":[{"status":"completed","conclusion":"failure"},{"status":"in_progress"}]}`, 200, false, 1},
+		{"every step finished", `[]`, `{"status":"completed","conclusion":"failure","steps":[{"status":"completed","conclusion":"success"}]}`, 200, false, 1},
+		{"not an Actions job", `[]`, `{"message":"Not Found"}`, 404, false, 1},
+		{"a failure annotation", `[{"annotation_level":"failure","message":"exit code 1"}]`, lost, 200, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var reads atomic.Int32
+			srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/repos/acme/app/actions/jobs/7" {
+					reads.Add(1)
+					w.WriteHeader(tc.status)
+					w.Write([]byte(tc.job))
+					return
+				}
+				w.Write([]byte(tc.notes))
+			}))
+			c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+			tests, runner, err := c.FailedAttempt(context.Background(), "acme", "app", 7)
+			if err != nil || len(tests) != 0 || runner != tc.runner {
+				t.Fatalf("got %v, %v, %v; want no tests, %v", tests, runner, err, tc.runner)
+			}
+			if got := reads.Load(); got != tc.jobReads {
+				t.Errorf("%d reads of the job, want %d", got, tc.jobReads)
 			}
 		})
 	}

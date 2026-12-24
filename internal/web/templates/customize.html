@@ -3,15 +3,18 @@
 {{with .Customize}}{{$v := .}}
 <div id="customize">
 <p><a class="back" href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
-<p class="lede">Start from your choice and change any part. Folders and labels from your repository; numbers by steppers.</p>
+{{/* While the page still reads, its first line says so and it asks again by itself, once: nothing under it moves when the reads are in, and what a save said stays. */}}
+{{if .Reading}}<p class="lede"{{if .Refresh}} hx-get="/r/{{.Repo}}/rules/customize?refreshed=1{{if .Unchanged}}&amp;unchanged=1{{else if .Saved}}&amp;saved=1{{end}}" hx-trigger="load delay:3s" data-skip-if-editing="customize-form" hx-target="#customize" hx-select="#customize" hx-swap="outerHTML"{{end}}>Still reading your folders, labels and open pull requests. They fill in by themselves in a moment.</p>
+{{else}}<p class="lede">Start from your choice and change any part. Folders and labels from your repository; numbers by steppers.</p>{{end}}
 <div role="status" aria-live="polite" id="customize-status">{{template "notice" .StatusUI}}{{with .FloorLooser}}<ul class="hint">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
 {{if .FromFile}}{{template "notice" ($.Info "These rules come from .mergepace.yml, so they can't be changed here.")}}
 {{else if .Loading}}{{template "notice" ($.Info "Saved settings are still loading. You can change the rules in a minute.")}}
 {{else if not .CanEdit}}{{template "notice" ($.Info (or .EditNote "Only the repository's admins can change these rules."))}}{{end}}
-{{if .Reading}}<div{{if .Refresh}} hx-get="/r/{{.Repo}}/rules/customize?refreshed=1" hx-trigger="load delay:3s" data-skip-if-editing="customize-form" hx-target="#customize" hx-select="#customize" hx-swap="outerHTML"{{end}}>{{template "notice" ($.Info "Still reading your folders, labels and open pull requests. They fill in by themselves in a moment.")}}</div>{{end}}
 {{if .Problem}}<div id="customize-problem" tabindex="-1" data-focus>{{template "notice" ($.Bad .Problem)}}</div>{{end}}
 {{if .Stale}}<div tabindex="-1" data-focus>{{template "notice" (uiNotice "warn" "Nothing was saved: these rules changed since you opened the page. Here they are as they are now; change them again if you still want to." nil)}}</div>{{end}}
-<form method="post" action="/r/{{.Repo}}/rules/customize" id="customize-form"{{if .CanEdit}} novalidate hx-post="/r/{{.Repo}}/rules/customize" hx-trigger="change" hx-vals='{"action":"preview"}' hx-target="#customize" hx-select="#customize" hx-swap="outerHTML" hx-sync="this:replace" data-drop-late{{end}}>
+<form method="post" action="/r/{{.Repo}}/rules/customize" id="customize-form"{{if .CanEdit}} novalidate data-once hx-post="/r/{{.Repo}}/rules/customize" hx-trigger="change" hx-vals='{"action":"preview"}' hx-target="#customize" hx-select="#customize" hx-swap="outerHTML" hx-sync="this:replace" data-drop-late{{end}}>
+{{/* Enter in a box presses the form's first button: this hidden one, which only shows what the change does, never a rule's own. */}}
+{{if .CanEdit}}<button type="submit" name="action" value="show" class="sr-only" tabindex="-1" aria-label="Show what this changes"></button>{{end}}
 <input type="hidden" name="v" value="{{.Version}}">
 {{if .Above}}<input type="hidden" name="own" value="1">{{end}}
 {{if .OwnSave}}<input type="hidden" name="own_save" value="1">{{end}}
@@ -25,7 +28,8 @@
   <input type="hidden" name="open_pick" value="{{.OpenPick}}">
   <ol class="custom-lines">
   {{range $l := .Lines}}{{$p := printf "r%d_" .N}}
-  <li{{if .Fixed}} class="always-on"{{else if .Picking}} class="picking"{{end}} id="line-{{.N}}"{{if and $v.CanEdit (not .Fixed)}} draggable="true" data-line="{{.N}}"{{end}}>
+  <li{{if .Fixed}} class="always-on"{{else if .Picking}} class="picking"{{end}} id="line-{{.N}}"{{if eq $v.At (printf "line-%d" .N)}} tabindex="-1" data-focus{{end}}{{if and $v.CanEdit (not .Fixed)}} draggable="true" data-line="{{.N}}"{{end}}>
+    <span class="hint">{{.N}}.</span>
     <input type="hidden" name="{{$p}}name" value="{{.Name}}">
     {{if .Raw.Dragged}}<input type="hidden" name="{{$p}}dragged" value="1">{{end}}
     {{range .Conds}}<input type="hidden" name="{{$p}}has" value="{{.Kind}}">{{$c := .}}{{range .Opened}}<input type="hidden" name="{{$p}}{{$c.Kind}}_open" value="{{.}}">{{end}}{{end}}
@@ -109,7 +113,7 @@
   {{if or .AnyCount .Uncounted}}<p class="hint">Counts are of {{if .CountMore}}the {{.Counted}} newest{{else}}your{{end}} open pull requests.{{if .Uncounted}} {{.Uncounted}} can't be checked right now and aren't counted.{{end}}</p>{{end}}
 </section>
 {{if .CanEdit}}
-<section class="card" aria-labelledby="eff" id="before-save">
+<section class="card" aria-labelledby="eff" id="before-save"{{if eq .At "before-save"}} tabindex="-1" data-focus{{end}}>
   <h2 id="eff">Before you save</h2>
   {{if .Looser}}
   <div id="customize-looser" tabindex="-1" data-focus>

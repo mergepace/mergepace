@@ -647,6 +647,11 @@ type liveData struct {
 	// Updated is "Updated 30 minutes ago · updating": the cards shown are
 	// older and a read is running behind them (#4692).
 	Updated string
+	// Older: the cards were saved before an update that added to them
+	// (decodeOlderLive), and a read runs behind them. What was added is
+	// empty, so they never say all is well (Answer) and their buttons are
+	// off until the new cards are in.
+	Older bool
 	// Limit is the git host's used-up API limit, in one sentence; it
 	// replaces the page's limit banner (out of band), so it is said once.
 	// Limited: the live numbers couldn't be read because of it (no other
@@ -764,9 +769,13 @@ type liveData struct {
 	Quiet string
 	// State is Today's state card under the answer (todayState): Watch
 	// only, no agent, budget reached, quiet hours, read-only. TurnOn is
-	// where Watch only's "Turn on" goes, for a viewer who may.
+	// Watch only's Needs you item, for a viewer who may change the
+	// repository.
 	State  *overviewCard
-	TurnOn string
+	TurnOn *turnOnNeed
+	// Paused: everything is, so the page's paused card is the answer and
+	// "All clear" doesn't show.
+	Paused bool
 	// IssuesURL lists the open tasks on the code host.
 	IssuesURL string
 	// RepoAsk is the Needs you item for a required license or security
@@ -1237,6 +1246,13 @@ func (d *liveData) needsMore(n int) {
 // seen (and whether their fold is open) and whether "Allow" shows.
 func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData) {
 	s.itemsForViewer(ctx, r, d, false)
+	if d.Older {
+		// Shown only: no button, and no pill, whose count could miss what
+		// an update added.
+		d.CanAllow, d.CanHandOut, d.CanRunAgain, d.CanAnswer = false, false, false, false
+		d.CanStartBuilder, d.CanUseFiles, d.CanResume = false, false, false
+		return
+	}
 	d.pill = s.todayPill(ctx, r, d)
 }
 
@@ -1251,8 +1267,9 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	// counts the rest. The agents come first: the state card counts them.
 	d.Seen = *s.seenOn(r, d.Repo)
 	d.needsMore(len(d.Seen.Waiting) + d.Seen.WaitingMore)
+	d.Paused = s.Settings != nil && s.pauseShown(ctx, d.Repo) != nil
 	d.State, d.TurnOn = s.todayStateFor(ctx, r, d)
-	if d.TurnOn != "" {
+	if d.TurnOn != nil {
 		d.needsMore(1)
 	}
 	if len(d.Held) > 0 || d.Over.allowAsked() {
@@ -1807,7 +1824,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		}
 		return &nextLine{Lead: "Next:", Text: "nothing until you add a task. Label an issue " + label + " to give it to an agent."}
 	}
-	if dispatcherOn {
+	if s.startsAgentsFor(repo) {
 		return &nextLine{Lead: "Next:", Text: "Mergepace starts an agent on a ready task at its next run, in a few minutes."}
 	}
 	return &nextLine{Lead: "Next:", Text: "the next agent that asks for work gets a ready task."}
@@ -1846,6 +1863,17 @@ func (s *Server) testsRunningOn(ctx context.Context, repo string, st route.Statu
 	return pr, outcome, ok
 }
 
+// handHeldTasks counts the tasks held by a person's own chats (HandGuided).
+func handHeldTasks(running []route.RunningAgent) int {
+	n := 0
+	for _, a := range running {
+		if a.HandGuided && a.Task != "" {
+			n++
+		}
+	}
+	return n
+}
+
 // AgentsLine is the status line's agents part: how many work now and,
 // said with it, how many may take new tasks at once, so one cap reads the
 // same everywhere (#2928). The number counts every agent working
@@ -1863,8 +1891,19 @@ func (d liveData) AgentsLine() string {
 	default:
 		line = strconv.Itoa(n) + " agents working"
 	}
-	if d.RunningLine != "" && d.Status.Agents > 0 {
-		line += " (" + d.RunningLine + ")"
+	if d.Status.Agents > 0 {
+		var parts []string
+		if d.RunningLine != "" {
+			parts = append(parts, d.RunningLine)
+		}
+		// A person's own chats share one name, so they count as one agent:
+		// say how many tasks they hold by hand (#724). The count is unchanged.
+		if n := handHeldTasks(d.Status.Running); n >= 2 {
+			parts = append(parts, strconv.Itoa(n)+" tasks by hand")
+		}
+		if len(parts) > 0 {
+			line += " (" + strings.Join(parts, ", ") + ")"
+		}
 	}
 	switch {
 	case d.Status.TargetUnknown:
@@ -2758,6 +2797,9 @@ func agentsBeforeLimit(agents string) string {
 // Agents tab's numbers use (AgentsLine).
 func (d liveData) AnswerText() string {
 	agents := strings.TrimSuffix(d.AgentsLine(), ".")
+	if d.Paused {
+		return "The rest waits: nothing merges or starts while this repository is paused."
+	}
 	if d.Top != nil && d.Top.Facts == factsNeeds {
 		return "Everything else runs: tests pass on main, " + lowerFirst(agents) + "."
 	}
@@ -3037,15 +3079,15 @@ func todayState(in todayIn) *overviewCard {
 	return nil
 }
 
-// todayStateFor is d's state card for the viewer, and where Watch only's
-// "Turn on" goes (only for someone who may change the repository). A paused
+// todayStateFor is d's state card for the viewer, and Watch only's Needs you
+// item (only for someone who may change the repository). A paused
 // repository has none: its paused card says it.
-func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData) (*overviewCard, string) {
+func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData) (*overviewCard, *turnOnNeed) {
 	if d.Removed || d.Err != "" || d.Limited || d.Top == nil {
-		return nil, ""
+		return nil, nil
 	}
-	if s.Settings != nil && s.pauseShown(ctx, d.Repo) != nil {
-		return nil, ""
+	if d.Paused {
+		return nil, nil
 	}
 	in := todayIn{Repo: d.Repo, NoAgent: d.Connect, Reached: len(d.Reached) > 0, Quiet: d.Quiet,
 		Tasks: len(d.Queue), Waiting: d.Waiting}
@@ -3058,9 +3100,12 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 	if may, _, _ := s.pageAccess(ctx, r, d.Repo, false); !may {
 		in.ReadOnly = true
 	}
-	turnOn := ""
+	var turnOn *turnOnNeed
 	if in.Watch && !in.ReadOnly {
-		turnOn = repoPath(d.Repo) + "/setup#agents-take-tasks"
+		turnOn = &turnOnNeed{}
+		if s.canEdit(ctx, r, d.Repo) {
+			turnOn.Mode = turnOnMode(s.Config, s.Events.KeptLonger(d.Repo))
+		}
 	}
 	return todayState(in), turnOn
 }
@@ -3071,7 +3116,10 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 // shows.
 func (d liveData) TopShown() bool {
 	top := d.Answer()
-	return top != nil && (d.State == nil || top.Tone == "bad" || top.Tone == "warn" && !d.State.Instead)
+	if d.Paused && top != nil && top.Facts == factsYes {
+		return false // its paused card is the answer
+	}
+	return top != nil && (d.Older || d.State == nil || top.Tone == "bad" || top.Tone == "warn" && !d.State.Instead)
 }
 
 // runsAsSeenParam is the query the Needs you item's button once was
@@ -3323,7 +3371,7 @@ func (d liveData) WorkingRows() []uiRow {
 		}
 		out = append(out, uiRow{Title: strings.TrimSpace(t.Task + " " + t.Title), Line: "Taken by " + by})
 	}
-	return out
+	return d.lookOnly(out)
 }
 
 // PullRows is Pull requests on their way as shared rows: title, one line
@@ -3345,7 +3393,7 @@ func (d liveData) PullRows() []uiRow {
 		d.markInTrain(&r, p.Number)
 		out = append(out, r)
 	}
-	return out
+	return d.lookOnly(out)
 }
 
 // QueueRows is Up next as shared rows: the task and one line (ready, or
@@ -3399,5 +3447,5 @@ func (d liveData) QueueRows() []uiRow {
 		}
 		out = append(out, r)
 	}
-	return out
+	return d.lookOnly(out)
 }

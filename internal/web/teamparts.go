@@ -2,7 +2,6 @@ package web
 
 import (
 	"cmp"
-	"fmt"
 	"html/template"
 	"net/http"
 	"slices"
@@ -84,9 +83,28 @@ func (d pageData) TeamHead() ui.PageHead {
 	return ui.PageHead{Title: "Team", Line: "Who works here, how many at once, when, and how much they may use."}
 }
 
+// teamCardRank is an agent's place among the cards: one a person must look
+// at, one at work, one ready for work, then the quiet and the paused ones.
+func teamCardRank(r agentRow) int {
+	switch state := agentCardState(r); {
+	case r.Paused:
+		return 5
+	case state == ui.StateStop:
+		return 0
+	case state == ui.StateHold:
+		return 1
+	case state == ui.StateNow:
+		return 2
+	case r.Status == statusWaiting:
+		return 3
+	}
+	return 4
+}
+
 // AgentCards are "Your agents right now": the waiting workers first (one
 // that must be updated says so), then each agent that isn't a launcher's
-// row or older, with its state on the card's edge. At most teamCardsShown.
+// row or older, by teamCardRank, with its state on the card's edge. At most
+// teamCardsShown.
 func (d pageData) AgentCards() []ui.TaskCard {
 	var out []ui.TaskCard
 	for _, w := range d.Workers {
@@ -101,7 +119,9 @@ func (d pageData) AgentCards() []ui.TaskCard {
 		}
 		out = append(out, c)
 	}
-	for _, r := range d.AgentRows {
+	rows := slices.Clone(d.AgentRows)
+	slices.SortStableFunc(rows, func(a, b agentRow) int { return cmp.Compare(teamCardRank(a), teamCardRank(b)) })
+	for _, r := range rows {
 		if r.IsLauncher || r.Older {
 			continue
 		}
@@ -200,87 +220,28 @@ func narrowRanges(v *usageView, wide bool) {
 	}
 }
 
-// WorkHours is "When do they work?" as hours bars: a bar per group of
-// days with the same hours (Mon–Fri, Sat–Sun, or Every day), green where
-// agents may start new tasks (outside the quiet hours). nil while the
-// hours can't be read or aren't kept on this server.
+// WorkHours is "When do they work?" as hours bars on the clock of the person
+// who looks: green where agents may start new tasks (outside the quiet
+// hours). nil while the hours can't be read or aren't kept on this server.
 func (u usageView) WorkHours() []ui.RangeBar {
-	if u.LimitsForm == nil {
+	l := u.LimitsForm
+	if l == nil || l.Hours == nil || l.Hours.Note != "" {
 		return nil
 	}
-	for _, r := range u.LimitsForm.Rows {
-		if r.Key == limitQuiet && r.Note == "" && r.Text != limitUnknown {
-			return workHours(r.Hours)
-		}
+	var bars []ui.RangeBar
+	for _, b := range l.Clock.Work(l.Hours.Hours) {
+		bars = append(bars, ui.RangeBar{Label: b.Label, From: b.From, To: b.To, Max: 24, Text: b.Text})
 	}
-	return nil
+	return bars
 }
 
 // WorkHoursNote says why there are no hours bars: the quiet hours' own
 // note (not kept on this server, or can't be read just now).
 func (u usageView) WorkHoursNote() string {
-	if u.LimitsForm == nil {
+	if u.LimitsForm == nil || u.LimitsForm.Hours == nil {
 		return ""
 	}
-	for _, r := range u.LimitsForm.Rows {
-		if r.Key == limitQuiet {
-			return r.Note
-		}
-	}
-	return ""
-}
-
-// workHours is q as hours bars, a bar per span of working hours in each
-// group of following days with the same hours.
-func workHours(q settings.QuietHours) []ui.RangeBar {
-	days := settings.Weekdays
-	key := func(d string) string { return fmt.Sprint(q[d]) }
-	var out []ui.RangeBar
-	for i := 0; i < len(days); {
-		j := i
-		for j+1 < len(days) && key(days[j+1]) == key(days[i]) {
-			j++
-		}
-		label := dayLabels[days[i]]
-		switch {
-		case i == 0 && j == len(days)-1:
-			label = "Every day"
-		case j > i:
-			label += "–" + dayLabels[days[j]]
-		}
-		spans := workSpans(q, days[i])
-		if len(spans) == 0 {
-			out = append(out, ui.RangeBar{Label: label, Max: 24, Text: "no new starts"})
-		}
-		for n, s := range spans {
-			b := ui.RangeBar{Label: label, From: float64(s[0]), To: float64(s[1]), Max: 24, Text: fmt.Sprintf("%02d:00 to %02d:00", s[0], s[1])}
-			if s[0] == 0 && s[1] == 24 {
-				b.Text = "any hour"
-			}
-			if n > 0 {
-				b.Label = ""
-			}
-			out = append(out, b)
-		}
-		i = j + 1
-	}
-	return out
-}
-
-// workSpans are day's working hours (not quiet) as [from, to) spans.
-func workSpans(q settings.QuietHours, day string) [][2]int {
-	var out [][2]int
-	for h := 0; h < 24; h++ {
-		if q.Quiet(day, h) {
-			continue
-		}
-		if n := len(out); n > 0 && out[n-1][1] == h {
-			out[n-1][1] = h + 1
-			continue
-		}
-		out = append(out, [2]int{h, h + 1})
-	}
-	return out
+	return u.LimitsForm.Hours.Note
 }
 
 // TeamBudgetBar is "How much may agents use?" as a budget bar: this

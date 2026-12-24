@@ -614,6 +614,7 @@ func statsReport(t *testing.T, f *fakeStats, checkOn bool, days int) string {
 	base, app := reportSite(t, j)
 	app.DocsBase = "https://docs.example"
 	app.Now = func() time.Time { return statsNow }
+	app.keepRequire("acme/app", requireEntry{state: "no", at: statsNow}) // known, so the Report may suggest requiring it
 	if f != nil {
 		app.Usage = f
 	}

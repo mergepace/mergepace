@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/approvals"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -107,29 +107,29 @@ func TestChangesAskedStopsLookingUp(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	asks := func(login string, after time.Duration) github.Review {
-		var r github.Review
-		r.State, r.CommitID, r.User.Login, r.SubmittedAt = "CHANGES_REQUESTED", "abc123", login, at.Add(after)
+	asks := func(login string, after time.Duration) codehost.Review {
+		var r codehost.Review
+		r.Verdict, r.SHA, r.Login, r.At = codehost.RequestChanges, "abc123", login, at.Add(after)
 		return r
 	}
-	latest := map[string]github.Review{"a": asks("a", 0), "b": asks("b", time.Hour), "c": asks("c", 30*time.Minute)}
+	latest := map[string]codehost.Review{"a": asks("a", 0), "b": asks("b", time.Hour), "c": asks("c", 30*time.Minute)}
 	people := []string{"a", "b", "c"}
 	var looked []string
 	writer := func(login string) (bool, bool) { looked = append(looked, login); return true, true }
-	var verdict github.Comment
-	verdict.User.Login, verdict.Body = "lead", "Review on abc123: Request changes"
-	verdict.CreatedAt, verdict.UpdatedAt = at.Add(2*time.Hour), at.Add(2*time.Hour)
+	var verdict codehost.Note
+	verdict.Login, verdict.Body = "lead", "Review on abc123: Request changes"
+	verdict.At, verdict.Unedited = at.Add(2*time.Hour), true
 
-	none := func() ([]github.Comment, bool) { return nil, true }
+	none := func() ([]codehost.Note, bool) { return nil, true }
 	ok, when := changesAsked(nil, people, latest, nil, "abc123", nil, writer, none)
 	if !ok || !when.Equal(at.Add(time.Hour)) || strings.Join(looked, ",") != "b" {
 		t.Errorf("reviews only: %v at %v, looked up %v; want b's time, only b looked up", ok, when, looked)
 	}
 
 	looked = nil
-	newest := func() ([]github.Comment, bool) { return []github.Comment{verdict}, true }
+	newest := func() ([]codehost.Note, bool) { return []codehost.Note{verdict}, true }
 	ok, when = changesAsked(nil, people, latest, nil, "abc123", nil, writer, newest)
-	if !ok || !when.Equal(verdict.CreatedAt) || strings.Join(looked, ",") != "lead" {
+	if !ok || !when.Equal(verdict.At) || strings.Join(looked, ",") != "lead" {
 		t.Errorf("a newer verdict comment: %v at %v, looked up %v; want the comment's time, only lead looked up", ok, when, looked)
 	}
 
@@ -137,9 +137,9 @@ func TestChangesAskedStopsLookingUp(t *testing.T) {
 	// doesn't take its time.
 	looked = nil
 	trusted := asks("coderabbitai[bot]", 3*time.Hour)
-	ok, when = changesAsked([]github.Review{trusted}, people, latest, nil, "abc123", nil, writer, newest)
-	if !ok || !when.Equal(trusted.SubmittedAt) || strings.Join(looked, ",") != "lead" {
-		t.Errorf("a newer trusted review: %v at %v, looked up %v; want %v, only lead looked up", ok, when, looked, trusted.SubmittedAt)
+	ok, when = changesAsked([]codehost.Review{trusted}, people, latest, nil, "abc123", nil, writer, newest)
+	if !ok || !when.Equal(trusted.At) || strings.Join(looked, ",") != "lead" {
+		t.Errorf("a newer trusted review: %v at %v, looked up %v; want %v, only lead looked up", ok, when, looked, trusted.At)
 	}
 }
 
@@ -151,9 +151,9 @@ func TestCommentAsksChangesStopsWhenUnchecked(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	comment := func(login, body string) github.Comment {
-		var c github.Comment
-		c.User.Login, c.Body, c.CreatedAt, c.UpdatedAt = login, body, at, at
+	comment := func(login, body string) codehost.Note {
+		var c codehost.Note
+		c.Login, c.Body, c.At, c.Unedited = login, body, at, true
 		return c
 	}
 	known := func(login string) (bool, bool) {
@@ -162,14 +162,14 @@ func TestCommentAsksChangesStopsWhenUnchecked(t *testing.T) {
 		}
 		return false, false // past the cap
 	}
-	list := []github.Comment{comment("rev", "Review on abc123: Request changes"), comment("lead", "Review on abc123: Approve")}
+	list := []codehost.Note{comment("rev", "Review on abc123: Request changes"), comment("lead", "Review on abc123: Approve")}
 	if ok, _ := commentAsksChanges(list, "abc123", known); ok {
 		t.Error("an older checked Request changes won over a newer unchecked Approve")
 	}
 	if ok, when := commentAsksChanges(list[:1], "abc123", known); !ok || !when.Equal(at) {
 		t.Error("a checked writer's Request changes should ask")
 	}
-	full := make([]github.Comment, commentsMax)
+	full := make([]codehost.Note, commentsMax)
 	full[len(full)-1] = list[0]
 	if ok, _ := commentAsksChanges(full, "abc123", known); ok {
 		t.Error("a full comment list should ask nothing")
@@ -464,9 +464,9 @@ func TestRequestChangesLineOnceAtOnceAndAfterRestart(t *testing.T) {
 	t.Parallel()
 
 	_, app, _ := mergeSite(t)
-	c := github.Comment{Body: "Review on abc123: Request changes"}
-	c.User.Login = "rev"
-	c.CreatedAt = time.Date(2026, 11, 1, 11, 0, 0, 0, time.UTC)
+	c := codehost.Note{Body: "Review on abc123: Request changes"}
+	c.Login = "rev"
+	c.At = time.Date(2026, 11, 1, 11, 0, 0, 0, time.UTC)
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)

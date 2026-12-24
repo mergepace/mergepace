@@ -186,6 +186,9 @@ func TestStricterWithoutDirection(t *testing.T) {
 		if order := appErrorsOrder(d.Setting); order != nil {
 			l.Settings[d.Setting] = setLock(order[0], Stricter)
 		}
+		if d.Setting == PlannerTasks {
+			l.Settings[d.Setting] = setLock(config.PlannerTasksPlanner, Stricter)
+		}
 		if v, ok := usageSample[d.Setting]; ok {
 			l.Settings[d.Setting] = setLock(v, Stricter)
 		}

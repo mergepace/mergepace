@@ -550,7 +550,9 @@ func (s *Server) readLevels(ctx context.Context, repo string, rid repoIDRead) (*
 	if err != nil {
 		return nil, &levelsUnusableError{err: err}
 	}
-	lr := levelsRead{eff: eff, key: serverKey + "|" + storedLevelKey(chain.Org) + "|" + storedLevelKey(chain.Project) + "|" + storedLevelKey(chain.Repo) + keptKey(chain.Kept), given: chain.Kept != nil, slug: chain.Slug, workspace: chain.Workspace}
+	// The workspace budgets it counts in add to its budgets (#805).
+	eff = store.AddShared(eff, chain.Shared)
+	lr := levelsRead{eff: eff, key: serverKey + "|" + storedLevelKey(chain.Org) + "|" + storedLevelKey(chain.Project) + "|" + storedLevelKey(chain.Repo) + keptKey(chain.Kept) + store.SharedKey(chain.Shared), given: chain.Kept != nil, slug: chain.Slug, workspace: chain.Workspace}
 	if chain.Project != nil {
 		lr.project = chain.Project.Level.Ref.Name
 	}
@@ -828,9 +830,18 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.RecoveryAfter:   c.RecoveryAfterMinutes(),
 		levels.RecoveryActions: c.RecoveryActionsADay(),
 		levels.RecoveryChecks:  c.RecoveryChecksAMonth(),
-		levels.Merge:           merge,
-		levels.ReviewParallel:  settings.DefaultReviewParallel, // the server's file has no Reviewers at once
-		levels.StartsPaused:    false,
+		// Errors from the app (docs/design/errors): the file's values,
+		// each the strictest when it can't be read.
+		levels.AppErrorsAct: config.CleanAppErrorsAct(c.AppErrors.Act),
+		// What the helper may see: always names at the server. Only an
+		// organization admin lets it see an error's text, for its own
+		// repositories (#577), so the server's file can't turn it on for
+		// everyone.
+		levels.AppErrorsHelperSees: config.AppErrorsNames,
+		levels.AppErrorsTasksIn:    config.CleanAppErrorsTasksIn(c.AppErrors.TasksIn),
+		levels.Merge:               merge,
+		levels.ReviewParallel:      settings.DefaultReviewParallel, // the server's file has no Reviewers at once
+		levels.StartsPaused:        false,
 	}
 	v[levels.Train], v[levels.TrainSize] = levels.TrainInForce(c)
 	v[levels.TrustedStatuses] = levels.TrustedStatusesInForce(c) // none trusted unless the file lists some
@@ -954,6 +965,19 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 				*to = n
 			}
 		}
+	}
+	if v, ok := str(levels.AppErrorsAct); ok {
+		cfg.AppErrors.Act = config.CleanAppErrorsAct(v)
+	}
+	if v, ok := str(levels.AppErrorsTasksIn); ok {
+		cfg.AppErrors.TasksIn = config.CleanAppErrorsTasksIn(v)
+	}
+	// What the helper may see comes from the levels only, never from a
+	// file: names unless a level an organization admin saved says text
+	// (#577), and names for a value that can't be read.
+	cfg.AppErrors.HelperSees = config.AppErrorsNames
+	if v, ok := str(levels.AppErrorsHelperSees); ok {
+		cfg.AppErrors.HelperSees = config.CleanAppErrorsSees(v)
 	}
 	if v, ok := str(levels.Triage); ok {
 		cfg.Triage = v

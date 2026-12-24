@@ -809,7 +809,7 @@ type launcherLevelsReader interface {
 // inheritedLauncher says where a launcher on the Team page comes from, and
 // whether it is paused there or here.
 type inheritedLauncher struct {
-	// From is "organization <login>" or "project <name>".
+	// From is "organization <login>" (levelFrom).
 	From string
 	// PausedAtLevel: paused where it is set, so this repository can't
 	// resume it and Pause here has nothing to add. PausedHere: this
@@ -854,13 +854,7 @@ func (s *Server) inheritedLaunchers(ctx context.Context, repo string) []inherite
 		if !l.Shared() {
 			continue
 		}
-		info := &inheritedLauncher{From: "organization " + l.Repo, PausedAtLevel: l.Paused, PausedHere: got.PausedHere[l.ID]}
-		if l.Level == launcher.LevelProject {
-			info.From = "project"
-			if got.ProjectName != "" {
-				info.From += " " + got.ProjectName
-			}
-		}
+		info := &inheritedLauncher{From: levelFrom(l), PausedAtLevel: l.Paused, PausedHere: got.PausedHere[l.ID]}
 		l.Paused = l.Paused || info.PausedHere
 		out = append(out, inheritedRow{l: l, info: info})
 	}

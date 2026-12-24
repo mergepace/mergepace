@@ -247,10 +247,6 @@ func (a *Adapter) change(p github.PullRequest) codehost.Change {
 	return c
 }
 
-// ChangeOf converts a pull request to a codehost.Change, with no web link
-// (that needs the host's address: Adapter.change adds it).
-func ChangeOf(p github.PullRequest) codehost.Change { return p.Neutral() }
-
 // OpenChanges lists the open pull requests.
 func (a *Adapter) OpenChanges(ctx context.Context, repoID string) ([]codehost.Change, error) {
 	owner, name, err := a.known(repoID)
@@ -440,28 +436,18 @@ func (a *Adapter) Reviews(ctx context.Context, repoID string, number int) ([]cod
 	if err != nil {
 		return nil, fail(err)
 	}
-	out := make([]codehost.Review, 0, len(rs))
-	for _, r := range rs {
-		v := codehost.Comment
-		switch r.State {
-		case "APPROVED":
-			v = codehost.Approve
-		case "CHANGES_REQUESTED":
-			v = codehost.RequestChanges
-		}
-		out = append(out, codehost.Review{AccountID: accountID(r.User.ID, r.User.Login), Verdict: v, SHA: r.CommitID, At: r.SubmittedAt})
+	out := make([]codehost.Review, len(rs))
+	for i, r := range rs {
+		out[i] = r.Neutral()
 	}
 	return out, nil
 }
 
-// accountID is the stable account ID, or the login when GitHub didn't send
-// one (the account then can't be kept across a rename).
-func accountID(id int64, login string) string {
-	if id != 0 {
-		return strconv.FormatInt(id, 10)
-	}
-	return login
-}
+// maxNotes is the most comments the client reads (oldest first): with a
+// full list the newest may be missing.
+const maxNotes = 1000
+
+var errTooManyNotes = errors.New("this pull request has 1,000 comments or more, so Mergepace can't read the newest ones")
 
 // Notes lists a pull request's conversation comments, oldest first.
 func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codehost.Note, error) {
@@ -473,29 +459,14 @@ func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codeh
 	if err != nil {
 		return nil, fail(err)
 	}
-	out := make([]codehost.Note, 0, len(cs))
-	for _, c := range cs {
-		at := c.CreatedAt
-		if c.UpdatedAt.After(at) {
-			at = c.UpdatedAt // an edited note counts from its edit
-		}
-		out = append(out, codehost.Note{AccountID: accountID(c.User.ID, c.User.Login), Body: c.Body, At: at})
+	if len(cs) >= maxNotes {
+		return nil, errTooManyNotes
+	}
+	out := make([]codehost.Note, len(cs))
+	for i, c := range cs {
+		out[i] = c.Neutral()
 	}
 	return out, nil
-}
-
-// Merge merges the pull request only while its head is still sha.
-func (a *Adapter) Merge(ctx context.Context, repoID string, number int, sha string) error {
-	owner, name, err := a.known(repoID)
-	if err != nil {
-		return err
-	}
-	err = a.api.MergePull(ctx, owner, name, number, sha, a.method)
-	var ge *github.Error
-	if errors.As(err, &ge) && ge.Status == http.StatusConflict {
-		return codehost.ErrStale
-	}
-	return fail(err)
 }
 
 // RevertChange opens a pull request that reverts merged pull request number,
@@ -585,8 +556,7 @@ func failCheck(err error) error {
 	case http.StatusNotFound:
 		return codehost.ErrNotFound
 	case http.StatusForbidden:
-		b := strings.ToLower(ge.Body)
-		if strings.Contains(b, "rate limit") || strings.Contains(b, "abuse") || strings.Contains(b, "secondary") {
+		if limited(ge) {
 			return err
 		}
 		msg := ge.Message()

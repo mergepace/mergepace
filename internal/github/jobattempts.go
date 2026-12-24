@@ -72,6 +72,7 @@ func (c *Client) FailedTestFiles(ctx context.Context, owner, name string, checkR
 // setupProblemPhrases) counts the same.
 var runnerProblemNotes = []string{
 	"The self-hosted runner lost communication with the server.",
+	"The hosted runner lost communication with the server.",
 	"The operation was canceled.",
 }
 
@@ -106,8 +107,11 @@ func isRunnerProblemNote(title, message string) bool {
 // FailedAttempt is FailedTestFiles plus whether the attempt failed only
 // because of its runner: it has failure annotations, and every one of them
 // says the runner was lost or the run was cancelled. An attempt with any
-// other failure annotation, or none, is not a runner problem. It is the
-// same read as FailedTestFiles, so it costs no extra call.
+// other failure annotation is not a runner problem. It is the same read as
+// FailedTestFiles, so it costs no extra call, except for an attempt with no
+// failure annotation: GitHub leaves none when a runner dies mid-job, so the
+// job itself is read then (lostRunner; a check run of GitHub Actions has
+// its job's ID). A job that can't be read is not a runner problem.
 func (c *Client) FailedAttempt(ctx context.Context, owner, name string, checkRunID int64) (tests []events.FailedTest, runnerProblem bool, err error) {
 	var notes []struct {
 		Level   string `json:"annotation_level"`
@@ -140,7 +144,14 @@ func (c *Client) FailedAttempt(ctx context.Context, owner, name string, checkRun
 		seen[t] = true
 		out = append(out, events.FailedTest{Name: t, Path: events.SafeRepoFile(n.Path)})
 	}
-	return out, failures > 0 && runner == failures, nil
+	if failures == 0 {
+		var job unfinishedJob
+		if err := c.get(ctx, fmt.Sprintf("%s/actions/jobs/%d", repoPath(owner, name), checkRunID), &job); err != nil {
+			return out, false, nil // another app's check, or unread: counts as it did
+		}
+		return out, job.lostRunner(), nil
+	}
+	return out, runner == failures, nil
 }
 
 // testName is the test an annotation names: its title when it is one word

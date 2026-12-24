@@ -65,6 +65,9 @@ type AlertEmail struct {
 	Keys     AlertEmailKeys
 	// sending: a round of the emails people chose runs on this copy.
 	sending atomic.Bool
+	// inviteWait, when set (tests), is how long the invite form waits for
+	// its emails (inviteSendWaitOf); noWait answers at once.
+	inviteWait time.Duration
 }
 
 // alertProblem is one problem worth an email: Mergepace's own words, the
@@ -518,17 +521,23 @@ func emailStillNeeds(ctx context.Context, s *Server, sends emailchoice.Sends, p 
 	now := s.Now()
 	about := map[string]bool{}
 	count := map[string]int{} // noteRows: every one may still be open
+	var cases []notify.Item   // operator cases name no repository
 	for _, it := range items {
+		if it.Kind == notify.KindOperatorCase {
+			cases = append(cases, it)
+			continue
+		}
 		repo := strings.ToLower(it.Repo)
 		about[repo] = true
 		count[repo]++
 	}
+	cases = stillOperator(ctx, s, sends, p, cases)
 	if len(about) == 0 {
-		return nil, nil
+		return cases, nil
 	}
 	repos, err := emailRepos(ctx, s, sends, p, about, len(about))
 	if err != nil || len(repos) == 0 {
-		return nil, err
+		return cases, err
 	}
 	open := map[string]bool{}
 	for _, v := range repos {
@@ -536,13 +545,38 @@ func emailStillNeeds(ctx context.Context, s *Server, sends emailchoice.Sends, p 
 	}
 	rows := noteRows(items, count, now)
 	closeOver(rows, items, repos[0].Login, now, func(repo string) notify.Facts { return noteFacts(ctx, s, repo) })
-	var out []notify.Item
+	out := cases
 	for _, r := range rows {
 		if r.Open && open[strings.ToLower(r.Repo)] {
 			out = append(out, r.Item)
 		}
 	}
 	return out, nil
+}
+
+// operatorNow is the database's answer to "who are the operators who have
+// signed in" (store.DB.OperatorPeople).
+type operatorNow interface {
+	OperatorPeople(ctx context.Context, logins []string, now time.Time) ([]int64, error)
+}
+
+// stillOperator keeps the operator-case notifications only while p is still
+// one of the server's operators. A person who isn't, or an answer that
+// can't be read, keeps none (fail closed): an email about a case never goes
+// to someone who stopped being an operator.
+func stillOperator(ctx context.Context, s *Server, sends emailchoice.Sends, p emailchoice.Person, items []notify.Item) []notify.Item {
+	if len(items) == 0 {
+		return nil
+	}
+	db, ok := sends.(operatorNow)
+	if !ok {
+		return nil
+	}
+	ids, err := db.OperatorPeople(ctx, s.ServerAdmins, s.Now())
+	if err != nil || !slices.Contains(ids, p.ID) {
+		return nil
+	}
+	return items
 }
 
 // emailDigest is a line for each of p's repositories where something

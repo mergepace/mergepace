@@ -1,4 +1,4 @@
-{{define "content"}}{{template "adminblock" .}}{{end}}
+{{define "content"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" .OperatorOpen)}}{{template "adminblock" .}}{{end}}
 
 {{define "adminblock"}}
 {{with .AdminPage}}
@@ -8,8 +8,8 @@
   {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{with .Removing}}
   {{if .Deleting}}<p role="status">Removing {{.Org}}…{{if and (not .Counting) .Total}} ({{.Done}} of {{.Total}}).{{end}} Mergepace deletes in small batches so nothing slows down. Reload this page to see how far it got.</p>
-  {{if $.AdminPage.RemovingNoHost}}<p class="hint">Mergepace started removing {{.Org}} without knowing its {{hostName}} server, so its projects and its repositories' settings stay. {{if $.AdminPage.CanFillHost}}Press Remove below to remove them too.{{else}}This server isn't connected to {{hostName}}: they stay until it is, then press Remove for {{.Org}} again.{{end}}</p>
-  {{if $.AdminPage.CanFillHost}}{{template "adminRemove" .Org}}{{end}}{{end}}
+  {{if $.AdminPage.RemovingNoHost}}<p class="hint">Mergepace started removing {{.Org}} without knowing its {{hostName}} server, so its projects and its repositories' settings stay. {{if $.AdminPage.CanFillHost}}Open <a href="/admin/workspace/{{.Org}}">{{.Org}}</a> and press Remove again to remove them too.{{else}}This server isn't connected to {{hostName}}: they stay until it is, then press Remove for {{.Org}} again.{{end}}</p>
+  {{end}}
   {{else if not .Finished.IsZero}}<p role="status">{{.Org}}'s data was deleted on {{when .Finished}}.</p>
   {{else if $.AdminPage.RemovingCheck}}<p role="status">The app was uninstalled from every repository of {{.Org}}, so Mergepace removes its data {{if $.AdminPage.RemovingLater}}on {{when .Due}}{{else}}next{{end}}, once {{hostName}} confirms the app is still gone. Installing the app again before then keeps everything.</p>
   {{else if $.AdminPage.RemovingLater}}<p role="status">Removing {{.Org}} starts on {{when .Due}}.</p>
@@ -18,70 +18,29 @@
   {{if .NoDB}}
   <p>This list needs Mergepace's database, and this server has none.</p>
   {{else}}
+  {{if .CanSearch}}<form method="get" action="/admin/workspaces" role="search" class="inline"><label for="ws-q">Search by name</label> <input type="search" id="ws-q" name="q" value="{{.Query}}" maxlength="100" autocomplete="off"> <button type="submit">Search</button>{{if .Query}} <a href="/admin/workspaces">Show all</a>{{end}}</form>{{end}}
   {{if .NewUnread}}<p class="hint">Mergepace couldn't count today's new workspaces just now. Reload in a minute.</p>
   {{else if .NewCap}}<p>New workspaces today: {{.NewToday}} of {{.NewCap}} a day.</p>
   {{else}}<p>New workspaces today: {{.NewToday}}. There's no daily cap.</p>{{end}}
   {{if or .AgentsUnread .UseUnread}}<p class="hint">Mergepace couldn't read some numbers just now. Reload in a minute.</p>{{end}}
   {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read the list just now. Reload in a minute.</p>
-  {{else if not .Rows}}<p class="muted">{{if .After}}No more workspaces.{{else}}No workspace uses this server yet.{{end}}</p>
+  {{else if not .Rows}}<p class="muted">{{if .Query}}No workspace has "{{.Query}}" in its name.{{else if .After}}No more workspaces.{{else}}No workspace uses this server yet.{{end}}</p>
   {{else}}
   <div class="ui-table-wrap"><table class="ui-table stack">
-    <thead><tr><th scope="col">Workspace</th><th scope="col">Repositories</th><th scope="col">Agents with a claim</th><th scope="col">Added</th><th scope="col">Near a limit</th>{{if .CanRemove}}<th scope="col"><span class="sr-only">Remove</span></th>{{end}}</tr></thead>
+    <thead><tr><th scope="col">Workspace</th><th scope="col">Repositories</th><th scope="col">Agents with a claim</th><th scope="col">Added</th><th scope="col">Near a limit</th></tr></thead>
     <tbody>
     {{range .Rows}}<tr id="org-{{.Org}}">
-      <th scope="row">{{.Org}}</th>
+      <th scope="row"><a href="/admin/workspace/{{.Org}}">{{.Org}}</a>{{if .Removing}} <span class="muted">Removing…</span>{{end}}</th>
       <td data-label="Repositories">{{.Repos}}</td>
       <td data-label="Agents with a claim">{{if $.AdminPage.AgentsUnread}}<span class="muted">Couldn't read</span>{{else}}{{.Agents}}{{end}}</td>
       <td data-label="Added">{{when .Added}}</td>
       <td data-label="Near a limit">{{if $.AdminPage.UseUnread}}<span class="muted">Couldn't read</span>{{else}}{{range .Near}}<span class="going amber">{{.}}</span> {{else}}<span class="muted">No</span>{{end}}{{end}}</td>
-      {{if $.AdminPage.CanRemove}}<td>
-        {{if .Removing}}<span class="muted">Removing…</span>{{else}}
-        {{if or $.AdminPage.CanFillHost .HostKept}}{{template "adminRemove" .Org}}{{else}}
-        <details class="ask-first">
-          <summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.Org}}</span></span><span class="ask-back">Keep {{.Org}}</span></summary>
-          <form method="post" action="/admin/remove" hx-post="/admin/remove" hx-target="#admin" hx-swap="outerHTML" hx-sync="this:drop">
-            <input type="hidden" name="org" value="{{.Org}}">
-            <p>Remove {{.Org}}? For every repository of {{.Org}}, this goes:</p>
-            <ul>
-              <li>Launchers and their secrets (first)</li>
-              <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
-              <li>Claims</li>
-              <li>Usage</li>
-              <li>Stats and history</li>
-            </ul>
-            <p>Its projects and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Org}}'s. Press Remove again once it is.</p>
-            <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the workspace can start again unless you remove the app from it there too.</p>
-            <button type="submit" class="danger">Remove {{.Org}}</button>
-          </form>
-        </details>{{end}}{{end}}
-      </td>{{end}}
     </tr>{{end}}
     </tbody>
   </table></div>
   {{end}}
-  {{if or .After .Next}}<p>{{if .After}}<a href="/admin">First page</a>{{end}}{{if and .After .Next}} · {{end}}{{if .Next}}<a href="/admin?after={{.Next}}">Next page</a>{{end}}</p>{{end}}
+  {{if or .After .Next}}<p>{{if .After}}<a href="/admin/workspaces">First page</a>{{end}}{{if and .After .Next}} · {{end}}{{if .Next}}<a href="/admin/workspaces?after={{.Next}}">Next page</a>{{end}}</p>{{end}}
   {{end}}
 </section>
 {{end}}
-{{end}}
-
-{{define "adminRemove"}}
-<details class="ask-first">
-  <summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.}}</span></span><span class="ask-back">Keep {{.}}</span></summary>
-  <form method="post" action="/admin/remove" hx-post="/admin/remove" hx-target="#admin" hx-swap="outerHTML" hx-sync="this:drop">
-    <input type="hidden" name="org" value="{{.}}">
-    <p>Remove {{.}}? For every repository of {{.}}, this goes:</p>
-    <ul>
-      <li>Settings of its repositories</li>
-      <li>Its projects and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>
-      <li>Launchers and their secrets (first)</li>
-      <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
-      <li>Claims</li>
-      <li>Usage</li>
-      <li>Stats and history</li>
-    </ul>
-    <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the workspace can start again unless you remove the app from it there too.</p>
-    <button type="submit" class="danger">Remove {{.}}</button>
-  </form>
-</details>
 {{end}}

@@ -15,8 +15,10 @@ package web
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 )
@@ -74,7 +76,7 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 	if validHead(st.Head) {
 		head = st.Head
 	}
-	reviews, err := host.PullReviews(ctx, owner, name, st.PR)
+	reviews, err := host.ChangeReviews(ctx, owner, name, st.PR)
 	if err != nil {
 		s.Log.Warn("start_info: reading the reviews", "repo", st.Repo, "pr", st.PR, "err", err)
 		return none
@@ -83,7 +85,7 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 	// changes on the head, from the newest back.
 	latest := map[string]int{}
 	for i, r := range reviews {
-		if l := strings.ToLower(r.User.Login); l != "" && r.State != "COMMENTED" {
+		if l := strings.ToLower(r.Login); l != "" && r.Verdict != codehost.Comment {
 			latest[l] = i
 		}
 	}
@@ -97,25 +99,26 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 	lookups := 0
 	for i := len(reviews) - 1; i >= 0; i-- {
 		r := reviews[i]
-		l := strings.ToLower(r.User.Login)
-		if r.State != "CHANGES_REQUESTED" || latest[l] != i || r.ID == 0 || !sameCommit(r.CommitID, head) {
+		l := strings.ToLower(r.Login)
+		if r.Verdict != codehost.RequestChanges || latest[l] != i || r.ID == "" || !sameCommit(r.SHA, head) {
 			continue
 		}
-		if named != "" && reviewID(r) != named {
+		if named != "" && reviewID(r.Login, r.At) != named {
 			continue
 		}
 		if l == strings.ToLower(pull.User.Login) {
 			continue // the author's own text is not a reviewer's
 		}
-		ok, ranOut := s.findingsWriter(ctx, owner, name, r.User.Login, &lookups)
+		ok, ranOut := s.findingsWriter(ctx, owner, name, r.Login, &lookups)
 		if ranOut {
 			break
 		}
 		if !ok {
 			continue
 		}
-		out := &fixFindings{Note: fixFindingsNote, Reviewer: r.User.Login, Body: cutRunes(strings.TrimSpace(r.Body), reviewBodyMax)}
-		comments, err := host.PullReviewComments(ctx, owner, name, st.PR, r.ID)
+		out := &fixFindings{Note: fixFindingsNote, Reviewer: r.Login, Body: cutRunes(strings.TrimSpace(r.Body), reviewBodyMax)}
+		id, _ := strconv.ParseInt(r.ID, 10, 64)
+		comments, err := host.PullReviewComments(ctx, owner, name, st.PR, id)
 		if err != nil {
 			s.Log.Warn("start_info: reading the review's comments", "repo", st.Repo, "pr", st.PR, "err", err)
 			return none

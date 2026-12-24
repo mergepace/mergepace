@@ -24,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 const overviewRepo = "acme/app"
@@ -79,7 +80,7 @@ func TestOverviewStatesAndOrder(t *testing.T) {
 	seedDecision(s, 17, mergerule.Facts{}, mergerule.Decision{}, errors.New("host down"))
 
 	open := []github.PullRequest{pull(10, "a"), pull(11, "b"), pull(12, "c"), pull(13, "d"), pull(14, "e"), pull(15, "f"), pull(16, "g"), pull(17, "h")}
-	o := s.overviewOf(context.Background(), overviewRepo, open, false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral(open), false, nil)
 
 	want := []struct {
 		n     int
@@ -116,6 +117,78 @@ func TestOverviewStatesAndOrder(t *testing.T) {
 	}
 }
 
+// seedConflict is seedDecision for a head that conflicts with base.
+func seedConflict(s *Server, n int, f mergerule.Facts, d mergerule.Decision, base string) {
+	seedDecision(s, n, f, d, nil)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.merges[strings.ToLower(overviewRepo)+"#"+ovNum(n)]
+	e.ans.conflict, e.ans.base = true, base
+}
+
+// A pull request that conflicts with its base branch says so: GitHub starts
+// no pull request tests on it, so "Tests running" would stay for as long as it
+// is open. What tests or a review already said of the head, and what waits for
+// a person, stays.
+func TestOverviewSaysAConflict(t *testing.T) {
+	t.Parallel()
+
+	s := overviewServer(t)
+	pass := mergerule.Facts{CI: mergerule.Passing, CIState: "passing"}
+	person := mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.People, People: 1}}
+	changes := pass
+	changes.ChangesAsked = true
+	const next = "It can't merge until main is merged into its branch and the conflict is fixed."
+	cases := []struct {
+		f           mergerule.Facts
+		d           mergerule.Decision
+		phase, next string
+		state       string
+	}{
+		{mergerule.Facts{CIState: "none"}, mergerule.Decision{}, stateConflict, next, "Conflicts with main"},
+		{mergerule.Facts{CIState: "pending"}, mergerule.Decision{}, stateConflict, next, "Conflicts with main"},
+		{pass, mergerule.Decision{Allowed: true}, stateConflict, next, "Conflicts with main"},
+		{pass, mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}, stateConflict, next, "Conflicts with main"},
+		{mergerule.Facts{CIState: "failing"}, mergerule.Decision{}, stats.PhaseTestsFailed, "The agent fixes the tests on its next run.", "Tests failing"},
+		{changes, mergerule.Decision{}, stats.PhaseChangesAsked, "The agent fixes what was asked on its next run.", "Changes asked"},
+		{pass, person, stats.PhaseReviewPeople, "It needs 1 person to approve it on GitHub.", "Waiting for people"},
+		{mergerule.Facts{CIState: "none", Draft: true}, mergerule.Decision{}, stats.PhaseDraft, "It is still a draft.", "Draft"},
+	}
+	var open []github.PullRequest
+	for i, c := range cases {
+		seedConflict(s, 30+i, c.f, c.d, "main")
+		open = append(open, pull(30+i, "x"))
+	}
+	seedConflict(s, 50, mergerule.Facts{CIState: "none"}, mergerule.Decision{}, "") // its base branch isn't known
+	seedDecision(s, 51, mergerule.Facts{CIState: "pending"}, mergerule.Decision{}, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral(append(open, pull(50, "x"), pull(51, "x"))), false, nil)
+	got := map[int]overviewPull{}
+	var order []int
+	for _, p := range o.Pulls {
+		got[p.Number] = p
+		order = append(order, p.Number)
+	}
+	for i, c := range cases {
+		if g := got[30+i]; g.Phase != c.phase || g.State != c.state || g.Next != c.next || g.NextHref != "" || g.YouMerge {
+			t.Errorf("case %d: %+v, want %s %q %q", i, g, c.phase, c.state, c.next)
+		}
+	}
+	if g := got[50]; g.State != "Conflicts with its base branch" || g.Next != "It can't merge until its base branch is merged into its branch and the conflict is fixed." {
+		t.Errorf("base not known: %q %q", g.State, g.Next)
+	}
+	// After failing tests, before what moves by itself.
+	if slices.Index(order, 30) < slices.Index(order, 34) || slices.Index(order, 30) > slices.Index(order, 51) {
+		t.Errorf("order %v: a conflict goes after failing tests and before running ones", order)
+	}
+	// The board and the pull request's page say the same words.
+	if col, state, note := workPullPlace(got[30], false); col != colPull || state != ui.StateHold || note != "conflicts with main" {
+		t.Errorf("on Work: column %d, %q, %q", col, state, note)
+	}
+	if names := o.conflicts(); len(names) != 5 || names[0].Number != 30 {
+		t.Errorf("conflicts: %+v", names)
+	}
+}
+
 func TestOverviewWaitsForPeople(t *testing.T) {
 	t.Parallel()
 
@@ -126,7 +199,7 @@ func TestOverviewWaitsForPeople(t *testing.T) {
 	seedDecision(s, 21, f, mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.People, People: 1}}, nil)
 	seedDecision(s, 22, mergerule.Facts{CIState: "pending"}, mergerule.Decision{}, nil)
 
-	o := s.overviewOf(context.Background(), overviewRepo, []github.PullRequest{pull(22, "x"), pull(21, "y"), pull(20, "z")}, false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral([]github.PullRequest{pull(22, "x"), pull(21, "y"), pull(20, "z")}), false, nil)
 	if len(o.ForYou) != 2 || o.ForYou[0].Number != 20 || o.ForYou[1].Number != 21 {
 		t.Fatalf("ForYou = %+v, want #20 and #21", o.ForYou)
 	}
@@ -151,7 +224,7 @@ func TestOverviewPeopleWithoutNumber(t *testing.T) {
 	f := mergerule.Facts{CI: mergerule.Passing, CIState: "passing"}
 	seedDecision(s, 30, f, mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.People, People: 0}}, nil)
 
-	o := s.overviewOf(context.Background(), overviewRepo, []github.PullRequest{pull(30, "x")}, false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral([]github.PullRequest{pull(30, "x")}), false, nil)
 	if len(o.ForYou) != 1 {
 		t.Fatalf("ForYou = %+v, want #30", o.ForYou)
 	}
@@ -479,7 +552,7 @@ func TestOverviewRiskyWhereNobodyElseCanApprove(t *testing.T) {
 		s.mu.Lock()
 		s.merges[strings.ToLower(overviewRepo)+"#40"].ans.Why = c.why
 		s.mu.Unlock()
-		o := s.overviewOf(context.Background(), overviewRepo, open, false, nil)
+		o := s.overviewOf(context.Background(), overviewRepo, neutral(open), false, nil)
 		s.markShort(context.Background(), overviewRepo, &o)
 		g := o.Pulls[0]
 		if g.Phase != c.phase || g.Next != c.next {
@@ -530,7 +603,7 @@ func TestOverviewNoTestsReason(t *testing.T) {
 	seedDecision(s, 20, none, mergerule.Decision{}, nil)
 	seedDecision(s, 21, young, mergerule.Decision{}, nil)
 	open := []github.PullRequest{pull(20, "a"), pull(21, "b")}
-	o := s.overviewOf(context.Background(), overviewRepo, open, false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral(open), false, nil)
 	got := map[int]overviewPull{}
 	for _, p := range o.Pulls {
 		got[p.Number] = p

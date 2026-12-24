@@ -1,0 +1,155 @@
+# Makes a release when a version tag (v1.2.3) is pushed (#47): the program for
+# Linux and macOS with its checksums, the server's image on GitHub's registry,
+# and the release's notes. How to make one: docs/releases.md.
+#
+# It releases only a commit of main whose ci run passed all six `test` jobs,
+# and never changes a release that exists. The first job that publishes runs in
+# the environment `release`, and the other waits for it: give that environment
+# a required reviewer, and nothing is published until that person approves.
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # read the ci run's jobs, to check `test` really ran
+    steps:
+      - name: Only a tested commit of main, and only once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          stop() { echo "::error::Not releasing $TAG: $1"; exit 1; }
+          # main compared with the commit: "ahead" or "identical" when main holds it.
+          on_main=$(gh api "repos/$REPO/compare/$SHA...main" --jq .status) || stop "couldn't ask GitHub whether main has this commit. Run this job again."
+          case "$on_main" in ahead|identical) ;; *) stop "its commit isn't on main. Tag a commit of main." ;; esac
+          run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].id // empty') || stop "couldn't read its ci run. Run this job again."
+          [ -n "$run" ] || stop "ci hasn't passed on this commit of main. Wait for it, then run this job again."
+          # The same six jobs the deploy checks; a missing one counts as failed.
+          tests=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+            --jq '([.jobs[] | {(.name): .conclusion}] | add // {}) as $j
+              | [("test (web-1)", "test (web-2)", "test (web-3)", "test (web-4)", "test (sim)", "test (rest)") | select($j[.] != "success")]
+              | join(", ")') || stop "couldn't read its tests. Run this job again."
+          [ -z "$tests" ] || stop "these tests didn't pass on it: $tests."
+          # Published releases only: the token here can't see drafts.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$REPO/releases/tags/$TAG")
+          case "$code" in 404) ;; 200) stop "it is already released. Use the next number." ;; *) stop "couldn't check whether it is already released (GitHub answered $code). Run this job again." ;; esac
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # a release never builds from a cache another run wrote
+      # The same machines and flags as the image's own builds (Dockerfile).
+      - name: Build
+        run: |
+          mkdir dist
+          for p in darwin-amd64 darwin-arm64 linux-amd64 linux-arm64; do
+            CGO_ENABLED=0 GOOS=${p%-*} GOARCH=${p#*-} go build -trimpath -ldflags "-s -w -X main.version=$TAG" -o "dist/mergepace-$p" ./cmd/mergepace
+          done
+          got=$(dist/mergepace-linux-amd64 version)
+          [ "$got" = "mergepace $TAG" ] || { echo "::error::The build says \"$got\", not \"mergepace $TAG\"."; exit 1; }
+          cd dist
+          sha256sum mergepace-* > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 5
+
+  image:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: release
+    permissions:
+      contents: read
+      packages: write # push the image
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the other version tags, for `latest`
+      # Go cross-compiles and the last stage runs nothing, so no emulation.
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          printf %s "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker buildx create --use
+          tags=(-t "$IMAGE:$TAG")
+          # `latest` is the highest version, not the newest tag: a fix for an
+          # older version never moves it back.
+          newest=$(git tag | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ "$newest" != "$TAG" ] || tags+=(-t "$IMAGE:latest")
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg "VERSION=$TAG" \
+            --label "org.opencontainers.image.source=$SOURCE" --label "org.opencontainers.image.version=$TAG" \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            "${tags[@]}" --push .
+      # A new package starts private: say so, instead of a release whose
+      # one-line start fails for everyone else.
+      - name: Check that anyone can get it
+        run: |
+          docker logout ghcr.io
+          if docker buildx imagetools inspect "$IMAGE:$TAG" > /dev/null 2>&1; then
+            echo "Anyone can pull $IMAGE:$TAG."
+          else
+            echo "::warning::Only people with access can pull $IMAGE:$TAG. Make the package public once: the repository's page, Packages, mergepace, Package settings, Change visibility."
+          fi
+
+  publish:
+    needs: [build, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # make the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the previous release's tag and its migrations
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          scripts/release-notes.sh "$TAG" > notes.md
+          latest=true
+          newest=$(git tag | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ "$newest" = "$TAG" ] || latest=false
+          gh release create "$TAG" --repo "$REPO" --verify-tag --title "$TAG" --notes-file notes.md --latest="$latest" dist/*

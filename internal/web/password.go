@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -141,6 +142,15 @@ type signinData struct {
 	// through its company sign-in alone: such a session opens no
 	// repository, so the page says so and offers GitHub.
 	SignedInCompany string
+	// Hosts are the other code hosts to sign in with (internal/hostsignin),
+	// HostProblem what went wrong there and what to do next, and
+	// SignedInHost the one this browser is signed in with alone: such a
+	// session opens no repository yet, and ConnectGroup is its page to
+	// connect a group ("" for none).
+	ConnectGroup string
+	Hosts        []hostsignin.Button
+	HostProblem  string
+	SignedInHost string
 }
 
 // GitHubURL starts GitHub sign-in, keeping next.
@@ -654,17 +664,35 @@ func (s *Server) renderSignin(w http.ResponseWriter, r *http.Request, code int, 
 		d.GitHub = true
 		d.Company = s.companyAvailable()
 		d.SignedInCompany = s.companySignedIn(r)
+		d.Hosts = s.MoreSignIns.Hosts.Buttons(d.Next)
+		if len(d.Hosts) > 0 {
+			u := s.Auth.Account(r)
+			d.SignedInHost = s.MoreSignIns.Hosts.SignedIn(u)
+			_, d.ConnectGroup = s.MoreSignIns.Groups.Offers(u)
+		}
 	case s.UIToken != "":
 		d.Password = true
 	default:
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
+	renderPlain(s, w, "signin", code, d)
+}
+
+// renderPlain answers with a page that stands alone, outside the layout,
+// never kept by the browser: page is its template's name too.
+func renderPlain(s *Server, w http.ResponseWriter, page string, code int, d any) {
+	renderPlainAs(s, w, page, page, code, d)
+}
+
+// renderPlainAs renders the template name of page's templates: the page
+// itself, or one of its parts.
+func renderPlainAs(s *Server, w http.ResponseWriter, page, name string, code int, d any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
-	if err := s.pageTemplates("signin").ExecuteTemplate(w, "signin", d); err != nil {
-		s.Log.Error("render", "page", "signin", "err", err)
+	if err := s.pageTemplates(page).ExecuteTemplate(w, name, d); err != nil {
+		s.Log.Error("render", "page", page, "part", name, "err", err)
 	}
 }
 

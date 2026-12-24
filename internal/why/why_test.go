@@ -241,3 +241,79 @@ func TestAgentNameWithoutStartID(t *testing.T) {
 		t.Fatalf("got %+v, want one line \"Started by builder-a\"", got)
 	}
 }
+
+func TestHandedInAfterPullRequest(t *testing.T) {
+	t.Parallel()
+	title := func(evs []events.Event) []string {
+		var o []string
+		for _, l := range ForTaskAndPR(evs, "#1", 5) {
+			o = append(o, l.Title)
+		}
+		return o
+	}
+	// Given back while the pull request is open.
+	got := title([]events.Event{ev(0, events.PROpened, 5, "", "", ""), ev(1, events.ClaimReleased, 0, "#1", "b", "")})
+	if strings.Join(got, ",") != "Pull request opened,Handed in" {
+		t.Fatalf("open: %v", got)
+	}
+	// Given back within an hour before it opens.
+	got = title([]events.Event{ev(0, events.ClaimReleased, 0, "#1", "b", ""), ev(30, events.PROpened, 5, "", "", "")})
+	if got[0] != "Handed in" {
+		t.Fatalf("before: %v", got)
+	}
+	// Without a pull request, after an hour, taken over or unanswered: as before.
+	for _, evs := range [][]events.Event{
+		{ev(0, events.ClaimReleased, 0, "#1", "b", ""), ev(90, events.PROpened, 5, "", "", "")},
+		{ev(0, events.PROpened, 5, "", "", ""), ev(1, events.ClaimReleased, 0, "#1", "b", "takeover x")},
+		{ev(0, events.PROpened, 5, "", "", ""), ev(1, events.ClaimReleased, 0, "#1", "b", "start_silent")},
+		{ev(0, events.PROpened, 5, "", "", ""), ev(1, events.PRClosed, 5, "", "", ""), ev(2, events.ClaimReleased, 0, "#1", "b", "")},
+	} {
+		for _, l := range ForTaskAndPR(evs, "#1", 5) {
+			if l.Title == "Handed in" {
+				t.Fatalf("wrongly handed in: %v", evs)
+			}
+		}
+	}
+	if g := title([]events.Event{ev(0, events.ClaimReleased, 0, "#1", "b", "")}); g[0] != "Given back" {
+		t.Fatalf("plain: %v", g)
+	}
+}
+
+func TestOneMergeOneLine(t *testing.T) {
+	t.Parallel()
+	merge := events.MergeDetail(events.Merge{Head: "abc1234", By: events.MergedByMergepace(), Rule: "Two approvals"})
+	lines := ForTaskAndPR([]events.Event{
+		ev(0, events.MergeRecorded, 5, "", "", merge),
+		ev(0, events.PRMerged, 5, "", "", ""),
+		ev(1, events.ClaimDone, 0, "#1", "b", ""),
+	}, "#1", 5)
+	if len(lines) != 1 || lines[0].Title != "Merged" || !strings.Contains(lines[0].Reason, "Two approvals") {
+		t.Fatalf("lines: %+v", lines)
+	}
+	// Without a merge record, the plain event stays.
+	lines = ForTaskAndPR([]events.Event{ev(0, events.PRMerged, 5, "", "", ""), ev(1, events.ClaimDone, 0, "#1", "b", "")}, "#1", 5)
+	if len(lines) != 1 || lines[0].Title != "Merged" {
+		t.Fatalf("plain: %+v", lines)
+	}
+}
+
+func TestSameAnswerSameCommitOneLine(t *testing.T) {
+	t.Parallel()
+	lines := ForPR([]events.Event{
+		ev(0, events.MergeCheck, 5, "", "", "failure"),
+		ev(1, events.MergeCheck, 5, "", "", "success"),
+		ev(2, events.CanMerge, 5, "", "", "yes bob"),
+		ev(3, events.PRPushed, 5, "", "", "def"),
+		ev(4, events.CanMerge, 5, "", "", "yes bob"),
+	}, 5)
+	var titles []string
+	for _, l := range lines {
+		titles = append(titles, l.Title)
+	}
+	if strings.Join(titles, ",") != "Blocked,Allowed to merge,New commit,Allowed to merge" {
+		t.Fatalf("titles: %v", titles)
+	}
+	if !lines[1].Until.Equal(t0.Add(2*time.Minute)) || !lines[1].At.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("times: %+v", lines[1])
+	}
+}

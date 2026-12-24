@@ -66,6 +66,17 @@ func (f *fake) OwnerIDOf(context.Context, string) (store.RepoOwners, error) {
 }
 
 // rig is a mux with the page registered on fakes, and what it rendered.
+// OrgsSearch finds the organizations whose name holds q.
+func (f *fake) OrgsSearch(_ context.Context, q string, limit int) ([]store.OrgRow, error) {
+	var out []store.OrgRow
+	for _, o := range f.Orgs {
+		if strings.Contains(o.Org, strings.ToLower(q)) && len(out) < limit {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
 type rig struct {
 	f      *fake
 	mux    *http.ServeMux
@@ -161,7 +172,7 @@ func TestListsAPageAtATime(t *testing.T) {
 	orgs[0] = store.OrgRow{Org: "acme", Repos: 450, Added: t0}
 	f := &fake{List: &admintest.List{Orgs: orgs, Today: 3, Use: map[string]orglimits.Counts{"acme": {orglimits.Repositories: 450}}, Agents: map[string]int{"acme": 2}}}
 	g := newRig(t, f)
-	if w := g.get("/admin"); w.Code != http.StatusOK {
+	if w := g.get("/admin/workspaces"); w.Code != http.StatusOK {
 		t.Fatalf("%d", w.Code)
 	}
 	v := g.last(t)
@@ -171,7 +182,7 @@ func TestListsAPageAtATime(t *testing.T) {
 	if len(v.Rows[0].Near) != 1 || !strings.Contains(v.Rows[0].Near[0], "450 of 500 repositories") {
 		t.Errorf("near: %v", v.Rows[0].Near)
 	}
-	if v.NewToday != 3 || v.Next != "org099" || v.After != "" || len(v.Off) != 1 || !v.CanRemove || !v.CanFillHost {
+	if v.NewToday != 3 || v.Next != "org099" || v.After != "" || len(v.Off) != 1 || !v.CanFillHost || !v.CanSearch {
 		t.Errorf("view: %+v", v)
 	}
 	if f.Limits[0] != PageSize {
@@ -181,7 +192,7 @@ func TestListsAPageAtATime(t *testing.T) {
 	if len(f.Asked) != 1 || len(f.Asked[0]) != PageSize || f.Asked[0][0] != "acme" {
 		t.Errorf("agents counted for %v", f.Asked)
 	}
-	g.get("/admin?after=org099")
+	g.get("/admin/workspaces?after=org099")
 	v = g.last(t)
 	if len(v.Rows) != 1 || v.Rows[0].Org != "org100" || v.Next != "" || v.After != "org099" {
 		t.Errorf("last page: %+v", v)
@@ -193,25 +204,25 @@ func TestStates(t *testing.T) {
 	g := newRig(t, &fake{List: &admintest.List{Today: 4}})
 	n := 10
 	g.caps = orglimits.ForServer(config.OrgLimits{NewOrgsPerDay: &n}, false)
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	if v := g.last(t); v.NewToday != 4 || v.NewCap != 10 || len(v.Rows) != 0 {
 		t.Errorf("daily cap: %+v", v)
 	}
 	// Agents that can't be counted are unread, not 0.
 	g = newRig(t, &fake{List: &admintest.List{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}, AgentsDown: true}})
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	if v := g.last(t); !v.AgentsUnread || len(v.Rows) != 1 {
 		t.Errorf("agents down: %+v", v)
 	}
 	g = newRig(t, &fake{List: &admintest.List{Down: true}})
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	if v := g.last(t); !v.Unread || !v.NewUnread {
 		t.Errorf("down: %+v", v)
 	}
 	// No database: no list, nothing to remove.
 	g = newRig(t, nil)
-	g.get("/admin")
-	if v := g.last(t); !v.NoDB || v.CanRemove {
+	g.get("/admin/workspaces")
+	if v := g.last(t); !v.NoDB {
 		t.Errorf("no database: %+v", v)
 	}
 }
@@ -223,7 +234,7 @@ func TestAdminsOnly(t *testing.T) {
 	f := &fake{List: &admintest.List{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}}
 	g := newRig(t, f)
 	g.admin = false
-	if w := g.get("/admin"); w.Code != http.StatusNotFound {
+	if w := g.get("/admin/workspaces"); w.Code != http.StatusNotFound {
 		t.Errorf("GET: %d", w.Code)
 	}
 	if w := g.post(url.Values{"org": {"acme"}}); w.Code != http.StatusNotFound {
@@ -239,7 +250,7 @@ func TestRemove(t *testing.T) {
 	f := &fake{List: &admintest.List{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}}
 	g := newRig(t, f)
 	w := g.post(url.Values{"org": {" Acme "}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/admin?removed=acme" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/admin/workspaces?removed=acme" {
 		t.Fatalf("%d %q", w.Code, w.Header().Get("Location"))
 	}
 	if len(f.deleteAsks) != 1 || f.deleteAsks[0].Org != "acme" || f.deleteAsks[0].By != "octo" || f.deleteAsks[0].Host != "git.example" || g.kicks != 1 {
@@ -338,7 +349,7 @@ func TestRowsRemoving(t *testing.T) {
 		},
 	}
 	g := newRig(t, f)
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	rows := map[string]Org{}
 	for _, r := range g.last(t).Rows {
 		rows[r.Org] = r
@@ -346,8 +357,9 @@ func TestRowsRemoving(t *testing.T) {
 	if !rows["acme"].Removing || rows["due"].Removing || rows["later"].Removing {
 		t.Errorf("removing: %+v", rows)
 	}
-	// This server can give nohost its code host, so Remove stays.
-	if rows["nohost"].Removing || rows["nohost"].HostKept || !rows["acme"].HostKept {
+	// This server can give nohost its code host, so its removal reads as
+	// not under way, and Remove on its page stays.
+	if rows["nohost"].Removing {
 		t.Errorf("host: %+v", rows)
 	}
 	if f.reads != 1 {
@@ -371,30 +383,98 @@ func TestRemovedShowsProgress(t *testing.T) {
 		"nohost":   {Org: "nohost", Reason: store.OrgDeleteAsked, Asked: t0, Due: t0, Started: t0},
 	}}
 	g := newRig(t, f)
-	g.get("/admin?removed=later")
+	g.get("/admin/workspaces?removed=later")
 	if v := g.last(t); v.Removing == nil || !v.RemovingLater || g.kicks != 0 {
 		t.Errorf("later: %+v, kicks %d", v, g.kicks)
 	}
-	g.get("/admin?removed=acme")
+	g.get("/admin/workspaces?removed=acme")
 	if v := g.last(t); v.Removing == nil || v.RemovingLater || v.RemovingNoHost || g.kicks != 1 {
 		t.Errorf("acme: %+v, kicks %d", v, g.kicks)
 	}
-	g.get("/admin?removed=uninst")
+	g.get("/admin/workspaces?removed=uninst")
 	if v := g.last(t); !v.RemovingCheck || !v.RemovingLater {
 		t.Errorf("uninstalled: %+v", v)
 	}
-	g.get("/admin?removed=nohost")
+	g.get("/admin/workspaces?removed=nohost")
 	if v := g.last(t); !v.RemovingNoHost || !v.CanFillHost {
 		t.Errorf("nohost: %+v", v)
 	}
 	kicks := g.kicks
-	g.get("/admin?removed=finished")
+	g.get("/admin/workspaces?removed=finished")
 	if v := g.last(t); v.RemovingNoHost || g.kicks != kicks {
 		t.Errorf("finished: %+v, kicks %d", v, g.kicks)
 	}
 	// One that isn't there says nothing.
-	g.get("/admin?removed=nobody")
+	g.get("/admin/workspaces?removed=nobody")
 	if v := g.last(t); v.Removing != nil {
 		t.Errorf("unknown: %+v", v.Removing)
+	}
+}
+
+// A search lists the workspaces whose name holds the words, on one page
+// with no next one; a store that can't search shows the list as it is.
+func TestSearchByName(t *testing.T) {
+	t.Parallel()
+	f := &fake{List: &admintest.List{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}, {Org: "acorn", Repos: 1}, {Org: "zeta", Repos: 1}}}}
+	g := newRig(t, f)
+	g.get("/admin/workspaces?q=+AC+")
+	v := g.last(t)
+	if v.Query != "AC" || !v.CanSearch || v.Next != "" || len(v.Rows) != 2 || v.Rows[0].Org != "acme" || v.Rows[1].Org != "acorn" {
+		t.Errorf("search: %+v", v)
+	}
+	if len(f.Limits) != 0 {
+		t.Errorf("a search listed the pages %v", f.Limits)
+	}
+	g.get("/admin/workspaces?q=nothing")
+	if v := g.last(t); len(v.Rows) != 0 || v.Unread {
+		t.Errorf("no match: %+v", v)
+	}
+	// Long words are cut, and none still lists.
+	g.get("/admin/workspaces?q=" + strings.Repeat("a", 500))
+	if v := g.last(t); len([]rune(v.Query)) != queryMax {
+		t.Errorf("query kept %d characters, want %d", len([]rune(v.Query)), queryMax)
+	}
+	// A store without a search lists the pages, and says it can't search.
+	g = newRig(t, f)
+	g.mux = http.NewServeMux()
+	Register(g.mux, Deps{
+		IsAdmin: func(*http.Request) bool { return true }, Now: func() time.Time { return t0 },
+		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		List:    func() ListStore { return struct{ ListStore }{f} },
+		Deletes: func() DeleteStore { return nil }, Use: func() UseReader { return nil }, Owners: func() OwnerReader { return nil },
+		Caps: func() orglimits.Limits { return g.caps }, Off: func() []Off { return nil }, Host: func() string { return "" },
+		KickDeletes: func() {}, IsHX: func(*http.Request) bool { return false },
+		Render: func(w http.ResponseWriter, _ *http.Request, v *View) { g.viewed = append(g.viewed, v) },
+		Wrap:   func(h http.HandlerFunc) http.Handler { return h },
+	})
+	g.get("/admin/workspaces?q=ac")
+	if v := g.last(t); v.CanSearch || len(v.Rows) != 3 {
+		t.Errorf("no search store: CanSearch %v, %d rows", v.CanSearch, len(v.Rows))
+	}
+}
+
+// RemoveState: under way hides Remove (unless it waits for this server to
+// give it its code host); a saved code host is kept; unread never says
+// "they stay".
+func TestRemoveState(t *testing.T) {
+	t.Parallel()
+	under := store.OrgDelete{Org: "a", Host: "git.example", Reason: store.OrgDeleteAsked, Asked: t0, Due: t0, Started: t0, Done: 1, Total: 2}
+	noHost := under
+	noHost.Host = ""
+	for _, c := range []struct {
+		name                  string
+		d                     store.OrgDelete
+		found, unread, canFil bool
+		removing, kept        bool
+	}{
+		{"none saved", store.OrgDelete{}, false, false, false, false, false},
+		{"under way with its host", under, true, false, false, true, true},
+		{"under way without it, server can give it", noHost, true, false, true, false, false},
+		{"under way without it, server can't", noHost, true, false, false, true, false},
+		{"unread", under, true, true, false, false, true},
+	} {
+		if removing, kept := RemoveState(c.d, c.found, c.unread, c.canFil, t0); removing != c.removing || kept != c.kept {
+			t.Errorf("%s: removing %v kept %v, want %v %v", c.name, removing, kept, c.removing, c.kept)
+		}
 	}
 }

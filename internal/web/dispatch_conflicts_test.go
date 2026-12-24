@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -198,6 +199,68 @@ func TestDecisionKeepsTheConflict(t *testing.T) {
 	}
 	if ans := decide("false"); !ans.conflict || !ans.conflictAt.Equal(first) {
 		t.Fatalf("after a webhook: conflict %v since %v, want the first time it was seen (%v)", ans.conflict, ans.conflictAt, first)
+	}
+}
+
+// can_merge says what to do about a conflict while the head waits for
+// tests: neither waiting nor other rules get it merged. Tests that failed and
+// a draft keep their own words.
+func TestCanMergeNamesTheConflict(t *testing.T) {
+	t.Parallel()
+
+	const conflict = "It conflicts with main: merge main into its branch, fix the conflict and push. Tests may not start on it until then."
+	for _, tc := range []struct {
+		name      string
+		mergeable string
+		ci        string
+		noRuns    bool
+		running   int // commit statuses that still run
+		draft     bool
+		want      bool
+	}{
+		{name: "no tests start", mergeable: "false", noRuns: true, want: true},
+		{name: "tests of another trigger still run", mergeable: "false", noRuns: true, running: 1, want: true},
+		{name: "no conflict", mergeable: "true", noRuns: true},
+		{name: "not worked out yet", mergeable: "null", noRuns: true},
+		{name: "tests failed", mergeable: "false", ci: "failure"},
+		{name: "a draft", mergeable: "false", noRuns: true, draft: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ph := &prHost{files: `[{"filename":"web/app.ts"}]`, lines: 40, ci: tc.ci, noRuns: tc.noRuns, draft: tc.draft, reviews: `[]`, comments: `[]`, perm: "write",
+				headBy: "octo", statuses: `{"state":"pending","total_count":` + strconv.Itoa(tc.running) + `}`,
+				headRepo: `{"full_name":"acme/app"}`, baseRepo: `{"full_name":"acme/app"}`}
+			gh := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/repos/acme/app/pulls/42" {
+					ph.serve(w, r)
+					return
+				}
+				rec := httptest.NewRecorder()
+				ph.serve(rec, r)
+				io.WriteString(w, strings.Replace(rec.Body.String(), `{"number":42,`, `{"number":42,"mergeable":`+tc.mergeable+`,`, 1))
+			}))
+			t.Cleanup(gh.Close)
+			app, err := New(&github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.Now = func() time.Time { return dispatchNow }
+			ans, err := app.decideMerge(context.Background(), "acme/app", 42)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ans.Allowed || ans.Draft != tc.draft || ans.Needs == "" {
+				t.Fatalf("%+v", ans)
+			}
+			if got := ans.Needs == conflict; got != tc.want {
+				t.Errorf("needs %q", ans.Needs)
+			}
+			// The check on the pull request says it too.
+			check := app.checkDraftOf(ans, false)
+			if got := strings.HasSuffix(check.Message.Title(), "it conflicts with main"); got != tc.want {
+				t.Errorf("the check is titled %q", check.Message.Title())
+			}
+		})
 	}
 }
 

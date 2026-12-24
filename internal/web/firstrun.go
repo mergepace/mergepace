@@ -12,7 +12,7 @@ package web
 //  3. How careful: Careful, Balanced or Fast, the same three cards and
 //     the same pick as Rules (levelChoices). A pick posts the one pick
 //     every answer takes (saveAnswer, page=first): one that makes nothing
-//     looser saves at once, one that does lists its "Looser:" lines first.
+//     looser saves at once, one that does asks on the step first.
 //  4. Tour: four cards, one per tab, then "Go to Today".
 //
 // A repository new to Mergepace starts in Watch only: seeing it installed
@@ -66,8 +66,8 @@ var firstSteps = []struct{ id, label string }{
 }
 
 // firstRunPage is the form field a pick on the first run sends (page=first):
-// saveAnswer then goes on to the tour, and Change who may merge, when it
-// asks first, keeps it on its buttons.
+// saveAnswer then goes on to the tour, or asks on the step first
+// (firstRunAnswer).
 const firstRunPage = "first"
 
 // firstRunHref is the first run's screen step for repo.
@@ -215,6 +215,9 @@ type firstCareful struct {
 	// approve", or the repository's own rules).
 	Now  string
 	Next string // the tour, for "Keep it" and when nothing can be picked
+	// Answer is a pick just made that saved nothing: its question, or why
+	// (rulespick.go).
+	Answer *mergeForm
 }
 
 // firstTour are the tour's four cards: each tab and what it is for.
@@ -960,6 +963,12 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, repoPath(repo)+"/setup", http.StatusSeeOther)
 		return
 	}
+	renderStart(s, w, r, mine, repo, nil)
+}
+
+// renderStart draws the first run's page for repo. answer, when set, is a pick
+// of "How careful" that saved nothing.
+func renderStart(s *Server, w http.ResponseWriter, r *http.Request, mine []string, repo string, answer *mergeForm) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
@@ -967,9 +976,27 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 	if fr.Open == stepRepo {
 		fr.Pick = firstPick(mine, repo)
 	}
+	if c := fr.Careful; c != nil && answer != nil {
+		c.Answer = answer
+		if pick := answer.Level.Pick; pick != nil {
+			showPick(c.Levels, pick.Name)
+			fr.Quiet = true // the question has the page's one filled button
+		}
+	}
 	d := s.page(r, pageData{Title: "Get started", Repos: mine, First: fr})
 	d.Repo = repo
 	s.render(w, "home", "layout.html", d)
+}
+
+// firstRunAnswer answers a pick of "How careful" that saved nothing (f.Level)
+// on that step.
+func firstRunAnswer(s *Server, w http.ResponseWriter, r *http.Request, repo string, f *mergeForm) {
+	step := r.Clone(r.Context())
+	step.Method, step.Body, step.ContentLength = http.MethodGet, http.NoBody, 0
+	step.Form, step.PostForm = nil, nil
+	step.URL = &url.URL{Path: "/start", RawQuery: url.Values{"repo": {repo}, "step": {stepCareful}}.Encode()}
+	step.RequestURI = step.URL.RequestURI()
+	renderStart(s, w, step, s.myReposNow(r), repo, f)
 }
 
 // firstPick is step 1's choice of mine's repositories, repo picked: the

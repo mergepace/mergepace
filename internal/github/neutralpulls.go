@@ -84,34 +84,28 @@ func (p PullRequest) Neutral() codehost.Change {
 	return c
 }
 
-// PullOf is c as a pull request, the way back from Neutral, for the pages
-// that haven't moved to codehost.Change yet (#661). Only what c says is in
-// it: the head's repository is the base's, or not known.
-func PullOf(c codehost.Change) PullRequest {
-	p := PullRequest{Number: c.Number, Title: c.Title, State: "open", Draft: c.Draft, CreatedAt: c.Created, UpdatedAt: c.Updated,
-		MergeCommitSHA: c.MergeSHA, BaseRef: c.Base, Files: c.Files, Closes: c.Closes, Fixes: c.Fixes, PartOf: c.PartOf,
-		FollowUps: c.FollowUps, AfterText: c.AfterText}
-	p.Head.Ref, p.Head.SHA = c.Head, c.HeadSHA
-	p.User.Login, p.User.Type = c.AuthorLogin, "User"
-	if c.AuthorIsBot {
-		p.User.Type = "Bot"
+// ChangeNow is GetPull in neutral words: who opened the pull request and from
+// where, its state and its newest commit.
+func (c *Client) ChangeNow(ctx context.Context, owner, name string, number int) (codehost.Change, error) {
+	d, err := c.GetPull(ctx, owner, name, number)
+	if err != nil {
+		return codehost.Change{}, err
 	}
-	if own := (&Repo{FullName: "own/repository"}); !c.FromFork {
-		p.Head.Repo, p.Base.Repo = own, own
+	return d.Now(), nil
+}
+
+// Now is d's author, state and newest commit in neutral words. A state other
+// than open reads as closed.
+func (d PullDetail) Now() codehost.Change {
+	change := d.Author()
+	change.HeadSHA, change.Merged = d.Head.SHA, d.MergedAt
+	switch {
+	case d.Merged:
+		change.State = codehost.ChangeMerged
+	case d.State != "open":
+		change.State = codehost.ChangeClosed
 	}
-	if c.State != codehost.ChangeOpen {
-		p.State = "closed"
-	}
-	if !c.Closed.IsZero() {
-		p.ClosedAt = &c.Closed
-	}
-	if !c.Merged.IsZero() {
-		p.MergedAt = &c.Merged
-	}
-	for _, l := range c.Labels {
-		p.Labels = append(p.Labels, Label{Name: l})
-	}
-	return p
+	return change
 }
 
 // Author is who opened d and from where, in neutral words: its number,

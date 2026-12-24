@@ -7,14 +7,19 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
+	"github.com/mergepace/mergepace/internal/integration/plans"
+	"github.com/mergepace/mergepace/internal/integration/plans/planstest"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -39,7 +44,7 @@ func (setupIdP) Finish(context.Context, oidc.Pending, string, string) (oidc.Iden
 // companySetupSite is a peopleSite whose server sets up company
 // sign-ins (with setupIdP), acme's code account linked to organization
 // FABRIKAM in Mergepace (unless unlinked), and FABRIKAM's ID.
-func companySetupSite(t *testing.T, unlinked bool) (*peopleSite, string) {
+func companySetupSite(t *testing.T, unlinked bool, more ...func(*Server)) (*peopleSite, string) {
 	t.Helper()
 	var orgID string
 	ps := newPeopleSite(t, func(app *Server) {
@@ -49,9 +54,12 @@ func companySetupSite(t *testing.T, unlinked bool) (*peopleSite, string) {
 			t.Fatal(err)
 		}
 		app.Launch.Sealer = sealer
-		app.CompanySignIns, app.CompanySetup, app.CompanyKind = db, db, &oidc.Kind{}
+		app.CompanySignIns, app.CompanySetup, app.MoreSignIns.Company = db, db, &oidc.Kind{}
 		app.CompanyRequired = db.CompanyRequires()
 		app.companyIdPFor = func(c store.CompanySignIn) (companyIdP, error) { return setupIdP{c.Options["issuer"]}, nil }
+		for _, f := range more {
+			f(app)
+		}
 		if unlinked {
 			return
 		}
@@ -397,3 +405,177 @@ func (f fixedGrants) Granted(context.Context, access.Who, []access.Level, bool) 
 type requiresAll struct{}
 
 func (requiresAll) Required(context.Context, access.Level) (bool, error) { return true, nil }
+
+// switchPlans is a plan store whose one plan a test changes, as a
+// provider's webhook would: unread makes it fail to read.
+type switchPlans struct {
+	PlansStore
+	mu     sync.Mutex
+	plan   plans.Plan
+	has    bool
+	unread bool
+}
+
+func (p *switchPlans) PlanOf(context.Context, string) (plans.Plan, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.unread {
+		return plans.Plan{}, false, context.DeadlineExceeded
+	}
+	return p.plan, p.has, nil
+}
+
+func (p *switchPlans) set(plan plans.Plan, has, unread bool) {
+	p.mu.Lock()
+	p.plan, p.has, p.unread = plan, has, unread
+	p.mu.Unlock()
+}
+
+// withPlans sells plans on the server, from store.
+func withPlans(store PlansStore) func(*Server) {
+	return func(app *Server) { app.Plans = Plans{Provider: planstest.NewFake("whsec"), Store: store} }
+}
+
+// On a server that sells plans, setting up a company sign-in for the
+// first time needs a plan that includes it: without one the tab says so
+// in place of the form with a link to Settings › Plan, and Test and Save
+// are refused on the server in plain words, by the page and the API alike;
+// a plan that can't be read says to try again; one that includes it, or
+// no saved plan at all, answers as its plan says.
+func TestCompanySignInNeedsPlanFirstTime(t *testing.T) {
+	t.Parallel()
+	pl := &switchPlans{plan: plans.Plan{Name: "Small"}, has: true}
+	ps, orgID := companySetupSite(t, false, withPlans(pl))
+	ctx := context.Background()
+	form := func(act string) url.Values {
+		return companyForm(act, "https://login.example.com/fabrikam", "secret:client_secret", "s3cret-client")
+	}
+	missing := "acme&#39;s plan doesn&#39;t include company sign-in. An admin of acme can change the plan on Settings › Plan."
+	for _, c := range []struct {
+		what string
+		plan plans.Plan
+		has  bool
+	}{{"not included", plans.Plan{Name: "Small", AuditLog: true}, true}, {"no saved plan", plans.Plan{}, false}} {
+		pl.set(c.plan, c.has, false)
+		code, body := ps.page("owner", "GET", "/w/acme/people", nil)
+		if code != 200 {
+			t.Fatalf("%s: tab %d", c.what, code)
+		}
+		mustHave(t, c.what+" tab", body, "Members sign in with …", missing, "Open Settings › Plan", `href="/settings#plan"`)
+		mustNot(t, c.what+" tab", body, `id="company-form"`, "Client secret", "Small")
+		for _, act := range []string{"company-test", "company-save"} {
+			code, body = ps.page("owner", "POST", "/w/acme/people", form(act))
+			if code != http.StatusForbidden {
+				t.Errorf("%s: %s = %d; want 403", c.what, act, code)
+			}
+			mustHave(t, c.what+" "+act, body, missing)
+		}
+		code, out := ps.call("owner", http.MethodPut, companySetupPath+"?org=acme", `{"options": {"issuer": "https://login.example.com/fabrikam", "client_id": "x"}, "client_secret": "s"}`)
+		if code != http.StatusForbidden || !strings.Contains(stringOf(out), "acme's plan doesn't include company sign-in") || out["plan_link"] != "/settings#plan" {
+			t.Errorf("%s: API save = %d %v", c.what, code, out)
+		}
+		code, out = ps.call("owner", http.MethodPost, companySetupPath+"/test?org=acme", `{"options": {"issuer": "https://login.example.com/fabrikam", "client_id": "x"}}`)
+		if code != http.StatusForbidden {
+			t.Errorf("%s: API test = %d %v", c.what, code, out)
+		}
+		code, out = ps.call("owner", http.MethodGet, companySetupPath+"?org=acme", "")
+		if code != 200 || !strings.Contains(stringOf(out), "doesn't include company sign-in") {
+			t.Errorf("%s: API read = %d %v; want not_in_plan", c.what, code, out)
+		}
+	}
+	if _, ok, _ := ps.db.CompanySignInOf(ctx, orgID); ok {
+		t.Fatal("a plan without company sign-in set one up")
+	}
+
+	// A plan that can't be read: neither yes nor no.
+	pl.set(plans.Plan{}, false, true)
+	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "unread tab", body, "Mergepace couldn&#39;t read acme&#39;s plan just now", "Try again in a minute.")
+	mustNot(t, "unread tab", body, `id="company-form"`, "Open Settings › Plan")
+	if code, out := ps.call("owner", http.MethodPut, companySetupPath+"?org=acme", `{"options": {"issuer": "https://login.example.com/fabrikam", "client_id": "x"}, "client_secret": "s"}`); code != http.StatusServiceUnavailable || !strings.Contains(stringOf(out), "Try again in a minute") {
+		t.Errorf("unread: API save = %d %v", code, out)
+	}
+
+	// A plan that includes it: the form, Test and Save.
+	pl.set(plans.Plan{Name: "Big", CompanySignIn: true}, true, false)
+	code, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "included tab", body, `id="company-form"`)
+	mustNot(t, "included tab", body, "include company sign-in")
+	if code, body = ps.page("owner", "POST", "/w/acme/people", form("company-test")); code != 200 {
+		t.Fatalf("included: test %d %s", code, body)
+	}
+	if code, body = ps.page("owner", "POST", "/w/acme/people", form("company-save")); code != 200 {
+		t.Fatalf("included: save %d %s", code, body)
+	}
+	if _, ok, _ := ps.db.CompanySignInOf(ctx, orgID); !ok {
+		t.Fatal("a plan with company sign-in couldn't set one up")
+	}
+}
+
+// An organization the server file makes unlimited sets one up with no
+// saved plan.
+func TestCompanySignInUnlimitedNeedsNoPlan(t *testing.T) {
+	t.Parallel()
+	l := orglimits.From(config.OrgLimits{Orgs: map[string]config.OrgCaps{"acme": {MergesUnlimited: true}}})
+	ps, orgID := companySetupSite(t, false, withPlans(&switchPlans{}), func(app *Server) { app.limits().caps = &l })
+	code, body := ps.page("owner", "POST", "/w/acme/people", companyForm("company-save", "https://login.example.com/fabrikam", "secret:client_secret", "s3cret-client"))
+	if _, ok, _ := ps.db.CompanySignInOf(context.Background(), orgID); code != 200 || !ok {
+		t.Fatalf("unlimited: save %d %v %s", code, ok, body)
+	}
+}
+
+// Nobody is locked out: a sign-in set up on a plan that included it keeps
+// working when the plan no longer does (or ends). Its Owner can still
+// test and change it (a new client secret), "Require this sign-in" stays
+// on, and it can be removed.
+func TestCompanySignInKeptOnPlanWithout(t *testing.T) {
+	t.Parallel()
+	pl := &switchPlans{plan: plans.Plan{CompanySignIn: true}, has: true}
+	ps, orgID := companySetupSite(t, false, withPlans(pl))
+	ctx := context.Background()
+	if code, body := ps.page("owner", "POST", "/w/acme/people", companyForm("company-save", "https://login.example.com/fabrikam",
+		"secret:client_secret", "s3cret-client", "required", "on")); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	for _, c := range []struct {
+		what string
+		has  bool
+	}{{"plan without it", true}, {"plan ended", false}} {
+		pl.set(plans.Plan{}, c.has, false)
+		code, body := ps.page("owner", "GET", "/w/acme/people", nil)
+		if code != 200 {
+			t.Fatalf("%s: tab %d", c.what, code)
+		}
+		mustHave(t, c.what, body, `id="company-form"`, `name="required" checked`, "Remove the company sign-in")
+		mustNot(t, c.what, body, "include company sign-in")
+		if code, body = ps.page("owner", "POST", "/w/acme/people", companyForm("company-test", "https://login.example.com/fabrikam")); code != 200 {
+			t.Errorf("%s: test %d %s", c.what, code, body)
+		}
+		code, body = ps.page("owner", "POST", "/w/acme/people", companyForm("company-save", "https://login.example.com/fabrikam",
+			"secret:client_secret", "new-secret-"+c.what, "required", "on"))
+		if code != 200 {
+			t.Fatalf("%s: change %d %s", c.what, code, body)
+		}
+		saved, ok, err := ps.db.CompanySignInOf(ctx, orgID)
+		if err != nil || !ok || !saved.Required {
+			t.Fatalf("%s: after a change %+v %v %v; want it kept and required", c.what, saved, ok, err)
+		}
+	}
+	if code, out := ps.call("owner", http.MethodDelete, companySetupPath+"?org=acme&confirm=true", ""); code != 200 {
+		t.Fatalf("remove on a plan without it: %d %v", code, out)
+	}
+	if _, ok, _ := ps.db.CompanySignInOf(ctx, orgID); ok {
+		t.Fatal("not removed")
+	}
+}
+
+// A sign-in set up earlier still signs people in on a plan without
+// company sign-in.
+func TestCompanySignInStillSignsInOnPlanWithout(t *testing.T) {
+	t.Parallel()
+	site, _, _ := companySiteOn(t, fakeOAuth(t), nil, withPlans(&switchPlans{plan: plans.Plan{Name: "Small"}, has: true}))
+	resp := companySignInFlow(t, site, noFollowT(t), "fabrikam")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/connect" {
+		t.Fatalf("sign-in on a plan without it: %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}

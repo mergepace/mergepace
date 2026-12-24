@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -118,7 +117,7 @@ func TestMoreLimitsQuietHoursPicked(t *testing.T) {
 	u, fl := limitsLevelsSite(t)
 	pick := url.Values{"quiet_hours": {"set"}, "quiet_start": {"22"}, "quiet_end": {"6"}, "quiet_days": {"fri"}, "v": {u.limitsVersion()}}
 	code, b := u.postLimits(pick, true)
-	if code != http.StatusOK || !strings.Contains(b, "Saved: Quiet hours none → 8 hours a week (UTC)") {
+	if code != http.StatusOK || !strings.Contains(b, "Saved: Quiet hours none → 22:00 to 06:00, Fri") {
 		t.Fatalf("pick: %d\n%s", code, b)
 	}
 	q, _ := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value.(settings.QuietHours)
@@ -207,73 +206,14 @@ func TestMoreLimitsLevelRowsNeedLevels(t *testing.T) {
 	}
 }
 
-func TestQuietFromWrapsIntoNextDay(t *testing.T) {
-	t.Parallel()
-	q, problem := quietFrom(22, 2, []string{"sun"}, time.UTC, time.Time{})
-	if problem != "" || len(q["sun"]) != 2 || len(q["mon"]) != 2 {
-		t.Fatalf("Sun 22 to Mon 2: %v %q", q, problem)
-	}
-	if q, _ := quietFrom(5, 5, []string{"wed"}, time.UTC, time.Time{}); len(q["wed"]) != 24 {
-		t.Fatalf("the same hour twice is the whole day: %v", q)
-	}
-	if _, problem := quietFrom(24, 2, []string{"wed"}, time.UTC, time.Time{}); problem == "" {
-		t.Fatal("hour 24 accepted")
-	}
-}
-
-// Quiet hours picked on a local clock are saved as UTC hours that cover the
-// same real time; a half-hour offset covers both UTC hours it touches.
-func TestQuietFromLocalZones(t *testing.T) {
-	t.Parallel()
-	at := time.Date(2026, time.January, 15, 12, 0, 0, 0, time.UTC)
-	zone := func(name string) *time.Location {
-		loc, problem := quietZone(name)
-		if problem != "" {
-			t.Fatalf("zone %s: %s", name, problem)
-		}
-		return loc
-	}
-	// Paris in winter is UTC+1: Fri 22:00 to Sat 06:00 local is Fri 21 to Sat 5 UTC.
-	q, problem := quietFrom(22, 6, []string{"fri"}, zone("Europe/Paris"), at)
-	if problem != "" || !slices.Equal(q["fri"], []int{21, 22, 23}) || !slices.Equal(q["sat"], []int{0, 1, 2, 3, 4}) {
-		t.Fatalf("Paris: %v %q", q, problem)
-	}
-	// Kolkata is UTC+5:30: Mon 09:00 to 10:00 local is 03:30 to 04:30 UTC, so hours 3 and 4.
-	q, problem = quietFrom(9, 10, []string{"mon"}, zone("Asia/Kolkata"), at)
-	if problem != "" || !slices.Equal(q["mon"], []int{3, 4}) || len(q) != 1 {
-		t.Fatalf("Kolkata: %v %q", q, problem)
-	}
-	// New York is UTC-5: Mon 22:00 to Tue 01:00 local is Tue 3 to 6 UTC; Sun 20:00 local is Mon 1 UTC.
-	q, _ = quietFrom(22, 1, []string{"sun"}, zone("America/New_York"), at)
-	if !slices.Equal(q["mon"], []int{3, 4, 5}) || len(q) != 1 {
-		t.Fatalf("New York, Sunday night: %v", q)
-	}
-	// Sunday evening local that is Monday UTC wraps the week the other way.
-	q, _ = quietFrom(20, 21, []string{"sun"}, zone("America/New_York"), at)
-	if !slices.Equal(q["mon"], []int{1}) {
-		t.Fatalf("New York, Sunday 20:00: %v", q)
-	}
-	// Auckland is UTC+13 in January: Mon 00:00 to 01:00 local is Sun 11 UTC.
-	q, _ = quietFrom(0, 1, []string{"mon"}, zone("Pacific/Auckland"), at)
-	if !slices.Equal(q["sun"], []int{11}) {
-		t.Fatalf("Auckland: %v", q)
-	}
-	if _, problem := quietZone("Not/AZone"); problem == "" {
-		t.Fatal("an unknown zone was accepted")
-	}
-}
-
-// The form sends the browser's zone; the hours are saved as UTC; no day is
-// ticked until hours are set.
+// The form sends the zone its hours are on; they are saved as UTC, and the
+// form then shows the days that have them.
 func TestMoreLimitsQuietHoursLocalZone(t *testing.T) {
 	t.Parallel()
 	u, fl := limitsLevelsSite(t)
-	b := u.page()
-	if !strings.Contains(b, `name="quiet_zone"`) || !strings.Contains(b, "data-zone-text") {
+	u.onClock("Asia/Kolkata")
+	if b := u.page(); !strings.Contains(b, `name="quiet_zone" value="Asia/Kolkata"`) {
 		t.Fatalf("the form doesn't send the zone:\n%s", b)
-	}
-	if strings.Contains(b, `name="quiet_days" value="mon" checked`) || strings.Contains(b, `value="fri" checked`) {
-		t.Fatalf("a day is ticked while quiet hours are none")
 	}
 	pick := url.Values{"quiet_hours": {"set"}, "quiet_zone": {"Asia/Kolkata"}, "quiet_start": {"9"}, "quiet_end": {"10"}, "quiet_days": {"mon"}, "v": {u.limitsVersion()}}
 	if code, b := u.postLimits(pick, true); code != http.StatusOK {
@@ -284,7 +224,7 @@ func TestMoreLimitsQuietHoursLocalZone(t *testing.T) {
 		t.Fatalf("stored %v, want Mon 3 and 4 UTC", q)
 	}
 	// With hours set here, the days that have hours are ticked.
-	b = u.page()
+	b := u.page()
 	if !strings.Contains(b, `name="quiet_days" value="mon" checked`) || strings.Contains(b, `name="quiet_days" value="fri" checked`) {
 		t.Fatalf("saved days not ticked (Mon only):\n%s", b)
 	}
@@ -561,31 +501,21 @@ func TestMoreLimitsOneSaveForTheWholeForm(t *testing.T) {
 	if fl.level(apiRepo).Level.Settings[levels.RunMinutes].Value != 120 || fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value != 2 {
 		t.Fatalf("stored %v and %v, want 120 and 2", fl.level(apiRepo).Level.Settings[levels.RunMinutes].Value, fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value)
 	}
-	// A number, a small form and the quiet hours together.
+	// A number and a small form together.
 	form := url.Values{"save_all": {"1"}, "run_minutes": {"100"}, "review_rounds": {"2"}, "has": {"biggest_task", "use_leftover", "plan_limit"},
-		"amount": {"900k"}, "hold": {"1"}, "percent": {"95"}, "quiet_start": {"22"}, "quiet_end": {"6"}, "quiet_days": {"fri"}, "quiet_zone": {"UTC"}, "v": {u.limitsVersion()}}
+		"amount": {"900k"}, "hold": {"1"}, "percent": {"95"}, "v": {u.limitsVersion()}}
 	code, b = u.postLimits(form, true)
-	if code != http.StatusOK || !strings.Contains(b, "Longest run 120 minutes → 100 minutes") || !strings.Contains(b, "Biggest task none → 900k tokens, big tasks held") || !strings.Contains(b, "Quiet hours none") {
-		t.Fatalf("three kinds: %d\n%s", code, b)
+	if code != http.StatusOK || !strings.Contains(b, "Longest run 120 minutes → 100 minutes") || !strings.Contains(b, "Biggest task none → 900k tokens, big tasks held") {
+		t.Fatalf("two kinds: %d\n%s", code, b)
 	}
 	// Boxes left as they are (the plan limit at its default, the leftover
 	// box off) are not changes: nothing is set for them here.
 	if fl.level(apiRepo).Level.Settings[levels.PlanLimit].IsSet() || fl.level(apiRepo).Level.Settings[levels.UseLeftover].IsSet() || fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value != 2 {
 		t.Fatalf("an unchanged box was saved")
 	}
-	if q, _ := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value.(settings.QuietHours); len(q["fri"]) != 2 {
-		t.Fatalf("quiet hours %v", q)
-	}
-	// Save with nothing changed says so, and does not touch the quiet
-	// hours the picker doesn't show in full.
+	// Save with nothing changed says so.
 	form.Set("v", u.limitsVersion())
-	form.Set("quiet_start", "22")
-	form.Del("amount")
-	form.Set("amount", "900k")
-	form.Set("run_minutes", "100")
-	before := fl.level(apiRepo).Level.Settings[levels.QuietHours].Value
-	code, b = u.postLimits(url.Values{"save_all": {"1"}, "run_minutes": {"100"}, "quiet_start": {"22"}, "quiet_end": {"6"}, "quiet_days": {"fri"}, "v": {u.limitsVersion()}}, true)
-	if code != http.StatusOK || !strings.Contains(b, "Nothing changed") || !sameJSON(before, fl.level(apiRepo).Level.Settings[levels.QuietHours].Value) {
+	if code, b = u.postLimits(form, true); code != http.StatusOK || !strings.Contains(b, "Nothing changed") {
 		t.Fatalf("nothing changed: %d\n%s", code, b)
 	}
 }

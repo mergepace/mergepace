@@ -31,7 +31,8 @@ import (
 )
 
 // The kinds of budget level, as the settings at levels name them
-// (levels.Kind), in the order their locks are taken.
+// (levels.Kind), in the order their locks are taken (budgetOrder: a
+// workspace budget, BudgetShared, after the organization's).
 const (
 	BudgetServer  = "server"
 	BudgetOrg     = "org"
@@ -40,7 +41,7 @@ const (
 )
 
 // budgetOrder is the order the levels' locks are taken in.
-var budgetOrder = []string{BudgetServer, BudgetOrg, BudgetProject, BudgetRepo}
+var budgetOrder = []string{BudgetServer, BudgetOrg, BudgetShared, BudgetProject, BudgetRepo}
 
 // BudgetLevel is one level with a usage budget: its kind and key (the
 // server's is "", an organization's, project's or repository's its level

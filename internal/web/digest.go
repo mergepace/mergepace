@@ -30,7 +30,6 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
-	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
@@ -184,19 +183,7 @@ func digestSchedule(conn *store.Connection) digest.Schedule {
 // digestConnection is repo's digest webhook connection, if any; err when
 // it can't be read.
 func (s *Server) digestConnection(ctx context.Context, repo string) (*store.Connection, error) {
-	db := s.connectionStore()
-	if db == nil {
-		return nil, nil
-	}
-	ref, ok := s.repoRef(ctx, repo)
-	if !ok {
-		return nil, errors.New(errRepoIDNow)
-	}
-	conn, found, err := db.LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), digest.Name)
-	if err != nil || !found {
-		return nil, err
-	}
-	return &conn, nil
+	return repoConnection(s, ctx, repo, digest.Name)
 }
 
 // mergedSince is repo's pull requests merged since since and before

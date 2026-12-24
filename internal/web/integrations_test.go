@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
@@ -834,5 +835,65 @@ func TestDeleteIntegrationInUseMeanwhile(t *testing.T) {
 	}
 	if len(db.rows) != 0 {
 		t.Error("admin: not removed")
+	}
+}
+
+// #574: Team's "Error tool" card loads behind the page's frame from saved
+// data; Connect makes the connection and shows the signing secret once, in
+// an answer that is never kept (so never compressed); Test says it is
+// ready; Remove deletes it, and the secret with it; a press without
+// script makes nothing; someone who can't connect sees no button.
+func TestErrorToolCard(t *testing.T) {
+	t.Parallel()
+	srv, app, _, c := signedInMergeSite(t)
+	db := &fakeConnections{}
+	app.Connectables = &integration.Registry[integration.Connectable]{}
+	integration.RegisterConnectableIn(app.Connectables, apperrors.Webhook{})
+	app.Connections = db
+	sealer, err := secret.NewSealer("error tool test key: at least thirty-two characters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Launch.Sealer = sealer
+	app.Log = slog.New(slog.DiscardHandler)
+	_, page := get(t, c, srv.URL+"/r/acme/app/team")
+	wantIn(t, "Team", page, `hx-get="/r/acme/app/error-tool"`, "Error tool", "Reading…")
+	code, card := getHX(t, c, srv.URL+"/r/acme/app/error-tool")
+	wantIn(t, "card", card, "Connect")
+	_ = code
+	press := func(action string, hx bool) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/error-tool", strings.NewReader("action="+action))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", srv.URL)
+		if hx {
+			req.Header.Set("HX-Request", "true")
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+	if resp, _ := press("connect", false); resp.StatusCode != http.StatusBadRequest || len(db.rows) != 0 {
+		t.Fatalf("a press without script made %d rows (status %d)", len(db.rows), resp.StatusCode)
+	}
+	resp, b := press("connect", true)
+	if !isPartialAnswer(resp, b, `<section class="card" id="error-tool"`) || len(db.rows) != 1 {
+		t.Fatalf("connect: %d, %d rows\n%s", resp.StatusCode, len(db.rows), b)
+	}
+	wantIn(t, "connect", b, "only this once", `id="error-tool-secret"`, "/api/v1/errors/error-webhook/acme/app", "No errors counted yet")
+	resp, b = press("test", true)
+	if !isPartialAnswer(resp, b, `<section class="card" id="error-tool"`) || !strings.Contains(b, "Ready") || strings.Contains(b, `id="error-tool-secret"`) {
+		t.Fatalf("test: %d\n%s", resp.StatusCode, b)
+	}
+	if _, card = getHX(t, c, srv.URL+"/r/acme/app/error-tool"); strings.Contains(card, `id="error-tool-secret"`) || !strings.Contains(card, "shown once") {
+		t.Fatalf("the secret came back:\n%s", card)
+	}
+	resp, b = press("remove", true)
+	if !isPartialAnswer(resp, b, `<section class="card" id="error-tool"`) || len(db.rows) != 0 || !strings.Contains(b, "disconnected") {
+		t.Fatalf("remove: %d, %d rows\n%s", resp.StatusCode, len(db.rows), b)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/config"
@@ -237,6 +238,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	warnKeysWithoutDatabase(log, app.Tokens != nil, in.DatabaseURL)
 	app.UIToken = uiToken
 	app.Auth = signIn
+	app.MoreSignIns.Hosts, app.MoreSignIns.Groups = hostSignIns(cfg, signIn, in.Getenv, log)
 	// Server settings show only to whoever runs the server (never on the
 	// hosted one): see web.Server.serverAdmin.
 	app.Hosted = hosted
@@ -294,6 +296,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		useDatabaseMu.Lock()
 		useDatabase(app, keeper)
 		useDatabaseMu.Unlock()
+		makeTasksFromErrors(app, keeper.conn.Load, cfg, log)
 		// Every copy saves its GitHub calls per installation and caller
 		// about once a minute, at the hour's turn and when it stops, so
 		// the Settings page sums them across copies and restarts (#3138).
@@ -466,6 +469,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 			sw.OpenAt = app.Router.CachedOpenAt
 			sw.ReadyRepos = app.Router.CachedTaskRepos
 			sw.Ready = app.Router.CachedReadyTasks
+			sw.Checks = app.Router.CachedTaskChecks
 		}
 		if app.Events != nil {
 			sw.Record = app.Events.Add
@@ -680,7 +684,13 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		loops.start(func() { rechecker.Run(ctx) })
 		later(func() { go app.RecheckStale(ctx) })
 	}
-	later(func() { report.start(ctx, app.StatusIssues, keeper, cfg.Tasks.Label) })
+	later(func() {
+		var told operatorTold
+		if keeper != nil {
+			told = toldFor(app, keeper.conn.Load, log)
+		}
+		report.start(ctx, app.StatusIssues, keeper, cfg.Tasks.Label, due, told)
+	})
 	// The status issue (docs/design/ui, "When you're away"), on one server
 	// copy at a time with a database, so two copies never open two issues.
 	if keeper != nil {
@@ -705,6 +715,11 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// the suggestions live in the database, so none without one.
 	if keeper != nil {
 		loops.alone(ctx, "token reports", keeper.conn.Load, app.KeepTokenReports, log)
+	}
+	// The cases of server errors that stayed away close by themselves
+	// (#736): a job on the due-work scheduler, woken when a case opens.
+	if keeper != nil {
+		loops.alone(ctx, "operator error cases", keeper.conn.Load, keepErrorCases(due, keeper.conn.Load, background, log), log)
 	}
 	// Trials of "Mergepace tries changes and keeps what helps" (#553): a
 	// job per repository on the due-work scheduler, reading saved facts
@@ -787,4 +802,137 @@ func watchJobs(due *duework.Scheduler, app *web.Server) {
 		late, _ := due.Late(ctx, now) // unreadable rows: this copy's own finishes decide
 		return late
 	})
+}
+
+// makeTasksFromErrors makes a task in Mergepace's own list when the shared
+// rules (internal/faults) say an error of a team's app is worth one
+// (#570): as the errors are saved, so nothing reads a service on a timer.
+// What happens is app_errors.act in force for the repository (off, the
+// default, makes none), and where the task goes app_errors.tasks_in (#578:
+// the list, the default, or issues on the code host). The tasks work where
+// the own list is off for people's tasks (route.repoFilesOnly). Which kinds were given a task is
+// saved with once-keys in the database, so a restart or another server
+// copy makes no second one. Without a database the errors are not saved
+// either, so there is nothing to wire.
+func makeTasksFromErrors(app *web.Server, conn func() *store.DB, cfg config.Config, log *slog.Logger) {
+	hooks, ok := app.TaskHooks.(taskHooksDB)
+	if !ok || app.Router == nil {
+		return
+	}
+	var own *route.Builtin
+	for _, s := range app.Router.TaskSources {
+		if b, ok := s.(*route.Builtin); ok {
+			own = b
+		}
+	}
+	if own == nil {
+		return
+	}
+	// inForce is repo's settings in force; an error reads as nothing set
+	// (ok false), which the callers take as the strictest.
+	inForce := func(repo string) (config.Config, config.AppErrorsValues, bool) {
+		c := cfg
+		if app.Router.Effective != nil {
+			var err error
+			if c, err = app.Router.Effective(repo, cfg); err != nil {
+				return c, config.AppErrorsValues{}, false
+			}
+		}
+		owner, _, _ := strings.Cut(repo, "/")
+		return c, c.AppErrorsInForce(c.AppErrorsOffered(owner)), true
+	}
+	issues := apperrors.IssueTasks{Public: app.RepoPublic, Now: app.Now,
+		TaskLabel: func(repo string) string {
+			c, _, ok := inForce(repo)
+			if !ok {
+				return "" // no label: no agent starts on it (fail closed)
+			}
+			return c.Tasks.Label
+		}}
+	if host, ok := app.StatusIssues.(apperrors.IssueHost); ok {
+		issues.Host = host
+	}
+	if w, ok := app.StatusIssues.(github.IssueWriter); ok && w.C != nil {
+		issues.Labels = w.C
+	}
+	app.TaskHooks = errorTasksDB{taskHooksDB: hooks, log: log, maker: &apperrors.Maker{
+		Act: func(_ context.Context, repo string) string {
+			_, v, ok := inForce(repo)
+			if !ok {
+				return config.AppErrorsOff // fail closed
+			}
+			return v.Act
+		},
+		Tasks: errorTasksIn{list: errorTaskList{own}, issues: issues, in: func(repo string) string {
+			_, v, ok := inForce(repo)
+			if !ok {
+				return config.AppErrorsList // the strictest
+			}
+			return v.TasksIn
+		}},
+		Keys: onceKeysDB{conn},
+		Now:  app.Now,
+		Log:  log,
+	}}
+}
+
+// errorTasksDB is the task webhook's store that also makes tasks from the
+// errors it saves.
+type errorTasksDB struct {
+	taskHooksDB
+	maker *apperrors.Maker
+	log   *slog.Logger
+}
+
+// SaveErrors saves the errors, then makes the tasks they ask for. A task
+// that couldn't be made never fails the request: the errors are saved, and
+// the kind's next sighting tries again.
+func (d errorTasksDB) SaveErrors(ctx context.Context, repo string, reports []apperrors.Report, now time.Time) (int, int, error) {
+	kept, full, err := d.taskHooksDB.SaveErrors(ctx, repo, reports, now)
+	if err != nil || kept == 0 {
+		return kept, full, err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	if err := d.maker.Saw(ctx, repo, reports); err != nil {
+		d.log.Warn("app errors: couldn't make a task; the kind's next sighting tries again", "repo", repo, "err", err)
+	}
+	return kept, full, nil
+}
+
+// errorTaskList puts the tasks in Mergepace's own list.
+type errorTaskList struct{ list *route.Builtin }
+
+func (l errorTaskList) PutErrorTask(ctx context.Context, repo string, t apperrors.Task) error {
+	_, err := l.list.Put(ctx, repo, t.By, route.TaskInput{Ref: t.Ref, Title: t.Title, DoneWhen: t.DoneWhen, Priority: t.Priority})
+	return err
+}
+
+// errorTasksIn puts each task where app_errors.tasks_in in force for its
+// repository says: issues on the code host, or Mergepace's own list (the
+// default, and where a value that can't be read, or no code host
+// connection that writes issues, leaves it).
+type errorTasksIn struct {
+	list   apperrors.Tasks
+	issues apperrors.IssueTasks
+	in     func(repo string) string
+}
+
+func (e errorTasksIn) PutErrorTask(ctx context.Context, repo string, t apperrors.Task) error {
+	if e.in(repo) == config.AppErrorsIssues && e.issues.Host != nil {
+		return e.issues.PutErrorTask(ctx, repo, t)
+	}
+	return e.list.PutErrorTask(ctx, repo, t)
+}
+
+// onceKeysDB is the database's once-only keys (apperrors.Keys).
+type onceKeysDB struct{ conn func() *store.DB }
+
+func (d onceKeysDB) ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error) {
+	return onDB(func() (*store.DB, error) { return connectedDB(d.conn) }, func(db *store.DB) (bool, error) { return db.ClaimEventOnce(ctx, repo, key, now) })
+}
+
+func (d onceKeysDB) ForgetEventOnce(ctx context.Context, repo, key string) error {
+	_, err := onDB(func() (*store.DB, error) { return connectedDB(d.conn) }, func(db *store.DB) (struct{}, error) { return struct{}{}, db.ForgetEventOnce(ctx, repo, key) })
+	return err
 }

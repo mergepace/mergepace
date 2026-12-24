@@ -1,4 +1,4 @@
-{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why, Grant (a login or an invite link), Remove, the open invite links with Withdraw, and on an organization "Members sign in with …" (companysetup.go). Built on the shared rows, pills, actions and choice cards. Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
+{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why, Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions and choice cards. Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
 {{define "people"}}{{with .People}}{{$p := .}}
 <section class="card" id="people" aria-labelledby="people-title">
   <h2 id="people-title">People</h2>
@@ -13,47 +13,48 @@
     <p class="hint">{{.Note}}</p>
   </div>
   {{end}}
+  {{if .Invite}}
+  <h3 id="invite-title">Invite someone</h3>
+  <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#people" hx-swap="outerHTML" hx-sync="this:drop" id="invite" aria-labelledby="invite-title">
+    <div class="choices" role="radiogroup" aria-label="Role">{{range .Invite}}
+      <label class="choice"><input type="radio" name="role" value="{{.Key}}"{{if .On}} checked{{end}}><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}</span></label>{{end}}
+    </div>
+    {{if .Email}}
+    <p><label for="invite-emails">Email addresses</label><br><textarea id="invite-emails" name="emails" rows="2" autocomplete="off" spellcheck="false" placeholder="ana@example.com, sam@example.com">{{.Emails}}</textarea></p>
+    <p class="inline"><button type="submit" class="primary" name="act" value="invite-email">Send</button> <button type="submit" class="secondary" name="act" value="invite">Make an invite link</button></p>
+    {{else}}<p><button type="submit" class="primary" name="act" value="invite">Make an invite link</button></p>{{end}}
+    <p class="hint">Each link works once, for 7 days. Whoever opens it signed in and presses Join gets the role: they see the pages, settings, stats and task titles here, also for repositories they can't open on {{hostName}}. Code and references never show.</p>
+  </form>
+  {{end}}
+  {{if .Give}}
+  <details class="more" id="grant-fold"{{if .GiveOpen}} open{{end}}><summary>Or add them by login</summary>
+  <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#people" hx-swap="outerHTML" hx-sync="this:drop" id="grant" aria-label="Add someone by login">
+    <input type="hidden" name="act" value="grant">
+    <p><label for="grant-login">Their {{hostName}} login</label><br><input id="grant-login" name="login" autocomplete="off" required placeholder="octocat"></p>
+    <div class="choices" role="radiogroup" aria-label="Role">{{range .Give}}
+      <label class="choice"><input type="radio" name="role" value="{{.Key}}"{{if .On}} checked{{end}}><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}</span></label>{{end}}
+    </div>
+    <p><button type="submit" class="secondary">Give the role</button></p>
+  </form>
+  </details>
+  {{else}}<p class="hint">{{.ReadOnly}}</p>{{end}}
   <h3 id="code-host-title">From {{hostName}}</h3>
   {{with .CodeHost}}<ul class="ui-rows" aria-labelledby="code-host-title">{{template "row" .}}</ul>{{end}}
   <h3 id="given-title">Given in Mergepace</h3>
   {{if $p.People}}<ul class="ui-rows" aria-labelledby="given-title">{{range $p.People}}{{template "row" .}}{{end}}</ul>
   {{else}}<p class="hint">Nobody has a role given here yet.</p>{{end}}
   {{if .Invites}}
-  <h3 id="invites-title">Open invite links</h3>
+  <h3 id="invites-title">Open invites</h3>
   <ul class="ui-rows" aria-labelledby="invites-title">{{range .Invites}}{{template "row" .}}{{end}}</ul>
   {{end}}
-  {{if .Give}}
-  <h3 id="grant-title">Give a role</h3>
-  <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#people" hx-swap="outerHTML" hx-sync="this:drop" id="grant" aria-labelledby="grant-title">
-    <input type="hidden" name="act" value="grant">
-    <p><label for="grant-login">Their {{hostName}} login</label><br><input id="grant-login" name="login" autocomplete="off" required placeholder="octocat"></p>
-    <div class="choices" role="radiogroup" aria-label="Role">{{range .Give}}
-      <label class="choice"><input type="radio" name="role" value="{{.Key}}"{{if .On}} checked{{end}}><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}</span></label>{{end}}
-    </div>
-    <p class="hint">Whoever has a role sees this level's pages, settings, stats and task titles, also for repositories they can't open on {{hostName}}. Code and references never show.</p>
-    <p><button type="submit" class="primary">Give the role</button></p>
-  </form>
-  {{if .Invite}}
-  <h3 id="invite-title">Or send an invite link</h3>
-  <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#people" hx-swap="outerHTML" hx-sync="this:drop" id="invite" aria-labelledby="invite-title">
-    <input type="hidden" name="act" value="invite">
-    <div class="choices" role="radiogroup" aria-label="Role for the link">{{range .Invite}}
-      <label class="choice"><input type="radio" name="role" value="{{.Key}}"{{if .On}} checked{{end}}><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}</span></label>{{end}}
-    </div>
-    <p class="hint">The link works once, for 7 days. Whoever opens it signed in and presses Join gets the role.</p>
-    <p><button type="submit" class="secondary">Make an invite link</button></p>
-  </form>
-  {{end}}
-  {{else}}<p class="hint">{{.ReadOnly}}</p>{{end}}
   {{with .Company}}{{template "people-company" .}}{{end}}
   {{end}}
 </section>
 {{end}}{{end}}
 
-{{/* "Members sign in with …" (companysetup.go): which company sign-in is set and whether members must use it; for an owner on the code host, its settings from the adapter's Spec (the shared integration fields, the ones with a default folded away), Test, Save and Remove. A change that ends group grants or makes access looser lists that first (the shared "looser" part). The client secret is never shown again. */}}
+{{/* "Members sign in with …" (companysetup.go): which company sign-in is set and whether members must use it; when none is set and the plan doesn't include one, the shared notice with Settings › Plan in place of the form; for an owner on the code host, its settings from the adapter's Spec (the shared integration fields, the ones with a default folded away), Test, Save and Remove. A change that ends group grants or makes access looser lists that first (the shared "looser" part). The client secret is never shown again. */}}
 {{define "people-company"}}
-<h3 id="company-title">Members sign in with …</h3>
-<div id="company">
+<details class="more" id="company"{{if or .Failed .Done .Ask}} open{{end}}><summary id="company-title">Members sign in with …</summary>
   {{if .Problem}}<p class="hint">{{.Problem}}</p>
   {{else}}
   {{with .Failed}}<p class="card error-card" id="company-problem" role="alert" tabindex="-1" data-focus>{{.}}</p>{{end}}
@@ -61,7 +62,8 @@
   <p>{{.Line}}</p>
   {{with .By}}<p class="hint">{{.}}</p>{{end}}
   {{with .Ask}}{{template "looser" .}}{{end}}
-  {{if .CanChange}}
+  {{if .NotInPlan}}{{template "notice" .NotInPlan}}
+  {{else if .CanChange}}
   <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#people" hx-swap="outerHTML" hx-sync="this:drop" id="company-form" aria-labelledby="company-title">
     {{template "integration-fields" .Fields}}
     {{if .SecretAgain}}<p class="hint" id="company-secret-again">Paste the client secret again: Mergepace keeps it only once it is saved.</p>{{end}}
@@ -75,5 +77,5 @@
   {{with .Remove}}<p>{{template "ui-action" .}}</p>{{end}}
   {{else}}<p class="hint">{{.WhoCan}}</p>{{end}}
   {{end}}
-</div>
+</details>
 {{end}}

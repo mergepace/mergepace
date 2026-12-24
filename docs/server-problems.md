@@ -2,6 +2,8 @@
 
 Mergepace can open a GitHub issue when the server itself hits an error, so an agent can fix it before anyone reads the log. It is off until you name the repository that gets the issues. This is for whoever runs or develops a Mergepace server; it has nothing to do with errors in your own repositories.
 
+The server's own errors go the same way in as [errors from your app](errors.md) with tasks as issues: the same rules decide when an error is worth an issue, and the same writer opens it, finds it again by its title and opens it again. `MERGEPACE_PROBLEMS_REPO` is the short way to turn that on for the server itself.
+
 ## Turn it on
 
 1. Install the server's GitHub App on that repository, with **Issues: Read and write**.
@@ -10,6 +12,14 @@ Mergepace can open a GitHub issue when the server itself hits an error, so an ag
 It needs the GitHub App and the database (`DATABASE_URL`). Without one of them, the log says what is missing and nothing else changes. To turn it off, take the setting away.
 
 If the repository is public, so are the issues. They hold only words from Mergepace's source code (below).
+
+## Cases for the operator
+
+Every kind of error below also makes a case for the operator, whenever the server has a database, even with no `MERGEPACE_PROBLEMS_REPO`: then there are cases and no issues. The same error seen again moves its open case on; it never makes a second one. A case that can't be saved doesn't stop the issue, and an issue that can't be opened doesn't stop the case; each is tried again in 10 minutes.
+
+A background job that stops (the log line "background job keeps failing") makes a case the same way, one for each job.
+
+A case closes by itself when its error stayed away for 2 days on a newer version of the server. The job that closes them (`operator-error-cases`) runs again in an hour while an error case is open, and doesn't run while none is: a new case starts it.
 
 ## What makes an issue
 

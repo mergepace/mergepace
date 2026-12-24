@@ -16,7 +16,8 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// Set up again for a launcher set at an organization or a project (#6272,
+// Set up again for a launcher set at an organization or shared by its
+// repositories (a project's, moved to them, #806; #6272,
 // trust design §9 "A person leaving"; projects design "Launchers at a
 // level").
 
@@ -35,7 +36,6 @@ func (f levelHandoverStore) LaunchersInForceHere(context.Context, store.Launcher
 		}
 	}
 	slices.SortFunc(out.Launchers, func(a, b launcher.Launcher) int { return strings.Compare(a.ID, b.ID) })
-	out.ProjectName = "Mobile app"
 	return out, nil
 }
 
@@ -78,8 +78,8 @@ const acmeOrgKey = "github.com:50"
 
 // levelHandoverSite is handoverSite (octo, an admin of acme/app) with two
 // stopped launchers set above acme/app, both added by rando, who no
-// longer writes to it: o-old at organization acme and p-old at its project
-// Mobile app. octo is an admin of acme (role "admin") until the test sets
+// longer writes to it: o-old at organization acme and p-old shared by
+// acme's repositories (once its project Mobile app's). octo is an admin of acme (role "admin") until the test sets
 // it otherwise.
 func levelHandoverSite(t *testing.T) (*handoverEnv, *orgMembership, launcher.Launcher) {
 	t.Helper()
@@ -102,12 +102,12 @@ func levelHandoverSite(t *testing.T) (*handoverEnv, *orgMembership, launcher.Lau
 		return l
 	}
 	old := at("o-old", launcher.LevelOrg, acmeOrgKey)
-	at("p-old", launcher.LevelProject, "17")
+	at("p-old", launcher.LevelShared, acmeOrgKey)
 	return e, m, old
 }
 
-// #6272: a stopped launcher set at the organization or project offers Set
-// up again to that level's admins only; a repository admin who isn't one
+// #6272: a stopped launcher set at the organization or shared by its
+// repositories offers Set up again to the organization's admins only; a repository admin who isn't one
 // sees who to ask instead, and no link to the form.
 func TestSetUpAgainAtLevelRow(t *testing.T) {
 	t.Parallel()
@@ -140,7 +140,9 @@ func TestSetUpAgainAtLevelRow(t *testing.T) {
 		t.Fatal("a repository admin who isn't the organization's admin gets Set up again")
 	}
 	has(t, launcherRowOf(t, page, "o-old"), "Ask an admin of organization acme to set it up again.")
-	has(t, launcherRowOf(t, page, "p-old"), "Ask an admin of project Mobile app to set it up again.")
+	// A shared launcher is the organization's admins' too: a project holds
+	// none.
+	has(t, launcherRowOf(t, page, "p-old"), "Ask an admin of organization acme to set it up again.")
 	// The repository's own stopped launcher is still the repository
 	// admin's.
 	has(t, launcherRowOf(t, page, "l-old"), `href="/r/acme/app/team?again=l-old#routine"`)
@@ -225,9 +227,9 @@ func TestSetUpAgainAtLevelRefused(t *testing.T) {
 	forgetPerms(e.app)
 	_, page = get(t, e.c, e.site+"/r/acme/app/team?again=p-old")
 	if strings.Contains(page, `name="replaces"`) {
-		t.Fatal("the form is filled in for someone who isn't the project's admin")
+		t.Fatal("the form is filled in for someone who isn't the organization's admin")
 	}
-	has(t, page, "Ask an admin of project Mobile app to set it up again.")
+	has(t, page, "Ask an admin of organization acme to set it up again.")
 
 	// The API takes only the server-wide access key: a repository's
 	// access key is refused.
@@ -248,8 +250,8 @@ func TestSetUpAgainAtLevelRefused(t *testing.T) {
 }
 
 // #6272: whoever runs the server (the server-wide access key) sets up
-// again a launcher at the project through the API: the new one is saved
-// at the project, the old one removed, and the answer never carries a
+// again a shared launcher through the API: the new one is saved shared,
+// with the same organization, the old one removed, and the answer never carries a
 // secret.
 func TestSetUpAgainAtLevelAPI(t *testing.T) {
 	t.Parallel()
@@ -270,7 +272,7 @@ func TestSetUpAgainAtLevelAPI(t *testing.T) {
 		}
 	}
 	now := e.db.saved[a.ID]
-	if _, ok := e.db.saved["p-old"]; ok || now.Level != launcher.LevelProject || now.LevelKey != "17" || now.Repo != "acme" {
+	if _, ok := e.db.saved["p-old"]; ok || now.Level != launcher.LevelShared || now.LevelKey != acmeOrgKey || now.Repo != "acme" {
 		t.Fatalf("new launcher %+v, old one kept %v", now, ok)
 	}
 	if ev := launcherEvents(e.app); len(ev) != 1 || !strings.HasPrefix(eventText(ev[0]), "Set up again: a reviewer launcher") {

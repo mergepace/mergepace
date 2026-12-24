@@ -223,13 +223,13 @@ func onEnterprise(t *testing.T, app *Server) string {
 }
 
 // Today and the Rules page word one pull request's state the same way
-// (#5633): running and failing tests differ, and an approved, green pull
-// request that is held back says what it waits for.
+// (#5633): running and failing tests differ, an approved, green pull request
+// that is held back says what it waits for, and one in conflict says so.
 func TestTodayAndRulesShareState(t *testing.T) {
 	t.Parallel()
 
 	src := &pullSource{}
-	for n := 1; n <= 3; n++ {
+	for n := 1; n <= 5; n++ {
 		src.pulls = append(src.pulls, openPull(n, "h"+strconv.Itoa(n), n))
 	}
 	app, _, now, _, page, _ := rulesSite(t, src)
@@ -241,10 +241,13 @@ func TestTodayAndRulesShareState(t *testing.T) {
 	keepFacts(app, 1, "h1", running, now.Now())
 	keepFacts(app, 2, "h2", failed, now.Now())
 	keepFacts(app, 3, "h3", green, now.Now())
+	keepFacts(app, 4, "h4", running, now.Now())
+	keepFacts(app, 5, "h5", green, now.Now())
 	held := "Mergepace couldn't reach GitHub to merge it."
-	for _, n := range []int{1, 2, 3} {
+	for _, n := range []int{1, 2, 3, 4, 5} {
 		ans, _, _ := app.keptDecision("acme/app", n)
-		ans.Decision = mergerule.Decision{Allowed: n == 3}
+		ans.Decision = mergerule.Decision{Allowed: n == 3 || n == 5}
+		ans.conflict, ans.base = n >= 4, "main"
 		app.keepAnswer(ans)
 		if n == 3 {
 			// As production does: the reason is set on the kept decision
@@ -263,8 +266,8 @@ func TestTodayAndRulesShareState(t *testing.T) {
 	}
 
 	list := page("/r/acme/app/rules")
-	o := app.overviewOf(context.Background(), "acme/app", src.pulls, false, nil)
-	want := map[int]string{1: "Tests running", 2: "Tests failing", 3: "Waits for: " + held}
+	o := app.overviewOf(context.Background(), "acme/app", neutral(src.pulls), false, nil)
+	want := map[int]string{1: "Tests running", 2: "Tests failing", 3: "Waits for: " + held, 4: "Conflicts with main", 5: "Conflicts with main"}
 	for _, p := range o.Pulls {
 		if p.State != want[p.Number] {
 			t.Errorf("Today #%d = %q, want %q", p.Number, p.State, want[p.Number])

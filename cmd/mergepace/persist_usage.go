@@ -465,6 +465,8 @@ func budgetOf(l store.BudgetLevel) string {
 		return "organization " + l.Key
 	case store.BudgetProject:
 		return "this repository's project"
+	case store.BudgetShared:
+		return "a shared budget of this repository's workspace"
 	}
 	return "this Mergepace server"
 }
@@ -537,4 +539,16 @@ func (u usageDB) OnboardingTimes(ctx context.Context, repo string) (code, taken,
 		return time.Time{}, time.Time{}, time.Time{}, err
 	}
 	return db.OnboardingTimes(ctx, repo)
+}
+
+var _ web.FirstCheckCounter = usageDB{}
+
+// FirstCheckCounts counts how many new tasks passed the task check when
+// first listed, through the persister's database.
+func (u usageDB) FirstCheckCounts(ctx context.Context, repo string, from, to time.Time) (stats.FirstChecks, error) {
+	db := u.p.conn.Load()
+	if db == nil {
+		return stats.FirstChecks{}, web.ErrNoDatabase
+	}
+	return db.FirstCheckCounts(ctx, repo, from, to)
 }

@@ -5,9 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"log/slog"
-	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/faults"
 )
 
@@ -29,16 +29,10 @@ const (
 	callWait = 2 * time.Minute
 )
 
-// Issues writes to the code host. An issue is found again by its title,
-// among those Mergepace opened itself.
-type Issues interface {
-	FindTitledIssue(ctx context.Context, owner, name, title string) (number int, open bool, err error)
-	OpenIssue(ctx context.Context, owner, name, title, body string, labels []string) (number int, err error)
-	AddComment(ctx context.Context, owner, name string, number int, body string) error
-	ReopenIssue(ctx context.Context, owner, name string, number int) error
-	// ClosedAt is when issue number was closed, zero when it is open.
-	ClosedAt(ctx context.Context, owner, name string, number int) (time.Time, error)
-}
+// Issues writes to the code host: the same writer as the issues made from
+// a team's errors (apperrors.IssueHost). An issue is found again by its
+// title, among those Mergepace opened itself.
+type Issues = apperrors.IssueHost
 
 // Keys says, for all server copies and across restarts, whether something
 // was done already (store.DB's event_once keys).
@@ -47,13 +41,22 @@ type Keys interface {
 	ForgetEventOnce(ctx context.Context, repo, key string) error
 }
 
-// Filer opens the issues.
+// Cases saves a kind of error as an operator case (store.DB). The same
+// kind seen again joins its open case: no second one.
+type Cases interface {
+	SawServerError(ctx context.Context, key, title, version string, now time.Time) (id int64, opened bool, err error)
+}
+
+// Filer opens the issues and saves the cases.
 type Filer struct {
 	Repo    string // owner/name
 	Labels  []string
 	Version string // the commit the server runs
-	Issues  Issues
-	Keys    Keys
+	// Issues and Keys are nil for no issues (no repository named): the
+	// errors still make cases. Cases is nil for no cases.
+	Issues Issues
+	Keys   Keys
+	Cases  Cases
 	// Log must not be a logger the Collector watches: a write that fails
 	// never becomes a problem of its own.
 	Log     *slog.Logger
@@ -91,32 +94,64 @@ func wait(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// File writes what is due now. It is false when something couldn't be
+// File writes what is due now: a case for each kind (Cases) and its issue
+// (Issues). Neither stops the other. It is false when something couldn't be
 // written and should be tried again.
 func (f *Filer) File(ctx context.Context, c *Collector) bool {
 	ctx, cancel := context.WithTimeout(ctx, callWait)
 	defer cancel()
 	ps := c.Due()
-	if faults.OneForAll(len(ps)) {
-		if err := f.once(ctx, togetherTitle, func() error { return f.write(ctx, togetherTitle, togetherBody(ps, f.Version), "") }); err != nil {
-			f.failed(err)
-			for _, p := range ps {
-				c.Return(p)
-			}
-			return false
-		}
-		return true
-	}
+	again := make([]bool, len(ps))
+	f.saveCases(ctx, ps, again)
+	f.fileIssues(ctx, ps, again)
 	ok := true
-	for _, p := range ps {
-		title := p.Title()
-		if err := f.once(ctx, title, func() error { return f.write(ctx, title, p.Body(f.Version), p.AgainComment(f.Version)) }); err != nil {
-			f.failed(err)
+	for i, p := range ps {
+		if again[i] {
 			c.Return(p)
 			ok = false
 		}
 	}
 	return ok
+}
+
+// saveCases saves each problem as an operator case: it joins the open case
+// of its kind or opens one. It marks the ones that couldn't be saved.
+func (f *Filer) saveCases(ctx context.Context, ps []Problem, again []bool) {
+	if f.Cases == nil {
+		return
+	}
+	for i, p := range ps {
+		if _, _, err := f.Cases.SawServerError(ctx, p.Key(), p.Title(), f.Version, f.Now()); err != nil {
+			f.Log.Warn("server problems: couldn't save the case; trying again in 10 minutes. Check that the database answers", "err", err)
+			again[i] = true
+		}
+	}
+}
+
+// fileIssues writes the issues for ps, marking the ones it couldn't write.
+// With no Issues (no repository named) there is nothing to write. A kind
+// whose issue was written already is not written twice when only its case
+// is tried again: once keeps one a day.
+func (f *Filer) fileIssues(ctx context.Context, ps []Problem, again []bool) {
+	if f.Issues == nil {
+		return
+	}
+	if faults.OneForAll(len(ps)) {
+		if err := f.once(ctx, togetherTitle, func() error { return f.write(ctx, togetherTitle, togetherBody(ps, f.Version), "") }); err != nil {
+			f.failed(err)
+			for i := range ps {
+				again[i] = true
+			}
+		}
+		return
+	}
+	for i, p := range ps {
+		title := p.Title()
+		if err := f.once(ctx, title, func() error { return f.write(ctx, title, p.Body(f.Version), p.AgainComment(f.Version)) }); err != nil {
+			f.failed(err)
+			again[i] = true
+		}
+	}
 }
 
 func (f *Filer) failed(err error) {
@@ -150,56 +185,45 @@ func (f *Filer) forget(ctx context.Context, key string) {
 func (f *Filer) day() string { return f.Now().UTC().Format("2006-01-02") }
 
 // write opens the issue with title, or opens a closed one again when this
-// server started after it was closed. An open one says it all already.
+// server started at least settle after it was closed, through the issue
+// writer every error source shares (apperrors.FileIssue). An open one says
+// it all already.
 func (f *Filer) write(ctx context.Context, title, body, again string) error {
-	owner, name, _ := strings.Cut(f.Repo, "/")
-	n, open, err := f.Issues.FindTitledIssue(ctx, owner, name, title)
-	if err != nil || open {
-		return err
-	}
-	if n == 0 || again == "" { // many errors at once is a new event each time
-		return f.open(ctx, owner, name, title, body)
-	}
-	closed, err := f.Issues.ClosedAt(ctx, owner, name, n)
-	if err != nil {
-		return err
-	}
-	if f.Started.Before(closed.Add(settle)) {
-		return nil
-	}
-	if err := f.Issues.ReopenIssue(ctx, owner, name, n); err != nil {
-		return err
-	}
-	f.Log.Info("server problems: opened the issue again", "issue", n)
-	if err := f.Issues.AddComment(ctx, owner, name, n, again); err != nil {
+	iss := apperrors.Issue{Title: title, Body: body, Labels: f.Labels, Again: again,
+		MayReopen: func(closed time.Time) bool { return !f.Started.Before(closed.Add(settle)) }}
+	n, did, err := apperrors.FileIssue(ctx, f.Issues, f.Repo, iss, f.room)
+	switch {
+	case did == apperrors.IssueReopened && err != nil:
 		// It is open again, which is what counts.
 		f.Log.Warn("server problems: couldn't say on the issue that it happened again", "issue", n, "err", err)
+		return nil
+	case err != nil:
+		return err
+	case did == apperrors.IssueReopened:
+		f.Log.Info("server problems: opened the issue again", "issue", n)
+	case did == apperrors.IssueOpened:
+		f.Log.Info("server problems: opened an issue", "issue", n)
+	case did == apperrors.IssueNoRoom:
+		f.Log.Warn("server problems: today's issues are used up; this one waits until it happens again tomorrow", "title", title)
 	}
 	return nil
 }
 
-// open opens a new issue when the day still has room for one.
-func (f *Filer) open(ctx context.Context, owner, name, title, body string) error {
+// room takes the first free one of today's new issues, for all server
+// copies.
+func (f *Filer) room(ctx context.Context) (func(), bool, error) {
 	for i := range MaxNewADay {
 		day, _ := faults.DayKey(f.Now(), i)
 		key := "problem-" + day
 		first, err := f.Keys.ClaimEventOnce(ctx, f.Repo, key, f.Now())
 		if err != nil {
-			return err
+			return nil, false, err
 		}
-		if !first {
-			continue
+		if first {
+			return func() { f.forget(ctx, key) }, true, nil
 		}
-		n, err := f.Issues.OpenIssue(ctx, owner, name, title, body, f.Labels)
-		if err != nil {
-			f.forget(ctx, key)
-			return err
-		}
-		f.Log.Info("server problems: opened an issue", "issue", n)
-		return nil
 	}
-	f.Log.Warn("server problems: today's issues are used up; this one waits until it happens again tomorrow", "title", title)
-	return nil
+	return nil, false, nil
 }
 
 // sum is a short stable name for s.

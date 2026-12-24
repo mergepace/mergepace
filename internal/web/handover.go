@@ -112,16 +112,13 @@ func (s *Server) levelLauncherOf(ctx context.Context, repo, id string) (l launch
 		return l, "", false, nil
 	}
 	l = got.Launchers[i]
-	return l, levelFrom(l, got.ProjectName), true, nil
+	return l, levelFrom(l), true, nil
 }
 
 // levelFrom is where launcher l at a level is set, as the Team page says
-// it: "organization acme" or "project Mobile app" ("project" when its
-// name isn't known).
-func levelFrom(l launcher.Launcher, projectName string) string {
-	if l.Level == launcher.LevelProject {
-		return strings.TrimSpace("project " + projectName)
-	}
+// it: "organization acme", for one shared by its repositories too (a
+// project's, moved to them, #806): its organization's admins look after it.
+func levelFrom(l launcher.Launcher) string {
 	return "organization " + l.Repo
 }
 
@@ -131,12 +128,12 @@ func setUpAgainAsk(from string) string {
 	return "Ask an admin of " + from + " to set it up again."
 }
 
-// setUpAgainLevel says whether the person on r is an admin of the level
-// launcher l is set at (an organization or a project of repo), as
+// setUpAgainLevel says whether the person on r is an admin of repo's
+// organization, where launcher l is set or whose repositories share it, as
 // canEditLevel answers for that level: fresh (mayEditLevel) for a change,
 // a kept answer for showing a page. It fails closed: without sign-in with
-// GitHub, when repo's owner can't be read, or when l's level isn't repo's
-// organization or project, it is no. A launcher of the repository itself
+// GitHub, when repo's owner can't be read, or when l isn't of repo's
+// organization, it is no. A launcher of the repository itself
 // is the repository's admins' (the callers check them), so it is yes.
 func (s *Server) setUpAgainLevel(ctx context.Context, r *http.Request, repo string, l launcher.Launcher, fresh bool) levelEdit {
 	if !l.Shared() {
@@ -154,9 +151,6 @@ func (s *Server) setUpAgainLevel(ctx context.Context, r *http.Request, repo stri
 	if !launcherLevelOfRepoOrg(l, sr) {
 		return levelEdit{Why: levelUnknownText}
 	}
-	if l.Level == launcher.LevelProject {
-		t.Kind, t.ProjectID = levels.Project, l.LevelKey
-	}
 	if fresh {
 		return s.mayEditLevel(ctx, r, t)
 	}
@@ -164,18 +158,14 @@ func (s *Server) setUpAgainLevel(ctx context.Context, r *http.Request, repo stri
 }
 
 // launcherLevelOfRepoOrg says whether launcher l, set at an organization
-// or a project, is set at a level of sr's organization: it keeps that
-// organization's login and code host, and an organization's launcher its
-// level key too (a project belongs to one organization). Anything else,
-// a repository's launcher included, is no (fail closed).
+// or shared by its repositories, is of sr's organization: it keeps that
+// organization's login, code host and level key. Anything else, a
+// repository's launcher included, is no (fail closed).
 func launcherLevelOfRepoOrg(l launcher.Launcher, sr store.Repository) bool {
 	if !l.Shared() || sr.OwnerLogin == "" || !strings.EqualFold(l.Repo, sr.OwnerLogin) || l.Host != sr.Host {
 		return false
 	}
-	if l.Level == launcher.LevelOrg {
-		return l.LevelKey == store.OrgKey(sr.Host, sr.OwnerID)
-	}
-	return l.LevelKey != ""
+	return l.LevelKey == store.OrgKey(sr.Host, sr.OwnerID)
 }
 
 // setUpAgainFor is setUpAgainOf for the person on r, on the pages: a

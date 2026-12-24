@@ -59,9 +59,10 @@ func companySite(t *testing.T) (*httptest.Server, *store.DB, *fakeIdP) {
 	return companySiteOn(t, fakeOAuth(t), nil)
 }
 
-// companySiteOn is companySite with gh as GitHub's sign-in endpoints and,
-// when set, now as the sign-ins' clock.
-func companySiteOn(t *testing.T, gh *httptest.Server, now func() time.Time) (*httptest.Server, *store.DB, *fakeIdP) {
+// companySiteOn is companySite with gh as GitHub's sign-in endpoints,
+// when set, now as the sign-ins' clock, and more setting up the server
+// before it starts.
+func companySiteOn(t *testing.T, gh *httptest.Server, now func() time.Time, more ...func(*Server)) (*httptest.Server, *store.DB, *fakeIdP) {
 	t.Helper()
 	db := sharedDB(t)
 	ctx := context.Background()
@@ -94,12 +95,15 @@ func companySiteOn(t *testing.T, gh *httptest.Server, now func() time.Time) (*ht
 		a.UseDatabase(func() auth.Backend { return db }, sealer)
 		app.Launch.Sealer = sealer
 		app.CompanySignIns = db
-		app.CompanyKind = &oidc.Kind{}
+		app.MoreSignIns.Company = &oidc.Kind{}
 		app.companyIdPFor = func(c store.CompanySignIn) (companyIdP, error) {
 			idp.mu.Lock()
 			idp.asked = append(idp.asked, c.Provider)
 			idp.mu.Unlock()
 			return idp, nil
+		}
+		for _, f := range more {
+			f(app)
 		}
 	})
 	return site, db, idp

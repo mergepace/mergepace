@@ -22,6 +22,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -287,8 +288,24 @@ const (
 	limitBackField = "limit_back"
 )
 
-// quietDefault is the picker's start: nights (in the person's own time zone).
-const quietDefaultStart, quietDefaultEnd = 22, 6
+// quietDefault is the form's start while no hours are set: every night, so
+// one press on Save sets it.
+var quietDefault = quiethours.Pick{Start: 22, End: 6, Days: settings.Weekdays}
+
+// zoneCookie names the browser's time zone ("America/New_York"), which
+// static/app.js sets, so hours are drawn on the clock of who reads them.
+const zoneCookie = "mp_zone"
+
+// clockOf is the clock of the person who sent r, at the moment at: universal
+// time until their browser has named a zone.
+func clockOf(r *http.Request, at time.Time) quiethours.Clock {
+	if c, err := r.Cookie(zoneCookie); err == nil {
+		if zone, ok := quiethours.ZoneNamed(c.Value); ok {
+			return quiethours.Clock{Zone: zone, At: at}
+		}
+	}
+	return quiethours.Clock{Zone: time.UTC, At: at}
+}
 
 // quietDef is quiet hours as limitDef-shaped: a key and a name, no number.
 var quietDef = limitDef{Key: limitQuiet, Name: "Quiet hours", Level: levels.QuietHours}
@@ -299,116 +316,48 @@ type quietDay struct {
 	Checked      bool
 }
 
-// quietPicker is the choices that set quiet hours: from, to and days.
+// quietPicker is the form that sets quiet hours: from, to and days, on the
+// clock of the person who picks them (they are saved as UTC hours).
 type quietPicker struct {
 	Start, End int
 	Hours      []int
 	Days       []quietDay
-	// Own: hours are set here, so Remove is offered. Zone says which
-	// clock the hours are on: they are saved as UTC hours.
-	Own  bool
-	Zone string
+	// Own: hours are set here, so Remove is offered.
+	Own   bool
+	Clock quiethours.Clock
+	// Unshown says that hours are set which the form can't show.
+	Unshown string
 }
 
-var dayLabels = map[string]string{"mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat", "sun": "Sun"}
-
-func newQuietPicker(own bool, saved settings.QuietHours) *quietPicker {
-	// No day is ticked until hours are set here (the page ticks them all when
-	// the person picks hours); once they are, the days that have hours are
-	// ticked, so the form shows what is saved. Zone is the words next to the hours: the page
-	// swaps in the browser's time zone and sends its name with the form.
-	p := &quietPicker{Start: quietDefaultStart, End: quietDefaultEnd, Own: own, Zone: "hours in UTC"}
-	for h := 0; h < 24; h++ {
+// newQuietPicker is the form for the hours in force (q, as UTC hours) on the
+// clock c, so a change starts from them.
+func newQuietPicker(own bool, q settings.QuietHours, c quiethours.Clock) *quietPicker {
+	pick, ok := c.Picked(q)
+	p := &quietPicker{Own: own, Clock: c}
+	if !ok {
+		pick = quietDefault
+		if text := c.Words(q); text != quiethours.None {
+			p.Unshown = "The hours set now (" + text + ") differ from day to day, so this form can't show them. Hours you save here replace them."
+		}
+	}
+	for h := range 24 {
 		p.Hours = append(p.Hours, h)
 	}
-	for _, d := range settings.Weekdays {
-		p.Days = append(p.Days, quietDay{Value: d, Label: dayLabels[d], Checked: own && len(saved[d]) > 0})
-	}
+	p.show(pick)
 	return p
 }
 
-// HourText is hour h as the picker's choice.
-func (p *quietPicker) HourText(h int) string { return fmt.Sprintf("%02d:00", h) }
-
-// quietZone is the time zone the form was filled in: the browser's, sent as
-// a name. No name is UTC; a name that can't be read is refused.
-func quietZone(name string) (*time.Location, string) {
-	if name == "" || name == "UTC" {
-		return time.UTC, ""
-	}
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		return nil, "Nothing was saved: your time zone wasn't recognised. Reload the page and try again."
-	}
-	return loc, ""
-}
-
-// quietUTC moves quiet hours from a clock that is offset seconds ahead of
-// UTC to UTC hours. An hour that straddles a UTC hour (a half-hour offset)
-// covers both: it never covers less real time than was asked for.
-func quietUTC(local settings.QuietHours, offset int) settings.QuietHours {
-	const week = 7 * 24 * 60
-	out := settings.QuietHours{}
-	for d, hs := range local {
-		i := slices.Index(settings.Weekdays, d)
-		if i < 0 {
-			continue
-		}
-		for _, h := range hs {
-			from := ((i*24*60+h*60-offset/60)%week + week) % week
-			for m := from - from%60; m < from+60; m += 60 {
-				mm := m % week
-				day := settings.Weekdays[mm/(24*60)]
-				if hh := mm / 60 % 24; !slices.Contains(out[day], hh) {
-					out[day] = append(out[day], hh)
-				}
-			}
-		}
-	}
-	return settings.QuietHours{}.Add(out)
-}
-
-// quietFrom builds the hours the picker's choices mean (on the clock of loc
-// at time at), as UTC hours: on each chosen day, from start to end (not
-// including end); an end at or before the start runs into the next morning,
-// and the same hour twice is the whole day.
-func quietFrom(start, end int, days []string, loc *time.Location, at time.Time) (settings.QuietHours, string) {
-	if start < 0 || start > 23 || end < 0 || end > 23 {
-		return nil, "Nothing was saved: pick the hours from the lists."
-	}
-	var chosen []string
+// show fills the form in with pick.
+func (p *quietPicker) show(pick quiethours.Pick) {
+	p.Start, p.End, p.Days = pick.Start, pick.End, nil
 	for _, d := range settings.Weekdays {
-		if slices.Contains(days, d) {
-			chosen = append(chosen, d)
-		}
+		p.Days = append(p.Days, quietDay{Value: d, Label: quiethours.DayLabel(d), Checked: slices.Contains(pick.Days, d)})
 	}
-	if len(chosen) == 0 {
-		return nil, "Nothing was saved: tick at least one day."
-	}
-	q := settings.QuietHours{}
-	for _, d := range chosen {
-		i := slices.Index(settings.Weekdays, d)
-		next := settings.Weekdays[(i+1)%7]
-		switch {
-		case start == end:
-			for h := 0; h < 24; h++ {
-				q[d] = append(q[d], h)
-			}
-		case start < end:
-			for h := start; h < end; h++ {
-				q[d] = append(q[d], h)
-			}
-		default:
-			for h := start; h < 24; h++ {
-				q[d] = append(q[d], h)
-			}
-			for h := 0; h < end; h++ {
-				q[next] = append(q[next], h)
-			}
-		}
-	}
-	_, offset := at.In(loc).Zone()
-	return quietUTC(q, offset), ""
+}
+
+// quietPosted is the pick the form sent; an hour that can't be read is -1.
+func quietPosted(r *http.Request) quiethours.Pick {
+	return quiethours.Pick{Start: atoiOr(r.PostFormValue(quietStartField), -1), End: atoiOr(r.PostFormValue(quietEndField), -1), Days: r.PostForm[quietDaysField]}
 }
 
 // quietHash is a number that changes whenever the hours do (a form's
@@ -498,12 +447,12 @@ func (f *limitFacts) addLevelLimits(on bool, held func(levels.Setting) (levels.R
 	number(limitDefs[7], levels.MaxWaiting, settings.DefaultMaxWaiting, limitDefs[7].Unit, 10)
 	number(limitDefs[8], levels.MaxOpenPerFolder, settings.DefaultMaxOpenPerFolder, limitDefs[8].Unit, 1)
 
-	row := limitRow{Key: limitQuiet, Name: quietDef.Name, Text: "none", Default: "none", Marker: repoMarker(f.repo, levels.Ref{}, nil)}
+	row := limitRow{Key: limitQuiet, Name: quietDef.Name, Text: quiethours.None, Default: quiethours.None, Marker: repoMarker(f.repo, levels.Ref{}, nil)}
 	switch r, ok := held(levels.QuietHours); {
 	case !on:
 		row.Note = off
 	case !ok:
-		row.Quiet = newQuietPicker(false, nil)
+		row.Quiet = newQuietPicker(false, nil, f.clock)
 		row.Edit = true
 	default:
 		q, isQ := r.Value.(settings.QuietHours)
@@ -511,16 +460,16 @@ func (f *limitFacts) addLevelLimits(on bool, held func(levels.Setting) (levels.R
 			row.Text, row.Note = limitUnknown, "It can't be read, so it can't be changed here."
 			break
 		}
-		row.Text, row.Marker = limitQuietText(q), f.markerOf(r)
+		row.Text, row.Marker = f.clock.Words(q), f.markerOf(r)
 		row.Hours = q
 		f.vals[limitQuiet] = quietHash(q)
-		row.Edit, row.Quiet = true, newQuietPicker(r.From.Kind == levels.Repo, q)
+		row.Edit, row.Quiet = true, newQuietPicker(r.From.Kind == levels.Repo, q, f.clock)
 		if l := f.lockOf(r); l != "" {
 			row.Locked, row.Edit, row.Quiet = l, false, nil
 		}
 		_, row.Kept = f.useOf(levels.QuietHours, r, func(v any) string {
 			q, _ := v.(settings.QuietHours)
-			return limitQuietText(q)
+			return f.clock.Words(q)
 		})
 	}
 	f.rows = append(f.rows, row)
@@ -657,7 +606,8 @@ func (s *Server) prepareLevelLimit(ctx context.Context, w http.ResponseWriter, r
 	prev, hadOwn := c.own.Level.Settings[d.Setting], c.own.Level.Settings[d.Setting].IsSet()
 	if def.Level == levels.QuietHours {
 		old, _ := prev.Value.(settings.QuietHours)
-		was = limitQuietText(old)
+		// What was in force, which a level above may set.
+		was = quietRowText(f.rows, def.Key)
 		switch r.PostFormValue(limitQuiet) {
 		case quietRemove:
 			if !hadOwn {
@@ -670,20 +620,21 @@ func (s *Server) prepareLevelLimit(ctx context.Context, w http.ResponseWriter, r
 			if err := json.Unmarshal([]byte(r.PostFormValue(quietBackField)), &q); err != nil || q.Validate() != nil {
 				return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: the hours to put back can't be read. Pick them again.")
 			}
-			change.Value, to = q, limitQuietText(q)
+			change.Value, to = q, f.clock.Words(q)
 		default:
-			loc, problem := quietZone(r.PostFormValue(quietZoneField))
-			var q settings.QuietHours
-			if problem == "" {
-				q, problem = quietFrom(atoiOr(r.PostFormValue(quietStartField), -1), atoiOr(r.PostFormValue(quietEndField), -1), r.PostForm[quietDaysField], loc, s.now())
+			// The form names the zone its hours are on: the one it was drawn in.
+			zone, ok := quiethours.ZoneNamed(r.PostFormValue(quietZoneField))
+			if !ok {
+				return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: your time zone wasn't recognised. Reload the page and try again.")
 			}
+			q, problem := quiethours.Clock{Zone: zone, At: s.now()}.UTC(quietPosted(r))
 			if problem != "" {
-				return def.refused(http.StatusUnprocessableEntity, problem)
+				return def.refused(http.StatusUnprocessableEntity, "Nothing was saved: "+problem)
 			}
-			if hadOwn && sameJSON(old, q) {
+			if quiethours.Same(f.quietInForce(), q) {
 				return def.same()
 			}
-			change.Value, to = q, limitQuietText(q)
+			change.Value, to = q, f.clock.Words(q)
 		}
 		if hadOwn {
 			j, _ := json.Marshal(old)
@@ -818,7 +769,7 @@ func (s *Server) finishLimit(ctx context.Context, w http.ResponseWriter, r *http
 // after it.
 func (s *Server) savedLimit(ctx context.Context, repo string, st limitStep, res limitsResult, f limitFacts) limitsResult {
 	res.Version = limitsVersion(f.vals)
-	if again, err := s.limitFactsFor(ctx, repo); err == nil {
+	if again, err := s.limitFactsFor(ctx, repo, f.clock); err == nil {
 		res.Version = limitsVersion(again.vals)
 		if st.rowText && st.def.Key != "" {
 			res.To = quietRowText(again.rows, st.def.Key)
@@ -840,6 +791,16 @@ func limitsPosted(r *http.Request, key string) []stepperField {
 		extra = append(extra, stepperField{quietDaysField, day})
 	}
 	return extra
+}
+
+// quietInForce are the quiet hours in force, as UTC hours.
+func (f *limitFacts) quietInForce() settings.QuietHours {
+	for _, row := range f.rows {
+		if row.Key == limitQuiet {
+			return row.Hours
+		}
+	}
+	return nil
 }
 
 // quietRowText is the row's (Quiet hours or a form limit's) value in force, in words.
@@ -975,34 +936,6 @@ func limitsAllPosted(r *http.Request) []stepperField {
 	return extra
 }
 
-// quietPosted reports whether the form's quiet hours picker was changed:
-// its hours or its days differ from what the picker showed (the picker
-// always starts at the nights, and shows the days that have hours), so a
-// press of Save for another box never rewrites the hours.
-func quietPosted(r *http.Request, f limitFacts) bool {
-	if _, ok := r.PostForm[quietStartField]; !ok {
-		return false
-	}
-	i := slices.IndexFunc(f.rows, func(row limitRow) bool { return row.Key == limitQuiet })
-	if i < 0 || f.rows[i].Quiet == nil {
-		return false
-	}
-	q := f.rows[i].Quiet
-	if atoiOr(r.PostFormValue(quietStartField), -1) != q.Start || atoiOr(r.PostFormValue(quietEndField), -1) != q.End {
-		return true
-	}
-	var shown []string
-	for _, d := range q.Days {
-		if d.Checked {
-			shown = append(shown, d.Value)
-		}
-	}
-	got := slices.Clone(r.PostForm[quietDaysField])
-	slices.Sort(got)
-	slices.Sort(shown)
-	return !slices.Equal(got, shown)
-}
-
 // saveAllLimits is the form's one Save (POST …/agents/limits with save_all):
 // every control the person changed is checked first (a stale form, a lock,
 // a number out of range, a "Looser:" change asked about once for all), and
@@ -1013,6 +946,12 @@ func (s *Server) saveAllLimits(w http.ResponseWriter, r *http.Request, repo stri
 		return
 	}
 	defer cancel()
+	if r.PostForm.Has(quietStartField) {
+		// Quiet hours have a form of their own: a page from before that still
+		// sends them here is shown the new one, not told they were saved.
+		s.limitsBack(w, r, repo, http.StatusConflict, limitsResult{Stale: true})
+		return
+	}
 	problem := func(code int, text string) { s.limitsBack(w, r, repo, code, limitsResult{Problem: text}) }
 	var steps []limitStep
 	// The numbers: a box whose number is the one in force isn't a change.
@@ -1029,9 +968,6 @@ func (s *Server) saveAllLimits(w http.ResponseWriter, r *http.Request, repo stri
 		if n != f.vals[d.Key] {
 			steps = append(steps, s.prepareLimit(ctx, w, r, repo, d, n, f))
 		}
-	}
-	if quietPosted(r, f) {
-		steps = append(steps, s.prepareLimit(ctx, w, r, repo, quietDef, 0, f))
 	}
 	for _, key := range r.PostForm[limitHasField] {
 		d, ok := limitFormDefByKey(key)

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
@@ -162,8 +163,11 @@ type Queue struct {
 	// Ready counts the free tasks no agent holds that could all be claimed
 	// at once: in hand-out order, a task whose Paths overlap one already
 	// counted is listed but not counted.
-	Ready  int
-	Titles map[string]string // every ready issue's title by reference ("#12")
+	Ready int
+	// ReadySince is when the oldest task Ready counts was written (zero for
+	// none, or when one of them doesn't say).
+	ReadySince time.Time
+	Titles     map[string]string // every ready issue's title by reference ("#12")
 	// FreeTier is the tier of the first task that waits for nothing,
 	// among all of them (not only the first MaxQueue); empty for none or
 	// the fix-main task.
@@ -259,6 +263,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 	busy := r.busy(snap, active, "", "")
 	leased := r.taken(repo, snap, active)
 	var aside map[int]bool
+	var written []time.Time // when each task Ready counts was written
 	// While main is red, the fix-main task comes first, unless someone
 	// holds it or main is red only because CI runners were lost. It holds
 	// no files, so its paths never need a look.
@@ -268,6 +273,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 		if !leased[fix.Ref] {
 			q.Tasks = append(q.Tasks, Queued{Task: *fix})
 			q.Ready++
+			written = append(written, fix.Order)
 		}
 	}
 	// Tasks held for a person (needsperson.go), or edited after they were
@@ -375,6 +381,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 					q.StartHeld[tier]++
 				}
 				q.Ready++
+				written = append(written, task.Order)
 			}
 		}
 		held := waitsForPerson(t.WaitsFor)
@@ -388,13 +395,41 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 			q.Tasks = append(q.Tasks, t)
 		}
 	}
+	claimedTitles(q.Titles, active, snap.open)
 	q.FileWaits = sortFileWaits(fileWaits)
 	q.Folders = hc.folders().busyFolders(cfg.OpenPerFolder(), folderWaits)
 	q.PullBlocks = sortPullBlocks(pullBlocks, snap.inFlight)
 	if q.Ready == 0 {
 		q.NothingStartable = nothingStartable(heldBy)
+	} else {
+		// A time nobody knows is zero, before every other.
+		q.ReadySince = slices.MinFunc(written, time.Time.Compare)
 	}
 	return q, nil
+}
+
+// claimedTitles adds to titles the title of each claimed task it lacks (a
+// task without the label, say one claimed by hand, #723): the title of the
+// lowest-numbered open pull request of the repository's own that says it
+// closes the task, from the list already read (no extra reads). A fork's
+// pull request names nothing: anyone can open one. A task no pull request
+// closes keeps no title, and its card shows its number. Titles are outside
+// text: shown as text, never acted on.
+func claimedTitles(titles map[string]string, active []lease.Lease, open []codehost.Change) {
+	for _, l := range active {
+		if titles[l.Task] != "" {
+			continue
+		}
+		pr := 0
+		for _, c := range open {
+			if c.FromFork || strings.TrimSpace(c.Title) == "" || !closesTask(c.Closes, l.Task) {
+				continue
+			}
+			if pr == 0 || c.Number < pr {
+				pr, titles[l.Task] = c.Number, c.Title
+			}
+		}
+	}
 }
 
 // UnreadPaths is a ready task held because its Paths line can't be read.

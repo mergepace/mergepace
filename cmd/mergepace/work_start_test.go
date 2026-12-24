@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -228,5 +229,22 @@ func TestWriteRunName(t *testing.T) {
 	want := "agent=builder-a-s-7f3c01a9b2\nstart_id=s-7f3c01a9b2-agent-evil\n"
 	if string(got) != want {
 		t.Errorf("file = %q, want %q", got, want)
+	}
+}
+
+// next_task's task_fields reach the agent's start message, once (#623).
+func TestNextAnswerCarriesTaskFields(t *testing.T) {
+	t.Parallel()
+
+	var res nextAnswer
+	in := `{"status":"assigned","task":{"ref":"#7","title":"T","body":"b","done_when":"d"},"lease":{"id":"L1"},"task_fields":{"what":"Why.","done_when":["d"],"how_to_check":"go test","not_in_task":"The page."}}`
+	if err := json.Unmarshal([]byte(in), &res); err != nil || res.TaskFields == nil {
+		t.Fatalf("decode: %v, fields %v", err, res.TaskFields)
+	}
+	m := prompts.StartMessage(prompts.Start{Repo: "a/b", StartID: "s-1", Given: &prompts.Given{Ref: "#7", Source: "github", Title: "T", ClaimID: "L1", Fields: *res.TaskFields}})
+	for _, want := range []string{"Why.\n", "Done when:\n  - d\n", "How to check: go test\n", "Not in this task: The page.\n"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("message lacks %q:\n%s", want, m)
+		}
 	}
 }

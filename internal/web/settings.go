@@ -289,7 +289,7 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 			mf.Tasks.Jumped = mf.Jump == tasksJump
 		}
 	}
-	if mf.Jump == "" && !(r.Method == http.MethodGet && onlyRefresh(r)) {
+	if mf.Jump == "" && !(r.Method == http.MethodGet && onlyRefresh(r)) && !levelAnswered(r) {
 		mf.Jump = moreLoaded // more than the plain load: More's contents are in the page
 	}
 	mf.SetForYou = s.setForYou(r.Context(), repo, mf.Policy, mf)

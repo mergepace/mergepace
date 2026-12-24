@@ -80,7 +80,9 @@ func server() Level {
 		RecoveryActions:     set(recovery.DefaultActionsADay),
 		RecoveryChecks:      set(config.DefaultRecoveryChecksAMonth),
 		AppErrorsAct:        set(config.AppErrorsOff),
+		AppErrorsHelperSees: set(config.AppErrorsNames),
 		AppErrorsTasksIn:    set(config.AppErrorsList),
+		PlannerTasks:        set(config.PlannerTasksPlanner),
 	}}
 	for s, v := range usageSample {
 		l.Settings[s] = set(v)

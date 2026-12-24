@@ -19,9 +19,9 @@ import (
 func TestOrgPageForAdmins(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	code, page := o.get("/w/acme")
+	code, page := o.get("/w/acme/rules")
 	if code != http.StatusOK {
-		t.Fatalf("GET /w/acme: %d\n%s", code, page)
+		t.Fatalf("GET /w/acme/rules: %d\n%s", code, page)
 	}
 	wantIn(t, "rules", page, "Workspace: acme", `href="/w/acme/projects"`, `href="/w/acme/rules" aria-current="page"`, `href="/w/acme/team"`,
 		"1 repository you can see here follows these rules.", "Nothing is set here yet",
@@ -194,7 +194,7 @@ func TestOrgPageStates(t *testing.T) {
 		t.Parallel()
 		o := newLevelPageSite(t)
 		o.role(`{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
-		_, page := o.get("/w/acme")
+		_, page := o.get("/w/acme/rules")
 		wantIn(t, "no members", page, `Mergepace can't tell who administers organization acme yet.`, `"Members: read"`)
 		wantNotIn(t, "no members", page, "?change=")
 	})
@@ -214,7 +214,7 @@ func TestOrgPageStates(t *testing.T) {
 		t.Parallel()
 		o := newLevelPageSite(t)
 		o.app.Auth = nil
-		_, page := o.get("/w/acme")
+		_, page := o.get("/w/acme/rules")
 		wantIn(t, "no sign-in", page, levelsNeedSignInText, "Rules for every repository here")
 		wantNotIn(t, "no sign-in", page, "?change=")
 		if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
@@ -225,7 +225,7 @@ func TestOrgPageStates(t *testing.T) {
 		t.Parallel()
 		o := newLevelPageSite(t)
 		o.fl.ownerID = "1" // acme is octo's own account
-		_, page := o.get("/w/acme")
+		_, page := o.get("/w/acme/rules")
 		wantIn(t, "account", page, "Your account: acme", `href="?change=mode#row-mode"`)
 		wantNotIn(t, "account", page, "Workspace: acme")
 	})

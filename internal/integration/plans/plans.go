@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/integration"
@@ -34,10 +35,50 @@ type Plan struct {
 	// Paid says the organization pays for this plan: its admins change or
 	// cancel it at the provider's portal, never at a second checkout.
 	Paid bool `json:"paid"`
+	// CompanySignIn says the plan includes setting up a company sign-in
+	// (People › company sign-in); AuditLog that it includes the audit log
+	// download (what=audit). Both are off unless the provider says so, and
+	// a plan saved before they existed has both off (#719).
+	CompanySignIn bool `json:"company_sign_in"`
+	AuditLog      bool `json:"audit_log"`
 }
 
 // Capped says whether p caps merged agent pull requests.
 func (p Plan) Capped() bool { return p.MergesPerMonth > 0 }
+
+// Feature is one thing a plan may include or not (#719).
+type Feature string
+
+// The features a plan says yes or no to.
+const (
+	// CompanySignIn is setting up a company sign-in for the first time.
+	CompanySignIn Feature = "company_sign_in"
+	// AuditLog is the audit log download (GET /api/v1/export?what=audit).
+	AuditLog Feature = "audit_log"
+)
+
+// Includes says whether p includes f; a feature it doesn't know, never
+// (fail closed).
+func (p Plan) Includes(f Feature) bool {
+	switch f {
+	case CompanySignIn:
+		return p.CompanySignIn
+	case AuditLog:
+		return p.AuditLog
+	}
+	return false
+}
+
+// Words is how pages and answers name f, lower case.
+func (f Feature) Words() string {
+	switch f {
+	case CompanySignIn:
+		return "company sign-in"
+	case AuditLog:
+		return "the audit log download"
+	}
+	return strings.ReplaceAll(string(f), "_", " ")
+}
 
 // Change is one verified webhook event: organization Org is on Plan from
 // At. EventID is the provider's own event ID, so a replay changes nothing.

@@ -142,3 +142,34 @@ func TestBlock(t *testing.T) {
 		t.Errorf("only struck decisions should give no block")
 	}
 }
+
+// The pin of a block changes with what stands in it, and only then: an agent
+// that has them all is told so, and gets them again when one is recorded,
+// reworded or struck.
+func TestPin(t *testing.T) {
+	t.Parallel()
+	base := []Decision{
+		{ID: 1, Issue: 7, Text: "Use Postgres", Who: "alex", When: t0},
+		{ID: 2, Text: "Dates are UTC", Who: "sam", When: t0.Add(time.Hour)},
+	}
+	pin := Block(base).Pin()
+	if again := Block([]Decision{base[1], base[0]}).Pin(); again != pin {
+		t.Errorf("the same decisions read in another order: %q, want %q", again, pin)
+	}
+	gone := Decision{ID: 3, Text: "Use MySQL", Who: "alex", When: t0}.Strike("sam", t0)
+	if got := Block(append([]Decision{gone}, base...)).Pin(); got != pin {
+		t.Errorf("a struck decision changed the pin: %q, want %q", got, pin)
+	}
+	reworded := []Decision{base[0], base[1]}
+	reworded[0].Text = "Use Postgres 18"
+	for name, list := range map[string][]Decision{
+		"one more":   append([]Decision{{ID: 4, Text: "Tabs", Who: "sam", When: t0.Add(2 * time.Hour)}}, base...),
+		"one less":   base[:1],
+		"one struck": {base[0], base[1].Strike("alex", t0)},
+		"reworded":   reworded,
+	} {
+		if got := Block(list).Pin(); got == pin {
+			t.Errorf("%s: the pin stays %q", name, got)
+		}
+	}
+}

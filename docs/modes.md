@@ -13,8 +13,9 @@ existed. The exception is a repository first installed through the first
 run (step 1 of [getting started](guide/getting-started.md)), or, on a
 server with a GitHub token instead of the GitHub App, the first time a
 webhook or an agent names it, with no saved settings, no events and no
-claims yet: it starts in **Watch only**, and the
-Today shows **Turn on** until you pick a mode, and Setup's last card, **Agents take tasks**, offers the same choice: **Let agents take tasks now** sets **Hand out work**, and **Just watch first** keeps **Watch only**. A mode Mergepace can't read (for example while it can't check the
+claims yet: it starts in **Watch only**. Setup's last card, **Agents take
+tasks**, then asks: **Let agents take tasks now** sets **Hand out work**, and
+**Just watch first** keeps **Watch only**. A mode Mergepace can't read (for example while it can't check the
 repository on GitHub) counts as **Watch only** until it can: nothing is
 handed out, started or merged, and the merge rules check is left as it was,
 never made neutral.
@@ -53,15 +54,23 @@ Mergepace reads and decides everything, and acts on nothing:
   A pull request Mergepace's check would hold is recorded as "Would have
   held #N: <why>", with the reason the merge rules give.
 - **"What Mergepace would have done".** The repository's Report shows this
-  section while it is in Watch only, and for 7 days after it leaves it. At
-  the top are the totals: the merges Mergepace would have made, how many of
-  them people merged too, and the time that would have saved (from when it
-  would have merged to the merge). Below, each decision (the newest 50) with
+  section while it is in Watch only, and for 7 days after it leaves it while
+  there is something to compare with what happened. At the top are the
+  totals: the merges Mergepace would have made, how many of them people
+  merged too, and the time that would have saved (from when it would have
+  merged to the merge). Below, each decision (the newest 50) with
   what happened next: "a person merged it", "an agent merged it" (or "it was
   merged" when Mergepace doesn't know who), "a person merged it anyway" or
   "an agent merged it anyway" (and "… and main broke" when main broke too),
-  "it was closed without merging" or "not merged yet". Pick 3, 7 or 14 days at the
-  top of the Report.
+  "it merged after Watch only ended", "it was closed without merging" or
+  "not merged yet". Pick 3, 7 or 14 days at the top of the Report.
+- **Turn on, on Today.** While the repository is in Watch only, Today's
+  **Needs you** has **Turn on** for admins. It asks on that page: it lists
+  what gets looser ("Looser: …") and changes nothing until **Use it**. It
+  goes back to the mode the repository was in before Watch only; a new
+  repository, or one where the server's settings don't allow **Full**, goes
+  to **Hand out work**. What was saved shows there with **Undo**. Other people
+  with write access see that an admin turns it on.
 - **Turn Mergepace on from the Report.** While the repository is in Watch
   only, admins see **Turn on** under that section (filled after a day of
   watching). It opens **What Mergepace does** on the Rules page, where you

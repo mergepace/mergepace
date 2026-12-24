@@ -58,8 +58,10 @@ beta; you pay only for your own agents' usage. Start with
 [Getting started](docs/guide/getting-started.md).
 
 **Run it yourself:** the full code is here, free to run on your own servers
-(see [License](#license)). [docs/hosting.md](docs/hosting.md) puts it on Google
-Cloud Run (about US$53 a month); [docs/github-app.md](docs/github-app.md)
+(see [License](#license)). Each [release](docs/releases.md) has the server's
+image and the program for Linux and macOS.
+[docs/hosting.md](docs/hosting.md) starts it in one command, or puts it on
+Google Cloud Run (about US$53 a month); [docs/github-app.md](docs/github-app.md)
 connects it as your own GitHub App.
 
 ## Try it locally

@@ -33,6 +33,8 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/groupconnect"
+	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -53,8 +55,6 @@ const (
 	companyProvidersMax = 64
 	// companyTimeout bounds one sign-in step's calls to the provider.
 	companyTimeout = 20 * time.Second
-	// companyDisplayMax bounds the name shown that a provider gives.
-	companyDisplayMax = 200
 )
 
 // Company sign-in's sentences.
@@ -69,12 +69,29 @@ const (
 	msgCompanyChanged   = "Your organization's company sign-in changed while you were signing in. Sign in with your company again."
 )
 
+// MoreSignIns are the ways to sign in besides GitHub's.
+type MoreSignIns struct {
+	// Company is the provider adapter organizations' own sign-ins use: with
+	// it, CompanySignIns and Auth, the Sign in page offers "Sign in with
+	// your company". Nil: it doesn't.
+	Company *oidc.Kind
+	// Hosts signs in with the code hosts the server's file lists besides
+	// GitHub; nil: there are none.
+	Hosts *hostsignin.Handler
+	// Groups connects the groups of those hosts that need it; nil: none.
+	Groups *groupconnect.Handler
+}
+
+// connectGroupWait is how long Connect a group's part waits for the host's
+// list (through pageWait): the page's frame is shown before it, at once.
+const connectGroupWait = 10 * time.Second
+
 // companyAvailable is whether the Sign in page offers "Sign in with your
 // company": with GitHub sign-in, sessions kept in the database (a
 // company sign-in's session is never kept only in memory), the
 // organizations' sign-ins and the provider adapter.
 func (s *Server) companyAvailable() bool {
-	return s.Auth != nil && s.Auth.CanSignOutEverywhere() && s.CompanySignIns != nil && s.CompanyKind != nil
+	return s.Auth != nil && s.Auth.CanSignOutEverywhere() && s.CompanySignIns != nil && s.MoreSignIns.Company != nil
 }
 
 // companyIdP is an organization's sign-in provider as the sign-in uses it
@@ -250,7 +267,7 @@ func (s *Server) companyFinish(w http.ResponseWriter, r *http.Request) {
 	if issuer == "" {
 		issuer = id.Issuer
 	}
-	identity := auth.Identity{Provider: c.Provider, Issuer: issuer, Subject: id.Subject, Display: companyDisplay(id.Name, c.OrgName)}
+	identity := auth.Identity{Provider: c.Provider, Issuer: issuer, Subject: id.Subject, Display: hostsignin.Shown(id.Name, "Someone at "+c.OrgName)}
 	if p.Link {
 		// TakePending gave it back only to the session that started it;
 		// that session must still be signed in.
@@ -285,20 +302,6 @@ func (s *Server) companyFinish(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// companyDisplay is the name shown for a person the provider named name
-// (its text, shown only): at most companyDisplayMax characters, and the
-// organization's name when the provider gave none.
-func companyDisplay(name, org string) string {
-	name = strings.TrimSpace(strings.ToValidUTF8(name, ""))
-	if name == "" {
-		return "Someone at " + org
-	}
-	if utf8.RuneCountInString(name) > companyDisplayMax {
-		name = string([]rune(name)[:companyDisplayMax])
-	}
-	return name
-}
-
 // companyProviders keeps one oidc.Provider per organization sign-in, so
 // a sign-in reads the provider's discovery document and keys only when
 // they are old: at most companyProvidersMax, one dropped when full. A
@@ -330,7 +333,7 @@ func (s *Server) companyProvider(c store.CompanySignIn) (*oidc.Provider, error) 
 		}
 		return s.Launch.Sealer.OpenContext(ctx, providerID, sealed)
 	}
-	p := s.CompanyKind.Provider(settings, secret, s.Auth.PublicURL()+companyCallbackPath)
+	p := s.MoreSignIns.Company.Provider(settings, secret, s.Auth.PublicURL()+companyCallbackPath)
 	if s.company.byID == nil {
 		s.company.byID = map[string]*oidc.Provider{}
 	}

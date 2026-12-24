@@ -198,11 +198,20 @@ type Notice struct {
 // screen readers; it must be unique on the page.
 type Looser struct {
 	ID string
-	// Title is the line before the lines ("Looser:" when empty).
+	// Title is the line over the lines; empty, it is "Looser:" (Heading).
 	Title string
 	Lines []string
 	Use   *Action
 	Keep  *Action
+}
+
+// Heading is the line over the lines: Title, or "Looser:" when the lines
+// don't say it themselves.
+func (l *Looser) Heading() string {
+	if l.Title == "" && !slices.ContainsFunc(l.Lines, func(line string) bool { return strings.HasPrefix(line, "Looser: ") }) {
+		return "Looser:"
+	}
+	return l.Title
 }
 
 // SaveBar is the bar under a form that saves as one (template "savebar"):

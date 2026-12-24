@@ -920,6 +920,7 @@ func decideStarts(starts []launcher.Start, lastSeen func(startID string) (time.T
 			HeldMain:     s.HeldMain,
 			HeldClaim:    s.HeldClaim,
 			HeldPerson:   s.HeldPerson,
+			HeldPace:     s.HeldPace,
 			ClaimGranted: s.ClaimGranted,
 			Tier:         StartTier(s.WorkTier),
 			SilentEnd:    s.SilentEnd,

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/par"
@@ -23,7 +24,7 @@ type factReads struct {
 	people   *par.Later[*commitPeopleRead]
 	ci       *par.Later[github.CI]
 	alerts   *par.Later[int]
-	reviews  *par.Later[[]github.Review]
+	reviews  *par.Later[[]codehost.Review]
 	stop     context.CancelFunc
 }
 
@@ -108,11 +109,11 @@ func (s *Server) startFactReads(ctx context.Context, owner, name string, number 
 		}
 		return s.GitHub.OpenSecurityAlerts(ctx, owner, name)
 	})
-	r.reviews = par.Go(ctx, func(ctx context.Context) ([]github.Review, error) {
+	r.reviews = par.Go(ctx, func(ctx context.Context) ([]codehost.Review, error) {
 		if err := firstOK(); err != nil {
 			return nil, err
 		}
-		return s.GitHub.PullReviews(ctx, owner, name, number)
+		return s.GitHub.ChangeReviews(ctx, owner, name, number)
 	})
 	return r
 }

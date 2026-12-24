@@ -424,6 +424,10 @@ func (s *Server) orgLock(ctx context.Context, w http.ResponseWriter, r *http.Req
 		Summary: strings.Join(append([]string{lockSummary(c.ref, d, plan.to)}, plan.preview.Lines...), " ")}
 	login, id := s.userID(r)
 	if _, err := s.saveAt(ctx, c, heldBy{login: login, id: id}.who(), []store.Change{change}); err != nil {
+		if p := appErrorsProblem(err); p != nil {
+			back(p.code, levelResult{Problem: "Nothing was saved: " + p.detail}, string(d.Setting))
+			return
+		}
 		var conflict *store.ConflictError
 		if errors.As(err, &conflict) {
 			back(http.StatusConflict, levelResult{Problem: conflictText(conflict)}, string(d.Setting))

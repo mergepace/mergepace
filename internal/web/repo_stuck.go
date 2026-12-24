@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/dispatch"
@@ -203,6 +204,7 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 		for range q.Ready {
 			f.Tasks = append(f.Tasks, stuckTask("", true, true, nil))
 		}
+		f.ReadySince = q.ReadySince
 		// Task issues waiting for an answer (#504): no longer handed out,
 		// so nothing else shows them. Read through the task sources, at
 		// most once a minute; one that can't be read shows nothing now.
@@ -231,6 +233,7 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 		f.Blocking = s.personPullsBlocking(repo, q, evs)
 		f.SetAside = q.SetAside // from the saved rounds, not the last run's holds (#4763)
 	}
+	f.NoReviewer = nothingStartsReviewers(ctx, s, repo, now)
 	f.FlakyTasks = flakyTasksOf(s.Router, repo) // saved list, no host call (#67)
 	if _, at := (setupcheck.LogEvents{Log: s.Events}).LastAgent(repo); !at.IsZero() {
 		f.LastAsked = at
@@ -265,6 +268,23 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 		items = []stuck.Item{} // "stuck": [] in JSON
 	}
 	return items
+}
+
+// nothingStartsReviewers says that no reviewer can come to repo by itself: no
+// connection of it (its own, or a level's that reaches it) has the role, and
+// no reviewer session waits for work. False when the connections can't be
+// told from saved data: then nothing is said about them.
+func nothingStartsReviewers(ctx context.Context, s *Server, repo string, now time.Time) bool {
+	if s.Launch.Store == nil {
+		return false
+	}
+	ls, err := s.launchersOf(ctx, repo, false)
+	if err != nil || slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return l.ServesRole(launcher.RoleReviewer) }) {
+		return false
+	}
+	reviewer := string(launcher.RoleReviewer)
+	waiting, held := s.hub.connected(repo, now)
+	return held[reviewer].n == 0 && !slices.ContainsFunc(waiting, func(a agentplan.Agent) bool { return a.Role == reviewer })
 }
 
 // personPullsBlocking lists the people's open pull requests with passing
@@ -437,7 +457,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			updated = map[int]time.Time{}
 			open, _ := s.Router.OpenPulls(ctx, repo) // the cached snapshot; unread, the timeline is read
 			for _, o := range open {
-				updated[o.Number] = o.UpdatedAt
+				updated[o.Number] = o.Updated
 			}
 		}
 		return updated[pr]
@@ -575,6 +595,12 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			if kind := s.cleanupHead(repo, fl.PR, ans.Head); kind != needsNothing {
 				p.CleanupOnly = kind == cleanupStep
 				p.NoRunner = kind == noRunner
+				if kind == setupFailed {
+					// The setup step it stopped in, as the dispatcher read
+					// it (#816); re-run once already, as a stopped run?
+					p.SetupStep = cleanupApp(s.queue(), repo, fl.PR, ans.Head, setupFailed)
+					p.RerunDone = s.stoppedRerunDone(ctx, repo, ans.Head)
+				}
 				if p.NotFinished = kind == notFinished; p.NotFinished {
 					// Re-run once already (saved; unreadable counts as done)?
 					p.RerunDone = s.stoppedRerunDone(ctx, repo, ans.Head)

@@ -374,7 +374,14 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 			t.Errorf("GET %s: %d, want 200 with %q\n%s", path, code, want, body)
 			continue
 		}
-		// Read-only: the way to change it, and no Change on any row.
+		// Read-only: the way to change it, and no Change on any row. Home has
+		// nothing to change.
+		if path == "/w/acme" {
+			if strings.Contains(body, "Make a project") || strings.Contains(body, "Invite people") {
+				t.Errorf("Home offers a change")
+			}
+			continue
+		}
 		if !strings.Contains(body, signInToChangeText) || strings.Contains(body, "?change=") {
 			t.Errorf("GET %s: not read-only with the way to change it\n%s", path, body)
 		}

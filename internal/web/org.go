@@ -707,6 +707,14 @@ func (s *Server) homePart(w http.ResponseWriter, r *http.Request) {
 // repository builds at most orgPageSize rows, however many repositories
 // there are, while the answer card and the totals still count all of them.
 func (s *Server) orgForView(ctx context.Context, r *http.Request, repos []string, v orgView, build func(context.Context, string) (orgRow, []orgNeed, time.Time)) orgData {
+	o := orgViewData(ctx, s, r, repos, v, build)
+	s.orgRulesGaps(ctx, r, &o)
+	return o
+}
+
+// orgViewData is orgForView without the Rules column, which a workspace's
+// Home doesn't show: a read of it there would stand in for the home page's.
+func orgViewData(ctx context.Context, s *Server, r *http.Request, repos []string, v orgView, build func(context.Context, string) (orgRow, []orgNeed, time.Time)) orgData {
 	repos, ctx = s.orgPrepare(ctx, repos)
 	now := s.Now()
 	fresh := make([]bool, len(repos)) // built for this visit
@@ -754,7 +762,6 @@ func (s *Server) orgForView(ctx context.Context, r *http.Request, repos []string
 		o.Projects = append(o.Projects, l)
 	}
 	orgPick(&o, v)
-	s.orgRulesGaps(ctx, r, &o)
 	return o
 }
 

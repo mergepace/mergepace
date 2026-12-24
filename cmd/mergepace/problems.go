@@ -6,19 +6,30 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/duework"
+	"github.com/mergepace/mergepace/internal/faults"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/safe"
+	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web"
 )
 
-// EnvProblemsRepo is the repository (owner/name) that gets a GitHub issue
-// for each kind of error this server hits (docs/server-problems.md). Unset:
-// errors are only in the log.
+// EnvProblemsRepo is the repository (owner/name) that gets an issue for
+// each kind of error this server hits (docs/server-problems.md): the short
+// way to send the server's own errors where a team's errors go with
+// app_errors.tasks_in issues. They are counted by the same rules
+// (internal/faults) and written by the same issue writer
+// (apperrors.FileIssue, #578). Unset: the errors still make cases for the
+// operator, and no issue.
 const EnvProblemsRepo = "MERGEPACE_PROBLEMS_REPO"
 
-// serverProblems is the server's error reports, off when repo is "".
+// serverProblems is the server's error reports: always counted (they make
+// cases when there is a database), with issues only when repo is set.
 type serverProblems struct {
-	repo  string
+	repo  string // "" for no issues
 	seen  *problems.Collector
 	log   *slog.Logger // the log without the watch on it
 	watch *slog.Logger // the log with it; the plain one when off
@@ -27,7 +38,8 @@ type serverProblems struct {
 
 // problemsFrom reads EnvProblemsRepo and puts the watch on log.
 func problemsFrom(getenv func(string) string, now func() time.Time, log *slog.Logger) serverProblems {
-	p := serverProblems{log: log, watch: log, now: now}
+	p := serverProblems{log: log, now: now, seen: problems.New(now)}
+	p.watch = slog.New(p.seen.Watch(log.Handler()))
 	repo := strings.TrimSpace(getenv(EnvProblemsRepo))
 	if repo == "" {
 		return p
@@ -36,8 +48,7 @@ func problemsFrom(getenv func(string) string, now func() time.Time, log *slog.Lo
 		log.Warn("issues for server errors are off: " + EnvProblemsRepo + " must be a repository, as owner/name. Fix it and restart Mergepace.")
 		return p
 	}
-	p.repo, p.seen = repo, problems.New(now)
-	p.watch = slog.New(p.seen.Watch(log.Handler()))
+	p.repo = repo
 	return p
 }
 
@@ -45,27 +56,103 @@ func problemsFrom(getenv func(string) string, now func() time.Time, log *slog.Lo
 // writes to Go's own log otherwise, to the watched log. Call it before any
 // loop starts.
 func (p serverProblems) watchCrashes() {
-	if p.repo != "" {
-		safe.Default.Log = p.watch
-	}
+	safe.Default.SetLog(p.watch)
 }
 
-// start opens the issues until ctx ends, on every server copy: each sees
-// only its own errors, and the database keeps two from writing the same
-// issue.
-func (p serverProblems) start(ctx context.Context, status any, keeper *persister, label string) {
-	if p.repo == "" {
+// start saves a case for each kind of error, and opens its issue when a
+// repository is named, until ctx ends, on every server copy: each sees only
+// its own errors, and the database keeps two from writing the same case or
+// issue. Without the database nothing is kept.
+func (p serverProblems) start(ctx context.Context, status any, keeper *persister, label string, due *duework.Scheduler, told operatorTold) {
+	if keeper == nil {
+		if p.repo != "" {
+			p.log.Warn("issues for server errors are off: they need the GitHub App and the database. Set both up and restart Mergepace.")
+		}
 		return
 	}
-	issues, ok := status.(problems.Issues)
-	if !ok || keeper == nil {
+	f := &problems.Filer{Repo: p.repo, Labels: problemLabels(label), Version: version, Log: p.log, Now: p.now, Started: p.now(),
+		Cases: errorCases{conn: keeper.conn.Load, told: told, wake: func() { wakeJob(due, operator.ErrorJob, "") }}}
+	if issues, ok := status.(problems.Issues); ok && p.repo != "" {
+		f.Issues, f.Keys = issues, alertKeysDB{keeper.conn.Load}
+		p.log.Info("server errors open issues", "repo", p.repo)
+	} else if p.repo != "" {
 		p.log.Warn("issues for server errors are off: they need the GitHub App and the database. Set both up and restart Mergepace.")
-		return
 	}
-	f := &problems.Filer{Repo: p.repo, Labels: problemLabels(label), Version: version, Issues: issues,
-		Keys: alertKeysDB{keeper.conn.Load}, Log: p.log, Now: p.now, Started: p.now()}
-	p.log.Info("server errors open issues", "repo", p.repo)
 	safe.Go("server problems", func() { f.Run(ctx, p.seen) })
+}
+
+// errorCases saves the server's errors as operator cases (problems.Cases)
+// and wakes the job that closes them when one opens.
+type errorCases struct {
+	conn func() *store.DB
+	told operatorTold
+	wake func()
+}
+
+func (e errorCases) SawServerError(ctx context.Context, key, title, ver string, now time.Time) (int64, bool, error) {
+	db := e.conn()
+	if db == nil {
+		return 0, false, web.ErrNoDatabase
+	}
+	id, opened, err := db.SawServerError(ctx, key, title, ver, now)
+	if err == nil && opened {
+		e.wake()
+		e.told.Told(ctx, []int64{id})
+	}
+	return id, opened, err
+}
+
+const (
+	// errorFirstLook, errorLook and errorBudget are when and for how long
+	// the job is run on a server whose background work is on timers: a
+	// look with nothing due is one read of saved rows.
+	errorFirstLook = 2 * time.Minute
+	errorLook      = 30 * time.Minute
+	errorBudget    = 5 * time.Minute
+)
+
+// keepErrorCases registers the job that closes the cases of errors that
+// stayed away (operator.CloseQuietErrors), until ctx ends. In requests mode
+// the tick and the requests run it; otherwise nothing runs the scheduler, so
+// it runs the job itself. Without the scheduler it does nothing.
+func keepErrorCases(due *duework.Scheduler, conn func() *store.DB, mode duework.Mode, log *slog.Logger) func(context.Context) {
+	return func(ctx context.Context) {
+		if due == nil {
+			return
+		}
+		err := due.Register(duework.Job{Name: operator.ErrorJob, Run: func(ctx context.Context, _ string, now time.Time) (next time.Time, err error) {
+			safe.Step(ctx, operator.ErrorJob, func() {
+				db := conn()
+				if db == nil {
+					err = web.ErrNoDatabase
+					return
+				}
+				next, err = operator.CloseQuietErrors(ctx, db, version, now)
+			})
+			return next, err
+		}})
+		if err != nil {
+			log.Error("operator-error-cases: couldn't register its job, so it never runs until this is fixed and the server restarts", "err", err)
+			return
+		}
+		if mode == duework.Requests {
+			<-ctx.Done()
+			return
+		}
+		t := time.NewTimer(errorFirstLook)
+		defer t.Stop()
+		for gap := errorFirstLook; ; gap = errorLook {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if _, err := due.RunJobs(ctx, errorBudget, operator.ErrorJob); err != nil && ctx.Err() == nil {
+				log.Warn("error cases: some work couldn't be read or saved; it is tried again later", "err", err)
+			}
+			t.Reset(gap)
+		}
+	}
 }
 
 // problemLabels are "bug" and the label that makes an issue a task.
@@ -74,4 +161,74 @@ func problemLabels(task string) []string {
 		return []string{"bug"}
 	}
 	return []string{"bug", task}
+}
+
+// operatorTold tells the server's operators about cases that just opened
+// ("An operator is notified only when a case needs a person"): one
+// notification each, and one "N new cases need you" for a burst. Stuck
+// work is never told (stuckCases). It reads
+// who the operators are and Mergepace's address when it runs, so it follows
+// the server's settings.
+type operatorTold struct {
+	conn   func() *store.DB
+	admins func() []string // the operators' logins (MERGEPACE_SERVER_ADMINS)
+	base   func() string   // Mergepace's own address
+	now    func() time.Time
+	log    *slog.Logger
+}
+
+// Told gives the operators who have signed in a notification for each case
+// in ids. A failure is logged, never returned: the case is saved and listed
+// either way.
+func (t operatorTold) Told(ctx context.Context, ids []int64) {
+	if t.conn == nil || t.admins == nil || t.now == nil || len(ids) == 0 {
+		return
+	}
+	db := t.conn()
+	if db == nil {
+		return
+	}
+	now := t.now()
+	people, err := db.OperatorPeople(ctx, t.admins(), now)
+	if err != nil || len(people) == 0 {
+		if err != nil {
+			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
+		}
+		return
+	}
+	times, err := db.OperatorCaseTimes(ctx, now.Add(-faults.Gather))
+	if err != nil {
+		t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
+		return
+	}
+	told := 0 // stuck work opens quietly, so it is no part of a burst
+	for _, c := range times {
+		if c.Source != operator.Stuck {
+			told++
+		}
+	}
+	base := ""
+	if t.base != nil {
+		base = t.base()
+	}
+	for _, d := range notify.OperatorCaseDrafts(ids, told, now, base) {
+		if _, err := notify.DeliverToOperators(ctx, db, d, people, 0, now); err != nil {
+			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
+		}
+	}
+}
+
+// toldFor is how the operators are told on app's server: the logins in
+// MERGEPACE_SERVER_ADMINS and the server's address, read when a case opens.
+func toldFor(app *web.Server, conn func() *store.DB, log *slog.Logger) operatorTold {
+	return operatorTold{conn: conn, log: log,
+		admins: func() []string { return app.ServerAdmins },
+		base: func() string {
+			if app.Auth == nil {
+				return ""
+			}
+			return app.Auth.PublicURL()
+		},
+		// app.Now is always set by wiring; if it were nil, nobody is told (fail closed).
+		now: app.Now}
 }

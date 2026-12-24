@@ -55,8 +55,8 @@ func TestAnswersServerDefault(t *testing.T) {
 
 	srv, app, _ := mergeSite(t)
 	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules/merge")
-	for _, want := range []string{"Who may merge agents' pull requests?", "Only people approve", "A reviewer agent checks", "Recommended",
-		"Agents merge small changes", "Agents merge when tests pass", "This repository uses the server&#39;s rules. Nobody has saved rules for it yet.",
+	for _, want := range []string{"Who may merge agents' pull requests?", "Only people approve", "Careful", "Recommended",
+		"Balanced", "Fast", "This repository uses the server&#39;s rules. Nobody has saved rules for it yet.",
 		"Another agent reviews each pull request, then Mergepace merges it. Docs merge on their own. Risky files wait for a person.",
 		"Everything merges once tests pass. Risky files wait for a person. Fastest.", "Tests must pass first in every choice."} {
 		if !strings.Contains(b, want) {

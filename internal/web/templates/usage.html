@@ -25,11 +25,12 @@
   </details>
   {{if not .CanEdit}}<p class="hint" role="note">Only the repository's admins can change this.</p>{{end}}
 </section>
-{{if .LimitsForm}}<section class="mp-section" id="work-hours" aria-labelledby="work-hours-title">
+{{with $l := .LimitsForm}}<section class="mp-section" id="work-hours" aria-labelledby="work-hours-title" data-zone="{{.Clock.Zone}}">
   <h2 id="work-hours-title">When do they work?</h2>
   <p class="hint">Agents start new tasks only in the green hours. Work already started always finishes.</p>
-  {{with .WorkHours}}{{range .}}{{template "mp-range" .}}{{end}}<p class="hint">Hours are in universal time; the quiet hours form below shows them on your own clock.</p>{{else}}{{with .WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
-  {{if .WorkHours}}<p><a class="button" href="/r/{{.Repo}}/team?limit=quiet_hours#more-limits">Change hours</a></p>{{end}}
+  {{if .Res.Hours}}{{template "limitsanswer" .}}{{end}}
+  {{with $.Usage.WorkHours}}<div class="mp-hours">{{range .}}{{template "mp-range" .}}{{end}}</div><p class="hint">Hours are {{$l.Clock.Text}}.</p>{{else}}{{with $.Usage.WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
+  {{template "usagequiet" .}}
   {{template "usagelimits" $}}
 </section>{{end}}
 {{if .BudgetForm}}<section class="mp-section" id="usage-budget" aria-labelledby="usage-budget-title">
@@ -95,36 +96,46 @@
   {{end}}
 {{end}}
 
+{{/* What a save of the hours or of More limits left: what was saved, what stopped it, or the question to answer first (data: the limits view). */}}
+{{define "limitsanswer"}}
+  {{template "saved" .SavedUI}}
+  {{template "notice" .NoticeUI}}
+  {{template "looser" .LooserUI}}
+{{end}}
+
 {{/* More limits inside the How much card (agentsbudget.go): closed unless the address names a row or a save was just made in it. */}}
 {{define "usagelimits"}}{{with .Usage.LimitsForm}}{{$v := .}}
 <details id="more-limits" class="usage-limits"{{if .Open}} open{{end}}>
   <summary>More limits</summary>
-  {{template "saved" .SavedUI}}
-  {{template "notice" .NoticeUI}}
-  {{template "looser" .LooserUI}}
+  {{if not .Res.Hours}}{{template "limitsanswer" .}}{{end}}
   {{if .Editing}}<form id="limits-form" method="post" action="{{.PostURL}}" hx-post="{{.PostURL}}" hx-sync="this:drop" data-save-form>
     <input type="hidden" name="v" value="{{.Version}}">
     <input type="hidden" name="save_all" value="1">
   </form>{{end}}
-  <ul class="ui-rows">{{range .Rows}}{{if and .Edit .Quiet}}{{template "row" ($v.RowUIWith . (partial "agents" "usagequiet" (duo $v .)))}}{{else if and .Edit .Form}}{{template "row" ($v.RowUIWith . (partial "agents" "limitform" .Form))}}{{else}}{{template "row" ($v.RowUI .)}}{{end}}{{end}}</ul>
+  <ul class="ui-rows">{{range .Rows}}{{if and .Edit .Form}}{{template "row" ($v.RowUIWith . (partial "agents" "limitform" .Form))}}{{else}}{{template "row" ($v.RowUI .)}}{{end}}{{end}}</ul>
   {{template "savebar" .SaveBarUI}}
 </details>
 {{end}}{{end}}
 
-{{/* The quiet hours form under its row (data: the limits fold and the row). */}}
-{{define "usagequiet"}}{{$v := index . 0}}{{$r := index . 1}}{{$q := $r.Quiet}}
-<div class="inline" data-quiet-hours>
-  <input type="hidden" name="quiet_zone" value="" form="limits-form">
-  <label>From <select name="quiet_start" form="limits-form">{{range $q.Hours}}<option value="{{.}}"{{if eq . $q.Start}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select></label>
-  <label>to <select name="quiet_end" form="limits-form">{{range $q.Hours}}<option value="{{.}}"{{if eq . $q.End}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select></label>
-  <span class="hint" data-zone-text>{{$q.Zone}}</span>
-  {{range $q.Days}}<label><input type="checkbox" name="quiet_days" value="{{.Value}}"{{if .Checked}} checked{{end}} form="limits-form"> {{.Label}}</label> {{end}}
-</div>
-{{if $q.Own}}<form method="post" action="/r/{{$v.Repo}}/agents/limits" hx-post="/r/{{$v.Repo}}/agents/limits" hx-sync="this:drop" class="inline">
-  <input type="hidden" name="v" value="{{$v.Version}}">
-  <input type="hidden" name="quiet_hours" value="remove">
-  <button type="submit" class="secondary">Remove the hours set here</button>
-</form>{{end}}{{end}}
+{{/* Change hours, under the picture of the hours: the form that sets quiet hours, on the clock of the person who looks; only what is set, and from where, for someone who can't change them (data: the limits view). */}}
+{{define "usagequiet"}}{{$v := .}}{{with $r := .Hours}}{{if and .Edit .Quiet}}
+<details id="quiet-hours" class="ui-fold"{{if $v.HoursOpen}} open{{end}}>
+  <summary>Change hours</summary>
+  {{if and .Hours (not .Quiet.Own)}}{{with .Marker.UIPill}}<p>{{template "pill" .}}</p>{{end}}{{end}}
+  {{with .Quiet}}{{with .Unshown}}<p class="hint">{{.}}</p>{{end}}
+  <form id="quiet-hours-form" method="post" action="{{$v.PostURL}}" hx-post="{{$v.PostURL}}" hx-sync="this:drop">
+    <input type="hidden" name="v" value="{{$v.Version}}">
+    <input type="hidden" name="quiet_zone" value="{{.Clock.Zone}}">
+    <p><label>No new work from <select name="quiet_start">{{range .Hours}}<option value="{{.}}"{{if eq . $r.Quiet.Start}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select></label>
+      <label>to <select name="quiet_end">{{range .Hours}}<option value="{{.}}"{{if eq . $r.Quiet.End}} selected{{end}}>{{printf "%02d:00" .}}</option>{{end}}</select></label></p>
+    <fieldset class="presets"><legend>On these days</legend>
+      <ul class="inline-list">{{range .Days}}<li><label><input type="checkbox" name="quiet_days" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label></li>{{end}}</ul>
+    </fieldset>
+    <button type="submit" name="quiet_hours" value="set" class="primary">Save the hours</button>
+    {{if .Own}}<button type="submit" name="quiet_hours" value="remove" class="secondary danger" formnovalidate>Remove the hours</button>{{end}}
+  </form>{{end}}
+</details>
+{{else if not .Note}}<ul class="ui-rows">{{template "row" ($v.RowUI .)}}</ul>{{end}}{{end}}{{end}}
 
 {{/* The small form of Biggest task, Plan limits and Use what's left, on the repository's Agents page and in an organization's or project's How much editor (data: a limitForm; its Hidden fields say what the page saves). */}}
 {{define "limitform"}}{{$f := .}}

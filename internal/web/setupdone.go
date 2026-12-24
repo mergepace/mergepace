@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
@@ -51,9 +52,18 @@ func (s *Server) setupStateFor(ctx context.Context, repo string) setupState {
 				st.Req--
 				continue
 			}
+			if st.Done && r.Key == setupcheck.KeyTaskLabel && !labelMissing(r) {
+				// A first task was taken: an empty list is no step left.
+				st.Todo--
+				st.Req--
+				continue
+			}
 			req = append(req, r)
 		}
 		if st.Done {
+			if row, gap := s.agentPlanRow(repo); gap {
+				req = append(req, row)
+			}
 			st.Need = setupNeedOf(repo, req, st.Req)
 		}
 	}
@@ -146,6 +156,9 @@ func setupNeedOf(repo string, problems []setupcheck.Row, todo int) *setupNeed {
 	}
 	if todo == 1 && len(problems) == 1 && problems[0].Title != "" {
 		r := problems[0]
+		if r.Key == keyAgentPlan {
+			return &setupNeed{Text: upperFirst(strings.TrimPrefix(r.Title, "Agents: ")), Action: "Add an agent", Href: repoPath(repo) + "/agents"}
+		}
 		anchor := "setup-" + r.Key
 		if r.Key == keyAgentsTakeTasks {
 			anchor = agentsTakeTasksAnchor

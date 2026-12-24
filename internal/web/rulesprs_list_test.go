@@ -752,7 +752,7 @@ func TestRulesPageWaitsForOtherViewsRead(t *testing.T) {
 	p := openPull(42, "abc123", 1)
 	src := &pullSource{pulls: []github.PullRequest{p}}
 	app, _, _, reads, _, _ := rulesSite(t, src)
-	key := openedByKey + approvalsKey(policyOf(t, app, "acme/app"))
+	key := approvalsKey(policyOf(t, app, "acme/app"))
 	synctest.Test(t, func(t *testing.T) {
 		// Made inside the bubble, so the wait is on its fake clock.
 		e := &rulesFactsEntry{done: make(chan struct{}), at: app.Now(), listed: "abc123"}
@@ -766,7 +766,7 @@ func TestRulesPageWaitsForOtherViewsRead(t *testing.T) {
 			e.sortedBy, e.ok = key, true
 			close(e.done)
 		}()
-		out, reading := app.openFacts(t.Context(), "acme/app", []github.PullRequest{p}, true)
+		out, reading := app.openFacts(t.Context(), "acme/app", neutral([]github.PullRequest{p}))
 		if reading {
 			t.Error("still reading after the other view's read ended")
 		}
@@ -791,7 +791,7 @@ func TestOpenFactsCapsReadsPerView(t *testing.T) {
 	}
 	src := &pullSource{pulls: pulls}
 	app, _, _, _, _, _ := rulesSite(t, src)
-	app.openFacts(t.Context(), "acme/app", pulls, false)
+	app.openFacts(t.Context(), "acme/app", neutral(pulls))
 	if n := app.rulesFacts.n.Load(); n > rulesRefreshes {
 		t.Errorf("%d reads started in one view, want at most %d", n, rulesRefreshes)
 	}
@@ -832,26 +832,22 @@ func TestRulesPageMergesOnceTestsPass(t *testing.T) {
 }
 
 // #2341: a draft that adds an opened_by line previews a claimed task's
-// pull request as the agent's, though the merge check read its facts
-// under saved rules that don't ask (without claims); the merge check's
-// own facts stay as they were.
-func TestRulesPagePreviewReadsClaimsForOpenedBy(t *testing.T) {
+// pull request as the agent's, from what the merge check already read
+// under saved rules that don't ask who opened it: claims always count.
+func TestRulesPagePreviewCountsClaims(t *testing.T) {
 	t.Parallel()
 
 	src := &pullSource{pulls: []github.PullRequest{openPull(42, "abc123", 1)}}
-	app, h, now, reads, page, send := rulesSite(t, src)
+	app, h, _, reads, page, send := rulesSite(t, src)
 	h.mu.Lock()
 	h.ref, h.body = "fix-login", "Closes #7" // not an agent's branch: only the claim says so
 	h.mu.Unlock()
 	app.Events.Add(events.Event{At: time.Now(), Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder-1", Task: "#7"})
-	saved := policyOf(t, app, "acme/app")
-	if asksOpenedBy(saved) {
-		t.Fatal("the saved rules already ask opened_by")
-	}
-	f := mergerule.Facts{Number: 42, Head: "abc123", Files: []string{"web/a.ts"}, Lines: 10, CI: mergerule.Passing}
-	app.keepAnswer(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", Checked: now.Now(), facts: f, hasFacts: true, sortedBy: approvalsKey(saved)})
-	if r := prRow(t, page("/r/acme/app/rules"), 42); !strings.Contains(r, "Everything else") || *reads != 0 {
-		t.Fatalf("under the saved rules (%d reads): %s", *reads, r)
+	saveLines(t, app, oneRule("Docs", mergerule.Cond{OnlyIn: []string{"docs/**"}}, mergerule.AgentMerges, mergerule.Outcome{Kind: mergerule.ReviewerAgent}))
+	app.keepAnswer(decide42(t, app)) // as the merge check reads and keeps it
+	*reads = 0
+	if r := prRow(t, page("/r/acme/app/rules"), 42); !strings.Contains(r, "Everything else") {
+		t.Fatalf("under the saved rules: %s", r)
 	}
 
 	v := url.Values{"action": {"preview"}, "n": {"1"}, "default_then": {mergerule.ReviewerAgent},
@@ -859,17 +855,8 @@ func TestRulesPagePreviewReadsClaimsForOpenedBy(t *testing.T) {
 	if r := prRow(t, section(t, send(v), "open-prs"), 42); !strings.Contains(r, "Agents") || strings.Contains(r, "Everything else") {
 		t.Errorf("the draft's opened_by line didn't decide a claimed task's pull request: %s", r)
 	}
-	if *reads != 1 {
-		t.Errorf("read %d times for the draft, want 1", *reads)
-	}
-	// Read once, with claims: the same draft again reads nothing.
-	send(v)
-	if *reads != 1 {
-		t.Errorf("read again: %d", *reads)
-	}
-	// The merge check's facts are its own: not taken as the agent's.
-	if ans, _, ok := app.keptDecision("acme/app", 42); !ok || ans.facts.ByAgent || ans.sortedBy != approvalsKey(saved) {
-		t.Errorf("the merge check's facts changed: %+v", ans)
+	if *reads != 0 {
+		t.Errorf("read %d more times, want none", *reads)
 	}
 }
 

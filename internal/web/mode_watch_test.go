@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -233,7 +234,7 @@ func TestModePage(t *testing.T) {
 	}
 	// Looser: nothing saved until "Use it".
 	code, b := post(url.Values{"mode": {"full"}}, "")
-	if code != http.StatusOK || mode() != settings.ModeWatch || !strings.Contains(b, "This change is looser") ||
+	if code != http.StatusOK || mode() != settings.ModeWatch || !strings.Contains(b, "Nothing is changed yet.") ||
 		!strings.Contains(b, "Looser: Mergepace will hand out tasks") || !strings.Contains(b, "Looser: Mergepace and agents will merge") {
 		t.Fatalf("looser without confirming: %d %s", code, mode())
 	}
@@ -263,6 +264,83 @@ func TestModePage(t *testing.T) {
 	// Hand out work is stricter than Full: saved at once.
 	if code, _ := post(url.Values{"mode": {"hand_out_work"}}, ""); code != http.StatusSeeOther || mode() != settings.ModeHandOut {
 		t.Fatalf("Hand out work: %d %s", code, mode())
+	}
+}
+
+// "Turn on" goes back to the mode Watch only took over from; without one it
+// is Hand out work, the stricter of the two.
+func TestTurnOnMode(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	changes := func(details ...string) (evs []events.Event) { // oldest first
+		for i, d := range details {
+			evs = append(evs, events.Event{Kind: events.ModeChanged, Detail: d, At: at.Add(time.Duration(i) * time.Minute)})
+		}
+		return append(evs, events.Event{Kind: events.PRMerged, Detail: "full", At: at.Add(time.Hour)})
+	}
+	stricter := config.Config{Mode: config.ModeHandOutWork, Lock: config.Lock{Modes: map[string]string{"mode": config.LockStricter}}}
+	for name, c := range map[string]struct {
+		cfg  config.Config
+		evs  []events.Event
+		want string
+	}{
+		"a new repository":            {want: settings.ModeHandOut},
+		"after full":                  {evs: changes("full watch_only"), want: settings.ModeFull},
+		"after hand out work":         {evs: changes("full hand_out_work", "hand_out_work watch_only"), want: settings.ModeHandOut},
+		"the newest change counts":    {evs: changes("full watch_only", "watch_only hand_out_work", "hand_out_work watch_only"), want: settings.ModeHandOut},
+		"a mode it can't read":        {evs: changes("turbo watch_only"), want: settings.ModeHandOut},
+		"the server allows no looser": {cfg: stricter, evs: changes("full watch_only"), want: settings.ModeHandOut},
+	} {
+		if got := turnOnMode(c.cfg, c.evs); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Turn on, on Today, asks there and changes nothing until Use it; the
+// answer says what Mergepace does now, with Undo, and the item is gone.
+func TestTurnOnFromToday(t *testing.T) {
+	t.Parallel()
+
+	srv, app, h, c := signedInMergeSite(t)
+	press := func(v url.Values) string {
+		t.Helper()
+		code, _, body := postHX(t, c, srv.URL, "/r/acme/app/mode", v)
+		if code != http.StatusOK || !strings.HasPrefix(body, `<div id="said" hx-swap-oob="innerHTML">`) {
+			t.Fatalf("answer %d isn't Today's cards with what the press did:\n%s", code, body)
+		}
+		return body
+	}
+	mode := func() string { return app.Settings.For("acme/app").ModeNow() }
+	if people := press(url.Values{"mode": {settings.ModeHandOut}}); !strings.Contains(people, `People merge: neither Mergepace nor agents do. <a href="/r/acme/app/rules#mode">Let it merge too</a>`) {
+		t.Fatalf("Hand out work doesn't say how to let it merge:\n%s", people)
+	}
+	setModeForTest(t, app, "acme/app", settings.ModeFull)
+	press(url.Values{"mode": {settings.ModeWatch}})
+	if mode() != settings.ModeWatch {
+		t.Fatalf("mode %s", mode())
+	}
+
+	ask := press(url.Values{"mode": {settings.ModeFull}})
+	inOrder(t, ask, `data-focus`, "Nothing is changed yet.", "Looser: Mergepace will hand out tasks", "Looser: Mergepace and agents will merge",
+		`hx-post="/r/acme/app/mode" hx-target="#live"`, `name="mode" value="full"`, "Use it", "data-said-close>Cancel</a>", "Watching only", "Turn on")
+	if mode() != settings.ModeWatch {
+		t.Fatal("changed before Use it")
+	}
+	lines := settings.ModeLooser(settings.ModeWatch, settings.ModeFull)
+	done := press(url.Values{"mode": {settings.ModeFull}, "confirm": {looserKey(lines)}})
+	inOrder(t, done, "Saved. Mergepace hands out tasks, starts agents and merges what the merge rules allow.",
+		`hx-post="/r/acme/app/mode" hx-target="#live"`, `name="mode" value="watch_only"`, "Undo</button>")
+	if mode() != settings.ModeFull || strings.Contains(done, "Watching only") || strings.Contains(done, "Watch only") {
+		t.Fatalf("Use it: mode %s, and the cards still say Watch only:\n%s", mode(), done)
+	}
+
+	// Why nothing changed is said there too.
+	h.mu.Lock()
+	h.rules = `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"` + CheckName + `","integration_id":99}]}}]`
+	h.mu.Unlock()
+	if refused := press(url.Values{"mode": {settings.ModeWatch}}); !strings.Contains(refused, "Turn off the required check first") || mode() != settings.ModeFull {
+		t.Fatalf("refused: mode %s\n%s", mode(), refused)
 	}
 }
 

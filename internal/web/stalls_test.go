@@ -69,18 +69,16 @@ func TestMergeFailedRecordedAndShown(t *testing.T) {
 }
 
 // The answer kept in the event is one line, cut short.
-func TestMergeAnswerText(t *testing.T) {
+func TestAnswerLine(t *testing.T) {
 	t.Parallel()
 
-	long := strings.Repeat("é", 300)
-	for body, want := range map[string]string{
-		`{"message":"Base branch was modified.\nReview and try the merge again."}`: "Base branch was modified. Review and try the merge again.",
-		"not json":                   "not json",
-		"":                           "Forbidden",
-		`{"message":"` + long + `"}`: strings.Repeat("é", mergeAnswerMax/2) + "…",
+	for text, want := range map[string]string{
+		"Base branch was modified.\nReview and try the merge again.": "Base branch was modified. Review and try the merge again.",
+		"not json":               "not json",
+		strings.Repeat("é", 300): strings.Repeat("é", mergeAnswerMax/2) + "…",
 	} {
-		if got := mergeAnswerText(&github.Error{Status: http.StatusForbidden, Body: body}); got != want {
-			t.Errorf("%.20q: %q, want %q", body, got, want)
+		if got := answerLine(text); got != want {
+			t.Errorf("%.20q: %q, want %q", text, got, want)
 		}
 	}
 }

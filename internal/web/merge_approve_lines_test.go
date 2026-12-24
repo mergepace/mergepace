@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 )
 
 // A writer's "Review on <head>: Approve" comment is recorded as an approved
@@ -55,14 +57,14 @@ func TestApproveLineRecordedAsReview(t *testing.T) {
 // newest writer's approval: one is enough for the stats.
 func TestVerdictCommentsLookups(t *testing.T) {
 	t.Parallel()
-	note := func(login, assoc, says string, min int) github.Comment {
-		var c github.Comment
-		c.User.Login, c.AuthorAssociation, c.Body = login, assoc, "Review on abc123: "+says
-		c.CreatedAt = time.Date(2026, 11, 1, 11, min, 0, 0, time.UTC)
-		c.UpdatedAt = c.CreatedAt
+	note := func(login, assoc, says string, min int) codehost.Note {
+		var c codehost.Note
+		c.Login, c.Standing, c.Body = login, github.Comment{AuthorAssociation: assoc}.Neutral().Standing, "Review on abc123: "+says
+		c.At = time.Date(2026, 11, 1, 11, min, 0, 0, time.UTC)
+		c.Unedited = true
 		return c
 	}
-	comments := []github.Comment{
+	comments := []codehost.Note{
 		note("rev", "MEMBER", "Approve", 1), note("ghost", "NONE", "Approve", 2),
 		note("lead", "MEMBER", "Approve", 3), note("rev", "MEMBER", "Request changes", 4),
 		note("rando", "MEMBER", "Approve", 5),
@@ -79,10 +81,10 @@ func TestVerdictCommentsLookups(t *testing.T) {
 	}
 	var got []string
 	for _, c := range asking {
-		got = append(got, "asks "+c.User.Login)
+		got = append(got, "asks "+c.Login)
 	}
 	for _, c := range approving {
-		got = append(got, "approves "+c.User.Login)
+		got = append(got, "approves "+c.Login)
 	}
 	if want := []string{"asks rev", "approves lead"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("verdicts %v, want %v", got, want)

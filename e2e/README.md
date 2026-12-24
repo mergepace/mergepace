@@ -26,6 +26,17 @@ the folds, the focus and the scroll position, that a press counts when a
 refresh lands in the middle of it, and that what a press did, or why it
 failed, is on screen and stays there.
 
+`answers.mjs` (`TestAnswersOnScreenBrowser`, `internal/web/answers_browser_test.go`)
+presses buttons that answer with a whole page and checks that what the page
+asks is on screen and has the focus; that a level picked on Rules or the first
+run is asked about there; that an edit on Customize moves neither
+the page nor the focus, however long its answer takes; that − on Team changes
+the number beside it and moves nothing else; that Team's hours are on the
+browser's own clock, with their form under the picture and their bars on one
+scale; that Add a task starts in the title, or in the box that was refused;
+that Turn on asks, answers and is undone on Today; that a task card's menu
+isn't cut off; and that Customize's Save stays above a phone's tabs.
+
 `press.mjs` (`TestPressEverythingBrowser`, `internal/web/pressall_browser_test.go`)
 presses every button, fold and choice on every page, at phone width, in each
 of `TestPressEverything`'s worlds (an admin, a writer, a reader, nobody

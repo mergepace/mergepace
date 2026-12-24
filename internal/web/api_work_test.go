@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -56,8 +57,8 @@ type silentHost struct {
 	changeHost
 	mu       sync.Mutex
 	headAt   time.Time
-	comments []github.Comment
-	reviews  []github.Review
+	comments []codehost.Note
+	reviews  []codehost.Review
 	posted   []string
 	fail     bool
 }
@@ -78,11 +79,11 @@ func (h *silentHost) CommitTime(_ context.Context, _, _, sha string) (time.Time,
 	return h.headAt, nil
 }
 
-func (h *silentHost) PullComments(context.Context, string, string, int) ([]github.Comment, error) {
+func (h *silentHost) ChangeNotes(context.Context, string, string, int) ([]codehost.Note, error) {
 	return h.comments, nil
 }
 
-func (h *silentHost) PullReviews(context.Context, string, string, int) ([]github.Review, error) {
+func (h *silentHost) ChangeReviews(context.Context, string, string, int) ([]codehost.Review, error) {
 	return h.reviews, nil
 }
 
@@ -142,7 +143,7 @@ func TestNoteSilentEnd(t *testing.T) {
 	}
 
 	got := run(builder, &silentHost{headAt: at.Add(-time.Hour),
-		comments: []github.Comment{{CreatedAt: at.Add(-time.Minute)}}, reviews: []github.Review{{SubmittedAt: at.Add(-time.Minute)}}})
+		comments: []codehost.Note{{At: at.Add(-time.Minute)}}, reviews: []codehost.Review{{At: at.Add(-time.Minute)}}})
 	if got.saved != 1 || len(got.posted) != 1 || got.kicks != 1 {
 		t.Fatalf("silent end: saved %d, posted %q, kicks %d: want one each", got.saved, got.posted, got.kicks)
 	}
@@ -183,8 +184,8 @@ func TestNoteSilentEnd(t *testing.T) {
 		host *silentHost
 	}{
 		"pushed after its start":    {builder, &silentHost{headAt: at.Add(time.Minute)}},
-		"commented after its start": {builder, &silentHost{headAt: at.Add(-time.Hour), comments: []github.Comment{{CreatedAt: at.Add(time.Minute)}}}},
-		"reviewed after its start":  {builder, &silentHost{headAt: at.Add(-time.Hour), reviews: []github.Review{{SubmittedAt: at.Add(time.Minute)}}}},
+		"commented after its start": {builder, &silentHost{headAt: at.Add(-time.Hour), comments: []codehost.Note{{At: at.Add(time.Minute)}}}},
+		"reviewed after its start":  {builder, &silentHost{headAt: at.Add(-time.Hour), reviews: []codehost.Review{{At: at.Add(time.Minute)}}}},
 		"pull request unreadable":   {builder, &silentHost{fail: true}},
 		"another kind of start":     {merge, &silentHost{headAt: at.Add(-time.Hour)}},
 		"no claim granted":          {noClaim, &silentHost{headAt: at.Add(-time.Hour)}},

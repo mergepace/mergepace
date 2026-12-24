@@ -62,3 +62,7 @@ func (d plansDB) PlanOf(ctx context.Context, org string) (plans.Plan, bool, erro
 	})
 	return p, has, err
 }
+
+func (d plansDB) PlanStanding(ctx context.Context, org string) (plans.Standing, error) {
+	return onDB(openConn(d.conn), func(db *store.DB) (plans.Standing, error) { return db.PlanStanding(ctx, org) })
+}

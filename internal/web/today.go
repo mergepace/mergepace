@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ const proposalRowPrefix = "proposal-"
 // the one filled button; a suggestion's never is.
 func (d liveData) Needs() todayNeeds {
 	var n todayNeeds
-	for _, r := range d.NeedRows() {
+	for _, r := range d.lookOnly(d.NeedRows()) {
 		if r.Action != nil {
 			r.Action.Primary = false
 		}
@@ -58,6 +59,29 @@ func (d liveData) Needs() todayNeeds {
 	return n
 }
 
+// lookOnly is rows without what can be pressed while the cards are Older
+// (links stay): a button there could be decided from a field that is empty
+// only because an update added it. Otherwise it is rows.
+func (d liveData) lookOnly(rows []uiRow) []uiRow {
+	if !d.Older {
+		return rows
+	}
+	link := func(a *uiAction) bool { return a != nil && a.Post == "" && a.Form == "" && a.Copy == "" }
+	for i := range rows {
+		r := &rows[i]
+		if !link(r.Action) {
+			r.Action = nil
+		}
+		r.Also = slices.DeleteFunc(slices.Clone(r.Also), func(a *uiAction) bool { return !link(a) })
+		if r.Note != nil && !link(r.Note.Action) {
+			n := *r.Note
+			n.Action, r.Note = nil, &n
+		}
+		r.Extra, r.Fold, r.Stepper = "", nil, nil // the page's own HTML, often a form
+	}
+	return rows
+}
+
 // SuggestionCount is how many suggestions fold under Needs you: the
 // proposals, and the optional Setup steps as one.
 func (d liveData) SuggestionCount() int {
@@ -71,8 +95,12 @@ func (d liveData) SuggestionCount() int {
 // Answer is the answer card: the overview's card, except that while
 // anything needs you and nothing is broken it says how many from Needs you
 // itself, so the count is the list's; with nothing in it, "N things need
-// you" becomes "All clear".
+// you" becomes "All clear". Older cards only say they are being updated.
 func (d liveData) Answer() *overviewCard {
+	if d.Older {
+		return &overviewCard{Tone: "warn", Title: "Updating…", Text: "Mergepace was just updated and is reading this repository again. " +
+			"Below is what it saw last. The buttons work again when the new cards are in, in a moment."}
+	}
 	if d.Top == nil || d.Top.Facts == "" && d.Top.Tone != "ok" {
 		return d.Top // a problem (main broken, the server's own) stays first
 	}

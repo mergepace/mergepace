@@ -338,9 +338,6 @@ func (db *DB) deleteProject(ctx context.Context, id string, who Who, want []stri
 		if _, err := tx.Exec(ctx, `DELETE FROM level_settings WHERE level_kind = 'project' AND level_key = $1`, p.ID); err != nil {
 			return err
 		}
-		if _, err := dropLauncherSecrets(ctx, tx, "", []string{p.ID}); err != nil {
-			return err
-		}
 		orgRef, err := orgRefOf(ctx, tx, p.Host, p.OwnerID)
 		if err != nil {
 			return err
@@ -394,18 +391,16 @@ func (db *DB) deleteProject(ctx context.Context, id string, who Who, want []stri
 }
 
 // dropLauncherSecrets deletes, at once, the secrets of the launchers set
-// at the organization orgKey (OrgKey; "" for none) and at the projects
-// projectIDs (projects design, "Launchers at a level": a project deleted,
-// the app uninstalled from its organization): their connections (#3590),
-// and an old value still in launchers.secret, so MoveLauncherSecrets
-// never brings one back. The launchers stay, paused, so they come back
-// paused and without secrets. It reports how many launchers lost a
-// secret.
-func dropLauncherSecrets(ctx context.Context, tx pgx.Tx, orgKey string, projectIDs []string) (int64, error) {
-	const at = `((level_kind = 'org' AND level_key = $1 AND $1 <> '') OR (level_kind = 'project' AND level_key = ANY($2)))`
-	if projectIDs == nil {
-		projectIDs = []string{}
-	}
+// at the organization orgKey (OrgKey; "" for none) and of those shared by
+// its repositories (launcher.LevelShared, keyed by the same orgKey; a
+// project's launchers became those, #806), as the projects design says
+// ("Launchers at a level": the app uninstalled from its organization):
+// their connections (#3590), and an old value still in launchers.secret,
+// so MoveLauncherSecrets never brings one back. The launchers stay,
+// paused, so they come back paused and without secrets. It reports how
+// many launchers lost a secret.
+func dropLauncherSecrets(ctx context.Context, tx pgx.Tx, orgKey string) (int64, error) {
+	const at = `(level_kind IN ('org', 'shared') AND level_key = $1 AND $1 <> '')`
 	var n int64
 	err := tx.QueryRow(ctx, `WITH gone AS (
 			DELETE FROM connections WHERE launcher_id IN (SELECT id FROM launchers WHERE `+at+`) RETURNING launcher_id),
@@ -413,7 +408,7 @@ func dropLauncherSecrets(ctx context.Context, tx pgx.Tx, orgKey string, projectI
 		-- paused isn't read below, but PostgreSQL still runs it: it pauses
 		-- the launchers and clears the old column. Don't remove it.
 		paused AS (UPDATE launchers SET paused = true, secret = NULL WHERE `+at+` AND (NOT paused OR secret IS NOT NULL) RETURNING id)
-		SELECT count(*) FROM (SELECT launcher_id FROM gone UNION SELECT id FROM old) lost`, orgKey, projectIDs).Scan(&n)
+		SELECT count(*) FROM (SELECT launcher_id FROM gone UNION SELECT id FROM old) lost`, orgKey).Scan(&n)
 	return n, err
 }
 

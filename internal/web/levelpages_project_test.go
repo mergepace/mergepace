@@ -97,7 +97,7 @@ func TestProjectPageInherited(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("readOnly %v: GET: %d\n%s", ro, code, page)
 		}
-		wantIn(t, "inherited", page, `<a href="/w/acme/rules">Workspace acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
+		wantIn(t, "inherited", page, `<a href="/w/acme">Workspace acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
 			"Project: Mobile app", `aria-label="Project"`, `href="`+projectPage+`/rules" aria-current="page"`, `href="`+projectPage+`/team"`,
 			"These settings apply to the 1 repository in Mobile app, unless it sets its own. Where nothing is set here, the workspace's value applies.",
 			"Rules for every repository here", "Nothing merges while tests fail")
@@ -265,7 +265,7 @@ func TestProjectOrgCrumbLink(t *testing.T) {
 	ps := newPeopleSite(t)
 	ps.makeBlind("cat")
 	path := "/w/acme/p/" + apiProjectID + "/rules"
-	link := `href="/w/acme/rules"`
+	link := `<a href="/w/acme">Workspace acme</a>`
 	give := func(q string) {
 		t.Helper()
 		if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+q, `{"login":"cat","role":"viewer"}`); code != http.StatusOK {

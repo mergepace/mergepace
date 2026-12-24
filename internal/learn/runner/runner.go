@@ -147,8 +147,11 @@ func (r *Runner) Run(ctx context.Context, repo string, now time.Time) (time.Time
 	if !open {
 		return r.maybeStart(ctx, repo, now)
 	}
+	if IsText(t) {
+		return r.text(ctx, repo, t, now)
+	}
 	if !IsNumber(t.Setting) && !isAuto(t.Setting) {
-		// Another kind of trial (text): one trial at a time.
+		// Another kind of trial: one trial at a time.
 		return now.Add(IdleEvery), nil
 	}
 	switch t.State {
@@ -335,6 +338,9 @@ func (r *Runner) maybeStart(ctx context.Context, repo string, now time.Time) (ti
 		if ok {
 			return r.start(ctx, repo, t, now)
 		}
+	}
+	if next, ok, err := r.startLesson(ctx, repo, now); err != nil || ok {
+		return next, err
 	}
 	return idle, nil
 }

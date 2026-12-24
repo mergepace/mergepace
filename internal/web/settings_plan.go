@@ -36,6 +36,21 @@ type planRowView struct {
 	// organization that doesn't pay yet: the first is the row's button,
 	// the rest are folded under "Other plans".
 	Choices []planChoiceView
+	// Note tells the owners when the workspace pays for two plans, and
+	// which one to cancel.
+	Note *uiNotice
+}
+
+// payingTwice is the notice on a row when org's workspace pays for more
+// than one plan (name: the one in use), or nil when it pays once.
+func payingTwice(org, name string, st plans.Standing) *uiNotice {
+	switch {
+	case st.From != "" && st.From != org && st.Own.Paid:
+		return &uiNotice{Tone: toneWarn, Text: fmt.Sprintf("You pay twice: this workspace uses %s's %s, so %s's own plan isn't used. Cancel it with Manage plan to pay once.", st.From, name, org)}
+	case st.From == org && len(st.AlsoPaid) > 0:
+		return &uiNotice{Tone: toneWarn, Text: fmt.Sprintf("You pay twice: this workspace uses this plan, and %s also pays for one it doesn't use. Cancel that one with Manage plan on its row.", strings.Join(st.AlsoPaid, ", "))}
+	}
+	return nil
 }
 
 // planLabelMax caps a plan's button words from the provider.
@@ -78,19 +93,22 @@ func (s *Server) planRowsFor(ctx context.Context, repos []string) []planRowView 
 }
 
 // planRow is org's row (repo: one of its repositories, for the button).
+// The plan is the one org's workspace uses (#804: one plan per workspace,
+// its accounts' merges counted together).
 func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapState) planRowView {
 	row := planRowView{Org: org}
 	if s.orgCaps().Unlimited(org) {
 		row.Text = "No monthly cap on this server."
 		return row
 	}
-	p, has, err := s.Plans.Store.PlanOf(ctx, org)
+	st, err := s.Plans.planStanding(ctx, org)
 	if err != nil || c.Unread {
 		row.Text = planUnreadRow
 		return row
 	}
+	p := st.Plan
 	name := p.Name
-	if !has || name == "" {
+	if !st.Has || name == "" {
 		name = "Free"
 	}
 	if c.Capped() {
@@ -99,10 +117,18 @@ func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapS
 	} else {
 		row.Text = "No monthly cap on " + name + "."
 	}
+	other := st.Has && st.From != "" && st.From != org
+	if other && p.Paid && !st.Own.Paid {
+		// Paid through another account of the workspace: no button here,
+		// since a checkout would start a second subscription.
+		row.Text += " Paid through " + st.From + ": an admin of " + st.From + " changes it from its row."
+		return row
+	}
 	row.Link, row.Button = s.upgradeLink(repo), "Upgrade"
-	if p.Paid {
+	if st.Own.Paid || p.Paid {
 		row.Button = "Manage plan"
 		row.Text += " Changing, cancelling and invoices are on the plan page."
+		row.Note = payingTwice(org, name, st)
 		return row
 	}
 	// An organization that doesn't pay yet picks its plan here, every
@@ -141,7 +167,7 @@ func (s *Server) planRowsOn(r *http.Request, v *accountView) {
 func planUIRows(rows []planRowView) []uiRow {
 	out := make([]uiRow, 0, len(rows))
 	for _, r := range rows {
-		u := uiRow{Title: r.Org, Line: r.Text}
+		u := uiRow{Title: r.Org, Line: r.Text, Note: r.Note}
 		if r.Link != "" {
 			u.Action = &uiAction{Label: r.Button, Href: r.Link}
 		}

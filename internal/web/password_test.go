@@ -92,6 +92,24 @@ func browserGet(t *testing.T, c *http.Client, u string, hx bool) *http.Response 
 	return resp
 }
 
+// Whatever the way in, the page says why it shows when another page was
+// asked for: a link opened signed out, or a sign-in that ended.
+func TestSignInPageSaysWhatOpensNext(t *testing.T) {
+	t.Parallel()
+
+	_, password, _ := pwServer(t)
+	github, _ := signinServer(t)
+	for _, srv := range []*httptest.Server{password, github} {
+		const why = "Sign in to open the page you asked for."
+		if _, body := get(t, noFollow(), srv.URL+"/login?next="+url.QueryEscape("/r/acme/app/rules")); !strings.Contains(body, why) {
+			t.Errorf("a page was asked for, and the sign-in page doesn't say so:\n%s", body)
+		}
+		if _, body := get(t, noFollow(), srv.URL+"/login"); strings.Contains(body, why) {
+			t.Error("no page was asked for, and the sign-in page says one was")
+		}
+	}
+}
+
 func TestPasswordPage(t *testing.T) {
 	t.Parallel()
 

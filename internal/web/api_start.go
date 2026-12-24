@@ -783,6 +783,12 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	if blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role))); blocks != "" {
 		text = strings.TrimRight(text, "\n") + "\n\n" + blocks
 	}
+	// Then, on a trial's new side, the block it adds after the admins'
+	// text (builders only, #557); its trial and side are saved with the
+	// start.
+	if added := (learnSource{s}).trialText(ctx, st); added != "" {
+		text = strings.TrimRight(text, "\n") + "\n\n" + added
+	}
 	// Then the skills for its role, as references are listed: only to a
 	// caller with live write on the repository, each fetched with
 	// get_reference (docs/design/projects, "Who gets them").
@@ -848,10 +854,11 @@ func saveStartText(ctx context.Context, sv StartTextSaver, log *slog.Logger, st 
 	}
 }
 
-// startDecisions is repo's decisions block for start_info (decisions.Block),
-// or nil when none stand, the server has no database or they can't be read
-// (the run goes on without the background). Struck decisions come first
-// from the store, so it reads wider until BlockSize live ones are found.
+// startDecisions is repo's decisions block for start_info and for the
+// answers that hand out a task (decisions.Block, assignedRules), or nil when
+// none stand, the server has no database or they can't be read (the run goes
+// on without the background). Struck decisions come first from the store, so
+// it reads wider until BlockSize live ones are found.
 func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Data {
 	ds, err := s.decisionStore()
 	if err != nil {
@@ -860,7 +867,7 @@ func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Dat
 	for limit := decisions.BlockSize; ; limit *= 2 {
 		list, err := ds.Decisions(ctx, repo, limit)
 		if err != nil {
-			s.Log.Warn("start_info: reading decisions", "repo", repo, "err", err)
+			s.Log.Warn("an agent's answer: reading decisions", "repo", repo, "err", err)
 			return nil
 		}
 		live := 0
@@ -1119,11 +1126,13 @@ func (s *Server) designPaths(ctx context.Context, repo string) []string {
 }
 
 // plannerText is the planner role text start_info gives for repo, with its
-// labels, skip limit, away date and design paths.
+// labels, skip limit, away date, design paths and whether Mergepace writes
+// its tasks.
 func (s *Server) plannerText(ctx context.Context, repo string) string {
 	l, _ := s.plannerLabelSet(repo)
 	pl := l.skipLimit()
 	pl.Question, pl.Task, pl.Plan, pl.Strong, pl.Light = s.questionLabel(repo), l.Task, l.Plan, l.Strong, l.Light
+	pl.WritesTasks = plannerTasksOf(s).writes(ctx, repo)
 	return prompts.PlannerFor(repo, pl, s.awayEnds(repo), s.designPaths(ctx, repo))
 }
 

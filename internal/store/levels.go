@@ -137,6 +137,10 @@ type StoredChain struct {
 	// SettingsVersion is the counter as it was before the rows were read, so
 	// a cache entry made from them is never newer than its version.
 	SettingsVersion int64
+	// Shared are the workspace budgets the repository counts in
+	// (readRepoWorkspaceBudgets): its budgets in force add them after its
+	// project's place (#805). Read only for a repository's chain.
+	Shared []WorkspaceBudget
 	// Kept is the repository's saved row (repo_settings) when the one-time
 	// copy gave it up (#2838): its settings stay in force from the row
 	// until a later start copies it. nil when there is none: the copy moved
@@ -218,6 +222,9 @@ func readChainTx(ctx context.Context, tx pgx.Tx, repo Repository) (StoredChain, 
 		if err := readLevel(ctx, tx, l); err != nil {
 			return StoredChain{}, err
 		}
+	}
+	if out.Shared, err = readRepoWorkspaceBudgets(ctx, tx, repo); err != nil {
+		return StoredChain{}, err
 	}
 	out.Kept, err = readKept(ctx, tx, repo)
 	if err != nil {
@@ -600,6 +607,12 @@ func repoRowOwner(ctx context.Context, tx pgx.Tx, level levels.Ref, repo *Reposi
 	return o, err
 }
 
+// ErrProjectNoBudgets refuses a project's usage budgets: a project's
+// shared budget became a workspace budget for the same repositories
+// (#805), and a project takes no new one (docs/design/workspace/README.md,
+// "API and MCP").
+var ErrProjectNoBudgets = errors.New("Projects no longer hold settings: set it on the workspace or the repository.")
+
 func (db *DB) save(ctx context.Context, level levels.Ref, who Who, repo *Repository, changes []Change, rebuild *BucketRebuild) (int64, error) {
 	if err := checkLevel(level); err != nil {
 		return 0, err
@@ -610,6 +623,9 @@ func (db *DB) save(ctx context.Context, level levels.Ref, who Who, repo *Reposit
 	}
 	seen := map[levels.Setting]bool{}
 	for _, c := range changes {
+		if level.Kind == levels.Project && c.Setting == levels.UsageBudgets {
+			return 0, ErrProjectNoBudgets
+		}
 		if seen[c.Setting] {
 			return 0, fmt.Errorf("%s is changed twice in one save. Change it once.", c.Setting)
 		}

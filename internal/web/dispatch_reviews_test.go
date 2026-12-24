@@ -816,7 +816,7 @@ func TestPRTaskReadsEveryForm(t *testing.T) {
 		{"Part of #5. Fixes nothing-here", "#5"},
 	} {
 		app.Router.Src = bodySource{Source: base, body: c.body}
-		got, err := app.prTask(context.Background(), "acme", "app", p)
+		got, err := app.prTask(context.Background(), "acme", "app", p.Neutral())
 		if err != nil || got != c.want {
 			t.Errorf("prTask(%q) = %q, %v; want %q", c.body, got, err, c.want)
 		}

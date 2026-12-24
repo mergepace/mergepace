@@ -313,7 +313,7 @@ func heldFix(h HeldReason, now time.Time) string {
 	case heldOpenQuestion:
 		return "Answer the question on " + task + " and remove the label: a builder is started at the next run."
 	case heldSilentFixer:
-		return "Check the builder connection on the Team page. Then fix " + cmp.Or(h.PR, "the pull request") + " yourself, or ask for changes again."
+		return "If its CI stopped before any test ran, run it again on its Checks tab first. Otherwise check the builder connection on the Team page, then fix " + cmp.Or(h.PR, "the pull request") + " yourself, or ask for changes again."
 	case heldChangesNotFixed:
 		return "Read the review and the builders' comments on " + cmp.Or(h.PR, "the pull request") + ". Then fix it yourself, or ask for changes again."
 	case heldStartApproved:
@@ -462,6 +462,15 @@ func blocksEveryReviewer(h HeldReason) bool {
 type reviewWait struct {
 	number int
 	since  time.Time
+}
+
+// waitRefs are the heads in waits as an item's Refs.
+func waitRefs(waits []reviewWait) []string {
+	var out []string
+	for _, w := range waits {
+		out = append(out, fmt.Sprintf("PR #%d", w.number))
+	}
+	return out
 }
 
 // noReviewerWhy is the start_blocked item's why when it stands for the
@@ -810,6 +819,12 @@ func stoppedFix(host string, promised bool, rerunOn bool) string {
 	return fix
 }
 
+// setupFailedWhy is the ci_stopped item's line for pull request ref whose
+// CI stopped in the setup step step, ago ago, before any test ran (#816).
+func setupFailedWhy(ref, step, ago string, promised bool) string {
+	return fmt.Sprintf("The tests never ran on %s: CI stopped in the setup step “%s” %s ago, so there is no code to fix and no builder is started for it. %s", ref, step, ago, stoppedNext(promised))
+}
+
 // stoppedNext is the item's own sentence about what happens next.
 func stoppedNext(promised bool) string {
 	if promised {
@@ -847,3 +862,10 @@ func CIHold(items []Item, start, now time.Time) (it Item, holds, lapsed bool) {
 func CIHoldWhy(it Item) string {
 	return it.Why + " No new work starts until CI starts again or someone presses “CI is fixed” (at most 6 h); fixing and reviewing go on."
 }
+
+// noReviewerHere is why no reviewer comes where nothing starts one
+// (Facts.NoReviewer), and NoReviewerFix what to do about it.
+const (
+	noReviewerHere = "No connection here starts reviewers."
+	NoReviewerFix  = "Add an agent that reviews on the Team page, or start a reviewer yourself. Or pick Balanced or Fast on the Rules page, so fewer changes need one."
+)

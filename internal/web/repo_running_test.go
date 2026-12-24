@@ -563,6 +563,7 @@ func TestNextForIdle(t *testing.T) {
 	ctx := context.Background()
 	for name, c := range map[string]struct {
 		dispatcher bool
+		launcher   bool // a builder's, working
 		pending    bool // #2's tests run, its rule asks a reviewer agent
 		gap        bool // a builder has been missing for over GapFor
 		mainRed    bool
@@ -573,7 +574,8 @@ func TestNextForIdle(t *testing.T) {
 	}{
 		"no tasks":                  {want: "nothing until you add a task. Label an issue agent-ready to give it to an agent."},
 		"ready, no dispatcher":      {ready: 2, want: "the next agent that asks for work gets a ready task."},
-		"ready, dispatcher":         {ready: 2, dispatcher: true, want: "Mergepace starts an agent on a ready task at its next run, in a few minutes."},
+		"ready, launcher":           {ready: 2, dispatcher: true, launcher: true, want: "Mergepace starts an agent on a ready task at its next run, in a few minutes."},
+		"ready, no launcher":        {ready: 2, dispatcher: true, want: "the next agent that asks for work gets a ready task."},
 		"main red":                  {ready: 2, mainRed: true, want: "the next agent fixes main first; new tasks wait until main's tests pass."},
 		"tests running, reviewer":   {ready: 2, dispatcher: true, pending: true, want: "a reviewer starts when tests pass on", link: "https://github.com/acme/app/pull/2"},
 		"tests running, no starter": {ready: 2, pending: true, want: "Mergepace checks the merge rules again when tests finish on", link: "https://github.com/acme/app/pull/2"},
@@ -586,6 +588,9 @@ func TestNextForIdle(t *testing.T) {
 		}
 		if c.dispatcher {
 			app.Launch.Held = func(string) []dispatch.HeldReason { return nil }
+		}
+		if c.launcher {
+			app.Launch.Store = &fakeLaunchers{saved: map[string]launcher.Launcher{"l-1": {ID: "l-1", Repo: "acme/app", Kind: "pasted", Role: launcher.RoleBuilder}}}
 		}
 		st := route.Status{MainRed: c.mainRed, InFlight: []route.InFlight{{Source: "PR #2", PR: 2}}}
 		if c.pending {
@@ -812,5 +817,27 @@ func TestPageStartsKeepClaimAndPersonHolds(t *testing.T) {
 	var r runningStart
 	if err := json.Unmarshal([]byte(old), &r); err != nil || r.ID != "s-00000000c3" || r.HeldClaim != "" || r.HeldPerson {
 		t.Fatalf("old line: %+v, %v", r, err)
+	}
+}
+
+// #724: a person's chats share one name and count as one agent; the line
+// says how many tasks they hold by hand, and the count stays as it was.
+func TestAgentsLineSaysTasksByHand(t *testing.T) {
+	t.Parallel()
+
+	hand := func(task string) route.RunningAgent {
+		return route.RunningAgent{Name: "me/person", Task: task, HandGuided: true}
+	}
+	for name, c := range map[string]struct {
+		d    liveData
+		want string
+	}{
+		"three": {liveData{Status: route.Status{Agents: 1, Running: []route.RunningAgent{hand("#1"), hand("#2"), hand("#3")}}}, "1 agent working (3 tasks by hand)."},
+		"one":   {liveData{Status: route.Status{Agents: 1, Running: []route.RunningAgent{hand("#1")}}}, "1 agent working."},
+		"mixed": {liveData{Status: route.Status{Agents: 2, Target: 3, Running: []route.RunningAgent{hand("#1"), hand("#2"), {Name: "b", Task: "#9"}}}}, "2 agents working (2 tasks by hand), up to 3 at once on new tasks."},
+	} {
+		if got := c.d.AgentsLine(); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

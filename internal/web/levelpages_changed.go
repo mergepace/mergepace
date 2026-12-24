@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -57,6 +58,10 @@ type auditView struct {
 	// Download is Download (CSV): every entry of the fold, as this viewer
 	// reads them (export.go, levelExport).
 	Download string
+	// NotInPlan shows in place of Download when the plan doesn't include
+	// the audit log download (#719), or can't be read. The fold itself
+	// stays for every plan.
+	NotInPlan *uiNotice
 }
 
 // levelAudit is the fold at c's level for this viewer, from the page the
@@ -76,6 +81,9 @@ func (s *Server) levelAudit(ctx context.Context, r *http.Request, c *levelCall, 
 	v := &auditView{None: auditNone, Open: r.URL.Query().Has("audit"), Download: levelExportHref(c)}
 	ctx, cancel := context.WithTimeout(ctx, recentChangesWait)
 	defer cancel()
+	if n := planNotice(c.target.Owner, plans.AuditLog, planIncludes(ctx, s.orgCaps(), s.Plans, c.target.Owner, plans.AuditLog)); n != nil {
+		v.Download, v.NotInPlan = "", n
+	}
 	list, next, err := as.AuditPage(ctx, c.ref, before, store.AuditPageMost)
 	if err != nil {
 		s.Log.Warn("level page: couldn't read the audit", "owner", c.target.Owner, "err", err)

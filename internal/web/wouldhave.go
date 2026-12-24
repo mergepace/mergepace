@@ -16,6 +16,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -96,7 +97,8 @@ func (s *Server) wouldHaveFor(r *http.Request, repo string, days int) *wouldHave
 
 // buildWouldHave works the section out from kept, the repository's
 // kept-longer events (in any order), with mode the mode in force now. nil
-// when it isn't shown.
+// when it isn't shown: after Watch only ended, also when it decided nothing
+// that can be compared with what happened.
 func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *wouldHaveView {
 	kept = append([]events.Event(nil), kept...)
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].At.After(kept[j].At) })
@@ -195,7 +197,9 @@ func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *
 				continue
 			}
 			seen[key{"hold", e.PR}] = true
-			switch _, ok := merged[e.PR]; {
+			switch at, ok := merged[e.PR]; {
+			case ok && !left.IsZero() && at.After(left):
+				row.Then = "it merged after Watch only ended"
 			case ok && broke[e.PR]:
 				row.Then, row.Miss = mergedWords(mergedBy[e.PR])+" anyway and main broke", true
 			case ok:
@@ -207,6 +211,9 @@ func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *
 			}
 		}
 		rows = append(rows, row)
+	}
+	if !watching && v.Merges == 0 && !slices.ContainsFunc(rows, func(r wouldRow) bool { return r.Match || r.Miss }) {
+		return nil // Watch only is over and there is nothing to compare
 	}
 	if watching {
 		start := watchFrom

@@ -36,6 +36,8 @@ type orgPageStore struct {
 	unlinked map[string][]workspaces.Unlinked
 	// makeErr is what MakeWorkspace answers when set (the daily cap).
 	makeErr error
+	// setUp are the workspaces somebody has set up, by ID.
+	setUp map[string]bool
 }
 
 func (f *orgPageStore) WorkspaceUnlinked(_ context.Context, id string, since time.Time) ([]workspaces.Unlinked, error) {
@@ -87,6 +89,29 @@ func (f *orgPageStore) MakeWorkspace(_ context.Context, name, slug string, by wo
 	}
 	o := workspaces.Workspace{ID: fmt.Sprintf("0192f0a0-0000-7000-8000-%012d", 900+len(f.orgs)), Name: name, Slug: slug, MadeBy: by}
 	f.orgs[o.ID] = o
+	return o, nil
+}
+
+// WorkspaceNotSetUp: nobody made it, and setUp doesn't hold it.
+func (f *orgPageStore) WorkspaceNotSetUp(_ context.Context, id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.orgs[id].MadeBy == (workspaces.Person{}) && !f.setUp[id], nil
+}
+
+func (f *orgPageStore) TakeNewWorkspace(ctx context.Context, a workspaces.Account, name, slug string, by workspaces.Person, now time.Time) (workspaces.Workspace, error) {
+	id := f.linkedTo(a.Host, a.OwnerID)
+	if free, _ := f.WorkspaceNotSetUp(ctx, id); !free {
+		return workspaces.Workspace{}, workspaces.ErrLinkedElsewhere
+	}
+	o, err := f.RenameWorkspace(ctx, id, name, slug, by, now)
+	if err != nil {
+		return o, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	o.MadeBy = by
+	f.orgs[id] = o
 	return o, nil
 }
 
@@ -249,9 +274,9 @@ func newOrgPageSite(t *testing.T, maker string, repos []string, ids map[string]s
 func TestOrgPageBySlug(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", nil, nil)
-	code, page := o.get("/w/fabrikam")
+	code, page := o.get("/w/fabrikam/rules")
 	if code != http.StatusOK {
-		t.Fatalf("/w/fabrikam: %d %s", code, page)
+		t.Fatalf("/w/fabrikam/rules: %d %s", code, page)
 	}
 	wantIn(t, "by slug", page, "Workspace: FABRIKAM", `href="/w/fabrikam/projects"`, `href="/w/fabrikam/settings"`, `href="/w/fabrikam/people"`, `href="/w/fabrikam/team"`, `action="/w/fabrikam/rules"`)
 	tabs := regexp.MustCompile(`<a href="/w/fabrikam/([a-z-]+)"[^>]*>(Projects|Linked|People|Rules|How much)</a>`).FindAllStringSubmatch(page, -1)
@@ -432,16 +457,27 @@ func TestOrgPageRename(t *testing.T) {
 	if code, _ := o.post("/w/fabrikam/name", form("name", "FABRIKAM", "slug", "Not a slug!")); code != http.StatusBadRequest {
 		t.Fatalf("a bad address: %d", code)
 	}
-	r := o.signedIn(httptest.NewRequest(http.MethodPost, "/w/fabrikam/name", strings.NewReader(form("name", "Fabrikam Inc", "slug", "", "tab", "people").Encode())))
-	r.Host = "localhost"
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	o.h.ServeHTTP(w, r)
+	rename := func(path, name, tab string) *httptest.ResponseRecorder {
+		r := o.signedIn(httptest.NewRequest(http.MethodPost, path, strings.NewReader(form("name", name, "slug", "", "tab", tab).Encode())))
+		r.Host = "localhost"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		o.h.ServeHTTP(w, r)
+		return w
+	}
+	w := rename("/w/fabrikam/name", "Fabrikam Inc", "people")
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fabrikam-inc/people" {
 		t.Fatalf("rename: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	if got, _ := f.WorkspaceByID(context.Background(), fabrikamID); got.Name != "Fabrikam Inc" || got.Slug != "fabrikam-inc" {
 		t.Fatalf("renamed to %+v", got)
+	}
+	// From Home, back to Home: the workspace's own address.
+	if w := rename("/w/fabrikam-inc/name", "Fabrikam", "home"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fabrikam" {
+		t.Errorf("rename from Home: %d to %q", w.Code, w.Header().Get("Location"))
+	}
+	if w := rename("/w/fabrikam/name", "Fabrikam Inc", "home"); w.Header().Get("Location") != "/w/fabrikam-inc" {
+		t.Errorf("rename back from Home: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	// The old address still leads there.
 	if code, page := o.get("/w/fabrikam-inc"); code != http.StatusOK || !strings.Contains(page, "Workspace: Fabrikam Inc") {
@@ -554,7 +590,7 @@ const freshID = "0192f0a0-0000-7000-8000-0000000000c3"
 // account they own; its other tabs say to link a code account first with
 // that one button; nothing else under it answers. Its maker renames it,
 // links its first code account (the page then reads through it), and an
-// organization with a code account still opens on Rules as before.
+// organization with a code account opens on Home.
 func TestOrgPageNoCodeAccount(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", []string{"beta/web"}, map[string]string{"beta": "60"})
@@ -610,13 +646,13 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 	wantIn(t, "after linking", page, "GitHub organization beta", "Unlink from Fresh")
 	wantNotIn(t, "after linking", page, "Link a code account first")
 
-	// One code account: as before, the page opens on Rules.
+	// One code account: the page opens on Home.
 	o.fl.ownerID = "50"
 	code, page = o.get("/w/fabrikam")
 	if code != http.StatusOK {
 		t.Fatalf("/w/fabrikam: %d", code)
 	}
-	wantIn(t, "one code account", page, "Rules for every repository here", `<a href="/w/fabrikam/rules" aria-current="page">Rules</a>`)
+	wantIn(t, "one code account", page, "1 repository.", `<a href="/w/fabrikam" aria-current="page">Home</a>`)
 	wantNotIn(t, "one code account", page, "Link a code account first")
 }
 

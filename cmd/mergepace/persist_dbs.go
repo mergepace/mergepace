@@ -24,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
+	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
 // taskHooksDB is the task webhook's secrets in the database
@@ -394,7 +395,11 @@ func (d replayListsDB) ReplayList(ctx context.Context, repo string) ([]byte, boo
 // copy keeps the data in memory only, as before.
 type pageSnapsDB struct{ conn func() *store.DB }
 
-var _ web.PageSnapStore = pageSnapsDB{}
+var (
+	_ web.PageSnapStore = pageSnapsDB{}
+	_ snap.Lister       = pageSnapsDB{}
+	_ snap.Locker       = pageSnapsDB{}
+)
 
 func (d pageSnapsDB) SavePageSnap(ctx context.Context, repo, page string, data []byte, readAt time.Time) error {
 	db := d.conn()
@@ -410,6 +415,22 @@ func (d pageSnapsDB) PageSnap(ctx context.Context, repo, page string) ([]byte, t
 		return nil, time.Time{}, false, errNoDB
 	}
 	return db.PageSnap(ctx, repo, page)
+}
+
+func (d pageSnapsDB) RecentPageSnapRepos(ctx context.Context, page string, since time.Time, limit int) ([]string, error) {
+	db := d.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	return db.RecentPageSnapRepos(ctx, page, since, limit)
+}
+
+func (d pageSnapsDB) WithPageSnapLock(ctx context.Context, repo, page string, fn func(ctx context.Context) error) (bool, error) {
+	db := d.conn()
+	if db == nil {
+		return false, errNoDB
+	}
+	return db.WithPageSnapLock(ctx, repo, page, fn)
 }
 
 // branchPushesDB is the saved branch pushes (web.BranchPushStore) and
@@ -891,6 +912,7 @@ func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 			}
 			return nil
 		}, app.Launch.Sealer)
+		shareHostSignIns(&app.MoreSignIns, conn, app.Launch.Sealer)
 		// "Sign in with your company" (#5328): organizations' own sign-ins
 		// from the database, through the registered provider adapter. Its
 		// sessions are kept in the database only, so it is offered only
@@ -899,7 +921,7 @@ func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 			if kind, ok := k.(*oidc.Kind); ok {
 				db := followingDB(conn, errNoDB)
 				app.CompanySignIns = db
-				app.CompanyKind = kind
+				app.MoreSignIns.Company = kind
 				// Set up on each organization's People tab (#5330).
 				app.CompanySetup = db
 			}

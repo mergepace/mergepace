@@ -53,6 +53,27 @@ type PlansStore interface {
 	PlanOf(ctx context.Context, org string) (plans.Plan, bool, error)
 }
 
+// PlanStandings is a PlansStore that also says where an account stands in
+// its workspace's plan (#804: one plan per workspace): whose plan is in
+// use and which other accounts pay too. Settings › Plan and Upgrade use
+// it when the store has it.
+type PlanStandings interface {
+	PlanStanding(ctx context.Context, org string) (plans.Standing, error)
+}
+
+// planStanding is org's standing, from the store's PlanStandings or, for
+// a store without it, from PlanOf alone (org's plan is its own).
+func (p Plans) planStanding(ctx context.Context, org string) (plans.Standing, error) {
+	if ps, ok := p.Store.(PlanStandings); ok {
+		return ps.PlanStanding(ctx, org)
+	}
+	pl, has, err := p.Store.PlanOf(ctx, org)
+	if err != nil || !has {
+		return plans.Standing{}, err
+	}
+	return plans.Standing{Plan: pl, Has: true, From: org, Own: pl, OwnHas: true}, nil
+}
+
 // plansHook is the provider's webhook, or a 404 for any other kind.
 func (s *Server) plansHook(w http.ResponseWriter, r *http.Request) {
 	p := s.Plans.Provider

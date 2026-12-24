@@ -170,7 +170,7 @@
   <summary>For engineers: <span class="hint">every number, the flow, where the time went, tests, agents, usage and what happened</span></summary>
   {{with $.Stats}}{{template "flow-strip" .Flow}}{{end}}
   {{template "report-numbers" $}}
-  {{with $.Stats}}{{template "report-time" .}}{{template "report-waste" .}}{{template "report-healed" .}}{{template "report-trains" .}}{{template "report-usage" .}}{{template "report-flaky" .}}{{template "report-mainred" .}}{{template "report-quarantine" .}}{{template "report-agents" .}}{{end}}
+  {{with $.Stats}}{{template "report-time" .}}{{template "report-waste" .}}{{template "report-firstcheck" .}}{{template "report-healed" .}}{{template "report-trains" .}}{{template "report-usage" .}}{{template "report-flaky" .}}{{template "report-mainred" .}}{{template "report-apperrors" .}}{{template "report-quarantine" .}}{{template "report-agents" .}}{{end}}
   <details class="card fold" id="red-main" data-fold="tests-on-main">
     <summary><span id="red-title">Tests on {{.DefaultBranch}}</span> <span class="hint">{{if and $.Stats $.Stats.MainRed}}{{$.Stats.MainRed}}{{else if .RedMain}}{{hours .RedMainHours}} failing{{else}}none failing{{end}}</span></summary>
     <div class="daystrip" aria-hidden="true">{{range $.Cells}}<span class="{{if .Red}}red{{else}}ok{{end}}"></span>{{end}}</div>
@@ -327,6 +327,15 @@ ones this server can't open a page for fold apart (#2929). */}}
 </details>
 {{end}}{{end}}
 
+{{/* report-apperrors is "Errors from your app" (#575): only when an error was fixed, came back or waited in the period. */}}
+{{define "report-apperrors"}}{{with .AppErrors}}
+<details class="card fold" id="apperrors-fold" data-fold="errors-from-your-app">
+  <summary><span id="apperrors">Errors from your app</span> <span class="hint">{{.Count}}</span></summary>
+  {{template "table" .Table}}
+  {{with .Note}}<p class="hint">{{.}}</p>{{end}}
+</details>
+{{end}}{{end}}
+
 {{/* report-quarantine is "Quarantined tests" (#4002): only when some test is quarantined. */}}
 {{define "report-quarantine"}}{{with .Quarantine}}
 <details class="card fold" id="quarantine-fold" data-fold="quarantined-tests">
@@ -344,6 +353,14 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{else}}<ul>{{range .Wasted}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </details>
 {{end}}{{end}}
+
+{{/* report-firstcheck is "New tasks": how many passed the task check on the first try. */}}
+{{define "report-firstcheck"}}{{if not (or .NoDatabase .Failed)}}{{with .FirstCheck}}
+<section class="card" id="firstcheck-card">
+  <h3 id="firstcheck">New tasks</h3>
+  <p>{{.}}</p>
+</section>
+{{end}}{{end}}{{end}}
 
 {{/* report-healed is "Mergepace fixed by itself" (#3952): what the watchdog fixed in the period, a line for each kind. */}}
 {{define "report-healed"}}{{if not (or .NoDatabase .Failed)}}{{with .SelfHealed}}

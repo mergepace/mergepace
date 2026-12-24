@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
@@ -612,21 +613,21 @@ func TestCollectFindingsRetriesAfterFailure(t *testing.T) {
 	h := newDispatchHost(t)
 	fake := &findingsFake{fakeLaunchers: &fakeLaunchers{saved: map[string]launcher.Launcher{}}, fail: true}
 	h.app.Launch.Store = fake
-	c := github.Comment{Body: "Review on abc1234: Request changes\n\n- internal/a/x.go:3", CreatedAt: dispatchNow.Add(-time.Hour)}
-	c.UpdatedAt = c.CreatedAt
-	c.User.Login = "Rev"
+	c := codehost.Note{Body: "Review on abc1234: Request changes\n\n- internal/a/x.go:3", At: dispatchNow.Add(-time.Hour)}
+	c.Unedited = true
+	c.Login = "Rev"
 	writers := &writerChecks{known: map[string]bool{"rev": true}}
 	ctx := context.Background()
-	h.app.collectFindings(ctx, "acme/app", 4, []github.Comment{c}, writers)
+	h.app.collectFindings(ctx, "acme/app", 4, []codehost.Note{c}, writers)
 	fake.mu.Lock()
 	fake.fail = false
 	fake.mu.Unlock()
-	h.app.collectFindings(ctx, "acme/app", 4, []github.Comment{c}, writers)
+	h.app.collectFindings(ctx, "acme/app", 4, []codehost.Note{c}, writers)
 	if rows, calls := fake.list(); len(rows) != 1 || calls != 2 {
 		t.Fatalf("rows %+v after %d calls; want one row after 2", rows, calls)
 	}
 	// An account not found to write adds nothing.
-	h.app.collectFindings(ctx, "acme/app", 5, []github.Comment{c}, &writerChecks{known: map[string]bool{}})
+	h.app.collectFindings(ctx, "acme/app", 5, []codehost.Note{c}, &writerChecks{known: map[string]bool{}})
 	if rows, _ := fake.list(); len(rows) != 1 {
 		t.Fatalf("a non-writer's findings were kept: %+v", rows)
 	}

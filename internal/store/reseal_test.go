@@ -34,6 +34,13 @@ func insertSealed(t *testing.T, db *DB, table, id string, v []byte) {
 		_, err = db.pool.Exec(ctx, `INSERT INTO oauth_grants (id, user_id, gen, created, expires, last) VALUES ($1, 1, 1, $3, $3, $2)`, id, v, now)
 	case SealedTaskHooks:
 		_, err = db.pool.Exec(ctx, `INSERT INTO task_hook_secrets (id, secret, made_at) VALUES ($1, $2, $3)`, id, v, now)
+	case SealedHostTokens:
+		_, err = db.pool.Exec(ctx, `INSERT INTO sign_in_sessions (id, user_id, login, created, expires) VALUES ($1, 1, 'octo', $2, $2)`, "session-of-"+id, now)
+		if err == nil {
+			_, err = db.pool.Exec(ctx, `INSERT INTO host_tokens (id, session_hash, pair) VALUES ($1, $2, $3)`, id, "session-of-"+id, v)
+		}
+	case SealedHostConns:
+		_, err = db.pool.Exec(ctx, insertHostConnSQL, id, v, v, now)
 	case SealedSetupCodes:
 		insertSetupCode(t, db, id, v, v)
 	default:
@@ -43,6 +50,14 @@ func insertSealed(t *testing.T, db *DB, table, id string, v []byte) {
 		t.Fatalf("insert into %s: %v", table, err)
 	}
 }
+
+// insertHostConnSQL adds a connected group with ID $1, pair $2 and hook key
+// $3, with the organization and account it needs.
+const insertHostConnSQL = `WITH w AS (INSERT INTO workspaces (id, name, slug) VALUES (gen_random_uuid(), left($1, 60), left(translate(lower($1), '_', '-'), 60)) RETURNING id),
+	l AS (INSERT INTO workspace_sources (host, owner_id, org_id) SELECT 'forge.example', $1, id FROM w),
+	a AS (INSERT INTO accounts (display_name, created) VALUES ('ana', now()) RETURNING id)
+	INSERT INTO host_connections (id, host, group_id, group_path, owner_id, account_id, login, pair, hook_secret, made_at)
+	SELECT $1, 'forge.example', $1, 'acme', $1, id, 'ana', $2, $3, $4 FROM a`
 
 // insertSetupCode adds a setup code with ID id, its code and its tokens.
 func insertSetupCode(t *testing.T, db *DB, id string, code, tokens []byte) {

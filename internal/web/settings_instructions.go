@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/lease"
@@ -122,12 +123,33 @@ func (s *Server) instructions(repo string, res route.Result) string {
 	if err != nil { // replaced: the defaults, for the router's claim too
 		note = replacedNote(err)
 	}
-	renew := quietRenewText(claimMinutes(*res.Lease, st.ClaimMinutes), s.quietMinutes(repo))
+	renew := finishText(s, repo, st, *res.Task) + quietRenewText(claimMinutes(*res.Lease, st.ClaimMinutes), s.quietMinutes(repo))
 	branch, typ := s.taskBranch(ctx, repo, res, s.namingAt(ctx, repo, rid))
 	if res.Own != nil {
 		return note + st.InstructionsForOwnPullBranch(res.Task.Ref, res.Own.Number, res.Own.Branch, branch, typ) + " " + renew
 	}
 	return note + st.InstructionsForBranch(res.Task.Ref, branch, typ) + " " + renew
+}
+
+// finishText asks for the words that end task t when its pull request
+// merges (route.ClosingRefs), where the default text has none: a task on a
+// list that isn't an issue ("LIN-482", "mp-7f3c1a"). Its branch says whose
+// pull request it is, but only these words mark it done where it came from.
+// "" for work an agent named itself (on no list), and when the repository
+// has its own text.
+func finishText(s *Server, repo string, st settings.Settings, t route.Task) string {
+	if st.Instructions != "" || settings.IsIssue(t.Ref) || strings.Contains(t.Ref, ":") {
+		return ""
+	}
+	if t.SourceName == "" { // claimed by its name: the answer has only that
+		if s.Router == nil {
+			return ""
+		}
+		if _, listed := s.Router.TaskPaths(repo, t.Ref); !listed {
+			return ""
+		}
+	}
+	return "Write \"Fixes " + t.Ref + "\" in the pull request's description: when it merges, Mergepace marks the task done. "
 }
 
 // suggestedBranch is the branch an agent given res's task is told to use

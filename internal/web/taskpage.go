@@ -33,6 +33,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/why"
@@ -147,17 +148,11 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 		p.Found, p.Step, p.State, p.Note, p.Title = true, colWorking, ui.StateNow, "Taken by "+by, t.Title
 	}
 	if pr > 0 {
-		inTrain := false
-		for _, t := range d.Trains {
-			for _, n := range t.PRs {
-				inTrain = inTrain || n == pr
-			}
-		}
 		for _, o := range d.Over.Pulls {
 			if o.Number != pr {
 				continue
 			}
-			col, state, note := workPullPlace(o, inTrain)
+			col, state, note := d.pullPlace(o)
 			pull := o
 			p.Found, p.Step, p.State, p.Note, p.Pull = true, col, state, note, &pull
 			p.Title, p.Link = cmpOr(o.Title, p.Title), cmpOr(o.Link, p.Link)
@@ -331,14 +326,14 @@ func stepWhen(t time.Time) string {
 }
 
 // taskPill is the page's state pill.
-func taskPill(state string, merged, closed bool) *ui.Pill {
+func taskPill(p taskPlace, merged, closed bool) *ui.Pill {
 	switch {
 	case merged:
 		return &ui.Pill{Text: "Merged", Tone: ui.ToneOK}
 	case closed:
 		return &ui.Pill{Text: "Closed"}
 	}
-	switch state {
+	switch p.State {
 	case ui.StateStop:
 		return &ui.Pill{Text: "Needs you", Tone: ui.ToneBad}
 	case ui.StateHold:
@@ -346,9 +341,27 @@ func taskPill(state string, merged, closed bool) *ui.Pill {
 	case ui.StateNow:
 		return &ui.Pill{Text: "Moving", Tone: ui.ToneOK}
 	case ui.StateNext:
+		if p.Pull != nil {
+			return &ui.Pill{Text: "Draft"}
+		}
 		return &ui.Pill{Text: "Up next"}
 	}
 	return nil
+}
+
+// pullLine is the page's sentence for an open pull request: what its step
+// is, and where it stands in it. The step of tests says it waits for them
+// only while it does.
+func pullLine(p taskPlace) string {
+	switch {
+	case p.Pull.Phase == stats.PhaseDraft:
+		return "Opened on GitHub. Draft: it waits until it is marked ready for review."
+	case p.Pull.Phase == stateConflict:
+		return "Opened on GitHub. " + sentenceOf(p.Pull.State) + " " + p.Pull.Next
+	case p.Step == colPull && p.Pull.Phase != stats.PhaseTests:
+		return "Opened on GitHub. " + sentenceOf(p.Note)
+	}
+	return workColumns[p.Step].Help + " " + sentenceOf(p.Note)
 }
 
 // sentenceOf is s with a capital first letter and a full stop.
@@ -498,7 +511,11 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 				since = starts[i]
 			}
 			if !since.IsZero() {
-				st.When = "for " + workFor(s.Now().Sub(since))
+				lasted := s.Now().Sub(since)
+				st.When = workFor(lasted)
+				if lasted >= time.Minute {
+					st.When = "for " + st.When
+				}
 			}
 		}
 	}
@@ -548,7 +565,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	case place.Found:
 		line = sentenceOf(place.Note)
 		if place.Pull != nil {
-			line = workColumns[place.Step].Help + " " + sentenceOf(place.Note)
+			line = pullLine(place)
 		}
 	case v.Loading:
 		line = taskReading
@@ -556,7 +573,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		line = taskNoNews
 	}
 	v.Head = ui.PageHead{Title: title, Line: line}
-	v.Pill = taskPill(place.State, merged, closed)
+	v.Pill = taskPill(place, merged, closed)
 	if pr > 0 {
 		if _, person := s.notifyPerson(r); person != 0 {
 			following := s.followedIn(r, repo)[pr]
@@ -624,6 +641,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.HeldPart = whyTaskPath(repo, task) + "/held"
 	}
 	v.TaskHref = whyTaskPath(repo, task)
+	v.Errors = taskErrorsFor(ctx, s.TaskHooks, s.Log, s.ownList(), repo, task, s.Now())
 	return v
 }
 

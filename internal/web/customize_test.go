@@ -665,7 +665,7 @@ func TestOutcomeValuePeopleWithoutNumber(t *testing.T) {
 
 // #2357: a draft that adds an opened_by line counts a claimed task's pull
 // request as the agent's on that line before saving, though the facts
-// held were read under saved rules that don't ask (without claims).
+// held were read under saved rules that don't ask who opened it.
 func TestCustomizeLineCountsOpenedBy(t *testing.T) {
 	t.Parallel()
 
@@ -681,8 +681,7 @@ func TestCustomizeLineCountsOpenedBy(t *testing.T) {
 		{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}}},
 		Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}
 	saveLines(t, app, saved)
-	f := mergerule.Facts{Number: 42, Head: "abc123", Files: []string{"web/a.ts"}, Lines: 10, CI: mergerule.Passing}
-	app.keepAnswer(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", Checked: time.Now(), facts: f, hasFacts: true, sortedBy: approvalsKey(saved)})
+	app.keepAnswer(decide42(t, app)) // as the merge check reads and keeps it
 
 	c := noFollow()
 	_, b := postCustomize(t, c, srv.URL, customizeFields(t, customizePage(t, c, srv.URL)), "add:"+condBy)
@@ -873,6 +872,40 @@ func TestCustomizeColdLoadDoesNotWaitOnHost(t *testing.T) {
 	}
 }
 
+// noLabelsYet is pickerFake whose label reads never answer within the wait.
+type noLabelsYet struct{ *pickerFake }
+
+func (f noLabelsYet) ListLabels(ctx context.Context, o, n string) ([]string, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// While Customize still reads, its first line says so and nothing else is
+// drawn for it, so no rule moves under the pointer when the reads are in;
+// and what a save said is still there after the page's own refresh.
+func TestCustomizeStaysStillWhileItReads(t *testing.T) {
+	t.Parallel()
+
+	fake := &pickerFake{head: "c1", labels: []string{"bug"}, paths: []string{"a/b.go"}}
+	site, app, _ := pickerSite(t, fake)
+	app.pickerHost, app.customizeWaitTest = noLabelsYet{fake}, time.Nanosecond
+	saveLines(t, app, riskyRules([]string{"a/**"}))
+	for ask, said := range map[string]string{
+		"":             "",
+		"&saved=1":     "Saved.",
+		"&unchanged=1": "Nothing changed. These were already the rules.",
+	} {
+		_, b := get(t, noFollow(), site+"/r/acme/app/rules/customize?"+ask)
+		lede := between(b, `<p class="lede"`, `</p>`)
+		if again := `?refreshed=1` + strings.Replace(ask, "&", "&amp;", 1) + `"`; !strings.Contains(lede, "Still reading your folders") || !strings.Contains(lede, again) || strings.Count(b, "Still reading your folders") != 1 {
+			t.Errorf("%q: the first line doesn't say it is reading, or doesn't ask for %s: %s", ask, again, lede)
+		}
+		if _, b = get(t, noFollow(), site+"/r/acme/app/rules/customize?refreshed=1"+ask); !strings.Contains(b, said) {
+			t.Errorf("%q: the refreshed page lost %q", ask, said)
+		}
+	}
+}
+
 // #2932: after a real Save, the page the person lands on says "Saved." and
 // lists the saved rules, with no pending changes (not the old rules with "N
 // changes").
@@ -965,13 +998,15 @@ func TestCustomizeFullRiskyCopyReadsTicked(t *testing.T) {
 // #3424: a redraw still on its way when the form is submitted must not swap
 // the old view in. The form says so (data-drop-late, and a newer redraw
 // replaces an older one), and app.js cancels the request on submit and
-// drops its answer.
+// drops its answer. The redraw leaves the form's buttons on, so Save can be
+// pressed meanwhile; pressed, the form posts once and its button is busy
+// (e2e/answers.mjs presses them).
 func TestCustomizeDropsLateRedraw(t *testing.T) {
 	t.Parallel()
 
 	srv, _, _ := mergeSite(t)
 	b := customizePage(t, noFollow(), srv.URL)
-	for _, want := range []string{`hx-sync="this:replace" data-drop-late`, `hx-trigger="change"`} {
+	for _, want := range []string{`hx-sync="this:replace" data-drop-late`, `hx-trigger="change"`, `novalidate data-once `} {
 		if !strings.Contains(b, want) {
 			t.Errorf("Customize's form lacks %q", want)
 		}
@@ -983,10 +1018,41 @@ func TestCustomizeDropsLateRedraw(t *testing.T) {
 	for _, want := range []string{
 		`hasAttribute("data-drop-late")`, `f._mpSubmitted = true`, `trigger(f, "htmx:abort")`,
 		`"htmx:beforeSwap"`, `e.detail.shouldSwap = false`,
+		`if (el.hasAttribute("data-drop-late")) return;`,
 	} {
 		if !strings.Contains(string(js), want) {
 			t.Errorf("app.js lacks %q", want)
 		}
+	}
+}
+
+// Enter in a box presses a form's first submit button. On Customize that is
+// one that only shows what the change does, never a rule's own: the first of
+// those takes a condition off.
+func TestCustomizeEnterOnlyRedraws(t *testing.T) {
+	t.Parallel()
+
+	srv, _, _ := mergeSite(t)
+	c := noFollow()
+	page := customizePage(t, c, srv.URL)
+	first := between(between(page, `id="customize-form"`, `</form>`), `<button type="submit"`, `>`)
+	if !strings.Contains(first, `name="action" value="show"`) {
+		t.Fatalf("the form's first submit button is %s", first)
+	}
+	// Without script the form posts: the answer says what the box changed,
+	// or that it changed nothing. The page's own redraw has no such line.
+	const same = "Nothing changed. These were already the rules."
+	v := customizeFields(t, page)
+	if _, b := postCustomize(t, c, srv.URL, v, "show"); !strings.Contains(b, same) {
+		t.Errorf("Enter with nothing changed says nothing:\n%s", b)
+	}
+	v.Set("action", "preview")
+	if _, _, b := postHX(t, c, srv.URL, "/r/acme/app/rules/customize", v); strings.Contains(b, same) {
+		t.Error("a redraw says nothing changed")
+	}
+	v.Set("default_then", "people")
+	if _, b := postCustomize(t, c, srv.URL, v, "show"); strings.Contains(b, same) || !strings.Contains(b, `<span class="hint">1 change</span>`) {
+		t.Errorf("Enter with a change doesn't show it:\n%s", b)
 	}
 }
 

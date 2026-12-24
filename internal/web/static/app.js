@@ -17,6 +17,27 @@ function mpTyped(root) {
   return false;
 }
 
+// mpShow brings el on screen when it isn't all there: to the middle, or from
+// its top when it is taller than the screen. On a phone the repository's
+// tabs cover the bottom.
+function mpShow(el) {
+  var tabs = document.querySelector(".appbar > nav"), bottom = innerHeight, r = el.getBoundingClientRect();
+  if (tabs && getComputedStyle(tabs).position === "fixed") bottom = tabs.getBoundingClientRect().top;
+  if (r.top < 0 || r.bottom > bottom) el.scrollIntoView({ block: r.height < bottom ? "center" : "start" });
+}
+// mpNoFocus: nothing on the page has the focus.
+function mpNoFocus() { return !document.activeElement || document.activeElement === document.body; }
+// mpAsk gives the part of root marked data-focus the focus, so it is read
+// out and answered, and brings it on screen: a question asked first
+// ("Looser:"), what went wrong, a secret shown once, the rule a button
+// changed.
+function mpAsk(root) {
+  var q = root && root.querySelector("[data-focus]");
+  if (!q) return;
+  q.focus({ preventScroll: true });
+  mpShow(q);
+}
+
 // Copy buttons: <button data-copy="input-id">.
 document.addEventListener("click", function (e) {
   var b = e.target.closest("[data-copy]");
@@ -144,7 +165,8 @@ document.addEventListener("htmx:responseError", function (e) {
 
 // Hidden tabs and changes (#3503). A tab that stays hidden for 2 minutes
 // stops asking: its polling parts send nothing and its stream closes. Shown
-// again, it asks once. A page with data-changes holds one light stream
+// again, it asks once. After a shorter time away it asks only if something
+// changed meanwhile (#769). A page with data-changes holds one light stream
 // (server-sent events) that says when something changed; its parts that
 // listen (hx-trigger "mp:changed") then ask again, and only then. Their
 // slow poll (every 60 s) is the backstop for when the stream drops.
@@ -154,13 +176,15 @@ document.addEventListener("htmx:responseError", function (e) {
   var source = null;
   var timer = null;
   var asked = null;
+  var missed = false; // something changed while the tab was hidden
   function stopped() { return document.hidden && hiddenSince && Date.now() - hiddenSince >= hiddenStop; }
   function changed() {
-    if (document.hidden || !window.htmx || asked) return;
+    if (document.hidden) { missed = true; return; }
+    if (!window.htmx || asked) return;
     // A burst of changes asks once.
     asked = setTimeout(function () {
       asked = null;
-      if (document.hidden) return;
+      if (document.hidden) { missed = true; return; }
       document.querySelectorAll("[hx-trigger*='mp:changed']").forEach(function (el) { htmx.trigger(el, "mp:changed"); });
     }, 1000);
   }
@@ -206,7 +230,10 @@ document.addEventListener("htmx:responseError", function (e) {
     open();
     if (wasStopped && window.htmx) {
       document.querySelectorAll("[hx-trigger*='mp:visible']").forEach(function (el) { htmx.trigger(el, "mp:visible"); });
+    } else if (missed) {
+      changed();
     }
+    missed = false;
   });
   document.addEventListener("htmx:afterSettle", open);
   open();
@@ -242,10 +269,13 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
   // A new page opened: move focus to the page's main part, so keyboard users
   // start at its top and screen readers read the new page, and make sure the
-  // tab title is the new page's (htmx sets it from the answer).
+  // tab title is the new page's (htmx sets it from the answer). A page that
+  // asks something first has the focus there, as on a full load, once htmx
+  // has scrolled the new page to its top.
   document.addEventListener("htmx:afterSettle", function (e) {
     var d = e.detail;
     if (!d || !d.boosted) return;
+    if (document.querySelector("[data-focus]")) { setTimeout(function () { mpAsk(document); }); return; }
     var main = document.getElementById("main");
     if (!main) return;
     if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
@@ -303,11 +333,13 @@ document.addEventListener("htmx:configRequest", function (e) {
 // changes. Once the person submits it, an answer to a redraw still on its
 // way is dropped, and the request cancelled: it would swap the old view in
 // over what the submit is saving (#3424). A newer redraw cancelling an
-// older one is hx-sync="this:replace" on the form.
+// older one is hx-sync="this:replace" on the form. Enter in a box submits
+// "show", which the change's own redraw already answers.
 (function () {
   document.addEventListener("submit", function (e) {
     var f = e.target;
     if (!f || !f.hasAttribute || !f.hasAttribute("data-drop-late")) return;
+    if (window.htmx && e.submitter && e.submitter.value === "show") { e.preventDefault(); return; }
     f._mpSubmitted = true;
     if (window.htmx) window.htmx.trigger(f, "htmx:abort");
   }, true);
@@ -393,6 +425,12 @@ document.addEventListener("htmx:configRequest", function (e) {
     var ev = d.requestConfig && d.requestConfig.triggeringEvent;
     return !press(d) && !(ev && /^(click|submit|change|input|key|toggle)/.test(ev.type));
   }
+  // redraws: a form that shows what it would do as it is filled in
+  // (Customize) isn't answered yet: the page stays where the person is.
+  function redraws(d) {
+    var el = d.requestConfig && d.requestConfig.elt;
+    return !!(el && el.hasAttribute && el.hasAttribute("data-drop-late"));
+  }
   function repeats(el) { return /every |mp:changed/.test((el && el.getAttribute && el.getAttribute("hx-trigger")) || ""); }
   function words(el) {
     if (!el) return "";
@@ -418,10 +456,10 @@ document.addEventListener("htmx:configRequest", function (e) {
     });
   }
   function foldWords(d) { var s = d.querySelector("summary"); return s ? s.getAttribute("aria-label") || words(s) : ""; }
-  function ownWords(el) { return el.tagName + (el.getAttribute("aria-label") || words(el)); }
-  var scrolls = "[role=region][tabindex], pre", focusable = "summary, a, button";
+  function ownWords(el) { return el.tagName + (el.getAttribute("aria-label") || (el.matches("select, input") ? el.name : words(el))); }
+  var scrolls = "[role=region][tabindex], pre", focusable = "summary, a, button, select, input:not([type=hidden])";
   function keep(d) {
-    var b = { folds: {}, scrolls: {}, focus: null, mine: null, said: null, old: new Set(), byItself: byItself(d) };
+    var b = { folds: {}, scrolls: {}, at: null, focus: null, mine: null, said: null, old: new Set(), byItself: byItself(d) };
     each("details", foldWords, function (k, el) {
       b.folds[k] = { open: el.open, touched: !!el._mpTouched };
       b.old.add(el);
@@ -430,12 +468,13 @@ document.addEventListener("htmx:configRequest", function (e) {
       if (el.scrollLeft || el.scrollTop) b.scrolls[k] = [el.scrollLeft, el.scrollTop];
       b.old.add(el);
     });
-    if (!b.byItself) b.said = answerLines().map(function (a) { return a[0]; });
-    var at = document.activeElement;
-    if (at && at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
-    // htmx puts the focus back on an id too, but not into a fold it has just
-    // drawn closed: the text a person selected there would be let go.
-    if (at && at.id) b.field = { id: at.id, value: at.value, from: at.selectionStart, to: at.selectionEnd };
+    if (!b.byItself && !redraws(d)) b.said = answerLines().map(function (a) { return a[0]; });
+    var at = document.activeElement, sent = d.requestConfig && d.requestConfig.elt;
+    if (mpNoFocus()) at = sent && sent._mpAt;
+    if (at) {
+      if (at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
+      b.at = { el: at, value: at.value, from: at.selectionStart, to: at.selectionEnd, top: at.getBoundingClientRect().top };
+    }
     if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
       var own = d.requestConfig.elt.closest("details");
       if (own && (!own.matches(folds) || own.closest(".ui-row"))) each("details", foldWords, function (k, el) { if (el === own) b.mine = k; });
@@ -462,17 +501,26 @@ document.addEventListener("htmx:configRequest", function (e) {
       el.scrollLeft = b.scrolls[k][0];
       el.scrollTop = b.scrolls[k][1];
     });
-    if (b.focus && (!document.activeElement || document.activeElement === document.body)) {
-      each(focusable, ownWords, function (k, el) { if (k === b.focus) el.focus({ preventScroll: true }); });
-      b.focus = null;
+    var at = b.at, f = at && again(b);
+    if (!f) return;
+    // htmx puts the focus back on an id too, but not into a fold it has just
+    // drawn closed: the text a person selected there would be let go.
+    if (mpNoFocus() && (!f.id || f.value === at.value)) {
+      f.focus({ preventScroll: true });
+      if (typeof at.from === "number" && f.value === at.value && document.activeElement === f) f.setSelectionRange(at.from, at.to);
     }
-    if (b.field && (!document.activeElement || document.activeElement === document.body)) {
-      var f = document.getElementById(b.field.id);
-      if (f && f.value === b.field.value) {
-        f.focus({ preventScroll: true });
-        if (typeof b.field.from === "number" && document.activeElement === f) f.setSelectionRange(b.field.from, b.field.to);
-      }
-    }
+    // It stays where it is on screen: what is drawn above it pushes it away,
+    // and some browsers follow what the answer replaced.
+    var by = f.getClientRects().length ? f.getBoundingClientRect().top - at.top : 0;
+    if (!settled && at.top >= 0 && at.top < innerHeight && Math.abs(by) >= 1) scrollBy(0, by);
+  }
+  // again is what had the focus, or the one drawn in its stead.
+  function again(b) {
+    var was = b.at.el, now = null;
+    if (was.isConnected) return was;
+    if (was.id) return document.getElementById(was.id);
+    if (b.focus) each(focusable, ownWords, function (k, el) { if (k === b.focus) now = el; });
+    return now;
   }
   function editing(part) {
     var at = document.activeElement;
@@ -536,10 +584,10 @@ document.addEventListener("htmx:configRequest", function (e) {
     if (box && box.firstElementChild) return;
     var fresh = answerLines().filter(function (a) { return had.indexOf(a[0]) < 0; })[0];
     if (!fresh) return;
-    var r = fresh[1].getBoundingClientRect(), head = document.querySelector(".appbar > nav");
-    var bottom = innerHeight;
-    if (head && getComputedStyle(head).position === "fixed") bottom = head.getBoundingClientRect().top;
-    if (r.top < 0 || r.bottom > bottom) fresh[1].scrollIntoView({ block: "center" });
+    // A question takes the focus too, so it is read out and answered next.
+    var q = fresh[1].closest("[data-focus]");
+    if (q) q.focus({ preventScroll: true });
+    mpShow(fresh[1]);
   }
   document.addEventListener("htmx:oobAfterSwap", function () { back(false); });
   document.addEventListener("htmx:afterSwap", function () { back(false); });
@@ -600,7 +648,9 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
 // A button that posts with htmx is disabled, and shown busy, until its
 // answer comes, so a second tap doesn't post twice. Every hx-post gets it
 // here, so no page has to add hx-disabled-elt. htmx swaps the answer in
-// place without moving the page, so the scroll position is kept.
+// place without moving the page, so the scroll position is kept. Not a form
+// that redraws itself as it changes (data-drop-late, above): what is on its
+// way then is no press, and Save or a second + pressed meanwhile counts.
 (function () {
   function buttons(el) {
     if (el.matches("button, input[type=submit]")) return [el];
@@ -614,7 +664,11 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
   document.addEventListener("htmx:beforeSend", function (e) {
     var d = e.detail, el = d && d.elt;
     if (!el || !el.matches || !d.requestConfig || String(d.requestConfig.verb).toLowerCase() === "get") return;
+    if (el.hasAttribute("data-drop-late")) return;
     var busy = buttons(el).filter(function (b) { return !b.disabled; });
+    // A button that is disabled lets the focus go: it has it back with the
+    // answer, or on the button drawn in its place (keep, above).
+    el._mpAt = busy.indexOf(document.activeElement) >= 0 ? document.activeElement : null;
     busy.forEach(function (b) { b.disabled = true; b.setAttribute("aria-busy", "true"); });
     el._mpBusy = busy;
   });
@@ -622,14 +676,16 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
     var el = e.detail && e.detail.elt;
     if (!el || !el._mpBusy) return;
     el._mpBusy.forEach(function (b) { b.disabled = false; b.removeAttribute("aria-busy"); });
-    el._mpBusy = null;
+    if (el._mpAt && el._mpAt.isConnected && mpNoFocus()) el._mpAt.focus({ preventScroll: true });
+    el._mpBusy = el._mpAt = null;
   });
 })();
 
 // A plain form marked data-once posts once: a second tap while it's on
-// its way does nothing, and its buttons are disabled and shown busy (#3179).
-// They're disabled just after the submit, so the button that sent it still
-// counts in what's sent; coming back to the page (Back) turns them on again.
+// its way does nothing: its buttons are disabled, and the pressed one is
+// shown busy (#3179). They're disabled just after the submit, so the button
+// that sent it still counts in what's sent; coming back to the page (Back)
+// turns them on again.
 (function () {
   document.addEventListener("submit", function (e) {
     var f = e.target;
@@ -637,8 +693,10 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
     if (f._mpSent) { e.preventDefault(); return; }
     f._mpSent = true;
     setTimeout(function () {
-      Array.prototype.forEach.call(f.querySelectorAll("button, input[type=submit]"), function (b) {
-        b.disabled = true; b.setAttribute("aria-busy", "true");
+      f._mpOff = Array.prototype.filter.call(f.querySelectorAll("button, input[type=submit]"), function (b) { return !b.disabled; });
+      f._mpOff.forEach(function (b) {
+        b.disabled = true;
+        if (!e.submitter || b === e.submitter) b.setAttribute("aria-busy", "true");
       });
     }, 0);
   });
@@ -646,9 +704,7 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
     Array.prototype.forEach.call(document.querySelectorAll("form[data-once]"), function (f) {
       if (!f._mpSent) return;
       f._mpSent = false;
-      Array.prototype.forEach.call(f.querySelectorAll("button, input[type=submit]"), function (b) {
-        b.disabled = false; b.removeAttribute("aria-busy");
-      });
+      (f._mpOff || []).forEach(function (b) { b.disabled = false; b.removeAttribute("aria-busy"); });
     });
   });
 })();
@@ -722,8 +778,7 @@ document.addEventListener("htmx:afterSettle", function (e) {
   var t = e.detail && e.detail.target;
   var box = document.getElementById("answers") || document.getElementById("change-merge");
   if (!box || !t || (t !== box && !box.contains(t) && t.id !== box.id)) return;
-  var q = box.querySelector("[data-focus]");
-  if (q) q.focus();
+  mpAsk(box);
 });
 
 // Customize your rules: drag a rule onto another to move it there. It posts
@@ -786,11 +841,7 @@ document.addEventListener("htmx:afterSettle", function (e) {
   });
   // After a redraw, a question the page asks first ("Looser:", a problem)
   // takes the focus.
-  document.addEventListener("htmx:afterSettle", function () {
-    var box = document.getElementById("customize");
-    var q = box && box.querySelector("[data-focus]");
-    if (q) q.focus();
-  });
+  document.addEventListener("htmx:afterSettle", function () { mpAsk(document.getElementById("customize")); });
 })();
 
 // Steppers (− value +, the "stepper" block): − and + step the box by its
@@ -874,6 +925,9 @@ function mpOpenHash() {
   mpHashOpened = location.href;
 }
 mpOpenHash();
+// A form that posts as a whole page is answered with one the browser shows
+// from its top: what it asks is often far below that.
+if (!location.hash) mpAsk(document.getElementById("main"));
 window.addEventListener("hashchange", mpOpenHash);
 document.addEventListener("htmx:load", mpOpenHash);
 
@@ -971,34 +1025,28 @@ document.addEventListener("change", function (e) {
   if (f && f.requestSubmit) f.requestSubmit();
 });
 
-// Team › How much › More limits: every control belongs to one form with one
-// Save. Any change marks it "Not saved yet"; the quiet hours picker sends
-// the browser's time zone with the form, says which clock the hours are on,
-// and ticks every day when hours are first picked.
+// The browser names its time zone (cookie mp_zone), so the server draws
+// hours on the person's own clock. A part that was drawn on another one (the
+// first page ever opened, or after a trip: data-zone says which) is asked
+// for again, once.
 (function () {
-  function form(r) { return r && r.querySelector && r.querySelector("form[data-save-form]"); }
+  var zone = "";
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (err) {}
+  if (!/^[\w+\/-]+$/.test(zone)) return;
+  document.cookie = "mp_zone=" + zone + "; path=/; max-age=31536000; samesite=lax" + (location.protocol === "https:" ? "; secure" : "");
+  var part = document.querySelector("[data-zone]");
+  if (!part || part.getAttribute("data-zone") === zone) return;
+  var id = "#" + part.id;
+  htmx.ajax("GET", location.pathname + location.search, { source: part, target: id, select: id, swap: "outerHTML" });
+})();
+
+// Team › How much › More limits: every control belongs to one form with one
+// Save. Any change marks it "Not saved yet".
+(function () {
   function mark(f) {
     var bar = document.getElementById(f.id.replace("-form", "-save-bar"));
     var t = bar && bar.querySelector("[data-unsaved]");
     if (t) t.hidden = false;
-  }
-  function zone(r) {
-    try {
-      var z = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (!z || !r || !r.querySelectorAll) return;
-      r.querySelectorAll("[data-quiet-hours]").forEach(function (box) {
-        var i = box.querySelector("input[name='quiet_zone']");
-        if (!i) return;
-        i.value = z;
-        var t = box.querySelector("[data-zone-text]");
-        if (t) t.textContent = "hours in " + z.replace(/_/g, " ");
-        box.addEventListener("change", function (e) {
-          if (e.target.name !== "quiet_start" && e.target.name !== "quiet_end") return;
-          var d = box.querySelectorAll("input[name='quiet_days']");
-          if (!Array.prototype.some.call(d, function (x) { return x.checked; })) d.forEach(function (x) { x.checked = true; });
-        });
-      });
-    } catch (err) {}
   }
   document.addEventListener("change", function (e) {
     var f = e.target && e.target.form;
@@ -1008,8 +1056,6 @@ document.addEventListener("change", function (e) {
     var f = e.target && e.target.form;
     if (f && f.hasAttribute && f.hasAttribute("data-save-form")) mark(f);
   });
-  zone(document);
-  document.addEventListener("htmx:load", function (e) { zone(e.detail.elt); });
 })();
 
 // Right now's junction (#190). The part swaps itself on the repository's

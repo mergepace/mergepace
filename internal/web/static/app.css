@@ -59,7 +59,8 @@ nav[aria-label="Repository"] a[aria-current="page"] { font-weight: 600; backgrou
 .menu-button[aria-expanded="true"] { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 .account-button { width: 44px; justify-content: center; padding: 0; border-radius: 99px; font-weight: 600; background: var(--bg); }
 .menu { position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; width: min(380px, calc(100vw - 32px)); background: var(--card); border: 1px solid var(--ctl); border-radius: 12px; padding: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.08); }
-.menu[hidden], #session-alert[hidden] { display: none; }
+/* What is marked hidden is hidden, whatever its class draws it as. */
+[hidden] { display: none !important; }
 .menu-right { left: auto; right: 0; width: min(280px, calc(100vw - 32px)); }
 .menu ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow: auto; }
 .menu li a, .menu-links a, .menu-item { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--fg); text-decoration: none; font-size: 15px; }
@@ -174,7 +175,7 @@ code { font-family: var(--mono); font-size: .9em; }
 form.inline { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 form.inline > button, form.inline > .button { margin-top: 0; }
 p.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
-p.actions > .button { margin: 0; }
+p.actions > .button, p.actions > button { margin: 0; }
 
 /* All repositories */
 ul.cards { list-style: none; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
@@ -278,7 +279,6 @@ form.rules .actions { display: flex; gap: .5rem; align-items: center; flex-wrap:
 .docs-contents li { margin: .25rem 0; }
 .docs-contents li.sub { padding-left: 1rem; }
 .docs-main { min-width: 0; grid-column: -2 / -1; } /* last column, also when a short page has no "On this page" list */
-.docs-find[hidden], .docs-body [hidden] { display: none; }
 .docs-find { display: flex; flex-direction: column; gap: 6px; max-width: 40ch; margin-bottom: 1rem; }
 .docs-find label { font-weight: 600; }
 .docs-find .hint { margin: 0; min-height: 1.5em; }
@@ -322,10 +322,20 @@ body.plain form:not(.row) button.primary { width: 100%; }
    line is a fine next step there too. */
 main:has(#setup-rows):not(:has(#setup-rows .primary)) button.make-line { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); width: 100%; }
 body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; } /* as tall as what is in it */
+/* Connect a group: the groups, one a line with its buttons; and a group's
+   repositories, which can be thousands, in a box of their own. */
+body.plain .group-list { list-style: none; margin: 16px 0; padding: 0; }
+body.plain .group-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+body.plain .group-list .hint { display: block; margin: 2px 0 0; }
+body.plain .group-actions { display: flex; align-items: center; gap: 8px; }
+body.plain .group-repos { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
+body.plain.connect-group main > form.row, body.plain.connect-group #connect-group > .button, body.plain.connect-group #connect-group noscript .button { display: inline-block; margin-top: 16px; }
+body.plain.connect-group form.row button { margin: 0; }
 body.plain .brand { font-weight: 700; font-size: 20px; }
 body.plain .lede { margin: 8px 0 0; }
 body.plain .github { margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px; background: var(--ink); color: var(--ink-fg); font-size: 16px; font-weight: 600; text-decoration: none; }
 body.plain .github:hover { color: var(--ink-fg); }
+body.plain.signin .button.host { margin-top: 12px; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 10px; font-size: 16px; } /* another code host: the same size, not the main one */
 body.plain.signin form { margin: 0; }
 body.plain.signin label { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; font-weight: 600; }
 body.plain.signin input { min-height: 48px; padding: 0 12px; }
@@ -360,6 +370,8 @@ body.plain label.choice { display: grid; margin: 0; font-size: inherit; font-wei
 .org-ws-head > .hint { flex: 1 1 10rem; margin: 0; }
 .org-ws-head > a { display: inline-flex; align-items: center; min-height: 44px; margin: 0; }
 .org-numbers { margin-top: var(--sp-3); }
+.ws-group { margin: var(--sp-5) 0; }
+.ws-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
 .org-numbers > summary { padding: var(--sp-3) 0; color: var(--muted); cursor: pointer; }
 .org-find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3) var(--sp-4); margin: 0 0 var(--sp-4); }
 .org-find p { margin: 0; }
@@ -422,7 +434,6 @@ progress { accent-color: var(--accent); }
 .add-cond > div { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; min-width: 16rem; display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--card); border: 1px solid var(--ctl); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.08); }
 .add-cond > div button { text-align: left; }
 .picker-panel { flex: 1 1 100%; min-width: 0; margin: 4px 0 0; padding: 12px; display: flex; flex-direction: column; gap: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
-.picker-panel[hidden] { display: none; }
 .picker-panel legend { float: left; width: 100%; padding: 0 0 6px; font-size: 13px; }
 .picker-panel label { display: flex; gap: 10px; align-items: center; min-height: 44px; font-weight: 400; }
 .picker-panel input[type="checkbox"] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); flex: none; }
@@ -438,6 +449,8 @@ progress { accent-color: var(--accent); }
 .add-rule { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .add-rule button { min-height: 44px; padding: 0 14px; border-style: dashed; font-weight: 400; font-size: 14px; }
 #customize-bar { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: flex-end; margin: 1rem 0 0; border-radius: 0; border-width: 1px 0 0; padding: 14px 24px; }
+/* On a phone it sticks above the repository's tabs, which are at the bottom: 44 px, their padding and line. */
+@media (max-width: 599px) { body:has(.appbar > nav[aria-label="Repository"]) #customize-bar { bottom: calc(45px + var(--sp-1) * 2); } }
 #customize-bar > .hint { margin-right: auto; }
 #customize-bar .button, #customize-bar button { min-height: 44px; margin: 0; }
 @media (max-width: 600px) {
@@ -596,7 +609,7 @@ summary { min-height: 44px; box-sizing: border-box; padding-block: .6rem; }
 .sc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .9rem; }
 .sc-actions .ui-act, .ui-row-side .ui-act { margin: 0; }
 .ui-act { display: inline-flex; }
-.ui-act, .ui-act button { margin: 0; }
+a.button.ui-act, .ui-act, .ui-act button { margin: 0; }
 a.button.ui-act, form.ui-act button, button.ui-act { min-height: 44px; align-items: center; }
 /* A button row ("Allow" beside "Open on GitHub"): its form sits in line with the link, not above it (#4708). */
 .when form { display: inline; }
@@ -822,6 +835,9 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-spark polyline { fill: none; stroke: var(--state-go); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
 .mp-range { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; margin-bottom: var(--sp-2); }
 .mp-range svg { width: 100%; height: 22px; display: block; }
+/* Bars under each other share their columns, so an hour is the same length in each. */
+.mp-hours { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: center; margin-bottom: var(--sp-2); }
+.mp-hours .mp-range { display: contents; }
 .mp-range .track { fill: var(--neutral-bg); }
 .mp-range .span { fill: var(--state-go); }
 .mp-range-label { color: var(--muted); font-size: var(--fs-sm); }
@@ -890,7 +906,6 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .appbar nav[aria-label="Repository"] a:hover { background: color-mix(in srgb, var(--on-pine) 14%, var(--pine)); }
 .appbar nav[aria-label="Repository"] a[aria-current="page"] { background: var(--paper); color: var(--pine); }
 .needs-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--sp-3); border-radius: var(--r-round); background: var(--hold); color: var(--pine); font-weight: 700; text-decoration: none; }
-.needs-pill[hidden] { display: none; }
 .needs-pill:hover { filter: brightness(1.06); }
 @media (max-width: 599px) { .appbar > nav[aria-label="Repository"] { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; order: 5; justify-content: space-around; background: var(--card); border-top: 1px solid var(--line); padding: var(--sp-1) var(--sp-2); }
   .appbar > nav[aria-label="Repository"] a { color: var(--fg); flex: 1 1 0; justify-content: center; }
@@ -988,6 +1003,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 /* Work (#191; docs/design/app, "Screens" › Work): the filters over the
    board, a task card's ⋯ menu, and the board's own scroll box, so a wide
    board scrolls inside it and the page never scrolls sideways. */
+.task-form p > input { width: 100%; box-sizing: border-box; }
 .work-board { min-width: 0; }
 .work-board .mp-board { max-width: 100%; }
 /* The board gets the wide page, so all six columns fit from about 1200 px. */
@@ -999,12 +1015,12 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .work-filters a[aria-current="true"] { background: var(--fg); color: var(--bg); font-weight: 600; }
 .mp-card-box { position: relative; }
 .mp-card-box > .mp-card { padding-right: calc(var(--sp-2) + 44px); }
-.mp-card-menu { position: absolute; top: 0; right: 0; }
-.mp-card-menu > summary { list-style: none; cursor: pointer; min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); }
+.mp-card-menu > summary { position: absolute; top: 0; right: 0; list-style: none; cursor: pointer; min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); }
 .mp-card-menu > summary::-webkit-details-marker { display: none; }
 .mp-card-menu > summary:hover, .mp-card-menu[open] > summary { background: var(--neutral-bg); color: var(--fg); }
-.mp-card-menu-list { position: absolute; right: 0; z-index: 5; display: grid; gap: var(--sp-1); min-width: 160px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--sp-2); }
-.mp-card-menu-list .ui-act, .mp-card-menu-list .ui-act button { width: 100%; }
+/* In the column, under its card: the board scrolls sideways, so it would cut off a menu laid over it. */
+.mp-card-menu-list { display: grid; gap: var(--sp-1); margin-top: var(--sp-1); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--sp-2); }
+.mp-card-menu-list .ui-act, .mp-card-menu-list .ui-act button { width: 100%; justify-content: flex-start; text-align: left; }
 /* Team (docs/design/app, "Screens › Team"; #194): agent cards in a grid,
    pictured choice cards, the number with its lane picture, and the parts
    the Team page adds (lane picture, choice icon). Colours only from tokens. */
@@ -1146,3 +1162,17 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
   .task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   a.back { margin-top: 0; }
 }
+
+/* mp-daylanes (parts.html): the last 24 hours of cases, a lane per source. The shape says the state (square needs a person, diamond is being worked on, circle is closed), colour only adds. */
+/* The label sizes are in the picture's own units (it scales with its box), not page text sizes, so they are variables of the picture. */
+.mp-daylanes { --daylane-name: 16px; --daylane-axis: 14px; }
+.mp-daylanes svg { display: block; max-width: 100%; height: auto; font-family: var(--text); }
+.mp-daylanes .lines path { stroke: var(--line); stroke-width: 2; fill: none; }
+.mp-daylanes .names text { fill: var(--fg); font-size: var(--daylane-name); }
+.mp-daylanes .axis text { fill: var(--muted); font-size: var(--daylane-axis); }
+.mp-daylanes .stop { fill: var(--stop); }
+.mp-daylanes .now { fill: var(--hold); }
+.mp-daylanes .done { fill: var(--go); }
+.mp-daylegend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); list-style: none; margin: 0 0 var(--sp-2); padding: 0; font-size: var(--fs-sm); color: var(--body); }
+.mp-daylegend li { display: flex; align-items: center; gap: var(--sp-2); }
+@media (max-width: 480px) { .mp-daylanes { --daylane-name: 22px; --daylane-axis: 20px; } }
