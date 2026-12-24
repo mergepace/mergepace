@@ -993,24 +993,48 @@ func TestEmailInvites(t *testing.T) {
 // Two sends at the same time can't both take the day's last places.
 func TestEmailInvitesAtTheSameTime(t *testing.T) {
 	t.Parallel()
-	db := inviteDB(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	ws := OrgKey("github.com", "100")
-	var made atomic.Int64
-	var wg sync.WaitGroup
-	for i := range 6 {
-		wg.Go(func() {
-			got, err := db.MakeEmailInvites(ctx, levels.Org, OrgKey("github.com", strconv.Itoa(500+i)), GrantViewer, ws,
-				slices.Repeat([][]byte{[]byte("sealed")}, 15), inviteOwner, now)
-			if err != nil && err != invitemail.ErrWorkspace {
-				t.Error(err)
+	// Six sends of 15 at once, each for its own level, race for the 50
+	// places of a day: three fit. One workspace and one person; one
+	// workspace and six people (the workspace's lock); one person and six
+	// workspaces (the person's lock).
+	for _, c := range []struct {
+		name               string
+		people, workspaces bool
+		want               invitemail.Refusal
+	}{
+		{"one workspace, one person", false, false, invitemail.ErrWorkspace},
+		{"one workspace, six people", true, false, invitemail.ErrWorkspace},
+		{"one person, six workspaces", false, true, invitemail.ErrPerson},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			db := inviteDB(t)
+			ctx := context.Background()
+			now := time.Now().UTC()
+			var made atomic.Int64
+			var wg sync.WaitGroup
+			for i := range 6 {
+				by, ws := inviteOwner, OrgKey("github.com", "100")
+				if c.people {
+					by = Who{ID: strconv.Itoa(20 + i), Login: "p" + strconv.Itoa(i)}
+					testIdentity(t, db, 0, by.ID, by.Login)
+				}
+				if c.workspaces {
+					ws = OrgKey("github.com", strconv.Itoa(100+i))
+				}
+				wg.Go(func() {
+					got, err := db.MakeEmailInvites(ctx, levels.Org, OrgKey("github.com", strconv.Itoa(500+i)), GrantViewer, ws,
+						slices.Repeat([][]byte{[]byte("sealed")}, 15), by, now)
+					if err != nil && err != c.want {
+						t.Error(err)
+					}
+					made.Add(int64(len(got)))
+				})
 			}
-			made.Add(int64(len(got)))
+			wg.Wait()
+			if n := made.Load(); n != 45 {
+				t.Errorf("%d invites made, want 45", n)
+			}
 		})
-	}
-	wg.Wait()
-	if n := made.Load(); n != 45 {
-		t.Errorf("%d invites made, want 45", n)
 	}
 }

@@ -201,9 +201,20 @@ func InviteAddressSealID(level levels.Kind, levelID string) string {
 	return "invite-address:" + string(level) + ":" + levelID
 }
 
-// inviteSendsLock keeps two sends from both taking the last places of a
-// day (invite_sends).
-const inviteSendsLock = `SELECT pg_advisory_xact_lock(hashtextextended('mergepace invite sends', 0))`
+// lockInviteSends locks, in tx and until it ends, what MakeEmailInvites
+// counts in invite_sends: the workspace's sends, then the person's, always
+// in that order so two sends never wait on each other in a cycle. Two
+// sends for other workspaces and other people never wait at all; two for
+// one workspace, or by one person, can't both take its last places of a
+// day.
+func lockInviteSends(ctx context.Context, tx pgx.Tx, workspace, person string) error {
+	for _, key := range []string{"workspace " + workspace, "person " + person} {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "invite_sends:"+key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // MakeEmailInvites makes one invite as MakeInvite does for each of sealed,
 // the addresses they will be emailed to (InviteAddressSealID), all or
@@ -226,7 +237,7 @@ func (db *DB) MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, 
 		}
 	}
 	return db.makeInvites(ctx, level, levelID, role, by, now, sealed, func(tx pgx.Tx, now time.Time) error {
-		if _, err := tx.Exec(ctx, inviteSendsLock); err != nil {
+		if err := lockInviteSends(ctx, tx, workspace, by.ID); err != nil {
 			return err
 		}
 		var here, theirs int

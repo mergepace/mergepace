@@ -9,8 +9,8 @@
 --   * invite_sends counts the invites emailed in the last day, for the
 --     limits (internal/invitemail): workspace is the level key of the
 --     workspace (as in invites.level_id; a project's invites count for its
---     workspace), person the code host account ID of who sent it ('' once
---     that account is deleted). It never holds the address, and it isn't
+--     workspace), person the ID of who sent it (store.Who.ID, as
+--     invites.by; '' once that account is deleted). It never holds the address, and it isn't
 --     tied to the invite, so withdrawing or deleting one doesn't make room.
 --     Rows older than a day are deleted.
 ALTER TABLE invites ADD COLUMN IF NOT EXISTS address bytea;
