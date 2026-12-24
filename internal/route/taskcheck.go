@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/taskcheck"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // CheckTask is what taskcheck reads for t.
@@ -41,3 +42,7 @@ func CutCheckText(body string) string {
 	}
 	return body
 }
+
+// Form is the task's text read as the one task format: what an agent gets
+// beside the title and link. Outside text: data only.
+func (t Task) Form() taskform.Task { return taskform.Read(t.BodyText()) }
