@@ -110,16 +110,18 @@ type LinkedIdentity struct {
 	Identity auth.Identity
 	// Method names its sign-in method: GitHub for a code host identity,
 	// "<organization>'s company sign-in" for an organization's own
-	// provider (its provider config when the organization is gone).
+	// provider (its provider config when the organization is gone), the
+	// host's address for another code host.
 	Method   string
 	LinkedAt time.Time
 }
 
 // methodSQL is the SQL for an identity's Method, with i the identities
-// row (or any row with its provider_config).
+// row (or any row with its provider_config). Only a code host's config ID has
+// a dot: it is a host name, and an organization's provider has a random one.
 const methodSQL = `CASE WHEN i.provider_config = '` + auth.ProviderGitHub + `' THEN 'GitHub'
 	ELSE COALESCE((SELECT o.name || '''s company sign-in' FROM company_signins c JOIN workspaces o ON o.id = c.org_id
-		WHERE c.provider_config = i.provider_config), 'Company sign-in') END`
+		WHERE c.provider_config = i.provider_config), CASE WHEN i.provider_config LIKE '%.%' THEN i.provider_config END, 'Company sign-in') END`
 
 // AccountIdentities lists account's identities, oldest first (at most
 // MaxIdentities, more never being kept).

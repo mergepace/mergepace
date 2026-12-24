@@ -151,8 +151,9 @@ One Mergepace account can have several ways to sign in: your GitHub
 account and your company's sign-in, for example (at most 10). They're
 listed under **Sign-in methods** on your **Account** page.
 
-1. Open **Link another** and choose **Link a GitHub account**, or type your
-   organization's name and press **Link your company's sign-in**.
+1. Open **Link another** and choose **Link a GitHub account** (or another
+   code host your server lists, such as **Link a GitLab account**), or type
+   your organization's name and press **Link your company's sign-in**.
 2. Sign in with it. Nothing is signed in or made yet: you come back to
    Mergepace, which asks **Link … to your Mergepace account?**
 3. Press **Link**. From then on, signing in with either one opens the same

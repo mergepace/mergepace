@@ -1221,6 +1221,9 @@ func (s *Server) Routes() (http.Handler, error) {
 			h.Problem = func(w http.ResponseWriter, r *http.Request, code int, next, problem string) {
 				s.renderSignin(w, r, code, signinData{Next: next, HostProblem: problem})
 			}
+			h.LinkProblem = func(w http.ResponseWriter, r *http.Request, code int, problem string) {
+				s.accountAnswer(w, r, code, problem+msgNothingLinked)
+			}
 			mux.HandleFunc("GET "+hostsignin.StartPath, h.Start)
 			mux.HandleFunc("GET "+hostsignin.FinishPath, h.Finish)
 		}
@@ -1352,6 +1355,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /account/delete", s.accountUI(s.deleteAccount))
 	mux.Handle("POST "+linkGitHubPath, s.linkOrigin(s.linkGitHub))
 	mux.Handle("POST "+linkCompanyPath, s.linkOrigin(s.linkCompany))
+	mux.Handle("POST "+linkHostPath, s.linkOrigin(linkHost(s)))
 	mux.Handle("GET "+auth.LinkPath, s.accountUI(s.linkPage))
 	mux.Handle("POST "+auth.LinkPath, s.linkOrigin(s.confirmLink))
 	mux.Handle("POST "+unlinkPath, s.linkOrigin(s.unlink))
