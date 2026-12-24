@@ -4,10 +4,9 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosttoken"
@@ -178,8 +177,7 @@ func TestHostConnectionGoesWithItsLink(t *testing.T) {
 		},
 		"organization deleted": func(s *connectSite) error { return s.DeleteWorkspace(context.Background(), s.org, s.by) },
 		"account deleted": func(s *connectSite) error {
-			_, err := s.pool.Exec(context.Background(), `DELETE FROM accounts WHERE id = $1`, s.account)
-			return err
+			return s.DeleteCompanyAccount(context.Background(), s.account, time.Now().UTC())
 		},
 	} {
 		s := newConnectSite(t)
@@ -195,25 +193,34 @@ func TestHostConnectionGoesWithItsLink(t *testing.T) {
 }
 
 // An account that connected a group isn't merged away when its sign-in is
-// linked to another account: the connection would go with it.
+// linked to another account: the connection would go with it. The link is
+// refused, saying what to do, and nothing moves or is deleted.
 func TestHostConnectionKeepsItsAccount(t *testing.T) {
 	t.Parallel()
 	s, ctx := newConnectSite(t), context.Background()
-	made := func() (yes bool) {
-		t.Helper()
-		if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
-			yes, err = companyAccountMade(ctx, tx, s.account)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return yes
+	now := time.Now().UTC().Truncate(time.Second)
+	octo, err := s.SaveSignIn(ctx, session("gh", 1, "octo", now), 20)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if made() {
-		t.Error("an account that made nothing")
+	req := LinkRequest{Account: octo, Identity: hostSession("a", nil, now).Identity, Move: true, Now: now}
+	if _, err := s.CheckLink(ctx, req); err != nil {
+		t.Fatalf("an account that connected nothing: %v", err)
 	}
-	s.save(t, s.group("5", "70"))
-	if !made() {
-		t.Error("the account that connected a group counts as having made nothing")
+	c := s.group("5", "70")
+	s.save(t, c)
+	if _, err := s.CheckLink(ctx, req); !errors.Is(err, ErrIdentityElsewhereConnected) {
+		t.Fatalf("check: %v", err)
+	}
+	_, err = s.LinkIdentity(ctx, req)
+	if !errors.Is(err, ErrIdentityElsewhere) || !errors.Is(err, ErrIdentityElsewhereConnected) ||
+		!strings.Contains(err.Error(), "disconnect the group there first") || strings.Contains(err.Error(), "GitHub") {
+		t.Fatalf("link: %v", err)
+	}
+	if n := countRows(t, s.DB, `SELECT count(*) FROM identities WHERE account_id = $1`, s.account); n != 1 {
+		t.Error("the refused identity moved")
+	}
+	if _, ok, err := s.HostHookKey(ctx, c.ID()); !ok || err != nil || s.ofRepo(t, "70") != "5" {
+		t.Errorf("the connection went (%v, %v)", ok, err)
 	}
 }
