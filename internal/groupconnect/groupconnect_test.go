@@ -47,7 +47,8 @@ type site struct {
 	picks   map[string][]byte
 	orgs    map[string]workspaces.Workspace // by the top-level group linked
 	made    []workspaces.Workspace
-	taken   []string // organizations' names in use
+	taken   []string               // organizations' names in use
+	admin   []workspaces.Workspace // organizations ana is an Admin of
 	saving  error
 	missing map[string][]hostconnect.Missing
 	hooked  []string // the connections webhooks were added for
@@ -183,6 +184,9 @@ func (s *site) TakeHostPicks(_ context.Context, id string, _ time.Time) ([]byte,
 func (s *site) WorkspaceOfAccount(_ context.Context, _, owner string) (workspaces.Workspace, bool, error) {
 	o, ok := s.orgs[owner]
 	return o, ok, nil
+}
+func (s *site) AdminWorkspaces(context.Context, workspaces.Person, int64) ([]workspaces.Workspace, error) {
+	return s.admin, nil
 }
 func (s *site) MakeWorkspace(_ context.Context, name, _ string, by workspaces.Person) (workspaces.Workspace, error) {
 	if slices.Contains(s.taken, name) {
@@ -399,6 +403,25 @@ func TestReturnRefused(t *testing.T) {
 		if len(s.conns) != 0 {
 			t.Errorf("%s: connected", name)
 		}
+	}
+}
+
+// Someone who is already an Admin of one organization has the group linked
+// to it, and no second one is made; with two it can't tell which, so it makes
+// one as before.
+func TestAnAdminHasTheGroupLinkedToTheirOrganization(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.admin = []workspaces.Workspace{{ID: "mine", Name: "Mine"}}
+	s.finish("code=good&state=" + s.start(t, "11", "101"))
+	if got := s.orgs["11"].ID; got != "mine" || len(s.made) != 0 || len(s.conns) != 1 {
+		t.Errorf("linked to %q, made %+v, %d connected: %q", got, s.made, len(s.conns), s.view.Problem)
+	}
+	s = newSite(t)
+	s.admin = []workspaces.Workspace{{ID: "a"}, {ID: "b"}}
+	s.finish("code=good&state=" + s.start(t, "11", "101"))
+	if len(s.made) != 1 || len(s.conns) != 1 {
+		t.Errorf("with two: made %+v, %d connected", s.made, len(s.conns))
 	}
 }
 

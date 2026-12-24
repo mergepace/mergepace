@@ -90,7 +90,7 @@ var ErrIdentityElsewhereConnected error = elsewhereConnected{}
 type elsewhereConnected struct{}
 
 func (elsewhereConnected) Error() string {
-	return "This sign-in belongs to another Mergepace account that connected a group of repositories, and moving it here would remove that connection. Sign in with it to keep using that account, or disconnect the group there first, then link this sign-in again."
+	return "This sign-in belongs to another Mergepace account that connected a group of repositories, and moving it here would remove that connection. Sign in with it to keep using that account, then press Disconnect on its Connect a group page and link this sign-in again."
 }
 
 func (elsewhereConnected) Is(target error) bool { return target == ErrIdentityElsewhere }
