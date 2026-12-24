@@ -164,14 +164,7 @@ func scanOperatorFix(row pgx.CollectableRow) (OperatorFix, error) {
 		return f, err
 	}
 	f.Action, f.State = recovery.Action(action), operator.FixState(state)
-	for _, t := range []struct {
-		from *time.Time
-		to   *time.Time
-	}{{suggestedAt, &f.SuggestedAt}, {askedAt, &f.AskedAt}, {taken, &f.Taken}, {ended, &f.Ended}} {
-		if t.from != nil {
-			*t.to = *t.from
-		}
-	}
+	f.SuggestedAt, f.AskedAt, f.Taken, f.Ended = timeOrZero(suggestedAt), timeOrZero(askedAt), timeOrZero(taken), timeOrZero(ended)
 	return f, nil
 }
 
