@@ -1,12 +1,9 @@
 package web
 
 import (
-	"bytes"
 	"context"
-	"encoding/gob"
 	"fmt"
 	"net/http"
-	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -759,6 +756,8 @@ var todaySnap = &snapPage[liveData]{
 	keep:   func(d liveData) bool { return d.Err == "" && !d.Limited && !d.PullsUnread },
 	encode: encodeLive,
 	decode: decodeLive,
+	// Cards saved before a deploy that only added fields (#878).
+	decodeOlder: decodeOlderLive,
 }
 
 // livePeek starts a read of repo's cards when the last is older than
@@ -796,7 +795,7 @@ func (s *Server) liveSave(repo string, d liveData, unreadable bool, at time.Time
 // however old, and never waits (#4692; snapPage.entryFor). ok is false
 // while there are no cards yet: the caller answers with a loading row.
 func (s *Server) liveEntryFor(r *http.Request, repo string) (e liveResult, ok bool) {
-	res, has := todaySnap.entryFor(s, r, repo)
+	res, has := todaySnap.entryOlderFor(s, r, repo)
 	res.d.Updated = savedUpdated(res)
 	return res, has
 }
@@ -814,7 +813,7 @@ func (s *Server) liveWaitFor(ctx context.Context, r *http.Request, repo string) 
 // or the repository can't be read (the live part says so). The limit
 // banner is left out: /live puts it in its own place, and the page has one.
 func (s *Server) liveFirstPaint(r *http.Request, repo string) *liveData {
-	res, has := todaySnap.entryFor(s, r, repo)
+	res, has := todaySnap.entryOlderFor(s, r, repo)
 	if !has || res.unreadable {
 		return nil
 	}
@@ -865,14 +864,28 @@ func (m *MemoryPageSnaps) LiveCards(ctx context.Context, repo string) ([]byte, t
 // end (the simulation waits for them between two rounds).
 func (s *Server) WaitLiveReads() { s.live.WG.Wait() }
 
-// liveShape names the shape of liveData and every type in it (snapShape).
-var liveShape = snapShape(reflect.TypeOf(liveData{}))
+// liveVersion is the version of Today's saved cards. Raise it when a field
+// of liveData (or of a type in it) keeps its name and type but means
+// something else now: cards saved with another version are never shown. A
+// field added, removed, renamed or given another type needs nothing.
+const liveVersion = 1
+
+// liveGrown encodes and decodes the saved cards (snap.Grown). It names the
+// fields computeLive never sets: they are the viewer's, added on every
+// answer (liveForViewer), or say how the cards are shown.
+var liveGrown = snap.NewGrown[savedLive](liveVersion,
+	"D.Updated", "D.Older", "D.CanUseFiles", "D.Seen", "D.CanAllow", "D.CanHandOut", "D.CanRunAgain", "D.CanAnswer",
+	"D.CanStartBuilder", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk",
+	"D.RunsAs", "D.FlakyClose", "D.APILimit", "D.Rotation", "D.TestFiles", "D.RiskyNew", "D.Recovery", "D.TokenReport",
+	"D.Joined", "D.Triage", "D.Waive", "D.Findings", "D.Looser", "D.Skills", "D.Proposals", "D.Since")
+
+// liveShape names the shape of the saved cards.
+var liveShape = liveGrown.Shape()
 
 // savedLive is the encoded form of liveData: gob keeps every exported
 // field (also those JSON leaves out), but not a nil pointer in a slice, so
 // the estimates go as values with a mark for the missing ones.
 type savedLive struct {
-	Shape     string
 	D         liveData
 	Estimates []route.Estimate
 	HasEst    []bool
@@ -880,7 +893,7 @@ type savedLive struct {
 
 // encodeLive encodes d for the database.
 func encodeLive(d liveData) ([]byte, error) {
-	sv := savedLive{Shape: liveShape, D: d}
+	sv := savedLive{D: d}
 	if d.Estimates != nil {
 		sv.Estimates, sv.HasEst = make([]route.Estimate, len(d.Estimates)), make([]bool, len(d.Estimates))
 		for i, e := range d.Estimates {
@@ -890,25 +903,32 @@ func encodeLive(d liveData) ([]byte, error) {
 		}
 	}
 	sv.D.Estimates = nil
-	var b bytes.Buffer
-	if err := gob.NewEncoder(&b).Encode(sv); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return liveGrown.Encode(sv)
 }
-
-// errLiveShape: the saved cards are from code whose cards had another shape.
-var errLiveShape = snap.ErrShape
 
 // decodeLive is encodeLive's cards back.
 func decodeLive(data []byte) (liveData, error) {
-	var sv savedLive
-	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&sv); err != nil {
+	sv, err := liveGrown.Decode(data)
+	if err != nil {
 		return liveData{}, err
 	}
-	if sv.Shape != liveShape {
-		return liveData{}, errLiveShape
+	return sv.cards(), nil
+}
+
+// decodeOlderLive is the cards back that code with fewer fields saved,
+// marked Older.
+func decodeOlderLive(data []byte) (liveData, error) {
+	sv, err := liveGrown.DecodeOlder(data)
+	if err != nil {
+		return liveData{}, err
 	}
+	d := sv.cards()
+	d.Older = true
+	return d, nil
+}
+
+// cards is the cards sv was made from.
+func (sv savedLive) cards() liveData {
 	d := sv.D
 	if sv.HasEst != nil {
 		d.Estimates = make([]*route.Estimate, len(sv.HasEst))
@@ -919,7 +939,7 @@ func decodeLive(data []byte) (liveData, error) {
 			}
 		}
 	}
-	return d, nil
+	return d
 }
 
 // noTestsCovered reports whether "Needs no tests" counts f's tests as
