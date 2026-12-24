@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/safe"
@@ -212,7 +212,7 @@ func (s *Server) queueRepoChecksFor(repo string, startup bool) {
 			case <-stop.Done():
 				return
 			}
-			var prs []github.PullRequest
+			var prs []codehost.Change
 			err := errListPanicked
 			// The slot is given back even when the listing panics.
 			safe.Do("merge check: listing", func() { prs, err = s.openPulls(stop, repo) })

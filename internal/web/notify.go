@@ -460,7 +460,7 @@ func (s *Server) notifyRepo(ctx context.Context, repo string, from time.Time, fo
 			if s.Router != nil {
 				if prs, err := s.Router.OpenPulls(ctx, repo); err == nil {
 					for _, p := range prs {
-						open[p.Number] = head12(p.Head.SHA)
+						open[p.Number] = head12(p.HeadSHA)
 					}
 				}
 			}

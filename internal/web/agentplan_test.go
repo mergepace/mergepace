@@ -4,10 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
-	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/lease"
 	"html"
 	"io"
 	"log/slog"
@@ -18,6 +14,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/lease"
 
 	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/agenttoken"
@@ -205,11 +206,11 @@ func TestAgentPlanWaiting(t *testing.T) {
 		return p
 	}
 	open := []github.PullRequest{pull(1, "aaa", "claude/one"), pull(2, "bbb", "claude/two"), pull(3, "ccc", "people/three")}
-	got, second, _ := app.planWaiting(context.Background(), "acme/app", open, nil)
+	got, second, _ := app.planWaiting(context.Background(), "acme/app", neutral(open), nil)
 	if len(got) != 1 || got[0].Reviewers != 2 || !got[0].Strong || len(second) != 0 {
 		t.Fatalf("waiting: %+v, second reviewer: %v", got, second)
 	}
-	p := app.planFor(context.Background(), "acme/app", route.Status{}, nil, open)
+	p := app.planFor(context.Background(), "acme/app", route.Status{}, nil, neutral(open))
 	if p.Reviewers.Need != 2 || p.Reviewers.NeedTiers["strong"] != 2 || p.Reviewers.Missing != 2 {
 		t.Fatalf("reviewers: %+v", p.Reviewers)
 	}
@@ -218,7 +219,7 @@ func TestAgentPlanWaiting(t *testing.T) {
 	// head of the same pull request, or a session's approval, still does.
 	app.Events.Add(events.Event{At: time.Now(), Repo: "acme/app", Kind: events.Approved, Agent: "octo/reviewer", PR: 1, Detail: "aaa"})
 	app.Events.Add(events.Event{At: time.Now(), Repo: "acme/app", Kind: events.Approved, Agent: "octo/reviewer-s-0000aaaa", PR: 1, Detail: "zzz"})
-	if got, second, _ := app.planWaiting(context.Background(), "acme/app", open, nil); len(got) != 1 || len(second) != 0 {
+	if got, second, _ := app.planWaiting(context.Background(), "acme/app", neutral(open), nil); len(got) != 1 || len(second) != 0 {
 		t.Fatalf("waiting after other approvals: %+v, second reviewer: %v", got, second)
 	}
 	app.Events.Add(events.Event{At: time.Now(), Repo: "acme/app", Kind: events.Approved, Agent: "octo/reviewer-s-0000aaaa", PR: 1, Detail: "aaa"})
@@ -226,11 +227,11 @@ func TestAgentPlanWaiting(t *testing.T) {
 	// reviewer Mergepace can't start, and the plan says so rather than
 	// "nothing waits" (#2881). No reviewer is asked for: nothing counts
 	// differently.
-	got, second, _ = app.planWaiting(context.Background(), "acme/app", open, nil)
+	got, second, _ = app.planWaiting(context.Background(), "acme/app", neutral(open), nil)
 	if len(got) != 0 || !slices.Equal(second, []int{1}) {
 		t.Fatalf("waiting after a started reviewer approved the head: %+v, second reviewer: %v", got, second)
 	}
-	p = app.planFor(context.Background(), "acme/app", route.Status{}, nil, open)
+	p = app.planFor(context.Background(), "acme/app", route.Status{}, nil, neutral(open))
 	// PR #2 has no decision for its head here (#3611): the plan says so.
 	want := "Reviewers: PR #1 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent · not known yet whether #2 wait for a review: Mergepace is still checking them"
 	if p.Reviewers.Need != 0 || p.Reviewers.Missing != 1 || !p.Gap || p.Reviewers.Text != want || p.Text != want+"." {
@@ -239,12 +240,12 @@ func TestAgentPlanWaiting(t *testing.T) {
 	// A rule asking 1 reviewer agent: the started reviewer's approval is
 	// the one it asks, so nothing is said.
 	wants(1, "aaa", 1, true)
-	if got, second, _ := app.planWaiting(context.Background(), "acme/app", open, nil); len(got) != 0 || len(second) != 0 {
+	if got, second, _ := app.planWaiting(context.Background(), "acme/app", neutral(open), nil); len(got) != 0 || len(second) != 0 {
 		t.Fatalf("one reviewer asked: %+v, second reviewer: %v", got, second)
 	}
 	// Rules that never ask a reviewer agent need none.
 	app.Config.Merge = mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.AgentMerges}}
-	if p := app.planFor(context.Background(), "acme/app", route.Status{}, nil, open); p.Reviewers.Need != 0 {
+	if p := app.planFor(context.Background(), "acme/app", route.Status{}, nil, neutral(open)); p.Reviewers.Need != 0 {
 		t.Fatalf("rules never ask: %+v", p.Reviewers)
 	}
 }
@@ -272,11 +273,11 @@ func TestAgentPlanWaitingPeople(t *testing.T) {
 		pull(4, "h4", "acme/app", false),
 	}
 	app.Events.Add(events.Event{At: time.Now(), Repo: "acme/app", Kind: events.Approved, Agent: "octo/reviewer-s-0000aaaa", PR: 4, Detail: "h4"})
-	got, second, _ := app.planWaiting(context.Background(), "acme/app", open, nil)
+	got, second, _ := app.planWaiting(context.Background(), "acme/app", neutral(open), nil)
 	if len(got) != 1 || len(second) != 0 {
 		t.Fatalf("waiting: %+v, second reviewer: %v, want only #1", got, second)
 	}
-	p := app.planFor(context.Background(), "acme/app", route.Status{}, nil, open)
+	p := app.planFor(context.Background(), "acme/app", route.Status{}, nil, neutral(open))
 	if p.Reviewers.Need != 1 || p.Reviewers.Missing != 1 {
 		t.Fatalf("reviewers: %+v", p.Reviewers)
 	}
@@ -584,7 +585,7 @@ func TestAgentPlanSecondReviewerWorking(t *testing.T) {
 		var pr github.PullRequest
 		pr.Number, pr.Head.SHA, pr.Head.Ref, pr.User.Login = 1, "aaa", "claude/one", "octo"
 		pr.Base.Repo, pr.Head.Repo = &github.Repo{FullName: "acme/app"}, &github.Repo{FullName: "acme/app"}
-		got, second, _ := app.planWaiting(context.Background(), "acme/app", []github.PullRequest{pr}, nil)
+		got, second, _ := app.planWaiting(context.Background(), "acme/app", neutral([]github.PullRequest{pr}), nil)
 		if len(got) != 0 {
 			t.Errorf("ended %v: waiting %+v, want none", ended, got)
 		}

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/safe"
 )
@@ -304,7 +304,7 @@ func (s *Server) lineCounts(ctx context.Context, repo string, p mergerule.Policy
 	if err != nil {
 		return counts
 	}
-	slices.SortFunc(open, func(a, b github.PullRequest) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	slices.SortFunc(open, func(a, b codehost.Change) int { return b.Created.Compare(a.Created) })
 	if len(open) > rulesPRsShown {
 		open, v.CountMore = open[:rulesPRsShown], true
 	}
