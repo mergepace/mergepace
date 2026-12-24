@@ -344,11 +344,13 @@ func (a *Adapter) Reviews(ctx context.Context, repoID string, number int) ([]cod
 	var out []codehost.Review
 	for _, r := range ap.ApprovedBy {
 		if r.User.ID > 0 {
-			out = append(out, codehost.Review{AccountID: strconv.FormatInt(r.User.ID, 10), Verdict: codehost.Approve})
+			out = append(out, codehost.Review{AccountID: strconv.FormatInt(r.User.ID, 10), Login: r.User.Username, Verdict: codehost.Approve})
 		}
 	}
 	return out, nil
 }
+
+var errTooManyNotes = errors.New("this merge request has more comments than Mergepace reads, so it can't see the newest ones")
 
 // Notes reads a merge request's comments, oldest first. GitLab's own
 // system notes ("added 1 commit") are left out. A body is outside text.
@@ -361,16 +363,21 @@ func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codeh
 		Body      string    `json:"body"`
 		System    bool      `json:"system"`
 		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
 		Author    mrUser    `json:"author"`
 	}
 	page, err := list[note](ctx, a, p)
 	if err != nil {
 		return nil, err
 	}
+	if page.More {
+		return nil, errTooManyNotes
+	}
 	var out []codehost.Note
 	for _, n := range page.Items {
 		if !n.System && n.Author.ID > 0 {
-			out = append(out, codehost.Note{AccountID: strconv.FormatInt(n.Author.ID, 10), Body: n.Body, At: n.CreatedAt})
+			out = append(out, codehost.Note{AccountID: strconv.FormatInt(n.Author.ID, 10), Login: n.Author.Username, Body: n.Body, At: n.CreatedAt,
+				Unedited: !n.CreatedAt.IsZero() && n.UpdatedAt.Equal(n.CreatedAt)})
 		}
 	}
 	return out, nil
