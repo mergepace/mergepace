@@ -2,10 +2,8 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,12 +55,29 @@ const (
 // fail does the merge wait for the next check.
 var mergeRaceBackoff = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
 
-// baseModified reports whether GitHub refused the merge only because the
-// base branch moved while it was being merged (a short race, not a block).
-func baseModified(err error) bool {
-	var ge *github.Error
-	return errors.As(err, &ge) && ge.Status == http.StatusMethodNotAllowed &&
-		strings.Contains(strings.ToLower(ge.Body), "base branch was modified")
+// hostMerge asks the code host to merge ans's pull request at exactly the
+// commit the decision is about. It is a merge check's last step: urgent, so
+// it goes on while the host's budget is kept for merge checks (#573). A
+// repository ID kept from before that the host doesn't know is read again
+// once; nothing was merged then.
+func (s *Server) hostMerge(ctx context.Context, ans mergeAnswer) error {
+	h := s.revertHost()
+	if h == nil {
+		return codehost.ErrUnsupported
+	}
+	ctx = integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent)
+	for reread := false; ; reread = true {
+		id, err := s.checkRepoID(ctx, ans.Repo, reread)
+		if err != nil {
+			return err
+		}
+		err = h.Merge(ctx, id, ans.PR, ans.Head)
+		var answered *codehost.MergeRefusal
+		if errors.Is(err, codehost.ErrNotFound) && !errors.As(err, &answered) && !reread {
+			continue
+		}
+		return err
+	}
 }
 
 // waitMerge waits d, or until ctx ends. Tests swap it out (mergeSleep).
@@ -343,35 +358,23 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		return nil
 	}
 
-	owner, name, _ := strings.Cut(ans.Repo, "/")
-	method := ""
-	// Squash first, as can_merge's merge_with tells agents (and it suits a
-	// branch that requires a linear history).
-	for _, m := range []string{"squash", "merge", "rebase"} {
-		method = m
-		// Merging is a merge check's last step: urgent, so it goes on
-		// while the git host's budget is kept for merge checks (#573).
-		err = s.GitHub.MergePull(integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent), owner, name, ans.PR, ans.Head, m)
-		if !methodRefused(err) {
-			break
-		}
-	}
-	// "Base branch was modified": another merge landed first. Try the same
-	// commit again within seconds before leaving it to the timer.
+	err = s.hostMerge(ctx, ans)
+	// Another merge landed first. Try the same commit again within seconds
+	// before leaving it to the timer.
 	for _, d := range mergeRaceBackoff {
-		if !baseModified(err) || ctx.Err() != nil {
+		if r, ok := codehost.RefusedMerge(err); !ok || r.Why != codehost.MergeBaseMoved || ctx.Err() != nil {
 			break
 		}
 		s.waitMerge(ctx, d)
-		err = s.GitHub.MergePull(integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent), owner, name, ans.PR, ans.Head, method)
+		err = s.hostMerge(ctx, ans)
 	}
 	if err != nil {
 		s.unreserveMerge(ans.Repo, ans.PR)
 	}
-	var ge *github.Error
-	if err != nil && errors.As(err, &ge) && ge.Status >= 400 && ge.Status < 500 && ge.Status != http.StatusTooManyRequests && !rateLimited(ge) {
+	refusal, refused := codehost.RefusedMerge(err)
+	if refused {
 		// Stuck now shows merge_failed for this head, with the answer.
-		s.mergeFailed(ans, ge)
+		s.mergeFailed(ans, refusal)
 	}
 	switch {
 	case err == nil:
@@ -379,8 +382,8 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		// Its changed files are kept for suggested files, from the read
 		// this decision made (mergedfiles.go).
 		s.saveMerged(ans.Repo, ans.PR, ans.Head, now)
-		s.Log.Info("merged by Mergepace: the merge rules allow it", "repo", ans.Repo, "pr", ans.PR, "head", ans.Head, "method", method)
-	case errors.As(err, &ge) && ge.Status == http.StatusForbidden && !rateLimited(ge):
+		s.Log.Info("merged by Mergepace: the merge rules allow it", "repo", ans.Repo, "pr", ans.PR, "head", ans.Head)
+	case refused && refusal.Why == codehost.MergeNoPermission:
 		s.mu.Lock()
 		s.mergeTried[off] = now
 		s.mu.Unlock()
@@ -388,15 +391,15 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		// No check is queued for then: Stuck now shows the refusal
 		// (merge_failed), and the next check after it tries again.
 		s.holdMerge(ans, fmt.Sprintf("GitHub refused Mergepace's merge: give the app Contents and Pull requests: Read and write. Mergepace tries again with the next check after %s.", sinceText(now.Add(mergeOffFor), now)), time.Time{})
-	case errors.As(err, &ge) && ge.Status >= 400 && ge.Status < 500 && ge.Status != http.StatusTooManyRequests && !rateLimited(ge):
+	case refused:
 		// Not mergeable (conflicts, branch protection, a newer push, no
 		// merge method allowed): the next event or try decides again.
 		// Nothing more is queued (Stuck now shows the refusal,
 		// merge_failed), so a refusal that lasts isn't tried over and
 		// over.
-		s.Log.Info("Mergepace merges: GitHub didn't merge it", "repo", ans.Repo, "pr", ans.PR, "status", ge.Status, "err", err)
+		s.Log.Info("Mergepace merges: GitHub didn't merge it", "repo", ans.Repo, "pr", ans.PR, "status", refusal.Status, "err", err)
 		at := now.Add(mergeRetryAfter)
-		if ge.Status == http.StatusMethodNotAllowed && !methodRefused(err) && s.retrySoon(key, ans.Repo, ans.PR, now) {
+		if (refusal.Why == codehost.MergeNotReady || refusal.Why == codehost.MergeBaseMoved) && s.retrySoon(key, ans.Repo, ans.PR, now) {
 			at = now.Add(mergeSoon)
 		}
 		s.holdMerge(ans, fmt.Sprintf("GitHub didn't merge this commit when Mergepace tried; Mergepace tries again with the next check after %s.", sinceText(at, now)), time.Time{})
@@ -448,9 +451,9 @@ func (s *Server) questionHeld(ctx context.Context, ans mergeAnswer) bool {
 const mergeAnswerMax = 200
 
 // mergeFailed records that the code host refused Mergepace's merge of
-// ans's head (events.MergeFailed), with its status and the message of its
+// ans's head (events.MergeFailed), with its status ("-" for none) and its
 // answer, cut short and on one line.
-func (s *Server) mergeFailed(ans mergeAnswer, ge *github.Error) {
+func (s *Server) mergeFailed(ans mergeAnswer, r *codehost.MergeRefusal) {
 	if s.Events == nil {
 		return
 	}
@@ -458,26 +461,12 @@ func (s *Server) mergeFailed(ans mergeAnswer, ge *github.Error) {
 	if len(head) > 12 {
 		head = head[:12]
 	}
+	status := "-"
+	if r.Status != 0 {
+		status = strconv.Itoa(r.Status)
+	}
 	s.Events.Add(events.Event{At: s.Now(), Repo: ans.Repo, Kind: events.MergeFailed, PR: ans.PR,
-		Detail: fmt.Sprintf("%s %d %s", head, ge.Status, mergeAnswerText(ge))})
-}
-
-// mergeAnswerText is the code host's answer in a refusal: the "message" of
-// a JSON body, or the body itself, on one line and at most mergeAnswerMax
-// bytes.
-func mergeAnswerText(ge *github.Error) string {
-	msg := ge.Body
-	var body struct {
-		Message string `json:"message"`
-	}
-	if json.Unmarshal([]byte(ge.Body), &body) == nil && body.Message != "" {
-		msg = body.Message
-	}
-	msg = answerLine(msg)
-	if msg == "" {
-		msg = http.StatusText(ge.Status)
-	}
-	return msg
+		Detail: head + " " + status + " " + answerLine(r.Message)})
 }
 
 // answerLine is a code host's answer on one line and at most
@@ -734,14 +723,6 @@ func (s *Server) retrySoon(key, repo string, pr int, now time.Time) bool {
 	}
 	s.schedule(checkJob{repo: repo, pr: pr, at: at})
 	return true
-}
-
-// methodRefused reports whether GitHub refused the merge only because the
-// repository doesn't allow that merge method.
-func methodRefused(err error) bool {
-	var ge *github.Error
-	return errors.As(err, &ge) && ge.Status == http.StatusMethodNotAllowed &&
-		strings.Contains(strings.ToLower(ge.Body), "not allowed")
 }
 
 // agentPull says whether p is an agent's pull request: replay.IsAgent
