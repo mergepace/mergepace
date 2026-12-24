@@ -29,7 +29,7 @@
   <h2 id="work-hours-title">When do they work?</h2>
   <p class="hint">Agents start new tasks only in the green hours. Work already started always finishes.</p>
   {{if .Res.Hours}}{{template "limitsanswer" .}}{{end}}
-  {{with $.Usage.WorkHours}}{{range .}}{{template "mp-range" .}}{{end}}<p class="hint">Hours are {{$l.Clock.Text}}.</p>{{else}}{{with $.Usage.WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
+  {{with $.Usage.WorkHours}}<div class="mp-hours">{{range .}}{{template "mp-range" .}}{{end}}</div><p class="hint">Hours are {{$l.Clock.Text}}.</p>{{else}}{{with $.Usage.WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
   {{template "usagequiet" .}}
   {{template "usagelimits" $}}
 </section>{{end}}

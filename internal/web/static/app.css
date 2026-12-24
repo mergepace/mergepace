@@ -175,7 +175,7 @@ code { font-family: var(--mono); font-size: .9em; }
 form.inline { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 form.inline > button, form.inline > .button { margin-top: 0; }
 p.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
-p.actions > .button { margin: 0; }
+p.actions > .button, p.actions > button { margin: 0; }
 
 /* All repositories */
 ul.cards { list-style: none; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }
@@ -825,6 +825,9 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-spark polyline { fill: none; stroke: var(--state-go); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
 .mp-range { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; margin-bottom: var(--sp-2); }
 .mp-range svg { width: 100%; height: 22px; display: block; }
+/* Bars under each other share their columns, so an hour is the same length in each. */
+.mp-hours { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: center; margin-bottom: var(--sp-2); }
+.mp-hours .mp-range { display: contents; }
 .mp-range .track { fill: var(--neutral-bg); }
 .mp-range .span { fill: var(--state-go); }
 .mp-range-label { color: var(--muted); font-size: var(--fs-sm); }
@@ -990,6 +993,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 /* Work (#191; docs/design/app, "Screens" › Work): the filters over the
    board, a task card's ⋯ menu, and the board's own scroll box, so a wide
    board scrolls inside it and the page never scrolls sideways. */
+.task-form p > input { width: 100%; box-sizing: border-box; }
 .work-board { min-width: 0; }
 .work-board .mp-board { max-width: 100%; }
 /* The board gets the wide page, so all six columns fit from about 1200 px. */

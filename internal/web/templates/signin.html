@@ -13,6 +13,7 @@
     {{if .SignedInCompany}}{{template "notice" (.Notice (printf "You're signed in with your company (%s). Repositories open with a GitHub sign-in: sign in with GitHub to see yours." .SignedInCompany))}}
     <p class="lede"><a href="/w/{{.SignedInCompany}}">Open your organization's page</a></p>{{end}}
     <h1>Sign in or sign up</h1>
+    {{if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
     {{if .GitHub}}
     <p class="lede">Uses your GitHub account. Reads which repositories you can see; changes nothing.</p>
     <a class="button primary github" href="{{.GitHubURL}}">Sign in with GitHub</a>

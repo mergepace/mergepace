@@ -112,7 +112,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	tp := newTaskPageTest(t, "write")
 
 	b := tp.page()
-	for _, want := range []string{`<a class="button primary ui-act" href="/r/acme/app/tasks?add=1#add-task">Add a task</a>`, `<h2 id="col-up-next">Up next`, `aria-label="Repository"`} {
+	for _, want := range []string{`<a class="button primary ui-act" href="/r/acme/app/tasks?add=1">Add a task</a>`, `<h2 id="col-up-next">Up next`, `aria-label="Repository"`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("empty page lacks %q:\n%s", want, b)
 		}
@@ -123,7 +123,9 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 			t.Fatalf("add form lacks %q:\n%s", want, b)
 		}
 	}
-	if strings.Contains(b, "?add=1#add-task") {
+	// The form starts in its first box and can be left without adding.
+	inOrder(t, b, `id="add-task"`, `<input id="add-title" name="title" value="" required autofocus data-focus>`, "Add the task</button>", `<a class="button secondary" href="/r/acme/app/tasks">Cancel</a>`)
+	if strings.Contains(b, "?add=1") {
 		t.Fatal("Add a task still offered over its own form")
 	}
 
@@ -137,12 +139,17 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 		t.Fatalf("saved %+v", got)
 	}
 	b = tp.pageAt(loc)
-	for _, want := range []string{"Task added.", "<strong>Fix the login page</strong>", `href="/r/acme/app/tasks?edit=LIN-482#edit-task"`, `href="/r/acme/app/tasks?remove=LIN-482#remove-task"`, `aria-label="Move up Fix the login page"`} {
+	for _, want := range []string{"Task added.", "<strong>Fix the login page</strong>", `href="/r/acme/app/tasks?edit=LIN-482"`, `href="/r/acme/app/tasks?remove=LIN-482#remove-task"`, `aria-label="Move up Fix the login page"`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("board lacks %q:\n%s", want, b)
 		}
 	}
-	if b := tp.pageAt("/r/acme/app/tasks?edit=LIN-482"); !strings.Contains(b, `id="edit-LIN-482-title"`) || !strings.Contains(b, "Login works\non phones</textarea>") {
+	b = tp.pageAt("/r/acme/app/tasks?edit=LIN-482")
+	inOrder(t, b, `id="edit-task"`, `<button type="submit" class="primary">Save</button>`, `<a class="button secondary" href="/r/acme/app/tasks">Cancel</a>`)
+	if strings.Contains(b, "?add=1") {
+		t.Error("Add a task is offered over an open edit form")
+	}
+	if !strings.Contains(b, `id="edit-LIN-482-title"`) || !strings.Contains(b, "Login works\non phones</textarea>") {
 		t.Fatalf("edit form:\n%s", b)
 	}
 	if b := tp.pageAt("/r/acme/app/tasks?remove=LIN-482"); !strings.Contains(b, "Remove “Fix the login page”?") || !strings.Contains(b, `action="/r/acme/app/tasks/remove"`) {
@@ -260,6 +267,10 @@ func TestTaskListPageErrors(t *testing.T) {
 			t.Errorf("%s: %d, want %d with %q next to %s:\n%s", name, code, c.code, c.word, c.field, body)
 			continue
 		}
+		// The cursor is in the field to fix, and in no other.
+		if !strings.Contains(body, ` autofocus data-focus aria-invalid="true" aria-describedby="add-`+c.field+`-err"`) || strings.Count(body, "autofocus") != 1 {
+			t.Errorf("%s: the form doesn't open at the field to fix:\n%s", name, body)
+		}
 		if !strings.Contains(body, `id="add-`+c.field) || !strings.Contains(body, `aria-invalid="true"`) {
 			t.Errorf("%s: the field isn't marked", name)
 		}
@@ -313,7 +324,8 @@ func TestTaskListPageListOff(t *testing.T) {
 	tp := newTaskPageTest(t, "admin")
 	tp.listOn(false)
 	b := tp.page()
-	if !strings.Contains(b, "Tasks come from GitHub issues here. To add tasks on this page too, turn on Mergepace's own list in <a href=\"/r/acme/app/rules?open=tasks#more-tasks\">Rules › Where tasks come from</a>.") {
+	// It doesn't say where tasks come from: issues are one of several places.
+	if strings.Contains(b, "Tasks come from") || !strings.Contains(b, "To add tasks on this page too, turn on Mergepace's own list in <a href=\"/r/acme/app/rules?open=tasks#more-tasks\">Rules › Where tasks come from</a>.") {
 		t.Fatalf("no list-off message:\n%s", b)
 	}
 	if strings.Contains(b, "tasks/add") || strings.Contains(b, "add=1") {
