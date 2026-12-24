@@ -41,6 +41,7 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 		{ID: "ci", Title: "CI", Hint: "Runs on main that Mergepace may start again."},
 		{ID: "train", Title: "Merge train", Hint: "Where the code host has no merge queue, Mergepace tests ready pull requests together and merges them one run later."},
 		{ID: "stuck", Title: "When work gets stuck", Hint: "What Mergepace does when work stops moving and the rules alone didn't help."},
+		{ID: "learn", Title: "Suggestions"},
 	}
 	for _, x := range orgRuleSettings {
 		d, _ := levels.Lookup(x.setting)
@@ -192,6 +193,8 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 		for _, ch := range trainChoices {
 			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
 		}
+	case levels.SuggestionsApply:
+		learnRowFill(&row, res.Value, s.Config.TryOffered(c.target.Owner))
 	case levels.RecoveryMode:
 		recoveryRowChoices(&row, d, res.Value)
 	case levels.RecoveryHelper:
@@ -246,6 +249,9 @@ func lockChoices(d levels.Def, lock levels.Lock, byGrant bool) []levelChoice {
 // orgRowTitle is a row's title and its hint.
 func orgRowTitle(s levels.Setting) (title, hint string) {
 	if t, h, ok := recoveryRowTitle(s); ok {
+		return t, h
+	}
+	if t, h, ok := learnRowTitle(s); ok {
 		return t, h
 	}
 	if t, h, ok := howMuchTitle(s); ok {
@@ -316,6 +322,8 @@ func levelValueText(s levels.Setting, v any) (string, []string) {
 		return "Watch only", nil
 	case levels.RecoveryMode:
 		return recoveryModeTitle(v), nil
+	case levels.SuggestionsApply:
+		return learnChoiceTitle(v), nil
 	case levels.RecoveryHelper:
 		return askwho.HelperWords(v), nil
 	case levels.StopAfterBreak:

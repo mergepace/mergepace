@@ -152,7 +152,7 @@
 
 {{/* reportbody is everything under the Period: What to change, Numbers and More. While a read runs, or its changed files load, it fetches itself again (report/part). */}}
 {{define "reportbody"}}
-<div id="report-body"{{if .Poll}} hx-get="/r/{{.Repo}}/report/part?days={{.Days}}&amp;full=1{{if .Skip}}&amp;skip={{.Skip}}{{end}}{{if .Show}}&amp;show={{.Show}}{{end}}{{if gt .Limit 50}}&amp;limit={{.Limit}}{{end}}{{with .Before}}&amp;before={{.}}{{end}}" hx-trigger="{{if eq .State "start"}}load, every 5s{{else}}every 2s{{end}}" hx-swap="outerHTML"{{end}}>
+<div id="report-body"{{if or .Poll .Again}} hx-get="/r/{{.Repo}}/report/part?days={{.Days}}&amp;full=1{{if .Skip}}&amp;skip={{.Skip}}{{end}}{{if .Show}}&amp;show={{.Show}}{{end}}{{if gt .Limit 50}}&amp;limit={{.Limit}}{{end}}{{with .Before}}&amp;before={{.}}{{end}}" hx-trigger="{{if eq .State "start"}}load, every 5s{{else if .Poll}}every 2s{{else}}{{.Again}}{{end}}" hx-swap="outerHTML"{{end}}>
 {{with .Learned}}{{template "report-learned" .}}{{end}}
 {{if or (eq .State "start") (eq .State "reading")}}
   {{template "notice" .ReadingNotice}}

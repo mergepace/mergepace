@@ -176,7 +176,8 @@ func setupRows(web, repo, ciDocs string, rows []setupcheck.Row, can setupCan, pu
 	// The headline counts what the Setup tab, Overview and Your
 	// repositories count (setupLeft): steps still being read aren't steps
 	// yet, so they never make the number (#2921).
-	switch n := setupLeft(rows, putOff); {
+	d.Left = setupLeft(rows, putOff)
+	switch n := d.Left; {
 	case n == 0 && len(d.Todo) > 0:
 		d.Headline = "Still checking this repository"
 	case n == 0 && d.PutOff:

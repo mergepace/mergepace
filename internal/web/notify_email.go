@@ -517,8 +517,11 @@ func emailNeeds(ctx context.Context, s *Server, p emailchoice.Person, since time
 func emailStillNeeds(ctx context.Context, s *Server, sends emailchoice.Sends, p emailchoice.Person, items []notify.Item) ([]notify.Item, error) {
 	now := s.Now()
 	about := map[string]bool{}
+	count := map[string]int{} // noteRows: every one may still be open
 	for _, it := range items {
-		about[strings.ToLower(it.Repo)] = true
+		repo := strings.ToLower(it.Repo)
+		about[repo] = true
+		count[repo]++
 	}
 	if len(about) == 0 {
 		return nil, nil
@@ -531,7 +534,7 @@ func emailStillNeeds(ctx context.Context, s *Server, sends emailchoice.Sends, p 
 	for _, v := range repos {
 		open[strings.ToLower(v.Repo)] = true
 	}
-	rows := noteRows(items, about, now)
+	rows := noteRows(items, count, now)
 	closeOver(rows, items, repos[0].Login, now, func(repo string) notify.Facts { return noteFacts(ctx, s, repo) })
 	var out []notify.Item
 	for _, r := range rows {

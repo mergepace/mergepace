@@ -51,6 +51,9 @@ func TestDecidePlanner(t *testing.T) {
 			f.Starts = []Start{{ID: "s-run", Role: RolePlanner, Rule: RulePlanner, Task: "#7", At: ago(5 * time.Minute)}}
 			f.Questions[0].At = ago(time.Hour)
 		}, held: "A planner is already working on #7"},
+		{name: "a planner writing new tasks has no task to name", edit: func(f *Facts) {
+			f.Starts = []Start{{ID: "s-run", Role: RolePlanner, Rule: RuleRunway, At: ago(5 * time.Minute)}}
+		}, held: "A planner is already writing tasks: the next one waits for it."},
 		{name: "planner_daily holds", edit: func(f *Facts) {
 			f.PlannerDaily = 2
 			f.Questions[0].At = ago(time.Minute)

@@ -726,6 +726,26 @@ func TestNeedsPersonOnTheTree(t *testing.T) {
 	}
 }
 
+// A large repository's file list is read in full too: past 5,000 files every
+// task with a folder in its Paths waited for a person.
+func TestNeedsPersonOnALargeTree(t *testing.T) {
+	t.Parallel()
+	tree := []string{"internal/web/AGENTS.md"}
+	for i := range 20_000 {
+		tree = append(tree, fmt.Sprintf("internal/sim/p%d/f%05d.go", i%100, i))
+	}
+	for paths, held := range map[string]bool{"internal/sim/**": false, "internal/web/**": true} {
+		f := ideasFake()
+		f.issues = f.issues[:1]
+		f.issues[0].Body = "Paths: " + paths
+		r, _ := listedRouter(t, f, tree...)
+		r.Config.Ideas = config.IdeasDecide
+		if res := next(t, r, "builder-1"); (res.Task == nil) != held {
+			t.Errorf("%q: held %v, want %v (%+v)", paths, res.Task == nil, held, res.Skipped)
+		}
+	}
+}
+
 // A task the tree frees goes out on claim_task and counts as ready on the
 // queue too; one it holds is refused and waits for a person.
 func TestNeedsPersonOnTheTreeClaimAndQueue(t *testing.T) {

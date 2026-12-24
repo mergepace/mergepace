@@ -14,9 +14,16 @@ The page opens with one plain answer: "Nothing needs you" or "3 need you".
 The number is the same list as Today › Needs you, added up over every
 repository you can see. While a repository's Today list can't be worked out
 just now (right after an update, or a read that was cut short), the last full
-number stays, so the pages never show a shorter one. The rows that need you come first, each with its
+number stays, so the pages never show a shorter one. Each repository with
+something for you has a row with how many, and **Open Today**; the rows add up
+to the number at the top.
+
+**Alerts still open** lists the alerts whose cause isn't over, each with its
 repository, the time, **! Needs you** and one button that opens the place
 where it is dealt with, such as **Team › How much agents may do** or **Today**.
+An alert closes by itself when its cause ends: a newer alert about the agent
+starts a day replaces the older one, and "isn't deployed" closes when a deploy
+is seen, or when none was seen for 7 days.
 
 Under **More**, **Earlier, fixed** holds the lines that are dealt with (a
 merge, a close or a fix), with how many there are and the first few. It is

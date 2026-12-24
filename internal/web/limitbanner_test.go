@@ -82,7 +82,7 @@ func TestLimitBannersNotAdmin(t *testing.T) {
 	if !strings.HasSuffix(got[0].Text, "To allow more, raise “Agent starts a day” on Team › How much agents may do.") {
 		t.Errorf("budget text = %q", got[0].Text)
 	}
-	if !strings.HasSuffix(got[1].Text, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Team page for more reviewers at once.") {
+	if !strings.HasSuffix(got[1].Detail, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Team page for more reviewers at once.") {
 		t.Errorf("reviewers text = %q", got[1].Text)
 	}
 }
@@ -163,5 +163,24 @@ func TestHigherPicks(t *testing.T) {
 		if got := higherPicks(c.now, budgetPicks, c.most); !slices.Equal(got, c.want) {
 			t.Errorf("higherPicks(%d, %d) = %v, want %v", c.now, c.most, got, c.want)
 		}
+	}
+}
+
+// A hold on agents or reviewers shows one short line, with the long words
+// and what to do folded under it (docs/design/messages, "Work").
+func TestLimitBannerIsOneShortLine(t *testing.T) {
+	t.Parallel()
+
+	_, app := settingsSite(t)
+	mostAgentsHeld(app, time.Now().Add(-45*time.Minute))
+	got := app.limitBanners(context.Background(), "acme/app", false)
+	if len(got) != 1 {
+		t.Fatalf("banners: %+v", got)
+	}
+	if want := "Waiting for a free agent: all of them are working."; got[0].Text != want {
+		t.Errorf("text = %q, want %q", got[0].Text, want)
+	}
+	if !strings.Contains(got[0].Detail, "Most agents at once") {
+		t.Errorf("detail = %q", got[0].Detail)
 	}
 }

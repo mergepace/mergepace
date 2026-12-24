@@ -915,3 +915,37 @@ func TestDeleteStatsBeforeKeepsOnlyTheOwnRepository(t *testing.T) {
 	}
 	compareStats(t, readAllStats(t, db, "acme/other"), wantRead(other))
 }
+
+func TestStatsPullsOverlongListsOnlyWaitsLongerThanTheRepository(t *testing.T) {
+	t.Parallel()
+
+	db := testDB(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	rows := StatsRows{Pulls: []StatsPull{
+		{PR: 1, Opened: at, Ended: at.Add(time.Hour), Outcome: "merged", Parts: map[string]StatsPart{stats.PartAgent: {Seconds: 33 * 86400, Starts: 1}}},
+		{PR: 2, Opened: at, Ended: at.Add(time.Hour), Outcome: "merged", Parts: map[string]StatsPart{stats.PartAgent: {Seconds: 3600, Starts: 1}}},
+		{PR: 3, Opened: at, Ended: at.Add(time.Hour), Outcome: "merged", Parts: map[string]StatsPart{stats.PartMerge: {Seconds: 7 * 86400, Starts: 1}}},
+	}}
+	if err := db.SaveStats(ctx, "acme/app", rows); err != nil {
+		t.Fatal(err)
+	}
+	other := StatsRows{Pulls: []StatsPull{
+		{PR: 9, Opened: at, Ended: at.Add(time.Hour), Outcome: "merged", Parts: map[string]StatsPart{stats.PartAgent: {Seconds: 33 * 86400, Starts: 1}}},
+	}}
+	if err := db.SaveStats(ctx, "acme/other", other); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.StatsPullsOverlong(ctx, "ACME/app", 6*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []int{1, 3}) {
+		t.Fatalf("overlong = %v, want [1 3]", got)
+	}
+	for _, max := range []time.Duration{0, -time.Hour} {
+		if got, err := db.StatsPullsOverlong(ctx, "acme/app", max); err != nil || len(got) != 0 {
+			t.Fatalf("max %v: overlong = %v, %v; want none", max, got, err)
+		}
+	}
+}
