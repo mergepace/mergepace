@@ -208,9 +208,9 @@ func (s *Server) approveWith(ctx context.Context, repo string, pr int, agent, he
 	return a, rules, nil
 }
 
-// approveFail turns an approval error into words for the agent, and the
+// approveFail turns an error approving in repo into words for the agent, and the
 // HTTP status for the API.
-func approveFail(err error) (string, int) {
+func approveFail(repo string, err error) (string, int) {
 	var ae *approveError
 	var ge *github.Error
 	switch {
@@ -219,9 +219,9 @@ func approveFail(err error) (string, int) {
 	case errors.Is(err, errNotRecorded):
 		return errNotRecorded.Error(), http.StatusServiceUnavailable
 	case errors.Is(err, errClosed):
-		return "That pull request is already merged or closed.", http.StatusConflict
+		return mergeFailIn(repo, err), http.StatusConflict
 	case errors.As(err, &ge) && ge.Status == http.StatusNotFound:
-		return "No pull request with that number in this repository.", http.StatusNotFound
+		return mergeFailIn(repo, err), http.StatusNotFound
 	}
 	return "Couldn't read the pull request from GitHub just now. Try again in a minute.", http.StatusBadGateway
 }
@@ -282,7 +282,7 @@ func (s *Server) apiApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	a, rules, err := s.approveWith(r.Context(), req.Repo, req.PR, approverName(r.Context(), req.Agent), req.Head, b, answers)
 	if err != nil {
-		msg, code := approveFail(err)
+		msg, code := approveFail(req.Repo, err)
 		if code == http.StatusBadGateway {
 			s.Log.Warn("approve", "repo", req.Repo, "pr", req.PR, "err", err)
 		}
