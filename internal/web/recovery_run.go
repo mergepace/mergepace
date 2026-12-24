@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -59,7 +60,7 @@ type Recovery struct {
 	// Refused remembers which helper refusals were already logged (nil: every one is logged).
 	Refused *askwho.Refusals
 	// Cases turns stuck work into operator cases, with recovery on or off
-	// (stuckCases; nil: no cases, as without a database).
+	// (noteStuckCases; nil: no cases, as without a database).
 	Cases *operator.Feed
 }
 
@@ -187,7 +188,7 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	f.RecoveryFix = asked // for the dispatcher's decision right after this
 	f.RecoveryStart = start
 	now := s.Now()
-	facts := s.stuckFacts(repo, *f, findings, stuckOf, now)
+	facts := stuckFacts(repo, *f, findings, stuckOf, now, s.mainRedSince)
 	var held []dispatch.HeldReason
 	if s.Launch.Held != nil {
 		held = s.Launch.Held(repo)
@@ -228,8 +229,9 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 
 // stuckFacts is recovery's facts for repo from what the dispatcher's run
 // read (f, findings) and Stuck now's items (stuckOf; nil: none), with main's
-// since-time. Saved and kept facts only: nothing is read from the code host.
-func (s *Server) stuckFacts(repo string, f dispatch.RepoFacts, findings []watchdog.Finding, stuckOf func() []stuck.Item, now time.Time) recovery.Facts {
+// since-time (mainRedSince). Saved and kept facts only: nothing is read
+// from the code host.
+func stuckFacts(repo string, f dispatch.RepoFacts, findings []watchdog.Finding, stuckOf func() []stuck.Item, now time.Time, mainRedSince func(string) time.Time) recovery.Facts {
 	facts := savedfacts.From(f, findings, now)
 	if stuckOf != nil {
 		savedfacts.AddStuck(&facts, stuckOf())
@@ -237,7 +239,7 @@ func (s *Server) stuckFacts(repo string, f dispatch.RepoFacts, findings []watchd
 	if facts.MainRed {
 		// Since when: the log's last main_red, or when this server first saw
 		// it, so the check is due once it has lasted Recover after.
-		facts.MainRedSince = s.mainRedSince(repo)
+		facts.MainRedSince = mainRedSince(repo)
 		for i := range facts.Items {
 			if facts.Items[i].Kind == "main_red" {
 				facts.Items[i].Since = facts.MainRedSince
@@ -247,20 +249,30 @@ func (s *Server) stuckFacts(repo string, f dispatch.RepoFacts, findings []watchd
 	return facts
 }
 
-// stuckCases notes repo's stuck work for the operator's cases (#735;
+// stuckCasesIn is what noteStuckCases needs from the server.
+type stuckCasesIn struct {
+	Cases  *operator.Feed                                       // nil: no cases
+	Config func(repo string) (config.Config, error)             // the repository's settings
+	Now    func() time.Time                                     // the clock
+	Log    *slog.Logger                                         // for a failed write
+	DueAt  func(ctx context.Context, repo string, at time.Time) // asks for the dispatcher's run then
+}
+
+// noteStuckCases notes repo's stuck work for the operator's cases (#735;
 // docs/design/operator/README.md, "What becomes a case"), with recovery on
 // or off: a thing still stuck 2 hours after recovery's turn (its Recover
 // after; 30 minutes with recovery off) opens a case. Called from the
 // dispatcher's run (watchdogRun) next to recoveryNote, with what that run
-// read: no code host read. Settings that can't be read, or a run whose
-// context ended (the list may be cut short), note nothing, so open cases
-// stay open. The time the next thing becomes due asks for the
-// dispatcher's run then (recoveryDueAt): no timer of its own.
-func (s *Server) stuckCases(ctx context.Context, repo string, f dispatch.RepoFacts, findings []watchdog.Finding, stuckOf func() []stuck.Item) {
-	if s.Recovery.Cases == nil || s.Router == nil {
+// read (facts, built only when needed): no code host read. Settings that
+// can't be read, or a run whose context ended (the list may be cut
+// short), note nothing, so open cases stay open. The time the next thing
+// becomes due asks for the dispatcher's run then (in.DueAt): no timer of
+// its own.
+func noteStuckCases(ctx context.Context, in stuckCasesIn, repo string, facts func(now time.Time) recovery.Facts) {
+	if in.Cases == nil || in.Config == nil {
 		return
 	}
-	cfg, err := s.Router.ConfigOf(repo)
+	cfg, err := in.Config(repo)
 	if err != nil {
 		return
 	}
@@ -268,16 +280,16 @@ func (s *Server) stuckCases(ctx context.Context, repo string, f dispatch.RepoFac
 	if cfg.RecoveryMode() != string(recovery.ModeOff) {
 		after = time.Duration(cfg.RecoveryAfterMinutes()) * time.Minute
 	}
-	now := s.Now()
-	facts := s.stuckFacts(repo, f, findings, stuckOf, now)
+	now := in.Now()
+	items := facts(now).Items
 	if ctx.Err() != nil {
 		return
 	}
-	next, err := s.Recovery.Cases.Note(ctx, repo, facts.Items, after, now)
+	next, err := in.Cases.Note(ctx, repo, items, after, now)
 	if err != nil && ctx.Err() == nil {
-		s.Log.Warn("operator: couldn't save the stuck work's cases; the next run tries again", "repo", repo, "err", err)
+		in.Log.Warn("operator: couldn't save the stuck work's cases; the next run tries again", "repo", repo, "err", err)
 	}
-	s.recoveryDueAt(ctx, repo, next)
+	in.DueAt(ctx, repo, next)
 }
 
 // recoveryHeldLine is the cause last told for repo while every thing it

@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/watchdog"
@@ -140,7 +141,14 @@ func (s *Server) watchdogRun(ctx context.Context, repo string, f *dispatch.RepoF
 	findings := watchdog.Check(wf, now)
 	recheck, endStop, update := s.watchdogHeal(repo, f, findings, now)
 	s.recoveryNote(ctx, repo, f, findings, pulls, starts, stuckOf) // after the rules: recovery (docs/design/recovery)
-	s.stuckCases(ctx, repo, *f, findings, stuckOf)                 // operator cases, with recovery on or off (docs/design/operator)
+	// Operator cases, with recovery on or off (docs/design/operator).
+	cases := stuckCasesIn{Cases: s.Recovery.Cases, Now: s.Now, Log: s.Log, DueAt: s.recoveryDueAt}
+	if s.Router != nil {
+		cases.Config = s.Router.ConfigOf
+	}
+	noteStuckCases(ctx, cases, repo, func(now time.Time) recovery.Facts {
+		return stuckFacts(repo, *f, findings, stuckOf, now, s.mainRedSince)
+	})
 	if line := s.slotStallLine(repo, pulls); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
 	}

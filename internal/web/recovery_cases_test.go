@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/operator"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
@@ -42,7 +43,7 @@ func (f *fakeStuckCases) last() (int, []operator.Found) {
 	return f.writes, f.due
 }
 
-// casesServer is a server with only what stuckCases uses: a clock, the
+// casesServer is a server with only what noteStuckCases uses: a clock, the
 // repository's settings (cfg, or err) and the feed. It has no code host
 // at all, so any read of one would fail the test.
 func casesServer(now *time.Time, cfg config.Config, err error) (*Server, *fakeStuckCases) {
@@ -51,6 +52,15 @@ func casesServer(now *time.Time, cfg config.Config, err error) (*Server, *fakeSt
 	s.Now = func() time.Time { return *now }
 	s.Router = &route.Router{ConfigFor: func(string) (config.Config, error) { return cfg, err }}
 	return s, st
+}
+
+// noteCases runs noteStuckCases for acme/app on s's clock, settings, feed
+// and recoveryDueAt, with stuckOf as Stuck now's items.
+func noteCases(ctx context.Context, s *Server, stuckOf func() []stuck.Item) {
+	in := stuckCasesIn{Cases: s.Recovery.Cases, Config: s.Router.ConfigOf, Now: s.Now, Log: s.Log, DueAt: s.recoveryDueAt}
+	noteStuckCases(ctx, in, "acme/app", func(now time.Time) recovery.Facts {
+		return stuckFacts("acme/app", dispatch.RepoFacts{}, nil, stuckOf, now, s.mainRedSince)
+	})
 }
 
 func stuckItems(since time.Time) func() []stuck.Item {
@@ -78,7 +88,7 @@ func TestStuckWorkOpensACase(t *testing.T) {
 			now := since.Add(tc.after - time.Minute)
 			s, st := casesServer(&now, tc.cfg, nil)
 			s.Launch.Kick = func(string) {}
-			s.stuckCases(context.Background(), "acme/app", dispatch.RepoFacts{}, nil, stuckItems(since))
+			noteCases(context.Background(), s, stuckItems(since))
 			if n, due := st.last(); n != 1 || len(due) != 0 {
 				t.Fatalf("a minute early: %d writes, due %v", n, due)
 			}
@@ -91,13 +101,13 @@ func TestStuckWorkOpensACase(t *testing.T) {
 			}
 			t.Cleanup(func() { tm.t.Stop() })
 			now = since.Add(tc.after)
-			s.stuckCases(context.Background(), "acme/app", dispatch.RepoFacts{}, nil, stuckItems(since))
+			noteCases(context.Background(), s, stuckItems(since))
 			if n, due := st.last(); n != 2 || len(due) != 1 || due[0].Kind != stuck.ReviewWaiting || due[0].Ref != "PR #4" {
 				t.Fatalf("on time: %d writes, due %v", n, due)
 			}
 			// The same stuck work again writes nothing.
 			now = now.Add(time.Minute)
-			s.stuckCases(context.Background(), "acme/app", dispatch.RepoFacts{}, nil, stuckItems(since))
+			noteCases(context.Background(), s, stuckItems(since))
 			if n, _ := st.last(); n != 2 {
 				t.Fatalf("%d writes for the same stuck work, want 2", n)
 			}
@@ -112,14 +122,14 @@ func TestStuckCasesUnreadableChangeNothing(t *testing.T) {
 	since := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
 	now := since.Add(5 * time.Hour)
 	s, st := casesServer(&now, config.Config{}, errors.New("settings unreadable"))
-	s.stuckCases(context.Background(), "acme/app", dispatch.RepoFacts{}, nil, func() []stuck.Item { return nil })
+	noteCases(context.Background(), s, func() []stuck.Item { return nil })
 	if n, _ := st.last(); n != 0 {
 		t.Fatalf("unreadable settings wrote %d times", n)
 	}
 	s, st = casesServer(&now, config.Config{}, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	s.stuckCases(ctx, "acme/app", dispatch.RepoFacts{}, nil, func() []stuck.Item { return nil })
+	noteCases(ctx, s, func() []stuck.Item { return nil })
 	if n, _ := st.last(); n != 0 {
 		t.Fatalf("a run cut short wrote %d times", n)
 	}
