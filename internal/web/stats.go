@@ -522,7 +522,7 @@ func (s *Server) statsFactsOf(ctx context.Context, repos []string, saved *report
 			st = saved.Require
 		}
 		if st == "" {
-			st = s.requireSaved(ctx, repo)
+			st = requireSaved(ctx, s, repo)
 		}
 		switch st {
 		case "":

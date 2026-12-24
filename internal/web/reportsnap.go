@@ -179,7 +179,7 @@ var (
 // requireSaved is requireState's answer from memory or the saved answers
 // only, never from the git host: "" when none is kept. The Report reads it
 // on a visit, so a visit makes no call.
-func (s *Server) requireSaved(ctx context.Context, repo string) string {
+func requireSaved(ctx context.Context, s *Server, repo string) string {
 	s.mu.Lock()
 	var c requireEntry
 	var ok bool
