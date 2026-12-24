@@ -355,6 +355,9 @@ func (s *Server) saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall
 		_, err = s.saveAt(ctx, c, by.who(), changes)
 	}
 	if err != nil {
+		if p := appErrorsProblem(err); p != nil {
+			return p, false
+		}
 		var conflict *store.ConflictError
 		switch {
 		case errors.As(err, &conflict):
@@ -489,6 +492,9 @@ type bucketSaver interface {
 // a new usage budget starts from the usage already reported: the buckets are
 // rebuilt in the save's transaction, and a rebuild that fails fails the save.
 func (s *Server) saveAt(ctx context.Context, c *levelCall, who store.Who, changes []store.Change) (int64, error) {
+	if err := appErrorsSaveCheck(ctx, c, who, changes, s.isOwnerAdmin); err != nil {
+		return 0, err
+	}
 	db := c.db
 	if k, ok := db.(keptChains); ok {
 		db = k.LevelsStore
@@ -507,6 +513,71 @@ func (s *Server) saveAt(ctx context.Context, c *levelCall, who store.Who, change
 		}
 	}
 	return c.db.Save(ctx, c.ref, who, changes)
+}
+
+// appErrorsRefused is a save refused because it lets the helper see the
+// text of errors from the app and who saves it isn't an organization admin
+// (levels.AppErrorsChangeError): every save end returns it, and the
+// answers say it as 403 with its words.
+type appErrorsRefused struct{ error }
+
+// appErrorsTextIn says whether changes set what the helper may see of an
+// app's errors to text, as Mergepace reads the value: as a value or as
+// the value a lock copies.
+func appErrorsTextIn(changes []store.Change) error {
+	for _, ch := range changes {
+		if ch.Op == store.UseParent || ch.Value == nil {
+			continue
+		}
+		if err := levels.AppErrorsChangeError(ch.Setting, ch.Value, false); err != nil {
+			return appErrorsRefused{err}
+		}
+	}
+	return nil
+}
+
+// appErrorsSaveCheck refuses changes that let the helper see the text of
+// errors from the app unless who is an admin of the level's organization,
+// asked fresh of the code host (isOwnerAdmin, through one of its
+// repositories): at every level, whatever their role in the repository or
+// in Mergepace (#577). Mergepace itself, a person it can't tell, an
+// organization it can't place and a read that fails are no (fail closed).
+// admin is isOwnerAdmin: whether the account administers the owner,
+// through repo, read fresh when fresh.
+func appErrorsSaveCheck(ctx context.Context, c *levelCall, who store.Who, changes []store.Change,
+	admin func(ctx context.Context, userID int64, login string, ownerID int64, repo string, fresh bool) (bool, error)) error {
+	refused := appErrorsTextIn(changes)
+	if refused == nil {
+		return nil
+	}
+	id, err := strconv.ParseInt(who.ID, 10, 64)
+	if err != nil || id <= 0 || who.Login == "" {
+		return refused
+	}
+	ownerID, repo := c.target.OwnerID, c.target.Repo
+	if c.ref.Kind == levels.Repo {
+		repo = c.repo
+		if n, err := strconv.ParseInt(c.sr.OwnerID, 10, 64); err == nil && n > 0 {
+			ownerID = n
+		}
+	}
+	if ownerID <= 0 || !validRepo(repo) {
+		return refused
+	}
+	if yes, err := admin(ctx, id, who.Login, ownerID, repo, true); err != nil || !yes {
+		return refused
+	}
+	return nil
+}
+
+// appErrorsProblem is a save's refusal as a problem: 403 with its words;
+// nil for another error.
+func appErrorsProblem(err error) *levelProblem {
+	var r appErrorsRefused
+	if errors.As(err, &r) {
+		return &levelProblem{code: http.StatusForbidden, detail: r.Error()}
+	}
+	return nil
 }
 
 // repoLevelValidOver runs the checks across settings that the Settings

@@ -15,9 +15,15 @@ import (
 // README.md, "What the helper does", "What it may see"): one check for each
 // new kind of error, through the same helper, checks and switch as the
 // helper's other uses (helper_uses.errors). The helper gets names from the
-// code only (recovery.ErrorNotesCase), never the error's text, and its
-// answer is checked (recovery.CheckErrorNotes): anything else is dropped
-// and the task stands without notes.
+// code only (recovery.ErrorNotesCase), unless the repository's
+// app_errors.helper_sees reads text when it is asked (Noter.SeesText): then
+// the error's message too, cleaned (Clean) and cut to MaxHelperText. The
+// choice is read again for every question, so turning it back to names
+// stops the text at once, for errors already saved too, and a choice that
+// can't be read is names. Its answer is checked
+// (recovery.CheckErrorNotes) the same way whatever it was sent: anything
+// else is dropped and the task stands without notes, so an instruction in
+// an error's text can change no more than the notes.
 //
 // Its notes are shown as text and never change what happens, but for one
 // thing: "same as" another open error task makes this task wait for that
@@ -37,6 +43,9 @@ const WaitFor = 7 * 24 * time.Hour
 // Notes is the helper's checked answer, with who gave it.
 type Notes struct {
 	By string // the helper's name, shown as "Suggested by <By>"
+	// Text: the helper got the error's text too (cleaned), so the task
+	// doesn't say "from names in the code only".
+	Text bool
 	recovery.ErrorNotes
 }
 
@@ -83,6 +92,20 @@ type Noter struct {
 	Waits Waits
 	// Wait is how long the helper is waited for: NotesWait when 0.
 	Wait time.Duration
+	// SeesText says whether repo's app_errors.helper_sees in force
+	// (config.AppErrorsInForce) is text, read for every question: false
+	// when it is names or can't be read. Without it the helper gets names
+	// only.
+	SeesText func(ctx context.Context, repo string) bool
+}
+
+// text is r's text as the helper may get it: cleaned, only while repo's
+// helper_sees reads text; "" otherwise.
+func (n *Noter) text(ctx context.Context, repo string, r Report) string {
+	if n.SeesText == nil || !n.SeesText(ctx, repo) {
+		return ""
+	}
+	return Clean(r.Text)
 }
 
 // facts is r's names and counts for the helper: never its text.
@@ -110,7 +133,8 @@ func (n *Noter) notes(ctx context.Context, repo string, r Report) (Notes, bool) 
 	}
 	type answer struct{ by, raw string }
 	got := make(chan answer, 1)
-	user := recovery.ErrorNotesCase(facts(r), open)
+	text := n.text(ctx, repo, r)
+	user := recovery.ErrorNotesCaseText(facts(r), text, open)
 	safe.Go("app errors: the helper's notes", func() {
 		by, raw := n.Ask.AskErrorNotes(ctx, repo, recovery.ErrorNotesInstructions, user)
 		got <- answer{by, raw}
@@ -129,7 +153,7 @@ func (n *Noter) notes(ctx context.Context, repo string, r Report) (Notes, bool) 
 	if !ok {
 		return Notes{}, false
 	}
-	return Notes{By: plain(strings.Join(strings.Fields(a.by), " ")), ErrorNotes: checked}, true
+	return Notes{By: plain(strings.Join(strings.Fields(a.by), " ")), Text: text != "", ErrorNotes: checked}, true
 }
 
 // noted is t with the helper's notes about r, and the wait to save when the
@@ -155,7 +179,11 @@ func (m *Maker) noted(ctx context.Context, repo string, t Task, r Report) (Task,
 // line, so no line of it reads as a field.
 func notesText(n Notes) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\nSuggested by %s, from names in the code only. A suggestion, not a fact:\n", quote1(n.By, 80))
+	from := "from names in the code only"
+	if n.Text {
+		from = "from names in the code and the error's text, cleaned"
+	}
+	fmt.Fprintf(&b, "\nSuggested by %s, %s. A suggestion, not a fact:\n", quote1(n.By, 80), from)
 	lines := []string{"Title: " + n.Title, "Likely cause: " + n.Cause, "How bad: " + howBad(n.HowBad)}
 	if len(n.Files) > 0 {
 		lines = append(lines, "Files to look at: "+strings.Join(n.Files, ", "))

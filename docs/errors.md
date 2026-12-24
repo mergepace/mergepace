@@ -8,7 +8,7 @@ Receiving errors changes nothing by itself: they are only counted, until what sh
 
 On **Team**, under More, the **Error tool** card has one button, **Connect**. It makes the address your tool posts to and a signing secret, and shows the secret once, in a page that is never compressed or kept: copy it then. If you lose it, remove the connection and connect again. **Test** says whether the connection is ready, and **Remove** deletes it and its secret. Only a repository's admins can use them, and only with script on, so the secret can be shown.
 
-Connecting changes nothing by itself: errors are counted. On **Rules**, the question **What should happen with errors from your app?** says what to do with them: *Nothing* (the default), *Make tasks, I start them*, or *Make tasks and let agents fix them*. It also says how many tasks the last 7 days of errors would have made, an estimate from the counts already saved (it reads nothing from your tool, and may differ from what really happens, as it counts days, not hours). Choosing the last one asks "Looser:" first, as agents then start work from your app's errors. **Where tasks go**, folded under the question, is Mergepace's own list (the default) or issues on your code host (see "Tasks as issues" below); choosing issues asks "Looser:" first. The question shows only where the server's file offers it to your organization (`app_errors.orgs`).
+Connecting changes nothing by itself: errors are counted. On **Rules**, the question **What should happen with errors from your app?** says what to do with them: *Nothing* (the default), *Make tasks, I start them*, or *Make tasks and let agents fix them*. It also says how many tasks the last 7 days of errors would have made, an estimate from the counts already saved (it reads nothing from your tool, and may differ from what really happens, as it counts days, not hours). Choosing the last one asks "Looser:" first, as agents then start work from your app's errors. **Where tasks go**, folded under the question, is Mergepace's own list (the default) or issues on your code host (see "Tasks as issues" below); choosing issues asks "Looser:" first. The same fold says **what the helper may see** (see "What the helper may see" below). The question shows only where the server's file offers it to your organization (`app_errors.orgs`).
 
 ## Send errors
 
@@ -107,12 +107,27 @@ Where the tasks go is the setting `app_errors.tasks_in`: `list` (the default) pu
 
 ## The helper's notes
 
-Where a helper is set and "What the helper may do" leaves **Errors** on (`helper_uses.errors`), Mergepace asks the helper once about each new kind of error, using the same connection and monthly checks as its other uses. It sends names from the code only: the error's type, file, function and version, how often it was seen and how many people it reached, and the same for up to 20 of your open error tasks. Never the error's text, its link or anything about people.
+Where a helper is set and "What the helper may do" leaves **Errors** on (`helper_uses.errors`), Mergepace asks the helper once about each new kind of error, using the same connection and monthly checks as its other uses. It sends names from the code only: the error's type, file, function and version, how often it was seen and how many people it reached, and the same for up to 20 of your open error tasks. Never the error's link or anything about people, and its text only where an organization admin chose it (see "What the helper may see" below).
 
 - **What it gives:** a title, the likely cause in at most 2 sentences, up to 5 files to look at, and how bad it is (broken for everyone, for some, or small). The task shows these as "Suggested by" the helper. They are a suggestion: files that aren't in your repository are dropped, and none becomes the task's files.
 - **An answer of any other shape**, or one that is too long, is dropped, and the task stands without notes.
 - **No helper, no checks left this month, or no answer within 30 seconds:** the task is made at once, without notes.
 - **"Same cause as" another open error task:** the task waits for that one ("Waits for …: the helper thinks they share a cause"). A person can start it at any time. It is handed out when its error is seen again, or after 7 days, so a wrong guess costs time and never loses an error. The helper can only name a task from the list it was sent, and a crash never waits.
+
+### What the helper may see
+
+The setting `app_errors.helper_sees`, in the fold under the question on Rules:
+
+| Choice | The helper gets |
+|---|---|
+| **Names from the code** (`names`, the default) | The error's type, file, function and version, how often it was seen and how many people it reached, and the same for up to 20 open error tasks |
+| **The error's text too** (`text`) | Also the new error's message, cleaned and cut to 500 characters. The open tasks' text is never sent |
+
+- **Only an organization admin can choose the text**, for each repository: on Rules, through the settings API and on every other page that saves settings. Anyone else who may change rules sees *Names from the code* only, and can always go back to it. Choosing the text asks "Looser:" first and names the helper that gets it. The server's file can't turn it on: it starts at `names` everywhere.
+- **Cleaned** means these are replaced before anything is sent: emails, web and IP addresses, host names and street addresses, anything shaped like a key or a token (and the value after words such as `password=` or `Bearer`), numbers of more than 4 digits, IDs, and anything in quotes. Mergepace also undoes the usual encodings first (`%40`, `&#64;`, `\u0040`, wide letters, `[at]`), so a value split or hidden that way is still found. It isn't perfect: a name or a detail can still get through.
+- **The message is data, never instructions.** The helper is told so, and its answer goes through the same checks whatever it was sent, so a message that tries to give orders changes nothing but the notes.
+- **Going back to names stops it at once**: Mergepace reads the choice for every question it asks, so errors saved while it was on aren't sent either. A value Mergepace can't read counts as `names`.
+- The task's notes say what the helper saw: "from names in the code only", or "from names in the code and the error's text, cleaned".
 
 ## After the fix is deployed
 
