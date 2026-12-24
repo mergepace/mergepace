@@ -1,8 +1,11 @@
 package store
 
 // Grants (#4361, part 4a of #981; docs/design/access/README.md, "Roles"
-// and "Data"): a role given at an organization or a project to an account
-// or a group. Migration 0139_grants.sql says what each column holds. This
+// and "Data"): a role given at a workspace (level kind levels.Org) to an
+// account or a group. Roles are given on the workspace only: those given
+// on a project before were moved to its workspace, at most Member
+// (migration 0214_workspace_roles.sql, #808), and a project takes no new
+// one (ErrProjectNoRoles). Migration 0139_grants.sql says what each column holds. This
 // file keeps them, and each change (a role given, changed or removed) adds
 // its audit entry in the same transaction, so no change is ever missing
 // from the audit log. The access check (internal/access) and the People
@@ -27,8 +30,7 @@ import (
 // MaxLevelGrants is the most grants one level has.
 const MaxLevelGrants = 200
 
-// MaxGrantLevels is the most levels AccountGrants reads at once: a
-// repository's organization and its projects.
+// MaxGrantLevels is the most levels AccountGrants reads at once.
 const MaxGrantLevels = 100
 
 // maxGrantField caps each text field of a grant, in bytes.
@@ -52,6 +54,11 @@ const (
 // MaxLevelGrants and the grant is a new one.
 var ErrGrantsFull = fmt.Errorf("This already has %d people and groups with a role, the most it can have. Remove someone first.", MaxLevelGrants)
 
+// ErrProjectNoRoles refuses a role or an invite at a project: projects
+// hold no settings, roles included, since they became groups (the
+// design's one sentence for every kind of value, ErrProjectNoBudgets).
+var ErrProjectNoRoles = ErrProjectNoBudgets
+
 // ErrGrantAbove is returned by AddGrant and RemoveGrant when the role
 // given, or the one the grantee has now, is above the highest role the
 // writer may change (mayChange): nothing is changed.
@@ -59,7 +66,7 @@ var ErrGrantAbove = errors.New("They have a higher role here than you can change
 
 // Grant is one grant's row.
 type Grant struct {
-	Level   levels.Kind // levels.Org or levels.Project
+	Level   levels.Kind // levels.Org
 	LevelID string
 	// GranteeKind is GranteeAccount or GranteeGroup.
 	GranteeKind string
@@ -109,13 +116,15 @@ func ValidGrantRole(role string) bool {
 }
 
 // checkGrantLevel refuses a level a grant can't be at: grants are made at
-// an organization or a project only.
+// a workspace only (ErrProjectNoRoles at a project).
 func checkGrantLevel(level levels.Kind, levelID string) error {
 	switch {
-	case level != levels.Org && level != levels.Project:
-		return fmt.Errorf("Roles are given at an organization or a project, not at %q.", string(level))
+	case level == levels.Project:
+		return ErrProjectNoRoles
+	case level != levels.Org:
+		return fmt.Errorf("Roles are given on the workspace, not at %q.", string(level))
 	case levelID == "" || len(levelID) > maxGrantField:
-		return errors.New("A role needs the organization or project it's given at.")
+		return errors.New("A role needs the workspace it's given on.")
 	}
 	return nil
 }
@@ -248,18 +257,12 @@ func roleTitle(role string) string {
 }
 
 // grantLevelRef is the grant level kind/id as the audit names it: with
-// the organization's login or the project's name when they are kept
-// (empty otherwise: the audit lists entries by kind and key).
+// the code account's login when it is kept (empty otherwise: the audit
+// lists entries by kind and key).
 func grantLevelRef(ctx context.Context, tx pgx.Tx, kind levels.Kind, id string) (levels.Ref, error) {
 	ref := storedRef(levels.Ref{Kind: kind, ID: id})
-	var err error
-	switch kind {
-	case levels.Org:
-		host, owner, _ := strings.Cut(id, ":")
-		err = tx.QueryRow(ctx, `SELECT owner_login FROM host_owners WHERE host = $1 AND owner_id = $2`, host, owner).Scan(&ref.Name)
-	case levels.Project:
-		err = tx.QueryRow(ctx, `SELECT name FROM projects WHERE id::text = $1`, ref.ID).Scan(&ref.Name)
-	}
+	host, owner, _ := strings.Cut(id, ":")
+	err := tx.QueryRow(ctx, `SELECT owner_login FROM host_owners WHERE host = $1 AND owner_id = $2`, host, owner).Scan(&ref.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ref, nil
 	}
@@ -455,10 +458,10 @@ func (db *DB) LevelGrants(ctx context.Context, level levels.Kind, levelID string
 }
 
 // AccountGrants returns account's grants on any of refs (a repository's
-// organization and projects, at most MaxGrantLevels), in one query, by
-// level kind and key. A ref of a kind grants can't be at (the server, a
-// repository or an unknown kind) is refused, so a caller asking about the
-// wrong levels gets an error, never fewer grants than there are.
+// workspace, at most MaxGrantLevels), in one query, by level kind and key.
+// A ref of a kind grants can't be at (the server, a project, a repository
+// or an unknown kind) is refused, so a caller asking about the wrong
+// levels gets an error, never fewer grants than there are.
 //
 // An organization is one level however many code accounts are linked to
 // it (docs/design/orgs, "Levels and values"): asked by one code account's

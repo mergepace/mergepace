@@ -130,6 +130,22 @@ email set up, only the link is offered. If the mail server is slow, the page say
 who is still being emailed; an invite whose email can't be sent is withdrawn. Or give a role to a login on **People**. Identity provider groups
 can be given a role there too.
 
+Roles are given on the workspace only, never on a project: everyone with a
+role on the workspace sees all its projects. A project's **People** tab leads
+to the workspace's.
+
+### Roles that were given on a project
+
+A role given on a project became a role on its workspace, at most
+**Member**: a project Admin, Owner or Member is now a Member, and a Viewer stays
+a Viewer. Someone who already had the same or a higher role on the workspace
+keeps theirs. Open invite links of a project and roles given to an identity
+provider group moved the same way, and an emailed invite still shows who it
+is for. Nobody can see less than before; people who had a role on one project
+only now see every project of the workspace. Each Owner sees this once on
+**People** ("3 people now see every project here; 1 project Admin or Owner now
+has a lower role."), and each moved role is in the project's history.
+
 ## Rules and limits
 
 **Rules** and **How much** apply to every repository in the workspace's

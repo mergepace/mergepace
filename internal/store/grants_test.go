@@ -81,9 +81,9 @@ func TestGrantsAddChangeRemoveList(t *testing.T) {
 	}
 
 	// Another level and another account, for the lists.
-	proj := "p-1"
+	other := OrgKey("github.com", "101")
 	pg := g
-	pg.Level, pg.LevelID, pg.Role = levels.Project, proj, GrantViewer
+	pg.LevelID, pg.Role = other, GrantViewer
 	if _, err := db.AddGrant(ctx, pg, GrantOwner); err != nil {
 		t.Fatal(err)
 	}
@@ -115,13 +115,13 @@ func TestGrantsAddChangeRemoveList(t *testing.T) {
 
 	// An account's grants on several levels; another level of the same
 	// kind isn't read.
-	refs := []levels.Ref{{Kind: levels.Org, ID: org}, {Kind: levels.Project, ID: proj}, {Kind: levels.Project, ID: "p-2"}}
+	refs := []levels.Ref{{Kind: levels.Org, ID: org}, {Kind: levels.Org, ID: other}, {Kind: levels.Org, ID: OrgKey("github.com", "102")}}
 	mine, err := db.AccountGrants(ctx, 7, refs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(mine) != 2 || mine[0].Level != levels.Org || mine[0].Role != GrantAdmin ||
-		mine[1].Level != levels.Project || mine[1].Role != GrantViewer {
+	if len(mine) != 2 || mine[0].LevelID != org || mine[0].Role != GrantAdmin ||
+		mine[1].LevelID != other || mine[1].Role != GrantViewer {
 		t.Fatalf("account grants: %+v", mine)
 	}
 	if mine, err := db.AccountGrants(ctx, 7, refs[2:]); err != nil || len(mine) != 0 {
@@ -129,10 +129,6 @@ func TestGrantsAddChangeRemoveList(t *testing.T) {
 	}
 	if mine, err := db.AccountGrants(ctx, 9, refs); err != nil || len(mine) != 0 {
 		t.Fatalf("another account's grants: %+v %v", mine, err)
-	}
-	// A project grant isn't read as the organization's with the same key.
-	if mine, err := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Org, ID: proj}}); err != nil || len(mine) != 0 {
-		t.Fatalf("a project's grant read for an organization with its key: %+v %v", mine, err)
 	}
 
 	// Remove: the change says the role it had.
@@ -148,8 +144,53 @@ func TestGrantsAddChangeRemoveList(t *testing.T) {
 		t.Fatalf("removing it again: %v %v", ok, err)
 	}
 	mine, err = db.AccountGrants(ctx, 7, refs)
-	if err != nil || len(mine) != 1 || mine[0].Level != levels.Project {
+	if err != nil || len(mine) != 1 || mine[0].LevelID != other {
 		t.Fatalf("account grants after the remove: %+v %v", mine, err)
+	}
+}
+
+// A project takes no role and no invite (#808): every read and write of
+// one there is refused with the design's sentence, and nothing is saved;
+// a value the database holds at a project is refused too.
+func TestProjectTakesNoRole(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
+	const proj = "0190a1b2-0000-7000-8000-000000000001"
+	g := testGrant(OrgKey("github.com", "100"), 7, "4242", GrantViewer, t0)
+	g.Level, g.LevelID = levels.Project, proj
+	by := Who{ID: "1", Login: "owner"}
+	for what, err := range map[string]error{
+		"add": func() error { _, err := db.AddGrant(ctx, g, GrantOwner); return err }(),
+		"remove": func() error {
+			_, _, err := db.RemoveGrant(ctx, levels.Project, proj, GranteeAccount, "7", by, t0, GrantOwner)
+			return err
+		}(),
+		"list": func() error { _, err := db.LevelGrants(ctx, levels.Project, proj); return err }(),
+		"account": func() error {
+			_, err := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Project, ID: proj}})
+			return err
+		}(),
+		"invite":       func() error { _, _, err := db.MakeInvite(ctx, levels.Project, proj, GrantViewer, by, t0); return err }(),
+		"open invites": func() error { _, err := db.OpenInvites(ctx, levels.Project, proj, t0); return err }(),
+		"withdraw":     func() error { _, _, err := db.WithdrawInvite(ctx, levels.Project, proj, 1, by, t0); return err }(),
+		"email invites": func() error {
+			_, err := db.MakeEmailInvites(ctx, levels.Project, proj, GrantViewer, "w", [][]byte{{1}}, by, t0)
+			return err
+		}(),
+	} {
+		if !errors.Is(err, ErrProjectNoRoles) {
+			t.Errorf("%s at a project: %v, want %v", what, err, ErrProjectNoRoles)
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO grants (level, level_id, grantee_kind, grantee, code_host, code_host_user_id, role, by, at)
+		VALUES ('project', $1, 'account', '7', 'github.com', '4242', 'viewer', '1', now())`, proj); err == nil {
+		t.Error("the database took a grant at a project")
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO invites (level, level_id, role, token_hash, by, created, expires)
+		VALUES ('project', $1, 'viewer', 'h', '1', now(), now())`, proj); err == nil {
+		t.Error("the database took an invite at a project")
 	}
 }
 
