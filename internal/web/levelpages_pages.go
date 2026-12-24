@@ -549,6 +549,7 @@ func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	d.Error, d.SSO, d.SSOURL = "", false, ""
 	if r.PathValue("name") != "" && validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
+		d.SetupInMenu = d.Head.Who != ""
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)
