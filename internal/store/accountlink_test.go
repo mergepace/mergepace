@@ -153,7 +153,7 @@ func TestLinkIdentity(t *testing.T) {
 
 // A session signed in only through fabrikam's provider links only the
 // account's first GitHub identity, and only while the account's grants
-// are all in fabrikam (its level, a linked code account, their projects).
+// are all in fabrikam (its level, a linked code account).
 func TestCompanyOnlyLink(t *testing.T) {
 	t.Parallel()
 	db, ctx, fabrikam, beta, now := linkSetup(t)
@@ -169,11 +169,6 @@ func TestCompanyOnlyLink(t *testing.T) {
 	}
 	giveGrant(t, db, ana, "org", fabrikam.ID)
 	giveGrant(t, db, ana, "org", "github.com:500")
-	p, err := db.MakeProject(ctx, "github.com", "500", "fabrikam", "web", Who{ID: "7", Login: "owner"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	giveGrant(t, db, ana, "project", p.ID)
 	if _, err := db.CheckLink(ctx, req(ghIdentity(1, "ana-gh"))); err != nil {
 		t.Fatalf("grants only in fabrikam: %v", err)
 	}

@@ -17,9 +17,13 @@ import (
 	"github.com/mergepace/mergepace/internal/web"
 )
 
-// EnvProblemsRepo is the repository (owner/name) that gets a GitHub issue
-// for each kind of error this server hits (docs/server-problems.md). Unset:
-// the errors still make cases for the operator, and no issue.
+// EnvProblemsRepo is the repository (owner/name) that gets an issue for
+// each kind of error this server hits (docs/server-problems.md): the short
+// way to send the server's own errors where a team's errors go with
+// app_errors.tasks_in issues. They are counted by the same rules
+// (internal/faults) and written by the same issue writer
+// (apperrors.FileIssue, #578). Unset: the errors still make cases for the
+// operator, and no issue.
 const EnvProblemsRepo = "MERGEPACE_PROBLEMS_REPO"
 
 // serverProblems is the server's error reports: always counted (they make
@@ -161,7 +165,8 @@ func problemLabels(task string) []string {
 
 // operatorTold tells the server's operators about cases that just opened
 // ("An operator is notified only when a case needs a person"): one
-// notification each, and one "N new cases need you" for a burst. It reads
+// notification each, and one "N new cases need you" for a burst. Stuck
+// work is never told (stuckCases). It reads
 // who the operators are and Mergepace's address when it runs, so it follows
 // the server's settings.
 type operatorTold struct {
@@ -196,11 +201,17 @@ func (t operatorTold) Told(ctx context.Context, ids []int64) {
 		t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
 		return
 	}
+	told := 0 // stuck work opens quietly, so it is no part of a burst
+	for _, c := range times {
+		if c.Source != operator.Stuck {
+			told++
+		}
+	}
 	base := ""
 	if t.base != nil {
 		base = t.base()
 	}
-	for _, d := range notify.OperatorCaseDrafts(ids, len(times), now, base) {
+	for _, d := range notify.OperatorCaseDrafts(ids, told, now, base) {
 		if _, err := notify.DeliverToOperators(ctx, db, d, people, 0, now); err != nil {
 			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
 		}

@@ -27,17 +27,19 @@ const workspaceAccountsSQL = `accounts AS (
 
 // applyPlanSQL saves event $1 and, only when it is new and not older than
 // the account's saved plan, sets the plan ($2 org, $3 name, $4 cap, $5
-// hosted checks, $6 at, $7 ref, $9 paid). A change that ends a plan ($8)
+// hosted checks, $6 at, $7 ref, $9 paid, $10 company sign-in, $11 audit
+// log). A change that ends a plan ($8)
 // applies only when it ends the plan in force (same ref, or none saved).
 // It returns a row when the event was new.
 const applyPlanSQL = `WITH ev AS (
 		INSERT INTO plan_events (id, org, at) VALUES ($1, $2, $6)
 		ON CONFLICT DO NOTHING RETURNING 1
 	), up AS (
-		INSERT INTO org_plans (org, name, merges_per_month, hosted_checks, changed_at, ref, paid)
-		SELECT $2, $3, $4, $5, $6, $7, $9 FROM ev
+		INSERT INTO org_plans (org, name, merges_per_month, hosted_checks, changed_at, ref, paid, company_sign_in, audit_log)
+		SELECT $2, $3, $4, $5, $6, $7, $9, $10, $11 FROM ev
 		ON CONFLICT (org) DO UPDATE SET name = EXCLUDED.name, merges_per_month = EXCLUDED.merges_per_month,
-			hosted_checks = EXCLUDED.hosted_checks, changed_at = EXCLUDED.changed_at, ref = EXCLUDED.ref, paid = EXCLUDED.paid
+			hosted_checks = EXCLUDED.hosted_checks, changed_at = EXCLUDED.changed_at, ref = EXCLUDED.ref, paid = EXCLUDED.paid,
+			company_sign_in = EXCLUDED.company_sign_in, audit_log = EXCLUDED.audit_log
 		WHERE org_plans.changed_at <= EXCLUDED.changed_at
 			AND (NOT $8 OR org_plans.ref = '' OR org_plans.ref = EXCLUDED.ref)
 		RETURNING 1
@@ -85,7 +87,7 @@ func (db *DB) ApplyPlanChange(ctx context.Context, c plans.Change) (bool, error)
 		}
 		var n int
 		if err := tx.QueryRow(ctx, applyPlanSQL, c.EventID, org, c.Plan.Name, max(c.Plan.MergesPerMonth, 0),
-			max(c.Plan.HostedChecks, 0), c.At.UTC(), c.Ref, c.Ends, c.Plan.Paid).Scan(&n); err != nil {
+			max(c.Plan.HostedChecks, 0), c.At.UTC(), c.Ref, c.Ends, c.Plan.Paid, c.Plan.CompanySignIn, c.Plan.AuditLog).Scan(&n); err != nil {
 			return err
 		}
 		if applied = n > 0; !applied {
@@ -114,7 +116,7 @@ func (db *DB) ApplyPlanChange(ctx context.Context, c plans.Change) (bool, error)
 // standingSQL reads $1's workspace's accounts' plans, each with whether
 // the workspace kept it.
 const standingSQL = `WITH ` + workspaceAccountsSQL + `
-	SELECT p.org, p.name, p.merges_per_month, p.hosted_checks, p.paid,
+	SELECT p.org, p.name, p.merges_per_month, p.hosted_checks, p.paid, p.company_sign_in, p.audit_log,
 		EXISTS (SELECT 1 FROM workspace_plans w WHERE w.workspace_id = org_id_of_login($1::text) AND w.org = p.org)
 	FROM org_plans p WHERE p.org IN (SELECT org FROM accounts)`
 
@@ -131,7 +133,8 @@ func standingOn(ctx context.Context, q interface {
 	for rows.Next() {
 		var a plans.Account
 		var isKept bool
-		if err := rows.Scan(&a.Org, &a.Plan.Name, &a.Plan.MergesPerMonth, &a.Plan.HostedChecks, &a.Plan.Paid, &isKept); err != nil {
+		if err := rows.Scan(&a.Org, &a.Plan.Name, &a.Plan.MergesPerMonth, &a.Plan.HostedChecks, &a.Plan.Paid,
+			&a.Plan.CompanySignIn, &a.Plan.AuditLog, &isKept); err != nil {
 			rows.Close()
 			return plans.Standing{}, err
 		}

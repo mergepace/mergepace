@@ -40,6 +40,12 @@ const (
 	Repo    Kind = "repo"
 )
 
+// Shared is the kind of a workspace's shared budget (#805). It is no level
+// of a chain: it shows only where usage budgets are listed, in the budgets
+// in force and among the values an organization's lock of usage budgets
+// stops (LevelsBelow), as a project's budget did before.
+const Shared Kind = "shared"
+
 // Ref names a level: its kind, its key and the name people see.
 //
 // The key is built from the code host's stable IDs, never from names, which

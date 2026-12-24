@@ -222,6 +222,12 @@ func (ck *checkedChange) allLooser() []string {
 // changeLevel makes before it saves, and saves nothing: a problem says what
 // is wrong, else the change is ready for saveLevelChange.
 func (s *Server) checkLevelChange(ctx context.Context, c *levelCall, d levels.Def, change store.Change) (*checkedChange, *levelProblem) {
+	if c.ref.Kind == levels.Project && d.Setting == levels.UsageBudgets {
+		// A project's shared budget became a workspace budget (#805): a
+		// project takes no new one, gone for good (the store refuses it
+		// too).
+		return nil, &levelProblem{code: http.StatusGone, detail: store.ErrProjectNoBudgets.Error()}
+	}
 	if change.Op == store.UseParent && c.ref.Kind != levels.Repo {
 		// A lock needs a value at its level: refused here, in the
 		// store's words, before saving (the store refuses it too).
@@ -349,6 +355,9 @@ func (s *Server) saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall
 		_, err = s.saveAt(ctx, c, by.who(), changes)
 	}
 	if err != nil {
+		if p := appErrorsProblem(err); p != nil {
+			return p, false
+		}
 		var conflict *store.ConflictError
 		switch {
 		case errors.As(err, &conflict):
@@ -357,6 +366,8 @@ func (s *Server) saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall
 			return &levelProblem{code: http.StatusNotFound, detail: err.Error()}, false
 		case errors.Is(err, store.ErrLockNeedsValue):
 			return &levelProblem{code: http.StatusConflict, detail: err.Error()}, false
+		case errors.Is(err, store.ErrProjectNoBudgets):
+			return &levelProblem{code: http.StatusGone, detail: err.Error()}, false
 		}
 		s.Log.Warn("settings API: couldn't save", "level", c.ref.Kind, "setting", changes[0].Setting, "err", err)
 		return &levelProblem{code: http.StatusServiceUnavailable, detail: levelSaveFailedText}, true
@@ -481,6 +492,9 @@ type bucketSaver interface {
 // a new usage budget starts from the usage already reported: the buckets are
 // rebuilt in the save's transaction, and a rebuild that fails fails the save.
 func (s *Server) saveAt(ctx context.Context, c *levelCall, who store.Who, changes []store.Change) (int64, error) {
+	if err := appErrorsSaveCheck(ctx, c, who, changes, s.isOwnerAdmin); err != nil {
+		return 0, err
+	}
 	db := c.db
 	if k, ok := db.(keptChains); ok {
 		db = k.LevelsStore
@@ -499,6 +513,71 @@ func (s *Server) saveAt(ctx context.Context, c *levelCall, who store.Who, change
 		}
 	}
 	return c.db.Save(ctx, c.ref, who, changes)
+}
+
+// appErrorsRefused is a save refused because it lets the helper see the
+// text of errors from the app and who saves it isn't an organization admin
+// (levels.AppErrorsChangeError): every save end returns it, and the
+// answers say it as 403 with its words.
+type appErrorsRefused struct{ error }
+
+// appErrorsTextIn says whether changes set what the helper may see of an
+// app's errors to text, as Mergepace reads the value: as a value or as
+// the value a lock copies.
+func appErrorsTextIn(changes []store.Change) error {
+	for _, ch := range changes {
+		if ch.Op == store.UseParent || ch.Value == nil {
+			continue
+		}
+		if err := levels.AppErrorsChangeError(ch.Setting, ch.Value, false); err != nil {
+			return appErrorsRefused{err}
+		}
+	}
+	return nil
+}
+
+// appErrorsSaveCheck refuses changes that let the helper see the text of
+// errors from the app unless who is an admin of the level's organization,
+// asked fresh of the code host (isOwnerAdmin, through one of its
+// repositories): at every level, whatever their role in the repository or
+// in Mergepace (#577). Mergepace itself, a person it can't tell, an
+// organization it can't place and a read that fails are no (fail closed).
+// admin is isOwnerAdmin: whether the account administers the owner,
+// through repo, read fresh when fresh.
+func appErrorsSaveCheck(ctx context.Context, c *levelCall, who store.Who, changes []store.Change,
+	admin func(ctx context.Context, userID int64, login string, ownerID int64, repo string, fresh bool) (bool, error)) error {
+	refused := appErrorsTextIn(changes)
+	if refused == nil {
+		return nil
+	}
+	id, err := strconv.ParseInt(who.ID, 10, 64)
+	if err != nil || id <= 0 || who.Login == "" {
+		return refused
+	}
+	ownerID, repo := c.target.OwnerID, c.target.Repo
+	if c.ref.Kind == levels.Repo {
+		repo = c.repo
+		if n, err := strconv.ParseInt(c.sr.OwnerID, 10, 64); err == nil && n > 0 {
+			ownerID = n
+		}
+	}
+	if ownerID <= 0 || !validRepo(repo) {
+		return refused
+	}
+	if yes, err := admin(ctx, id, who.Login, ownerID, repo, true); err != nil || !yes {
+		return refused
+	}
+	return nil
+}
+
+// appErrorsProblem is a save's refusal as a problem: 403 with its words;
+// nil for another error.
+func appErrorsProblem(err error) *levelProblem {
+	var r appErrorsRefused
+	if errors.As(err, &r) {
+		return &levelProblem{code: http.StatusForbidden, detail: r.Error()}
+	}
+	return nil
 }
 
 // repoLevelValidOver runs the checks across settings that the Settings
@@ -582,8 +661,11 @@ func levelSummary(at levels.Ref, d levels.Def, op store.Op, looser []string) str
 // levelName names a level as the screens do: "organization fabrikam",
 // "project Mobile app", "repository fabrikam/app", "this server's settings".
 func levelName(r levels.Ref) string {
-	if r.Kind == levels.Repo {
+	switch r.Kind {
+	case levels.Repo:
 		return "repository " + r.Name
+	case levels.Shared:
+		return budgetPlace(r)
 	}
 	return heldPlace(r)
 }

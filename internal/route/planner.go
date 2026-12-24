@@ -323,7 +323,7 @@ func (q *Questions) read(ctx context.Context, repo, kind string, labelOf func(co
 		srcs []lister
 		keys []string // asked: each one's sourceKey, "" when two share it
 	)
-	for _, src := range r.sources(cfg) {
+	for _, src := range r.sources(repo, cfg) {
 		if l := listerOf(src); l != nil {
 			srcs = append(srcs, l)
 			if kind == "asked" {

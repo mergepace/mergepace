@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -579,12 +580,16 @@ func (s *Server) replaced(ctx context.Context, repo string) staleParts {
 
 // reportJSON is "Download the data (JSON)" on the Report: the stored report
 // for ?days= as a file, with the same access and period as the page. While
-// there is no report yet, or its changed files are still being read (their
-// numbers would be zeros that look real), it answers 202
-// {"status":"reading"} with Retry-After, and starts the read when none runs
-// (not for a request another site makes: that starts nothing), so a script
-// that asks again gets the file (#3062). The page's button waits for the
-// same (reportBody.Downloadable).
+// there is no report yet, its changed files are still being read (their
+// numbers would be zeros that look real), or it is old and a newer one is
+// being read (downloadWaits), it answers 202 {"status":"reading"} with
+// Retry-After, and starts the read when none runs (not for a request
+// another site makes: that starts nothing), so a script that asks again
+// gets the file (#3062). The page's button waits for the same
+// (reportBody.Downloadable).
+//
+// Its stats and default_branch_failing_hours are the page's: for the period
+// that ends today, from the same saved facts.
 func (s *Server) reportJSON(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
@@ -595,16 +600,21 @@ func (s *Server) reportJSON(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	start := r.Header.Get("Sec-Fetch-Site") != "cross-site"
 	c, ok, _ := s.latestOrStart(repo, n, start)
-	if !ok || !c.Done || c.Err != "" || c.Report == nil || c.Report.FilesPending {
+	if !ok || !c.Done || c.Err != "" || c.Report == nil || c.Report.FilesPending || downloadWaits(s, repo, n, c) {
 		w.Header().Set("Retry-After", strconv.Itoa(reportRetrySeconds))
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = io.WriteString(w, `{"status":"reading"}`+"\n")
 		return
 	}
+	facts, _ := s.reportFactsFor(r, repo)
+	rep, st := *c.Report, s.reportStats(r, repo, n, s.Now(), facts)
+	if st != nil && st.State != statsNoDatabase && st.State != statsFailed && st.State != statsNoDataYet {
+		rep.FailingHours = math.Round(st.Wasted.mainTotals().RedAfterMerge.Hours()*100) / 100
+	}
 	out := struct {
 		*replay.Report
 		Stats *statsAnswer `json:"stats,omitempty"`
-	}{c.Report, s.reportStats(r, repo, n, c.Report.To)}
+	}{&rep, st}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s-report-%dd.json\"", strings.ReplaceAll(repo, "/", "-"), n))
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -647,6 +657,11 @@ type liveData struct {
 	// Updated is "Updated 30 minutes ago · updating": the cards shown are
 	// older and a read is running behind them (#4692).
 	Updated string
+	// Older: the cards were saved before an update that added to them
+	// (decodeOlderLive), and a read runs behind them. What was added is
+	// empty, so they never say all is well (Answer) and their buttons are
+	// off until the new cards are in.
+	Older bool
 	// Limit is the git host's used-up API limit, in one sentence; it
 	// replaces the page's limit banner (out of band), so it is said once.
 	// Limited: the live numbers couldn't be read because of it (no other
@@ -1241,6 +1256,13 @@ func (d *liveData) needsMore(n int) {
 // seen (and whether their fold is open) and whether "Allow" shows.
 func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData) {
 	s.itemsForViewer(ctx, r, d, false)
+	if d.Older {
+		// Shown only: no button, and no pill, whose count could miss what
+		// an update added.
+		d.CanAllow, d.CanHandOut, d.CanRunAgain, d.CanAnswer = false, false, false, false
+		d.CanStartBuilder, d.CanUseFiles, d.CanResume = false, false, false
+		return
+	}
 	d.pill = s.todayPill(ctx, r, d)
 }
 
@@ -3107,7 +3129,7 @@ func (d liveData) TopShown() bool {
 	if d.Paused && top != nil && top.Facts == factsYes {
 		return false // its paused card is the answer
 	}
-	return top != nil && (d.State == nil || top.Tone == "bad" || top.Tone == "warn" && !d.State.Instead)
+	return top != nil && (d.Older || d.State == nil || top.Tone == "bad" || top.Tone == "warn" && !d.State.Instead)
 }
 
 // runsAsSeenParam is the query the Needs you item's button once was
@@ -3359,7 +3381,7 @@ func (d liveData) WorkingRows() []uiRow {
 		}
 		out = append(out, uiRow{Title: strings.TrimSpace(t.Task + " " + t.Title), Line: "Taken by " + by})
 	}
-	return out
+	return d.lookOnly(out)
 }
 
 // PullRows is Pull requests on their way as shared rows: title, one line
@@ -3381,7 +3403,7 @@ func (d liveData) PullRows() []uiRow {
 		d.markInTrain(&r, p.Number)
 		out = append(out, r)
 	}
-	return out
+	return d.lookOnly(out)
 }
 
 // QueueRows is Up next as shared rows: the task and one line (ready, or
@@ -3435,5 +3457,5 @@ func (d liveData) QueueRows() []uiRow {
 		}
 		out = append(out, r)
 	}
-	return out
+	return d.lookOnly(out)
 }

@@ -76,6 +76,18 @@ func (s statsDB) MainEvents(ctx context.Context, repo string, from, to time.Time
 	return spanOf(s.get, (*store.DB).MainEvents, ctx, repo, from, to)
 }
 
+var _ stats.MainDayStore = statsDB{}
+
+// SaveMainDays corrects the main numbers of days already saved.
+func (s statsDB) SaveMainDays(ctx context.Context, repo string, days []stats.Day, breaks []stats.Break) error {
+	db, err := s.get()
+	if err != nil {
+		return err
+	}
+	rows := statsRows(stats.Rows{Repo: repo, Days: days, Breaks: breaks})
+	return db.SaveMainDays(ctx, repo, rows.Days, rows.Breaks)
+}
+
 // PauseEvents gives the worker the events that tell when nothing could
 // merge, so time to merge leaves those hours out (#5623).
 func (s statsDB) PauseEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {

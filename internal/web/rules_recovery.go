@@ -498,8 +498,9 @@ type learnSaver interface {
 
 // "What should happen with errors from your app?" on Rules
 // (docs/design/errors/README.md, "What a person sees"; #574): one question
-// with three choices, Nothing first, and where tasks go folded under it.
-// It is a level setting (levels.AppErrorsAct, levels.AppErrorsTasksIn), so
+// with three choices, Nothing first, and where tasks go and what the
+// helper may see folded under it (#577). Each is a level setting
+// (levels.AppErrorsAct, levels.AppErrorsTasksIn, levels.AppErrorsHelperSees), so
 // a save goes through the same checks as the settings API
 // (checkLevelChange, then commitLevelChange): an admin asked fresh, locks
 // from above, the version read, and "Looser:" first when it lets agents
@@ -526,6 +527,17 @@ var errorsActTexts = map[string]string{
 	config.AppErrorsFix: "A task is made and agents take it like any other.",
 }
 
+// errorsSeesTexts say what each choice of what the helper may see gives it
+// (the design's "What it may see").
+var errorsSeesTexts = map[string]string{
+	config.AppErrorsNames: "The type of error, its file, function and version, and how often. Never its text.",
+	config.AppErrorsText:  "Also the error's message, cleaned and cut to 500 characters. A name or a detail can still get through.",
+}
+
+// errorsSeesAdminOnly is the fold's line for someone who isn't an
+// organization admin, where the text choice would be.
+const errorsSeesAdminOnly = "Only an organization admin can let the helper see the text of errors too."
+
 // errorsLooserText is the line shown before Fix is chosen.
 const errorsLooserText = "Looser: agents may start work from errors your app hits, without you starting each task."
 
@@ -549,8 +561,13 @@ type errorsQuestion struct {
 	Where        *uiChoices
 	Version      int64
 	WhereVersion int64
-	Estimate     string
-	CanEdit      bool
+	// Sees is what the helper may see, in the fold; the text choice is
+	// offered only to an organization admin (SeesNote says so otherwise).
+	Sees        *uiChoices
+	SeesVersion int64
+	SeesNote    string
+	Estimate    string
+	CanEdit     bool
 	// Note says why there is no form: a lock from above, or who may.
 	Note string
 	// WhereOpen: the fold opens, as the last press was about it.
@@ -609,9 +626,11 @@ func errorsQuestionFor(s *Server, r *http.Request, repo string, res *errorsResul
 	}
 	v.Where = &uiChoices{Name: "value", Label: "Where tasks go", Items: []uiChoice{
 		{Value: config.AppErrorsList, Title: "Mergepace's own list", Line: "Nothing is written to your repository.", On: where == config.AppErrorsList},
-		{Value: config.AppErrorsIssues, Title: "Issues on your code host", Line: "Not available yet.", Disabled: true, On: where == config.AppErrorsIssues},
+		{Value: config.AppErrorsIssues, Title: "Issues on your code host", Line: "On a public repository an issue holds only names from the code, never the error's text.", On: where == config.AppErrorsIssues},
 	}}
-	v.WhereOpen = v.Res.Setting == levels.AppErrorsTasksIn
+	v.Sees, v.SeesNote = errorsSeesChoices(config.CleanAppErrorsSees(fmt.Sprint(eff.Get(levels.AppErrorsHelperSees).Value)), s.viewerOrgAdmin(ctx, r, repo))
+	v.SeesVersion = c.own.Version(levels.AppErrorsHelperSees)
+	v.WhereOpen = v.Res.Setting == levels.AppErrorsTasksIn || v.Res.Setting == levels.AppErrorsHelperSees
 	ed := s.mayEditLevel(ctx, r, c.target)
 	switch {
 	case act.LockedBy != nil && levelRank(act.LockedBy.Kind) < levelRank(levels.Repo):
@@ -625,6 +644,38 @@ func errorsQuestionFor(s *Server, r *http.Request, repo string, res *errorsResul
 		v.CanEdit = s.settingsReady()
 	}
 	return v, true
+}
+
+// errorsSeesChoices are the fold's choices of what the helper may see,
+// cur chosen: names, and the error's text too only for an organization
+// admin (orgAdmin) or while it is chosen, so anyone who may change rules
+// can go back to names. note says why text isn't offered ("" when it is).
+func errorsSeesChoices(cur string, orgAdmin bool) (*uiChoices, string) {
+	c := &uiChoices{Name: "value", Label: "What the helper may see", Items: []uiChoice{
+		{Value: config.AppErrorsNames, Title: "Names from the code", Line: errorsSeesTexts[config.AppErrorsNames], On: cur == config.AppErrorsNames},
+	}}
+	if !orgAdmin && cur != config.AppErrorsText {
+		return c, errorsSeesAdminOnly
+	}
+	c.Items = append(c.Items, uiChoice{Value: config.AppErrorsText, Title: "The error's text too", Line: errorsSeesTexts[config.AppErrorsText], On: cur == config.AppErrorsText})
+	if !orgAdmin {
+		return c, errorsSeesAdminOnly
+	}
+	return c, ""
+}
+
+// errorsSeesLooser is the "Looser:" line before the helper may see the
+// text of errors, naming the helper that gets it: repository's in force
+// (recovery.helper), or "the helper" when it can't be named.
+func errorsSeesLooser(s *Server, ctx context.Context, repo string, eff levels.Effective) string {
+	name := "the helper"
+	if v, ok := eff.Get(levels.RecoveryHelper).Value.(string); ok {
+		if h, conn := levels.SplitHelper(v); h != "" && h != string(recovery.HelperRules) {
+			name = s.recoveryHelperName(ctx, repo, h, conn)
+		}
+	}
+	lines := config.AppErrorsLooser(config.Config{}, config.Config{AppErrors: config.AppErrors{HelperSees: config.AppErrorsText}}, name)
+	return lines[0]
 }
 
 // SavedUI is the Saved line, with Undo.
@@ -665,8 +716,11 @@ func (v *errorsQuestion) LooserUI() *uiLooser {
 }
 
 func (v *errorsQuestion) versionOf(s levels.Setting) int64 {
-	if s == levels.AppErrorsTasksIn {
+	switch s {
+	case levels.AppErrorsTasksIn:
 		return v.WhereVersion
+	case levels.AppErrorsHelperSees:
+		return v.SeesVersion
 	}
 	return v.Version
 }
@@ -733,6 +787,8 @@ func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 		known = config.AppErrorsActs
 	case levels.AppErrorsTasksIn:
 		known = config.AppErrorsTasksIn
+	case levels.AppErrorsHelperSees:
+		known = config.AppErrorsSees
 	default:
 		fail(levelPickText)
 		return
@@ -740,11 +796,6 @@ func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(r.PostFormValue("value"))
 	if !slices.Contains(known, raw) {
 		fail(levelPickText)
-		return
-	}
-	// "issues" isn't built yet: it is offered greyed out, and refused here.
-	if setting == levels.AppErrorsTasksIn && raw == config.AppErrorsIssues {
-		fail("Nothing was saved: issues on your code host aren't available yet. Mergepace's own list is the choice for now.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
@@ -762,13 +813,19 @@ func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 		fail("Nothing was saved: " + why)
 		return
 	}
+	if setting == levels.AppErrorsHelperSees && raw == config.AppErrorsText && !s.viewerOrgAdmin(ctx, r, repo) {
+		// Asked again, fresh, when it is saved (saveAt).
+		fail("Nothing was saved: " + config.AppErrorsNeedsOrgAdmin)
+		return
+	}
 	d, _ := levels.Lookup(setting)
 	version, err := strconv.ParseInt(r.PostFormValue("v"), 10, 64)
 	if err != nil || version != c.own.Version(setting) {
 		fail(levelStaleText)
 		return
 	}
-	if eff, err := s.resolveCall(c); err == nil && fmt.Sprint(eff.Get(setting).Value) == raw && c.own.Level.Settings[setting].IsSet() {
+	eff, effErr := s.resolveCall(c)
+	if effErr == nil && fmt.Sprint(eff.Get(setting).Value) == raw && c.own.Level.Settings[setting].IsSet() {
 		errorsShow(s, w, r, repo, &errorsResult{Setting: setting, Unchanged: true})
 		return
 	}
@@ -780,6 +837,11 @@ func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 	lines := ck.allLooser()
 	if setting == levels.AppErrorsAct && raw == config.AppErrorsFix && !slices.Contains(lines, errorsLooserText) {
 		lines = append([]string{errorsLooserText}, lines...)
+	}
+	if setting == levels.AppErrorsHelperSees && raw == config.AppErrorsText && effErr == nil {
+		if l := errorsSeesLooser(s, ctx, repo, eff); !slices.Contains(lines, l) {
+			lines = append([]string{l}, lines...)
+		}
 	}
 	// Anything looser is asked about first; Use it sends back a key of the
 	// lines it was shown, so a change made above since asks again.
@@ -805,8 +867,11 @@ func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 	s.Log.Info("settings saved", "repo", repo, "by", who, "setting", string(setting))
 	s.afterSettings(repo)
 	what := "errors from your app: " + raw
-	if setting == levels.AppErrorsTasksIn {
+	switch setting {
+	case levels.AppErrorsTasksIn:
 		what = "where error tasks go: " + raw
+	case levels.AppErrorsHelperSees:
+		what = "what the helper may see of errors: " + raw
 	}
 	saved := &errorsResult{Setting: setting, Saved: what}
 	if c2 := s.undoCall(ctx, r, repo); c2 != nil {

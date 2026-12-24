@@ -166,12 +166,9 @@ type heldFact struct {
 	cut      bool
 }
 
-// approvalsKey is how facts read under p were read, as one comparable
-// string: openedByKey first when a line of p asks who opened the pull
-// request (asksOpenedBy: the read then counts a pull request whose task an
-// agent claimed as an agent's), then what sorts its approvals into
-// people's and reviewer agents': Review.OtherPerson, then the trusted
-// reviewer accounts (Policy.Reviewers) lower case, sorted, without
+// approvalsKey is how facts read under p sort approvals into people's and
+// reviewer agents', as one comparable string: Review.OtherPerson, then the
+// trusted reviewer accounts (Policy.Reviewers) lower case, sorted, without
 // repeats.
 func approvalsKey(p mergerule.Policy) string {
 	l := make([]string, 0, len(p.Reviewers))
@@ -181,26 +178,7 @@ func approvalsKey(p mergerule.Policy) string {
 		}
 	}
 	slices.Sort(l)
-	k := strconv.FormatBool(p.Review.OtherPerson) + "\n" + strings.Join(slices.Compact(l), "\n")
-	if asksOpenedBy(p) {
-		k = openedByKey + k
-	}
-	return k
-}
-
-// openedByKey starts the approvals key of facts read the way a line asking
-// opened_by reads them (claims included).
-const openedByKey = "opened_by\n"
-
-// readsOpenedBy says whether facts with approvals key k were read with
-// claims, so they can decide a line asking opened_by. Facts read without
-// them may take a claimed task's pull request for a person's.
-func readsOpenedBy(k string) bool { return strings.HasPrefix(k, openedByKey) }
-
-// sameApprovals says whether approvals keys a and b sort approvals the same
-// way, whether or not each read claims.
-func sameApprovals(a, b string) bool {
-	return strings.TrimPrefix(a, openedByKey) == strings.TrimPrefix(b, openedByKey)
+	return strconv.FormatBool(p.Review.OtherPerson) + "\n" + strings.Join(slices.Compact(l), "\n")
 }
 
 // rulesUnread is the approvals key of facts read while the rules couldn't
@@ -247,8 +225,7 @@ func (s *Server) rulesPRs(ctx context.Context, repo string, policy mergerule.Pol
 	if len(open) > limit {
 		open, l.More = open[:limit], !all || len(open) > rulesPRsAll
 	}
-	openedBy := asksOpenedBy(policy)
-	facts, reading := s.openFacts(ctx, repo, open, openedBy)
+	facts, reading := s.openFacts(ctx, repo, open)
 	l.Reading = reading
 	sortedBy := approvalsKey(policy)
 	// The sets every pull request here is decided with besides the rules
@@ -258,7 +235,7 @@ func (s *Server) rulesPRs(ctx context.Context, repo string, policy mergerule.Pol
 	floors, floorsKnown := s.rulesFloors(ctx, repo)
 	// Saved rules that can't be read now count as changed: no row is fine.
 	saved, err := s.policyChecked(ctx, repo)
-	unsaved := settingsStop(err) || !sameApprovals(sortedBy, approvalsKey(saved))
+	unsaved := settingsStop(err) || sortedBy != approvalsKey(saved)
 	// The rules shown are the ones in force (nothing changed on the page,
 	// and the same as those decisions read): a pull request is decided as
 	// its merge decision would decide it, with a reviewer agent on the
@@ -271,18 +248,7 @@ func (s *Server) rulesPRs(ctx context.Context, repo string, policy mergerule.Pol
 	for i, p := range open {
 		row := rulesPR{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number)}
 		h, ok := facts[i]
-		if ok && openedBy && !readsOpenedBy(h.sortedBy) {
-			// Read without claims: a claimed task's pull request may show
-			// as a person's. A backstop: openFacts (heldFacts) already
-			// leaves such facts out, using the page's own fresh read (made
-			// with claims) instead when it holds one and reading them
-			// again otherwise, and the page's own reads are always marked
-			// as reading claims, so this isn't reached today; it keeps a
-			// fact read without claims from ever counting should that
-			// change.
-			ok = false
-		}
-		if ok && !sameApprovals(h.sortedBy, sortedBy) && (h.facts.Approvals > 0 || len(h.facts.Reviewers) > 0) {
+		if ok && h.sortedBy != sortedBy && (h.facts.Approvals > 0 || len(h.facts.Reviewers) > 0) {
 			// Its approvals were sorted into people's and reviewer agents'
 			// otherwise than the rules shown would: they may count
 			// differently now, so it never counts as fine.
@@ -448,10 +414,8 @@ func expectChain(policy mergerule.Policy, f mergerule.Facts, floors []rulesFloor
 // those that have any. It waits for the reads it starts at most
 // rulesPageWait; reading is true when some are still under way (they
 // finish in the background, and until then what is held is used),
-// another view's included. With openedBy (the rules shown ask opened_by),
-// facts read without claims (the merge check's, under saved rules that
-// don't ask it) aren't used, and are read again.
-func (s *Server) openFacts(ctx context.Context, repo string, open []codehost.Change, openedBy bool) (out map[int]heldFact, reading bool) {
+// another view's included.
+func (s *Server) openFacts(ctx context.Context, repo string, open []codehost.Change) (out map[int]heldFact, reading bool) {
 	out = map[int]heldFact{}
 	now := s.Now()
 	type read struct {
@@ -460,7 +424,7 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []codehost.Cha
 	}
 	var reads []read
 	for i, p := range open {
-		f, fresh, ok, busy := s.heldFacts(repo, p, now, openedBy)
+		f, fresh, ok, busy := s.heldFacts(repo, p, now)
 		if ok {
 			out[i] = f
 		}
@@ -550,8 +514,6 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []codehost.Cha
 
 // heldFacts are the facts Mergepace holds for p's current head: the merge
 // check's kept decision or this page's own read, the newer of the two.
-// With openedBy, the kept decision counts only when it was read with
-// claims (readsOpenedBy); this page's own reads always are.
 //
 // fresh is true (no read is needed now) when:
 //   - a read of the pull request is under way;
@@ -566,10 +528,10 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []codehost.Cha
 // ok is false after a read of the head listed that failed in the last
 // rulesFactsFresh, with nothing newer kept since: it never counts as
 // fine. busy is true while a read of the pull request is under way.
-func (s *Server) heldFacts(repo string, p codehost.Change, now time.Time, openedBy bool) (f heldFact, fresh, ok, busy bool) {
+func (s *Server) heldFacts(repo string, p codehost.Change, now time.Time) (f heldFact, fresh, ok, busy bool) {
 	var at time.Time
 	keep := s.rulesKeep()
-	if ans, kept, has := s.keptDecision(repo, p.Number); has && ans.hasFacts && ans.Head == p.HeadSHA && (!openedBy || readsOpenedBy(ans.sortedBy)) {
+	if ans, kept, has := s.keptDecision(repo, p.Number); has && ans.hasFacts && ans.Head == p.HeadSHA {
 		f, at, ok = heldFact{ans.facts, ans.sortedBy, ans.cut}, kept, true
 	}
 	e := s.rulesFacts.get(repo, p.Number)
@@ -782,12 +744,10 @@ func (s *Server) startRulesFacts(ctx context.Context, repo string, pr int, liste
 	// How approvals are sorted is taken before the read, so a save during
 	// it leaves facts marked as sorted the old way: never as fine. Rules
 	// that can't be read now (policyChecked) give a key no rules have.
-	// The page's reads always read claims (rulesPageFacts).
 	sortedBy := rulesUnread
 	if policy, err := s.policyChecked(ctx, repo); !settingsStop(err) {
 		sortedBy = approvalsKey(policy)
 	}
-	sortedBy = openedByKey + strings.TrimPrefix(sortedBy, openedByKey)
 	// Room is made first, with no repository's lock held: eviction takes
 	// each one's in turn.
 	if s.rulesFacts.n.Load() >= rulesFactsMax {
@@ -841,7 +801,7 @@ func (s *Server) finishRulesFacts(ctx context.Context, repo string, pr int, e *r
 	err := errReadPanicked
 	// A read that panics ends as a failed one, so its waiters are let go.
 	safe.Do("rules page read", func() {
-		f, err = s.rulesPageFacts(integration.WithPriority(ctx, integration.Normal), repo, pr)
+		f, err = s.prFacts(integration.WithPriority(ctx, integration.Normal), repo, pr)
 	})
 	if err != nil && !errors.Is(err, errClosed) && ctx.Err() == nil {
 		s.Log.Warn("rules page: couldn't read a pull request; it shows as not checked", "repo", repo, "pr", pr, "err", err)
@@ -862,25 +822,6 @@ func (s *Server) finishRulesFacts(ctx context.Context, repo string, pr int, e *r
 	r.unlock()
 	close(e.done)
 	return heldFact{e.facts, e.sortedBy, e.cut}, e.ok
-}
-
-// rulesPageFacts reads pull request pr's facts as prFacts does, and also
-// whether an agent claimed its task through Mergepace, as a line asking
-// opened_by reads it, so the page can preview rules that ask it before
-// they are saved. Only opened_by lines look at that fact (Facts.ByAgent),
-// so it decides nothing else; the merge check reads its own facts.
-func (s *Server) rulesPageFacts(ctx context.Context, repo string, pr int) (mergerule.Facts, error) {
-	cfg, err := s.repoConfigChecked(ctx, repo)
-	if settingsStop(err) {
-		return mergerule.Facts{}, err
-	}
-	if !asksOpenedBy(cfg.Merge) {
-		// A line no pull request is decided by, there only so the read
-		// asks for claims; it needs no reviewer (MostReviewers).
-		cfg.Merge.Rules = append(slices.Clip(cfg.Merge.Rules), mergerule.Rule{When: mergerule.Cond{OpenedBy: mergerule.ByAgent}})
-	}
-	f, _, err := s.prFactsWith(ctx, repo, pr, cfg, &prWho{})
-	return f, err
 }
 
 // evictRulesFacts makes room in s.rulesFacts, across all repositories

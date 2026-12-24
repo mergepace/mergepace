@@ -12,7 +12,8 @@
     {{if .SignedOut}}{{if .Everywhere}}{{template "notice" (.Notice "Signed out everywhere: agent apps need connecting again.")}}{{else}}{{template "notice" (.Notice "You're signed out.")}}{{end}}{{end}}
     {{if .SignedInCompany}}{{template "notice" (.Notice (printf "You're signed in with your company (%s). Repositories open with a GitHub sign-in: sign in with GitHub to see yours." .SignedInCompany))}}
     <p class="lede"><a href="/w/{{.SignedInCompany}}">Open your organization's page</a></p>{{end}}
-    {{if .SignedInHost}}{{template "notice" (.Notice (printf "You're signed in with %s. Mergepace can't open repositories there yet. Sign in with GitHub to see yours on GitHub." .SignedInHost))}}{{end}}
+    {{if .SignedInHost}}{{template "notice" (.Notice (printf "You're signed in with %s. Mergepace can't open repositories there yet. Sign in with GitHub to see yours on GitHub." .SignedInHost))}}
+    {{with .ConnectGroup}}<p class="lede"><a href="{{.}}">Connect a {{$.SignedInHost}} group</a></p>{{end}}{{end}}
     <h1>Sign in or sign up</h1>
     {{if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
     {{if .GitHub}}

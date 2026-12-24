@@ -660,6 +660,12 @@ type CIFailure struct {
 	// is started for it and the hold says this. Empty: its own, or it
 	// can't be told (fail closed).
 	NotMine string
+	// SetupStep, when set, is the setup step Head's CI failed in before
+	// any test ran (the client's SetupOnly: the code host's own job setup
+	// or a step the repository names in ci.setup_steps, #816): no builder
+	// is started for it, since there is no code to fix, and the hold says
+	// to run it again. Empty: the tests failed, or it can't be told.
+	SetupStep string
 }
 
 // ChecksMissing is an agent's pull request approved on Head, with passing
@@ -1056,6 +1062,10 @@ type Start struct {
 	// person. Not counted toward ChangesTries either.
 	HeldClaim  string
 	HeldPerson bool
+	// HeldPace: the run was told to wait for the pace target
+	// (launcher.Start.HeldPace, #816). It isn't a refusal ClaimRefused
+	// counts: ToldToWait leaves it out of the tries, rounds and stops (#930).
+	HeldPace bool
 	// ClaimGranted: a claim of the run was granted (launcher.Start.ClaimGranted,
 	// #3831). Only such a start counts toward CIFailingTries and the
 	// conflict limit: one that ended with no claim and no push never got
@@ -1090,6 +1100,13 @@ func StartTier(s string) Tier {
 // HeldClaim, HeldPerson).
 func (s Start) ClaimRefused() bool {
 	return s.HeldBy > 0 || s.HeldMain || s.HeldClaim != "" || s.HeldPerson
+}
+
+// ToldToWait reports whether the run was told to wait for the pace target
+// and never got a claim (#930). Like a refusal it never tried, so it isn't a
+// try, a round or a stop; it still counts toward MaxRefusedFixStarts.
+func (s Start) ToldToWait() bool {
+	return s.HeldPace && !s.ClaimGranted
 }
 
 // LauncherRef is one usable launcher: its ID and tier.

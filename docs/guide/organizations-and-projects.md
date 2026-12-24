@@ -80,6 +80,35 @@ project** makes one inside the workspace. A project belongs to exactly one
 workspace, and it can hold repositories from any code account linked to
 it, on any host.
 
+### Shared budgets
+
+A project no longer holds a usage budget. A budget a project had became a
+**shared budget** of its workspace, for exactly the repositories that were in
+the project then: what they had used this period, and the work already
+running, still count in it. Work in one of those repositories needs room in
+its own budget, in the shared budget and in the workspace's budget.
+
+The workspace's **How much** tab lists each shared budget under **Usage
+budget**, with the repositories that share it. A repository added to the
+project later doesn't join the shared budget, and a repository whose code
+account leaves the workspace leaves it. Saving a budget on a project is
+refused: set it on the workspace or on the repository.
+
+### Shared connections
+
+A project no longer holds agent connections. Each connection a project had now
+serves exactly the repositories that were in the project then: it is still one
+connection, with the same secret, so nothing has to be set up again. A paused
+one stays paused, and a repository that paused it for itself with **Pause
+here** keeps that pause. If the project allowed only its own connections, its
+repositories still do: their own connections don't start agents while the
+shared ones serve them.
+
+On a repository's **Team** tab, a shared connection shows **From organization
+acme**: the workspace's admins look after it, as for one set on the workspace.
+A repository added to the project later doesn't get it. A tracker connected to
+a project moved the same way.
+
 ## Who can do what
 
 Each person has one role in the workspace:
@@ -100,6 +129,22 @@ email 20 people at a time and 50 a day for each workspace. On a server without
 email set up, only the link is offered. If the mail server is slow, the page says
 who is still being emailed; an invite whose email can't be sent is withdrawn. Or give a role to a login on **People**. Identity provider groups
 can be given a role there too.
+
+Roles are given on the workspace only, never on a project: everyone with a
+role on the workspace sees all its projects. A project's **People** tab leads
+to the workspace's.
+
+### Roles that were given on a project
+
+A role given on a project became a role on its workspace, at most
+**Member**: a project Admin, Owner or Member is now a Member, and a Viewer stays
+a Viewer. Someone who already had the same or a higher role on the workspace
+keeps theirs. Open invite links of a project and roles given to an identity
+provider group moved the same way, and an emailed invite still shows who it
+is for. Nobody can see less than before; people who had a role on one project
+only now see every project of the workspace. Each Owner sees this once on
+**People** ("3 people now see every project here; 1 project Admin or Owner now
+has a lower role."), and each moved role is in the project's history.
 
 ## Rules and limits
 

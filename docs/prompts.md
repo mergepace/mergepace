@@ -130,13 +130,19 @@ reviewer's, the security reviewer's and recovery's never are
 ([learning design](design/learning/README.md), "Instructions").
 
 One kind of block is made by Mergepace itself, from a fixed sentence and a
-file path only: when 3 or more pull requests in 14 days had a blocking
-finding in the same file or folder, Mergepace may try "Reviews often ask for
-changes in `<path>`: run its tests before you push." for builders. No review
-text is read or shown to an agent, a name that isn't a plain path is
-dropped, only one trial runs at a time, at most 10 such lessons are in force
-for builders, a lesson that says what a rule for agents already says isn't
-tried, and each is looked at again 90 days after it was kept
+folder only: when 3 or more pull requests in 14 days had a blocking review
+finding on files in the same folder, Mergepace may try "Reviews often ask for
+changes in `<folder>`: run its tests before you push." for builders. It
+reads only what it already saved: which folder and file type each finding
+named (never what it said), the files of the repository's merged pull
+requests and the rules for agents. A pull request counts once per folder,
+and only a folder those merged files show the repository has can become a
+lesson, so a path-shaped word in a review never reaches an agent; with no
+merged files saved yet, or a finding at the top of the repository, there is
+no lesson. A number trial that can start goes first, only one trial runs at
+a time, at most 10 such lessons are in force for builders, a lesson that
+says what a rule for agents already says isn't tried (nor any while some
+rules can't be read), and each is looked at again 90 days after it was kept
 ([learning design](design/learning/README.md), "Lessons").
 
 ## Builder

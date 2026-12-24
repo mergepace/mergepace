@@ -200,9 +200,11 @@ func TestAuthorLeftOutByID(t *testing.T) {
 // A pull request on a branch without an agent's prefix, by an account
 // that isn't an agent's, still counts as opened by an agent for opened_by
 // when an agent claimed its task through Mergepace (#1674): anyone can name
-// a branch, so more agents is stricter. Saved claims that can't be read
-// count as an agent's (fail closed); without the saved log the recent
-// claims decide. With no line asking who opened it, no claims are read.
+// a branch, so more agents is stricter. The same goes for outside_paths,
+// which looks only at an agent's pull request, and for a task of any
+// source. Saved claims that can't be read count as an agent's (fail
+// closed); without the saved log the recent claims decide. The claims count
+// whatever the lines ask: more than opened_by depends on them.
 func TestOpenedByCountsClaimedTask(t *testing.T) {
 	t.Parallel()
 
@@ -214,6 +216,10 @@ func TestOpenedByCountsClaimedTask(t *testing.T) {
 		Rules:   []mergerule.Rule{{Name: "People", When: mergerule.Cond{OpenedBy: mergerule.ByPerson}, Then: mergerule.Outcome{Kind: mergerule.Never}}},
 		Default: mergerule.Outcome{Kind: mergerule.People, People: 1},
 	}
+	outsideLine := mergerule.Policy{
+		Rules:   []mergerule.Rule{{Name: "Outside", When: mergerule.Cond{OutsidePaths: true}, Then: mergerule.Outcome{Kind: mergerule.Never}}},
+		Default: mergerule.Outcome{Kind: mergerule.People, People: 1},
+	}
 	noLine := mergerule.Policy{
 		Rules:   []mergerule.Rule{{Name: "Docs", When: mergerule.Cond{OnlyIn: []string{"docs/**"}}, Then: mergerule.Outcome{Kind: mergerule.Never}}},
 		Default: mergerule.Outcome{Kind: mergerule.People, People: 1},
@@ -222,10 +228,11 @@ func TestOpenedByCountsClaimedTask(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		policy mergerule.Policy
-		recent bool  // the task's claim is among the recent events
-		saved  bool  // the task's claim is in the saved log
-		noLog  bool  // no saved log (TaskClaims nil)
-		err    error // the saved log can't be read
+		task   string // the task it closes ("": #7)
+		recent bool   // the task's claim is among the recent events
+		saved  bool   // the task's claim is in the saved log
+		noLog  bool   // no saved log (TaskClaims nil)
+		err    error  // the saved log can't be read
 		fork   bool
 		agent  bool // want ByAgent
 		rule   int  // want the rule line that matches (0: the default)
@@ -240,13 +247,21 @@ func TestOpenedByCountsClaimedTask(t *testing.T) {
 		{name: "no saved log, no recent claim", policy: personLine, noLog: true, agent: false, rule: 1},
 		{name: "no saved log, recent claim", policy: personLine, noLog: true, recent: true, agent: true, rule: 0},
 		{name: "a fork stays a person's", policy: agentLine, recent: true, fork: true, agent: false, rule: 0},
-		{name: "no line asks who opened it", policy: noLine, saved: true, agent: false, rule: 0},
+		{name: "no line asks who opened it", policy: noLine, saved: true, agent: true, rule: 0, reads: 1},
+		{name: "claimed recently, outside line", policy: outsideLine, recent: true, agent: true, rule: 1},
+		{name: "claim saved, outside line", policy: outsideLine, saved: true, agent: true, rule: 1, reads: 1},
+		{name: "no claim, outside line", policy: outsideLine, agent: false, rule: 0, reads: 1},
+		// Read once for whose it is, once for which task it is for.
+		{name: "a tracker's task", policy: agentLine, task: "LIN-482", saved: true, agent: true, rule: 1, reads: 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			if c.task == "" {
+				c.task = "#7"
+			}
 			_, app, h := mergeSite(t)
 			h.mu.Lock()
-			h.ref, h.author, h.body = "fix-login", "mallory", "Closes #7"
+			h.ref, h.author, h.body = "fix-login", "mallory", "Closes "+c.task
 			if c.fork {
 				h.headRepo = `{"full_name":"mallory/app"}`
 			}
@@ -257,7 +272,7 @@ func TestOpenedByCountsClaimedTask(t *testing.T) {
 			if err := app.Settings.Set(st); err != nil {
 				t.Fatal(err)
 			}
-			claim := events.Event{At: time.Now(), Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder-1", Task: "#7"}
+			claim := events.Event{At: time.Now(), Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder-1", Task: c.task}
 			if c.recent {
 				app.Events.Add(claim)
 			}
@@ -270,7 +285,7 @@ func TestOpenedByCountsClaimedTask(t *testing.T) {
 				if c.err != nil {
 					return nil, c.err
 				}
-				if c.saved && slices.Contains(tasks, "#7") {
+				if c.saved && slices.Contains(tasks, c.task) {
 					return []events.Event{claim}, nil
 				}
 				return nil, nil

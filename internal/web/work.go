@@ -128,6 +128,7 @@ type workIn struct {
 	// own is Mergepace's list's open tasks; canWrite that the viewer may
 	// change them (Edit, Move up, Remove).
 	own      []ownTaskRow
+	ownAll   bool // own is every open task of the list (none past the page's cap, and it was read)
 	canWrite bool
 	// merged are the repository's recent events (newest first): the
 	// pull_request merges since the start of today make Merged today.
@@ -182,6 +183,7 @@ func workEmpty(repo, show string) *uiEmpty {
 // buildWorkBoard places every task and pull request of in on the board.
 func buildWorkBoard(in workIn) workBoard {
 	d := in.d
+	d.Queue = ownQueueNow(d.Queue, in.own, in.ownAll)
 	repo := d.Repo
 	b := workBoard{Repo: repo, Show: in.show, All: in.all}
 	own := map[string]ownTaskRow{}
@@ -295,7 +297,10 @@ func buildWorkBoard(in workIn) workBoard {
 
 	total := workFillColumns(&b, cols, in)
 	workFilters(&b, in)
-	if total == 0 {
+	switch {
+	case total == 0 && d.Older:
+		b.Loading = true // nothing in older cards doesn't mean there is nothing
+	case total == 0:
 		b.Empty = workEmpty(repo, in.show)
 	}
 	b.Updated = d.Updated
@@ -505,7 +510,7 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 		// board has only the list's own tasks.
 		return buildWorkBoard(workIn{d: liveData{Repo: repo}, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now})
 	}
-	res, has := todaySnap.entryFor(s, r, repo)
+	res, has := todaySnap.entryOlderFor(s, r, repo)
 	if !has || res.unreadable {
 		b := workBoard{Repo: repo, Show: show, All: q.Get("all") == "1", Loading: true}
 		return b
@@ -514,7 +519,7 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 	d.Updated = savedUpdated(res)
 	d.Limit = ""
 	s.liveForViewer(r.Context(), r, &d)
-	in := workIn{d: d, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, readAt: now.Add(-res.age)}
+	in := workIn{d: d, own: v.Open, ownAll: !v.More && !v.Unread, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, readAt: now.Add(-res.age)}
 	if s.Events != nil {
 		in.merged = s.Events.Recent(repo, events.KeepPerRepo)
 	}

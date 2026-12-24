@@ -12,6 +12,7 @@ import (
 	_ "github.com/mergepace/mergepace/internal/model/anthropic"    // registers the adapter
 	_ "github.com/mergepace/mergepace/internal/model/openaicompat" // registers the adapter
 	"github.com/mergepace/mergepace/internal/operator"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
@@ -43,7 +44,8 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 	if keeper == nil {
 		return web.Recovery{}
 	}
-	r := web.Recovery{Store: recoveryDB{keeper.conn.Load}, Uses: helperUses(keeper.conn.Load), Cases: stuckCases(keeper.conn.Load, log, operatorTold{})}
+	r := web.Recovery{Store: recoveryDB{keeper.conn.Load}, Uses: helperUses(keeper.conn.Load), Cases: stuckCases(keeper.conn.Load, log),
+		Fixes: &operator.Fixes{Store: recoveryDB{keeper.conn.Load}}}
 	kind := strings.TrimSpace(getenv(EnvRecoveryModelKind))
 	cfg := model.Config{URL: strings.TrimSpace(getenv(EnvRecoveryModelURL)), Model: strings.TrimSpace(getenv(EnvRecoveryModelName)), Key: strings.TrimSpace(getenv(EnvRecoveryModelKey))}
 	if kind == "" && cfg.Model == "" && cfg.Key == "" {
@@ -78,9 +80,6 @@ func recoveryFrom(getenv func(string) string, keeper *persister, log *slog.Logge
 // is offered on Rules.
 func useRecovery(app *web.Server, getenv func(string) string, keeper *persister, log *slog.Logger) {
 	app.Recovery = recoveryFrom(getenv, keeper, log)
-	if keeper != nil {
-		app.Recovery.Cases = stuckCases(keeper.conn.Load, log, toldFor(app, keeper.conn.Load, log))
-	}
 	app.Recovery.Refused = &askwho.Refusals{}
 	if keeper != nil && app.Launch.Sealer != nil {
 		app.Recovery.Models = app.OwnModelKeys()
@@ -88,11 +87,12 @@ func useRecovery(app *web.Server, getenv func(string) string, keeper *persister,
 }
 
 // stuckCases turns stuck work into operator cases (#735), with recovery on
-// or off, saved in the database once it connects.
-func stuckCases(conn func() *store.DB, log *slog.Logger, told operatorTold) *operator.Feed {
-	return &operator.Feed{Store: stuckCasesDB{conn}, Opened: func(ctx context.Context, ids []int64) {
+// or off, saved in the database once it connects. Nobody is sent a
+// notification for one: it is on the operators' Cases list, and the
+// workspace's own people are told by recovery.
+func stuckCases(conn func() *store.DB, log *slog.Logger) *operator.Feed {
+	return &operator.Feed{Store: stuckCasesDB{conn}, Opened: func(_ context.Context, ids []int64) {
 		log.Info("operator: stuck work opened a case", "cases", ids)
-		told.Told(ctx, ids)
 	}}
 }
 
@@ -181,4 +181,35 @@ func (r recoveryDB) LinkRecoveryStart(ctx context.Context, repo string, id int64
 	return recoveryCall(r, func(db *store.DB) (store.RecoveryCheck, error) {
 		return db.LinkRecoveryStart(ctx, repo, id, startID)
 	})
+}
+
+// SyncOperatorFixes, TakeAsked and EndOperatorFix make recoveryDB
+// operator.FixStore too (#827): the fixes an operator may press.
+func (r recoveryDB) SyncOperatorFixes(ctx context.Context, repo string, now []recovery.Candidate, at time.Time) error {
+	_, err := recoveryCall(r, func(db *store.DB) (struct{}, error) {
+		return struct{}{}, db.SyncOperatorFixes(ctx, repo, now, at)
+	})
+	return err
+}
+
+// TakeAsked is store.DB.TakeOperatorFixes as operator.Asked: a fix with a
+// suggestion saved was applied by one of the workspace's admins.
+func (r recoveryDB) TakeAsked(ctx context.Context, repo string) ([]operator.Asked, error) {
+	fixes, err := recoveryCall(r, func(db *store.DB) ([]store.OperatorFix, error) { return db.TakeOperatorFixes(ctx, repo) })
+	if err != nil {
+		return nil, err
+	}
+	out := make([]operator.Asked, 0, len(fixes))
+	for _, f := range fixes {
+		out = append(out, operator.Asked{ID: f.ID, Fix: f.Candidate(), AskedBy: f.AskedBy, AskedWhy: f.AskedWhy,
+			Suggested: !f.SuggestedAt.IsZero(), SuggestedWhy: f.SuggestedWhy})
+	}
+	return out, nil
+}
+
+func (r recoveryDB) EndOperatorFix(ctx context.Context, id int64, state operator.FixState, result string, at time.Time) error {
+	_, err := recoveryCall(r, func(db *store.DB) (struct{}, error) {
+		return struct{}{}, db.EndOperatorFix(ctx, id, state, result, at)
+	})
+	return err
 }

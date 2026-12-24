@@ -33,6 +33,8 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/groupconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/store"
@@ -77,7 +79,15 @@ type MoreSignIns struct {
 	// Hosts signs in with the code hosts the server's file lists besides
 	// GitHub; nil: there are none.
 	Hosts *hostsignin.Handler
+	// Groups connects the groups of those hosts that need it; nil: none.
+	Groups *groupconnect.Handler
+	// Hooks takes what their repositories' webhooks send; nil: none do.
+	Hooks *hosthooks.Keeper
 }
+
+// connectGroupWait is how long Connect a group's part waits for the host's
+// list (through pageWait): the page's frame is shown before it, at once.
+const connectGroupWait = 10 * time.Second
 
 // companyAvailable is whether the Sign in page offers "Sign in with your
 // company": with GitHub sign-in, sessions kept in the database (a

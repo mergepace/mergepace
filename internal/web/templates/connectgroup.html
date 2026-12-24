@@ -1,0 +1,64 @@
+{{define "connectgroup"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect a {{.Host}} group · Mergepace</title>
+{{template "headcommon"}}
+</head>
+<body class="plain connect-group">
+<main class="wide">
+    <div class="brand"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"> Mergepace</div>
+    {{if .Reading}}<div id="connect-group" role="status" hx-get="{{.Reading}}" hx-trigger="load" hx-swap="outerHTML" hx-request='{"timeout":60000}' data-load-part>
+    <h1>Connect a {{.Host}} group</h1>
+    <p class="lede" data-loading>{{.ReadingText}}</p>
+    <p class="error" data-load-failed hidden>Mergepace couldn't read them from {{.Host}} just now. Reload the page in a minute.</p>
+    <noscript><a class="button" href="{{.Reading}}">Show them</a></noscript>
+    </div>{{else}}{{template "connectgroup-part" .}}{{end}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{/* What the page shows, read from the host: put in place of the frame's "Reading…", or inside the whole page. */}}
+{{define "connectgroup-part"}}<div id="connect-group">
+    {{with .Done}}{{template "notice" ($.Notice .)}}{{end}}
+    {{with .Problem}}{{template "notice" ($.Bad .)}}{{end}}
+    {{if .SignIn}}
+    <h1>Connect a {{.Host}} group</h1>
+    <p class="lede">Sign in with {{.Host}} to see your groups there. It replaces the sign-in this browser has with Mergepace now.</p>
+    <a class="button primary" href="{{.SignIn}}">Sign in with {{.Host}}</a>
+    {{else if .Picked}}{{with .Picked}}
+    <h1>{{if .Again}}Change {{.Path}}{{else}}Connect {{.Path}}{{end}}</h1>
+    <p class="lede">Pick the repositories Mergepace may work in.</p>
+    <form method="post" action="{{$.Action}}">
+      <input type="hidden" name="group" value="{{.ID}}">
+      <fieldset class="group-repos"><legend>Repositories</legend>
+        {{range .Repos}}<label><input type="checkbox" name="repo" value="{{.ID}}"{{if .On}} checked{{end}}> {{.Path}}</label>
+        {{end}}
+      </fieldset>
+      <p class="hint">Mergepace will act on {{$.Host}} as you ({{$.Login}}): read these repositories, add a webhook to each, post its check and, when your rules allow, merge. Use a bot account if you'd rather it wasn't you.</p>
+      {{if .MakesOrg}}<p class="hint">This also makes an organization on Mergepace for {{.Top}}, with you as its owner.</p>{{end}}
+      <button type="submit" class="primary">Continue on {{$.Host}}</button>
+    </form>
+    <p class="back"><a href="{{$.Action}}">Pick another group</a></p>
+    {{end}}{{else}}
+    <h1>Connect a {{.Host}} group</h1>
+    {{if .Groups}}
+    <p class="lede">The groups where you're Maintainer or Owner. Connect one, then pick its repositories.</p>
+    <ul class="group-list">
+      {{range .Groups}}<li>
+        <div><strong>{{.Path}}</strong>
+          {{if not .Ended.IsZero}}<span class="hint">Mergepace lost its access on {{when .Ended}}. Connect it again.</span>
+          {{else if .Repos}}<span class="hint"><span class="connected">Connected</span> by {{.By}} · {{.Repos}} {{if eq .Repos 1}}repository{{else}}repositories{{end}}{{if .Waiting}} · adding webhooks, {{.Waiting}} to go{{end}}</span>
+          {{if .Problems}}<span class="hint">These send Mergepace nothing yet. It tries again every hour:</span>
+          <ul class="hint">{{range .Problems}}<li>{{.Path}}: {{.Why}}</li>{{end}}{{if .More}}<li>and {{.More}} more</li>{{end}}</ul>{{end}}{{end}}</div>
+        <div class="group-actions"><a class="button" href="{{.Pick}}" aria-label="{{if not .Ended.IsZero}}Connect {{.Path}} again{{else if .Repos}}Change {{.Path}}{{else}}Connect {{.Path}}{{end}}">{{if not .Ended.IsZero}}Connect again{{else if .Repos}}Change{{else}}Connect{{end}}</a>
+        {{if .Repos}}<form method="post" action="{{$.Action}}/disconnect" hx-boost="true"><input type="hidden" name="group" value="{{.ID}}"><button type="submit" class="link" aria-label="Disconnect {{.Path}}">Disconnect</button></form>{{end}}</div>
+      </li>
+      {{end}}
+    </ul>
+    {{else if not .Problem}}<p class="lede">You aren't Maintainer or Owner of any group on {{.Host}}. Ask an Owner of your group there.</p>{{end}}
+    {{end}}
+    {{if not .SignIn}}<form class="signed-in" method="post" action="/logout" hx-boost="true">{{with .Login}}Signed in to {{$.Host}} as {{.}} {{end}}<button type="submit" class="link">Sign out</button></form>{{end}}
+</div>{{end}}

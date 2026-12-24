@@ -303,7 +303,7 @@ func (l *stateLookup) state(n int) refState {
 	key := strings.ToLower(l.repo)
 	now := r.now()
 	owner, name, _ := strings.Cut(l.repo, "/")
-	reader, single := r.Src.(issueStater)
+	reader, single := r.SrcOf(l.repo).(issueStater)
 	r.mu.Lock()
 	gen := r.gen[key]
 	if single {

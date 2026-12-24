@@ -41,7 +41,10 @@ func (f *fakeOperatorDB) OperatorLog(context.Context, int64, int) ([]store.Opera
 func (f *fakeOperatorDB) OperatorRepoOrder(context.Context, string) ([]string, error) {
 	return []string{"acme/app"}, nil
 }
-func (f *fakeOperatorDB) OperatorOpenCount(context.Context) (int, error) { return len(f.cases), nil }
+func (f *fakeOperatorDB) OperatorOpenCount(context.Context, int64) (int, error) {
+	return len(f.cases), nil
+}
+func (f *fakeOperatorDB) OperatorRuns(context.Context, int64) ([]string, error) { return nil, nil }
 
 // #737: the bar's link reads "Operator" with the number of open cases, the
 // cases are at /admin, the old list is at /admin/workspaces, and nobody who

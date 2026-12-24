@@ -11,7 +11,7 @@ The app read as a tool for engineers: dense rows, internal words, few pictures, 
 ## Goals
 
 - Each page answers one question first, in one sentence.
-- Pictures before words: the junction, step tracks, timelines and charts show what is happening; text explains.
+- Pictures before words: the line, step tracks, timelines and charts show what is happening; text explains.
 - One button per problem. Engineer detail (files, branches, checks, logs) is always there, folded.
 - One look with mergepace.com: same tokens, type and signal colours.
 - Every feature the app has today keeps a home (table at the end).
@@ -22,9 +22,9 @@ Anti-goals: a page that needs the docs to be understood; colour as the only sign
 ## Look
 
 - **Tokens** are the website's: pine `#10241E`, paper `#F2F4F3`, panel `#E3E9E6`, line `#CBD3CF`, go `#1F6F5C`, go-bright `#3FBF8F`, hold `#D9961A`, stop `#B8432F`, muted `#4A5E57`, body `#33463F`. Type: Barlow (text), Barlow Semi Condensed (headings, numbers), JetBrains Mono (only for commands and pull request chips). The palette and fonts live in `internal/web/static/palette.css` (light only, no app-only values), which the website copies at build time; the app's own tokens (backgrounds, text, states, light and dark) are in `internal/web/static/tokens.css`, built from it.
-- **Light by default; dark follows the system** (`prefers-color-scheme`). Dark values are defined next to light ones in `tokens.css`; `palette.css` never changes with the theme, so the website is unaffected. The junction and the app bar are pine in both.
-- **Signal colours mean state only**: green moving or done, amber waiting, red needs you, grey not started. Buttons and links use go green as the brand action colour. Every state also has a word or a shape (tick, `!` square, hollow circle).
-- **Motion**: the junction animates gently (chips slide along lanes, a merge slides into main). Under `prefers-reduced-motion` nothing moves; state still updates in place.
+- **Light by default; dark follows the system** (`prefers-color-scheme`). Dark values are defined next to light ones in `tokens.css`; `palette.css` never changes with the theme, so the website is unaffected. The line, the junction and the app bar are pine in both.
+- **Signal colours mean state only**: green moving by itself or done, amber waiting for something else, red needs you, grey not started. Tests that are running are moving, so green, on every page (2026-12-24). Buttons and links use go green as the brand action colour. Every state also has a word or a shape (tick, `!` square, hollow circle).
+- **Motion**: only the dot on a moving pill of the line pulses, gently. Under `prefers-reduced-motion` nothing moves; state still updates in place.
 
 ## Getting around
 
@@ -37,7 +37,7 @@ Anti-goals: a page that needs the docs to be understood; colour as the only sign
 
 Each screen's mockup holds the exact wording.
 
-- **Today** (`Main.dc.html`, phone `TodayPhone.dc.html`): answer card (one sentence + Pause everything, Going away); **Right now** junction: a lane per working agent or open pull request, chips coloured by state, merges slide into main, a legend, and a "Not shown" line for waiting tasks; **Needs you**: at most 3 items from the one Needs-you set, each one sentence, one filled button, a "Why" link to the task; the rest fold as "N suggestions, no rush"; **This week**: three numbers and merged-per-day bars, link to Report.
+- **Today** (`Main.dc.html`, every state and the phone in one file): **Needs you**, **the line** into **main**, then This week and the rest. See "Today: needs you, then the line" below.
 - **Work** (`Work.dc.html`): a board, columns Up next → Working → Pull request → Review → Merging → Merged today. Column headers are neutral; each card's top edge shows its state. Cards: title and one plain note (why it waits, who works on it, how long). Card menu: Edit, Move up, Hand out again, Remove. Filters All / Needs you / Mine. "Add a task". Wide boards scroll sideways inside their box.
 - **Task page** (`Task.dc.html`): title, state pill, Follow; step track (the six columns, with times); the one action needed (for a question: the agent's words and answer buttons, plus "Write my own answer"); "What happened" timeline in plain words; once merged, "Undo this merge"; a fold "For engineers" with files, folder held, checks, branch, GitHub link.
 - **First run** (`FirstRun.dc.html`): four steps with a progress bar: pick the repository (with the flow picture), connect the first agent (one line to copy, waits live until it connects), how careful (Careful / Balanced / Fast), a four-card tour of the tabs. Replaces the three-step setup of `docs/design/simple`.
@@ -48,6 +48,65 @@ Each screen's mockup holds the exact wording.
 - **Settings** (`Settings.dc.html`): Notifications (needs-you alerts, daily digest, going away), Account, Plan (cloud only), Repository (export, stop using), Server (self-hosted admins only), Help (docs, report a problem).
 - **Going away** (`Away.dc.html`): a dialog with the date and two choices; the rules and budgets never loosen.
 
+## Today: needs you, then the line (owner, 2026-12-24)
+
+Replaces the answer card and the live junction on Today. The old top said "3 things need you" but not which, and its one button was Pause. A chip's place on the junction showed its state, not how far the work was, so a quiet day was an empty lane above a legend.
+
+**Goal:** in five seconds, without the docs, a person knows what needs them, what is moving and whether main is fine. Position means progress, every state is in words, and a quiet day explains itself.
+
+**Not here:** new behaviour, new buttons, or a change to a rule. This week, Since you were last here and More stay below, as they are.
+
+### Needs you
+
+- One side: the page's `h1` ("3 things need you", "Nothing needs you", "Tests fail on main"), one sentence, then Pause everything and Going away as quiet links that open the same choices as before.
+- Other side: the Needs-you items, at most 3; the rest and the suggestions fold as before. The first is open: its title, one or two sentences of why, the buttons the item already has, and a link. The others show their title and one small button that opens the item; it never acts.
+- One filled button on the page: the first item's.
+- With no items, the same place says what merged since the person was last here.
+- The sentence is never more hopeful than the facts: "Everything else carries on without you" only while an agent works or a pull request moves.
+
+### The line
+
+- Heading: "5 changes on the way to main".
+- One row per change: a working agent's task or an open pull request, never both for one task. The row's name is the task's or pull request's title; under it, who works on it and its number. The name opens the task page.
+- Four places, then main. They come from the same decision as the Work board, so the two pages can't disagree:
+
+| Place | What is there | Words on the pill |
+| --- | --- | --- |
+| Building | an agent's task without a pull request; a draft | Writing, Quiet, Draft |
+| Tests | tests running, failing or missing; a conflict; not checked yet | Testing, Tests fail, No tests ran, Conflict, Checking |
+| Review | waits for a reviewer or a person; changes asked; held by the rules | Waits for review, Changes asked, Held, Needs you |
+| Merging | ready or in a group being merged | Next to merge, Merging, Held |
+
+- A pill adds minutes when Mergepace knows them ("Testing, 2 min"), and nothing when it doesn't.
+- Whatever needs a person says "Needs you", in red with a square, in the place it stopped.
+- Order: needs you first, then closest to main, then the newest. At most 6 rows, then "N more" to Work.
+
+### Main
+
+- A solid block where the line ends: "Tests pass" or "Tests fail since 15:41", how many merged today, and the last three merges. Green; red when tests fail on main.
+- Today is the viewer's own day, as on Work.
+
+### Not started yet
+
+- "30 tasks haven't started", with a square per task, grouped by what they wait for: another task, a busy folder, a file, a person. Ready tasks are their own group, "start next". Over 40 tasks, numbers without squares. Hidden at 0.
+
+### States
+
+- **Quiet:** "Nothing is moving right now", why, when an agent last asked for work, and Add a task (outlined).
+- **Tests fail on main:** the `h1` says so and the sentence says who is fixing it. The fix is the first row; what waits at Merging says Held. If a person has to act, that is the first Needs-you item.
+- **Paused, reading, waiting for the code host, no agent connected:** the same layout; the `h1`, sentence and button carry the words those states have today.
+
+### Phone and access
+
+- Under 900 px: one column. The places' names are hidden, since the pill says the state; main follows the line at full width.
+- Each row's track has a label in words ("Tests: testing, 2 min"). Buttons and links are at least 44 px high.
+
+### Ways considered
+
+- **The line** (picked): easy to read at once; doesn't show where time went.
+- **Bars over the last hours:** shows delays, but takes learning and needs the time spent at each place, which isn't saved. An idea for the Report, not part of this.
+- **Restyling the junction:** the least work, but position would still mean nothing.
+
 ## Shared parts (build once, use everywhere)
 
 Every page is made only of these. Each is a template in `internal/web/templates/parts.html` (the older ones are the shared components in `layout.html`), with its data type in `internal/web/ui` and its CSS in `internal/web/static/app.css` under "Parts" or "Shared components": one component system, not two (owner, 2026-12-19), using only `palette.css` and `tokens.css` variables. A gallery page (`/dev/parts`, admins and local runs only) shows every part in light and dark, with its states.
@@ -56,14 +115,16 @@ Every page is made only of these. Each is a template in `internal/web/templates/
 | --- | --- |
 | app bar, bottom tabs | every page |
 | page head | h1 + one help line + at most one filled button |
-| answer card | the one sentence on Today, org home, Report |
+| answer card | the one sentence on org home, Report |
+| needs-you list | the `h1`, the sentence and the items on Today: the first open, the rest one line each |
 | needs-you item | one sentence, one filled button, Why |
 | section card, fold | sections; Advanced / Customize / For engineers |
 | task card, board column | Work |
 | step track, timeline | task page; first run progress |
 | choice cards | levels, add an agent, first run |
 | stepper, hours bar, budget bar | Team |
-| junction | Today (desktop and phone) |
+| line, main block, waiting squares | Today (desktop and phone) |
+| junction (still picture) | the first run's explanation |
 | charts: bars, stacked bar, strip, sparkline, per-row bar | Report, Today, org home |
 | toast with Undo, dialog | saves and confirmations |
 
@@ -75,11 +136,11 @@ A page that needs something not in this list gets a new part first (its own issu
 
 ## Accessibility
 
-Every chart and diagram is an inline SVG with `role="img"` and an `aria-label` that says what it shows, or `aria-hidden` when the text beside it says it all. 4.5:1 text contrast in both themes. 44 px targets on phones. Real buttons, links and labelled inputs. The junction's live updates are announced politely, at most once a minute.
+Every chart and diagram is an inline SVG with `role="img"` and an `aria-label` that says what it shows, or `aria-hidden` when the text beside it says it all. 4.5:1 text contrast in both themes. 44 px targets on phones. Real buttons, links and labelled inputs. The line's live updates are announced politely, at most once a minute.
 
 ## Live updates
 
-Server-rendered with htmx. The junction, the Work board and Needs you subscribe to the repository's event stream (server-sent events) and swap only the changed part. No client framework.
+Server-rendered with htmx. The line, the Work board and Needs you subscribe to the repository's event stream (server-sent events) and swap only the changed part. No client framework.
 
 ## Keeping later work on this design
 
@@ -94,4 +155,4 @@ The full table is `mockups/Features.dc.html` (19 Dec: checked against all templa
 
 ## Left to the builder
 
-Exact breakpoints between 600 and 1280 px; chart axis ticks; the junction's lane order when more than six lanes (show the six most recent, then "N more"); animation timing within "gentle" (under 10 s per lane, ease-in for merges).
+Exact breakpoints between 600 and 1280 px; chart axis ticks; how the waiting squares wrap; the pulse's timing within "gentle".

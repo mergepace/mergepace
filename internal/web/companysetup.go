@@ -23,7 +23,11 @@ package web
 // the old one, and turning "Require this sign-in" off (or removing a
 // sign-in that required it) makes access looser: each is listed first
 // and needs "confirm": true. Each change is in the organization's audit
-// log, written with it (internal/store). The secret is sealed
+// log, written with it (internal/store). On a server that sells plans,
+// setting one up for the first time (test and save) needs a plan that
+// includes company sign-in (#719, planIncludes); one already set keeps
+// working, and its Owner can still change and remove it whatever the
+// plan, with "Require this sign-in" as it was. The secret is sealed
 // (secret.Sealer) under the provider config's ID and never returned,
 // logged or shown again.
 
@@ -43,7 +47,9 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -122,6 +128,61 @@ func (s *Server) companyOrg(w http.ResponseWriter, r *http.Request, lv *peopleLe
 	return &o, true
 }
 
+// planIncludes is whether org's workspace's plan includes f
+// (orglimits.Limits.Includes): with no plan provider on this server, yes.
+func planIncludes(ctx context.Context, caps orglimits.Limits, p Plans, org string, f plans.Feature) orglimits.Inclusion {
+	var src orglimits.PlanSource
+	if p.Provider != nil && p.Store != nil {
+		src = p.Store.PlanOf
+	}
+	return caps.Includes(ctx, org, f, src)
+}
+
+// planRefused answers a call its plan doesn't allow (in: NotIncluded or
+// Unread), in plain words: what is missing and who can change the plan,
+// or to try again in a minute. False (nothing written) when in is
+// Included.
+func planRefused(w http.ResponseWriter, org string, f plans.Feature, in orglimits.Inclusion) bool {
+	switch in {
+	case orglimits.Included:
+		return false
+	case orglimits.NotIncluded:
+		writeProblem(w, http.StatusForbidden, orglimits.MissingText(org, f, in), map[string]any{"plan_link": orglimits.PlanLink})
+	default:
+		w.Header().Set("Retry-After", "60")
+		writeProblem(w, http.StatusServiceUnavailable, orglimits.MissingText(org, f, in), nil)
+	}
+	return true
+}
+
+// planNotice is the notice a page shows in place of what org's plan
+// doesn't include (nil when it does): a link to Settings › Plan, or for a
+// plan that can't be read, to try again.
+func planNotice(org string, f plans.Feature, in orglimits.Inclusion) *uiNotice {
+	if in == orglimits.Included {
+		return nil
+	}
+	return uiToneNotice(planNoticeTone(in), orglimits.MissingText(org, f, in), planNoticeAction(in))
+}
+
+// planNoticeTone is the notice's tone: neutral for a plan without it, a
+// warning for one that can't be read.
+func planNoticeTone(in orglimits.Inclusion) string {
+	if in == orglimits.Unread {
+		return "warn"
+	}
+	return ""
+}
+
+// planNoticeAction is the notice's one next step: Settings › Plan for a
+// plan without it; none for one that can't be read (try again later).
+func planNoticeAction(in orglimits.Inclusion) *uiAction {
+	if in == orglimits.NotIncluded {
+		return &uiAction{Label: "Open Settings › Plan", Href: orglimits.PlanLink}
+	}
+	return nil
+}
+
 // companySetupOwner is whether the caller may change lv's company sign-in: an
 // owner of the organization on the code host, by the code host role alone
 // (grants never count), with a code host sign-in in this session; fresh
@@ -184,6 +245,11 @@ type companyOut struct {
 	// when not.
 	CanChange bool   `json:"can_change"`
 	WhoCan    string `json:"who_can,omitempty"`
+	// NotInPlan says, when none is set, why one can't be set up: the plan
+	// doesn't include it, or can't be read just now (#719).
+	NotInPlan string `json:"not_in_plan,omitempty"`
+	// PlanUnread is true when NotInPlan is because the plan can't be read.
+	PlanUnread bool `json:"plan_unread,omitempty"`
 }
 
 // companyRead is lv's company sign-in for p (o nil when lv belongs to no
@@ -203,8 +269,13 @@ func (s *Server) companyRead(r *http.Request, p peopleCaller, lv *peopleLevel, o
 	}
 	out.Org = o.Name
 	c, ok, err := s.CompanySetup.CompanySignInOf(r.Context(), o.ID)
-	if err != nil || !ok {
+	if err != nil {
 		return out, err
+	}
+	if !ok {
+		in := planIncludes(r.Context(), s.orgCaps(), s.Plans, lv.org, plans.CompanySignIn)
+		out.NotInPlan, out.PlanUnread = orglimits.MissingText(lv.org, plans.CompanySignIn, in), in == orglimits.Unread
+		return out, nil
 	}
 	out.Set, out.Required, out.SecretSet = true, c.Required, len(c.SealedSecret) > 0
 	for k, v := range c.Options {
@@ -289,11 +360,7 @@ func (s *Server) companyEndsOf(ctx context.Context, provider string, looser bool
 		if i == companyEndsShown {
 			break
 		}
-		where := "the organization"
-		if g.Level == levels.Project {
-			where = "a project"
-		}
-		e.Grants = append(e.Grants, fmt.Sprintf("Group %s: %s at %s", g.Grantee, roleName(g.Role), where))
+		e.Grants = append(e.Grants, fmt.Sprintf("Group %s: %s at the workspace", g.Grantee, roleName(g.Role)))
 	}
 	return e, nil
 }
@@ -362,7 +429,18 @@ func companySettings(w http.ResponseWriter, options map[string]string) (oidc.Set
 // apiCompanyTest is POST …/company-sign-in/test?org=: does the provider
 // answer with these settings? Nothing is saved.
 func (s *Server) apiCompanyTest(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
-	if _, ok := s.companyOrg(w, r, lv, false); !ok || !s.mayChangeCompany(w, r, p, lv) {
+	o, ok := s.companyOrg(w, r, lv, false)
+	if !ok || !s.mayChangeCompany(w, r, p, lv) {
+		return
+	}
+	_, had, err := s.CompanySetup.CompanySignInOf(r.Context(), o.ID)
+	if err != nil {
+		s.peopleFailed(w, "company sign-in: read", err, peopleReadText)
+		return
+	}
+	// Only the first setup needs the plan: one already set is never
+	// refused, so nobody is locked out by a plan change.
+	if !had && planRefused(w, lv.org, plans.CompanySignIn, planIncludes(r.Context(), s.orgCaps(), s.Plans, lv.org, plans.CompanySignIn)) {
 		return
 	}
 	var req struct {
@@ -397,6 +475,11 @@ func (s *Server) apiCompanySave(w http.ResponseWriter, r *http.Request, p people
 	old, had, err := s.CompanySetup.CompanySignInOf(ctx, o.ID)
 	if err != nil {
 		s.peopleFailed(w, "company sign-in: read", err, peopleReadText)
+		return
+	}
+	// Only the first setup needs the plan: one already set is never
+	// refused, so nobody is locked out by a plan change.
+	if !had && planRefused(w, lv.org, plans.CompanySignIn, planIncludes(r.Context(), s.orgCaps(), s.Plans, lv.org, plans.CompanySignIn)) {
 		return
 	}
 	provider, changed := newCompanyProvider(), false
@@ -508,6 +591,9 @@ type companyView struct {
 	Problem string
 	// Line says which sign-in is set (or none); By who set it and when.
 	Line, By string
+	// NotInPlan shows in place of the form when none is set and the plan
+	// doesn't include one (or can't be read).
+	NotInPlan *uiNotice
 	// CanChange shows the form; WhoCan says who may change it otherwise.
 	CanChange bool
 	WhoCan    string
@@ -654,6 +740,13 @@ func (s *Server) companyViewOf(r *http.Request, sp levelSpot, post string, ask *
 		return v
 	}
 	v.CanChange, v.WhoCan, v.Set, v.Return, v.Required = out.CanChange, out.WhoCan, out.Set, out.ReturnAddress, out.Required
+	if !out.Set && out.NotInPlan != "" {
+		in := orglimits.NotIncluded
+		if out.PlanUnread {
+			in = orglimits.Unread
+		}
+		v.NotInPlan = uiToneNotice(planNoticeTone(in), out.NotInPlan, planNoticeAction(in))
+	}
 	switch {
 	case !out.Set:
 		v.Line = fmt.Sprintf("Members of %s sign in with %s. Add your company's own sign-in so they can sign in with it too.", out.Org, hostName)

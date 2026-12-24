@@ -10,7 +10,7 @@ import (
 
 // sharedDeleteSetup makes an organization with the code accounts logins
 // (IDs from 1001), a project made under the first one with a repository
-// of each, a grant and a deleted project of the first one, and unlinks
+// of each, a deleted project of the first one, and unlinks
 // the first account, as the app's removal does (#5096).
 func sharedDeleteSetup(t *testing.T, db *DB, logins ...string) (o workspaces.Workspace, projectID, deletedID string) {
 	t.Helper()
@@ -29,10 +29,6 @@ func sharedDeleteSetup(t *testing.T, db *DB, logins ...string) (o workspaces.Wor
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO project_repos (host, repo_id, project_id, repo_name) VALUES
 		('github.com', '1', $1, $2), ('github.com', '2', $1, $3)`, p.ID, logins[0]+"/app", logins[len(logins)-1]+"/api"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.pool.Exec(ctx, `INSERT INTO grants (level, level_id, grantee_kind, grantee, code_host, code_host_user_id, role, by, at)
-		VALUES ('project', $1, 'account', 'github.com:5', 'github.com', '5', 'admin', '5', now())`, p.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.DeleteProject(ctx, d.ID, alice); err != nil {
@@ -68,7 +64,7 @@ func countRows(t *testing.T, db *DB, q string, args ...any) int {
 
 // #5522: the 30-day deletion of an uninstalled account keeps the projects
 // (live and deleted) of an organization with another linked code account,
-// with their repositories and grants.
+// with their repositories.
 func TestOrgDeleteKeepsSharedOrgProjects(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
@@ -83,9 +79,6 @@ func TestOrgDeleteKeepsSharedOrgProjects(t *testing.T) {
 	if n := countRows(t, db, `SELECT count(*) FROM project_repos WHERE project_id = $1`, p); n != 1 {
 		t.Errorf("the shared project's repositories: %d, want 1 (beta/api)", n)
 	}
-	if n := countRows(t, db, `SELECT count(*) FROM grants WHERE level = 'project' AND level_id = $1`, p); n != 1 {
-		t.Errorf("the shared project's grants: %d, want 1", n)
-	}
 }
 
 // A project in an organization with no other linked account is deleted as
@@ -99,7 +92,7 @@ func TestOrgDeleteRemovesUnsharedOrgProjects(t *testing.T) {
 	}
 	deleteAccountData(t, db, "acme")
 	if n := countRows(t, db, `SELECT (SELECT count(*) FROM projects WHERE id = $1) + (SELECT count(*) FROM deleted_projects WHERE id = $2)
-		+ (SELECT count(*) FROM project_repos WHERE project_id = $1) + (SELECT count(*) FROM grants WHERE level_id = $1::text)`, p, d); n != 0 {
+		+ (SELECT count(*) FROM project_repos WHERE project_id = $1)`, p, d); n != 0 {
 		t.Errorf("%d rows of the unshared projects are left", n)
 	}
 }

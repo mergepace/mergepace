@@ -1,11 +1,13 @@
-{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why, Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions and choice cards. Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
+{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why, Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions, choice cards and notice (once for each Owner after roles given on projects moved to the workspace). Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
 {{define "people"}}{{with .People}}{{$p := .}}
 <section class="card" id="people" aria-labelledby="people-title">
   <h2 id="people-title">People</h2>
   {{if .Problem}}<p class="card error-card" role="alert">{{.Problem}}</p>
+  {{else if .Workspace}}{{template "notice" .Workspace}}
   {{else}}
   {{with .Failed}}<p class="card error-card" id="people-problem" role="alert" tabindex="-1" data-focus>{{.}}</p>{{end}}
   {{with .Done}}<p class="saved-line" id="people-done" role="status">{{.}}</p>{{end}}
+  {{template "notice" .Moved}}
   {{with .Link}}
   <div class="card" id="invite-made" tabindex="-1" data-focus>
     <p><label for="invite-link"><strong>Send this link to the person</strong></label></p>
@@ -52,7 +54,7 @@
 </section>
 {{end}}{{end}}
 
-{{/* "Members sign in with …" (companysetup.go): which company sign-in is set and whether members must use it; for an owner on the code host, its settings from the adapter's Spec (the shared integration fields, the ones with a default folded away), Test, Save and Remove. A change that ends group grants or makes access looser lists that first (the shared "looser" part). The client secret is never shown again. */}}
+{{/* "Members sign in with …" (companysetup.go): which company sign-in is set and whether members must use it; when none is set and the plan doesn't include one, the shared notice with Settings › Plan in place of the form; for an owner on the code host, its settings from the adapter's Spec (the shared integration fields, the ones with a default folded away), Test, Save and Remove. A change that ends group grants or makes access looser lists that first (the shared "looser" part). The client secret is never shown again. */}}
 {{define "people-company"}}
 <details class="more" id="company"{{if or .Failed .Done .Ask}} open{{end}}><summary id="company-title">Members sign in with …</summary>
   {{if .Problem}}<p class="hint">{{.Problem}}</p>
@@ -62,7 +64,8 @@
   <p>{{.Line}}</p>
   {{with .By}}<p class="hint">{{.}}</p>{{end}}
   {{with .Ask}}{{template "looser" .}}{{end}}
-  {{if .CanChange}}
+  {{if .NotInPlan}}{{template "notice" .NotInPlan}}
+  {{else if .CanChange}}
   <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#people" hx-swap="outerHTML" hx-sync="this:drop" id="company-form" aria-labelledby="company-title">
     {{template "integration-fields" .Fields}}
     {{if .SecretAgain}}<p class="hint" id="company-secret-again">Paste the client secret again: Mergepace keeps it only once it is saved.</p>{{end}}

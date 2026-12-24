@@ -116,11 +116,9 @@ type peopleHooked struct {
 	PeopleStore
 	before *atomic.Pointer[func()]
 	// owned is what OwnedBy answers by account ID (nil: the database's);
-	// ownedReads counts the calls, and projectRepos is the project's
-	// repositories.
-	owned        *sync.Map
-	ownedReads   *atomic.Int64
-	projectRepos []store.Repository
+	// ownedReads counts the calls.
+	owned      *sync.Map
+	ownedReads *atomic.Int64
 }
 
 func (h peopleHooked) OwnedBy(ctx context.Context, a store.Account, theirs bool) (store.Owned, error) {
@@ -129,10 +127,6 @@ func (h peopleHooked) OwnedBy(ctx context.Context, a store.Account, theirs bool)
 		return v.(store.Owned), nil
 	}
 	return store.Owned{}, nil
-}
-
-func (h peopleHooked) ProjectRepos(context.Context, string) ([]store.Repository, error) {
-	return h.projectRepos, nil
 }
 
 func (h peopleHooked) MakeInvite(ctx context.Context, level levels.Kind, levelID, role string, by store.Who, now time.Time) (store.Invite, string, error) {
@@ -174,8 +168,7 @@ func newPeopleSite(t *testing.T, prep ...func(*Server)) *peopleSite {
 		}
 		return []string{"acme/app"}, nil
 	}
-	app.People = peopleHooked{PeopleStore: db, before: &ps.beforeMake, owned: &ps.owned, ownedReads: &ps.ownedReads,
-		projectRepos: []store.Repository{{Host: "github.com", OwnerID: "50", Name: "acme/app"}}}
+	app.People = peopleHooked{PeopleStore: db, before: &ps.beforeMake, owned: &ps.owned, ownedReads: &ps.ownedReads}
 	app.Router = nil // the Team page shows its People section without a plan to read
 	app.Settings = &settings.Store{Base: app.Config}
 	site := httptest.NewUnstartedServer(nil)
@@ -279,13 +272,12 @@ func (ps *peopleSite) person(q, login string) map[string]any {
 }
 
 const (
-	peopleOrg     = "org=acme"
-	askAdmins     = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana or the owners of acme on GitHub."
-	askAdminsDan  = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana, dan or the owners of acme on GitHub."
-	askAdminsAll  = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana, cat, dan or the owners of acme on GitHub."
-	askOwners     = "Only an Owner of acme can give or remove the Admin and Owner roles. Ask an Owner of acme: the owners of acme on GitHub."
-	askOwnersDan  = "Only an Owner of acme can give or remove the Admin and Owner roles. Ask an Owner of acme: dan or the owners of acme on GitHub."
-	askProjectOwn = "Only an Owner of Mobile app can give or remove the Admin and Owner roles. Ask an Owner of Mobile app: dan or the owners of acme on GitHub."
+	peopleOrg    = "org=acme"
+	askAdmins    = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana or the owners of acme on GitHub."
+	askAdminsDan = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana, dan or the owners of acme on GitHub."
+	askAdminsAll = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana, cat, dan or the owners of acme on GitHub."
+	askOwners    = "Only an Owner of acme can give or remove the Admin and Owner roles. Ask an Owner of acme: the owners of acme on GitHub."
+	askOwnersDan = "Only an Owner of acme can give or remove the Admin and Owner roles. Ask an Owner of acme: dan or the owners of acme on GitHub."
 )
 
 // Each People route works for the role that may use it and is refused,
@@ -316,8 +308,9 @@ func TestPeopleWhoMayDoWhat(t *testing.T) {
 		{"a login nobody has", "owner", "POST", "/api/v1/levels/people?" + peopleOrg, grant("ghost", "member"), 422, "GitHub has no account ghost. Check the login and try again."},
 		{"a role that isn't one", "owner", "POST", "/api/v1/levels/people?" + peopleOrg, grant("cat", "boss"), 422, peopleRoleText},
 		{"a repository isn't a level for roles", "owner", "POST", "/api/v1/levels/people?repo=acme/app", grant("cat", "member"), 400, peopleLevelText},
-		{"roles reach down: an Admin of acme gives Viewer in its project", "ana", "POST", "/api/v1/levels/people?" + project, grant("cat", "viewer"), 200, ""},
-		{"but not Owner there", "ana", "POST", "/api/v1/levels/people?" + project, grant("cat", "owner"), 403, askProjectOwn},
+		{"a project takes no role (#808)", "owner", "POST", "/api/v1/levels/people?" + project, grant("cat", "viewer"), 410, store.ErrProjectNoRoles.Error()},
+		{"nor lists one", "owner", "GET", "/api/v1/levels/people?" + project, "", 410, store.ErrProjectNoRoles.Error()},
+		{"nor an invite", "owner", "POST", "/api/v1/levels/people/invites?" + project, `{"role":"viewer"}`, 410, store.ErrProjectNoRoles.Error()},
 		{"an Admin makes a Member link", "ana", "POST", "/api/v1/levels/people/invites?" + peopleOrg, `{"role":"member"}`, 201, ""},
 		{"an Admin can't make an Admin link", "ana", "POST", "/api/v1/levels/people/invites?" + peopleOrg, `{"role":"admin"}`, 403, askOwnersDan},
 		{"a Member can't make a link", "bob", "POST", "/api/v1/levels/people/invites?" + peopleOrg, `{}`, 403, askAdminsDan},
@@ -540,7 +533,7 @@ func TestPeopleInvitePreview(t *testing.T) {
 	}
 	unnamed := strings.TrimPrefix(fmt.Sprint(out["link"]), ps.site.URL+invitePath+"#")
 	code, out = ps.call("cat", "POST", "/api/v1/invites/preview", `{"token":"`+unnamed+`"}`)
-	if _, has := out["repos"]; code != 200 || has || out["join"] != "Join this organization as Viewer" ||
+	if _, has := out["repos"]; code != 200 || has || out["join"] != "Join this workspace as Viewer" ||
 		out["sees"] != "You'll see settings, stats and task titles of its repositories." {
 		t.Fatalf("preview without the name: %d %v", code, out)
 	}
@@ -681,10 +674,8 @@ func TestPeopleOwns(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
 	for _, b := range []string{`{"login":"bob"}`, `{"login":"ana","role":"viewer"}`} {
-		for _, q := range []string{peopleOrg, "project=" + apiProjectID} {
-			if code, out := ps.call("owner", "POST", "/api/v1/levels/people?"+q, b); code != 200 {
-				t.Fatalf("give %s: %d %v", b, code, out)
-			}
+		if code, out := ps.call("owner", "POST", "/api/v1/levels/people?"+peopleOrg, b); code != 200 {
+			t.Fatalf("give %s: %d %v", b, code, out)
 		}
 	}
 	bob := ps.person(peopleOrg, "bob")
@@ -694,7 +685,7 @@ func TestPeopleOwns(t *testing.T) {
 		Launchers: []launcher.Launcher{
 			{ID: "l-org", Level: launcher.LevelOrg, LevelKey: "github.com:50", Repo: "acme", Kind: "webhook", Role: launcher.RoleBuilder, Sealed: []byte("sealed-secret")},
 			{ID: "l-other-org", Level: launcher.LevelOrg, LevelKey: "github.com:99", Repo: "zed", Kind: "webhook", Role: launcher.RoleBuilder},
-			{ID: "l-project", Level: launcher.LevelProject, LevelKey: apiProjectID, Repo: "acme", Kind: "claudecode", Role: launcher.RoleReviewer},
+			{ID: "l-shared", Level: launcher.LevelShared, LevelKey: "github.com:50", Repo: "acme", Kind: "claudecode", Role: launcher.RoleReviewer},
 			{ID: "l-app", Level: launcher.LevelRepo, Repo: "acme/app", Kind: "webhook", Role: launcher.RoleBuilder, Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}},
 			{ID: "l-web", Level: launcher.LevelRepo, Repo: "acme/web", Kind: "webhook", Role: launcher.RoleBuilder},
 			{ID: "l-zed", Level: launcher.LevelRepo, Repo: "zed/app", Kind: "webhook", Role: launcher.RoleBuilder},
@@ -724,7 +715,9 @@ func TestPeopleOwns(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 	reads := ps.ownedReads.Load()
-	if got := ids(peopleOrg, "launchers"); got != "l-org,l-app,l-web" {
+	// A launcher shared by repositories (once a project's, #806) is
+	// listed on its organization.
+	if got := ids(peopleOrg, "launchers"); got != "l-org,l-shared,l-app,l-web" {
 		t.Errorf("org launchers: %s", got)
 	}
 	if got := ids(peopleOrg, "keys"); got != "n-1,n-2" {
@@ -736,16 +729,6 @@ func TestPeopleOwns(t *testing.T) {
 	// Two people with roles: one OwnedBy each, not one per item.
 	if n := ps.ownedReads.Load() - reads; n != 3*2 { // three lists by person() above, two people each
 		t.Errorf("OwnedBy reads: %d, want 6 (2 people × 3 views)", n)
-	}
-	pq := "project=" + apiProjectID
-	if got := ids(pq, "launchers"); got != "l-project,l-app" {
-		t.Errorf("project launchers: %s", got)
-	}
-	if got := ids(pq, "keys"); got != "n-1" {
-		t.Errorf("project keys: %s", got)
-	}
-	if got := ids(pq, "connections"); got != "c-project,c-app" {
-		t.Errorf("project connections: %s", got)
 	}
 	o, _ := ps.person(peopleOrg, "bob")["owns"].(map[string]any)
 	if o["keys_more"] != float64(247) || o["launchers_more"] != nil {
@@ -954,12 +937,13 @@ func TestInviteByEmail(t *testing.T) {
 		t.Error("the log doesn't say which emails failed")
 	}
 
-	// A project's invite names both.
-	if code, out = ps.call("owner", "POST", "/api/v1/levels/people/invites?project="+apiProjectID, `{"emails":["p@example.com"]}`); code != http.StatusCreated {
+	// A project takes no invite (#808): nothing is sent.
+	if code, out = ps.call("owner", "POST", "/api/v1/levels/people/invites?project="+apiProjectID, `{"emails":["p@example.com"]}`); code != http.StatusGone {
 		t.Fatalf("project: %d %v", code, out)
 	}
-	m, _ = o.to("p@example.com")
-	mustHave(t, "project email", m.Body, `the project "Mobile app" in the workspace "acme"`, "Member role")
+	if _, sent := o.to("p@example.com"); sent {
+		t.Error("an invite of a project was emailed")
+	}
 }
 
 // Without an email notifier nothing about email shows, and asking for it

@@ -158,6 +158,12 @@ const (
 	// request, when there is one. Stats only: the Report counts them, and
 	// one that fires every day is a bug to file.
 	WatchdogHealed = "watchdog_healed"
+	// OperatorFixed: a fix an operator pressed ran (#827;
+	// docs/design/operator/README.md, "What an operator may do"). Agent
+	// is who did it: operator.Team, or the workspace's admin who applied
+	// the suggestion. Detail is what was done, in words, with the reason
+	// (operator.DoneText).
+	OperatorFixed = "operator_fixed"
 	// PRSize: how big a pull request is, noted when it opens, when it is
 	// pushed to and when it merges (usage design, U3). Detail:
 	// "+<added> -<removed> files <n> commits <n>". Stats only.

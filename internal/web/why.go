@@ -127,7 +127,12 @@ func (s *Server) whyTask(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderWhy(w, r, repo, s.taskPageFor(r.Context(), r, repo, id, 0))
+	v := s.taskPageFor(r.Context(), r, repo, id, 0)
+	code := http.StatusOK
+	if v.Unknown {
+		code = http.StatusNotFound
+	}
+	s.renderWhyCode(w, r, repo, v, code)
 }
 
 // whyHeldPart is GET /r/{owner}/{name}/task/{id}/held: the held part

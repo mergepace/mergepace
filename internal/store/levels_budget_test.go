@@ -12,11 +12,12 @@ import (
 // A save that sets a level's first usage budget, or changes a budget's
 // window or tier, rebuilds that level's usage buckets in its transaction;
 // one that changes only the amount doesn't; and a rebuild that fails fails
-// the save, with nothing saved.
+// the save, with nothing saved. A project takes no usage budget (#805):
+// TestProjectBudgetRefused.
 func TestSaveRebuildingBudgetBuckets(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	for _, kind := range []string{BudgetOrg, BudgetProject, BudgetRepo} {
+	for _, kind := range []string{BudgetOrg, BudgetRepo} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			db := testDB(t)
@@ -32,8 +33,6 @@ func TestSaveRebuildingBudgetBuckets(t *testing.T) {
 			switch kind {
 			case BudgetOrg:
 				ref = levels.Ref{Kind: levels.Org, ID: OrgKey("github.com", "100"), Name: "fabrikam"}
-			case BudgetProject:
-				ref = p.Ref()
 			default:
 				ref = repoRef(appRepo)
 				repo = &appRepo

@@ -407,11 +407,15 @@ A rule matches when all of its filled-in conditions hold:
 - **Author:** opened by an agent or by a person. A pull request is an
   agent's when its branch starts with an agent prefix such as `claude/`, its
   author is listed in `.mergepace.yml` or on the Rules page (see "Which pull
-  requests come from agents" below), or an agent claimed its task through
-  Mergepace (the issues it closes or is part of, or its branch). Anything
-  else counts as a person's. A pull request from a fork (another
-  repository, or a fork that was since deleted) always counts as opened by
-  a person, whatever its branch, author or task.
+  requests come from agents" above), or an agent claimed its task through
+  Mergepace (a task it says it closes or is part of, or one its branch is
+  named after), whatever its branch is called and whoever's account opened
+  it. Anything else counts as a person's. A pull request from a fork
+  (another repository, or a fork that was since deleted) always counts as
+  opened by a person, whatever its branch, author or task. **Outside its
+  task's Paths** below, and [the hold on agent rules and
+  CI](#agent-rules-mergepaceyml-or-ci-from-a-task-nobody-allowed), count
+  agents' pull requests the same way.
 
 - **Outside its task's Paths:** the pull request changes files outside its
   task's Paths. See below.
@@ -424,10 +428,14 @@ doesn't cover. The files its agents added to their claim (`add_files`) count
 as inside. It is counted the same way as "Files outside Paths" in the usage
 numbers.
 
-- **Its task** is the issue the pull request closes (`Closes #12`), or, for
-  an agent's pull request, the task it fixes or the branch of the issue it is
-  part of. A pull request that names no task (most people's) has no Paths to
-  be outside of: the condition doesn't hold, and the other lines decide.
+- **Its task**, for an agent's pull request (see **Author** above), is the
+  issue it closes (`Closes #12`), the task of Mergepace's own it fixes, or
+  the branch of the issue it is part of. Otherwise it is the task an agent
+  claimed from Linear, Jira or another list, or named itself: the one its
+  branch is named after, or the first one it says it finishes (`Fixes
+  LIN-482`). A person's pull request, and one that names no such task, has no
+  Paths to be outside of: the condition doesn't hold, and the other lines
+  decide.
 - **Its Paths** are the task's `Paths:` line while the task is in the list
   of tasks, or else the paths of the first claim the task was handed out
   with, read from the claims saved in the database, so a restart or an old
@@ -440,8 +448,8 @@ numbers.
   longer in the list of tasks and no saved first claim can be read: there is
   no database, the read fails, or no claim was saved; or that claim listed
   too many paths to keep, so it covers every file; or the task has no
-  `Paths:` line), or can't read the files its agents added just then, the
-  condition holds: "Can't tell
+  `Paths:` line), or can't read which tasks agents claimed or the files they
+  added just then, the condition holds: "Can't tell
   which files are outside #12's Paths just now". It also holds when GitHub
   couldn't list every changed file (over 3,000).
 - **The merge rules check lists the files** outside, up to 10, then "and N
@@ -1009,6 +1017,11 @@ older than those in force, and checks that pull request again.
   "Blocked: tests didn't finish", "Blocked: tests were stopped") and the text
   names the check that failed, with a "See what failed" link; a rule that
   lets nothing merge says "Blocked: your rules say nobody merges this".
+  `can_merge` says under `needs` what comes next: "Its tests fail. Fix them
+  on its branch, then ask again when they have finished." when only the
+  failed tests stand in the way, and "These rules don't allow merging it. A
+  person can change the rules." when the rules wouldn't let it merge with
+  passing tests either.
 
 The check's text says why in a sentence or two, then **Next:** (what
 happens next, and who does it: "Nothing to do. Mergepace merges it.", or "A

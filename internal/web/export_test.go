@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -497,5 +498,74 @@ func TestLevelAuditDownloadLink(t *testing.T) {
 	_, page = o.get(projectPage + "/rules")
 	if fold = auditFold(t, page); !strings.Contains(fold, `href="/api/v1/export?format=csv&org=acme&project=`+apiProjectID+`&what=audit"`) {
 		t.Errorf("project's link:\n%s", fold)
+	}
+}
+
+// On a server that sells plans, a repository's what=audit by key needs a
+// plan that includes the audit log download: refused in plain words
+// without it or with no saved plan, "try again" when the plan can't be
+// read; events and usage download on every plan.
+func TestExportAuditNeedsPlan(t *testing.T) {
+	t.Parallel()
+	app, u, _ := exportServer(t)
+	pl := &switchPlans{plan: plans.Plan{Name: "Small", CompanySignIn: true}, has: true}
+	withPlans(pl)(app)
+	audit := u + "?repo=acme/app&what=audit&format=csv"
+	for _, c := range []struct {
+		what string
+		has  bool
+	}{{"not included", true}, {"no saved plan", false}} {
+		pl.set(plans.Plan{Name: "Small", CompanySignIn: true}, c.has, false)
+		code, body, _ := getExport(t, audit, sharedToken)
+		if code != http.StatusForbidden || !strings.Contains(body, "acme's plan doesn't include the audit log download. An admin of acme can change the plan on Settings › Plan.") ||
+			strings.Contains(body, "Small") {
+			t.Errorf("%s: %d %s", c.what, code, body)
+		}
+		for _, what := range []string{"events", "usage"} {
+			if code, body, _ := getExport(t, u+"?repo=acme/app&what="+what, sharedToken); code != http.StatusOK {
+				t.Errorf("%s: %s = %d %s; want it on every plan", c.what, what, code, body)
+			}
+			app.exports().mu.Lock()
+			app.exports().last = nil
+			app.exports().mu.Unlock()
+		}
+	}
+	pl.set(plans.Plan{}, false, true)
+	if code, body, h := getExport(t, audit, sharedToken); code != http.StatusServiceUnavailable || h.Get("Retry-After") == "" || !strings.Contains(body, "Try again in a minute") {
+		t.Errorf("unread: %d %s", code, body)
+	}
+	pl.set(plans.Plan{AuditLog: true}, true, false)
+	if code, body, _ := getExport(t, audit, sharedToken); code != http.StatusOK || !strings.Contains(body, "setting_changed") {
+		t.Errorf("included: %d %s", code, body)
+	}
+}
+
+// An organization's and a project's download from the pages need it too;
+// the answer is the same for both.
+func TestLevelExportNeedsPlan(t *testing.T) {
+	t.Parallel()
+	o, pl := levelExportSite(t)
+	withAudit(o, pl, orgAuditLines()...)
+	plan := &switchPlans{}
+	withPlans(plan)(o.app)
+	for _, target := range []string{orgExport, orgExport + "&project=" + apiProjectID} {
+		plan.set(plans.Plan{}, true, false)
+		if code, body, _ := levelExportGet(t, o, target); code != http.StatusForbidden || !strings.Contains(body, "acme's plan doesn't include the audit log download") {
+			t.Errorf("%s not included: %d %s", target, code, body)
+		}
+		plan.set(plans.Plan{}, false, true)
+		if code, body, _ := levelExportGet(t, o, target); code != http.StatusServiceUnavailable || !strings.Contains(body, "Try again in a minute") {
+			t.Errorf("%s unread: %d %s", target, code, body)
+		}
+		plan.set(plans.Plan{AuditLog: true}, true, false)
+		if code, body, _ := levelExportGet(t, o, target); code != http.StatusOK {
+			t.Errorf("%s included: %d %s", target, code, body)
+		}
+	}
+	// A level the viewer can't open still answers as one that doesn't
+	// exist, before the plan is read.
+	plan.set(plans.Plan{}, true, false)
+	if code, _, _ := levelExportGet(t, o, "/api/v1/export?org=nobody&what=audit"); code != http.StatusNotFound {
+		t.Errorf("an unknown organization: %d, want 404", code)
 	}
 }

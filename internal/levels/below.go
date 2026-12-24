@@ -160,6 +160,8 @@ func levelWords(r Ref) string {
 		return "organization " + r.Name
 	case Project:
 		return "project " + r.Name
+	case Shared:
+		return "shared budget " + r.Name
 	case Repo:
 		if r.Name == "" {
 			return "a repository Mergepace knows only by its ID (" + r.ID + ")"

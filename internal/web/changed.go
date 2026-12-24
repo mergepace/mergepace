@@ -110,11 +110,28 @@ var changedSkip = func() map[string]bool {
 // read again (liveStale), so every open tab gets the same new cards and
 // none starts a read of its own.
 func (s *Server) eventChanged(e events.Event) {
-	if e.Repo == "" || changedSkip[e.Kind] {
+	if e.Repo == "" {
+		return
+	}
+	if ownTaskKinds[e.Kind] {
+		// A change to Mergepace's own list (a press on Work, the
+		// connector, the API or the task webhook) changes the cards of
+		// Work and Today only (#838): they are read again and the open
+		// pages told. Nothing else is read, and not the git host's list:
+		// the cards' read makes one read of the saved list.
+		cardsAgain(s, s.changes.notify, e.Repo)
+		return
+	}
+	if changedSkip[e.Kind] {
 		return
 	}
 	pagesStale(s, e.Repo)
 }
+
+// ownTaskKinds are the events of a change to the repository's own task
+// list. They are kept only for the numbers (events.StatsOnly), yet they
+// change what Work and Today show.
+var ownTaskKinds = map[string]bool{events.TaskAdded: true, events.TaskChanged: true, events.TaskRemoved: true, events.TaskDone: true}
 
 // pagesStale has what pages keep of repo read again, and tells its open
 // ones: once it is in, or at once when nothing is kept.

@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/clienterr"
+	"github.com/mergepace/mergepace/internal/groupconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 
 	"github.com/mergepace/mergepace/internal/access"
@@ -1061,7 +1063,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 // pageSources lists the template files of each page. Every page gets the
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
-var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "clilogin": nil, "docs": nil, "support": nil,
+var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil,
 	"notifications":   nil,
 	"account":         nil,
 	"removed":         nil,
@@ -1221,6 +1223,25 @@ func (s *Server) Routes() (http.Handler, error) {
 			}
 			mux.HandleFunc("GET "+hostsignin.StartPath, h.Start)
 			mux.HandleFunc("GET "+hostsignin.FinishPath, h.Finish)
+		}
+		// Connect a group of one (internal/groupconnect).
+		if h := s.MoreSignIns.Groups; h != nil {
+			h.Wait = pageWait(connectGroupWait)
+			h.Show = func(w http.ResponseWriter, _ *http.Request, code int, v groupconnect.View) {
+				name := "connectgroup"
+				if v.Part {
+					name = "connectgroup-part"
+				}
+				renderPlainAs(s, w, "connectgroup", name, code, struct {
+					uiMsg
+					groupconnect.View
+				}{View: v})
+			}
+			mux.HandleFunc("GET "+groupconnect.PagePath, h.Page)
+			mux.HandleFunc("GET "+groupconnect.PartPath, h.Part)
+			mux.Handle("POST "+groupconnect.PagePath, s.sameOrigin(http.HandlerFunc(h.Connect)))
+			mux.Handle("POST "+groupconnect.DisconnectPath, s.sameOrigin(http.HandlerFunc(h.Disconnect)))
+			mux.HandleFunc("GET "+groupconnect.FinishPath, h.Finish)
 		}
 	}
 	mux.Handle("GET /{$}", s.ui(s.home))
@@ -1410,6 +1431,10 @@ func (s *Server) Routes() (http.Handler, error) {
 	}
 	// Signed by GitHub, so not behind the web password.
 	mux.HandleFunc("POST /webhooks/github", s.webhook)
+	if k := s.MoreSignIns.Hooks; k != nil {
+		k.Blocked, k.Refuse = s.hookBlocked, s.hookFailed
+		mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
+	}
 	mux.HandleFunc("POST /hooks/plans/{kind}", s.plansHook)
 	mux.Handle("GET /plans/upgrade", s.ui(s.planUpgrade))
 	// Called by the host's scheduler with MERGEPACE_TICK_SECRET, so not
@@ -2087,7 +2112,8 @@ type pageData struct {
 func (s *Server) page(r *http.Request, d pageData) pageData {
 	d.User = s.user(r)
 	d.Admin = s.serverAdmin(r)
-	d.OperatorOpen = operatorOpen(r.Context(), s.Launch.Store, d.Admin)
+	_, person := s.userID(r)
+	d.OperatorOpen = operatorOpen(r.Context(), s.Launch.Store, d.Admin, person)
 	d.KeyNotices = s.takeKeyNotices(r)
 	d.NoApp = s.App == nil
 	if d.Repos == nil {

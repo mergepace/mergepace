@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,10 +24,11 @@ import (
 
 // The People API (#4364, part 4d of #981; docs/design/access/README.md,
 // "Roles", "Invite links", "Screens" and "Data"): who has which role at
-// an organization or a project and why, and the grants and invite links
-// that give one. The People tab (part 4e) is built on it.
+// a workspace and why, and the grants and invite links that give one.
+// Roles are given on the workspace only (#808): a project's People call
+// answers 410 (store.ErrProjectNoRoles). The People tab (part 4e) is built on it.
 //
-//   - GET /api/v1/levels/people?org={owner} (or ?project={id}): the code
+//   - GET /api/v1/levels/people?org={owner}: the code
 //     host's role there ("change on GitHub"), each grant with who made it
 //     and when, your own role and what you may give, and, for those who
 //     may give roles, the open invite links;
@@ -67,10 +69,11 @@ type PeopleStore interface {
 	OpenInvites(ctx context.Context, level levels.Kind, levelID string, now time.Time) ([]store.Invite, error)
 	AcceptInvite(ctx context.Context, token string, who store.InviteAccept) (store.Invite, store.GrantChange, error)
 	PreviewInvite(ctx context.Context, token string, now time.Time) (store.InvitePreview, error)
-	// OwnedBy and ProjectRepos tell what each person owns at a level
-	// (ownsAt).
+	// RolesMovedNotice is what moving project roles changed here, once
+	// for each Owner (rolesMovedOut).
+	RolesMovedNotice(ctx context.Context, key string, account int64, now time.Time) (store.RolesMoved, bool, error)
+	// OwnedBy tells what each person owns at a level (ownsAt).
 	OwnedBy(ctx context.Context, a store.Account, loginIsTheirs bool) (store.Owned, error)
-	ProjectRepos(ctx context.Context, projectID string) ([]store.Repository, error)
 }
 
 // Limits of the People API.
@@ -92,7 +95,7 @@ const (
 	peopleNoSignInText  = "Roles given in Mergepace need sign-in with GitHub on this server. Whoever runs this server turns it on (docs/github-app.md)."
 	peopleNoDBText      = "Roles given in Mergepace need a database. Whoever runs this server sets DATABASE_URL."
 	peopleNoAccountText = "Mergepace couldn't find your account. Sign out, sign in again and try once more."
-	peopleLevelText     = "Roles are given at an organization or a project. Use ?org={owner} or ?project={project id}."
+	peopleLevelText     = "Roles are given on the workspace. Use ?org={owner}, one of its code accounts."
 	peopleReadText      = "Mergepace can't read who has which role just now. Try again in a minute."
 	peopleSaveText      = "Mergepace couldn't save this just now, so nothing was changed. Try again in a minute."
 	peopleRoleText      = "Pick a role: viewer, member, admin or owner."
@@ -186,7 +189,12 @@ func (s *Server) peopleCall(h func(http.ResponseWriter, *http.Request, peopleCal
 func (s *Server) peopleAPI(h func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel)) http.Handler {
 	return s.peopleCall(func(w http.ResponseWriter, r *http.Request, p peopleCaller) {
 		kind, _, ok := levelQuery(r.URL.Query())
-		if ok && kind == levels.Repo {
+		switch {
+		case ok && kind == levels.Project:
+			// Roles are given on the workspace only (#808).
+			writeProblem(w, http.StatusGone, store.ErrProjectNoRoles.Error(), nil)
+			return
+		case ok && kind == levels.Repo:
 			writeProblem(w, http.StatusBadRequest, peopleLevelText, nil)
 			return
 		}
@@ -214,20 +222,21 @@ func (s *Server) peopleAPI(h func(http.ResponseWriter, *http.Request, peopleCall
 	})
 }
 
-// peopleLevel is the level a People call is about.
+// peopleLevel is the level a People call is about: a workspace, by one of
+// its code accounts.
 type peopleLevel struct {
 	call *levelCall
 	// ref is the level (its kind, key and name); level is the same for
-	// the access check, with its organization above a project.
+	// the access check.
 	ref   levels.Ref
 	level access.Level
-	// org is the organization's login on the code host, whose owners are
+	// org is the code account's login on the code host, whose owners are
 	// the level's code host Owners.
 	org string
 }
 
-// peopleLevelOf is c's level as the People API uses it: an organization or
-// a project with its organization.
+// peopleLevelOf is c's level as the People API uses it: a workspace's code
+// account (roles are given on the workspace only).
 func (s *Server) peopleLevelOf(w http.ResponseWriter, c *levelCall) (*peopleLevel, bool) {
 	orgName := c.target.Owner
 	orgRef := levels.Ref{Kind: levels.Org, ID: store.OrgKey(c.orgHost, c.orgOwnerID), Name: orgName}
@@ -236,16 +245,12 @@ func (s *Server) peopleLevelOf(w http.ResponseWriter, c *levelCall) (*peopleLeve
 	}
 	org := access.Org(orgRef.ID, orgName)
 	lv := &peopleLevel{call: c, ref: c.ref, org: orgName}
-	switch c.ref.Kind {
-	case levels.Org:
-		lv.ref.Name = orgName
-		lv.level = org
-	case levels.Project:
-		lv.level = access.ProjectIn(c.ref.ID, c.ref.Name, org)
-	default:
+	if c.ref.Kind != levels.Org {
 		writeProblem(w, http.StatusBadRequest, peopleLevelText, nil)
 		return nil, false
 	}
+	lv.ref.Name = orgName
+	lv.level = org
 	if c.orgHost == "" || c.orgOwnerID == "" || orgName == "" {
 		writeProblem(w, http.StatusServiceUnavailable, peopleReadText, nil)
 		return nil, false
@@ -289,13 +294,12 @@ func (a accountGrants) Granted(ctx context.Context, who access.Who, asked []acce
 	if who.AccountID != a.u.ID || a.u.AccountID <= 0 || (who.Account != 0 && who.Account != a.u.AccountID) {
 		return nil, nil
 	}
+	// Roles are given on the workspace only (#808): a project holds none,
+	// so only the workspace is asked.
 	refs := make([]levels.Ref, 0, len(asked))
 	for _, l := range asked {
-		switch l.Kind {
-		case access.Organization:
+		if l.Kind == access.Organization {
 			refs = append(refs, levels.Ref{Kind: levels.Org, ID: l.ID})
-		case access.Project:
-			refs = append(refs, levels.Ref{Kind: levels.Project, ID: l.ID})
 		}
 	}
 	grants, err := a.db.AccountGrants(ctx, a.u.AccountID, refs)
@@ -313,22 +317,15 @@ func (a accountGrants) Granted(ctx context.Context, who access.Who, asked []acce
 	return out, nil
 }
 
-// codeHostOrgID is the key of the organization whose code host owners are
-// Owners at l: l itself, or a project's organization.
-func (l *peopleLevel) codeHostOrgID() string {
-	if l.level.Kind == access.Project {
-		return l.level.Within[0].ID
-	}
-	return l.level.ID
-}
+// codeHostOrgID is the key of the code account whose code host owners are
+// Owners at l.
+func (l *peopleLevel) codeHostOrgID() string { return l.level.ID }
 
-// levelKindOf is the store's level kind of an access level kind.
+// levelKindOf is the store's level kind of an access level kind that holds
+// grants: a workspace only.
 func levelKindOf(k access.Kind) levels.Kind {
-	switch k {
-	case access.Organization:
+	if k == access.Organization {
 		return levels.Org
-	case access.Project:
-		return levels.Project
 	}
 	return ""
 }
@@ -431,18 +428,9 @@ func (s *Server) askWho(ctx context.Context, p peopleCaller, lv *peopleLevel, ro
 	if needs == access.Owner {
 		what = "give or remove the Admin and Owner roles"
 	}
-	// Grants reach down: at a project, its organization's count too.
-	where := []levels.Ref{lv.ref}
-	if lv.ref.Kind == levels.Project {
-		where = append(where, levels.Ref{Kind: levels.Org, ID: lv.codeHostOrgID()})
-	}
 	var ids []int64
 	seen := map[int64]bool{}
-	for _, at := range where {
-		grants, err := p.db.LevelGrants(ctx, at.Kind, at.ID)
-		if err != nil {
-			continue // the code host's owners are still named
-		}
+	if grants, err := p.db.LevelGrants(ctx, lv.ref.Kind, lv.ref.ID); err == nil { // else the code host's owners are still named
 		for _, g := range grants {
 			id, err := strconv.ParseInt(g.Grantee, 10, 64)
 			if g.GranteeKind != store.GranteeAccount || roleOfGrant(g.Role) < needs || err != nil || seen[id] || len(ids) >= peopleAskNames {
@@ -506,7 +494,7 @@ type inviteOut struct {
 func inviteOf(inv store.Invite, sealer *secret.Sealer) inviteOut {
 	out := inviteOut{ID: inv.ID, Role: inv.Role, By: inv.By.Login, Created: inv.Created, Expires: inv.Expires}
 	if sealer != nil && len(inv.SealedAddress) > 0 {
-		out.Email, _ = sealer.Open(store.InviteAddressSealID(inv.Level, inv.LevelID), inv.SealedAddress)
+		out.Email, _ = sealer.Open(inv.AddressSealID(), inv.SealedAddress)
 	}
 	return out
 }
@@ -620,7 +608,54 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 		out["invites"] = invites
 		out["can_email"] = inviteNotifier(s) != nil
 	}
+	if moved := rolesMovedOf(ctx, s.Log, p, lv, role, s.Now()); moved != nil {
+		out["roles_moved"] = moved
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// rolesMovedOut is what moving the workspace's project roles changed
+// (#808), for an Owner who hasn't seen it yet (rolesMovedOf).
+type rolesMovedOut struct {
+	SeesMore int    `json:"sees_more"`
+	Capped   int    `json:"capped"`
+	Text     string `json:"text"`
+}
+
+// rolesMovedOf is rolesMovedOut for p at lv with role: reading it marks it
+// seen for them, so each Owner sees it once. nil for anyone else, when
+// nothing changed or it can't be read (it only tells).
+
+func rolesMovedOf(ctx context.Context, log *slog.Logger, p peopleCaller, lv *peopleLevel, role access.Role, now time.Time) *rolesMovedOut {
+	if p.company || role != access.Owner || p.u.AccountID <= 0 {
+		return nil
+	}
+	m, ok, err := p.db.RolesMovedNotice(ctx, lv.ref.ID, p.u.AccountID, now)
+	if err != nil {
+		log.Warn("people API: reading the moved roles", "err", err)
+		return nil
+	}
+	if !ok || rolesMovedText(m) == "" {
+		return nil
+	}
+	return &rolesMovedOut{SeesMore: m.SeesMore, Capped: m.Capped, Text: rolesMovedText(m)}
+}
+
+// rolesMovedText is m in plain words: "3 people now see every project
+// here; 1 project Admin or Owner now has a lower role: …". A group counts
+// as one.
+func rolesMovedText(m store.RolesMoved) string {
+	var parts []string
+	if m.SeesMore > 0 {
+		parts = append(parts, countText(m.SeesMore, "person now sees", "people now see")+" every project here")
+	}
+	if m.Capped > 0 {
+		parts = append(parts, countText(m.Capped, "project Admin or Owner now has a lower role", "project Admins or Owners now have a lower role"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "; ") + ". Roles given on a project are now roles on the workspace, at most Member."
 }
 
 // peopleFailed answers a store call that failed: in plain words, never
@@ -885,9 +920,6 @@ func emailInvites(ctx context.Context, s *Server, w http.ResponseWriter, p peopl
 	if name := lv.call.chain.Workspace; name != "" {
 		letter.Workspace = name
 	}
-	if lv.ref.Kind == levels.Project {
-		letter.Project = lv.ref.Name
-	}
 	letters := make([]invitemail.Letter, len(made))
 	for i, m := range made {
 		letters[i] = letter
@@ -1074,7 +1106,7 @@ func (s *Server) apiInvitePreview(w http.ResponseWriter, r *http.Request, p peop
 	inv := pv.Invite
 	name := inv.LevelName
 	if name == "" {
-		name = "this " + map[levels.Kind]string{levels.Org: "organization", levels.Project: "project"}[inv.Level]
+		name = "this workspace"
 	}
 	out := map[string]any{
 		"level":   levelRefOut{Level: string(inv.Level), ID: inv.LevelID, Name: inv.LevelName},
@@ -1096,9 +1128,8 @@ func (s *Server) apiInvitePreview(w http.ResponseWriter, r *http.Request, p peop
 
 // What a person owns at a level, for "A person leaving": the launchers they
 // added, the access keys they made and the connections they added, at this
-// level and in its repositories only (an organization's own, and those of
-// the repositories under its login; a project's own, and those of its
-// repositories). Never a secret or a key: a launcher comes without its
+// level and in its repositories only (the code account's own, and those of
+// the repositories under its login). Never a secret or a key: a launcher comes without its
 // secret, a key by its ID, a connection without its values. Mergepace knows
 // nothing of schedules on a vendor's side, so none are listed.
 
@@ -1143,8 +1174,7 @@ type ownedConnectionOut struct {
 }
 
 // ownsAt returns a function that reads what one person owns at lv: one
-// OwnedBy per person (never per item), and the project's repositories read
-// once for the whole list. The login of a launcher saved before Mergepace
+// OwnedBy per person (never per item). The login of a launcher saved before Mergepace
 // kept who added it isn't counted (it needs the code host's word for each
 // person: those launchers show on the person's own account page).
 func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) func(store.Account) (*ownsOut, bool) {
@@ -1153,32 +1183,13 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		return strings.EqualFold(owner, lv.org)
 	}
 	orgKey := store.OrgKey(lv.call.orgHost, lv.call.orgOwnerID)
-	if lv.ref.Kind == levels.Project {
-		repos, err := db.ProjectRepos(ctx, lv.ref.ID)
-		if err != nil {
-			s.Log.Warn("people API: reading the project's repositories", "err", err)
-			return func(store.Account) (*ownsOut, bool) { return nil, true }
-		}
-		set := make(map[string]bool, len(repos))
-		for _, r := range repos {
-			set[strings.ToLower(r.Name)] = true
-		}
-		in = func(repo string) bool { return set[strings.ToLower(repo)] }
-	}
+	// A launcher shared by repositories (a project's, moved to them, #806)
+	// is listed on its organization, as one set there is: a project holds
+	// none.
 	here := func(level, key string) bool {
-		switch lv.ref.Kind {
-		case levels.Org:
-			return level == launcher.LevelOrg && key == orgKey
-		default:
-			return level == launcher.LevelProject && key == lv.ref.ID
-		}
+		return (level == launcher.LevelOrg || level == launcher.LevelShared) && key == orgKey
 	}
-	where := lv.ref.Name
-	if lv.ref.Kind == levels.Project {
-		where = "project " + where
-	} else {
-		where = "organization " + where
-	}
+	where := "organization " + lv.ref.Name
 	return func(a store.Account) (*ownsOut, bool) {
 		got, err := db.OwnedBy(ctx, a, false)
 		if err != nil {
@@ -1189,7 +1200,7 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		for _, l := range got.Launchers {
 			o := ownedLauncherOut{ID: l.ID, Kind: l.Kind, Roles: launcherRoleNames(l), Where: where}
 			switch {
-			case l.Level == launcher.LevelOrg || l.Level == launcher.LevelProject:
+			case l.Shared():
 				if !here(l.Level, l.LevelKey) {
 					continue
 				}
@@ -1208,8 +1219,8 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		for _, c := range got.Connections {
 			o := ownedConnectionOut{ID: c.ID, Integration: c.Integration, Where: where}
 			switch {
-			case c.Level == "org" || c.Level == "project":
-				if !here(c.Level, c.LevelID) {
+			case c.Level == "org":
+				if !here(launcher.LevelOrg, c.LevelID) {
 					continue
 				}
 			case c.Level == "repo" && in(c.Repo):

@@ -15,7 +15,9 @@ import (
 // task HeldClaim holds File, or because the task asked for is held for a
 // person (HeldPerson: its Paths line needs a person's allow on Today, or
 // can't be read, #4393; or it was edited after it was labelled by someone
-// without write access, #5319). Only Mergepace's own answer fills it, never
+// without write access, #5319), or because the pace target was reached
+// (HeldPace, #816: the run was told to wait, so it claimed nothing through
+// no fault of its own). Only Mergepace's own answer fills it, never
 // anything the run wrote.
 type StartClaim struct {
 	Granted    bool
@@ -24,20 +26,23 @@ type StartClaim struct {
 	MainBroken bool
 	HeldClaim  string
 	HeldPerson bool
+	HeldPace   bool
 }
 
 // startClaimOf is what res, Claim's answer, says for the start's record,
 // and whether it is worth recording: a grant, a refusal for files an open
-// pull request or another agent's claim holds, one for a broken main, or
-// one for a task held for a person. Every other answer (the pace target,
-// a question, the usage limits, a task that couldn't be read …) isn't
-// recorded, so the start counts as before.
+// pull request or another agent's claim holds, one for a broken main, one
+// for a task held for a person, or one for the pace target (#816). Every
+// other answer (a question, the usage limits, a task that couldn't be
+// read …) isn't recorded, so the start counts as before.
 func startClaimOf(res Result) (StartClaim, bool) {
 	switch {
 	case res.Status == Assigned && res.Lease != nil:
 		return StartClaim{Granted: true}, true
 	case res.Status == Wait && res.Why == MainBroken:
 		return StartClaim{MainBroken: true}, true
+	case res.Status == Wait && res.Why == PaceReached:
+		return StartClaim{HeldPace: true}, true
 	case res.Status == Wait && res.Why == NoFreeTask:
 		for _, s := range res.Skipped {
 			if s.Kind == SkipNeedsPerson || s.Kind == SkipEditedAfterLabel {

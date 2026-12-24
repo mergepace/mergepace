@@ -944,36 +944,19 @@ func TestOrgUninstalled(t *testing.T) {
 }
 
 // "Delete this organization's data" removes the roles given at the
-// organization and at its projects, a deleted one waiting for its 30 days
-// included, and leaves another organization's alone (#4372).
+// organization and leaves another organization's alone (#4372).
 func TestDeleteOrgGrants(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	live, err := db.MakeProject(ctx, "github.com", "7", "acme", "Mobile app", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone, err := db.MakeProject(ctx, "github.com", "7", "acme", "Old", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.DeleteProject(ctx, gone.ID, bob); err != nil {
-		t.Fatal(err)
-	}
-	others, err := db.MakeProject(ctx, "github.com", "8", "other", "Web", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
 	acme, other := OrgKey("github.com", "7"), OrgKey("github.com", "8")
 	at := func(level levels.Kind, id string) Grant {
 		g := testGrant(id, 501, "1", GrantMember, now)
 		g.Level = level
 		return g
 	}
-	for _, g := range []Grant{at(levels.Org, acme), at(levels.Project, live.ID), at(levels.Project, gone.ID),
-		at(levels.Org, other), at(levels.Project, others.ID)} {
+	for _, g := range []Grant{at(levels.Org, acme), at(levels.Org, other)} {
 		if _, err := db.AddGrant(ctx, g, GrantOwner); err != nil {
 			t.Fatal(err)
 		}
@@ -1002,7 +985,7 @@ func TestDeleteOrgGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"org " + other, "project " + others.ID}; !slices.Equal(left, want) {
+	if want := []string{"org " + other}; !slices.Equal(left, want) {
 		t.Errorf("grants left: %v, want %v", left, want)
 	}
 }

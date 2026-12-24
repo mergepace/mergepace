@@ -252,11 +252,14 @@ func TestCompanyOnlySessionOpensItsOrganization(t *testing.T) {
 		"/api/v1/levels/settings/mode?project=" + apiProjectID,
 		"/api/v1/levels/settings/mode?repo=acme/app",
 		"/api/v1/levels/people?org=acme",
-		"/api/v1/levels/people?project=" + apiProjectID,
 	} {
 		if code, body := getStatus(t, c, site.URL+path); code != http.StatusOK {
 			t.Errorf("GET %s: %d %s", path, code, body)
 		}
+	}
+	// Roles are given on the workspace only (#808).
+	if code, body := getStatus(t, c, site.URL+"/api/v1/levels/people?project="+apiProjectID); code != http.StatusGone {
+		t.Errorf("GET a project's people: %d %s, want 410", code, body)
 	}
 
 	// Another organization: a grant there counts for nothing, as no

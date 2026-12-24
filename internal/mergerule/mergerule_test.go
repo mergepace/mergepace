@@ -455,3 +455,46 @@ func TestMaxFilesPartialList(t *testing.T) {
 		t.Errorf("partial list under the limit: %v, %q, want false, %q", ok, why, "changes too many files to list")
 	}
 }
+
+// #849: when only failed tests keep a pull request from merging, the next
+// step is the agent's own (fix them), not a person changing the rules; a
+// rule that never merges it still says the rules are the way. Only the
+// wording changes: the rest of the decision is what it is with no tests.
+func TestDecideTestsFailed(t *testing.T) {
+	t.Parallel()
+
+	p := Default()
+	f := facts()
+	f.Files, f.Lines = []string{"docs/a.md"}, 10
+	f.CI, f.CIState = NotPassing, "failing"
+	d := p.Decide(f)
+	if d.Needs != "Its tests fail. Fix them on its branch, then ask again when they have finished." {
+		t.Fatalf("failing: needs %q", d.Needs)
+	}
+	if d.Allowed || d.Outcome.Kind != Never || d.ChecksOnly {
+		t.Fatalf("failing: %+v", d)
+	}
+	// The same facts with no tests yet keep today's words; everything but
+	// Needs is the same decision.
+	f.CIState = "none"
+	before := p.Decide(f)
+	if before.Needs != NeedsRuleChange {
+		t.Errorf("none: needs %q", before.Needs)
+	}
+	before.Needs, d.Needs = "", ""
+	if !reflect.DeepEqual(before, d) {
+		t.Errorf("more than the wording changed:\n failing %+v\n none    %+v", d, before)
+	}
+	// Rules that never merge it, tests or not: changing the rules is
+	// still the way.
+	never := Policy{Rules: []Rule{testsLine()}, Default: Outcome{Kind: Never}}
+	f.CIState = "failing"
+	if d := never.Decide(f); d.Needs != NeedsRuleChange || d.Allowed || d.Outcome.Kind != Never {
+		t.Errorf("never: %+v", d)
+	}
+	// Tests that pass leave nothing for the tests line to say.
+	f.CI, f.CIState = Passing, "passing"
+	if d := p.Decide(f); d.Needs == NeedsFailedTests {
+		t.Errorf("passing: %+v", d)
+	}
+}

@@ -602,8 +602,9 @@ func TestLauncherSecretInConnections(t *testing.T) {
 	}
 }
 
-// Deleting a project deletes its launchers' secrets at once and pauses
-// them; deleting an organization's data deletes its launchers' secrets.
+// Deleting a project leaves the launchers its repositories share as they
+// are (#806: a project holds no launchers); deleting an organization's
+// data deletes its launchers' secrets, the shared ones' too.
 func TestLauncherSecretsDeletedWithProjectAndOrg(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
@@ -615,7 +616,7 @@ func TestLauncherSecretsDeletedWithProjectAndOrg(t *testing.T) {
 	}
 	fabrikamOrg(t, db)
 	for _, l := range []launcher.Launcher{
-		levelLauncher(t, "l-project", launcher.LevelProject, p.ID),
+		levelLauncher(t, "l-shared", launcher.LevelShared, OrgKey(appRepo.Host, appRepo.OwnerID)),
 		levelLauncher(t, "l-org", launcher.LevelOrg, OrgKey(appRepo.Host, appRepo.OwnerID)),
 		testLauncher(t, "l-repo", "fabrikam/app"),
 		testLauncher(t, "l-zeta", "zeta/app"),
@@ -624,15 +625,16 @@ func TestLauncherSecretsDeletedWithProjectAndOrg(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	shareLauncher(t, db, "l-shared", LauncherRepo{Name: appRepo.Name, Host: appRepo.Host, RepoID: appRepo.RepoID})
 	if err := db.DeleteProject(ctx, p.ID, alice); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := launcherSecretRows(t, db), "l-org conn,l-project none,l-repo conn,l-zeta conn"; got != want {
+	if got, want := launcherSecretRows(t, db), "l-org conn,l-repo conn,l-shared conn,l-zeta conn"; got != want {
 		t.Fatalf("after deleting the project: %s, want %s", got, want)
 	}
 	var paused bool
-	if err := db.pool.QueryRow(ctx, `SELECT paused FROM launchers WHERE id = 'l-project'`).Scan(&paused); err != nil || !paused {
-		t.Fatalf("the project's launcher: paused %v, %v", paused, err)
+	if err := db.pool.QueryRow(ctx, `SELECT paused FROM launchers WHERE id = 'l-shared'`).Scan(&paused); err != nil || paused {
+		t.Fatalf("the shared launcher: paused %v, %v; want running", paused, err)
 	}
 	now := time.Now().UTC()
 	if _, err := db.AskOrgDelete(ctx, OrgDelete{Org: "fabrikam", Host: appRepo.Host, OwnerID: appRepo.OwnerID, By: "octo"}, now); err != nil {

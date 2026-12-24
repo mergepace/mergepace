@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -687,6 +688,103 @@ func (l learnSource) openerSide(ctx context.Context, starts trialStarts, st laun
 		break
 	}
 	return learn.SideOld
+}
+
+// Lessons (#558, #914; docs/design/learning/README.md, "Lessons"):
+// learnSource is also runner.LessonSource, on saved data only: the file
+// patterns of reviewers' blocking findings (never their text), the files
+// saved for the repository's merged pull requests and the rules for agents
+// in force. The logic (folders, counts, the sentence) is internal/learn's.
+
+var _ runner.LessonSource = learnSource{}
+
+// lessonFindingsRead bounds the saved patterns one lesson read takes: as
+// many as a repository keeps.
+const lessonFindingsRead = store.FindingsMax
+
+// errLessonRules: some rules for agents couldn't be read, so no lesson is
+// tried (one of them may already say it).
+var errLessonRules = errors.New("some rules for agents couldn't be read")
+
+// BlockingFindings are repo's saved file patterns of blocking findings
+// since since, one entry per pull request, newest first. Without a store
+// that keeps them there are none.
+func (l learnSource) BlockingFindings(ctx context.Context, repo string, since time.Time) ([]learn.Finding, error) {
+	fs, ok := l.s.Launch.Store.(FindingStore)
+	if !ok {
+		return nil, nil
+	}
+	rows, err := fs.RepeatedFindings(ctx, repo, since, time.Time{}, 1, lessonFindingsRead)
+	if err != nil {
+		return nil, err
+	}
+	return lessonFindings(rows), nil
+}
+
+// lessonFindings turns the saved counts (each pattern with its pull
+// requests) into one entry per pull request with its patterns, dated by
+// the newest review of any of them (the store read only those since the
+// window began), newest first.
+func lessonFindings(rows []store.FindingCount) []learn.Finding {
+	byPull := map[int]*learn.Finding{}
+	for _, r := range rows {
+		for _, pr := range r.PRs {
+			f := byPull[pr]
+			if f == nil {
+				f = &learn.Finding{Pull: pr}
+				byPull[pr] = f
+			}
+			if !slices.Contains(f.Patterns, r.Pattern) {
+				f.Patterns = append(f.Patterns, r.Pattern)
+			}
+			if r.Last.After(f.At) {
+				f.At = r.Last
+			}
+		}
+	}
+	out := make([]learn.Finding, 0, len(byPull))
+	for _, f := range byPull {
+		out = append(out, *f)
+	}
+	slices.SortFunc(out, func(a, b learn.Finding) int {
+		if c := b.At.Compare(a.At); c != 0 {
+			return c
+		}
+		return b.Pull - a.Pull
+	})
+	return out
+}
+
+// KnownFiles are the files saved for repo's merged pull requests: only
+// their folders can become a lesson. None saved, or no store: none.
+func (l learnSource) KnownFiles(ctx context.Context, repo string) ([]string, error) {
+	if l.s.MergedFiles == nil {
+		return nil, nil
+	}
+	merges, err := l.s.MergedFiles.MergedFiles(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range merges {
+		out = append(out, m.Files...)
+	}
+	return out, nil
+}
+
+// AgentRules are the rules for agents in force for builders in repo, every
+// level's, as one text (each rule's title and text). When any level can't
+// be read it fails, so no lesson is tried.
+func (l learnSource) AgentRules(ctx context.Context, repo string) (string, error) {
+	rp := l.s.allRulesFor(keptIDsOnly(ctx), repo)
+	if rp.held() {
+		return "", errLessonRules
+	}
+	var b strings.Builder
+	for _, r := range agentrules.ForRole(rp.Rules, agentrules.RoleBuilder) {
+		b.WriteString(r.Title + "\n" + r.Text + "\n")
+	}
+	return b.String(), nil
 }
 
 // textTrialDB is what starting an instruction trial saves with

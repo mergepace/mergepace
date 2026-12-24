@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/jobwatch"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -238,7 +239,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	warnKeysWithoutDatabase(log, app.Tokens != nil, in.DatabaseURL)
 	app.UIToken = uiToken
 	app.Auth = signIn
-	app.MoreSignIns.Hosts = hostSignIns(cfg, signIn, in.Getenv, log)
+	app.MoreSignIns.Hosts, app.MoreSignIns.Groups = hostSignIns(cfg, signIn, in.Getenv, log)
 	// Server settings show only to whoever runs the server (never on the
 	// hosted one): see web.Server.serverAdmin.
 	app.Hosted = hosted
@@ -399,6 +400,12 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		if app.SignIns != nil { // shared by useDatabase (shareSignIns)
 			jobs.SignIns = true
 			loops.start(func() { store.RunAlone(ctx, "sign-in sweep", keeper.conn.Load, app.SweepSignIns, log) })
+		}
+		if k := app.MoreSignIns.Hooks; k != nil { // set by useDatabase too
+			if err := registerHostHooks(k, due, background); err != nil {
+				return nil, err
+			}
+			loops.start(func() { store.RunAlone(ctx, jobHostHooks, keeper.conn.Load, k.Loop, log) })
 		}
 		disp = newDispatcher(app, launcherDB{keeper}, log)
 		if disp != nil && background == duework.Requests {
@@ -790,6 +797,7 @@ func watchJobs(due *duework.Scheduler, app *web.Server) {
 		jobClaimExpiry:       time.Minute,
 		jobReseal:            resealEvery,
 		jobSignIns:           web.SweepSignInsEvery,
+		jobHostHooks:         hosthooks.Every,
 		jobPurge:             purgeEvery,
 		jobOrgDeletes:        orgDeleteEvery,
 		jobOwnedKeys:         time.Hour,
@@ -808,8 +816,9 @@ func watchJobs(due *duework.Scheduler, app *web.Server) {
 // rules (internal/faults) say an error of a team's app is worth one
 // (#570): as the errors are saved, so nothing reads a service on a timer.
 // What happens is app_errors.act in force for the repository (off, the
-// default, makes none). The tasks work where the own list is off for
-// people's tasks (route.repoFilesOnly). Which kinds were given a task is
+// default, makes none), and where the task goes app_errors.tasks_in (#578:
+// the list, the default, or issues on the code host). The tasks work where
+// the own list is off for people's tasks (route.repoFilesOnly). Which kinds were given a task is
 // saved with once-keys in the database, so a restart or another server
 // copy makes no second one. Without a database the errors are not saved
 // either, so there is nothing to wire.
@@ -827,22 +836,51 @@ func makeTasksFromErrors(app *web.Server, conn func() *store.DB, cfg config.Conf
 	if own == nil {
 		return
 	}
+	// inForce is repo's settings in force; an error reads as nothing set
+	// (ok false), which the callers take as the strictest.
+	inForce := func(repo string) (config.Config, config.AppErrorsValues, bool) {
+		c := cfg
+		if app.Router.Effective != nil {
+			var err error
+			if c, err = app.Router.Effective(repo, cfg); err != nil {
+				return c, config.AppErrorsValues{}, false
+			}
+		}
+		owner, _, _ := strings.Cut(repo, "/")
+		return c, c.AppErrorsInForce(c.AppErrorsOffered(owner)), true
+	}
+	issues := apperrors.IssueTasks{Public: app.RepoPublic, Now: app.Now,
+		TaskLabel: func(repo string) string {
+			c, _, ok := inForce(repo)
+			if !ok {
+				return "" // no label: no agent starts on it (fail closed)
+			}
+			return c.Tasks.Label
+		}}
+	if host, ok := app.StatusIssues.(apperrors.IssueHost); ok {
+		issues.Host = host
+	}
+	if w, ok := app.StatusIssues.(github.IssueWriter); ok && w.C != nil {
+		issues.Labels = w.C
+	}
 	app.TaskHooks = errorTasksDB{taskHooksDB: hooks, log: log, maker: &apperrors.Maker{
 		Act: func(_ context.Context, repo string) string {
-			c := cfg
-			if app.Router.Effective != nil {
-				var err error
-				if c, err = app.Router.Effective(repo, cfg); err != nil {
-					return config.AppErrorsOff // fail closed
-				}
+			_, v, ok := inForce(repo)
+			if !ok {
+				return config.AppErrorsOff // fail closed
 			}
-			owner, _, _ := strings.Cut(repo, "/")
-			return c.AppErrorsInForce(c.AppErrorsOffered(owner)).Act
+			return v.Act
 		},
-		Tasks: errorTaskList{own},
-		Keys:  onceKeysDB{conn},
-		Now:   app.Now,
-		Log:   log,
+		Tasks: errorTasksIn{list: errorTaskList{own}, issues: issues, in: func(repo string) string {
+			_, v, ok := inForce(repo)
+			if !ok {
+				return config.AppErrorsList // the strictest
+			}
+			return v.TasksIn
+		}},
+		Keys: onceKeysDB{conn},
+		Now:  app.Now,
+		Log:  log,
 	}}
 }
 
@@ -876,6 +914,23 @@ type errorTaskList struct{ list *route.Builtin }
 func (l errorTaskList) PutErrorTask(ctx context.Context, repo string, t apperrors.Task) error {
 	_, err := l.list.Put(ctx, repo, t.By, route.TaskInput{Ref: t.Ref, Title: t.Title, DoneWhen: t.DoneWhen, Priority: t.Priority})
 	return err
+}
+
+// errorTasksIn puts each task where app_errors.tasks_in in force for its
+// repository says: issues on the code host, or Mergepace's own list (the
+// default, and where a value that can't be read, or no code host
+// connection that writes issues, leaves it).
+type errorTasksIn struct {
+	list   apperrors.Tasks
+	issues apperrors.IssueTasks
+	in     func(repo string) string
+}
+
+func (e errorTasksIn) PutErrorTask(ctx context.Context, repo string, t apperrors.Task) error {
+	if e.in(repo) == config.AppErrorsIssues && e.issues.Host != nil {
+		return e.issues.PutErrorTask(ctx, repo, t)
+	}
+	return e.list.PutErrorTask(ctx, repo, t)
 }
 
 // onceKeysDB is the database's once-only keys (apperrors.Keys).

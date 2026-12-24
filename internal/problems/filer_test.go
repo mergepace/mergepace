@@ -21,9 +21,10 @@ type issue struct {
 }
 
 type fakeHost struct {
-	mu     sync.Mutex
-	issues []*issue
-	err    error
+	mu      sync.Mutex
+	issues  []*issue
+	err     error
+	openErr error
 }
 
 func (h *fakeHost) FindTitledIssue(_ context.Context, _, _, title string) (int, bool, error) {
@@ -39,6 +40,9 @@ func (h *fakeHost) FindTitledIssue(_ context.Context, _, _, title string) (int, 
 func (h *fakeHost) OpenIssue(_ context.Context, _, _, title, body string, labels []string) (int, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.openErr != nil {
+		return 0, h.openErr
+	}
 	h.issues = append(h.issues, &issue{title: title, body: body, labels: labels})
 	return len(h.issues), nil
 }
@@ -131,6 +135,30 @@ func TestAtMostTenNewADay(t *testing.T) {
 	}
 	if len(h.issues) != MaxNewADay {
 		t.Fatalf("%d issues, want %d", len(h.issues), MaxNewADay)
+	}
+}
+
+// #578: the issue is written through the shared writer
+// (apperrors.FileIssue): an issue that couldn't be opened gives the day's
+// room back, so a failed write never uses up one of the day's issues.
+func TestFailedOpenGivesTheDayBack(t *testing.T) {
+	t.Parallel()
+	clk, h, k, f := setup()
+	h.openErr = errors.New("down")
+	c := New(clk.now)
+	c.add(crashed("a"))
+	if f.File(context.Background(), c) {
+		t.Fatal("a failed open counts as written")
+	}
+	for key := range k.seen {
+		if strings.HasPrefix(key, "problem-") {
+			t.Errorf("the day's room %q was kept after the open failed", key)
+		}
+	}
+	h.openErr = nil
+	clk.add(time.Minute)
+	if !f.File(context.Background(), c) || len(h.issues) != 1 {
+		t.Fatalf("%d issues after the host came back, want 1", len(h.issues))
 	}
 }
 

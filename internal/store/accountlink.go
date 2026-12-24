@@ -30,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
@@ -78,6 +79,29 @@ func (elsewhereMade) Error() string {
 }
 
 func (elsewhereMade) Is(target error) bool { return target == ErrIdentityElsewhere }
+
+// ErrIdentityElsewhereConnected is ErrIdentityElsewhere (errors.Is says
+// so) for a sign-in alone on an account that connected a code host's
+// group (host_connections): moving it would delete that account, and the
+// connection with it, so it says what to do instead.
+var ErrIdentityElsewhereConnected error = elsewhereConnected{}
+
+// elsewhereConnected is ErrIdentityElsewhereConnected's type.
+type elsewhereConnected struct{}
+
+func (elsewhereConnected) Error() string {
+	return "This sign-in belongs to another Mergepace account that connected a group of repositories, and moving it here would remove that connection. Sign in with it to keep using that account, or disconnect the group there first, then link this sign-in again."
+}
+
+func (elsewhereConnected) Is(target error) bool { return target == ErrIdentityElsewhere }
+
+// connectedGroup reports whether account connected a code host's group
+// (host_connections): the connection goes with the account.
+func connectedGroup(ctx context.Context, tx pgx.Tx, account int64) (bool, error) {
+	var yes bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM host_connections WHERE account_id = $1)`, account).Scan(&yes)
+	return yes, err
+}
 
 // LinkedIdentity is one identity of an account, as the account page lists
 // it.
@@ -301,8 +325,10 @@ func linkPlan(ctx context.Context, tx pgx.Tx, req LinkRequest) (plan LinkPlan, f
 // nothing anyone would lose with it: no grants given to it, and no agent
 // keys, approvals, launchers or connections tied to it (for a GitHub
 // identity, those its user ID made; for any other, those of a GitHub
-// sign-in the account once had, companyAccountMade). It answers nil when
-// so, ErrIdentityElsewhere (or ErrIdentityElsewhereMade) when not, or the
+// sign-in the account once had, companyAccountMade), and no code host
+// group it connected (connectedGroup). It answers nil when so,
+// ErrIdentityElsewhere (or ErrIdentityElsewhereMade, or
+// ErrIdentityElsewhereConnected) when not, or the
 // database's error (the link is refused either way: fail closed). Its
 // row is locked.
 func loneAndEmpty(ctx context.Context, tx pgx.Tx, account int64, id auth.Identity) error {
@@ -317,6 +343,13 @@ func loneAndEmpty(ctx context.Context, tx pgx.Tx, account int64, id auth.Identit
 	}
 	if identities != 1 || grants != 0 {
 		return ErrIdentityElsewhere
+	}
+	connected, err := connectedGroup(ctx, tx, account)
+	if err != nil {
+		return err
+	}
+	if connected {
+		return ErrIdentityElsewhereConnected
 	}
 	if id.Provider != auth.ProviderGitHub {
 		made, err := companyAccountMade(ctx, tx, account)
@@ -371,9 +404,9 @@ func companyAccountMade(ctx context.Context, tx pgx.Tx, account int64) (bool, er
 }
 
 // grantsOutside counts the grants given to account at levels outside the
-// organization org (orgs.id): its own level, the code accounts linked to
-// it and their projects count as inside. Grants are only ever made at an
-// organization or a project (the grants table's check, checkGrantLevel):
+// organization org (orgs.id): its own level and the code accounts linked
+// to it count as inside. Grants are only ever made at a workspace (the
+// grants table's check, checkGrantLevel; a project's were moved, #808):
 // a role on one repository comes from the code host and is never a grant,
 // so none counts against a link. A grant whose level is anything else
 // counts as outside (fail closed).
@@ -381,9 +414,7 @@ func grantsOutside(ctx context.Context, tx pgx.Tx, account int64, org string) (i
 	var n int
 	err := tx.QueryRow(ctx, `WITH linked AS (SELECT host || ':' || owner_id AS k FROM workspace_sources WHERE org_id::text = lower($3))
 		SELECT count(*) FROM grants g WHERE g.grantee_kind = $1 AND g.grantee = $2::bigint::text AND NOT (
-			(g.level = 'org' AND (lower(g.level_id) = lower($3) OR g.level_id IN (SELECT k FROM linked)))
-			OR (g.level = 'project' AND g.level_id IN (SELECT p.id::text FROM projects p
-				WHERE p.org_id::text = lower($3) OR (p.host || ':' || p.owner_id) IN (SELECT k FROM linked))))`,
+			g.level = 'org' AND (lower(g.level_id) = lower($3) OR g.level_id IN (SELECT k FROM linked)))`,
 		GranteeAccount, account, org).Scan(&n)
 	return n, err
 }
@@ -462,7 +493,8 @@ func (db *DB) UnlinkIdentity(ctx context.Context, account, identity int64, inUse
 // line (docs/design/access, "Company-only accounts"). Only while it has
 // no agent keys, approvals or connections it added (ErrCompanyAccountMade
 // otherwise, changing nothing): those need a GitHub sign-in, which such
-// an account may still have had once (companyAccountMade). Running it
+// an account may still have had once (companyAccountMade). A code host
+// group it connected goes with it (host_connections cascades). Running it
 // again for an account that's gone does nothing.
 func (db *DB) DeleteCompanyAccount(ctx context.Context, account int64, now time.Time) error {
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
@@ -497,6 +529,9 @@ func (db *DB) DeleteCompanyAccount(ctx context.Context, account int64, now time.
 		if err != nil {
 			return err
 		}
+		if err := renameHostPerson(ctx, tx, have); err != nil {
+			return err
+		}
 		// The account goes before the audit lines are written, so they
 		// name it by its number only, never its name.
 		if err := deleteAccountRows(ctx, tx, account); err != nil {
@@ -510,6 +545,26 @@ func (db *DB) DeleteCompanyAccount(ctx context.Context, account int64, now time.
 		}
 		return nil
 	})
+}
+
+// renameHostPerson puts DeletedAccount in place of the names of have, an
+// account's sign-ins, where a code host's person is recorded as
+// hostconnect.PersonID has it: what they made, linked and changed.
+func renameHostPerson(ctx context.Context, tx pgx.Tx, have []LinkedIdentity) error {
+	var ids []string
+	for _, h := range have {
+		ids = append(ids, hostconnect.PersonID(h.Identity.Provider, h.Identity.Subject))
+	}
+	for _, q := range []string{
+		`UPDATE workspaces SET made_by_login = $2 WHERE made_by_id = ANY($1)`,
+		`UPDATE workspace_sources SET linked_by_login = $2 WHERE linked_by_id = ANY($1)`,
+		`UPDATE audit SET by_login = $2 WHERE by_id = ANY($1)`,
+	} {
+		if _, err := tx.Exec(ctx, q, ids, DeletedAccount); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addAccountChange records a change of account's sign-in methods, keeping

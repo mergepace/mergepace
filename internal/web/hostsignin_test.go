@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,7 +12,11 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/groupconnect"
+	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
+	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
@@ -115,5 +120,175 @@ func TestSignInPageWithoutOtherHosts(t *testing.T) {
 		if to := resp.Header.Get("Location"); resp.StatusCode != code || strings.Contains(string(b), `href="/login/host/`) || (to != "" && !strings.HasPrefix(to, "/login?")) {
 			t.Errorf("%s: %d\n%s", path, resp.StatusCode, b)
 		}
+	}
+}
+
+// oneHook is a host with one repository's webhook.
+type oneHook struct{ at, secret string }
+
+func (h *oneHook) EnsureWebhook(_ context.Context, _, at string, secret []byte, _ bool) (bool, error) {
+	h.at, h.secret = at, string(secret)
+	return true, nil
+}
+
+func (h *oneHook) RemoveWebhook(context.Context, string, string) error {
+	*h = oneHook{}
+	return nil
+}
+
+// Connect a group, from the Sign in page to the database: the person picks
+// it, the host asks them, and its repositories and sealed tokens are kept.
+func TestConnectAGroup(t *testing.T) {
+	t.Parallel()
+	db := sharedDB(t)
+	sealer, err := secret.NewSealer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forge := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"access_token":"tok","token_type":"Bearer","refresh_token":"r"}`)
+	}))
+	t.Cleanup(forge.Close)
+	hooks := &oneHook{}
+	const host = "groups.example" // of this test alone: the database is shared
+	who := func(context.Context, string) (oauthclient.Identity, error) {
+		return oauthclient.Identity{ID: "7701", Login: "ana"}, nil
+	}
+	site, _, _ := signinAppWith(t, fakeOAuth(t), func(app *Server, a *auth.Sessions) {
+		a.UseDatabase(func() auth.Backend { return db }, sealer)
+		app.Launch.Sealer = sealer
+		flow := func(back string) oauthclient.Config {
+			return oauthclient.Config{AuthorizeURL: "https://groups.example/authorize", TokenURL: forge.URL, ClientID: "app", RedirectURL: a.PublicURL() + back,
+				Client: &integration.Client{Name: "forge", Title: "Forge", HTTP: &safehttp.Client{ConfiguredHost: true, Transport: forge.Client().Transport}}}
+		}
+		in := &hostsignin.Handler{Sessions: a, Log: slog.New(slog.DiscardHandler), Hosts: []hostsignin.Host{{
+			ID: host, Title: "Forge", URL: "https://groups.example", Identity: who, Flow: flow(hostsignin.CallbackPath(host))}}}
+		app.MoreSignIns.Hosts = in
+		conns := &hosttoken.Keeper{Store: db.HostConnectionTokens(), Sealer: sealer, Flow: in.Flow}
+		app.MoreSignIns.Hooks = &hosthooks.Keeper{PublicURL: a.PublicURL(), Store: func() hosthooks.Store { return db }, Tokens: conns, Sealer: sealer, Log: slog.New(slog.DiscardHandler),
+			Hosts: []hosthooks.Host{{ID: host, Open: func(string) (hosthooks.Hooks, error) { return hooks, nil },
+				EventRepo: func(b []byte) string { return string(b) },
+				Check: func(h http.Header, _, secret []byte) error {
+					if h.Get("Secret") != string(secret) {
+						return errors.New("wrong")
+					}
+					return nil
+				}}}}
+		app.MoreSignIns.Groups = &groupconnect.Handler{GroupTokens: conns, Hooks: app.MoreSignIns.Hooks, Sessions: a, Log: slog.New(slog.DiscardHandler), Sealer: sealer,
+			Tokens: &hosttoken.Keeper{Store: db, Sealer: sealer, Flow: in.Flow}, Store: func() groupconnect.Store { return db },
+			Hosts: []groupconnect.Host{{ID: host, Title: "Forge", Identity: who, Flow: flow(groupconnect.CallbackPath(host)),
+				Groups: func(context.Context, string) ([]groupconnect.Group, error) {
+					return []groupconnect.Group{{ID: "5", Path: "groupsite", TopID: "5", TopPath: "groupsite"}}, nil
+				},
+				Owns: func(context.Context, string, string) (bool, error) { return true, nil },
+				Repos: func(context.Context, string, string) ([]hostconnect.Repo, error) {
+					return []hostconnect.Repo{{ID: "70", Path: "groupsite/<web>"}, {ID: "71", Path: "groupsite/api"}}, nil
+				}}}}
+	})
+	c := noFollowT(t)
+	send := func(method, path string, form url.Values) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, site.URL+path, strings.NewReader(form.Encode()))
+		if strings.Contains(path, "/part") {
+			req.Header.Set("HX-Request", "true")
+		}
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Origin", form.Get("from"))
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+	state := func(resp *http.Response) string {
+		loc, _ := url.Parse(resp.Header.Get("Location"))
+		return url.QueryEscape(loc.Query().Get("state"))
+	}
+	const page = "/connect/host/" + host
+	// open is the page at path: its frame, then the part it loads.
+	open := func(path, part string) string {
+		t.Helper()
+		resp, frame := send("GET", path, nil)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(frame, `hx-get="`+part+`"`) || !strings.Contains(frame, "Reading ") {
+			t.Fatalf("%s: not the frame: %d\n%s", path, resp.StatusCode, frame)
+		}
+		resp, body := send("GET", strings.ReplaceAll(part, "&amp;", "&"), nil)
+		if resp.StatusCode != http.StatusOK || strings.Contains(body, "<body") || !strings.HasPrefix(body, `<div id="connect-group">`) {
+			t.Fatalf("%s: its part: %d\n%s", path, resp.StatusCode, body)
+		}
+		return body
+	}
+
+	// Signed out, it asks for that sign-in, not GitHub's.
+	if resp, body := send("GET", page, nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, `href="/login/host/groups.example?next=%2Fconnect%2Fhost%2Fgroups.example">Sign in with Forge</a>`) {
+		t.Fatalf("signed out: %d\n%s", resp.StatusCode, body)
+	}
+	resp, _ := send("GET", "/login/host/"+host+"?next="+url.QueryEscape(page), nil)
+	if resp, body := send("GET", "/auth/host/"+host+"/callback?code=c&state="+state(resp), nil); resp.Header.Get("Location") != page {
+		t.Fatalf("signing in: %d %s\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if _, body := send("GET", "/login", nil); !strings.Contains(body, `<a href="/connect/host/groups.example">Connect a Forge group</a>`) {
+		t.Errorf("the Sign in page doesn't lead there:\n%s", body)
+	}
+	if body := open(page, page+"/part"); !strings.Contains(body, "groupsite") || !strings.Contains(body, `href="/connect/host/groups.example?group=5"`) {
+		t.Fatalf("the list:\n%s", body)
+	}
+	body := open(page+"?group=5", page+"/part?group=5")
+	for _, want := range []string{`name="repo" value="70" checked> groupsite/&lt;web&gt;`, "act on Forge as you (ana)", "makes an organization on Mergepace for groupsite", "Continue on Forge"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the group's page lacks %q:\n%s", want, body)
+		}
+	}
+	picked := url.Values{"group": {"5"}, "repo": {"70"}, "from": {"https://evil.example"}}
+	if resp, _ := send("POST", page, picked); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("a form from another site: %d", resp.StatusCode)
+	}
+	picked.Set("from", site.URL)
+	resp, body = send("POST", page, picked)
+	if !strings.HasPrefix(resp.Header.Get("Location"), "https://groups.example/authorize?") {
+		t.Fatalf("connect: %d %s\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	resp, body = send("GET", "/auth/host/"+host+"/connected?code=c&state="+state(resp), nil)
+	if resp.Header.Get("Location") != page+"?done=5" {
+		t.Fatalf("back: %d %s\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if body := open(page+"?done=5", page+"/part?done=5"); !strings.Contains(body, "groupsite is connected, with 1 repository.") || !strings.Contains(body, `<span class="connected">Connected</span> by ana · 1 repository<`) {
+		t.Errorf("after:\n%s", body)
+	}
+	conn, ok, err := db.HostConnectionOfRepo(context.Background(), host, "70")
+	if err != nil || !ok || conn.GroupID != "5" || len(conn.Repos) != 1 {
+		t.Fatalf("kept %+v, %v, %v", conn, ok, err)
+	}
+	keeper := &hosttoken.Keeper{Store: db.HostConnectionTokens(), Sealer: sealer, Flow: func(string) (oauthclient.Config, bool) { return oauthclient.Config{}, true }}
+	if tok, err := keeper.Token(context.Background(), "5", host); err != nil || tok != "tok" {
+		t.Errorf("its token: %q, %v", tok, err)
+	}
+	// Its webhook was added, and only what that sends is taken.
+	event := func(secret string) int {
+		req, _ := http.NewRequest("POST", site.URL+"/webhooks/host/"+host, strings.NewReader("70"))
+		req.Header.Set("Secret", secret)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if hooks.at != site.URL+"/webhooks/host/"+host || event(hooks.secret) != http.StatusNoContent || event("another") != http.StatusUnauthorized {
+		t.Errorf("its webhook at %q", hooks.at)
+	}
+	if _, body := send("POST", page+"/disconnect", url.Values{"group": {"5"}, "from": {site.URL}}); !strings.Contains(body, "groupsite is disconnected.") {
+		t.Errorf("disconnect:\n%s", body)
+	}
+	if hooks.at != "" {
+		t.Error("its webhook is left")
+	}
+	if _, ok, err := db.HostConnectionOfRepo(context.Background(), host, "70"); ok || err != nil {
+		t.Errorf("still connected: %v, %v", ok, err)
 	}
 }

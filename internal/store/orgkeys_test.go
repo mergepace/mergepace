@@ -792,7 +792,7 @@ func TestResealTaskHookSecrets(t *testing.T) {
 	}
 }
 
-// Launchers at an organization and at a project (#220) keep their
+// Launchers at an organization and shared ones (#220, #806) keep their
 // organization's login as repo: sealed with the server key, they are
 // listed for that organization and re-sealed with its key, so deleting
 // the organization's data makes them unreadable (#3587).
@@ -804,7 +804,7 @@ func TestResealLevelLaunchers(t *testing.T) {
 	hosted := hostedTestSealer(t, orgKeysTestKey, db)
 	for _, l := range []launcher.Launcher{
 		levelLauncher(t, "l-org", launcher.LevelOrg, "github.com:"+appRepo.OwnerID),
-		levelLauncher(t, "l-project", launcher.LevelProject, "17"),
+		levelLauncher(t, "l-shared", launcher.LevelShared, "github.com:"+appRepo.OwnerID),
 	} {
 		l.Repo = "FABRIKAM" // as the code host spells it: still its organization
 		if err := db.AddLauncher(ctx, l); err != nil {
@@ -812,7 +812,7 @@ func TestResealLevelLaunchers(t *testing.T) {
 		}
 	}
 	ls, err := db.ServerSealedOrgSecrets(ctx, ServerSealedLaunchers, "", 10)
-	if err != nil || len(ls) != 2 || ls[0].ID != "l-org" || ls[1].ID != "l-project" || ls[0].Org != appRepo.OwnerLogin || ls[1].Org != appRepo.OwnerLogin {
+	if err != nil || len(ls) != 2 || ls[0].ID != "l-org" || ls[1].ID != "l-shared" || ls[0].Org != appRepo.OwnerLogin || ls[1].Org != appRepo.OwnerLogin {
 		t.Fatalf("level launchers on the server key: %+v, %v", ls, err)
 	}
 	resealed := map[string][]byte{}

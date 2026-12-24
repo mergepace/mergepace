@@ -66,6 +66,9 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to))
 	v.Flow = flowStripFrom(flow)
 	v.timeStack, v.timeLine = timeStackOf(flow, a.EndedPulls)
+	if mostlyUnknown(a) {
+		v.timeStack, v.timeLine = nil, "Not known for most of the time: Mergepace's check didn't run on these pull requests."
+	}
 	w, weeks, ok := s.weeklyReviewWeeks(ctx, repo, seeUsage, func(href string) string { return href })
 	v.mergedBars = mergedPerDay(rows.pulls, from, to, weeks.Last.Merged, ok)
 	if ok {
@@ -99,7 +102,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 			}
 		}
 	}
-	if err := v.agents(ctx, x, repos, from, to); err != nil {
+	if err := v.agents(ctx, x, repos, from, to, mergedIn(rows.pulls, from, to)); err != nil {
 		s.Log.Warn("report agents", "repo", repo, "err", err)
 		v.NoAgents = true
 	}
@@ -372,7 +375,9 @@ func (v *reportStatsView) time(a statsAnswer, rows statsRows, s *Server, repo st
 	if big := a.BiggestWait; big != nil {
 		v.SinkTitle = "Most waiting: " + orgSinkName(big.Name) + "."
 		v.SinkText = stats.Duration(secondsOf(big.Seconds)) + ", " + pct(big.Share) + " of all waiting."
-		v.BigName, v.BigShare = orgSinkName(big.Name), pct(big.Share)
+		if !mostlyUnknown(a) { // a share of the little that is known misleads
+			v.BigName, v.BigShare = orgSinkName(big.Name), pct(big.Share)
+		}
 	}
 	if unknown > 0 {
 		v.NotKnown = "Not known: " + stats.Duration(secondsOf(unknown)) +
@@ -381,6 +386,21 @@ func (v *reportStatsView) time(a statsAnswer, rows statsRows, s *Server, repo st
 	v.WaitTotal = stats.Duration(secondsOf(a.WaitingSeconds))
 	v.WorkTotal = stats.Duration(secondsOf(working))
 	v.Slow = s.slowestPulls(repo, rows.pulls, from, to)
+}
+
+// mostlyUnknown reports whether more of the pull requests' time is not
+// known (Mergepace's check didn't run) than is: shares and averages of the
+// rest say nothing about a usual change.
+func mostlyUnknown(a statsAnswer) bool {
+	var known, unknown int64
+	for _, p := range a.Parts {
+		if p.Part == stats.PartUnknown {
+			unknown += p.Seconds
+		} else {
+			known += p.Seconds
+		}
+	}
+	return unknown > known
 }
 
 // slowestPulls are the agent pull requests that ended in the period with
@@ -453,8 +473,10 @@ type reportAgentTotals struct {
 
 // agents fills "Agents" from the stored per agent rows: one row per stable
 // agent name (the rows are kept by it, so two start IDs of one agent are
-// one), accounts apart, and the reviews made on the code host.
-func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []string, from, to time.Time) error {
+// one), accounts apart, and the reviews made on the code host. merged are
+// the pull requests the Merged number counts: each agent's are counted from
+// them, so they add up to it.
+func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []string, from, to time.Time, merged []store.StatsPull) error {
 	days, err := x.StatsAgentDays(ctx, repos, from, to)
 	if err != nil {
 		return err
@@ -500,9 +522,24 @@ func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []stri
 		}
 		return "—"
 	}
+	built := map[string]int{}
+	for _, p := range merged {
+		if k := strings.ToLower(strings.TrimSpace(shownName(p.Agent))); k != "" {
+			built[k]++
+		}
+	}
 	n := strconv.Itoa
 	for _, k := range sortedMapKeys(byAgent) {
 		t := byAgent[k]
+		// Reviewers don't take tasks; builders don't review.
+		reviewer := t.reviewerRuns > 0 || t.reviews > 0
+		if len(built) > 0 { // else no pull request says who built it: the saved count
+			t.merged = built[k]
+		}
+		if reviewer && t.tasks == 0 {
+			// It only asked about the pull requests saved under its name.
+			t.merged, t.prs = 0, 0
+		}
 		r := reportAgent{Name: t.name, Tasks: n(t.tasks), PRs: n(t.prs), Merged: n(t.merged), Rounds: "—", Usual: usualOf(t.ttm),
 			Runs: n(t.runs), DidNothing: "—", GivenBack: n(t.back), Reviews: n(t.reviews)}
 		if t.merged > 0 {
@@ -512,8 +549,6 @@ func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []stri
 			r.DidNothing = n(t.idle) + " of " + n(t.runs)
 			r.Idle = t.idle*2 >= t.runs
 		}
-		// Reviewers don't take tasks; builders don't review.
-		reviewer := t.reviewerRuns > 0 || t.reviews > 0
 		if reviewer && t.tasks == 0 {
 			r.Tasks, r.GivenBack = "—", "—"
 		}
