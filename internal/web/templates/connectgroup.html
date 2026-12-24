@@ -41,24 +41,24 @@
       {{if .MakesOrg}}<p class="hint">This also makes an organization on Mergepace for {{.Top}}, with you as its owner.</p>{{end}}
       <button type="submit" class="primary">Continue on {{$.Host}}</button>
     </form>
-    <p><a href="{{$.Action}}">Pick another group</a></p>
+    <p class="back"><a href="{{$.Action}}">Pick another group</a></p>
     {{end}}{{else}}
     <h1>Connect a {{.Host}} group</h1>
     {{if .Groups}}
-    <p class="lede">Pick a group. These are the ones where you're Maintainer or Owner{{with .Login}} ({{.}}){{end}}.</p>
+    <p class="lede">The groups where you're Maintainer or Owner. Connect one, then pick its repositories.</p>
     <ul class="group-list">
       {{range .Groups}}<li>
         <div><strong>{{.Path}}</strong>
           {{if not .Ended.IsZero}}<span class="hint">Mergepace lost its access on {{when .Ended}}. Connect it again.</span>
-          {{else if .Repos}}<span class="hint">Connected by {{.By}} · {{.Repos}} {{if eq .Repos 1}}repository{{else}}repositories{{end}}{{if .Waiting}} · adding webhooks, {{.Waiting}} to go{{end}}</span>
+          {{else if .Repos}}<span class="hint"><span class="connected">Connected</span> by {{.By}} · {{.Repos}} {{if eq .Repos 1}}repository{{else}}repositories{{end}}{{if .Waiting}} · adding webhooks, {{.Waiting}} to go{{end}}</span>
           {{if .Problems}}<span class="hint">These send Mergepace nothing yet. It tries again every hour:</span>
           <ul class="hint">{{range .Problems}}<li>{{.Path}}: {{.Why}}</li>{{end}}{{if .More}}<li>and {{.More}} more</li>{{end}}</ul>{{end}}{{end}}</div>
         <div class="group-actions"><a class="button" href="{{.Pick}}" aria-label="{{if not .Ended.IsZero}}Connect {{.Path}} again{{else if .Repos}}Change {{.Path}}{{else}}Connect {{.Path}}{{end}}">{{if not .Ended.IsZero}}Connect again{{else if .Repos}}Change{{else}}Connect{{end}}</a>
-        {{if .Repos}}<form class="row" method="post" action="{{$.Action}}/disconnect" hx-boost="true"><input type="hidden" name="group" value="{{.ID}}"><button type="submit" class="secondary" aria-label="Disconnect {{.Path}}">Disconnect</button></form>{{end}}</div>
+        {{if .Repos}}<form method="post" action="{{$.Action}}/disconnect" hx-boost="true"><input type="hidden" name="group" value="{{.ID}}"><button type="submit" class="link" aria-label="Disconnect {{.Path}}">Disconnect</button></form>{{end}}</div>
       </li>
       {{end}}
     </ul>
     {{else if not .Problem}}<p class="lede">You aren't Maintainer or Owner of any group on {{.Host}}. Ask an Owner of your group there.</p>{{end}}
     {{end}}
-    {{if not .SignIn}}<form class="row" method="post" action="/logout" hx-boost="true"><button type="submit" class="secondary">Sign out</button></form>{{end}}
+    {{if not .SignIn}}<form class="signed-in" method="post" action="/logout" hx-boost="true">{{with .Login}}Signed in to {{$.Host}} as {{.}} {{end}}<button type="submit" class="link">Sign out</button></form>{{end}}
 </div>{{end}}

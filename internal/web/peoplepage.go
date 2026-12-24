@@ -71,6 +71,12 @@ type peopleView struct {
 	ReadOnly string
 	// Link is a new invite link, shown once.
 	Link *peopleLink
+	// Workspace is a project's tab: roles are given on the workspace only
+	// (#808), so it leads there.
+	Workspace *uiNotice
+	// Moved tells an Owner once who now sees more and whose role was
+	// capped when roles given on projects moved to the workspace (#808).
+	Moved *uiNotice
 	// Done is what the last change did.
 	Done string
 	// Failed is why the last change wasn't made.
@@ -93,6 +99,8 @@ type peopleAnswer struct {
 	Invites  []inviteOut `json:"invites"`
 	Detail   string      `json:"detail"`
 	CanEmail bool        `json:"can_email"`
+	// RolesMoved is there once for each Owner (rolesMovedOut).
+	RolesMoved *rolesMovedOut `json:"roles_moved"`
 }
 
 // peopleSpot is the People API's level query for sp.
@@ -156,6 +164,11 @@ func (s *Server) peopleViaAPI(r *http.Request, h http.Handler, method, path, que
 func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, res *peopleResult) {
 	pv := &peopleView{Post: sp.base() + "/people"}
 	v.People = pv
+	if sp.project != "" {
+		pv.Workspace = &uiNotice{Text: "Roles are given on the workspace: everyone with a role there sees this project too.",
+			Action: &uiAction{Label: "Open People", Href: levelSpot{owner: sp.owner}.base() + "/people", Aria: "Open the workspace's People"}}
+		return
+	}
 	if res != nil {
 		pv.Done, pv.Failed, pv.Link, pv.Emails, pv.GiveOpen = res.done, res.failed, res.link, res.emails, res.giveOpen
 	}
@@ -167,6 +180,9 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 			pv.Problem = peopleReadText
 		}
 		return
+	}
+	if m := a.RolesMoved; m != nil && m.Text != "" {
+		pv.Moved = &uiNotice{Text: m.Text, Action: &uiAction{Label: "Check People", Href: "#given-title", Aria: "Check who has a role given in Mergepace"}}
 	}
 	if a.CodeHost.Who != "" {
 		row := uiRow{Title: a.CodeHost.Who, Line: "Owner, from " + hostName}

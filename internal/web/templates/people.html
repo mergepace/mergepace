@@ -1,11 +1,13 @@
-{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why, Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions and choice cards. Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
+{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why, Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions, choice cards and notice (once for each Owner after roles given on projects moved to the workspace). Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
 {{define "people"}}{{with .People}}{{$p := .}}
 <section class="card" id="people" aria-labelledby="people-title">
   <h2 id="people-title">People</h2>
   {{if .Problem}}<p class="card error-card" role="alert">{{.Problem}}</p>
+  {{else if .Workspace}}{{template "notice" .Workspace}}
   {{else}}
   {{with .Failed}}<p class="card error-card" id="people-problem" role="alert" tabindex="-1" data-focus>{{.}}</p>{{end}}
   {{with .Done}}<p class="saved-line" id="people-done" role="status">{{.}}</p>{{end}}
+  {{template "notice" .Moved}}
   {{with .Link}}
   <div class="card" id="invite-made" tabindex="-1" data-focus>
     <p><label for="invite-link"><strong>Send this link to the person</strong></label></p>

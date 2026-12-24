@@ -1,8 +1,10 @@
 package store
 
 // Invite links (#4362, part 4b of #981; docs/design/access/README.md,
-// "Invite links" and "Data"): one role at one organization or project,
-// given to the first signed-in person who accepts the link. Migration
+// "Invite links" and "Data"): one role at one workspace (level kind
+// levels.Org), given to the first signed-in person who accepts the link.
+// A project's invites were moved to its workspace, at most Member
+// (migration 0214_workspace_roles.sql, #808). Migration
 // 0140_invites.sql says what each column holds. A link is a credential:
 // its token is returned once, by MakeInvite, and only its hash is kept.
 // This file keeps them, and each one made, withdrawn or accepted adds its
@@ -70,7 +72,7 @@ var (
 // Invite is one invite's row, without its token or the token's hash.
 type Invite struct {
 	ID      int64
-	Level   levels.Kind // levels.Org or levels.Project
+	Level   levels.Kind // levels.Org
 	LevelID string
 	// Role is GrantViewer, GrantMember or GrantAdmin.
 	Role string
@@ -89,9 +91,23 @@ type Invite struct {
 	// (InviteAddressSealID); nil for a link made to copy, and once the
 	// invite is used, withdrawn or cleaned up.
 	SealedAddress []byte
-	// LevelName is the organization's login or the project's name, as the
-	// audit names the level; set only by AcceptInvite ("" when not kept).
+	// AddressSeal is what SealedAddress was sealed for when that isn't
+	// the invite's own level: an invite moved from a project keeps its
+	// address sealed as it was (never opened to move it). "" for the
+	// level's own (InviteAddressSealID).
+	AddressSeal string
+	// LevelName is the code account's login, as the audit names the
+	// level; set only by AcceptInvite ("" when not kept).
 	LevelName string
+}
+
+// AddressSealID is what inv's SealedAddress opens with (secret.Sealer's
+// id): the level it was sealed for.
+func (inv Invite) AddressSealID() string {
+	if inv.AddressSeal != "" {
+		return inv.AddressSeal
+	}
+	return InviteAddressSealID(inv.Level, inv.LevelID)
 }
 
 // InviteAccept is who accepts an invite, and when: their account and the
@@ -149,7 +165,7 @@ func invitesLockKey(level levels.Kind, levelID string) int64 {
 	return int64(h.Sum64())
 }
 
-const inviteCols = `id, level, level_id, role, by, by_login, created, expires, used_by, used_at, withdrawn_at, address`
+const inviteCols = `id, level, level_id, role, by, by_login, created, expires, used_by, used_at, withdrawn_at, address, address_seal`
 
 func scanInvite(row pgx.Row) (Invite, error) {
 	var inv Invite
@@ -157,7 +173,7 @@ func scanInvite(row pgx.Row) (Invite, error) {
 	var usedBy *string
 	var usedAt, withdrawnAt *time.Time
 	err := row.Scan(&inv.ID, &level, &inv.LevelID, &inv.Role, &inv.By.ID, &inv.By.Login,
-		&inv.Created, &inv.Expires, &usedBy, &usedAt, &withdrawnAt, &inv.SealedAddress)
+		&inv.Created, &inv.Expires, &usedBy, &usedAt, &withdrawnAt, &inv.SealedAddress, &inv.AddressSeal)
 	inv.Level = levels.Kind(level)
 	if usedBy != nil {
 		inv.UsedBy = *usedBy
@@ -553,7 +569,7 @@ func inviteRefusal(ctx context.Context, tx pgx.Tx, hash string, at time.Time) er
 // InvitePreview is what an open invite gives, before it is accepted: the
 // invite (with LevelName) and how many repositories its level has, whose
 // settings, stats and task titles its role shows. ReposKnown is false
-// when they can't be counted: an organization whose name isn't stored
+// when they can't be counted: a code account whose name isn't stored
 // (its repositories are kept by name), so Repos 0 never stands for "not
 // known".
 type InvitePreview struct {
@@ -564,9 +580,8 @@ type InvitePreview struct {
 
 // PreviewInvite reads the invite whose token is token as it is at now,
 // changing nothing (a read-only transaction): its level (with its name),
-// its role and the number of repositories at its level, the
-// organization's repositories that hold a place on this server or the
-// project's. It is refused as AcceptInvite would be, with
+// its role and the number of repositories at its level, the code
+// account's repositories that hold a place on this server. It is refused as AcceptInvite would be, with
 // ErrInviteUnknown, ErrInviteUsed, ErrInviteWithdrawn or
 // ErrInviteExpired, so it tells nothing about a link that isn't open,
 // and nothing without the token.
@@ -599,16 +614,10 @@ func (db *DB) PreviewInvite(ctx context.Context, token string, now time.Time) (I
 			return err
 		}
 		inv.LevelName = ref.Name
-		switch inv.Level {
-		case levels.Org:
-			if ref.Name != "" {
-				out.ReposKnown = true
-				err = tx.QueryRow(ctx, `SELECT count(*) FROM org_repos WHERE org = $1 AND freed IS NULL`,
-					strings.ToLower(ref.Name)).Scan(&out.Repos)
-			}
-		case levels.Project:
+		if ref.Name != "" {
 			out.ReposKnown = true
-			err = tx.QueryRow(ctx, `SELECT count(*) FROM project_repos WHERE project_id::text = $1`, ref.ID).Scan(&out.Repos)
+			err = tx.QueryRow(ctx, `SELECT count(*) FROM org_repos WHERE org = $1 AND freed IS NULL`,
+				strings.ToLower(ref.Name)).Scan(&out.Repos)
 		}
 		out.Invite = inv
 		return err

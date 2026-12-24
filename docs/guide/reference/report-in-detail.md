@@ -50,7 +50,9 @@ folded away. It shows, in this order:
     task** when a suggestion has one, else to **Flaky tests**.
   - **What each agent did**: one bar per agent that writes code, the most
     pull requests merged first (reviewers are in the **Agents** table). Agents
-    that merged nothing share one line.
+    that merged nothing share one line. The rows add up to the number at
+    the top: **Agent not known** is the pull requests no agent took a task
+    for.
 - **For engineers**: one fold with the detail below: the flow, **Numbers**
   and every part listed under "The parts under **More**".
 - **Flow**: the steps a pull request from an agent goes through, in order
