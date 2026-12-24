@@ -48,11 +48,11 @@ type fake struct {
 	issuesErr error
 }
 
-func (f *fake) GetRepo(context.Context, string, string) (github.Repo, error) {
+func (f *fake) DefaultBranch(context.Context, string, string) (string, error) {
 	f.mu.Lock()
 	f.reads++
 	f.mu.Unlock()
-	return github.Repo{DefaultBranch: "main"}, nil
+	return "main", nil
 }
 
 func (f *fake) OpenIssues(_ context.Context, _, _, label string) ([]github.Issue, error) {

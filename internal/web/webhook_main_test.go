@@ -31,8 +31,8 @@ type mainHost struct {
 	prReads  int
 }
 
-func (h *mainHost) GetRepo(_ context.Context, owner, name string) (github.Repo, error) {
-	return github.Repo{FullName: owner + "/" + name, DefaultBranch: "main"}, nil
+func (h *mainHost) DefaultBranch(_ context.Context, owner, name string) (string, error) {
+	return "main", nil
 }
 
 func (h *mainHost) OpenIssues(context.Context, string, string, string) ([]github.Issue, error) {

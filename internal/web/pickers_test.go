@@ -15,7 +15,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
@@ -31,22 +30,26 @@ type pickerFake struct {
 	treeAt                      []string // the commits trees were read at
 }
 
-func (f *pickerFake) GetRepo(context.Context, string, string) (github.Repo, error) {
+// read counts one read in n, and fails it when fail is set (f.mu held).
+func (f *pickerFake) read(n *int) error {
+	*n++
+	if f.fail {
+		return errors.New("down")
+	}
+	return nil
+}
+
+func (f *pickerFake) DefaultBranch(context.Context, string, string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.repos++
-	if f.fail {
-		return github.Repo{}, errors.New("down")
-	}
-	return github.Repo{FullName: "acme/app", DefaultBranch: "main"}, nil
+	return "main", f.read(&f.repos)
 }
 
 func (f *pickerFake) BranchHead(_ context.Context, _, _, branch string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.heads++
-	if f.fail {
-		return "", errors.New("down")
+	if err := f.read(&f.heads); err != nil {
+		return "", err
 	}
 	if branch != "main" {
 		return "", errors.New("no such branch")
@@ -57,10 +60,9 @@ func (f *pickerFake) BranchHead(_ context.Context, _, _, branch string) (string,
 func (f *pickerFake) TreePaths(_ context.Context, _, _, commit string) ([]string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.trees++
 	f.treeAt = append(f.treeAt, commit)
-	if f.fail {
-		return nil, false, errors.New("down")
+	if err := f.read(&f.trees); err != nil {
+		return nil, false, err
 	}
 	return f.paths, !f.truncated, nil
 }
@@ -254,14 +256,14 @@ type ctxPickerFake struct {
 	onRead func()
 }
 
-func (f ctxPickerFake) GetRepo(ctx context.Context, owner, name string) (github.Repo, error) {
+func (f ctxPickerFake) DefaultBranch(ctx context.Context, owner, name string) (string, error) {
 	if f.onRead != nil {
 		f.onRead()
 	}
 	if err := ctx.Err(); err != nil {
-		return github.Repo{}, err
+		return "", err
 	}
-	return f.pickerFake.GetRepo(ctx, owner, name)
+	return f.pickerFake.DefaultBranch(ctx, owner, name)
 }
 
 // #2275: a caller that gives up (a page closed, or "Set for you"'s short

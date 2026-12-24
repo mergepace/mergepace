@@ -1409,7 +1409,11 @@ func (s *Server) mcpFollow(ctx context.Context, args json.RawMessage) (any, erro
 	if s.Notify == nil {
 		return nil, &mcp.UserError{Msg: "Following pull requests is off on this server: it needs Mergepace's database (DATABASE_URL)."}
 	}
-	repo, err := s.pickRepo(ctx, a.Repo, "", false)
+	agent, err := optionalAgentName(ctx, a.Agent)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := s.pickRepo(ctx, a.Repo, agent, false)
 	if err != nil {
 		return nil, err
 	}
