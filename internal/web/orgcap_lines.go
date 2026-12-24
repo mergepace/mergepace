@@ -121,9 +121,15 @@ func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	// portal: a second checkout would start a second subscription (the
 	// saved plan is set by the provider's webhook; a plan that can't be
 	// read opens nothing, fail closed).
-	cur, _, err := s.Plans.Store.PlanOf(r.Context(), org)
+	// One plan per workspace (#804): an account whose workspace's plan is
+	// paid through another of its accounts starts no checkout either.
+	st, err := s.Plans.planStanding(r.Context(), strings.ToLower(org))
 	if err != nil {
 		http.Error(w, "The plan page couldn't be opened just now. Try again in a minute.", http.StatusBadGateway)
+		return
+	}
+	if !st.Own.Paid && st.Plan.Paid && st.From != "" && st.From != strings.ToLower(org) {
+		http.Error(w, org+"'s workspace already pays for its plan through "+st.From+". An admin of "+st.From+" changes it on Settings › Plan.", http.StatusConflict)
 		return
 	}
 	// The plan picked (the provider's own key; "" for its default). The
@@ -131,7 +137,7 @@ func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	plan := strings.TrimSpace(r.URL.Query().Get("plan"))
 	var to string
 	switch {
-	case cur.Paid:
+	case st.Own.Paid || st.Plan.Paid:
 		to, err = s.Plans.Provider.Portal(r.Context(), org)
 	default:
 		to, err = s.Plans.Provider.Checkout(r.Context(), org, plan)

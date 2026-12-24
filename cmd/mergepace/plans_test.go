@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/integration/plans/planstest"
+	"github.com/mergepace/mergepace/internal/web"
 )
 
 // registerFakePlans puts the fake plan provider in plans.Registry once for
@@ -82,5 +84,25 @@ func TestPlansFromWarnsOnUnknownEnv(t *testing.T) {
 	_, err := plansFrom(config.Plans{}, func(string) string { return "nobody" }, &persister{}, slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil || !strings.Contains(buf.String(), EnvPlansProvider+" names no registered provider") {
 		t.Fatalf("err %v, log %q", err, buf.String())
+	}
+}
+
+// The database's plan store says where an account stands in its
+// workspace's plan (#804), so Settings › Plan and Upgrade see whose plan
+// is in use; with no database connected yet, it answers an error, never
+// a plan of none.
+func TestPlansDBStanding(t *testing.T) {
+	t.Parallel()
+	registerFakePlans()
+	got, err := plansFrom(config.Plans{Provider: "fake"}, func(string) string { return "" }, &persister{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, ok := got.Store.(web.PlanStandings)
+	if !ok {
+		t.Fatal("the database's plan store doesn't say where an account stands in its workspace")
+	}
+	if _, err := ps.PlanStanding(context.Background(), "acme"); err == nil {
+		t.Fatal("PlanStanding with no database: no error")
 	}
 }

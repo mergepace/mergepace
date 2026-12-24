@@ -2,9 +2,14 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
+	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/mergepace/mergepace/internal/integration/plans"
 )
 
@@ -183,5 +188,281 @@ func TestNoCapIsBigger(t *testing.T) {
 	got, err := db.GraceStart(ctx, "acme", later, later)
 	if err != nil || !got.Equal(later) {
 		t.Fatalf("grace after moving to no cap starts %v (%v); want a fresh one", got, err)
+	}
+}
+
+// fabrikamWS is a workspace holding the code accounts acme and beta.
+const fabrikamWS = "01900000-0000-7000-8000-0000000080a1"
+
+// workspaceOf puts the code accounts logins (github.com, IDs from 801) in
+// one workspace, fabrikamWS.
+func workspaceOf(t *testing.T, db *DB, logins ...string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := db.pool.Exec(ctx, `INSERT INTO workspaces (id, name, slug) VALUES ($1, 'Fabrikam', 'fabrikam')`, fabrikamWS); err != nil {
+		t.Fatal(err)
+	}
+	for i, l := range logins {
+		id := fmt.Sprint(801 + i)
+		if _, err := db.pool.Exec(ctx, `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', $1, $2)`, id, l); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id) VALUES ('github.com', $1, $2)`, id, fabrikamWS); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// change saves one plan event and reports whether it was new.
+func change(t *testing.T, db *DB, c plans.Change) bool {
+	t.Helper()
+	ok, err := db.ApplyPlanChange(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok
+}
+
+// planNames is the plan each of orgs uses, by name.
+func planNames(t *testing.T, db *DB, orgs ...string) string {
+	t.Helper()
+	var out []string
+	for _, o := range orgs {
+		p, ok, err := db.PlanOf(context.Background(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			p.Name = "-"
+		}
+		out = append(out, o+":"+p.Name)
+	}
+	return strings.Join(out, " ")
+}
+
+var (
+	wsFree = plans.Plan{Name: "Free", MergesPerMonth: 300}
+	wsPro  = plans.Plan{Name: "Pro", MergesPerMonth: 3000, Paid: true}
+	wsTeam = plans.Plan{Name: "Team", Paid: true}
+)
+
+// One paid and one free account in a workspace: both use the paid plan,
+// whichever was saved first; an account in no workspace keeps its own.
+func TestWorkspacePlanPaidAndFree(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	at := time.Date(2027, 1, 5, 10, 0, 0, 0, time.UTC)
+	workspaceOf(t, db, "acme", "Beta")
+	change(t, db, plans.Change{EventID: "1", Org: "acme", Plan: wsFree, At: at})
+	change(t, db, plans.Change{EventID: "2", Org: "beta", Plan: wsPro, At: at, Ref: "sub_b"})
+	change(t, db, plans.Change{EventID: "3", Org: "acme", Plan: wsFree, At: at.Add(time.Hour)})
+	change(t, db, plans.Change{EventID: "4", Org: "solo", Plan: wsFree, At: at})
+	if got, want := planNames(t, db, "acme", "BETA", "solo", "nobody"), "acme:Pro BETA:Pro solo:Free nobody:-"; got != want {
+		t.Fatalf("plans %s; want %s", got, want)
+	}
+	s, err := db.PlanStanding(context.Background(), "acme")
+	if err != nil || s.From != "beta" || !s.OwnHas || s.Own.Name != "Free" || len(s.AlsoPaid) != 0 {
+		t.Fatalf("acme's standing %+v (%v); want beta's Pro in use, its own Free, nobody paying twice", s, err)
+	}
+}
+
+// Two paid accounts: the workspace keeps the first, and a change, a
+// replay and an end of the other one don't touch it; the other is named
+// as paying twice.
+func TestWorkspacePlanTwoPaid(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	at := time.Date(2027, 1, 5, 10, 0, 0, 0, time.UTC)
+	workspaceOf(t, db, "acme", "beta")
+	change(t, db, plans.Change{EventID: "1", Org: "acme", Plan: wsPro, At: at, Ref: "sub_a"})
+	change(t, db, plans.Change{EventID: "2", Org: "beta", Plan: wsTeam, At: at.Add(time.Hour), Ref: "sub_b"})
+	if got, want := planNames(t, db, "acme", "beta"), "acme:Pro beta:Pro"; got != want {
+		t.Fatalf("after beta pays too: %s; want %s (the kept one)", got, want)
+	}
+	s, err := db.PlanStanding(context.Background(), "beta")
+	if err != nil || s.From != "acme" || s.Own.Name != "Team" || strings.Join(s.AlsoPaid, ",") != "beta" {
+		t.Fatalf("beta's standing %+v (%v); want acme's Pro in use and beta paying twice", s, err)
+	}
+	bigger := plans.Plan{Name: "Enterprise", Paid: true, HostedChecks: 9000}
+	change(t, db, plans.Change{EventID: "3", Org: "beta", Plan: bigger, At: at.Add(2 * time.Hour), Ref: "sub_b"})
+	if change(t, db, plans.Change{EventID: "3", Org: "beta", Plan: bigger, At: at.Add(2 * time.Hour), Ref: "sub_b"}) {
+		t.Fatal("a replayed event was applied again")
+	}
+	change(t, db, plans.Change{EventID: "4", Org: "beta", Plan: wsFree, At: at.Add(3 * time.Hour), Ref: "sub_b", Ends: true})
+	if got, want := planNames(t, db, "acme", "beta"), "acme:Pro beta:Pro"; got != want {
+		t.Fatalf("after beta's own changes: %s; want %s", got, want)
+	}
+}
+
+// The kept plan ends while another is paid: the other takes over, so the
+// workspace never drops to Free.
+func TestWorkspacePlanKeptEnds(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	at := time.Date(2027, 1, 5, 10, 0, 0, 0, time.UTC)
+	workspaceOf(t, db, "acme", "beta")
+	change(t, db, plans.Change{EventID: "1", Org: "acme", Plan: wsTeam, At: at, Ref: "sub_a"})
+	change(t, db, plans.Change{EventID: "2", Org: "beta", Plan: wsPro, At: at, Ref: "sub_b"})
+	change(t, db, plans.Change{EventID: "3", Org: "acme", Plan: wsFree, At: at.Add(time.Hour), Ref: "sub_a", Ends: true})
+	if got, want := planNames(t, db, "acme", "beta"), "acme:Pro beta:Pro"; got != want {
+		t.Fatalf("after the kept plan ended: %s; want %s", got, want)
+	}
+	// acme pays again: beta's plan stays the one in use.
+	change(t, db, plans.Change{EventID: "4", Org: "acme", Plan: wsTeam, At: at.Add(2 * time.Hour), Ref: "sub_a2"})
+	if got, want := planNames(t, db, "acme", "beta"), "acme:Pro beta:Pro"; got != want {
+		t.Fatalf("after acme pays again: %s; want %s", got, want)
+	}
+}
+
+// A bigger cap on the plan in use starts the grace of every account in
+// the workspace afresh; a change to a plan the workspace doesn't use
+// keeps it.
+func TestWorkspacePlanGrace(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	day3 := time.Date(2027, 1, 3, 10, 0, 0, 0, time.UTC)
+	workspaceOf(t, db, "acme", "beta")
+	change(t, db, plans.Change{EventID: "1", Org: "acme", Plan: wsPro, At: day3.Add(-time.Hour), Ref: "sub_a"})
+	if _, err := db.GraceStart(ctx, "beta", day3, day3); err != nil {
+		t.Fatal(err)
+	}
+	change(t, db, plans.Change{EventID: "2", Org: "beta", Plan: wsTeam, At: day3.Add(time.Hour), Ref: "sub_b"})
+	day5 := day3.AddDate(0, 0, 2)
+	if got, err := db.GraceStart(ctx, "acme", day5, day5); err != nil || !got.Equal(day3) {
+		t.Fatalf("grace after a change to the plan not in use starts %v (%v); want day 3 kept", got, err)
+	}
+	change(t, db, plans.Change{EventID: "3", Org: "acme", Plan: wsTeam, At: day5.Add(time.Hour), Ref: "sub_a"})
+	day6 := day3.AddDate(0, 0, 3)
+	if got, err := db.GraceStart(ctx, "beta", day6, day6); err != nil || !got.Equal(day6) {
+		t.Fatalf("grace after the plan in use lost its cap starts %v (%v); want a fresh one on day 6", got, err)
+	}
+}
+
+// A plan, count or grace that can't be read is an error, never a plan of
+// none or a zero count: the dispatcher then holds new work (fail closed).
+func TestWorkspacePlanUnread(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	now := time.Date(2027, 1, 3, 10, 0, 0, 0, time.UTC)
+	if _, _, err := db.PlanOf(ctx, "acme"); err == nil {
+		t.Error("PlanOf on a lost connection: no error")
+	}
+	if _, err := db.OrgMonthMerges(ctx, "acme", now); err == nil {
+		t.Error("OrgMonthMerges on a lost connection: no error")
+	}
+	if _, err := db.GraceStart(ctx, "acme", now, now); err == nil {
+		t.Error("GraceStart on a lost connection: no error")
+	}
+}
+
+// workspacePlansMigration is migration 0210's file name.
+const workspacePlansMigration = "migrations/0210_workspace_plans.sql"
+
+// Migration 0210 on fixed data: each workspace keeps its highest saved
+// plan (a paid one before a free one, no cap before a cap), an account
+// in no workspace keeps none, and running it again changes nothing.
+func TestWorkspacePlansMigration(t *testing.T) {
+	t.Parallel()
+	db := emptyDB(t)
+	ctx := context.Background()
+	if err := db.migrateFrom(ctx, migrationsBefore(workspacePlansMigration)); err != nil {
+		t.Fatal(err)
+	}
+	seedWorkspacePlans(t, db)
+	sql, err := fs.ReadFile(migrations, workspacePlansMigration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := func() string {
+		t.Helper()
+		rows, err := db.pool.Query(ctx, `SELECT workspace_id::text || '=' || org FROM workspace_plans ORDER BY 1`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(got, " ")
+	}
+	want := "01900000-0000-7000-8000-0000000080a1=beta 01900000-0000-7000-8000-0000000080a2=delta"
+	for run := 1; run <= 2; run++ {
+		if _, err := db.pool.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("run %d: %v", run, err)
+		}
+		if got := kept(); got != want {
+			t.Fatalf("run %d: kept %s; want %s", run, got, want)
+		}
+	}
+	if got, want := planNames(t, db, "acme", "gamma", "solo"), "acme:Pro gamma:Team solo:Free"; got != want {
+		t.Fatalf("plans after the migration: %s; want %s", got, want)
+	}
+	// A deleted workspace takes its kept plan with it.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM workspaces WHERE id = '01900000-0000-7000-8000-0000000080a2'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := kept(), "01900000-0000-7000-8000-0000000080a1=beta"; got != want {
+		t.Fatalf("after a workspace is deleted: kept %s; want %s", got, want)
+	}
+}
+
+// Migration 0210 runs in one transaction: when it fails, nothing of it
+// is left, the plans saved before are whole, it isn't recorded as run,
+// and the error names it.
+func TestWorkspacePlansMigrationFails(t *testing.T) {
+	t.Parallel()
+	db := emptyDB(t)
+	ctx := context.Background()
+	if err := db.migrateFrom(ctx, migrationsBefore(workspacePlansMigration)); err != nil {
+		t.Fatal(err)
+	}
+	seedWorkspacePlans(t, db)
+	files := migrationsBefore(workspacePlansMigration)
+	sql, err := fs.ReadFile(migrations, workspacePlansMigration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[workspacePlansMigration] = &fstest.MapFile{Data: append(sql, "\nSELECT 1 / 0;\n"...)}
+	err = db.migrateFrom(ctx, files)
+	if err == nil || !strings.Contains(err.Error(), workspacePlansMigration) {
+		t.Fatalf("a failing migration: %v; want an error naming %s", err, workspacePlansMigration)
+	}
+	var table *string
+	var plansLeft, recorded int
+	if err := db.pool.QueryRow(ctx, `SELECT to_regclass('workspace_plans')::text,
+		(SELECT count(*) FROM org_plans), (SELECT count(*) FROM schema_migrations WHERE name = $1)`, workspacePlansMigration).Scan(&table, &plansLeft, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	if table != nil || plansLeft != 5 || recorded != 0 {
+		t.Fatalf("after the failure: table %v, %d plans, recorded %d; want no table, the 5 plans, not recorded", table, plansLeft, recorded)
+	}
+}
+
+// seedWorkspacePlans saves, before migration 0210, two workspaces and an
+// account in none: fabrikamWS with acme (Free) and beta (Pro, paid), a
+// second with gamma (Pro, paid) and delta (Team, paid, no cap), and solo
+// (Free).
+func seedWorkspacePlans(t *testing.T, db *DB) {
+	t.Helper()
+	ctx := context.Background()
+	for _, q := range []string{
+		`INSERT INTO workspaces (id, name, slug) VALUES ('` + fabrikamWS + `', 'Fabrikam', 'fabrikam'),
+			('01900000-0000-7000-8000-0000000080a2', 'Contoso', 'contoso')`,
+		`INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '801', 'Acme'), ('github.com', '802', 'beta'),
+			('github.com', '803', 'gamma'), ('github.com', '804', 'delta'), ('github.com', '805', 'solo')`,
+		`INSERT INTO workspace_sources (host, owner_id, org_id) VALUES ('github.com', '801', '` + fabrikamWS + `'),
+			('github.com', '802', '` + fabrikamWS + `'), ('github.com', '803', '01900000-0000-7000-8000-0000000080a2'),
+			('github.com', '804', '01900000-0000-7000-8000-0000000080a2')`,
+		`INSERT INTO org_plans (org, name, merges_per_month, hosted_checks, changed_at, paid) VALUES
+			('acme', 'Free', 300, 0, now(), false), ('beta', 'Pro', 3000, 100, now(), true),
+			('gamma', 'Pro', 3000, 100, now(), true), ('delta', 'Team', 0, 500, now(), true),
+			('solo', 'Free', 300, 0, now(), false)`,
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
