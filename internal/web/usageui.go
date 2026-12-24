@@ -191,9 +191,13 @@ func (v *limitsView) LooserUI() *uiLooser {
 		confirm = "1"
 	}
 	fields := limitFields(a.Version, a.Extra, a.Key, a.Value, confirm)
+	at := "#more-limits"
+	if v.Res.Hours {
+		at = "#work-hours"
+	}
 	return &uiLooser{ID: "limits-looser", Lines: a.Lines,
 		Use:  &uiAction{Label: "Use it", Post: v.limitsPostURL(), Primary: true, Target: usageTarget, Fields: fields},
-		Keep: &uiAction{Label: a.Keep, Href: "/r/" + v.Repo + "/agents#more-limits", Get: "/r/" + v.Repo + "/agents", Target: usageTarget}}
+		Keep: &uiAction{Label: a.Keep, Href: "/r/" + v.Repo + "/agents" + at, Get: "/r/" + v.Repo + "/agents", Target: usageTarget}}
 }
 
 // RowUI is one limit as a row: its name, where it comes from and its
@@ -201,14 +205,14 @@ func (v *limitsView) LooserUI() *uiLooser {
 // here.
 func (v *limitsView) RowUI(r limitRow) uiRow { return v.RowUIWith(r, "") }
 
-// RowUIWith is RowUI with HTML under the row's line (the quiet hours form).
+// RowUIWith is RowUI with HTML under the row's line (a small form).
 func (v *limitsView) RowUIWith(r limitRow, extra template.HTML) uiRow {
 	if r.Hint != "" {
 		extra += template.HTML(`<p class="hint">` + template.HTMLEscapeString(r.Hint) + `</p>`)
 	}
 	row := uiRow{ID: "limit-" + r.Key, Title: r.Name, Line: "default " + r.Default, Pill: r.Marker.UIPill(), Extra: extra}
 	switch {
-	case r.Edit && (r.Quiet != nil || r.Form != nil):
+	case r.Edit && r.Form != nil:
 		row.Line += " · " + r.Text
 	case r.Edit:
 		st := v.Stepper(r)

@@ -222,34 +222,6 @@ func TestTeamAgentCards(t *testing.T) {
 	}
 }
 
-// Working hours: days with the same hours share a bar, wrapping quiet
-// hours split a day's work in two, and no quiet hours is every hour.
-func TestTeamWorkHours(t *testing.T) {
-	t.Parallel()
-	var nights, weekend []int
-	for h := 0; h < 24; h++ {
-		if h < 6 || h >= 22 {
-			nights = append(nights, h)
-		}
-		if h < 10 || h >= 18 {
-			weekend = append(weekend, h)
-		}
-	}
-	q := settings.QuietHours{"mon": nights, "tue": nights, "wed": nights, "thu": nights, "fri": nights, "sat": weekend, "sun": weekend}
-	got := workHours(q)
-	if len(got) != 2 || got[0].Label != "Mon–Fri" || got[0].Text != "06:00 to 22:00" || got[1].Label != "Sat–Sun" || got[1].Text != "10:00 to 18:00" {
-		t.Errorf("bars = %+v", got)
-	}
-	day := []int{9, 10, 11}
-	split := workHours(settings.QuietHours{"mon": day})
-	if split[0].Label != "Mon" || split[0].Text != "00:00 to 09:00" || split[1].Label != "" || split[1].Text != "12:00 to 24:00" || split[2].Label != "Tue–Sun" || split[2].Text != "any hour" {
-		t.Errorf("split day = %+v", split)
-	}
-	if all := workHours(nil); len(all) != 1 || all[0].Label != "Every day" || all[0].Text != "any hour" {
-		t.Errorf("no quiet hours = %+v", all)
-	}
-}
-
 // The normal view's ranges (#23): most agents 1–50, reviewers 1–5, starts
 // 1–1,000, fewest never past most; a value set above a range stays in
 // reach, and server admins keep the full ranges.

@@ -1019,34 +1019,28 @@ document.addEventListener("change", function (e) {
   if (f && f.requestSubmit) f.requestSubmit();
 });
 
-// Team › How much › More limits: every control belongs to one form with one
-// Save. Any change marks it "Not saved yet"; the quiet hours picker sends
-// the browser's time zone with the form, says which clock the hours are on,
-// and ticks every day when hours are first picked.
+// The browser names its time zone (cookie mp_zone), so the server draws
+// hours on the person's own clock. A part that was drawn on another one (the
+// first page ever opened, or after a trip: data-zone says which) is asked
+// for again, once.
 (function () {
-  function form(r) { return r && r.querySelector && r.querySelector("form[data-save-form]"); }
+  var zone = "";
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (err) {}
+  if (!/^[\w+\/-]+$/.test(zone)) return;
+  document.cookie = "mp_zone=" + zone + "; path=/; max-age=31536000; samesite=lax" + (location.protocol === "https:" ? "; secure" : "");
+  var part = document.querySelector("[data-zone]");
+  if (!part || part.getAttribute("data-zone") === zone) return;
+  var id = "#" + part.id;
+  htmx.ajax("GET", location.pathname + location.search, { source: part, target: id, select: id, swap: "outerHTML" });
+})();
+
+// Team › How much › More limits: every control belongs to one form with one
+// Save. Any change marks it "Not saved yet".
+(function () {
   function mark(f) {
     var bar = document.getElementById(f.id.replace("-form", "-save-bar"));
     var t = bar && bar.querySelector("[data-unsaved]");
     if (t) t.hidden = false;
-  }
-  function zone(r) {
-    try {
-      var z = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (!z || !r || !r.querySelectorAll) return;
-      r.querySelectorAll("[data-quiet-hours]").forEach(function (box) {
-        var i = box.querySelector("input[name='quiet_zone']");
-        if (!i) return;
-        i.value = z;
-        var t = box.querySelector("[data-zone-text]");
-        if (t) t.textContent = "hours in " + z.replace(/_/g, " ");
-        box.addEventListener("change", function (e) {
-          if (e.target.name !== "quiet_start" && e.target.name !== "quiet_end") return;
-          var d = box.querySelectorAll("input[name='quiet_days']");
-          if (!Array.prototype.some.call(d, function (x) { return x.checked; })) d.forEach(function (x) { x.checked = true; });
-        });
-      });
-    } catch (err) {}
   }
   document.addEventListener("change", function (e) {
     var f = e.target && e.target.form;
@@ -1056,8 +1050,6 @@ document.addEventListener("change", function (e) {
     var f = e.target && e.target.form;
     if (f && f.hasAttribute && f.hasAttribute("data-save-form")) mark(f);
   });
-  zone(document);
-  document.addEventListener("htmx:load", function (e) { zone(e.detail.elt); });
 })();
 
 // Right now's junction (#190). The part swaps itself on the repository's

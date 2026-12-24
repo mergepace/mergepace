@@ -94,8 +94,9 @@ as one number with − and + (it saves at once; lowering it lowers Fewest with
 it), a picture of the lanes in use, and a line on what to expect: past three
 at once, more agents start waiting on each other's folders. **When do they
 work?** draws the hours agents may start new tasks (outside the quiet hours,
-in UTC) as a bar per group of days, and **How much may agents use?** draws the
-usage budget used so far; the budget form and **More limits** are under them.
+on your own clock) as a bar per group of days, with **Change hours** under it,
+and **How much may agents use?** draws the usage budget used so far; the
+budget form and **More limits** are under them.
 
 The sizes and the other numbers are in the fold **Sizes, fewest agents,
 reviewers and agent starts a day**, so a small plan doesn't run out halfway.
