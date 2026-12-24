@@ -533,7 +533,7 @@ func (s *Server) onlyKnownPage(w http.ResponseWriter, r *http.Request) {
 		// accept nobody, as accepting every agent waiting would let them
 		// all work with no "Looser:" list. Waiting agents are accepted
 		// one by one.
-		http.Redirect(w, r, repoPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, seenView{Repo: repo}.OpenLink(), http.StatusSeeOther)
 		return
 	}
 	now := s.Now().UTC()
@@ -587,7 +587,8 @@ func (s *Server) onlyKnownPage(w http.ResponseWriter, r *http.Request) {
 		s.addSettingChanged(repo, who, []settingMove{{name: "Only known agents", was: onOffWords(!on), now: onOffWords(on), looser: !on}}, !on)
 	}
 	s.afterSettings(repo)
-	http.Redirect(w, r, repoPath(repo), http.StatusSeeOther)
+	// Back to the switch, unfolded: it says whether it is on.
+	http.Redirect(w, r, seenView{Repo: repo}.OpenLink(), http.StatusSeeOther)
 }
 
 // acceptSeenBefore accepts, by who, each of repo's agents not accepted yet
