@@ -26,6 +26,9 @@ type withInstructions struct {
 	Instructions string `json:"instructions,omitempty"`
 	// TaskText is the task's own text in a marked block (assignedTaskText).
 	TaskText string `json:"task_text,omitempty"`
+	// TaskFields are the task's fields, for a worker that builds its own
+	// block (mergepace work): outside text, like TaskText.
+	TaskFields *prompts.TaskFields `json:"task_fields,omitempty"`
 	// Branch is the branch to work on, when a task is assigned
 	// (suggestedBranch).
 	Branch string `json:"branch,omitempty"`
@@ -53,10 +56,41 @@ func assignedTaskText(res route.Result) string {
 		return ""
 	}
 	t := res.Task
-	if t.Title == "" && t.URL == "" && t.Body == "" && t.DoneWhen == "" {
+	if t.Title == "" && t.URL == "" && t.Body == "" && t.DoneWhen == "" && t.CheckText == "" {
 		return ""
 	}
-	return prompts.TaskText(t.SourceName, t.Title, t.URL, nil, t.Body, t.DoneWhen)
+	f, doneWhen := assignedTaskFields(t), ""
+	if len(f.DoneWhen) == 0 {
+		doneWhen = t.DoneWhen // the source's own, when its text has no list
+	}
+	return prompts.TaskTextFields(t.SourceName, t.Title, t.URL, nil, "", doneWhen, f)
+}
+
+// assignedFieldsOf is the fields of the task res hands out, for a worker:
+// nil when res hands out no task text (assignedTaskText).
+func assignedFieldsOf(res route.Result) *prompts.TaskFields {
+	if assignedTaskText(res) == "" {
+		return nil
+	}
+	f := assignedTaskFields(res.Task)
+	if d := strings.TrimSpace(res.Task.DoneWhen); len(f.DoneWhen) == 0 && d != "" {
+		f.DoneWhen = []string{d}
+	}
+	return &f
+}
+
+// assignedTaskFields is every field of the task t, read from its text as
+// the one task format (route.Task.Form): what, done when, how to check, not
+// in this task and design, with the lines a repository asks for.
+func assignedTaskFields(t *route.Task) prompts.TaskFields {
+	f := t.Form()
+	extra := f.Extra[:0:0]
+	for _, e := range f.Extra {
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(e)), "repository:") {
+			extra = append(extra, e)
+		}
+	}
+	return prompts.TaskFields{What: f.What, DoneWhen: f.DoneWhen, HowToCheck: f.HowToCheck, NotInTask: f.NotInTask, Design: f.Design, Extra: extra}
 }
 
 // briefOf is the brief of the task res hands out (taskbrief), made from the
@@ -177,7 +211,7 @@ func (s *Server) apiNext(w http.ResponseWriter, r *http.Request) {
 	s.noteTaskHeld(req.Repo, res)
 	s.noteTaskAsked(req.Repo, req.Agent, askedVia(res, "next_task"))
 	s.noteStartEmpty(r.Context(), req.Repo, req.Agent, res)
-	writeJSON(w, http.StatusOK, withInstructions{res, s.handoutInstructions(req.Repo, res), assignedTaskText(res), s.handoutBranch(req.Repo, res), s.instructionsFrom(req.Repo, res), s.briefOf(req.Repo, res), s.assignedRules(r.Context(), req.Repo, res, req.RulesVersion)})
+	writeJSON(w, http.StatusOK, withInstructions{res, s.handoutInstructions(req.Repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(req.Repo, res), s.instructionsFrom(req.Repo, res), s.briefOf(req.Repo, res), s.assignedRules(r.Context(), req.Repo, res, req.RulesVersion)})
 }
 
 // askedVia is res as its task_asked records it: a wait for the usage
@@ -260,7 +294,7 @@ func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 	if res.Status == route.Conflict {
 		code = http.StatusConflict
 	}
-	writeJSON(w, code, withInstructions{res, s.handoutInstructions(req.Repo, res), assignedTaskText(res), s.handoutBranch(req.Repo, res), s.instructionsFrom(req.Repo, res), s.briefOf(req.Repo, res), s.assignedRules(r.Context(), req.Repo, res, req.RulesVersion)})
+	writeJSON(w, code, withInstructions{res, s.handoutInstructions(req.Repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(req.Repo, res), s.instructionsFrom(req.Repo, res), s.briefOf(req.Repo, res), s.assignedRules(r.Context(), req.Repo, res, req.RulesVersion)})
 }
 
 func (s *Server) apiRenew(w http.ResponseWriter, r *http.Request) {
