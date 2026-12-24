@@ -19,6 +19,23 @@ func newestFirst(list ...events.Event) []events.Event {
 	return out
 }
 
+// wouldHaveRow is one expected row of the section: its text and what
+// happened after.
+type wouldHaveRow struct{ text, then string }
+
+// wantWouldHaveRows fails the test unless v's rows are exactly want.
+func wantWouldHaveRows(t *testing.T, v *wouldHaveView, want []wouldHaveRow) {
+	t.Helper()
+	if len(v.Rows) != len(want) {
+		t.Fatalf("rows %+v", v.Rows)
+	}
+	for i, w := range want {
+		if v.Rows[i].Text != w.text || v.Rows[i].Then != w.then {
+			t.Errorf("row %d: %q; %q, want %q; %q", i, v.Rows[i].Text, v.Rows[i].Then, w.text, w.then)
+		}
+	}
+}
+
 // The section compares each decision with what happened, counts each pull
 // request's merge once (from the first time it would have merged), and
 // totals the merges, those merged too and the time saved.
@@ -51,7 +68,7 @@ func TestWouldHaveComparesWithWhatHappened(t *testing.T) {
 	if v.Merges != 5 || v.Matched != 1 || v.Saved != 2 {
 		t.Fatalf("totals: %d merges, %d matched, %.1f hours saved", v.Merges, v.Matched, v.Saved)
 	}
-	want := []struct{ text, then string }{
+	want := []wouldHaveRow{
 		{"Would have merged #21 (rule: Small changes)", "not merged yet"},
 		{"Would have started a reviewer for #14 (to review it)", ""},
 		{"Would have merged #20 (rule: Small changes)", "it was closed without merging"},
@@ -60,14 +77,7 @@ func TestWouldHaveComparesWithWhatHappened(t *testing.T) {
 		{"Would have merged #22 (rule: Small changes)", `an agent merged it before this was recorded, so it isn't counted in "were merged too"`},
 		{"Would have merged #12 (rule: Small changes)", "a person merged it at " + whenText(at(-18))},
 	}
-	if len(v.Rows) != len(want) {
-		t.Fatalf("rows %+v", v.Rows)
-	}
-	for i, w := range want {
-		if v.Rows[i].Text != w.text || v.Rows[i].Then != w.then {
-			t.Errorf("row %d: %q; %q, want %q; %q", i, v.Rows[i].Text, v.Rows[i].Then, w.text, w.then)
-		}
-	}
+	wantWouldHaveRows(t, v, want)
 	if !v.Rows[6].Match || !v.Rows[5].Match || !v.Rows[4].Match || !v.Rows[3].Miss || !v.Rows[2].Miss || v.Rows[0].Match || v.Rows[0].Miss {
 		t.Errorf("marks %+v", v.Rows)
 	}

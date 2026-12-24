@@ -86,17 +86,10 @@ func TestWouldHaveLastHoldCounts(t *testing.T) {
 		merged(-20, 4),
 		would(-19, 4, "held #4: something else"),
 	), settings.ModeWatch, now, 7)
-	want := []struct{ text, then string }{
+	want := []wouldHaveRow{
 		{"Would have held #4: tests failed on the latest commit", "a person merged it anyway"},
 		{"Would have held #3: tests failed on the latest commit", "a person merged it anyway"},
 		{"Would have held #1: the rule “Risky files” needs a person's approval", "a person merged it anyway"},
 	}
-	if len(v.Rows) != len(want) {
-		t.Fatalf("rows %+v", v.Rows)
-	}
-	for i, w := range want {
-		if v.Rows[i].Text != w.text || v.Rows[i].Then != w.then {
-			t.Errorf("row %d: %q; %q, want %q; %q", i, v.Rows[i].Text, v.Rows[i].Then, w.text, w.then)
-		}
-	}
+	wantWouldHaveRows(t, v, want)
 }
