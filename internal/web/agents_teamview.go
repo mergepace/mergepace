@@ -311,6 +311,8 @@ func (d pageData) NeedsRows() []uiRow {
 		}
 		row := uiRow{Title: l.Text, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}}
 		if l.Add != "" {
+			// The button beside it adds one, on this very tab.
+			row.Title = strings.TrimSuffix(l.Text, ": add one on the Team tab")
 			row.Action = &uiAction{Label: "Add", Href: l.Add}
 		}
 		out = append(out, row)

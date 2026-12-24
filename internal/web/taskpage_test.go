@@ -59,6 +59,32 @@ func TestTaskPageShowsTaskAndPullRequest(t *testing.T) {
 	}
 }
 
+// A pull request's page says what it waits for, not what its column on Work
+// says of the others: a draft waits to be marked ready, and one whose tests
+// fail isn't waiting for tests.
+func TestTaskPageSaysWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+	srv, app, _, browser := signedInMergeSite(t)
+	opened := app.Now().Add(-20 * time.Second)
+	app.Why = fakeWhy{evs: []events.Event{
+		{At: opened, Repo: "acme/app", Kind: events.PROpened, PR: 7},
+		{At: opened, Repo: "acme/app", Kind: events.PROpened, PR: 8},
+	}}
+	seedCards(app, liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{
+		{Number: 7, Title: "A page", Phase: stats.PhaseDraft, State: "Draft"},
+		{Number: 8, Title: "A fix", Phase: stats.PhaseTestsFailed, State: "Tests failing"},
+	}}})
+	_, draft := whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
+	inOrder(t, draft, "Opened on GitHub. Draft: it waits until it is marked ready for review.", `class="ui-pill">Draft<`, "just started")
+	_, failing := whyPage(t, browser, srv.URL, "/r/acme/app/pr/8")
+	inOrder(t, failing, "Opened on GitHub. Tests failing: the agent fixes them.", `class="ui-pill warn">Waiting`)
+	for _, body := range []string{draft, failing} {
+		if strings.Contains(body, "waiting for tests") || strings.Contains(body, "for just started") {
+			t.Errorf("says it waits for tests, or \"for just started\":\n%s", body)
+		}
+	}
+}
+
 // #192: a question shows the agent's words, its answer buttons for a
 // person who may answer, and "Write my own answer"; pressing an answer
 // goes through the answer handler as on Today (the question label comes

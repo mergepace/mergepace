@@ -83,9 +83,28 @@ func (d pageData) TeamHead() ui.PageHead {
 	return ui.PageHead{Title: "Team", Line: "Who works here, how many at once, when, and how much they may use."}
 }
 
+// teamCardRank is an agent's place among the cards: one a person must look
+// at, one at work, one ready for work, then the quiet and the paused ones.
+func teamCardRank(r agentRow) int {
+	switch state := agentCardState(r); {
+	case r.Paused:
+		return 5
+	case state == ui.StateStop:
+		return 0
+	case state == ui.StateHold:
+		return 1
+	case state == ui.StateNow:
+		return 2
+	case r.Status == statusWaiting:
+		return 3
+	}
+	return 4
+}
+
 // AgentCards are "Your agents right now": the waiting workers first (one
 // that must be updated says so), then each agent that isn't a launcher's
-// row or older, with its state on the card's edge. At most teamCardsShown.
+// row or older, by teamCardRank, with its state on the card's edge. At most
+// teamCardsShown.
 func (d pageData) AgentCards() []ui.TaskCard {
 	var out []ui.TaskCard
 	for _, w := range d.Workers {
@@ -100,7 +119,9 @@ func (d pageData) AgentCards() []ui.TaskCard {
 		}
 		out = append(out, c)
 	}
-	for _, r := range d.AgentRows {
+	rows := slices.Clone(d.AgentRows)
+	slices.SortStableFunc(rows, func(a, b agentRow) int { return cmp.Compare(teamCardRank(a), teamCardRank(b)) })
+	for _, r := range rows {
 		if r.IsLauncher || r.Older {
 			continue
 		}
