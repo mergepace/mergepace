@@ -139,6 +139,37 @@ type taskWriteBody struct {
 	Paths     *[]string  `json:"paths"`
 	DoneWhen  *string    `json:"done_when"`
 	Priority  *int       `json:"priority"`
+	// The fields of the one task format (docs/design/tasks, "One task
+	// format"), all optional.
+	What       *string   `json:"what"`
+	After      *[]string `json:"after"`
+	HowToCheck *string   `json:"how_to_check"`
+	NotInTask  *string   `json:"not_in_task"`
+	Design     *string   `json:"design"`
+}
+
+// taskFieldNames lists a task's fields for a refusal of one Mergepace
+// doesn't know.
+const taskFieldNames = "ref, title, url, paths, done_when, priority, created_at, what, after, how_to_check, not_in_task and design"
+
+// input is req's task as the list takes it: a field left out is empty.
+func (req taskWriteBody) input() route.TaskInput {
+	in := req.patch().Apply(route.TaskInput{Ref: req.Ref})
+	if req.CreatedAt != nil {
+		in.CreatedAt = *req.CreatedAt
+	}
+	return in
+}
+
+// patch is the fields req sends, for an edit: nil is left as it is.
+func (req taskWriteBody) patch() route.TaskPatch {
+	return route.TaskPatch{Title: req.Title, URL: req.URL, Paths: req.Paths, DoneWhen: req.DoneWhen, Priority: req.Priority,
+		What: req.What, After: req.After, HowToCheck: req.HowToCheck, NotInTask: req.NotInTask, Design: req.Design}
+}
+
+// sendsTask says whether req sends any of a task's fields (beyond its ref).
+func (req taskWriteBody) sendsTask() bool {
+	return req.CreatedAt != nil || req.patch() != (route.TaskPatch{})
 }
 
 // apiOwnTask is a task of Mergepace's own list as a task write answers it.
@@ -152,7 +183,13 @@ type apiOwnTask struct {
 	Paths    []string `json:"paths,omitempty"`
 	DoneWhen string   `json:"done_when,omitempty"`
 	Priority int      `json:"priority"`
-	Source   string   `json:"source"`
+	// The fields of the one task format, when the task has them.
+	What       string   `json:"what,omitempty"`
+	After      []string `json:"after,omitempty"`
+	HowToCheck string   `json:"how_to_check,omitempty"`
+	NotInTask  string   `json:"not_in_task,omitempty"`
+	Design     string   `json:"design,omitempty"`
+	Source     string   `json:"source"`
 	// Note says why the task isn't handed out, or why nothing changed.
 	Note string `json:"note,omitempty"`
 }
@@ -241,7 +278,7 @@ func decodeTaskBody(body io.Reader, req *taskWriteBody) *taskRefusal {
 		return &taskRefusal{http.StatusRequestEntityTooLarge, msgTaskTooBig}
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
 		field := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)
-		return &taskRefusal{http.StatusBadRequest, fmt.Sprintf("Mergepace doesn't know the field %q. A task's fields are repo, ref, title, url, paths, done_when, priority and created_at.", plainField(field))}
+		return &taskRefusal{http.StatusBadRequest, fmt.Sprintf("Mergepace doesn't know the field %q. A task's fields are repo, %s.", plainField(field), taskFieldNames)}
 	}
 	return &taskRefusal{http.StatusBadRequest, `The request body must be one JSON object, for example {"repo":"acme/app","title":"Fix the login page"}.`}
 }
@@ -333,25 +370,7 @@ func (s *Server) apiTaskRemove(w http.ResponseWriter, r *http.Request) {
 // putOwnTask adds req's task to repo's list, or updates the open task
 // with its ref.
 func (s *Server) putOwnTask(ctx context.Context, b *route.Builtin, repo, by string, req taskWriteBody) (apiOwnTask, error) {
-	in := route.TaskInput{Ref: req.Ref}
-	if req.Title != nil {
-		in.Title = *req.Title
-	}
-	if req.URL != nil {
-		in.URL = *req.URL
-	}
-	if req.Paths != nil {
-		in.Paths = *req.Paths
-	}
-	if req.DoneWhen != nil {
-		in.DoneWhen = *req.DoneWhen
-	}
-	if req.Priority != nil {
-		in.Priority = *req.Priority
-	}
-	if req.CreatedAt != nil {
-		in.CreatedAt = *req.CreatedAt
-	}
+	in := req.input()
 	res, err := b.Put(ctx, repo, by, in)
 	if err != nil {
 		return apiOwnTask{}, err
@@ -370,8 +389,7 @@ func (s *Server) editOwnTask(ctx context.Context, b *route.Builtin, repo, by str
 	}
 	// Only the fields sent are changed, with the others read when the
 	// change is made: two edits of one task at once both keep theirs.
-	patch := route.TaskPatch{Title: req.Title, URL: req.URL, Paths: req.Paths, DoneWhen: req.DoneWhen, Priority: req.Priority}
-	if err := b.Edit(ctx, repo, by, ref, patch); err != nil {
+	if err := b.Edit(ctx, repo, by, ref, req.patch()); err != nil {
 		return apiOwnTask{}, err
 	}
 	return s.ownTaskAnswer(ctx, b, repo, ref, route.TaskWasUpdated, route.TaskInput{}), nil
@@ -381,7 +399,7 @@ func (s *Server) editOwnTask(ctx context.Context, b *route.Builtin, repo, by str
 // repository: the API's repo (or the key's), the page's address, and the
 // connector's repo, required there (mcpTaskRemove).
 func (s *Server) removeOwnTask(ctx context.Context, b *route.Builtin, repo, by string, req taskWriteBody) (apiOwnTask, error) {
-	if req.Title != nil || req.URL != nil || req.Paths != nil || req.DoneWhen != nil || req.Priority != nil || req.CreatedAt != nil {
+	if req.sendsTask() {
 		return apiOwnTask{}, &taskRefusal{http.StatusBadRequest, `Removing a task takes only "repo" and "ref". Leave the other fields out.`}
 	}
 	ref := strings.TrimSpace(req.Ref)
@@ -519,6 +537,13 @@ func (s *Server) ownTaskAnswer(ctx context.Context, b *route.Builtin, repo, ref,
 	t, found, err := openOwnTask(ctx, b, repo, ref)
 	if err != nil || !found {
 		t = route.Task{Title: strings.TrimSpace(in.Title), URL: strings.TrimSpace(in.URL), Paths: in.Paths, DoneWhen: strings.TrimSpace(in.DoneWhen), Priority: in.Priority}
+		out.What, out.After, out.HowToCheck = strings.TrimSpace(in.What), in.After, strings.TrimSpace(in.HowToCheck)
+		out.NotInTask, out.Design = strings.TrimSpace(in.NotInTask), strings.TrimSpace(in.Design)
+	} else {
+		// The fields as the list keeps them, read back as an agent gets
+		// them (route.Task.Form).
+		f := t.Form()
+		out.What, out.After, out.HowToCheck, out.NotInTask, out.Design = f.What, t.AfterRefs(), f.HowToCheck, f.NotInTask, f.Design
 	}
 	out.Title, out.URL, out.Paths, out.DoneWhen, out.Priority = t.Title, t.URL, t.Paths, t.DoneWhen, t.Priority
 	if cfg, err := s.Router.ConfigOf(repo); err == nil && !cfg.SourceOn(config.SourceBuiltin) {

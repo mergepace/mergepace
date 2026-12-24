@@ -94,15 +94,27 @@ const (
 // taskHookBody is a task webhook's body: a task, with the fields
 // POST /api/v1/tasks takes, or Remove alone.
 type taskHookBody struct {
-	Remove    *string    `json:"remove"`
-	Repo      string     `json:"repo"`
-	Ref       string     `json:"ref"`
-	CreatedAt *time.Time `json:"created_at"`
-	Title     *string    `json:"title"`
-	URL       *string    `json:"url"`
-	Paths     *[]string  `json:"paths"`
-	DoneWhen  *string    `json:"done_when"`
-	Priority  *int       `json:"priority"`
+	Remove     *string    `json:"remove"`
+	Repo       string     `json:"repo"`
+	Ref        string     `json:"ref"`
+	CreatedAt  *time.Time `json:"created_at"`
+	Title      *string    `json:"title"`
+	URL        *string    `json:"url"`
+	Paths      *[]string  `json:"paths"`
+	DoneWhen   *string    `json:"done_when"`
+	Priority   *int       `json:"priority"`
+	What       *string    `json:"what"`
+	After      *[]string  `json:"after"`
+	HowToCheck *string    `json:"how_to_check"`
+	NotInTask  *string    `json:"not_in_task"`
+	Design     *string    `json:"design"`
+}
+
+// write is the task req sends, as the API's body: one reading of a task's
+// fields for both.
+func (req taskHookBody) write() taskWriteBody {
+	return taskWriteBody{Ref: req.Ref, CreatedAt: req.CreatedAt, Title: req.Title, URL: req.URL, Paths: req.Paths, DoneWhen: req.DoneWhen,
+		Priority: req.Priority, What: req.What, After: req.After, HowToCheck: req.HowToCheck, NotInTask: req.NotInTask, Design: req.Design}
 }
 
 // taskHookRoutes registers the task webhook. It takes no access key: the
@@ -227,25 +239,7 @@ func (s *Server) taskHook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, apiOwnTask{Status: "removed", Ref: ref, Source: config.SourceBuiltin})
 		return
 	}
-	in := route.TaskInput{Ref: req.Ref}
-	if req.Title != nil {
-		in.Title = *req.Title
-	}
-	if req.URL != nil {
-		in.URL = *req.URL
-	}
-	if req.Paths != nil {
-		in.Paths = *req.Paths
-	}
-	if req.DoneWhen != nil {
-		in.DoneWhen = *req.DoneWhen
-	}
-	if req.Priority != nil {
-		in.Priority = *req.Priority
-	}
-	if req.CreatedAt != nil {
-		in.CreatedAt = *req.CreatedAt
-	}
+	in := req.write().input()
 	res, err := b.Put(r.Context(), repo, taskHookBy, in)
 	if err != nil {
 		s.taskHookWriteErr(w, r, repo, sig, err)
@@ -303,7 +297,7 @@ func decodeTaskHook(w http.ResponseWriter, body []byte, repo string) (req taskHo
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "json: unknown field ") {
 			field := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("Mergepace doesn't know the field %q. A task's fields are ref, title, url, paths, done_when, priority and created_at; to remove a task, send only remove.", plainField(field)))
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("Mergepace doesn't know the field %q. A task's fields are %s; to remove a task, send only remove.", plainField(field), taskFieldNames))
 			return req, false
 		}
 		writeErr(w, http.StatusBadRequest, `The request body must be one JSON object: a task, for example {"title":"Fix the login page"}, or {"remove":"LIN-482"}.`)
@@ -314,7 +308,7 @@ func decodeTaskHook(w http.ResponseWriter, body []byte, repo string) (req taskHo
 		return req, false
 	}
 	if req.Remove != nil {
-		if req.Ref != "" || req.Title != nil || req.URL != nil || req.Paths != nil || req.DoneWhen != nil || req.Priority != nil || req.CreatedAt != nil {
+		if req.Ref != "" || req.write().sendsTask() {
 			writeErr(w, http.StatusBadRequest, `Removing a task takes only "remove", the task's ref. Leave the other fields out.`)
 			return req, false
 		}

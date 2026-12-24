@@ -355,3 +355,52 @@ func TestDoneOwnTasksUsesRepoIndex(t *testing.T) {
 		t.Fatalf("plan doesn't read the repository's done tasks through own_tasks_done_repo:\n%s", text)
 	}
 }
+
+// The fields of the one task format are kept as sent, replaced by a resend,
+// changed by an edit, and empty for a task kept without them (#624).
+func TestOwnTaskFieldsKept(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	f := OwnTaskFields{What: "Export the list as CSV.", After: []string{"ENG-1", "#12"}, HowToCheck: "go test ./api",
+		NotInTask: "The page that shows it.", Design: "docs/design/tasks/README.md (One task format)"}
+	a := OwnTask{Repo: "acme/app", Ref: "ENG-2", Title: "Export", Order: ownT0, By: "octo", OwnTaskFields: f}
+	if _, err := db.PutOwnTask(ctx, a, OwnTaskPut{}, ownT0); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := db.OwnTaskFor(ctx, "acme/app", "ENG-2")
+	if err != nil || !reflect.DeepEqual(got.OwnTaskFields, f) {
+		t.Fatalf("kept %+v (%v), want %+v", got.OwnTaskFields, err, f)
+	}
+
+	// An edit changes the fields it returns and keeps the others.
+	if _, err := db.PutOwnTask(ctx, OwnTask{Repo: "acme/app", Ref: "ENG-2", By: "api"}, OwnTaskPut{Edit: func(c OwnTask) (OwnTask, error) {
+		c.What, c.After = "Export it.", nil
+		return c, nil
+	}}, ownT0); err != nil {
+		t.Fatal(err)
+	}
+	want := f
+	want.What, want.After = "Export it.", nil
+	if got, _, _ := db.OwnTaskFor(ctx, "acme/app", "ENG-2"); !reflect.DeepEqual(got.OwnTaskFields, want) {
+		t.Fatalf("after the edit %+v, want %+v", got.OwnTaskFields, want)
+	}
+
+	// Sent again without them, they are cleared: the task as sent replaces it.
+	a.OwnTaskFields = OwnTaskFields{}
+	if _, err := db.PutOwnTask(ctx, a, OwnTaskPut{}, ownT0); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := db.OwnTaskFor(ctx, "acme/app", "ENG-2"); !reflect.DeepEqual(got.OwnTaskFields, OwnTaskFields{}) {
+		t.Fatalf("resent without fields: %+v", got.OwnTaskFields)
+	}
+
+	// A row written as before the fields (no columns named) reads them empty.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO own_tasks (repo, ref, title, order_at, changed_at) VALUES ('acme/app', 'OLD-1', 'Old', $1, $1)`, ownT0); err != nil {
+		t.Fatal(err)
+	}
+	old, ok, err := db.OwnTaskFor(ctx, "acme/app", "OLD-1")
+	if err != nil || !ok || !reflect.DeepEqual(old.OwnTaskFields, OwnTaskFields{}) {
+		t.Fatalf("old row: %+v %v %v", old.OwnTaskFields, ok, err)
+	}
+}

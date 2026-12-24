@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -612,5 +613,31 @@ func TestTaskHookAfterRename(t *testing.T) {
 	sig, ts = signature.SignAt([]byte(fresh), []byte(body), h.now)
 	if code, out := h.send(t, newURL, body, sig, ts); code != http.StatusCreated {
 		t.Fatalf("new address, new secret: %d %s", code, out)
+	}
+}
+
+// The webhook takes the fields of the one task format too, checked as the
+// API checks them (#624).
+func TestTaskHookEveryField(t *testing.T) {
+	t.Parallel()
+	h := taskHookServer(t)
+	code, body := h.signed(t, h.secret, `{"ref":"LIN-9","title":"Export","what":"Export it.","after":["LIN-8"],"how_to_check":"go test ./api","not_in_task":"The page.","design":"tasks design"}`, h.now)
+	got := taskAnswer(t, body)
+	if code != http.StatusCreated || got.What != "Export it." || !slices.Equal(got.After, []string{"LIN-8"}) || got.HowToCheck != "go test ./api" || got.NotInTask != "The page." || got.Design != "tasks design" {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	for name, body := range map[string]string{
+		"files in what": `{"title":"x","what":"Paths: a.go"}`,
+		"remove more":   `{"remove":"LIN-9","what":"x"}`,
+	} {
+		h.mu.Lock()
+		h.now = h.now.Add(time.Second)
+		h.mu.Unlock()
+		if code, out := h.signed(t, h.secret, body, h.clock()); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, code, out)
+		}
+	}
+	if len(h.tasks.tasks) != 1 {
+		t.Fatalf("tasks: %+v", h.tasks.tasks)
 	}
 }

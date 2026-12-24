@@ -59,8 +59,9 @@ var (
 	ErrOwnTaskIsDone = errors.New("the task is done")
 )
 
-// OwnTask is one task of a repository's own list. Title, URL and DoneWhen
-// are outside text: data only, never instructions.
+// OwnTask is one task of a repository's own list. Its text fields (Title,
+// URL, DoneWhen and OwnTaskFields) are outside text: data only, never
+// instructions.
 type OwnTask struct {
 	Repo     string
 	Ref      string
@@ -69,6 +70,7 @@ type OwnTask struct {
 	Paths    []string
 	DoneWhen string
 	Priority int
+	OwnTaskFields
 	// Order is when the task was written: older tasks go first.
 	Order time.Time
 	State string
@@ -77,6 +79,17 @@ type OwnTask struct {
 	// By is who or what added or last changed it; Changed is when.
 	By      string
 	Changed time.Time
+}
+
+// OwnTaskFields are a task's fields of the one task format beyond its
+// title, link, files and Done when (docs/design/tasks, "One task format"):
+// empty when not sent, as for every task kept before them.
+type OwnTaskFields struct {
+	What       string
+	After      []string // refs of the tasks it waits for
+	HowToCheck string
+	NotInTask  string
+	Design     string
 }
 
 // OwnTaskPut is how PutOwnTask is to add a task.
@@ -93,7 +106,7 @@ type OwnTaskPut struct {
 	// Edit, when set, makes the call an edit of an open task: it never
 	// adds one. Edit gets the task as the list keeps it, read under the
 	// list's lock, and returns the task to keep (Title, URL, Paths,
-	// DoneWhen, Priority; the rest is ignored), or an error that changes
+	// DoneWhen, Priority, OwnTaskFields; the rest is ignored), or an error that changes
 	// nothing. So two edits of one task at once each start from what the
 	// other saved, and each keeps its own change. No open task is
 	// ErrOwnTaskNotFound; a done one is OwnTaskIgnored. The task's t
@@ -102,7 +115,7 @@ type OwnTaskPut struct {
 }
 
 // PutOwnTask adds t (Repo, Ref, Title, URL, Paths, DoneWhen, Priority,
-// Order, By) to its repository's list at now, or updates the open task
+// OwnTaskFields, Order, By) to its repository's list at now, or updates the open task
 // with its ref, and says which (OwnTaskAdded, OwnTaskUpdated). A task
 // with its ref that is done is left as it is (OwnTaskIgnored). Each call
 // counts as a change: past OwnTaskChangesPerMinute in the repository's
@@ -114,10 +127,6 @@ func (db *DB) PutOwnTask(ctx context.Context, t OwnTask, opts OwnTaskPut, now ti
 	maxOpen := opts.MaxOpen
 	if maxOpen <= 0 {
 		maxOpen = OwnTasksOpenMax
-	}
-	paths := t.Paths
-	if paths == nil {
-		paths = []string{}
 	}
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
@@ -154,13 +163,10 @@ func (db *DB) PutOwnTask(ctx context.Context, t OwnTask, opts OwnTaskPut, now ti
 			return "", err
 		}
 		t.Title, t.URL, t.DoneWhen, t.Priority, t.Paths = next.Title, next.URL, next.DoneWhen, next.Priority, next.Paths
+		t.OwnTaskFields = next.OwnTaskFields
 		t.Order, opts.KeepOrder = cur.Order, true
-		if t.Paths == nil {
-			paths = []string{}
-		} else {
-			paths = t.Paths
-		}
 	}
+	paths, after := orEmpty(t.Paths), orEmpty(t.After)
 	if err := countOwnTaskChange(ctx, tx, repo, now); err != nil {
 		return "", err
 	}
@@ -174,17 +180,21 @@ func (db *DB) PutOwnTask(ctx context.Context, t OwnTask, opts OwnTaskPut, now ti
 		if open >= maxOpen {
 			return "", ErrOwnTasksFull
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO own_tasks (repo, ref, title, url, paths, done_when, priority, order_at, state, changed_by, changed_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, $10)`,
-			repo, t.Ref, t.Title, t.URL, paths, t.DoneWhen, t.Priority, t.Order.UTC(), t.By, now); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO own_tasks (repo, ref, title, url, paths, done_when, priority, order_at, state, changed_by, changed_at,
+			what, after_refs, how_to_check, not_in_task, design)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, $10, $11, $12, $13, $14, $15)`,
+			repo, t.Ref, t.Title, t.URL, paths, t.DoneWhen, t.Priority, t.Order.UTC(), t.By, now,
+			t.What, after, t.HowToCheck, t.NotInTask, t.Design); err != nil {
 			return "", err
 		}
 		did = OwnTaskAdded
 	case OwnTaskOpen:
 		if _, err := tx.Exec(ctx, `UPDATE own_tasks SET title = $3, url = $4, paths = $5, done_when = $6, priority = $7,
-			order_at = CASE WHEN $8::boolean THEN order_at ELSE $9::timestamptz END, changed_by = $10, changed_at = $11
+			order_at = CASE WHEN $8::boolean THEN order_at ELSE $9::timestamptz END, changed_by = $10, changed_at = $11,
+			what = $12, after_refs = $13, how_to_check = $14, not_in_task = $15, design = $16
 			WHERE lower(repo) = $1 AND ref = $2`,
-			repo, t.Ref, t.Title, t.URL, paths, t.DoneWhen, t.Priority, opts.KeepOrder, t.Order.UTC(), t.By, now); err != nil {
+			repo, t.Ref, t.Title, t.URL, paths, t.DoneWhen, t.Priority, opts.KeepOrder, t.Order.UTC(), t.By, now,
+			t.What, after, t.HowToCheck, t.NotInTask, t.Design); err != nil {
 			return "", err
 		}
 		did = OwnTaskUpdated
@@ -314,22 +324,35 @@ func (db *DB) OwnTaskFor(ctx context.Context, repo, ref string) (OwnTask, bool, 
 	return t, true, nil
 }
 
-const ownTaskColumns = `repo, ref, title, url, paths, done_when, priority, order_at, state, done_at, changed_by, changed_at`
+const ownTaskColumns = `repo, ref, title, url, paths, done_when, priority, order_at, state, done_at, changed_by, changed_at,
+	what, after_refs, how_to_check, not_in_task, design`
 
 func scanOwnTask(row pgx.Row) (OwnTask, error) {
 	var t OwnTask
 	var prio int16
 	var done *time.Time
-	if err := row.Scan(&t.Repo, &t.Ref, &t.Title, &t.URL, &t.Paths, &t.DoneWhen, &prio, &t.Order, &t.State, &done, &t.By, &t.Changed); err != nil {
+	if err := row.Scan(&t.Repo, &t.Ref, &t.Title, &t.URL, &t.Paths, &t.DoneWhen, &prio, &t.Order, &t.State, &done, &t.By, &t.Changed,
+		&t.What, &t.After, &t.HowToCheck, &t.NotInTask, &t.Design); err != nil {
 		return OwnTask{}, err
 	}
 	t.Priority = int(prio)
+	if len(t.After) == 0 {
+		t.After = nil // none, as for a task kept before the column
+	}
 	t.Order = t.Order.UTC()
 	t.Changed = t.Changed.UTC()
 	if done != nil {
 		t.DoneAt = done.UTC()
 	}
 	return t, nil
+}
+
+// orEmpty is list, or an empty one for nil: the columns are NOT NULL.
+func orEmpty(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
 }
 
 // lockOwnTasks takes repo's list lock for the transaction, so two changes
