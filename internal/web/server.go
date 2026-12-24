@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -725,8 +726,6 @@ type Server struct {
 	// hand-outs (handOutBinding, handout.go). It also holds the server's
 	// approval limits (approveLimits, approve.go).
 	handOuts bindingMemo
-	// clientErrs counts the browser's error reports (clienterr_route.go).
-	clientErrs clienterr.Limits
 	// mergeLogs keeps the merge brake's and Mergepace's merging's log
 	// lines to one a minute per repository (mergeLogLimits); it goes away
 	// with the Server.
@@ -1171,7 +1170,23 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.HandleFunc("GET /install", s.install)
 	mux.HandleFunc("GET /download/{file}", s.download)
 	healthz := func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "ok", s.commit()) }
-	mux.Handle("POST /client-error", s.ui(s.clientError(mux)))
+	mux.Handle("POST /client-error", s.ui(clienterr.Handler(clienterr.Deps{
+		Mux: mux,
+		Known: func(name string) bool {
+			_, ok := embeddedStatic().hashes[name]
+			return ok && strings.HasSuffix(name, ".js")
+		},
+		Person: func(r *http.Request) string {
+			if s.Auth != nil {
+				if u := s.Auth.Current(r); u != nil {
+					return "u:" + u.Login + ":" + strconv.FormatInt(u.ID, 10)
+				}
+			}
+			return "shared"
+		},
+		Now: func() time.Time { return s.Now() },
+		Log: func() *slog.Logger { return s.Log },
+	})))
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("GET /readyz", s.readyz) // 503 until the database is reached (health.go)
 	// The same two without the final "z": Google Cloud Run answers public
