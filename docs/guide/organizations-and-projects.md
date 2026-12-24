@@ -31,6 +31,13 @@ people** and **Open** are next to its name, and the week's numbers are folded
 under its repositories. With one workspace, the home page is **All
 repositories**.
 
+A workspace opens on its **Home**: first what needs you, three lines and the
+rest behind **more**, then its repositories as cards under their projects,
+then the week. A card says how the repository is going and how much it merged
+this week, the same number its own Today shows; press it to open the
+repository. You see only the repositories you can open on their code host.
+**Make a project** and **Invite people** are at the top for those who may.
+
 The **Switch** menu in the header lists the same workspaces and repositories
 from every page, the workspace you are in first. Type part of a name to find
 one.
