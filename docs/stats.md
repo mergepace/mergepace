@@ -64,13 +64,14 @@ Mergepace makes one only when all of these hold; where one doesn't, the suggesti
 - `suggestions.apply` in force for that level is `auto` (the default) or `try` (`ask` turns this off, and a value Mergepace can't read counts as `ask`);
 - a level above doesn't lock the setting it changes;
 - no admin changed that setting by hand at that level in the last 30 days;
-- the same change wasn't undone at that level in the last 30 days.
+- the same change wasn't undone at that level in the last 30 days;
+- under `try` (where the server offers it), it isn't one of the two that can be switched on and off by day: adding a file to `routing.one_at_a_time` and turning on `routing.folders_first` are tried first, on half of 14 days, and made only if they helped (see below). A task handed out first can't be switched by day: it is still made as under `auto`, and its line says "Not measured".
 
 Until it is made, a suggestion Mergepace will make shows as `auto`. Once made, the Report shows it at the top of **What to change** (`#applied`) as "Mergepace did this on [day]: [what it did]." with the numbers behind it and **Undo**, for 7 days; after that the suggestion, while it still holds, shows as `done` ("Mergepace does this: …"). The notice, the digest and the status issue link there while Undo is offered.
 
 **Undo** is for anyone who may change the repository's settings (the same check as on Rules); anyone else is told that only the repository's admins can. It puts the setting back as it was before Mergepace's change: the list as it was when nothing else changed it since, otherwise the list without that file (a file a level above keeps can't be taken off here), or the task's earlier end, or off the list; for "Folders with nothing open first", back to what it was (off, or following the level above). It is saved as that person's change in What happened, and because it is a change by hand, Mergepace doesn't make a change to that setting there again for 30 days. After the 7 days there is no Undo: change the setting on Rules like any other.
 
-`suggestions.apply` can be set in the server's file ([settings file](guide/reference/settings-file.md#suggestions)) and, by admins, for each organization, project and repository with the settings API. It can be locked, or set to "only stricter": `ask` is the strictest, then `auto`, then `try`. Under `try` Mergepace also tries one number, reviewers at once, on half of 14 days and keeps it only if it helped; what it does is in the same [settings file](guide/reference/settings-file.md#suggestions) section.
+`suggestions.apply` can be set in the server's file ([settings file](guide/reference/settings-file.md#suggestions)) and, by admins, for each organization, project and repository with the settings API. It can be locked, or set to "only stricter": `ask` is the strictest, then `auto`, then `try`. Under `try` Mergepace also tries three numbers (reviewers at once, the most agents at once, the most open pull requests per folder) and the two changes above that can be switched by day, one at a time, on half of 14 days, and keeps each only if it helped; a kept number is looked at again after 30 days. What it does is in the same [settings file](guide/reference/settings-file.md#suggestions) section.
 
 ## Flaky tests
 

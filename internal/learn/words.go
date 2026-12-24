@@ -56,7 +56,14 @@ var settings = map[string]setting{
 	"max_open_per_folder": {"Most open pull requests per folder", func(n, o int) string {
 		return fmt.Sprintf("At most %d open pull %s per folder instead of %d", n, plural(n, "request", "requests"), o)
 	}, "Tasks took"},
+	// The two changes Mergepace already makes, measured day by day.
+	"routing.folders_first": {"Folders with nothing open first", nil, "Tasks took"},
+	"routing.one_at_a_time": {"One pull request at a time", nil, "Tasks took"},
 }
+
+// lookAgain is the source of the one more comparison of a kept number
+// (runner.SourceLookAgain).
+const lookAgain = "look_again"
 
 func plural(n int, one, many string) string {
 	if n == 1 {
@@ -69,6 +76,12 @@ func plural(n int, one, many string) string {
 // once: 2 or 3", or "New text for builders".
 func (r Row) what() (title string, ok bool) {
 	if s, found := settings[r.Setting]; found {
+		if r.Setting == "routing.one_at_a_time" {
+			var p string
+			if json.Unmarshal(r.New, &p) == nil && p != "" {
+				return s.Title + " for " + p, true
+			}
+		}
 		return s.Title, true
 	}
 	if r.Setting == "" && r.Role != "" {
@@ -90,6 +103,10 @@ func Words(r Row, now time.Time) Line {
 	old, okOld := intOf(r.Old)
 	nv, okNew := intOf(r.New)
 	set, known := settings[r.Setting]
+	if known && set.Kept == nil {
+		// A change Mergepace already makes: on or off, no numbers.
+		okOld, okNew = false, false
+	}
 	switch r.State {
 	case "trying":
 		l.Stop = true
@@ -102,13 +119,19 @@ func Words(r Row, now time.Time) Line {
 		l.Stop = true
 		l.Text = title + ". The trial days are over: watching merges for up to 7 more days before it is decided."
 	case "kept":
-		l.Undo = r.Undone.IsZero()
+		l.Undo = r.Undone.IsZero() && r.Source != lookAgain
 		l.Text = keptText(set, known && okOld && okNew, old, nv, title)
+		if r.Source == lookAgain {
+			l.Text += " It still helped when looked at again."
+		}
 		l.Detail = numbers(r, set)
 	case "undone":
 		l.Text = undoneText(title, old, nv, known && okOld && okNew) + again(r.Undone, r.Finished)
 	case "dropped":
 		l.Text = title + ". " + droppedWhy(r.Why) + again(r.Finished, r.Undone)
+		if r.Source == lookAgain && known && okOld && okNew {
+			l.Text = fmt.Sprintf("%s: looked at again. %s %d is back instead of %d.", title, droppedWhy(r.Why), old, nv)
+		}
 		l.Detail = numbers(r, set)
 	case "stopped":
 		l.Text = title + ". " + stoppedWhy(r.Why.Code) + again(r.Finished, r.Undone)
@@ -119,6 +142,9 @@ func Words(r Row, now time.Time) Line {
 }
 
 func keptText(s setting, known bool, old, nv int, title string) string {
+	if s.Title != "" && s.Kept == nil {
+		return title + ": on, and kept."
+	}
 	if !known {
 		return title + " changed and kept."
 	}

@@ -31,9 +31,25 @@ func per(n float64, of int) float64 {
 	return n / float64(of)
 }
 
-// compare lays days over t's 14 days: the pairs of the goal (the average
-// wait for the reviewer agent, in seconds, on each day with a wait) and
-// the guards of each side. Days outside the trial, and a second row of the
+// goalValue is d's value of goal, in seconds, and whether d has one: the
+// average wait for the reviewer agent on a day with a wait, or the time
+// from a task's start to merged per pull request merged on a day with a
+// merge.
+func goalValue(goal string, d Day) (float64, bool) {
+	if goal == GoalReviewerWait {
+		if d.Waits <= 0 {
+			return 0, false
+		}
+		return float64(d.WaitSeconds) / float64(d.Waits), true
+	}
+	if d.Merged <= 0 {
+		return 0, false
+	}
+	return float64(d.FlowSeconds) / float64(d.Merged), true
+}
+
+// compare lays days over t's 14 days: the pairs of t's goal (goalValue)
+// and the guards of each side. Days outside the trial, and a second row of the
 // same day, are left out.
 func compare(t learn.Trial, days []Day) ([]learn.Day, learn.Guards) {
 	first := FirstDay(t)
@@ -61,10 +77,10 @@ func compare(t learn.Trial, days []Day) ([]learn.Day, learn.Guards) {
 		} else {
 			sides[1].add(*d)
 		}
-		if d.Waits <= 0 {
+		wait, ok := goalValue(t.Goal, *d)
+		if !ok {
 			continue
 		}
-		wait := float64(d.WaitSeconds) / float64(d.Waits)
 		p := &pairs[n/2]
 		if isNew {
 			p.New, p.HasNew = wait, true

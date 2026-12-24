@@ -39,9 +39,15 @@ func (l *trialLevels) OpenTrial(context.Context, string) (store.TrialResult, boo
 // reviewersTrial is a trial of 2 to 3 reviewers at once whose day 0 is
 // dispatchNow's day.
 func reviewersTrial() *store.TrialResult {
+	return dispatchTrial(config.TrialReviewParallel, "2", "3")
+}
+
+// dispatchTrial is a trial of setting from one value to another, with seed 7, whose
+// day 0 is dispatchNow's day.
+func dispatchTrial(setting, from, to string) *store.TrialResult {
 	first := dispatchNow.Truncate(24 * time.Hour)
-	return &store.TrialResult{Trial: learn.Trial{ID: 1, Repo: "acme/app", State: "trying", Setting: config.TrialReviewParallel,
-		Old: json.RawMessage("2"), New: json.RawMessage("3"), Seed: 7, Started: first.Add(-time.Hour), Ends: first.Add(learn.TrialDays * 24 * time.Hour)}}
+	return &store.TrialResult{Trial: learn.Trial{ID: 1, Repo: "acme/app", State: "trying", Setting: setting,
+		Old: json.RawMessage(from), New: json.RawMessage(to), Seed: 7, Started: first.Add(-time.Hour), Ends: first.Add(learn.TrialDays * 24 * time.Hour)}}
 }
 
 // A trial's value is laid over the saved "Reviewers at once" on its new
@@ -117,11 +123,70 @@ func TestReviewersInForce(t *testing.T) {
 		t.Fatalf("no trial: %d", v)
 	}
 	tl.trial = reviewersTrial()
-	if v := reviewersInForce(ctx, keptChains{LevelsStore: tl}, "acme/app", 2, onNew); v != runner.Value(tl.trial.Trial, 2, onNew) || v != 3 {
+	if v := reviewersInForce(ctx, keptChains{LevelsStore: tl}, "acme/app", 2, onNew); v != runner.Value(tl.trial.Trial, config.TrialReviewParallel, 2, onNew) || v != 3 {
 		t.Fatalf("trial behind kept chains: %d", v)
 	}
 	tl.trial.State = "watching"
 	if v := reviewersInForce(ctx, tl, "acme/app", 2, onNew); v != 2 {
 		t.Fatalf("watching: %d", v)
+	}
+}
+
+// A trial of the most agents at once is laid over the settings the
+// dispatcher and next_task both read (route.Router.Trial), on its days
+// only; a look again's lower value on its old days takes the fewest down
+// with it (#556).
+func TestRepoFactsAgentsTrial(t *testing.T) {
+	t.Parallel()
+
+	h := newDispatchHost(t)
+	first := dispatchNow.Truncate(24 * time.Hour)
+	tr := dispatchTrial(config.TrialAgents, "8", "9")
+	tl := &trialLevels{fakeLevels: &fakeLevels{version: 1}, trial: tr}
+	h.app.UseLevels(func(context.Context) bool { return false }, func() LevelsStore { return tl })
+	newDay, oldDay := -1, -1
+	for n := 0; n < learn.TrialDays && (newDay < 0 || oldDay < 0); n++ {
+		if learn.DaySide(7, n) == learn.SideNew {
+			newDay = max(newDay, n)
+		} else {
+			oldDay = max(oldDay, n)
+		}
+	}
+	var now time.Time
+	var mu sync.Mutex
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	h.app.Now, h.app.Router.Now = clock, clock
+	at := func(n int) {
+		mu.Lock()
+		now = first.Add(time.Duration(n)*24*time.Hour + 3*time.Hour)
+		mu.Unlock()
+	}
+	cfg, err := h.app.Router.SavedConfigOf("acme/app")
+	if err != nil || cfg.Pace.MaxAgents != 8 {
+		t.Fatalf("saved most agents %d (%v): the test needs 8", cfg.Pace.MaxAgents, err)
+	}
+	for _, c := range []struct {
+		day, want int
+	}{{newDay, 9}, {oldDay, 8}, {learn.TrialDays, 8}} {
+		at(c.day)
+		f := h.facts(t)
+		inForce, err := h.app.Router.ConfigOf("acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.MaxAgents != c.want || inForce.Pace.MaxAgents != c.want {
+			t.Fatalf("day %d: dispatcher %d, next_task %d, want %d", c.day, f.MaxAgents, inForce.Pace.MaxAgents, c.want)
+		}
+	}
+
+	// A look again at 8 kept over 2, on an old day: 2 at most, and the
+	// fewest never above it.
+	tl.mu.Lock()
+	tl.trial = &store.TrialResult{Trial: tr.Trial}
+	tl.trial.Source, tl.trial.Old, tl.trial.New = runner.SourceLookAgain, json.RawMessage("2"), json.RawMessage("8")
+	tl.mu.Unlock()
+	at(oldDay)
+	if f := h.facts(t); f.MaxAgents != 2 || f.MinAgents > f.MaxAgents {
+		t.Fatalf("look again, old day: fewest %d, most %d", f.MinAgents, f.MaxAgents)
 	}
 }

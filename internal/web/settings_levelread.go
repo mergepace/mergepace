@@ -401,11 +401,13 @@ func levelsNotRead(err error) bool {
 // the switch (#207; nil or false reads the saved settings), db the database
 // they are read from (nil: none, and repositories work as before; a func
 // that gives nil while it isn't connected yet, when nothing is decided on
-// levels). The router reads them too (route.Router.Effective).
+// levels). The router reads them too (route.Router.Effective), and the
+// repository's open trial from the same database (route.Router.Trial).
 func (s *Server) UseLevels(on func(context.Context) bool, db func() LevelsStore) {
 	s.LevelsOn, s.LevelsDB = on, db
 	if s.Router != nil {
 		s.Router.Effective = s.routerEffective
+		s.Router.Trial = routerTrial(s.levelsStore)
 	}
 }
 
