@@ -11,6 +11,14 @@ An owner of the organization on GitHub sets it up on the organization's
 role](guide/how-to/people.md#let-members-sign-in-with-your-company)). The
 link to GitHub accounts and group grants come in the next parts.
 
+On a server that sells plans, setting one up for the first time needs a
+plan that includes company sign-in. Without one, **Members sign in with …**
+says so in place of the form, with **Open Settings › Plan**; an admin of
+the organization changes the plan there. A server that sells no plans,
+like one you run for yourself, offers it to everyone. A sign-in set up
+earlier keeps working whatever the plan: its owners can still change and
+remove it, and **Require this sign-in** stays as it was.
+
 ## What you give
 
 | Setting | What it is |
