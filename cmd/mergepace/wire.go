@@ -889,7 +889,7 @@ func makeTasksFromErrors(app *web.Server, conn func() *store.DB, cfg config.Conf
 		Log:   log,
 		Notes: errorNotes(app, own, conn, inForce),
 	}
-	after := &apperrors.After{Watches: errorWatchesDB{conn}, Tasks: errorTasksAfter{own}, Deploys: app.Deploys, Waits: maker.Notes.Waits, Now: app.Now}
+	after := &apperrors.After{Watches: errorWatchesDB{conn}, Tasks: errorTasksAfter{own}, Deploys: app.Deploys, Waits: maker.Notes.Waits, Act: maker.Act, Now: app.Now}
 	app.TaskHooks = errorTasksDB{taskHooksDB: hooks, log: log, maker: maker, after: after, own: own}
 }
 

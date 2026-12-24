@@ -135,7 +135,10 @@ type After struct {
 	// Waits ends a waiting task's wait when it closes; nil: no waiting
 	// task is watched.
 	Waits Waits
-	Now   func() time.Time
+	// Act gives repo's app_errors.act in force: a task opens again for an
+	// agent only while it is ActFix. nil: as the task was made.
+	Act func(ctx context.Context, repo string) string
+	Now func() time.Time
 }
 
 // Merged starts watching ref after its fix, commit, merged at at: by is
@@ -329,6 +332,9 @@ func (a *After) tell(ctx context.Context, repo string, w Watch) error {
 		}
 		return a.Tasks.CloseErrorTask(ctx, repo, w.Ref, fmt.Sprintf(WaitFixedNote, quote1(w.WaitsFor, 60)))
 	case Reopened:
+		if a.Act != nil {
+			w.By = byInForce(w.By, a.Act(ctx, repo))
+		}
 		return a.Tasks.ReopenErrorTask(ctx, repo, w.Ref, w.By, againNote(w, false), false)
 	case ToPerson:
 		return a.Tasks.ReopenErrorTask(ctx, repo, w.Ref, AskBy, againNote(w, true), true)

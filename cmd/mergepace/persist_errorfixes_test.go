@@ -25,6 +25,7 @@ type errorLab struct {
 	hooks errorTasksDB
 	app   *web.Server
 	db    *store.DB
+	cfg   config.Config // the settings in force
 	now   time.Time
 }
 
@@ -34,10 +35,11 @@ func newErrorLab(t *testing.T) *errorLab {
 	cfg := config.Default()
 	cfg.Recovery.Helper = string(recovery.HelperHosted)
 	cfg.AppErrors = config.AppErrors{Act: config.AppErrorsFix, Orgs: []string{"acme"}}
-	l := &errorLab{t: t, app: app, db: p.db, now: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)}
+	l := &errorLab{t: t, app: app, db: p.db, cfg: cfg, now: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)}
 	app.Now = func() time.Time { return l.now }
 	app.Config = cfg
 	app.Router = &route.Router{Src: &github.Client{}, Leases: leases, Config: cfg, Now: app.Now}
+	app.Router.Effective = func(string, config.Config) (config.Config, error) { return l.cfg, nil }
 	useDatabase(app, p)
 	p.conn.Store(p.db)
 	makeTasksFromErrors(app, p.conn.Load, cfg, slog.New(slog.DiscardHandler))
@@ -235,5 +237,37 @@ func TestHelperNotesOnAnErrorTask(t *testing.T) {
 	}
 	if got := l.task(waits[0].Ref); got.By != apperrors.FixBy {
 		t.Fatalf("a week later: by %q, want it handed out", got.By)
+	}
+}
+
+// Once agents may no longer fix errors by themselves, a task made before
+// that opens again, or ends its wait, for a person to start.
+func TestReopenedForWhatIsInForceNow(t *testing.T) {
+	for _, act := range []string{config.AppErrorsAsk, config.AppErrorsOff} {
+		l := newErrorLab(t)
+		ctx := context.Background()
+		l.saw("v1")
+		ref := l.open()[0]
+		l.merged(ref, "c1")
+		const waiting = apperrors.RefPrefix + "aaaaaaaaaaaa"
+		if err := l.db.SaveErrorWait(ctx, "acme/app", apperrors.Wait{Ref: waiting, For: ref, Since: l.now, Task: apperrors.Task{Ref: waiting, Title: "Waits", DoneWhen: "x", By: apperrors.FixBy}}); err != nil {
+			t.Fatal(err)
+		}
+		l.cfg.AppErrors.Act = act
+		l.now = l.now.Add(2 * time.Hour)
+		l.saw("v2")
+		if got := l.task(ref); got.State != store.OwnTaskOpen || got.By != apperrors.AskBy || !strings.Contains(got.DoneWhen, "Start it when you're ready") {
+			t.Errorf("%s: opened again %v by %q, says %q", act, got.State, got.By, got.DoneWhen)
+		}
+		if _, err := l.hooks.lookAtErrorFixes(ctx, l.now.Add(apperrors.WaitFor)); err != nil {
+			t.Fatal(err)
+		}
+		l.now = l.now.Add(apperrors.WaitFor)
+		if _, err := l.hooks.lookAtErrorFixes(ctx, l.now); err != nil {
+			t.Fatal(err)
+		}
+		if got := l.task(waiting); got.By != apperrors.AskBy {
+			t.Errorf("%s: the wait ended by %q", act, got.By)
+		}
 	}
 }

@@ -13,6 +13,7 @@ codehost/bitbucket.SignInApp.ClientSecret: #CONNECT, nobody signs in through it 
 launcher.Stopper: #CONNECT, no launcher ends a run on its platform; "Stop this run" refuses its calls
 launcher/label.Kind.Host: #CONNECT, the issue label launcher
 route.Router.LauncherLabels: #CONNECT, the issue label launcher
+route.Router.SourceOf: #531, every repository is read from the server's own code host
 safe.Guard.Record: #CONNECT, a panic is logged and is never an event
 web.Server.ModeAbove: #CONNECT, a new repository's first mode doesn't look at the levels above it
 web.teamCheckReader: #915, the answers to a task's Check lines
