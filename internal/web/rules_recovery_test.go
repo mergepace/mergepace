@@ -196,15 +196,7 @@ func TestErrorsQuestionShows(t *testing.T) {
 func TestErrorsQuestionSaves(t *testing.T) {
 	t.Parallel()
 	e := errorsEnv(t, true)
-	post := func(v url.Values) string {
-		t.Helper()
-		e.app.LevelsChanged()
-		code, _, body := postHX(t, e.browser, e.site, "/r/acme/app/"+errorsQuestionPost, v)
-		if code != http.StatusOK {
-			t.Fatalf("post %v: %d\n%s", v, code, body)
-		}
-		return body
-	}
+	post := func(v url.Values) string { t.Helper(); return postErrorsQuestion(t, e, v) }
 	saved := func() (any, bool) {
 		e.fl.mu.Lock()
 		defer e.fl.mu.Unlock()
@@ -273,6 +265,18 @@ func TestErrorsQuestionSaves(t *testing.T) {
 	if body = post(in); !strings.Contains(body, "Saved:") || where() != "issues" {
 		t.Fatalf("Use it: saved %v\n%s", where(), body)
 	}
+}
+
+// postErrorsQuestion posts v to the errors question and answers its
+// body, failing the test on any status but 200.
+func postErrorsQuestion(t *testing.T, e ciEnv, v url.Values) string {
+	t.Helper()
+	e.app.LevelsChanged()
+	code, _, body := postHX(t, e.browser, e.site, "/r/acme/app/"+errorsQuestionPost, v)
+	if code != http.StatusOK {
+		t.Fatalf("post %v: %d\n%s", v, code, body)
+	}
+	return body
 }
 
 func getHXBody(t *testing.T, e ciEnv) string {
@@ -387,15 +391,7 @@ func TestErrorsQuestionHelperSees(t *testing.T) {
 	if sv == nil {
 		t.Fatalf("no version for what the helper may see:\n%s", body)
 	}
-	post := func(v url.Values) string {
-		t.Helper()
-		e.app.LevelsChanged()
-		code, _, body := postHX(t, e.browser, e.site, "/r/acme/app/"+errorsQuestionPost, v)
-		if code != http.StatusOK {
-			t.Fatalf("post %v: %d\n%s", v, code, body)
-		}
-		return body
-	}
+	post := func(v url.Values) string { t.Helper(); return postErrorsQuestion(t, e, v) }
 	in := url.Values{"setting": {"app_errors.helper_sees"}, "value": {"text"}, "v": {sv[1]}}
 	if body := post(in); !strings.Contains(body, "Nothing was saved: "+config.AppErrorsNeedsOrgAdmin) || e.seesSaved() != nil {
 		t.Fatalf("text by a repository admin: saved %v\n%s", e.seesSaved(), body)

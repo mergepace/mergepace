@@ -164,3 +164,17 @@ func TestCleanBounds(t *testing.T) {
 		t.Errorf("not one line: %q", got)
 	}
 }
+
+// An escape past the last character, or of a surrogate half, is left as
+// written rather than turned into a character it isn't.
+func TestCleanKeepsBadEscapes(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{`bad \u{110000} escape`, `bad \u{FFFFFF} escape`, `bad \uD800 escape`} {
+		if got := decodeText(s); got != s {
+			t.Errorf("decodeText(%q) = %q, want it unchanged", s, got)
+		}
+	}
+	if got := decodeText(`ok \u{10FFFF}`); got != "ok \U0010FFFF" {
+		t.Errorf("decodeText kept the last character's escape: %q", got)
+	}
+}

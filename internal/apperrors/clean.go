@@ -137,7 +137,7 @@ func decodeText(s string) string {
 		s = escapeRe.ReplaceAllStringFunc(s, func(m string) string {
 			h := strings.Trim(m[2:], "{}")
 			n, err := strconv.ParseUint(h, 16, 32)
-			if err != nil || !utf8.ValidRune(rune(n)) {
+			if err != nil || n > unicode.MaxRune || !utf8.ValidRune(rune(n)) {
 				return m
 			}
 			return string(rune(n))
