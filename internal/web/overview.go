@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/gob"
-	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -21,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
 // What the Overview and All repositories show about a repository's open
@@ -898,7 +898,7 @@ func encodeLive(d liveData) ([]byte, error) {
 }
 
 // errLiveShape: the saved cards are from code whose cards had another shape.
-var errLiveShape = errors.New("saved by another version")
+var errLiveShape = snap.ErrShape
 
 // decodeLive is encodeLive's cards back.
 func decodeLive(data []byte) (liveData, error) {

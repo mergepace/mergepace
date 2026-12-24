@@ -186,3 +186,37 @@ func savedUpdated[T any](res snapResult[T]) string {
 	}
 	return line
 }
+
+// Reading Today's and Work's data again after an update: how far back
+// "opened lately" goes, how many repositories one start reads, and how many
+// at a time. Each is at most one read of the repository's cards (a few
+// calls to the code host), at Background priority.
+const (
+	rewarmSince    = 24 * time.Hour
+	rewarmMax      = 50
+	rewarmParallel = 3
+)
+
+// RewarmPages reads again, in the background, the repositories opened in
+// the last day whose saved Today data (which Work uses too) has another
+// shape than this version's, so the first visit after an update finds it
+// (snap.Page.Rewarm). Call it once the server has started. Saved data of
+// the same shape costs no read.
+func RewarmPages(ctx context.Context, s *Server) {
+	s.goBackground("page data after an update", func() {
+		n := todaySnap.on().Rewarm(ctx, snapHost{s}, snap.RewarmOptions{
+			Since: s.Now().Add(-rewarmSince), Max: rewarmMax, Parallel: rewarmParallel,
+			Want: func(repo string) bool {
+				if s.Settings == nil {
+					return true
+				}
+				_, ok := s.Settings.Get(repo)
+				return ok
+			},
+			Held: s.gitHubHeld,
+		})
+		if n > 0 {
+			s.Log.Info("page data: read again after an update", "repositories", n)
+		}
+	})
+}

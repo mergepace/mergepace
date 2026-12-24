@@ -107,3 +107,41 @@ func TestPageSnapsMigrationKeepsTodaysCards(t *testing.T) {
 		t.Fatal("Today's cards were read as another page's")
 	}
 }
+
+// The repositories opened lately for a page are listed newest first, and
+// only one copy at a time gets a repository's lock.
+func TestPageSnapRecentAndLock(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	for repo, at := range map[string]time.Time{"acme/a": t0, "acme/b": t0.Add(time.Hour), "acme/old": t0.Add(-72 * time.Hour)} {
+		if err := db.SavePageSnap(ctx, repo, "today", []byte("x"), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.SavePageSnap(ctx, "acme/c", "home", []byte("x"), t0); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.RecentPageSnapRepos(ctx, "today", t0.Add(-24*time.Hour), 10)
+	if err != nil || len(got) != 2 || got[0] != "acme/b" || got[1] != "acme/a" {
+		t.Fatalf("got %v %v, want acme/b then acme/a", got, err)
+	}
+	if got, _ := db.RecentPageSnapRepos(ctx, "today", t0.Add(-24*time.Hour), 1); len(got) != 1 {
+		t.Fatalf("limit ignored: %v", got)
+	}
+	inner := false
+	locked, err := db.WithPageSnapLock(ctx, "Acme/A", "today", func(ctx context.Context) error {
+		l2, err := db.WithPageSnapLock(ctx, "acme/a", "today", func(context.Context) error { inner = true; return nil })
+		if err != nil || l2 || inner {
+			t.Errorf("a second copy got the lock: %v %v", l2, err)
+		}
+		return nil
+	})
+	if err != nil || !locked {
+		t.Fatalf("first lock: %v %v", locked, err)
+	}
+	if l, err := db.WithPageSnapLock(ctx, "acme/a", "today", func(context.Context) error { return nil }); err != nil || !l {
+		t.Fatalf("the lock was not released: %v %v", l, err)
+	}
+}

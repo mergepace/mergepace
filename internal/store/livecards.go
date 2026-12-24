@@ -60,3 +60,38 @@ func (db *DB) DeleteOldPageSnaps(ctx context.Context, before time.Time) (int64, 
 	}
 	return tag.RowsAffected(), nil
 }
+
+// RecentPageSnapRepos lists the repositories whose data for page was read
+// at or after since, the most recently read first, at most limit of them:
+// the repositories people opened lately.
+func (db *DB) RecentPageSnapRepos(ctx context.Context, page string, since time.Time, limit int) ([]string, error) {
+	rows, err := db.pool.Query(ctx, `SELECT repo_key FROM page_snaps WHERE page = $1 AND read_at >= $2
+		ORDER BY read_at DESC LIMIT $3`, page, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// WithPageSnapLock runs fn while holding repo's lock for page, so two
+// server copies that start together make one read: locked is false, with
+// fn not run, when another copy holds it. The lock goes when fn returns.
+func (db *DB) WithPageSnapLock(ctx context.Context, repo, page string, fn func(ctx context.Context) error) (locked bool, err error) {
+	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))`,
+			"page_snap:"+strings.ToLower(repo)+":"+page).Scan(&locked); err != nil || !locked {
+			return err
+		}
+		return fn(ctx)
+	})
+	return locked, err
+}
