@@ -1216,6 +1216,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /r/{owner}/{name}/report/part", s.ui(s.reportPart))
 	mux.Handle("GET /r/{owner}/{name}/report/activity", s.ui(s.reportActivity))
 	mux.Handle("POST /r/{owner}/{name}/report/undo", s.settingsUI(s.undoSuggestion))
+	mux.Handle("POST /r/{owner}/{name}/report/learn/stop", s.settingsUI(s.learnStop))
+	mux.Handle("POST /r/{owner}/{name}/report/learn/undo", s.settingsUI(s.learnUndo))
 	mux.Handle("GET /r/{owner}/{name}/report/make-task", s.ui(s.reportMakeTask))
 	mux.Handle("POST /r/{owner}/{name}/report/make-task", s.settingsUI(s.reportMakeTaskPost))
 	mux.Handle("POST /r/{owner}/{name}/report/make-task/undo", s.settingsUI(s.reportMakeTaskUndo))
