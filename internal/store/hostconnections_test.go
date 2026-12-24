@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/workspaces"
@@ -57,7 +59,7 @@ func (s *connectSite) group(id string, repos ...string) hostconnect.Connection {
 
 func (s *connectSite) save(t *testing.T, c hostconnect.Connection) {
 	t.Helper()
-	if err := s.SaveHostConnection(context.Background(), c, s.pair, s.key); err != nil {
+	if err := s.SaveHostConnection(context.Background(), c, s.pair, s.key, s.by); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -78,7 +80,7 @@ func TestHostConnectionSavedAndRead(t *testing.T) {
 	want := s.group("5", "70", "71")
 	s.save(t, want)
 	s.save(t, s.group("6", "80"))
-	got, err := s.HostConnections(ctx, "forge.example", "4")
+	got, err := s.HostConnections(ctx, "forge.example", []string{"4"})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%+v, %v", got, err)
 	}
@@ -92,10 +94,10 @@ func TestHostConnectionSavedAndRead(t *testing.T) {
 	if c, ok, err := s.HostConnectionOfRepo(ctx, "other.example", "71"); ok || err != nil {
 		t.Errorf("the same ID on another host: %+v, %v", c, err)
 	}
-	if ok, err := s.DeleteHostConnection(ctx, want.ID()); !ok || err != nil || s.ofRepo(t, "71") != "" || s.ofRepo(t, "80") != "6" {
+	if ok, err := s.DeleteHostConnection(ctx, want.ID(), s.by); !ok || err != nil || s.ofRepo(t, "71") != "" || s.ofRepo(t, "80") != "6" {
 		t.Errorf("disconnected: %v, %v", ok, err)
 	}
-	if ok, err := s.DeleteHostConnection(ctx, want.ID()); ok || err != nil {
+	if ok, err := s.DeleteHostConnection(ctx, want.ID(), s.by); ok || err != nil {
 		t.Errorf("disconnected twice: %v, %v", ok, err)
 	}
 }
@@ -116,7 +118,7 @@ func TestHostConnectionRefused(t *testing.T) {
 		"no repository":                      {s.group("6"), s.pair, hostconnect.ErrRepos},
 		"a pair that isn't sealed":           {s.group("6", "80"), []byte("plain"), nil},
 	} {
-		err := s.SaveHostConnection(ctx, c.conn, c.pair, s.key)
+		err := s.SaveHostConnection(ctx, c.conn, c.pair, s.key, s.by)
 		if err == nil || c.want != nil && !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
@@ -153,7 +155,7 @@ func TestHostConnectionEndsAndIsConnectedAgain(t *testing.T) {
 	}
 
 	again := s.group("5", "71", "72")
-	if err := s.SaveHostConnection(ctx, again, s.pair, hostTokenSealer(t).Seal("k", "another key")); err != nil {
+	if err := s.SaveHostConnection(ctx, again, s.pair, hostTokenSealer(t).Seal("k", "another key"), s.by); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok, err := s.HostConnectionOfRepo(ctx, "forge.example", "72"); !ok || err != nil || !got.Ended.IsZero() || !reflect.DeepEqual(got.Repos, again.Repos) {
@@ -222,5 +224,81 @@ func TestHostConnectionKeepsItsAccount(t *testing.T) {
 	}
 	if _, ok, err := s.HostHookKey(ctx, c.ID()); !ok || err != nil || s.ofRepo(t, "70") != "5" {
 		t.Errorf("the connection went (%v, %v)", ok, err)
+	}
+}
+
+// Connecting and disconnecting are in the organization's history, by whoever
+// did it; deleting their account takes their name out of it and off what they
+// made, by their ID on their host, never GitHub's account with that number.
+func TestHostConnectionHistory(t *testing.T) {
+	t.Parallel()
+	s, ctx := newConnectSite(t), context.Background()
+	s.by = workspaces.Person{ID: hostconnect.PersonID("forge.example", "77"), Login: "ana"}
+	mine, err := s.MakeWorkspace(ctx, "Mine", "mine", s.by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.group("5", "70", "71")
+	s.save(t, c)
+	if _, err := s.DeleteHostConnection(ctx, c.ID(), s.by); err != nil {
+		t.Fatal(err)
+	}
+	history := func() (out []string) {
+		t.Helper()
+		rows, err := s.pool.Query(ctx, `SELECT by_login || ': ' || summary FROM audit WHERE level_key = $1 AND what LIKE 'group %' ORDER BY id`, s.org)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got, want := history(), []string{"ana: Connected acme/5 on forge.example (repositories: 2).", "ana: Disconnected acme/5 on forge.example."}; !reflect.DeepEqual(got, want) {
+		t.Errorf("history %q, want %q", got, want)
+	}
+	if err := s.DeleteCompanyAccount(ctx, s.account, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range history() {
+		if !strings.HasPrefix(line, DeletedAccount+": ") {
+			t.Errorf("after deleting the account: %q", line)
+		}
+	}
+	got, err := s.WorkspaceByID(ctx, mine.ID)
+	if err != nil || got.MadeBy.Login != DeletedAccount {
+		t.Errorf("made by %+v, %v", got.MadeBy, err)
+	}
+	// The site's own was made by GitHub's account 77: another person.
+	if got, err := s.WorkspaceByID(ctx, s.org); err != nil || got.MadeBy.Login != "ana" {
+		t.Errorf("another person's organization: made by %+v, %v", got.MadeBy, err)
+	}
+}
+
+func TestHostPicksAreTakenOnceInTime(t *testing.T) {
+	t.Parallel()
+	db, ctx := testDB(t), context.Background()
+	now := time.Now().UTC()
+	keep := func(id string, expires time.Time) {
+		t.Helper()
+		if err := db.KeepHostPicks(ctx, id, []byte(id), now, expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep("late", now.Add(-time.Second))
+	if _, ok, err := db.TakeHostPicks(ctx, "late", now); ok || err != nil {
+		t.Errorf("expired: %v, %v", ok, err)
+	}
+	keep("swept", now.Add(-time.Second))
+	keep("good", now.Add(time.Minute))
+	var left int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM host_connect_picks`).Scan(&left); err != nil || left != 1 {
+		t.Errorf("%d kept, %v; want the expired one swept", left, err)
+	}
+	if got, ok, err := db.TakeHostPicks(ctx, "good", now); !ok || err != nil || string(got) != "good" {
+		t.Errorf("taken %q, %v, %v", got, ok, err)
+	}
+	if _, ok, err := db.TakeHostPicks(ctx, "good", now); ok || err != nil {
+		t.Errorf("taken twice: %v, %v", ok, err)
 	}
 }

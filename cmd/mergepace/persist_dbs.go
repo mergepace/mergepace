@@ -912,6 +912,7 @@ func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 			}
 			return nil
 		}, app.Launch.Sealer)
+		shareHostSignIns(&app.MoreSignIns, conn, app.Launch.Sealer)
 		// "Sign in with your company" (#5328): organizations' own sign-ins
 		// from the database, through the registered provider adapter. Its
 		// sessions are kept in the database only, so it is offered only

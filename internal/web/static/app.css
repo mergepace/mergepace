@@ -322,6 +322,15 @@ body.plain form:not(.row) button.primary { width: 100%; }
    line is a fine next step there too. */
 main:has(#setup-rows):not(:has(#setup-rows .primary)) button.make-line { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); width: 100%; }
 body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; } /* as tall as what is in it */
+/* Connect a group: the groups, one a line with its buttons; and a group's
+   repositories, which can be thousands, in a box of their own. */
+body.plain .group-list { list-style: none; margin: 16px 0; padding: 0; }
+body.plain .group-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+body.plain .group-list .hint { display: block; margin: 2px 0 0; }
+body.plain .group-actions { display: flex; align-items: center; gap: 8px; }
+body.plain .group-repos { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
+body.plain.connect-group main > form.row, body.plain.connect-group #connect-group > .button, body.plain.connect-group #connect-group noscript .button { display: inline-block; margin-top: 16px; }
+body.plain.connect-group form.row button { margin: 0; }
 body.plain .brand { font-weight: 700; font-size: 20px; }
 body.plain .lede { margin: 8px 0 0; }
 body.plain .github { margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px; background: var(--ink); color: var(--ink-fg); font-size: 16px; font-weight: 600; text-decoration: none; }

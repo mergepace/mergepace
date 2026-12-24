@@ -116,6 +116,13 @@ func (h *Handler) host(id string) (Host, bool) {
 	return Host{}, false
 }
 
+// Flow is how host signs people in, to renew a sign-in with
+// (hosttoken.Keeper); ok is false for one that isn't offered here.
+func (h *Handler) Flow(host string) (oauthclient.Config, bool) {
+	x, ok := h.host(host)
+	return x.Flow, ok
+}
+
 // SignedIn is the title of the host that u's session signed in with, when it
 // signed in with nothing else; "" otherwise. Such a session opens no
 // repository yet.

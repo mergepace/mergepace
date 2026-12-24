@@ -222,7 +222,7 @@ func TestSiteFilesAndHeaders(t *testing.T) {
 // with a redirect to another origin, which form-action 'self' would block.
 func TestFormActionLeftOffForRedirectingForms(t *testing.T) {
 	t.Parallel()
-	for path, want := range map[string]bool{"/oauth/authorize": false, "/cli/login": false, "/login": true, "/": true} {
+	for path, want := range map[string]bool{"/oauth/authorize": false, "/cli/login": false, "/connect/host/gitlab.com": false, "/connect/host": true, "/login": true, "/": true} {
 		rec := httptest.NewRecorder()
 		h := (&Server{}).securityHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 		h.ServeHTTP(rec, httptest.NewRequest("POST", path, nil))
