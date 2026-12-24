@@ -31,6 +31,7 @@ type revertHost struct {
 	repoErr   error
 	revertErr error
 	calls     []revertCall
+	merges    []string // the commits merged
 }
 
 type revertCall struct {
@@ -57,6 +58,13 @@ func (h *revertHost) RevertChange(_ context.Context, repoID string, n int, title
 		return codehost.Change{}, h.revertErr
 	}
 	return codehost.Change{Number: 50 + len(h.calls)}, nil
+}
+
+func (h *revertHost) Merge(_ context.Context, _ string, _ int, sha string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.merges = append(h.merges, sha)
+	return nil
 }
 
 func (h *revertHost) reverts() []revertCall {
