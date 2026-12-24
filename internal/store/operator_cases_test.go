@@ -288,3 +288,33 @@ func TestOperatorCleanUp(t *testing.T) {
 		t.Errorf("log after a write: %+v", log)
 	}
 }
+
+// Mergepace closes an over error case by itself: nobody is named, and a
+// case that is not an error one is left alone (#736).
+func TestOperatorCloseErrorCase(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	id, _, _ := db.SawServerError(ctx, "kind", "Bug", "v1", opNow)
+	stuck := syncStuck(t, db, "acme/app", []operator.Found{stuckAt("ci_stuck", "#4", opNow.Add(-3*time.Hour))}, []string{"ci_stuck"}, opNow)
+	open, err := db.OpenErrorCases(ctx)
+	if err != nil || len(open) != 1 || open[0].ID != id || open[0].Version != "v1" || !open[0].LastSeen.Equal(opNow) {
+		t.Fatalf("open error cases %+v %v, want only case %d", open, err, id)
+	}
+	if ok, err := db.CloseErrorCase(ctx, stuck[0], "x", opNow); ok || err != nil {
+		t.Fatalf("closed a stuck-work case: %v %v", ok, err)
+	}
+	if ok, err := db.CloseErrorCase(ctx, id, "It stayed away.", opNow); !ok || err != nil {
+		t.Fatalf("close: %v %v", ok, err)
+	}
+	if ok, _ := db.CloseErrorCase(ctx, id, "again", opNow); ok {
+		t.Fatal("closed twice")
+	}
+	c, _, _ := db.OperatorCaseOf(ctx, id)
+	if c.Closed.IsZero() || c.ClosedBy != "" || c.ClosedWhy != "It stayed away." {
+		t.Fatalf("case %+v", c)
+	}
+	if open, _ := db.OpenErrorCases(ctx); len(open) != 0 {
+		t.Fatalf("still open: %+v", open)
+	}
+}

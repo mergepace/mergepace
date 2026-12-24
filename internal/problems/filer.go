@@ -47,13 +47,22 @@ type Keys interface {
 	ForgetEventOnce(ctx context.Context, repo, key string) error
 }
 
-// Filer opens the issues.
+// Cases saves a kind of error as an operator case (store.DB). The same
+// kind seen again joins its open case: no second one.
+type Cases interface {
+	SawServerError(ctx context.Context, key, title, version string, now time.Time) (id int64, opened bool, err error)
+}
+
+// Filer opens the issues and saves the cases.
 type Filer struct {
 	Repo    string // owner/name
 	Labels  []string
 	Version string // the commit the server runs
-	Issues  Issues
-	Keys    Keys
+	// Issues and Keys are nil for no issues (no repository named): the
+	// errors still make cases. Cases is nil for no cases.
+	Issues Issues
+	Keys   Keys
+	Cases  Cases
 	// Log must not be a logger the Collector watches: a write that fails
 	// never becomes a problem of its own.
 	Log     *slog.Logger
@@ -91,32 +100,64 @@ func wait(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// File writes what is due now. It is false when something couldn't be
+// File writes what is due now: a case for each kind (Cases) and its issue
+// (Issues). Neither stops the other. It is false when something couldn't be
 // written and should be tried again.
 func (f *Filer) File(ctx context.Context, c *Collector) bool {
 	ctx, cancel := context.WithTimeout(ctx, callWait)
 	defer cancel()
 	ps := c.Due()
-	if faults.OneForAll(len(ps)) {
-		if err := f.once(ctx, togetherTitle, func() error { return f.write(ctx, togetherTitle, togetherBody(ps, f.Version), "") }); err != nil {
-			f.failed(err)
-			for _, p := range ps {
-				c.Return(p)
-			}
-			return false
-		}
-		return true
-	}
+	again := make([]bool, len(ps))
+	f.saveCases(ctx, ps, again)
+	f.fileIssues(ctx, ps, again)
 	ok := true
-	for _, p := range ps {
-		title := p.Title()
-		if err := f.once(ctx, title, func() error { return f.write(ctx, title, p.Body(f.Version), p.AgainComment(f.Version)) }); err != nil {
-			f.failed(err)
+	for i, p := range ps {
+		if again[i] {
 			c.Return(p)
 			ok = false
 		}
 	}
 	return ok
+}
+
+// saveCases saves each problem as an operator case: it joins the open case
+// of its kind or opens one. It marks the ones that couldn't be saved.
+func (f *Filer) saveCases(ctx context.Context, ps []Problem, again []bool) {
+	if f.Cases == nil {
+		return
+	}
+	for i, p := range ps {
+		if _, _, err := f.Cases.SawServerError(ctx, p.Key(), p.Title(), f.Version, f.Now()); err != nil {
+			f.Log.Warn("server problems: couldn't save the case; trying again in 10 minutes. Check that the database answers", "err", err)
+			again[i] = true
+		}
+	}
+}
+
+// fileIssues writes the issues for ps, marking the ones it couldn't write.
+// With no Issues (no repository named) there is nothing to write. A kind
+// whose issue was written already is not written twice when only its case
+// is tried again: once keeps one a day.
+func (f *Filer) fileIssues(ctx context.Context, ps []Problem, again []bool) {
+	if f.Issues == nil {
+		return
+	}
+	if faults.OneForAll(len(ps)) {
+		if err := f.once(ctx, togetherTitle, func() error { return f.write(ctx, togetherTitle, togetherBody(ps, f.Version), "") }); err != nil {
+			f.failed(err)
+			for i := range ps {
+				again[i] = true
+			}
+		}
+		return
+	}
+	for i, p := range ps {
+		title := p.Title()
+		if err := f.once(ctx, title, func() error { return f.write(ctx, title, p.Body(f.Version), p.AgainComment(f.Version)) }); err != nil {
+			f.failed(err)
+			again[i] = true
+		}
+	}
 }
 
 func (f *Filer) failed(err error) {
