@@ -57,8 +57,11 @@ type Below struct {
 // LevelsBelow lists the levels below level (an organization or a project)
 // that set their own value of setting s, with each one's version: for an
 // organization, its projects and its repositories (those its projects hold
-// and those whose rows note it as their owner); for a project, its
-// repositories. Projects first, then repositories, each by name.
+// and those whose rows note it as their owner), and for usage budgets the
+// shared budgets of its workspace (an organization's lock stops them
+// counting, store.AddShared, so its confirmation names them, as it named a
+// project's budget before #805); for a project, its repositories. Projects
+// and shared budgets first, then repositories, each by name.
 func (db *DB) LevelsBelow(ctx context.Context, level levels.Ref, s levels.Setting) (Below, error) {
 	d, ok := levels.Lookup(s)
 	if !ok {
@@ -82,7 +85,11 @@ func (db *DB) LevelsBelow(ctx context.Context, level levels.Ref, s levels.Settin
 			SELECT 1, 'repo', l.level_key, coalesce(nullif(l.repo_name, ''), r.repo_name, ''), l.value, l.version
 				FROM level_settings l LEFT JOIN project_repos r ON l.level_key = r.host || ':' || r.repo_id
 				WHERE l.level_kind = 'repo' AND l.setting = $3 AND l.value IS NOT NULL AND l.level_key LIKE $1 || ':%'
-					AND (l.owner_id = $2 OR r.project_id IN (SELECT id FROM projects WHERE host = $1 AND owner_id = $2)))
+					AND (l.owner_id = $2 OR r.project_id IN (SELECT id FROM projects WHERE host = $1 AND owner_id = $2))
+			UNION
+			SELECT 0, 'shared', w.id::text, w.name, w.budgets, w.version
+				FROM workspace_budgets w JOIN workspace_sources s ON s.org_id = w.workspace_id AND s.host = $1 AND s.owner_id = $2
+				WHERE $3 = 'usage_budgets')
 			SELECT kind, key, name, value, version, count(*) OVER () FROM b ORDER BY o, lower(name), key LIMIT $4`
 		args = []any{host, owner, string(s), MaxBelow}
 	case levels.Project:

@@ -550,7 +550,9 @@ func (s *Server) readLevels(ctx context.Context, repo string, rid repoIDRead) (*
 	if err != nil {
 		return nil, &levelsUnusableError{err: err}
 	}
-	lr := levelsRead{eff: eff, key: serverKey + "|" + storedLevelKey(chain.Org) + "|" + storedLevelKey(chain.Project) + "|" + storedLevelKey(chain.Repo) + keptKey(chain.Kept), given: chain.Kept != nil, slug: chain.Slug, workspace: chain.Workspace}
+	// The workspace budgets it counts in add to its budgets (#805).
+	eff = store.AddShared(eff, chain.Shared)
+	lr := levelsRead{eff: eff, key: serverKey + "|" + storedLevelKey(chain.Org) + "|" + storedLevelKey(chain.Project) + "|" + storedLevelKey(chain.Repo) + keptKey(chain.Kept) + store.SharedKey(chain.Shared), given: chain.Kept != nil, slug: chain.Slug, workspace: chain.Workspace}
 	if chain.Project != nil {
 		lr.project = chain.Project.Level.Ref.Name
 	}
