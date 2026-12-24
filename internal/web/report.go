@@ -414,7 +414,7 @@ func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	facts, saved := s.reportFactsFor(r, repo)
 	rd.Body = s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), false, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
 	rd.Body.Saved, rd.Body.Skip = saved, skipOf(r)
-	rd.Body.Learned = s.reportLearned(r, repo, days)
+	rd.Body.Learned = reportLearned(s, r, repo, days)
 	if s.usageShown(r, repo) {
 		rd.Body.TokenReport = s.tokenReportCardFor(r.Context(), repo)
 	}
@@ -439,7 +439,7 @@ func (s *Server) reportBodyPart(w http.ResponseWriter, r *http.Request, repo str
 	facts, saved := s.reportFactsFor(r, repo)
 	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
 	b.Saved, b.Skip = saved, skipOf(r)
-	b.Learned = s.reportLearned(r, repo, days)
+	b.Learned = reportLearned(s, r, repo, days)
 	s.withMakeTask(r, repo, b.Stats)
 	b.chartsAfterMakeTask(s, repo)
 	b.Part = true
@@ -1233,7 +1233,7 @@ func learnedAction(label, path string, id int64, days int) *uiAction {
 
 // reportLearned is the Report's "What Mergepace learned" for the viewer, or
 // nil when this server keeps no trials.
-func (s *Server) reportLearned(r *http.Request, repo string, days int) *learnedView {
+func reportLearned(s *Server, r *http.Request, repo string, days int) *learnedView {
 	log, ok := trialLogOf(s.levelsStore())
 	if !ok {
 		return nil
@@ -1245,16 +1245,16 @@ func (s *Server) reportLearned(r *http.Request, repo string, days int) *learnedV
 	return learnedFor(r.Context(), log, repo, days, r.URL.Query().Get("learned") == "all", s.canEdit(r.Context(), r, repo), apply, s.Now())
 }
 
-// learnStop ends repo's running trial at a person's press: the saved value
-// is in force again from the next decision.
-func (s *Server) learnStop(w http.ResponseWriter, r *http.Request) { s.learnEnd(w, r, false) }
+// learnEnd returns the handler that ends a trial at a person's press. Stop
+// (undo false) ends repo's running trial: the saved value is in force again
+// from the next decision. Undo puts the old value back after a kept change,
+// when nobody changed the setting since, and tells the trial log; the same
+// change isn't tried again for 90 days (the log's "undone").
+func learnEnd(s *Server, undo bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { endTrialRequest(s, w, r, undo) }
+}
 
-// learnUndo puts the old value back after a kept change, when nobody changed
-// the setting since, and tells the trial log. The same change isn't tried
-// again for 90 days (the log's "undone").
-func (s *Server) learnUndo(w http.ResponseWriter, r *http.Request) { s.learnEnd(w, r, true) }
-
-func (s *Server) learnEnd(w http.ResponseWriter, r *http.Request, undo bool) {
+func endTrialRequest(s *Server, w http.ResponseWriter, r *http.Request, undo bool) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
@@ -1292,7 +1292,7 @@ func (s *Server) learnEnd(w http.ResponseWriter, r *http.Request, undo bool) {
 		http.Error(w, "That trial isn't there any more. Reload the Report to see where it stands.", http.StatusConflict)
 		return
 	}
-	code, problem := s.endTrial(ctx, log, repo, rows[i], undo)
+	code, problem := endTrial(ctx, s, log, repo, rows[i], undo)
 	if problem != "" {
 		http.Error(w, problem, code)
 		return
@@ -1312,7 +1312,7 @@ func statsDaysOr(v string) int {
 // endTrial stops a running trial (undo false) or undoes a kept one (undo
 // true: the old value is saved back, only when the saved value is still the
 // kept one). code and problem say why nothing was done ("" when it was).
-func (s *Server) endTrial(ctx context.Context, log trialLog, repo string, t store.TrialResult, undo bool) (code int, problem string) {
+func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store.TrialResult, undo bool) (code int, problem string) {
 	now := s.Now()
 	if !undo {
 		if t.State != "trying" && t.State != "watching" {
