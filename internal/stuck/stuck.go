@@ -845,7 +845,7 @@ func Find(f Facts) []Item {
 				fix += checksLink + p.ChecksURL
 			}
 			add(CIStopped, ref, since, CIStoppedAfter,
-				fmt.Sprintf("CI couldn't finish on %s: a job was cancelled or ran out of time %s ago, so no test failed and no builder is started for it. %s", ref, ago(since), stoppedNext(promised)), fix)
+				fmt.Sprintf("CI couldn't finish on %s: a job was cancelled, ran out of time or lost its runner %s ago, so no test failed and no builder is started for it. %s", ref, ago(since), stoppedNext(promised)), fix)
 		case p.Tests == TestsFailing && !p.FixerOn && p.OtherApp != "":
 			// Not the repository's own CI and not required: a builder
 			// can't fix it, so none comes; a person must look.
