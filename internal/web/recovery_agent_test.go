@@ -336,9 +336,9 @@ func (f atLevelLaunchers) LaunchersInForce(context.Context, store.LauncherRepo) 
 
 // An agent check of acme/app (organization 42) starts and counts only a
 // connection of organization 42: the repository's own launcher, or one set
-// at organization 42 or one of its projects, starts once and counts under
+// at organization 42 or shared by its repositories, starts once and counts under
 // that organization and connection, apart from model keys. Another
-// organization's connection (one set at organization 77 or its project,
+// organization's connection (one set at organization 77 or shared by its repositories,
 // or one saved for organization 77's earlier repository of the same
 // name), one saved before IDs were kept and a repository whose
 // organization isn't known are never started nor counted: the check
@@ -352,11 +352,11 @@ func TestRecoveryAgentOnlyTheOrganizationsOwnConnection(t *testing.T) {
 		started bool
 		why     string // part of the told why, when not started
 	}{
-		"set at its organization's project": {conn: "l-8", started: true, change: func(s *Server, ls *fakeLaunchers, host string) {
-			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{projectAgent(host, "acme")}}
+		"shared by its organization's repositories": {conn: "l-8", started: true, change: func(s *Server, ls *fakeLaunchers, host string) {
+			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{sharedAgent(host, "acme", "42")}}
 		}},
-		"set at another organization's project": {conn: "l-8", why: "isn't this organization's", change: func(s *Server, ls *fakeLaunchers, host string) {
-			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{projectAgent(host, "fabrikam")}}
+		"shared by another organization's repositories": {conn: "l-8", why: "isn't this organization's", change: func(s *Server, ls *fakeLaunchers, host string) {
+			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{sharedAgent(host, "fabrikam", "77")}}
 		}},
 		"the repository's own": {conn: "l-1", started: true},
 		"set at its organization": {conn: "l-9", started: true, change: func(s *Server, ls *fakeLaunchers, host string) {
@@ -418,10 +418,11 @@ func orgAgent(host, ownerID string) launcher.Launcher {
 		Kind: "test_routine", Role: launcher.RoleBuilder, RunsAs: "octo", RunsAsID: 1}
 }
 
-// projectAgent is agent connection l-8 set at a project of the
-// organization with login owner on host.
-func projectAgent(host, owner string) launcher.Launcher {
-	return launcher.Launcher{ID: "l-8", Repo: owner, Level: launcher.LevelProject, LevelKey: "p-1", Host: host,
+// sharedAgent is agent connection l-8 shared by repositories of the
+// organization with login owner and ID ownerID on host (once a project's,
+// #806).
+func sharedAgent(host, owner, ownerID string) launcher.Launcher {
+	return launcher.Launcher{ID: "l-8", Repo: owner, Level: launcher.LevelShared, LevelKey: store.OrgKey(host, ownerID), Host: host,
 		Kind: "test_routine", Role: launcher.RoleBuilder, RunsAs: "octo", RunsAsID: 1}
 }
 

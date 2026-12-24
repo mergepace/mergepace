@@ -352,7 +352,7 @@ func TestUninstalledOrgKept30Days(t *testing.T) {
 }
 
 // Uninstalling the app deletes every launcher secret at the organization
-// and its projects at once and pauses those launchers, with one audit
+// and shared by its repositories at once and pauses those launchers, with one audit
 // entry that names no secret; a repeated uninstall changes nothing more,
 // and installing again brings them back paused and without secrets.
 // Another organization's launchers and the repository's own keep theirs.
@@ -364,23 +364,11 @@ func TestUninstallDeletesLauncherSecrets(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '300', 'zeta')`); err != nil {
 		t.Fatal(err)
 	}
-	web, err := db.MakeProject(ctx, appRepo.Host, appRepo.OwnerID, "fabrikam", "Web", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	api, err := db.MakeProject(ctx, appRepo.Host, appRepo.OwnerID, "fabrikam", "API", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := db.MakeProject(ctx, "github.com", "300", "zeta", "Web", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, l := range []launcher.Launcher{
 		levelLauncher(t, "l-org", launcher.LevelOrg, OrgKey(appRepo.Host, appRepo.OwnerID)),
-		levelLauncher(t, "l-web", launcher.LevelProject, web.ID),
-		levelLauncher(t, "l-api", launcher.LevelProject, api.ID),
-		levelLauncher(t, "l-zeta", launcher.LevelProject, other.ID),
+		levelLauncher(t, "l-web", launcher.LevelShared, OrgKey(appRepo.Host, appRepo.OwnerID)),
+		levelLauncher(t, "l-api", launcher.LevelShared, OrgKey(appRepo.Host, appRepo.OwnerID)),
+		levelLauncher(t, "l-zeta", launcher.LevelShared, "github.com:300"),
 		levelLauncher(t, "l-zorg", launcher.LevelOrg, "github.com:300"),
 		testLauncher(t, "l-repo", "fabrikam/app"),
 	} {
@@ -418,7 +406,7 @@ func TestUninstallDeletesLauncherSecrets(t *testing.T) {
 	}
 	org := orgRef(appRepo)
 	a := auditWhats(t, db, org)
-	want := "code host launcher secrets deleted: Deleted the secrets of 3 launchers set at fabrikam and its projects, and paused them: Mergepace was uninstalled from fabrikam. After installing it again, set each secret again, then resume them."
+	want := "code host launcher secrets deleted: Deleted the secrets of 3 launchers set at fabrikam or shared by its repositories, and paused them: Mergepace was uninstalled from fabrikam. After installing it again, set each secret again, then resume them."
 	if len(a) < 2 || a[0] != want || !strings.HasPrefix(a[1], "code host app uninstalled:") {
 		t.Fatalf("audit = %q", a)
 	}
@@ -464,7 +452,7 @@ func TestUninstallDeletesLauncherSecrets(t *testing.T) {
 // The entry for one launcher speaks of it alone.
 func TestUninstalledSecretsTextOne(t *testing.T) {
 	t.Parallel()
-	if got, want := uninstalledSecretsText("fabrikam", 1), "Deleted the secret of 1 launcher set at fabrikam and its projects, and paused it: Mergepace was uninstalled from fabrikam. After installing it again, set its secret again, then resume it."; got != want {
+	if got, want := uninstalledSecretsText("fabrikam", 1), "Deleted the secret of 1 launcher set at fabrikam or shared by its repositories, and paused it: Mergepace was uninstalled from fabrikam. After installing it again, set its secret again, then resume it."; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
