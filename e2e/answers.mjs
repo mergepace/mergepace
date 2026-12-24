@@ -130,6 +130,28 @@ for (const width of [390, 1280]) {
     check(!(await page.locator("#usage-more").evaluate((fold) => fold.open)), `Team: − opened the fold under it (${press})`);
   }
 
+  // Add a task starts in the title, which is as wide as the boxes under it.
+  await open("/r/acme/app/tasks");
+  await page.locator("a", { hasText: "Add a task" }).click();
+  await page.waitForSelector("#add-task");
+  await settled();
+  await shot("add-task");
+  check(await focusIn("#add-title"), "Add a task: the title isn't ready to type in");
+  const wide = await page.evaluate(() => ["add-title", "add-done"].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().width)));
+  check(wide[0] === wide[1], `Add a task: the title is ${wide[0]} px wide, the box under it ${wide[1]}`);
+  // Refused, the form comes back with the cursor in the box to fix.
+  await page.locator("#add-title").fill("Tidy up");
+  await page.locator("#add-task summary", { hasText: "More" }).click();
+  await page.locator("#add-ref").fill("#12");
+  await page.locator("#add-task button", { hasText: "Add the task" }).click();
+  await page.waitForSelector("#add-ref-err");
+  await settled();
+  await shot("add-task-refused");
+  check(await focusIn("#add-ref"), "Add a task: refused, and the box to fix isn't ready to type in");
+  check(await page.locator("#add-ref").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "Add a task: refused, and the box to fix isn't on screen");
+  await page.locator("#add-task a", { hasText: "Cancel" }).click();
+  await page.waitForSelector("#add-task", { state: "detached" });
+
   // A task card's menu opens in view, also on the last card of a column.
   await open("/r/acme/app/tasks");
   const last = page.locator("#col-up-next").locator("xpath=ancestor::*[contains(@class,'mp-column')]").locator(".mp-card-menu").last();
@@ -232,9 +254,16 @@ for (const width of [390, 1280]) {
   await team.waitForSelector("#work-hours .ui-looser", { state: "detached" });
   await says("Team: Keep the hours", "06:00 to 22:00");
   await changeHours();
+  for (const day of ["sat", "sun"]) await card.locator(`input[name=quiet_days][value=${day}]`).uncheck();
+  await press("Save the hours");
+  await press("Use it");
+  await says("Team: weekdays only", "22:00 to 06:00, Mon–Fri", "any hour");
+  const scales = await card.locator(".mp-range svg").evaluateAll((bars) => bars.map((b) => { const r = b.getBoundingClientRect(); return `${Math.round(r.left)} to ${Math.round(r.right)}`; }));
+  check(scales.length > 1 && new Set(scales).size === 1, `Team: the hours' bars aren't on one scale (${scales.join(", ")})`);
+  await changeHours();
   await press("Remove the hours");
   await press("Use it");
-  await says("Team: hours removed", "Saved: Quiet hours 22:00 to 06:00 every day → none", "any hour");
+  await says("Team: hours removed", "Saved: Quiet hours 22:00 to 06:00, Mon–Fri → none", "any hour");
 
   await team.context().close();
   await first.context().close();

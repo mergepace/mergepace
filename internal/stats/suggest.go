@@ -272,6 +272,9 @@ type SuggestInput struct {
 	// CheckRequired is true when the code host requires Mergepace's check
 	// before merging.
 	CheckRequired bool
+	// CheckRequireUnknown is true when it isn't known whether the check is
+	// required: the rule then doesn't say to require it (fail closed).
+	CheckRequireUnknown bool
 	// CheckPlanBlocked is true where the code host's plan doesn't allow
 	// required checks (Setup's "plan" answer): requiring the check is then
 	// never suggested.
@@ -553,6 +556,10 @@ func mainBreaks(in SuggestInput) (Suggestion, bool) {
 		TimeInvolved: total,
 	}
 	merges := plural(n, "merge", "merges")
+	if in.CheckRequireUnknown && !in.CheckRequired && !in.CheckPlanBlocked {
+		// Not known whether the check is required: never say to require it.
+		return Suggestion{}, false
+	}
 	if in.CheckPlanBlocked && !in.CheckRequired {
 		failing := "failing in total"
 		if n == 1 {
