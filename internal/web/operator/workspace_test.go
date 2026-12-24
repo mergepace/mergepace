@@ -134,7 +134,7 @@ func wsFake() *fake {
 	f.workspaces = map[string]store.OrgRow{"acme": {Org: "acme", Repos: 2, Added: t0.Add(-72 * time.Hour)}}
 	f.cases = append(f.cases,
 		store.OperatorCase{ID: 3, Owner: "acme", Source: op.Report, Title: "Our secret-app is broken", Opened: t0.Add(-48 * time.Hour), Closed: t0.Add(-40 * time.Hour), ClosedBy: "me", ClosedWhy: "Fixed"},
-		store.OperatorCase{ID: 4, Owner: "other", Source: op.Stuck, Cause: "ci_stuck", Opened: t0, Places: []store.OperatorPlace{{Repo: "other/x", Ref: "#1", Since: t0}}})
+		store.OperatorCase{ID: 4, Owner: "other", Source: op.Stuck, Cause: "changes_not_fixed", Opened: t0, Places: []store.OperatorPlace{{Repo: "other/x", Ref: "#1", Since: t0}}})
 	f.acts = []store.OperatorAct{
 		{ID: 1, At: t0.Add(-40 * time.Hour), By: "me", Owner: "acme", What: "Closed a case", Why: "Fixed"},
 		{ID: 2, At: t0, By: "me", Owner: "other", What: "Closed a case", Why: "Not a problem"},
@@ -194,10 +194,10 @@ func TestWorkspaceReadsAnyCaseOfItsName(t *testing.T) {
 func TestWorkspaceHeadAnswersInOneSentence(t *testing.T) {
 	t.Parallel()
 	_, body := wsPage(t, wsFake(), wsTune(uses{}, nil, ""))
-	if !strings.Contains(body, "acme\nStuck: ci stuck in Repository 2, for 4 hours.\n") {
+	if !strings.Contains(body, "acme\nStuck: requested changes not made in Repository 2, for 4 hours.\n") {
 		t.Errorf("stuck:\n%s", body)
 	}
-	if !strings.Contains(body, "stuck: [Repository 2 Ci stuck 4 hours]") {
+	if !strings.Contains(body, "stuck: [Repository 2 Requested changes not made 4 hours]") {
 		t.Errorf("table:\n%s", body)
 	}
 	f := wsFake()
@@ -207,7 +207,7 @@ func TestWorkspaceHeadAnswersInOneSentence(t *testing.T) {
 	}
 	f = wsFake()
 	f.cases[0].Places = append(f.cases[0].Places, store.OperatorPlace{Repo: "acme/first", Ref: "#9", Since: t0.Add(-30 * time.Hour)})
-	if _, body = wsPage(t, f, wsTune(uses{}, nil, "")); !strings.Contains(body, "Stuck: ci stuck in Repository 1, for 30 hours. 1 more place.\n") {
+	if _, body = wsPage(t, f, wsTune(uses{}, nil, "")); !strings.Contains(body, "Stuck: requested changes not made in Repository 1, for 30 hours. 1 more place.\n") {
 		t.Errorf("longest first:\n%s", body)
 	}
 }

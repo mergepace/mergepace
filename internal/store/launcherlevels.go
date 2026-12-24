@@ -1,13 +1,17 @@
 package store
 
 // Launchers at a level (#220; docs/design/projects/README.md, "Launchers at
-// a level"): a launcher set at an organization or a project serves every
-// repository below it that uses it. The list in force for a repository is
-// the nearest level's, as a whole (launcher.InForce), unless an
-// organization or a project locks it (its "launchers" row in
-// level_settings). A launcher at a level is one row, so its secret is
-// stored once; its broken state is that row's, and its starts are found in
-// every repository by its ID (SharedStarts), so its hourly limit is shared.
+// a level"): a launcher set at an organization serves every repository
+// below it that uses it, and a shared one (launcher.LevelShared: a
+// project's, moved to its repositories, #806) the repositories saved with
+// it in launcher_repos. The list in force for a repository is the nearest
+// level's, as a whole (launcher.InForce), unless an organization locks it
+// (its "launchers" row in level_settings) or the repository's shared
+// launchers do (the repository's own "launchers" row: a project's lock,
+// moved with its launchers). A launcher at a level is one row, so its
+// secret is stored once; its broken state is that row's, and its starts
+// are found in every repository by its ID (SharedStarts), so its hourly
+// limit is shared.
 
 import (
 	"context"
@@ -28,11 +32,12 @@ import (
 
 // LaunchersSetting is the launcher list's row in level_settings: only its
 // lock is read (open or locked; the projects design's settings table,
-// "Launchers"). Any lock other than open counts as locked.
+// "Launchers"), at an organization, and at a repository for its shared
+// launchers. Any lock other than open counts as locked.
 const LaunchersSetting = "launchers"
 
-// maxLevelLaunchers caps the launchers read at one organization and its
-// project for one repository.
+// maxLevelLaunchers caps the launchers read at one organization and shared
+// by one repository.
 const maxLevelLaunchers = 2 * maxRepoLaunchers
 
 // LauncherRepo is a repository whose launchers in force are read: its
@@ -45,19 +50,20 @@ type LauncherRepo struct {
 }
 
 // ErrLauncherLevelsUnknown is LaunchersInForce's refusal when the
-// repository's organization has launchers or a lock at a level but the
+// repository's organization has launchers or a lock at a level (or shared
+// ones, or the repository a lock on them) but the
 // repository's ID can't be read now, or its organization isn't known for
 // sure: which list is in force can't be told, so none is used (fail
 // closed) until it can.
-var ErrLauncherLevelsUnknown = errors.New("Mergepace can't tell which launchers serve this repository right now: its organization has launchers or a lock at an organization or a project, and the repository's ID can't be read from the code host. Check that the code host is reachable and the Mergepace app is installed on the repository; agents start again once it is")
+var ErrLauncherLevelsUnknown = errors.New("Mergepace can't tell which launchers serve this repository right now: its organization has launchers or a lock at its level or shared by its repositories, and the repository's ID can't be read from the code host. Check that the code host is reachable and the Mergepace app is installed on the repository; agents start again once it is")
 
 // LaunchersInForce returns the launchers in force for r (launcher.InForce
-// over its organization's, its project's and its own), with their secrets
+// over its organization's, those it shares and its own), with their secrets
 // still sealed, oldest first within their level. Its own launchers are
 // found by its name, as RepoLaunchers finds them. While nothing is set at
 // a level of its organization (no launcher, no lock), that is the whole
 // answer, as before levels, and r's IDs aren't needed. Otherwise its
-// organization and project are found by its code host and ID: without
+// organization and shared launchers are found by its code host and ID: without
 // them, or with two organizations of that name known on its code host, it
 // gives ErrLauncherLevelsUnknown. Everything is read in one snapshot.
 func (db *DB) LaunchersInForce(ctx context.Context, r LauncherRepo) ([]launcher.Launcher, error) {
@@ -71,7 +77,7 @@ func (db *DB) LaunchersInForce(ctx context.Context, r LauncherRepo) ([]launcher.
 }
 
 func launchersInForceTx(ctx context.Context, tx pgx.Tx, r LauncherRepo) ([]launcher.Launcher, error) {
-	in, _, err := inForceAtLevelsTx(ctx, tx, r)
+	in, err := inForceAtLevelsTx(ctx, tx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -80,13 +86,11 @@ func launchersInForceTx(ctx context.Context, tx pgx.Tx, r LauncherRepo) ([]launc
 
 // LauncherLevelsHere is what a repository's Team page shows of its
 // launchers in force: them as their own levels have them (Launchers:
-// Paused is the level's own, not "paused here"), the IDs of those the
-// repository paused for itself (PausedHere), and the name of its project
-// ("" when it has none).
+// Paused is the level's own, not "paused here") and the IDs of those the
+// repository paused for itself (PausedHere).
 type LauncherLevelsHere struct {
-	Launchers   []launcher.Launcher
-	PausedHere  map[string]bool
-	ProjectName string
+	Launchers  []launcher.Launcher
+	PausedHere map[string]bool
 }
 
 // LaunchersInForceHere is LaunchersInForce with "Pause here" kept apart
@@ -96,7 +100,7 @@ type LauncherLevelsHere struct {
 func (db *DB) LaunchersInForceHere(ctx context.Context, r LauncherRepo) (LauncherLevelsHere, error) {
 	var out LauncherLevelsHere
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		in, projectKey, err := inForceAtLevelsTx(ctx, tx, r)
+		in, err := inForceAtLevelsTx(ctx, tx, r)
 		if err != nil {
 			return err
 		}
@@ -113,122 +117,122 @@ func (db *DB) LaunchersInForceHere(ctx context.Context, r LauncherRepo) (Launche
 				out.PausedHere[l.ID] = true
 			}
 		}
-		if projectKey != "" {
-			err = tx.QueryRow(ctx, `SELECT name FROM projects WHERE id::text = $1`, projectKey).Scan(&out.ProjectName)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-		}
 		return nil
 	})
 	return out, err
 }
 
 // inForceAtLevelsTx is the launchers in force for r with each level's own
-// Paused, and the key of r's project ("" for none).
-func inForceAtLevelsTx(ctx context.Context, tx pgx.Tx, r LauncherRepo) ([]launcher.Launcher, string, error) {
+// Paused.
+func inForceAtLevelsTx(ctx context.Context, tx pgx.Tx, r LauncherRepo) ([]launcher.Launcher, error) {
 	rows, err := tx.Query(ctx, `SELECT `+launcherColumns+` FROM launchers
 		WHERE lower(repo) = lower($1) AND level_kind = 'repo' ORDER BY created, id LIMIT $2`, r.Name, maxRepoLaunchers)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	own, err := pgx.CollectRows(rows, scanLauncher)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	owner, _, ok := strings.Cut(r.Name, "/")
 	if !ok || owner == "" {
-		return own, "", nil
+		return own, nil
 	}
 	// Anything at a level of an organization of this name: its launchers
-	// (they keep its login) or a lock on the list at it or its projects.
+	// or shared ones (they keep its login), a lock on the list at it, or
+	// a lock on this repository's shared launchers (found by its name too,
+	// so a lock is never missed while its ID can't be read).
 	var above bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM launchers WHERE level_kind <> 'repo' AND lower(repo) = lower($1))
-		OR EXISTS (SELECT 1 FROM host_owners o JOIN level_settings ls ON ls.setting = $2 AND ls.lock <> 'open' AND (
-				(ls.level_kind = 'org' AND ls.level_key IN (SELECT l.org_id::text FROM workspace_sources l WHERE l.host = o.host AND l.owner_id = o.owner_id))
-				OR (ls.level_kind = 'project' AND ls.level_key IN (SELECT p.id::text FROM projects p WHERE p.host = o.host AND p.owner_id = o.owner_id)))
-			WHERE lower(o.owner_login) = lower($1))`, owner, LaunchersSetting).Scan(&above); err != nil {
-		return nil, "", err
+		OR EXISTS (SELECT 1 FROM host_owners o JOIN level_settings ls ON ls.setting = $2 AND ls.lock <> 'open'
+				AND ls.level_kind = 'org' AND ls.level_key IN (SELECT l.org_id::text FROM workspace_sources l WHERE l.host = o.host AND l.owner_id = o.owner_id)
+			WHERE lower(o.owner_login) = lower($1))
+		OR EXISTS (SELECT 1 FROM level_settings WHERE level_kind = 'repo' AND setting = $2 AND lock <> 'open'
+			AND (lower(repo_name) = lower($3) OR level_key = $4))`, owner, LaunchersSetting, r.Name, RepoKey(r.Host, r.RepoID)).Scan(&above); err != nil {
+		return nil, err
 	}
 	if !above {
-		return own, "", nil
+		return own, nil
 	}
 	if r.Host == "" || r.RepoID == "" || r.RepoID == launcher.RepoIDGone {
-		return nil, "", ErrLauncherLevelsUnknown
+		return nil, ErrLauncherLevelsUnknown
 	}
 	rows, err = tx.Query(ctx, `SELECT owner_id FROM host_owners WHERE host = $1 AND lower(owner_login) = lower($2) LIMIT 2`, r.Host, owner)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
+	repoKey := RepoKey(r.Host, r.RepoID)
 	switch len(ids) {
 	case 0:
 		// No organization of this name on its code host: nothing above
-		// applies to it.
-		return own, "", nil
+		// applies to it, but a lock on its shared launchers still does.
+		lock, err := sharedLauncherLock(ctx, tx, repoKey)
+		if err != nil || lock == "" || lock == launcher.ListOpen {
+			return own, err
+		}
+		return nil, nil
 	case 1:
 	default:
 		// Two organizations with this name (a rename not seen yet): which
 		// one owns the repository can't be told here.
-		return nil, "", ErrLauncherLevelsUnknown
+		return nil, ErrLauncherLevelsUnknown
 	}
 	orgKey := OrgKey(r.Host, ids[0])
 	// Settings at the organization are kept under its own ID.
 	orgSettings, err := orgSettingsKey(ctx, tx, levels.Ref{Kind: levels.Org, ID: orgKey})
 	if err != nil {
-		return nil, "", err
-	}
-	// Its project, of the same organization only (as readChainTx).
-	var projectKey string
-	err = tx.QueryRow(ctx, `SELECT p.id::text FROM project_repos pr JOIN projects p ON p.id = pr.project_id
-		WHERE pr.host = $1 AND pr.repo_id = $2 AND p.host = $1 AND p.owner_id = $3`, r.Host, r.RepoID, ids[0]).Scan(&projectKey)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", err
+		return nil, err
 	}
 	org := launcher.LevelList{Level: launcher.LevelOrg}
-	project := launcher.LevelList{Level: launcher.LevelProject}
+	shared := launcher.LevelList{Level: launcher.LevelShared}
+	// The organization's, and those shared with this repository, of the
+	// same organization only (a repository moved to another one gets
+	// none of its old organization's).
 	rows, err = tx.Query(ctx, `SELECT `+launcherColumns+` FROM launchers
-		WHERE (level_kind = 'org' AND level_key = $1) OR (level_kind = 'project' AND level_key = $2 AND $2 <> '')
-		ORDER BY created, id LIMIT $3`, orgKey, projectKey, maxLevelLaunchers)
+		WHERE level_key = $1 AND (level_kind = 'org'
+			OR (level_kind = 'shared' AND id IN (SELECT launcher_id FROM launcher_repos WHERE host = $2 AND repo_id = $3)))
+		ORDER BY created, id LIMIT $4`, orgKey, r.Host, r.RepoID, maxLevelLaunchers)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	atLevels, err := pgx.CollectRows(rows, scanLauncher)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, l := range atLevels {
 		if l.Level == launcher.LevelOrg {
 			org.Launchers = append(org.Launchers, l)
 		} else {
-			project.Launchers = append(project.Launchers, l)
+			shared.Launchers = append(shared.Launchers, l)
 		}
 	}
-	rows, err = tx.Query(ctx, `SELECT level_kind, lock FROM level_settings WHERE setting = $1
-		AND ((level_kind = 'org' AND level_key = $2 AND $2 <> '') OR (level_kind = 'project' AND level_key = $3 AND $3 <> ''))`, LaunchersSetting, orgSettings, projectKey)
-	if err != nil {
-		return nil, "", err
+	err = tx.QueryRow(ctx, `SELECT lock FROM level_settings WHERE setting = $1 AND level_kind = 'org' AND level_key = $2 AND $2 <> ''`,
+		LaunchersSetting, orgSettings).Scan(&org.Lock)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, lock string
-		if err := rows.Scan(&kind, &lock); err != nil {
-			return nil, "", err
-		}
-		if kind == launcher.LevelOrg {
-			org.Lock = lock
-		} else {
-			project.Lock = lock
-		}
+	if shared.Lock, err = sharedLauncherLock(ctx, tx, repoKey); err != nil {
+		return nil, err
 	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
+	in, _ := launcher.InForce(org, shared, launcher.LevelList{Level: launcher.LevelRepo, Launchers: own})
+	return in, nil
+}
+
+// sharedLauncherLock is the lock on the shared launchers of the repository
+// repoKey (RepoKey): its own "launchers" row in level_settings, where a
+// project's lock moved with its launchers (#806). "" when it has none.
+func sharedLauncherLock(ctx context.Context, tx pgx.Tx, repoKey string) (string, error) {
+	var lock string
+	err := tx.QueryRow(ctx, `SELECT lock FROM level_settings WHERE level_kind = 'repo' AND level_key = $1 AND setting = $2`,
+		repoKey, LaunchersSetting).Scan(&lock)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
 	}
-	in, _ := launcher.InForce(org, project, launcher.LevelList{Level: launcher.LevelRepo, Launchers: own})
-	return in, projectKey, nil
+	return lock, err
 }
 
 // pausedHereTx marks the launchers at a level in in that the repository

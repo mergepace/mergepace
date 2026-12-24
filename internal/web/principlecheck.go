@@ -395,10 +395,12 @@ func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []ag
 		if err != nil {
 			return principleIn{}, false, err
 		}
-		if in.Task = outsideTask(pr, ans.byAgent); in.Task != "" {
+		in.Task, in.TaskPathsUnread = outsideTask(ctx, s, ans.Repo, pr, ans.byAgent || claimedPull(ctx, s, ans.Repo, pr))
+		if in.Task != "" && !in.TaskPathsUnread {
 			in.TaskPaths, keep = s.taskPathsNow(ctx, ans.Repo, in.Task)
 			in.TaskPathsUnread = !keep
 		}
+		keep = !in.TaskPathsUnread
 	}
 	if needFound {
 		t, ok := s.cachedRiskyTree(ctx, ans.Repo)

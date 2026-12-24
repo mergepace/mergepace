@@ -228,17 +228,15 @@ func (s *Server) changePRs(ctx context.Context, repo string, cur, next mergerule
 
 // heldExpect is what would happen to p under policy from the facts held
 // for its head, read nothing; ok is false when they can't tell (none held,
-// a read that failed, read without the claims a line asking who opened it
-// needs, approvals sorted otherwise than policy sorts them, or files cut),
-// as the Rules page's list decides (rulesPRs).
+// a read that failed, approvals sorted otherwise than policy sorts them, or
+// files cut), as the Rules page's list decides (rulesPRs).
 func (s *Server) heldExpect(repo string, p codehost.Change, policy mergerule.Policy, savedKey string, floors []rulesFloor, now time.Time) (mergerule.Expectation, bool) {
-	openedBy := asksOpenedBy(policy)
-	h, _, ok, _ := s.heldFacts(repo, p, now, openedBy)
-	if !ok || (openedBy && !readsOpenedBy(h.sortedBy)) || h.cut || h.sortedBy == rulesUnread {
+	h, _, ok, _ := s.heldFacts(repo, p, now)
+	if !ok || h.cut || h.sortedBy == rulesUnread {
 		return mergerule.Expectation{}, false
 	}
 	key := approvalsKey(policy)
-	if (!sameApprovals(h.sortedBy, key) || !sameApprovals(savedKey, key)) && (h.facts.Approvals > 0 || len(h.facts.Reviewers) > 0) {
+	if (h.sortedBy != key || savedKey != key) && (h.facts.Approvals > 0 || len(h.facts.Reviewers) > 0) {
 		return mergerule.Expectation{}, false
 	}
 	return expectChain(policy, h.facts, floors)
