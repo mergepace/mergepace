@@ -1388,7 +1388,20 @@ never treats an unknown as "nothing waits" or "all clear".
   **Close the case** asks why (Fixed, Not a problem, They'll handle it) and
   writes a line in the log (`/admin/log`, newest first). A repository is
   never named there: it reads "Repository 2", numbered by when the
-  workspace added it. Anyone else gets "not found".
+  workspace added it. Anyone else gets "not found". A case about a
+  workspace links to that workspace's page (below).
+- **One workspace (`/admin/workspace/{name}`).** The name is the owner's,
+  in lower case. Open it from the list of workspaces or from one of its
+  cases. Its head says in one sentence that it is running, or what is stuck
+  and for how long. Below: **Stuck work** (where, what waits and for how
+  long, from its open cases), **Plan and limits** (its use of each limit
+  against what this server allows), **Cases before**, **What we did here**
+  (the log lines about it) and **Remove**. It shows saved data only and
+  never asks GitHub. A repository reads "Repository 2", with the same
+  number as in its cases; no repository name, task title, pull request
+  title or report text is on it. A part that can't be read says so and the
+  others still show. Anyone who doesn't run the server, and anyone asking
+  for a workspace that doesn't exist, gets "not found".
 - **Organizations on this server (`/admin/workspaces`).** Whoever runs the server (the
   same people who see server settings, above) can open `/admin/workspaces` (the
   **Workspaces** tab of the Operator pages, the guide and the
@@ -1399,19 +1412,21 @@ never treats an unknown as "nothing waits" or "all clear".
   agents with a claim now (agents holding files for a task; a run Mergepace
   started counts once it claims one), when each was added and any limit it is near (see
   **Limits per organization** below), and how many new
-  organizations started today against the daily cap. **Remove** asks first,
+  organizations started today against the daily cap. Each name links to
+  the workspace's page, and **Search by name** finds the ones whose name
+  holds the words you type. **Remove** is on the workspace's page: it asks first,
   lists what goes (on a server not connected to GitHub, it also says the
   organization's projects and its repositories' settings stay, since the
   server can't tell which are the organization's, unless an earlier
   deletion of the organization saved its GitHub server: then they go
   too), then deletes the organization's data in small batches,
-  secrets first; its row says **Removing…** until it is done (with how
+  secrets first; its row in the list says **Removing…** until it is done (with how
   far it got, such as "3 of 9", once Mergepace has counted what goes).
   When the removal started without knowing the organization's GitHub
   server, everything else is deleted but its projects and its
   repositories' settings stay, and the page says so. If this server is
-  connected to GitHub, that note and the row offer **Remove** again: press
-  it to remove them too. If it isn't, they stay until it is; then press **Remove**
+  connected to GitHub, that note links to the workspace's page, which
+  offers **Remove** again: press it to remove them too. If it isn't, they stay until it is; then press **Remove**
   again. Reload the
   page to see how far it got (a removal that
   stopped partway, for example when the server restarted, goes on when you

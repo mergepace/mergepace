@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"html"
@@ -17,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
@@ -50,6 +52,59 @@ func adminApp(t *testing.T, list *fakeOrgList, deletes *fakeOrgDeletes) (*Server
 		app.Launch.Store = adminDB{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, deletes, list}
 	}
 	site := serveApp(t, app)
+	return app, site
+}
+
+// wsDB is the operator's database with its workspace reads: the
+// workspaces are the organizations of the list.
+type wsDB struct {
+	*fakeOperatorDB
+	orgs []store.OrgRow
+}
+
+func (d wsDB) OperatorWorkspaceOf(_ context.Context, owner string) (store.OrgRow, bool, error) {
+	for _, o := range d.orgs {
+		if o.Org == strings.ToLower(owner) {
+			return o, true, nil
+		}
+	}
+	return store.OrgRow{}, false, nil
+}
+
+func (d wsDB) OperatorWorkspaceCases(_ context.Context, owner string, open bool, _ int) ([]store.OperatorCase, error) {
+	var out []store.OperatorCase
+	for _, c := range d.cases {
+		if c.Owner == owner && c.Open() == open {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (d wsDB) OrgsSearch(_ context.Context, q string, limit int) ([]store.OrgRow, error) {
+	var out []store.OrgRow
+	for _, o := range d.orgs {
+		if strings.Contains(o.Org, strings.ToLower(q)) && len(out) < limit {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+func (d wsDB) OperatorRepoOrder(context.Context, string) ([]string, error) {
+	return []string{"acme/first", "acme/secret-app"}, nil
+}
+
+func (d wsDB) OperatorWorkspaceLog(context.Context, string, int) ([]store.OperatorAct, error) {
+	return nil, nil
+}
+
+// workspaceApp is adminApp whose database also has the operator's cases
+// (cases) and workspace pages, for the organizations of list.
+func workspaceApp(t *testing.T, list *fakeOrgList, deletes *fakeOrgDeletes, cases ...store.OperatorCase) (*Server, *httptest.Server) {
+	t.Helper()
+	app, site := adminApp(t, list, deletes)
+	app.Launch.Store = wsDB{&fakeOperatorDB{adminDB: app.Launch.Store.(adminDB), cases: cases}, list.Orgs}
 	return app, site
 }
 
@@ -88,10 +143,10 @@ func TestAdminPageLists(t *testing.T) {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	inOrder(t, body, "Workspaces on this server", "New workspaces today: 3.",
-		`<th scope="row">acme</th>`, `<td data-label="Repositories">450</td>`, `<td data-label="Agents with a claim">2</td>`,
-		html.EscapeString("acme uses 450 of 500 repositories this server allows."), "Remove acme?", "Launchers and their secrets",
-		`<th scope="row">org001</th>`, `<a href="/admin/workspaces?after=org099">Next page</a>`)
-	if strings.Contains(body, `<th scope="row">org100</th>`) || strings.Contains(body, "First page") {
+		`<th scope="row"><a href="/admin/workspace/acme">acme</a></th>`, `<td data-label="Repositories">450</td>`, `<td data-label="Agents with a claim">2</td>`,
+		html.EscapeString("acme uses 450 of 500 repositories this server allows."),
+		`<th scope="row"><a href="/admin/workspace/org001">org001</a></th>`, `<a href="/admin/workspaces?after=org099">Next page</a>`)
+	if strings.Contains(body, `/admin/workspace/org100"`) || strings.Contains(body, "Remove acme") || strings.Contains(body, "First page") {
 		t.Errorf("first page shows more than %d, or a link back:\n%s", admin.PageSize, body)
 	}
 	if list.Limits[0] != admin.PageSize {
@@ -102,7 +157,7 @@ func TestAdminPageLists(t *testing.T) {
 		t.Errorf("agents counted for %v, want the page's %d organizations", list.Asked, admin.PageSize)
 	}
 	_, body = get(t, noFollow(), site.URL+"/admin/workspaces?after=org099")
-	inOrder(t, body, `<th scope="row">org100</th>`, `<a href="/admin/workspaces">First page</a>`)
+	inOrder(t, body, `<a href="/admin/workspace/org100">org100</a>`, `<a href="/admin/workspaces">First page</a>`)
 	if strings.Contains(body, "Next page") {
 		t.Errorf("last page links on:\n%s", body)
 	}
@@ -122,7 +177,7 @@ func TestAdminPageStates(t *testing.T) {
 	// Agents that can't be counted show as unread, not as 0.
 	_, site = adminApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}, AgentsDown: true}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	_, body = get(t, noFollow(), site.URL+"/admin/workspaces")
-	inOrder(t, body, "couldn't read some numbers", `<th scope="row">acme</th>`, `<td data-label="Agents with a claim"><span class="muted">Couldn't read</span></td>`)
+	inOrder(t, body, "couldn't read some numbers", `<a href="/admin/workspace/acme">acme</a></th>`, `<td data-label="Agents with a claim"><span class="muted">Couldn't read</span></td>`)
 
 	_, site = adminApp(t, &fakeOrgList{Down: true}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	_, body = get(t, noFollow(), site.URL+"/admin/workspaces")
@@ -258,8 +313,9 @@ func TestAdminPageRemoveSignedIn(t *testing.T) {
 
 // #2204: while a removal's total is counted, the page says "Removing
 // acme…" with no number, as the Stop using page does, not "(0 of 0)".
-// One started without its code host says what stays, and its row offers
-// Remove again, which gives the code host so they go too.
+// One started without its code host says what stays, and points to its
+// page, which offers Remove again, which gives the code host so they go
+// too.
 func TestAdminPageRemovingStates(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -267,7 +323,7 @@ func TestAdminPageRemovingStates(t *testing.T) {
 		"acme":   {Org: "acme", Host: "github.com", Reason: store.OrgDeleteAsked, Asked: now, Due: now.Add(time.Hour), Started: now, Counting: true},
 		"nohost": {Org: "nohost", Reason: store.OrgDeleteAsked, Asked: now, Due: now.Add(time.Hour), Started: now, Done: 3, Total: 9},
 	}}
-	app, site := adminApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}, {Org: "nohost", Repos: 1}}}, deletes)
+	app, site := workspaceApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}, {Org: "nohost", Repos: 1}}}, deletes)
 	c := noFollow()
 	_, body := get(t, c, site.URL+"/admin/workspaces?removed=acme")
 	app.orgDeleter().wg.Wait()
@@ -279,12 +335,19 @@ func TestAdminPageRemovingStates(t *testing.T) {
 	}
 	_, body = get(t, c, site.URL+"/admin/workspaces?removed=nohost")
 	app.orgDeleter().wg.Wait()
-	for _, want := range []string{"Removing nohost… (3 of 9). Mergepace deletes", "without knowing its GitHub server, so its projects and its repositories' settings stay", "Press Remove below to remove them too.", "Remove nohost?"} {
+	for _, want := range []string{"Removing nohost… (3 of 9). Mergepace deletes", "without knowing its GitHub server, so its projects and its repositories' settings stay", `<a href="/admin/workspace/nohost">nohost</a> and press Remove again to remove them too.`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("without its code host: no %q\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "Remove acme?") {
+	// On its page: Remove again for the one without its host, none for the
+	// one under way with it.
+	_, body = get(t, c, site.URL+"/admin/workspace/nohost")
+	if !strings.Contains(body, "Remove nohost?") {
+		t.Errorf("no Remove again on the page of a removal without its code host:\n%s", body)
+	}
+	_, body = get(t, c, site.URL+"/admin/workspace/acme")
+	if strings.Contains(body, "Remove acme?") || !strings.Contains(body, "Removing acme…") {
 		t.Errorf("Remove offered for a removal under way with its code host:\n%s", body)
 	}
 }
@@ -352,13 +415,18 @@ func TestAdminPageListsOffFeatures(t *testing.T) {
 func TestAdminPageRemoveSwapsItsBlock(t *testing.T) {
 	t.Parallel()
 	deletes := &fakeOrgDeletes{rows: map[string]store.OrgDelete{}, batches: 1000}
-	_, site := adminApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}, deletes)
+	_, site := workspaceApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}, deletes)
 	c := noFollow()
-	_, page := get(t, c, site.URL+"/admin/workspaces")
-	for _, want := range []string{`method="post" action="/admin/remove"`, `hx-post="/admin/remove"`, `hx-target="#admin"`} {
+	// Remove is on the workspace's own page, a form that goes
+	// back to the list; the list has none.
+	_, page := get(t, c, site.URL+"/admin/workspace/acme")
+	for _, want := range []string{`method="post" action="/admin/remove"`, `name="org" value="acme"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page lacks %q\n%s", want, page)
 		}
+	}
+	if _, list := get(t, c, site.URL+"/admin/workspaces"); strings.Contains(list, `action="/admin/remove"`) {
+		t.Errorf("the list still has Remove:\n%s", list)
 	}
 	resp, b := hxPost(t, c, site.URL, "/admin/remove", url.Values{"org": {"a/b"}})
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
@@ -368,5 +436,47 @@ func TestAdminPageRemoveSwapsItsBlock(t *testing.T) {
 	resp, b = hxPost(t, c, site.URL, "/admin/remove", url.Values{"org": {"acme"}})
 	if resp.StatusCode != http.StatusOK || strings.Contains(b, "<html") || !strings.Contains(b, `id="admin"`) || !strings.Contains(b, "Removing acme") {
 		t.Fatalf("removed: %d\n%s", resp.StatusCode, b)
+	}
+}
+
+// #829: a workspace's page names no repository, task or pull request
+// title, shows its head sentence, is linked from the list and from its
+// cases, is "not found" for anyone who doesn't run the server (and for a
+// workspace that doesn't exist), and the list searches by name.
+func TestWorkspacePageInTheServer(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	list := &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 2, Added: now}, {Org: "zeta", Repos: 1, Added: now}}}
+	app, site := workspaceApp(t, list, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}},
+		store.OperatorCase{ID: 6, Owner: "acme", Source: operator.Stuck, Cause: "ci_stuck", Opened: now.Add(-5 * time.Hour),
+			Places: []store.OperatorPlace{{Repo: "acme/secret-app", Ref: "#4", Since: now.Add(-4 * time.Hour)}}},
+		store.OperatorCase{ID: 7, Owner: "acme", Source: operator.Report, Title: "Our secret-app is broken", Opened: now.Add(-48 * time.Hour), Closed: now.Add(-40 * time.Hour)})
+	c := noFollow()
+	code, body := get(t, c, site.URL+"/admin/workspace/acme")
+	if code != http.StatusOK {
+		t.Fatalf("%d\n%s", code, body)
+	}
+	inOrder(t, body, `aria-current="page">Workspaces</a>`, "<h1>acme</h1>", "Stuck: ci stuck in Repository 2, for 4 hours.", "Stuck work", "<td data-label=\"What waits\">Ci stuck</td>",
+		"Plan and limits", "Cases before", "acme sent a report.", "What we did here", "Remove its data")
+	for _, leak := range []string{"secret-app", "acme/", "Our secret"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("%q is in the page's HTML", leak)
+		}
+	}
+	// The list and the case link to it; the list searches by name.
+	_, body = get(t, c, site.URL+"/admin/workspaces?q=ZE")
+	inOrder(t, body, `role="search"`, `value="ZE"`, `<a href="/admin/workspace/zeta">zeta</a>`)
+	if strings.Contains(body, "/admin/workspace/acme") {
+		t.Errorf("the search lists acme:\n%s", body)
+	}
+	_, body = get(t, c, site.URL+"/admin/case/6")
+	inOrder(t, body, `href="/admin/workspace/acme"`)
+	// Nothing to find: the same answer as for a stranger.
+	if code, _ := get(t, c, site.URL+"/admin/workspace/nope"); code != http.StatusNotFound {
+		t.Errorf("unknown workspace: %d, want 404", code)
+	}
+	app.Hosted = true // nobody signed in runs the hosted server
+	if code, _ := get(t, c, site.URL+"/admin/workspace/acme"); code != http.StatusNotFound {
+		t.Errorf("for someone who doesn't run the server: %d, want 404", code)
 	}
 }

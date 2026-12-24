@@ -7,7 +7,9 @@ package web
 // Who may: a caller with a valid key for the repository (agent keys,
 // whose makers have write access, and the server-wide access key). Usage files
 // follow "Who sees usage"; every API caller today has write access, so
-// they are always allowed here. Read-only people of public repositories
+// they are always allowed here. On a server that sells plans, what=audit
+// needs a plan that includes the audit log download (#719, planIncludes),
+// for a repository, a project and an organization alike. Read-only people of public repositories
 // come with the Report's download (U16), when sign-in sessions can call it.
 
 import (
@@ -26,6 +28,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -149,6 +152,11 @@ func (s *Server) apiExport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeErr(w, http.StatusUnprocessableEntity, `"what" must be events, usage or audit, for example ?what=audit.`)
+		return
+	}
+	// The audit log download needs a plan that includes it (#719); events
+	// and usage download on every plan.
+	if org := ownerOf(repo); what == "audit" && planRefused(w, org, plans.AuditLog, planIncludes(r.Context(), s.orgCaps(), s.Plans, org, plans.AuditLog)) {
 		return
 	}
 	format, from, to, ok := exportPeriod(w, q, s.Now())
@@ -514,6 +522,9 @@ func (s *Server) levelExport(w http.ResponseWriter, r *http.Request) {
 	case state != nil:
 		w.Header().Set("Retry-After", "60")
 		writeErr(w, http.StatusServiceUnavailable, state.Text)
+		return
+	}
+	if org := c.target.Owner; planRefused(w, org, plans.AuditLog, planIncludes(ctx, s.orgCaps(), s.Plans, org, plans.AuditLog)) {
 		return
 	}
 	db := c.db

@@ -414,8 +414,12 @@ func (db *DB) OperatorLog(ctx context.Context, before int64, limit int) ([]Opera
 	if limit <= 0 || limit > operatorListMax {
 		limit = operatorListMax
 	}
-	rows, err := db.pool.Query(ctx, `SELECT id, at, by_login, owner, what, why, case_id, owner_gone IS NOT NULL FROM operator_log
-		WHERE $1::bigint <= 0 OR id < $1 ORDER BY id DESC LIMIT $2`, before, limit)
+	return db.queryOperatorLog(ctx, `WHERE $1::bigint <= 0 OR id < $1 ORDER BY id DESC LIMIT $2`, before, limit)
+}
+
+// queryOperatorLog reads log lines with the given WHERE/ORDER/LIMIT tail.
+func (db *DB) queryOperatorLog(ctx context.Context, tail string, args ...any) ([]OperatorAct, error) {
+	rows, err := db.pool.Query(ctx, `SELECT id, at, by_login, owner, what, why, case_id, owner_gone IS NOT NULL FROM operator_log `+tail, args...)
 	if err != nil {
 		return nil, err
 	}
