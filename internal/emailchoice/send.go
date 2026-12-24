@@ -216,7 +216,10 @@ func (s Sender) send(ctx context.Context, p Person, c Choice, items []int64, now
 
 // needsMessage is the email about items: each one's own words and link.
 func (s Sender) needsMessage(items []notify.Item) notifier.Message {
-	subject := "Mergepace: something needs you in " + items[0].Repo
+	subject := "Mergepace: something needs you"
+	if items[0].Repo != "" { // an operator's case names no repository
+		subject += " in " + items[0].Repo
+	}
 	if len(items) > 1 {
 		subject = fmt.Sprintf("Mergepace: %d things need you", len(items))
 	}
@@ -242,7 +245,10 @@ func (s Sender) digestMessage(lines []RepoLine) notifier.Message {
 
 // entry adds one thing: its repository, its words and its link.
 func entry(b *strings.Builder, repo, text, link string) {
-	b.WriteString(repo + "\n" + text + "\n")
+	if repo != "" {
+		b.WriteString(repo + "\n")
+	}
+	b.WriteString(text + "\n")
 	if strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://") {
 		b.WriteString("Open it: " + link + "\n")
 	}
