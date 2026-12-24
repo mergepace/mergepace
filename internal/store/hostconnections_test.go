@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
+	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -450,5 +451,31 @@ func TestOwnersWithOneNameOnTwoHosts(t *testing.T) {
 	check("the other one deleted")
 	if s.ofRepo(t, "70") != "" {
 		t.Error("the other one's connection is left")
+	}
+}
+
+// A connected repository is found by its path in any case, on its own host
+// only, and never when two repositories could be meant.
+func TestConnectedRepoByPath(t *testing.T) {
+	t.Parallel()
+	s, ctx := newConnectSite(t), context.Background()
+	s.save(t, s.group("5", "70", "71"))
+	twice := s.group("6", "80", "81")
+	twice.Repos[1].Path = "ACME/6/80"
+	s.save(t, twice)
+	for _, c := range []struct{ host, path, repo string }{
+		{"forge.example", "acme/5/71", "71"},
+		{"forge.example", "Acme/5/71", "71"},
+		{"other.example", "acme/5/71", ""},
+		{"forge.example", "acme/5", ""},
+		{"forge.example", "acme/6/80", ""},
+	} {
+		want := hostsource.Found{}
+		if c.repo != "" {
+			want = hostsource.Found{RepoID: c.repo, GroupID: "5"}
+		}
+		if got, ok, err := s.ConnectedRepo(ctx, c.host, c.path); err != nil || got != want || ok != (c.repo != "") {
+			t.Errorf("%s on %s: %+v, %v, %v; want %+v", c.path, c.host, got, ok, err, want)
+		}
 	}
 }
