@@ -54,15 +54,16 @@ Mergepace reads and decides everything, and acts on nothing:
   A pull request Mergepace's check would hold is recorded as "Would have
   held #N: <why>", with the reason the merge rules give.
 - **"What Mergepace would have done".** The repository's Report shows this
-  section while it is in Watch only, and for 7 days after it leaves it. At
-  the top are the totals: the merges Mergepace would have made, how many of
-  them people merged too, and the time that would have saved (from when it
-  would have merged to the merge). Below, each decision (the newest 50) with
+  section while it is in Watch only, and for 7 days after it leaves it while
+  there is something to compare with what happened. At the top are the
+  totals: the merges Mergepace would have made, how many of them people
+  merged too, and the time that would have saved (from when it would have
+  merged to the merge). Below, each decision (the newest 50) with
   what happened next: "a person merged it", "an agent merged it" (or "it was
   merged" when Mergepace doesn't know who), "a person merged it anyway" or
   "an agent merged it anyway" (and "… and main broke" when main broke too),
-  "it was closed without merging" or "not merged yet". Pick 3, 7 or 14 days at the
-  top of the Report.
+  "it merged after Watch only ended", "it was closed without merging" or
+  "not merged yet". Pick 3, 7 or 14 days at the top of the Report.
 - **Turn on, on Today.** While the repository is in Watch only, Today's
   **Needs you** has **Turn on** for admins. It asks on that page: it lists
   what gets looser ("Looser: …") and changes nothing until **Use it**. It

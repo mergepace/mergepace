@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
@@ -394,6 +395,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 			q.Tasks = append(q.Tasks, t)
 		}
 	}
+	claimedTitles(q.Titles, active, snap.open)
 	q.FileWaits = sortFileWaits(fileWaits)
 	q.Folders = hc.folders().busyFolders(cfg.OpenPerFolder(), folderWaits)
 	q.PullBlocks = sortPullBlocks(pullBlocks, snap.inFlight)
@@ -404,6 +406,30 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 		q.ReadySince = slices.MinFunc(written, time.Time.Compare)
 	}
 	return q, nil
+}
+
+// claimedTitles adds to titles the title of each claimed task it lacks (a
+// task without the label, say one claimed by hand, #723): the title of the
+// lowest-numbered open pull request of the repository's own that says it
+// closes the task, from the list already read (no extra reads). A fork's
+// pull request names nothing: anyone can open one. A task no pull request
+// closes keeps no title, and its card shows its number. Titles are outside
+// text: shown as text, never acted on.
+func claimedTitles(titles map[string]string, active []lease.Lease, open []codehost.Change) {
+	for _, l := range active {
+		if titles[l.Task] != "" {
+			continue
+		}
+		pr := 0
+		for _, c := range open {
+			if c.FromFork || strings.TrimSpace(c.Title) == "" || !closesTask(c.Closes, l.Task) {
+				continue
+			}
+			if pr == 0 || c.Number < pr {
+				pr, titles[l.Task] = c.Number, c.Title
+			}
+		}
+	}
 }
 
 // UnreadPaths is a ready task held because its Paths line can't be read.

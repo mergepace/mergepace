@@ -106,6 +106,20 @@ func TestWouldHaveShownWhen(t *testing.T) {
 	if v := buildWouldHave(left, settings.ModeHandOut, now, 7); v == nil || v.Watching || v.Ready || len(v.Rows) != 1 {
 		t.Fatalf("after leaving Watch only: %+v", v)
 	}
+	// A look at Watch only that decided nothing to compare isn't shown
+	// after: what merges once Mergepace works again isn't "anyway".
+	glance := newestFirst(
+		events.Event{At: now.Add(-61 * time.Minute), Kind: events.ModeChanged, Detail: "full watch_only"},
+		events.Event{At: now.Add(-time.Hour), Kind: events.WouldHave, PR: 4, Detail: "held #4: tests failing"},
+		events.Event{At: now.Add(-59 * time.Minute), Kind: events.ModeChanged, Detail: "watch_only full"},
+		events.Event{At: now.Add(-50 * time.Minute), Kind: events.PRMerged, PR: 4, Detail: "agent claude/4-x merged_by:agent"},
+	)
+	if v := buildWouldHave(glance, settings.ModeFull, now, 7); v != nil {
+		t.Fatalf("a minute of Watch only with nothing to compare: %+v", v)
+	}
+	if v := buildWouldHave(append(glance, would), settings.ModeFull, now, 7); v == nil || len(v.Rows) != 2 || v.Rows[1].Then != "it merged after Watch only ended" || v.Rows[1].Miss {
+		t.Fatalf("a hold that merged after: %+v", v)
+	}
 	fresh := newestFirst(events.Event{At: now.Add(-2 * time.Hour), Kind: events.ModeChanged, Detail: "full watch_only"}, would)
 	if v := buildWouldHave(fresh, settings.ModeWatch, now, 7); v == nil || v.Ready {
 		t.Fatalf("2 hours of watching is ready: %+v", v)

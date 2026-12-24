@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -473,6 +474,16 @@ func recentWho(w store.Who) string {
 // recentChangeText is "before → after" in words; a value that doesn't fit
 // on a line gives only "changed".
 func recentChangeText(c store.RecentChange) string {
+	was, okWas := c.Before.(mergerule.Policy)
+	now, okNow := c.After.(mergerule.Policy)
+	if okWas && okNow {
+		// From one level of care to another: both by name.
+		from, _ := answerOf(was)
+		to, _ := answerOf(now)
+		if from != to && from != "" && to != "" {
+			return answerTitles[from] + " → " + answerTitles[to]
+		}
+	}
 	if t, only := riskyChangeText(c.Before, c.After); t != "" {
 		// The merge rules don't fit on a line, but what risky files get
 		// does, in What's on now's words (#5635).
@@ -480,6 +491,9 @@ func recentChangeText(c store.RecentChange) string {
 			t += ", and other lines changed"
 		}
 		return t
+	}
+	if c.Setting == levels.Mode || c.Setting == levels.StopAfterBreak || c.Setting == levels.Train {
+		return levelChangeText(c.Setting, c.Before) + " → " + levelChangeText(c.Setting, c.After)
 	}
 	b, bok := recentValueText(c.Before)
 	a, aok := recentValueText(c.After)

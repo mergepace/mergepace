@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/testdb"
@@ -270,5 +271,48 @@ func TestDeleteOldEventsKeepsAuditLonger(t *testing.T) {
 	add("claim_granted", 500*day)
 	if n, err := db.DeleteOldEvents(ctx, now, 730*day); err != nil || n != 0 {
 		t.Fatalf("DeleteOldEvents(730 days) = %d, %v; want 0", n, err)
+	}
+}
+
+// #723: a merged pull request's title is saved with its event, so Work ›
+// Merged today names it after a restart; it is cut to events.TitleMax,
+// kept only on pr_merged, and deleted with the repository's other events.
+func TestEventTitleSavedAndReadBack(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	long := strings.Repeat("é", events.TitleMax+20)
+	list := []events.Event{
+		{At: now.Add(-3 * time.Minute), Repo: "acme/app", Kind: events.PRMerged, PR: 677, Title: "<b>Fix the login</b>"},
+		{At: now.Add(-2 * time.Minute), Repo: "acme/app", Kind: events.PRMerged, PR: 678, Title: long},
+		{At: now.Add(-time.Minute), Repo: "acme/app", Kind: events.ClaimGranted, Task: "#46", Title: "not a merge"},
+	}
+	if err := db.AddEvents(ctx, list, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Events().Recent(ctx, "acme/app", 10, now)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("Recent = %d events, %v; want 3", len(got), err)
+	}
+	if got[2].Title != "<b>Fix the login</b>" {
+		t.Errorf("merge #677's title read back %q; want it as it was given, as text", got[2].Title)
+	}
+	if r := []rune(got[1].Title); len(r) != events.TitleMax || r[len(r)-1] != '…' {
+		t.Errorf("a long title read back with %d characters; want %d, ending in …", len(r), events.TitleMax)
+	}
+	if got[0].Title != "" {
+		t.Errorf("a claim's title read back %q; want none: only merges keep one", got[0].Title)
+	}
+	all, err := db.RecentEvents(ctx, 10, 10, now)
+	if err != nil || len(all) != 3 || all[2].Title != "<b>Fix the login</b>" {
+		t.Fatalf("RecentEvents = %+v, %v; want the merge's title read back", all, err)
+	}
+	if n, err := db.DeleteOldEvents(ctx, now.Add(AuditEventsKeep+time.Hour), KeepEvents); err != nil || n != 3 {
+		t.Fatalf("DeleteOldEvents = %d, %v; want all 3", n, err)
+	}
+	var left int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE title <> ''`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("titles left after the events were deleted: %d, %v; want 0", left, err)
 	}
 }

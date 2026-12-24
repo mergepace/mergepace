@@ -250,9 +250,11 @@ func buildWorkBoard(in workIn) workBoard {
 		if stuckTasks[w.Task] {
 			state = ui.StateStop
 		}
-		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(w.Title, w.Task), Href: whyTaskPath(repo, w.Task), Note: note, State: state}}
-		c.Menu = menu(w.Task, false)
+		// The title the router knew, else the list's own (#723), else the
+		// number.
 		o, ok := own[w.Task]
+		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(cmpOr(strings.TrimSpace(w.Title), o.Title), w.Task), Href: whyTaskPath(repo, w.Task), Note: note, State: state}}
+		c.Menu = menu(w.Task, false)
 		c.mine = ok && in.login != "" && o.By == in.login
 		cols[colWorking] = append(cols[colWorking], c)
 	}
