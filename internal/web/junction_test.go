@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
@@ -290,5 +293,29 @@ func TestAnswerIsNeverTooHopeful(t *testing.T) {
 		if got := d.AnswerText() == hopeful; got != want {
 			t.Errorf("%s: hopeful %v, want %v (%q)", phase, got, want, d.AnswerText())
 		}
+	}
+}
+
+// Merges come from the stored statistics and Mergepace's own events, each
+// once and newest first; without either, their number isn't known.
+func TestMergesSeen(t *testing.T) {
+	t.Parallel()
+	log := &events.Log{}
+	log.Add(events.Event{At: lineNow.Add(-2 * time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 5})
+	log.Add(events.Event{At: lineNow.Add(-time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 6})
+	kept := newFakeStats()
+	for pr, at := range map[int]time.Time{6: lineNow.Add(-time.Hour), 4: lineNow.Add(-3 * time.Hour)} {
+		kept.pulls = append(kept.pulls, store.StatsPull{Repo: "acme/app", PR: pr, Opened: at.Add(-time.Hour), Ended: at, Outcome: stats.OutcomeMerged})
+	}
+	got, known := mergesSeen(context.Background(), log, kept, "acme/app", lineNow)
+	var prs []int
+	for _, m := range got {
+		prs = append(prs, m.PR)
+	}
+	if !known || !slices.Equal(prs, []int{6, 5, 4}) {
+		t.Errorf("merges %v, known %v", prs, known)
+	}
+	if got, known := mergesSeen(context.Background(), nil, nil, "acme/app", lineNow); known || len(got) != 0 {
+		t.Errorf("with nothing to read: %v, known %v", got, known)
 	}
 }

@@ -1142,7 +1142,7 @@ func (s *Server) repoLive(w http.ResponseWriter, r *http.Request) {
 // can't read at all (unreadable). The cache's refresh runs it, not a page request.
 func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unreadable bool) {
 	d = liveData{Repo: repo}
-	d.Merges, d.MergesKnown = s.mergesSeen(ctx, repo, s.Now()) // for Right now (junction.go)
+	d.Merges, d.MergesKnown = mergesSeen(ctx, s.Events, s.statsStore(), repo, s.Now()) // for Right now (junction.go)
 	if s.Router == nil {
 	} else if cfg, err := s.Router.ConfigOf(repo); err == nil {
 		d.Label = cfg.Tasks.Label

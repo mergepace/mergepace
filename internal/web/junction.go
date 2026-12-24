@@ -38,11 +38,11 @@ type mergeSeen struct {
 // before them, newest first: the agents' from the stored statistics and
 // everyone's from Mergepace's own events, never the git host. known is false
 // when neither reaches back that far, so a count would be too low.
-func (s *Server) mergesSeen(ctx context.Context, repo string, now time.Time) (out []mergeSeen, known bool) {
+func mergesSeen(ctx context.Context, log *events.Log, kept StatsStore, repo string, now time.Time) (out []mergeSeen, known bool) {
 	since := now.Add(-mergesKept)
 	var list []todayline.Merge
-	if s.Events != nil {
-		recent := s.Events.Recent(repo, events.KeepPerRepo)
+	if log != nil {
+		recent := log.Recent(repo, events.KeepPerRepo)
 		// The newest events only: on a busy repository they can start today.
 		known = len(recent) < events.KeepPerRepo || recent[len(recent)-1].At.Before(since)
 		for _, e := range recent {
@@ -51,9 +51,9 @@ func (s *Server) mergesSeen(ctx context.Context, repo string, now time.Time) (ou
 			}
 		}
 	}
-	if x := s.statsStore(); x != nil {
+	if kept != nil {
 		from, to := since.UTC().Truncate(24*time.Hour), now.UTC().Truncate(24*time.Hour)
-		if pulls, err := x.StatsPulls(ctx, []string{repo}, from, to); err == nil {
+		if pulls, err := kept.StatsPulls(ctx, []string{repo}, from, to); err == nil {
 			known = true
 			for _, p := range pulls {
 				if p.Outcome == stats.OutcomeMerged {
