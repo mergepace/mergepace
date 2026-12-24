@@ -36,7 +36,7 @@ func sharedConnSealed(t *testing.T) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s.Seal("c-one", `{"token":"tracker-s3cret"}`)
+	return s.Seal("c-one", `{"token":"x"}`)
 }
 
 // seedSharedLaunchers saves the fixed data before migration 0213.
