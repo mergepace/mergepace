@@ -186,8 +186,11 @@ type reportBody struct {
 	// is due): "load" on the page, so opening it starts one when the read
 	// shown is over refreshAge old, then "every 15s" while that runs.
 	Again string
-	Cells []dayCell
-	Hot   []hotRow
+	// NewerSoon: the report shown is too old to download while a newer one
+	// is being read (downloadWaits).
+	NewerSoon bool
+	Cells     []dayCell
+	Hot       []hotRow
 	// Window names the period's days ("7–13 Nov") for the tiles counted
 	// from the stored numbers; RepWindow names the days of the read from
 	// GitHub (its own From and To, #3266) for the tiles counted from it.
@@ -239,7 +242,7 @@ func skipOf(r *http.Request) int {
 // numbers are read and so are the changed files, as report.json waits
 // for. Until then the button is off and says "Not ready yet" (#3062).
 func (b *reportBody) Downloadable() bool {
-	return b != nil && b.State == "ready" && b.Rep != nil && !b.Rep.FilesPending
+	return b != nil && b.State == "ready" && b.Rep != nil && !b.Rep.FilesPending && !b.NewerSoon
 }
 
 // activityView is "Everything that happened": the filter group, the list
@@ -368,6 +371,7 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 			b.Again = "every 15s"
 		}
 		b.Poll = c.Report.FilesPending
+		b.NewerSoon = downloadWaits(s, repo, days, c)
 		b.Cells = dayCells(c.Report, s.storedRedDays(ctx, repo, c.Report))
 		for _, h := range c.Report.HotFiles {
 			b.Hot = append(b.Hot, hotRow{Path: h.Path, AtOnce: h.MaxOverlap + 1})
@@ -386,13 +390,13 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 }
 
 // newerReadRuns says whether a read of repo over days started after shown
-// still runs.
+// still runs, its changed files included.
 func newerReadRuns(s *Server, repo string, days int, shown time.Time) bool {
 	rid := s.reportRepoID(repo)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, j := range s.jobs {
-		if sameRepoRead(j, repo, rid) && j.Days == days && !j.Done && j.Started.After(shown) {
+		if sameRepoRead(j, repo, rid) && j.Days == days && j.Started.After(shown) && (!j.Done || j.Report != nil && j.Report.FilesPending) {
 			return true
 		}
 	}

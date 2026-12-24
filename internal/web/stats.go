@@ -326,8 +326,13 @@ func (s *Server) readStats(r *http.Request, repos []string, days int) (statsAnsw
 
 // readStatsAt is readStats for the period ending on now's day.
 func (s *Server) readStatsAt(r *http.Request, repos []string, days int, now time.Time) (statsAnswer, error) {
+	return s.readStatsWith(r, repos, days, now, nil)
+}
+
+// readStatsWith is readStatsAt with the Report's saved facts (statsFactsOf).
+func (s *Server) readStatsWith(r *http.Request, repos []string, days int, now time.Time, facts *reportFacts) (statsAnswer, error) {
 	repos, unchecked := s.seeableRepos(r, repos)
-	a, err := s.readSeeableStats(r.Context(), repos, days, now)
+	a, err := s.readSeeableStatsWith(r.Context(), repos, days, now, facts)
 	if unchecked {
 		a.AccessMessage = msgStatsAccessUnchecked
 	}
@@ -336,6 +341,11 @@ func (s *Server) readStatsAt(r *http.Request, repos []string, days int, now time
 
 // readSeeableStats is readStatsAt for repos already checked.
 func (s *Server) readSeeableStats(ctx context.Context, repos []string, days int, now time.Time) (statsAnswer, error) {
+	return s.readSeeableStatsWith(ctx, repos, days, now, nil)
+}
+
+// readSeeableStatsWith is readStatsWith for repos already checked.
+func (s *Server) readSeeableStatsWith(ctx context.Context, repos []string, days int, now time.Time, facts *reportFacts) (statsAnswer, error) {
 	from, to := statsPeriod(days, now)
 	x := s.statsStore()
 	if x == nil {
@@ -349,7 +359,7 @@ func (s *Server) readSeeableStats(ctx context.Context, repos []string, days int,
 		a.State, a.Message = statsFailed, msgStatsFailed
 		return a, err
 	}
-	return sumStats(repos, days, now, rows, s.statsFacts(ctx, repos)), nil
+	return sumStats(repos, days, now, rows, s.statsFactsOf(ctx, repos, facts)), nil
 }
 
 // readSeeableStatsEach is readSeeableStats for each of repos apart
@@ -1338,15 +1348,16 @@ func (s *Server) shownFor(r *http.Request, a *statsAnswer) {
 }
 
 // reportStats is the Report JSON's "stats" for repo and the report's
-// period, ending on the day the report was made. A period the stats don't
+// period, ending on made's day, with the page's saved facts (nil: read as
+// ever). A period the stats don't
 // offer (an old replay's) has none. Without a database it says so
 // (no_database), and a failed read says that (failed): the report stands
 // on its own either way.
-func (s *Server) reportStats(r *http.Request, repo string, days int, made time.Time) *statsAnswer {
+func (s *Server) reportStats(r *http.Request, repo string, days int, made time.Time, facts *reportFacts) *statsAnswer {
 	if !slices.Contains(statsPeriods, days) {
 		return nil
 	}
-	a, err := s.readStatsAt(r, []string{repo}, days, made)
+	a, err := s.readStatsWith(r, []string{repo}, days, made, facts)
 	if err != nil && a.State != statsNoDatabase {
 		s.Log.Warn("report stats", "repo", repo, "err", err)
 	}

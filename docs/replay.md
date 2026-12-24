@@ -28,7 +28,9 @@ agent branch prefixes and accounts.
 
 The page's report also downloads as JSON at
 `/r/{owner}/{name}/report.json?days=N`, where `N` is 3, 7, 14 or 30 (any
-other value, or none, is 7).
+other value, or none, is 7). When the last report is more than a day old,
+the download waits for the new one being read, so the file is never older
+than the page.
 
 ## How long main was red
 
@@ -38,7 +40,9 @@ The report gives two numbers for main's tests (in the JSON, in hours):
   merge broke them, from the merge that broke the tests on main to the next
   passing run. Time several workflows share counts once. This is the number
   the screens that count merges that broke main show (What to change,
-  Wasted work, Today's This week). A
+  Wasted work, Today's This week), and the page's download gives the same
+  one, from what Mergepace saved. Without saved numbers it is read from the
+  runs on main. A
   failing run counts as a merge breaking main when a pull request merged
   after the previous run on main and by the time the failing run started; a
   merge while main was already red doesn't count.

@@ -752,7 +752,7 @@ func (s *Server) replayJSON(w http.ResponseWriter, r *http.Request) {
 	out := struct {
 		*replay.Report
 		Stats *statsAnswer `json:"stats,omitempty"`
-	}{j.Report, s.reportStats(r, j.Repo, j.Days, j.Report.To)}
+	}{j.Report, s.reportStats(r, j.Repo, j.Days, j.Report.To, nil)}
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
