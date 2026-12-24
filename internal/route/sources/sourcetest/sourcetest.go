@@ -50,6 +50,24 @@ type Item struct {
 	// After are the refs of an "After:" line the fake must add to the
 	// item's text (AfterText).
 	After []string
+	// Text, when set, is the item's whole text, written by taskform.Write:
+	// the fake holds it as the item's description, in its tracker's own
+	// markup, instead of what Paths, DoneWhen and After build.
+	Text string
+}
+
+// Description is the plain text a fake holds as the item's description:
+// Text when set, otherwise a sentence with the Paths line, the Done when
+// list and the After line. A fake turns it into its tracker's markup.
+func (it Item) Description() string {
+	if it.Text != "" {
+		return it.Text
+	}
+	body := "Some description."
+	if len(it.Paths) > 0 {
+		body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
+	}
+	return body + it.DoneWhenText() + it.AfterText()
 }
 
 // AfterText is the text a fake adds to an item's description for
@@ -91,6 +109,10 @@ type Fixture struct {
 	// (AfterText): the kit then checks the source reads the "After:" line
 	// into the task, and says whether a task of its own is done (RefStater).
 	ReadsAfter bool
+	// ReadsText is true when the fake keeps Item.Text, so the kit checks
+	// that the source reads every field of the sample tasks back
+	// (Samples). False for a source that holds fields, not text.
+	ReadsText bool
 	// Calls, when the source calls a service through integration.Client,
 	// is how integrationtest reaches it: the same function integrationtest.Run
 	// takes. nil for a source that calls nothing outside (the built-in list).
@@ -115,7 +137,7 @@ type check struct {
 var checks = []check{
 	{"spec", checkSpec}, {"mapping", checkMapping}, {"paging", checkPaging}, {"owns", checkOwns},
 	{"done", checkDone}, {"no Paths line", checkNoPaths}, {"conflicting ref", checkConflict},
-	{"task text", checkText}, {"after", checkAfter},
+	{"task text", checkText}, {"after", checkAfter}, {"task format", checkFormat},
 }
 
 // Checks are the names of the source checks, in the order Run makes them.

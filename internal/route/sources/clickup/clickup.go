@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources"
 	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // Name is the source's name: its Spec's, and Task.SourceName.
@@ -239,8 +240,9 @@ func task(ref string, it item) route.Task {
 	if it.Priority != nil {
 		prio = priority(it.Priority.Name)
 	}
-	paths, unread := taskhelp.ParsePathsChecked(it.Description)
-	t := route.Task{Ref: ref, Title: title, URL: "https://app.clickup.com/t/" + it.ID, DoneWhen: taskhelp.DoneWhen(it.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(it.Description),
+	form := taskform.Read(it.Description)
+	paths, unread := form.PathNames(), taskhelp.PathsUnread(form.PathsUnread)
+	t := route.Task{Ref: ref, Title: title, URL: "https://app.clickup.com/t/" + it.ID, DoneWhen: form.DoneWhenText(route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(it.Description),
 		Paths: paths, PathsUnread: unread, Order: created, Priority: prio, SourceName: Name}
 	t.SetAfter(it.Description)
 	return t

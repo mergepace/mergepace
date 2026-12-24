@@ -27,6 +27,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources"
 	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // Name is the source's name: its Spec's, and Task.SourceName.
@@ -276,17 +277,19 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 			if title == "" || !taskhelp.PlainText(title) {
 				title = is.Key
 			}
-			paths, unread := taskhelp.ParsePathsChecked(is.Fields.Description)
+			desc := wikiToPlain(is.Fields.Description)
+			form := taskform.Read(desc)
+			paths, unread := form.PathNames(), taskhelp.PathsUnread(form.PathsUnread)
 			pr := ""
 			if is.Fields.Priority != nil {
 				pr = is.Fields.Priority.Name
 			}
 			task := route.Task{
 				Ref: is.Key, Title: title, URL: t.site + "/browse/" + is.Key,
-				DoneWhen: taskhelp.DoneWhen(is.Fields.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(is.Fields.Description),
+				DoneWhen: form.DoneWhenText(route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(desc),
 				Paths: paths, PathsUnread: unread, Order: is.Fields.Created.Time, Priority: priority(pr), SourceName: Name,
 			}
-			task.SetAfter(is.Fields.Description)
+			task.SetAfter(desc)
 			out = append(out, task)
 		}
 		if resp.IsLast || resp.NextPageToken == "" || resp.NextPageToken == token {
