@@ -29,6 +29,15 @@ type sessions struct {
 	pending    []byte
 	signed     []auth.AccountSignIn
 	err        error
+	account    *auth.User     // who is signed in
+	proved     *auth.Identity // by a link
+}
+
+func (s *sessions) Account(*http.Request) *auth.User { return s.account }
+
+func (s *sessions) SetLinkProof(_ http.ResponseWriter, _ *http.Request, id auth.Identity) error {
+	s.proved = &id
+	return s.err
 }
 
 func (s *sessions) SetPending(_ http.ResponseWriter, _ *http.Request, p []byte) error {
@@ -89,6 +98,10 @@ func newSite(t *testing.T) *site {
 		Problem: func(w http.ResponseWriter, _ *http.Request, code int, next, problem string) {
 			w.WriteHeader(code)
 			io.WriteString(w, next+"|"+problem)
+		},
+		LinkProblem: func(w http.ResponseWriter, _ *http.Request, code int, problem string) {
+			w.WriteHeader(code)
+			io.WriteString(w, "account page|"+problem)
 		}}
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("GET "+StartPath, s.h.Start)
@@ -253,5 +266,55 @@ func TestShown(t *testing.T) {
 		if got := Shown(login, "Someone on Forge"); got != want {
 			t.Errorf("%.20q: %.20q, want %.20q", login, got, want)
 		}
+	}
+}
+
+// A link's return proves who the person is on the host to the page that
+// confirms it, and signs nobody in; what goes wrong is said on the account
+// page.
+func TestLink(t *testing.T) {
+	t.Parallel()
+	begin := func(t *testing.T, s *site) string {
+		t.Helper()
+		link, listed, problem := s.h.StartLink(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/link/host/forge.example", nil), "forge.example")
+		to, err := url.Parse(link)
+		if !listed || problem != "" || err != nil || to.Host != "example.com" {
+			t.Fatalf("start: %q, %v, %q", link, listed, problem)
+		}
+		return "/auth/host/forge.example/callback?state=" + url.QueryEscape(to.Query().Get("state"))
+	}
+	s := newSite(t)
+	s.account = &auth.User{AccountID: 4}
+	w := s.get(begin(t, s) + "&code=good")
+	want := auth.Identity{Provider: "forge.example", Issuer: "https://forge.example", Subject: "77", Display: "ana"}
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != auth.LinkPath || s.proved == nil || *s.proved != want {
+		t.Errorf("back from the host: %d %s, proved %+v", w.Code, w.Header().Get("Location"), s.proved)
+	}
+	for name, c := range map[string]struct {
+		query string
+		out   bool // signed out meanwhile
+		code  int
+	}{
+		"cancelled":  {"&error=access_denied", false, http.StatusForbidden},
+		"a bad code": {"&code=bad", false, http.StatusBadGateway},
+		"signed out": {"&code=good", true, http.StatusBadRequest},
+	} {
+		s := newSite(t)
+		back := begin(t, s)
+		if !c.out {
+			s.account = &auth.User{AccountID: 4}
+		}
+		if w := s.get(back + c.query); w.Code != c.code || !strings.HasPrefix(w.Body.String(), "account page|") || s.proved != nil {
+			t.Errorf("%s: %d %s, proved %+v", name, w.Code, w.Body.String(), s.proved)
+		}
+		if len(s.signed) != 0 {
+			t.Errorf("%s: signed in %+v", name, s.signed)
+		}
+	}
+	if len(s.signed) != 0 {
+		t.Errorf("a link signed in %+v", s.signed)
+	}
+	if _, listed, _ := s.h.StartLink(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), "gone.example"); listed {
+		t.Error("a host that isn't listed can be linked")
 	}
 }
