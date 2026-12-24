@@ -56,6 +56,7 @@ type UsageReaders interface {
 	AlertStore
 	AuditReader
 	ExportStore
+	FirstCheckCounter
 	FirstMergeReader
 	MainEventReader
 	OrgBudgetReader
