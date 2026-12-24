@@ -17,6 +17,10 @@ import (
 // token is never used for that (docs/design/hosts, "Connecting a host").
 const signInScope = "read_api"
 
+// connectScope is what connecting a group asks for: reading its
+// repositories, adding their webhooks, posting the merge check and merging.
+const connectScope = "api"
+
 // SignInApp is Mergepace's OAuth application on the configured GitLab
 // server, as the server's operator set it up.
 type SignInApp struct {
@@ -47,6 +51,16 @@ func (a *Adapter) SignIn(app SignInApp) oauthclient.Config {
 		RotatesRefresh: true,
 		Client:         a.http,
 	}
+}
+
+// Connect is the second authorization, that a person gives to connect a
+// group (docs/design/hosts, "Connecting a host"): SignIn's, with the wider
+// scope Mergepace acts there with. Its tokens are the connection's, never
+// anyone's sign-in.
+func (a *Adapter) Connect(app SignInApp) oauthclient.Config {
+	c := a.SignIn(app)
+	c.Scopes = []string{connectScope}
+	return c
 }
 
 // signInError is an Identity failure in plain words; it never holds the

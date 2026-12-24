@@ -1,0 +1,97 @@
+// Package hostconnect is the connection of a code host's group
+// (docs/design/hosts, "Connecting a host"), for a host that has no app to
+// install: a second authorization a person gives, wider than their sign-in,
+// which Mergepace acts with there; and the repositories they picked. Nobody's
+// role is ever read with it: that is what their own sign-in is for
+// (internal/hosttoken).
+package hostconnect
+
+import (
+	"crypto/rand"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/hosttoken"
+	"github.com/mergepace/mergepace/internal/integration/sign"
+)
+
+// MaxRepos is the most repositories one connection holds: as many as a
+// group's list shows.
+const MaxRepos = 3000
+
+var (
+	// ErrNotLinked: the group's top-level owner is linked to no
+	// organization here, or not any more.
+	ErrNotLinked = errors.New("This group isn't linked to an organization here. Link it first, then connect it.")
+	// ErrRepoTaken: one of the repositories is in another connection.
+	ErrRepoTaken = errors.New("Another connected group already has one of these repositories. Take it out there first, or leave it out here.")
+	// ErrRepos: no repository, too many, or one with no ID or path.
+	ErrRepos = errors.New("Pick between 1 and 3000 repositories.")
+)
+
+// Repo is a repository picked, by its stable ID on the host.
+type Repo struct{ ID, Path string }
+
+// Connection is one group's connection. It never holds its secrets.
+type Connection struct {
+	// Host is the host's config ID, and GroupID the group's stable ID there.
+	Host, GroupID string
+	// GroupPath is the group as people read it.
+	GroupPath string
+	// OwnerID is the ID of the top-level owner the group is in: the code
+	// account linked to an organization.
+	OwnerID string
+	// Account is the Mergepace account that connected it, and Login that
+	// person on the host: Mergepace acts there as them.
+	Account int64
+	Login   string
+	Repos   []Repo
+	Made    time.Time
+	// Ended is when the host refused the connection; zero while it works.
+	// It has to be connected again.
+	Ended time.Time
+}
+
+// ID is the connection's ID, also of its token pair (hosttoken.ID).
+func (c Connection) ID() string { return hosttoken.ID(c.GroupID, c.Host) }
+
+// Check says whether c can be saved.
+func (c Connection) Check() error {
+	if c.Host == "" || c.GroupID == "" || c.GroupPath == "" || c.OwnerID == "" || c.Account == 0 || c.Login == "" || c.Made.IsZero() {
+		return errors.New("hostconnect: a connection needs its host, group, owner, account, login and time")
+	}
+	if len(c.Repos) == 0 || len(c.Repos) > MaxRepos {
+		return ErrRepos
+	}
+	seen := map[string]bool{}
+	for _, r := range c.Repos {
+		if r.ID == "" || r.Path == "" || seen[r.ID] {
+			return ErrRepos
+		}
+		seen[r.ID] = true
+	}
+	return nil
+}
+
+// NewHookKey is a new connection's key, which its webhooks' secrets are made
+// from. Seal it for HookKeySealID; never log or show it.
+func NewHookKey() string { return rand.Text() + rand.Text() }
+
+// HookKeySealID is what the hook key of the connection named id is sealed
+// for (secret.Sealer.Seal's id).
+func HookKeySealID(id string) string { return "host-hook:" + id }
+
+// HookSecret is the secret of the webhook on the repository with ID repoID,
+// from its connection's key: another for each repository, so one that leaks
+// is good for that repository only: the key's signature (sign.Sign) of the
+// repository, in hex. nil without a key or a repository.
+func HookSecret(key, repoID string) []byte {
+	if key == "" || repoID == "" {
+		return nil
+	}
+	return []byte(strings.TrimPrefix(sign.Sign([]byte(key), hookPayload(repoID)), sign.Prefix))
+}
+
+// hookPayload is what a repository's webhook secret signs.
+func hookPayload(repoID string) []byte { return []byte("mergepace webhook\x00" + repoID) }
