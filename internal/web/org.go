@@ -269,6 +269,9 @@ type orgGroup struct {
 	// Gaps is the line "3 repositories miss required files" with its list,
 	// for a person who may see it (withRulesGaps); nil otherwise.
 	Gaps *orgGaps
+	// Invite leads to the workspace's invite form, for whoever may invite
+	// there (withRulesGaps); "" otherwise.
+	Invite string
 
 	all     []string // every repository of the group, before the page picks
 	waiting int64    // seconds, summed over its repositories
@@ -363,6 +366,13 @@ type orgData struct {
 	// Projects are the links to each organization's Projects tab
 	// ("Projects and their limits").
 	Projects []orgLink
+	// Several: the person has more than one workspace, so the page is Your
+	// workspaces, each with its repositories under it (inWorkspaces); Bare
+	// are those with no repository yet.
+	Several bool
+	Bare    []crumb
+	// All counts the person's repositories, whatever the view.
+	All int
 
 	owners []string // the organizations of the repositories, lower case
 }
@@ -667,7 +677,9 @@ func (s *Server) homePart(w http.ResponseWriter, r *http.Request) {
 	// The address keeps what Find a repository, Show and the page ask
 	// for, without a new history entry for each letter typed.
 	w.Header().Set("HX-Replace-Url", o.View.href())
-	s.render(w, "home", "org", s.page(r, pageData{Repos: repos, Org: &o}))
+	d := s.page(r, pageData{Repos: repos, Org: &o})
+	o.inWorkspaces(d.Head.Owners)
+	s.render(w, "home", "org", d)
 }
 
 // orgForView is the page for view v: the rows, then what is the person's
@@ -823,6 +835,8 @@ func (s *Server) orgAssemble(r *http.Request, repos []string, rows []orgBuilt, x
 		all = append(all, list...)
 	}
 	orgGroupsNeed(&o)
+	// The workspace that needs the person most comes first.
+	sort.SliceStable(o.Groups, func(i, j int) bool { return o.Groups[i].NeedsN > o.Groups[j].NeedsN })
 	o.Answer = orgAnswerFor(o, all)
 	return o
 }
@@ -879,6 +893,10 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		o := s.homeOrg(ctx, r, list)
+		o.inWorkspaces(d.Head.Owners)
+		if o.Several {
+			d.Title = "Your workspaces"
+		}
 		d.Org = &o
 		d.How = s.howStrip(s.firstRunRepo(r, d.Repos), d.Repos...)
 	case s.firstRunOn():
@@ -936,7 +954,7 @@ func applyOrgRules(o *orgData, read []orgGroup) {
 			if rg.Name != g.Name {
 				continue
 			}
-			g.Rules, g.Gaps = rg.Rules, rg.Gaps
+			g.Rules, g.Gaps, g.Invite = rg.Rules, rg.Gaps, rg.Invite
 			for j := range g.Rows {
 				for _, rr := range rg.Rows {
 					if rr.Name == g.Rows[j].Name {

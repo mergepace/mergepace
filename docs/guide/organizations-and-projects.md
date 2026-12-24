@@ -23,6 +23,18 @@ the header.
 - **Link to** and **Unlink from**: how code and work join or leave a
   workspace.
 
+## Find your way around
+
+With several workspaces, the home page is **Your workspaces**: each one with
+its repositories under it, the one that needs you most first. **Invite
+people** and **Open** are next to its name, and the week's numbers are folded
+under its repositories. With one workspace, the home page is **All
+repositories**.
+
+The **Switch** menu in the header lists the same workspaces and repositories
+from every page, the workspace you are in first. Type part of a name to find
+one.
+
 ## Make a workspace
 
 Press **New workspace** in the header's switcher, or on the home page.

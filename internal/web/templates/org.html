@@ -19,7 +19,7 @@
 {{end}}
 {{end}}
 {{range .LeftOut}}<p class="hint">{{if .Org}}{{.Org}}{{else}}An organization{{end}} requires single sign-on, so its repositories aren't listed here. {{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">Authorize on GitHub</a>{{else}}Authorize on GitHub{{end}}, then reload.</p>{{end}}
-{{if not .First}}{{/* the first run's step holds the one filled button, and nothing is typed */}}
+{{if not (or .First (and .Org .Org.Several (not .NoApp)))}}{{/* the first run's step holds the one filled button, and nothing is typed */}}
 <form class="inline" method="get" action="/open" hx-boost="true">
   <label for="open-repo">Open a repository</label>
   <input id="open-repo" name="repo" placeholder="owner/name" value="{{.Repo}}" autocomplete="off" list="my-repos" required>
@@ -76,12 +76,31 @@
 
 {{define "org-table"}}{{template "table" .UI}}{{end}}
 
+{{/* org-workspace is one workspace on Your workspaces: its name, Invite people for whoever may invite, Open, its repositories in short, and the week's numbers folded under them. */}}
+{{define "org-workspace"}}<section class="org-group card" aria-label="{{.Name}}">
+  <div class="org-ws-head">
+    <h2><a href="{{.Link}}">{{.Name}}</a></h2>
+    <span class="hint">{{.Count}}</span>
+    {{with .Invite}}<a href="{{.}}">Invite people<span class="sr-only"> to {{$.Name}}</span></a>{{end}}
+    <a class="button" href="{{.Link}}" aria-label="Open {{.Name}}">Open</a>
+  </div>
+  {{range .Limits}}{{template "notice" (uiNotice "warn" . nil)}}{{end}}
+  {{template "rows" .Short}}
+  <details class="org-numbers">
+    <summary>This week's numbers</summary>
+    <p class="hint">{{.Summary}}</p>
+    {{template "org-table" .Table}}
+    {{template "org-gaps" .Gaps}}
+  </details>
+</section>{{end}}
+
 {{define "org"}}{{with .Org}}{{$o := .}}
 <div id="org-numbers"{{if .Refresh}} hx-get="{{.View.PartHref}}" hx-trigger="load delay:{{.Refresh}}s" hx-swap="outerHTML" data-skip-if-editing="org-find"{{end}}>
+{{$many := or .Several (gt (len $.Head.Owners) 1)}}
 <div class="org-head">
-  <h1>All repositories</h1>
+  <h1>{{if $many}}Your workspaces{{else}}All repositories{{end}}</h1>
   {{if $.Head.NewProject}}<a class="button" href="{{$.Head.NewProject}}">New project</a>{{end}}
-  {{if $.Head.NewOrg}}<a class="button" href="{{$.Head.NewOrg}}">New workspace</a>{{end}}
+  {{if $.Head.NewOrg}}<a class="button{{if $many}} primary{{end}}" href="{{$.Head.NewOrg}}">New workspace</a>{{end}}
 </div>
 {{if .Reading}}
 <p class="lede" role="status">Reading your repositories…</p>
@@ -94,22 +113,28 @@
 </section>
 </div>
 {{else}}
-<p class="lede">Numbers for the last 7 days, updated {{when .Updated}}.</p>
+<p class="lede">{{if .Several}}A workspace is one team: its repositories, its people and its rules. Updated {{when .Updated}}.{{else}}Numbers for the last 7 days, updated {{when .Updated}}.{{end}}</p>
 {{range .Limits}}{{template "notice" ($o.Warn .)}}{{end}}
-{{template "statuscard" .StatusCard}}
+{{if not .Several}}{{template "statuscard" .StatusCard}}{{end}}
 {{if .BudgetHeld}}{{template "notice" .BudgetNotice}}{{end}}
 {{with .LoadingText}}{{template "notice" ($o.Notice .)}}{{end}}
 <section id="repositories" aria-labelledby="repos-title">
-<h2 id="repos-title">Repositories</h2>
+<h2 id="repos-title"{{if .Several}} class="sr-only"{{end}}>{{if .Several}}Workspaces{{else}}Repositories{{end}}</h2>
 <form id="org-find" class="org-find" role="search" method="get" action="/" hx-get="/home/part" hx-trigger="submit, input changed delay:300ms from:#find-repo, change from:#org-show" hx-target="#org-list" hx-select="#org-list" hx-swap="outerHTML" hx-sync="this:replace">
-  <p class="org-find-field"><label for="find-repo">Find a repository</label>
+  <p class="org-find-field"><label for="find-repo">{{if .Several}}Find a workspace or repository{{else}}Find a repository{{end}}</label>
   <input id="find-repo" type="search" name="q" value="{{.View.Q}}" maxlength="100" autocomplete="off"></p>
-  <div id="org-show" class="org-show">{{template "choices" .ShowChoices}}</div>
+  {{if or (not .Several) .ShowPicks}}<div id="org-show" class="org-show">{{template "choices" .ShowChoices}}</div>{{end}}
   <p><button type="submit" class="secondary">Find</button></p>
 </form>
 <div id="org-list">
-{{if gt (len .Groups) 1}}<p class="hint">Groups that need you are open. Open a group to see its repositories.</p>{{end}}
-{{range .Groups}}
+{{if and (not .Several) (gt (len .Groups) 1)}}<p class="hint">Groups that need you are open. Open a group to see its repositories.</p>{{end}}
+{{if .Several}}{{range .Groups}}{{template "org-workspace" .}}{{end}}
+{{range .Bare}}<section class="org-group card" aria-label="{{.Text}}">
+  <div class="org-ws-head"><h2><a href="{{.Link}}">{{.Text}}</a></h2>
+  <span class="hint">No repositories yet. Open it to link your code.</span>
+  <a class="button" href="{{.Link}}" aria-label="Open {{.Text}}">Open</a></div>
+</section>{{end}}
+{{else}}{{range .Groups}}
 {{if .Plain}}
 <section class="org-group card" aria-label="Repositories">
   {{range .Limits}}{{template "notice" ($o.Warn .)}}{{end}}
@@ -127,14 +152,14 @@
   {{template "org-gaps" .Gaps}}
 </details>
 {{end}}
-{{end}}
-{{template "empty" .Empty}}
+{{end}}{{end}}
+{{if not .Bare}}{{template "empty" .Empty}}{{end}}
 <div class="org-pager">
   {{with .Showing}}<p class="hint" role="status">{{.}}</p>{{end}}
   {{with .Prev}}<a class="button" href="{{.Href}}" hx-get="{{.Get}}" hx-target="#org-list" hx-select="#org-list" hx-swap="outerHTML show:#repos-title:top">{{.Text}}</a>{{end}}
   {{with .Next}}<a class="button" href="{{.Href}}" hx-get="{{.Get}}" hx-target="#org-list" hx-select="#org-list" hx-swap="outerHTML show:#repos-title:top">{{.Text}}</a>{{end}}
   {{if .InstallURL}}<a class="button" href="{{.InstallURL}}" rel="noopener noreferrer">Add a repository ↗</a>{{end}}
-  {{range .Projects}}<a class="org-pager-link" href="{{.Href}}">{{.Text}}</a>{{end}}
+  {{if not .Several}}{{range .Projects}}<a class="org-pager-link" href="{{.Href}}">{{.Text}}</a>{{end}}{{end}}
 </div>
 </div>
 </section>

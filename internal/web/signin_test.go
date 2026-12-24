@@ -302,7 +302,7 @@ func TestYourRepositoriesNeedNoTyping(t *testing.T) {
 		t.Fatalf("home: %d\n%s", code, body)
 	}
 	code, body := get(t, c, site.URL+"/r/acme/app/today")
-	if code != http.StatusOK || !strings.Contains(body, `<a role="menuitem" id="repo-opt-r0" href="/r/acme/app" data-name="acme/app" aria-current="page"><span class="menu-name">✓ acme/app</span></a>`) {
+	if code != http.StatusOK || !strings.Contains(body, `<a role="menuitem" id="repo-opt-0-0" href="/r/acme/app" data-name="acme/app" title="acme/app" aria-current="page"><span class="menu-name">✓ app</span></a>`) {
 		t.Fatalf("switcher: %d\n%s", code, body)
 	}
 	// The key form knows the repository (see TestAgentsPageStates): the page never asks to type one.
