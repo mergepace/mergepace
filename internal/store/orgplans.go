@@ -68,6 +68,21 @@ func (db *DB) ApplyPlanChange(ctx context.Context, c plans.Change) (bool, error)
 		if err != nil {
 			return err
 		}
+		// A workspace made after its accounts' plans were saved has no row
+		// yet: keep the plan it uses now, so a change to another account's
+		// plan can't take it over.
+		if ws != nil && before.Has {
+			tag, err := tx.Exec(ctx, `INSERT INTO workspace_plans (workspace_id, org, kept_at) VALUES ($1, $2, $3)
+				ON CONFLICT (workspace_id) DO NOTHING`, *ws, before.From, c.At.UTC())
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				if before, err = standingOn(ctx, tx, org); err != nil {
+					return err
+				}
+			}
+		}
 		var n int
 		if err := tx.QueryRow(ctx, applyPlanSQL, c.EventID, org, c.Plan.Name, max(c.Plan.MergesPerMonth, 0),
 			max(c.Plan.HostedChecks, 0), c.At.UTC(), c.Ref, c.Ends, c.Plan.Paid).Scan(&n); err != nil {

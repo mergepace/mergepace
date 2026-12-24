@@ -311,6 +311,28 @@ func TestWorkspacePlanTwoPaid(t *testing.T) {
 	}
 }
 
+// Plans saved before their accounts are in a workspace: the workspace
+// keeps the one it uses when the first change comes, so a change to the
+// other one doesn't take it over.
+func TestWorkspacePlanMadeAfterPlans(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	at := time.Date(2027, 1, 5, 10, 0, 0, 0, time.UTC)
+	change(t, db, plans.Change{EventID: "1", Org: "acme", Plan: wsPro, At: at, Ref: "sub_a"})
+	change(t, db, plans.Change{EventID: "2", Org: "beta", Plan: plans.Plan{Name: "Small", MergesPerMonth: 2000, Paid: true}, At: at, Ref: "sub_b"})
+	workspaceOf(t, db, "acme", "beta")
+	if got, want := planNames(t, db, "acme", "beta"), "acme:Pro beta:Pro"; got != want {
+		t.Fatalf("after the workspace is made: %s; want %s", got, want)
+	}
+	change(t, db, plans.Change{EventID: "3", Org: "beta", Plan: wsTeam, At: at.Add(time.Hour), Ref: "sub_b"})
+	if got, want := planNames(t, db, "acme", "beta"), "acme:Pro beta:Pro"; got != want {
+		t.Fatalf("after beta's own plan changes: %s; want %s (the one in use before)", got, want)
+	}
+	if got, want := joinedRows(t, db, `SELECT org FROM workspace_plans`), "acme"; got != want {
+		t.Fatalf("kept %q; want %q", got, want)
+	}
+}
+
 // The kept plan ends while another is paid: the other takes over, so the
 // workspace never drops to Free.
 func TestWorkspacePlanKeptEnds(t *testing.T) {
