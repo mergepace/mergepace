@@ -11,7 +11,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 )
@@ -369,5 +371,62 @@ func TestAddFilesRiskyPathsLineEditedAfterClaim(t *testing.T) {
 	res, err := r.AddFiles(ctx, c.Lease.ID, []string{mig})
 	if err != nil || res.Status != FilesAdded || !slices.Equal(res.AllowedByPaths, []string{mig}) {
 		t.Errorf("after the edit: %+v %v, want added, allowed by the Paths line", res, err)
+	}
+}
+
+// #723: a claimed task without the label (one claimed by hand) takes its
+// title from the open pull request of the repository's own that closes it,
+// with no extra read; a fork's pull request names nothing, and a task no
+// pull request closes has no title, so its card shows its number.
+func TestQueueTitlesClaimedTaskWithoutLabel(t *testing.T) {
+	t.Parallel()
+	f := baseFake()
+	own := samePull(40, "fix/46-login", "octo", 46)
+	own.Title = "fix: the login page loads again"
+	later := samePull(41, "fix/46-login-2", "octo", 46)
+	later.Title = "a later one"
+	fork := github.PullRequest{Number: 39, Title: "Pick me", Closes: []int{46, 47}} // no head repository: a fork's
+	f.open = append(f.open, later, fork, own)
+	r := newRouter(t, f)
+	ctx := context.Background()
+	for _, task := range []string{"#46", "#47", "#48"} {
+		if _, err := r.Leases.Grant("acme/app", "person-"+task, task, []string{"docs/" + task[1:] + ".md"}, time.Hour, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.pulls }
+	reads := listed()
+	q, err := r.Queue(ctx, "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := q.Titles["#46"]; got != "fix: the login page loads again" {
+		t.Errorf("#46's title = %q; want the lowest-numbered own pull request's that closes it", got)
+	}
+	if got, ok := q.Titles["#47"]; ok {
+		t.Errorf("#47's title = %q; want none: only a fork's pull request names it", got)
+	}
+	if got, ok := q.Titles["#48"]; ok {
+		t.Errorf("#48's title = %q; want none: no pull request closes it", got)
+	}
+	if q.Titles["#10"] != "Edit the API" {
+		t.Errorf("a labelled task's title = %q; want its own", q.Titles["#10"])
+	}
+	if n := listed() - reads; n > 1 {
+		t.Errorf("Queue listed the open pull requests %d times; want at most the one read it always makes", n)
+	}
+}
+
+func TestClaimedTitlesKeepsTheTasksOwn(t *testing.T) {
+	t.Parallel()
+	titles := map[string]string{"#12": "Docs"}
+	active := []lease.Lease{{Task: "#12"}, {Task: "#13"}}
+	open := []codehost.Change{{Number: 5, Title: "Another title", Closes: []int{12}}, {Number: 6, Title: "  ", Closes: []int{13}}}
+	claimedTitles(titles, active, open)
+	if titles["#12"] != "Docs" {
+		t.Errorf("#12 = %q; want its own title kept", titles["#12"])
+	}
+	if _, ok := titles["#13"]; ok {
+		t.Errorf("#13 = %q; want none from a blank title", titles["#13"])
 	}
 }
