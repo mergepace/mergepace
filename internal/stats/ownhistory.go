@@ -64,3 +64,29 @@ func (w *Worker) forgetOlder(ctx context.Context, repo string, since time.Time) 
 	w.cleaned[key] = since
 	w.mu.Unlock()
 }
+
+// OverlongStore is what a WorkerStore may also offer: the saved pull
+// requests of repo with a part longer than max (#700).
+type OverlongStore interface {
+	OverlongPulls(ctx context.Context, repo string, max time.Duration) ([]int, error)
+}
+
+// overlong lists the saved pull requests of repo that waited longer than the
+// repository has existed (now minus own): they kept the waits of an older
+// repository with the same name, from before #481 or from a refresh before
+// the creation time was known. Making them again from the repository's own
+// events (compute) fixes them once, as the new rows no longer match. None
+// when the creation time isn't known (own is zero), the store can't say, or
+// it fails (the next refresh tries again).
+func (w *Worker) overlong(ctx context.Context, repo string, own, now time.Time) []int {
+	os, ok := w.Store.(OverlongStore)
+	if !ok || own.IsZero() || !own.Before(now) {
+		return nil
+	}
+	list, err := os.OverlongPulls(ctx, repo, now.Sub(own))
+	if err != nil {
+		w.warn("stats: couldn't look for pull requests with the waits of an older repository; will try again on the next refresh", "repo", repo, "err", err)
+		return nil
+	}
+	return list
+}

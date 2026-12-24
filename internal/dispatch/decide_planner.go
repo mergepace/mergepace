@@ -84,7 +84,11 @@ func (d *decider) planner() {
 			}
 		}
 		if d.pending(s) || (calledIn(s) && d.running(s)) {
-			d.holdReason(HeldAgentWorking, 0, "", fmt.Sprintf("A planner is already working on %s: the next one waits for it.", s.Task))
+			on := "working on " + s.Task
+			if s.Task == "" { // RuleRunway: started for no task in particular
+				on = "writing tasks"
+			}
+			d.holdReason(HeldAgentWorking, 0, "", "A planner is already "+on+": the next one waits for it.")
 			return
 		}
 	}

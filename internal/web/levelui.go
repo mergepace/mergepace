@@ -74,6 +74,9 @@ func (r *levelResult) LooserUI() *uiLooser {
 	for _, f := range a.Fields {
 		use.Fields = append(use.Fields, uiField{Name: f.Name, Value: f.Value})
 	}
+	if len(r.Ranges) > 0 {
+		use.Include = "#level-ranges"
+	}
 	lines := a.Lines
 	if a.Moved {
 		lines = append([]string{"Something changed since this question was shown. Here it is again, as it is now."}, lines...)

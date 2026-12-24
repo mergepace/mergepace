@@ -26,7 +26,7 @@
 {{template "statuscard" .NotReadyCard}}
 {{else}}
 {{if and (not .CanEdit) (not .Strict)}}{{template "notice" ($.Info "You can see the setup but not change it. People with admin access to the repository can fix these.")}}{{end}}
-{{if .AllDone}}{{template "statuscard" .DoneCard}}{{end}}<h2 tabindex="-1">{{.Headline}}</h2>
+{{if .AllDone}}{{template "statuscard" .DoneCard}}{{end}}<h2 tabindex="-1">{{.Heading}}</h2>
 <p class="hint">Mergepace checks this again when something here changes, and by itself more often while agents are working here. When it can fix something, there's a button. When only you can, the steps are right here. Checked {{when .Checked}}.</p>
 <progress aria-label="Setup" max="{{.StepNeed}}" value="{{.StepNeedDone}}" aria-valuetext="{{.Progress}}">{{.Progress}}</progress> <span class="hint">{{.Progress}}</span>
 {{with .Notice}}{{template "notice" ($.Info .)}}{{end}}

@@ -224,7 +224,10 @@ type statsFacts struct {
 	// BlockerRoots follows blockers' After: lines to the first thing nobody
 	// can take (route.Router.BlockerRoots), for one repository; nil when
 	// unknown.
-	BlockerRoots          func(waiting map[string][]string) map[string]route.BlockerRoot
+	BlockerRoots func(waiting map[string][]string) map[string]route.BlockerRoot
+	// PullEnded says a pull request is known not to be open any more, for
+	// one repository; nil when unknown. The stored rows only hold agents'.
+	PullEnded             func(pr int) bool
 	ClaimLength           time.Duration
 	MergeGoal             time.Duration
 	Generated             []string
@@ -520,7 +523,7 @@ func (s *Server) statsFactsOf(ctx context.Context, repos []string, saved *report
 	}
 	repo := repos[0]
 	if saved != nil {
-		f.BlockerRoots = saved.rootsFor
+		f.BlockerRoots, f.PullEnded = saved.rootsFor, saved.pullEnded
 		f.MergeLimit, f.MergeCIMinutes = saved.MergeLimit, saved.MergeCI
 		f.OpenTasks = saved.OpenTasks
 	} else if s.Router != nil {
@@ -866,7 +869,7 @@ func sumStats(repos []string, days int, now time.Time, rows statsRows, f statsFa
 	}
 	in.MainBreaks = stats.BreaksIn(breaks, from, now)
 	in.Files = fileUses(rows.files, len(repos) > 1)
-	in.Blockers = blockers(rows.blockers, rows.tasks, endedPulls(rows.pulls), len(repos) > 1, f.BlockerRoots)
+	in.Blockers = blockers(rows.blockers, rows.tasks, endedPulls(rows.pulls, rows.blockers, f.PullEnded), len(repos) > 1, f.BlockerRoots)
 	for _, k := range agentOrder {
 		in.Agents = append(in.Agents, *agents[k])
 	}
@@ -1129,9 +1132,18 @@ func fileUses(rows []store.StatsFile, several bool) []stats.FileUse {
 }
 
 // endedPulls is the pull requests of the period that merged or closed, by
-// blockers' key. One still open, reopened, or not among them isn't in it.
-func endedPulls(pulls []store.StatsPull) map[string]bool {
+// blockers' key, and the pull requests blocking says tasks waited on that
+// ended knows aren't open (a person's has no stored row). One still open,
+// reopened, or not known isn't in it.
+func endedPulls(pulls []store.StatsPull, blocking []store.StatsBlocker, ended func(pr int) bool) map[string]bool {
 	out := map[string]bool{}
+	for _, b := range blocking {
+		if n, isPull := strings.CutPrefix(b.Blocker, "pr:"); isPull && ended != nil {
+			if pr, err := strconv.Atoi(n); err == nil && ended(pr) {
+				out[strings.ToLower(b.Repo)+"\x00"+b.Blocker] = true
+			}
+		}
+	}
 	for _, p := range pulls {
 		if p.Outcome == stats.OutcomeMerged || p.Outcome == stats.OutcomeClosed {
 			out[strings.ToLower(p.Repo)+"\x00pr:"+strconv.Itoa(p.PR)] = true

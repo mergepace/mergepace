@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/recovery"
@@ -208,6 +209,8 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 			return nil, levelPickText
 		}
 		return raw, ""
+	case levels.SuggestionsApply:
+		return learnValueFrom(c.target.Owner, raw, s.Config.TryOffered(c.target.Owner))
 	case levels.RecoveryMode, levels.RecoveryHelper:
 		return s.recoveryValueFrom(context.Background(), c, d, raw)
 	case levels.Reviewers, levels.RiskyFiles:
@@ -289,18 +292,43 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 		preview = nil // the preview counts a level that sets none as looser
 	}
 	lines := looserOnce(preview, s.howMuchLooser(c, d, change))
+	var extra *checkedChange
+	var boxes []stepper
+	keyLines := lines
+	if d.Setting == levels.SuggestionsApply && change.Op == store.SetValue && change.Value == config.SuggestionsTry {
+		// Trying changes also saves how far each number may move, as the
+		// question's boxes show it.
+		var want, locked config.TrialRanges
+		var rp *levelProblem
+		extra, want, locked, rp = learnRangesChange(ctx, s, r, c, true)
+		if rp != nil {
+			back(rp.code, levelResult{Problem: "Nothing was saved: " + rp.detail}, string(d.Setting))
+			return
+		}
+		boxes = learnRangeSteppers(want, locked)
+		if l, ok := learnTryLines(s, c, change, extra); ok && len(l) > 0 {
+			lines = l
+		}
+		// The key is of the question as first shown (the boxes' own
+		// edits left out), so an admin's edit never asks again.
+		keyExtra, _, _, _ := learnRangesChange(ctx, s, r, c, false)
+		if l, ok := learnTryLines(s, c, change, keyExtra); ok && len(l) > 0 {
+			keyLines = l
+		}
+	}
 	if d.Setting == levels.RecoveryMode && len(lines) > 0 && change.Value == string(recovery.ModeFix) {
 		// The design's question, word for word (rules_recovery.go).
 		lines = []string{recoveryLooserText}
+		keyLines = lines
 	}
-	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
+	if key := undoKey(keyLines); len(lines) > 0 && r.PostFormValue("confirm") != key {
 		ask := &levelAsk{Lines: lines, Looser: true, Fields: append(fields, levelField{"confirm", key}), Button: "Use it",
 			Keep: "Keep " + levelChoiceText(d.Setting, s.orgInForce(c, d)), Moved: r.PostFormValue("confirm") != ""}
-		back(http.StatusOK, levelResult{Ask: ask}, string(d.Setting))
+		back(http.StatusOK, levelResult{Ask: ask, Ranges: boxes}, string(d.Setting))
 		return
 	}
 	before := levelChoiceText(d.Setting, s.orgInForce(c, d))
-	if p, retry := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
+	if p, retry := commitLevelChanges(ctx, s, r, c, d, ck, extra); p != nil {
 		if retry {
 			w.Header().Set("Retry-After", "60")
 		}

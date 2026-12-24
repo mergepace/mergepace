@@ -303,7 +303,7 @@ func TestFolderPickerCutKeepsTopFolders(t *testing.T) {
 	t.Parallel()
 
 	var paths []string
-	for i := 0; i < maxPickerEntries; i++ {
+	for i := 0; i < maxPickerFolders; i++ {
 		paths = append(paths, fmt.Sprintf("a/d%05d/f.go", i))
 	}
 	paths = append(paths, "zz/x.go")
@@ -314,41 +314,36 @@ func TestFolderPickerCutKeepsTopFolders(t *testing.T) {
 	}
 }
 
-// At most maxPickerEntries are kept, folders first, with the rest counted;
+// At most maxPickerFolders are kept, folders first, with the rest counted;
 // a list the host cut short says "at least".
 func TestPickerTreeTruncation(t *testing.T) {
 	t.Parallel()
 
 	var paths []string
-	for i := 0; i < maxPickerEntries+20; i++ {
+	for i := 0; i < maxPickerFolders+20; i++ {
 		paths = append(paths, fmt.Sprintf("d%05d/f.go", i))
 	}
-	tr := &pickerTree{codehost.NewTree(paths, true)}
-	if len(tr.Folders) != maxPickerEntries || len(tr.Files) != 0 || tr.MoreFolders() != 20 || tr.AllFiles != maxPickerEntries+20 {
+	// The folders offered are cut; every file still counts as risky or not.
+	tr := &pickerTree{codehost.NewTree(paths, true).CutFolders(maxPickerFolders)}
+	if len(tr.Folders) != maxPickerFolders || len(tr.Files) != maxPickerFolders+20 || tr.MoreFolders() != 20 {
 		t.Fatalf("kept %d folders, %d files, %d more", len(tr.Folders), len(tr.Files), tr.MoreFolders())
 	}
+	if _, atLeast := (&Server{}).riskyCount("o/r", tr, mergerule.Policy{}); atLeast {
+		t.Error("every file was counted but the count says 'at least'")
+	}
+	tr = &pickerTree{codehost.NewTree(paths, false)}
 	if _, atLeast := (&Server{}).riskyCount("o/r", tr, mergerule.Policy{}); !atLeast {
-		t.Error("files were dropped but the count isn't 'at least'")
-	}
-
-	// Folders first, then files up to the cap, shallower ones first.
-	paths = []string{"z.go", "a/b.go", "a/c/d.go"}
-	for i := 0; i < maxPickerEntries; i++ {
-		paths = append(paths, fmt.Sprintf("f%05d.go", i))
-	}
-	tr = &pickerTree{codehost.NewTree(paths, true)}
-	if strings.Join(tr.Folders, ",") != "a,a/c" || len(tr.Files) != maxPickerEntries-2 || tr.Files[0] != "f00000.go" || tr.MoreFolders() != 0 {
-		t.Fatalf("folders %v, %d files, first %q", tr.Folders, len(tr.Files), tr.Files[0])
+		t.Error("the host cut the list short but the count isn't 'at least'")
 	}
 
 	// Through the picker: "and N more", and "at least" when cut short.
 	var many []string
-	for i := 0; i < maxPickerEntries+3; i++ {
+	for i := 0; i < maxPickerFolders+3; i++ {
 		many = append(many, fmt.Sprintf("d%05d", i), fmt.Sprintf("d%05d/f.go", i))
 	}
 	fake := &pickerFake{head: "c1", paths: many}
 	site, app, _ := pickerSite(t, fake)
-	if _, a := openFolders(t, site, ""); a.More != 3 || a.AtLeast || a.Note != "and 3 more folders" || len(a.Folders) != maxPickerEntries {
+	if _, a := openFolders(t, site, ""); a.More != 3 || a.AtLeast || a.Note != "and 3 more folders" || len(a.Folders) != maxPickerFolders {
 		t.Fatalf("cut by Mergepace: more %d, at least %v, %q, %d folders", a.More, a.AtLeast, a.Note, len(a.Folders))
 	}
 	fake2 := &pickerFake{head: "c1", paths: []string{"a/x.go"}, truncated: true}

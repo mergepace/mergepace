@@ -234,6 +234,9 @@ type orgRow struct {
 // orgGroup is a set of repositories under one heading.
 type orgGroup struct {
 	Name string
+	// page is the workspace's page, also for the plain list; owner is a
+	// code account of it.
+	page, owner string
 	// Link is the organization's own page (/w/{owner}) for a group named
 	// by its organization, so the heading leads there (projects design,
 	// "Getting around"); empty for the plain list.
@@ -374,7 +377,7 @@ type orgData struct {
 	// All counts the person's repositories, whatever the view.
 	All int
 
-	owners []string // the organizations of the repositories, lower case
+	places []crumb // the workspaces of the repositories, by name
 }
 
 // orgBudgetHeld is the banner while starts are held by a usage budget.
@@ -463,6 +466,9 @@ type orgReads struct {
 	stats  orgStats
 	each   map[string]orgRepoStats
 	limits map[string][]string
+	// places is each owner's workspace (workspaceKept), by lower-cased
+	// login; an owner it lacks goes by its login.
+	places map[string]crumb
 	// capNeeds are the organizations' monthly merge cap items
 	// (orgCapLines).
 	capNeeds []orgNeed
@@ -483,6 +489,10 @@ func (s *Server) orgReadsFor(ctx context.Context, repos []string) orgReads {
 		}
 	}
 	sort.Strings(orgs)
+	x.places = make(map[string]crumb, len(orgs))
+	for _, o := range orgs {
+		x.places[strings.ToLower(o)] = workspaceKept(ctx, s, repoOf[o])
+	}
 	x.limits, x.capNeeds = s.orgCapLines(ctx, orgs, repoOf, s.orgLimitLines(ctx, orgs))
 	return x
 }
@@ -505,17 +515,9 @@ func (s *Server) orgPrepare(ctx context.Context, repos []string) ([]string, cont
 // order) and what is read for all of them (x).
 func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData {
 	d := orgData{Updated: s.Now()}
-	owners := map[string]bool{}
-	for _, r := range repos {
-		o, _, _ := strings.Cut(strings.ToLower(r), "/")
-		owners[o] = true
-	}
-	d.owners = make([]string, 0, len(owners))
-	for o := range owners {
-		d.owners = append(d.owners, o)
-	}
-	sort.Strings(d.owners)
-	byOrg := map[string][]orgRow{}
+	byOrg := map[string][]orgRow{}    // by the workspace's page
+	placeOf := map[string]crumb{}     // the same, its name and page
+	ownersOf := map[string][]string{} // the same, its code accounts
 	needs := append([]orgNeed(nil), x.capNeeds...)
 	young := s.young(s.Now())
 	reading := s.orgReading(repos)
@@ -525,7 +527,14 @@ func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData 
 			d.Updated = at // the page says how old its oldest numbers are
 		}
 		org, _, _ := strings.Cut(repo, "/")
-		byOrg[org] = append(byOrg[org], row)
+		p, ok := x.places[strings.ToLower(org)]
+		if !ok {
+			p = crumb{org, orgPageOf("", org)}
+		}
+		byOrg[p.Link], placeOf[p.Link] = append(byOrg[p.Link], row), p
+		if !slices.ContainsFunc(ownersOf[p.Link], func(o string) bool { return strings.EqualFold(o, org) }) {
+			ownersOf[p.Link] = append(ownersOf[p.Link], org)
+		}
 		needs = append(needs, n...)
 		// No numbers yet means loading while the server is young, or, at
 		// any age, while a read Mergepace started for it still runs; a
@@ -587,18 +596,23 @@ func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData 
 	for o := range byOrg {
 		orgs = append(orgs, o)
 	}
-	sort.Strings(orgs)
+	sort.Slice(orgs, func(i, j int) bool { return placeOf[orgs[i]].Text < placeOf[orgs[j]].Text })
 	limits := x.limits
 	for _, o := range orgs {
+		d.places = append(d.places, placeOf[o])
 		// No project exists yet, so there is no project name to show:
 		// one organization is a plain list, several are named by
 		// their organization.
-		g := orgGroup{Plain: len(owners) <= 1, Name: "Repositories"}
-		if len(owners) > 1 {
-			g.Name, g.Link = o, "/w/"+o
-			g.Limits = limits[strings.ToLower(o)]
-		} else {
-			d.Limits = append(d.Limits, limits[strings.ToLower(o)]...)
+		g := orgGroup{Plain: len(orgs) <= 1, Name: "Repositories", page: o, owner: ownersOf[o][0]}
+		if !g.Plain {
+			g.Name, g.Link = placeOf[o].Text, o
+		}
+		for _, login := range ownersOf[o] {
+			if g.Plain {
+				d.Limits = append(d.Limits, limits[strings.ToLower(login)]...)
+			} else {
+				g.Limits = append(g.Limits, limits[strings.ToLower(login)]...)
+			}
 		}
 		rows := byOrg[o]
 		sort.SliceStable(rows, func(i, j int) bool { return orgRowBefore(rows[i], rows[j]) })
@@ -732,10 +746,10 @@ func (s *Server) orgForView(ctx context.Context, r *http.Request, repos []string
 	}
 	s.withUsage(ctx, r, &o)
 	o.InstallURL = s.installURL(r.Context())
-	for _, owner := range o.owners {
-		l := orgLink{Text: "Projects and their limits", Href: "/w/" + owner + "/projects"}
-		if len(o.owners) > 1 {
-			l.Text += " in " + owner
+	for _, p := range o.places {
+		l := orgLink{Text: "Projects and their limits", Href: p.Link + "/projects"}
+		if len(o.places) > 1 {
+			l.Text += " in " + p.Text
 		}
 		o.Projects = append(o.Projects, l)
 	}
@@ -951,7 +965,7 @@ func applyOrgRules(o *orgData, read []orgGroup) {
 	for i := range o.Groups {
 		g := &o.Groups[i]
 		for _, rg := range read {
-			if rg.Name != g.Name {
+			if rg.Name != g.Name || rg.page != g.page {
 				continue
 			}
 			g.Rules, g.Gaps, g.Invite = rg.Rules, rg.Gaps, rg.Invite

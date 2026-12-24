@@ -109,6 +109,7 @@ var orgRuleSettings = []struct {
 	{"stuck", levels.RecoveryAfter},
 	{"stuck", levels.RecoveryActions},
 	{"stuck", levels.RecoveryChecks},
+	{"learn", levels.SuggestionsApply},
 }
 
 // orgRuleSetting reports whether s is one the Rules tab changes.
@@ -251,8 +252,11 @@ type levelResult struct {
 	// Saved is the line that says what was saved ("Saved: X → Y").
 	Saved string
 	// Undo, when set, puts back what was there (the restore path).
-	Undo    []levelField
-	Ask     *levelAsk
+	Undo []levelField
+	Ask  *levelAsk
+	// Ranges are boxes the question shows beside its lines (the ranges
+	// "Try changes" may use); "Use it" sends them back.
+	Ranges  []stepper
 	Problem string
 	// Post is where the result's forms post; Page the Rules tab's address.
 	Post, Page string

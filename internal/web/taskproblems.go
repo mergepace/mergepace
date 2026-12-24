@@ -12,8 +12,8 @@ import (
 // Task problems (#156, part 2a): an Up next task that taskcheck.Check finds
 // something wrong with shows it in one line, "Needs a look: After #999
 // doesn't exist", or "Worth a look: …" for a warning. Nothing is read from
-// the code host: the files are the tree cache's (no tree kept: the Paths
-// check is skipped), and a number "doesn't exist" only when the router has
+// the code host: the files are the tree cache's (no tree kept, or not all of
+// it: the Paths check is skipped, as a file it lacks may still exist), and a number "doesn't exist" only when the router has
 // read it and the git host said it isn't there (Queued.AfterMissing). A
 // task with no Paths line keeps its suggested files and isn't also told
 // "no Paths". The task's text is outside text: only what taskcheck reads
@@ -26,7 +26,7 @@ func (s *Server) taskProblems(repo string, queue []route.Queued, suggested [][]s
 	var files []string
 	haveTree := false
 	if len(queue) > 0 {
-		if tree, ok := s.trees().Cached(repo); ok && tree != nil {
+		if tree, ok := s.trees().Cached(repo); ok && tree != nil && tree.Whole() {
 			files, haveTree = tree.Files, true
 		}
 	}

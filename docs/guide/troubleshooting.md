@@ -201,8 +201,9 @@ rest of the message says which one:
 - **"… at most 2 at once, the “Reviewers at once” setting"**: wait for a
   reviewer to finish, or press **Change on Team** next to the message on
   **Today** for more reviewers at once.
-- **"… has as many agents working or starting as “Most agents at once”
-  allows (2): the free task waits for one of them to finish."**: wait for an
+- **"Waiting for a free agent: 2 of 2 are working."** (the long words,
+  "… has as many agents working or starting as “Most agents at once” allows",
+  are under **For engineers**; for reviewers it says "a free reviewer"): wait for an
   agent to finish, or press **Change on Team** next to the message on
   **Today** for more agents at once.
 - **"… near their hourly limit"**: starts go on as the hour passes. To
