@@ -99,6 +99,7 @@
   <h2 id="waiting-title">Needs you</h2>
   {{if $n.All}}{{template "rows" $n.Shown}}
   {{with $n.More}}<details class="ui-fold" id="needs-more"><summary>{{len .}} more need{{if eq (len .) 1}}s{{end}} you</summary>{{template "rows" .}}</details>{{end}}
+  {{else if .Older}}<p class="muted">Reading what needs you…</p>
   {{else}}<p class="muted">Nothing needs you right now.</p>{{end}}
   {{with .SuggestionCount}}<details class="ui-fold" id="needs-suggestions"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
   {{template "rows" $n.Suggestions}}
