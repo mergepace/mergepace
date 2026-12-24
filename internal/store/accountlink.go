@@ -357,7 +357,8 @@ func madeBySQL(user, login string) string {
 // identity now) is tied to agent keys, approvals, launchers or
 // connections: those of a GitHub user its browser or connector sign-ins
 // were made with (a GitHub identity it once had), unless that user's
-// identity is on another account now, which keeps them.
+// identity is on another account now, which keeps them; or connected a
+// code host's group (host_connections), which would go with it.
 func companyAccountMade(ctx context.Context, tx pgx.Tx, account int64) (bool, error) {
 	var made bool
 	err := tx.QueryRow(ctx, `WITH users AS (
@@ -366,7 +367,8 @@ func companyAccountMade(ctx context.Context, tx pgx.Tx, account int64) (bool, er
 		)
 		SELECT EXISTS (SELECT 1 FROM users u WHERE NOT EXISTS (SELECT 1 FROM identities i
 			WHERE i.provider_config = $2 AND i.subject = u.id::text AND i.account_id <> $1)
-			AND `+madeBySQL("u.id", "u.login")+`)`, account, auth.ProviderGitHub).Scan(&made)
+			AND `+madeBySQL("u.id", "u.login")+`)
+			OR EXISTS (SELECT 1 FROM host_connections WHERE account_id = $1)`, account, auth.ProviderGitHub).Scan(&made)
 	return made, err
 }
 

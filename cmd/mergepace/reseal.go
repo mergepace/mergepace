@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/store"
@@ -78,6 +79,7 @@ var sealIDs = map[string]map[string]func(id string) string{
 	store.SealedOAuthGrants: {"last": func(id string) string { return "oauth-grant:" + id }},
 	store.SealedTaskHooks:   {"secret": store.TaskHookSealID},
 	store.SealedHostTokens:  {"pair": hosttoken.SealID},
+	store.SealedHostConns:   {"pair": hosttoken.SealID, "hook_secret": hostconnect.HookKeySealID},
 	store.SealedSetupCodes: {
 		"code":   func(id string) string { return "setup-code:" + id },
 		"tokens": func(id string) string { return "setup-keys:" + id },
