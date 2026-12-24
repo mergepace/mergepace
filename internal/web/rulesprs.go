@@ -306,15 +306,19 @@ func (s *Server) rulesPRs(ctx context.Context, repo string, policy mergerule.Pol
 		if ok {
 			row.Text, row.Decided, row.Waits = e.Text, e.Decided, e.Waits
 			// The same state words as Today (pullStateWords): running and
-			// failing tests read differently, and a held-back pull request
-			// says what it waits for.
+			// failing tests read differently, a held-back pull request says
+			// what it waits for, and one in conflict says so.
 			d := e.Decision
-			if ans, ok := s.savedAnswer(repo, p.Number, h.facts.Head); ok {
+			ans, kept := s.savedAnswer(repo, p.Number, h.facts.Head)
+			if kept {
 				d = ans.Decision // as Today words it
 			}
 			held := s.heldReason(repo, p.Number, h.facts.Head)
 			ph := stats.Phase(h.facts, policy, d, s.testsSeen(repo, s.Now()))
-			if w, ok := pullStateWords(ph.Phase, held); ok {
+			if kept {
+				ph.Phase = conflictPhase(ph.Phase, ans)
+			}
+			if w, ok := pullStateWords(ph.Phase, held, ans.base); ok {
 				row.Text, row.Decided, row.Waits = w, "", true
 			}
 			if h.facts.Head != "" && (p.HeadSHA == "" || strings.EqualFold(h.facts.Head, p.HeadSHA)) && (len(h.facts.AgentChecks) > 0 || h.facts.AgentChecksUnread) {

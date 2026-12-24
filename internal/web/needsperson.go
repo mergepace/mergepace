@@ -519,7 +519,7 @@ func (d liveData) NeedRows() []uiRow {
 			add(r)
 		}
 	}
-	for _, r := range d.Findings.rows() {
+	for _, r := range d.Findings.rows(d.Over.conflicts()) {
 		add(r)
 	}
 	if n := d.TurnOn; n != nil {

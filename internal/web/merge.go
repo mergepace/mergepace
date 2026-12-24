@@ -2004,7 +2004,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.risky, ans.alerts = policy.Risky(f), f.Alerts != 0
 		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask = f.Draft, who.listed, who.tasks, who.closes, who.noTask
 		ans.changesAsked, ans.changesAskedAt, ans.changesKnown = f.ChangesAsked, askedAt, who.changesKnown
-		ans.conflict, ans.base, ans.baseSHA = who.conflict, who.base, who.baseSHA
+		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn
 		if who.carriedFrom != "" {
 			// An approval carried over (#5062): the decision and the
@@ -2264,6 +2264,18 @@ const requiredUnreadWhy = "Mergepace can't read which checks the base branch req
 // requiredLimitedWhy is requiredUnreadWhy when GitHub's rate limit refused
 // the read (#2101): nothing is wrong with the App's permissions.
 const requiredLimitedWhy = "Mergepace can't read which checks the base branch requires just now: GitHub's rate limit refused the read. Try again in a few minutes."
+
+// noteConflict keeps the base branch the code host compared the head with
+// and whether they conflict. While such a head waits for tests, neither
+// waiting nor other rules get it merged (GitHub starts no pull request tests
+// on it): what it needs says what does.
+func (a *mergeAnswer) noteConflict(who *prWho, f mergerule.Facts) {
+	a.conflict, a.base, a.baseSHA = who.conflict, who.base, who.baseSHA
+	if a.conflict && a.WaitsForCI && !f.Draft && (f.CIState == github.ChecksNone || f.CIState == github.ChecksPending) {
+		base := baseName(a.base)
+		a.Needs = fmt.Sprintf("It conflicts with %s: merge %s into its branch, fix the conflict and push. Tests may not start on it until then.", base, base)
+	}
+}
 
 // requiredWhy is what a refused decision adds when the checks the base
 // branch requires couldn't be read: requiredLimitedWhy, requiredUnreadWhy,
