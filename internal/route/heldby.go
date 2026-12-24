@@ -68,7 +68,7 @@ func (r *Router) claimHeld(ctx context.Context, repo, task string, paths []strin
 		return Result{}, false // the caller already refused on this
 	}
 	owned := false
-	for _, src := range r.sources(cfg) {
+	for _, src := range r.sources(repo, cfg) {
 		if src.Owns(task) {
 			owned = true
 			break

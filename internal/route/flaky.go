@@ -71,7 +71,7 @@ const (
 // The tests of a default branch commit's flaky events also go on the
 // repository's quarantine list (quarantineFlaky, #3940).
 func (r *Router) NoteFlaky(ctx context.Context, repo string, run codehost.Run, pr int) ([]events.Event, error) {
-	src, ok := r.Src.(JobAttempts)
+	src, ok := r.SrcOf(repo).(JobAttempts)
 	if !ok || run.SHA == "" || run.Result != codehost.RunPassed || run.Attempt < 2 {
 		return nil, nil
 	}
@@ -99,12 +99,12 @@ func (r *Router) NoteFlaky(ctx context.Context, repo string, run codehost.Run, p
 			var found []events.FailedTest
 			var err error
 			var runner, fromLog bool
-			if f, ok := r.Src.(JobAttemptRunner); ok {
+			if f, ok := r.SrcOf(repo).(JobAttemptRunner); ok {
 				found, runner, err = f.FailedAttempt(ctx, owner, name, id)
 				if err == nil && !runner {
 					runnerOnly = false
 				}
-			} else if f, ok := r.Src.(JobAttemptFiles); ok {
+			} else if f, ok := r.SrcOf(repo).(JobAttemptFiles); ok {
 				runnerOnly = false
 				found, err = f.FailedTestFiles(ctx, owner, name, id)
 			} else {
@@ -157,7 +157,7 @@ func (r *Router) NoteFlaky(ctx context.Context, repo string, run codehost.Run, p
 // none when the code host can't read it or it names none: the job alone
 // stays the unit then, as before.
 func (r *Router) testsFromLog(ctx context.Context, owner, name string, id int64) []events.FailedTest {
-	l, ok := r.Src.(JobLogLines)
+	l, ok := r.SrcOf(owner + "/" + name).(JobLogLines)
 	if !ok {
 		return nil
 	}
@@ -422,7 +422,7 @@ func (r *Router) leaveQuarantined(ctx context.Context, repo string, failing []co
 	if r.Quarantine == nil || len(failing) == 0 {
 		return failing, nil
 	}
-	if _, ok := r.Src.(JobAttempts); !ok {
+	if _, ok := r.SrcOf(repo).(JobAttempts); !ok {
 		return failing, nil
 	}
 	c, cancel := context.WithTimeout(ctx, quarantineWait)
@@ -561,7 +561,7 @@ func (r *Router) quietQuarantined(ctx context.Context, repo string, runs []codeh
 // than flakyTestReads failed jobs) or any read that fails says no.
 func (r *Router) onlyQuarantined(ctx context.Context, repo, sha string, list []QuarantinedTest) ([]string, bool) {
 	owner, name, _ := strings.Cut(repo, "/")
-	attempts, err := r.Src.(JobAttempts).JobAttempts(ctx, owner, name, sha)
+	attempts, err := r.SrcOf(repo).(JobAttempts).JobAttempts(ctx, owner, name, sha)
 	if err != nil {
 		return nil, false
 	}
@@ -645,14 +645,14 @@ func (r *Router) failedTests(ctx context.Context, repo, owner, name string, id i
 	var err error
 	var raw []string
 	runner := false
-	if f, ok := r.Src.(JobAttemptRunner); ok {
+	if f, ok := r.SrcOf(repo).(JobAttemptRunner); ok {
 		var got []events.FailedTest
 		if got, runner, err = f.FailedAttempt(ctx, owner, name, id); err == nil {
 			for _, t := range got {
 				raw = append(raw, t.Name)
 			}
 		}
-	} else if f, ok := r.Src.(JobAttemptFiles); ok {
+	} else if f, ok := r.SrcOf(repo).(JobAttemptFiles); ok {
 		var got []events.FailedTest
 		if got, err = f.FailedTestFiles(ctx, owner, name, id); err == nil {
 			for _, t := range got {
@@ -660,7 +660,7 @@ func (r *Router) failedTests(ctx context.Context, repo, owner, name string, id i
 			}
 		}
 	} else {
-		raw, err = r.Src.(JobAttempts).FailedTests(ctx, owner, name, id)
+		raw, err = r.SrcOf(repo).(JobAttempts).FailedTests(ctx, owner, name, id)
 	}
 	if err != nil {
 		return nil, false // not saved: read again next time
@@ -697,7 +697,7 @@ func (r *Router) failedTests(ctx context.Context, repo, owner, name string, id i
 // dispatch.FailedTestsCut names (more may have failed; this holds on a read
 // from what was saved too), the runner failed or the read failed: the job alone is then the unit.
 func (r *Router) FailedTestNames(ctx context.Context, owner, name string, id int64) []string {
-	if _, ok := r.Src.(JobAttempts); !ok {
+	if _, ok := r.SrcOf(owner + "/" + name).(JobAttempts); !ok {
 		return nil
 	}
 	tests, named := r.failedTests(ctx, owner+"/"+name, owner, name, id)
@@ -750,7 +750,7 @@ func (r *Router) quarantineIssue(ctx context.Context, repo string, q *Quarantine
 		}
 		return true, false
 	}
-	st, ok := r.Src.(issueStater)
+	st, ok := r.SrcOf(repo).(issueStater)
 	if !ok {
 		return false, false
 	}

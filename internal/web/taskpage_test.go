@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -317,5 +318,93 @@ func TestSignedOutJSONSaysToSignIn(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(b.String(), msgSignInAgain) || strings.Contains(b.String(), "session has ended") {
 		t.Fatalf("%d %q", resp.StatusCode, b.String())
+	}
+}
+
+// #839: a closed pull request's task that is free again, or worked on by
+// another agent, says where it is now with one line about the pull request;
+// the closed pull request's own page shows no step waiting or moving, even
+// when the kept cards still hold it.
+func TestTaskPageClosedPullRequestSaysWhereTheTaskIs(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	evs := []events.Event{
+		{At: at, Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 25},
+		{At: at.Add(time.Hour), Repo: "acme/app", Kind: events.PRClosed, Task: "#41", PR: 25},
+	}
+	stale := overviewPull{Number: 25, Title: "Faster sign-in", Phase: stats.PhaseReviewAgent, State: "In review"}
+	cases := []struct {
+		name string
+		d    liveData
+		want []string
+		not  []string
+	}{
+		{"free again", liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{stale}},
+			Queue: []route.Queued{{Task: route.Task{Ref: "#41", Title: "Faster sign-in"}}}},
+			[]string{"Its pull request #25 was closed without merging."}, []string{">Closed<"}},
+		{"held by another agent", liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{stale}},
+			Status: route.Status{Taken: []route.TakenTask{{Task: "#41", Title: "Faster sign-in", HeldBy: "other"}}}},
+			[]string{"Its pull request #25 was closed without merging.", "Taken by other"}, []string{">Closed<"}},
+		{"nowhere", liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{stale}}},
+			[]string{"Closed without merging.", ">Closed<"}, []string{"mp-step hold", "mp-step now", "Its pull request #25"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, app, _, browser := signedInMergeSite(t)
+			app.Why = fakeWhy{evs: evs}
+			seedCards(app, tc.d)
+			paths := []string{"/r/acme/app/task/%2341"}
+			if tc.name == "nowhere" {
+				paths = append(paths, "/r/acme/app/pr/25")
+			}
+			for _, path := range paths {
+				code, body := whyPage(t, browser, srv.URL, path)
+				if code != http.StatusOK {
+					t.Fatalf("%s: %d", path, code)
+				}
+				for _, w := range tc.want {
+					if !strings.Contains(body, w) {
+						t.Errorf("%s lacks %q:\n%s", path, w, body)
+					}
+				}
+				for _, w := range tc.not {
+					if strings.Contains(body, w) {
+						t.Errorf("%s shows %q", path, w)
+					}
+				}
+			}
+		})
+	}
+}
+
+// #839: a task nobody heard of answers 404 after a finished read, and
+// neither page offers Follow then; while the board is still being read it
+// answers as before.
+func TestTaskPageUnknownTaskIs404(t *testing.T) {
+	t.Parallel()
+	for _, seed := range []bool{true, false} {
+		srv, app, _, browser := signedInMergeSite(t)
+		app.Why = fakeWhy{}
+		if seed {
+			seedCards(app, liveData{Repo: "acme/app"})
+		}
+		code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/nope")
+		want := http.StatusOK
+		if seed {
+			want = http.StatusNotFound
+		}
+		if code != want {
+			t.Errorf("seeded %v: %d, want %d", seed, code, want)
+		}
+		if strings.Contains(body, ">Follow</button>") {
+			t.Errorf("seeded %v: offers Follow", seed)
+		}
+	}
+	srv, app, c, _ := notifySite(t)
+	app.Why = fakeWhy{}
+	seedCards(app, liveData{Repo: "acme/app"})
+	if code, body := get(t, c, srv.URL+"/r/acme/app/pr/99"); code != http.StatusNotFound || strings.Contains(body, ">Follow</button>") {
+		t.Errorf("unknown pull request: %d, Follow offered: %v", code, strings.Contains(body, ">Follow</button>"))
 	}
 }

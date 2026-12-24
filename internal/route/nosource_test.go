@@ -36,12 +36,12 @@ func TestSourcesAskedOnlyWhenOn(t *testing.T) {
 	t.Parallel()
 	r := newRouter(t, baseFake())
 	r.TaskSources = []TaskSource{listSource{name: "github"}, listSource{name: "builtin"}}
-	if got := len(r.sources(r.Config)); got != 2 {
+	if got := len(r.sources("acme/app", r.Config)); got != 2 {
 		t.Fatalf("Sources unset: %d sources, want both", got)
 	}
 	cfg := r.Config
 	cfg.Tasks.Sources = []string{config.SourceBuiltin}
-	if got := r.sources(cfg); len(got) != 1 || got[0].Name() != "builtin" {
+	if got := r.sources("acme/app", cfg); len(got) != 1 || got[0].Name() != "builtin" {
 		t.Fatalf("got %v, want builtin only", got)
 	}
 }

@@ -98,7 +98,7 @@ type releaseState struct {
 func (r *Router) teamTasks(ctx context.Context, repo string, c config.Config) []Task {
 	weekly, every, release := c.ReleaseNotesEvery()
 	docs := c.DocsTasksOn()
-	src, ok := r.Src.(TeamSource)
+	src, ok := r.SrcOf(repo).(TeamSource)
 	if !ok || (!docs && !release) {
 		return nil
 	}
@@ -325,7 +325,7 @@ func (r *Router) mergedFiles(ctx context.Context, repo string, p codehost.Change
 		return files, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	files, err := r.Src.PullFiles(ctx, owner, name, p.Number)
+	files, err := r.SrcOf(repo).PullFiles(ctx, owner, name, p.Number)
 	if err != nil {
 		return nil, err
 	}

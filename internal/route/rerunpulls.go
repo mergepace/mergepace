@@ -64,8 +64,8 @@ func (r *Router) RerunStoppedPull(ctx context.Context, repo string, run codehost
 	if r == nil || pr <= 0 || !StoppedRun(run) {
 		return "", false, nil
 	}
-	rr, ok := r.Src.(MainRerunner)
-	pg, ok2 := r.Src.(pullGetter)
+	rr, ok := r.SrcOf(repo).(MainRerunner)
+	pg, ok2 := r.SrcOf(repo).(pullGetter)
 	if !ok || !ok2 || !r.RerunStoppedOnFor(ctx, repo, own) {
 		return "", false, nil
 	}
