@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/operator"
@@ -176,10 +177,27 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 		Caps:    func() orglimits.Limits { return s.orgCaps() },
 		Deletes: func() admin.DeleteStore { return adminDeletes(s) },
 		Host:    func() string { return adminHost(s) },
-		IsHX:    isHX,
-		Render:  func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
-		Wrap:    s.ui,
+		Mode: func(ctx context.Context, repo string, fresh bool) (recovery.Mode, error) {
+			return operatorMode(ctx, s, repo, fresh)
+		},
+		Wake:   func(ctx context.Context, repo string) { s.kickAfter(ctx, repo, 0) },
+		IsHX:   isHX,
+		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
+		Wrap:   s.ui,
 	})
+}
+
+// operatorMode is repo's recovery mode from its saved settings, read fresh
+// first when fresh: another server copy may have changed it.
+func operatorMode(ctx context.Context, s *Server, repo string, fresh bool) (recovery.Mode, error) {
+	if fresh && s.Settings != nil {
+		s.Settings.ReadFresh(repo)
+	}
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	return recovery.ParseMode(cfg.RecoveryMode()), nil
 }
 
 func renderOperator(s *Server, w http.ResponseWriter, r *http.Request, v *operator.View) {
