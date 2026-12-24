@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/learn"
+	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/replay"
@@ -1350,18 +1351,22 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 	}
 	old, errOld := strconv.Atoi(string(t.Old))
 	nv, errNew := strconv.Atoi(string(t.New))
-	if t.State != "kept" || !t.Undone.IsZero() || t.Setting != config.TrialReviewParallel || errOld != nil || errNew != nil {
+	if t.State != "kept" || !t.Undone.IsZero() || !runner.IsNumber(t.Setting) || errOld != nil || errNew != nil {
 		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Rules."
 	}
+	tg := runner.Target{Setting: t.Setting}
 	_, eff, note, ok := s.repoLevelRead(keptIDsOnly(ctx), repo)
 	if !ok {
 		return http.StatusServiceUnavailable, "Nothing was undone. " + note
 	}
-	if cur, _ := eff.Get(levels.ReviewParallel).Value.(int); cur != nv {
-		return http.StatusConflict, "Nothing was undone: Reviewers at once was changed since. To change it now, open Rules."
+	if cur, ok := trialLevelValue(eff, t.Setting); !ok || cur != nv {
+		return http.StatusConflict, "Nothing was undone: the setting was changed since. To change it now, open Rules."
 	}
-	because := "undone after a trial: " + strconv.Itoa(old) + " reviewers at once again"
-	if err := (learnSource{s}).SaveKept(ctx, repo, old, because); err != nil {
+	because := "undone after a trial: " + strconv.Itoa(old) + " again"
+	if t.Setting == config.TrialReviewParallel {
+		because = "undone after a trial: " + strconv.Itoa(old) + " reviewers at once again"
+	}
+	if err := (learnSource{s}).SaveKept(ctx, repo, tg, old, because); err != nil {
 		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the setting yourself, open Rules."
 	}
 	if err := log.FinishTrial(ctx, t.ID, "undone", t.Why, now); err != nil {

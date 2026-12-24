@@ -1,12 +1,12 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math/rand/v2"
-	"strconv"
+	"slices"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -40,42 +40,40 @@ const (
 	resultsRead = 20
 )
 
-// Where a trial of reviewers at once comes from, and its goal.
-const (
-	SourceReviewerWait = "report:reviewer_wait"
-	GoalReviewerWait   = "reviewer_wait"
-)
-
 // Why codes of a trial ended at once (learn.Why.Code), besides the
 // arithmetic's own.
 const (
 	EndNotTry        = "not_try"         // suggestions.apply isn't try any more
 	EndNotOffered    = "not_offered"     // the server stopped offering try
-	EndLockedAbove   = "locked_above"    // a level above locks reviewers at once
+	EndLockedAbove   = "locked_above"    // a level above locks the setting
 	EndPaused        = "paused"          // everything is paused
-	EndSettingChange = "setting_changed" // an admin changed reviewers at once
-	EndOutOfRange    = "out_of_range"    // the range no longer holds the new value
+	EndSettingChange = "setting_changed" // an admin changed the setting
+	EndOutOfRange    = "out_of_range"    // the range no longer holds the value tried
 )
 
-// Facts are what the runner reads about a repository's settings, all saved.
+// Facts are what the runner reads about one thing a trial changes in a
+// repository's settings, all saved.
 type Facts struct {
 	// Apply is suggestions.apply in force (config.SuggestionsTry …).
 	Apply string
 	// Offered is whether the server offers try to the repository's
 	// organization (config.Config.TryOffered).
 	Offered bool
-	// Range is the range of reviewers at once in force and RangeOK whether
-	// it may be tried (config.TrialRanges.Range).
+	// Range is the number's range in force and RangeOK whether it may be
+	// tried (config.TrialRanges.Range); not used for the changes
+	// Mergepace already makes.
 	Range   config.TrialRange
 	RangeOK bool
-	// LockedAbove is whether a level above the repository locks reviewers
-	// at once (locked or only stricter).
+	// LockedAbove is whether a level above the repository locks the
+	// setting (locked or only stricter).
 	LockedAbove bool
 	// Paused is whether everything is paused in the repository.
 	Paused bool
-	// Saved is reviewers at once as saved in the repository's settings.
+	// Saved is the number as saved in the repository's settings (the most
+	// agents at once: the most of "Agents at the same time"); for a change
+	// Mergepace already makes, 1 when it is in force already, else 0.
 	Saved int
-	// ByHand is when a person last changed reviewers at once (zero: never);
+	// ByHand is when a person last changed the setting (zero: never);
 	// Mergepace's own changes don't count.
 	ByHand time.Time
 }
@@ -87,6 +85,9 @@ type Day struct {
 	// and WaitSeconds how long in all.
 	Waits       int
 	WaitSeconds int64
+	// FlowSeconds is the time spent that day in every part of a task, from
+	// its start to merged: over Merged, the time a task took.
+	FlowSeconds int64
 	// Breaks is how many merges broke main; Merged how many pull requests
 	// merged, and Undone how many of those were undone within 7 days.
 	Breaks, Merged, Undone int
@@ -101,19 +102,22 @@ type Day struct {
 // Source reads the saved facts the runner decides from and saves a kept
 // value. Nothing it reads is the code host.
 type Source interface {
-	// Facts are the repository's settings as saved.
-	Facts(ctx context.Context, repo string, now time.Time) (Facts, error)
-	// Helps reports whether the Report's reviewer_wait rule shows and more
-	// reviewers at once would help (the reviewer can be started, and no
-	// start was held back by the daily budget or a launcher's limit).
-	Helps(ctx context.Context, repo string, now time.Time) (bool, error)
+	// Facts are the repository's settings for tg, as saved.
+	Facts(ctx context.Context, repo string, tg Target, now time.Time) (Facts, error)
+	// Problems are the problems the Report's rules name now that a trial
+	// may help (reviewers at once: the reviewer_wait rule where more
+	// reviewers would help; the most agents: room_for_more; the most open
+	// pull requests per folder: folder_queue with folders first on; and
+	// the two changes Mergepace already makes, from their auto rules).
+	Problems(ctx context.Context, repo string, now time.Time) ([]Problem, error)
 	// Days are the repository's saved numbers of the UTC days from from
 	// to to, both included.
 	Days(ctx context.Context, repo string, from, to time.Time) ([]Day, error)
-	// SaveKept saves value as reviewers at once at the repository's own
-	// level, by Mergepace, as an ordinary change with its history and Undo;
-	// because says why, in words.
-	SaveKept(ctx context.Context, repo string, value int, because string) error
+	// SaveKept saves value for tg at the repository's own level, by
+	// Mergepace, as an ordinary change with its history and Undo (for a
+	// change Mergepace already makes, value 1 makes it); because says why,
+	// in words.
+	SaveKept(ctx context.Context, repo string, tg Target, value int, because string) error
 }
 
 // Runner is the job. Seed, when set, picks a new trial's seed (tests);
@@ -128,9 +132,9 @@ type Runner struct {
 var errNotSet = errors.New("learning trials: the runner has no store of trials or no saved facts to read")
 
 // Run is the job's run for repo (duework.Job.Run's signature): it starts,
-// watches or ends repo's trial of reviewers at once and says when repo is
-// next due. A read that fails is an error, so the scheduler tries again
-// later; a trial left trying meanwhile still ends at its saved end.
+// watches or ends repo's one trial and says when repo is next due. A read
+// that fails is an error, so the scheduler tries again later; a trial left
+// trying meanwhile still ends at its saved end.
 func (r *Runner) Run(ctx context.Context, repo string, now time.Time) (time.Time, error) {
 	if r == nil || r.Store == nil || r.Source == nil {
 		return time.Time{}, errNotSet
@@ -143,8 +147,8 @@ func (r *Runner) Run(ctx context.Context, repo string, now time.Time) (time.Time
 	if !open {
 		return r.maybeStart(ctx, repo, now)
 	}
-	if t.Setting != config.TrialReviewParallel {
-		// Another number's or text's trial: one trial at a time.
+	if !IsNumber(t.Setting) && !isAuto(t.Setting) {
+		// Another kind of trial (text): one trial at a time.
 		return now.Add(IdleEvery), nil
 	}
 	switch t.State {
@@ -156,10 +160,10 @@ func (r *Runner) Run(ctx context.Context, repo string, now time.Time) (time.Time
 	return now.Add(IdleEvery), nil
 }
 
-// endCode is why t must end at once given f, "" when it may go on.
+// endCode is why t must end at once given f, "" when it may go on. The
+// value laid on the days the saved value isn't in force must still be in
+// the range: the new value, or for a look again the value before it.
 func endCode(t learn.Trial, f Facts) string {
-	old, _ := intOf(t.Old)
-	nv, _ := intOf(t.New)
 	switch {
 	case f.Apply != config.SuggestionsTry:
 		return EndNotTry
@@ -169,9 +173,25 @@ func endCode(t learn.Trial, f Facts) string {
 		return EndLockedAbove
 	case f.Paused:
 		return EndPaused
-	case f.ByHand.After(t.Started) || f.Saved != old:
+	case f.ByHand.After(t.Started):
 		return EndSettingChange
-	case !f.RangeOK || nv < f.Range.Fewest || nv > f.Range.Most:
+	}
+	if isAuto(t.Setting) {
+		// Made in the meantime (by an admin, or Mergepace under auto).
+		if f.Saved != 0 {
+			return EndSettingChange
+		}
+		return ""
+	}
+	if b, _ := intOf(base(t)); f.Saved != b {
+		return EndSettingChange
+	}
+	laid := t.New
+	if lookAgain(t) {
+		laid = t.Old
+	}
+	v, _ := intOf(laid)
+	if !f.RangeOK || v < f.Range.Fewest || v > f.Range.Most {
 		return EndOutOfRange
 	}
 	return ""
@@ -180,7 +200,7 @@ func endCode(t learn.Trial, f Facts) string {
 // trying looks at a trying trial: it ends at once on endCode or two merges
 // that broke main on its new days, and moves to watching after its last day.
 func (r *Runner) trying(ctx context.Context, repo string, t learn.Trial, now time.Time) (time.Time, error) {
-	f, err := r.Source.Facts(ctx, repo, now)
+	f, err := r.Source.Facts(ctx, repo, targetOf(t), now)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -199,7 +219,7 @@ func (r *Runner) trying(ctx context.Context, repo string, t learn.Trial, now tim
 		_, g := compare(t, days)
 		if g.NewBreaks >= learn.StopBreaks {
 			_, why := learn.DecideDays(nil, true, g)
-			return r.finish(ctx, t, stateStopped, why, now)
+			return r.notKept(ctx, repo, t, stateStopped, why, now)
 		}
 	}
 	if !now.Before(t.Ends) {
@@ -229,23 +249,52 @@ func (r *Runner) watching(ctx context.Context, repo string, t learn.Trial, now t
 	pairs, g := compare(t, days)
 	v, why := learn.DecideDays(pairs, true, g)
 	switch v {
+	case learn.Stopped:
+		return r.notKept(ctx, repo, t, stateStopped, why, now)
 	case learn.Kept:
-		f, err := r.Source.Facts(ctx, repo, now)
+	default:
+		return r.notKept(ctx, repo, t, stateDropped, why, now)
+	}
+	f, err := r.Source.Facts(ctx, repo, targetOf(t), now)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if code := endCode(t, f); code != "" {
+		return r.finish(ctx, t, stateStopped, learn.Why{Code: code}, now)
+	}
+	if !lookAgain(t) {
+		// A look again that passes keeps the value in force: nothing to save.
+		nv, _ := intOf(t.New)
+		if isAuto(t.Setting) {
+			nv = 1
+		}
+		if err := r.Source.SaveKept(ctx, repo, targetOf(t), nv, KeptBecause(t, why)); err != nil {
+			return time.Time{}, err
+		}
+	}
+	return r.finish(ctx, t, stateKept, why, now)
+}
+
+// notKept ends t without keeping it, as the arithmetic says (why). A look
+// again that no longer passes puts the value before the kept one back,
+// with a line in the setting's history, and only while nothing would have
+// ended the trial (an admin who changed the setting since is left alone).
+// state is how t ends: dropped, or stopped.
+func (r *Runner) notKept(ctx context.Context, repo string, t learn.Trial, state string, why learn.Why, now time.Time) (time.Time, error) {
+	if lookAgain(t) {
+		f, err := r.Source.Facts(ctx, repo, targetOf(t), now)
 		if err != nil {
 			return time.Time{}, err
 		}
 		if code := endCode(t, f); code != "" {
 			return r.finish(ctx, t, stateStopped, learn.Why{Code: code}, now)
 		}
-		nv, _ := intOf(t.New)
-		if err := r.Source.SaveKept(ctx, repo, nv, KeptBecause(t, why)); err != nil {
+		old, _ := intOf(t.Old)
+		if err := r.Source.SaveKept(ctx, repo, targetOf(t), old, PutBackBecause(t)); err != nil {
 			return time.Time{}, err
 		}
-		return r.finish(ctx, t, stateKept, why, now)
-	case learn.Stopped:
-		return r.finish(ctx, t, stateStopped, why, now)
 	}
-	return r.finish(ctx, t, stateDropped, why, now)
+	return r.finish(ctx, t, state, why, now)
 }
 
 // finish saves how t ended and says when its repository is next due.
@@ -256,40 +305,128 @@ func (r *Runner) finish(ctx context.Context, t learn.Trial, state string, why le
 	return now.Add(IdleEvery), nil
 }
 
-// maybeStart starts a trial of reviewers at once in repo when every
-// condition holds: try in force and offered, a usable range that holds the
-// new value, no lock above, not paused, no kept change of it in the last
-// LookAgainAfter, the change not dropped, stopped or undone in the last
-// NotAgainFor, and the Report's rule showing more reviewers would help.
-// Two server copies starting one at once: the store keeps one.
+// maybeStart starts repo's next trial when try is in force and offered and
+// nothing is paused: first the look again at a kept number that is due,
+// then the problem the Report names with the most waiting that has a trial
+// it may start (startable). Two server copies starting one at once: the
+// store keeps one.
 func (r *Runner) maybeStart(ctx context.Context, repo string, now time.Time) (time.Time, error) {
 	idle := now.Add(IdleEvery)
-	f, err := r.Source.Facts(ctx, repo, now)
+	results, err := r.Store.Results(ctx, repo, resultsRead)
 	if err != nil {
 		return time.Time{}, err
 	}
-	if f.Apply != config.SuggestionsTry || !f.Offered || f.LockedAbove || f.Paused {
-		return idle, nil
+	if t, ok, err := r.lookAgainDue(ctx, repo, results, now); err != nil || ok {
+		if err != nil {
+			return time.Time{}, err
+		}
+		return r.start(ctx, repo, t, now)
 	}
-	nv, ok := NewValue(f.Saved, f.Range, f.RangeOK)
-	if !ok {
-		return idle, nil
+	problems, err := r.Source.Problems(ctx, repo, now)
+	if err != nil {
+		return time.Time{}, err
 	}
-	if kept, err := r.keptLately(ctx, repo, now); err != nil || kept {
-		return idle, err
+	slices.SortStableFunc(problems, func(a, b Problem) int { return cmp.Compare(b.Waited, a.Waited) })
+	for _, p := range problems {
+		t, ok, err := r.startable(ctx, repo, p, results, now)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if ok {
+			return r.start(ctx, repo, t, now)
+		}
 	}
-	key := ChangeKey(f.Saved, nv)
-	if tried, err := r.Store.TriedSince(ctx, repo, key, now.Add(-NotAgainFor)); err != nil || tried {
-		return idle, err
+	return idle, nil
+}
+
+// allows reports whether f lets any trial start.
+func allows(f Facts) bool {
+	return f.Apply == config.SuggestionsTry && f.Offered && !f.LockedAbove && !f.Paused
+}
+
+// startable is the trial p may start, when every condition holds: try in
+// force and offered, not paused, no lock above, a usable range that holds
+// the new value (numbers) or the change not in force yet (the changes
+// Mergepace already makes), no kept change of the setting in the last
+// LookAgainAfter, and the change not dropped, stopped or undone in the
+// last NotAgainFor.
+func (r *Runner) startable(ctx context.Context, repo string, p Problem, results []learn.Trial, now time.Time) (learn.Trial, bool, error) {
+	if !IsNumber(p.Setting) && !isAuto(p.Setting) {
+		return learn.Trial{}, false, nil
 	}
-	if helps, err := r.Source.Helps(ctx, repo, now); err != nil || !helps {
-		return idle, err
+	f, err := r.Source.Facts(ctx, repo, p.Target, now)
+	if err != nil || !allows(f) {
+		return learn.Trial{}, false, err
 	}
-	first := now.Truncate(day).Add(day) // day 0 is the next whole UTC day
-	t := learn.Trial{Repo: repo, ChangeKey: key, Setting: config.TrialReviewParallel,
-		Source: SourceReviewerWait, Goal: GoalReviewerWait,
-		Old: json.RawMessage(strconv.Itoa(f.Saved)), New: json.RawMessage(strconv.Itoa(nv)),
-		Seed: r.seed(), Started: now, Ends: first.Add(learn.TrialDays * day)}
+	t := learn.Trial{Repo: repo, Setting: p.Setting, Source: p.Source, Goal: goalOf(p.Setting), Started: now}
+	if isAuto(p.Setting) {
+		if f.Saved != 0 || (p.Setting == SettingOneAtATime && p.Path == "") {
+			return learn.Trial{}, false, nil
+		}
+		t.Old, t.New = json.RawMessage("false"), json.RawMessage("true")
+		if p.Setting == SettingOneAtATime {
+			b, _ := json.Marshal(p.Path)
+			t.Old, t.New = json.RawMessage(`""`), json.RawMessage(b)
+		}
+		t.ChangeKey = ChangeKey(p.Target, 0, 1)
+	} else {
+		nv, ok := NewValue(p.Setting, f.Saved, f.Range, f.RangeOK)
+		if !ok {
+			return learn.Trial{}, false, nil
+		}
+		t.Old, t.New, t.ChangeKey = raw(f.Saved), raw(nv), ChangeKey(p.Target, f.Saved, nv)
+	}
+	if keptLately(results, p.Setting, now) {
+		return learn.Trial{}, false, nil
+	}
+	if tried, err := r.Store.TriedSince(ctx, repo, t.ChangeKey, now.Add(-NotAgainFor)); err != nil || tried {
+		return learn.Trial{}, false, err
+	}
+	return t, true, nil
+}
+
+// lookAgainDue is the look again at repo's newest kept number when it is
+// due: LookAgainAfter after it was kept, not looked at again yet, its kept
+// value still the one saved, nobody changed the setting since it was kept,
+// try still in force and the range still holding the value before it.
+func (r *Runner) lookAgainDue(ctx context.Context, repo string, results []learn.Trial, now time.Time) (learn.Trial, bool, error) {
+	for _, kept := range results {
+		if kept.State != stateKept || lookAgain(kept) || !IsNumber(kept.Setting) {
+			continue
+		}
+		keptAt := kept.Ends.Add(WatchFor)
+		if now.Before(keptAt.Add(LookAgainAfter)) || looked(results, kept) {
+			continue
+		}
+		f, err := r.Source.Facts(ctx, repo, targetOf(kept), now)
+		if err != nil {
+			return learn.Trial{}, false, err
+		}
+		nv, nok := intOf(kept.New)
+		old, ook := intOf(kept.Old)
+		if !allows(f) || !nok || !ook || f.Saved != nv || f.ByHand.After(keptAt) ||
+			!f.RangeOK || old < f.Range.Fewest || old > f.Range.Most || !inLimits(kept.Setting, old) {
+			// Left alone: an admin changed it since, or it can't be tried.
+			continue
+		}
+		t := learn.Trial{Repo: repo, ChangeKey: againKey(kept), Setting: kept.Setting, Source: SourceLookAgain,
+			Goal: kept.Goal, Old: kept.Old, New: kept.New, Started: now}
+		return t, true, nil
+	}
+	return learn.Trial{}, false, nil
+}
+
+// looked reports whether results hold the look again at kept already.
+func looked(results []learn.Trial, kept learn.Trial) bool {
+	return slices.ContainsFunc(results, func(t learn.Trial) bool {
+		return lookAgain(t) && t.ChangeKey == againKey(kept) && t.Started.After(kept.Started)
+	})
+}
+
+// start saves t with its seed and its 14 days, from the next whole UTC day.
+func (r *Runner) start(ctx context.Context, repo string, t learn.Trial, now time.Time) (time.Time, error) {
+	first := now.Truncate(day).Add(day)
+	t.Seed, t.Ends = r.seed(), first.Add(learn.TrialDays*day)
 	if _, err := r.Store.Start(ctx, t); err != nil {
 		// Another copy started one first: it goes on with that one.
 		if _, open, oerr := r.Store.Open(ctx, repo); oerr == nil && open {
@@ -300,19 +437,12 @@ func (r *Runner) maybeStart(ctx context.Context, repo string, now time.Time) (ti
 	return first, nil
 }
 
-// keptLately reports whether repo kept a change of reviewers at once less
-// than LookAgainAfter after its watch ended.
-func (r *Runner) keptLately(ctx context.Context, repo string, now time.Time) (bool, error) {
-	list, err := r.Store.Results(ctx, repo, resultsRead)
-	if err != nil {
-		return false, err
-	}
-	for _, t := range list {
-		if t.State == stateKept && t.Setting == config.TrialReviewParallel && now.Before(t.Ends.Add(WatchFor+LookAgainAfter)) {
-			return true, nil
-		}
-	}
-	return false, nil
+// keptLately reports whether results hold a change of setting kept less
+// than LookAgainAfter after its watch ended (a look again counts too).
+func keptLately(results []learn.Trial, setting string, now time.Time) bool {
+	return slices.ContainsFunc(results, func(t learn.Trial) bool {
+		return t.State == stateKept && t.Setting == setting && now.Before(t.Ends.Add(WatchFor+LookAgainAfter))
+	})
 }
 
 func (r *Runner) seed() uint64 {
@@ -320,43 +450,4 @@ func (r *Runner) seed() uint64 {
 		return r.Seed()
 	}
 	return rand.Uint64()
-}
-
-// NewValue is the value a trial of reviewers at once tries from saved: one
-// more, or the range's fewest when that is more, inside the range and the
-// design's "half to double the value in force". ok is false when there is
-// no such value (no usable range, or saved isn't a whole number from 1).
-func NewValue(saved int, rg config.TrialRange, rangeOK bool) (int, bool) {
-	if !rangeOK || saved < 1 {
-		return 0, false
-	}
-	v := max(saved+1, rg.Fewest)
-	if v > rg.Most || v > 2*saved || v > config.MaxTrialReviewParallel {
-		return 0, false
-	}
-	return v, true
-}
-
-// ChangeKey names the change from old to nv, so the same change isn't
-// tried again for NotAgainFor.
-func ChangeKey(old, nv int) string {
-	return fmt.Sprintf("%s:%d->%d", config.TrialReviewParallel, old, nv)
-}
-
-// KeptBecause is why a kept value was saved, in words, for the setting's
-// history.
-func KeptBecause(t learn.Trial, why learn.Why) string {
-	old, _ := intOf(t.Old)
-	nv, _ := intOf(t.New)
-	return fmt.Sprintf("kept after a trial: %d reviewers at once instead of %d. Reviews waited %s on the days it was on, %s on the others.",
-		nv, old, minutes(why.NewValue), minutes(why.OldValue))
-}
-
-// minutes is a wait in seconds as whole minutes.
-func minutes(sec float64) string {
-	m := int(sec/60 + 0.5)
-	if m == 1 {
-		return "1 min"
-	}
-	return strconv.Itoa(m) + " min"
 }

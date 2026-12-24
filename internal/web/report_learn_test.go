@@ -14,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/learn"
+	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -157,7 +158,7 @@ func TestReportLearnedStopAndUndo(t *testing.T) {
 	at := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	x, tl := learnedSite(t, learnedTrial(1, "trying", learn.Why{}, at), learnedTrial(2, "kept", learn.Why{NewValue: 1080, OldValue: 2460}, at.AddDate(0, 0, -20)))
 	src := learnSource{x.app}
-	if err := src.SaveKept(context.Background(), "acme/app", 3, "kept"); err != nil {
+	if err := src.SaveKept(context.Background(), "acme/app", runner.Target{Setting: config.TrialReviewParallel}, 3, "kept"); err != nil {
 		t.Fatal(err)
 	}
 	if code, _ := learnedPost(t, x.site.URL, "stop", 1); code != http.StatusSeeOther || tl.state(1) != "stopped" {
