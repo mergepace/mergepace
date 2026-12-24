@@ -202,7 +202,10 @@ func TestMergeCheckKicksDispatcherOncePerDecision(t *testing.T) {
 // count as outside (fail closed): none saved, the saved claims or added
 // files unreadable, or a claim kept only in memory (#4325: memory keeps
 // only the newest events); a file added only in memory counts as outside
-// (#4389). A person's pull request has no task.
+// (#4389). A pull request is an agent's by its claim too, whatever its
+// branch is called and whoever's account opened it, and its task is one of
+// any source, not only an issue: the one claimed that its branch is named
+// after, or that it says it finishes. A person's pull request has no task.
 func TestMergeCheckOutsideTaskPaths(t *testing.T) {
 	t.Parallel()
 	claim := func(task string, paths ...string) events.Event {
@@ -217,6 +220,7 @@ func TestMergeCheckOutsideTaskPaths(t *testing.T) {
 		memory   []events.Event // kept in memory only
 		readErr  bool           // reading the saved claims fails
 		addErr   bool           // reading the saved added files fails
+		claimErr bool           // reading who claimed what fails
 		allowed  bool
 		title    string
 		summary  string // in the check's summary
@@ -247,6 +251,24 @@ func TestMergeCheckOutsideTaskPaths(t *testing.T) {
 		{name: "part of", body: "Part of #12", events: []events.Event{claim("claude/x", "web/**")},
 			title: "Needs a person: start a reviewer", summary: "Outside claude/x's Paths: docs/a.md."},
 		{name: "a person's", ref: "fix-docs", author: "mallory", body: "Closes #12", allowed: true, title: "Ready to merge", noReason: true},
+
+		{name: "on a branch Mergepace suggests", ref: "fix/12-docs", author: "mallory", body: "Closes #12", events: []events.Event{claim("#12", "web/**")},
+			title: "Needs a person: start a reviewer", summary: "Outside #12's Paths: docs/a.md."},
+		{name: "inside, on a branch Mergepace suggests", ref: "fix/12-docs", author: "mallory", body: "Closes #12", events: []events.Event{claim("#12", "docs/**")},
+			allowed: true, title: "Ready to merge", noReason: true},
+
+		{name: "a tracker's task", body: "Fixes LIN-482", events: []events.Event{claim("LIN-482", "web/**")},
+			title: "Needs a person: start a reviewer", summary: "Outside LIN-482's Paths: docs/a.md."},
+		{name: "inside a tracker's task", body: "Fixes LIN-482", events: []events.Event{claim("LIN-482", "docs/**")}, allowed: true, title: "Ready to merge", noReason: true},
+		{name: "a tracker's task by its branch", ref: "KAN-4", author: "mallory", events: []events.Event{claim("KAN-4", "web/**")},
+			title: "Needs a person: start a reviewer", summary: "Outside KAN-4's Paths: docs/a.md."},
+		{name: "a project's issue", ref: "tidy", author: "mallory", body: "Closes group/project#1", events: []events.Event{claim("group/project#1", "web/**")},
+			title: "Needs a person: start a reviewer", summary: "Outside group/project#1's Paths: docs/a.md."},
+		{name: "a task on Mergepace's list", body: "Done mp-7f3c1a", events: []events.Event{claim("mp-7f3c1a", "web/**")},
+			title: "Needs a person: start a reviewer", summary: "Outside mp-7f3c1a's Paths: docs/a.md."},
+		{name: "words that name no task", body: "Fixes the typo", events: []events.Event{claim("#12", "web/**")}, allowed: true, title: "Ready to merge", noReason: true},
+		{name: "who claimed it unreadable", body: "Fixes LIN-482", claimErr: true,
+			title: "Needs a person: start a reviewer", summary: "Can't tell which files are outside"},
 	} {
 		app, h := checkSite(t, "", "")
 		h.mu.Lock()
@@ -257,6 +279,11 @@ func TestMergeCheckOutsideTaskPaths(t *testing.T) {
 		}
 		app.FirstTaskClaim = savedFirstClaims(tc.events, tc.readErr)
 		app.TaskAddedPaths = savedAddedPaths(tc.events, tc.addErr)
+		if tc.claimErr {
+			app.TaskClaims = func(context.Context, string, []string) ([]events.Event, error) {
+				return nil, errors.New("database down")
+			}
+		}
 		ans, err := app.decideMerge(context.Background(), "acme/app", 42)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)

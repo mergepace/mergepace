@@ -434,35 +434,31 @@ func (s *Server) prFactsRead(ctx context.Context, repo string, number int, who *
 }
 
 // outsideTask is the task pull request pr is for, for outside_paths: found
-// as the usage numbers find it (U3, recordOutsidePaths), but only for an
-// agent's pull request (agent): a person's has no task Paths to be outside
-// of (#1026, planner's answer 1).
-func outsideTask(pr github.PullDetail, agent bool) string {
+// as the usage numbers find it (workTask), but only for an agent's pull
+// request (agent): a person's has no task Paths to be outside of (#1026,
+// planner's answer 1). When the claims that tell can't be read, it is the
+// branch and unread is true.
+func outsideTask(ctx context.Context, s *Server, repo string, pr github.PullDetail, agent bool) (task string, unread bool) {
 	if !agent {
-		return ""
+		return "", false
 	}
-	if refs := closingRefs(pr.Body); len(refs) > 0 {
-		return refs[0]
+	task, err := workTask(ctx, s, repo, pr.Head.Ref, pr.Body)
+	if err != nil && !errors.Is(err, errNoHistory) {
+		return pr.Head.Ref, true
 	}
-	if fixes := github.FixedTasks(pr.Body); len(fixes) > 0 {
-		return fixes[0]
-	}
-	if len(github.PartOf(pr.Body)) > 0 {
-		return pr.Head.Ref
-	}
-	return ""
+	return task, false
 }
 
 // outsideFacts are Facts.Task, Facts.Outside and Facts.OutsideUnread for
 // pull request pr with changed files: the files none of its task's Paths
 // covers (events.Covers, as the usage numbers count them), the Paths
 // counting the files its agents added to their claims (withAddedPaths).
-// When the Paths can't be read (taskPathsNow), unread is true and the
-// condition holds: fail closed.
+// When the task or its Paths can't be read (outsideTask, taskPathsNow),
+// unread is true and the condition holds: fail closed.
 func (s *Server) outsideFacts(ctx context.Context, repo string, pr github.PullDetail, agent bool, files []string) (task string, outside []string, unread bool) {
-	task = outsideTask(pr, agent)
-	if task == "" {
-		return "", nil, false
+	task, unread = outsideTask(ctx, s, repo, pr, agent)
+	if task == "" || unread {
+		return task, nil, unread
 	}
 	paths, ok := s.taskPathsNow(ctx, repo, task)
 	if !ok {
@@ -532,14 +528,14 @@ func (s *Server) withAddedPaths(ctx context.Context, repo, task string, paths []
 	return mergePaths(paths, added), true
 }
 
-// asksOpenedBy says whether some line of p sets opened_by.
-func asksOpenedBy(p mergerule.Policy) bool {
-	for _, r := range p.Rules {
-		if r.When.OpenedBy != "" {
-			return true
-		}
-	}
-	return false
+// claimedPull says whether pull request pr is an agent's by its claim: an
+// agent claimed its task through Mergepace, of any source, whatever its
+// branch is called and whoever's account opened it. Without the saved
+// claims the recent ones decide; any other read error counts as an agent's
+// (claimedTasks: fail closed). A fork's stays a person's: it can name any
+// claimed task, and an "agent" line may be the looser one.
+func claimedPull(ctx context.Context, s *Server, repo string, pr github.PullDetail) bool {
+	return !pr.Author().FromFork && s.claimedTasks(ctx, repo, append(prTasks(pr), route.ClosingRefs(pr.Body)...))
 }
 
 // prFactsWith is prFactsRead under cfg, the settings in force for repo
@@ -598,13 +594,11 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		c.Agents.BranchPrefixes, c.Agents.Authors = d.BranchPrefixes, d.Authors
 		return replay.IsAgent(p, c)
 	}
-	asksBy := asksOpenedBy(policy) || hasFloor && asksOpenedBy(floor)
 	otherPerson := policy.Review.OtherPerson
 	agentAuthors := slices.Clone(cfg.Agents.Authors)
 	for _, set := range who.sets {
 		// Read for every set, so each can be decided with its own facts;
 		// what one set needs never counts less for another (stricter).
-		asksBy = asksBy || asksOpenedBy(set.Policy)
 		otherPerson = otherPerson || set.Policy.Review.OtherPerson
 		agentAuthors = append(agentAuthors, set.Agents.Authors...)
 	}
@@ -614,16 +608,13 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// the decision there (fail closed), and the rest are stopped.
 	reads := s.startFactReads(ctx, owner, name, number, &pr, who.peopleKept, agentAuthors, cfg.CI.TrustedStatuses)
 	defer reads.stop()
-	// Anyone can name a branch without an agent's prefix (#1674), so for
-	// "opened by" a pull request whose task an agent claimed through
-	// Mergepace is an agent's too: more agents is stricter. Read only when
-	// a line in force asks who opened it. Without the saved claims, the
-	// recent ones decide; any other read error counts as an agent's (fail
-	// closed). A fork's pull request stays a person's: it can name any
-	// claimed issue, and an "agent" line may be the looser one.
-	if !f.ByAgent && !p.FromFork && asksBy {
-		claimed, err := s.taskClaimed(ctx, repo, who.tasks)
-		f.ByAgent = claimed || (err != nil && !errors.Is(err, errNoHistory))
+	// Anyone can name a branch without an agent's prefix (#1674), so a pull
+	// request whose task an agent claimed through Mergepace is an agent's
+	// too: more agents is stricter. Read whatever the lines in force ask:
+	// more than opened_by depends on it (outsideFacts, needsPersonFacts,
+	// and a preview of other rules).
+	if !f.ByAgent {
+		f.ByAgent = claimedPull(ctx, s, repo, pr)
 		who.claimedAgent = f.ByAgent
 	}
 	who.conflict, who.base, who.baseSHA = pr.Mergeable != nil && !*pr.Mergeable, pr.Base.Ref, pr.Base.SHA

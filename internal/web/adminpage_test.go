@@ -448,7 +448,7 @@ func TestWorkspacePageInTheServer(t *testing.T) {
 	now := time.Now()
 	list := &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 2, Added: now}, {Org: "zeta", Repos: 1, Added: now}}}
 	app, site := workspaceApp(t, list, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}},
-		store.OperatorCase{ID: 6, Owner: "acme", Source: operator.Stuck, Cause: "ci_stuck", Opened: now.Add(-5 * time.Hour),
+		store.OperatorCase{ID: 6, Owner: "acme", Source: operator.Stuck, Cause: "changes_not_fixed", Opened: now.Add(-5 * time.Hour),
 			Places: []store.OperatorPlace{{Repo: "acme/secret-app", Ref: "#4", Since: now.Add(-4 * time.Hour)}}},
 		store.OperatorCase{ID: 7, Owner: "acme", Source: operator.Report, Title: "Our secret-app is broken", Opened: now.Add(-48 * time.Hour), Closed: now.Add(-40 * time.Hour)})
 	c := noFollow()
@@ -456,7 +456,7 @@ func TestWorkspacePageInTheServer(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
-	inOrder(t, body, `aria-current="page">Workspaces</a>`, "<h1>acme</h1>", "Stuck: ci stuck in Repository 2, for 4 hours.", "Stuck work", "<td data-label=\"What waits\">Ci stuck</td>",
+	inOrder(t, body, `aria-current="page">Workspaces</a>`, "<h1>acme</h1>", "Stuck: requested changes not made in Repository 2, for 4 hours.", "Stuck work", "<td data-label=\"What waits\">Requested changes not made</td>",
 		"Plan and limits", "Cases before", "acme sent a report.", "What we did here", "Remove its data")
 	for _, leak := range []string{"secret-app", "acme/", "Our secret"} {
 		if strings.Contains(body, leak) {

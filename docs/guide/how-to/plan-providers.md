@@ -23,8 +23,9 @@ start-up:
 - `Verify(request)` checks the webhook's signature and returns the change:
   the organization, its new `Plan` (name, merged pull requests a month
   with 0 for no cap, the checks with the hosted model included each
-  month, and `Paid` when the organization pays for it) and when it took
-  effect. Anything it can't verify is an error, and nothing changes; a
+  month, `Paid` when the organization pays for it, and `CompanySignIn`
+  and `AuditLog` when it includes company sign-in and the audit log
+  download) and when it took effect. Anything it can't verify is an error, and nothing changes; a
   verified event that changes no plan is `plans.ErrIgnored`.
 - Set `Ref` to your own reference for what the plan comes from (a
   subscription), and `Ends` on an event that ends it (cancelled, unpaid).
@@ -92,3 +93,15 @@ server file, never log them, and send them only to your provider.
 - Each event is applied once: a resent event changes nothing, and an event
   older than the saved plan doesn't undo a newer one.
 - Merges into public repositories never count toward the cap.
+- Company sign-in and the audit log download are off on a plan unless
+  your adapter sets `CompanySignIn` and `AuditLog`; a plan saved before
+  they existed has both off, and so does an organization with no saved
+  plan. The server file's `unlimited` for an organization includes both.
+  Without one, setting up a company sign-in for the first time and
+  `GET /api/v1/export?what=audit` are refused, saying what's missing and
+  that an admin changes the plan on Settings › Plan; a plan that can't be
+  read says to try again in a minute. A company sign-in already set up
+  keeps working, can still be changed and removed, and "Require this
+  sign-in" stays as it was. Recent changes, the `events` and `usage`
+  downloads and deleting an organization's data stay on every plan, and
+  audit entries are recorded on every plan.

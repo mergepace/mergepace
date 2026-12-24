@@ -219,6 +219,9 @@ var accountDeletes = []string{
 	`DELETE FROM email_choices WHERE person = $1`,
 	`DELETE FROM email_asks WHERE person = $1`,
 	`DELETE FROM repo_viewers WHERE person = $1`,
+	// The reports they sent, with their messages (#860): each is its own
+	// operator case, and the report and its messages go with it.
+	`DELETE FROM operator_cases WHERE id IN (SELECT case_id FROM operator_reports WHERE person = $1)`,
 	// Invites they emailed in the last day still count for the workspace
 	// (invitemail.ADay), without who sent them.
 	`UPDATE invite_sends SET person = '' WHERE person = $1::bigint::text`,
@@ -308,6 +311,8 @@ var accountRenames = []string{
 	// the caller's login again).
 	`UPDATE agents_seen SET accepted_by = @gone WHERE lower(accepted_by) = lower(@login) AND accepted_by <> ''`,
 	`UPDATE agents_seen SET login = @gone WHERE lower(login) = lower(@login) AND login <> ''`,
+	// Who of the team answered a report (#860; a login only).
+	`UPDATE operator_report_messages SET by_login = @gone WHERE from_team AND lower(by_login) = lower(@login) AND by_login <> @gone`,
 }
 
 // DeleteAccount deletes, in one transaction, the person's sign-ins on

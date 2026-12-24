@@ -194,7 +194,7 @@ func text(v *View) string {
 func twoCases() *fake {
 	return &fake{
 		cases: []store.OperatorCase{
-			{ID: 1, Owner: "acme", Source: op.Stuck, Cause: "ci_stuck", Opened: t0.Add(-5 * time.Hour), LastSeen: t0,
+			{ID: 1, Owner: "acme", Source: op.Stuck, Cause: "changes_not_fixed", Opened: t0.Add(-5 * time.Hour), LastSeen: t0,
 				Places: []store.OperatorPlace{{Repo: "acme/secret-app", Ref: "#4", Since: t0.Add(-4 * time.Hour)}}},
 			{ID: 2, Source: op.Error, Cause: "k", Title: "A page failed", Opened: t0.Add(-time.Hour), LastSeen: t0, Version: "v9"},
 		},
@@ -232,7 +232,7 @@ func TestListShowsTheOldestFirstWithOneFilledButton(t *testing.T) {
 	t.Parallel()
 	s := site(t, twoCases(), true, "me")
 	_, _, body := do(t, "GET", s.URL+"/admin", nil)
-	a, b := strings.Index(body, "acme: work is stuck in 1 place"), strings.Index(body, "Mergepace: A page failed")
+	a, b := strings.Index(body, "acme: work is stuck in 1 place (requested changes not made)."), strings.Index(body, "Mergepace: A page failed")
 	if a < 0 || b < 0 || a > b {
 		t.Fatalf("not the oldest first (%d, %d):\n%s", a, b, body)
 	}
