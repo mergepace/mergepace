@@ -3,16 +3,21 @@ package web
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
+
+// reviewers is a trial's target of reviewers at once.
+var reviewers = runner.Target{Setting: config.TrialReviewParallel}
 
 // noHostCalls is a transport that fails the test on any call: the trial
 // job reads saved facts only, never the code host.
@@ -40,7 +45,7 @@ func TestLearnSourceFacts(t *testing.T) {
 	t.Parallel()
 	x, src := newLearnSite(t)
 	ctx := context.Background()
-	f, err := src.Facts(ctx, "acme/app", x.now)
+	f, err := src.Facts(ctx, "acme/app", reviewers, x.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +53,7 @@ func TestLearnSourceFacts(t *testing.T) {
 		f.LockedAbove || f.Paused || f.Saved != settings.DefaultReviewParallel || !f.ByHand.IsZero() {
 		t.Fatalf("facts %+v", f)
 	}
-	if f, _ := src.Facts(ctx, "other/app", x.now); f.Offered {
+	if f, _ := src.Facts(ctx, "other/app", reviewers, x.now); f.Offered {
 		t.Fatal("offered to an organization the server doesn't list")
 	}
 	if _, _, err := x.app.Settings.Update("acme/app", func(st *settings.Settings) {
@@ -57,10 +62,10 @@ func TestLearnSourceFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.fl.set(&x.fl.org, levelsOrg, levels.ReviewParallel, levels.Entry{Value: 2, Lock: levels.Locked})
-	if f, err := src.Facts(ctx, "acme/app", x.now); err != nil || !f.Paused || !f.LockedAbove {
+	if f, err := src.Facts(ctx, "acme/app", reviewers, x.now); err != nil || !f.Paused || !f.LockedAbove {
 		t.Fatalf("paused and locked: %+v %v", f, err)
 	}
-	if err := src.SaveKept(ctx, "acme/app", 3, "kept after a trial"); err == nil {
+	if err := src.SaveKept(ctx, "acme/app", reviewers, 3, "kept after a trial"); err == nil {
 		t.Fatal("saved under a lock above")
 	}
 	if got := heldWritten(x.fl); len(got) != 0 {
@@ -72,7 +77,7 @@ func TestLearnSourceSaveKept(t *testing.T) {
 	t.Parallel()
 	x, src := newLearnSite(t)
 	ctx := context.Background()
-	if err := src.SaveKept(ctx, "acme/app", 3, "kept after a trial: 3 reviewers at once instead of 2."); err != nil {
+	if err := src.SaveKept(ctx, "acme/app", reviewers, 3, "kept after a trial: 3 reviewers at once instead of 2."); err != nil {
 		t.Fatal(err)
 	}
 	saves := x.fl.savesMade()
@@ -81,11 +86,11 @@ func TestLearnSourceSaveKept(t *testing.T) {
 	}
 	// Mergepace's own save is no person's change: the trial isn't ended
 	// by it.
-	if f, err := src.Facts(ctx, "acme/app", x.now); err != nil || !f.ByHand.IsZero() {
+	if f, err := src.Facts(ctx, "acme/app", reviewers, x.now); err != nil || !f.ByHand.IsZero() {
 		t.Fatalf("by hand %v %v", f.ByHand, err)
 	}
 	// The same value again saves nothing.
-	if err := src.SaveKept(ctx, "acme/app", 3, "again"); err != nil || len(x.fl.savesMade()) != 1 {
+	if err := src.SaveKept(ctx, "acme/app", reviewers, 3, "again"); err != nil || len(x.fl.savesMade()) != 1 {
 		t.Fatalf("saved twice: %v, %d saves", err, len(x.fl.savesMade()))
 	}
 }
@@ -118,7 +123,7 @@ func TestLearnSourceDays(t *testing.T) {
 		t.Fatalf("days %+v", days)
 	}
 	want := days[0]
-	want.Waits, want.WaitSeconds, want.Breaks = 2, 600, 1
+	want.Waits, want.WaitSeconds, want.FlowSeconds, want.Breaks = 2, 600, 600, 1
 	want.Reviewed, want.Asked, want.Merged, want.Undone = 3, 1, 2, 1
 	if days[0] != want {
 		t.Fatalf("day 0 %+v, want %+v", days[0], want)
@@ -141,5 +146,105 @@ func TestReviewersWouldHelp(t *testing.T) {
 		if reviewersWouldHelp(sg) {
 			t.Errorf("%+v", sg)
 		}
+	}
+}
+
+// The other numbers and the changes Mergepace already makes are read as
+// the router lays a trial over them: without one (#556).
+func TestLearnSourceOtherFacts(t *testing.T) {
+	t.Parallel()
+	x, src := newLearnSite(t)
+	ctx := context.Background()
+	cfg, err := x.app.Router.SavedConfigOf("acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		tg   runner.Target
+		want int
+	}{
+		{runner.Target{Setting: config.TrialAgents}, cfg.Pace.MaxAgents},
+		{runner.Target{Setting: config.TrialMaxOpenPerFolder}, cfg.OpenPerFolder()},
+		{runner.Target{Setting: runner.SettingFoldersFirst}, 1},
+		{runner.Target{Setting: runner.SettingOneAtATime, Path: "web/server.go"}, 0},
+	} {
+		f, err := src.Facts(ctx, "acme/app", c.tg, x.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Saved != c.want || f.Apply != config.SuggestionsTry || !f.Offered {
+			t.Errorf("%+v: %+v, want saved %d", c.tg, f, c.want)
+		}
+	}
+	if f, _ := src.Facts(ctx, "acme/app", runner.Target{Setting: config.TrialAgents}, x.now); f.RangeOK {
+		t.Fatal("agents tried with no range for it")
+	}
+	if _, err := src.Facts(ctx, "acme/app", runner.Target{Setting: "label"}, x.now); err == nil {
+		t.Fatal("facts of a setting no trial changes")
+	}
+}
+
+// A kept most agents at once is saved as the most of "Agents at the same
+// time", with the fewest no higher.
+func TestLearnSourceSaveKeptAgents(t *testing.T) {
+	t.Parallel()
+	x, src := newLearnSite(t)
+	if err := src.SaveKept(context.Background(), "acme/app", runner.Target{Setting: config.TrialAgents}, 3, "kept after a trial"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := heldWritten(x.fl)[levels.Agents].(levels.AgentRange)
+	if got.Most != 3 || got.Fewest > 3 {
+		t.Fatalf("saved %+v", heldWritten(x.fl)[levels.Agents])
+	}
+}
+
+// Each Report problem maps to the trial that may help it.
+func TestTrialProblemOf(t *testing.T) {
+	t.Parallel()
+	file := stats.Suggestion{ID: stats.SuggestFileClash, Kind: stats.KindAuto, Numbers: []stats.Number{{Label: "File", Value: "web/server.go"}}, TimeInvolved: time.Hour}
+	for _, c := range []struct {
+		sg   stats.Suggestion
+		want runner.Target
+		ok   bool
+	}{
+		{stats.Suggestion{ID: stats.SuggestReviewerWait, Kind: stats.KindDone}, runner.Target{Setting: config.TrialReviewParallel}, true},
+		{stats.Suggestion{ID: stats.SuggestReviewerWait, Kind: stats.KindAsk}, runner.Target{}, false},
+		{stats.Suggestion{ID: stats.SuggestRoomForMore, Kind: stats.KindAsk}, runner.Target{Setting: config.TrialAgents}, true},
+		{stats.Suggestion{ID: stats.SuggestFolderQueue, Kind: stats.KindDone}, runner.Target{Setting: config.TrialMaxOpenPerFolder}, true},
+		{stats.Suggestion{ID: stats.SuggestFolderQueue, Kind: stats.KindAuto}, runner.Target{Setting: runner.SettingFoldersFirst}, true},
+		{stats.Suggestion{ID: stats.SuggestFolderQueue, Kind: stats.KindAsk}, runner.Target{}, false},
+		{file, runner.Target{Setting: runner.SettingOneAtATime, Path: "web/server.go"}, true},
+		{stats.Suggestion{ID: stats.SuggestWaitsOnTask, Kind: stats.KindAuto, HostLink: stats.HostTask, HostRef: "#4"}, runner.Target{}, false},
+	} {
+		p, ok := trialProblemOf(c.sg)
+		if ok != c.ok || p.Target != c.want {
+			t.Errorf("%s %s: %+v %v", c.sg.ID, c.sg.Kind, p, ok)
+		}
+	}
+	if p, _ := trialProblemOf(file); p.Waited != time.Hour || p.Source != "report:"+stats.SuggestFileClash {
+		t.Fatalf("problem %+v", p)
+	}
+}
+
+// Under try, offered, the auto changes that can be switched by day are
+// left to a trial, and a task handed out first says it isn't measured.
+func TestTriedLeavesChangesToTrials(t *testing.T) {
+	t.Parallel()
+	x, _ := newLearnSite(t)
+	ap := suggestApplier{s: x.app, db: func() SuggestApplyStore { return x.applied }}
+	ctx := context.Background()
+	folders := stats.AutoTarget{Setting: stats.TargetFoldersFirst}
+	if f := ap.Facts(ctx, "acme/app", stats.Suggestion{}, folders, x.now); !f.Tried {
+		t.Fatalf("facts %+v", f)
+	}
+	if f := ap.Facts(ctx, "other/app", stats.Suggestion{}, folders, x.now); f.Tried {
+		t.Fatal("tried in an organization the server doesn't offer it to")
+	}
+	first := stats.Suggestion{ID: stats.SuggestWaitsOnTask, Numbers: []stats.Number{{Label: "#1", Value: "1 h"}}}
+	if b := ap.because(ctx, "acme/app", first, stats.AutoTarget{Setting: stats.TargetFirst, Ref: "#4"}); !strings.Contains(b, stats.NotMeasured) {
+		t.Fatalf("because %q", b)
+	}
+	if b := ap.because(ctx, "acme/app", first, folders); strings.Contains(b, stats.NotMeasured) {
+		t.Fatalf("folders first because %q", b)
 	}
 }

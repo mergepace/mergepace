@@ -74,3 +74,32 @@ func TestNotAgainForMatchesRunner(t *testing.T) {
 		t.Errorf("learn %v, runner %v", learn.NotAgainFor, runner.NotAgainFor)
 	}
 }
+
+// The two changes Mergepace already makes, and a look again at a kept
+// number, read as plain sentences.
+func TestWordsMeasuredChangesAndLookAgain(t *testing.T) {
+	t.Parallel()
+	r := row("trying", learn.Why{})
+	r.Setting, r.Old, r.New = "routing.one_at_a_time", json.RawMessage(`""`), json.RawMessage(`"go.mod"`)
+	if l := learn.Words(r, wordsNow); l.Text != "One pull request at a time for go.mod. Day 5 of 14." || !l.Stop {
+		t.Errorf("trying: %+v", l)
+	}
+	r = row("kept", learn.Why{NewValue: 3600, OldValue: 7200})
+	r.Setting, r.Old, r.New = "routing.folders_first", json.RawMessage("false"), json.RawMessage("true")
+	if l := learn.Words(r, wordsNow); l.Text != "Folders with nothing open first: on, and kept." || !strings.Contains(l.Detail, "Tasks took 60 min") {
+		t.Errorf("kept: %+v", l)
+	}
+	r = row("dropped", learn.Why{Code: "not_better_enough", NewValue: 60, OldValue: 60})
+	r.Source = "look_again"
+	if l := learn.Words(r, wordsNow); !strings.HasPrefix(l.Text, "Reviewers at once: looked at again. No clear difference") || !strings.Contains(l.Text, "2 is back instead of 3.") {
+		t.Errorf("put back: %+v", l)
+	}
+	r = row("kept", learn.Why{NewValue: 60, OldValue: 120})
+	r.Source = "look_again"
+	if l := learn.Words(r, wordsNow); !strings.Contains(l.Text, "It still helped when looked at again.") || l.Undo {
+		t.Errorf("kept again: %+v", l)
+	}
+	if runner.SourceLookAgain != "look_again" || runner.SettingFoldersFirst != "routing.folders_first" || runner.SettingOneAtATime != "routing.one_at_a_time" {
+		t.Fatal("the runner's names differ from the words'")
+	}
+}
