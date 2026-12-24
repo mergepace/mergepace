@@ -52,7 +52,8 @@ repositories.
 
 For people who run Mergepace on their own server, or change its code.
 
-- [Hosting on Google Cloud Run](hosting.md)
+- [Hosting](hosting.md): from a release in one command, or on Google Cloud Run
+- [Releases](releases.md): download, update, and make one
 - [Security reviews](security-reviews.md)
 - [GitHub App](github-app.md)
 - [CI](ci.md)
