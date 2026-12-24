@@ -485,7 +485,11 @@ func TestUsagePreviewWords(t *testing.T) {
 		t.Errorf("lines %q", p.Lines)
 	}
 	p = usagePreview(t, UsageBudgets, settings.Budgets{rolling5()}, settings.Budgets{})
-	if !slices.Contains(p.Lines, "Looser: usage budgets: the budget of 1,500,000 over the last 5 hours (from this repository) is removed.") {
+	if !slices.Contains(p.Lines, "Looser: the usage budget of 1,500,000 tokens over the last 5 hours (from this repository) is removed.") {
+		t.Errorf("lines %q", p.Lines)
+	}
+	p = usagePreview(t, UsageBudgets, settings.Budgets{weekly()}, settings.Budgets{})
+	if !slices.Contains(p.Lines, "Looser: the usage budget of 5,000,000 tokens a week, starting Monday 09:00 UTC (from this repository) is removed.") {
 		t.Errorf("lines %q", p.Lines)
 	}
 }
@@ -564,7 +568,7 @@ func TestUsagePreviewNotifyWords(t *testing.T) {
 	notify := rolling5()
 	notify.Reached = settings.ReachedNotify
 	p := usagePreview(t, UsageBudgets, settings.Budgets{rolling5()}, settings.Budgets{notify})
-	want := "Looser: usage budgets: for the budget of 1,500,000 over the last 5 hours (from this repository), it only tells people when it is reached, and no longer holds new starts."
+	want := "Looser: the usage budget of 1,500,000 tokens over the last 5 hours (from this repository): it only tells people when it is reached, and no longer holds new starts."
 	if !slices.Contains(p.Lines, want) {
 		t.Errorf("lines %q", p.Lines)
 	}

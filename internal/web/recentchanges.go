@@ -495,8 +495,12 @@ func recentChangeText(c store.RecentChange) string {
 	if c.Setting == levels.Mode || c.Setting == levels.StopAfterBreak || c.Setting == levels.Train {
 		return levelChangeText(c.Setting, c.Before) + " → " + levelChangeText(c.Setting, c.After)
 	}
-	b, bok := recentValueText(c.Before)
-	a, aok := recentValueText(c.After)
+	words := recentValueText
+	if c.Setting == levels.UsageBudgets {
+		words = func(v any) (string, bool) { return howMuchValueText(c.Setting, v) }
+	}
+	b, bok := words(c.Before)
+	a, aok := words(c.After)
 	if !bok || !aok {
 		return "changed"
 	}
@@ -504,7 +508,7 @@ func recentChangeText(c store.RecentChange) string {
 }
 
 // recentValueText is a value in words; ok is false when it doesn't fit on
-// a line (the merge rules, instructions, budgets).
+// a line (the merge rules, instructions).
 func recentValueText(v any) (string, bool) {
 	switch x := v.(type) {
 	case nil:
