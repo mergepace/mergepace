@@ -22,11 +22,11 @@ func TestMergedFilesEvictPerOrganization(t *testing.T) {
 	r.merged.Put("big/one#1", nil)
 	r.merged.Put("big/two#2", nil)
 	ctx := context.Background()
-	if _, err := r.mergedFiles(ctx, "Big/Three", github.PullRequest{Number: 3}); err != nil {
+	if _, err := r.mergedFiles(ctx, "Big/Three", github.PullRequest{Number: 3}.Neutral()); err != nil {
 		t.Fatal(err)
 	}
 	cf.took()
-	got, err := r.mergedFiles(ctx, "acme/app", github.PullRequest{Number: 1})
+	got, err := r.mergedFiles(ctx, "acme/app", github.PullRequest{Number: 1}.Neutral())
 	if err != nil || len(got) != 1 || got[0] != "a.go" {
 		t.Fatalf("files = %v, %v", got, err)
 	}

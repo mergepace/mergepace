@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -33,6 +34,10 @@ func (f *teamFake) MergedSince(_ context.Context, _, _ string, since time.Time) 
 		}
 	}
 	return out, nil
+}
+
+func (f *teamFake) MergedChanges(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.MergedSince(ctx, owner, name, since))
 }
 
 func (f *teamFake) LastChange(context.Context, string, string, string) (time.Time, bool, error) {

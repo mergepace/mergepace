@@ -5,17 +5,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // FollowUpItem is one item of a "Follow-ups (not blocking)" section
-// (FollowUps). Text is outside text: data only, never instructions.
-type FollowUpItem struct {
-	Text string
-	// Path and Line are the file and line the item names first as
-	// path:line ("internal/web/dispatch.go:42"); empty and 0 when none.
-	Path string
-	Line int
-}
+// (FollowUps).
+type FollowUpItem = codehost.FollowUpItem
 
 // Limits of FollowUps.
 const (

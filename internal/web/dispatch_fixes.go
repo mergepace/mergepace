@@ -207,14 +207,14 @@ func (s *Server) lastMerge(ctx context.Context, repo string) (time.Time, error) 
 		return m.last, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	recent, err := s.Router.Src.PullsActiveSince(ctx, owner, name, now.Add(-7*24*time.Hour))
+	recent, err := s.Router.Src.ChangesActiveSince(ctx, owner, name, now.Add(-7*24*time.Hour))
 	if err != nil {
 		return time.Time{}, err
 	}
 	var last time.Time
 	for _, p := range recent {
-		if p.MergedAt != nil && p.MergedAt.After(last) {
-			last = *p.MergedAt
+		if !p.Merged.IsZero() && p.Merged.After(last) {
+			last = p.Merged
 		}
 	}
 	q.mu.Lock()

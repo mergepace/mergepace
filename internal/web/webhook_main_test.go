@@ -45,10 +45,18 @@ func (h *mainHost) OpenPulls(context.Context, string, string) ([]github.PullRequ
 	return nil, nil
 }
 
+func (f *mainHost) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.OpenPulls(ctx, owner, name))
+}
+
 func (h *mainHost) PullFiles(context.Context, string, string, int) ([]string, error) { return nil, nil }
 
 func (h *mainHost) PullsActiveSince(context.Context, string, string, time.Time) ([]github.PullRequest, error) {
 	return nil, nil
+}
+
+func (f *mainHost) ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.PullsActiveSince(ctx, owner, name, since))
 }
 
 func (h *mainHost) QueuedRuns(context.Context, string, string) (int, error) { return 0, nil }

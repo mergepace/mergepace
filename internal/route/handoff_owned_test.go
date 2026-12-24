@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 )
@@ -21,7 +22,7 @@ func TestClaimOwnsAHandoffPull(t *testing.T) {
 		samePull(16, "feat/44-x", "mergepace-app[bot]", 44),
 	}
 	f.files = map[int][]string{15: {"api/h.go"}, 16: {"api/i.go"}}
-	handoff := func(_ context.Context, _ string, p github.PullRequest, _ config.Config) bool { return p.Number == 15 }
+	handoff := func(_ context.Context, _ string, p codehost.Change, _ config.Config) bool { return p.Number == 15 }
 	for _, c := range []struct {
 		name   string
 		hook   bool

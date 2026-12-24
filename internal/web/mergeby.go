@@ -5,13 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
@@ -765,8 +767,8 @@ func (s *Server) agentPull(ctx context.Context, repo string, p github.PullReques
 
 // AgentPull is agentPull for the router's board (route.Router.AgentPull), so
 // the agent count and the unreviewed list agree with the dispatcher.
-func (s *Server) AgentPull(ctx context.Context, repo string, p github.PullRequest, cfg config.Config) bool {
-	return s.agentPull(ctx, repo, p, cfg)
+func (s *Server) AgentPull(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool {
+	return s.agentPull(ctx, repo, github.PullOf(p), cfg)
 }
 
 // claimedTasks says whether an agent claimed one of tasks through
