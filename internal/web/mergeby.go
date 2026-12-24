@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -269,7 +270,7 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		// made a key behind a claim here (#5172). Nothing is marked tried:
 		// once the description names a claimed task, the next check merges.
 		if s.unclaimedAgentPull(ctx, ans) {
-			s.holdMerge(ans, unclaimedWhy, time.Time{})
+			s.holdMerge(ans, unclaimedWhyFor(ctx, s.Router, ans.Repo), time.Time{})
 		}
 		return errOwnHeld
 	}
@@ -520,8 +521,33 @@ func (s *Server) agentsWork(ctx context.Context, ans mergeAnswer) (bool, error) 
 }
 
 // unclaimedWhy is what a hold says when an agent's pull request names no task
-// an agent claimed through Mergepace (#5172).
-const unclaimedWhy = `Mergepace doesn't merge this pull request: it names no task an agent claimed. Write "Part of #N" or "Fixes #N" for its task in the description, or merge it yourself.`
+// an agent claimed through Mergepace (#5172); unclaimedTrackerWhy says it
+// for a repository connected to a task tracker, naming the form of the
+// tracker's tasks too (#874).
+const (
+	unclaimedWhy        = `Mergepace doesn't merge this pull request: it names no task an agent claimed. Write "Part of #N" or "Fixes #N" for its task in the description, or merge it yourself.`
+	unclaimedTrackerWhy = `Mergepace doesn't merge this pull request: it names no task an agent claimed. Write "Part of #N", "Fixes #N" or, for a tracker's task, "Fixes LIN-482" for its task in the description, or merge it yourself.`
+)
+
+// isUnclaimedWhy says whether why is either wording of unclaimedWhy.
+func isUnclaimedWhy(why string) bool { return why == unclaimedWhy || why == unclaimedTrackerWhy }
+
+// unclaimedWhyFor is the unclaimed hold's wording for repo: the tracker's
+// form too when one of r's task sources, a tracker, is connected to it, or
+// when that can't be looked up (it only adds a form to the advice).
+func unclaimedWhyFor(ctx context.Context, r *route.Router, repo string) string {
+	if r == nil {
+		return unclaimedWhy
+	}
+	for _, src := range r.TaskSources {
+		if c, ok := src.(route.ConnectedSource); ok {
+			if on, err := c.Connected(ctx, repo); on || err != nil {
+				return unclaimedTrackerWhy
+			}
+		}
+	}
+	return unclaimedWhy
+}
 
 // unclaimedAgentPull says whether ans's pull request is one an agent opened
 // (byAgent), or one whose author made the key behind a claim in this

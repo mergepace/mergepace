@@ -107,11 +107,16 @@ type Store interface {
 	HostConnections(ctx context.Context, host string, ownerIDs []string) ([]hostconnect.Connection, error)
 	SaveHostConnection(ctx context.Context, c hostconnect.Connection, pair, hookKey []byte, by workspaces.Person) (out []hostconnect.Repo, err error)
 	HostHooksMissing(ctx context.Context, host string, ownerIDs []string) (map[string][]hostconnect.Missing, error)
+	// HostConnectionsActive says something happened at at for the
+	// connections with these IDs: a quiet group's webhooks are looked at again.
+	HostConnectionsActive(ctx context.Context, ids []string, at time.Time) error
 	DeleteHostConnection(ctx context.Context, id string, by workspaces.Person) (bool, error)
 	KeepHostPicks(ctx context.Context, id string, picks []byte, now, expires time.Time) error
 	TakeHostPicks(ctx context.Context, id string, now time.Time) (picks []byte, ok bool, err error)
 	WorkspaceOfAccount(ctx context.Context, host, ownerID string) (workspaces.Workspace, bool, error)
 	MakeWorkspace(ctx context.Context, name, slug string, by workspaces.Person) (workspaces.Workspace, error)
+	// AdminWorkspaces lists up to two organizations the person is an Admin of.
+	AdminWorkspaces(ctx context.Context, who workspaces.Person, account int64) ([]workspaces.Workspace, error)
 	LinkWorkspaceSource(ctx context.Context, id string, a workspaces.Account, by workspaces.Person) error
 	DeleteWorkspace(ctx context.Context, id string, by workspaces.Person) error
 }
@@ -192,8 +197,10 @@ type Picked struct {
 	// Again: it is connected already, and this changes it.
 	Again bool
 	// MakesOrg: its top-level group (Top) is in no organization here, so
-	// connecting makes one.
+	// connecting makes one. Joins instead: it goes to the one organization
+	// the person already runs, with this name.
 	MakesOrg bool
+	Joins    string
 	Top      string
 }
 
@@ -413,7 +420,7 @@ func (h *Handler) Part(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return View{}, err
 		}
-		makes, err := v.makesOrg(ctx, g)
+		makes, joins, err := v.orgFor(ctx, g)
 		if err != nil {
 			return View{}, err
 		}
@@ -428,7 +435,7 @@ func (h *Handler) Part(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return View{}, err
 		}
-		p := &Picked{ID: g.ID, Path: g.Path, Again: have != nil, MakesOrg: makes, Top: g.TopPath}
+		p := &Picked{ID: g.ID, Path: g.Path, Again: have != nil, MakesOrg: makes, Joins: joins, Top: g.TopPath}
 		slices.SortFunc(repos, func(a, b hostconnect.Repo) int { return cmp.Compare(a.Path, b.Path) })
 		for _, repo := range repos {
 			// All of them to start with; then those picked last time.
@@ -487,8 +494,14 @@ func (v *visit) rows(ctx context.Context) ([]Row, error) {
 		return nil, err
 	}
 	by := map[string]hostconnect.Connection{}
+	ids := make([]string, 0, len(list))
 	for _, c := range list {
 		by[c.GroupID] = c
+		ids = append(ids, c.ID())
+	}
+	// A visit wakes the groups it shows; the list doesn't wait on it.
+	if err := v.store.HostConnectionsActive(ctx, ids, v.now()); err != nil {
+		v.Log.Warn("connect a group: couldn't save the visit", "host", v.host.ID, "err", err)
 	}
 	rows := make([]Row, 0, len(groups))
 	for _, g := range groups {
@@ -555,6 +568,23 @@ func (v *visit) makesOrg(ctx context.Context, g Group) (bool, error) {
 		return false, refuse(http.StatusForbidden, "Nobody has added %s to Mergepace yet, and only one of its Owners on %s can. Ask one of them to connect it first.", g.TopPath, v.host.Title)
 	}
 	return true, nil
+}
+
+// orgFor says where connecting g puts its top-level group, as link does: in
+// the one organization the person already runs (joins, its name), or in a new
+// one (makes). Both are empty when it is in one already.
+func (v *visit) orgFor(ctx context.Context, g Group) (makes bool, joins string, err error) {
+	if makes, err = v.makesOrg(ctx, g); err != nil || !makes {
+		return false, "", err
+	}
+	mine, err := v.store.AdminWorkspaces(ctx, v.person(), v.account)
+	if err != nil {
+		return false, "", err
+	}
+	if len(mine) == 1 {
+		return false, mine[0].Name, nil
+	}
+	return true, "", nil
 }
 
 // picks is what a person picked, kept while they are on the host.
@@ -712,12 +742,26 @@ func (v *visit) allowed(ctx context.Context, code, verifier string) (oauthclient
 	return tok, nil
 }
 
-// link makes an organization for g's top-level group, named for it, and links
-// the two.
+// link links g's top-level group to the one organization its person is
+// already an Admin of, or else makes one named for the group.
 func (v *visit) link(ctx context.Context, g Group) error {
 	by := v.person()
 	var o workspaces.Workspace
-	var err error
+	mine, err := v.store.AdminWorkspaces(ctx, by, v.account)
+	if err != nil {
+		return err
+	}
+	if len(mine) == 1 {
+		// Nothing to undo if it fails: it was there before.
+		err = v.store.LinkWorkspaceSource(ctx, mine[0].ID, workspaces.Account{Host: v.host.ID, OwnerID: g.TopID, Login: g.TopPath}, by)
+		switch {
+		case errors.Is(err, workspaces.ErrLinkedElsewhere):
+			return nil
+		case !errors.Is(err, workspaces.ErrTooManyAccounts):
+			return err
+		}
+		// It holds as many as it may: this group gets one of its own.
+	}
 	for _, suffix := range []string{"", " (" + v.host.Title + ")", " 2", " 3", " 4", " 5"} {
 		name := g.TopPath
 		if room := workspaces.MaxName - len([]rune(suffix)); len([]rune(name)) > room {

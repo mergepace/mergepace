@@ -190,7 +190,7 @@ func (s *Server) fillTeam(ctx context.Context, repo string, f *settingsForm) {
 		f.TeamNotes = append(f.TeamNotes, teamChoice{Value: v, Name: settings.ReleaseNotesLabel(v), Picked: v == cur || (cur == "" && v == "off")})
 	}
 	var folders []string
-	if f.CanEdit && !keptHost(ctx) && s.pickerSource() != nil {
+	if f.CanEdit && !keptHost(ctx) && s.pickerSource(repo) != nil {
 		// The same tree as the Rules pickers: read once per head.
 		if t, ok := s.pickerTree(ctx, repo); ok {
 			folders = topFolders(t.Folders)
@@ -409,7 +409,7 @@ func focusFromForm(values []string) (focus []string, noFocus bool) {
 // s's label cache.
 func (s *Server) loadFocus(ctx context.Context, repo string, f *settingsForm) {
 	var labels []string
-	if f.CanEdit && !keptHost(ctx) && s.pickerSource() != nil {
+	if f.CanEdit && !keptHost(ctx) && s.pickerSource(repo) != nil {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		got, ok := s.pickerLabels(ctx, repo)

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
@@ -218,7 +220,7 @@ func TestHostConnectionKeepsItsAccount(t *testing.T) {
 	}
 	_, err = s.LinkIdentity(ctx, req)
 	if !errors.Is(err, ErrIdentityElsewhere) || !errors.Is(err, ErrIdentityElsewhereConnected) ||
-		!strings.Contains(err.Error(), "disconnect the group there first") || strings.Contains(err.Error(), "GitHub") {
+		!strings.Contains(err.Error(), "press Disconnect on its Connect a group page") || strings.Contains(err.Error(), "GitHub") {
 		t.Fatalf("link: %v", err)
 	}
 	if n := countRows(t, s.DB, `SELECT count(*) FROM identities WHERE account_id = $1`, s.account); n != 1 {
@@ -316,7 +318,7 @@ func TestHostHooks(t *testing.T) {
 	s.save(t, c)
 	take := func(connection string, at time.Time) map[string]hosthooks.Due {
 		t.Helper()
-		list, err := s.TakeDueHostHooks(ctx, connection, at, at.Add(10*time.Minute), 10)
+		list, err := s.TakeDueHostHooks(ctx, connection, at, at.Add(10*time.Minute), time.Time{}, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -383,6 +385,61 @@ func TestHostHooks(t *testing.T) {
 	}
 	if got := take("", now.Add(48*time.Hour)); len(got) != 0 {
 		t.Errorf("a connection that ended has %v due", got)
+	}
+}
+
+// A group with nothing happening since activeSince has no webhook due unless
+// it is asked for by name; connecting it, an event or a visit wakes it, and a
+// burst of them writes once an hour.
+func TestQuietGroupsAreLeftAlone(t *testing.T) {
+	t.Parallel()
+	s, ctx := newConnectSite(t), context.Background()
+	c := s.group("5", "70")
+	s.save(t, c)
+	made := c.Made // when it was connected: active then
+	week := 7 * 24 * time.Hour
+	due := func(connection string, now time.Time) int {
+		t.Helper()
+		// Taken for no time at all, so each call sees them due again.
+		list, err := s.TakeDueHostHooks(ctx, connection, now, now, now.Add(-week), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	if got := due("", made.Add(week)); got != 1 {
+		t.Errorf("a week after connecting: %d due, want 1", got)
+	}
+	later := made.Add(week + time.Hour)
+	if got := due("", later); got != 0 {
+		t.Errorf("quiet for over a week: %d due, want none", got)
+	}
+	if got := due(c.ID(), later); got != 1 {
+		t.Errorf("asked for by name: %d due, want 1", got)
+	}
+	active := func(at time.Time) {
+		t.Helper()
+		if err := s.HostConnectionsActive(ctx, []string{c.ID(), "another"}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	active(later)
+	if got := due("", later.Add(week)); got != 1 {
+		t.Errorf("after an event: %d due, want 1", got)
+	}
+	// Within the hour: nothing written, so it is a week from the first.
+	active(later.Add(30 * time.Minute))
+	if got := due("", later.Add(week+time.Minute)); got != 0 {
+		t.Errorf("a second event in the hour moved it: %d due", got)
+	}
+	// Connecting it again wakes it too.
+	c.Made = later.Add(3 * week)
+	s.save(t, c)
+	if got := due("", c.Made.Add(time.Hour)); got != 1 {
+		t.Errorf("connected again: %d due, want 1", got)
+	}
+	if err := s.HostConnectionsActive(ctx, nil, later); err != nil {
+		t.Errorf("none: %v", err)
 	}
 }
 
@@ -477,5 +534,74 @@ func TestConnectedRepoByPath(t *testing.T) {
 		if got, ok, err := s.ConnectedRepo(ctx, c.host, c.path); err != nil || got != want || ok != (c.repo != "") {
 			t.Errorf("%s on %s: %+v, %v, %v; want %+v", c.path, c.host, got, ok, err, want)
 		}
+	}
+}
+
+// queryCounter counts the statements a pool sends.
+type queryCounter struct{ n atomic.Int64 }
+
+func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.n.Add(1)
+	return ctx
+}
+func (c *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Reading an owner's groups asks the database the same number of times for
+// one group as for many.
+func TestHostConnectionsReadInTheSameQueries(t *testing.T) {
+	t.Parallel()
+	s := newConnectSite(t)
+	cfg := s.pool.p.Config()
+	n := &queryCounter{}
+	cfg.ConnConfig.Tracer = n
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	counted := &DB{pool: poolRef{p: pool}}
+	read := func(want int) int64 {
+		t.Helper()
+		n.n.Store(0)
+		got, err := counted.HostConnections(context.Background(), "forge.example", []string{"4"})
+		if err != nil || len(got) != want {
+			t.Fatalf("%d groups, %v; want %d", len(got), err, want)
+		}
+		return n.n.Load()
+	}
+	s.save(t, s.group("50", "501", "502"))
+	one := read(1)
+	for _, id := range []string{"51", "52", "53", "54"} {
+		s.save(t, s.group(id, id+"1", id+"2"))
+	}
+	if many := read(5); many != one {
+		t.Errorf("one group took %d statements, five took %d", one, many)
+	}
+}
+
+// A person who made an organization, or was granted Admin on one, is its
+// Admin; at most two come back.
+func TestAdminWorkspaces(t *testing.T) {
+	t.Parallel()
+	s := newConnectSite(t)
+	ctx := context.Background()
+	got, err := s.AdminWorkspaces(ctx, s.by, s.account)
+	if err != nil || len(got) != 1 || got[0].ID != s.org {
+		t.Fatalf("their maker: %+v, %v", got, err)
+	}
+	other := workspaces.Person{ID: "88", Login: "bo"}
+	if got, err := s.AdminWorkspaces(ctx, other, s.account+100); err != nil || len(got) != 0 {
+		t.Fatalf("someone else: %+v, %v", got, err)
+	}
+	if got, err := s.AdminWorkspaces(ctx, workspaces.Person{}, s.account+100); err != nil || len(got) != 0 {
+		t.Fatalf("no one: %+v, %v", got, err)
+	}
+	for _, name := range []string{"Two", "Three"} {
+		if _, err := s.MakeWorkspace(ctx, name, strings.ToLower(name), s.by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.AdminWorkspaces(ctx, s.by, s.account); err != nil || len(got) != 2 {
+		t.Fatalf("three made: %d, %v", len(got), err)
 	}
 }

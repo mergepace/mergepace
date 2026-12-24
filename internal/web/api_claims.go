@@ -235,6 +235,32 @@ func (s *Server) noteClaimAsked(repo, agent string, res route.Result) {
 	}
 }
 
+// noPathsRule is the refusal of a claim that sends no paths for a task
+// whose files Mergepace doesn't know.
+const noPathsRule = `Send "paths": the task isn't on this repository's list, or its Paths line is empty, so Mergepace can't tell which files it needs.`
+
+// claimPaths is the files a claim_task of task covers: the ones sent, or,
+// when none were sent, the Paths of the task on the repository's list as it
+// is now (never anything the caller sent). msg is the refusal (a sentence
+// that says why) and paths is nil then.
+func (s *Server) claimPaths(repo, task string, sent []string) (paths []string, msg string) {
+	if len(sent) == 0 {
+		if s.Router != nil {
+			if listed, ok := s.Router.TaskPaths(repo, settings.TaskRef(task)); ok {
+				sent = listed
+			}
+		}
+		if len(sent) == 0 {
+			return nil, noPathsRule
+		}
+	}
+	paths, ok := route.ClaimPaths(sent)
+	if !ok {
+		return nil, route.PathRule
+	}
+	return paths, ""
+}
+
 func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 	if !roleAllows(w, r, agenttoken.RoleBuilder) {
 		return
@@ -247,16 +273,18 @@ func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, route.PlainTextRule)
 		return
 	}
-	if req.Task == "" || len(req.Task) > 200 || len(req.Paths) == 0 || len(req.Paths) > 200 {
-		writeErr(w, http.StatusUnprocessableEntity, `Send a "task" name (plain text) and 1 to 200 "paths".`)
-		return
-	}
-	paths, ok := route.ClaimPaths(req.Paths)
-	if !ok {
-		writeErr(w, http.StatusUnprocessableEntity, route.PathRule)
+	if req.Task == "" || len(req.Task) > 200 || len(req.Paths) > 200 {
+		writeErr(w, http.StatusUnprocessableEntity, `Send a "task" name (plain text) and at most 200 "paths".`)
 		return
 	}
 	if !inScope(w, r, req.Repo) || !apiAgentOwner(w, r, req.Agent) || !s.roleOK(w, r, req.Repo, req.Agent, useTake) {
+		return
+	}
+	// After the access checks: what the list holds is told only to a key
+	// that may use this repository.
+	paths, msg := s.claimPaths(req.Repo, req.Task, req.Paths)
+	if msg != "" {
+		writeErr(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
 	if !s.handoutOK(w, r, req.Repo) {

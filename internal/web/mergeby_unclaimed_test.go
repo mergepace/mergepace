@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/route"
 )
 
 // recentBuilderSite is builderSite with the builder's claim among the recent
@@ -97,5 +99,69 @@ func TestMergepaceSaysNothingForAPersonsPullRequest(t *testing.T) {
 	}
 	if line := heldLine(t, app); strings.Contains(line, unclaimedWhy) {
 		t.Fatalf("held line %q", line)
+	}
+}
+
+// trackerLookup is a task tracker with no tasks: connected says
+// whether a repository is connected to it, err that it can't be looked up.
+type trackerLookup struct {
+	connected bool
+	err       error
+}
+
+func (trackerLookup) Name() string { return "tracker" }
+func (trackerLookup) Tasks(context.Context, string) ([]route.Task, error) {
+	return nil, nil
+}
+func (trackerLookup) Owns(ref string) bool                       { return strings.HasPrefix(ref, "LIN-") }
+func (trackerLookup) Done(context.Context, string, string) error { return nil }
+func (f trackerLookup) Connected(context.Context, string) (bool, error) {
+	return f.connected, f.err
+}
+
+// In a repository connected to a task tracker, the hold names the form of
+// the tracker's tasks too (#874), and it still counts as the unclaimed
+// hold (a person merges it, so it isn't brought up to date).
+func TestMergepaceHoldNamesTheTrackersForm(t *testing.T) {
+	t.Parallel()
+
+	app, h := unclaimedSite(t, true)
+	settleBackground(t, app)
+	app.Router.TaskSources = []route.TaskSource{route.GitHubIssues{}, trackerLookup{connected: true}}
+	app.runCheck(context.Background(), "acme/app", 42, 0)
+	if got := merges(h); len(got) != 0 {
+		t.Fatalf("merged %v", got)
+	}
+	line := heldLine(t, app)
+	if !strings.Contains(line, unclaimedTrackerWhy) || !strings.Contains(line, `"Fixes LIN-482"`) {
+		t.Fatalf("held line %q doesn't name the tracker's form", line)
+	}
+	if !isUnclaimedWhy(unclaimedTrackerWhy) || !isUnclaimedWhy(unclaimedWhy) || isUnclaimedWhy(heldClaimsWhy) {
+		t.Fatal("isUnclaimedWhy doesn't tell the unclaimed hold")
+	}
+}
+
+// Which wording: the tracker's form only when a tracker is connected to the
+// repository, or when that can't be looked up.
+func TestUnclaimedWhyFor(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name string
+		srcs []route.TaskSource
+		want string
+	}{
+		{"no sources", nil, unclaimedWhy},
+		{"GitHub issues only", []route.TaskSource{route.GitHubIssues{}}, unclaimedWhy},
+		{"tracker not connected", []route.TaskSource{route.GitHubIssues{}, trackerLookup{}}, unclaimedWhy},
+		{"tracker connected", []route.TaskSource{trackerLookup{connected: true}}, unclaimedTrackerWhy},
+		{"can't be looked up", []route.TaskSource{trackerLookup{err: errors.New("down")}}, unclaimedTrackerWhy},
+	} {
+		if got := unclaimedWhyFor(context.Background(), &route.Router{TaskSources: c.srcs}, "acme/app"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	if got := unclaimedWhyFor(context.Background(), nil, "acme/app"); got != unclaimedWhy {
+		t.Errorf("no router: %q", got)
 	}
 }

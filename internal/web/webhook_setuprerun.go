@@ -59,8 +59,8 @@ func setupStepsIn(r *route.Router, repo string) []string {
 // built-in one or one of named), from its checks and runs. false with an
 // error when they can't be read.
 func (s *Server) headSetupOnly(ctx context.Context, owner, name, head string, named []string) (bool, error) {
-	reader, ok := s.Router.Src.(ciReader)
-	so, ok2 := s.Router.Src.(setupOnlyReader)
+	reader, ok := s.Router.SrcOf(owner + "/" + name).(ciReader)
+	so, ok2 := s.Router.SrcOf(owner + "/" + name).(setupOnlyReader)
 	if !ok || !ok2 {
 		return false, nil
 	}
@@ -80,7 +80,7 @@ func (s *Server) headSetupOnly(ctx context.Context, owner, name, head string, na
 	}
 	// A run that didn't finish (a job cancelled or timed out, then a
 	// summary job failed, #84) is asked to run again the same way.
-	if dr, ok := s.Router.Src.(didNotFinishReader); ok {
+	if dr, ok := s.Router.SrcOf(owner + "/" + name).(didNotFinishReader); ok {
 		return dr.DidNotFinish(ctx, owner, name, ci, runs)
 	}
 	return false, nil

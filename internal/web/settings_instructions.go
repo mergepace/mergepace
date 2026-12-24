@@ -125,10 +125,28 @@ func (s *Server) instructions(repo string, res route.Result) string {
 	}
 	renew := finishText(s, repo, st, *res.Task) + quietRenewText(claimMinutes(*res.Lease, st.ClaimMinutes), s.quietMinutes(repo))
 	branch, typ := s.taskBranch(ctx, repo, res, s.namingAt(ctx, repo, rid))
+	var text string
 	if res.Own != nil {
-		return note + st.InstructionsForOwnPullBranch(res.Task.Ref, res.Own.Number, res.Own.Branch, branch, typ) + " " + renew
+		text = st.InstructionsForOwnPullBranch(res.Task.Ref, res.Own.Number, res.Own.Branch, branch, typ)
+	} else {
+		text = st.InstructionsForBranch(res.Task.Ref, branch, typ)
 	}
-	return note + st.InstructionsForBranch(res.Task.Ref, branch, typ) + " " + renew
+	if st.Instructions == "" && len(res.Lease.Paths) == 0 && len(res.Task.Paths) == 0 {
+		text = noFilesText(text)
+	}
+	return note + text + " " + renew
+}
+
+// noFilesSentence is said in place of "touching only the files you were
+// given" to a task that was given none.
+const noFilesSentence = "The task names no files: change only what it needs, and list them in the pull request."
+
+// noFilesText is the default instructions text for a task with no files:
+// the clause that sends the agent to files it was never given is replaced
+// by noFilesSentence. A repository's own instructions don't pass through
+// here.
+func noFilesText(text string) string {
+	return strings.ReplaceAll(text, ", touching only the files you were given.", ". "+noFilesSentence)
 }
 
 // finishText asks for the words that end task t when its pull request

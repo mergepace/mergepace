@@ -1434,10 +1434,16 @@ turn it back on there.
   person's.
 - It merges only pull requests for a task an agent claimed through
   Mergepace (`next_task` or `claim_task`): the issue the pull request
-  closes ("Closes #12"), or its branch's name, must have been claimed,
-  as the recent activity or the saved claim history shows. A branch
+  closes ("Closes #12") or is part of ("Part of #12"), the task of a
+  connected tracker or of Mergepace's own list it finishes ("Fixes
+  LIN-482", "Done mp-7f3c1a", with the same words as "Fixes #12"), or its
+  branch's name, must have been claimed, as the recent activity or the
+  saved claim history shows. So a tracker's task merges from a branch of
+  any name, as an issue's does. A branch
   named like an agent's that nobody claimed a task for isn't merged by
-  Mergepace; the rules, `can_merge`, the stats and the board treat it
+  Mergepace, and where held merges show it says to write "Part of #N" or
+  "Fixes #N" for its task (and, with a tracker connected, a tracker's
+  task such as "Fixes LIN-482"), or to merge it yourself; the rules, `can_merge`, the stats and the board treat it
   as before, so an agent or a person can still merge it when the rules
   allow. Keep the rules for risky files strict (people approve) if that
   matters.
