@@ -3,7 +3,7 @@
 {{with .Crumbs}}<nav aria-label="Breadcrumb" class="crumbs"><ol class="inline">{{range .}}<li>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a> ›{{else}}<span aria-current="page">{{.Text}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}
 <div class="page-head">
   <h1>{{.Heading}}</h1>
-  {{with .Invite}}<div class="links"><a class="button" href="{{.}}">Invite people</a></div>{{end}}
+  {{if or .Invite .MakeProject}}<div class="links">{{with .MakeProject}}<a class="button{{if not $v.Invite}} primary{{end}}" href="{{.}}">Make a project</a>{{end}}{{with .Invite}}<a class="button{{if $v.Home}} primary{{end}}" href="{{.}}">Invite people</a>{{end}}</div>{{end}}
 </div>
 {{with .OrgName}}{{/* The organization's name and address, changed in place by its Owner (#5094); open again with what was typed when a change was refused. */}}
 <details class="org-rename"{{if .Failed}} open{{end}}>
@@ -26,6 +26,7 @@
   <h2 id="answer-title">{{.Answer}}</h2>
   {{with .State}}{{template "notice" .UI}}{{end}}
 </section>
+{{with .Home}}{{partial "home" "ws-home" .}}{{end}}
 {{if and (eq .Tab "projects") .Proj}}{{template "projects" $v}}{{end}}
 {{if and (eq .Tab "people") .People}}{{template "people" $v}}{{end}}
 {{if and (eq .Tab "linked") .Linked}}{{template "linked" $v}}{{end}}

@@ -225,3 +225,25 @@
 </section>
 {{end}}
 {{end}}
+
+{{/* ws-home is a workspace's Home under its answer card (#233): Needs you, its repositories as cards under their projects, and the week. */}}
+{{define "ws-home"}}<div id="ws-home"{{if .Refresh}} hx-get="{{.Part}}" hx-trigger="load delay:{{.Refresh}}s" hx-select="#ws-home" hx-select-oob="#answer" hx-swap="outerHTML"{{end}}>
+{{range .Limits}}{{template "notice" (uiNotice "warn" . nil)}}{{end}}
+{{with .Loading}}<p class="hint" role="status">{{.}}</p>{{end}}
+{{if .Needs}}<section class="card" id="needs-you" aria-labelledby="needs-title">
+  <h2 id="needs-title">Needs you</h2>
+  {{template "rows" .Needs}}
+  {{with .More}}<details class="more"><summary>{{len .}} more</summary>{{template "rows" .}}</details>{{end}}
+</section>{{end}}
+{{with .Nudge}}<p>Group repositories your team follows together. <a href="{{.}}">Make a project</a></p>{{end}}
+{{range .Groups}}<section class="ws-group" aria-label="{{.Name}}">
+  <div class="org-ws-head"><h2>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h2><span class="hint">{{.Count}}</span></div>
+  <div class="mp-cards ws-cards">{{range .Cards}}<a class="mp-card {{.State}}" href="{{.Href}}"><span class="mp-card-title">{{template "mp-mark" .State}}<strong>{{.Name}}</strong></span><span>{{.Answer}}</span>{{if .Merged}}{{template "mp-spark" .Spark}}<span>{{.Merged}}</span>{{end}}</a>{{end}}</div>
+</section>{{end}}
+{{if or .Showing .Prev .Next}}<div class="org-pager">{{with .Showing}}<p class="hint" role="status">{{.}}</p>{{end}}
+  {{with .Prev}}<a class="button" href="{{.Href}}">{{.Text}}</a>{{end}}{{with .Next}}<a class="button" href="{{.Href}}">{{.Text}}</a>{{end}}</div>{{end}}
+{{if .Week}}<section id="week" aria-labelledby="week-title">
+  <h2 id="week-title">This week</h2>
+  <div class="tiles">{{range .Week}}<div class="tile"><span class="lbl">{{.Label}}</span><span class="num">{{.Num}}</span></div>{{end}}</div>
+</section>{{end}}
+</div>{{end}}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -663,5 +664,103 @@ func TestRenamedWorkspaceNamedOnHomeAndSwitcher(t *testing.T) {
 	}
 	if got := menuGroups([]crumb{both["acme"]}, both, []string{"acme/app", "beta/web"}, nil, ""); len(got) != 1 || len(got[0].Repos) != 2 {
 		t.Errorf("menu: %+v, want one workspace with both", got)
+	}
+}
+
+// #233: a workspace opens on Home: what needs the person, then its
+// repositories as cards under their projects, then the week. Only
+// repositories of the workspace that the person can see are on it, and
+// changes are offered only to those who may make them.
+func TestWorkspaceHome(t *testing.T) {
+	t.Parallel()
+	home := func(t *testing.T, role string, projects bool, repos ...string) string {
+		t.Helper()
+		o, fp := projectsPageSite(t)
+		if !projects {
+			fp.projects, fp.in = map[string]store.Project{}, ""
+		}
+		o.role(role, http.StatusOK)
+		o.app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return repos, nil }
+		now := time.Now()
+		var needs []orgNeed
+		for i := range 5 {
+			needs = append(needs, orgNeed{Text: "acme/app: look at " + strconv.Itoa(i), Link: "/r/acme/app/today"})
+		}
+		o.app.orgLast.put("acme/app", orgRow{Name: "acme/app", Link: "/r/acme/app", Going: goingOK, hasData: true, needs: 5, agents: 2}, needs, now)
+		o.app.orgLast.put("acme/web", orgRow{Name: "acme/web", Link: "/r/acme/web", Going: goingRed, Tone: toneRed, hasData: true, red: true, needs: 1}, nil, now)
+		o.app.orgLast.put("acme/api", orgRow{Name: "acme/api", Link: "/r/acme/api", Going: goingOK, hasData: true}, nil, now)
+		code, page := o.get("/w/acme")
+		if code != http.StatusOK {
+			t.Fatalf("GET /w/acme: %d", code)
+		}
+		return mainOf(page) // the menus list every repository and project
+	}
+	all := []string{"acme/app", "acme/web", "acme/api", "other/secret"}
+
+	page := home(t, acmeAdmin, true, all...)
+	wantIn(t, "home", page, `<a href="/w/acme" aria-current="page">Home</a>`, "3 repositories. 2 need you.",
+		`<h2><a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, `<h2>Not in a project</h2>`,
+		"5 things need you. 2 agents working.", "Tests failing on main.", "All good.", "2 more",
+		`href="/w/acme/projects#make">Make a project</a>`, `class="button primary" href="/w/acme/people#invite">Invite people</a>`)
+	wantNotIn(t, "home", page, "secret", "Group repositories your team follows", "Client X", "Rules for every repository here")
+	if n := strings.Count(page, `class="button primary"`); n != 1 {
+		t.Errorf("%d filled buttons, want 1", n)
+	}
+	if project, rest := strings.Index(page, "Mobile app</a></h2>"), strings.Index(page, "Not in a project</h2>"); project > rest {
+		t.Error("projects come after the repositories in none")
+	}
+
+	// With no project it says they exist, to someone who can make one, and
+	// only once there are repositories to group.
+	const nudge = "Group repositories your team follows together."
+	wantIn(t, "no project", home(t, acmeAdmin, false, all...), nudge, `<h2>Repositories</h2>`)
+	wantNotIn(t, "two repositories", home(t, acmeAdmin, false, all[:2]...), nudge)
+	page = home(t, acmeMember, false, all...)
+	wantIn(t, "a member", page, "3 repositories.")
+	wantNotIn(t, "a member", page, "Make a project", "Invite people", nudge)
+}
+
+// #233: a repository's merged number and usual time on its workspace's Home
+// are Today's for the same week (stats.Headline).
+func TestWorkspaceHomeWeekMatchesToday(t *testing.T) {
+	t.Parallel()
+	app, _ := tokenServer(t)
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	app.Now = func() time.Time { return now }
+	f := newFakeStats()
+	for _, repo := range []string{"acme/app", "acme/web"} {
+		f.days = append(f.days, store.StatsDay{Repo: repo, Day: now.Add(-24 * time.Hour), TasksTaken: 1})
+	}
+	pull := func(repo string, n int, ago time.Duration, outcome string) {
+		f.pulls = append(f.pulls, store.StatsPull{Repo: repo, PR: n, Opened: now.Add(-ago - 2*time.Hour), Ended: now.Add(-ago), Outcome: outcome})
+	}
+	for i := range 6 {
+		pull("acme/app", i, time.Duration(30+i)*time.Hour, stats.OutcomeMerged)
+	}
+	pull("acme/app", 50, 40*time.Hour, stats.OutcomeClosed)
+	pull("acme/app", 51, 9*24*time.Hour, stats.OutcomeMerged) // the week before
+	pull("acme/web", 60, 5*time.Hour, stats.OutcomeMerged)
+	app.Usage = f
+
+	ctx := context.Background()
+	w := workspaceWeekOf(ctx, app, []string{"acme/app", "acme/web"})
+	for repo, want := range map[string]int{"acme/app": 6, "acme/web": 1} {
+		h, ok := app.headlineFor(ctx, repo, now)
+		if !ok || h.This.Merged != want || w.repos[repo].merged != h.This.Merged {
+			t.Errorf("%s: %d merged here, Today counts %d, want %d", repo, w.repos[repo].merged, h.This.Merged, want)
+		}
+		days := 0.0
+		for _, n := range w.repos[repo].days {
+			days += n
+		}
+		if int(days) != want {
+			t.Errorf("%s: the days add up to %v, want %d", repo, days, want)
+		}
+	}
+	if len(w.tiles) < 2 || w.tiles[0].Num != "7" || w.tiles[1].Num != "2 h" {
+		t.Errorf("tiles: %+v", w.tiles)
+	}
+	if w := workspaceWeekOf(ctx, app, nil); len(w.tiles) > 0 && w.tiles[0].Num != "0" {
+		t.Errorf("no repository: %+v", w.tiles)
 	}
 }
