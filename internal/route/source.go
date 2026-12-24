@@ -239,9 +239,10 @@ func readSources(ctx context.Context, srcs []TaskSource, repo string, focus, fir
 func mergeTasks(tasks []Task, focus, first []string) []Task {
 	rank := make(map[string]int, len(tasks))
 	top := make(map[string]int, len(tasks))
-	for _, t := range tasks {
+	for i, t := range tasks {
 		k := t.Ref + "\x00" + t.SourceName
 		rank[k], top[k] = focusRank(t, focus), firstRank(t, first)
+		tasks[i].focus = rank[k]
 	}
 	sort.SliceStable(tasks, func(i, j int) bool {
 		a, b := tasks[i], tasks[j]

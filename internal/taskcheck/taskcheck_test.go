@@ -1,6 +1,7 @@
 package taskcheck
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -8,6 +9,12 @@ import (
 func TestCheck(t *testing.T) {
 	t.Parallel()
 	files := []string{"a/b.go", "a/b_test.go", "a/c.go", "a/c_lru_test.go", "x/y_test.go", "docs/x.md"}
+	for i := range WideFiles {
+		files = append(files, fmt.Sprintf("many/%d.txt", i))
+		if i > 0 {
+			files = append(files, fmt.Sprintf("some/%d.txt", i))
+		}
+	}
 	known := func(n int) bool { return n == 5 }
 	const done = "\n## Done when\n- [ ] it works\n"
 	cases := map[string]struct {
@@ -46,6 +53,9 @@ func TestCheck(t *testing.T) {
 		"inline plain label":    {Task{Body: "Done when: it works.", Paths: []string{"a/c.go"}}, nil},
 		"heading no items":      {Task{Body: "## Done when\n\n", Paths: []string{"a/c.go"}}, []Kind{NoDoneWhen}},
 		"prose is not a label":  {Task{Body: "Done when the tests pass.", Paths: []string{"a/c.go"}}, []Kind{NoDoneWhen}},
+		"wide glob":             {Task{Body: done, Paths: []string{"many/**"}}, []Kind{WidePath}},
+		"wide folder":           {Task{Body: done, Paths: []string{"many/"}}, []Kind{WidePath}},
+		"just under wide":       {Task{Body: done, Paths: []string{"some/**"}}, nil},
 		"new test file":         {Task{Body: done, Paths: []string{"a/c.go", "a/c_new_test.go"}}, []Kind{NewFileNote}},
 		"new doc file":          {Task{Body: done, Paths: []string{"a/c.go", "docs/new.md"}}, []Kind{NewFileNote}},
 		"new source file":       {Task{Body: done, Paths: []string{"a/new.go"}}, []Kind{PathNoMatch}},
@@ -65,7 +75,7 @@ func TestCheck(t *testing.T) {
 			if p.Message == "" {
 				t.Errorf("%s: %s has no message", name, p.Kind)
 			}
-			if p.Warning != (p.Kind == LongText || p.Kind == NoTestFile || p.Kind == NewFileNote || p.Kind == PathNoMatch) {
+			if p.Warning != (p.Kind == LongText || p.Kind == WidePath || p.Kind == NoTestFile || p.Kind == NewFileNote || p.Kind == PathNoMatch) {
 				t.Errorf("%s: %s warning = %v", name, p.Kind, p.Warning)
 			}
 		}
