@@ -248,14 +248,7 @@ func TestLiveShowsLastCardsThenTellsTabsWhenRebuilt(t *testing.T) {
 	var mu sync.Mutex
 	var due []func()
 	app.live.After = func(_ time.Duration, f func()) { mu.Lock(); due = append(due, f); mu.Unlock() }
-	settle := func() int {
-		app.live.WG.Wait()
-		app.Router.WaitReads()
-		app.live.WG.Wait()
-		app.live.Mu.Lock()
-		defer app.live.Mu.Unlock()
-		return app.live.Reads
-	}
+	settle := liveReads(app)
 	tab, end, _ := app.changes.subscribe("acme/app")
 	defer end()
 	app.livePeek("acme/app")
@@ -359,5 +352,50 @@ func TestClosedPullRequestLeavesOpenPages(t *testing.T) {
 	}
 	if len(tab) == 0 {
 		t.Error("the open tab wasn't told")
+	}
+}
+
+// A change to Mergepace's own task list (a press on Work, the connector, the
+// API or the task webhook) makes the cards of Work and Today be read again
+// and tells the open tabs, though its events are kept only for the numbers
+// (#838). A burst of changes makes one read, and none of the git host's
+// pages or pull requests.
+func TestOwnTaskChangeRereadsCardsOnce(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{events.TaskAdded, events.TaskChanged, events.TaskRemoved, events.TaskDone} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			app, _ := boardServer(t)
+			now := time.Now()
+			app.Now = func() time.Time { return now }
+			app.live.After = func(time.Duration, func()) {}
+			reads := liveReads(app)
+			tab, end, _ := app.changes.subscribe("acme/app")
+			defer end()
+			app.livePeek("acme/app")
+			if n := reads(); n != 1 {
+				t.Fatalf("first view: %d reads, want 1", n)
+			}
+			now = now.Add(liveCoalesce + time.Second)
+			for range 3 { // a burst
+				app.eventChanged(events.Event{Repo: "acme/app", Kind: kind, Task: "mp-1"})
+			}
+			if n := reads(); n != 2 || len(tab) != 1 {
+				t.Fatalf("after %s: %d card reads (want 2), tab told %d times (want 1)", kind, n, len(tab))
+			}
+		})
+	}
+}
+
+// liveReads returns a function that waits for the card reads and the tab
+// wake-ups in flight, then says how many card reads were made so far.
+func liveReads(app *Server) func() int {
+	return func() int {
+		app.live.WG.Wait()
+		app.Router.WaitReads()
+		app.live.WG.Wait()
+		app.live.Mu.Lock()
+		defer app.live.Mu.Unlock()
+		return app.live.Reads
 	}
 }

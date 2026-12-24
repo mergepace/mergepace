@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -182,4 +183,29 @@ func TestLevelAuditStates(t *testing.T) {
 	fold := auditFold(t, page)
 	wantIn(t, "project", fold, "Brought back project Mobile app.", "the admins of project Mobile app")
 	wantNotIn(t, "project", fold, "acme/secret")
+}
+
+// Where the plan doesn't include the audit log download, the fold says so
+// in place of Download (CSV), with Settings › Plan; its entries stay for
+// every plan. A plan that can't be read says to try again.
+func TestLevelAuditDownloadNotInPlan(t *testing.T) {
+	t.Parallel()
+	o, pl := newProjectPageSite(t)
+	withAudit(o, pl, orgAuditLines()...)
+	plan := &switchPlans{}
+	withPlans(plan)(o.app)
+	_, page := o.get("/w/acme/rules")
+	fold := auditFold(t, page)
+	wantIn(t, "not included", fold, "acme's plan doesn't include the audit log download.", `href="/settings#plan"`, "Open Settings › Plan", "Keep it quiet")
+	wantNotIn(t, "not included", fold, "Download (CSV)")
+	plan.set(plans.Plan{}, false, true)
+	_, page = o.get(projectPage + "/rules")
+	fold = auditFold(t, page)
+	wantIn(t, "unread", fold, "Try again in a minute.")
+	wantNotIn(t, "unread", fold, "Download (CSV)", "Open Settings › Plan")
+	plan.set(plans.Plan{AuditLog: true}, true, false)
+	_, page = o.get("/w/acme/rules")
+	fold = auditFold(t, page)
+	wantIn(t, "included", fold, "Download (CSV)")
+	wantNotIn(t, "included", fold, "plan doesn")
 }
