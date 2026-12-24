@@ -245,7 +245,7 @@ func (f *Fake) ChangeForCommit(_ context.Context, id, sha string) (codehost.Chan
 		return codehost.Change{}, err
 	}
 	for _, c := range r.changes {
-		if (c.HeadSHA == sha || c.MergeSHA == sha) {
+		if c.HeadSHA == sha || c.MergeSHA == sha {
 			return c.Change, nil
 		}
 	}
