@@ -47,6 +47,7 @@ Fixed rules decide, never a model. There is one open case per workspace and caus
 - **The same cause in 3 or more workspaces within an hour is one server case:** it is most likely Mergepace's own bug. The others attach to it, and one reply can go to all.
 - A stuck-work case closes by itself once the thing moves. A server error's case closes when the error stays away for 48 hours after a newer version went live.
 - An operator is notified only when a case needs a person. Stuck work never notifies: it is on the Cases list and in the number beside "Operator" (owner, 2026-12-24).
+- Stuck work in a workspace an operator runs themselves (an admin of one of its repositories) is left out of that operator's list and number: its Today page tells them already. Other operators see it (owner, 2026-12-24).
 
 ## Report a problem
 

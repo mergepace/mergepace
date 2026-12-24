@@ -36,6 +36,10 @@ type repoListEntry struct {
 	repos   []string
 	at      time.Time
 	reading chan struct{} // open while a refresh runs; at most one per person
+	// late is the refresh (reading) a page has already waited frameWait for:
+	// whoever asks while it still runs gets the last list at once, so a page
+	// whose menu, pill and counts all ask waits once, not once each (#939).
+	late chan struct{}
 	// saved: repos is the list saved in the database (read by an earlier
 	// visit or another copy at at), until this copy's own read replaces it.
 	saved bool
@@ -147,6 +151,7 @@ type repoList struct {
 
 // repoListOf is myRepos; quick: with no last list, wait no longer than the
 // page frame does (frameWait) and answer reading while the read goes on.
+// One read is waited for that long once, whoever asks after that.
 func (s *Server) repoListOf(r *http.Request, quick bool) repoList {
 	key, ok := s.repoListKey(r)
 	if !ok {
@@ -175,16 +180,21 @@ func (s *Server) repoListOf(r *http.Request, quick bool) repoList {
 		req := r.Clone(context.WithoutCancel(r.Context()))
 		s.goBackground("repository list", func() { s.refreshRepoList(key, e, req, done) })
 	}
-	done := e.reading
+	done, late := e.reading, e.late == e.reading
 	s.mu.Unlock()
 
-	if has || quick {
+	switch {
+	case (has || quick) && late:
+	case has || quick:
 		select {
 		case <-done:
 		case <-s.frameAfter(pageWait(frameWait)):
+			s.mu.Lock()
+			e.late = done
+			s.mu.Unlock()
 		case <-r.Context().Done():
 		}
-	} else {
+	default:
 		select {
 		case <-done:
 		case <-r.Context().Done():

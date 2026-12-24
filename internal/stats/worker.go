@@ -134,7 +134,7 @@ type MarkStore interface {
 
 // MainStore is what a WorkerStore may also offer: the events that say when
 // the tests on main failed and passed again. Without it, a merge that broke
-// main before Recent is saved as failing until the next green it can see.
+// main before Recent counts as failing until the next green it can see.
 type MainStore interface {
 	// MainEvents gives repo's events of events.MainEventKinds between from
 	// and to, and the last red and green before from, oldest first.
@@ -273,6 +273,7 @@ type Worker struct {
 	seen     map[string]map[string]bool // lower-case repo → tasks task_seen was recorded for
 	seenAt   map[string]time.Time       // lower-case repo → the ready list read already looked at
 	cleaned  map[string]time.Time       // lower-case repo → the creation time its older rows were deleted for
+	repaired map[string]bool            // lower-case repo → its days' main numbers were corrected (repairMain)
 	known    []string
 	knownAt  time.Time
 	active   []string // EventRepos since ActiveWindow, read at activeAt
