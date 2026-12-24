@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -307,5 +308,141 @@ func TestBrokenJobLogsOneError(t *testing.T) {
 	}
 	if got, want := strings.Join(levels, ""), "WWWWEWW"; got != want {
 		t.Fatalf("levels by failure = %s, want %s", got, want)
+	}
+}
+
+// lateStore is a Store of saved rows kept in memory: RunDue and Late need
+// nothing else of it.
+type lateStore struct {
+	mu   sync.Mutex
+	rows []store.DuePair
+	fail error
+}
+
+func (l *lateStore) SyncDueWork(_ context.Context, job string, repos []string, now time.Time) (int64, int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range repos {
+		l.rows = append(l.rows, store.DuePair{Job: job, Repo: r, Next: now})
+	}
+	return int64(len(repos)), 0, nil
+}
+func (l *lateStore) WakeDueWork(context.Context, string, string, time.Time) error { return nil }
+func (l *lateStore) DueWork(_ context.Context, jobs []string, now time.Time, _ int) ([]store.DuePair, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fail != nil {
+		return nil, l.fail
+	}
+	var out []store.DuePair
+	for _, p := range l.rows {
+		if slices.Contains(jobs, p.Job) && !p.Next.IsZero() && !p.Next.After(now) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+func (l *lateStore) TakeDueWork(context.Context, string, string, string, time.Time, time.Time) (bool, int, error) {
+	return true, 0, nil
+}
+func (l *lateStore) DoneDueWork(_ context.Context, job, repo, _ string, ran, next time.Time, _ int) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i, p := range l.rows {
+		if p.Job == job && p.Repo == repo {
+			l.rows[i].LastRun, l.rows[i].Next = ran, next
+		}
+	}
+	return true, nil
+}
+
+func lateNames(t *testing.T, s *Scheduler, c *clock) []string {
+	t.Helper()
+	l, err := s.Late(context.Background(), c.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, x := range l {
+		out = append(out, x.Name)
+	}
+	return out
+}
+
+// A job that never ran once is late after its time: the weekly reports
+// that never ran. One that finished, even with nothing to do, is not; one
+// that is off (not registered) is never expected.
+func TestLateNeverRanAndFinished(t *testing.T) {
+	t.Parallel()
+	c := newClock()
+	s := newScheduler(t, &lateStore{}, c, "a", Options{})
+	register(t, s, Job{Name: "weekly", Run: func(context.Context, string, time.Time) (time.Time, error) {
+		return time.Time{}, nil
+	}})
+	s.Expect("weekly", 7*24*time.Hour)
+	s.Expect("off", time.Hour) // never registered: not on here
+	c.Add(21*24*time.Hour - time.Second)
+	if got := lateNames(t, s, c); len(got) != 0 {
+		t.Fatalf("late too soon: %v", got)
+	}
+	c.Add(time.Second)
+	if got := lateNames(t, s, c); len(got) != 1 || got[0] != "weekly" {
+		t.Fatalf("late = %v, want [weekly] and not the one that is off", got)
+	}
+	if _, err := s.RunDue(context.Background(), time.Minute); err != nil { // syncs, then runs: nothing to do
+		t.Fatal(err)
+	}
+	if _, err := s.RunDue(context.Background(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if got := lateNames(t, s, c); len(got) != 0 {
+		t.Fatalf("a run with nothing to do left it late: %v", got)
+	}
+}
+
+// A failed run is not a finish.
+func TestLateFailedRunIsNotAFinish(t *testing.T) {
+	t.Parallel()
+	c := newClock()
+	s := newScheduler(t, &lateStore{}, c, "a", Options{})
+	register(t, s, Job{Name: "j", Run: func(_ context.Context, _ string, now time.Time) (time.Time, error) {
+		return now, errors.New("broken")
+	}})
+	s.Expect("j", time.Hour)
+	s.RunDue(context.Background(), time.Minute)
+	c.Add(3 * time.Hour)
+	if got := lateNames(t, s, c); len(got) != 1 {
+		t.Fatalf("late = %v", got)
+	}
+}
+
+// A job another copy runs isn't late here: its last finish is read from the
+// saved rows. When they can't be read, this copy's own finishes decide.
+func TestLateReadsSavedFinishes(t *testing.T) {
+	t.Parallel()
+	c := newClock()
+	st := &lateStore{}
+	s := newScheduler(t, st, c, "b", Options{})
+	register(t, s, Job{Name: "j", Repos: repos("acme/x"), Run: func(context.Context, string, time.Time) (time.Time, error) {
+		return time.Time{}, nil
+	}})
+	s.Expect("j", time.Hour)
+	c.Add(5 * time.Hour)
+	st.rows = []store.DuePair{{Job: "j", Repo: "acme/x", Next: c.Now().Add(time.Hour), LastRun: c.Now().Add(-time.Minute)}}
+	if got := lateNames(t, s, c); len(got) != 0 {
+		t.Fatalf("another copy's finish was ignored: %v", got)
+	}
+	// A copy that can't read the rows answers from its own finishes, and
+	// says so.
+	s2 := newScheduler(t, st, c, "c", Options{})
+	register(t, s2, Job{Name: "j", Run: func(context.Context, string, time.Time) (time.Time, error) {
+		return time.Time{}, nil
+	}})
+	s2.Expect("j", time.Hour)
+	c.Add(4 * time.Hour)
+	st.fail = errors.New("database down")
+	l, err := s2.Late(context.Background(), c.Now())
+	if err == nil || len(l) != 1 {
+		t.Fatalf("late = %v, err = %v", l, err)
 	}
 }

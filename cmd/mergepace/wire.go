@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/jobwatch"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/oauth"
@@ -384,6 +385,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		if err := useDueWork(app, due, webhookWorkDB{keeper.conn.Load}); err != nil {
 			return nil, err
 		}
+		watchJobs(due, app)
 		routerStarts(app.Router, keeper)
 		// Each task handed out carries its usage estimate, which the stats
 		// worker keeps up to date (#305).
@@ -761,4 +763,28 @@ func appLogin(a *ghapp.App) func(context.Context) string {
 		}
 		return ""
 	}
+}
+
+// watchJobs has the due-work jobs that must keep finishing watched:
+// /healthz/deep says which one is late (jobwatch). A job that is off, or
+// not registered here, is never late, so the list can name every job that
+// may run. Jobs woken only by events (no pace) are not listed. The weekly
+// ones' names are theirs in internal/web.
+func watchJobs(due *duework.Scheduler, app *web.Server) {
+	for name, every := range map[string]time.Duration{
+		jobClaimExpiry:       time.Minute,
+		jobReseal:            resealEvery,
+		jobSignIns:           web.SweepSignInsEvery,
+		jobPurge:             purgeEvery,
+		jobOrgDeletes:        orgDeleteEvery,
+		jobOwnedKeys:         time.Hour,
+		"token report":       7 * 24 * time.Hour,
+		"prompt suggestions": 7 * 24 * time.Hour,
+	} {
+		due.Expect(name, every)
+	}
+	app.SetLateJobs(func(ctx context.Context, now time.Time) []jobwatch.Late {
+		late, _ := due.Late(ctx, now) // unreadable rows: this copy's own finishes decide
+		return late
+	})
 }
