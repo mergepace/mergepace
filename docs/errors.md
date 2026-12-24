@@ -1,8 +1,14 @@
 # Errors from your app
 
-Mergepace can count the errors your app hits in production, sent by the error tool you already use, so each one can become a task that an agent fixes. This page is about the signed webhook that receives them and what Mergepace keeps. Making tasks from them, and checking after the deploy that the error stopped, are described below; the page to connect a tool and the question on Rules come next ([the design](design/errors/README.md)). For the Mergepace server's own errors, see [Issues for the server's own errors](server-problems.md).
+Mergepace can count the errors your app hits in production, sent by the error tool you already use, so each one can become a task that an agent fixes. This page is about the signed webhook that receives them and what Mergepace keeps. Connecting your tool, making tasks from the errors, and checking after the deploy that the error stopped are described below ([the design](design/errors/README.md)). For the Mergepace server's own errors, see [Issues for the server's own errors](server-problems.md).
 
 Receiving errors changes nothing by itself: they are only counted, until what should happen with them is set (see "Tasks from errors").
+
+## Connect your error tool
+
+On **Team**, under More, the **Error tool** card has one button, **Connect**. It makes the address your tool posts to and a signing secret, and shows the secret once, in a page that is never compressed or kept: copy it then. If you lose it, remove the connection and connect again. **Test** says whether the connection is ready, and **Remove** deletes it and its secret. Only a repository's admins can use them, and only with script on, so the secret can be shown.
+
+Connecting changes nothing by itself: errors are counted. On **Rules**, the question **What should happen with errors from your app?** says what to do with them: *Nothing* (the default), *Make tasks, I start them*, or *Make tasks and let agents fix them*. It also says how many tasks the last 7 days of errors would have made, an estimate from the counts already saved (it reads nothing from your tool, and may differ from what really happens, as it counts days, not hours). Choosing the last one asks "Looser:" first, as agents then start work from your app's errors. **Where tasks go**, folded under the question, is Mergepace's own list for now. The question shows only where the server's file offers it to your organization (`app_errors.orgs`).
 
 ## Send errors
 
@@ -75,7 +81,7 @@ What happens with errors from your app is the setting `app_errors.act`:
 | `ask` | Makes a task on Mergepace's own list that waits ("Waits for a person to start it") until a person starts it |
 | `fix` | Makes a task that is handed out to agents like any other |
 
-Going to `fix` lets agents start work from your app's errors, so it is the looser choice. A value Mergepace can't read counts as `off`. Until the question on Rules arrives, an administrator of the server sets it in the server's file (`app_errors.act`, with `app_errors.orgs` naming who is offered the choice).
+Going to `fix` lets agents start work from your app's errors, so it is the looser choice. A value Mergepace can't read counts as `off`. You set it with the question on Rules (above); the server's file (`app_errors.act`, with `app_errors.orgs` naming who is offered the choice) gives the starting value.
 
 **When an error becomes a task** (the same rules as [the server's own errors](server-problems.md)):
 

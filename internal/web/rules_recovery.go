@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery"
@@ -492,4 +494,323 @@ type learnSaver interface {
 	saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall, cks ...*checkedChange) (*levelProblem, bool)
 	levelChangeSavedBy(c *levelCall, d levels.Def, ck *checkedChange, by string, also ...settingMove)
 	userID(r *http.Request) (string, int64)
+}
+
+// "What should happen with errors from your app?" on Rules
+// (docs/design/errors/README.md, "What a person sees"; #574): one question
+// with three choices, Nothing first, and where tasks go folded under it.
+// It is a level setting (levels.AppErrorsAct, levels.AppErrorsTasksIn), so
+// a save goes through the same checks as the settings API
+// (checkLevelChange, then commitLevelChange): an admin asked fresh, locks
+// from above, the version read, and "Looser:" first when it lets agents
+// start work from your app's errors. Drawn from saved data only: the
+// estimate is worked out from the saved counts (apperrors.WouldMake), and
+// opening the page reads no error tool and no code host. The question
+// loads behind the page's frame, and shows only where the server's file
+// offers the choice to the organization (config.AppErrorsOffered).
+
+// errorsQuestionPost is POST /r/{owner}/{name}/rules/errors.
+const errorsQuestionPost = "rules/errors"
+
+// errorsActChoices are the question's choices, strictest first.
+var errorsActChoices = []choice{
+	{config.AppErrorsOff, "Nothing"},
+	{config.AppErrorsAsk, "Make tasks, I start them"},
+	{config.AppErrorsFix, "Make tasks and let agents fix them"},
+}
+
+// errorsActTexts say what each choice does under its title.
+var errorsActTexts = map[string]string{
+	config.AppErrorsOff: "Errors are counted and no task is made. You can change this any time.",
+	config.AppErrorsAsk: "A task is made on Mergepace's own list and waits until you start it.",
+	config.AppErrorsFix: "A task is made and agents take it like any other.",
+}
+
+// errorsLooserText is the line shown before Fix is chosen.
+const errorsLooserText = "Looser: agents may start work from errors your app hits, without you starting each task."
+
+// errorsResult is what a post left: the Saved line, a question, or a
+// problem.
+type errorsResult struct {
+	Saved     string
+	Version   int64
+	Setting   levels.Setting
+	Ask       []string
+	AskValue  string
+	AskKey    string
+	Problem   string
+	Unchanged bool
+}
+
+// errorsQuestion is the question's view.
+type errorsQuestion struct {
+	Repo         string
+	Choices      *uiChoices
+	Where        *uiChoices
+	Version      int64
+	WhereVersion int64
+	Estimate     string
+	CanEdit      bool
+	// Note says why there is no form: a lock from above, or who may.
+	Note string
+	// WhereOpen: the fold opens, as the last press was about it.
+	WhereOpen bool
+	Res       *errorsResult
+}
+
+// errorsEstimate is the question's one line about the last 7 days, from
+// the saved counts.
+func (s *Server) errorsEstimate(ctx context.Context, repo string) string {
+	rd, ok := s.TaskHooks.(interface {
+		AppErrorsSeen(ctx context.Context, repo string, since time.Time) ([]apperrors.Seen, error)
+	})
+	if !ok {
+		return "Errors your tool sends are counted here once it is connected on Team."
+	}
+	now := s.now()
+	seen, err := rd.AppErrorsSeen(ctx, repo, now.UTC().AddDate(0, 0, -(apperrors.WouldMakeDays-1)))
+	if err != nil {
+		return "The estimate can't be read right now. Reload in a minute."
+	}
+	return apperrors.WouldMakeText(apperrors.WouldMake(seen, now), len(seen))
+}
+
+// errorsQuestionFor builds the question; res is what a press left (nil
+// when only shown). ok is false where the server doesn't offer it.
+func (s *Server) errorsQuestionFor(r *http.Request, repo string, res *errorsResult) (*errorsQuestion, bool) {
+	owner, _, _ := strings.Cut(repo, "/")
+	if !s.Config.AppErrorsOffered(owner) {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	v := &errorsQuestion{Repo: repo, Res: res, Estimate: s.errorsEstimate(ctx, repo)}
+	if v.Res == nil {
+		v.Res = &errorsResult{}
+	}
+	c := s.undoCall(ctx, r, repo)
+	if c == nil {
+		v.Note = "Settings saved at levels aren't on on this server yet. Whoever runs it sets that up."
+		return v, true
+	}
+	eff, err := s.resolveCall(c)
+	if err != nil {
+		v.Note = "This setting can't be read right now. Reload in a minute."
+		return v, true
+	}
+	act, tasksIn := eff.Get(levels.AppErrorsAct), eff.Get(levels.AppErrorsTasksIn)
+	v.Version, v.WhereVersion = c.own.Version(levels.AppErrorsAct), c.own.Version(levels.AppErrorsTasksIn)
+	// A value Mergepace can't read counts as the strictest.
+	cur := config.CleanAppErrorsAct(fmt.Sprint(act.Value))
+	where := config.CleanAppErrorsTasksIn(fmt.Sprint(tasksIn.Value))
+	v.Choices = &uiChoices{Name: "value", Label: "What should happen with errors from your app?"}
+	for _, ch := range errorsActChoices {
+		v.Choices.Items = append(v.Choices.Items, uiChoice{Value: ch.Value, Title: ch.Title, Line: errorsActTexts[ch.Value], On: ch.Value == cur})
+	}
+	v.Where = &uiChoices{Name: "value", Label: "Where tasks go", Items: []uiChoice{
+		{Value: config.AppErrorsList, Title: "Mergepace's own list", Line: "Nothing is written to your repository.", On: where == config.AppErrorsList},
+		{Value: config.AppErrorsIssues, Title: "Issues on your code host", Line: "Not available yet.", Disabled: true, On: where == config.AppErrorsIssues},
+	}}
+	v.WhereOpen = v.Res.Setting == levels.AppErrorsTasksIn
+	ed := s.mayEditLevel(ctx, r, c.target)
+	switch {
+	case act.LockedBy != nil && levelRank(act.LockedBy.Kind) < levelRank(levels.Repo):
+		m := repoMarkerOn(repo, orgTabRules, act.From, act.LockedBy)
+		v.Note = m.From + ". " + m.Note
+	case !ed.OK && ed.Why != "":
+		v.Note = ed.Why
+	case !ed.OK:
+		v.Note = "Only the repository's admins can change this."
+	default:
+		v.CanEdit = s.settingsReady()
+	}
+	return v, true
+}
+
+// SavedUI is the Saved line, with Undo.
+func (v *errorsQuestion) SavedUI() *uiSaved {
+	if v.Res == nil || v.Res.Saved == "" {
+		return nil
+	}
+	u := uiPostAction("Undo", "/r/"+v.Repo+"/rules/undo", "setting", string(v.Res.Setting), "v", strconv.FormatInt(v.Res.Version, 10))
+	u.Plain = true
+	return &uiSaved{What: v.Res.Saved, Undo: u}
+}
+
+// NoticeUI says what is wrong, or that nothing changed.
+func (v *errorsQuestion) NoticeUI() *uiNotice {
+	switch {
+	case v.Res == nil:
+		return nil
+	case v.Res.Problem != "":
+		return &uiNotice{Tone: toneBad, Text: v.Res.Problem}
+	case v.Res.Unchanged:
+		return &uiNotice{Text: levelUnchanged}
+	}
+	return nil
+}
+
+// LooserUI is the "Looser:" question before Fix: Use it saves the same
+// value, Keep leaves it as it is.
+func (v *errorsQuestion) LooserUI() *uiLooser {
+	if v.Res == nil || len(v.Res.Ask) == 0 {
+		return nil
+	}
+	post := "/r/" + v.Repo + "/" + errorsQuestionPost
+	return &uiLooser{ID: "errors-looser", Lines: v.Res.Ask,
+		Use: &uiAction{Label: "Use it", Post: post, Primary: true, Target: "#errors-question", Swap: "outerHTML", Fields: []uiField{
+			{Name: "setting", Value: string(v.Res.Setting)}, {Name: "value", Value: v.Res.AskValue},
+			{Name: "v", Value: strconv.FormatInt(v.versionOf(v.Res.Setting), 10)}, {Name: "confirm", Value: v.Res.AskKey}}},
+		Keep: &uiAction{Label: "Keep it as it is", Post: "/r/" + v.Repo + "/" + errorsQuestionPost + "?keep=1", Target: "#errors-question", Swap: "outerHTML"}}
+}
+
+func (v *errorsQuestion) versionOf(s levels.Setting) int64 {
+	if s == levels.AppErrorsTasksIn {
+		return v.WhereVersion
+	}
+	return v.Version
+}
+
+// errorsPart is GET /r/{owner}/{name}/rules/errors: the question, loaded
+// behind Rules' frame; nothing where the server doesn't offer it.
+func (s *Server) errorsPart(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	if !isHX(r) {
+		http.Redirect(w, r, repoPath(repo)+"/rules", http.StatusSeeOther)
+		return
+	}
+	s.errorsShow(w, r, repo, nil)
+}
+
+// errorsShow answers with the question holding res, or with nothing where
+// it isn't offered.
+func (s *Server) errorsShow(w http.ResponseWriter, r *http.Request, repo string, res *errorsResult) {
+	v, ok := s.errorsQuestionFor(r, repo, res)
+	if !ok {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		return
+	}
+	s.renderHX(w, r, "rules", "errors-question", v)
+}
+
+// saveErrorsQuestion is POST /r/{owner}/{name}/rules/errors: a choice of
+// the question or of the fold, and Use it after "Looser:". The admin check
+// is made again here, whatever the page showed.
+func (s *Server) saveErrorsQuestion(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	if !isHX(r) {
+		http.Error(w, "Nothing was saved: this press needs the page's script. Turn script on and press it on Rules.", http.StatusBadRequest)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+		return
+	}
+	setting := levels.Setting(r.PostFormValue("setting"))
+	fail := func(problem string) {
+		s.errorsShow(w, r, repo, &errorsResult{Setting: setting, Problem: problem})
+	}
+	if r.URL.Query().Get("keep") == "1" {
+		s.errorsShow(w, r, repo, nil)
+		return
+	}
+	owner, _, _ := strings.Cut(repo, "/")
+	if !s.Config.AppErrorsOffered(owner) {
+		s.notFound(w, r)
+		return
+	}
+	var known []string
+	switch setting {
+	case levels.AppErrorsAct:
+		known = config.AppErrorsActs
+	case levels.AppErrorsTasksIn:
+		known = config.AppErrorsTasksIn
+	default:
+		fail(levelPickText)
+		return
+	}
+	raw := strings.TrimSpace(r.PostFormValue("value"))
+	if !slices.Contains(known, raw) {
+		fail(levelPickText)
+		return
+	}
+	// "issues" isn't built yet: it is offered greyed out, and refused here.
+	if setting == levels.AppErrorsTasksIn && raw == config.AppErrorsIssues {
+		fail("Nothing was saved: issues on your code host aren't available yet. Mergepace's own list is the choice for now.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	c := s.undoCall(ctx, r, repo)
+	if c == nil {
+		fail("Nothing was saved: settings saved at levels aren't on on this server yet. Whoever runs it sets that up.")
+		return
+	}
+	if ed := s.mayEditLevel(ctx, r, c.target); !ed.OK {
+		why := ed.Why
+		if why == "" {
+			why = "Only the repository's admins can change this."
+		}
+		fail("Nothing was saved: " + why)
+		return
+	}
+	d, _ := levels.Lookup(setting)
+	version, err := strconv.ParseInt(r.PostFormValue("v"), 10, 64)
+	if err != nil || version != c.own.Version(setting) {
+		fail(levelStaleText)
+		return
+	}
+	if eff, err := s.resolveCall(c); err == nil && fmt.Sprint(eff.Get(setting).Value) == raw && c.own.Level.Settings[setting].IsSet() {
+		s.errorsShow(w, r, repo, &errorsResult{Setting: setting, Unchanged: true})
+		return
+	}
+	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: setting, Op: store.SetValue, Value: raw, Version: version})
+	if p != nil {
+		fail("Nothing was saved: " + p.detail)
+		return
+	}
+	lines := ck.allLooser()
+	if setting == levels.AppErrorsAct && raw == config.AppErrorsFix && !slices.Contains(lines, errorsLooserText) {
+		lines = append([]string{errorsLooserText}, lines...)
+	}
+	// Anything looser is asked about first; Use it sends back a key of the
+	// lines it was shown, so a change made above since asks again.
+	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
+		s.errorsShow(w, r, repo, &errorsResult{Setting: setting, Ask: lines, AskValue: raw, AskKey: key})
+		return
+	}
+	if p, retry := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
+		if retry {
+			w.Header().Set("Retry-After", "60")
+		}
+		if p.detail == (&store.ConflictError{}).Error() {
+			fail(levelStaleText)
+			return
+		}
+		fail("Nothing was saved: " + p.detail)
+		return
+	}
+	who := s.user(r)
+	for _, l := range lines {
+		s.Log.Info("settings change", "repo", repo, "by", who, "change", l)
+	}
+	s.Log.Info("settings saved", "repo", repo, "by", who, "setting", string(setting))
+	s.afterSettings(repo)
+	what := "errors from your app: " + raw
+	if setting == levels.AppErrorsTasksIn {
+		what = "where error tasks go: " + raw
+	}
+	saved := &errorsResult{Setting: setting, Saved: what}
+	if c2 := s.undoCall(ctx, r, repo); c2 != nil {
+		saved.Version = c2.own.Version(setting)
+	}
+	s.errorsShow(w, r, repo, saved)
 }
