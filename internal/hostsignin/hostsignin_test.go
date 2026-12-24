@@ -14,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
@@ -134,6 +135,10 @@ func TestSignIn(t *testing.T) {
 	}
 	if !got.Started.Equal(clock.Add(-time.Minute)) {
 		t.Errorf("started %v: signing out everywhere must end a sign-in in progress", got.Started)
+	}
+	// Its token is kept with the session, to read what they may do there.
+	if want := hosttoken.Encode(oauthclient.Token{Access: "tok"}); got.HostToken != want {
+		t.Errorf("kept %q, want %q", got.HostToken, want)
 	}
 	// Used once.
 	if w := s.get("/auth/host/forge.example/callback?code=good&state=" + state); w.Code != http.StatusBadRequest || len(s.signed) != 1 {

@@ -828,9 +828,13 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.RecoveryAfter:   c.RecoveryAfterMinutes(),
 		levels.RecoveryActions: c.RecoveryActionsADay(),
 		levels.RecoveryChecks:  c.RecoveryChecksAMonth(),
-		levels.Merge:           merge,
-		levels.ReviewParallel:  settings.DefaultReviewParallel, // the server's file has no Reviewers at once
-		levels.StartsPaused:    false,
+		// Errors from the app (docs/design/errors): the file's values,
+		// each the strictest when it can't be read.
+		levels.AppErrorsAct:     config.CleanAppErrorsAct(c.AppErrors.Act),
+		levels.AppErrorsTasksIn: config.CleanAppErrorsTasksIn(c.AppErrors.TasksIn),
+		levels.Merge:            merge,
+		levels.ReviewParallel:   settings.DefaultReviewParallel, // the server's file has no Reviewers at once
+		levels.StartsPaused:     false,
 	}
 	v[levels.Train], v[levels.TrainSize] = levels.TrainInForce(c)
 	v[levels.TrustedStatuses] = levels.TrustedStatusesInForce(c) // none trusted unless the file lists some
@@ -954,6 +958,12 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 				*to = n
 			}
 		}
+	}
+	if v, ok := str(levels.AppErrorsAct); ok {
+		cfg.AppErrors.Act = config.CleanAppErrorsAct(v)
+	}
+	if v, ok := str(levels.AppErrorsTasksIn); ok {
+		cfg.AppErrors.TasksIn = config.CleanAppErrorsTasksIn(v)
 	}
 	if v, ok := str(levels.Triage); ok {
 		cfg.Triage = v

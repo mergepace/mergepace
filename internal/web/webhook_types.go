@@ -15,8 +15,9 @@ import (
 )
 
 // kickAfter runs the dispatcher for repo after wait: when the burst of
-// changes a delivery started settles (route.Router.Changed). In requests
-// mode the follow-up is saved, due after wait (addHookWork).
+// changes a delivery started settles (route.Router.Changed), and has the
+// open pages look again. In requests mode the follow-up is saved, due after
+// wait (addHookWork).
 func (s *Server) kickAfter(ctx context.Context, repo string, wait time.Duration) {
 	if wait <= 0 {
 		s.Launch.kickIfLaunchers(repo)
@@ -29,7 +30,19 @@ func (s *Server) kickAfter(ctx context.Context, repo string, wait time.Duration)
 // its repository.
 type kickFacts struct{}
 
-func (*kickFacts) run(_ context.Context, s *Server, repo string) { s.Launch.kickIfLaunchers(repo) }
+// run also has the pages read again: what they read within the burst was
+// made on the router's last view, and nothing else tells them that the burst
+// has settled. With someone looking, the fresh view is read first (the same
+// read as the dispatcher's, when it runs), so the pages' next read has it.
+func (*kickFacts) run(ctx context.Context, s *Server, repo string) {
+	s.Launch.kickIfLaunchers(repo)
+	if s.Router != nil && s.changes.has(repo) {
+		if _, err := s.Router.OpenPulls(route.Dispatch(ctx), repo); err != nil {
+			s.Log.Info("webhook: the open pages show the last view a little longer", "repo", repo, "err", err)
+		}
+	}
+	pagesStale(s, repo)
+}
 
 // taskListLag is how long after an issue's delivery the task list is read
 // again for the open pages: the git host's list can lag a few seconds

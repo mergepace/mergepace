@@ -321,3 +321,27 @@ func TestErrorWatches(t *testing.T) {
 		t.Fatalf("its own fix: %d %v", n, err)
 	}
 }
+
+// #574: what the question on Rules estimates from comes from the saved
+// counts of the last days only, for the one repository asked about.
+func TestAppErrorsSeen(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	crash := apperrors.Report{Type: "PanicError", Function: "main", Fatal: true, Count: 1, At: t0.Add(-24 * time.Hour)}
+	slow := apperrors.Report{Type: "TypeError", File: "a.js", Function: "f", Count: 4, At: t0}
+	ancient := apperrors.Report{Type: "OldError", Count: 2, At: t0.Add(-30 * 24 * time.Hour)}
+	for _, repo := range []string{"acme/app", "acme/other"} {
+		if _, _, err := db.SaveAppErrors(ctx, repo, []apperrors.Report{crash, slow, ancient}, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := db.AppErrorsSeen(ctx, "ACME/app", t0.AddDate(0, 0, -6))
+	if err != nil || len(got) != 2 {
+		t.Fatalf("seen: %v %+v", err, got)
+	}
+	if n := apperrors.WouldMake(got, t0); n != 2 {
+		t.Fatalf("a crash and a kind seen 4 times would make 2 tasks, got %d from %+v", n, got)
+	}
+}

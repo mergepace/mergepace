@@ -432,6 +432,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{define "more"}}<section id="more" aria-labelledby="more-title">
   <h2 id="more-title">More</h2>
   {{template "keys" .}}
+  {{if .Repo}}{{template "error-tool-loading" .}}{{end}}
   {{with .PausedRows}}{{$open := eq $.FoldOpen "paused-agents"}}<section class="card" id="paused-agents-card">{{template "lazyfold" (dict "ID" "paused-agents" "Summary" (printf "Paused agents (%d)" (len .)) "Repo" $.Repo "Open" $open "Body" (lazyBody "agents" $open "pausedbody" $))}}</section>{{end}}
   {{with .OlderRows}}{{$open := eq $.FoldOpen "older-agents"}}<section class="card" id="older-agents-card">{{template "lazyfold" (dict "ID" "older-agents" "Summary" (printf "Older agents (%d)" (len .)) "Repo" $.Repo "Open" $open "Body" (lazyBody "agents" $open "olderbody" $))}}</section>{{end}}
 </section>{{end}}
@@ -588,4 +589,32 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{if .Rows}}<ul class="ui-rows" aria-labelledby="people-title">{{range .Rows}}{{template "row" .}}{{end}}</ul>{{end}}
   {{if not .Given}}<p class="hint">Nobody has been given a role in Mergepace here yet. People with write access on {{hostName}} can already use this repository.</p>{{end}}
   <p class="actions">{{range .Links}}{{template "ui-action" .}} {{end}}</p>
+</section>{{end}}
+
+{{/* Team › Connections, "Error tool" (docs/design/errors, "What a person sees"; integrations.go errorToolCard). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
+{{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-swap="outerHTML">
+  <h2 id="error-tool-title">Error tool</h2>
+  <p class="hint">Reading…</p>
+</section>{{end}}
+
+{{/* The card itself. Connect makes the address and the signing secret; the secret is shown this once, in an answer that is never compressed or kept. */}}
+{{define "error-tool-card"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title">
+  <h2 id="error-tool-title">Error tool</h2>
+  <p class="hint">Send the errors your app hits in production here. Mergepace counts them, and the question on Rules says what happens next.</p>
+  {{if .Problem}}{{template "notice" (uiNotice "bad" .Problem nil)}}{{end}}
+  {{if .Notice}}{{template "notice" (uiNotice "" .Notice nil)}}{{end}}
+  {{if .Connected}}
+  <p>Your tool posts each error to this address, signed with the secret:</p>
+  {{template "copyline" (dict "ID" "error-tool-address" "Label" "Address" "Text" .Address)}}
+  {{with .Made}}{{template "copyline" (dict "ID" "error-tool-secret" "Label" "Signing secret" "Text" . "Secret" true)}}{{else}}<p class="hint">The signing secret was shown once, when you connected. If you lost it, remove the connection and connect again.</p>{{end}}
+  <p class="hint">{{.Counted}}</p>
+  {{end}}
+  {{if .CanEdit}}
+  <form method="post" action="/r/{{.Repo}}/error-tool" hx-post="/r/{{.Repo}}/error-tool" hx-target="#error-tool" hx-swap="outerHTML" hx-sync="this:drop">
+    <p class="actions">{{if .Connected}}<button type="submit" name="action" value="test" class="secondary">Test</button>
+    <button type="submit" name="action" value="remove" class="secondary">Remove</button>{{else}}<button type="submit" name="action" value="connect" class="primary">Connect</button>{{end}}</p>
+  </form>
+  {{else if .Off}}<p class="hint">{{.Off}}</p>
+  {{else}}<p class="hint">{{if .Connected}}It is connected.{{else}}It isn't connected.{{end}} Only the repository's admins can change it.</p>{{end}}
+  <p class="hint"><a href="/docs/errors">How to send errors</a></p>
 </section>{{end}}

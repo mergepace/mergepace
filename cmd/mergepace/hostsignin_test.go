@@ -2,13 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/hosttoken"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 )
 
 func TestHostSignIns(t *testing.T) {
@@ -45,5 +50,51 @@ func TestHostSignIns(t *testing.T) {
 	}
 	if h := hostSignIns(cfg, nil, env, slog.Default()); h != nil {
 		t.Errorf("without sign-in: %+v", h)
+	}
+}
+
+// savedSignIn is a sessions database that keeps the last sign-in saved.
+type savedSignIn struct {
+	auth.Backend
+	last auth.SavedSession
+}
+
+func (b *savedSignIn) SaveSignIn(_ context.Context, s auth.SavedSession, _ int) (int64, error) {
+	b.last = s
+	return 1, nil
+}
+
+// A code host's token pair is saved sealed for its own session and host, as
+// hosttoken.Keeper opens it; a sign-in without one saves none.
+func TestSignInKeepsHostTokenSealed(t *testing.T) {
+	t.Parallel()
+
+	sealer, err := secret.NewSealer(rotNewKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range []string{"the pair", ""} {
+		sessions, err := auth.New(auth.Config{ClientID: "c", ClientSecret: "s", PublicURL: "https://mergepace.example"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		db := &savedSignIn{}
+		sessions.UseDatabase(func() auth.Backend { return db }, sealer)
+		_, err = sessions.SignInAccountTo(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), auth.AccountSignIn{
+			Identity: auth.Identity{Provider: "forge.example", Issuer: "https://forge.example", Subject: "77"},
+			SignIn:   access.SignIn{Provider: "forge.example"}, HostToken: pair}, "/")
+		if err != nil || db.last.ID == "" {
+			t.Fatalf("session %q, %v", db.last.ID, err)
+		}
+		if pair == "" {
+			if db.last.HostToken != nil {
+				t.Errorf("kept %q with no pair", db.last.HostToken)
+			}
+			continue
+		}
+		got, err := sealer.Open(hosttoken.SealID(hosttoken.ID(db.last.ID, "forge.example")), db.last.HostToken)
+		if err != nil || got != pair || strings.Contains(string(db.last.HostToken), pair) {
+			t.Errorf("opened %q, %v; want the pair, sealed", got, err)
+		}
 	}
 }
