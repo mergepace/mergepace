@@ -88,3 +88,12 @@ Going to `fix` lets agents start work from your app's errors, so it is the loose
 **What the task holds.** A title with the error's type and where it happened, how often and how many people it reached, the version, a link to the error in your tool, and the error's text quoted. The text is outside text: every line is quoted, "@" and "#" in it do nothing, and an agent gets it only inside the marked "task text" block, never as instructions. The task has no files of its own, so an agent says which files it needs when it takes it.
 
 The task works even where your own list is off for people's tasks, as the tasks Mergepace makes itself do. Nothing is written to your repository.
+
+## The helper's notes
+
+Where a helper is set and "What the helper may do" leaves **Errors** on (`helper_uses.errors`), Mergepace asks the helper once about each new kind of error, using the same connection and monthly checks as its other uses. It sends names from the code only: the error's type, file, function and version, how often it was seen and how many people it reached, and the same for up to 20 of your open error tasks. Never the error's text, its link or anything about people.
+
+- **What it gives:** a title, the likely cause in at most 2 sentences, up to 5 files to look at, and how bad it is (broken for everyone, for some, or small). The task shows these as "Suggested by" the helper. They are a suggestion: files that aren't in your repository are dropped, and none becomes the task's files.
+- **An answer of any other shape**, or one that is too long, is dropped, and the task stands without notes.
+- **No helper, no checks left this month, or no answer within 30 seconds:** the task is made at once, without notes.
+- **"Same cause as" another open error task:** the task waits for that one ("Waits for …: the helper thinks they share a cause"). A person can start it at any time. It is handed out when its error is seen again, or after 7 days, so a wrong guess costs time and never loses an error. The helper can only name a task from the list it was sent, and a crash never waits.

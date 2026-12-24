@@ -34,6 +34,7 @@ Only a short case for each question, built from what Mergepace has:
 | Prompt suggestions | The repository's name, what each role is told, this repository's rules for agents, and counts of how runs and tasks went |
 | Token report | Counts of tokens, runs, tasks and pull requests |
 | Task files | The task's number and labels, and paths of files in the repository, such as ones that changed together in recent merges |
+| Errors | Names from the code for a new kind of error from your app (its type, file, function and version), how often it was seen and how many people it reached, and the same for up to 20 open error tasks. Never the error's text. Its answer must come within 30 seconds, or the task is made without notes |
 
 Never issue or pull request text, comments, CI logs, code or secrets.
 Mergepace adds no people's names or email addresses. If your admins wrote one
