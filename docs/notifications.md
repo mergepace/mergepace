@@ -300,6 +300,17 @@ What to know:
   stays off. If Mergepace can't read or understand the file, it changes
   nothing.
 
+## New cases, for the server's operators
+
+If you run this server (your login is in `MERGEPACE_SERVER_ADMINS`) and
+you have signed in, a new case that needs a person ("A new case needs
+you.") is one notification for you, and its button opens the case. Nobody
+else gets it, and it names no repository. When 5 or more cases open
+within a minute, you get one "5 new cases need you." that opens the list.
+The email follows your own choice under Email me, like any other
+notification. The Cases list on the server admin page always has every
+open case.
+
 ## Follow a pull request
 
 Following replaces "check this pull request again in 20 minutes" runs.

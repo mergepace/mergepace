@@ -228,3 +228,19 @@ func TestZone(t *testing.T) {
 		}
 	}
 }
+
+// A thing that names no repository (an operator's case) is emailed without
+// a blank "in " or an empty line where the repository would be.
+func TestNeedsWithoutARepository(t *testing.T) {
+	t.Parallel()
+	s := newSending(t, Needs)
+	s.needs = []notify.Item{{ID: 7, Text: "A new case needs you.", Link: "https://m.example.com/admin/case/7", At: start.Add(10 * time.Minute)}}
+	s.want(t, start.Add(10*time.Minute+FoldFor), 1)
+	m := s.mail.msgs[0]
+	if m.Subject != "Mergepace: something needs you" {
+		t.Errorf("subject %q", m.Subject)
+	}
+	if !strings.HasPrefix(m.Body, "A new case needs you.\nOpen it: https://m.example.com/admin/case/7\n") {
+		t.Errorf("body:\n%s", m.Body)
+	}
+}
