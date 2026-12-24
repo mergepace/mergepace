@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // A pull request's added lines, for rules that look at what a change
@@ -32,39 +34,10 @@ const (
 	maxPatchPage = 32 << 20
 )
 
-// AddedLine is one line a pull request adds, with its line number in the
-// new version of the file.
-type AddedLine struct {
-	Line int
-	Text string
-}
-
-// FilePatch is what one changed file adds.
-type FilePatch struct {
-	Path string
-	// Previous is a renamed file's old name ("" when it wasn't renamed).
-	Previous string
-	// Additions and Deletions are the file's lines added and deleted, as
-	// the host counts them (also when its patch was cut or left out).
-	Additions, Deletions int
-	Added                []AddedLine
-	// Cut: the host left the patch out or cut it short (a very large
-	// diff), so Added may miss lines.
-	Cut bool
-}
-
-// PullPatches is a pull request's added lines.
-type PullPatches struct {
-	Files []FilePatch
-	// Complete is false when the pull request has more than 300 files, so
-	// files after the 300th are not in Files.
-	Complete bool
-}
-
 // patchPage is one kept page: its ETag and what it parsed to.
 type patchPage struct {
 	etag  string
-	files []FilePatch
+	files []codehost.FilePatch
 	more  bool // the host says another page follows
 	lines int
 }
@@ -130,16 +103,16 @@ func patchPut(key string, page int, p patchPage) {
 // A page GitHub says is unchanged (304) is answered from the last read.
 // Errors never carry patch text. Read it when the head or the rules in
 // force change, never on a timer.
-func (c *Client) PullPatches(ctx context.Context, owner, name string, number int) (PullPatches, error) {
+func (c *Client) PullPatches(ctx context.Context, owner, name string, number int) (codehost.Patches, error) {
 	if !ValidRepo(owner, name) {
-		return PullPatches{}, fmt.Errorf("github: bad repository %q/%q", owner, name)
+		return codehost.Patches{}, fmt.Errorf("github: bad repository %q/%q", owner, name)
 	}
 	key := patchKey(c, owner, name, number)
-	out := PullPatches{Complete: true}
+	out := codehost.Patches{Complete: true}
 	for page := 0; page < pullPatchFiles/pullPatchPage; page++ {
 		pg, err := c.patchPage(ctx, key, owner, name, number, page)
 		if err != nil {
-			return PullPatches{}, err
+			return codehost.Patches{}, err
 		}
 		out.Files = append(out.Files, pg.files...)
 		if len(pg.files) < pullPatchPage {
@@ -212,7 +185,7 @@ func (c *Client) patchPage(ctx context.Context, key, owner, name string, number,
 
 // parsePatchPage decodes one page of the pull files list into added lines.
 // The decode error is replaced by a fixed one: a json error can quote text.
-func parsePatchPage(body []byte) ([]FilePatch, error) {
+func parsePatchPage(body []byte) ([]codehost.FilePatch, error) {
 	var batch []struct {
 		Filename         string `json:"filename"`
 		PreviousFilename string `json:"previous_filename"`
@@ -225,9 +198,9 @@ func parsePatchPage(body []byte) ([]FilePatch, error) {
 	if err := json.Unmarshal(body, &batch); err != nil {
 		return nil, fmt.Errorf("github: the pull request's files came back in a form Mergepace can't read")
 	}
-	out := make([]FilePatch, 0, len(batch))
+	out := make([]codehost.FilePatch, 0, len(batch))
 	for _, f := range batch {
-		fp := FilePatch{Path: f.Filename, Additions: max(f.Additions, 0), Deletions: max(f.Deletions, 0)}
+		fp := codehost.FilePatch{Path: f.Filename, Additions: max(f.Additions, 0), Deletions: max(f.Deletions, 0)}
 		if f.PreviousFilename != f.Filename {
 			fp.Previous = f.PreviousFilename
 		}
@@ -248,7 +221,7 @@ func parsePatchPage(body []byte) ([]FilePatch, error) {
 // addedLines reads a unified-diff patch (the hunks, no file header): the
 // added lines with their new line numbers. cut is true when a hunk ends
 // before the line counts its header gave, or a line isn't diff text.
-func addedLines(patch string) (added []AddedLine, cut bool) {
+func addedLines(patch string) (added []codehost.AddedLine, cut bool) {
 	var oldLeft, newLeft, newLine int
 	inHunk := false
 	for line := range strings.SplitSeq(patch, "\n") {
@@ -271,7 +244,7 @@ func addedLines(patch string) (added []AddedLine, cut bool) {
 		case strings.HasPrefix(line, "\\"):
 			// "\ No newline at end of file"
 		case strings.HasPrefix(line, "+"):
-			added = append(added, AddedLine{Line: newLine, Text: line[1:]})
+			added = append(added, codehost.AddedLine{Line: newLine, Text: line[1:]})
 			newLine++
 			newLeft--
 		case strings.HasPrefix(line, "-"):

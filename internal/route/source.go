@@ -83,6 +83,9 @@ func (r *Router) sources(cfg config.Config) []TaskSource {
 			if _, ok := s.(ConnectedSource); ok {
 				continue // no switch in cfg: see taskSources
 			}
+			if g, ok := s.(GitHubIssues); ok && g.Src == nil && !r.hasIssues() {
+				continue // this code host has no issues to read
+			}
 			_, builtin := s.(*Builtin)
 			if (cfg.Tasks.Sources == nil && !builtin) || cfg.SourceOn(s.Name()) {
 				on = append(on, r.withConfig(s, cfg))
@@ -90,10 +93,16 @@ func (r *Router) sources(cfg config.Config) []TaskSource {
 		}
 		return on
 	}
-	if !cfg.SourceOn(config.SourceGitHub) {
+	if !cfg.SourceOn(config.SourceGitHub) || !r.hasIssues() {
 		return nil
 	}
 	return []TaskSource{r.withConfig(GitHubIssues{}, cfg)}
+}
+
+// hasIssues reports whether the code host lists issues.
+func (r *Router) hasIssues() bool {
+	_, ok := r.Src.(IssueList)
+	return ok
 }
 
 // taskSources is the sources the tasks handed out are read from: sources,
@@ -134,7 +143,7 @@ func (r *Router) withConfig(s TaskSource, cfg config.Config) TaskSource {
 		return s
 	}
 	if g.Src == nil {
-		g.Src = r.Src
+		g.Src, _ = r.Src.(IssueList)
 	}
 	g.Label = func(string) string { return cfg.Tasks.Label }
 	if g.Urgent == nil {

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
 )
 
@@ -51,13 +50,13 @@ type followUpList struct {
 
 // followUpsIn picks the open, unlabeled follow-up issues out of issues,
 // oldest first, at most maxFollowUpsKept. Pull requests are left out.
-func followUpsIn(issues []github.Issue) []WaitingFollowUp {
+func followUpsIn(issues []openIssue) []WaitingFollowUp {
 	var out []WaitingFollowUp
 	for _, is := range issues {
-		if is.PullRequest != nil || len(is.Labels) > 0 || !strings.HasPrefix(is.Title, FollowUpTitle) {
+		if is.Pull || is.Labeled || !strings.HasPrefix(is.Title, FollowUpTitle) {
 			continue
 		}
-		out = append(out, WaitingFollowUp{Number: is.Number, Title: is.Title, Created: is.CreatedAt})
+		out = append(out, WaitingFollowUp{Number: is.Number, Title: is.Title, Created: is.Created})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
 	if len(out) > maxFollowUpsKept {
@@ -68,7 +67,7 @@ func followUpsIn(issues []github.Issue) []WaitingFollowUp {
 
 // rememberFollowUps keeps the follow-ups seen in a list of every open issue
 // of repo key (lower case), read at at. The caller holds r.mu.
-func (r *Router) rememberFollowUps(key string, issues []github.Issue, at time.Time) {
+func (r *Router) rememberFollowUps(key string, issues []openIssue, at time.Time) {
 	if r.followUps == nil {
 		r.followUps = listcache.NewLRU[string, followUpList](maxFollowUpRepos, maxFollowUpRepos, repoOwner)
 	}
