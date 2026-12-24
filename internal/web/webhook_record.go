@@ -96,6 +96,11 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 				e.Task = fixes[0]
 			} else if len(github.PartOf(pr.Body)) > 0 {
 				e.Task = pr.Head.Ref
+			} else {
+				// A connected tracker's task ("LIN-482"), or one the agent
+				// named itself: its branch has the task's name, or the
+				// description says it finishes it.
+				e.Task = claimedTask(context.Background(), s, repo, append([]string{pr.Head.Ref}, route.ClosingRefs(pr.Body)...))
 			}
 		}
 		if kind == events.PRReopened {
@@ -359,6 +364,20 @@ func (s *Server) recordSize(repo, kind string, pr *webhookPR) {
 	detail := fmt.Sprintf("+%d -%d files %d commits %d", *pr.Additions, *pr.Deletions, *pr.ChangedFiles, *pr.Commits)
 	key := fmt.Sprintf("pr_size:%d:%s:%s", pr.Number, kind, detail)
 	s.Events.AddOnce(events.Event{Repo: repo, Kind: events.PRSize, PR: pr.Number, Detail: detail}, key, time.Time{})
+}
+
+// claimedTask is the first of names an agent claimed in repo, as its claim
+// spells it, or "" when none was, or when that can't be read: names from a
+// description are only candidates ("Fixes the login bug" names "the").
+func claimedTask(ctx context.Context, s *Server, repo string, names []string) string {
+	for _, name := range names {
+		task := ""
+		claimed, err := s.taskClaimedWhere(ctx, repo, []string{name}, func(e events.Event) bool { task = e.Task; return true })
+		if err == nil && claimed {
+			return task
+		}
+	}
+	return ""
 }
 
 // recordOutsidePaths notes how many of a pull request's changed files fall

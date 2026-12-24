@@ -353,6 +353,13 @@ type PR struct {
 	// the tests, with RerunDone saying whether Mergepace already ran it
 	// again.
 	NotFinished bool
+	// SetupStep is the setup step the head's CI failed in before any test
+	// ran (the client's SetupOnly: the code host's own job setup or a step
+	// the repository names in ci.setup_steps, #816), so no builder is
+	// started for it; empty when that isn't so. Read only when Tests is
+	// TestsFailing: it shows as ci_stopped, saying the tests never ran,
+	// with RerunDone saying whether Mergepace already ran it again.
+	SetupStep string
 	// OtherApp names the apps (e.g. "Cloudflare Pages") whose checks are
 	// all that failed on the head: none is the code host's own CI or a required
 	// check (the client's OtherAppsOnly), so no builder is started for it
@@ -844,6 +851,16 @@ func Find(f Facts) []Item {
 				fmt.Sprintf("CI didn't run on %s: no job got a runner %s ago, so nothing was tested and no builder is started for it.", ref, ago(since)), fix) {
 				out[len(out)-1].NoRunner = true
 			}
+		case p.Tests == TestsFailing && !p.FixerOn && p.SetupStep != "":
+			// Stopped in a setup step: no test ran and there is no code
+			// to fix, so no builder comes (#816).
+			since := latest(p.TestsSince, p.HeadPushed)
+			promised := rerunPromised(f.RerunStoppedOn, p.RerunDone, since, f.Now)
+			fix := stoppedFix(f.Host, promised, f.RerunStoppedOn)
+			if p.ChecksURL != "" {
+				fix += checksLink + p.ChecksURL
+			}
+			add(CIStopped, ref, since, CIStoppedAfter, setupFailedWhy(ref, p.SetupStep, ago(since), promised), fix)
 		case p.Tests == TestsFailing && !p.FixerOn && p.NotFinished:
 			// A job was cancelled or timed out: nothing failed a test and
 			// there is no code to fix, so no builder comes (#84).

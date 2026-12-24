@@ -853,7 +853,7 @@ func (d *decider) refusedStartsFor(role Role, rule Rule, pr int, head string) in
 func (d *decider) ciFailing(which prs) {
 	f := d.f
 	for _, c := range f.CIFailing {
-		if which.skip(c.FixMain) || d.mainsFailure(c) || d.notMine(c) {
+		if which.skip(c.FixMain) || d.mainsFailure(c) || d.notMine(c) || d.setupOnly(c) {
 			continue
 		}
 		if d.holdUnclaimedFix(RuleCIFailing, c.PR, c.Head, c.Task) {
