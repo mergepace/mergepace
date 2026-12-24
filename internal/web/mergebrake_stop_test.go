@@ -2,6 +2,9 @@ package web
 
 import (
 	"context"
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
 	"html"
 	"net/http"
 	"net/url"
@@ -10,10 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // A merge followed by red main within 30 minutes stops merging; with the
