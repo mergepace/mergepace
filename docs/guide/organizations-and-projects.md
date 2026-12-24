@@ -80,6 +80,20 @@ project** makes one inside the workspace. A project belongs to exactly one
 workspace, and it can hold repositories from any code account linked to
 it, on any host.
 
+### Shared budgets
+
+A project no longer holds a usage budget. A budget a project had became a
+**shared budget** of its workspace, for exactly the repositories that were in
+the project then: what they had used this period, and the work already
+running, still count in it. Work in one of those repositories needs room in
+its own budget, in the shared budget and in the workspace's budget.
+
+The workspace's **How much** tab lists each shared budget under **Usage
+budget**, with the repositories that share it. A repository added to the
+project later doesn't join the shared budget, and a repository whose code
+account leaves the workspace leaves it. Saving a budget on a project is
+refused: set it on the workspace or on the repository.
+
 ## Who can do what
 
 Each person has one role in the workspace:
