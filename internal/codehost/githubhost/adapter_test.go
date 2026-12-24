@@ -534,7 +534,7 @@ func TestChangeOf(t *testing.T) {
 	p.Number = 7
 	p.User.Login = "claude-bot[bot]"
 	p.Head.Ref = "claude/x"
-	c := p.Neutral()
+	c := ChangeOf(p)
 	if c.Number != 7 || c.Head != "claude/x" || c.AuthorLogin != "claude-bot[bot]" || !c.AuthorIsBot {
 		t.Fatalf("ChangeOf = %+v", c)
 	}
@@ -552,12 +552,12 @@ func TestChangeOfMergeSHA(t *testing.T) {
 	t.Parallel()
 	var p github.PullRequest
 	p.MergeCommitSHA = "abc123"
-	if got := p.Neutral().MergeSHA; got != "" {
+	if got := ChangeOf(p).MergeSHA; got != "" {
 		t.Errorf("an open pull request's MergeSHA = %q, want none", got)
 	}
 	merged := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	p.MergedAt = &merged
-	if got := p.Neutral().MergeSHA; got != "abc123" {
+	if got := ChangeOf(p).MergeSHA; got != "abc123" {
 		t.Errorf("a merged pull request's MergeSHA = %q, want abc123", got)
 	}
 }
@@ -582,7 +582,7 @@ func TestChangeOfFromFork(t *testing.T) {
 	} {
 		var p github.PullRequest
 		p.Head.Repo, p.Base.Repo = c.head, c.base
-		if got := p.Neutral().FromFork; got != c.want {
+		if got := ChangeOf(p).FromFork; got != c.want {
 			t.Errorf("%s: FromFork = %v, want %v", name, got, c.want)
 		}
 	}
