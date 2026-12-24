@@ -59,6 +59,17 @@ func (s statsDB) Events(ctx context.Context, repo string, since time.Time, prs [
 	return db.StatsEvents(ctx, repo, since, prs, tasks)
 }
 
+var _ stats.MainStore = statsDB{}
+
+// MainEvents gives the worker the times the tests on main failed and passed.
+func (s statsDB) MainEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {
+	db, err := s.get()
+	if err != nil {
+		return nil, err
+	}
+	return db.MainEvents(ctx, repo, from, to)
+}
+
 // PauseEvents gives the worker the events that tell when nothing could
 // merge, so time to merge leaves those hours out (#5623).
 func (s statsDB) PauseEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {

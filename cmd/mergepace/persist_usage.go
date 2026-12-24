@@ -136,6 +136,18 @@ func (u usageDB) AuditEvents(ctx context.Context, repo string, before store.Audi
 	return db.AuditEvents(ctx, repo, before, limit, now)
 }
 
+// usageDB reads when the tests on main failed, for the Report, Today and
+// the digest.
+var _ web.MainEventReader = usageDB{}
+
+func (u usageDB) MainEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {
+	db, err := u.statsDB()
+	if err != nil {
+		return nil, err
+	}
+	return db.MainEvents(ctx, repo, from, to)
+}
+
 func (u usageDB) WhyEventsForTask(ctx context.Context, repo, task string, now time.Time) ([]events.Event, error) {
 	db, err := u.statsDB()
 	if err != nil {

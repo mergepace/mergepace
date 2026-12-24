@@ -207,6 +207,9 @@ func (w *Worker) compute(ctx context.Context, repo string, now time.Time) error 
 		}
 	}
 	rows := Compute(repo, evs, open, starts, now, w.stopsFor(ctx, repo, evs, now)...)
+	if rows.Breaks, err = w.breaksFor(ctx, repo, evs, since, own, now); err != nil {
+		return err
+	}
 	incomplete := map[time.Time]bool{}
 	if w.LostDays != nil {
 		for _, d := range w.LostDays(repo) {
@@ -257,6 +260,35 @@ func (w *Worker) compute(ctx context.Context, repo string, now time.Time) error 
 		return es.EndRuns(ctx, repo, EndedRuns(in, evs, now), now)
 	}
 	return nil
+}
+
+// breaksFor is Breaks of evs with every green they need. evs hold all
+// events of the pull requests they name, so a merge that broke main weeks
+// ago is in them, but a green names no pull request and is in them only from
+// since on: that old break would be saved as failing until today's green.
+// The reds and greens from the oldest such break on are read for it.
+func (w *Worker) breaksFor(ctx context.Context, repo string, evs []Event, since, own, now time.Time) ([]Break, error) {
+	oldest := since
+	for _, e := range evs {
+		if e.Kind == events.MainRed && e.At.Before(oldest) {
+			oldest = e.At
+		}
+	}
+	ms, ok := w.Store.(MainStore)
+	if !ok || !oldest.Before(since) {
+		return Breaks(evs), nil
+	}
+	saved, err := ms.MainEvents(ctx, repo, oldest, now)
+	if err != nil {
+		return nil, err
+	}
+	main := make([]Event, 0, len(saved))
+	for _, e := range saved {
+		if e.Kind == events.MainRed || e.Kind == events.MainGreen {
+			main = append(main, Event{Event: e})
+		}
+	}
+	return Breaks(ownEvents(main, own)), nil
 }
 
 // RunEnd is a run with a start ID that ended without a final report

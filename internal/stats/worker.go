@@ -132,6 +132,15 @@ type MarkStore interface {
 	Marks(ctx context.Context, repo string, since time.Time) (days []time.Time, noticed map[int]time.Time, err error)
 }
 
+// MainStore is what a WorkerStore may also offer: the events that say when
+// the tests on main failed and passed again. Without it, a merge that broke
+// main before Recent is saved as failing until the next green it can see.
+type MainStore interface {
+	// MainEvents gives repo's events of events.MainEventKinds between from
+	// and to, and the last red and green before from, oldest first.
+	MainEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error)
+}
+
 // StopStore is what a WorkerStore may also offer: the events that tell when
 // nothing could merge (a pause, or the stop after a bad merge), so time to
 // merge leaves those hours out (#5623). Without it, or when it can't read
