@@ -59,7 +59,7 @@ func (s *Server) fixerFailure(ctx context.Context, repo, owner, name string, c d
 	if known && !needLogs {
 		return failed
 	}
-	src, ok := s.Router.Src.(route.JobAttempts)
+	src, ok := s.Router.SrcOf(repo).(route.JobAttempts)
 	if !ok {
 		if !known {
 			failed = s.failedJobs(ctx, owner, name, c.Head, ci)
@@ -84,7 +84,7 @@ func (s *Server) fixerFailure(ctx context.Context, repo, owner, name string, c d
 // tries again.
 func (s *Server) needStartLogs(ctx context.Context, repo, head string) bool {
 	db := s.startLogStore()
-	if _, ok := s.Router.Src.(jobLogReader); db == nil || !ok || !validHead(head) {
+	if _, ok := s.Router.SrcOf(repo).(jobLogReader); db == nil || !ok || !validHead(head) {
 		return false
 	}
 	_, found, err := db.StartLogs(ctx, repo, head)
@@ -97,7 +97,7 @@ func (s *Server) needStartLogs(ctx context.Context, repo, head string) bool {
 // saves them, none included. A job with no log is left out. Any other
 // read that fails saves nothing: the next run reads again.
 func (s *Server) saveStartLogs(ctx context.Context, repo, owner, name, head string, ci github.CI, attempts []codehost.JobAttempt) {
-	reader, _ := s.Router.Src.(jobLogReader)
+	reader, _ := s.Router.SrcOf(repo).(jobLogReader)
 	db := s.startLogStore()
 	if reader == nil || db == nil {
 		return

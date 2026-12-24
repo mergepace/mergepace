@@ -64,7 +64,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	if cached && prev.head == p.HeadSHA && prev.updated.Equal(p.Updated) && s.Now().Sub(prev.read) < life {
 		return prev.change, prev.unchecked, nil
 	}
-	reader, _ := s.Router.Src.(reviewReader)
+	reader, _ := s.Router.SrcOf(repo).(reviewReader)
 	if reader == nil {
 		return nil, false, nil
 	}
@@ -342,7 +342,7 @@ type verdict struct {
 // (dispatchOutsiderChecks), anyone else's within the listed people's, as
 // before. A bot never counts here.
 func (s *Server) reviewerMayWrite(ctx context.Context, owner, name string, r codehost.Review, k writerKind, writers *writerChecks) (ok, ranOut bool, err error) {
-	reader, _ := s.Router.Src.(commentReader)
+	reader, _ := s.Router.SrcOf(owner + "/" + name).(commentReader)
 	login := r.Login
 	if reader == nil || login == "" || strings.HasSuffix(strings.ToLower(login), "[bot]") {
 		return false, false, nil
@@ -404,7 +404,7 @@ const commentsMax = 1000
 // dispatchOutsidersKept), so the next reading looks up the others (#2326).
 // When more than one outsider may write, the first one found holds the head.
 func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codehost.Change, asker codehost.Review, writers *writerChecks, cleared map[string]time.Time) (best, unread verdict, comments []codehost.Note, read commentsRead, err error) {
-	reader, _ := s.Router.Src.(commentReader)
+	reader, _ := s.Router.SrcOf(owner + "/" + name).(commentReader)
 	if reader == nil {
 		return verdict{}, verdict{}, nil, commentsChecked, nil
 	}

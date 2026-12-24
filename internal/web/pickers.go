@@ -194,17 +194,24 @@ func (p pickerTrees) CodeownersPaths() []string {
 	return nil
 }
 
-// pickerSource is what the pickers read through: the git host client, or the
-// router's source when it has them. nil when neither does.
-func (s *Server) pickerSource() route.Pickers {
+// pickerSource is what repo's pickers read through: its own reader when it is
+// on another code host (nil when that one can't fill them), else the git host
+// client, or the router's source when it has them. nil when neither does.
+func (s *Server) pickerSource(repo string) route.Pickers {
 	if s.pickerHost != nil {
 		return s.pickerHost
+	}
+	if s.Router != nil && s.Router.SourceOf != nil {
+		if src := s.Router.SourceOf(repo); src != nil {
+			p, _ := src.(route.Pickers)
+			return p
+		}
 	}
 	if s.GitHub != nil {
 		return s.GitHub
 	}
 	if s.Router != nil {
-		if p, ok := s.Router.Src.(route.Pickers); ok {
+		if p, ok := s.Router.SrcOf(repo).(route.Pickers); ok {
 			return p
 		}
 	}
@@ -215,7 +222,7 @@ func (s *Server) pickerSource() route.Pickers {
 // read when the head moved or nothing is kept. ok is false when it can't be
 // read now (no code host, a read failed recently, or ctx ended first).
 func (s *Server) pickerTree(ctx context.Context, repo string) (t *pickerTree, ok bool) {
-	host := s.pickerSource()
+	host := s.pickerSource(repo)
 	if host == nil || keptHost(ctx) { // kept-only page: never the code host (#5658)
 		return nil, false
 	}
@@ -238,7 +245,7 @@ func (s *Server) cachedRiskyTree(ctx context.Context, repo string) (*pickerTree,
 // pickerLabels is repo's label names through the label cache (labelsTTL).
 // ok is false when they couldn't be read.
 func (s *Server) pickerLabels(ctx context.Context, repo string) (labels []string, ok bool) {
-	host := s.pickerSource()
+	host := s.pickerSource(repo)
 	if host == nil || keptHost(ctx) {
 		return nil, false
 	}

@@ -162,7 +162,7 @@ func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recove
 		in.Launchers, read = ls, err == nil
 	}
 	return savedfacts.Targets(facts, in, func(pr int) bool {
-		if s.rerunner() == nil {
+		if s.rerunner(repo) == nil {
 			return false
 		}
 		_, _, ok := s.otherAppPendingMark(repo, pr)
