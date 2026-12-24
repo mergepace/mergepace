@@ -47,6 +47,14 @@ func newLearnSite(t *testing.T) (*applySite, learnSource) {
 	return x, learnSource{x.app}
 }
 
+// pauseAcme pauses acme/app, as a person would on its page.
+func pauseAcme(x *applySite) error {
+	_, _, err := x.app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.Paused = &settings.Pause{By: "octo", Since: x.now}
+	})
+	return err
+}
+
 func TestLearnSourceFacts(t *testing.T) {
 	t.Parallel()
 	x, src := newLearnSite(t)
@@ -62,9 +70,7 @@ func TestLearnSourceFacts(t *testing.T) {
 	if f, _ := src.Facts(ctx, "other/app", reviewers, x.now); f.Offered {
 		t.Fatal("offered to an organization the server doesn't list")
 	}
-	if _, _, err := x.app.Settings.Update("acme/app", func(st *settings.Settings) {
-		st.Paused = &settings.Pause{By: "octo", Since: x.now}
-	}); err != nil {
+	if err := pauseAcme(x); err != nil {
 		t.Fatal(err)
 	}
 	x.fl.set(&x.fl.org, levelsOrg, levels.ReviewParallel, levels.Entry{Value: 2, Lock: levels.Locked})
@@ -354,9 +360,7 @@ func TestLessonStartsFromSavedFindings(t *testing.T) {
 			x.app.Settings.Base = x.app.Config
 		}},
 		"paused": {3, func(x *applySite) {
-			if _, _, err := x.app.Settings.Update("acme/app", func(st *settings.Settings) {
-				st.Paused = &settings.Pause{By: "octo", Since: x.now}
-			}); err != nil {
+			if err := pauseAcme(x); err != nil {
 				t.Error(err)
 			}
 		}},
