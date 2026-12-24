@@ -843,10 +843,7 @@ func TestRulesPagePreviewCountsClaims(t *testing.T) {
 	h.ref, h.body = "fix-login", "Closes #7" // not an agent's branch: only the claim says so
 	h.mu.Unlock()
 	app.Events.Add(events.Event{At: time.Now(), Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder-1", Task: "#7"})
-	saved := mergerule.Policy{Rules: []mergerule.Rule{
-		{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}}},
-		Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}
-	saveLines(t, app, saved)
+	saveLines(t, app, oneRule("Docs", mergerule.Cond{OnlyIn: []string{"docs/**"}}, mergerule.AgentMerges, mergerule.Outcome{Kind: mergerule.ReviewerAgent}))
 	app.keepAnswer(decide42(t, app)) // as the merge check reads and keeps it
 	*reads = 0
 	if r := prRow(t, page("/r/acme/app/rules"), 42); !strings.Contains(r, "Everything else") {
