@@ -59,17 +59,16 @@ CI; [the steps for a routine](how-to/claude-code.md)).
 Pick **Careful** (a reviewer reads every change, except docs; the default),
 **Balanced** (big or risky changes get a reviewer) or **Fast** (green tests
 are enough, except for risky files), then **Use this**. These are the same
-three choices as on **Rules**, where you can change it any time. A choice
-that lets more through first lists what gets looser and saves only once you
-press **Use it**. Only admins of the repository can pick; everyone else
+three choices as on **Rules**, where you can change it any time. **Use this** on
+the choice already picked goes straight on to the tour. A choice that lets
+more through first lists what gets looser, right under it: press **Use it**
+to save it, or **Keep Careful** (or whichever choice is in force) to go on
+with nothing changed. Only admins of the repository can pick; everyone else
 sees the choice and presses **Next**.
 
-If you're the only person on the repository, **Use this** on the choice
-already picked goes straight on to the tour. A different choice that needs
-a person to approve says so first, because nobody else can approve there:
-press **Use a reviewer agent for risky files**, **Add a reviewer account**,
-or **Keep Careful** (or whichever choice is in force) to go on with nothing
-changed.
+If you're the only person on the repository, nobody else can approve there,
+so the question also says that a reviewer agent reads risky files. To have a
+person read them, press **Add a reviewer account**.
 
 ## 4. The tour
 

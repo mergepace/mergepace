@@ -636,7 +636,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		return
 	}
 	alone := false
-	if pickedOnRules(r) && !riskyReviewer {
+	if pickedLevel(r) && !riskyReviewer {
 		// One question, not a warning first: it says who reads risky files.
 		riskyReviewer, alone = s.riskyReader(r.Context(), repo, name, base)
 	} else if !riskyReviewer && s.answerWarnAlone(w, r, repo, f, name, sent, base) {
@@ -757,18 +757,15 @@ const (
 // (sent: the rules' version the page was shown with) and says whether it
 // did: an answer that needs a person when nobody else can approve, also
 // the answer already in force (#2784: risky files then wait for a person
-// nobody can give). On the first run, the choice already in force skips
-// it (#543), but only when the saved settings could be read: the step goes
-// on to the tour and saves nothing, so one person alone isn't stopped
-// there. Rules and Change who may merge still warn.
+// nobody can give). Rules and the first run don't warn: they ask once, with
+// a reviewer agent for risky files (riskyReader).
 func (s *Server) answerWarnAlone(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, name, sent string, base config.Config) bool {
-	firstRun := r.PostFormValue("page") == firstRunPage
-	shown, _, serr := s.editChecked(r.Context(), repo)
-	if serr != nil {
+	shown, _, err := s.editChecked(r.Context(), repo)
+	if err != nil {
 		shown = s.Settings.For(repo)
 	}
-	_, cur, next, a := answerRules(name, shown, base, false)
-	if !needsPeople(a) || (firstRun && serr == nil && sameRules(cur, next)) {
+	_, cur, _, a := answerRules(name, shown, base, false)
+	if !needsPeople(a) {
 		return false
 	}
 	if n, ok := s.approversForRules(r.Context(), repo, cur.Reviewers); !ok || n != 0 || f.Answers == nil {

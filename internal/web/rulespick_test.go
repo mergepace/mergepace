@@ -98,7 +98,7 @@ func TestRulesPickWithoutScript(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || savedMerge(app) != nil {
 		t.Fatalf("pick: %d saved %v", resp.StatusCode, savedMerge(app))
 	}
-	inOrder(t, rulesTopPart(t, b), "<h1", `id="rules-level"`, `value="answer:only_docs" checked>`, "Fast instead of Careful?", ">Use it</button>", `id="rules-gates"`)
+	inOrder(t, rulesTopPart(t, b), "<h1", `id="rules-level"`, `value="answer:tests_pass" checked>`, "Fast instead of Careful?", ">Use it</button>", "What happens to each change with “Careful”")
 	lacks(t, b, `id="customize-fold" open`)
 
 	// Use this on the level in force saves nothing and says so.

@@ -8,21 +8,34 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 )
 
-// Picking Careful, Balanced or Fast on Rules itself (rulesparts.go). The pick
-// goes through saveAnswer, as every answer does, and is answered where it was
-// made: a stricter level saves at once, one that lets more through is asked
-// about under the choice, and so is said there why nothing was saved. Change
-// who may merge (changemerge.go) answers its own picks, with every choice and
-// each open pull request.
+// Picking Careful, Balanced or Fast, on Rules itself (rulesparts.go) or on the
+// first run (firstrun.go). The pick goes through saveAnswer, as every answer
+// does, and is answered where it was made: a stricter level saves at once, one
+// that lets more through is asked about under the choice, and so is said there
+// why nothing was saved ("level-ask" in parts.html). Change who may merge
+// (changemerge.go) answers its own picks, with every choice and each open pull
+// request.
 
 // rulesLevelPage is the form field a pick on Rules sends (page=rules).
 const rulesLevelPage = "rules"
 
-// pickedOnRules reports whether r is a pick made on Rules itself.
-func pickedOnRules(r *http.Request) bool { return r.PostFormValue("page") == rulesLevelPage }
+// pickedLevel reports whether r picks a level where the three are asked about.
+func pickedLevel(r *http.Request) bool {
+	page := r.PostFormValue("page")
+	return page == rulesLevelPage || page == firstRunPage
+}
 
-// riskyReader is who reads risky files under level name, picked on Rules,
-// whose choice doesn't say: a reviewer agent (agent) when one reads them now,
+// showPick marks level name in levels, picked but not saved, as the person
+// left it.
+func showPick(levels *uiChoices, name string) {
+	for i := range levels.Items {
+		level, _, _ := strings.Cut(strings.TrimPrefix(levels.Items[i].Value, "answer:"), ":")
+		levels.Items[i].On = level == name
+	}
+}
+
+// riskyReader is who reads risky files under level name, as the three levels
+// don't say: a reviewer agent (agent) when one reads them now,
 // as a new level changes nothing it doesn't say, and when nobody but whoever
 // opens a pull request can approve one here (alone), as a person never could;
 // else a person. The level in force keeps the reader it has.
@@ -44,13 +57,13 @@ func (s *Server) riskyReader(ctx context.Context, repo, name string, base config
 // renderPick answers a pick that saved nothing on the page it was made on:
 // with pick's question when it asks first, else with what f.Answers says. On
 // Rules only the part under the choice is drawn, unless the page was out of
-// date.
+// date (its version would refuse the next pick too).
 func (s *Server) renderPick(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, pick *answerConfirm) {
 	v := s.changeMergeViewFor(r, repo, f)
 	if pick != nil {
 		v = s.changeMergeAsk(r, repo, f, pick)
 	}
-	if !pickedOnRules(r) {
+	if !pickedLevel(r) {
 		s.renderChangeMerge(w, r, repo, v)
 		return
 	}
@@ -59,20 +72,23 @@ func (s *Server) renderPick(w http.ResponseWriter, r *http.Request, repo string,
 	if f.Answers.Problem == "" {
 		f.Answers.Problem = strings.Join(f.Answers.Refused, " ")
 	}
-	if r.Header.Get("HX-Target") != rulesBodyID || f.Answers.Stale {
+	switch {
+	case v.Page == firstRunPage:
+		s.firstRunAnswer(w, r, repo, f)
+	case r.Header.Get("HX-Target") != rulesBodyID || f.Answers.Stale:
 		s.renderRules(w, r, repo, f, nil)
-		return
+	default:
+		w.Header().Set("HX-Retarget", "#level-ask")
+		w.Header().Set("HX-Reswap", "innerHTML")
+		s.renderHX(w, r, "rules", "level-ask", f)
 	}
-	w.Header().Set("HX-Retarget", "#level-ask")
-	w.Header().Set("HX-Reswap", "innerHTML")
-	s.renderHX(w, r, "rules", "level-ask", pageData{Repo: repo, Merge: f})
 }
 
 // levelAnswered reports whether r is Rules answering a pick of its choice: all
 // it says stands around the choice, so the folds stay closed.
 func levelAnswered(r *http.Request) bool {
 	if r.Method == http.MethodPost {
-		return pickedOnRules(r)
+		return pickedLevel(r)
 	}
 	return r.URL.Query().Get("saved") == savedAnswer
 }
@@ -91,7 +107,7 @@ func (v *answersView) SaidUI() *uiNotice {
 	return nil
 }
 
-// Question is the heading of a pick that asks first, on Rules.
+// Question is the heading of a level that asks first.
 func (v *changeMergeView) Question() string {
 	now := v.Current
 	if now == ownRulesNow {
