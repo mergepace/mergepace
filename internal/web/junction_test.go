@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -26,8 +27,9 @@ func TestJunctionFromCards(t *testing.T) {
 	d.Over.Pulls = []overviewPull{
 		{Number: 168, Phase: stats.PhaseTests},
 		{Number: 103, Phase: stats.PhaseChangesAsked},
-		{Number: 170, Phase: stats.PhaseReady},
+		{Number: 170, Phase: stats.PhaseReady, State: "Ready to merge"},
 	}
+	d.Stuck = []stuckLine{{Item: stuck.Item{Kind: stuck.ChangesNotFixed, Ref: "PR #103"}}}
 	d.Queue = []route.Queued{{Task: route.Task{Ref: "#20"}, WaitsFor: "PR #168"}, {Task: route.Task{Ref: "#21"}}, {Task: route.Task{Ref: "#22"}}}
 	j := d.Junction()
 	want := []ui.JunctionLane{

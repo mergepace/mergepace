@@ -371,6 +371,9 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 	r := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: p.Link, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
+	case p.YouMerge:
+		r.Line, r.Details = "Ready to merge. People merge here.", []string{"Tests pass and the merge rules allow it."}
+		r.Action = &uiAction{Label: "Merge on GitHub ↗", Href: p.Link}
 	case p.AllowTask != "":
 		r.Line = "It changes agent rules or CI: allow it or close it."
 		r.Details = append(r.Details, "Allow "+p.AllowTask+" for the files it changes, and the merge rules decide it as usual. If it shouldn't change them, close it on GitHub.")
@@ -398,7 +401,11 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 		r.Also = []*uiAction{needLink("Change the rule", repoPath(d.Repo)+"/rules")}
 	default:
 		r.Line = p.Needs
-		r.Details = append(r.Details, "After "+d.People(p.People)+" approve, the agent merges it on its next run, or you can merge it on GitHub.")
+		then := " approve, the agent merges it on its next run, or you can merge it on GitHub."
+		if p.PeopleMerge {
+			then = " approve, you can merge it on GitHub."
+		}
+		r.Details = append(r.Details, "After "+d.People(p.People)+then)
 		r.Action = &uiAction{Label: "Approve on GitHub ↗", Href: p.Link}
 	}
 	return r
@@ -579,7 +586,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	switch n := d.Over.SetupNeed; {
 	case n != nil:
-		add(uiRow{Title: n.Text, Line: "Mergepace can't go on until it is done.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink(n.Action, n.Href)})
+		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink(n.Action, n.Href)})
 	case d.SetupReq() > 0:
 		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", repo+"/setup")})
 	}

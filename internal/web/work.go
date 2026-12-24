@@ -189,7 +189,7 @@ func buildWorkBoard(in workIn) workBoard {
 		own[t.Ref] = t
 	}
 	cols := make([][]workCard, len(workColumns))
-	stuckTasks, stuckPulls := workStuck(d.Stuck)
+	stuckTasks, _ := workStuck(d.Stuck)
 	menu := func(ref string, upNext bool) []*ui.Action {
 		t, ok := own[ref]
 		if !ok || !in.canWrite {
@@ -265,17 +265,8 @@ func buildWorkBoard(in workIn) workBoard {
 	}
 
 	// The pull requests, by where they are.
-	inTrain := map[int]bool{}
-	for _, t := range d.Trains {
-		for _, n := range t.PRs {
-			inTrain[n] = true
-		}
-	}
 	for _, p := range d.Over.Pulls {
-		col, state, note := workPullPlace(p, inTrain[p.Number])
-		if stuckPulls[p.Number] {
-			state = ui.StateStop
-		}
+		col, state, note := d.pullPlace(p)
 		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(p.Title, "#"+strconv.Itoa(p.Number)), Href: whyPRPath(repo, p.Number), Note: "#" + strconv.Itoa(p.Number) + " · " + note, State: state}}
 		if p.AllowTask != "" && d.CanAllow {
 			c.Menu = []*ui.Action{workPost("Allow", repo, "/tasks/allow", "task", p.AllowTask, "pr", strconv.Itoa(p.Number))}
@@ -424,6 +415,22 @@ func workQueueNote(d liveData, t route.Queued, i int) (note, state string) {
 	return d.WaitText(t.WaitsFor), ui.StateHold
 }
 
+// pullPlace is where p stands, the same on every page: its column on Work,
+// its state and its note. It is red only when Needs you lists it
+// (docs/design/app, "Signal colours").
+func (d liveData) pullPlace(p overviewPull) (col int, state, note string) {
+	inTrain := slices.ContainsFunc(d.Trains, func(t trainView) bool { return slices.Contains(t.PRs, p.Number) })
+	col, state, note = workPullPlace(p, inTrain)
+	if _, pulls := workStuck(d.Stuck); pulls[p.Number] {
+		state, note = ui.StateStop, strings.TrimSuffix(note, agentFixes)
+	}
+	return col, state, note
+}
+
+// agentFixes ends the note of failing tests while an agent has yet to fix
+// them.
+const agentFixes = ": the agent fixes them"
+
 // workPullPlace is the column, state and note of an open pull request.
 func workPullPlace(p overviewPull, inTrain bool) (col int, state, note string) {
 	if inTrain {
@@ -431,9 +438,12 @@ func workPullPlace(p overviewPull, inTrain bool) (col int, state, note string) {
 	}
 	switch p.Phase {
 	case stats.PhaseReady:
+		if p.YouMerge {
+			return colMerging, ui.StateStop, "ready for you to merge"
+		}
 		return colMerging, ui.StateNow, lowerFirst(cmpOr(p.State, "next to merge"))
 	case stats.PhaseReviewAgent:
-		return colReview, ui.StateNow, "waiting for the reviewer"
+		return colReview, ui.StateHold, "waiting for the reviewer"
 	case stats.PhaseReviewPeople:
 		if p.AllowTask != "" {
 			return colReview, ui.StateStop, "allow its task or close it"
@@ -446,7 +456,7 @@ func workPullPlace(p overviewPull, inTrain bool) (col int, state, note string) {
 	case stats.PhaseTests:
 		return colPull, ui.StateHold, "tests running"
 	case stats.PhaseTestsFailed:
-		return colPull, ui.StateHold, "tests failing: the agent fixes them"
+		return colPull, ui.StateHold, "tests failing" + agentFixes
 	case stats.PhaseNoTests:
 		return colPull, ui.StateStop, "no tests ran"
 	case stats.PhaseDraft:

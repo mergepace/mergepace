@@ -215,7 +215,7 @@ func TestPlaceTask(t *testing.T) {
 		Over:  overview{Pulls: []overviewPull{{Number: 7, Phase: stats.PhaseReviewAgent}, {Number: 8, Phase: stats.PhaseReady}}},
 		Stuck: []stuckLine{{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#42", Why: "#42 has waited 3 h for an answer: Move them or freeze them?"}}},
 	}
-	if p := placeTask(d, "#41", 7, now); !p.Found || p.Step != colReview || p.State != ui.StateNow || p.Pull == nil {
+	if p := placeTask(d, "#41", 7, now); !p.Found || p.Step != colReview || p.State != ui.StateHold || p.Pull == nil {
 		t.Errorf("in review: %+v", p)
 	}
 	if p := placeTask(d, "", 8, now); p.Step != colMerging {
