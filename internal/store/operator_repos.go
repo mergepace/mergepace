@@ -3,6 +3,10 @@ package store
 import (
 	"context"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/mergepace/mergepace/internal/operator"
 )
 
 // operatorReposMax bounds one workspace's list of repositories for the
@@ -32,10 +36,31 @@ func (db *DB) OperatorRepoOrder(ctx context.Context, owner string) ([]string, er
 	return out, rows.Err()
 }
 
-// OperatorOpenCount is how many cases are open, for the bar's "Operator"
-// link: one count, no places read.
-func (db *DB) OperatorOpenCount(ctx context.Context) (int, error) {
+// operatorRunsSQL lists the owners (lower case) where person ($1) had admin
+// access to a repository when they last opened its pages.
+const operatorRunsSQL = `SELECT DISTINCT lower(split_part(repo, '/', 1)) FROM repo_viewers WHERE person = $1 AND access = 'admin'`
+
+// OperatorRuns are the owners (lower case) of the workspaces person runs
+// themselves, from what Mergepace saved when they opened a repository: their
+// own Today page shows what is stuck there, so their list of cases leaves it
+// out. None for nobody (0).
+func (db *DB) OperatorRuns(ctx context.Context, person int64) ([]string, error) {
+	if person == 0 {
+		return nil, nil
+	}
+	rows, err := db.pool.Query(ctx, operatorRunsSQL+` LIMIT $2`, person, operatorReposMax)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// OperatorOpenCount is how many open cases person has to look at, for the
+// bar's "Operator" link: every one but stuck work in a workspace they run
+// themselves (OperatorRuns). One count, no places read.
+func (db *DB) OperatorOpenCount(ctx context.Context, person int64) (int, error) {
 	var n int
-	err := db.pool.QueryRow(ctx, `SELECT count(*) FROM operator_cases WHERE closed IS NULL`).Scan(&n)
+	err := db.pool.QueryRow(ctx, `SELECT count(*) FROM operator_cases WHERE closed IS NULL
+		AND NOT (source = $2 AND owner IN (`+operatorRunsSQL+`))`, person, string(operator.Stuck)).Scan(&n)
 	return n, err
 }

@@ -18,7 +18,7 @@ var daySources = []operator.Source{operator.Report, operator.Stuck, operator.Err
 // circle). open is the open cases already read; the closed ones are read
 // here. When they can't be read the picture is left out: the list still
 // shows (the picture is never the page's only answer).
-func (h *handler) dayLanes(ctx context.Context, db Store, open []store.OperatorCase) *ui.DayLanes {
+func (h *handler) dayLanes(ctx context.Context, db Store, open []store.OperatorCase, own map[string]bool) *ui.DayLanes {
 	closed, err := db.OperatorCases(ctx, false, 0, 100)
 	if err != nil {
 		h.Log.Warn("operator page: couldn't read the closed cases", "err", err)
@@ -40,7 +40,7 @@ func (h *handler) dayLanes(ctx context.Context, db Store, open []store.OperatorC
 		}
 	}
 	add(open, ui.StateStop)
-	add(closed, ui.StateDone)
+	add(leaveOut(closed, own), ui.StateDone)
 	d := ui.NewDayLanes(from, to, lanes)
 	return &d
 }
