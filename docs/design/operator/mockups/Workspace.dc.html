@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One workspace</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+body{margin:0;background:#F2F4F3}
+a{color:#1F6F5C}a:hover{color:#14573F}
+:focus-visible{outline:2px solid #1F6F5C;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height: 980px; background: #F2F4F3; color: #10241E; font-family: Barlow, system-ui, sans-serif; font-size: 16px; line-height: 1.5">
+<header style="background: #10241E; color: #E4ECE8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 24px">
+<strong style="font-family: 'Barlow Semi Condensed', sans-serif; font-size: 20px">Mergepace operator</strong>
+<nav aria-label="Operator" style="display: flex; flex-wrap: wrap; gap: 4px">
+<a href="Main.dc.html" style="color: #E4ECE8; text-decoration: none; padding: 10px 14px; border-radius: 8px">Cases</a>
+<a href="Workspace.dc.html" aria-current="page" style="color: #FFFFFF; background: #1F6F5C; text-decoration: none; font-weight: 600; padding: 10px 14px; border-radius: 8px">Workspaces</a>
+<a href="Person.dc.html" style="color: #E4ECE8; text-decoration: none; padding: 10px 14px; border-radius: 8px">People</a>
+<a href="#" style="color: #E4ECE8; text-decoration: none; padding: 10px 14px; border-radius: 8px">Server</a>
+<a href="#" style="color: #E4ECE8; text-decoration: none; padding: 10px 14px; border-radius: 8px">Log</a>
+</nav>
+</header>
+<main style="max-width: 1120px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div style="flex: 1 1 480px">
+<a href="#" style="display: inline-block; padding: 8px 0">All workspaces</a>
+<h1 style="margin: 4px 0 0; font-family: 'Barlow Semi Condensed', sans-serif; font-weight: 700; font-size: 38px; line-height: 1.15">northwind</h1>
+<p style="margin: 8px 0 0; color: #33463F; font-size: 18px">{{line}}</p>
+</div>
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #1F6F5C; color: #FFFFFF; cursor: pointer">Write to its admins</button>
+</div>
+<section style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px">
+<h2 style="margin: 0 0 4px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">Stuck work</h2>
+<p style="margin: 0 0 16px; color: #33463F">This workspace lets Mergepace fix what's safe, so you can too. Repository names show only while an admin lets you look.</p>
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 720px; text-align: left; border: 1px solid #CBD3CF; border-radius: 8px">
+<thead><tr>
+<th scope="col" style="width: 18%; padding: 10px 14px; background: #E3E9E6; font-weight: 600">Where</th>
+<th scope="col" style="width: 40%; padding: 10px 14px; background: #E3E9E6; font-weight: 600">What waits</th>
+<th scope="col" style="width: 16%; padding: 10px 14px; background: #E3E9E6; font-weight: 600">For</th>
+<th scope="col" style="width: 26%; padding: 10px 14px; background: #E3E9E6; font-weight: 600">Safe fix</th>
+</tr></thead>
+<tbody>
+<tr>
+<th scope="row" style="padding: 12px 14px; border-bottom: 1px solid #CBD3CF; font-weight: 600">Repository 2</th>
+<td style="padding: 12px 14px; border-bottom: 1px solid #CBD3CF">3 tasks held by an agent that was removed</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #CBD3CF">4 hours</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #CBD3CF"><button type="button" onClick="{{fix}}" style="font: inherit; font-weight: 600; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">{{fixText}}</button></td>
+</tr>
+<tr>
+<th scope="row" style="padding: 12px 14px; border-bottom: 1px solid #CBD3CF; font-weight: 600">Repository 5</th>
+<td style="padding: 12px 14px; border-bottom: 1px solid #CBD3CF">1 pull request needs their own reviewer</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #CBD3CF">1 day</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #CBD3CF; color: #4A5E57">None, a person there decides</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<div style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 24px">
+<section style="flex: 1 1 440px; min-width: 0; background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px">
+<h2 style="margin: 0 0 12px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">Plan and limits</h2>
+<p style="margin: 0 0 6px"><strong style="font-weight: 600">Plan A.</strong> 89 of 100 merged agent pull requests this month.</p>
+<svg viewBox="0 0 400 14" width="100%" height="14" preserveAspectRatio="none" role="img" aria-label="89 of 100 used"><rect width="400" height="14" rx="5" fill="#E3E9E6"></rect><rect width="357" height="14" rx="5" fill="#D9961A"></rect></svg>
+<p style="margin: 14px 0 16px; color: #33463F">4 repositories. No extra allowance.</p>
+<fieldset style="margin: 0; padding: 0; border: 0">
+<legend style="font-weight: 600; padding: 0; margin-bottom: 8px">Give them more until 31 January</legend>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{extras}}" as="e" hint-placeholder-count="3"><button type="button" onClick="{{e.pick}}" aria-pressed="{{e.on}}" style="font: inherit; min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid {{e.line}}; background: {{e.bg}}; color: #10241E; cursor: pointer">{{e.name}}</button></sc-for>
+</div>
+</fieldset>
+<label for="why" style="display: block; font-weight: 600; margin: 16px 0 6px">Why? (saved in the log, and shown to them)</label>
+<input id="why" type="text" value="Testing Mergepace before they choose a plan" style="font: inherit; width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #7D8E87; border-radius: 8px; background: #F2F4F3; color: #10241E">
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; margin-top: 12px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">Save allowance</button>
+</section>
+<div style="flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<section style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px">
+<h2 style="margin: 0 0 12px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">People</h2>
+<p style="margin: 0 0 6px"><a href="Person.dc.html">octo-dev</a>, owner. Here today.</p>
+<p style="margin: 0 0 6px"><a href="Person.dc.html">octo-lead</a>, admin. Here yesterday.</p>
+<p style="margin: 0; color: #33463F">3 more members</p>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px">
+<h2 style="margin: 0 0 8px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">Stop this workspace</h2>
+<p style="margin: 0 0 12px; color: #33463F"><strong style="font-weight: 600; color: #10241E">Pause:</strong> Mergepace starts no agent and merges nothing. Their people can still merge.</p>
+<p style="margin: 0 0 16px; color: #33463F"><strong style="font-weight: 600; color: #10241E">Block:</strong> also stops its access keys. Unblocking turns them back on.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid #9A3020; background: #FFFFFF; color: #9A3020; cursor: pointer">Pause…</button>
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid #9A3020; background: #FFFFFF; color: #9A3020; cursor: pointer">Block…</button>
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid #9A3020; background: #FFFFFF; color: #9A3020; cursor: pointer">Remove its data…</button>
+</div>
+</section>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":980}}'>
+class Component extends DCLogic {
+state = { extra: '200 a month', fixed: false };
+renderVals() {
+const s = this.state;
+return {
+line: s.fixed ? 'Running. 1 pull request waits for one of their people.' : 'Running, with 3 tasks stuck. 2 of 4 agents are free.',
+fixText: s.fixed ? 'Handed out again' : 'Hand out again',
+fix: () => this.setState({ fixed: true }),
+extras: ['200 a month', '500 a month', 'No cap'].map((name) => ({ name, on: s.extra === name, line: s.extra === name ? '#1F6F5C' : '#7D8E87', bg: s.extra === name ? '#DCEFE7' : '#FFFFFF', pick: () => this.setState({ extra: name }) }))
+};
+}
+}
+</script>
+</body>
+</html>
