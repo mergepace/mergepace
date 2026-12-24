@@ -190,3 +190,34 @@ func TestAskedNext(t *testing.T) {
 		t.Fatalf("the next day: %+v, %v", a, err)
 	}
 }
+
+// At most PeopleADay people a day are sent a link to one address, even
+// when one of them moved on to another address since.
+func TestPeopleADayCountsSentLinks(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := &Memory{}
+	for p := int64(10); p < 10+PeopleADay; p++ {
+		if err := m.AskEmailAddress(ctx, p, "Shared@example.com", "s", start); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.AskEmailAddress(ctx, 10, "other@example.com", "o", start.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.DropEmailPending(ctx, 11); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AskEmailAddress(ctx, 13, "shared@example.com", "s", start.Add(2*time.Minute)); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a crowded address after two people moved on: %v", err)
+	}
+	if err := m.AskEmailAddress(ctx, 12, "shared@example.com", "s", start.Add(3*time.Minute)); err != nil {
+		t.Fatalf("a person who counts already: %v", err)
+	}
+	if err := m.AskEmailAddress(ctx, 13, "shared@example.com", "s", start.Add(25*time.Hour)); err != nil {
+		t.Fatalf("the next day: %v", err)
+	}
+	if len(m.sent) != 1 {
+		t.Fatalf("links older than a day kept: %d", len(m.sent))
+	}
+}

@@ -94,7 +94,23 @@ func TestEmailChoice(t *testing.T) {
 	if err := db.AskEmailAddress(ctx, 20, "shared@example.com", "s", now); !errors.Is(err, emailchoice.ErrBusy) {
 		t.Fatalf("a crowded address: %v", err)
 	}
+	// Person 10 moves on to another address: they still count for shared@.
+	if err := db.AskEmailAddress(ctx, 10, "other@example.com", "o", now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AskEmailAddress(ctx, 13, "shared@example.com", "s", now.Add(2*time.Minute)); !errors.Is(err, emailchoice.ErrBusy) {
+		t.Fatalf("a crowded address after one person moved on: %v", err)
+	}
+	// One of the people who counts asks again: still allowed.
+	if err := db.AskEmailAddress(ctx, 11, "shared@example.com", "s", now.Add(3*time.Minute)); err != nil {
+		t.Fatalf("a person who counts already: %v", err)
+	}
 	if err := db.AskEmailAddress(ctx, 20, "shared@example.com", "s", now.Add(25*time.Hour)); err != nil {
 		t.Fatalf("the next day: %v", err)
+	}
+	// Links older than a day are deleted as new ones are sent.
+	var old int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM email_asks WHERE at <= $1`, now.Add(time.Hour)).Scan(&old); err != nil || old != 0 {
+		t.Fatalf("links older than a day kept: %d, %v", old, err)
 	}
 }

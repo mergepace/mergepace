@@ -50,7 +50,8 @@ type AccountDeleted struct {
 	// for the person waiting to be shown once.
 	Connections int64
 	// Personal are notifications, followed pull requests, what they chose
-	// to be emailed and their address, the repositories they looked at, the roles given to them and a CI
+	// to be emailed, their address and the links sent for it, the
+	// repositories they looked at, the roles given to them and a CI
 	// launcher they asked for that wasn't added yet.
 	Personal int64
 	// Renamed are the rows of history that now show DeletedAccount.
@@ -216,6 +217,7 @@ var accountDeletes = []string{
 	`DELETE FROM notification_reads WHERE person = $1`,
 	`DELETE FROM pr_follows WHERE person = $1`,
 	`DELETE FROM email_choices WHERE person = $1`,
+	`DELETE FROM email_asks WHERE person = $1`,
 	`DELETE FROM repo_viewers WHERE person = $1`,
 	// The roles given to their account (#4372): by its Mergepace account
 	// ID, read before the account goes.
@@ -308,8 +310,9 @@ var accountRenames = []string{
 // DeleteAccount deletes, in one transaction, the person's sign-ins on
 // this server (so they are signed out on every copy), the connector's
 // sign-ins and codes, keys waiting to be shown, their notifications,
-// followed pull requests, email choice and address, and the roles given to their account, withdraws
-// the invite links they made that are still open (#4758: a link made by a
+// followed pull requests, email choice, address and the links sent for
+// it, and the roles given to their account, withdraws the invite links
+// they made that are still open (#4758: a link made by a
 // deleted account gives nothing), takes their account out of the invite
 // links they accepted, and puts DeletedAccount in place of their login in
 // history (invite links they made, and the audit lines that name them,
