@@ -97,7 +97,7 @@ type Input struct {
 	Draft        bool
 	// ConflictsWith is the branch the head has a merge conflict with, ""
 	// for none: the code host merges it for nobody, and may start no tests
-	// on it (GitHub starts none that run for pull requests).
+	// on it (some hosts start none on a pull request that conflicts).
 	ConflictsWith string
 	// WaitsForCI: the rule waits for tests before it decides.
 	WaitsForCI bool
