@@ -40,6 +40,14 @@ type GitHubIssues struct {
 	// on a triage note) added counts only as appApproved says. nil, or a
 	// store that can't be read, trusts no such label (fail closed).
 	Approvals TaskTextStore
+	// Planner, when set, is the saved tasks Mergepace wrote for planner
+	// starts (PlannerTaskStore; the router sets its own), and Self gives
+	// Mergepace's own account on the host ("…[bot]", "" when it isn't
+	// known): an issue that account opened and labelled counts as
+	// plannerCounts says (plannertasks.go). Either nil, Self "" or a
+	// store that can't be read trusts no such issue (fail closed).
+	Planner PlannerTaskStore
+	Self    func(ctx context.Context) string
 }
 
 // githubRefDigits is the issue number in a "#12" ref: no leading zero, at
@@ -209,16 +217,19 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 		cache = sharedWriters
 	}
 	host, _ := hostOf(g.Src)
-	tc := trustCheck{src: trust, host: host, cache: cache, owner: owner, name: name, repo: repo, texts: g.Approvals, writer: map[string]bool{}}
+	tc := trustCheck{src: trust, host: host, cache: cache, owner: owner, name: name, repo: repo, texts: g.Approvals,
+		planner: g.Planner, self: g.Self, writer: map[string]bool{}}
 	tasks := make([]Task, 0, len(issues))
 	for _, is := range issues {
 		isUrgent := urgent[is.Number]
+		plannerOnly := false
 		if trust != nil {
-			ok, urgentOK := tc.check(ctx, is, label, g.urgentLabel(repo))
+			ok, urgentOK, planner := tc.check(ctx, is, label, g.urgentLabel(repo))
 			if !ok {
 				continue
 			}
 			isUrgent = isUrgent && urgentOK
+			plannerOnly = planner
 		}
 		t := Task{
 			Ref:        "#" + strconv.Itoa(is.Number),
@@ -229,6 +240,9 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 			SourceName: "github",
 			after:      ParseAfterRefs(is.Body),
 			afterMany:  tooManyAfterRefs(is.Body),
+			// Counts only as a task Mergepace wrote for a planner: held
+			// for a person on a risky Paths line, whatever ideas says.
+			plannerOnly: plannerOnly,
 		}
 		t.Paths, t.PathsUnread = ParsePathsChecked(is.Body)
 		t.text = suggestText(is.Body, t.Paths, t.PathsUnread)
@@ -256,25 +270,32 @@ type trustCheck struct {
 	host        any          // the host in the cache's keys (hostOf); nil keeps nothing
 	cache       *WriterCache // answers kept across reads
 	owner, name string
-	repo        string          // owner/name, as the saved task texts are keyed
-	texts       TaskTextStore   // the saved approvals (appApproved); nil trusts no app's label
-	writer      map[string]bool // login (lower case) → has write access
-	reads       int             // label event reads so far
+	repo        string                           // owner/name, as the saved task texts are keyed
+	texts       TaskTextStore                    // the saved approvals (appApproved); nil trusts no app's label
+	planner     PlannerTaskStore                 // the tasks written for planners (plannerApproved); nil trusts none
+	self        func(ctx context.Context) string // Mergepace's own account; nil trusts no planner task
+	selfRead    bool                             // self was asked this read
+	selfName    string                           // its answer
+	writer      map[string]bool                  // login (lower case) → has write access
+	reads       int                              // label event reads so far
 }
 
 // check says whether issue is a task (ok) and whether its urgent label, if
 // any, counts (urgent): both when the author has write access; otherwise
 // each when someone with write access added that label. A task label an
 // app's account added counts too when a writer approved the issue's text
-// as it is now (appApproved; its urgent label never counts that way). Any
-// read that fails counts as no.
-func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent string) (ok, urgentOK bool) {
+// as it is now (appApproved; its urgent label never counts that way), and
+// so does one on a task Mergepace wrote for a planner start while it still
+// counts that way (plannerApproved; planner true: only that way, so it is
+// held for a person on a risky Paths line). Any read that fails counts as
+// no.
+func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent string) (ok, urgentOK, planner bool) {
 	// The owner, organization members and collaborators write (Listed);
 	// an association the host didn't send, or one not known, is asked
 	// about (the lookup decides).
 	st := match.StandingOf(is.AuthorAssociation)
 	if st == match.Listed {
-		return true, true
+		return true, true, false
 	}
 	if st == match.Unknown && is.User.Login != "" {
 		// The host didn't say: ask about the author. A lookup not
@@ -283,26 +304,31 @@ func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent s
 		// one read ask without end (#2326).
 		if !c.knows(is.User.Login) {
 			if c.reads >= maxTrustReads {
-				return false, false
+				return false, false, false
 			}
 			c.reads++
 		}
 		if c.isWriter(ctx, is.User.Login) {
-			return true, true
+			return true, true, false
 		}
 	}
 	if c.reads >= maxTrustReads {
-		return false, false
+		return false, false, false
 	}
 	c.reads++
 	adders, err := c.src.LabelAdders(ctx, c.owner, c.name, is.Number)
 	if err != nil {
-		return false, false
+		return false, false, false
 	}
-	if labelAdders := adders[strings.ToLower(strings.TrimSpace(label))]; !c.anyWriter(ctx, labelAdders) && !c.appApproved(ctx, is, labelAdders) {
-		return false, false
+	labelAdders := adders[strings.ToLower(strings.TrimSpace(label))]
+	if !c.anyWriter(ctx, labelAdders) && !c.appApproved(ctx, is, labelAdders) {
+		if !c.plannerApproved(ctx, is, labelAdders) {
+			return false, false, false
+		}
+		// Its urgent label never counts this way.
+		return true, false, true
 	}
-	return true, urgent != "" && c.anyWriter(ctx, adders[strings.ToLower(urgent)])
+	return true, urgent != "" && c.anyWriter(ctx, adders[strings.ToLower(urgent)]), false
 }
 
 // appApproved is true when an app's account ("…[bot]") is one of adders

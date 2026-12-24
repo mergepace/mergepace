@@ -146,6 +146,12 @@ func (r *Router) withConfig(s TaskSource, cfg config.Config) TaskSource {
 	if g.Approvals == nil {
 		g.Approvals = r.TaskTexts
 	}
+	if g.Planner == nil {
+		g.Planner = r.PlannerTasks
+	}
+	if g.Self == nil {
+		g.Self = r.SelfLogin
+	}
 	return g
 }
 
