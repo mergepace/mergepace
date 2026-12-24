@@ -18,6 +18,11 @@ for (const width of [390, 1280]) {
     const i = c.indexOf("=");
     return { name: c.slice(0, i), value: c.slice(i + 1), url: base };
   }));
+  // The page's own stream of changes, so the test can send one.
+  await context.addInitScript(() => {
+    window.streams = [];
+    window.EventSource = class extends EventSource { constructor(u) { super(u); window.streams.push(this); } };
+  });
   const page = await context.newPage();
   page.on("pageerror", (e) => failures.push(at("script error: " + e.message)));
   const open = async (hash = "") => {
@@ -119,6 +124,42 @@ for (const width of [390, 1280]) {
   const y = await page.evaluate(() => scrollY);
   await refresh();
   check(Math.abs((await page.evaluate(() => scrollY)) - y) < 40, at("a refresh scrolled back to the address's part"));
+
+  // A change while the tab is hidden asks nothing, and is asked for as soon
+  // as the tab is shown again; without one, coming back asks nothing.
+  const asks = [];
+  page.on("request", (q) => { if (q.url().endsWith("/live")) asks.push(q); });
+  const show = (visible) => page.evaluate((v) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => !v });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visible);
+  const change = () => page.evaluate(() => window.streams.at(-1).dispatchEvent(new Event("changed")));
+  const asked = (want, what) => {
+    asks.length = 0;
+    return async () => {
+      await page.waitForTimeout(1500); // a burst of changes is asked for after 1 s
+      check(asks.length === want, at(`${what}: asked ${asks.length} times, want ${want}`));
+    };
+  };
+  await open();
+  let done = asked(0, "a change in a hidden tab");
+  await show(false);
+  await change();
+  await change();
+  await done();
+  done = asked(1, "back after a change");
+  await show(true);
+  await done();
+  done = asked(0, "back with nothing new");
+  await show(false);
+  await show(true);
+  await done();
+  done = asked(1, "hidden right after a change, then back");
+  await change();
+  await show(false);
+  await page.waitForTimeout(1200);
+  await show(true);
+  await done();
 
   // The last width says yes, so the change is saved: Undo stays too.
   if (width === 1280) {

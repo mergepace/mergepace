@@ -217,6 +217,22 @@ func TestAppJSStreamFollowsThePage(t *testing.T) {
 	}
 }
 
+// A change that comes while the tab is hidden is kept, and asked for when
+// the tab is shown again (#769; e2e/refresh.mjs shows it in a browser).
+func TestAppJSKeepsAChangeMissedWhileHidden(t *testing.T) {
+	t.Parallel()
+	js, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(js), `if (document.hidden) { missed = true; return; }`); n != 2 {
+		t.Errorf("app.js keeps a missed change in %d places, want 2: when it comes, and when its wait ends", n)
+	}
+	if !strings.Contains(string(js), "} else if (missed) {\n      changed();") {
+		t.Error("app.js doesn't ask for a missed change when the tab is shown again")
+	}
+}
+
 // After a webhook the cards are made at once on the router's last snapshot
 // (route.ShowLast) while its fresh read runs behind; once that read is in,
 // the cards are read again and the open tabs hear of them. The clock and
