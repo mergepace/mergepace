@@ -25,6 +25,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -302,7 +303,7 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 	if c.ref.Kind == levels.Org {
 		for i := range groups {
 			if groups[i].ID == howMuchBudget {
-				groups[i].Rows = append(groups[i].Rows, s.sharedBudgetRows(r.Context(), c, usageShown)...)
+				groups[i].Rows = append(groups[i].Rows, sharedBudgetRows(r.Context(), s.Log, c, usageShown)...)
 			}
 		}
 	}
@@ -749,14 +750,14 @@ const sharedBudgetUnread = "Shared budgets can't be read just now. Try again in 
 // (#805): each a budget for the repositories it names, moved from a
 // project when projects became groups. They are shown, not changed, here
 // (Elsewhere: no marker, no Change); amounts only when usageShown.
-func (s *Server) sharedBudgetRows(ctx context.Context, c *levelCall, usageShown bool) []levelRow {
+func sharedBudgetRows(ctx context.Context, log *slog.Logger, c *levelCall, usageShown bool) []levelRow {
 	db, ok := c.db.(workspaceBudgetsStore)
 	if !ok || c.orgHost == "" || c.orgOwnerID == "" {
 		return nil
 	}
 	list, err := db.WorkspaceBudgetsOf(ctx, c.orgHost, c.orgOwnerID)
 	if err != nil {
-		s.Log.Warn("how much: couldn't read the workspace's shared budgets", "err", err)
+		log.Warn("how much: couldn't read the workspace's shared budgets", "err", err)
 		return []levelRow{{ID: sharedBudgetsRow, Title: "Shared budgets", Value: sharedBudgetUnread, Elsewhere: true}}
 	}
 	rows := make([]levelRow, 0, len(list))

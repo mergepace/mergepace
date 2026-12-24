@@ -160,7 +160,7 @@ func TestSharedBudgetRows(t *testing.T) {
 	many.Repos = []string{"acme/a", "acme/b", "acme/c", "acme/d", "acme/e", "acme/f", "acme/g"}
 	db := &sharedBudgetsFake{list: []store.WorkspaceBudget{sharedBudgetOne, many}}
 	c := &levelCall{ref: levelsOrg, db: db, orgHost: "github.com", orgOwnerID: "5"}
-	rows := app.sharedBudgetRows(context.Background(), c, true)
+	rows := sharedBudgetRows(context.Background(), app.Log, c, true)
 	if db.host != "github.com" || db.id != "5" {
 		t.Errorf("read for %s:%s; want the workspace's account github.com:5", db.host, db.id)
 	}
@@ -180,15 +180,15 @@ func TestSharedBudgetRows(t *testing.T) {
 	if want := "Shared by 7 repositories: acme/a, acme/b, acme/c, acme/d, acme/e and 2 more."; rows[1].Hint != want {
 		t.Errorf("hint %q; want %q", rows[1].Hint, want)
 	}
-	if hidden := app.sharedBudgetRows(context.Background(), c, false); hidden[0].Value != budgetHiddenText {
+	if hidden := sharedBudgetRows(context.Background(), app.Log, c, false); hidden[0].Value != budgetHiddenText {
 		t.Errorf("for someone who doesn't see usage: %q; want %q", hidden[0].Value, budgetHiddenText)
 	}
 	db.err = errors.New("database down")
-	if got := app.sharedBudgetRows(context.Background(), c, true); len(got) != 1 || got[0].Value != sharedBudgetUnread {
+	if got := sharedBudgetRows(context.Background(), app.Log, c, true); len(got) != 1 || got[0].Value != sharedBudgetUnread {
 		t.Errorf("unreadable: %+v; want one row saying so", got)
 	}
 	// A store without workspace budgets, or a level with no account: none.
-	if got := app.sharedBudgetRows(context.Background(), &levelCall{ref: levelsOrg, db: db}, true); got != nil {
+	if got := sharedBudgetRows(context.Background(), app.Log, &levelCall{ref: levelsOrg, db: db}, true); got != nil {
 		t.Errorf("no account: %+v", got)
 	}
 }
