@@ -50,7 +50,7 @@ func problemsFrom(getenv func(string) string, now func() time.Time, log *slog.Lo
 // writes to Go's own log otherwise, to the watched log. Call it before any
 // loop starts.
 func (p serverProblems) watchCrashes() {
-	safe.Default.Log = p.watch
+	safe.Default.SetLog(p.watch)
 }
 
 // start saves a case for each kind of error, and opens its issue when a

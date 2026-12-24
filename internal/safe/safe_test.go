@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -120,4 +121,16 @@ func TestJobsCountsPerName(t *testing.T) {
 	if len(got) != 2 || got[0] != (JobFailure{"b", 2}) || got[1] != (JobFailure{"a", 1}) || g.Failures() != 3 {
 		t.Fatalf("got %+v", got)
 	}
+}
+
+func TestSetLogIsSafeWhileStepsRun(t *testing.T) {
+	t.Parallel()
+	g := &Guard{Sleep: func(context.Context, time.Duration) {}}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func() { defer wg.Done(); g.SetLog(slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+		go func() { defer wg.Done(); g.Do("job", func() { panic("x") }) }()
+	}
+	wg.Wait()
 }
