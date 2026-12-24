@@ -42,10 +42,17 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 		{ID: "train", Title: "Merge train", Hint: "Where the code host has no merge queue, Mergepace tests ready pull requests together and merges them one run later."},
 		{ID: "stuck", Title: "When work gets stuck", Hint: "What Mergepace does when work stops moving and the rules alone didn't help."},
 		{ID: "learn", Title: "Suggestions"},
+		{ID: "errors", Title: "Errors from your app", Hint: "Tasks from the errors your error tool sends. Connect the tool on Team."},
 	}
 	for _, x := range orgRuleSettings {
+		if x.group == "errors" && !s.Config.AppErrorsOffered(c.target.Owner) {
+			continue // the server file says who is offered the choice
+		}
 		d, _ := levels.Lookup(x.setting)
 		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
+		if d.Setting == levels.AppErrorsAct {
+			row.Hint += " " + appErrorsWould(ctx, c.db, c.target.Owner, repos, s.Now())
+		}
 		row.saysBelowOnlyWhenDifferent()
 		if d.Setting == levels.RecoveryHelper && row.Open {
 			cur, _ := eff.Get(d.Setting).Value.(string)
@@ -197,6 +204,8 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 		learnRowFill(&row, res.Value, s.Config.TryOffered(c.target.Owner))
 	case levels.RecoveryMode:
 		recoveryRowChoices(&row, d, res.Value)
+	case levels.AppErrorsAct, levels.AppErrorsTasksIn:
+		appErrorsRowFill(&row, d, res.Value)
 	case levels.RecoveryHelper:
 		// Its choices need the saved model keys: fillLevelRules fills them.
 		row.Choices = []levelChoice{{Value: string(recovery.HelperRules), Title: "Rules only"}}
@@ -252,6 +261,9 @@ func orgRowTitle(s levels.Setting) (title, hint string) {
 		return t, h
 	}
 	if t, h, ok := learnRowTitle(s); ok {
+		return t, h
+	}
+	if t, h, ok := appErrorsRowTitle(s); ok {
 		return t, h
 	}
 	if t, h, ok := howMuchTitle(s); ok {
@@ -324,6 +336,10 @@ func levelValueText(s levels.Setting, v any) (string, []string) {
 		return recoveryModeTitle(v), nil
 	case levels.SuggestionsApply:
 		return learnChoiceTitle(v), nil
+	case levels.AppErrorsAct:
+		return appErrorsChoiceTitle(v), nil
+	case levels.AppErrorsTasksIn:
+		return appErrorsTasksInChoices[0].Title, nil
 	case levels.RecoveryHelper:
 		return askwho.HelperWords(v), nil
 	case levels.StopAfterBreak:

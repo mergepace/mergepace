@@ -141,6 +141,7 @@
 {{end}}
 
 {{end}}
+{{if and .Tab .Repo}}<div id="error-tool" hx-get="/r/{{.Repo}}/errors/tool" hx-trigger="load" hx-swap="outerHTML"></div>{{end}}
 {{if .Tab}}{{template "teamadvanced" .}}{{end}}
 {{end}}
 
@@ -589,3 +590,22 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{if not .Given}}<p class="hint">Nobody has been given a role in Mergepace here yet. People with write access on {{hostName}} can already use this repository.</p>{{end}}
   <p class="actions">{{range .Links}}{{template "ui-action" .}} {{end}}</p>
 </section>{{end}}
+
+{{/* The error tool's card (integrations.go, errorToolFor; #574): loaded behind the Team page, empty where the server doesn't offer errors from your app. The signing secret is in the answer to Connect once. */}}
+{{define "errortool"}}{{if .Offered}}<section class="mp-section" id="error-tool" aria-labelledby="error-tool-title">
+  <h2 id="error-tool-title">Error tool</h2>
+  <p class="hint">Your error tool sends the errors your app hits, and Mergepace counts them. Connecting changes nothing by itself: what should happen with them is a question on Rules.</p>
+  {{if .Problem}}{{template "notice" (uiNotice "bad" .Problem nil)}}{{end}}
+  {{if .Notice}}{{template "notice" (uiNotice "" .Notice nil)}}{{end}}
+  {{if .Connected}}{{template "copyline" (dict "ID" "error-tool-address" "Label" "Address your error tool sends to" "Text" .Address)}}
+  {{with .Made}}{{template "copyline" (dict "ID" "error-tool-secret" "Label" "Signing secret" "Text" . "Secret" true)}}{{end}}{{end}}
+  {{if .CanEdit}}
+  <form method="post" action="/r/{{.Repo}}/errors/tool" hx-post="/r/{{.Repo}}/errors/tool" hx-target="#error-tool" hx-swap="outerHTML" hx-sync="this:drop">
+    {{if .Connected}}<p><button type="submit" name="action" value="test" class="secondary">Test</button>
+    <button type="submit" name="action" value="remove" class="secondary">Disconnect</button></p>
+    <p class="hint">Sign each error with the secret, as <a href="/docs/errors">the page about errors from your app</a> says. Lost the secret? Disconnect and connect again for a new one.</p>
+    {{else}}<p><button type="submit" name="action" value="connect" class="primary">Connect</button></p>{{end}}
+  </form>
+  {{else if .Off}}<p class="hint">{{.Off}}</p>
+  {{else}}<p class="hint">{{if .Connected}}It is connected.{{else}}It is not connected.{{end}} Only the repository's admins can change it.</p>{{end}}
+</section>{{else}}<div id="error-tool"></div>{{end}}{{end}}

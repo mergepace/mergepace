@@ -1,12 +1,16 @@
 # Errors from your app
 
-Mergepace can count the errors your app hits in production, sent by the error tool you already use, so each one can become a task that an agent fixes. This page is about the signed webhook that receives them and what Mergepace keeps. Making tasks from them, and checking after the deploy that the error stopped, are described below; the page to connect a tool and the question on Rules come next ([the design](design/errors/README.md)). For the Mergepace server's own errors, see [Issues for the server's own errors](server-problems.md).
+Mergepace can count the errors your app hits in production, sent by the error tool you already use, so each one can become a task that an agent fixes. This page is about connecting your tool, the signed webhook that receives the errors, and what Mergepace keeps. Making tasks from them, and checking after the deploy that the error stopped, are described below ([the design](design/errors/README.md)). For the steps, see [Fix the errors from your app](guide/how-to/fix-errors-from-your-app.md). For the Mergepace server's own errors, see [Issues for the server's own errors](server-problems.md).
 
 Receiving errors changes nothing by itself: they are only counted, until what should happen with them is set (see "Tasks from errors").
 
+## Connect your tool
+
+Where your server's administrator offers errors from your app to your workspace (`app_errors.orgs` in the server's file), the repository's **Team** page has an **Error tool** section. An admin of the repository, signed in, presses **Connect**: Mergepace shows the address to send errors to and a signing secret, **once**, so copy it then. **Test** says whether the connection is ready to receive; **Disconnect** removes it and deletes the secret. Lost the secret? Disconnect and connect again for a new one.
+
 ## Send errors
 
-Each repository connects its error tool once, and gets an address and a signing secret, shown once. Your tool posts each error to the address:
+Your tool posts each error to the address:
 
 ```
 POST /api/v1/errors/error-webhook/{owner}/{name}
@@ -75,7 +79,7 @@ What happens with errors from your app is the setting `app_errors.act`:
 | `ask` | Makes a task on Mergepace's own list that waits ("Waits for a person to start it") until a person starts it |
 | `fix` | Makes a task that is handed out to agents like any other |
 
-Going to `fix` lets agents start work from your app's errors, so it is the looser choice. A value Mergepace can't read counts as `off`. Until the question on Rules arrives, an administrator of the server sets it in the server's file (`app_errors.act`, with `app_errors.orgs` naming who is offered the choice).
+Going to `fix` lets agents start work from your app's errors, so it is the looser choice. A value Mergepace can't read counts as `off`. You choose it with one question on your workspace's or project's **Rules** page, "What should happen with errors from your app?": *Nothing* (the first choice), *Make tasks, I start them* or *Make tasks and let agents fix them*. Going to the last one shows what gets looser first. The question says how many tasks the last 7 days of saved errors would have made, counted with the rules below, so you can see the effect before you choose; when the errors can't be read just now, it says so and gives no number. The saved errors keep a count for each day, not each time, so the number is at most what the rules would have made. Under it, **Where tasks go** is Mergepace's own list, the only choice for now. `app_errors.orgs` in the server's file names who is offered all of this.
 
 **When an error becomes a task** (the same rules as [the server's own errors](server-problems.md)):
 

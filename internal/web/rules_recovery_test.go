@@ -1,10 +1,14 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
 )
@@ -118,4 +122,91 @@ func TestRulesRecoveryHostedChoice(t *testing.T) {
 	o2.app.Recovery.Hosted = &askwho.ServerModel{PerMonth: 0}
 	_, page = o2.get("/w/acme/rules?change=recovery.helper")
 	wantNotIn(t, "no checks", page, "The hosted model")
+}
+
+// fakeErrorDays is the saved days of errors, or an error.
+type fakeErrorDays struct {
+	kinds []apperrors.KindDays
+	whole bool
+	err   error
+}
+
+func (f fakeErrorDays) AppErrorKindDays(context.Context, string, []string, time.Time) ([]apperrors.KindDays, bool, error) {
+	return f.kinds, f.whole, f.err
+}
+
+// #574: the question says how many tasks the last 7 days would have made,
+// and says so when the errors can't be read, with no number.
+func TestAppErrorsWould(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	crash := apperrors.KindDays{Fatal: true, Days: map[string]int64{"2026-12-23": 1}}
+	for _, c := range []struct {
+		name string
+		db   any
+		want string
+		not  string
+	}{
+		{"none", fakeErrorDays{whole: true}, "would have made no tasks", ""},
+		{"one", fakeErrorDays{kinds: []apperrors.KindDays{crash}, whole: true}, "up to 1 task.", ""},
+		{"two", fakeErrorDays{kinds: []apperrors.KindDays{crash, crash}, whole: true}, "up to 2 tasks.", ""},
+		{"an error", fakeErrorDays{err: errors.New("down")}, "can't read the saved errors", "up to"},
+		{"not the whole", fakeErrorDays{kinds: []apperrors.KindDays{crash}}, "can't read the saved errors", "up to"},
+		{"no database", nil, "can't read the saved errors", "up to"},
+	} {
+		got := appErrorsWould(context.Background(), c.db, "acme", nil, now)
+		if !strings.Contains(got, c.want) || (c.not != "" && strings.Contains(got, c.not)) {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
+// #574: where the server offers it, the Rules tab asks the question with
+// Nothing first, and where tasks go is its own advanced row; where it
+// isn't offered, neither shows and nothing is saved.
+func TestRulesAppErrorsQuestion(t *testing.T) {
+	t.Parallel()
+	o, _ := newProjectPageSite(t)
+	o.app.Config.AppErrors.Orgs = []string{"Acme"}
+	_, page := o.get("/w/acme/rules")
+	wantIn(t, "rules", page, "Errors from your app", `id="row-app_errors-act"`, "What should happen with errors from your app?", "Nothing",
+		"can't read the saved errors", `id="row-app_errors-tasks_in"`, "Where tasks go", "own list")
+	_, page = o.get("/w/acme/rules?change=app_errors.act")
+	wantIn(t, "open", page, "Nothing", "Make tasks, I start them", "Make tasks and let agents fix them")
+	if strings.Index(page, "Nothing<") > strings.Index(page, "Make tasks, I start them") {
+		t.Errorf("Nothing isn't first:\n%s", page)
+	}
+
+	// Going to fix shows the looser question first.
+	path := "/w/acme/rules"
+	code, page := o.post(path, form("setting", "app_errors.act", "act", "set", "value", "fix", "v", "0"))
+	if code != http.StatusOK || len(o.fl.savesMade()) != 0 {
+		t.Fatalf("fix: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
+	}
+	wantIn(t, "fix", page, "Looser: agents may start work from your app", ">Use it<")
+	key := confirmOf(t, page)
+	code, _ = o.post(path, form("setting", "app_errors.act", "act", "set", "value", "fix", "v", "0", "confirm", key))
+	if saves := o.fl.savesMade(); code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Setting != levels.AppErrorsAct || saves[0].changes[0].Value != "fix" {
+		t.Fatalf("use it: %d, %+v", code, saves)
+	}
+	// A word that isn't a choice, and a choice of the other row, save nothing.
+	o2, _ := newProjectPageSite(t)
+	o2.app.Config.AppErrors.Orgs = []string{"Acme"}
+	for _, f := range []map[string]string{
+		{"setting": "app_errors.act", "value": "always"},
+		{"setting": "app_errors.tasks_in", "value": "issues"},
+	} {
+		if code, _ := o2.post(path, form("setting", f["setting"], "act", "set", "value", f["value"], "v", "0")); code != http.StatusUnprocessableEntity || len(o2.fl.savesMade()) != 0 {
+			t.Errorf("%v: %d, %d saves", f, code, len(o2.fl.savesMade()))
+		}
+	}
+	// Not offered: no rows, and a post saves nothing.
+	o3, _ := newProjectPageSite(t)
+	_, page = o3.get(path)
+	if strings.Contains(page, "errors from your app") || strings.Contains(page, "row-app_errors") {
+		t.Errorf("not offered, but shown:\n%s", page)
+	}
+	if code, _ := o3.post(path, form("setting", "app_errors.act", "act", "set", "value", "off", "v", "0")); code == http.StatusOK || len(o3.fl.savesMade()) != 0 {
+		t.Errorf("not offered: %d, %d saves", code, len(o3.fl.savesMade()))
+	}
 }

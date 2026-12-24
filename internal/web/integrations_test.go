@@ -10,12 +10,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
@@ -834,5 +836,104 @@ func TestDeleteIntegrationInUseMeanwhile(t *testing.T) {
 	}
 	if len(db.rows) != 0 {
 		t.Error("admin: not removed")
+	}
+}
+
+// errorToolSite is a signed-in site (octo, admin of acme/app) whose server
+// file offers errors from the app to acme, with the webhook error tool, an
+// in-memory store and a sealer.
+func errorToolSite(t *testing.T, offered bool) (srv *httptest.Server, db *fakeConnections, c *http.Client, h *prHost) {
+	t.Helper()
+	var app *Server
+	srv, app, h, c = signedInMergeSite(t)
+	if offered {
+		app.Config.AppErrors.Orgs = []string{"Acme"}
+	}
+	app.Connectables = &integration.Registry[integration.Connectable]{}
+	integration.RegisterConnectableIn(app.Connectables, apperrors.Webhook{})
+	db = &fakeConnections{}
+	app.Connections = db
+	sealer, err := secret.NewSealer("error tool test key: at least thirty-two characters long")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Launch.Sealer = sealer
+	app.Log = slog.New(slog.DiscardHandler)
+	return srv, db, c, h
+}
+
+func pressErrorTool(t *testing.T, c *http.Client, srv *httptest.Server, origin, action string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/errors/tool", strings.NewReader(url.Values{"action": {action}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", origin)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// #574: an admin connects the error tool from Team: the address and the
+// signing secret are shown once, never again; Test says it is ready;
+// Disconnect removes it. Others, and another site, are refused.
+func TestErrorToolConnect(t *testing.T) {
+	t.Parallel()
+	srv, db, c, h := errorToolSite(t, true)
+	_, team := get(t, c, srv.URL+"/r/acme/app/team")
+	if !strings.Contains(team, `hx-get="/r/acme/app/errors/tool"`) {
+		t.Fatalf("the Team page doesn't load the card:\n%s", team)
+	}
+	if code, body := getHX(t, c, srv.URL+"/r/acme/app/errors/tool"); code != http.StatusOK || !strings.Contains(body, "Error tool") || !strings.Contains(body, ">Connect<") || strings.Contains(body, "error-tool-address") {
+		t.Fatalf("not connected: %d\n%s", code, body)
+	}
+	if code, _ := pressErrorTool(t, c, srv, "https://evil.example", "connect"); code != http.StatusForbidden || len(db.rows) != 0 {
+		t.Errorf("cross-site: %d, %d saved", code, len(db.rows))
+	}
+	code, body := pressErrorTool(t, c, srv, srv.URL, "connect")
+	if code != http.StatusOK || !strings.Contains(body, "shows it only this once") || !strings.Contains(body, `id="error-tool-secret"`) ||
+		!strings.Contains(body, "/api/v1/errors/error-webhook/acme/app") {
+		t.Fatalf("connect: %d\n%s", code, body)
+	}
+	conn := db.only(t)
+	if len(conn.SealedSecret) == 0 || strings.Contains(body, string(conn.SealedSecret)) {
+		t.Error("the secret isn't sealed, or the sealed one is on the page")
+	}
+	// Shown once: the card loaded later has the address and no secret.
+	if _, again := getHX(t, c, srv.URL+"/r/acme/app/errors/tool"); strings.Contains(again, "error-tool-secret") || !strings.Contains(again, "error-tool-address") || !strings.Contains(again, ">Test<") {
+		t.Errorf("the secret shows again:\n%s", again)
+	}
+	if code, body := pressErrorTool(t, c, srv, srv.URL, "test"); code != http.StatusOK || !strings.Contains(body, "Ready: errors signed with this secret are counted.") {
+		t.Fatalf("test: %d\n%s", code, body)
+	}
+	h.mu.Lock()
+	h.octo = "write"
+	h.mu.Unlock()
+	if code, body := pressErrorTool(t, c, srv, srv.URL, "remove"); code != http.StatusOK || !strings.Contains(body, "Only the admins of acme/app") || len(db.rows) != 1 {
+		t.Errorf("a writer removes it: %d, %d kept\n%s", code, len(db.rows), body)
+	}
+	if _, body := getHX(t, c, srv.URL+"/r/acme/app/errors/tool"); strings.Contains(body, ">Disconnect<") {
+		t.Errorf("a writer is offered Disconnect:\n%s", body)
+	}
+	h.mu.Lock()
+	h.octo = ""
+	h.mu.Unlock()
+	if code, body := pressErrorTool(t, c, srv, srv.URL, "remove"); code != http.StatusOK || !strings.Contains(body, "Disconnected.") || len(db.rows) != 0 {
+		t.Errorf("remove: %d, %d kept\n%s", code, len(db.rows), body)
+	}
+}
+
+// #574: where the server doesn't offer errors from the app, the card is
+// empty and a press is refused as an address that isn't there.
+func TestErrorToolNotOffered(t *testing.T) {
+	t.Parallel()
+	srv, db, c, _ := errorToolSite(t, false)
+	if code, body := getHX(t, c, srv.URL+"/r/acme/app/errors/tool"); code != http.StatusOK || strings.Contains(body, "Error tool") || !strings.Contains(body, `id="error-tool"`) {
+		t.Errorf("card: %d\n%s", code, body)
+	}
+	if code, _ := pressErrorTool(t, c, srv, srv.URL, "connect"); code != http.StatusNotFound || len(db.rows) != 0 {
+		t.Errorf("connect: %d, %d saved", code, len(db.rows))
 	}
 }

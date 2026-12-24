@@ -286,3 +286,51 @@ func (db *DB) ErrorVersions(ctx context.Context, repo string, kinds []string) ([
 	}
 	return out, nil
 }
+
+// appErrorDaysMax bounds the rows AppErrorKindDays reads.
+const appErrorDaysMax = 100000
+
+// AppErrorKindDays returns the kinds of error seen since since (UTC) in
+// the repositories repos, or, when repos is nil, in every repository of
+// the organization owner, with how often each was seen on each day: what
+// apperrors.WouldMake counts. A kind is one entry for each repository.
+// ok is false when more rows exist than were read, so the answer is not
+// the whole.
+func (db *DB) AppErrorKindDays(ctx context.Context, owner string, repos []string, since time.Time) (kinds []apperrors.KindDays, ok bool, err error) {
+	names := make([]string, 0, len(repos))
+	for _, r := range repos {
+		names = append(names, strings.ToLower(strings.TrimSpace(r)))
+	}
+	where, arg := `d.repo = ANY($2)`, any(names)
+	if repos == nil {
+		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(strings.TrimSpace(owner)))
+		where, arg = `d.repo LIKE $2`, any(esc+"/%")
+	}
+	rows, err := db.pool.Query(ctx, `SELECT d.repo, d.kind, k.fatal, to_char(d.day, 'YYYY-MM-DD'), d.seen
+		FROM app_error_days d JOIN app_error_kinds k ON k.repo = d.repo AND k.kind = d.kind
+		WHERE d.day >= $1::date AND `+where+` ORDER BY d.repo, d.kind, d.day LIMIT $3`,
+		since.UTC().Format(time.DateOnly), arg, appErrorDaysMax+1)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	var cur string
+	n := 0
+	for rows.Next() {
+		var repo, kind, day string
+		var fatal bool
+		var seen int64
+		if err := rows.Scan(&repo, &kind, &fatal, &day, &seen); err != nil {
+			return nil, false, err
+		}
+		if n++; n > appErrorDaysMax {
+			return kinds, false, rows.Err()
+		}
+		if id := repo + "\x00" + kind; id != cur {
+			cur = id
+			kinds = append(kinds, apperrors.KindDays{Fatal: fatal, Days: map[string]int64{}})
+		}
+		kinds[len(kinds)-1].Days[day] = seen
+	}
+	return kinds, true, rows.Err()
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
@@ -56,6 +57,8 @@ func init() {
 	// integration.RegisterConnectable, one line each.
 	integration.RegisterConnectable(&digest.Webhook{Client: notifierClient})
 	integration.RegisterConnectable(&sources.Confluence{Client: docSourceClient})
+	// The error tool a repository sends its app's errors from (docs/errors.md).
+	integration.RegisterConnectable(apperrors.Webhook{})
 	// The task trackers a repository connects to: every registered source
 	// with something to give. Adding one is its import above.
 	for _, k := range connected.Kinds(&tasksources.Default) {

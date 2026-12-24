@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
@@ -124,6 +125,7 @@ func (s *Server) integrationRoutes(mux *http.ServeMux) {
 	// revoking (docs/design/access), also without sign-in.
 	mux.Handle("DELETE "+base+"/{integration}/secret", s.ui(s.integrationAPI(false, access.RevokeSecret, s.deleteIntegrationSecret)))
 	mux.Handle("POST "+base+"/{integration}/test", s.ui(s.integrationAPI(true, access.Connect, s.testIntegration)))
+	s.errorToolRoutes(mux)
 }
 
 // connectables is the registry of integrations a repository can connect.
@@ -1251,4 +1253,152 @@ func (s *Server) integrationFields(spec integration.Spec, c *store.Connection) i
 		v.Scope = append(v.Scope, field("scope", o, scope))
 	}
 	return v
+}
+
+// "Error tool" on Team (docs/design/errors/README.md, "What a person sees";
+// #574): Connect, Test, and the address and signing secret shown once, for
+// the signed webhook any error tool can send to (apperrors.Webhook). It is
+// the integrations API's own handlers (callIntegration), so who may press
+// and what is checked are the same; nothing here reads another service.
+
+// errorToolView is the card.
+type errorToolView struct {
+	Repo      string
+	Offered   bool // the server file offers errors from the app to this organization
+	Connected bool
+	// Address is where the tool sends errors.
+	Address string
+	// CanEdit: the person may connect it; Off says why nobody can.
+	CanEdit bool
+	Off     string
+	// Made is the signing secret, shown this once; Notice and Problem say
+	// how the last press went.
+	Made, Notice, Problem string
+}
+
+// errorToolRoutes registers the card's two routes (called by apiRoutes).
+func (s *Server) errorToolRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /r/{owner}/{name}/errors/tool", s.ui(s.errorToolShow))
+	mux.Handle("POST /r/{owner}/{name}/errors/tool", s.ui(s.errorToolPress))
+}
+
+// errorToolFor builds the card for repo from what is saved.
+func (s *Server) errorToolFor(r *http.Request, repo string, n *errorToolView) *errorToolView {
+	v := &errorToolView{Repo: repo}
+	if n != nil {
+		v.Made, v.Notice, v.Problem = n.Made, n.Notice, n.Problem
+	}
+	owner, _, _ := strings.Cut(repo, "/")
+	if v.Offered = s.Config.AppErrorsOffered(owner); !v.Offered {
+		return v
+	}
+	if _, ok := s.connectables().Lookup(apperrors.WebhookName); !ok {
+		v.Offered = false
+		return v
+	}
+	base := strings.TrimRight(s.PublicURL, "/")
+	if base == "" {
+		base = "https://" + r.Host
+	}
+	v.Address = base + "/api/v1/errors/" + apperrors.WebhookName + "/" + repo
+	conn, err := s.errorToolConnection(r.Context(), repo)
+	v.Connected = conn != nil
+	switch {
+	case s.connectionStore() == nil:
+		v.Off = integrationsNoDB
+	case s.Launch.Sealer == nil:
+		v.Off = integrationsNoKey
+	case err != nil:
+		v.Off = integrationsNoDBNow
+	default:
+		admin, _ := s.mayEdit(r.Context(), r, repo)
+		v.CanEdit = admin
+	}
+	return v
+}
+
+// errorToolConnection is repo's connection to the webhook, nil when it has
+// none.
+func (s *Server) errorToolConnection(ctx context.Context, repo string) (*store.Connection, error) {
+	db := s.connectionStore()
+	if db == nil {
+		return nil, nil
+	}
+	ref, ok := s.repoRef(ctx, repo)
+	if !ok {
+		return nil, errors.New(errRepoIDNow)
+	}
+	conn, found, err := db.LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), apperrors.WebhookName)
+	if err != nil || !found {
+		return nil, err
+	}
+	return &conn, nil
+}
+
+// errorToolShow is the card, loaded behind the Team page. Without script
+// it goes back to the Team page.
+func (s *Server) errorToolShow(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	if !isHX(r) {
+		http.Redirect(w, r, repoPath(repo)+"/team#error-tool", http.StatusSeeOther)
+		return
+	}
+	s.renderHX(w, r, "agents", "errortool", s.errorToolFor(r, repo, nil))
+}
+
+// errorToolPress is Connect, Test or Disconnect. A secret Mergepace made
+// is in the answer once, and the answer is never kept.
+func (s *Server) errorToolPress(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	if owner, _, _ := strings.Cut(repo, "/"); !s.Config.AppErrorsOffered(owner) {
+		s.notFound(w, r)
+		return
+	}
+	var method, suffix string
+	var body map[string]any
+	adds := true
+	h := s.putIntegration
+	switch r.PostFormValue("action") {
+	case "connect":
+		method, body = http.MethodPut, map[string]any{"options": map[string]string{}}
+	case "test":
+		method, suffix, h = http.MethodPost, "/test", s.testIntegration
+	case "remove":
+		method, h, adds = http.MethodDelete, s.deleteIntegration, false
+	default:
+		http.Error(w, "Press Connect, Test or Disconnect.", http.StatusBadRequest)
+		return
+	}
+	ans := callIntegration(s, r, repo, apperrors.WebhookName, method+" "+suffix, body, adds, access.Connect, h)
+	n := &errorToolView{}
+	switch {
+	case ans.Error != "":
+		n.Problem = ans.Error
+	case ans.OK != nil && !*ans.OK:
+		n.Problem = ans.Message
+	case ans.OK != nil:
+		n.Notice = ans.Message
+	case method == http.MethodDelete:
+		n.Notice = "Disconnected. Errors sent to the old address are refused now, and its secret is deleted."
+	default:
+		n.Notice = "Connected. Copy the secret now: Mergepace shows it only this once."
+		n.Made = ans.Made[apperrors.SecretKey]
+	}
+	w.Header().Set("Cache-Control", "no-store") // the secret, shown once
+	v := s.errorToolFor(r, repo, n)
+	if t := s.pageTemplates("agents"); t != nil && t.Lookup("errortool") != nil {
+		var b bytes.Buffer
+		if err := t.ExecuteTemplate(&b, "errortool", v); err == nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(b.Bytes())
+			return
+		}
+	}
+	http.Error(w, "Something went wrong on this page. Reload it.", http.StatusInternalServerError)
 }

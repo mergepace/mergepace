@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery"
@@ -492,4 +494,122 @@ type learnSaver interface {
 	saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall, cks ...*checkedChange) (*levelProblem, bool)
 	levelChangeSavedBy(c *levelCall, d levels.Def, ck *checkedChange, by string, also ...settingMove)
 	userID(r *http.Request) (string, int64)
+}
+
+// "What should happen with errors from your app?" on Rules
+// (docs/design/errors/README.md, "What a person sees"; #574): one question
+// with three choices, *Nothing* first, and where tasks go in the fold under
+// it. They are level settings (levels.AppErrorsAct and AppErrorsTasksIn),
+// so they are saved, locked, undone and asked "Looser:" first by the same
+// code as every other row. The question says how many tasks the last 7
+// days would have made, counted from the saved errors with the rules that
+// make tasks (apperrors.WouldMake): nothing is read from another service.
+
+// appErrorsRuleSettings are the rows of the group, in order: the question,
+// then where tasks go. The helper's choice of what it may see comes with
+// #577.
+var appErrorsRuleSettings = []levels.Setting{levels.AppErrorsAct, levels.AppErrorsTasksIn}
+
+// appErrorsChoices are the question's choices, strictest first.
+var appErrorsChoices = []choice{
+	{config.AppErrorsOff, "Nothing"},
+	{config.AppErrorsAsk, "Make tasks, I start them"},
+	{config.AppErrorsFix, "Make tasks and let agents fix them"},
+}
+
+// appErrorsChoiceTexts say what each choice does under its title.
+var appErrorsChoiceTexts = map[string]string{
+	config.AppErrorsOff: "Errors are counted and nothing else happens.",
+	config.AppErrorsAsk: "Each error that is worth it becomes a task on Mergepace's list. It waits until you start it.",
+	config.AppErrorsFix: "As above, and agents take those tasks like any other.",
+}
+
+// appErrorsLooserText is what going to "fix" lets through, in one line.
+const appErrorsLooserText = "Looser: agents may start work from your app's errors without asking you. Anyone who uses your app can cause an error, so every such pull request still needs an approval."
+
+// appErrorsTasksInChoices are where tasks go. "Issues on the code host"
+// comes with #581 and isn't offered yet.
+var appErrorsTasksInChoices = []choice{
+	{config.AppErrorsList, "Mergepace's own list"},
+}
+
+// appErrorsChoiceTitle is a choice's title; a value Mergepace can't read
+// shows as the strictest.
+func appErrorsChoiceTitle(v any) string {
+	cur := config.CleanAppErrorsAct(fmt.Sprint(v))
+	for _, ch := range appErrorsChoices {
+		if ch.Value == cur {
+			return ch.Title
+		}
+	}
+	return appErrorsChoices[0].Title
+}
+
+// appErrorsRowTitle is a row's title and hint.
+func appErrorsRowTitle(s levels.Setting) (title, hint string, ok bool) {
+	switch s {
+	case levels.AppErrorsAct:
+		return "What should happen with errors from your app?", "Your error tool sends them to Mergepace. Connecting it changes nothing by itself.", true
+	case levels.AppErrorsTasksIn:
+		return "Where tasks go", "Advanced. Nothing is written to your repository.", true
+	}
+	return "", "", false
+}
+
+// appErrorsRowFill sets the row's choices (the question's, or where tasks
+// go) from the value in force.
+func appErrorsRowFill(row *levelRow, d levels.Def, v any) {
+	if d.Setting == levels.AppErrorsTasksIn {
+		row.Value = appErrorsTasksInChoices[0].Title
+		for _, ch := range appErrorsTasksInChoices {
+			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == config.CleanAppErrorsTasksIn(fmt.Sprint(v))})
+		}
+		return
+	}
+	cur := config.CleanAppErrorsAct(fmt.Sprint(v))
+	row.Value = appErrorsChoiceTitle(cur)
+	for _, ch := range appErrorsChoices {
+		row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, Text: appErrorsChoiceTexts[ch.Value], On: ch.Value == cur})
+	}
+}
+
+// appErrorsValueFrom reads the value a post sets: one of the row's
+// choices, and nothing else.
+func appErrorsValueFrom(d levels.Def, raw string) (any, string) {
+	raw = strings.TrimSpace(raw)
+	list := appErrorsChoices
+	if d.Setting == levels.AppErrorsTasksIn {
+		list = appErrorsTasksInChoices
+	}
+	if !slices.ContainsFunc(list, func(ch choice) bool { return ch.Value == raw }) {
+		return nil, levelPickText
+	}
+	return raw, ""
+}
+
+// appErrorsCounter reads the saved days of errors (store.DB).
+type appErrorsCounter interface {
+	AppErrorKindDays(ctx context.Context, owner string, repos []string, since time.Time) ([]apperrors.KindDays, bool, error)
+}
+
+// appErrorsWould is the sentence under the question: how many tasks the
+// last 7 days of saved errors would have made, in the level's
+// repositories. When they can't be read it says so and gives no number.
+func appErrorsWould(ctx context.Context, db any, owner string, repos []string, now time.Time) string {
+	rd, ok := db.(appErrorsCounter)
+	if !ok {
+		return "Mergepace can't read the saved errors just now, so it can't say how many tasks they would have made. Try again in a minute."
+	}
+	if repos == nil {
+		repos = []string{}
+	}
+	kinds, whole, err := rd.AppErrorKindDays(ctx, owner, repos, now.UTC().AddDate(0, 0, 1-apperrors.WouldDays))
+	if err != nil || !whole {
+		return "Mergepace can't read the saved errors just now, so it can't say how many tasks they would have made. Try again in a minute."
+	}
+	n := apperrors.WouldMake(kinds, now)
+	if n == 0 {
+		return "In the last 7 days your errors would have made no tasks."
+	}
+	return "In the last 7 days your errors would have made up to " + plural(n, "task", "tasks") + "."
 }

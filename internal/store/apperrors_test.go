@@ -321,3 +321,43 @@ func TestErrorWatches(t *testing.T) {
 		t.Fatalf("its own fix: %d %v", n, err)
 	}
 }
+
+// #574: the days of every kind seen in the last days come in one read, for
+// a repository list or a whole organization; another organization's, and
+// older days, are not in it.
+func TestAppErrorKindDays(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	crash := apperrors.Report{Type: "Crash", File: "a.js", Fatal: true, Count: 1, At: t0}
+	slow := apperrors.Report{Type: "Slow", File: "b.js", Count: 2, At: t0.AddDate(0, 0, -1)}
+	old := apperrors.Report{Type: "Old", File: "c.js", Count: 1, At: t0.AddDate(0, 0, -30)}
+	for repo, rs := range map[string][]apperrors.Report{
+		"acme/app":   {crash, slow, old},
+		"acme/other": {crash},
+		"acme2/app":  {crash},
+	} {
+		if _, _, err := db.SaveAppErrors(ctx, repo, rs, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := t0.AddDate(0, 0, -6)
+	kinds, ok, err := db.AppErrorKindDays(ctx, "acme", nil, since)
+	if err != nil || !ok || len(kinds) != 3 {
+		t.Fatalf("organization: %v %v %+v", err, ok, kinds)
+	}
+	if n := apperrors.WouldMake(kinds, t0); n != 2 { // acme/app's crash and acme/other's crash; slow was seen twice
+		t.Errorf("would make %d, want 2", n)
+	}
+	kinds, ok, err = db.AppErrorKindDays(ctx, "acme", []string{"ACME/app"}, since)
+	if err != nil || !ok || len(kinds) != 2 {
+		t.Fatalf("one repository: %v %v %+v", err, ok, kinds)
+	}
+	if n := apperrors.WouldMake(kinds, t0); n != 1 {
+		t.Errorf("would make %d, want 1", n)
+	}
+	if kinds, _, err := db.AppErrorKindDays(ctx, "acme", []string{}, since); err != nil || len(kinds) != 0 {
+		t.Errorf("no repositories: %v %+v", err, kinds)
+	}
+}

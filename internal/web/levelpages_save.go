@@ -213,6 +213,11 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 		return learnValueFrom(c.target.Owner, raw, s.Config.TryOffered(c.target.Owner))
 	case levels.RecoveryMode, levels.RecoveryHelper:
 		return s.recoveryValueFrom(context.Background(), c, d, raw)
+	case levels.AppErrorsAct, levels.AppErrorsTasksIn:
+		if !s.Config.AppErrorsOffered(c.target.Owner) {
+			return nil, "Nothing was saved: this server doesn't offer errors from your app to " + c.target.Owner + " yet."
+		}
+		return appErrorsValueFrom(d, raw)
 	case levels.Reviewers, levels.RiskyFiles:
 		list := words(raw, false)
 		if list == nil {
@@ -319,6 +324,10 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 	if d.Setting == levels.RecoveryMode && len(lines) > 0 && change.Value == string(recovery.ModeFix) {
 		// The design's question, word for word (rules_recovery.go).
 		lines = []string{recoveryLooserText}
+		keyLines = lines
+	}
+	if d.Setting == levels.AppErrorsAct && len(lines) > 0 && change.Value == config.AppErrorsFix {
+		lines = []string{appErrorsLooserText} // the design's words (rules_recovery.go)
 		keyLines = lines
 	}
 	if key := undoKey(keyLines); len(lines) > 0 && r.PostFormValue("confirm") != key {
