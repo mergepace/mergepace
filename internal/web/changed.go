@@ -113,12 +113,18 @@ func (s *Server) eventChanged(e events.Event) {
 	if e.Repo == "" || changedSkip[e.Kind] {
 		return
 	}
-	s.homeStale(e.Repo)
-	s.needLinesStale(e.Repo)
-	teamSnap.stale(s, e.Repo)  // Team's "Needs you" is read again (teamsnap.go)
-	rulesSnap.stale(s, e.Repo) // Rules' pull request list too (rulessnap.go)
-	if !s.liveStale(e.Repo) {
-		s.changes.notify(e.Repo)
+	pagesStale(s, e.Repo)
+}
+
+// pagesStale has what pages keep of repo read again, and tells its open
+// ones: once it is in, or at once when nothing is kept.
+func pagesStale(s *Server, repo string) {
+	s.homeStale(repo)
+	s.needLinesStale(repo)
+	teamSnap.stale(s, repo)  // Team's "Needs you" is read again (teamsnap.go)
+	rulesSnap.stale(s, repo) // Rules' pull request list too (rulessnap.go)
+	if !s.liveStale(repo) {
+		s.changes.notify(repo)
 	}
 }
 
@@ -129,13 +135,7 @@ func (s *Server) watchEvents() {
 		// The cards were made on the last snapshot while a fresh read ran
 		// (route.ShowLast): once it is in, they are read again and the
 		// open streams told, as after an event.
-		s.Router.OnRebuilt(func(repo string) {
-			teamSnap.stale(s, repo)
-			rulesSnap.stale(s, repo)
-			if !s.liveStale(repo) {
-				s.changes.notify(repo)
-			}
-		})
+		s.Router.OnRebuilt(func(repo string) { pagesStale(s, repo) })
 		// The pending hand-offs a decision left waiting get their pull
 		// request opened, with handoff.open_pull_request on (#6283).
 		s.Router.OnHandoffsWaiting(s.handoffsWaiting)

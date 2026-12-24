@@ -6,11 +6,14 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/events"
 )
 
@@ -277,5 +280,84 @@ func TestLiveShowsLastCardsThenTellsTabsWhenRebuilt(t *testing.T) {
 	due[0]()
 	if n := settle(); n != 3 || len(tab) != 1 {
 		t.Fatalf("after the router's read: %d card reads (want 3), tab told %d times (want 1)", n, len(tab))
+	}
+}
+
+// A pull request closed on the code host leaves the open pages once the
+// burst its delivery came in settles. Cards read within the burst are made on
+// the last view of the repository (route.Router.Changed), and nothing read
+// them again until the next event: it stayed on Today for minutes.
+func TestClosedPullRequestLeavesOpenPages(t *testing.T) {
+	// Not parallel: it swaps afterFunc.
+	gh := fakeHost(t)
+	t.Cleanup(gh.Close)
+	var closed atomic.Bool
+	base := gh.Config.Handler
+	none := githubtest.Routes{"/repos/acme/app/pulls": `[]`}
+	gh.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if closed.Load() && strings.HasSuffix(r.URL.Path, "/pulls") {
+			none.ServeHTTP(w, r)
+			return
+		}
+		base.ServeHTTP(w, r)
+	})
+	app, srv := boardServerOn(t, gh)
+	var mu sync.Mutex
+	now := time.Now()
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	app.Now, app.Router.Now = clock, clock
+	var later []func() // what waits for a timer
+	wait := func(_ time.Duration, f func()) { mu.Lock(); later = append(later, f); mu.Unlock() }
+	app.live.After = wait
+	old := afterFunc
+	afterFunc = wait
+	t.Cleanup(func() { afterFunc = old })
+	settle := func() {
+		app.live.WG.Wait()
+		app.Router.WaitReads()
+		app.live.WG.Wait()
+	}
+	// pass lets d go by and runs what waited for a timer, and what that starts.
+	pass := func(d time.Duration) {
+		mu.Lock()
+		now = now.Add(d)
+		run := later
+		later = nil
+		mu.Unlock()
+		for _, f := range run {
+			f()
+		}
+		settle()
+	}
+	shows := func() bool {
+		return slices.ContainsFunc(cardsOf(app, "acme/app").Over.Pulls, func(p overviewPull) bool { return p.Number == 2 })
+	}
+
+	tab, end, _ := app.changes.subscribe("acme/app")
+	defer end()
+	app.livePeek("acme/app")
+	settle()
+	if !shows() {
+		t.Fatalf("the open pull request isn't on the page: %+v", cardsOf(app, "acme/app").Over)
+	}
+
+	pass(time.Minute)
+	closed.Store(true)
+	at := clock().UTC().Format(time.RFC3339)
+	body := `{"action":"closed","repository":{"full_name":"acme/app","default_branch":"main"},"pull_request":{"number":2,"state":"closed","closed_at":"` + at +
+		`","updated_at":"` + at + `","merged":false,"base":{"ref":"main"},"head":{"ref":"claude/x","repo":{"full_name":"acme/app"}},"user":{"login":"bot"}}}`
+	if code := deliver(t, srv.URL, "pull_request", body, sign("s3cret", body)); code >= 300 {
+		t.Fatalf("delivery: %d", code)
+	}
+	settle()
+	for len(tab) > 0 {
+		<-tab // told of the event itself
+	}
+	pass(11 * time.Second) // the burst has settled (10 s)
+	if shows() {
+		t.Error("the closed pull request is still on the page once the burst settled")
+	}
+	if len(tab) == 0 {
+		t.Error("the open tab wasn't told")
 	}
 }
