@@ -12,9 +12,8 @@ Send the errors your app hits in production from Sentry to Mergepace, so each ne
 
 ## In Mergepace
 
-1. On **Team**, under More, open the **Error tool** card, choose Sentry and paste the Client Secret.
-2. Press **Test**, then send a test alert from Sentry's rule page.
+Choosing Sentry in Mergepace comes in a later release. Until then you can do the steps in Sentry above, but its alerts aren't counted: the address answers as one that isn't connected. Keep the Client Secret somewhere safe for that release.
 
 ## What happens next
 
-Each alert is counted once, under its issue's group, so a new version doesn't make a second kind. What Sentry knows about people and requests is never read. If an alert is refused, check the address, the client secret and that the rule sends alerts from your integration; the answers are listed on [Errors from your app](../../errors.md).
+Once Sentry can be chosen, each alert is counted once, under its issue's group, so a new version doesn't make a second kind. What Sentry knows about people and requests is never read. If an alert is refused, check the address, the client secret, that your server's clock is right (an alert more than 10 minutes old is refused) and that the rule sends alerts from your integration; the answers are listed on [Errors from your app](../../errors.md).

@@ -83,11 +83,36 @@ func (Sentry) Headers(h http.Header) bool {
 
 var errNotSigned = errors.New("not signed with the connection's secret")
 
-// Signed checks the signature over the raw body. Sentry signs no time, so
-// a sent-again request has the same signature: the hook counts each once.
-func (Sentry) Signed(secret []byte, h http.Header, body []byte, _ time.Time) (string, error) {
+// The span around now an alert's own time (data.event.datetime) must fall
+// in. The hook remembers a counted signature for apperrors.SeenFor, so an
+// alert sent again is refused here once the hook has forgotten it.
+const (
+	maxAge   = 2 * apperrors.Window
+	maxAhead = apperrors.Window
+)
+
+// Signed checks the signature over the raw body. Sentry signs no time in a
+// header, so a sent-again request has the same signature: the hook counts
+// each once while it remembers it, and the event's time in the signed body
+// must be near now, so an old alert can't be sent again later. A body
+// whose time is missing or can't be read is refused.
+func (Sentry) Signed(secret []byte, h http.Header, body []byte, now time.Time) (string, error) {
 	sig := strings.ToLower(h.Get(SigHeader))
 	if len(secret) == 0 || !sign.Verify(secret, body, sign.Prefix+sig) {
+		return "", errNotSigned
+	}
+	var p struct {
+		Data struct {
+			Event struct {
+				Datetime string `json:"datetime"`
+			} `json:"event"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(body), &p) != nil {
+		return "", errNotSigned
+	}
+	at, err := time.Parse(time.RFC3339Nano, p.Data.Event.Datetime)
+	if err != nil || at.Before(now.Add(-maxAge)) || at.After(now.Add(maxAhead)) {
 		return "", errNotSigned
 	}
 	return sig, nil

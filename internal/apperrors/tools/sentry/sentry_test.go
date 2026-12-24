@@ -102,6 +102,9 @@ func sig(secret, body string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// alertAt is the saved alert's own time: the now its signature checks use.
+var alertAt = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+
 func TestSigned(t *testing.T) {
 	t.Parallel()
 	s := sentry.Sentry{}
@@ -110,12 +113,12 @@ func TestSigned(t *testing.T) {
 	if !s.Headers(h) {
 		t.Fatal("good headers refused")
 	}
-	got, err := s.Signed([]byte("client-secret"), h, []byte(alert), time.Now())
+	got, err := s.Signed([]byte("client-secret"), h, []byte(alert), alertAt)
 	if err != nil || got != good {
 		t.Fatalf("Signed: %q, %v", got, err)
 	}
 	h.Set(sentry.SigHeader, strings.ToUpper(good))
-	if _, err := s.Signed([]byte("client-secret"), h, []byte(alert), time.Now()); err != nil {
+	if _, err := s.Signed([]byte("client-secret"), h, []byte(alert), alertAt); err != nil {
 		t.Errorf("upper-case hex refused: %v", err)
 	}
 	for name, c := range map[string]struct {
@@ -127,7 +130,7 @@ func TestSigned(t *testing.T) {
 		"empty":        {"client-secret", "", alert},
 	} {
 		hh := http.Header{sentry.SigHeader: {c.sig}}
-		if _, err := s.Signed([]byte(c.secret), hh, []byte(c.body), time.Now()); err == nil {
+		if _, err := s.Signed([]byte(c.secret), hh, []byte(c.body), alertAt); err == nil {
 			t.Errorf("%s: signed", name)
 		}
 	}
@@ -167,5 +170,37 @@ func TestRegistered(t *testing.T) {
 		if _, ok := r.Lookup(n); !ok {
 			t.Errorf("%s isn't in tools.Tools()", n)
 		}
+	}
+}
+
+// An alert's signed time must be near now, so one seen once can't be sent
+// again after the hook forgets its signature; no time fails closed.
+func TestSignedRefusesOldAlerts(t *testing.T) {
+	t.Parallel()
+	s := sentry.Sentry{}
+	at := func(d string) string { return strings.Replace(alert, "2026-12-24T10:00:00Z", d, 1) }
+	for name, c := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"fresh":           {alert, true},
+		"a little old":    {at("2026-12-24T09:51:00Z"), true},
+		"a little ahead":  {at("2026-12-24T10:04:00Z"), true},
+		"fractional time": {at("2026-12-24T09:59:59.123456+00:00"), true},
+		"too old":         {at("2026-12-24T09:49:59Z"), false},
+		"too far ahead":   {at("2026-12-24T10:05:01Z"), false},
+		"days old":        {at("2026-12-20T10:00:00Z"), false},
+		"no datetime":     {strings.Replace(alert, `"datetime":"2026-12-24T10:00:00Z",`, "", 1), false},
+		"bad datetime":    {at("yesterday"), false},
+		"not json":        {"not json", false},
+	} {
+		h := http.Header{sentry.SigHeader: {sig("client-secret", c.body)}}
+		_, err := s.Signed([]byte("client-secret"), h, []byte(c.body), alertAt)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err %v, want accepted %v", name, err, c.ok)
+		}
+	}
+	if apperrors.SeenFor < 3*apperrors.Window {
+		t.Errorf("SeenFor %v doesn't cover the accepted span", apperrors.SeenFor)
 	}
 }
