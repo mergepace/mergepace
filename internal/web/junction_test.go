@@ -1,9 +1,11 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,20 +47,19 @@ func lineCards() liveData {
 func TestLineFromCards(t *testing.T) {
 	t.Parallel()
 	l := lineCards().line(lineNow, time.UTC)
-	want := []ui.LineRow{
-		{Title: "Import", Href: "/r/acme/app/pr/103", Who: "octo, #103", Words: "Needs you", State: ui.StateStop, Place: ui.PlaceReview},
-		{Title: "Search", Href: "/r/acme/app/pr/170", Who: "Agent, #170", Words: "Next to merge", State: ui.StateNow, Place: ui.PlaceMerging},
-		{Title: "Sign-in", Href: "/r/acme/app/pr/164", Who: "Agent, #164", Words: "In review", State: ui.StateNow, Place: ui.PlaceReview},
-		{Title: "Export", Href: "/r/acme/app/pr/168", Who: "Agent, #168", Words: "Testing", State: ui.StateNow, Place: ui.PlaceTests},
-		{Title: "Roles", Href: "/r/acme/app/task/%2312", Who: "builder-1, #12", Words: "Writing, 5 min", State: ui.StateNow},
+	want := []string{
+		"Import | octo, #103 | Needs you | stop | 2 | /r/acme/app/pr/103",
+		"Search | Agent, #170 | Next to merge | now | 3 | /r/acme/app/pr/170",
+		"Sign-in | Agent, #164 | In review | now | 2 | /r/acme/app/pr/164",
+		"Export | Agent, #168 | Testing | now | 1 | /r/acme/app/pr/168",
+		"Roles | builder-1, #12 | Writing, 5 min | now | 0 | /r/acme/app/task/%2312",
 	}
-	if len(l.Rows) != len(want) || l.More != 0 {
-		t.Fatalf("rows = %+v, more %d", l.Rows, l.More)
+	var got []string
+	for _, r := range l.Rows {
+		got = append(got, fmt.Sprintf("%s | %s | %s | %s | %d | %s", r.Title, r.Who, r.Words, r.State, r.Place, r.Href))
 	}
-	for i := range want {
-		if l.Rows[i] != want[i] {
-			t.Errorf("row %d = %+v, want %+v", i+1, l.Rows[i], want[i])
-		}
+	if !slices.Equal(got, want) || l.More != 0 {
+		t.Fatalf("rows, %d more:\n%s\nwant:\n%s", l.More, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if l.Title != "5 changes on the way to main" || l.Action != nil {
 		t.Errorf("title %q, action %+v", l.Title, l.Action)
