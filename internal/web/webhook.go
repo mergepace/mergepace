@@ -495,6 +495,9 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 				// once it shows it free.
 				s.Router.RestoreTask(repo, p.Issue.Number)
 			}
+			if err != nil || changesTasks(&p, cfg.Tasks.Label) {
+				tasksAfter(r.Context(), s, repo)
+			}
 		}
 		// Work that is finished frees its claim at once. Only a merge counts
 		// for the tasks it names: a pull request closed without merging (or
