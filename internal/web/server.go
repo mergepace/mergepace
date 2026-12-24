@@ -2111,7 +2111,8 @@ type pageData struct {
 func (s *Server) page(r *http.Request, d pageData) pageData {
 	d.User = s.user(r)
 	d.Admin = s.serverAdmin(r)
-	d.OperatorOpen = operatorOpen(r.Context(), s.Launch.Store, d.Admin)
+	_, person := s.userID(r)
+	d.OperatorOpen = operatorOpen(r.Context(), s.Launch.Store, d.Admin, person)
 	d.KeyNotices = s.takeKeyNotices(r)
 	d.NoApp = s.App == nil
 	if d.Repos == nil {

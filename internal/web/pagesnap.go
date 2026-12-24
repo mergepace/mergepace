@@ -208,8 +208,13 @@ const (
 // the last day whose saved Today data (which Work uses too) has another
 // shape than this version's, so the first visit after an update finds it
 // (snap.Page.Rewarm). Call it once the server has started. Saved data of
-// the same shape costs no read.
+// the same shape costs no read. The App's name, which every page's header
+// links with, is read here too (one call, kept for good), so the first visit
+// doesn't wait for it (#939).
 func RewarmPages(ctx context.Context, s *Server) {
+	if s.App != nil {
+		s.goBackground("the app's name", func() { s.App.Slug(ctx) })
+	}
 	s.goBackground("page data after an update", func() {
 		n := todaySnap.on().Rewarm(ctx, snapHost{s}, snap.RewarmOptions{
 			Since: s.Now().Add(-rewarmSince), Max: rewarmMax, Parallel: rewarmParallel,

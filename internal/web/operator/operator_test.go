@@ -20,6 +20,9 @@ import (
 
 var t0 = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 
+// me is the account ID of the person looking.
+const me = 7
+
 // fake is the cases and the log in memory.
 type fake struct {
 	mu    sync.Mutex
@@ -27,6 +30,9 @@ type fake struct {
 	acts  []store.OperatorAct
 	repos map[string][]string
 	down  bool
+	// runs are the owners each person runs; runsDown fails the read.
+	runs     map[int64][]string
+	runsDown bool
 	// wsDown fails one part of the workspace page: "workspace", "open",
 	// "closed" or "log".
 	wsDown map[string]bool
@@ -94,6 +100,13 @@ func (f *fake) OperatorLog(_ context.Context, _ int64, _ int) ([]store.OperatorA
 	return out, nil
 }
 
+func (f *fake) OperatorRuns(_ context.Context, person int64) ([]string, error) {
+	if f.runsDown {
+		return nil, errDown
+	}
+	return f.runs[person], nil
+}
+
 func (f *fake) OperatorRepoOrder(_ context.Context, owner string) ([]string, error) {
 	return f.repos[owner], nil
 }
@@ -113,6 +126,7 @@ func siteWith(t *testing.T, f *fake, admin bool, login string, tune func(*Deps))
 	d := Deps{
 		IsAdmin: func(*http.Request) bool { return admin },
 		Login:   func(*http.Request) string { return login },
+		Person:  func(*http.Request) int64 { return me },
 		Now:     func() time.Time { return t0 },
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Store: func() Store {
@@ -177,8 +191,14 @@ func text(v *View) string {
 		b.WriteString("\n")
 	}
 	if c := v.Case; c != nil {
-		for _, l := range append(append([]string{c.Sentence}, c.Facts...), c.Places...) {
+		for _, l := range append([]string{c.Sentence}, c.Facts...) {
 			b.WriteString(l + "\n")
+		}
+		for _, p := range c.Places {
+			b.WriteString(p.Text + "\n")
+			if p.Fix != "" {
+				b.WriteString("fix: " + string(p.Fix) + "\n")
+			}
 		}
 		b.WriteString(c.EndedLine + "\n")
 	}
@@ -241,6 +261,40 @@ func TestListShowsTheOldestFirstWithOneFilledButton(t *testing.T) {
 	}
 	if !strings.Contains(body, "2 cases need you.") {
 		t.Errorf("no count:\n%s", body)
+	}
+}
+
+// Stuck work in a workspace the person looking runs is on its own Today
+// page, so their list leaves it out. Someone else's list has it, and so
+// does theirs when who runs what can't be read.
+func TestListLeavesOutStuckWorkInWorkspacesYouRun(t *testing.T) {
+	t.Parallel()
+	const stuck = "acme: work is stuck"
+	for _, c := range []struct {
+		name string
+		runs map[int64][]string
+		down bool
+		want bool
+	}{
+		{"theirs", map[int64][]string{me: {"acme"}}, false, false},
+		{"someone else's", map[int64][]string{me + 1: {"acme"}}, false, true},
+		{"unread", map[int64][]string{me: {"acme"}}, true, true},
+	} {
+		f := twoCases()
+		f.runs, f.runsDown = c.runs, c.down
+		_, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin", nil)
+		if strings.Contains(body, stuck) != c.want || !strings.Contains(body, "Mergepace: A page failed") {
+			t.Errorf("%s: stuck work shown should be %v\n%s", c.name, c.want, body)
+		}
+		// The case is still there to open.
+		if code, _, _ := do(t, "GET", site(t, f, true, "me").URL+"/admin/case/1", nil); code != http.StatusOK {
+			t.Errorf("%s: case 1 answers %d", c.name, code)
+		}
+	}
+	f := twoCases()
+	f.cases, f.runs = f.cases[:1], map[int64][]string{me: {"acme"}}
+	if _, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin", nil); !strings.Contains(body, "Nothing needs you.") || !strings.Contains(body, "is on its Today page.") {
+		t.Errorf("only their own: %s", body)
 	}
 }
 

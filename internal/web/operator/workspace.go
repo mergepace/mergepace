@@ -51,6 +51,9 @@ type WorkspaceView struct {
 	// work; nil when nothing is. StuckUnread: couldn't be read.
 	Stuck       *ui.Table
 	StuckUnread bool
+	// FixLine says what a press on a safe fix does here; "" when none
+	// shows.
+	FixLine string
 	// Plan is the counts against each cap; nil when unread (PlanUnread).
 	Plan       *ui.Table
 	PlanLine   string
@@ -126,7 +129,14 @@ func (h *handler) workspaceView(ctx context.Context, db Store, ws WorkspaceStore
 		wv.StuckUnread = true
 	}
 	stuck := stuckPlaces(open, nums, now)
-	wv.Stuck = stuck.table()
+	var fixes *fixSet
+	if !wv.StuckUnread {
+		fixes = h.readFixes(ctx, db, row.Org, now)
+	}
+	wv.Stuck = stuck.table(fixes, nums, now)
+	if wv.Stuck != nil {
+		wv.FixLine = fixes.modeLine()
+	}
 	v.Head = ui.PageHead{Title: row.Org, Line: stuck.line(wv.StuckUnread)}
 
 	h.planPart(ctx, wv, row, now)
@@ -168,6 +178,8 @@ func plainSentence(c store.OperatorCase) string {
 type stuckSet []stuckPlace
 
 type stuckPlace struct {
+	// repo and ref are the stuck thing, to find its fix; never shown.
+	repo, ref   string
 	where, what string
 	since       time.Time
 	for_        time.Duration
@@ -182,7 +194,7 @@ func stuckPlaces(cases []store.OperatorCase, nums repoNumbers, now time.Time) st
 			continue
 		}
 		for _, p := range c.Places {
-			out = append(out, stuckPlace{where: nums.name(p.Repo), what: recovery.Words(c.Cause), since: p.Since, for_: max(now.Sub(p.Since), 0)})
+			out = append(out, stuckPlace{repo: p.Repo, ref: p.Ref, where: nums.name(p.Repo), what: recovery.Words(c.Cause), since: p.Since, for_: max(now.Sub(p.Since), 0)})
 		}
 	}
 	// The longest first; a stable order for equal ones.
@@ -219,13 +231,31 @@ func (s stuckSet) line(unread bool) string {
 	return l
 }
 
-func (s stuckSet) table() *ui.Table {
-	if len(s) == 0 {
+// table is what is stuck, with each thing's safe fix when fixes is
+// given; a fix on offer that no stuck thing here is for gets its own row.
+func (s stuckSet) table(fixes *fixSet, nums repoNumbers, now time.Time) *ui.Table {
+	var extra []store.OperatorFix
+	if fixes != nil {
+		extra = fixes.unplaced(s)
+	}
+	if len(s) == 0 && len(extra) == 0 {
 		return nil
 	}
 	t := &ui.Table{Label: "What is stuck", Head: []string{"Where", "What waits", "For"}, RowHead: true, Stack: true}
+	if fixes != nil {
+		t.Head = append(t.Head, "Safe fix")
+	}
 	for _, p := range s {
-		t.Rows = append(t.Rows, []template.HTML{ui.CellBold(p.where), ui.CellText(capital(p.what)), ui.CellText(duration(p.for_))})
+		row := []template.HTML{ui.CellBold(p.where), ui.CellText(capital(p.what)), ui.CellText(duration(p.for_))}
+		if fixes != nil {
+			row = append(row, fixes.cell(p.repo, p.ref, p.where, 0))
+		}
+		t.Rows = append(t.Rows, row)
+	}
+	for _, f := range extra {
+		where := nums.name(f.Repo)
+		t.Rows = append(t.Rows, []template.HTML{ui.CellBold(where), ui.CellText("Stuck work with a safe fix"), ui.CellText(duration(max(now.Sub(f.Offered), 0))),
+			fixCellHTML(fixCellOf(f, where, fixes.mayRun[strings.ToLower(f.Repo)], 0, now))})
 	}
 	return t
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/operator"
@@ -125,7 +126,8 @@ type OperatorStore interface {
 	LogOperatorAct(ctx context.Context, act store.OperatorAct) (int64, error)
 	OperatorLog(ctx context.Context, before int64, limit int) ([]store.OperatorAct, error)
 	OperatorRepoOrder(ctx context.Context, owner string) ([]string, error)
-	OperatorOpenCount(ctx context.Context) (int, error)
+	OperatorOpenCount(ctx context.Context, person int64) (int, error)
+	OperatorRuns(ctx context.Context, person int64) ([]string, error)
 }
 
 var _ operator.Store = OperatorStore(nil)
@@ -139,17 +141,18 @@ func operatorStoreOf(db any) OperatorStore {
 // operatorCountWait bounds the read of the open cases the bar shows.
 const operatorCountWait = time.Second
 
-// operatorOpen is the number of open cases for the bar's "Operator" link:
+// operatorOpen is the number of open cases person has to look at (not stuck
+// work in a workspace they run), for the bar's "Operator" link:
 // 0 for anyone who doesn't run the server, without a database, or when it
 // can't be read just now (the link then shows no number).
-func operatorOpen(ctx context.Context, db any, admin bool) int {
+func operatorOpen(ctx context.Context, db any, admin bool, person int64) int {
 	o := operatorStoreOf(db)
 	if !admin || o == nil {
 		return 0
 	}
 	ctx, cancel := context.WithTimeout(ctx, pageWait(operatorCountWait))
 	defer cancel()
-	n, err := o.OperatorOpenCount(ctx)
+	n, err := o.OperatorOpenCount(ctx, person)
 	if err != nil {
 		return 0
 	}
@@ -161,6 +164,7 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 	operator.Register(mux, operator.Deps{
 		IsAdmin: s.serverAdmin,
 		Login:   func(r *http.Request) string { l, _ := s.userID(r); return l },
+		Person:  func(r *http.Request) int64 { _, id := s.userID(r); return id },
 		Now:     func() time.Time { return s.Now() },
 		Log:     s.Log,
 		Store: func() operator.Store {
@@ -173,10 +177,27 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 		Caps:    func() orglimits.Limits { return s.orgCaps() },
 		Deletes: func() admin.DeleteStore { return adminDeletes(s) },
 		Host:    func() string { return adminHost(s) },
-		IsHX:    isHX,
-		Render:  func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
-		Wrap:    s.ui,
+		Mode: func(ctx context.Context, repo string, fresh bool) (recovery.Mode, error) {
+			return operatorMode(ctx, s, repo, fresh)
+		},
+		Wake:   func(ctx context.Context, repo string) { s.kickAfter(ctx, repo, 0) },
+		IsHX:   isHX,
+		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
+		Wrap:   s.ui,
 	})
+}
+
+// operatorMode is repo's recovery mode from its saved settings, read fresh
+// first when fresh: another server copy may have changed it.
+func operatorMode(ctx context.Context, s *Server, repo string, fresh bool) (recovery.Mode, error) {
+	if fresh && s.Settings != nil {
+		s.Settings.ReadFresh(repo)
+	}
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	return recovery.ParseMode(cfg.RecoveryMode()), nil
 }
 
 func renderOperator(s *Server, w http.ResponseWriter, r *http.Request, v *operator.View) {

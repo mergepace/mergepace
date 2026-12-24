@@ -311,7 +311,9 @@ The email follows your own choice under Email me, like any other
 notification.
 
 Work stuck in a workspace opens a case without a notification: look at
-the Cases list, or at the number beside **Operator** in the top bar.
+the Cases list, or at the number beside **Operator** in the top bar. Both
+leave out stuck work in a workspace you run yourself (you're an admin of
+one of its repositories), because its Today page shows it.
 
 ## Follow a pull request
 

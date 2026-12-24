@@ -13,6 +13,7 @@ package operator
 import (
 	"context"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -37,6 +38,7 @@ type Store interface {
 	LogOperatorAct(ctx context.Context, act store.OperatorAct) (int64, error)
 	OperatorLog(ctx context.Context, before int64, limit int) ([]store.OperatorAct, error)
 	OperatorRepoOrder(ctx context.Context, owner string) ([]string, error)
+	OperatorRuns(ctx context.Context, person int64) ([]string, error)
 }
 
 // Deps is all the pages take from the server.
@@ -45,8 +47,10 @@ type Deps struct {
 	IsAdmin func(r *http.Request) bool
 	// Login is the signed-in login, or "".
 	Login func(r *http.Request) string
-	Now   func() time.Time
-	Log   *slog.Logger
+	// Person is the signed-in account's ID, or 0.
+	Person func(r *http.Request) int64
+	Now    func() time.Time
+	Log    *slog.Logger
 	// Store is asked on every request; nil when there is no database.
 	Store func() Store
 	// The workspace page's other reads (nil: that part reads "couldn't
@@ -56,6 +60,13 @@ type Deps struct {
 	Caps    func() orglimits.Limits
 	Deletes func() admin.DeleteStore
 	Host    func() string
+	// Mode reads repo's recovery mode, from the settings saved for it, or
+	// read fresh from the database when fresh (just before a press); nil:
+	// unknown, so a fix can only be suggested (fixes.go).
+	Mode func(ctx context.Context, repo string, fresh bool) (recovery.Mode, error)
+	// Wake asks for repo's dispatcher run now, after a fix was asked for
+	// it; nil: it runs at the repository's next run.
+	Wake func(ctx context.Context, repo string)
 	// IsHX says r asks for a part of a page (an htmx press).
 	IsHX func(r *http.Request) bool
 	// Render answers with the page, or with its block for an htmx
@@ -120,10 +131,20 @@ type CaseView struct {
 	Sentence string
 	From     string
 	Facts    []string
-	Places   []string
-	Open     bool
+	Places   []Place
+	// FixesShown: each place shows its safe fix (a stuck-work case, with
+	// a store for fixes).
+	FixesShown bool
+	Open       bool
 	// How it ended, when it did.
 	EndedLine string
+}
+
+// Place is one stuck thing on a case: where and since when, and its safe
+// fix (fixes.go) when the case shows fixes.
+type Place struct {
+	Text string
+	Fix  template.HTML
 }
 
 // Register adds the pages' routes.
@@ -134,6 +155,8 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("POST /admin/case/{id}/close", d.Wrap(h.closeCase))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
 	mux.Handle("GET /admin/workspace/{name}", d.Wrap(h.workspace))
+	mux.Handle("GET /admin/workspace/{name}/fix/{id}", d.Wrap(h.fixCell))
+	mux.Handle("POST /admin/workspace/{name}/fix/{id}", d.Wrap(h.pressFix))
 }
 
 type handler struct{ Deps }
@@ -268,11 +291,17 @@ func (h *handler) casesView(r *http.Request) *View {
 		v.Unread = true
 		return v
 	}
+	own := h.runs(ctx, db, r)
+	all := len(cases)
+	cases = leaveOut(cases, own)
 	v.Head.Line = countLine(len(cases))
-	v.Day = h.dayLanes(ctx, db, cases)
+	v.Day = h.dayLanes(ctx, db, cases, own)
 	if len(cases) == 0 {
 		v.Head.Line = "Nothing needs you."
 		v.Empty = "No open cases. New ones show up here by themselves."
+		if all > 0 {
+			v.Empty += " Stuck work in a workspace you run is on its Today page."
+		}
 		return v
 	}
 	// The oldest first: the store lists the newest first.
@@ -287,6 +316,33 @@ func (h *handler) casesView(r *http.Request) *View {
 		v.Rows = append(v.Rows, row)
 	}
 	return v
+}
+
+// runs are the owners of the workspaces the person behind r runs
+// themselves. When that can't be read there are none, so every case shows.
+func (h *handler) runs(ctx context.Context, db Store, r *http.Request) map[string]bool {
+	owners, err := db.OperatorRuns(ctx, h.Person(r))
+	if err != nil {
+		h.Log.Warn("operator page: couldn't read which workspaces the operator runs, so their stuck work is listed too", "err", err)
+		return nil
+	}
+	own := make(map[string]bool, len(owners))
+	for _, o := range owners {
+		own[o] = true
+	}
+	return own
+}
+
+// leaveOut is cases without stuck work in the workspaces of own: their
+// Today page tells the same person already.
+func leaveOut(cases []store.OperatorCase, own map[string]bool) []store.OperatorCase {
+	out := make([]store.OperatorCase, 0, len(cases))
+	for _, c := range cases {
+		if c.Source != operator.Stuck || !own[c.Owner] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func countLine(n int) string {
@@ -334,8 +390,17 @@ func (h *handler) caseView(ctx context.Context, db Store, id int64) (*View, bool
 	if c.Version != "" {
 		cv.Facts = append(cv.Facts, "On version "+c.Version+".")
 	}
+	var fixes *fixSet
+	if c.Source == operator.Stuck && c.Open() {
+		fixes = h.readFixes(ctx, db, c.Owner, h.Now())
+	}
+	cv.FixesShown = fixes != nil
 	for _, p := range c.Places {
-		cv.Places = append(cv.Places, fmt.Sprintf("%s, %s: stuck since %s.", n.name(p.Repo), p.Ref, when(p.Since, h.Now())))
+		pl := Place{Text: fmt.Sprintf("%s, %s: stuck since %s.", n.name(p.Repo), p.Ref, when(p.Since, h.Now()))}
+		if fixes != nil {
+			pl.Fix = fixes.cell(p.Repo, p.Ref, n.name(p.Repo), c.ID)
+		}
+		cv.Places = append(cv.Places, pl)
 	}
 	if !c.Open() {
 		by := "Mergepace"
