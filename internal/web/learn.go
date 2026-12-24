@@ -3,15 +3,18 @@ package web
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -423,4 +426,318 @@ func (l learnSource) saveAuto(ctx context.Context, repo string, tg runner.Target
 	}
 	_, err := suggestApplier{s: s, db: s.applyStore}.Apply(ctx, repo, sg, t, s.Now())
 	return err
+}
+
+// Instruction trials (#557, docs/design/learning/README.md,
+// "Instructions"): learnSource is also runner.TextSource, and trialText
+// lays an open trial's block over what a builder start is told. The logic
+// (sides, what counts, the decision) is internal/learn/runner's.
+
+var _ runner.TextSource = learnSource{}
+
+// trialStarts is the database's starts of a trial and their sides
+// (*store.DB).
+type trialStarts interface {
+	TrialStarts(ctx context.Context, repo string, trialID int64) ([]store.TrialStart, error)
+	SaveStartTrial(ctx context.Context, repo, startID string, trialID int64, side learn.Side) error
+	StartTrialSide(ctx context.Context, repo, startID string) (int64, learn.Side, bool, error)
+}
+
+// trialStartsOf is db's starts of trials, when db keeps them.
+func trialStartsOf(db LevelsStore) (trialStarts, bool) {
+	if k, ok := db.(keptChains); ok {
+		db = k.LevelsStore
+	}
+	t, ok := db.(trialStarts)
+	return t, ok
+}
+
+// TextFacts are repo's saved facts for a trial of role's text: try in
+// force and offered, a lock above the rules for agents, the pause, when a
+// person last changed the rules for agents, and the role's own text now.
+func (l learnSource) TextFacts(ctx context.Context, repo, role string, now time.Time) (runner.TextFacts, error) {
+	s := l.s
+	ctx = keptIDsOnly(ctx)
+	if s.Settings == nil || !s.settingsReady() {
+		return runner.TextFacts{}, errLearnLoading
+	}
+	c, eff, note, ok := s.repoLevelRead(ctx, repo)
+	if !ok {
+		return runner.TextFacts{}, errors.New(note)
+	}
+	st, _, err := s.settingsChecked(ctx, repo)
+	if err != nil {
+		return runner.TextFacts{}, err
+	}
+	by, err := byHandAt(ctx, c, levels.AgentRules)
+	if err != nil {
+		return runner.TextFacts{}, err
+	}
+	f := runner.TextFacts{
+		Offered:     s.Config.TryOffered(ownerOf(repo)),
+		LockedAbove: s.lockedAbove(c, levels.AgentRules),
+		Paused:      st.Paused != nil && !st.Paused.Ended(now),
+		ByHand:      by,
+	}
+	f.Apply, _ = eff.Get(levels.SuggestionsApply).Value.(string)
+	if i := instructionsBlock(st.AgentRules, role); i >= 0 {
+		f.Was = st.AgentRules[i].Text
+	}
+	return f, nil
+}
+
+// TrialTasks are the tasks the starts saved with t took, from the saved
+// runs and task rounds: a start's round of a task is its first taken from
+// the start on. Given back is a round that ended unmerged by a start whose
+// run opened no pull request; changes asked, a round with a review round;
+// undone, one whose merge was reverted.
+func (l learnSource) TrialTasks(ctx context.Context, repo string, t learn.Trial, now time.Time) ([]runner.TrialTask, error) {
+	s := l.s
+	db, ok := trialStartsOf(s.levelsStore())
+	rd, rok := s.Usage.(tokenReportReader)
+	if !ok || !rok {
+		return nil, errors.New("this server keeps no starts or usage to count a trial on")
+	}
+	starts, err := db.TrialStarts(ctx, repo, t.ID)
+	if err != nil || len(starts) == 0 {
+		return nil, err
+	}
+	repos := []string{repo}
+	runs, err := rd.UsageRuns(ctx, repos, t.Started, now)
+	if err != nil {
+		return nil, err
+	}
+	// Rounds from before the trial too, so a task first taken outside it
+	// isn't counted for the trial's start that took it again.
+	rounds, err := rd.UsageTasks(ctx, repos, t.Started.Add(-runner.TextFor), now)
+	if err != nil {
+		return nil, err
+	}
+	return trialTasksOf(starts, runs, rounds), nil
+}
+
+// trialTasksOf joins a trial's starts with their runs and task rounds.
+func trialTasksOf(starts []store.TrialStart, runs []store.UsageRun, rounds []store.UsageTask) []runner.TrialTask {
+	byRun := make(map[string]store.UsageRun, len(runs))
+	for _, r := range runs {
+		byRun[r.Run] = r
+	}
+	byTask := map[string][]store.UsageTask{}
+	for _, x := range rounds {
+		k := strings.ToLower(x.Task)
+		byTask[k] = append(byTask[k], x)
+	}
+	var out []runner.TrialTask
+	for _, st := range starts {
+		run, ok := byRun[st.ID]
+		if !ok {
+			continue
+		}
+		for _, task := range run.Tasks {
+			rs := byTask[strings.ToLower(task)]
+			var mine *store.UsageTask
+			firstTaken := time.Time{}
+			for i := range rs {
+				if firstTaken.IsZero() || rs[i].Taken.Before(firstTaken) {
+					firstTaken = rs[i].Taken
+				}
+				if !rs[i].Taken.Before(st.At) && (mine == nil || rs[i].Taken.Before(mine.Taken)) {
+					mine = &rs[i]
+				}
+			}
+			if mine == nil {
+				continue
+			}
+			x := runner.TrialTask{Task: task, Start: st.ID, Side: st.Side, Taken: mine.Taken, FirstTaken: firstTaken, Ended: mine.Ended,
+				GivenBack:    !mine.Ended.IsZero() && mine.Seconds == nil && len(run.PRs) == 0,
+				ChangesAsked: mine.ReviewRounds > 0, Undone: mine.Reverted}
+			if run.Status == store.RunReported && run.Usage != nil {
+				x.Tokens, x.TokensKnown = *run.Usage, true
+			}
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// errTextLooser: adding the block would make a rule looser, so Mergepace
+// saves nothing by itself.
+var errTextLooser = errors.New("adding the text would make a rule looser")
+
+// SaveKeptText adds added to role's own instructions block in repo, by
+// Mergepace, through the Rules page's save (updateHeld: the levels'
+// checks, the rules' limits, the settings history and its Undo). Only the
+// builders' text; a block that holds added already saves nothing.
+func (l learnSource) SaveKeptText(ctx context.Context, repo, role, added, because string) error {
+	s := l.s
+	if !runner.MayTryText(role) {
+		return runner.ErrRoleRefused
+	}
+	added = strings.TrimSpace(added)
+	if added == "" {
+		return runner.ErrNotAdded
+	}
+	var looser bool
+	_, _, err := s.updateHeld(keptIDsOnly(ctx), asServer, repo, func(st *settings.Settings) {
+		looser = false
+		blocks := slices.Clone(st.AgentRules)
+		i := instructionsBlock(blocks, role)
+		was := ""
+		if i >= 0 {
+			was = strings.TrimSpace(blocks[i].Text)
+		}
+		if strings.Contains(was, added) {
+			return
+		}
+		text := added
+		if was != "" {
+			text = was + "\n\n" + added
+		}
+		next := *st
+		next.AgentRules = setRoleBlock(blocks, i, role, text)
+		if len(settings.AgentRulesLooser(*st, next)) > 0 {
+			looser = true
+			return
+		}
+		st.AgentRules = next.AgentRules
+		st.UpdatedBy, st.UpdatedAt = learnName, s.Now().UTC()
+	})
+	if err != nil {
+		return err
+	}
+	if looser {
+		return errTextLooser
+	}
+	s.Log.Info("settings change", "repo", repo, "by", learnName, "change", "what "+roleTold(role)+" are told: "+because)
+	s.afterAgentRules(repo)
+	return nil
+}
+
+// trialText is the block st's run is told after the admins' text from
+// repo's open instruction trial, "" for none. The start's trial and side
+// are saved the first time (the first saved is kept); a fix start gets the
+// side of the start that opened its pull request. Anything that can't be
+// read or saved lays nothing, so the start is told the saved text alone.
+func (s *Server) trialText(ctx context.Context, st launcher.Start) string {
+	db := s.levelsStore()
+	t, ok := openTrialOf(ctx, db, st.Repo)
+	if !ok || !runner.IsText(t) || !runner.MayTryText(string(st.Role)) {
+		return ""
+	}
+	starts, ok := trialStartsOf(db)
+	if !ok {
+		return ""
+	}
+	now := s.Now()
+	f, err := (learnSource{s}).TextFacts(ctx, st.Repo, string(st.Role), now)
+	if err != nil {
+		s.Log.Warn("start_info: couldn't read a trial's facts; the start gets the saved text alone", "repo", st.Repo, "start", st.ID, "err", err)
+		return ""
+	}
+	if runner.AddedText(t, string(st.Role), learn.SideNew, f, now) == "" {
+		return "" // the trial doesn't hold now: nothing is laid or saved
+	}
+	id, side, found, err := starts.StartTrialSide(ctx, st.Repo, st.ID)
+	if err != nil || !found {
+		return ""
+	}
+	if id == 0 {
+		side, ok = runner.TrialSide(t, string(st.Role), st.ID, s.openerSide(ctx, starts, st, t))
+		if !ok {
+			return ""
+		}
+		if err := starts.SaveStartTrial(ctx, st.Repo, st.ID, t.ID, side); err != nil {
+			s.Log.Warn("start_info: couldn't save a start's side of a trial; it gets the saved text alone", "repo", st.Repo, "start", st.ID, "err", err)
+			return ""
+		}
+		if id, side, _, err = starts.StartTrialSide(ctx, st.Repo, st.ID); err != nil {
+			return ""
+		}
+	}
+	if id != t.ID {
+		return ""
+	}
+	return runner.AddedText(t, string(st.Role), side, f, now)
+}
+
+// openerSide is the side saved for the start that opened the pull request
+// st fixes, from the saved runs: old when st fixes none, the opener isn't
+// in t, or it can't be read. A fix start never adds a task to the count
+// (each task counts for the start that took it first).
+func (s *Server) openerSide(ctx context.Context, starts trialStarts, st launcher.Start, t learn.Trial) learn.Side {
+	if st.PR <= 0 {
+		return ""
+	}
+	rd, ok := s.Usage.(tokenReportReader)
+	if !ok {
+		return learn.SideOld
+	}
+	runs, err := rd.UsageRuns(ctx, []string{st.Repo}, t.Started, s.Now())
+	if err != nil {
+		return learn.SideOld
+	}
+	for _, r := range runs { // oldest first
+		if r.Run == st.ID || !slices.Contains(r.PRs, st.PR) {
+			continue
+		}
+		id, side, found, err := starts.StartTrialSide(ctx, st.Repo, r.Run)
+		if err == nil && found && id == t.ID {
+			return side
+		}
+		break
+	}
+	return learn.SideOld
+}
+
+// textTrialDB is what starting an instruction trial saves with
+// (*store.DB): the open trial, the 90 days, and the new row (the database
+// refuses a second open one, also from two server copies at once).
+type textTrialDB interface {
+	openTrials
+	TriedSince(ctx context.Context, repo, changeKey string, since time.Time) (bool, error)
+	StartTrial(ctx context.Context, t learn.Trial) (store.TrialResult, error)
+}
+
+// startTextTrial starts repo's instruction trial of idea at now
+// (runner.NewTextTrial's checks on the saved facts, then the open trial
+// and the 90 days). The caller decides who may start it: the helper's
+// suggestion by itself, an agent's proposal only on an admin's press.
+func (s *Server) startTextTrial(ctx context.Context, repo string, idea runner.TextIdea, now time.Time) (learn.Trial, error) {
+	db := s.levelsStore()
+	if k, ok := db.(keptChains); ok {
+		db = k.LevelsStore
+	}
+	tdb, ok := db.(textTrialDB)
+	if !ok {
+		return learn.Trial{}, errors.New("this server keeps no trials")
+	}
+	f, err := (learnSource{s}).TextFacts(ctx, repo, idea.Role, now)
+	if err != nil {
+		return learn.Trial{}, err
+	}
+	t, err := runner.NewTextTrial(repo, idea, f, rand.Uint64(), now)
+	if err != nil {
+		return learn.Trial{}, err
+	}
+	if _, open, err := tdb.OpenTrial(ctx, repo); err != nil || open {
+		if err != nil {
+			return learn.Trial{}, err
+		}
+		return learn.Trial{}, runner.ErrTrialOpen
+	}
+	if tried, err := tdb.TriedSince(ctx, repo, t.ChangeKey, now.Add(-runner.NotAgainFor)); err != nil || tried {
+		if err != nil {
+			return learn.Trial{}, err
+		}
+		return learn.Trial{}, runner.ErrTriedLately
+	}
+	saved, err := tdb.StartTrial(ctx, t)
+	if err != nil {
+		if _, open, oerr := tdb.OpenTrial(ctx, repo); oerr == nil && open {
+			return learn.Trial{}, runner.ErrTrialOpen
+		}
+		return learn.Trial{}, err
+	}
+	s.Log.Info("trial started", "repo", repo, "trial", saved.ID, "role", idea.Role, "source", idea.Source)
+	return saved.Trial, nil
 }

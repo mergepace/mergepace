@@ -783,6 +783,12 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	if blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role))); blocks != "" {
 		text = strings.TrimRight(text, "\n") + "\n\n" + blocks
 	}
+	// Then, on a trial's new side, the block it adds after the admins'
+	// text (builders only, #557); its trial and side are saved with the
+	// start.
+	if added := s.trialText(ctx, st); added != "" {
+		text = strings.TrimRight(text, "\n") + "\n\n" + added
+	}
 	// Then the skills for its role, as references are listed: only to a
 	// caller with live write on the repository, each fetched with
 	// get_reference (docs/design/projects, "Who gets them").

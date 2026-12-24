@@ -49,6 +49,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/proposals"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -289,6 +290,132 @@ func (s *Server) proposalsRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /r/{owner}/{name}/proposals/{id}/apply", s.settingsUI(s.applyProposal))
 	mux.Handle("POST /r/{owner}/{name}/proposals/{id}/skip", s.settingsUI(s.skipProposal))
 	mux.Handle("POST /r/{owner}/{name}/proposals/undo-instructions", s.settingsUI(s.undoInstructions))
+	mux.Handle("POST /r/{owner}/{name}/proposals/{id}/try", s.settingsUI(s.tryProposal))
+}
+
+// Try it (#557, docs/design/learning/README.md, "Instructions"): an
+// agent's proposal (propose_change) to add text to what builders are told
+// is outside text, so under "Try changes and keep what helps" Rules › Rules
+// for agents offers Try it beside it, and only an admin's press starts its
+// trial: half the builder starts get the text, and Mergepace keeps it only
+// if it helps. Nothing else ever starts one from a proposal. A proposal
+// that changes or removes text, or is for another role, only has Apply.
+
+// Words of Try it.
+const (
+	proposalTryLine  = "Try it on half the builder starts, and keep it only if it helps. Or apply it from the repository's page."
+	proposalTrying   = "Trying it: half the builder starts get the added text. The Report shows how it goes under What Mergepace learned."
+	proposalTryOpen  = "Nothing was started: another trial is running in this repository. Try it again once that one ends, or apply it from the repository's page."
+	proposalTryAgain = "Nothing was started: the same text was tried in the last 90 days. Apply it from the repository's page if you want it anyway."
+	proposalTryOff   = "Nothing was started: Apply suggestions isn't set to try changes, or trying is paused here. Pick \"Try changes and keep what helps\" under Apply suggestions first."
+	proposalTryNot   = "Nothing was started: this proposal doesn't only add text for builders, so it can only be applied. Apply or skip it from the repository's page."
+	proposalTryFail  = "Nothing was started: the trial couldn't be saved just now. Try again in a minute."
+)
+
+// proposalIdea is p as a trial of the builders' text, when it only adds to
+// was (their own text now); ok false for anything else.
+func proposalIdea(p proposals.Proposal, was string) (runner.TextIdea, bool) {
+	c := p.Change
+	if c.Kind != proposals.KindInstructions || !runner.MayTryText(c.Role) {
+		return runner.TextIdea{}, false
+	}
+	added, ok := runner.Added(was, c.Text)
+	if !ok {
+		return runner.TextIdea{}, false
+	}
+	return runner.TextIdea{Role: c.Role, Added: added, Source: runner.SourceProposal + ":" + strconv.FormatInt(p.ID, 10), Goal: runner.GoalGivenBack}, true
+}
+
+// fillProposalTries adds to Rules › Rules for agents each new proposal
+// that only adds text for builders, while try is in force, with Try it for
+// an admin. Saved data only: the proposals and the settings.
+func (s *Server) fillProposalTries(ctx context.Context, v *agentRulesView, blocks []agentrules.Block) {
+	if s.Proposals == nil || s.Proposals.Store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, tokenReadWait)
+	defer cancel()
+	f, err := (learnSource{s}).TextFacts(ctx, v.Repo, runner.RoleBuilder, s.Now())
+	if err != nil || !runner.AllowsText(f) {
+		return
+	}
+	list, err := s.Proposals.New(ctx, strings.ToLower(v.Repo))
+	if err != nil {
+		return
+	}
+	was := ""
+	if i := instructionsBlock(blocks, runner.RoleBuilder); i >= 0 {
+		was = blocks[i].Text
+	}
+	for _, p := range list {
+		idea, ok := proposalIdea(p, was)
+		if !ok {
+			continue
+		}
+		id := strconv.FormatInt(p.ID, 10)
+		row := uiRow{ID: "proposal-try-" + id, Title: "Proposed: “" + p.Title + "”", Line: proposalTryLine,
+			Fold: &uiFold{Summary: "The text it adds", Extra: promptTexts("", idea.Added)}}
+		if p.Why != "" {
+			row.Details = []string{"Why, as the improver wrote it: " + p.Why}
+		}
+		if v.CanEdit {
+			row.Action = &uiAction{Label: "Try it", Post: repoPath(v.Repo) + "/proposals/" + id + "/try", Primary: true, Aria: "Try it: " + p.Title}
+		}
+		v.Suggested = append(v.Suggested, row)
+	}
+}
+
+// tryProposal is POST /r/{owner}/{name}/proposals/{id}/try: an admin's Try
+// it. The admin check is made again here, and the proposal and the text it
+// adds to are read again; it answers on Rules › Rules for agents. The
+// proposal is marked applied once its trial is saved.
+func (s *Server) tryProposal(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.proposalPress(w, r)
+	if !ok {
+		return
+	}
+	p, ok := s.pressedProposal(w, r, repo)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	answer := func(code int, saved, problem string) {
+		s.agentRulesShow(w, r, repo, code, func(v *agentRulesView) { v.Saved, v.Problem = saved, problem })
+	}
+	now := s.Now()
+	f, err := (learnSource{s}).TextFacts(ctx, repo, runner.RoleBuilder, now)
+	if err != nil {
+		answer(http.StatusServiceUnavailable, "", proposalTryFail)
+		return
+	}
+	idea, ok := proposalIdea(p, f.Was)
+	if !ok {
+		answer(http.StatusConflict, "", proposalTryNot)
+		return
+	}
+	t, err := s.startTextTrial(ctx, repo, idea, now)
+	switch {
+	case errors.Is(err, runner.ErrNotTry):
+		answer(http.StatusConflict, "", proposalTryOff)
+		return
+	case errors.Is(err, runner.ErrTrialOpen):
+		answer(http.StatusConflict, "", proposalTryOpen)
+		return
+	case errors.Is(err, runner.ErrTriedLately):
+		answer(http.StatusConflict, "", proposalTryAgain)
+		return
+	case errors.Is(err, runner.ErrRoleRefused), errors.Is(err, runner.ErrNotAdded):
+		answer(http.StatusConflict, "", proposalTryNot)
+		return
+	case err != nil:
+		s.Log.Warn("proposals: starting a trial of a proposal", "repo", repo, "proposal", p.ID, "err", err)
+		answer(http.StatusServiceUnavailable, "", proposalTryFail)
+		return
+	}
+	s.Log.Info("proposal tried", "repo", repo, "proposal", p.ID, "trial", t.ID, "by", s.user(r))
+	s.decided(ctx, r, repo, p, nil, false)
+	answer(http.StatusOK, proposalTrying, "")
 }
 
 // proposalPress is the checks every press makes first: the repository,

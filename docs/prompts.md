@@ -119,6 +119,16 @@ show the defaults: 180 minutes, 3 tasks and 5 reviews. A text written without a 
 host events) names the defaults. A routine that serves every role gets these
 same texts from `start_info`.
 
+After the role's own text, `start_info` adds the rules for agents that name
+the role (or no role), then the skills for the role. Where an admin picked
+**Try changes and keep what helps** and a trial of new text for builders is
+running, half the builder starts get one more block after the admins' text
+(picked from the start ID and saved with the start; a start that fixes a
+pull request gets the side of the start that opened it). The texts below
+don't show it. Only the builders' text is ever tried this way; the
+reviewer's, the security reviewer's and recovery's never are
+([learning design](design/learning/README.md), "Instructions").
+
 ## Builder
 
 ```text
