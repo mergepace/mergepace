@@ -57,19 +57,30 @@ type Running struct {
 	// SplitOf is the red train this one is a half of (the first train of
 	// the split); 0 when it isn't a half.
 	SplitOf int
+	// SplitStarted is when train SplitOf was built, as read with a half;
+	// zero when this isn't one, or that train isn't kept any more.
+	SplitStarted time.Time
 }
 
 // SoloWait is the longest a running train keeps a pull request that could
-// merge by itself waiting, from when the train was built.
+// merge by itself waiting, from when the train was built: for the parts of
+// a split, from when the split's first train was.
 const SoloWait = time.Hour
 
 // HoldsSolo says whether a pull request that could merge by itself waits for
 // r at now, and until when at the latest: merging it would move the base
 // branch under the train, whose tests then count for nothing (#513). The
-// parts of a red train that is being split hold nobody.
+// parts of a red train that is being split hold too, or the split would
+// lose what it found, but a long split never holds longer than one train:
+// the wait counts from the split's first train (#603). A split whose first
+// train's start isn't known holds nobody.
 func (r Running) HoldsSolo(now time.Time) (until time.Time, holds bool) {
-	until = r.Started.Add(SoloWait)
-	if r.SplitOf > 0 || len(r.Halves) > 0 || r.Started.IsZero() || !now.Before(until) {
+	from := r.Started
+	if r.SplitOf > 0 {
+		from = r.SplitStarted
+	}
+	until = from.Add(SoloWait)
+	if from.IsZero() || !now.Before(until) {
 		return time.Time{}, false
 	}
 	return until, true
