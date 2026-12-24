@@ -563,7 +563,7 @@ func (r *Router) claimNeedsPerson(ctx context.Context, repo, task string, paths 
 		return Result{}, false, nil
 	}
 	owned := false
-	for _, src := range r.sources(cfg) {
+	for _, src := range r.sources(repo, cfg) {
 		if src.Owns(task) {
 			owned = true
 			break
