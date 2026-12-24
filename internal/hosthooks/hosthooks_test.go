@@ -278,3 +278,26 @@ func TestANilKeeperDoesNothing(t *testing.T) {
 		t.Error("it has none to leave")
 	}
 }
+
+// A panic in one item is caught: the others still finish, its slot is given
+// back, and each returns.
+func TestEachSurvivesAPanic(t *testing.T) {
+	t.Parallel()
+	items := make([]int, 3*atOnce)
+	for i := range items {
+		items[i] = i
+	}
+	var mu sync.Mutex
+	var done []int
+	each(items, func(i int) {
+		if i%atOnce == 0 {
+			panic(fmt.Sprintf("item %d", i))
+		}
+		mu.Lock()
+		done = append(done, i)
+		mu.Unlock()
+	})
+	if want := len(items) - 3; len(done) != want {
+		t.Fatalf("%d items finished, want %d", len(done), want)
+	}
+}

@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
+	"github.com/mergepace/mergepace/internal/safe"
 )
 
 // ReceivePath is where the hosts send events: {host} is the config ID.
@@ -242,7 +243,8 @@ func (k *Keeper) Remove(ctx context.Context, id, token string, repos []hostconne
 	return int(stay.Load())
 }
 
-// each runs do for every item, atOnce at a time, and waits.
+// each runs do for every item, atOnce at a time, and waits. A panic in one
+// item is caught and logged, so the others still finish and the server stays.
 func each[T any](items []T, do func(T)) {
 	slots := make(chan struct{}, atOnce)
 	var wg sync.WaitGroup
@@ -250,7 +252,7 @@ func each[T any](items []T, do func(T)) {
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			do(item)
+			safe.Do("host webhooks", func() { do(item) })
 		})
 	}
 	wg.Wait()
