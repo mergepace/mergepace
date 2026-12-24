@@ -1311,3 +1311,30 @@ func TestPlannerWaitingFollowUps(t *testing.T) {
 		}
 	}
 }
+
+// The planner sends its new tasks with add_task only where an admin picked
+// that Mergepace writes them (#627); elsewhere it opens them itself and the
+// text never names add_task.
+func TestPlannerWritesTasks(t *testing.T) {
+	t.Parallel()
+	off := PlannerFor("acme/app", PlannerLabels{}, time.Time{}, nil)
+	if strings.Contains(off, "add_task") || strings.Contains(off, "Mergepace writes acme/app's new task issues") {
+		t.Errorf("the planner is told to use add_task where the choice is off:\n%s", off)
+	}
+	on := PlannerFor("acme/app", PlannerLabels{WritesTasks: true}, time.Time{}, nil)
+	for _, want := range []string{
+		"Mergepace writes acme/app's new task issues for you: never open one yourself.",
+		"Send each new task with add_task, with your start_id",
+		`paths (a file the task creates with " (new)" after it)`,
+		"tier (light, standard or strong",
+		"At most 5 per run.",
+		"open no issue another way",
+	} {
+		if !strings.Contains(on, want) {
+			t.Errorf("planner text doesn't say %q:\n%s", want, on)
+		}
+	}
+	if !strings.HasPrefix(on, off[:strings.Index(off, "Tier labels:")]) {
+		t.Error("the add_task paragraph isn't right after the task format")
+	}
+}
