@@ -18,8 +18,8 @@ sign in with GitHub, and for merges, connect it as your own
 [GitHub App](github-app.md). Put it behind `https` before others use it: the
 password and the keys travel with each request.
 
-To stay on one version, use its number in place of `latest`
-(`:v0.1.0`). Updating: [Releases](releases.md#update).
+To stay on one version, use its number in place of `latest`, such as
+`:v0.1.1`. Updating: [Releases](releases.md#update).
 
 ## On Google Cloud Run
 
