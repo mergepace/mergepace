@@ -11,6 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/faults"
 	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/testdb"
 )
@@ -107,6 +108,35 @@ func TestOperatorToldBurstIsOne(t *testing.T) {
 	}
 	if len(items) != faults.Together { // the first four one each, then the one for all
 		t.Errorf("%d notifications, want %d", len(items), faults.Together)
+	}
+}
+
+// Stuck work opens its case without a notification, and is no part of a
+// burst: a server error right after it is told as one case.
+func TestStuckWorkTellsNoOperator(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	at := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	db, told := toldSite(t, at)
+	f := stuckCases(told.conn, told.log)
+	for i := range faults.Together {
+		items := []recovery.Item{{Kind: "merge_failed", Ref: "PR #4", Since: at.Add(-5 * time.Hour)}}
+		if _, err := f.Note(ctx, fmt.Sprintf("acme%d/app", i), items, 0, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if open, err := db.OperatorCases(ctx, true, 0, 0); err != nil || len(open) != faults.Together {
+		t.Fatalf("%d cases %v, want %d", len(open), err, faults.Together)
+	}
+	if items := notesOf(t, db, 1, at); len(items) != 0 {
+		t.Fatalf("stuck work told the operator: %+v", items)
+	}
+	e := errorCases{conn: told.conn, told: told, wake: func() {}}
+	if _, _, err := e.SawServerError(ctx, "k1", "A page failed", "v1", at); err != nil {
+		t.Fatal(err)
+	}
+	if items := notesOf(t, db, 1, at); len(items) != 1 || items[0].Text != "A new case needs you." {
+		t.Errorf("the server error told %+v, want one new case", items)
 	}
 }
 
