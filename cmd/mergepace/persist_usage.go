@@ -141,11 +141,7 @@ func (u usageDB) AuditEvents(ctx context.Context, repo string, before store.Audi
 var _ web.MainEventReader = usageDB{}
 
 func (u usageDB) MainEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {
-	db, err := u.statsDB()
-	if err != nil {
-		return nil, err
-	}
-	return db.MainEvents(ctx, repo, from, to)
+	return spanOf(u.statsDB, (*store.DB).MainEvents, ctx, repo, from, to)
 }
 
 func (u usageDB) WhyEventsForTask(ctx context.Context, repo, task string, now time.Time) ([]events.Event, error) {
