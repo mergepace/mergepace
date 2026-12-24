@@ -1,7 +1,8 @@
 package learn
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -102,11 +103,8 @@ func Candidates(findings []Finding, now time.Time) []Candidate {
 			out = append(out, Candidate{Pattern: p, Pulls: len(set)})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Pulls != out[j].Pulls {
-			return out[i].Pulls > out[j].Pulls
-		}
-		return out[i].Pattern < out[j].Pattern
+	slices.SortFunc(out, func(a, b Candidate) int {
+		return cmp.Or(b.Pulls-a.Pulls, strings.Compare(a.Pattern, b.Pattern))
 	})
 	return out
 }
