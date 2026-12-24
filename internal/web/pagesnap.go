@@ -111,6 +111,9 @@ func resultOf[T any](r snap.Result[T]) snapResult[T] {
 	return snapResult[T]{d: r.D, unreadable: r.Unreadable, age: r.Age, updating: r.Updating, saved: r.Saved, older: r.Older}
 }
 
+// entryOf is resultOf for an answer that may be none.
+func entryOf[T any](r snap.Result[T], ok bool) (snapResult[T], bool) { return resultOf(r), ok }
+
 // on is p as the cache's page.
 func (p *snapPage[T]) on() *snap.Page[snapHost, T] {
 	return &snap.Page[snapHost, T]{
@@ -132,14 +135,12 @@ func (p *snapPage[T]) peekFor(s *Server, r *http.Request, repo string) (res snap
 
 // entryFor is snap.Page.Entry.
 func (p *snapPage[T]) entryFor(s *Server, r *http.Request, repo string) (snapResult[T], bool) {
-	sr, ok := p.on().Entry(snapHost{s}, r, repo)
-	return resultOf(sr), ok
+	return entryOf(p.on().Entry(snapHost{s}, r, repo))
 }
 
 // entryOlderFor is snap.Page.EntryOlder: for showing only.
 func (p *snapPage[T]) entryOlderFor(s *Server, r *http.Request, repo string) (snapResult[T], bool) {
-	sr, ok := p.on().EntryOlder(snapHost{s}, r, repo)
-	return resultOf(sr), ok
+	return entryOf(p.on().EntryOlder(snapHost{s}, r, repo))
 }
 
 // waitFor is snap.Page.Wait.

@@ -275,8 +275,10 @@ func (p *Page[H, T]) peek(h H, r *http.Request, repo string) (res Result[T], has
 // and Age how old the data shown is. ok is false while there is none yet:
 // the caller answers with a loading row.
 func (p *Page[H, T]) Entry(h H, r *http.Request, repo string) (Result[T], bool) {
-	res, has, age, wait := p.Peek(h, r, repo)
-	res.Age, res.Updating = age, wait != nil
+	res, has := p.EntryOlder(h, r, repo)
+	if res.Older {
+		return Result[T]{Updating: res.Updating}, false
+	}
 	return res, has
 }
 
