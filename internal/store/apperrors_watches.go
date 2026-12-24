@@ -14,9 +14,19 @@ import (
 // first, at most apperrors.MaxWatches: the task's page and the Report read
 // how each fix turned out. ErrorWatches is the ones still watching.
 func (db *DB) AppErrorWatchesAll(ctx context.Context, repo string) ([]apperrors.Watch, error) {
-	rows, err := db.pool.Query(ctx, `SELECT ref, by_, kinds, commit_sha, merged_at, fixes, waits_for, old, deployed_at, state, since, version
+	return db.queryErrorWatches(ctx, `SELECT `+errorWatchCols+`
 		FROM app_error_watches WHERE repo = lower($1) ORDER BY since DESC, ref LIMIT $2`,
 		strings.TrimSpace(repo), apperrors.MaxWatches)
+}
+
+// errorWatchCols is the columns of an app_error_watches row, in the order
+// queryErrorWatches reads them.
+const errorWatchCols = `ref, by_, kinds, commit_sha, merged_at, fixes, waits_for, old, deployed_at, state, since, version`
+
+// queryErrorWatches runs a query that selects errorWatchCols and reads the
+// watches back with UTC times.
+func (db *DB) queryErrorWatches(ctx context.Context, query string, args ...any) ([]apperrors.Watch, error) {
+	rows, err := db.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

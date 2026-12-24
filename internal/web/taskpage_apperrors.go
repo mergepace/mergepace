@@ -34,8 +34,7 @@ func (s *Server) appErrorsRead(ctx context.Context, repo string) (kinds []stats.
 		return nil, nil, false
 	}
 	for _, k := range ks {
-		kinds = append(kinds, stats.ErrorKind{Key: k.Key, Type: k.Type, File: k.File, Function: k.Function, Group: k.Group,
-			Text: k.Text, Fatal: k.Fatal, Versions: k.Versions, Seen: k.Seen, FirstSeen: k.FirstSeen, LastSeen: k.LastSeen})
+		kinds = append(kinds, errorKindOf(k))
 	}
 	return kinds, watches, true
 }
@@ -68,4 +67,12 @@ func (s *Server) taskErrorsFor(ctx context.Context, repo, task string, now time.
 		}
 	}
 	return stats.ErrorTaskFor(task, kinds, w, shown, now)
+}
+
+// errorKindOf is a saved error kind as the statistics read it.
+func errorKindOf(k store.AppErrorKind) stats.ErrorKind {
+	e := stats.ErrorKind{Key: k.Key, Type: k.Type, File: k.File, Function: k.Function, Group: k.Group}
+	e.Text, e.Fatal, e.Versions, e.Seen = k.Text, k.Fatal, k.Versions, k.Seen
+	e.FirstSeen, e.LastSeen = k.FirstSeen, k.LastSeen
+	return e
 }
