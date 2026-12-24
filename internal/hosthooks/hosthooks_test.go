@@ -222,6 +222,12 @@ func TestReceive(t *testing.T) {
 	t.Parallel()
 
 	mine := string(hostconnect.HookSecret("key", "70"))
+	tooMany := func(s *site) {
+		s.Blocked = func(w http.ResponseWriter, _ *http.Request) bool {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return true
+		}
+	}
 	for name, c := range map[string]struct {
 		host, repo, secret string
 		change             func(s *site)
@@ -235,15 +241,11 @@ func TestReceive(t *testing.T) {
 		"no repository":               {"forge.example", "", mine, nil, http.StatusUnauthorized, true},
 		"too long":                    {"forge.example", strings.Repeat("7", maxBody+1), mine, nil, http.StatusBadRequest, true},
 		"a key it can't open":         {"forge.example", "70", mine, func(s *site) { s.Sealer = broken{} }, http.StatusUnauthorized, true},
-		"a host not listed":           {"gone.example", "70", mine, nil, http.StatusNotFound, false},
+		"a host not listed":           {"gone.example", "70", mine, nil, http.StatusNotFound, true},
 		"the database can't answer":   {"forge.example", "70", mine, func(s *site) { s.down = errors.New("down") }, http.StatusServiceUnavailable, false},
 		"no database":                 {"forge.example", "70", mine, func(s *site) { s.Store = func() Store { return nil } }, http.StatusServiceUnavailable, false},
-		"an address that sent too many": {"forge.example", "70", mine, func(s *site) {
-			s.Blocked = func(w http.ResponseWriter, _ *http.Request) bool {
-				w.WriteHeader(http.StatusTooManyRequests)
-				return true
-			}
-		}, http.StatusTooManyRequests, false},
+		"a host not listed, from an address that sent too many": {"gone.example", "70", mine, tooMany, http.StatusTooManyRequests, false},
+		"an address that sent too many":                         {"forge.example", "70", mine, tooMany, http.StatusTooManyRequests, false},
 	} {
 		s := newSite()
 		if c.change != nil {
