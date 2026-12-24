@@ -384,3 +384,71 @@ func TestHostHooks(t *testing.T) {
 		t.Errorf("a connection that ended has %v due", got)
 	}
 }
+
+// Two organizations here have an owner called acme, one on GitHub and one on
+// another host. Connecting that host's changes nothing for GitHub's: whose it
+// is, its key, its repositories and what deleting the other one takes.
+func TestOwnersWithOneNameOnTwoHosts(t *testing.T) {
+	t.Parallel()
+	s, ctx := newConnectSite(t), context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '100', 'acme')`)
+	theirs, err := s.MakeWorkspace(ctx, "Theirs", "theirs", workspaces.Person{ID: alice.ID, Login: alice.Login})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkWorkspaceSource(ctx, theirs.ID, workspaces.Account{Host: "github.com", OwnerID: "100"}, workspaces.Person{ID: alice.ID, Login: alice.Login}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.TakeOnRepo(ctx, "acme/app", now, true); err != nil {
+		t.Fatalf("take on: %v, %v", ok, err)
+	}
+	if _, _, err := s.AddOrgKey(ctx, "acme", "key-theirs", []byte("wrapped")); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string) {
+		t.Helper()
+		var org string
+		if err := s.pool.QueryRow(ctx, `SELECT coalesce(org_id_of_login('acme')::text, 'nobody')`).Scan(&org); err != nil || org != theirs.ID {
+			t.Errorf("%s: acme is %s, %v; want GitHub's", when, org, err)
+		}
+		if id, _, ok, err := s.OrgKey(ctx, "acme"); id != "key-theirs" || !ok || err != nil {
+			t.Errorf("%s: its key is %q, %v, %v", when, id, ok, err)
+		}
+		if err := s.pool.QueryRow(ctx, `SELECT coalesce((SELECT org_id::text FROM org_repos WHERE repo = 'acme/app'), 'none')`).Scan(&org); err != nil || org != theirs.ID {
+			t.Errorf("%s: its repository is %s's, %v", when, org, err)
+		}
+	}
+	check("before")
+	c := s.group("5", "70")
+	s.save(t, c)
+	check("connected")
+	var org string
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce(org_id_of_login('forge.example:acme')::text, 'nobody')`).Scan(&org); err != nil || org != s.org {
+		t.Errorf("the other host's acme is %s, %v; want its own organization", org, err)
+	}
+
+	asked, err := s.DeleteWorkspaceWithData(ctx, s.org, s.by, now)
+	if err != nil || len(asked) != 1 || asked[0].Org != "forge.example:acme" {
+		t.Fatalf("deletions asked: %+v, %v", asked, err)
+	}
+	for range 200 {
+		d, ok, err := s.DeleteOrgBatch(ctx, now, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok || !d.Finished.IsZero() {
+			break
+		}
+	}
+	check("the other one deleted")
+	if s.ofRepo(t, "70") != "" {
+		t.Error("the other one's connection is left")
+	}
+}

@@ -64,3 +64,17 @@ func TestCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestNamesFromAnotherHost(t *testing.T) {
+	t.Parallel()
+
+	for path, want := range map[string]string{"acme": "acme", "acme/apps/web": "acme"} {
+		if got := (Connection{GroupPath: path}).Top(); got != want {
+			t.Errorf("top of %s: %q", path, got)
+		}
+	}
+	// No name or number the main host gives has a colon.
+	if OwnerName("forge.example", "acme") != "forge.example:acme" || PersonID("forge.example", "77") != "forge.example:77" {
+		t.Error("a name without its host")
+	}
+}

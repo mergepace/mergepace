@@ -57,6 +57,12 @@ type Connection struct {
 	Ended time.Time
 }
 
+// Top is the path of the top-level group it is in, its owner's.
+func (c Connection) Top() string {
+	top, _, _ := strings.Cut(c.GroupPath, "/")
+	return top
+}
+
 // ID is the connection's ID, also of its token pair (hosttoken.ID).
 func (c Connection) ID() string { return hosttoken.ID(c.GroupID, c.Host) }
 
@@ -83,6 +89,13 @@ func (c Connection) Check() error {
 // front, so that they are never taken for the main host's account with the
 // same number, which owns what it made.
 func PersonID(host, id string) string { return host + ":" + id }
+
+// OwnerName is the name that the owner at path on host goes by wherever an
+// owner or a repository is kept by name with no host (host_owners.owner_login,
+// org_keys, org_repos and every "owner/name"): "forge.example:acme". Those
+// names are the main host's; it gives none with a colon, so an owner called
+// the same on another host is never taken for its owner.
+func OwnerName(host, path string) string { return host + ":" + path }
 
 // NewHookKey is a new connection's key, which its webhooks' secrets are made
 // from. Seal it for HookKeySealID; never log or show it.

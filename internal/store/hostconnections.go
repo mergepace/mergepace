@@ -54,6 +54,15 @@ func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, 
 		if err != nil {
 			return err
 		}
+		// The owner's name, for what is kept by it: its limits, plan and
+		// data, and deleting them.
+		if _, err := tx.Exec(ctx, `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ($1, $2, $3)
+			ON CONFLICT (host, owner_id) DO UPDATE SET owner_login = EXCLUDED.owner_login`, c.Host, c.OwnerID, hostconnect.OwnerName(c.Host, c.Top())); err != nil {
+			return err
+		}
+		if err := fillOrgIDs(ctx, tx, c.Host, c.OwnerID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO host_connections (id, host, group_id, group_path, owner_id, account_id, login, made_at, pair, hook_secret)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO UPDATE SET group_path = $4, owner_id = $5, account_id = $6, login = $7, made_at = $8, pair = $9, ended_at = NULL`,
