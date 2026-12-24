@@ -9,6 +9,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/taskform"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -134,21 +135,32 @@ func FlakyIssueBody(name string, jobOnly bool, detail, run, file string) string 
 	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
 	why := "`" + name + "` failed and then passed on the same commit, `" + flakyShort(commit) + "`. Nothing changed in between, so the test is unreliable."
 	next := "find why it fails at random and fix that. Don't skip it or add retries."
-	done := "Done when: the test passes 50 times in a row under the repository's own stress check."
 	detailLines := []string{"Test job: `" + job + "`. Commit: `" + commit + "`.", flakyTurnOff}
 	if jobOnly {
 		why = "The test job `" + name + "` failed and then passed on the same commit, `" + flakyShort(commit) + "`. No test names were reported, so it is matched by job only. Nothing changed in between, so it is unreliable."
 		next = "look at the job's failed runs to find the test, then fix why it fails at random. Don't skip it or add retries."
 		detailLines[0] = "Commit: `" + commit + "`."
 	}
-	if r := flakyRunLine("See the run that passed", run); r != "" {
-		why += "\n\n" + r
-	}
+	t := taskform.Task{Title: FlakyIssueTitle(name), DoneWhen: []string{"The test passes 50 times in a row under the repository's own stress check."}}
 	if file = events.SafeRepoFile(file); file != "" {
-		next += "\n\nPaths: " + file
+		t.Paths = []taskform.Path{{Name: file}}
 	}
-	next += "\n\n" + done
-	return message.Issue(message.Message{Why: why, Next: next, Detail: detailLines}).Body
+	return flakyTaskIssue(message.Message{Why: why, Next: next, Detail: detailLines}, run, t)
+}
+
+// flakyTaskIssue writes a flaky issue in the one task layout (message.
+// TaskIssue). If the writer refuses (a name that reads as a label), the
+// issue is still opened, as plain text with its Done when line, and the
+// task check sends it to a person.
+func flakyTaskIssue(m message.Message, run string, t taskform.Task) string {
+	if r, err := message.TaskIssue(m, flakyRunLine("See the run that passed", run), t); err == nil {
+		return r.Body
+	}
+	m.Next += "\n\nDone when: " + strings.Join(t.DoneWhen, " ")
+	if r := flakyRunLine("See the run that passed", run); r != "" {
+		m.Why += "\n\n" + r
+	}
+	return message.Issue(m).Body
 }
 
 // FlakyIssueComment is a later comment on a flaky test's issue.
@@ -191,12 +203,9 @@ func FlakyGroupBody(job string, names []string, total int, detail, run string) s
 	commit, _, _ := events.ParseFlaky(detail)
 	commit, job = SafeFlakyName(commit), SafeFlakyName(job)
 	why := wording.Count(total, "test", "tests") + " of the test job `" + job + "` failed and then passed on the same commit, `" + flakyShort(commit) + "`. Nothing changed in between, so they are unreliable. So many at once likely share one cause, such as a data race, so this is one issue and not one per test.\n\nThe tests:\n\n" + strings.TrimRight(flakyNameList(names, total), "\n")
-	if r := flakyRunLine("See the run that passed", run); r != "" {
-		why += "\n\n" + r
-	}
-	next := "find the shared cause and fix that. Don't skip the tests or add retries.\n\n" +
-		"Done when: the job's tests pass 50 times in a row under the repository's own stress check."
-	return message.Issue(message.Message{Why: why, Next: next, Detail: []string{"Commit: `" + commit + "`.", flakyTurnOff + " Close it when the cause is fixed."}}).Body
+	next := "find the shared cause and fix that. Don't skip the tests or add retries."
+	t := taskform.Task{Title: FlakyGroupTitle(job, names), DoneWhen: []string{"The job's tests pass 50 times in a row under the repository's own stress check."}}
+	return flakyTaskIssue(message.Message{Why: why, Next: next, Detail: []string{"Commit: `" + commit + "`.", flakyTurnOff + " Close it when the cause is fixed."}}, run, t)
 }
 
 // FlakyGroupComment is a later comment on a grouped issue.

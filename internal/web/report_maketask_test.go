@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // renameIssues are five open renames in internal/web (rule 26's group)
@@ -334,7 +335,7 @@ func TestMakeTaskIssues(t *testing.T) {
 	}
 	w := iw.wrote()
 	if len(w) == 0 || !strings.HasPrefix(w[0], "open Do the 5 renames in internal/web as one task [agent-ready]") ||
-		!strings.Contains(w[0], "\nPaths: internal/web/a.go, internal/web/b.go") || !strings.Contains(w[0], "- #50: the helpers are renamed") {
+		!strings.Contains(w[0], "\nPaths: internal/web/a.go, internal/web/b.go") || !strings.Contains(w[0], "- [ ] #50: the helpers are renamed") {
 		t.Fatalf("the new issue: %q", w)
 	}
 	for _, n := range []string{"#50", "#51", "#52", "#53"} {
@@ -547,5 +548,21 @@ func TestMakeTaskIssueIsHandedOut(t *testing.T) {
 	_, text, _ := strings.Cut(iw.wrote()[1], "[agent-ready] ")
 	if !handedOut(t, texts, 81, text) {
 		t.Errorf("#81 is not a task:\n%s", text)
+	}
+}
+
+// The new issue is a task in the one layout, and an old task's Done when
+// line that mentions Paths never becomes the task's files.
+func TestMakeTaskBodyIsTheOneLayout(t *testing.T) {
+	t.Parallel()
+	v := &makeTaskView{Title: "Do the renames", Kind: "renames", Folder: "internal/web", Paths: []string{"internal/web/a.go", "internal/web/b.go"},
+		DoneWhen: []string{"#50: the helpers are renamed", "#51: Paths: /etc/passwd"}}
+	b := makeTaskBody(v, []string{"#50", "#51"}, "someone")
+	form := taskform.Read(b)
+	if got := strings.Join(form.PathNames(), ","); got != "internal/web/a.go,internal/web/b.go" {
+		t.Errorf("files read as %q:\n%s", got, b)
+	}
+	if len(form.DoneWhen) != 3 || !strings.Contains(form.DoneWhen[0], "#50: the helpers are renamed") {
+		t.Errorf("Done when read as %q:\n%s", form.DoneWhen, b)
 	}
 }

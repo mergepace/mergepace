@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/safe"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 type clock struct {
@@ -205,5 +206,27 @@ func TestWarningsAreStillLogged(t *testing.T) {
 		if !strings.Contains(src.String(), `Warn("`+w+`"`) {
 			t.Errorf("no code logs %q any more: change it here too", w)
 		}
+	}
+}
+
+// Server error issues are tasks in the one layout: the task reader finds
+// their Done when and files, and the small line is last.
+func TestIssuesAreTasksInTheOneLayout(t *testing.T) {
+	t.Parallel()
+	one := Problem{Text: "saving", File: "internal/web/usage.go", Func: "web.(*Server).save", Count: 3}
+	for name, b := range map[string]string{
+		"one":      one.Body("abc123"),
+		"together": togetherBody([]Problem{one, {Text: "reading", Count: 2}}, "abc123"),
+	} {
+		form := taskform.Read(b)
+		if len(form.DoneWhen) != 1 {
+			t.Errorf("%s: Done when read as %q:\n%s", name, form.DoneWhen, b)
+		}
+		if !strings.HasSuffix(b, "</sub>") || !strings.Contains(b, "\n\nDone when:\n- [ ] ") {
+			t.Errorf("%s: not the layout:\n%s", name, b)
+		}
+	}
+	if got := strings.Join(taskform.Read(one.Body("abc123")).PathNames(), ","); got != "internal/web/usage.go,internal/web/usage_test.go" {
+		t.Errorf("files read as %q", got)
 	}
 }

@@ -2,6 +2,8 @@ package repofiles
 
 import (
 	"strings"
+
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // Level is how much a kind matters to a repository (the setting
@@ -179,11 +181,17 @@ func (in TaskInput) task(results []Result) (TaskText, bool) {
 	for _, e := range extra {
 		b.WriteString("- " + e + "\n")
 	}
-	b.WriteString("\nPaths: " + strings.Join(paths, ", ") + "\n\nDone when:\n")
-	for _, d := range dones {
-		b.WriteString("- [ ] " + d + "\n")
+	form := taskform.Task{Title: t.Title, What: strings.TrimSpace(b.String()), DoneWhen: dones}
+	for _, p := range paths {
+		form.Paths = append(form.Paths, taskform.Path{Name: p})
 	}
-	t.Body = b.String()
+	// The one writer: a file or answer it can't read back means no task
+	// now, and the files are asked for again on the next read.
+	body, err := taskform.Write(form)
+	if err != nil {
+		return TaskText{Open: t.Open}, false
+	}
+	t.Body = body
 	return t, true
 }
 
