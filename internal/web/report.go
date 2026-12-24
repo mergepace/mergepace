@@ -389,6 +389,19 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 	return b
 }
 
+// downloadMaxAge is how old the stored report may be to be downloaded while
+// a newer read runs. After a quiet time the last one can be days old: the
+// page may show it with its age, a file can't say so.
+const downloadMaxAge = 24 * time.Hour
+
+// downloadWaits reports whether shown, the stored report of repo over days,
+// is too old to download now because a newer one is being read. When that
+// read ends without a report, the old one is offered again.
+func downloadWaits(s *Server, repo string, days int, shown job) bool {
+	to := shown.Report.To
+	return !to.IsZero() && s.Now().Sub(to) > downloadMaxAge && newerReadRuns(s, repo, days, shown.Started)
+}
+
 // newerReadRuns says whether a read of repo over days started after shown
 // still runs, its changed files included.
 func newerReadRuns(s *Server, repo string, days int, shown time.Time) bool {
