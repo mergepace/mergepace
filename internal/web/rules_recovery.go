@@ -609,7 +609,7 @@ func errorsQuestionFor(s *Server, r *http.Request, repo string, res *errorsResul
 	}
 	v.Where = &uiChoices{Name: "value", Label: "Where tasks go", Items: []uiChoice{
 		{Value: config.AppErrorsList, Title: "Mergepace's own list", Line: "Nothing is written to your repository.", On: where == config.AppErrorsList},
-		{Value: config.AppErrorsIssues, Title: "Issues on your code host", Line: "Not available yet.", Disabled: true, On: where == config.AppErrorsIssues},
+		{Value: config.AppErrorsIssues, Title: "Issues on your code host", Line: "On a public repository an issue holds only names from the code, never the error's text.", On: where == config.AppErrorsIssues},
 	}}
 	v.WhereOpen = v.Res.Setting == levels.AppErrorsTasksIn
 	ed := s.mayEditLevel(ctx, r, c.target)
@@ -740,11 +740,6 @@ func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(r.PostFormValue("value"))
 	if !slices.Contains(known, raw) {
 		fail(levelPickText)
-		return
-	}
-	// "issues" isn't built yet: it is offered greyed out, and refused here.
-	if setting == levels.AppErrorsTasksIn && raw == config.AppErrorsIssues {
-		fail("Nothing was saved: issues on your code host aren't available yet. Mergepace's own list is the choice for now.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
