@@ -321,8 +321,8 @@ func TaskText(source, title, url string, paths []string, body, doneWhen string) 
 
 // TaskTextFields is TaskText with every field of the task. The fields hold
 // at most maxTaskFields characters; past that the block says so and points
-// to the link. A line of a field after its first is indented, so no text
-// can start a line like the block's own lines or its frame.
+// to the link. Every field has a label and its later lines are indented, so
+// no text can start a line like the block's own lines or its frame.
 func TaskTextFields(source, title, url string, paths []string, body, doneWhen string, f TaskFields) string {
 	clean := cleanTaskText
 	if source = oneLine(clean(source)); source == "" {
@@ -353,8 +353,8 @@ func TaskTextFields(source, title, url string, paths []string, body, doneWhen st
 		left -= utf8.RuneCountInString(text)
 		b.WriteString(label + indent(text) + "\n")
 	}
-	put("", body)
-	put("", f.What)
+	put("Body: ", body)
+	put("What: ", f.What)
 	put("Done when: ", doneWhen)
 	if len(f.DoneWhen) > 0 {
 		put("Done when:\n  ", "- "+strings.Join(f.DoneWhen, "\n- "))
@@ -363,7 +363,7 @@ func TaskTextFields(source, title, url string, paths []string, body, doneWhen st
 	put("Not in this task: ", f.NotInTask)
 	put("Design: ", f.Design)
 	for _, e := range f.Extra {
-		put("", e)
+		put("Also: ", e)
 	}
 	if cut {
 		b.WriteString("(The task text is cut here: it is longer than 10,000 characters. The rest is at the task's link.)\n")
