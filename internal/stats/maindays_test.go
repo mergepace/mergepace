@@ -106,3 +106,29 @@ func TestSavedMainDaysAreCorrectedOnce(t *testing.T) {
 		}
 	}
 }
+
+// A repository created within the days corrected: its creation day is too,
+// from its own events only, though it is the first day with any saved.
+func TestCreationDayIsCorrected(t *testing.T) {
+	t.Parallel()
+
+	evs, main := oldBreak()
+	created := main[0].At.Add(-time.Hour)
+	main = append([]events.Event{ // an older repository with the same name
+		{At: created.Add(-2 * time.Hour), Repo: "acme/app", Kind: events.MainRed, PR: 900, Detail: "old"},
+	}, main...)
+	f := &fakeStore{evs: map[string][]Event{"acme/app": evs}}
+	w, _ := newWorker(f)
+	w.HistorySince = func(string) (time.Time, bool) { return created, true }
+	var saved [][]Day
+	w.Store = dayStore{mainStore: mainStore{fakeStore: f, main: main}, days: &saved}
+	if err := w.Refresh(context.Background(), "acme/app", wnow); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 1 || len(saved[0]) != 4 {
+		t.Fatalf("corrected %+v, want the 4 days from the creation day on", saved)
+	}
+	if d := saved[0][0]; !d.Date.Equal(dayOf(created)) || d.MainBreaks != 1 || d.MainRedSeconds != 1200 {
+		t.Errorf("the creation day is %+v, want 1 break of 20 minutes", d)
+	}
+}
