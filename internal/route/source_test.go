@@ -285,22 +285,22 @@ func TestSourcesWithConfig(t *testing.T) {
 	cfg := r.Config
 	cfg.Tasks.Label, cfg.Tasks.UrgentLabel = "ready", "hot"
 	r.TaskSources = []TaskSource{GitHubIssues{}, b}
-	got := r.sources(cfg)
+	got := r.sources("acme/app", cfg)
 	g, ok := got[0].(GitHubIssues)
 	if len(got) != 1 || !ok || g.Src != r.Src.(IssueList) || g.Label("acme/app") != "ready" || g.urgentLabel("acme/app") != "hot" {
 		t.Fatalf("Sources unset: %+v", got)
 	}
 	cfg.Tasks.Sources = []string{config.SourceBuiltin, config.SourceGitHub}
-	if got := r.sources(cfg); len(got) != 2 || got[1] != TaskSource(b) {
+	if got := r.sources("acme/app", cfg); len(got) != 2 || got[1] != TaskSource(b) {
 		t.Fatalf("both on: %+v", got)
 	}
 	cfg.Tasks.Sources = []string{}
-	if got := r.sources(cfg); len(got) != 0 {
+	if got := r.sources("acme/app", cfg); len(got) != 0 {
 		t.Fatalf("none on: %+v", got)
 	}
 	r.TaskSources = []TaskSource{own}
 	cfg.Tasks.Sources = nil
-	if g := r.sources(cfg)[0].(GitHubIssues); g.Label("acme/app") != "mine" || g.Src == r.Src.(IssueList) {
+	if g := r.sources("acme/app", cfg)[0].(GitHubIssues); g.Label("acme/app") != "mine" || g.Src == r.Src.(IssueList) {
 		t.Fatal("a GitHubIssues with its own Label was changed")
 	}
 }

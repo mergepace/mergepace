@@ -81,7 +81,7 @@ func (r *Router) readTaskLists(ctx context.Context, repo string, fresh bool) (ta
 	// Docs and release-notes tasks go last, after every other task
 	// (teamtasks.go), read in the same shared read.
 	read1 := func(ctx context.Context) ([]Task, error) {
-		tasks, err := readSources(ctx, r.taskSources(cfg), repo, tc.Focus, first)
+		tasks, err := readSources(ctx, r.taskSources(repo, cfg), repo, tc.Focus, first)
 		if err != nil {
 			return nil, err
 		}

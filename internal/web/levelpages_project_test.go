@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -257,9 +256,10 @@ func TestProjectPageNotFound(t *testing.T) {
 	}
 }
 
-// The organization crumb of a project's page is a link only where the
-// organization's page opens for the person: someone with a role on the
-// project alone sees its name as text (#4726).
+// The organization crumb of a project's page is a link where the
+// organization's page opens for the person (#4726). A role is given on
+// the workspace only (#808): one on the project alone can't be given, so
+// it opens nothing.
 func TestProjectOrgCrumbLink(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
@@ -273,20 +273,11 @@ func TestProjectOrgCrumbLink(t *testing.T) {
 		}
 	}
 
-	give("project=" + apiProjectID)
-	code, body := ps.page("cat", http.MethodGet, path, nil)
-	if code != http.StatusOK {
-		t.Fatalf("cat, role on the project only, opens it: %d\n%s", code, body)
+	if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?project="+apiProjectID, `{"login":"cat","role":"viewer"}`); code != http.StatusGone {
+		t.Fatalf("a role on the project alone: %d %v, want 410", code, out)
 	}
-	mustNot(t, "project-only crumb", body, link)
-	// The project has repositories they can't see: not an empty project.
-	wantIn(t, "hidden repositories", html.UnescapeString(body), "This project's repositories aren't shown to you. Ask an admin of workspace acme for access.")
-	wantNotIn(t, "hidden repositories", body, "No repository is in", "Move repositories")
-	if !strings.Contains(body, "Workspace acme") {
-		t.Errorf("the organization crumb is missing:\n%s", body)
-	}
-	if code, _ := ps.page("cat", http.MethodGet, "/w/acme/rules", nil); code != http.StatusNotFound {
-		t.Errorf("cat opens the organization's page: %d", code)
+	if code, _ := ps.page("cat", http.MethodGet, path, nil); code != http.StatusNotFound {
+		t.Errorf("cat, no role, opens the project: %d", code)
 	}
 
 	give(peopleOrg)

@@ -402,10 +402,10 @@ func (r *Router) pullFiles(ctx context.Context, repo string, p codehost.Change) 
 	owner, name, _ := strings.Cut(repo, "/")
 	var files []string
 	var err error
-	if at, ok := r.Src.(PullFilesAt); ok && p.HeadSHA != "" {
+	if at, ok := r.SrcOf(repo).(PullFilesAt); ok && p.HeadSHA != "" {
 		files, err = at.PullFilesAt(ctx, owner, name, p.Number, p.HeadSHA)
 	} else {
-		files, err = r.Src.PullFiles(ctx, owner, name, p.Number)
+		files, err = r.SrcOf(repo).PullFiles(ctx, owner, name, p.Number)
 	}
 	if err != nil {
 		return nil, err
@@ -485,7 +485,7 @@ func (r *Router) OutsidePaths(ctx context.Context, repo string, p codehost.Chang
 		return 0, 0, false, false, nil
 	}
 	var files []string
-	if pe, has := r.Src.(PullEntries); has {
+	if pe, has := r.SrcOf(repo).(PullEntries); has {
 		files, err = r.pullEntries(ctx, pe, repo, p)
 	} else {
 		files, err = r.pullFiles(ctx, repo, p)
@@ -520,7 +520,7 @@ const maxUnreviewedRead = 30
 // always counts). What can't be read counts as not waiting: the pace then
 // holds builders as before, never starts anything extra.
 func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []codehost.Change) int {
-	cc, ok := r.Src.(commitChecker)
+	cc, ok := r.SrcOf(repo).(commitChecker)
 	if !ok || len(pulls) == 0 || r.Events == nil {
 		return 0
 	}
@@ -667,8 +667,8 @@ func (r *Router) forgetClosed(repo string, open []codehost.Change) {
 // app), the checks GitHub Actions posts are read instead. Any other failed
 // read is an error: main's state then stays as it was.
 func (r *Router) mainRuns(ctx context.Context, owner, name, branch string) ([]codehost.Run, error) {
-	runs, err := r.Src.CIRuns(ctx, owner, name, branch, mainRunsRead)
-	cr, ok := r.Src.(checkReader)
+	runs, err := r.SrcOf(owner+"/"+name).CIRuns(ctx, owner, name, branch, mainRunsRead)
+	cr, ok := r.SrcOf(owner + "/" + name).(checkReader)
 	if !ok {
 		return runs, err
 	}
