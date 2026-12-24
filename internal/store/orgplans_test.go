@@ -216,11 +216,28 @@ func workspaceOf(t *testing.T, db *DB, logins ...string) {
 // change saves one plan event and reports whether it was new.
 func change(t *testing.T, db *DB, c plans.Change) bool {
 	t.Helper()
-	ok, err := db.ApplyPlanChange(context.Background(), c)
+	return noErr[bool](t)(db.ApplyPlanChange(context.Background(), c))
+}
+
+// noErr passes a call's value through, failing t at once on its error.
+func noErr[T any](t *testing.T) func(T, error) T {
+	return func(v T, err error) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+}
+
+// joinedRows is the one text column q returns, rows joined by a space.
+func joinedRows(t *testing.T, db *DB, q string) string {
+	t.Helper()
+	rows, err := db.pool.Query(context.Background(), q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ok
+	return strings.Join(noErr[[]string](t)(pgx.CollectRows(rows, pgx.RowTo[string])), " ")
 }
 
 // planNames is the plan each of orgs uses, by name.
@@ -378,15 +395,7 @@ func TestWorkspacePlansMigration(t *testing.T) {
 	}
 	kept := func() string {
 		t.Helper()
-		rows, err := db.pool.Query(ctx, `SELECT workspace_id::text || '=' || org FROM workspace_plans ORDER BY 1`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Join(got, " ")
+		return joinedRows(t, db, `SELECT workspace_id::text || '=' || org FROM workspace_plans ORDER BY 1`)
 	}
 	want := "01900000-0000-7000-8000-0000000080a1=beta 01900000-0000-7000-8000-0000000080a2=delta"
 	for run := 1; run <= 2; run++ {
