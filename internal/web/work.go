@@ -17,6 +17,7 @@ package web
 // own events (/changes), with a slow backstop.
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -132,8 +133,11 @@ type workIn struct {
 	ownAll   bool // own is every open task of the list (none past the page's cap, and it was read)
 	canWrite bool
 	// merged are the repository's recent events (newest first): the
-	// pull_request merges since the start of today make Merged today.
+	// pull_request merges since the start of today make Merged today,
+	// with the cards' own (liveData.Merges).
 	merged []events.Event
+	// zone is the viewer's time zone, which their day starts in; nil is UTC.
+	zone *time.Location
 	// readAt is when the cards were read: a task of the list changed
 	// after it isn't in the cards yet, so it shows in Up next.
 	readAt time.Time
@@ -280,21 +284,7 @@ func buildWorkBoard(in workIn) workBoard {
 		cols[col] = append(cols[col], c)
 	}
 
-	// Merged today: the merges seen since midnight (UTC), newest first.
-	day := in.now.UTC().Truncate(24 * time.Hour)
-	seen := map[int]bool{}
-	for _, e := range in.merged {
-		if e.Kind != events.PRMerged || e.PR <= 0 || e.At.Before(day) || seen[e.PR] {
-			continue
-		}
-		seen[e.PR] = true
-		n := strconv.Itoa(e.PR)
-		title := "Pull request #" + n // no title saved (an older merge): the number
-		if e.Title != "" {
-			title = e.Title
-		}
-		cols[colMerged] = append(cols[colMerged], workCard{TaskCard: ui.TaskCard{Title: title, Href: whyPRPath(repo, e.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(e.At)), State: ui.StateDone}})
-	}
+	cols[colMerged] = mergedCards(in)
 
 	total := workFillColumns(&b, cols, in)
 	workFilters(&b, in)
@@ -309,6 +299,31 @@ func buildWorkBoard(in workIn) workBoard {
 		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
 	}
 	return b
+}
+
+// mergedCards is Merged today: the merges since midnight in the viewer's
+// zone, newest first, the same ones main counts on Today.
+func mergedCards(in workIn) (out []workCard) {
+	titles := map[int]string{}
+	for _, e := range in.merged {
+		if e.Kind == events.PRMerged && e.Title != "" {
+			titles[e.PR] = e.Title
+		}
+	}
+	list := mergesOf(in.merged)
+	for _, m := range in.d.Merges {
+		list = append(list, todayline.Merge(m))
+	}
+	day := todayline.Midnight(in.now, in.zone)
+	for _, m := range todayline.Newest(list, in.now) {
+		if m.At.Before(day) {
+			break
+		}
+		n := strconv.Itoa(m.PR)
+		title := cmp.Or(titles[m.PR], "Pull request #"+n) // no title kept: the number
+		out = append(out, workCard{TaskCard: ui.TaskCard{Title: title, Href: whyPRPath(in.d.Repo, m.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(m.At)), State: ui.StateDone}})
+	}
+	return out
 }
 
 // workFillColumns applies the filter to each column's cards, caps the long
@@ -527,7 +542,7 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 	d.Updated = savedUpdated(res)
 	d.Limit = ""
 	s.liveForViewer(r.Context(), r, &d)
-	in := workIn{d: d, own: v.Open, ownAll: !v.More && !v.Unread, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, readAt: now.Add(-res.age)}
+	in := workIn{d: d, own: v.Open, ownAll: !v.More && !v.Unread, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, zone: clockOf(r, now).Zone, readAt: now.Add(-res.age)}
 	if s.Events != nil {
 		in.merged = s.Events.Recent(repo, events.KeepPerRepo)
 	}
