@@ -97,6 +97,32 @@ func PersonID(host, id string) string { return host + ":" + id }
 // the same on another host is never taken for its owner.
 func OwnerName(host, path string) string { return host + ":" + path }
 
+// RepoName is the "owner/name" that the repository at path on host goes by
+// (see OwnerName): "forge.example:acme/web". It always has one slash: a group
+// inside the owner is told from what follows it by a colon, which no path on a
+// host has, so "acme/apps/web" is "forge.example:acme/apps:web".
+func RepoName(host, path string) string {
+	owner, rest, _ := strings.Cut(path, "/")
+	return OwnerName(host, owner) + "/" + strings.ReplaceAll(rest, "/", ":")
+}
+
+// SplitRepo is the host and the path that name was made from (RepoName); ok is
+// false for a repository on the main host, and for a name RepoName never makes.
+func SplitRepo(name string) (host, path string, ok bool) {
+	owner, rest, _ := strings.Cut(name, "/")
+	host, top, there := strings.Cut(owner, ":")
+	path = top + "/" + strings.ReplaceAll(rest, ":", "/")
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return "", "", false
+		}
+	}
+	if !there || host == "" || strings.Contains(top, ":") || strings.Contains(rest, "/") {
+		return "", "", false
+	}
+	return host, path, true
+}
+
 // NewHookKey is a new connection's key, which its webhooks' secrets are made
 // from. Seal it for HookKeySealID; never log or show it.
 func NewHookKey() string { return rand.Text() + rand.Text() }
