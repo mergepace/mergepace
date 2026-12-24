@@ -190,6 +190,7 @@ Tasks are open issues that someone marks for agents.
 | `tasks.plan_label` | text | `plan` | Add it to an issue and the planner turns the issue into tasks for builders (with `planner` set to `questions_and_plans` or `all`). Same rules as the question label, and different from it. |
 | `tasks.focus` | list | none | Up to 10 labels, in order. Tasks with the first label go first, then the second, and so on. Each is 1 to 50 characters, with no commas and no invisible characters. |
 | `tasks.create_label` | yes or no | `false` | Lets Mergepace create the task label when the repository doesn't have it. It writes to the repository, so it is off by default. |
+| `tasks.planner_tasks` | text | `planner` | Who writes the planner's tasks. `planner`: the planner opens its own task issues. `github`: Mergepace writes them as GitHub issues, while GitHub issues is a place tasks come from. Picking `github` on the Rules page asks "Looser:" first. A value Mergepace can't read counts as `planner`. A repository's own file can't set it: only the server's file and the Rules page do. See [Who writes the planner's tasks](../../tasks.md#who-writes-the-planners-tasks). |
 
 "Invisible characters" in a label are characters that draw nothing or hide what you see, such as zero-width spaces, line separators or direction marks. Emoji made of joined emoji, such as 👩‍💻, are fine in every label.
 
