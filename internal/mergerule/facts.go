@@ -82,6 +82,15 @@ type Facts struct {
 	// OutsideUnread: Task's Paths couldn't be read just now. Then
 	// "outside_paths" holds (fail closed).
 	OutsideUnread bool
+	// FromError: the caller found that Task was made from an error in the
+	// team's app (docs/design/errors, "An error message can be an
+	// attack"). A Task whose ref is an error task's (apperrors.RefPrefix)
+	// counts without it. Then, whatever the rules say, at least one
+	// approval is needed (ErrorFixLine); stricter rules still win.
+	FromError bool
+	// FromErrorUnread: the caller couldn't tell whether Task came from an
+	// error. It counts as one that did (fail closed).
+	FromErrorUnread bool
 	// Setup: the pull request is from a branch Mergepace keeps for the
 	// setup changes it opens for a person to merge (SetupBranch, #2993).
 	// It isn't an agent's: whatever the rules say, at least 1 person

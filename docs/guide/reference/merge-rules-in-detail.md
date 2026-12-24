@@ -38,6 +38,13 @@ words and what each choice means for your open pull requests.
   approval.
 - **Everything else** follows the rule you pick.
 
+A fix for an error in your app always needs an approval (a reviewer agent's
+or a person's), even where your rules let agents merge it on their own:
+anyone who uses your app can cause an error and choose part of its text, so
+such a fix never merges with nobody looking. Rules that ask for more still
+win. When Mergepace can't tell whether a task came from an error, it counts
+as one that did. The merge check says so in one sentence.
+
 ## Pick an answer
 
 The top of **Rules** asks one question with three choices, **Careful**,
