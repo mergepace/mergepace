@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -35,21 +34,6 @@ func (s *Server) lastMerged(repo string) int {
 		}
 	}
 	return 0
-}
-
-// junctionLaneWords is each pull request phase's chip: words and state.
-// Red is only for what needs a person; a phase not listed waits (amber),
-// with the overview's own short label.
-var junctionLaneWords = map[string]ui.JunctionLane{
-	stats.PhaseReady:        {Text: "ready to merge", State: ui.StateNow},
-	stats.PhaseTests:        {Text: "tests running", State: ui.StateHold},
-	stats.PhaseNoTests:      {Text: "waiting for tests", State: ui.StateHold},
-	stats.PhaseReviewAgent:  {Text: "waiting for a reviewer", State: ui.StateHold},
-	stats.PhaseTestsFailed:  {Text: "tests failed", State: ui.StateStop},
-	stats.PhaseChangesAsked: {Text: "changes asked · needs you", State: ui.StateStop},
-	stats.PhaseReviewPeople: {Text: "waiting for your review", State: ui.StateStop},
-	stats.PhaseHeld:         {Text: "held · needs you", State: ui.StateStop},
-	stats.PhaseDraft:        {Text: "draft", State: ui.StateNext},
 }
 
 // junctionStateOrder puts moving lanes first, then waiting, then those
@@ -81,12 +65,13 @@ func (d liveData) Junction() ui.Junction {
 		j.Lanes = append(j.Lanes, l)
 	}
 	pulls := slices.Clone(d.Over.Pulls)
-	slices.SortStableFunc(pulls, func(a, b overviewPull) int {
-		return cmp.Or(junctionStateOrder[junctionPull(a).State]-junctionStateOrder[junctionPull(b).State], b.Number-a.Number)
-	})
+	slices.SortFunc(pulls, func(a, b overviewPull) int { return b.Number - a.Number })
+	var lanes []ui.JunctionLane
 	for _, p := range pulls {
-		j.Lanes = append(j.Lanes, junctionPull(p))
+		lanes = append(lanes, d.junctionPull(p))
 	}
+	slices.SortStableFunc(lanes, func(a, b ui.JunctionLane) int { return junctionStateOrder[a.State] - junctionStateOrder[b.State] })
+	j.Lanes = append(j.Lanes, lanes...)
 	for _, t := range d.Queue {
 		if t.WaitsFor != "" {
 			j.Waiting++
@@ -97,14 +82,15 @@ func (d liveData) Junction() ui.Junction {
 	return j
 }
 
-// junctionPull is an open pull request's lane.
-func junctionPull(p overviewPull) ui.JunctionLane {
-	l, ok := junctionLaneWords[p.Phase]
-	if !ok {
-		l = ui.JunctionLane{Text: cmp.Or(strings.ToLower(p.State), "waiting"), State: ui.StateHold}
+// junctionPull is an open pull request's lane, in Work's words and state; a
+// red one says it needs the person.
+func (d liveData) junctionPull(p overviewPull) ui.JunctionLane {
+	_, state, note := d.pullPlace(p)
+	note = strings.TrimSuffix(note, agentFixes) // a chip is short
+	if state == ui.StateStop && !strings.Contains(note, "you") && !strings.Contains(note, "needs") {
+		note += " · needs you"
 	}
-	l.Name, l.Pull = "Pull request #"+strconv.Itoa(p.Number), true
-	return l
+	return ui.JunctionLane{Name: "Pull request #" + strconv.Itoa(p.Number), Text: note, State: state, Pull: true}
 }
 
 // junctionView is the junction part's data: the picture, and the repository

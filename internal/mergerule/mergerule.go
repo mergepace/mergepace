@@ -773,19 +773,8 @@ func (p Policy) Decide(f Facts) Decision {
 	if d.Rule > 0 {
 		where = fmt.Sprintf("%s matches: %s", ruleLabel(d.Rule, d.Name), lower(p.Rules[d.Rule-1].When.Describe()))
 	}
-	setup := (f.Setup || f.NeedsPerson) && broken == "" && !atLeastAsStrict(d.Outcome, setupOutcome)
-	switch {
-	case setup && f.Setup:
-		// A setup change Mergepace opened is a person's to merge (#2993).
-		d.Rule, d.Name, d.Outcome = 0, "Setup change", setupOutcome
-		where = "Mergepace opened this pull request to change the setup, so a person approves and merges it, whatever the rules say for agents"
-	case setup:
-		// A task no person allowed reached the files that steer agents,
-		// Mergepace or CI (#4630).
-		d.Rule, d.Name, d.Outcome = 0, NeedsPersonLine, setupOutcome
-		where = f.needsPersonText()
-	}
-	if notAgent != "" && !setup {
+	setup, errFix := f.floors(&d, &where, broken)
+	if notAgent != "" && !setup && !errFix {
 		if d.Rule > 0 && d.Name == "" {
 			d.Name = "Rule 2"
 		}
@@ -882,6 +871,33 @@ func (p Policy) Decide(f Facts) Decision {
 	}
 	d.Why = where + ". " + what + ". " + verdict
 	return d
+}
+
+// floors puts in d what f needs whatever the rules say, when the rules
+// asked for less, and says why in where: a person approves a setup change
+// (#2993) or a task no person allowed that reached the files that steer
+// agents, Mergepace or CI (#4630), and a fix for an error in the team's
+// app needs an approval (ErrorFixLine). A rule with a pattern Mergepace
+// can't read (broken) already lets nothing merge. setup reports the first
+// two, errFix the last.
+func (f Facts) floors(d *Decision, where *string, broken string) (setup, errFix bool) {
+	if broken != "" {
+		return false, false
+	}
+	setup = (f.Setup || f.NeedsPerson) && !atLeastAsStrict(d.Outcome, setupOutcome)
+	switch {
+	case setup && f.Setup:
+		d.Rule, d.Name, d.Outcome = 0, "Setup change", setupOutcome
+		*where = "Mergepace opened this pull request to change the setup, so a person approves and merges it, whatever the rules say for agents"
+	case setup:
+		d.Rule, d.Name, d.Outcome = 0, NeedsPersonLine, setupOutcome
+		*where = f.needsPersonText()
+	case f.errorFix(*d):
+		d.Rule, d.Name, d.Outcome = 0, ErrorFixLine, errorFixOutcome
+		*where = f.errorFixText()
+		errFix = true
+	}
+	return setup, errFix
 }
 
 // riskyNotAgent says why rule i of p, which f matches, doesn't decide for

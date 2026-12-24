@@ -121,3 +121,21 @@ func TestJobsCountsPerName(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestSetLogIsSafeWhileGuardsRun(t *testing.T) {
+	t.Parallel()
+	g := &Guard{Sleep: func(context.Context, time.Duration) {}}
+	var logs strings.Builder
+	l := slog.New(slog.NewTextHandler(&logs, nil))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		g.SetLog(l)
+	}()
+	g.SetLog(l)
+	g.Do("job", func() { panic("boom") })
+	<-done
+	if !strings.Contains(logs.String(), "boom") {
+		t.Fatalf("panic not logged to the set logger: %q", logs.String())
+	}
+}

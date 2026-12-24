@@ -12,11 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 )
@@ -76,6 +78,9 @@ type overviewPull struct {
 	// NextHref is a link that goes with Next ("" for none): for a pull
 	// request no tests ran on, Rules › More › Needs no tests.
 	NextHref, NextLinkText string
+	// PeopleMerge: neither Mergepace nor agents merge here (its mode). With
+	// YouMerge it is ready and waits for a person to merge it.
+	PeopleMerge, YouMerge bool
 	// People, for a pull request that waits for people: how many must
 	// approve, and Needs is the line ("needs 2 people").
 	People int
@@ -175,6 +180,8 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	policy, _ := s.policyChecked(ctx, repo)
 	now := s.Now()
 	seen := s.testsSeen(repo, now)
+	mode, modeKnown := s.modeShown(ctx, repo)
+	noReviewer := reviewerMissing(&s.plans, repo, now)
 	for _, p := range open {
 		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.AuthorLogin}
 		ans, err := s.decideMerge(ctx, repo, p.Number)
@@ -220,6 +227,12 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		if solo && ph.LineKind == stats.LineRisky {
 			item.Next = soloRiskyNext
 		}
+		if ph.Phase == stats.PhaseReviewAgent && noReviewer {
+			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, repoPath(repo)+"/agents", "Add an agent"
+		}
+		if modeKnown {
+			item.mergedIn(mode, held)
+		}
 		if ph.Phase == stats.PhaseReviewPeople {
 			item.People = ans.Outcome.PeopleNeeded()
 			item.Needs = "needs " + people(item.People)
@@ -248,7 +261,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		return a.Number < b.Number
 	})
 	for _, p := range o.Pulls {
-		if p.Phase == stats.PhaseReviewPeople {
+		if p.Phase == stats.PhaseReviewPeople || p.YouMerge {
 			o.ForYou = append(o.ForYou, p)
 		}
 	}
@@ -274,6 +287,32 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 // need a reviewer agent because nobody else can approve (ui design,
 // "Default where nobody else can approve").
 const soloRiskyNext = "Risky files need a reviewer agent here, because nobody else can approve."
+
+// noReviewerNext is the sentence under a pull request whose review no agent
+// can start.
+const noReviewerNext = "No reviewer is connected, so nobody reviews it yet."
+
+// reviewerMissing says a review waits and no connected agent can take it, as
+// the agent plan last saw it.
+func reviewerMissing(plans *agentplan.Tracker, repo string, now time.Time) bool {
+	p, _, ok := plans.Lasting(repo, now)
+	return ok && p.Reviewers.Missing > 0
+}
+
+// mergedIn says who merges p in mode. Where people do (Hand out work), a
+// ready one waits for the person, unless something holds it (held).
+func (p *overviewPull) mergedIn(mode, held string) {
+	p.PeopleMerge = mode != settings.ModeFull
+	if p.Phase != stats.PhaseReady || !p.PeopleMerge || held != "" {
+		return
+	}
+	if mode == settings.ModeWatch {
+		p.Next = "Mergepace only watches here: merge it on GitHub."
+		return
+	}
+	p.YouMerge, p.State, p.Needs = true, "Ready for you to merge", "is ready for you to merge"
+	p.Next = "People merge here: merge it on GitHub."
+}
 
 // soloAsksAgent reports whether a decision of a pull request opened by
 // opener, with facts f, under policy (the rules in force) asks a reviewer
