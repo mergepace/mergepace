@@ -29,6 +29,8 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		from, to := statsPeriod(days, s.Now())
 		v.RedTime = reportMainRedFor(mainEpisodes(ctx, s, repo, from), from, to, s.Now())
 	}
+	aFrom, aTo := statsPeriod(days, s.Now())
+	v.AppErrors = s.reportAppErrorsFor(ctx, repo, aFrom, aTo)
 	x := s.statsStore()
 	if x == nil {
 		v.NoDatabase = true

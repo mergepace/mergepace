@@ -11,6 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/why"
 )
@@ -84,6 +85,9 @@ type whyView struct {
 	Held     *whyHeld
 	HeldPart string
 	TaskHref string
+	// Errors is what an error task shows: first seen, how often, the
+	// helper's notes and the result after the deploy (nil for others).
+	Errors *stats.ErrorTask
 }
 
 func (s *Server) whyRoutes(mux *http.ServeMux) {

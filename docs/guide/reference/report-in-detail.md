@@ -202,6 +202,12 @@ folded away. It shows, in this order:
   request, passed on a re-run, or Mergepace reverted the merge), and the
   red time of each day. It comes from what Mergepace already saved, so it
   shows at once. Each day runs midnight to midnight UTC.
+  **Errors from your app** shows only when an error task was fixed, came
+  back or waited for another's fix in the period: how many errors were
+  fixed and stayed quiet, the usual time from first seen to fixed, how
+  many came back after a fix, and how often a task that waited for
+  another's fix saw its own error stay quiet. It comes from what Mergepace
+  saved, so it shows at once.
 - **Download**: **Download (JSON)** gives the same numbers as a file, for
   the period you picked. While the numbers or the changed files are still
   being read, the page says so ("30 days: reading from GitHub · About a

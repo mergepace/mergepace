@@ -53,3 +53,16 @@ func TestFlushPrunesOldAppErrors(t *testing.T) {
 		t.Fatalf("left after the prune: %v %v", left, err)
 	}
 }
+
+// The task's page and the Report read errors through the same store, which
+// fails without the database.
+func TestAppErrorReadsNeedTheDatabase(t *testing.T) {
+	t.Parallel()
+	d := taskHooksDB{func() *store.DB { return nil }}
+	if _, err := d.AppErrorKinds(context.Background(), "acme/app", 10); !errors.Is(err, errNoDB) {
+		t.Fatalf("kinds: %v", err)
+	}
+	if _, err := d.AppErrorWatchesAll(context.Background(), "acme/app"); !errors.Is(err, errNoDB) {
+		t.Fatalf("watches: %v", err)
+	}
+}
