@@ -426,7 +426,7 @@ func (s *Server) queueCheckWait(ctx context.Context, repo string, pr int) error 
 // requests not in open (its whole open list), so the saved ones stay about
 // as many as the open pull requests and a change holds no closed one. One
 // saved while the listing ran is kept (store.ForgetMergeYesExcept).
-func (s *Server) forgetClosedYes(ctx context.Context, repo string, open []codehost.Change) {
+func (s *Server) forgetClosedYes(ctx context.Context, repo string, open []github.PullRequest) {
 	db, _ := s.yesStore()
 	if db == nil || len(open) >= 1000 { // the listing reads at most 1,000: some may be missing
 		return
@@ -443,7 +443,7 @@ func (s *Server) forgetClosedYes(ctx context.Context, repo string, open []codeho
 // listForRecheck lists repo's open pull requests, waiting for a free
 // lookup slot and the check's backoff between tries. A repository that is
 // gone isn't tried again (repoGone).
-func (s *Server) listForRecheck(ctx context.Context, repo string) ([]codehost.Change, error) {
+func (s *Server) listForRecheck(ctx context.Context, repo string) ([]github.PullRequest, error) {
 	q := s.queue()
 	var err error
 	for try := 1; try <= recheckListTries; try++ {
@@ -461,7 +461,7 @@ func (s *Server) listForRecheck(ctx context.Context, repo string) ([]codehost.Ch
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		var prs []codehost.Change
+		var prs []github.PullRequest
 		prs, err = s.openPulls(ctx, repo)
 		<-q.lookups
 		s.drainLookups()

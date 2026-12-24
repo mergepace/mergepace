@@ -567,12 +567,12 @@ func Dispatch(ctx context.Context) context.Context {
 	return context.WithValue(Fresh(ctx), dispatchKey{}, true)
 }
 
-// OpenPulls is repo's open pull requests from the same snapshot as Status
+// OpenChanges is repo's open pull requests from the same snapshot as Status
 // (see view and Fresh), so callers don't list them again (#573). The list
 // is a copy, slices of each pull request included (Files, Closes, Fixes,
 // PartOf), so
 // changing the result never changes the snapshot.
-func (r *Router) OpenPulls(ctx context.Context, repo string) ([]codehost.Change, error) {
+func (r *Router) OpenChanges(ctx context.Context, repo string) ([]codehost.Change, error) {
 	snap, err := r.view(ctx, repo)
 	if err != nil {
 		return nil, hostErr(err)

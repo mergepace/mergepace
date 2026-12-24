@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -165,7 +164,7 @@ func mainFailingOf(st route.Status) func(context.Context) (string, []string) {
 // overviewOf is overviewFor for the open pull requests and main's state
 // already read. failing gives the failing run's link and the failing
 // runs' names, and is called only when main is red.
-func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Change, red bool, failing func(context.Context) (string, []string)) overview {
+func (s *Server) overviewOf(ctx context.Context, repo string, open []github.PullRequest, red bool, failing func(context.Context) (string, []string)) overview {
 	var o overview
 	if len(open) > overviewMax {
 		open = open[:overviewMax]
@@ -176,7 +175,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	now := s.Now()
 	seen := s.testsSeen(repo, now)
 	for _, p := range open {
-		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.AuthorLogin}
+		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.User.Login}
 		ans, err := s.decideMerge(ctx, repo, p.Number)
 		if err != nil || !ans.hasFacts {
 			item.Phase, item.State = stateUnknown, overviewLabel[stateUnknown]
@@ -201,7 +200,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		// The decision asked a reviewer agent because nobody else can
 		// approve (soloRules, #391).
 		solo := ph.Phase == stats.PhaseReviewAgent && soloLines && strings.Contains(ans.Why, soloAgentWhy)
-		if ph.Phase == stats.PhaseReviewPeople && soloLines && s.floorAllows(ans.facts) && s.soloAsksAgent(ctx, repo, p.AuthorLogin, policy, ans.facts) {
+		if ph.Phase == stats.PhaseReviewPeople && soloLines && s.floorAllows(ans.facts) && s.soloAsksAgent(ctx, repo, p.User.Login, policy, ans.facts) {
 			// Decided while someone else could approve (or that couldn't
 			// be read); nobody can now, so its next decision asks a
 			// reviewer agent: show that, not "needs 1 person", so it isn't

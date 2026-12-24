@@ -50,7 +50,7 @@ func approverOverview(t *testing.T, s *Server, head string) overview {
 		e.ans.Head = head
 	}
 	s.mu.Unlock()
-	o := s.overviewOf(context.Background(), overviewRepo, neutral([]github.PullRequest{pull(20, "SECRET TITLE"), pull(21, "other")}), false, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, []github.PullRequest{pull(20, "SECRET TITLE"), pull(21, "other")}, false, nil)
 	s.waitBackground()
 	return o
 }

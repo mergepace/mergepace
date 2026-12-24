@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/replay"
 )
 
@@ -65,11 +65,11 @@ func (s *Server) storedReport(repo string, days int) *replay.Report {
 
 // withCheckHeld keeps the pull requests whose merge check was made in
 // the last 30 seconds, so overviewOf reuses it and reads nothing.
-func (s *Server) withCheckHeld(repo string, open []codehost.Change) []codehost.Change {
+func (s *Server) withCheckHeld(repo string, open []github.PullRequest) []github.PullRequest {
 	now := s.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []codehost.Change
+	var out []github.PullRequest
 	for _, p := range open {
 		e, ok := s.merges[strings.ToLower(repo)+"#"+strconv.Itoa(p.Number)]
 		if !ok || e.at.IsZero() || now.Sub(e.at) >= mergeCacheFor {
@@ -98,7 +98,7 @@ const heldMargin = 5 * time.Second
 // ID). So when the kept ID can't be read, none is kept: the row shows no
 // pull request needing you rather than replacing what the merge check
 // decided.
-func (s *Server) withKeptCheckHeld(ctx context.Context, repo string, open []codehost.Change) []codehost.Change {
+func (s *Server) withKeptCheckHeld(ctx context.Context, repo string, open []github.PullRequest) []github.PullRequest {
 	rid := s.readRepoID(ctx, repo)
 	if rid.byID && rid.id == "" {
 		return nil
@@ -107,7 +107,7 @@ func (s *Server) withKeptCheckHeld(ctx context.Context, repo string, open []code
 	now := s.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []codehost.Change
+	var out []github.PullRequest
 	for _, p := range open {
 		e, ok := s.merges[strings.ToLower(repo)+"#"+strconv.Itoa(p.Number)]
 		if !ok || e.at.IsZero() || now.Sub(e.at) >= mergeCacheFor-heldMargin || e.repoID != want {

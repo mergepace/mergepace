@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
@@ -112,7 +112,7 @@ func TestAgentPlanCountsUnknownTooLong(t *testing.T) {
 
 	// A new head starts again, and its tests haven't passed yet.
 	h.app.Events.Add(events.Event{At: clock.Now(), Repo: "acme/app", Kind: events.PRPushed, PR: 1, Detail: "h2"})
-	open[0].HeadSHA = "h2"
+	open[0].Head.SHA = "h2"
 	young(h.app, "new head")
 	clock.Add(11 * time.Minute)
 	h.app.Events.Add(events.Event{At: clock.Now(), Repo: "acme/app", Kind: events.CIPassed, PR: 1})
@@ -141,7 +141,7 @@ func TestAgentPlanUnknownDroppedWhenAllClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	need := func(open []codehost.Change) int {
+	need := func(open []github.PullRequest) int {
 		p, _ := h.app.planWithStuck(ctx, "acme/app", route.Status{}, nil, open, nil)
 		return p.Reviewers.Need
 	}

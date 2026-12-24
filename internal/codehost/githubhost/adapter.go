@@ -247,6 +247,10 @@ func (a *Adapter) change(p github.PullRequest) codehost.Change {
 	return c
 }
 
+// ChangeOf converts a pull request to a codehost.Change, with no web link
+// (that needs the host's address: Adapter.change adds it).
+func ChangeOf(p github.PullRequest) codehost.Change { return p.Neutral() }
+
 // OpenChanges lists the open pull requests.
 func (a *Adapter) OpenChanges(ctx context.Context, repoID string) ([]codehost.Change, error) {
 	owner, name, err := a.known(repoID)

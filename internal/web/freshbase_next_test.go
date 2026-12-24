@@ -193,7 +193,7 @@ func TestCatchUpMovedSkipsUnclaimed(t *testing.T) {
 	mk := func(pr int, held string) movedPull {
 		a := mergeAnswer{Repo: "acme/app", PR: pr, Head: fmt.Sprintf("h%d", pr), mergeHeld: held}
 		a.Allowed = true
-		return movedPull{p: github.PullRequest{Number: pr}.Neutral(), ans: a}
+		return movedPull{p: github.PullRequest{Number: pr}, ans: a}
 	}
 	// Only the unclaimed one is behind: nothing is updated, no slot is taken.
 	if out := app.catchUpMoved(context.Background(), "acme/app", "acme", "app", []movedPull{mk(41, unclaimedWhy)}, map[int]int{41: 8}, nil, nil); len(out) != 0 {
@@ -379,7 +379,7 @@ func TestCatchUpMovedSkipsUnreviewed(t *testing.T) {
 		a := mergeAnswer{Repo: "acme/app", PR: pr, Head: fmt.Sprintf("h%d", pr), brake: brake}
 		p := github.PullRequest{Number: pr}
 		p.Head.SHA = a.Head
-		return movedPull{p: p.Neutral(), ans: a}
+		return movedPull{p: p, ans: a}
 	}
 	for name, brake := range map[string]string{"no brake": "", "brake": "Waiting: tests are failing on main"} {
 		m := unreviewed(51, brake)

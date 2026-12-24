@@ -36,7 +36,7 @@ func TestPlanWaitingPeopleHaveTheirOwnCap(t *testing.T) {
 	}
 	wants(1, "aaa")
 	open = append(open, pull(1, "aaa", "claude/one")) // older than all of them
-	got, _, _ := app.planWaiting(context.Background(), "acme/app", neutral(open), nil)
+	got, _, _ := app.planWaiting(context.Background(), "acme/app", open, nil)
 	if want := dispatchMaxPulls + 1; len(got) != want {
 		t.Fatalf("waiting: %d, want %d (the people's cap and the older agent pull request)", len(got), want)
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -74,7 +75,7 @@ func (s *Server) recordEventsIn(ctx context.Context, event, action, repo, defaul
 		who, detail := "", pr.Head.Ref
 		if !settingsStop(err) {
 			who = "person"
-			if replay.IsAgent(p.Neutral(), cfg) || (!p.FromFork() && s.claimedTasks(context.Background(), repo, pullRequestTasks(pr.Head.Ref, github.ClosedBy(pr.Body), github.PartOf(pr.Body), github.FixedTasks(pr.Body)))) {
+			if replay.IsAgent(githubhost.ChangeOf(p), cfg) || (!p.FromFork() && s.claimedTasks(context.Background(), repo, pullRequestTasks(pr.Head.Ref, github.ClosedBy(pr.Body), github.PartOf(pr.Body), github.FixedTasks(pr.Body)))) {
 				who = "agent"
 			}
 			detail = who + " " + pr.Head.Ref

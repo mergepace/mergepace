@@ -255,12 +255,12 @@ func TestFreshReadsAndOneList(t *testing.T) {
 // OpenPulls hands out a copy: changing it doesn't change the snapshot.
 func TestOpenPullsIsACopy(t *testing.T) {
 	r := newRouter(t, baseFake())
-	a, err := r.OpenPulls(context.Background(), "acme/app")
+	a, err := r.OpenChanges(context.Background(), "acme/app")
 	if err != nil || len(a) != 1 {
 		t.Fatalf("got %v %v", a, err)
 	}
 	a[0].Number = 999
-	b, _ := r.OpenPulls(context.Background(), "acme/app")
+	b, _ := r.OpenChanges(context.Background(), "acme/app")
 	if b[0].Number != 7 {
 		t.Fatal("the snapshot's list was changed through a copy")
 	}
@@ -271,13 +271,13 @@ func TestOpenPullsCopiesSlices(t *testing.T) {
 	f := baseFake()
 	f.open = []github.PullRequest{{Number: 7, Files: []string{"a.go"}, Closes: []int{3}}}
 	r := newRouter(t, f)
-	a, err := r.OpenPulls(context.Background(), "acme/app")
+	a, err := r.OpenChanges(context.Background(), "acme/app")
 	if err != nil || len(a) != 1 || len(a[0].Files) == 0 || len(a[0].Closes) == 0 {
 		t.Fatalf("got %+v %v", a, err)
 	}
 	a[0].Files[0] = "changed"
 	a[0].Closes[0] = 99
-	b, _ := r.OpenPulls(context.Background(), "acme/app")
+	b, _ := r.OpenChanges(context.Background(), "acme/app")
 	if b[0].Files[0] == "changed" || b[0].Closes[0] == 99 {
 		t.Fatal("the snapshot's slices were changed through a copy")
 	}

@@ -29,7 +29,7 @@ func TestPlanChecksWaiting(t *testing.T) {
 	keep(4, "ccc", "Waiting for 1 reviewer agent to approve.") // waits for a review, not checks
 	keep(5, "ddd", waits)                                      // a person's pull request
 	open := []github.PullRequest{pull(2, "aaa", "agent[bot]"), pull(3, "new", "agent[bot]"), pull(4, "ccc", "agent[bot]"), pull(5, "ddd", "octo")}
-	if got := app.planChecksWaiting(t.Context(), "acme/app", neutral(open)); got != 1 {
+	if got := app.planChecksWaiting(t.Context(), "acme/app", open); got != 1 {
 		t.Fatalf("planChecksWaiting = %d, want 1 (#2 only)", got)
 	}
 }

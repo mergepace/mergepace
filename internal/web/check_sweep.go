@@ -2,14 +2,15 @@ package web
 
 import (
 	"context"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/store"
@@ -149,9 +150,9 @@ func (s *Server) sweepRepo(ctx context.Context, repo string, most int) (done int
 	// Only the agent lists are read: no found entries (repoConfigSaved).
 	cfg, err := s.repoConfigSaved(ctx, repo)
 	known := !settingsStop(err)
-	var agents []codehost.Change
+	var agents []github.PullRequest
 	for _, p := range prs {
-		if !known || replay.IsAgent(p, cfg) {
+		if !known || replay.IsAgent(githubhost.ChangeOf(p), cfg) {
 			agents = append(agents, p)
 		}
 	}
@@ -593,17 +594,17 @@ func (s *Server) loadSweepFacts(ctx context.Context, repo string) {
 // savedFreshLocked reports whether pull request p of repo needn't be checked
 // again because of its saved last check (savedPull.fresh), when no check
 // here replaced it. Called with q.mu held.
-func (s *Server) savedFreshLocked(q *checkQueue, repo string, p codehost.Change, now time.Time) bool {
+func (s *Server) savedFreshLocked(q *checkQueue, repo string, p github.PullRequest, now time.Time) bool {
 	k := checkKey(repo, p.Number)
 	if _, ok := q.last[k]; ok {
 		return false
 	}
 	v, ok := q.facts.saved[k]
-	return ok && v.fresh(p.HeadSHA, q.events[k], now, s.checkRound())
+	return ok && v.fresh(p.Head.SHA, q.events[k], now, s.checkRound())
 }
 
 // savedFresh is savedFreshLocked, taking q.mu.
-func (s *Server) savedFresh(repo string, p codehost.Change) bool {
+func (s *Server) savedFresh(repo string, p github.PullRequest) bool {
 	q := s.queue()
 	now := s.Now()
 	q.mu.Lock()
@@ -705,11 +706,11 @@ func (s *Server) saveSweepFactsHeld(ctx context.Context) error {
 }
 
 // openPulls lists repo's open pull requests, within a minute.
-func (s *Server) openPulls(ctx context.Context, repo string) ([]codehost.Change, error) {
+func (s *Server) openPulls(ctx context.Context, repo string) ([]github.PullRequest, error) {
 	owner, name, _ := strings.Cut(repo, "/")
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	return s.GitHub.OpenChanges(ctx, owner, name)
+	return s.GitHub.OpenPulls(ctx, owner, name)
 }
 
 // sweepBackoffMax is the most rounds in a row the sweep skips a pull
@@ -736,7 +737,7 @@ type sweepFail struct {
 // the backoff of each failing pull request in due once it is queued:
 // queueSwept keeps it only for those it really queues, so one the round
 // cuts off is due again next round.
-func (s *Server) sweepDue(repo string, prs []codehost.Change) (due []codehost.Change, next map[int]sweepFail) {
+func (s *Server) sweepDue(repo string, prs []github.PullRequest) (due []github.PullRequest, next map[int]sweepFail) {
 	q := s.queue()
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -749,7 +750,7 @@ func (s *Server) sweepDue(repo string, prs []codehost.Change) (due []codehost.Ch
 			continue // checked on this head by an earlier copy, within its pace (#3697)
 		}
 		l, ok := q.last[checkKey(repo, p.Number)]
-		if ok && p.HeadSHA != "" && l.head == p.HeadSHA && l.status != "failure" {
+		if ok && p.Head.SHA != "" && l.head == p.Head.SHA && l.status != "failure" {
 			// Checked on this head since its last event: only the backstop
 			// (an event no webhook reports, or for a check waiting for CI a
 			// lost one: quietFor) makes it due again.
@@ -761,8 +762,8 @@ func (s *Server) sweepDue(repo string, prs []codehost.Change) (due []codehost.Ch
 				continue
 			}
 		}
-		if !ok || l.status != "failure" || p.HeadSHA == "" || !strings.HasPrefix(l.key, p.HeadSHA+"|") {
-			if ok && p.HeadSHA != "" && l.head == p.HeadSHA && !l.decided.IsZero() {
+		if !ok || l.status != "failure" || p.Head.SHA == "" || !strings.HasPrefix(l.key, p.Head.SHA+"|") {
+			if ok && p.Head.SHA != "" && l.head == p.Head.SHA && !l.decided.IsZero() {
 				if d := now.Sub(l.decided); d >= 0 && d < fresh && !q.events[checkKey(repo, p.Number)].After(l.decided) {
 					continue // just decided on this head
 				}
@@ -771,8 +772,8 @@ func (s *Server) sweepDue(repo string, prs []codehost.Change) (due []codehost.Ch
 			continue
 		}
 		f := old[p.Number]
-		if f.head != p.HeadSHA {
-			f = sweepFail{head: p.HeadSHA}
+		if f.head != p.Head.SHA {
+			f = sweepFail{head: p.Head.SHA}
 		}
 		if f.wait > 0 {
 			f.wait--
@@ -805,7 +806,7 @@ func (s *Server) sweepDue(repo string, prs []codehost.Change) (due []codehost.Ch
 // then keeps the place to start at next time. The backoff of each failing
 // pull request it queues moves on to next's (sweepDue). It returns how
 // many it queued.
-func (s *Server) queueSwept(repo string, prs []codehost.Change, most int, next map[int]sweepFail) (done int, cut bool) {
+func (s *Server) queueSwept(repo string, prs []github.PullRequest, most int, next map[int]sweepFail) (done int, cut bool) {
 	q := s.queue()
 	rk := strings.ToLower(repo)
 	q.mu.Lock()

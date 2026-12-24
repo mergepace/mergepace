@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"net/http"
 	"strings"
 	"sync"
@@ -508,7 +509,10 @@ func (s *Server) noteLateAgentMerge(repo string, pr github.PullDetail, cfg confi
 	if !pr.Merged || pr.MergedBy == nil || pr.MergedAt.IsZero() || s.Now().Sub(pr.MergedAt) > lateMergeWindow {
 		return
 	}
-	if !replay.IsAgent(pr.Author(), cfg) { // a fork's branch is never an agent's
+	var p github.PullRequest
+	p.Head.Ref, p.User.Login = pr.Head.Ref, pr.User.Login
+	p.Head.Repo, p.Base.Repo = pr.Head.Repo, pr.Base.Repo // a fork's branch is never an agent's
+	if !replay.IsAgent(githubhost.ChangeOf(p), cfg) {
 		return
 	}
 	if m, ok := s.lateMergeMode(repo, pr.Number, pr.MergedAt); !ok || m != settings.ModeHandOut {

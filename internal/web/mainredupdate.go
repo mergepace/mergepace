@@ -67,15 +67,15 @@ func (s *Server) updateAfterMainGreen(ctx context.Context, repo string, green ev
 		if tried >= mainGreenUpdateMax || ctx.Err() != nil {
 			return
 		}
-		if !failed[p.Number] || p.Draft || p.FromFork || p.HeadSHA == "" || !s.agentPull(ctx, repo, p, cfg) {
+		if !failed[p.Number] || p.Draft || p.FromFork() || p.Head.SHA == "" || !s.agentPull(ctx, repo, p, cfg) {
 			continue
 		}
-		head := head12(p.HeadSHA)
+		head := head12(p.Head.SHA)
 		if slices.Contains(done[p.Number], head) {
 			continue
 		}
 		tried++
-		if !s.updateMovedBranch(ctx, repo, owner, name, p.Number, p.HeadSHA) {
+		if !s.updateMovedBranch(ctx, repo, owner, name, p.Number, p.Head.SHA) {
 			continue
 		}
 		key := "pr_rerun_after_main:" + strings.ToLower(repo) + ":" + head + ":" + strconv.Itoa(p.Number)

@@ -141,7 +141,7 @@ func TestUndecidedNotWarned(t *testing.T) {
 	decides := 0
 	p := github.PullRequest{Number: 42}
 	p.Head.SHA = "abc123"
-	if _, ok := app.prDecision(context.Background(), "acme/app", p.Neutral(), &decides); ok || decides != 1 {
+	if _, ok := app.prDecision(context.Background(), "acme/app", p, &decides); ok || decides != 1 {
 		t.Fatalf("dispatch: decided %v after %d tries", ok, decides)
 	}
 	if l := logs.String(); strings.Contains(l, "level=WARN") {
@@ -158,7 +158,7 @@ func TestOverviewSaysWhyNotDecided(t *testing.T) {
 	fullReviews(h)
 	p := github.PullRequest{Number: 42, Title: "x"}
 	p.Head.SHA = "abc123"
-	o := app.overviewOf(context.Background(), "acme/app", neutral([]github.PullRequest{p}), false, nil)
+	o := app.overviewOf(context.Background(), "acme/app", []github.PullRequest{p}, false, nil)
 	if len(o.Pulls) != 1 || o.Pulls[0].Phase != stateUnknown || o.Pulls[0].Next != mergeFail(github.ErrTooManyReviews) {
 		t.Fatalf("pulls %+v", o.Pulls)
 	}

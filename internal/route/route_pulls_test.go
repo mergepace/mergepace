@@ -170,12 +170,12 @@ func TestOpenPullsClonesLabels(t *testing.T) {
 	f := baseFake()
 	f.open = []github.PullRequest{{Number: 7, Labels: []github.Label{{Name: "needs-answer"}}}}
 	r := newRouter(t, f)
-	first, err := r.OpenPulls(context.Background(), "acme/app")
+	first, err := r.OpenChanges(context.Background(), "acme/app")
 	if err != nil || len(first) != 1 || len(first[0].Labels) != 1 {
 		t.Fatalf("%v %v", first, err)
 	}
 	first[0].Labels[0] = "changed"
-	again, _ := r.OpenPulls(context.Background(), "acme/app")
+	again, _ := r.OpenChanges(context.Background(), "acme/app")
 	if again[0].Labels[0] != "needs-answer" {
 		t.Errorf("the snapshot's label changed to %q", again[0].Labels[0])
 	}

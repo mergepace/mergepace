@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergecount"
@@ -40,15 +39,6 @@ func (m *mergedHost) MergedAll(context.Context, string, string, time.Time) ([]gi
 	}
 	return out, !m.cutShort, m.err
 }
-
-func (m *mergedHost) AllMergedChanges(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, bool, error) {
-	pulls, complete, err := m.MergedAll(ctx, owner, name, since)
-	out, err := github.NeutralPulls(pulls, err)
-	return out, complete, err
-}
-
-// The brake asks for this part, so one that no longer matches is silently off.
-var _ mergedReader = (*github.Client)(nil)
 
 func (m *mergedHost) reads() int {
 	m.mu.Lock()

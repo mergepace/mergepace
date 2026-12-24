@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"net/http"
 	"sort"
 	"strconv"
@@ -12,7 +13,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -753,19 +753,19 @@ func methodRefused(err error) bool {
 // gets a reviewer and counts as the agents' work. Without the saved claims
 // the recent ones decide; any other read error counts as an agent's (fail
 // closed), as in merge.go. replay.IsAgent itself is unchanged.
-func (s *Server) agentPull(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool {
-	if replay.IsAgent(p, cfg) {
+func (s *Server) agentPull(ctx context.Context, repo string, p github.PullRequest, cfg config.Config) bool {
+	if replay.IsAgent(githubhost.ChangeOf(p), cfg) {
 		return true
 	}
-	if p.FromFork {
+	if p.FromFork() {
 		return false
 	}
-	return s.claimedTasks(ctx, repo, pullRequestTasks(p.Head, p.Closes, p.PartOf, p.Fixes))
+	return s.claimedTasks(ctx, repo, pullRequestTasks(p.Head.Ref, p.Closes, p.PartOf, p.Fixes))
 }
 
 // AgentPull is agentPull for the router's board (route.Router.AgentPull), so
 // the agent count and the unreviewed list agree with the dispatcher.
-func (s *Server) AgentPull(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool {
+func (s *Server) AgentPull(ctx context.Context, repo string, p github.PullRequest, cfg config.Config) bool {
 	return s.agentPull(ctx, repo, p, cfg)
 }
 
@@ -988,14 +988,14 @@ func (s *Server) capRoomAt(repo string, most int) time.Time {
 // for each open pull request (open) whose kept decision on its head says
 // a hold stops Mergepace merging it (holdMerge), which hold and until
 // when. At most mergeHeldLinesMax; it reads only this copy's memory.
-func (s *Server) mergeHeldLines(repo string, open []codehost.Change) []string {
+func (s *Server) mergeHeldLines(repo string, open []github.PullRequest) []string {
 	var out []string
 	for _, p := range open {
 		if len(out) >= mergeHeldLinesMax {
 			break
 		}
 		ans, _, ok := s.keptDecision(repo, p.Number)
-		if !ok || ans.mergeHeld == "" || (p.HeadSHA != "" && p.HeadSHA != ans.Head) {
+		if !ok || ans.mergeHeld == "" || (p.Head.SHA != "" && p.Head.SHA != ans.Head) {
 			continue
 		}
 		out = append(out, fmt.Sprintf("#%d can be merged, but Mergepace doesn't merge it yet: %s", p.Number, ans.mergeHeld))

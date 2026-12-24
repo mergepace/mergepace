@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/approvals"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -205,7 +206,10 @@ func (s *Server) builtFromPull(ctx context.Context, repo string, pd github.PullD
 // pullByAgent says whether an agent opened pd under cfg (replay.IsAgent):
 // a fork's branch never is.
 func pullByAgent(pd github.PullDetail, cfg config.Config) bool {
-	return replay.IsAgent(pd.Author(), cfg)
+	var p github.PullRequest
+	p.Head.Ref, p.User.Login = pd.Head.Ref, pd.User.Login
+	p.Head.Repo, p.Base.Repo = pd.Head.Repo, pd.Base.Repo
+	return replay.IsAgent(githubhost.ChangeOf(p), cfg)
 }
 
 // prBuildersOf is who built the pull request f.pd under review.other_person

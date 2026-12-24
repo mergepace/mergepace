@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentname"
-	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
@@ -176,7 +176,7 @@ func fixHeld(held map[string]bool, task string, fixMain bool) bool {
 // owner is anyone but an app's bot ("…[bot]"): no agent session signs in as
 // one. A bot's pull request that agents.authors doesn't list blocks every
 // claim on its files, so a builder started for it could only be refused.
-func builderMayOwn(p codehost.Change, defaultBranch string, cfg config.Config) bool {
+func builderMayOwn(p github.PullRequest, defaultBranch string, cfg config.Config) bool {
 	return builderMayOwnListed(p, defaultBranch, cfg, false)
 }
 
@@ -185,15 +185,15 @@ func builderMayOwn(p codehost.Change, defaultBranch string, cfg config.Config) b
 // agents.authors account's, as the router's claims read it (#6643).
 // Without it, every hand-off's pull request (an "…[bot]" author) got no
 // builder for a failing CI, changes asked, a conflict or missing checks.
-func builderMayOwnListed(p codehost.Change, defaultBranch string, cfg config.Config, handoff bool) bool {
-	login := p.AuthorLogin
-	return login != "" && route.MayOwn(p.FromFork, p.Head, defaultBranch,
+func builderMayOwnListed(p github.PullRequest, defaultBranch string, cfg config.Config, handoff bool) bool {
+	login := p.User.Login
+	return login != "" && route.MayOwn(p.FromFork(), p.Head.Ref, defaultBranch,
 		handoff || route.ListedAuthor(cfg.Agents.Authors, login), !strings.HasSuffix(strings.ToLower(login), "[bot]"))
 }
 
 // builderMayOwnPull is builderMayOwnListed with the hand-off check
 // (handoffAppPull) asked only of a pull request builderMayOwn refuses.
-func (s *Server) builderMayOwnPull(ctx context.Context, repo string, p codehost.Change, defaultBranch string, cfg config.Config) bool {
+func (s *Server) builderMayOwnPull(ctx context.Context, repo string, p github.PullRequest, defaultBranch string, cfg config.Config) bool {
 	return builderMayOwn(p, defaultBranch, cfg) || builderMayOwnListed(p, defaultBranch, cfg, s.handoffAppPull(ctx, repo, p))
 }
 
@@ -223,7 +223,7 @@ func (s *Server) seenFull(ans mergeAnswer) bool {
 // movedPull is an agent's pull request held only because its base branch
 // moved under it, with the decision it was read from (#5116).
 type movedPull struct {
-	p       codehost.Change
+	p       github.PullRequest
 	ans     mergeAnswer
 	fixable bool
 }
@@ -232,7 +232,7 @@ type movedPull struct {
 // merge conflict with its base branch, or, with moved, is held only because
 // the base branch moved under it. ok false when its task can't be read
 // (tried again next time).
-func (s *Server) conflictStart(ctx context.Context, repo, owner, name string, p codehost.Change, ans mergeAnswer, moved bool, fixWait map[string]bool, fixMain bool) (dispatch.Conflict, bool) {
+func (s *Server) conflictStart(ctx context.Context, repo, owner, name string, p github.PullRequest, ans mergeAnswer, moved bool, fixWait map[string]bool, fixMain bool) (dispatch.Conflict, bool) {
 	task, err := s.failingTask(ctx, repo, owner, name, p)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -240,7 +240,7 @@ func (s *Server) conflictStart(ctx context.Context, repo, owner, name string, p 
 		}
 		return dispatch.Conflict{}, false
 	}
-	c := dispatch.Conflict{PR: p.Number, Head: p.HeadSHA, Base: ans.base, Moved: moved, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain), Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain}
+	c := dispatch.Conflict{PR: p.Number, Head: p.Head.SHA, Base: ans.base, Moved: moved, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain), Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain}
 	if ans.risky {
 		c.Tier = dispatch.TierStrong
 	}
@@ -271,17 +271,17 @@ func (s *Server) catchUpMoved(ctx context.Context, repo, owner, name string, pul
 	// updated nor in the slot.
 	eligible := make([]movedPull, 0, len(pulls))
 	for _, m := range pulls {
-		r, held := s.freshHeldOf(repo, m.p.Number, m.p.HeadSHA)
+		r, held := s.freshHeldOf(repo, m.p.Number, m.p.Head.SHA)
 		w, ok := catchUpOf(m.ans, r, held, blocks[m.p.Number])
 		if !ok {
 			// Mergepace's update was refused (every try failed: only a
 			// builder can do it) on a head whose review is in: still waits
 			// its turn. Any other refusal leaves it alone.
-			_, gaveUp := s.branchGivenUp(repo, m.p.Number, m.p.HeadSHA)
+			_, gaveUp := s.branchGivenUp(repo, m.p.Number, m.p.Head.SHA)
 			if !gaveUp || m.ans.Draft || m.ans.conflict || !reviewIsIn(m.ans) {
 				continue
 			}
-			w = catchUpPull{pr: m.p.Number, head: m.p.HeadSHA, blocks: blocks[m.p.Number]}
+			w = catchUpPull{pr: m.p.Number, head: m.p.Head.SHA, blocks: blocks[m.p.Number]}
 		}
 		wants = append(wants, w)
 		eligible = append(eligible, m)
@@ -294,7 +294,7 @@ func (s *Server) catchUpMoved(ctx context.Context, repo, owner, name string, pul
 			}
 			continue
 		}
-		if s.updateMovedBranch(ctx, repo, owner, name, m.p.Number, m.p.HeadSHA) {
+		if s.updateMovedBranch(ctx, repo, owner, name, m.p.Number, m.p.Head.SHA) {
 			continue
 		}
 		if !m.fixable || ctx.Err() != nil {

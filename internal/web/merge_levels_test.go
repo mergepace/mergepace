@@ -4,6 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost"
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/store"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -13,14 +21,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/lease"
-	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/replay"
-	"github.com/mergepace/mergepace/internal/route"
-	"github.com/mergepace/mergepace/internal/store"
 )
 
 // fakeLevels is settings at levels as the database keeps them
@@ -400,7 +400,7 @@ func TestLevelsRoutingDetectionInstructions(t *testing.T) {
 	var p github.PullRequest
 	p.Head.Ref, p.User.Login = "bot-1", "someone"
 	p.Head.Repo, p.Base.Repo = &github.Repo{FullName: "acme/app"}, &github.Repo{FullName: "acme/app"}
-	if err != nil || !replay.IsAgent(p.Neutral(), det) {
+	if err != nil || !replay.IsAgent(githubhost.ChangeOf(p), det) {
 		t.Fatalf("webhook's agent detection: %+v %v, want bot- branches as agents'", det.Agents, err)
 	}
 	granted := time.Now()

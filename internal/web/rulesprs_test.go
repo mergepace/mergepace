@@ -263,7 +263,7 @@ func TestTodayAndRulesShareState(t *testing.T) {
 	}
 
 	list := page("/r/acme/app/rules")
-	o := app.overviewOf(context.Background(), "acme/app", neutral(src.pulls), false, nil)
+	o := app.overviewOf(context.Background(), "acme/app", src.pulls, false, nil)
 	want := map[int]string{1: "Tests running", 2: "Tests failing", 3: "Waits for: " + held}
 	for _, p := range o.Pulls {
 		if p.State != want[p.Number] {
