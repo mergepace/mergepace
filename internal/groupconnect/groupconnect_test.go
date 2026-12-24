@@ -93,6 +93,7 @@ func newSite(t *testing.T) *site {
 			}}}}
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("GET "+PagePath, s.h.Page)
+	s.mux.HandleFunc("GET "+PartPath, s.h.Part)
 	s.mux.HandleFunc("POST "+PagePath, s.h.Connect)
 	s.mux.HandleFunc("POST "+DisconnectPath, s.h.Disconnect)
 	s.mux.HandleFunc("GET "+FinishPath, s.h.Finish)
@@ -203,6 +204,23 @@ func (s *site) do(method, path string, form url.Values) *httptest.ResponseRecord
 	return w
 }
 
+// read opens the page at path, which answers with its frame alone, and then
+// the part it loads, as htmx does.
+func (s *site) read(t *testing.T, path string) {
+	t.Helper()
+	s.do("GET", path, nil)
+	if s.view.Reading == "" || s.view.Groups != nil || s.view.Picked != nil || s.code != http.StatusOK {
+		t.Fatalf("%s: not the frame: %d %+v", path, s.code, s.view)
+	}
+	r := httptest.NewRequest("GET", s.view.Reading, nil)
+	r.Header.Set("HX-Request", "true")
+	s.view, s.code = View{}, 0
+	s.mux.ServeHTTP(httptest.NewRecorder(), r)
+	if !s.view.Part || s.code != http.StatusOK {
+		t.Fatalf("%s: its part: %d %+v", path, s.code, s.view)
+	}
+}
+
 // start picks a group's repositories and returns the state the host is sent.
 func (s *site) start(t *testing.T, group string, repos ...string) string {
 	t.Helper()
@@ -222,7 +240,7 @@ func TestConnectAGroup(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 
-	s.do("GET", page, nil)
+	s.read(t, page)
 	var paths []string
 	for _, g := range s.view.Groups {
 		paths = append(paths, g.Path)
@@ -231,7 +249,7 @@ func TestConnectAGroup(t *testing.T) {
 		t.Fatalf("the list: %q, as %q on %q", paths, s.view.Login, s.view.Host)
 	}
 	// All of its repositories are ticked, and it says an organization is made.
-	s.do("GET", s.view.Groups[1].Pick, nil)
+	s.read(t, s.view.Groups[1].Pick)
 	if p := s.view.Picked; p == nil || !slices.Equal(p.Repos, []Repo{{"101", "top/sub/app", true}, {"102", "top/web", true}}) || !p.MakesOrg || p.Top != "top" || p.Again {
 		t.Fatalf("the group: %+v %q", p, s.view.Problem)
 	}
@@ -255,7 +273,7 @@ func TestConnectAGroup(t *testing.T) {
 	if want := (workspaces.Person{ID: "forge.example:77", Login: "ana"}); s.by != want || len(s.made) != 1 || s.made[0].MadeBy != want || s.made[0].Name != "top" {
 		t.Errorf("by %+v, made %+v", s.by, s.made)
 	}
-	s.do("GET", w.Header().Get("Location"), nil)
+	s.read(t, w.Header().Get("Location"))
 	if s.view.Done != "top is connected, with 2 repositories. Mergepace can't hand out work there yet." || s.view.Groups[1].Repos != 2 {
 		t.Errorf("after: %q %+v", s.view.Done, s.view.Groups)
 	}
@@ -267,7 +285,7 @@ func TestConnectAGroup(t *testing.T) {
 	// Its subgroup's repositories left out, then changed: what was picked is
 	// ticked, and no second organization is made.
 	s.finish("code=good&state=" + s.start(t, "11", "102"))
-	s.do("GET", page+"?group=11", nil)
+	s.read(t, page+"?group=11")
 	if p := s.view.Picked; !p.Again || p.MakesOrg || p.Repos[0].On || !p.Repos[1].On || len(s.made) != 1 {
 		t.Errorf("changing it: %+v, %d organizations", p, len(s.made))
 	}
@@ -370,17 +388,87 @@ func TestSignInFirst(t *testing.T) {
 	t.Parallel()
 	want := "/login/host/forge.example?next=%2Fconnect%2Fhost%2Fforge.example"
 	for name, change := range map[string]func(s *site){
-		"signed out":                   func(s *site) { s.user = nil },
-		"signed in with another":       func(s *site) { s.user.Session.SignIns[0].Provider = "other.example" },
-		"their sign-in there is ended": func(s *site) { s.token = oauthclient.ErrSignInAgain },
+		"signed out":             func(s *site) { s.user = nil },
+		"signed in with another": func(s *site) { s.user.Session.SignIns[0].Provider = "other.example" },
 	} {
 		s := newSite(t)
 		change(s)
 		s.do("GET", page, nil)
-		if s.view.SignIn != want || s.view.Groups != nil || s.view.Host != "Forge" {
+		if s.view.SignIn != want || s.view.Groups != nil || s.view.Reading != "" || s.view.Host != "Forge" {
 			t.Errorf("%s: %+v", name, s.view)
 		}
 	}
+	// Ended on the host: the part says so.
+	s := newSite(t)
+	s.token = oauthclient.ErrSignInAgain
+	s.read(t, page)
+	if s.view.SignIn != want || s.view.Groups != nil {
+		t.Errorf("their sign-in there is ended: %+v", s.view)
+	}
+}
+
+// The page's first answer reads nothing from the host, whatever it is
+// asked: a host that never answers still gets the frame, saying what it
+// reads, and the part behind it gives up after its wait.
+func TestPageAnswersBeforeTheHost(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	block := func(ctx context.Context) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-stuck:
+			return errors.New("closed")
+		}
+	}
+	host := &s.h.Hosts[0]
+	host.Identity = func(ctx context.Context, _ string) (oauthclient.Identity, error) {
+		return oauthclient.Identity{}, block(ctx)
+	}
+	host.Groups = func(ctx context.Context, _ string) ([]Group, error) { return nil, block(ctx) }
+	host.Owns = func(ctx context.Context, _, _ string) (bool, error) { return false, block(ctx) }
+	host.Repos = func(ctx context.Context, _, _ string) ([]hostconnect.Repo, error) { return nil, block(ctx) }
+	read := 0
+	s.h.Tokens = tokensFunc(func(context.Context, string, string) (string, error) {
+		read++
+		return "mine", nil
+	})
+	for path, want := range map[string]struct{ part, says string }{
+		page:                    {"/part", "Reading your groups on Forge…"},
+		page + "?group=11":      {"/part?group=11", "Reading the group's repositories on Forge…"},
+		page + "?done=11&x=OUT": {"/part?done=11", "Reading your groups on Forge…"},
+	} {
+		s.do("GET", path, nil)
+		if s.code != http.StatusOK || s.view.Reading != page+want.part ||
+			s.view.ReadingText != want.says || s.view.Groups != nil || s.view.Picked != nil {
+			t.Errorf("%s: %d %+v", path, s.code, s.view)
+		}
+	}
+	if read != 0 {
+		t.Errorf("the frame read the person's sign-in %d times", read)
+	}
+
+	// The part, past its wait: a sentence, and a 200 for htmx to show.
+	s.h.Wait = time.Nanosecond
+	r := httptest.NewRequest("GET", "/connect/host/forge.example/part", nil)
+	r.Header.Set("HX-Request", "true")
+	s.mux.ServeHTTP(httptest.NewRecorder(), r)
+	if s.code != http.StatusOK || !s.view.Part || s.view.Problem != "Forge is slow to answer just now. Reload the page to try again." {
+		t.Errorf("the part past its wait: %d %+v", s.code, s.view)
+	}
+	// Without script, the part's address is the whole page, with its status.
+	s.do("GET", "/connect/host/forge.example/part", nil)
+	if s.code != http.StatusGatewayTimeout || s.view.Part {
+		t.Errorf("the part without script: %d %+v", s.code, s.view)
+	}
+}
+
+type tokensFunc func(ctx context.Context, session, host string) (string, error)
+
+func (f tokensFunc) Token(ctx context.Context, session, host string) (string, error) {
+	return f(ctx, session, host)
 }
 
 func TestOffers(t *testing.T) {

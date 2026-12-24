@@ -82,6 +82,10 @@ type MoreSignIns struct {
 	Groups *groupconnect.Handler
 }
 
+// connectGroupWait is how long Connect a group's part waits for the host's
+// list (through pageWait): the page's frame is shown before it, at once.
+const connectGroupWait = 10 * time.Second
+
 // companyAvailable is whether the Sign in page offers "Sign in with your
 // company": with GitHub sign-in, sessions kept in the database (a
 // company sign-in's session is never kept only in memory), the

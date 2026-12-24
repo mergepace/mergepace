@@ -39,6 +39,7 @@ import (
 // The addresses, for a router: {host} is the host's config ID.
 const (
 	PagePath       = "/connect/host/{host}"
+	PartPath       = "/connect/host/{host}/part"
 	DisconnectPath = "/connect/host/{host}/disconnect"
 	FinishPath     = "/auth/host/{host}/connected"
 )
@@ -50,7 +51,8 @@ func at(path, id string) string { return strings.Replace(path, "{host}", url.Pat
 func CallbackPath(id string) string { return at(FinishPath, id) }
 
 const (
-	// timeout bounds the calls of one request.
+	// timeout bounds the calls of one request: an action's, or the part's
+	// when the Handler sets no Wait.
 	timeout = 30 * time.Second
 	// pickTTL is how long the host has to send the person back.
 	pickTTL = 10 * time.Minute
@@ -122,7 +124,9 @@ type Handler struct {
 	Sealer hosttoken.Sealer
 	Log    *slog.Logger
 	Now    func() time.Time // nil: time.Now
-	// Show answers with the page.
+	// Wait bounds the part's reads of the host; 0 is timeout.
+	Wait time.Duration
+	// Show answers with the page, or with View.Part only the part.
 	Show func(w http.ResponseWriter, r *http.Request, code int, v View)
 }
 
@@ -138,6 +142,12 @@ type View struct {
 	Groups        []Row
 	// Picked is the group being connected, nil while they pick one.
 	Picked *Picked
+	// Reading is where the page's part loads from, with what it reads in
+	// words: the page's frame, answered before anything is read from the
+	// host. Empty once it is read.
+	Reading, ReadingText string
+	// Part: answer with the part alone, for the frame to put in place.
+	Part bool
 }
 
 // Row is one group in the list.
@@ -232,17 +242,48 @@ func signedInWith(u *auth.User, host string) bool {
 
 // serve runs do for the person on r and answers with what it gives, or what
 // went wrong: over the groups when it can list them.
-func (h *Handler) serve(w http.ResponseWriter, r *http.Request, do func(ctx context.Context, v *visit) (View, error)) {
-	i := slices.IndexFunc(h.Hosts, func(x Host) bool { return x.ID == r.PathValue("host") })
-	if i < 0 || !h.on() {
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request, part bool, do func(ctx context.Context, v *visit) (View, error)) {
+	host, ok := h.hostOf(r)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	host := h.Hosts[i]
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	wait := timeout
+	if part && h.Wait > 0 {
+		wait = h.Wait
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), wait)
 	defer cancel()
+	// A browser without script loads the part's address itself and gets
+	// the whole page, with its status; htmx puts only a 200 in place.
+	asPart := part && r.Header.Get("HX-Request") == "true"
+	show := func(code int, v View) {
+		if v.Part = asPart; asPart {
+			code = http.StatusOK
+		}
+		h.Show(w, r, code, v)
+	}
+	h.answer(ctx, r, host, show, do)
+}
+
+// hostOf is the host on r's address, false when there is none or nothing can
+// be connected.
+func (h *Handler) hostOf(r *http.Request) (Host, bool) {
+	i := slices.IndexFunc(h.Hosts, func(x Host) bool { return x.ID == r.PathValue("host") })
+	if i < 0 || !h.on() {
+		return Host{}, false
+	}
+	return h.Hosts[i], true
+}
+
+func (h *Handler) signInLink(host Host) string {
+	return at(hostsignin.StartPath, host.ID) + "?next=" + url.QueryEscape(at(PagePath, host.ID))
+}
+
+// answer runs do and shows what it gives, or what went wrong.
+func (h *Handler) answer(ctx context.Context, r *http.Request, host Host, show func(code int, v View), do func(ctx context.Context, v *visit) (View, error)) {
 	page := View{Host: host.Title, Action: at(PagePath, host.ID)}
-	signIn := at(hostsignin.StartPath, host.ID) + "?next=" + url.QueryEscape(page.Action)
+	signIn := h.signInLink(host)
 	v, err := h.visit(ctx, r, host)
 	var got View
 	if err == nil {
@@ -253,8 +294,11 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, do func(ctx cont
 		got.Groups, err = v.rows(ctx)
 	}
 	got.Host, got.Action, got.Login = page.Host, page.Action, page.Login
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
+		err = refuse(http.StatusGatewayTimeout, "%s is slow to answer just now. Reload the page to try again.", host.Title)
+	}
 	if err == nil {
-		h.Show(w, r, http.StatusOK, got)
+		show(http.StatusOK, got)
 		return
 	}
 	var p *problem
@@ -262,19 +306,19 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, do func(ctx cont
 	case errors.Is(err, errGone): // already answered
 	case errors.Is(err, oauthclient.ErrSignInAgain):
 		page.SignIn = signIn
-		h.Show(w, r, http.StatusOK, page)
+		show(http.StatusOK, page)
 	case errors.As(err, &p):
 		page.Problem = p.text
 		if v != nil {
 			// The list, when it can be read: the way on from here.
 			page.Groups, _ = v.rows(ctx)
 		}
-		h.Show(w, r, p.code, page)
+		show(p.code, page)
 	default:
 		// The adapters' and the store's errors hold no token.
 		h.Log.Warn("connect a group: refused", "host", host.ID, "err", err)
 		page.Problem = "Mergepace couldn't do that with " + host.Title + " just now. Nothing changed. Try again in a minute."
-		h.Show(w, r, http.StatusBadGateway, page)
+		show(http.StatusBadGateway, page)
 	}
 }
 
@@ -303,9 +347,40 @@ func (h *Handler) visit(ctx context.Context, r *http.Request, host Host) (*visit
 	return &visit{Handler: h, host: host, store: store, account: u.AccountID, token: token, me: me}, nil
 }
 
-// Page is the list of groups, or with ?group= one group's repositories.
+// Page answers at once with the page's frame, reading nothing from the host:
+// what it shows loads behind it from Part.
 func (h *Handler) Page(w http.ResponseWriter, r *http.Request) {
-	h.serve(w, r, func(ctx context.Context, v *visit) (View, error) {
+	host, ok := h.hostOf(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	page := View{Host: host.Title, Action: at(PagePath, host.ID)}
+	if !signedInWith(h.Sessions.Account(r), host.ID) {
+		page.SignIn = h.signInLink(host)
+		h.Show(w, r, http.StatusOK, page)
+		return
+	}
+	q := url.Values{}
+	for _, k := range []string{"group", "done"} {
+		if v := r.URL.Query().Get(k); v != "" {
+			q.Set(k, v)
+		}
+	}
+	page.Reading, page.ReadingText = at(PartPath, host.ID), "Reading your groups on "+host.Title+"…"
+	if q.Has("group") {
+		page.ReadingText = "Reading the group's repositories on " + host.Title + "…"
+	}
+	if len(q) > 0 {
+		page.Reading += "?" + q.Encode()
+	}
+	h.Show(w, r, http.StatusOK, page)
+}
+
+// Part is what the page shows, read from the host: the list of groups, or
+// with ?group= one group's repositories.
+func (h *Handler) Part(w http.ResponseWriter, r *http.Request) {
+	h.serve(w, r, true, func(ctx context.Context, v *visit) (View, error) {
 		id := r.URL.Query().Get("group")
 		if id == "" {
 			return View{Done: v.done(ctx, r.URL.Query().Get("done"))}, nil
@@ -496,7 +571,7 @@ func (v *visit) chosen(ctx context.Context, group string, ids []string) (Group, 
 // host, to allow it.
 func (h *Handler) Connect(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-	h.serve(w, r, func(ctx context.Context, v *visit) (View, error) {
+	h.serve(w, r, false, func(ctx context.Context, v *visit) (View, error) {
 		if err := r.ParseForm(); err != nil {
 			return View{}, refuse(http.StatusBadRequest, "Mergepace couldn't read that form. Reload the page and try again.")
 		}
@@ -534,7 +609,7 @@ func (h *Handler) Connect(w http.ResponseWriter, r *http.Request) {
 // and keeps the connection. The host's own words are never shown.
 func (h *Handler) Finish(w http.ResponseWriter, r *http.Request) {
 	raw, _, ok := h.Sessions.TakePending(w, r)
-	h.serve(w, r, func(ctx context.Context, v *visit) (View, error) {
+	h.serve(w, r, false, func(ctx context.Context, v *visit) (View, error) {
 		q := r.URL.Query()
 		var p pending
 		if !ok || json.Unmarshal(raw, &p) != nil || p.Connect != v.host.ID || p.State == "" ||
@@ -650,7 +725,7 @@ func (v *visit) save(ctx context.Context, g Group, repos []hostconnect.Repo, tok
 // Disconnect ends a group's connection.
 func (h *Handler) Disconnect(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-	h.serve(w, r, func(ctx context.Context, v *visit) (View, error) {
+	h.serve(w, r, false, func(ctx context.Context, v *visit) (View, error) {
 		g, err := v.group(ctx, r.PostFormValue("group"))
 		if err != nil {
 			return View{}, err
