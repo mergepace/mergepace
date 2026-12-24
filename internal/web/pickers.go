@@ -27,8 +27,8 @@ import (
 // The folder tree comes from the tree cache routing reads too
 // (codehost.Trees, shared through the router): read at most once per head
 // of the default branch, the head from push events or read again at most
-// every codehost.HeadTTL. At most codehost.MaxTreeEntries entries are kept,
-// folders first (shallower ones first, so every top-level folder stays);
+// every codehost.HeadTTL. The picker offers at most maxPickerFolders
+// folders (shallower ones first, so every top-level folder stays);
 // the rest is counted ("and N more"), and a list the code
 // host cut short says "at least N". Labels are cached for labelsTTL. "Set
 // for you › Risky files" counts the files of the same cached tree.
@@ -37,8 +37,9 @@ const (
 	// pickerFailTTL is how long a failed read is remembered, so a broken
 	// code host isn't asked again on every page view.
 	pickerFailTTL = codehost.FailTTL
-	// maxPickerEntries caps the entries of one repository's tree kept.
-	maxPickerEntries = codehost.MaxTreeEntries
+	// maxPickerFolders caps the folders the picker offers, shallower ones
+	// first; the rest is counted ("and N more").
+	maxPickerFolders = 5000
 	// pickerLevels is how many folder levels one answer opens.
 	pickerLevels = 2
 )
@@ -222,7 +223,7 @@ func (s *Server) pickerTree(ctx context.Context, repo string) (t *pickerTree, ok
 	if !ok {
 		return nil, false
 	}
-	return &pickerTree{tree}, true
+	return &pickerTree{tree.CutFolders(maxPickerFolders)}, true
 }
 
 // cachedRiskyTree is repo's tree for "Set for you": the cached one, or one

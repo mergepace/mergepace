@@ -39,6 +39,19 @@ func lines(n []*uiNotice) string {
 	return strings.Join(out, " | ")
 }
 
+// A file list the host cut short can't say a file is missing.
+func TestTaskProblemsNeedTheWholeTree(t *testing.T) {
+	t.Parallel()
+	s := &Server{Now: time.Now}
+	h := &briefHost{t: t, paths: []string{"web/page.go"}, cut: true}
+	if _, ok := s.trees().Tree(context.Background(), h, "acme/app", "", time.Time{}); !ok {
+		t.Fatal("tree not read")
+	}
+	if got := s.taskProblems("acme/app", []route.Queued{queued(goodBody, []string{"web/static/app.js", "web/page.go"}, nil)}, nil); got != nil {
+		t.Errorf("said %q", lines(got[0]))
+	}
+}
+
 func TestTaskProblemsLines(t *testing.T) {
 	t.Parallel()
 	s := problemServer(t, true)

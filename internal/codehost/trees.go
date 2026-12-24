@@ -28,8 +28,14 @@ const (
 	FailTTL = 5 * time.Second
 	// ReadTimeout bounds one read of the head and tree.
 	ReadTimeout = 10 * time.Second
-	// MaxTreeEntries caps the entries of one repository's tree kept.
-	MaxTreeEntries = 5000
+	// MaxTreeEntries caps the entries of one repository's tree kept. A tree
+	// over it isn't Whole, and a task's Paths can't be checked against it,
+	// so it is as long as the longest list a code host gives in one answer
+	// (GitHub: 100,000 entries), about 7 MB.
+	MaxTreeEntries = 100_000
+	// MaxTreeTotal caps the entries of all the trees kept: past it the trees
+	// used longest ago are dropped, so a few large repositories don't add up.
+	MaxTreeTotal = 1_000_000
 	// MaxTreeRepos caps the repositories whose trees are kept; past it the
 	// one used longest ago is dropped.
 	MaxTreeRepos = 200
@@ -164,6 +170,17 @@ func (t *Tree) sortedPaths() []string {
 // MoreFolders is how many folders were listed but not kept ("and N more").
 func (t *Tree) MoreFolders() int { return t.AllFolders - len(t.Folders) }
 
+// CutFolders is t with at most n folders, the shallower ones kept first:
+// for a list a person reads. Its files stay as they are.
+func (t *Tree) CutFolders(n int) *Tree {
+	if len(t.Folders) <= n {
+		return t
+	}
+	cut := *t
+	cut.Folders, cut.paths = shallowestFirst(slices.Clone(t.Folders), n), nil
+	return &cut
+}
+
 // Whole reports whether every folder and file the repository has is kept.
 func (t *Tree) Whole() bool {
 	return t.Complete && len(t.Folders) == t.AllFolders && len(t.Files) == t.AllFiles
@@ -187,12 +204,14 @@ type Trees struct {
 	mu    sync.Mutex
 	byKey map[string]*list.Element // of *treeRepo
 	order list.List                // used last in front
+	total int                      // entries kept, of every repository
 }
 
 // treeRepo is one repository's cached head, tree, failure and found
 // entries.
 type treeRepo struct {
-	key string // repository, lower case
+	key  string // repository, lower case
+	size int    // its tree's entries, as counted in Trees.total (Trees.mu)
 	// sem lets one read run at a time, so two pages or a page and a task
 	// read the code host once; a caller waits only while its ctx allows.
 	sem chan struct{}
@@ -246,13 +265,39 @@ func (c *Trees) get(repo string) *treeRepo {
 	}
 	if len(c.byKey) >= MaxTreeRepos {
 		if el := c.order.Back(); el != nil {
-			c.order.Remove(el)
-			delete(c.byKey, el.Value.(*treeRepo).key)
+			c.dropLocked(el)
 		}
 	}
 	e := &treeRepo{key: k, sem: make(chan struct{}, 1)}
 	c.byKey[k] = c.order.PushFront(e)
 	return e
+}
+
+// dropLocked forgets the repository at el. The caller holds c.mu.
+func (c *Trees) dropLocked(el *list.Element) {
+	e := el.Value.(*treeRepo)
+	c.order.Remove(el)
+	delete(c.byKey, e.key)
+	c.total -= e.size
+}
+
+// sized counts e's new tree of n entries, and drops the repositories used
+// longest ago while all the trees hold more than MaxTreeTotal; never e.
+func (c *Trees) sized(e *treeRepo, n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if el := c.byKey[e.key]; el == nil || el.Value != e {
+		return // dropped while its tree was read
+	}
+	c.total += n - e.size
+	e.size = n
+	for c.total > MaxTreeTotal {
+		el := c.order.Back()
+		if el == nil || el.Value == e {
+			return
+		}
+		c.dropLocked(el)
+	}
 }
 
 // SetCodeowners sets where the code host reads CODEOWNERS from, first
@@ -448,6 +493,7 @@ func (c *Trees) read(ctx context.Context, rd TreeReader, repo, branch string, he
 		e.fileHead, e.fileFails = "", 0
 	}
 	e.mu.Unlock()
+	c.sized(e, len(t.Folders)+len(t.Files))
 	c.settle(ctx, e, &read)
 	return t, true, true
 }

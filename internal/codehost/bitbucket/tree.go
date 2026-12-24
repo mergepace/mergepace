@@ -24,9 +24,12 @@ const (
 	// treeDepth is how deep one tree read lists; a folder at that depth may
 	// hold more, so the list is then not complete.
 	treeDepth = 12
-	// maxTreePages bounds one tree read: enough pages for MaxTreeEntries,
+	// maxTreeEntries is the most entries one tree read lists: each page is a
+	// call, so it is far below codehost.MaxTreeEntries.
+	maxTreeEntries = 5000
+	// maxTreePages bounds one tree read: enough pages for maxTreeEntries,
 	// with room for folders that hold nothing.
-	maxTreePages = codehost.MaxTreeEntries/treePageLen + 2
+	maxTreePages = maxTreeEntries/treePageLen + 2
 )
 
 // treeRepo checks owner (the workspace) and name (the repository's slug)
@@ -79,7 +82,7 @@ func (a *Adapter) BranchHead(ctx context.Context, owner, name, branch string) (s
 }
 
 // TreePaths lists the files and folders at commit. It reads at most
-// codehost.MaxTreeEntries entries and maxTreePages pages, and is not
+// maxTreeEntries entries and maxTreePages pages, and is not
 // complete when there were more, or when a folder at treeDepth may hold
 // more than was listed.
 func (a *Adapter) TreePaths(ctx context.Context, owner, name, commit string) ([]string, bool, error) {
@@ -130,7 +133,7 @@ func (a *Adapter) TreePaths(ctx context.Context, owner, name, commit string) ([]
 			if p == "" {
 				continue
 			}
-			if len(paths) >= codehost.MaxTreeEntries {
+			if len(paths) >= maxTreeEntries {
 				return paths, false, nil
 			}
 			if e.Type == "commit_directory" && strings.Count(p, "/")+1 >= treeDepth {
