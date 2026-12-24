@@ -3,7 +3,7 @@
 <div class="task-page" id="task-page"{{if .Loading}} hx-get="{{.Self}}" hx-trigger="load delay:3s" hx-select="#task-page" hx-target="this" hx-swap="outerHTML"{{end}}>
 <p class="task-back"><a href="{{.Back.Href}}">{{.Back.Label}}</a></p>
 {{with .Kicker}}<p class="task-kicker">{{.}}</p>{{end}}
-<div class="task-head">{{template "mp-head" .Head}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{end}}</div>{{end}}</div>
+<div class="task-head">{{template "mp-head" .Head}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{if eq .Label "Follow"}}<span class="hint">You are told on each change, in your Notifications.</span>{{end}}{{end}}</div>{{end}}</div>
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>{{end}}
 <section class="task-where" aria-label="Where it is">{{template "mp-steps" .Steps}}</section>

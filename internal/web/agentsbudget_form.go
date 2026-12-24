@@ -107,6 +107,9 @@ type budgetResult struct {
 	Prefill *budgetSpec
 	// Unchanged: it was already set that way.
 	Unchanged bool
+	// Typed is the amount that was typed and not understood, kept in the
+	// box beside the problem so it can be fixed, not typed again.
+	Typed string
 }
 
 // usageBudgetView is the Usage budget part of the How much card.
@@ -332,6 +335,9 @@ func (s *Server) budgetViewFor(r *http.Request, repo string, res *budgetResult) 
 	if p := v.Res.Prefill; p != nil {
 		v.Amount, v.Week, v.Notify = strconv.FormatInt(p.Amount, 10), p.Week, p.Notify
 	}
+	if v.Res.Typed != "" {
+		v.Amount = v.Res.Typed
+	}
 	if !v.Has && v.CanEdit && v.Locked == "" && v.Note == "" {
 		v.Summary += ". Set one"
 	}
@@ -459,8 +465,8 @@ func (s *Server) saveBudget(w http.ResponseWriter, r *http.Request) {
 	} else {
 		amount, ok := parseBudgetAmount(r.PostFormValue("amount"))
 		if !ok {
-			fail(http.StatusUnprocessableEntity, fmt.Sprintf("Nothing was saved: type the usage budget as a number of tokens from %s to %s, for example 2M or 500k.",
-				usage.Short(settings.MinBudgetAmount), usage.Short(settings.MaxBudgetAmount)))
+			s.budgetBack(w, r, repo, http.StatusUnprocessableEntity, budgetResult{Typed: strings.TrimSpace(r.PostFormValue("amount")), Problem: fmt.Sprintf("Nothing was saved: type the usage budget as a number of tokens from %s to %s, for example 2M or 500k.",
+				usage.Short(settings.MinBudgetAmount), usage.Short(settings.MaxBudgetAmount))})
 			return
 		}
 		spec.Amount = amount
