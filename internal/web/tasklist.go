@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -422,4 +423,37 @@ func (s *Server) taskListRefused(repo string, err error, f *taskForm, problem *s
 	s.Log.Warn("task list page", "repo", repo, "err", err)
 	*problem = msgTasksDBDown
 	return http.StatusServiceUnavailable
+}
+
+// ownQueueNow is queue with the tasks of Mergepace's own list as the list
+// has them now (#838), though the cards were read before the last press:
+// a removed or finished one is gone, a saved one has its new title, and
+// the moved ones are in their new places. It works from the saved list
+// alone: nothing is read from the git host. Tasks from other sources stay
+// as they were. When own isn't the whole list (ownAll false) nothing is
+// left out. The queue is not changed.
+func ownQueueNow(queue []route.Queued, own []ownTaskRow, ownAll bool) []route.Queued {
+	now := make(map[string]ownTaskRow, len(own))
+	for _, t := range own {
+		now[t.Ref] = t
+	}
+	out := make([]route.Queued, 0, len(queue))
+	moved := false
+	for _, q := range queue {
+		if q.SourceName == config.SourceBuiltin {
+			t, ok := now[q.Ref]
+			switch {
+			case !ok && ownAll:
+				continue
+			case ok:
+				moved = moved || q.Priority != t.Priority
+				q.Title, q.Priority = t.Title, t.Priority
+			}
+		}
+		out = append(out, q)
+	}
+	if moved {
+		slices.SortStableFunc(out, func(a, b route.Queued) int { return b.Priority - a.Priority })
+	}
+	return out
 }
