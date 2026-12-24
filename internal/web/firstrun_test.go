@@ -1156,9 +1156,8 @@ func TestFirstRunCarefulIsTheRulesChoice(t *testing.T) {
 	}
 }
 
-// A looser pick on the first run saves nothing until "Use it": Change who
-// may merge lists its "Looser:" lines, with buttons that keep to the first
-// run, and the saved pick goes on to the tour.
+// A looser pick on the first run saves nothing until "Use it": the step
+// itself asks, as Rules does, and the saved pick goes on to the tour.
 func TestFirstRunCarefulLooserAsksFirst(t *testing.T) {
 	t.Parallel()
 
@@ -1168,10 +1167,14 @@ func TestFirstRunCarefulLooserAsksFirst(t *testing.T) {
 	c := keepJar(browser)
 	v := carefulVersion(t, pageOK(t, browser, site.URL+"/start?repo=acme/app&step=careful"))
 	resp, body := sendMerge(t, c, site.URL, url.Values{"action": {"answer:tests_pass"}, "v": {v}, "page": {firstRunPage}})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Looser:") ||
-		!strings.Contains(body, `<input type="hidden" name="page" value="first"><input type="hidden" name="v" value="`+v+`"><input type="hidden" name="confirm" value="1">`) ||
-		!strings.Contains(body, `href="/start?repo=acme%2Fapp&amp;step=tour"`) {
+	if resp.StatusCode != http.StatusOK || screenOf(body) != stepCareful ||
+		!strings.Contains(body, `<input type="hidden" name="page" value="first"><input type="hidden" name="v" value="`+v+`"><input type="hidden" name="confirm" value="1">`) {
 		t.Fatalf("a looser pick: %d\n%s", resp.StatusCode, body)
+	}
+	inOrder(t, body, "Step 3 of 4", "How careful should it be?", `value="answer:tests_pass" checked>`, ">Use this</button>",
+		"Fast instead of Careful?", "Nothing is saved yet.", "Looser:", ">Use it</button>", `href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`)
+	if n := len(filledButton.FindAllString(body, -1)); n != 1 {
+		t.Errorf("%d filled buttons, want 1", n)
 	}
 	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
 		t.Fatal("a looser pick saved before Use it")
@@ -1192,9 +1195,9 @@ func TestFirstRunCarefulLooserAsksFirst(t *testing.T) {
 }
 
 // #543: alone on a repository, "Use this" on the choice in force goes on to
-// the tour and saves nothing. Another choice nobody can meet still warns,
-// with a way on that keeps the choice in force and a way back to setup;
-// Change who may merge itself still warns on the choice in force.
+// the tour and saves nothing. Another choice asks once: a reviewer agent
+// reads risky files, as nobody else can approve, with a way on that keeps the
+// choice in force. Change who may merge still warns on the choice in force.
 func TestFirstRunCarefulAlone(t *testing.T) {
 	t.Parallel()
 
@@ -1216,22 +1219,29 @@ func TestFirstRunCarefulAlone(t *testing.T) {
 		t.Fatal("the choice in force saved something")
 	}
 
-	// Another choice that needs a person nobody can give still says so.
+	// Another choice gives risky files a reviewer agent, and says why.
 	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:small_changes"}, "v": {v}, "page": {firstRunPage}})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="answers-warn"`) ||
-		!strings.Contains(body, htmlText("Nothing is saved yet. Only you can approve")) {
-		t.Fatalf("a choice nobody can meet: %d\n%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || screenOf(body) != stepCareful {
+		t.Fatalf("another choice: %d\n%s", resp.StatusCode, body)
 	}
-	warn := body[strings.Index(body, `id="answers-warn"`):]
-	warn = warn[:strings.Index(warn, `id="merge-choices"`)]
-	inOrder(t, warn, ">Use a reviewer agent for risky files</button>", `href="/r/acme/app/agents">Add a reviewer account</a>`,
-		`href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`)
-	if !strings.Contains(body, `<a class="back" href="/start?repo=acme%2Fapp&amp;step=careful">‹ Back to setup</a>`) {
-		t.Fatalf("no way back to setup\n%s", body)
-	}
+	inOrder(t, body, "Balanced instead of Careful?", "Risky files get a reviewer agent.", ">Use it</button>",
+		`href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`, htmlText(noApproversSentence), `href="/r/acme/app/agents">Add a reviewer account</a>`)
 	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
-		t.Fatal("the warning saved something")
+		t.Fatal("the question saved something")
 	}
+	resp, _ = sendMerge(t, c, site.URL, url.Values{"action": {"answer:small_changes"}, "v": {v}, "page": {firstRunPage}, "risky": {"reviewer"}, "confirm": {"1"}})
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/start?repo=acme%2Fapp&step=tour&saved=answer") {
+		t.Fatalf("Use it: %d to %q", resp.StatusCode, loc)
+	}
+	// A pick from a step that is out of date saves nothing and says so there.
+	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {v}, "page": {firstRunPage}})
+	if resp.StatusCode != http.StatusConflict || screenOf(body) != stepCareful || !strings.Contains(body, "Nothing was saved: these rules changed") {
+		t.Fatalf("out of date: %d\n%s", resp.StatusCode, body)
+	}
+	if st, _ := s.Settings.Get("acme/app"); answerNameOf(*st.Merge) != "small_changes" {
+		t.Fatalf("saved %q", answerNameOf(*st.Merge))
+	}
+	v = rulesVersionOn(t, pageOK(t, browser, site.URL+"/r/acme/app/rules/merge"))
 
 	// Change who may merge itself is unchanged: the choice in force warns
 	// there, with no first-run links.

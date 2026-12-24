@@ -269,10 +269,13 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
   // A new page opened: move focus to the page's main part, so keyboard users
   // start at its top and screen readers read the new page, and make sure the
-  // tab title is the new page's (htmx sets it from the answer).
+  // tab title is the new page's (htmx sets it from the answer). A page that
+  // asks something first has the focus there, as on a full load, once htmx
+  // has scrolled the new page to its top.
   document.addEventListener("htmx:afterSettle", function (e) {
     var d = e.detail;
     if (!d || !d.boosted) return;
+    if (document.querySelector("[data-focus]")) { setTimeout(function () { mpAsk(document); }); return; }
     var main = document.getElementById("main");
     if (!main) return;
     if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
@@ -578,7 +581,11 @@ document.addEventListener("htmx:configRequest", function (e) {
     b.said = null;
     if (box && box.firstElementChild) return;
     var fresh = answerLines().filter(function (a) { return had.indexOf(a[0]) < 0; })[0];
-    if (fresh) mpShow(fresh[1]);
+    if (!fresh) return;
+    // A question takes the focus too, so it is read out and answered next.
+    var q = fresh[1].closest("[data-focus]");
+    if (q) q.focus({ preventScroll: true });
+    mpShow(fresh[1]);
   }
   document.addEventListener("htmx:oobAfterSwap", function () { back(false); });
   document.addEventListener("htmx:afterSwap", function () { back(false); });

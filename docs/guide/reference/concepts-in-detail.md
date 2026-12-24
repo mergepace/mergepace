@@ -51,7 +51,7 @@ gave back #307"), and the Report's list reads the same way.
 Every saved change to the rules and limits adds a line to **What
 happened** too, naming who changed what and the value before and after:
 "octo-owner changed Agent starts a day: 200 → 1,000", "octo-owner changed
-who may merge: Only people approve → A reviewer agent checks". One save is
+who may merge: Careful → Balanced". One save is
 one line, whether it was made on Rules, Customize, Team › How much may agents use? or
 through the settings API. A save that changes nothing adds no line, and
 a change of what Mergepace does keeps its own line. A change Mergepace
@@ -234,20 +234,20 @@ agent takes it.
 ## Merge rules and reviewer agents
 
 Merge rules decide, for each pull request, who may merge it. On the **Rules**
-tab, **What's on now** lists the rules in force, and **Change who may merge**
-opens its own page where you pick one answer to "Who may merge agents' pull
-requests?". A looser pick lists every **Looser:** line and your open pull
-requests (each linking to the code host) before anything is saved. At the top of
-**Rules**, **What Mergepace does** says whether agents take tasks and merge,
+tab you pick **Careful**, **Balanced** or **Fast** at the top; a looser pick
+lists every **Looser:** line under the choice before anything is saved.
+**Customize › Who may merge** opens **Change who may merge**, with all four
+answers and what a pick means for each open pull request. **What's on now**
+lists the rules in force, **What Mergepace does** says whether agents take tasks and merge,
 take tasks while people merge, or only watch, and **Merge safety** holds the
 checks around merging. The answers are:
 
 - **Only people approve:** people with write access approve on the code host;
-- **A reviewer agent checks:** a reviewer agent approves, then the agent merges
-  docs changes on its own (the recommended answer);
-- **Agents merge small changes:** small changes merge once tests pass, bigger
-  ones get a reviewer agent;
-- **Agents merge when tests pass:** everything merges once tests pass.
+- **Careful:** a reviewer agent approves; docs changes merge on their own (the
+  recommended answer);
+- **Balanced:** small changes merge once tests pass, bigger ones get a
+  reviewer agent;
+- **Fast:** everything merges once tests pass, except risky files.
 
 Under the three answers that let agents merge, a change to files outside its
 task's Paths (the files the task's `Paths:` line doesn't name) goes to a

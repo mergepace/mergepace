@@ -105,7 +105,7 @@ func TestSettingMoves(t *testing.T) {
 	moves := settingMoves(before, after, base)
 	text := settingChangeText(moves)
 	for _, want := range []string{
-		"who may merge: Only people approve → Agents merge small changes",
+		"who may merge: Only people approve → Balanced",
 		"Agent starts a day: " + countWords(base.Pace.DailyStarts) + " → 1,000",
 		"other settings",
 	} {

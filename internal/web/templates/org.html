@@ -61,6 +61,7 @@
       {{with .Note}}<p class="hint">{{.}}</p>{{end}}
       <p class="actions">{{if .CanPick}}<button type="submit"{{if not $.First.Quiet}} class="primary"{{end}}>Use this</button>{{if .Now}} <a href="{{.Next}}">Keep it</a>{{end}}{{else}}<a class="button{{if not $.First.Quiet}} primary{{end}}" href="{{.Next}}">Next</a>{{end}}</p>
     </form>
+    {{template "level-ask" .Answer}}
   {{end}}{{else if eq .Open "tour"}}
     {{with .TourLink}}<p><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
   {{end}}

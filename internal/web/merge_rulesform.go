@@ -86,6 +86,9 @@ type mergeForm struct {
 	// Top is the top of the page: the one choice, the gates, what agents
 	// should know and stuck work (rulesparts.go, rulesTopFor).
 	Top *rulesTop
+	// Level is a pick of that choice that saved nothing: its question, or
+	// why (rulespick.go).
+	Level *changeMergeView
 	// PRsWaiting: the page is drawn from kept state alone (keptHost, #5658);
 	// the open pull requests need the code host and come with the page's
 	// own refresh (RefreshHref).
@@ -279,7 +282,7 @@ func (s *Server) mergeFormFor(r *http.Request, repo string, canEdit bool) *merge
 	f.NoTests = s.noTestsViewFor(r, repo, f)
 	f.Checklist = s.checklistViewFor(r, repo, f)
 	for _, n := range mergerule.PresetNames {
-		f.Presets = append(f.Presets, presetChoice{n, mergerule.PresetTitles[n]})
+		f.Presets = append(f.Presets, presetChoice{n, answerTitles[n]})
 	}
 	if s.Settings != nil {
 		f.Base = s.Settings.Base.Merge
