@@ -30,7 +30,9 @@ type site struct {
 	refuse map[string]error  // repository: why the host refuses
 	token  error
 	down   error
-	failed []string // Refuse's answers
+	failed []string  // Refuse's answers
+	since  time.Time // the last activeSince asked for
+	active []string  // the connections said to be active, with when
 }
 
 const connection = "5:forge.example"
@@ -110,7 +112,8 @@ func (s *site) RemoveWebhook(_ context.Context, repo, _ string) error {
 	return s.refuse[repo]
 }
 
-func (s *site) TakeDueHostHooks(_ context.Context, conn string, now, until time.Time, limit int) ([]Due, error) {
+func (s *site) TakeDueHostHooks(_ context.Context, conn string, now, until, activeSince time.Time, limit int) ([]Due, error) {
+	s.since = activeSince
 	if (conn != "" && conn != connection) || !until.After(now) {
 		return nil, nil
 	}
@@ -125,6 +128,13 @@ func (s *site) SetHostHook(ctx context.Context, d Due, at time.Time, problem str
 	defer s.mu.Unlock()
 	s.saved[d.RepoID] = fmt.Sprintf("in place: %v, problem: %q, next in %v", !at.IsZero(), problem, next.Sub(clock))
 	return ctx.Err()
+}
+
+func (s *site) HostConnectionsActive(_ context.Context, ids []string, at time.Time) error {
+	for _, id := range ids {
+		s.active = append(s.active, fmt.Sprintf("%s at %v", id, at.Sub(clock)))
+	}
+	return nil
 }
 
 func (s *site) HostHookKeyOfRepo(_ context.Context, _, repo string) (string, []byte, bool, error) {
@@ -146,6 +156,10 @@ func TestRunAddsWebhooks(t *testing.T) {
 	}
 	if got := s.saved["71"]; got != `in place: false, problem: "The host said no.", next in 1h0m0s` {
 		t.Errorf("71 saved as %s", got)
+	}
+	// Groups quiet for a week are left alone (the store leaves them out).
+	if want := clock.Add(-7 * 24 * time.Hour); !s.since.Equal(want) {
+		t.Errorf("asked for groups active since %v, want %v", s.since, want)
 	}
 
 	// The daily look adds one back that is gone and leaves one that is there.
@@ -262,6 +276,10 @@ func TestReceive(t *testing.T) {
 		}
 		if c.code == http.StatusUnauthorized && !slices.Equal(s.failed, []string{"This webhook isn't one Mergepace added."}) {
 			t.Errorf("%s: says why: %q", name, s.failed)
+		}
+		// Only an event that is believed wakes its group.
+		if woke := c.code == http.StatusNoContent; !slices.Equal(s.active, map[bool][]string{true: {connection + " at 0s"}}[woke]) {
+			t.Errorf("%s: active %q, want woken %v", name, s.active, woke)
 		}
 	}
 }

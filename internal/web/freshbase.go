@@ -966,7 +966,7 @@ func catchUpOf(ans mergeAnswer, r freshHeldRec, ok bool, blocks int) (catchUpPul
 // facts only; once its description names a claimed task the next merge
 // check replaces the hold and it wants a catch-up again.
 func mergeNotByMergepace(ans mergeAnswer) bool {
-	return ans.mergeHeld == unclaimedWhy
+	return isUnclaimedWhy(ans.mergeHeld)
 }
 
 // nextToMergeAfter is the reason a pull request isn't brought up to date

@@ -25,6 +25,24 @@ func TestPRTasksPartOf(t *testing.T) {
 	}
 }
 
+// A tracker's task the description says it finishes, in any form
+// route.ClosingRefs reads, is one of the pull request's tasks (#874); "#N"
+// refs stay github.ClosedBy's (a negated one isn't a task), and nothing is
+// listed twice.
+func TestPRTasksTrackersTask(t *testing.T) {
+	t.Parallel()
+
+	var pd github.PullDetail
+	pd.Head.Ref = "claude/x"
+	pd.Base.Ref = "main"
+	pd.Body = "Fixes LIN-482, closes: ENG-7 and done group/project#12. Doesn't fix #9. Fixes #3, fixes lin-482, Fixes mergepace:fix-main."
+	got := prTasks(pd)
+	want := []string{"claude/x", "#3", "mergepace:fix-main", "LIN-482", "ENG-7", "group/project#12"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("prTasks = %v, want %v", got, want)
+	}
+}
+
 // "Part of #12" only names the task: with no claim of #12 (or of its
 // branch) through Mergepace, the pull request still isn't an agent's
 // claimed work, so Mergepace doesn't merge it. A claim of another task
