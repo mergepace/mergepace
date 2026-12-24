@@ -663,9 +663,10 @@ type Server struct {
 	// (#858, notify.go); nil without a database: no bell then.
 	Notify notify.Store
 	views  views
-	// AlertEmail emails main red over an hour, or nothing merged for two
-	// hours, to the server's alert address (#6495, notify_email.go); nil:
-	// no alert emails.
+	// AlertEmail is the server's email (#6495, notify_email.go): it sends
+	// main red over an hour, or nothing merged for two hours, to the
+	// server's alert address, and what people chose for themselves (#45);
+	// nil: no email.
 	AlertEmail *AlertEmail
 
 	// Deploys keeps each repository's deploy fact (#860, deploy.go); nil
@@ -1288,6 +1289,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /notifications", s.ui(s.notificationsPage))
 	mux.Handle("POST /notifications/read", s.ui(s.markReadPage))
 	mux.Handle("POST /notifications/keep", s.ui(s.keepLooserPage))
+	emailRoutes(mux, s) // "Email me" on Notifications (notify_email.go)
 	// The account page, Delete my account and Sign out or Disconnect on a
 	// row are also a company-only account's (accountUI); its sign-in methods (accountlink.go): Link
 	// another and its confirmation, and Unlink, each a same-origin form.

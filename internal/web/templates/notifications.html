@@ -1,6 +1,16 @@
 {{define "content"}}
+{{with .Notes.Confirm}}
+<section class="card" aria-labelledby="confirm-title">
+  <h1 id="confirm-title">Confirm your email address</h1>
+  {{if .Problem}}{{template "notice" ($.Bad .Problem)}}
+  <p><a class="button" href="/notifications#email-me">Open Notifications</a></p>
+  {{else}}<p>Mergepace will send your emails to <strong>{{.Address}}</strong>.</p>
+  <form method="post" action="/notifications/email/confirm" hx-boost="true"><input type="hidden" name="link" value="{{.Link}}"><button type="submit" class="primary">Confirm</button></form>{{end}}
+</section>
+{{else}}
 <div class="page-head"><h1>Notifications</h1></div>
 {{template "notes" .}}
+{{end}}
 {{end}}
 
 {{define "notes"}}<div id="notes">
@@ -14,6 +24,7 @@
   {{if .NeedUI}}<div id="notes-need">{{template "rows" .NeedUI}}</div>{{end}}
   {{if .Unread}}<div class="actions">{{template "ui-action" .MarkRead}}</div>{{end}}
 </section>
+{{template "emailme" $}}
 <section class="card" aria-labelledby="more-title" id="notes-more">
   <h2 id="more-title">More</h2>
   <details id="notes-fixed" data-count="{{.Fixed}}">
@@ -31,3 +42,19 @@
 {{end}}
 {{end}}
 </div>{{end}}
+
+
+{{/* "Email me" (#45, notify_email.go): Save and Send again swap only this card. Not a filled button: the page's one is Mark all read. */}}
+{{define "emailme"}}{{with .Notes.Email}}<section class="card" id="email-me" aria-labelledby="email-title">
+  <h2 id="email-title">Email me</h2>
+  {{if .Off}}<p>Email isn't set up on this server.</p>{{else}}
+  {{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}
+  {{with .WaitRows}}{{template "rows" .}}{{end}}
+  <form method="post" action="/notifications/email" hx-post="/notifications/email" hx-target="#email-me" hx-swap="outerHTML" hx-sync="this:drop">
+    {{template "choices" .Picks}}
+    <label>Send them to
+      <input type="email" name="address" value="{{.Typed}}" maxlength="254" autocomplete="email" placeholder="name@example.com"></label>
+    <div class="actions"><button type="submit">Save</button>{{if .Done}} <span role="status">Saved ✓</span>{{end}}</div>
+  </form>
+  {{end}}
+</section>{{end}}{{end}}
