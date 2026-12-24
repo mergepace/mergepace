@@ -147,3 +147,35 @@ func TestTaskRefusedByTheServer(t *testing.T) {
 		t.Fatalf("%d %v", code, err)
 	}
 }
+
+// add sends the fields of the one task format too (empty when not given);
+// edit only the ones given (#624).
+func TestTaskSendsTheFormatFields(t *testing.T) {
+	sent := taskServer(t, http.StatusCreated, `{"status":"added","ref":"ENG-5","title":"Export"}`)
+	capture(t)
+	if code, err := runTask([]string{"add", "--repo", "acme/app", "--ref", "ENG-5", "--title", "Export", "--what", "Export it as CSV.",
+		"--after", "ENG-4, #12", "--how-to-check", "go test ./api", "--not-in-task", "The page.", "--design", "tasks design"}); code != 0 || err != nil {
+		t.Fatalf("%d %v", code, err)
+	}
+	b := (*sent)[0].Body
+	if b["what"] != "Export it as CSV." || b["how_to_check"] != "go test ./api" || b["not_in_task"] != "The page." || b["design"] != "tasks design" {
+		t.Fatalf("body %v", b)
+	}
+	if a, _ := b["after"].([]any); len(a) != 2 || a[0] != "ENG-4" || a[1] != "#12" {
+		t.Fatalf("after %v", b["after"])
+	}
+	if code, err := runTask([]string{"add", "--repo", "acme/app", "--title", "Plain"}); code != 0 || err != nil {
+		t.Fatalf("%d %v", code, err)
+	}
+	if b := (*sent)[1].Body; b["what"] != "" || b["design"] != "" {
+		t.Fatalf("add without them sends them empty: %v", b)
+	}
+	if code, err := runTask([]string{"edit", "--repo", "acme/app", "--ref", "ENG-5", "--after", ""}); code != 0 || err != nil {
+		t.Fatalf("%d %v", code, err)
+	}
+	if s := (*sent)[2]; s.Method != http.MethodPatch || len(s.Body) != 3 {
+		t.Fatalf("edit sent %+v", s)
+	} else if a, ok := s.Body["after"].([]any); !ok || len(a) != 0 {
+		t.Fatalf("edit after: %v", s.Body)
+	}
+}

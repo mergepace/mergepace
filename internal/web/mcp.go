@@ -385,6 +385,12 @@ func taskProps(add bool) map[string]any {
 		"paths":     map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.MaxPathLength}, "maxItems": route.MaxPaths, "description": "Optional: the files or globs the task may change, e.g. web/login.go, docs/**."},
 		"done_when": map[string]any{"type": "string", "maxLength": route.BuiltinDoneWhenMax, "description": "Optional: what has to be true for the task to be done."},
 		"priority":  map[string]any{"type": "integer", "minimum": 0, "maximum": route.UrgentPriority, "description": "Optional: 0 (the default) to 3 (urgent). Higher goes first."},
+		"what":      map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax, "description": "Optional: what and why, in 1 to 3 sentences."},
+		"after": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.BuiltinRefMax}, "maxItems": route.MaxAfter,
+			"description": "Optional: refs of the tasks it waits for, e.g. #12 or ENG-4. It isn't handed out while one is open."},
+		"how_to_check": map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax, "description": "Optional: the command or steps that show it works. A suggestion: it never replaces the repository's own checks."},
+		"not_in_task":  map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax, "description": "Optional: what a builder could wrongly add."},
+		"design":       map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax, "description": "Optional: the design sections or references it follows, on one line."},
 	}
 	if add {
 		p["created_at"] = map[string]any{"type": "string", "maxLength": 40, "description": "Optional: when the task was written (RFC 3339): tasks written earlier go first."}
@@ -1311,7 +1317,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 		{
 			Name: "edit_task", Title: "Change a task in Mergepace's list",
 			Description: "Change the fields you send of one open task in the repository's own list (you need write access), keeping the others and its place. " +
-				"Send an empty url, paths or done_when to clear it. Returns status updated with the task as kept.",
+				"Send an empty url, paths, done_when, what, after, how_to_check, not_in_task or design to clear it. Returns status updated with the task as kept.",
 			InputSchema: obj(taskProps(false), "ref"),
 			Annotations: map[string]any{"destructiveHint": false, "idempotentHint": true},
 			Call:        s.mcpTaskWrite((*Server).editOwnTask),

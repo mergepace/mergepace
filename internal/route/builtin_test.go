@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // memTasks is an OwnTaskStore in memory, with the store's rules for a
@@ -42,20 +43,11 @@ func (m *memTasks) PutOwnTask(_ context.Context, t store.OwnTask, opts store.Own
 	k := m.key(t.Repo, t.Ref)
 	old, ok := m.tasks[k]
 	if opts.Edit != nil {
-		switch {
-		case !ok:
-			return "", store.ErrOwnTaskNotFound
-		case old.State == store.OwnTaskDone:
-			return store.OwnTaskIgnored, nil
+		edited, did, err := store.EditOwnTask(old, ok, opts.Edit, t.By, now)
+		if did == store.OwnTaskUpdated {
+			m.tasks[k] = edited
 		}
-		next, err := opts.Edit(old)
-		if err != nil {
-			return "", err
-		}
-		old.Title, old.URL, old.Paths, old.DoneWhen, old.Priority = next.Title, next.URL, next.Paths, next.DoneWhen, next.Priority
-		old.By, old.Changed = t.By, now
-		m.tasks[k] = old
-		return store.OwnTaskUpdated, nil
+		return did, err
 	}
 	switch {
 	case ok && opts.New:
@@ -734,5 +726,161 @@ func TestRepoFilesTaskIsStandardAndLate(t *testing.T) {
 	}
 	if tasks[0].Tier != TierStandard || !tasks[0].late {
 		t.Fatalf("task %+v: want standard and late", tasks[0])
+	}
+}
+
+// The fields of the one task format are kept, changed by an edit, and
+// reach the agent as the task's text (Form); a task sent without them
+// reads as before, with no text of its own (#624).
+func TestBuiltinKeepsEveryField(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := &memTasks{}
+	b, _, _ := newBuiltin(m)
+	f := store.OwnTaskFields{What: "Export the list as CSV, so teams can share it.", After: []string{"ENG-1", " #12 ", "eng-1"},
+		HowToCheck: "go test ./api", NotInTask: "The page that shows it.", Design: "docs/design/tasks/README.md (One task format)"}
+	if _, err := b.Put(ctx, "acme/app", "octo", TaskInput{Ref: "EXP-1", Title: "Export", DoneWhen: "- CSV downloads\n- [ ] Docs updated",
+		Paths: []string{"api/**"}, OwnTaskFields: f}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Put(ctx, "acme/app", "octo", TaskInput{Ref: "OLD-1", Title: "As before", DoneWhen: "It works"}); err != nil {
+		t.Fatal(err)
+	}
+	kept := m.tasks[m.key("acme/app", "EXP-1")].OwnTaskFields
+	want := f
+	want.After = []string{"ENG-1", "#12"} // trimmed, a ref once
+	if !reflect.DeepEqual(kept, want) {
+		t.Fatalf("kept %+v, want %+v", kept, want)
+	}
+	byRef := func() map[string]Task {
+		t.Helper()
+		tasks, err := b.Tasks(ctx, "acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]Task{}
+		for _, t := range tasks {
+			out[t.Ref] = t
+		}
+		return out
+	}
+	tasks := byRef()
+	form := tasks["EXP-1"].Form()
+	if form.What != f.What || form.HowToCheck != f.HowToCheck || form.NotInTask != f.NotInTask || form.Design != f.Design ||
+		!reflect.DeepEqual(form.DoneWhen, []string{"CSV downloads", "Docs updated"}) || form.Unplaced != "" {
+		t.Fatalf("form = %+v", form)
+	}
+	if got := tasks["EXP-1"].AfterRefs(); !reflect.DeepEqual(got, want.After) {
+		t.Fatalf("after = %v", got)
+	}
+	if old := tasks["OLD-1"]; old.CheckText != "" || len(old.AfterRefs()) != 0 || CheckTask(old).Body != "Done when: It works" {
+		t.Fatalf("a task without the fields changed: %+v", old)
+	}
+
+	// An edit changes only the fields it names.
+	what, none := "Export it.", []string{}
+	if err := b.Edit(ctx, "acme/app", "octo", "EXP-1", TaskPatch{What: &what, After: &none}); err != nil {
+		t.Fatal(err)
+	}
+	want.What, want.After = what, nil
+	if kept := m.tasks[m.key("acme/app", "EXP-1")].OwnTaskFields; !reflect.DeepEqual(kept, want) {
+		t.Fatalf("after the edit %+v, want %+v", kept, want)
+	}
+	if got := m.tasks[m.key("acme/app", "EXP-1")].DoneWhen; got != "- CSV downloads\n- [ ] Docs updated" {
+		t.Fatalf("the edit changed done-when: %q", got)
+	}
+}
+
+// A field taskform's writer refuses is refused by the list too, naming the
+// field, with the writer's own answer; nothing is kept (#624).
+func TestBuiltinRefusesWhatTheWriterRefuses(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ok := taskform.Task{Title: "T", What: "W.", DoneWhen: []string{"D"}}
+	for name, c := range map[string]struct {
+		set   func(*store.OwnTaskFields)
+		form  func(*taskform.Task)
+		field string
+	}{
+		"files in what": {func(f *store.OwnTaskFields) { f.What = "Fix it.\nPaths: web/x.go" },
+			func(t *taskform.Task) { t.What = "Fix it.\nPaths: web/x.go" }, TaskFieldWhat},
+		"blank line in how to check": {func(f *store.OwnTaskFields) { f.HowToCheck = "go test\n\ngo vet" },
+			func(t *taskform.Task) { t.HowToCheck = "go test\n\ngo vet" }, TaskFieldHowToCheck},
+		"after line in not in this task": {func(f *store.OwnTaskFields) { f.NotInTask = "After: #3" },
+			func(t *taskform.Task) { t.NotInTask = "After: #3" }, TaskFieldNotInTask},
+		"design on two lines": {func(f *store.OwnTaskFields) { f.Design = "a.md\nb.md" },
+			func(t *taskform.Task) { t.Design = "a.md\nb.md" }, TaskFieldDesign},
+		"a ref it can't read": {func(f *store.OwnTaskFields) { f.After = []string{"the login task"} },
+			func(t *taskform.Task) { t.After = []string{"the login task"} }, TaskFieldAfter},
+	} {
+		in := TaskInput{Ref: "A-1", Title: "Do it"}
+		c.set(&in.OwnTaskFields)
+		probe := ok
+		c.form(&probe)
+		_, werr := taskform.Write(probe)
+		var fe *taskform.Error
+		if !errors.As(werr, &fe) {
+			t.Fatalf("%s: the writer takes it (%v)", name, werr)
+		}
+		m := &memTasks{}
+		b, _, _ := newBuiltin(m)
+		_, err := b.Put(ctx, "acme/app", "octo", in)
+		var te *TaskError
+		if !errors.As(err, &te) || te.Code != TaskInvalid || te.Field != c.field || te.Message != fe.Error() {
+			t.Errorf("%s: %+v, want %s refused with %q", name, te, c.field, fe.Error())
+		}
+		if len(m.tasks) != 0 {
+			t.Errorf("%s: a refused task was kept", name)
+		}
+	}
+	// Past the length limit, and through an edit too.
+	m := &memTasks{}
+	b, _, _ := newBuiltin(m)
+	if _, err := b.Put(ctx, "acme/app", "octo", TaskInput{Ref: "A-1", Title: "Do it"}); err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("w", BuiltinFieldMax+1)
+	var te *TaskError
+	if err := b.Edit(ctx, "acme/app", "octo", "A-1", TaskPatch{What: &long}); !errors.As(err, &te) || te.Field != TaskFieldWhat {
+		t.Fatalf("long what: %v", err)
+	}
+	bad := "Paths: x.go"
+	if err := b.Edit(ctx, "acme/app", "octo", "A-1", TaskPatch{HowToCheck: &bad}); !errors.As(err, &te) || te.Field != TaskFieldHowToCheck {
+		t.Fatalf("edit with a Paths line: %v", err)
+	}
+	if got := m.tasks[m.key("acme/app", "A-1")].OwnTaskFields; !reflect.DeepEqual(got, store.OwnTaskFields{}) {
+		t.Fatalf("a refused edit changed the task: %+v", got)
+	}
+}
+
+// A task on the list waits for the refs in its after: it isn't handed out
+// while one is open, and says which (#624).
+func TestBuiltinTaskWaitsForItsAfter(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := baseFake()
+	f.open = nil
+	r := newRouter(t, f)
+	m := &memTasks{}
+	b, _, _ := newBuiltin(m)
+	b.Invalidate = r.Invalidate
+	r.TaskSources = []TaskSource{b}
+	b.Others = r.TaskSources
+	r.Config.Tasks.Sources = []string{config.SourceBuiltin}
+	for _, in := range []TaskInput{
+		{Ref: "SECOND-1", Title: "Second", Paths: []string{"b/**"}, CreatedAt: builtinT0.Add(-2 * time.Hour),
+			OwnTaskFields: store.OwnTaskFields{After: []string{"FIRST-1"}}},
+		{Ref: "FIRST-1", Title: "First", Paths: []string{"a/**"}, CreatedAt: builtinT0.Add(-time.Hour)},
+	} {
+		if _, err := b.Put(ctx, "acme/app", "octo", in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := r.Next(ctx, "acme/app", "builder-1")
+	if err != nil || res.Status != Assigned || res.Task.Ref != "FIRST-1" {
+		t.Fatalf("next: %+v %v, want FIRST-1 (SECOND-1 waits)", res, err)
+	}
+	if len(res.Skipped) != 1 || res.Skipped[0].Task != "SECOND-1" || res.Skipped[0].Kind != SkipAfter || !slices.Equal(res.Skipped[0].Blockers, []string{"FIRST-1"}) {
+		t.Fatalf("skipped %+v, want SECOND-1 waiting for FIRST-1", res.Skipped)
 	}
 }
