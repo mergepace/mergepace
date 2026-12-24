@@ -76,6 +76,22 @@ folded away. It shows, in this order:
   main, the merge train that never forms, a test run on main per merge, a
   full open pull request limit) need numbers Mergepace doesn't save yet and
   don't show.
+- **What Mergepace learned**: a fold at the top of the Report, drawn from
+  saved trials only (it never waits on GitHub). Where **Apply suggestions**
+  is set to *Try changes and keep what helps*, each trial is one sentence,
+  newest first, 10 at first and **Show more** for the rest:
+  - *Trying*: "Reviewers at once: 2 or 3. Day 5 of 14." with **Stop**, which
+    ends the trial and keeps the saved value.
+  - *Kept*: "3 reviewers at once instead of 2." with the wait on each side
+    and **Undo**, which puts the old value back (only if nobody changed the
+    setting since).
+  - *Dropped* and *Stopped*: why, and "Not tried again before [date]". A
+    trial with too little work says how many more days or tasks it needed.
+  - *Undone*: the old value is back and isn't tried again for 90 days.
+
+  **Stop** and **Undo** are for the people who may change the repository's
+  settings; others see who can. With nothing learned yet, or *Try changes*
+  not picked, the fold says in one sentence what to do next.
 - **What to change**: a fold after the charts, open by itself while a
   change Mergepace made can still be undone. Suggestions for the
   repository's settings, problems first, each shown once. The first 3 are open; the rest are under **More

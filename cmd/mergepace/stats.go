@@ -59,25 +59,33 @@ func (s statsDB) Events(ctx context.Context, repo string, since time.Time, prs [
 	return db.StatsEvents(ctx, repo, since, prs, tasks)
 }
 
-// PauseEvents gives the worker the events that tell when nothing could
-// merge, so time to merge leaves those hours out (#5623).
-func (s statsDB) PauseEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {
-	db, err := s.get()
+// spanOf is read on the database get gives, for repo between from and to.
+func spanOf[T any](get func() (*store.DB, error), read func(*store.DB, context.Context, string, time.Time, time.Time) ([]T, error), ctx context.Context, repo string, from, to time.Time) ([]T, error) {
+	db, err := get()
 	if err != nil {
 		return nil, err
 	}
-	return db.PauseEvents(ctx, repo, from, to)
+	return read(db, ctx, repo, from, to)
+}
+
+var _ stats.MainStore = statsDB{}
+
+// MainEvents gives the worker the times the tests on main failed and passed.
+func (s statsDB) MainEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {
+	return spanOf(s.get, (*store.DB).MainEvents, ctx, repo, from, to)
+}
+
+// PauseEvents gives the worker the events that tell when nothing could
+// merge, so time to merge leaves those hours out (#5623).
+func (s statsDB) PauseEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {
+	return spanOf(s.get, (*store.DB).PauseEvents, ctx, repo, from, to)
 }
 
 // LevelPausePeriods gives the worker the periods the repository's project or
 // organization was paused, so time to merge leaves those hours out like the
 // pace does (#5727).
 func (s statsDB) LevelPausePeriods(ctx context.Context, repo string, from, to time.Time) ([]events.StopPeriod, error) {
-	db, err := s.get()
-	if err != nil {
-		return nil, err
-	}
-	return db.LevelPausePeriods(ctx, repo, from, to)
+	return spanOf(s.get, (*store.DB).LevelPausePeriods, ctx, repo, from, to)
 }
 
 func (s statsDB) Save(ctx context.Context, rows stats.Rows) error {
@@ -290,9 +298,10 @@ func (s statsUsageDB) UsageInputs(ctx context.Context, repo string, since time.T
 		return stats.UsageInputs{}, err
 	}
 	// The events of the last 30 days, for the reviews later wrong: the
-	// worker's own are the last 48 hours (bounded by the store's row
-	// limit; the caller holds the repository's lock).
-	wider, err := db.StatsEvents(ctx, repo, now.Add(-stats.ReviewWrongWindow), nil, nil)
+	// worker's own are the last 48 hours. A busy repository can have more
+	// than one read returns: then the newest that fit, so its usage is
+	// still saved (the caller holds the repository's lock).
+	wider, err := db.NewestStatsEvents(ctx, repo, now.Add(-stats.ReviewWrongWindow))
 	if err != nil {
 		return stats.UsageInputs{}, err
 	}

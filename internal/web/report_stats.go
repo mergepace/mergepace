@@ -27,7 +27,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		kept := s.Events.KeptLonger(repo)
 		v.Flaky = reportFlakyFor(stats.Flaky(kept, s.Now()))
 		from, to := statsPeriod(days, s.Now())
-		v.RedTime = reportMainRedFor(stats.MainRedEpisodes(kept, s.Now()), from, to, s.Now())
+		v.RedTime = reportMainRedFor(mainEpisodes(ctx, s, repo, from), from, to, s.Now())
 	}
 	x := s.statsStore()
 	if x == nil {

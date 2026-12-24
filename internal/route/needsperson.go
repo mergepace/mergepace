@@ -234,16 +234,20 @@ func PathsKey(paths []string) string {
 // only when a task needs it). The list is copied before it is marked (the
 // cached list stays as read). A task whose Paths line can't be read is
 // held whatever its allow says. Allows that can't be read count as none
-// (fail closed), as do all of them when TaskAllows isn't set.
+// (fail closed), as do all of them when TaskAllows isn't set. A task that
+// counts only because Mergepace wrote it for a planner start (plannerOnly,
+// plannertasks.go) is held the same way whatever the ideas setting says: a
+// planner reads outside text.
 func (r *Router) markNeedsPerson(ctx context.Context, repo string, cfg config.Config, tasks []Task) []Task {
-	if cfg.IdeasLevel() != config.IdeasDecide {
+	decide := cfg.IdeasLevel() == config.IdeasDecide
+	if !decide && !slices.ContainsFunc(tasks, isPlannerOnly) {
 		return tasks
 	}
 	tree := &rulesOnBranch{r: r, ctx: ctx, repo: repo}
 	var refs []string
 	holds := make([]bool, len(tasks))
 	for i, t := range tasks {
-		if held(t) && tree.holds(t) {
+		if (decide || t.plannerOnly) && held(t) && tree.holds(t) {
 			holds[i] = true
 			refs = append(refs, t.Ref)
 		}
@@ -491,6 +495,10 @@ func NeedsPersonChanged(changed []string) []string {
 	return out
 }
 
+// isPlannerOnly says whether t counts only as a task Mergepace wrote for a
+// planner start (held for a person whatever ideas says).
+func isPlannerOnly(t Task) bool { return t.plannerOnly }
+
 // held reports whether t needs a person's allow while ideas is decide.
 func held(t Task) bool {
 	return t.PathsUnread != "" || NeedsPerson(t.Paths)
@@ -529,13 +537,16 @@ func (r *Router) allows(ctx context.Context, repo string, refs []string) map[str
 // refused (fail closed). A ref no source owns isn't a task. Either way, a
 // claim whose own paths could reach agent rules, .mergepace.yml or CI
 // outside the Paths line of the task it claims, or inside the Paths line
-// of a task no person allowed, is refused too (claimPathsHeld).
+// of a task no person allowed, is refused too (claimPathsHeld). With ideas
+// at any other level, only a task the cached list holds as Mergepace's own
+// for a planner start (plannerOnly) is refused this way.
 func (r *Router) claimNeedsPerson(ctx context.Context, repo, task string, paths []string) (Result, bool, error) {
 	cfg, err := r.cfg(repo)
 	if err != nil {
 		return Result{}, false, err
 	}
-	if cfg.IdeasLevel() != config.IdeasDecide {
+	decide := cfg.IdeasLevel() == config.IdeasDecide
+	if !decide && r.PlannerTasks == nil {
 		return Result{}, false, nil
 	}
 	tasks, _, err := r.readTasks(ctx, repo, false)
@@ -544,6 +555,12 @@ func (r *Router) claimNeedsPerson(ctx context.Context, repo, task string, paths 
 	}
 	if res, ok := r.heldClaim(ctx, repo, cfg, task, paths, tasks); ok {
 		return res, true, nil
+	}
+	if !decide {
+		// Only a task Mergepace wrote for a planner is held without
+		// decide, as the cached list reads it: any other claim goes on
+		// as before.
+		return Result{}, false, nil
 	}
 	owned := false
 	for _, src := range r.sources(cfg) {

@@ -57,6 +57,7 @@ type UsageReaders interface {
 	AuditReader
 	ExportStore
 	FirstMergeReader
+	MainEventReader
 	OrgBudgetReader
 	OrgUsageReader
 	PreventedCounter
