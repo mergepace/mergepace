@@ -243,3 +243,81 @@ func TestFirstAppErrorRequest(t *testing.T) {
 		t.Fatalf("past the limit: %v", err)
 	}
 }
+
+// #573: a merged error task's watch is saved: the same fix told twice
+// counts once, a new fix counts and starts again, a move happens only from
+// the state it names (one server copy acts), and the kinds' versions come
+// from the saved errors.
+func TestErrorWatches(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	cart := apperrors.Report{Type: "TypeError", File: "app/cart.js", Function: "total", Count: 1, At: t0, Version: "v1"}
+	v2 := cart
+	v2.Version, v2.At = "v2", t0.Add(time.Minute)
+	if _, _, err := db.SaveAppErrors(ctx, "acme/app", []apperrors.Report{cart, v2}, t0); err != nil {
+		t.Fatal(err)
+	}
+	ref := apperrors.RefPrefix + cart.Key()[:apperrors.KindRefLen]
+	vs, err := db.ErrorVersions(ctx, "Acme/App", []string{ref, "err-none"})
+	if err != nil || strings.Join(vs, ",") != "v1,v2" {
+		t.Fatalf("versions: %q %v", vs, err)
+	}
+	if _, err := db.StartErrorWatch(ctx, "acme/app", apperrors.Watch{Ref: ref}); err == nil {
+		t.Fatal("a watch with no commit was saved")
+	}
+	w := apperrors.Watch{Ref: ref, By: apperrors.FixBy, Kinds: []string{ref}, Commit: "abc", MergedAt: t0, Old: vs,
+		State: apperrors.Watching, Since: t0}
+	for range 2 {
+		if n, err := db.StartErrorWatch(ctx, "Acme/App", w); err != nil || n != 1 {
+			t.Fatalf("first fix: %d %v", n, err)
+		}
+	}
+	got, err := db.ErrorWatches(ctx, "acme/app")
+	if err != nil || len(got) != 1 || got[0].Fixes != 1 || got[0].Commit != "abc" || !got[0].MergedAt.Equal(t0) ||
+		!got[0].DeployedAt.IsZero() || strings.Join(got[0].Old, ",") != "v1,v2" || got[0].By != apperrors.FixBy {
+		t.Fatalf("watches: %+v %v", got, err)
+	}
+	moved := got[0]
+	moved.DeployedAt, moved.State, moved.Since, moved.Version = t0.Add(time.Hour), apperrors.Reopened, t0.Add(2*time.Hour), "v3"
+	if ok, err := db.MoveErrorWatch(ctx, "acme/app", moved, apperrors.Watching); err != nil || !ok {
+		t.Fatalf("move: %v %v", ok, err)
+	}
+	if ok, err := db.MoveErrorWatch(ctx, "acme/app", moved, apperrors.Watching); err != nil || ok {
+		t.Fatalf("a second copy moved it too: %v %v", ok, err)
+	}
+	if got, err := db.ErrorWatches(ctx, "acme/app"); err != nil || len(got) != 0 {
+		t.Fatalf("a reopened watch is still listed: %+v %v", got, err)
+	}
+	w.Commit, w.MergedAt = "def", t0.Add(3*time.Hour)
+	if n, err := db.StartErrorWatch(ctx, "acme/app", w); err != nil || n != 2 {
+		t.Fatalf("second fix: %d %v", n, err)
+	}
+	got, err = db.ErrorWatches(ctx, "acme/app")
+	if err != nil || len(got) != 1 || got[0].Fixes != 2 || got[0].Version != "" || !got[0].DeployedAt.IsZero() {
+		t.Fatalf("after the second fix: %+v %v", got, err)
+	}
+	old := got[0]
+	old.Commit, old.State = "abc", apperrors.Fixed
+	if ok, err := db.MoveErrorWatch(ctx, "acme/app", old, apperrors.Watching); err != nil || ok {
+		t.Fatalf("an earlier fix's move changed the new watch: %v %v", ok, err)
+	}
+	if got, err := db.ErrorWatches(ctx, "acme/other"); err != nil || len(got) != 0 {
+		t.Fatalf("another repository: %+v %v", got, err)
+	}
+	// A task waiting for another's fix: its watch is no fix of its own,
+	// however often that fix merges, and its own fix is its first.
+	waiting := apperrors.Watch{Ref: "err-waiting", By: apperrors.FixBy, Kinds: []string{"err-waiting"}, Commit: "abc",
+		MergedAt: t0, WaitsFor: ref, State: apperrors.Watching, Since: t0}
+	for i, commit := range []string{"abc", "abd"} {
+		waiting.Commit = commit
+		if n, err := db.StartErrorWatch(ctx, "acme/app", waiting); err != nil || n != 0 {
+			t.Fatalf("wait %d: %d fixes %v", i, n, err)
+		}
+	}
+	waiting.Commit, waiting.WaitsFor = "own", ""
+	if n, err := db.StartErrorWatch(ctx, "acme/app", waiting); err != nil || n != 1 {
+		t.Fatalf("its own fix: %d %v", n, err)
+	}
+}
