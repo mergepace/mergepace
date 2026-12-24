@@ -131,7 +131,7 @@ func (s *Server) instructions(repo string, res route.Result) string {
 	} else {
 		text = st.InstructionsForBranch(res.Task.Ref, branch, typ)
 	}
-	if st.Instructions == "" && len(res.Lease.Paths) == 0 {
+	if st.Instructions == "" && len(res.Lease.Paths) == 0 && len(res.Task.Paths) == 0 {
 		text = noFilesText(text)
 	}
 	return note + text + " " + renew
