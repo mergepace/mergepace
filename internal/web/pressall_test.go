@@ -189,6 +189,7 @@ func pressWorlds() []pressWorld {
 // appButton is one button of a form on a page, with what it sends.
 type appButton struct {
 	page, action, label string
+	aria                string // its aria-label, "" without one
 	hx                  bool
 	target              string // the element an htmx answer replaces, by its id
 	fields              url.Values
@@ -313,9 +314,9 @@ func formsOf(page, body string) []appButton {
 				continue
 			}
 			g := copyOf()
-			g.label = wordsOf(b[2])
+			g.label, g.aria = wordsOf(b[2]), ba["aria-label"]
 			if ba["name"] != "" {
-				g.fields.Set(ba["name"], ba["value"])
+				g.fields.Add(ba["name"], ba["value"]) // beside a field of that name, as browsers send it
 			}
 			if ba["formaction"] != "" {
 				g.action = ba["formaction"]
