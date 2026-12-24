@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -323,6 +325,12 @@ func (w IssueWriter) ActiveSince(ctx context.Context, owner, name string, number
 // late. Every candidate is checked for the exact title, the author and
 // that it is not a pull request; number is 0 when there is none.
 func (w IssueWriter) FindTitledIssue(ctx context.Context, owner, name, title string) (int, bool, error) {
+	return w.findTitled(ctx, owner, name, title, func(Issue) bool { return true })
+}
+
+// findTitled is FindTitledIssue, taking only the candidates keep also
+// accepts.
+func (w IssueWriter) findTitled(ctx context.Context, owner, name, title string, keep func(Issue) bool) (int, bool, error) {
 	author := w.author(ctx)
 	if author == "" {
 		return 0, false, errNoAuthor
@@ -330,14 +338,11 @@ func (w IssueWriter) FindTitledIssue(ctx context.Context, owner, name, title str
 	type found struct {
 		Issue
 		State string `json:"state"`
-		User  struct {
-			Login string `json:"login"`
-		} `json:"user"`
 	}
 	pick := func(list []found) (int, bool, bool) {
 		best, open := 0, false
 		for _, i := range list {
-			if i.PullRequest == nil && i.Title == title && strings.EqualFold(i.User.Login, author) && i.Number > best {
+			if i.PullRequest == nil && i.Title == title && strings.EqualFold(i.User.Login, author) && i.Number > best && keep(i.Issue) {
 				best, open = i.Number, i.State == "open"
 			}
 		}
@@ -360,4 +365,97 @@ func (w IssueWriter) FindTitledIssue(ctx context.Context, owner, name, title str
 	}
 	n, open, _ := pick(recent)
 	return n, open, nil
+}
+
+// The tasks Mergepace writes for a planner run as GitHub issues (tasks
+// design, "Mergepace writes the planner's tasks"; #627): plannertask.Host,
+// with repo as owner/name and refs as "#N".
+
+// FindTask finds the issue Author opened in repo with exactly title and
+// body, open or closed, as "#N"; "" when there is none. Only an issue with
+// the very text is taken, so a task of another run with the same title is
+// never taken for this one.
+func (w IssueWriter) FindTask(ctx context.Context, repo, title, body string) (string, error) {
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return "", err
+	}
+	n, _, err := w.findTitled(ctx, owner, name, title, func(i Issue) bool { return i.Body == body })
+	if err != nil || n == 0 {
+		return "", err
+	}
+	return "#" + strconv.Itoa(n), nil
+}
+
+// OpenTask opens an issue in repo with title, body and labels, as "#N".
+// GitHub drops the labels of an account that may not set them without
+// saying so, so a label missing from its answer is an error that names
+// it: the issue is open then, and isn't handed out without that label.
+func (w IssueWriter) OpenTask(ctx context.Context, repo, title, body string, labels []string) (string, error) {
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return "", err
+	}
+	if w.author(ctx) == "" {
+		return "", errNoAuthor
+	}
+	in := map[string]any{"title": title, "body": body, "labels": labels}
+	var out Issue
+	if err := w.C.send(ctx, http.MethodPost, repoPath(owner, name)+"/issues", in, &out); err != nil {
+		return "", err
+	}
+	if out.Number == 0 {
+		return "", errors.New("github: the new issue has no number")
+	}
+	ref := "#" + strconv.Itoa(out.Number)
+	for _, l := range labels {
+		if !slices.ContainsFunc(out.Labels, func(got Label) bool { return strings.EqualFold(got.Name, l) }) {
+			return "", &LabelDroppedError{Ref: ref, Label: l}
+		}
+	}
+	return ref, nil
+}
+
+// LabelDroppedError says GitHub opened the issue Ref without Label.
+type LabelDroppedError struct{ Ref, Label string }
+
+func (e *LabelDroppedError) Error() string {
+	return "github: opened " + e.Ref + " without the label " + e.Label
+}
+
+// DroppedLabel is the label GitHub didn't add.
+func (e *LabelDroppedError) DroppedLabel() string { return e.Label }
+
+// HasTask says whether ref ("#N", mine) is an issue or pull request of
+// repo. A ref of another form isn't mine, and costs no read.
+func (w IssueWriter) HasTask(ctx context.Context, repo, ref string) (has, mine bool, err error) {
+	n, ok := issueRef(ref)
+	if !ok {
+		return false, false, nil
+	}
+	owner, name, err := splitRepo(repo)
+	if err != nil {
+		return false, true, err
+	}
+	var out struct {
+		Number int `json:"number"`
+	}
+	err = w.C.get(ctx, fmt.Sprintf("%s/issues/%d", repoPath(owner, name), n), &out)
+	if errors.Is(err, ErrNotFound) {
+		return false, true, nil
+	}
+	if err != nil {
+		return false, true, err
+	}
+	return out.Number == n, true, nil
+}
+
+// issueRef reads "#N" as N.
+func issueRef(ref string) (int, bool) {
+	digits, ok := strings.CutPrefix(strings.TrimSpace(ref), "#")
+	if !ok || digits == "" || len(digits) > 10 || strings.TrimLeft(digits, "0123456789") != "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(digits)
+	return n, err == nil && n > 0
 }
