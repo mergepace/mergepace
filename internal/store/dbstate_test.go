@@ -7,7 +7,8 @@ import "testing"
 func TestDBKeepsItsOwnState(t *testing.T) {
 	t.Parallel()
 	a, b := &DB{}, &DB{}
-	if a.lockState() != a.lockState() || a.lockState() == b.lockState() {
+	first := a.lockState()
+	if again := a.lockState(); first != again || first == b.lockState() {
 		t.Fatal("lock state is not one per DB")
 	}
 	if cap(a.slots()) != maxRenameConns {
