@@ -151,12 +151,13 @@ func (w *Worker) compute(ctx context.Context, repo string, now time.Time) error 
 	for _, p := range open {
 		prs = append(prs, p.Number)
 	}
+	own := w.ownSince(repo)
+	prs = append(prs, w.overlong(ctx, repo, own, now)...)
 	slices.Sort(prs)
 	prs = slices.Compact(prs)
 	if len(prs) > maxRefs {
 		prs = prs[len(prs)-maxRefs:]
 	}
-	own := w.ownSince(repo)
 	recent, err := w.Store.Events(ctx, repo, since, prs, nil)
 	if err != nil {
 		return err

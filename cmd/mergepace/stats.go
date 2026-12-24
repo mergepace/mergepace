@@ -29,6 +29,7 @@ type statsDB struct{ db func() *store.DB }
 
 var _ stats.WorkerStore = statsDB{}
 var _ stats.HistoryStore = statsDB{}
+var _ stats.OverlongStore = statsDB{}
 
 func (s statsDB) get() (*store.DB, error) {
 	if db := s.db(); db != nil {
@@ -104,6 +105,15 @@ func (s statsDB) DeleteBefore(ctx context.Context, repo string, since time.Time)
 		return err
 	}
 	return db.DeleteStatsBefore(ctx, repo, since)
+}
+
+// OverlongPulls lists repo's saved pull requests with a part longer than max.
+func (s statsDB) OverlongPulls(ctx context.Context, repo string, max time.Duration) ([]int, error) {
+	db, err := s.get()
+	if err != nil {
+		return nil, err
+	}
+	return db.StatsPullsOverlong(ctx, repo, max)
 }
 
 // Marks gives the worker what earlier refreshes saved: the days marked
