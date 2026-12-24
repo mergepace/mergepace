@@ -87,13 +87,23 @@ type PreventedCounter interface {
 // msgNothingPrevented is shown when every count is 0.
 const msgNothingPrevented = "Nothing prevented this period."
 
-// startHeldWords is each start_held reason in plain words.
+// startHeldWords is each start_held reason (dispatch.HoldCode) in plain
+// words.
 var startHeldWords = map[string]string{
-	"budget":       "over the usage budget",
-	"hourly_limit": "over the hourly limit",
-	"paused":       "while paused",
-	"main_broken":  "while main was broken",
-	"no_launcher":  "with no way to start an agent",
+	string(dispatch.HoldBudget):         "because the day's starts were used up",
+	string(dispatch.HoldHourlyLimit):    "over the hourly limit",
+	string(dispatch.HoldPaused):         "while paused",
+	string(dispatch.HoldWatchOnly):      "while Mergepace only watched",
+	string(dispatch.HoldMainBroken):     "while main was broken",
+	string(dispatch.HoldNoLauncher):     "with no way to start an agent",
+	string(dispatch.HoldCINotStarted):   "while tests weren't starting",
+	string(dispatch.HoldCodeHostLimit):  "near the code host's call limit",
+	string(dispatch.HoldReviewParallel): "because enough reviewers were at work",
+	string(dispatch.HoldQuietHours):     "in quiet hours",
+	string(dispatch.HoldPlanLimit):      "at an agent's plan limit",
+	string(dispatch.HoldUsageBudget):    "over the usage budget",
+	string(dispatch.HoldUsagePace):      "to spread the usage budget",
+	string(dispatch.HoldOrgMergeCap):    "over the month's merges",
 }
 
 // reportTier is one line of the tier comparison.
