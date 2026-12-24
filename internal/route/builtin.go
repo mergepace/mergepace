@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/store"
@@ -69,6 +70,10 @@ var repoFilesRefForm = regexp.MustCompile(`^` + RepoFilesRef + `(?:-[0-9]{1,9})?
 // IsRepoFilesRef says whether ref is the ref of a task that adds missing
 // files.
 func IsRepoFilesRef(ref string) bool { return repoFilesRefForm.MatchString(ref) }
+
+// askWaits is why a task made from an error under "ask" isn't handed out
+// ("Waits for a person to start it").
+const askWaits = "a person to start it"
 
 // OwnTaskStore keeps the tasks of Builtin: *store.DB is one.
 type OwnTaskStore interface {
@@ -201,13 +206,21 @@ var errNoOwnTasks = errors.New("Mergepace's task list isn't available: it needs 
 
 // Tasks lists repo's open tasks, oldest first, then by ref.
 func (b *Builtin) Tasks(ctx context.Context, repo string) ([]Task, error) {
+	tasks, _, err := b.tasksBy(ctx, repo)
+	return tasks, err
+}
+
+// tasksBy is Tasks with, for each task, who or what added or last changed
+// it (the task's "by").
+func (b *Builtin) tasksBy(ctx context.Context, repo string) ([]Task, []string, error) {
 	if b.Store == nil {
-		return nil, errNoOwnTasks
+		return nil, nil, errNoOwnTasks
 	}
 	list, err := b.Store.OpenOwnTasks(ctx, repo, b.maxOpen(repo))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	bys := make([]string, 0, len(list))
 	tasks := make([]Task, 0, len(list))
 	for _, t := range list {
 		paths := t.Paths
@@ -224,6 +237,11 @@ func (b *Builtin) Tasks(ctx context.Context, repo string) ([]Task, error) {
 			Priority:   t.Priority,
 			SourceName: config.SourceBuiltin,
 		}
+		if t.By == apperrors.AskBy {
+			// A task made from an error under "Make tasks, I start them"
+			// waits for a person: it is never handed out by itself.
+			task.afterWait = askWaits
+		}
 		if IsRepoFilesRef(t.Ref) {
 			// The task that adds missing repository files is standard
 			// and goes after other new work, whatever its paths say (docs/
@@ -231,8 +249,9 @@ func (b *Builtin) Tasks(ctx context.Context, repo string) ([]Task, error) {
 			task.Tier, task.late = TierStandard, true
 		}
 		tasks = append(tasks, task)
+		bys = append(bys, t.By)
 	}
-	return tasks, nil
+	return tasks, bys, nil
 }
 
 // Done marks repo's open task ref done, when a pull request that names it
@@ -609,16 +628,22 @@ func (b *Builtin) RepoFilesState(ctx context.Context, repo string) (RepoFilesSta
 // design, "Sources").
 type repoFilesOnly struct{ *Builtin }
 
-func (repoFilesOnly) Owns(ref string) bool { return IsRepoFilesRef(ref) }
+func (repoFilesOnly) Owns(ref string) bool {
+	return IsRepoFilesRef(ref) || strings.HasPrefix(ref, apperrors.RefPrefix)
+}
 
+// Tasks are the ones Mergepace made itself: those that add missing files,
+// and those made from an error of the team's app (by the errors maker, not
+// a person's task that only has such a ref).
 func (r repoFilesOnly) Tasks(ctx context.Context, repo string) ([]Task, error) {
-	all, err := r.Builtin.Tasks(ctx, repo)
+	all, bys, err := r.Builtin.tasksBy(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
 	out := all[:0:0]
-	for _, t := range all {
-		if IsRepoFilesRef(t.Ref) {
+	for i, t := range all {
+		fromError := strings.HasPrefix(t.Ref, apperrors.RefPrefix) && (bys[i] == apperrors.AskBy || bys[i] == apperrors.FixBy)
+		if IsRepoFilesRef(t.Ref) || fromError {
 			out = append(out, t)
 		}
 	}

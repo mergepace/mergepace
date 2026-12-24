@@ -1,8 +1,8 @@
 # Errors from your app
 
-Mergepace can count the errors your app hits in production, sent by the error tool you already use, so each one can become a task that an agent fixes. This page is about the signed webhook that receives them and what Mergepace keeps. Making tasks from them, and the page to connect a tool, come next ([the design](design/errors/README.md)). For the Mergepace server's own errors, see [Issues for the server's own errors](server-problems.md).
+Mergepace can count the errors your app hits in production, sent by the error tool you already use, so each one can become a task that an agent fixes. This page is about the signed webhook that receives them and what Mergepace keeps. Making tasks from them is described below; the page to connect a tool and the question on Rules come next ([the design](design/errors/README.md)). For the Mergepace server's own errors, see [Issues for the server's own errors](server-problems.md).
 
-Receiving errors changes nothing by itself: they are only counted.
+Receiving errors changes nothing by itself: they are only counted, until what should happen with them is set (see "Tasks from errors").
 
 ## Send errors
 
@@ -64,3 +64,27 @@ curl -X POST "https://mergepace.example/api/v1/errors/error-webhook/acme/app" \
 - The text is outside text: anyone who uses your app can cause an error and choose part of its message. It is kept as data and never written to the log.
 
 When two server copies receive the same error, each counts it once, and they make one kind between them.
+
+## Tasks from errors
+
+What happens with errors from your app is the setting `app_errors.act`:
+
+| Value | What Mergepace does |
+| --- | --- |
+| `off` (the default) | Counts errors and makes no task |
+| `ask` | Makes a task on Mergepace's own list that waits ("Waits for a person to start it") until a person starts it |
+| `fix` | Makes a task that is handed out to agents like any other |
+
+Going to `fix` lets agents start work from your app's errors, so it is the looser choice. A value Mergepace can't read counts as `off`. Until the question on Rules arrives, an administrator of the server sets it in the server's file (`app_errors.act`, with `app_errors.orgs` naming who is offered the choice).
+
+**When an error becomes a task** (the same rules as [the server's own errors](server-problems.md)):
+
+- A crash, or an error your tool calls fatal: the first time it is seen.
+- Any other error: the 3rd time within an hour. This count is kept in the server's memory, so after a restart an ordinary error needs 3 new sightings; a crash never waits.
+- 5 or more kinds in one request: one task for all, as they likely share a cause.
+- At most 10 new tasks a day for a repository. Past that, errors are still counted, and the kind can make its task on a later day.
+- A kind that has a task makes no second one, whichever server copy sees it and across restarts.
+
+**What the task holds.** A title with the error's type and where it happened, how often and how many people it reached, the version, a link to the error in your tool, and the error's text quoted. The text is outside text: every line is quoted, "@" and "#" in it do nothing, and an agent gets it only inside the marked "task text" block, never as instructions. The task has no files of its own, so an agent says which files it needs when it takes it.
+
+The task works even where your own list is off for people's tasks, as the tasks Mergepace makes itself do. Nothing is written to your repository.
