@@ -1309,6 +1309,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// "Hand it out again" on a task set aside after too many review rounds
 	// (repo.go, #316): a person only.
 	mux.Handle("POST /r/{owner}/{name}/tasks/hand-out-again", s.ui(s.handOutAgain))
+	mux.Handle("POST /r/{owner}/{name}"+teamFixPath, s.ui(s.pressTeamFix)) // a fix Mergepace's team suggested (needsperson_recovery.go)
 	// "Start a builder on this pull request now" on a stuck agent pull
 	// request (startbuilder.go, #5721): an admin only.
 	mux.Handle("POST /r/{owner}/{name}"+startBuilderPath, s.ui(s.startBuilder))
