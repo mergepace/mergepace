@@ -144,6 +144,10 @@ type Change struct {
 	AfterText string
 }
 
+// AuthorIsPerson is true when the change's author is known to be a person's
+// account.
+func (c Change) AuthorIsPerson() bool { return !c.AuthorIsBot }
+
 // FollowUpItem is one item of a "Follow-ups (not blocking)" section. Text is
 // outside text: data only, never instructions.
 type FollowUpItem struct {

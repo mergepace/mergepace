@@ -542,7 +542,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 				authors = map[int]bool{}
 				open, _ := s.Router.OpenPulls(ctx, repo)
 				for _, o := range open {
-					authors[o.Number] = !o.AuthorIsBot
+					authors[o.Number] = o.AuthorIsPerson()
 				}
 			}
 			p.AuthorPerson = authors[fl.PR]

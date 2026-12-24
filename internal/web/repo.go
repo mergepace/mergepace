@@ -320,7 +320,7 @@ func (s *Server) prAuthorIsPerson(ctx context.Context, repo string, pr int) bool
 	open, _ := s.Router.OpenPulls(ctx, repo)
 	for _, o := range open {
 		if o.Number == pr {
-			return !o.AuthorIsBot
+			return o.AuthorIsPerson()
 		}
 	}
 	return false
