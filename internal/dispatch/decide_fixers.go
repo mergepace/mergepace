@@ -250,7 +250,7 @@ func (d *decider) changes(which prs) {
 			d.holdReason(HeldSilentFixer, c.PR, c.Task, UnclaimedChangesWhy(d.unclaimedChanges(c.PR, c.ReviewID), c.PR))
 			continue
 		case d.refusedTries(c.PR, c.ReviewID) >= MaxRefusedFixStarts:
-			d.holdReason(HeldChangesNotFixed, c.PR, c.Task, fmt.Sprintf("%d builders were started for #%d's requested changes and none could claim its files, so none more is started for that review.", d.refusedTries(c.PR, c.ReviewID), c.PR))
+			d.holdReason(HeldChangesNotFixed, c.PR, c.Task, fmt.Sprintf("%d builders were started for #%d's requested changes and none got a claim (its files were held, or the pace target said to wait), so none more is started for that review.", d.refusedTries(c.PR, c.ReviewID), c.PR))
 			continue
 		case silent:
 			d.holdReason(HeldSilentFixer, c.PR, c.Task, fmt.Sprintf("The builder started for #%d's requested changes never called Mergepace, so none is started again for that review.", c.PR))
@@ -346,7 +346,7 @@ func (d *decider) sendBack(which prs) {
 		tries, silent := d.changesTries(b.PR, id)
 		switch {
 		case d.refusedTries(b.PR, id) >= MaxRefusedFixStarts:
-			d.holdReason(HeldChangesNotFixed, b.PR, b.Task, fmt.Sprintf("%d builders were started to fix #%d's failing principles and none could claim its files, so none more is started for that commit.", d.refusedTries(b.PR, id), b.PR))
+			d.holdReason(HeldChangesNotFixed, b.PR, b.Task, fmt.Sprintf("%d builders were started to fix #%d's failing principles and none got a claim (its files were held, or the pace target said to wait), so none more is started for that commit.", d.refusedTries(b.PR, id), b.PR))
 			continue
 		case silent:
 			d.holdReason(HeldSilentFixer, b.PR, b.Task, fmt.Sprintf("The builder started to fix #%d's failing principles never called Mergepace, so none is started again for that commit.", b.PR))
@@ -382,7 +382,7 @@ func (d *decider) sendBackRounds(b SendBack, id string) (rounds int, times map[s
 		}
 	}
 	for _, s := range d.f.Starts {
-		if s.Role == RoleBuilder && s.Rule == RuleChanges && s.PR == b.PR && strings.HasPrefix(s.ReviewID, SendBackIDPrefix) && !s.ClaimRefused() {
+		if s.Role == RoleBuilder && s.Rule == RuleChanges && s.PR == b.PR && strings.HasPrefix(s.ReviewID, SendBackIDPrefix) && !s.ClaimRefused() && !s.ToldToWait() {
 			seen[s.ReviewID] = true
 		}
 	}
@@ -520,7 +520,7 @@ func (d *decider) changesTries(pr int, reviewID string) (tries int, silent bool)
 		if s.Role != RoleBuilder || s.Rule != RuleChanges || s.PR != pr || s.ReviewID != reviewID {
 			continue
 		}
-		if s.ClaimRefused() {
+		if s.ClaimRefused() || s.ToldToWait() {
 			continue
 		}
 		tries++
@@ -540,7 +540,7 @@ func (d *decider) unclaimedChanges(pr int, reviewID string) int {
 		if s.Role != RoleBuilder || s.Rule != RuleChanges || s.PR != pr || s.ReviewID != reviewID {
 			continue
 		}
-		if !s.ClaimGranted && !s.ClaimRefused() && !d.running(s) && !d.pending(s) {
+		if !s.ClaimGranted && !s.ClaimRefused() && !s.ToldToWait() && !d.running(s) && !d.pending(s) {
 			n++
 		}
 	}
@@ -548,11 +548,12 @@ func (d *decider) unclaimedChanges(pr int, reviewID string) int {
 }
 
 // refusedTries counts the builders started for review reviewID on pull
-// request pr (rule 5) whose claim was refused (Start.ClaimRefused).
+// request pr (rule 5) whose claim was refused (Start.ClaimRefused) or who were told to wait
+// for the pace target and never claimed (Start.ToldToWait, #930).
 func (d *decider) refusedTries(pr int, reviewID string) int {
 	n := 0
 	for _, s := range d.f.Starts {
-		if s.Role == RoleBuilder && s.Rule == RuleChanges && s.PR == pr && s.ReviewID == reviewID && s.ClaimRefused() {
+		if s.Role == RoleBuilder && s.Rule == RuleChanges && s.PR == pr && s.ReviewID == reviewID && (s.ClaimRefused() || s.ToldToWait()) {
 			n++
 		}
 	}

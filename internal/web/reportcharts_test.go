@@ -126,7 +126,7 @@ func TestReportAgentBars(t *testing.T) {
 		{Name: "reviewer", reviewer: true, reviews: 9},
 		{Name: "builder-a", merged: 5},
 		{Name: "builder-c"},
-	})
+	}, 7)
 	if tb == nil || len(tb.Rows) != 3 {
 		t.Fatalf("table %+v", tb)
 	}
@@ -136,7 +136,7 @@ func TestReportAgentBars(t *testing.T) {
 	if tb.Label != "What each agent did, pull requests merged: builder-a 5, builder-b 2, 1 more agent merged nothing" {
 		t.Errorf("label %q", tb.Label)
 	}
-	if agentBarsOf([]reportAgent{{Name: "reviewer", reviewer: true}}) != nil {
+	if agentBarsOf([]reportAgent{{Name: "reviewer", reviewer: true}}, 0) != nil {
 		t.Error("only reviewers: no chart")
 	}
 }
