@@ -110,6 +110,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		v.moreOf(ctx, s, repo, rows, from, to)
 	}
 	v.preventedOf(ctx, s, repo, from, to, days)
+	v.firstCheckOf(ctx, s, repo, from, to, days)
 	v.Trains = s.reportTrainsFor(ctx, repo, from, to)
 	if v.NoData {
 		return v

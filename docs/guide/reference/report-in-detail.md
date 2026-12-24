@@ -338,6 +338,22 @@ script.
 Next: [Troubleshooting](../troubleshooting.md), or back to
 [Concepts](../concepts.md).
 
+## New tasks
+
+**New tasks** says how many of the tasks that were first listed as ready in
+the period passed Mergepace's task check on the first try, for example "3 of 5
+new tasks passed the check on the first try (the 7 days before: 1 of 2 new
+tasks)."
+
+- With 20 or more new tasks it also shows a percentage. With fewer it shows
+  the count only, since a percentage of a few tasks says little.
+- A task the check couldn't run for yet (for example, Mergepace had no list of
+  the repository's files), and a task listed before Mergepace saved this
+  result, aren't counted.
+- It counts from what Mergepace saved when each task was first listed. It
+  asks the code host nothing, so it shows at once.
+- The card is left out until a new task has a saved result.
+
 ## How All repositories is grouped
 
 With repositories from one organization, **All repositories** is one plain
