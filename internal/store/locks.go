@@ -33,9 +33,16 @@ func renameLockKey(host, id string) int32 {
 // repositories at the same moment, which are rare.
 const maxRenameConns = 8
 
-// renameSlots maps each *DB that took a rename lock to its slots (a
-// channel of maxRenameConns), as locks does for the dispatcher's.
-var renameSlots sync.Map // *DB -> chan struct{}
+// slots is db's rename slots (a channel of maxRenameConns), made by the
+// first rename lock taken.
+func (db *DB) slots() chan struct{} {
+	if p := db.renameSlots.Load(); p != nil {
+		return *p
+	}
+	c := make(chan struct{}, maxRenameConns)
+	db.renameSlots.CompareAndSwap(nil, &c)
+	return *db.renameSlots.Load()
+}
 
 // LockRename takes the rename lock of the repository with code host host
 // and ID id, waiting for another server copy holding it at most until ctx
@@ -50,8 +57,7 @@ func (db *DB) LockRename(ctx context.Context, host, id string) (unlock func(), e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	v, _ := renameSlots.LoadOrStore(db, make(chan struct{}, maxRenameConns))
-	slots := v.(chan struct{})
+	slots := db.slots()
 	select {
 	case slots <- struct{}{}:
 	case <-ctx.Done():
