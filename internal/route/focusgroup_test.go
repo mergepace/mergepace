@@ -20,7 +20,7 @@ func TestFocusOrderHoldsThroughEverySort(t *testing.T) {
 		task("#4", "security", TierStandard, "busy/b.go", 0),
 		task("#5", "next", TierStandard, "busy/c.go", UrgentPriority),
 	}, []string{"security", "now", "next"}, nil)
-	got := refsOf(spreadFolders(preferTier(tasks, TierStrong), folderWorkOf([]InFlight{{PR: 9, Paths: []string{"busy/z.go"}}})))
+	got := refsOf(spreadFolders(preferTier(tasks, TierStrong), folderWorkOf([]InFlight{{PR: 9, agent: true, Paths: []string{"busy/z.go"}}})))
 	if want := []string{"#5", "#4", "#3", "#2", "#1"}; !slices.Equal(got, want) {
 		t.Errorf("handed out %q, want %q", got, want)
 	}
