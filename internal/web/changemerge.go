@@ -28,6 +28,9 @@ import (
 // "Use it" and "Keep <current>". Without admin access the choices are
 // shown and can't be picked.
 
+// ownRulesNow is what "Keep …" calls rules that none of the choices are.
+const ownRulesNow = "my rules"
+
 // changeMergePage is the form field a pick from this page sends
 // (page=change): saveAnswer then answers with this page, not Rules.
 const changeMergePage = "change"
@@ -52,10 +55,8 @@ type changeMergeView struct {
 	// what the open pull requests would do under it.
 	Pick *answerConfirm
 	PRs  *changePRList
-	// Saved is the line after a save ("Saved: X → Y" and Undo), or
-	// Unchanged when the pick was the choice in force.
-	Saved     *undoLine
-	Unchanged bool
+	// Saved is the line after a save ("Saved: X → Y" and Undo).
+	Saved *undoLine
 	// EditNote says why the choices can't be picked now: for someone
 	// without admin access, who can change them. Moving: the settings are
 	// being moved.
@@ -64,8 +65,9 @@ type changeMergeView struct {
 	GivenUp  bool // Mergepace gave up moving them: they stay in force (Moving is true too)
 	Held     string
 	// Page is the page a pick came from, sent back with this page's
-	// buttons: changeMergePage, or firstRunPage for the first run's "How
-	// careful", which a saved pick goes back to.
+	// buttons: changeMergePage, rulesLevelPage for Rules itself, or
+	// firstRunPage for the first run's "How careful", which a saved pick
+	// goes back to.
 	Page string
 }
 
@@ -114,7 +116,7 @@ func (s *Server) changeMergeShow(w http.ResponseWriter, r *http.Request) {
 	v := s.changeMergeViewFor(r, repo, f)
 	q := r.URL.Query()
 	if q.Get("saved") == savedAnswer {
-		v.Unchanged = q.Get("unchanged") == "1"
+		v.Answers.Unchanged = q.Get("unchanged") == "1"
 		v.Saved = s.undoLineFor(r.Context(), r, repo, f.CanEdit)
 	}
 	s.renderChangeMerge(w, r, repo, v)
@@ -126,20 +128,12 @@ func (s *Server) changeMergeViewFor(r *http.Request, repo string, f *mergeForm) 
 	// Given up moving: a pick would be refused, so the choices draw
 	// read-only (as for Moving) and the page says why.
 	given := s.givenUpReadOnly(r.Context(), repo, f)
-	v := &changeMergeView{Repo: repo, Answers: f.Answers, Current: "my rules", GivenUp: given, Page: changeMergePage}
-	if r.Method == http.MethodPost && r.PostFormValue("page") == firstRunPage {
-		v.Page = firstRunPage
+	v := &changeMergeView{Repo: repo, Answers: f.Answers, Current: ownRulesNow, GivenUp: given, Page: changeMergePage}
+	if p := r.PostFormValue("page"); r.Method == http.MethodPost && (p == firstRunPage || p == rulesLevelPage) {
+		v.Page = p
 	}
 	if on, _ := answerOf(f.Policy); on != "" {
 		v.Current = answerTitles[on]
-		if v.Page == firstRunPage {
-			// The first run names the levels it showed ("Keep Careful").
-			for _, l := range rulesLevels {
-				if l.name == on {
-					v.Current = l.title
-				}
-			}
-		}
 	}
 	v.EditNote, v.Moving = f.EditNote, f.CanEdit && f.Moving
 	if !f.CanEdit && s.Settings != nil && v.EditNote == "" {
@@ -257,7 +251,7 @@ func (changeMergeView) GivenUpNote() string { return givenUpNote }
 // SavedUI is the "Saved: X → Y" line with Undo, for the shared "saved"
 // component; nil when nothing was just saved.
 func (v *changeMergeView) SavedUI() *uiSaved {
-	if v.Unchanged || v.Saved == nil || v.Saved.Text == "" {
+	if v.Answers.Unchanged || v.Saved == nil || v.Saved.Text == "" {
 		return nil
 	}
 	sv := &uiSaved{What: strings.TrimPrefix(v.Saved.Text, "Saved: ")}
@@ -353,10 +347,19 @@ func (v *changeMergeView) PickLooser() *uiLooser {
 		extra = append(extra, "risky", p.Risky)
 	}
 	use := uiPostAction("Use it", "/r/"+v.Repo+"/settings/merge", v.pickFields(p.Version, extra...)...)
-	use.Plain, use.Primary, use.Name, use.Value = true, true, "action", "answer:"+p.Name
-	keep := &uiAction{Label: "Keep " + v.Current, Href: "/r/" + v.Repo + "/rules/merge", Get: "/r/" + v.Repo + "/rules/merge", Target: "#change-merge", Swap: "outerHTML"}
-	if v.Page == firstRunPage {
-		keep = &uiAction{Label: "Keep " + v.Current, Href: firstRunHref(v.Repo, stepTour)} // the first run goes on
+	use.Primary, use.Name, use.Value = true, "action", "answer:"+p.Name
+	keep := &uiAction{Label: "Keep " + v.Current, Swap: "outerHTML"}
+	switch v.Page {
+	case rulesLevelPage:
+		use.Target, keep.Target = "#"+rulesBodyID, "#"+rulesBodyID
+		keep.Href = "/r/" + v.Repo + "/rules"
+		keep.Get = keep.Href
+	case firstRunPage:
+		use.Plain, keep.Href = true, firstRunHref(v.Repo, stepTour) // the first run goes on
+	default:
+		use.Plain, keep.Target = true, "#change-merge"
+		keep.Href = "/r/" + v.Repo + "/rules/merge"
+		keep.Get = keep.Href
 	}
 	lines := make([]string, len(p.Lines))
 	for i, l := range p.Lines {
@@ -385,14 +388,18 @@ func (v *changeMergeView) PRRows() []uiRow {
 	return rows
 }
 
-// PRSummary is the one sentence over the rows, and its notes after them.
-func (v *changeMergeView) PRSummary() string {
-	l := v.PRs
-	s := fmt.Sprintf("Under “%s”: %d could merge, %d would wait", v.Pick.Title, l.Merge, l.Wait)
+// counts is how many open pull requests could merge and would wait.
+func (l *changePRList) counts() string {
+	s := fmt.Sprintf("%d could merge, %d would wait", l.Merge, l.Wait)
 	if l.Unknown > 0 {
 		s += fmt.Sprintf(", %d not checked yet (never counted as able to merge)", l.Unknown)
 	}
-	return s + "."
+	return s
+}
+
+// PRSummary is the one sentence over the rows, and its notes after them.
+func (v *changeMergeView) PRSummary() string {
+	return fmt.Sprintf("Under “%s”: %s.", v.Pick.Title, v.PRs.counts())
 }
 
 // PRNotes are the lines after the rows: how many more change, how many

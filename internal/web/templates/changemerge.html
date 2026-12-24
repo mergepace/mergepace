@@ -3,13 +3,12 @@
 {{with .ChangeMerge}}{{$v := .}}
 <div id="change-merge">
 <p><a class="back" href="{{.BackHref}}">{{.BackLabel}}</a></p>
-<div id="saved-line" role="status" aria-live="polite">{{if .Unchanged}}{{template "notice" ($.Info "Nothing changed. This was already the choice.")}}{{else}}{{template "saved" .SavedUI}}{{with .Saved}}{{with .Why}}{{template "notice" ($.Info .)}}{{end}}{{end}}{{end}}</div>
+<div id="saved-line" role="status" aria-live="polite">{{if .Answers.Unchanged}}{{template "notice" .Answers.SaidUI}}{{else}}{{template "saved" .SavedUI}}{{with .Saved}}{{with .Why}}{{template "notice" ($.Info .)}}{{end}}{{end}}{{end}}</div>
 {{with .Answers}}
 {{if .FromFile}}{{template "notice" ($.Info "These rules come from the server's .mergepace.yml, so they can't be changed here.")}}
 {{else if .ServerDefault}}{{template "notice" ($.Info "This repository uses the server's rules. Nobody has saved rules for it yet.")}}{{end}}
 {{if .NoApprovers}}<div id="no-approvers">{{template "notice" ($.Info .NoApproversText)}}</div>{{end}}
-{{if .Problem}}<div tabindex="-1" data-focus>{{template "notice" ($.Bad .Problem)}}</div>{{end}}
-{{if .Stale}}<div tabindex="-1" data-focus>{{template "notice" (uiNotice "warn" "Nothing was saved: these rules changed since you opened the page. Here they are as they are now; pick again if you still want to change them." nil)}}</div>{{end}}
+{{if not .Unchanged}}{{with .SaidUI}}<div tabindex="-1" data-focus>{{template "notice" .}}</div>{{end}}{{end}}
 {{with .Refused}}<div id="answers-refused">{{template "notice" ($.Bad (index . 0))}}<ul>{{range $i, $l := .}}{{if $i}}<li>{{$l}}</li>{{end}}{{end}}</ul></div>{{end}}
 {{if .LockText}}<div id="merge-locked">{{template "notice" ($.Info .LockText)}}{{with .KeptNote}}<p class="hint">{{.}}</p>{{end}}</div>{{end}}
 {{if $v.Answers.Warn}}<div id="answers-warn" tabindex="-1" data-focus>{{template "notice" $v.WarnUI}}{{template "ui-action" $v.AddReviewerUI}}{{with $v.KeepUI}}{{template "ui-action" .}}{{end}}</div>{{end}}

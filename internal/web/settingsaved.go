@@ -245,7 +245,7 @@ func onOffWords(on bool) string {
 }
 
 // settingChangeText is moves on one line: "Agent starts a day: 200 →
-// 1,000; who may merge: Only people approve → A reviewer agent checks". A
+// 1,000; who may merge: Only people approve → Careful". A
 // move whose words are the same before and after (rules edited within
 // "Your own rules") says what it is now; "other settings" just changed.
 func settingChangeText(moves []settingMove) string {

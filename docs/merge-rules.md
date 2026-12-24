@@ -43,8 +43,15 @@ do the rules below let agents and Mergepace merge.
 
 ## The easy way: one answer
 
-On the Rules tab, **Change who may merge** opens a page of its own with one
-question, **Who may merge agents' pull requests?**, and four choices; the one
+The top of the Rules tab offers **Careful**, **Balanced** and **Fast**, and
+answers a pick right there: below the choices it lists what gets looser, if
+anything does, and waits for **Use it**. A pick there keeps who reads risky
+files; when only you can approve pull requests here it gives them to a reviewer
+agent, says so, and lists that as looser too.
+
+**Change who may merge** (**Customize › Who may merge**) is a page of its own
+with one question, **Who may merge agents' pull requests?**, and four choices:
+those three and **Only people approve**; the one
 in force is picked. The choice marked **Recommended** is the default. Picking
 a choice that only gets stricter saves at once, and the page says
 "Saved: X → Y · Undo" (see [Undo the last save](#undo-the-last-save)). A
@@ -77,9 +84,9 @@ else" asks if that is stricter (see [Outside its task's Paths](#outside-its-task
 | Answer on the page | `preset:` name | Agents merge on their own | Everything else | Risky files and open alerts |
 | --- | --- | --- | --- | --- |
 | **Only people approve** | `people_approve` | Nothing | 1 person approves | 1 person approves |
-| **A reviewer agent checks** (Recommended) | `only_docs` | Changes only to documents and pictures under `docs/**` and to `**/*.md`, 300 lines or fewer (code under `docs/` counts as risky) | A reviewer agent approves | 1 person approves |
-| **Agents merge small changes** | `small_changes` | 300 lines and 15 files or fewer | A reviewer agent approves | 1 person approves |
-| **Agents merge when tests pass** | `tests_pass` | Everything else | (nothing left) | 1 person approves |
+| **Careful** (Recommended) | `only_docs` | Changes only to documents and pictures under `docs/**` and to `**/*.md`, 300 lines or fewer (code under `docs/` counts as risky) | A reviewer agent approves | 1 person approves |
+| **Balanced** | `small_changes` | 300 lines and 15 files or fewer | A reviewer agent approves | 1 person approves |
+| **Fast** | `tests_pass` | Everything else | (nothing left) | 1 person approves |
 
 **Which file and rules the server loaded.** To see, without the server's logs,
 which settings file was read and the merge rules a repository uses right now,
@@ -124,8 +131,8 @@ picking any choice then asks first and lists what it removes, with **Keep my
 rules**.
 
 **The default.** A repository that never chose rules, on a server whose
-`.mergepace.yml` has no `merge` section, gets **A reviewer agent checks**:
-tests not passing, nobody merges; risky files, 1 person; security alert
+`.mergepace.yml` has no `merge` section, gets **Careful**: tests not
+passing, nobody merges; risky files, 1 person; security alert
 open, 1 person; changes files outside its task's Paths, a reviewer agent;
 only docs, at most 300 lines, the agent merges; anything else, a reviewer
 agent. "Only docs" means documents and pictures under
@@ -292,8 +299,7 @@ notifications aren't built yet, so they don't show.
 ### Undo the last save
 
 After you pick an answer, or press **Save** under **More**, the Rules page
-shows one line: **Saved: Only people approve → Agents merge when tests pass ·
-Undo**. For a field under **More** it names the field with its old and new
+shows one line: **Saved: Careful → Fast · Undo**. For a field under **More** it names the field with its old and new
 value, such as "Saved: Take a task back after: 60 → 90". When one **Save**
 changes several fields it says "Saved: 2 changes" with no **Undo**; older
 versions of each are in Recent changes.

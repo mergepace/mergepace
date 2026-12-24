@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -129,9 +130,15 @@ func resumedView(r *http.Request, repo string, v *stopView) *stopView {
 // answerNames are the four answers, in the page's order.
 var answerNames = []string{"people_approve", "only_docs", "small_changes", "tests_pass"}
 
-// answerTitles are the answers' names on the page: the presets' own
-// (mergerule.PresetTitles), so Start from and the answers never differ.
-var answerTitles = mergerule.PresetTitles
+// answerTitles are the answers' names on every page: the levels' (rulesLevels),
+// as Rules asks, and the preset's own for the others.
+var answerTitles = func() map[string]string {
+	titles := maps.Clone(mergerule.PresetTitles)
+	for _, l := range rulesLevels {
+		titles[l.name] = l.title
+	}
+	return titles
+}()
 
 // recommendedAnswer is the answer marked Recommended: the default rules.
 const recommendedAnswer = "only_docs"
@@ -157,6 +164,9 @@ type answerCard struct {
 type answerConfirm struct {
 	Name, Title, Risky, Version string
 	Lines                       []string
+	// Alone: risky files get a reviewer agent because nobody else can
+	// approve here (riskyReader).
+	Alone bool
 }
 
 // answerWarn is the one-person warning of a pick that needs a person when
@@ -186,6 +196,8 @@ type answersView struct {
 	// minimum does (From server · locked). Neither is shown otherwise
 	// (a floor without the tests line, lock.merge open).
 	Guard, GuardServer bool
+	// Merges: Mergepace merges here what the rules allow.
+	Merges bool
 	// ServerDefault: nothing is saved for the repository; the server's
 	// rules are in force.
 	ServerDefault bool
@@ -361,7 +373,7 @@ func answerText(name string, merges, riskyReviewer, nobody bool) string {
 // repository's own saved rules). merges is whether Mergepace merges here.
 func (s *Server) answersViewFor(ctx context.Context, repo string, p mergerule.Policy, own, canEdit, merges bool) *answersView {
 	v := &answersView{Repo: repo, ServerDefault: !own && s.Settings != nil, FromFile: s.Settings == nil,
-		CanEdit: canEdit, Version: rulesVersion(p, own)}
+		CanEdit: canEdit, Version: rulesVersion(p, own), Merges: merges}
 	if n, ok := s.approversForRules(ctx, repo, p.Reviewers); ok && n == 0 {
 		v.NoApprovers = true
 	}
@@ -623,7 +635,11 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		s.answerProblem(w, r, repo, f, http.StatusServiceUnavailable, "Nothing was saved: "+err.Error())
 		return
 	}
-	if !riskyReviewer && s.answerWarnAlone(w, r, repo, f, name, sent, base) {
+	alone := false
+	if pickedOnRules(r) && !riskyReviewer {
+		// One question, not a warning first: it says who reads risky files.
+		riskyReviewer, alone = s.riskyReader(r.Context(), repo, name, base)
+	} else if !riskyReviewer && s.answerWarnAlone(w, r, repo, f, name, sent, base) {
 		return
 	}
 
@@ -696,7 +712,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 			if r.Header.Get("HX-Request") != "true" {
 				w.WriteHeader(refusal.code)
 			}
-			s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))
+			s.renderPick(w, r, repo, f, nil)
 			return
 		}
 		s.answerProblem(w, r, repo, f, refusal.code, refusal.detail)
@@ -708,17 +724,16 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		if r.Header.Get("HX-Request") != "true" {
 			w.WriteHeader(http.StatusConflict)
 		}
-		s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, g))
+		s.renderPick(w, r, repo, g, nil)
 		return
 	case out == answerConfirmFirst:
-		// Change who may merge (changemerge.go) lists the lines, and what
-		// the open pull requests would do under the pick.
-		g := s.mergeFormFor(r, repo, true)
-		pick := &answerConfirm{Name: name, Title: answerTitles[name], Version: sent, Lines: lines}
+		// The page it was picked on lists the lines, and what the open
+		// pull requests would do under the pick.
+		pick := &answerConfirm{Name: name, Title: answerTitles[name], Version: sent, Lines: lines, Alone: alone}
 		if riskyReviewer {
 			pick.Risky = riskyReviewerChoice
 		}
-		s.renderChangeMerge(w, r, repo, s.changeMergeAsk(r, repo, g, pick))
+		s.renderPick(w, r, repo, s.mergeFormFor(r, repo, true), pick)
 		return
 	}
 	s.answerDone(w, r, repo, answerOutcome{name: name, was: wasName, out: out, lines: lines, by: by,
@@ -784,6 +799,8 @@ func (s *Server) answerDone(w http.ResponseWriter, r *http.Request, repo string,
 	// to Rules, which says it too.
 	to, anchor := repoPath(repo)+"/rules?saved="+savedAnswer, "#answers"
 	switch r.PostFormValue("page") {
+	case rulesLevelPage:
+		anchor = "#saved-line"
 	case changeMergePage:
 		to, anchor = repoPath(repo)+"/rules/merge?saved="+savedAnswer, "#saved-line"
 	case firstRunPage:
@@ -807,21 +824,21 @@ func (s *Server) answerDone(w http.ResponseWriter, r *http.Request, repo string,
 }
 
 // answerProblem shows problem after a pick of one of the answers, with code,
-// on Change who may merge, inside the choices. With script, htmx swaps in
-// only the page's #change-merge and drops 4xx and 5xx answers, so there the
-// answer is 200: the click always says what went wrong and what to do next.
+// on the page it was made on (renderPick). With script, htmx swaps in only a
+// part of the page and drops 4xx and 5xx answers, so there the answer is
+// 200: the click always says what went wrong and what to do next.
 func (s *Server) answerProblem(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, code int, problem string) {
 	if f.Answers == nil {
 		w.WriteHeader(code)
 		s.renderMerge(w, r, repo, f, problem)
 		return
 	}
-	// Shown on Change who may merge, where the choices are, inside them.
+	// Shown where the choices are.
 	f.Answers.Problem = problem
 	if r.Header.Get("HX-Request") != "true" {
 		w.WriteHeader(code)
 	}
-	s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))
+	s.renderPick(w, r, repo, f, nil)
 }
 
 // savedAnswer is ?saved= after a pick of one of the four answers.
