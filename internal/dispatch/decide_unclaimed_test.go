@@ -165,9 +165,9 @@ func TestDecideSetupOnlyStartsNoFixer(t *testing.T) {
 		{
 			name: "failed in a setup step: no builder, and the hold says why",
 			edit: func(f *Facts) {
-				f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5", SetupStep: "Run ./.github/actions/check-disk"}}
+				f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5", SetupStep: "Run ./ci/check-disk"}}
 			},
-			want: want{held: []string{"#11: the tests never ran", "“Run ./.github/actions/check-disk”", "Run the failed jobs again"}},
+			want: want{held: []string{"#11: the tests never ran", "“Run ./ci/check-disk”", "Run the failed jobs again"}},
 		},
 		{
 			name: "no setup step: a builder starts as before",

@@ -149,13 +149,13 @@ func TestCleanupOnlyItem(t *testing.T) {
 // failing with nobody fixing it. Without a step it stays a failure.
 func TestSetupFailedItem(t *testing.T) {
 	link := "https://git.example/acme/app/pull/8/checks"
-	p := PR{Number: 8, HeadPushed: at(3 * time.Hour), TestsSince: at(45 * time.Minute), Tests: TestsFailing, SetupStep: "Run ./.github/actions/check-disk", ChecksURL: link}
+	p := PR{Number: 8, HeadPushed: at(3 * time.Hour), TestsSince: at(45 * time.Minute), Tests: TestsFailing, SetupStep: "Run ./ci/check-disk", ChecksURL: link}
 	f := Facts{Now: now, Events: recent, LastAsked: at(tick), MainTests: TestsPassing, MainTestsSince: at(10 * time.Hour), PRs: []PR{p}}
 	got := Find(f)
 	if len(got) != 1 || got[0].Kind != CIStopped {
 		t.Fatalf("got %+v", got)
 	}
-	if want := "The tests never ran on PR #8: CI stopped in the setup step “Run ./.github/actions/check-disk” 45 min ago, so there is no code to fix and no builder is started for it. Run it again."; got[0].Why != want {
+	if want := "The tests never ran on PR #8: CI stopped in the setup step “Run ./ci/check-disk” 45 min ago, so there is no code to fix and no builder is started for it. Run it again."; got[0].Why != want {
 		t.Fatalf("why %q\nwant %q", got[0].Why, want)
 	}
 	if !strings.HasPrefix(got[0].Fix, "Run it again: open the pull request's Checks tab") || !strings.HasSuffix(got[0].Fix, " Checks: "+link) || strings.Contains(got[0].Fix, "Team page") {

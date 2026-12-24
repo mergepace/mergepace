@@ -563,15 +563,14 @@ func (s *Server) readOtherAppsPending(ctx context.Context, repo, owner, name str
 // (cleanupHead's otherApp), or "" when that isn't what it read. It reads
 // nothing. The Stuck page shows them (stuck.PR.OtherApp).
 func (s *Server) otherAppHead(repo string, pr int, head string) string {
-	return s.cleanupApp(repo, pr, head, otherApp)
+	return cleanupApp(s.queue(), repo, pr, head, otherApp)
 }
 
-// cleanupApp is the app of the mark the dispatcher last kept for pull
+// cleanupApp is the app of the mark the dispatcher last kept in q for pull
 // request pr's head when it is of kind: the other apps' names for
 // otherApp, the setup step's name for setupFailed (#816); "" otherwise.
 // It reads nothing.
-func (s *Server) cleanupApp(repo string, pr int, head, kind string) string {
-	q := s.queue()
+func cleanupApp(q *checkQueue, repo string, pr int, head, kind string) string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	m, ok := q.dispatch.cleanup.get(checkKey(repo, pr))
