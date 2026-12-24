@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/route"
@@ -48,6 +49,9 @@ type reportFacts struct {
 	// the one to merge first.
 	OpenPulls  []int
 	PullsKnown bool
+	// Require is requireState's answer ("" when the git host couldn't say):
+	// saved so a visit never asks for it.
+	Require string
 }
 
 // pullEnded says whether the pull request pr is known not to be open.
@@ -93,6 +97,9 @@ func readReportFacts(s *Server, ctx context.Context, repo string) (reportFacts, 
 		return f, false
 	}
 	f.MergeLimit, f.MergeCI = s.mergeLimitFacts(ctx, repo)
+	if s.GitHub != nil && s.App != nil {
+		f.Require = s.requireState(ctx, repo)
+	}
 	x := s.statsStore()
 	if x == nil {
 		return f, false
@@ -168,3 +175,23 @@ var (
 	encodeReportFacts = reportFactsGob.encode
 	decodeReportFacts = reportFactsGob.decode
 )
+
+// requireSaved is requireState's answer from memory or the saved answers
+// only, never from the git host: "" when none is kept. The Report reads it
+// on a visit, so a visit makes no call.
+func (s *Server) requireSaved(ctx context.Context, repo string) string {
+	s.mu.Lock()
+	var c requireEntry
+	var ok bool
+	if s.requires != nil {
+		c, ok = s.requires.Get(strings.ToLower(repo))
+	}
+	s.mu.Unlock()
+	if ok && c.state != "" {
+		return c.state
+	}
+	if st, _, _, ok := s.savedAccessFact(ctx, factRequire, repo, ""); ok && requireStates[st] {
+		return st
+	}
+	return ""
+}

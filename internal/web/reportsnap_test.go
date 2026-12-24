@@ -199,3 +199,35 @@ func TestOpenTasksAdviceIsTextOnly(t *testing.T) {
 		t.Errorf("suggestion %+v", o)
 	}
 }
+
+// statsFacts says the check is required only from saved answers, for one
+// repository or several, and never asks the git host.
+func TestStatsFactsRequiredFromSavedAnswers(t *testing.T) {
+	t.Parallel()
+
+	_, app := reportSnapSite(t, &MemoryPageSnaps{}, nil)
+	ctx := context.Background()
+	now := time.Now()
+	app.keepRequire("acme/app", requireEntry{state: "yes", at: now, until: now.Add(time.Hour)})
+	app.keepRequire("acme/two", requireEntry{state: "yes", at: now, until: now.Add(time.Hour)})
+	app.keepRequire("acme/off", requireEntry{state: "no", at: now, until: now.Add(time.Hour)})
+	for name, c := range map[string]struct {
+		repos          []string
+		saved          *reportFacts
+		required, unkn bool
+	}{
+		"required":               {[]string{"acme/app"}, nil, true, false},
+		"not required":           {[]string{"acme/off"}, nil, false, false},
+		"unknown":                {[]string{"acme/none"}, nil, false, true},
+		"all required":           {[]string{"acme/app", "acme/two"}, nil, true, false},
+		"one not required":       {[]string{"acme/app", "acme/off"}, nil, false, false},
+		"one unknown":            {[]string{"acme/app", "acme/none"}, nil, false, true},
+		"unknown but one is off": {[]string{"acme/none", "acme/off"}, nil, false, false},
+		"saved facts stand in":   {[]string{"acme/none"}, &reportFacts{Require: "yes"}, true, false},
+	} {
+		f := app.statsFactsOf(ctx, c.repos, c.saved)
+		if f.Required != c.required || f.RequireUnknown != c.unkn {
+			t.Errorf("%s: required=%v unknown=%v, want %v %v", name, f.Required, f.RequireUnknown, c.required, c.unkn)
+		}
+	}
+}
