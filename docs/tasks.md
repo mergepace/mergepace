@@ -268,7 +268,11 @@ release-notes tasks) don't end through this list: they end when their pull
 request merges, as the table at the top of this page says.
 
 The same words tell Mergepace which task an open pull request is for, so
-`Done LIN-482` makes it that task's pull request.
+`Done LIN-482` makes it that task's pull request. An agent's pull request
+from a branch with its task's name (`LIN-482`) is that task's too: the task's
+page shows it and when it merged, and the Report counts the task as done by
+it. The branch doesn't mark the task done, only the words do, so agents are
+told to write them for a task from any list.
 
 ### When another pull request already did the task
 
