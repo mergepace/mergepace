@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
@@ -38,6 +43,9 @@ func TestRecoveryFromEnv(t *testing.T) {
 			r := recoveryFrom(env(tc.env), keeper, slog.New(slog.NewTextHandler(&logs, nil)))
 			if r.Store == nil {
 				t.Fatal("no store")
+			}
+			if r.Cases == nil || r.Cases.Store == nil {
+				t.Fatal("stuck work opens no operator cases")
 			}
 			if (r.Hosted != nil) != tc.on {
 				t.Fatalf("hosted model on = %v, want %v", r.Hosted != nil, tc.on)
@@ -86,5 +94,20 @@ func TestUseRecoveryAsksOwnModelKeys(t *testing.T) {
 		if app.Recovery.Models != nil {
 			t.Fatalf("%s: own model keys offered", name)
 		}
+	}
+}
+
+// Before the database connects, stuck work's cases aren't saved, and say
+// so; without one at all, there are none (#735).
+func TestStuckCasesNeedTheDatabase(t *testing.T) {
+	t.Parallel()
+	f := stuckCases(func() *store.DB { return nil }, slog.New(slog.DiscardHandler))
+	now := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	items := []recovery.Item{{Kind: "no_reviewer", Ref: "PR #4", Since: now.Add(-5 * time.Hour)}}
+	if _, err := f.Note(context.Background(), "acme/app", items, time.Hour, now); !errors.Is(err, errRecoveryNoDatabase) {
+		t.Fatalf("err %v, want errRecoveryNoDatabase", err)
+	}
+	if r := recoveryFrom(func(string) string { return "" }, nil, slog.New(slog.DiscardHandler)); r.Cases != nil {
+		t.Fatal("cases without a database")
 	}
 }
