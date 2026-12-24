@@ -20,7 +20,7 @@
 <p><a href="/admin">All cases</a>{{with .Owner}} · <a href="/admin/workspace/{{.}}">The workspace {{.}}</a>{{end}}</p>
 <section class="card" aria-labelledby="case-facts"><h2 id="case-facts">What we know</h2>
   <ul>{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
-  {{if .Places}}<ul>{{range .Places}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Places}}<ul>{{range .Places}}<li>{{.Text}}{{with .Fix}}<div><strong>Safe fix:</strong> {{.}}</div>{{end}}</li>{{end}}</ul>{{end}}
 </section>
 <section class="card" aria-labelledby="case-happened"><h2 id="case-happened">What happened</h2>{{template "mp-timeline" $.Timeline}}</section>
 {{if .Open}}
@@ -39,7 +39,7 @@
 <p><a href="/admin/workspaces">All workspaces</a></p>
 <section class="card" aria-labelledby="ws-stuck"><h2 id="ws-stuck">Stuck work</h2>
   {{if .StuckUnread}}<p class="error" role="alert">Mergepace couldn't read what is stuck just now. Reload in a minute.</p>
-  {{else if .Stuck}}<p class="hint">Repositories read by number. Their names show only while an admin of the workspace lets you look.</p>{{template "table" .Stuck}}
+  {{else if .Stuck}}<p class="hint">{{with .FixLine}}{{.}} {{end}}Repositories read by number. Their names show only while an admin of the workspace lets you look.</p>{{template "table" .Stuck}}
   {{else}}<p class="muted">Nothing is stuck.</p>{{end}}
 </section>
 <section class="card" aria-labelledby="ws-plan"><h2 id="ws-plan">Plan and limits</h2>

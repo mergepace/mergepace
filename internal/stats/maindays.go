@@ -47,19 +47,18 @@ func (w *Worker) withMain(ctx context.Context, repo string, evs []Event, since, 
 		return nil, err
 	}
 	out := slices.DeleteFunc(slices.Clone(evs), isMainTurn)
-	return append(out, ownEvents(mainTurns(saved), own)...), nil
+	turns := slices.DeleteFunc(plainEvents(saved), func(e Event) bool { return !isMainTurn(e) })
+	return append(out, ownEvents(turns, own)...), nil
 }
 
 // isMainTurn reports whether e is main turning red or green.
 func isMainTurn(e Event) bool { return e.Kind == events.MainRed || e.Kind == events.MainGreen }
 
-// mainTurns are the reds and greens of evs.
-func mainTurns(evs []events.Event) []Event {
-	out := make([]Event, 0, len(evs))
-	for _, e := range evs {
-		if x := (Event{Event: e}); isMainTurn(x) {
-			out = append(out, x)
-		}
+// plainEvents are evs as the numbers here read them.
+func plainEvents(evs []events.Event) []Event {
+	out := make([]Event, len(evs))
+	for i, e := range evs {
+		out[i] = Event{Event: e}
 	}
 	return out
 }
@@ -68,9 +67,10 @@ func mainTurns(evs []events.Event) []Event {
 // refresh works out (today and yesterday), once per repository in this
 // process: days saved by an earlier version may count an old break again,
 // or a merge whose tests passed on a re-run. It is safe to repeat. Days
-// before the first red or green still saved are left as they are, since
-// events may be deleted sooner than the days made from them. A failure is
-// reported and tried again on the next refresh.
+// up to the first event still saved are left as they are, since events may
+// be deleted sooner than the days made from them; not the day the
+// repository was created, which has them all and may hold the breaks of an
+// older repository with its name. A failure is reported and tried again on the next refresh.
 func (w *Worker) repairMain(ctx context.Context, repo string, own, now time.Time) {
 	ms, ok := w.Store.(MainStore)
 	ds, can := w.Store.(MainDayStore)
@@ -88,9 +88,12 @@ func (w *Worker) repairMain(ctx context.Context, repo string, own, now time.Time
 	from := yesterday.AddDate(0, 0, -(repairDays - 2))
 	saved, err := ms.MainEvents(ctx, repo, from, now)
 	if err == nil {
-		if evs := ownEvents(mainTurns(saved), own); len(evs) > 0 {
-			if first := evs[0].At; !first.Before(from) {
-				from = dayOf(first).AddDate(0, 0, 1)
+		if evs := ownEvents(plainEvents(saved), own); len(evs) > 0 {
+			if first := dayOf(evs[0].At); !first.Before(from) {
+				from = first
+				if !first.Equal(dayOf(own)) {
+					from = first.AddDate(0, 0, 1)
+				}
 			}
 			days, breaks := mainDays(repo, evs, from, yesterday, now)
 			err = ds.SaveMainDays(ctx, repo, days, breaks)

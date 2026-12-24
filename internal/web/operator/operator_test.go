@@ -191,8 +191,14 @@ func text(v *View) string {
 		b.WriteString("\n")
 	}
 	if c := v.Case; c != nil {
-		for _, l := range append(append([]string{c.Sentence}, c.Facts...), c.Places...) {
+		for _, l := range append([]string{c.Sentence}, c.Facts...) {
 			b.WriteString(l + "\n")
+		}
+		for _, p := range c.Places {
+			b.WriteString(p.Text + "\n")
+			if p.Fix != "" {
+				b.WriteString("fix: " + string(p.Fix) + "\n")
+			}
 		}
 		b.WriteString(c.EndedLine + "\n")
 	}
