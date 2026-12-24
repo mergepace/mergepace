@@ -79,14 +79,5 @@ func (db *DB) OperatorWorkspaceLog(ctx context.Context, owner string, limit int)
 	if limit <= 0 || limit > operatorListMax {
 		limit = operatorListMax
 	}
-	rows, err := db.pool.Query(ctx, `SELECT id, at, by_login, owner, what, why, case_id, owner_gone IS NOT NULL FROM operator_log
-		WHERE owner = $1 ORDER BY id DESC LIMIT $2`, strings.ToLower(strings.TrimSpace(owner)), limit)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (OperatorAct, error) {
-		var a OperatorAct
-		err := row.Scan(&a.ID, &a.At, &a.By, &a.Owner, &a.What, &a.Why, &a.Case, &a.OwnerGone)
-		return a, err
-	})
+	return db.queryOperatorLog(ctx, `WHERE owner = $1 ORDER BY id DESC LIMIT $2`, strings.ToLower(strings.TrimSpace(owner)), limit)
 }
