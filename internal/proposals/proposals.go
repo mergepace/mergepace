@@ -53,7 +53,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
@@ -665,12 +664,12 @@ const (
 	FlakyMainWindow = 7 * 24 * time.Hour
 )
 
-// FlakyMainReds is how many of main's red episodes in evs ended in the
+// FlakyMainReds is how many of main's red episodes eps ended in the
 // FlakyMainWindow before now with no merge and no revert in them (they
 // passed again on their own).
-func FlakyMainReds(evs []events.Event, now time.Time) int {
+func FlakyMainReds(eps []stats.RedEpisode, now time.Time) int {
 	n := 0
-	for _, ep := range stats.MainRedEpisodes(evs, now) {
+	for _, ep := range eps {
 		if !ep.Open && ep.Cause == stats.CauseFlaky && now.Sub(ep.End) <= FlakyMainWindow {
 			n++
 		}

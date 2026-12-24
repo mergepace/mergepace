@@ -33,8 +33,19 @@ me**, with three choices: **What needs me**, **A daily digest** and
 - One person can ask for a link once a minute and 5 times a day, and one
   address gets links for at most 3 people a day.
 
-For now a choice is only saved: the confirmation is the one email it sends.
-The emails themselves come in a next version.
+**What needs me** sends what the Notifications page lists under needs you:
+each thing once, a few minutes after it comes up, and several that come
+close together in one email. What is over by then isn't sent.
+
+**A daily digest** is one email in the person's morning (between 8 and noon
+in the time zone their browser had when they saved): a line for each
+repository they opened lately, with a link. A day when nothing happened
+sends nothing.
+
+Both leave out a repository the person can't open any more. One person gets
+at most 20 emails a day; what comes after waits for the next day. A send
+that fails is tried again a few minutes later. Every email says why the
+person gets it and links to where they change or stop it.
 
 ## Alert emails
 

@@ -576,6 +576,11 @@ func TestStatsEventsBetween(t *testing.T) {
 	if _, err := db.StatsEvents(ctx, "acme/app", from, nil, nil); !errors.Is(err, ErrTooManyStats) {
 		t.Fatalf("StatsEvents = %v, want ErrTooManyStats", err)
 	}
+	// NewestStatsEvents gives the newest that fit instead, in order.
+	if evs, err := db.NewestStatsEvents(ctx, "acme/APP", from); err != nil || len(evs) != MaxStatsRows ||
+		evs[0].At.Before(to) || !evs[0].At.Before(evs[len(evs)-1].At) {
+		t.Fatalf("newest events: %d, %v; want the newest %d, oldest first", len(evs), err, MaxStatsRows)
+	}
 	// Too many to read at once, and periods without both ends or ending
 	// before they start, are refused.
 	if _, err := db.StatsEventsBetween(ctx, "acme/app", from, to, make([]int, MaxStatsRefs+1), nil); err == nil {
