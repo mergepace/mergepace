@@ -232,6 +232,8 @@ type repoData struct {
 	// Cards are the live part's cards as last computed, shown at first
 	// paint; nil when none have been computed yet (the placeholders show).
 	Cards *liveData
+	// Line is Right now at first paint (junction.go); nil without Cards.
+	Line *junctionView
 	// Replaced is the "This repository was replaced" notice, with its one
 	// next step, or nil when nothing saved under the name is another
 	// repository's.
@@ -460,6 +462,9 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		// yet, the cache starts reading now and the page shows the
 		// placeholders until /live answers.
 		d.RepoPage.Cards = s.liveFirstPaint(r, repo)
+		if c := d.RepoPage.Cards; c != nil {
+			d.RepoPage.Line = s.lineView(r, c)
+		}
 		if c := d.RepoPage.Cards; c != nil && c.pill != nil && d.Head.Bell != nil {
 			d.Head.Bell = c.pill // the pill counts the Needs you below (todayPill)
 		}
@@ -784,7 +789,7 @@ type liveData struct {
 	State  *overviewCard
 	TurnOn *turnOnNeed
 	// Paused: everything is, so the page's paused card is the answer and
-	// "All clear" doesn't show.
+	// "Nothing needs you" doesn't show.
 	Paused bool
 	// IssuesURL lists the open tasks on the code host.
 	IssuesURL string
@@ -850,9 +855,18 @@ type liveData struct {
 	// (proposalsui.go, #3409), for every viewer, with Apply and Skip for
 	// admins; nil when there are none.
 	Proposals *proposalsNeed
-	// Merged is the newest merged pull request's number (from Mergepace's own
-	// events, junction.go), 0 for none: Right now draws it on main.
+	// Merged was the newest merge before Merges. Nothing sets or shows it;
+	// it stays so cards saved before an update still show after it
+	// (decodeOlderLive refuses cards that had a field this one lacks).
 	Merged int
+	// Merges are the merges of the last day, newest first (mergesSeen);
+	// MergesKnown is false when some may be missing.
+	Merges      []mergeSeen
+	MergesKnown bool
+	// Waits counts the tasks that haven't started by why (route.Queue), and
+	// Folders are the busy folders some of them wait for.
+	Waits   route.WaitCounts
+	Folders []route.FolderLoad
 	// Since is Today's "Since you were last here" (sincelast.go), drawn
 	// under Needs you on the page load only: a refresh of the live part
 	// keeps the one shown (hx-preserve), so the list never changes or
@@ -1128,7 +1142,7 @@ func (s *Server) repoLive(w http.ResponseWriter, r *http.Request) {
 // can't read at all (unreadable). The cache's refresh runs it, not a page request.
 func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unreadable bool) {
 	d = liveData{Repo: repo}
-	d.Merged = s.lastMerged(repo) // Mergepace's own events, for Right now (junction.go)
+	d.Merges, d.MergesKnown = s.mergesSeen(ctx, repo, s.Now()) // for Right now (junction.go)
 	if s.Router == nil {
 	} else if cfg, err := s.Router.ConfigOf(repo); err == nil {
 		d.Label = cfg.Tasks.Label
@@ -1144,6 +1158,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 		q, err = s.Router.Queue(ctx, repo)
 	}
 	d.Queue, d.Ready = q.Tasks, q.Ready
+	d.Waits, d.Folders = q.Waits, q.Folders
 	d.Suggested, d.SuggestedBy = s.suggestFiles(ctx, repo, q.Tasks)
 	d.Problems = s.taskProblems(repo, q.Tasks, d.Suggested)
 	if len(q.Tasks) > 0 {
@@ -1315,7 +1330,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if d.Brake == nil && d.Top != nil && d.Top.Brake {
 		// The stop ended just now: the cached card still says it.
-		d.Top = &overviewCard{Tone: "ok", Title: "All clear", Facts: factsYes, Change: "/r/" + d.Repo + "/team#how-much"}
+		d.Top = &overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: "/r/" + d.Repo + "/team#how-much"}
 	}
 	d.Resumed = (d.Brake == nil || !d.Brake.Rules) && resumedAsked(r)
 	if n := s.runsAsNeedFor(d.Repo); n != nil {
@@ -2774,7 +2789,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	if d.PullsUnread && top.Tone == "ok" {
 		top = overviewCard{Tone: "warn", Title: pullsUnreadTitle, Text: pullsUnreadText}
 	}
-	// "All clear" never shows while merging waits: the stop is the answer,
+	// "Nothing needs you" never shows while merging waits: the stop is the answer,
 	// in the same card.
 	if d.Brake != nil && top.Facts == factsYes {
 		top = brakeCard(d.Brake)
@@ -2783,7 +2798,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 }
 
 // brakeCard is the status card while merging waits (a stop after a bad
-// merge, or a cap), instead of "All clear". The card shows the brake's
+// merge, or a cap), instead of "Nothing needs you". The card shows the brake's
 // line in its body (statuscard).
 func brakeCard(b *brakeLine) overviewCard {
 	title := "Merges wait"
@@ -2800,20 +2815,22 @@ func agentsBeforeLimit(agents string) string {
 	return before
 }
 
-// AnswerText is the text of the answer card when it says what runs: "Everything
-// else runs: tests pass on main, 2 agents working, up to 3 at once on new
-// tasks." after "N things need you.", "Tests pass on main. 2 agents working,
-// up to 3 at once." after "Yes.". The agents part is the same line the
-// Agents tab's numbers use (AgentsLine).
+// AnswerText is the sentence under Today's answer when it says what runs.
+// After "N things need you" it is "Everything else carries on without you."
+// only while an agent works or a change moves; else, and after "Nothing needs
+// you", it says how main and the agents are (AgentsLine).
 func (d liveData) AnswerText() string {
 	agents := strings.TrimSuffix(d.AgentsLine(), ".")
 	if d.Paused {
 		return "The rest waits: nothing merges or starts while this repository is paused."
 	}
 	if d.Top != nil && d.Top.Facts == factsNeeds {
-		return "Everything else runs: tests pass on main, " + lowerFirst(agents) + "."
+		if d.Status.Agents > 0 || d.changes(time.Time{}).Moving > 0 {
+			return "Everything else carries on without you."
+		}
+		return "Tests pass on main. " + upperFirst(agents) + "."
 	}
-	return "Tests pass on main. " + upperFirst(agentsBeforeLimit(agents)) + ". Nothing needs you."
+	return "Tests pass on main. " + upperFirst(agentsBeforeLimit(agents)) + "."
 }
 
 // stuckNeedsYou counts the "Stuck now" rows that are things for a person
@@ -3121,7 +3138,7 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 }
 
 // TopShown says the answer card (Answer) shows: a state card stands in
-// for "All clear" and "No tasks yet", and, when it says so (Instead), for
+// for "Nothing needs you" and "No tasks yet", and, when it says so (Instead), for
 // "N things need you"; a problem (main broken, the database away) always
 // shows.
 func (d liveData) TopShown() bool {

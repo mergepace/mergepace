@@ -28,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -422,14 +423,21 @@ func workQueueNote(d liveData, t route.Queued, i int) (note, state string) {
 	return d.WaitText(t.WaitsFor), ui.StateHold
 }
 
-// pullPlace is where p stands, the same on every page: its column on Work,
-// its state and its note. It is red only when Needs you lists it
-// (docs/design/app, "Signal colours").
+// pullPlace is the column, state and note of open pull request p. Where it is
+// and its state come from the line on Today (internal/todayline), so the
+// two pages never disagree.
 func (d liveData) pullPlace(p overviewPull) (col int, state, note string) {
-	inTrain := slices.ContainsFunc(d.Trains, func(t trainView) bool { return slices.Contains(t.PRs, p.Number) })
-	col, state, note = workPullPlace(p, inTrain)
-	if _, pulls := workStuck(d.Stuck); pulls[p.Number] {
-		state, note = ui.StateStop, strings.TrimSuffix(note, agentFixes)
+	lp := d.linePull(p)
+	place, state, _ := todayline.PlaceOf(lp, d.Status.MainRed)
+	col = [...]int{ui.PlaceBuilding: colPull, ui.PlaceTests: colPull, ui.PlaceReview: colReview, ui.PlaceMerging: colMerging}[place]
+	note = workPullNote(p, lp.InTrain)
+	switch {
+	case lp.Fixing && state == ui.StateNow && place != ui.PlaceMerging:
+		note = strings.TrimSuffix(note, agentFixes) + ": an agent fixes it now"
+	case lp.Reviewing && place == ui.PlaceReview && state == ui.StateNow:
+		note = "being reviewed"
+	case state == ui.StateStop:
+		note = strings.TrimSuffix(note, agentFixes)
 	}
 	return col, state, note
 }
@@ -438,40 +446,40 @@ func (d liveData) pullPlace(p overviewPull) (col int, state, note string) {
 // them.
 const agentFixes = ": the agent fixes them"
 
-// workPullPlace is the column, state and note of an open pull request.
-func workPullPlace(p overviewPull, inTrain bool) (col int, state, note string) {
+// workPullNote says where an open pull request is, for its card.
+func workPullNote(p overviewPull, inTrain bool) string {
 	if inTrain {
-		return colMerging, ui.StateNow, "merging"
+		return "merging"
 	}
 	switch p.Phase {
 	case stats.PhaseReady:
 		if p.YouMerge {
-			return colMerging, ui.StateStop, "ready for you to merge"
+			return "ready for you to merge"
 		}
-		return colMerging, ui.StateNow, lowerFirst(cmpOr(p.State, "next to merge"))
+		return lowerFirst(cmpOr(p.State, "next to merge"))
 	case stats.PhaseReviewAgent:
-		return colReview, ui.StateHold, "waiting for the reviewer"
+		return "waiting for the reviewer"
 	case stats.PhaseReviewPeople:
 		if p.AllowTask != "" {
-			return colReview, ui.StateStop, "allow its task or close it"
+			return "allow its task or close it"
 		}
-		return colReview, ui.StateStop, cmpOr(p.Needs, "needs a person")
+		return cmpOr(p.Needs, "needs a person")
 	case stats.PhaseChangesAsked:
-		return colReview, ui.StateHold, "changes asked"
+		return "changes asked"
 	case stats.PhaseHeld:
-		return colReview, ui.StateHold, "held by the rules"
+		return "held by the rules"
 	case stats.PhaseTests:
-		return colPull, ui.StateHold, "tests running"
+		return "tests running"
 	case stateConflict:
-		return colPull, ui.StateHold, lowerFirst(p.State)
+		return lowerFirst(p.State)
 	case stats.PhaseTestsFailed:
-		return colPull, ui.StateHold, "tests failing" + agentFixes
+		return "tests failing" + agentFixes
 	case stats.PhaseNoTests:
-		return colPull, ui.StateStop, "no tests ran"
+		return "no tests ran"
 	case stats.PhaseDraft:
-		return colPull, ui.StateNext, "draft"
+		return "draft"
 	}
-	return colPull, ui.StateHold, "not checked yet"
+	return "not checked yet"
 }
 
 // cardTitle is a card's title: the task's own, or its ref when it has none.

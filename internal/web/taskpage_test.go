@@ -40,12 +40,12 @@ func TestTaskPageShowsTaskAndPullRequest(t *testing.T) {
 			t.Fatalf("%s: %d", path, code)
 		}
 		inOrder(t, body, ">Back to Work</a>", "Task #41 · Pull request #7", "<h1>Handle organizations that have no owner</h1>",
-			"Opened on GitHub, waiting for tests. Tests running.", `class="ui-pill warn">Waiting`,
+			"Opened on GitHub, waiting for tests. Tests running.", `class="ui-pill ok">Moving`,
 			`<li class="mp-step done">`, "Up next", `<li class="mp-step done">`, "Working", `<time datetime="2026-11-26T10:00:00Z">`,
-			`<li class="mp-step hold">`, "Pull request", "for ", `<li class="mp-step next">`, "Review", "Merged",
+			`<li class="mp-step now">`, "Pull request", "for ", `<li class="mp-step next">`, "Review", "Merged",
 			"What happened", "Started by octo/builder-a", "Pull request opened", `<li class="mp-event hold">`, "Tests failed",
 			"For engineers", "Pull request:</span> #7", "Checks:</span> Tests running", `href="https://github.com/acme/app/pull/7" rel="noopener noreferrer">Open on GitHub</a>`)
-		if !strings.Contains(body, `aria-label="Steps: Up next done, Working done, Pull request waiting, Review not started, Merging not started, Merged not started."`) {
+		if !strings.Contains(body, `aria-label="Steps: Up next done, Working done, Pull request happening now, Review not started, Merging not started, Merged not started."`) {
 			t.Errorf("%s: the step track has no words for screen readers", path)
 		}
 		if n := strings.Count(body, "<h1"); n != 1 {

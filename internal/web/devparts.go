@@ -41,7 +41,6 @@ type devParts struct {
 	AddAgent *ui.Choices
 	Lanes    ui.Lanes
 	Agents   []ui.TaskCard
-	Junction ui.Junction
 	// Lines are the line on a busy, a quiet and a broken day.
 	Lines []ui.Line
 	Day   ui.DayLanes
@@ -116,12 +115,6 @@ func exampleParts() *devParts {
 			{Title: "Builder 3", Note: "Not seen for 2 days", State: ui.StateNext}},
 		Day:   exampleDay(),
 		Lines: exampleLines(),
-		Junction: ui.Junction{Merged: 172, Waiting: 4, UpNext: 18, Lanes: []ui.JunctionLane{
-			{Name: "reviewer-1", Text: "reviewing #164", State: ui.StateNow},
-			{Name: "Pull request #168", Text: "tests running", State: ui.StateHold, Pull: true},
-			{Name: "Pull request #103", Text: "changes asked · needs you", State: ui.StateStop, Pull: true},
-			{Name: "Pull request #175", Text: "draft", State: ui.StateNext, Pull: true},
-		}},
 	}
 }
 

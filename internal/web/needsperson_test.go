@@ -78,7 +78,7 @@ func TestNeedsMoreCountsWatchingOnly(t *testing.T) {
 	if d.Top.Title != "2 things need you" || d.NeedsMore() != 1 || top.Title != "1 thing needs you" {
 		t.Fatalf("title %q (cached %q), more %d", d.Top.Title, top.Title, d.NeedsMore())
 	}
-	ok := &overviewCard{Tone: "ok", Title: "All clear", Facts: factsYes}
+	ok := &overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes}
 	d = liveData{Repo: "acme/app", Top: ok, TurnOn: &turnOnNeed{}}
 	d.needsMore(1)
 	if d.Top.Title != "1 thing needs you" || d.FirstNeed().Text != "Watching only: agents get no tasks" || d.NeedsMore() != 0 {

@@ -73,8 +73,8 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 	t.Parallel()
 	srv, app, c := stuckNeedsSite(t, 3)
 	_, today := get(t, c, srv.URL+"/r/acme/app/today")
-	list := between(today, `id="waiting-title"`, `id="week-title"`)
-	want := strings.Count(list, `<li class="ui-row"`)
+	list := between(today, `id="waiting-title"`, `<div id="junction"`)
+	want := strings.Count(list, `<li class="today-need"`) + strings.Count(list, `<li class="ui-row"`)
 	if want < 4 {
 		t.Fatalf("Today lists %d things, want the 3 stuck ones and the looser change at least:\n%s", want, list)
 	}

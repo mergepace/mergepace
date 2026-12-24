@@ -15,45 +15,134 @@ import (
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
-// Right now's lanes come from Today's saved cards: an agent at work, an
-// agent Mergepace started, each open pull request with its chip by state;
-// the tasks without a lane are counted for the "Not shown" line.
-func TestJunctionFromCards(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	d := liveData{Repo: "acme/app", Merged: 172}
-	d.Working = []working{{Lease: lease.Lease{Agent: "builder-1", Task: "#12", Granted: now.Add(-5 * time.Minute)}}}
-	d.Started = []startedRow{{Who: "reviewer-2", What: "reviewing #164", Since: now.Add(-2 * time.Minute)}}
+var lineNow = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+// lineCards is a busy day's cards: an agent at work, an open pull request in
+// each place, one stuck, a reviewer on one of them, and tasks that wait.
+func lineCards() liveData {
+	d := liveData{Repo: "acme/app", LastAgent: "builder-1", LastAgo: "1 hour ago", MergesKnown: true}
+	d.Working = []working{
+		{Lease: lease.Lease{Agent: "octo/builder-1", Task: "#12", Granted: lineNow.Add(-5 * time.Minute)}, Title: "Roles"},
+		{Lease: lease.Lease{Agent: "octo/builder-2", Task: "#30", Granted: lineNow.Add(-5 * time.Minute)}}, // back on #168, which closes #30
+	}
+	d.Status.Running = []route.RunningAgent{{Name: "s-1", StartID: "s-1", Role: route.RoleReviewer, PR: 164}, {Name: "octo/builder-1", Role: route.RoleBuilder, Task: "#12"}}
 	d.Over.Pulls = []overviewPull{
-		{Number: 168, Phase: stats.PhaseTests},
-		{Number: 103, Phase: stats.PhaseChangesAsked},
-		{Number: 170, Phase: stats.PhaseReady, State: "Ready to merge"},
+		{Number: 168, Title: "Export", Phase: stats.PhaseTests, ByAgent: true, Closes: []int{30}},
+		{Number: 103, Title: "Import", Phase: stats.PhaseChangesAsked, Opener: "octo"},
+		{Number: 170, Title: "Search", Phase: stats.PhaseReady, State: "Ready to merge", ByAgent: true},
+		{Number: 164, Title: "Sign-in", Phase: stats.PhaseReviewAgent, ByAgent: true},
 	}
 	d.Stuck = []stuckLine{{Item: stuck.Item{Kind: stuck.ChangesNotFixed, Ref: "PR #103"}}}
-	d.Queue = []route.Queued{{Task: route.Task{Ref: "#20"}, WaitsFor: "PR #168"}, {Task: route.Task{Ref: "#21"}}, {Task: route.Task{Ref: "#22"}}}
-	j := d.Junction()
-	want := []ui.JunctionLane{
-		{Name: "builder-1", Text: "working on #12", State: ui.StateNow},
-		{Name: "reviewer-2", Text: "reviewing #164", State: ui.StateNow},
-		{Name: "Pull request #170", Text: "ready to merge", State: ui.StateNow, Pull: true},
-		{Name: "Pull request #168", Text: "tests running", State: ui.StateHold, Pull: true},
-		{Name: "Pull request #103", Text: "changes asked · needs you", State: ui.StateStop, Pull: true},
+	d.Waits = route.WaitCounts{AfterTask: 2, Folder: 1}
+	d.Folders = []route.FolderLoad{{Folder: "web", Waiting: 1}, {Folder: "docs"}}
+	d.Merges = []mergeSeen{{172, lineNow.Add(-time.Minute)}, {171, lineNow.Add(-13 * time.Hour)}}
+	return d
+}
+
+// The line comes from Today's saved cards: one row per change, by its title,
+// at its place; the tasks that wait; and main with today's merges.
+func TestLineFromCards(t *testing.T) {
+	t.Parallel()
+	l := lineCards().line(lineNow, time.UTC)
+	want := []ui.LineRow{
+		{Title: "Import", Href: "/r/acme/app/pr/103", Who: "octo, #103", Words: "Needs you", State: ui.StateStop, Place: ui.PlaceReview},
+		{Title: "Search", Href: "/r/acme/app/pr/170", Who: "Agent, #170", Words: "Next to merge", State: ui.StateNow, Place: ui.PlaceMerging},
+		{Title: "Sign-in", Href: "/r/acme/app/pr/164", Who: "Agent, #164", Words: "In review", State: ui.StateNow, Place: ui.PlaceReview},
+		{Title: "Export", Href: "/r/acme/app/pr/168", Who: "Agent, #168", Words: "Testing", State: ui.StateNow, Place: ui.PlaceTests},
+		{Title: "Roles", Href: "/r/acme/app/task/%2312", Who: "builder-1, #12", Words: "Writing, 5 min", State: ui.StateNow},
 	}
-	if len(j.Lanes) != len(want) {
-		t.Fatalf("lanes = %+v", j.Lanes)
+	if len(l.Rows) != len(want) || l.More != 0 {
+		t.Fatalf("rows = %+v, more %d", l.Rows, l.More)
 	}
 	for i := range want {
-		if j.Lanes[i] != want[i] {
-			t.Errorf("lane %d = %+v, want %+v", i+1, j.Lanes[i], want[i])
+		if l.Rows[i] != want[i] {
+			t.Errorf("row %d = %+v, want %+v", i+1, l.Rows[i], want[i])
 		}
 	}
-	if j.Merged != 172 || j.Waiting != 1 || j.UpNext != 2 {
-		t.Errorf("merged %d, waiting %d, up next %d; want 172, 1, 2", j.Merged, j.Waiting, j.UpNext)
+	if l.Title != "5 changes on the way to main" || l.Action != nil {
+		t.Errorf("title %q, action %+v", l.Title, l.Action)
+	}
+	if len(l.Waits) != 2 || l.Waits[1].Text != "waits for a busy folder, web" {
+		t.Errorf("waits = %+v", l.Waits)
+	}
+	if m := l.Main; m.Red || m.State != "Tests pass" || !m.Known || m.Merged != 1 || len(m.Last) != 2 || m.Last[0].When != "11:59 UTC" || m.Last[1].When != "Wed Dec 23, 23:00 UTC" {
+		t.Errorf("main = %+v", m)
 	}
 }
 
-// The junction answers at once from what is saved, the git host never
-// answering: with nothing saved yet it says "Reading…" and asks again by itself, never waiting on the host.
+// Merged today is the viewer's own day.
+func TestLineMergedTodayIsTheViewersDay(t *testing.T) {
+	t.Parallel()
+	d := lineCards()
+	if n := d.line(lineNow, time.FixedZone("ahead", 9*3600)).Main.Merged; n != 2 { // the day began at 15:00 UTC the day before
+		t.Errorf("at UTC+9: %d, want 2", n)
+	}
+	d.MergesKnown = false
+	if d.line(lineNow, time.UTC).Main.Known {
+		t.Error("a count that may be too low is shown")
+	}
+}
+
+// The line and the Work board put every pull request in the same place with
+// the same state, whatever its phase.
+func TestLineAndBoardAgree(t *testing.T) {
+	t.Parallel()
+	phases := []string{stats.PhaseDraft, stats.PhaseTests, stats.PhaseTestsFailed, stats.PhaseNoTests, stateConflict, stateUnknown, stats.PhaseReviewAgent,
+		stats.PhaseReviewPeople, stats.PhaseChangesAsked, stats.PhaseHeld, stats.PhaseReady}
+	for _, red := range []bool{false, true} {
+		for _, phase := range phases {
+			d := liveData{Repo: "acme/app"}
+			d.Status.MainRed = red
+			d.Over.Pulls = []overviewPull{{Number: 7, Title: "x", Phase: phase, State: overviewLabel[phase]}}
+			row := d.line(lineNow, time.UTC).Rows[0]
+			b := buildWorkBoard(workIn{d: d, now: lineNow})
+			wantCol := map[ui.Place]int{ui.PlaceBuilding: colPull, ui.PlaceTests: colPull, ui.PlaceReview: colReview, ui.PlaceMerging: colMerging}[row.Place]
+			cards := b.Columns[wantCol].Cards
+			if len(cards) != 1 || cards[0].State != row.State {
+				t.Errorf("%s (main red %v): the line says %s at %d, the board %+v", phase, red, row.State, row.Place, cards)
+			}
+		}
+	}
+}
+
+// A quiet day says why and offers the next step; a broken one names what
+// waits; a paused one never says things are on their way.
+func TestLineDays(t *testing.T) {
+	t.Parallel()
+	quiet := liveData{Repo: "acme/app", LastAgent: "builder-1", LastAgo: "1 hour ago"}
+	quiet.Over.Pulls = []overviewPull{{Number: 45, Title: "Wording", Phase: stats.PhaseDraft}}
+	l := quiet.line(lineNow, time.UTC)
+	if l.Title != "Nothing is moving right now" || !strings.Contains(l.Text, "last asked for work 1 hour ago") || l.Action == nil || l.Action.Primary || l.Action.Href != "/r/acme/app/tasks?add=1" {
+		t.Errorf("quiet: %q, %q, %+v", l.Title, l.Text, l.Action)
+	}
+	waits := liveData{Repo: "acme/app", Waits: route.WaitCounts{Ready: 1}, Next: &nextLine{Lead: "Next:", Text: "a reviewer starts when tests pass on", LinkText: "#2", After: "."}}
+	if l := waits.line(lineNow, time.UTC); l.Text != "A reviewer starts when tests pass on #2." || l.Action != nil {
+		t.Errorf("tasks wait: %q, %+v", l.Text, l.Action)
+	}
+	broken := lineCards()
+	broken.Status.MainRed = true
+	broken.Over.MainRed = &overviewMainRed{Since: lineNow.Add(-20 * time.Minute)}
+	if l := broken.line(lineNow, time.UTC); l.Title != "1 change waits for the fix" || !l.Main.Red || l.Main.State != "Tests fail since 11:40 UTC" {
+		t.Errorf("broken: %q, main %+v", l.Title, l.Main)
+	}
+	paused := lineCards()
+	paused.Paused = true
+	if l := paused.line(lineNow, time.UTC); l.Title != "Everything is paused" {
+		t.Errorf("paused: %q", l.Title)
+	}
+	failed := liveData{Repo: "acme/app", Err: "x"}
+	if l := failed.line(lineNow, time.UTC); strings.Contains(l.Title, "Nothing") || l.Main.State == "Tests pass" {
+		t.Errorf("unread: %q, main %q", l.Title, l.Main.State)
+	}
+	older := liveData{Repo: "acme/app", Older: true, Waits: route.WaitCounts{Ready: 1}}
+	if l := older.line(lineNow, time.UTC); strings.Contains(l.Title, "Nothing") || len(l.Waits) != 0 || l.Main.Known {
+		t.Errorf("cards from before an update: %q, waits %+v, merges known %v", l.Title, l.Waits, l.Main.Known)
+	}
+}
+
+// The line answers at once from what is saved, the git host never
+// answering: with nothing saved yet it says "Reading…" and asks again by
+// itself, never waiting on the host.
 func TestJunctionPartNeverWaitsOnTheHost(t *testing.T) {
 	t.Parallel()
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
@@ -64,21 +153,21 @@ func TestJunctionPartNeverWaitsOnTheHost(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET junction = %d\n%s", code, body)
 	}
-	has(t, body, `id="junction"`, `Reading…`, `hx-trigger="load delay:3s"`)
+	has(t, body, `id="junction"`, `id="right-now-title"`, `Reading…`, `hx-trigger="load delay:3s"`)
 	code, page := get(t, c, srv.URL+"/r/acme/app/today")
 	if code != http.StatusOK {
 		t.Fatalf("GET today = %d", code)
 	}
 	// The page frame answers too; by now the read behind it may have given
-	// up, so the junction shows "Reading…" or what that read saved.
-	has(t, page, `id="right-now-title">Right now</h2>`, `<div id="junction"`)
+	// up, so the line shows "Reading…" or what that read saved.
+	has(t, page, `id="right-now-title"`, `<div id="junction"`)
 }
 
-// Today draws the live junction under Right now; its own part asks again
-// on the repository's events and swaps only itself; /live leaves it alone.
-// The picture is labelled, the summary for screen readers is spoken from
-// one polite region outside the part.
-func TestTodayJunctionSwapsOnlyItself(t *testing.T) {
+// Today draws the line under Needs you; its own part asks again on the
+// repository's events and swaps only itself; /live leaves it alone. Each
+// track is labelled, and the summary for screen readers is spoken from one
+// polite region outside the part.
+func TestTodayLineSwapsOnlyItself(t *testing.T) {
 	t.Parallel()
 	app, srv := boardServer(t)
 	app.Router.Leases.Grant("acme/app", "builder-1", "#5", []string{"web/**"}, time.Hour, time.Now())
@@ -86,46 +175,40 @@ func TestTodayJunctionSwapsOnlyItself(t *testing.T) {
 	settleBackground(t, app)
 	_, part := get(t, noFollow(), srv.URL+"/r/acme/app/junction")
 	has(t, part, `<div id="junction"`, `hx-get="/r/acme/app/junction"`, `mp:changed`, `hx-swap="outerHTML"`, `data-changes="/r/acme/app/changes"`,
-		`class="mp-junction live"`, `role="img" aria-label="Live view: builder-1, working on #5; Pull request #2, `, `data-say="Right now: 1 agent working, 1 pull request open."`,
-		`class="junction-legend"`, "moving", "waiting on tests or review", "stopped, needs you")
+		`2 changes on the way to main</h2>`, `role="img" aria-label="Building: writing"`, `data-say="Right now: 2 changes on the way`, `<h3>Main</h3>`)
 	if strings.Contains(part, "hx-swap-oob") || strings.Contains(part, `aria-live`) {
-		t.Errorf("the junction part swaps something else or speaks itself:\n%s", part)
+		t.Errorf("the part swaps something else or speaks itself:\n%s", part)
 	}
 	_, page := get(t, noFollow(), srv.URL+"/r/acme/app/today")
-	inOrder(t, page, `id="right-now-title"`, `<div id="junction"`, `<p id="junction-news" class="sr-only" aria-live="polite"></p>`, `id="right-now"`, `id="live"`)
+	inOrder(t, page, `<div id="junction"`, `id="right-now-title"`, `<p id="junction-news" class="sr-only" aria-live="polite"></p>`, `id="right-now"`)
 	_, live := get(t, noFollow(), srv.URL+"/r/acme/app/live")
-	if strings.Contains(live, "mp-junction") || strings.Contains(live, `id="junction"`) {
-		t.Errorf("/live redraws the junction:\n%s", live)
+	if strings.Contains(live, "mp-line") || strings.Contains(live, `id="junction"`) {
+		t.Errorf("/live redraws the line:\n%s", live)
 	}
 }
 
 // Nothing moves under reduced motion; the polite summary is said at most
 // once a minute.
-func TestJunctionMotionAndSpeech(t *testing.T) {
+func TestLineMotionAndSpeech(t *testing.T) {
 	t.Parallel()
 	css, err := os.ReadFile("static/app.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	i := strings.Index(string(css), "/* Junction */")
-	if i < 0 {
-		t.Fatal("no Junction block in app.css")
+	_, block, ok := strings.Cut(string(css), "/* Line */")
+	if !ok {
+		t.Fatal("no Line block in app.css")
 	}
-	block := string(css[i:])
-	// Motion runs only when the person allows it: the animations sit inside
+	// Motion runs only when the person allows it: the animation sits inside
 	// a no-preference query, so a reduce rule's lower specificity can't let
-	// them through (review of #300).
-	has(t, block, "@keyframes junction-drift", "@keyframes junction-merge",
-		"@media (prefers-reduced-motion: no-preference) { .mp-junction.live .chip.now { animation: junction-drift 8s ease-in-out infinite alternate; } .mp-junction.live .merged.arrive { animation: junction-merge 1.2s ease-in both; } }",
-		".junction-head a { margin-left: auto; display: inline-flex; align-items: center; min-height: 44px;")
-	for _, outside := range []string{"\n.mp-junction.live .chip.now { animation", "\n.mp-junction.live .merged.arrive { animation"} {
-		if strings.Contains(block, outside) {
-			t.Errorf("an animation sits outside the no-preference query: %q", outside)
-		}
+	// it through (review of #300).
+	has(t, block, "@media (prefers-reduced-motion: no-preference) { .mp-line-row.now .mp-line-pill i { animation: line-beat 2s ease-in-out infinite; } }")
+	if strings.Contains(block, "\n.mp-line-row.now .mp-line-pill i { animation") {
+		t.Error("the animation sits outside the no-preference query")
 	}
 	js, err := os.ReadFile("static/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	has(t, string(js), "var junctionSayEvery = 60000;", `getElementById("junction-news")`, `"data-merged"`)
+	has(t, string(js), "var junctionSayEvery = 60000;", `getElementById("junction-news")`)
 }

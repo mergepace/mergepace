@@ -58,7 +58,7 @@ func TestCardsSavedBeforeAnUpdateShowWhileUpdating(t *testing.T) {
 	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	allClear := fewerCards{}
 	allClear.D.Label = "agent-ready"
-	allClear.D.Top = &overviewCard{Tone: "ok", Title: "All clear", Facts: factsYes}
+	allClear.D.Top = &overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes}
 	allClear.D.Queue = []route.Queued{{Task: route.Task{Ref: "#7", Title: "Older task"}}}
 	for path, wants := range map[string][]string{
 		"/live":        {"Updating…", "Updated just now · updating", "Reading what needs you…", "Older task"},
@@ -77,7 +77,7 @@ func TestCardsSavedBeforeAnUpdateShowWhileUpdating(t *testing.T) {
 					t.Errorf("no %q in:\n%s", want, b)
 				}
 			}
-			for _, not := range []string{"All clear", "Nothing needs you", liveLoadingMark} {
+			for _, not := range []string{"Nothing needs you", "Nothing needs you", liveLoadingMark} {
 				if strings.Contains(b, not) {
 					t.Errorf("older cards say %q:\n%s", not, b)
 				}

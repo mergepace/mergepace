@@ -104,14 +104,11 @@ func TestSinceLastList(t *testing.T) {
 		t.Errorf("visit kept for %q, person %d, gap %v, %d calls", repo, person, gap, calls)
 	}
 
-	// A refresh of the live part draws only the placeholder that keeps the
-	// section shown, and isn't a visit.
+	// A refresh of the live part leaves the section, which sits outside it,
+	// alone, and isn't a visit.
 	_, live := get(t, c, site+"/r/acme/app/live")
-	if !strings.Contains(live, `<div id="since-last" hx-preserve hidden></div>`) || sinceSection(live) != "" {
+	if strings.Contains(live, "since-last") {
 		t.Errorf("live part:\n%s", live)
-	}
-	if i, j := strings.Index(live, `id="waiting"`), strings.Index(live, `id="since-last"`); i < 0 || j < i {
-		t.Errorf("the section's place isn't under Needs you:\n%s", live)
 	}
 	if _, _, _, n := visits.seen(); n != 1 {
 		t.Errorf("a refresh counted as a visit: %d calls", n)

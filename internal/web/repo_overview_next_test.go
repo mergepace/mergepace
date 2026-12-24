@@ -115,7 +115,7 @@ func TestTodayLastAgentNeverEmpty(t *testing.T) {
 	}
 }
 
-// "All clear" never shows while merging waits: the status card is the stop,
+// "Nothing needs you" never shows while merging waits: the status card is the stop,
 // with its line in the same card (#3926).
 func TestTodayStopIsNotAllClear(t *testing.T) {
 	t.Parallel()
@@ -124,13 +124,13 @@ func TestTodayStopIsNotAllClear(t *testing.T) {
 	app.APIToken = "agent"
 	d := liveData{Repo: "acme/app", Label: "agent-ready", Queue: []route.Queued{{}}, Brake: &brakeLine{Before: "Mergepace stopped merging here: tests started failing on main", Rules: true}}
 	app.fillOverview(context.Background(), &d, route.Status{}, route.Queue{Tasks: []route.Queued{{}}, Ready: 1}, nil)
-	if d.Top == nil || d.Top.Title == "All clear" || !d.Top.Brake || d.Top.Title != "Merging is stopped" {
+	if d.Top == nil || d.Top.Title == "Nothing needs you" || !d.Top.Brake || d.Top.Title != "Merging is stopped" {
 		t.Fatalf("card = %+v, want the stop", d.Top)
 	}
 	rec := httptest.NewRecorder()
 	app.render(rec, "repo", "live", d)
 	body := rec.Body.String()
-	if strings.Contains(body, "All clear") || strings.Count(body, `id="merge-brake"`) != 1 || !strings.Contains(body, "Mergepace stopped merging here") {
+	if strings.Contains(body, "Nothing needs you") || strings.Count(body, `id="merge-brake"`) != 1 || !strings.Contains(body, "Mergepace stopped merging here") {
 		t.Errorf("stop page:\n%s", body)
 	}
 	if i, j := strings.Index(body, `id="status-title"`), strings.Index(body, `id="merge-brake"`); i < 0 || j < i || strings.Index(body[i:], "</section>") < j-i {

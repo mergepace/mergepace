@@ -181,7 +181,7 @@ func TestOverviewSaysAConflict(t *testing.T) {
 		t.Errorf("order %v: a conflict goes after failing tests and before running ones", order)
 	}
 	// The board and the pull request's page say the same words.
-	if col, state, note := workPullPlace(got[30], false); col != colPull || state != ui.StateHold || note != "conflicts with main" {
+	if col, state, note := (liveData{}).pullPlace(got[30]); col != colPull || state != ui.StateHold || note != "conflicts with main" {
 		t.Errorf("on Work: column %d, %q, %q", col, state, note)
 	}
 	if names := o.conflicts(); len(names) != 5 || names[0].Number != 30 {

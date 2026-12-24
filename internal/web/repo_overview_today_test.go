@@ -248,9 +248,9 @@ func TestOverviewOneColumnOrder(t *testing.T) {
 			t.Errorf("live part lacks %q:\n%s", w, live)
 		}
 	}
-	inOrder(t, page, `class="card status-line today-answer"`, `id="pause-block"`, `id="live"`, `id="week-title"`, `id="more"`, `id="act-title"`)
-	if strings.Index(page, `id="pause-block"`) < strings.Index(page, `class="card status-line today-answer"`) {
-		t.Error("Pause is before the status line")
+	inOrder(t, page, `class="today-top"`, `id="pause-block"`, `id="live"`, `id="week-title"`, `id="more"`, `id="act-title"`)
+	if strings.Index(page, `id="pause-block"`) < strings.Index(page, `class="today-top"`) {
+		t.Error("Pause is before the answer")
 	}
 	if n := strings.Count(page, "<h2"); n > 7 {
 		t.Errorf("%d blocks on the Overview, want at most 7", n)
@@ -320,16 +320,25 @@ func TestAnswerText(t *testing.T) {
 
 	d := liveData{Status: route.Status{Agents: 2, Target: 3}}
 	d.Top = &overviewCard{Facts: factsNeeds}
-	if got, want := d.AnswerText(), "Everything else runs: tests pass on main, 2 agents working, up to 3 at once on new tasks."; got != want {
+	if got, want := d.AnswerText(), "Everything else carries on without you."; got != want {
 		t.Errorf("needs you: %q, want %q", got, want)
 	}
 	d.Top = &overviewCard{Facts: factsYes}
-	if got, want := d.AnswerText(), "Tests pass on main. 2 agents working, up to 3 at once. Nothing needs you."; got != want {
+	if got, want := d.AnswerText(), "Tests pass on main. 2 agents working, up to 3 at once."; got != want {
 		t.Errorf("yes: %q, want %q", got, want)
 	}
 	d = liveData{Top: &overviewCard{Facts: factsNeeds}}
-	if got, want := d.AnswerText(), "Everything else runs: tests pass on main, no agent working."; got != want {
+	if got, want := d.AnswerText(), "Tests pass on main. No agent working."; got != want {
 		t.Errorf("no agent: %q, want %q", got, want)
+	}
+	// A draft doesn't move by itself; tests that run do.
+	d.Over.Pulls = []overviewPull{{Number: 1, Phase: stats.PhaseDraft}}
+	if got, want := d.AnswerText(), "Tests pass on main. No agent working."; got != want {
+		t.Errorf("a draft: %q, want %q", got, want)
+	}
+	d.Over.Pulls[0].Phase = stats.PhaseTests
+	if got, want := d.AnswerText(), "Everything else carries on without you."; got != want {
+		t.Errorf("tests running: %q, want %q", got, want)
 	}
 }
 
@@ -429,7 +438,7 @@ func TestTodayStates(t *testing.T) {
 	}
 }
 
-// The state card shows under the answer, and takes the place of "All clear"
+// The state card shows under the answer, and takes the place of "Nothing needs you"
 // and of "N things need you" only when it says so; Watch only's "Turn on"
 // is a Needs-you item that opens Setup's "Agents take tasks" card.
 func TestTodayStateCardsRender(t *testing.T) {
@@ -443,7 +452,7 @@ func TestTodayStateCardsRender(t *testing.T) {
 		return rec.Body.String()
 	}
 	clear := overviewStatus(overviewIn{Change: "/r/acme/app/team#how-much", Repo: "acme/app"})
-	if clear.Title != "All clear" {
+	if clear.Title != "Nothing needs you" {
 		t.Fatalf("answer %q", clear.Title)
 	}
 	d := liveData{Repo: "acme/app", Top: &clear, Status: route.Status{Target: 2}, MainAgo: "3 min ago"}
@@ -455,7 +464,7 @@ func TestTodayStateCardsRender(t *testing.T) {
 			t.Errorf("Watch only lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "All clear") {
+	if strings.Contains(body, "Nothing needs you") {
 		t.Errorf("Watch only still says all clear:\n%s", body)
 	}
 	// Without the right to change it, no Turn on.

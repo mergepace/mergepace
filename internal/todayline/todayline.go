@@ -39,8 +39,9 @@ type Work struct {
 // Pull is an open pull request.
 type Pull struct {
 	Number int
-	// Task is the task it is for ("#97"), "" when not known.
-	Task, Title, Href, Who string
+	// Tasks are the tasks it closes ("#97"), as far as known.
+	Tasks            []string
+	Title, Href, Who string
 	// Phase is a stats.Phase… constant or PhaseConflict; any other counts
 	// as not checked yet.
 	Phase string
@@ -114,10 +115,23 @@ func phasePlace(p Pull, mainRed bool) (ui.Place, string, string) {
 	return ui.PlaceTests, ui.StateHold, "Checking"
 }
 
-// Rows are the changes on the line, at most Shown, and how many more there
-// are: what needs a person first, then what is closest to main, then the
-// newest. A task whose pull request is open is that pull request's row.
-func Rows(f Facts) (rows []ui.LineRow, more int) {
+// Changes are the changes on their way to main.
+type Changes struct {
+	// Rows are at most Shown of them, More how many others there are.
+	Rows []ui.LineRow
+	More int
+	// Moving is how many move or wait on something other than a person;
+	// Held how many are ready but wait for main or for merging to go on.
+	Moving, Held int
+}
+
+// Count is how many changes there are.
+func (c Changes) Count() int { return len(c.Rows) + c.More }
+
+// Of is the changes in f: what needs a person first, then what is closest
+// to main, then the newest. A task whose pull request is open is that pull
+// request's row.
+func Of(f Facts) (c Changes) {
 	type placed struct {
 		ui.LineRow
 		number int
@@ -128,8 +142,8 @@ func Rows(f Facts) (rows []ui.LineRow, more int) {
 	for _, p := range f.Pulls {
 		n := strconv.Itoa(p.Number)
 		open["pr #"+n] = true
-		if p.Task != "" {
-			open[strings.ToLower(p.Task)] = true
+		for _, t := range p.Tasks {
+			open[strings.ToLower(t)] = true
 		}
 		r := ui.LineRow{Title: cmp.Or(strings.TrimSpace(p.Title), "Pull request #"+n), Href: p.Href, Who: who(p.Who, "#"+n)}
 		r.Place, r.State, r.Words = PlaceOf(p, f.MainRed)
@@ -145,11 +159,20 @@ func Rows(f Facts) (rows []ui.LineRow, more int) {
 		return cmp.Or(cmp.Compare(stopFirst(a.State), stopFirst(b.State)), cmp.Compare(b.Place, a.Place),
 			cmp.Compare(b.number, a.number), b.since.Compare(a.since))
 	})
-	for _, p := range all[:min(len(all), Shown)] {
-		p.Title = cut(p.Title, titleMax)
-		rows = append(rows, p.LineRow)
+	for i, p := range all {
+		if p.State == ui.StateNow || p.State == ui.StateHold {
+			c.Moving++
+		}
+		if p.State == ui.StateHold && p.Place == ui.PlaceMerging {
+			c.Held++
+		}
+		if i < Shown {
+			p.Title = cut(p.Title, titleMax)
+			c.Rows = append(c.Rows, p.LineRow)
+		}
 	}
-	return rows, len(all) - len(rows)
+	c.More = len(all) - len(c.Rows)
+	return c
 }
 
 func stopFirst(state string) int {

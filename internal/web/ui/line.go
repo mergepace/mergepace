@@ -1,6 +1,9 @@
 package ui
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // Place is where a change is on Today's line to main (docs/design/app,
 // "The line"): its position on the line is its real progress.
@@ -128,17 +131,20 @@ func (l Line) Said() string {
 			stopped++
 		}
 	}
-	if n := len(l.Rows) + l.More; n > 0 {
-		parts = append(parts, count(n, "change", "changes")+" on the way")
-	} else {
+	switch n := len(l.Rows) + l.More; n {
+	case 0:
 		parts = append(parts, "nothing is moving")
+	case 1:
+		parts = append(parts, "1 change on the way")
+	default:
+		parts = append(parts, strconv.Itoa(n)+" changes on the way")
 	}
 	switch stopped {
 	case 0:
 	case 1:
 		parts = append(parts, "1 needs you")
 	default:
-		parts = append(parts, itoa(stopped)+" need you")
+		parts = append(parts, strconv.Itoa(stopped)+" need you")
 	}
 	return "Right now: " + strings.Join(parts, ", ") + "."
 }

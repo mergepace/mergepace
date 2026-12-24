@@ -12,6 +12,11 @@ import (
 
 var noon = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 
+func rowsOf(f Facts) ([]ui.LineRow, int) {
+	c := Of(f)
+	return c.Rows, c.More
+}
+
 // Each state of a pull request has one place on the line, one colour and
 // one short word (docs/design/app, "The line").
 func TestPlaces(t *testing.T) {
@@ -56,9 +61,9 @@ func TestPlaces(t *testing.T) {
 // request only, by its title, and an agent on a pull request adds no row.
 func TestOneRowPerTask(t *testing.T) {
 	t.Parallel()
-	rows, more := Rows(Facts{Now: noon,
+	rows, more := rowsOf(Facts{Now: noon,
 		Works: []Work{{Agent: "builder-1", Task: "#97", Title: "Roles for a team"}, {Agent: "builder-2", Task: "pr #171"}, {Agent: "builder-3", Task: "#98"}},
-		Pulls: []Pull{{Number: 168, Task: "#97", Title: "feat: roles", Who: "Agent", Phase: stats.PhaseTests}, {Number: 171, Phase: stats.PhaseDraft}}})
+		Pulls: []Pull{{Number: 168, Tasks: []string{"#97"}, Title: "feat: roles", Who: "Agent", Phase: stats.PhaseTests}, {Number: 171, Phase: stats.PhaseDraft}}})
 	if len(rows) != 3 || more != 0 {
 		t.Fatalf("rows = %+v, more %d; want 3 and 0", rows, more)
 	}
@@ -75,11 +80,11 @@ func TestOneRowPerTask(t *testing.T) {
 // newest.
 func TestOrder(t *testing.T) {
 	t.Parallel()
-	rows, _ := Rows(Facts{Now: noon,
+	rows, _ := rowsOf(Facts{Now: noon,
 		Works: []Work{{Agent: "a", Task: "#1", Since: noon.Add(-time.Hour)}, {Agent: "b", Task: "#2", Since: noon.Add(-time.Minute)}},
 		Pulls: []Pull{{Number: 10, Phase: stats.PhaseTests}, {Number: 11, Phase: stats.PhaseTests}, {Number: 12, Phase: stats.PhaseReady},
 			{Number: 13, Phase: stats.PhaseReviewAgent}}})
-	rows2, _ := Rows(Facts{Now: noon, Pulls: []Pull{{Number: 10, Phase: stats.PhaseReady}, {Number: 5, Phase: stats.PhaseNoTests}}})
+	rows2, _ := rowsOf(Facts{Now: noon, Pulls: []Pull{{Number: 10, Phase: stats.PhaseReady}, {Number: 5, Phase: stats.PhaseNoTests}}})
 	want := []string{"Pull request #12", "Pull request #13", "Pull request #11", "Pull request #10", "Task #2", "Task #1"}
 	for i, w := range want {
 		if rows[i].Title != w {
@@ -97,7 +102,7 @@ func TestSixRows(t *testing.T) {
 	for i := range 8 {
 		f.Works = append(f.Works, Work{Agent: "a", Task: "#" + strconv.Itoa(i+1)})
 	}
-	if rows, more := Rows(f); len(rows) != 6 || more != 2 {
+	if rows, more := rowsOf(f); len(rows) != 6 || more != 2 {
 		t.Errorf("%d rows and %d more, want 6 and 2", len(rows), more)
 	}
 }
@@ -120,12 +125,12 @@ func TestMinutes(t *testing.T) {
 		{Work{NeedsYou: true, Since: noon.Add(-time.Hour)}, "Needs you", ui.StateStop},
 	} {
 		c.w.Task = "#1"
-		rows, _ := Rows(Facts{Now: noon, Works: []Work{c.w}})
+		rows, _ := rowsOf(Facts{Now: noon, Works: []Work{c.w}})
 		if rows[0].Words != c.words || rows[0].State != c.state {
 			t.Errorf("%+v: %q %s, want %q %s", c.w, rows[0].Words, rows[0].State, c.words, c.state)
 		}
 	}
-	rows, _ := Rows(Facts{Now: noon, Works: []Work{{Task: "#1", Since: noon.Add(-2 * time.Minute)}}})
+	rows, _ := rowsOf(Facts{Now: noon, Works: []Work{{Task: "#1", Since: noon.Add(-2 * time.Minute)}}})
 	if got := rows[0].Label(); got != "Building: writing, 2 min" {
 		t.Errorf("label = %q", got)
 	}
@@ -135,8 +140,21 @@ func TestMinutes(t *testing.T) {
 // the page.
 func TestLongTitleIsCut(t *testing.T) {
 	t.Parallel()
-	rows, _ := Rows(Facts{Pulls: []Pull{{Number: 1, Title: strings.Repeat("é", 300)}}})
+	rows, _ := rowsOf(Facts{Pulls: []Pull{{Number: 1, Title: strings.Repeat("é", 300)}}})
 	if got := []rune(rows[0].Title); len(got) != titleMax || got[titleMax-1] != '…' {
 		t.Errorf("title is %d characters, ending in %q", len(got), got[len(got)-1])
+	}
+}
+
+// The counts take in every change, past the six drawn; a draft and what
+// waits for a person don't move.
+func TestCounts(t *testing.T) {
+	t.Parallel()
+	f := Facts{MainRed: true, Pulls: []Pull{{Number: 1, Phase: stats.PhaseDraft}, {Number: 2, Phase: stats.PhaseNoTests}}}
+	for i := range 7 {
+		f.Pulls = append(f.Pulls, Pull{Number: 10 + i, Phase: stats.PhaseReady})
+	}
+	if c := Of(f); c.Count() != 9 || c.Moving != 7 || c.Held != 7 || len(c.Rows) != Shown {
+		t.Errorf("counts = %d changes, %d moving, %d held, %d rows", c.Count(), c.Moving, c.Held, len(c.Rows))
 	}
 }
