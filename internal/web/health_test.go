@@ -322,7 +322,7 @@ func TestHealthzDeepLateJob(t *testing.T) {
 	var logs strings.Builder
 	s.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	var late []jobwatch.Late
-	s.SetLateJobs(func(context.Context, time.Time) []jobwatch.Late { return late })
+	SetLateJobs(s, func(context.Context, time.Time) []jobwatch.Late { return late })
 	if code, _ := getDeep(s); code != 200 {
 		t.Fatalf("nothing late: got %d", code)
 	}

@@ -66,7 +66,7 @@ type health struct {
 // SetLateJobs sets what /healthz/deep asks for the background jobs that
 // have not finished for too long (internal/jobwatch), so it can say which
 // one and log it once. It never makes /healthz or /readyz fail.
-func (s *Server) SetLateJobs(f func(ctx context.Context, now time.Time) []jobwatch.Late) {
+func SetLateJobs(s *Server, f func(ctx context.Context, now time.Time) []jobwatch.Late) {
 	s.health.mu.Lock()
 	s.health.lateJobs = f
 	s.health.mu.Unlock()
@@ -76,26 +76,25 @@ func (s *Server) SetLateJobs(f func(ctx context.Context, now time.Time) []jobwat
 // none), and logs each job once while it is late (one Error line, so the
 // server's problems issue opens), again only after it finished and went late
 // again. It names jobs, never a repository.
-func (s *Server) lateJobsProblem(ctx context.Context, now time.Time) string {
-	s.health.mu.Lock()
-	f := s.health.lateJobs
-	s.health.mu.Unlock()
+func (h *health) lateJobsProblem(ctx context.Context, now time.Time, log *slog.Logger) string {
+	h.mu.Lock()
+	f := h.lateJobs
+	h.mu.Unlock()
 	if f == nil {
 		return ""
 	}
 	late := f(ctx, now)
-	s.health.mu.Lock()
+	h.mu.Lock()
 	logged := make(map[string]bool, len(late))
 	var fresh []jobwatch.Late
 	for _, l := range late {
 		logged[l.Name] = true
-		if !s.health.lateLogged[l.Name] {
+		if !h.lateLogged[l.Name] {
 			fresh = append(fresh, l)
 		}
 	}
-	s.health.lateLogged = logged
-	s.health.mu.Unlock()
-	log := s.Log
+	h.lateLogged = logged
+	h.mu.Unlock()
 	if log == nil {
 		log = slog.Default()
 	}
@@ -231,7 +230,7 @@ func (s *Server) deepProblem(ctx context.Context, now time.Time) string {
 	if problem := s.errSpikeProblem(now); problem != "" {
 		return problem
 	}
-	if problem := s.lateJobsProblem(ctx, now); problem != "" {
+	if problem := s.health.lateJobsProblem(ctx, now, s.Log); problem != "" {
 		return problem
 	}
 	if s.WebhookSecret == "" {

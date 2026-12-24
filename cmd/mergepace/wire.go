@@ -783,7 +783,7 @@ func watchJobs(due *duework.Scheduler, app *web.Server) {
 	} {
 		due.Expect(name, every)
 	}
-	app.SetLateJobs(func(ctx context.Context, now time.Time) []jobwatch.Late {
+	web.SetLateJobs(app, func(ctx context.Context, now time.Time) []jobwatch.Late {
 		late, _ := due.Late(ctx, now) // unreadable rows: this copy's own finishes decide
 		return late
 	})
