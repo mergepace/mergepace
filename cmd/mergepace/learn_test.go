@@ -21,11 +21,13 @@ type learnFacts struct {
 	saved []int
 }
 
-func (*learnFacts) Facts(context.Context, string, time.Time) (runner.Facts, error) {
+func (*learnFacts) Facts(context.Context, string, runner.Target, time.Time) (runner.Facts, error) {
 	return runner.Facts{Apply: config.SuggestionsTry, Offered: true, Range: config.TrialRange{Fewest: 1, Most: 4}, RangeOK: true, Saved: 2}, nil
 }
 
-func (*learnFacts) Helps(context.Context, string, time.Time) (bool, error) { return true, nil }
+func (*learnFacts) Problems(context.Context, string, time.Time) ([]runner.Problem, error) {
+	return []runner.Problem{{Target: runner.Target{Setting: config.TrialReviewParallel}, Source: runner.SourceReviewerWait, Waited: time.Hour}}, nil
+}
 
 func (f *learnFacts) Days(_ context.Context, _ string, from, to time.Time) ([]runner.Day, error) {
 	var out []runner.Day
@@ -40,7 +42,7 @@ func (f *learnFacts) Days(_ context.Context, _ string, from, to time.Time) ([]ru
 	return out, nil
 }
 
-func (f *learnFacts) SaveKept(_ context.Context, _ string, v int, _ string) error {
+func (f *learnFacts) SaveKept(_ context.Context, _ string, _ runner.Target, v int, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.saved = append(f.saved, v)

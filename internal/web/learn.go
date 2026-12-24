@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -43,22 +44,45 @@ func trialsOf(db LevelsStore) (openTrials, bool) {
 	return t, ok
 }
 
+// openTrialOf is repo's open trial in db; false with none, one that can't
+// be read or no database (the saved settings are in force).
+func openTrialOf(ctx context.Context, db LevelsStore, repo string) (learn.Trial, bool) {
+	if db == nil {
+		return learn.Trial{}, false
+	}
+	trials, ok := trialsOf(db)
+	if !ok {
+		return learn.Trial{}, false
+	}
+	t, open, err := trials.OpenTrial(ctx, repo)
+	if err != nil || !open {
+		return learn.Trial{}, false
+	}
+	return t.Trial, true
+}
+
 // reviewersInForce is "Reviewers at once" for repo at now: saved, with
 // repo's open trial laid over it (runner.Value). No trial, one that can't
 // be read or no database: saved.
 func reviewersInForce(ctx context.Context, db LevelsStore, repo string, saved int, now time.Time) int {
-	if db == nil {
-		return saved
-	}
-	trials, ok := trialsOf(db)
+	t, ok := openTrialOf(ctx, db, repo)
 	if !ok {
 		return saved
 	}
-	t, open, err := trials.OpenTrial(ctx, repo)
-	if err != nil || !open {
-		return saved
-	}
-	return runner.Value(t.Trial, saved, now)
+	return runner.Value(t, config.TrialReviewParallel, saved, now)
+}
+
+// trialWait is how long the router waits for a repository's open trial
+// before it uses the saved settings.
+const trialWait = 2 * time.Second
+
+// routerTrial is route.Router.Trial: repo's open trial, read from the
+// database (saved data, never the code host). One that can't be read in
+// time is none: the saved settings are in force.
+func (s *Server) routerTrial(repo string) (learn.Trial, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), pageWait(trialWait))
+	defer cancel()
+	return openTrialOf(ctx, s.levelsStore(), repo)
 }
 
 // KeepLearning returns s's trial job loop on trials: it registers the
@@ -104,11 +128,15 @@ var _ runner.Source = learnSource{}
 // errLearnLoading: the saved settings are still loading.
 var errLearnLoading = errors.New("saved settings are still loading")
 
-func (l learnSource) Facts(ctx context.Context, repo string, now time.Time) (runner.Facts, error) {
+func (l learnSource) Facts(ctx context.Context, repo string, tg runner.Target, now time.Time) (runner.Facts, error) {
 	s := l.s
 	ctx = keptIDsOnly(ctx)
 	if s.Settings == nil || !s.settingsReady() {
 		return runner.Facts{}, errLearnLoading
+	}
+	setting, ok := trialSetting(tg.Setting)
+	if !ok {
+		return runner.Facts{}, errors.New("no trial changes " + tg.Setting)
 	}
 	c, eff, note, ok := s.repoLevelRead(ctx, repo)
 	if !ok {
@@ -118,21 +146,67 @@ func (l learnSource) Facts(ctx context.Context, repo string, now time.Time) (run
 	if err != nil {
 		return runner.Facts{}, err
 	}
-	by, err := byHandAt(ctx, c, levels.ReviewParallel)
+	by, err := byHandAt(ctx, c, setting)
 	if err != nil {
 		return runner.Facts{}, err
 	}
 	f := runner.Facts{
 		Offered:     s.Config.TryOffered(ownerOf(repo)),
-		LockedAbove: s.lockedAbove(c, levels.ReviewParallel),
+		LockedAbove: s.lockedAbove(c, setting),
 		Paused:      st.Paused != nil && !st.Paused.Ended(now),
-		Saved:       st.Reviewers(),
 		ByHand:      by,
 	}
 	f.Apply, _ = eff.Get(levels.SuggestionsApply).Value.(string)
 	rg, _ := eff.Get(levels.SuggestionsRanges).Value.(config.TrialRanges)
-	f.Range, f.RangeOK = rg.Range(config.TrialReviewParallel)
+	f.Range, f.RangeOK = rg.Range(tg.Setting)
+	if tg.Setting == config.TrialReviewParallel {
+		f.Saved = st.Reviewers()
+		return f, nil
+	}
+	// The others are what the router lays a trial over: the settings in
+	// force without one.
+	cfg, err := s.Router.SavedConfigOf(repo)
+	if err != nil {
+		return runner.Facts{}, err
+	}
+	f.Saved = trialSavedOf(cfg, tg)
 	return f, nil
+}
+
+// trialSetting is the setting at levels a trial of number changes.
+func trialSetting(number string) (levels.Setting, bool) {
+	switch number {
+	case config.TrialReviewParallel:
+		return levels.ReviewParallel, true
+	case config.TrialAgents:
+		return levels.Agents, true
+	case config.TrialMaxOpenPerFolder:
+		return levels.MaxOpenPerFolder, true
+	case runner.SettingFoldersFirst:
+		return levels.FoldersFirst, true
+	case runner.SettingOneAtATime:
+		return levels.OneAtATime, true
+	}
+	return "", false
+}
+
+// trialSavedOf is tg's value in cfg as runner.Facts.Saved has it.
+func trialSavedOf(cfg config.Config, tg runner.Target) int {
+	switch tg.Setting {
+	case config.TrialAgents:
+		return cfg.Pace.MaxAgents
+	case config.TrialMaxOpenPerFolder:
+		return cfg.OpenPerFolder()
+	case runner.SettingFoldersFirst:
+		if cfg.FoldersFirstOn() {
+			return 1
+		}
+	case runner.SettingOneAtATime:
+		if slices.ContainsFunc(cfg.Routing.OneAtATime, func(p string) bool { return strings.EqualFold(p, tg.Path) }) {
+			return 1
+		}
+	}
+	return 0
 }
 
 // reviewersWouldHelp reports whether sg is the Report's reviewer_wait
@@ -143,12 +217,44 @@ func reviewersWouldHelp(sg stats.Suggestion) bool {
 	return sg.ID == stats.SuggestReviewerWait && sg.Kind == stats.KindDone
 }
 
-func (l learnSource) Helps(ctx context.Context, repo string, now time.Time) (bool, error) {
+func (l learnSource) Problems(ctx context.Context, repo string, now time.Time) ([]runner.Problem, error) {
 	ans, err := l.s.readSeeableStats(keptIDsOnly(ctx), []string{repo}, suggestApplyDays, now)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return slices.ContainsFunc(ans.suggested, reviewersWouldHelp), nil
+	var out []runner.Problem
+	for _, sg := range ans.suggested {
+		if p, ok := trialProblemOf(sg); ok {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// trialProblemOf is the trial the Report's suggestion sg may start: more
+// reviewers at once (reviewer_wait, where they help), more agents at once
+// (room_for_more), fewer open pull requests per folder (folder_queue with
+// folders first already on), or measuring a change Mergepace already
+// makes (folder_queue with folders first off, file_clash for a file).
+func trialProblemOf(sg stats.Suggestion) (runner.Problem, bool) {
+	p := runner.Problem{Source: "report:" + sg.ID, Waited: sg.TimeInvolved}
+	switch {
+	case reviewersWouldHelp(sg):
+		p.Setting = config.TrialReviewParallel
+	case sg.ID == stats.SuggestRoomForMore:
+		p.Setting = config.TrialAgents
+	case sg.ID == stats.SuggestFolderQueue && sg.Kind == stats.KindDone:
+		p.Setting = config.TrialMaxOpenPerFolder
+	case sg.ID == stats.SuggestFolderQueue || sg.ID == stats.SuggestFileClash:
+		t, ok := stats.Target(sg)
+		if !ok || t.Setting == stats.TargetFirst {
+			return runner.Problem{}, false
+		}
+		p.Setting, p.Path = t.Setting, t.Path
+	default:
+		return runner.Problem{}, false
+	}
+	return p, true
 }
 
 func (l learnSource) Days(ctx context.Context, repo string, from, to time.Time) ([]runner.Day, error) {
@@ -180,6 +286,9 @@ func (l learnSource) Days(ctx context.Context, repo string, from, to time.Time) 
 		d := at(r.Day)
 		p := r.Parts[stats.PartReviewAgent]
 		d.Waits, d.WaitSeconds = p.Starts, p.Seconds
+		for _, part := range r.Parts {
+			d.FlowSeconds += part.Seconds
+		}
 		d.Breaks, d.Reviewed, d.Asked = r.MainBreaks, r.PRsReviewed, r.PRsChangesAsked
 	}
 	for _, r := range agents {
@@ -234,25 +343,39 @@ func undoneMerges(evs []events.Event) []time.Time {
 	return out
 }
 
-// SaveKept saves value as repo's own "Reviewers at once", by Mergepace,
-// through the same checks and save as the settings API (history included),
-// refused under a lock above. A higher value is looser: the admin
-// confirmed it when they picked try and its range ("Looser:"), and the
-// runner checks the range again before it calls this.
-func (l learnSource) SaveKept(ctx context.Context, repo string, value int, because string) error {
+// SaveKept saves value as repo's own setting tg, by Mergepace, through the
+// same checks and save as the settings API (history included), refused
+// under a lock above. A value the range allows is one the admin confirmed
+// when they picked try and its range ("Looser:"), and the runner checks
+// the range again before it calls this. A kept change Mergepace already
+// makes is made as its auto suggestion makes it, with its notice and Undo.
+func (l learnSource) SaveKept(ctx context.Context, repo string, tg runner.Target, value int, because string) error {
 	s := l.s
-	c, eff, note, ok := s.repoLevelRead(keptIDsOnly(ctx), repo)
+	ctx = keptIDsOnly(ctx)
+	if tg.Setting == runner.SettingFoldersFirst || tg.Setting == runner.SettingOneAtATime {
+		return l.saveAuto(ctx, repo, tg, because)
+	}
+	setting, ok := trialSetting(tg.Setting)
+	if !ok {
+		return errors.New("no trial changes " + tg.Setting)
+	}
+	c, eff, note, ok := s.repoLevelRead(ctx, repo)
 	if !ok {
 		return errors.New(note)
 	}
-	if v, _ := eff.Get(levels.ReviewParallel).Value.(int); v == value {
+	if cur, ok := trialLevelValue(eff, tg.Setting); ok && cur == value {
 		return nil
 	}
-	if s.lockedAbove(c, levels.ReviewParallel) {
-		return errors.New("a level above locks reviewers at once")
+	var v any = value
+	if setting == levels.Agents {
+		cur, _ := eff.Get(levels.Agents).Value.(levels.AgentRange)
+		v = levels.AgentRange{Fewest: min(cur.Fewest, value), Most: value}
 	}
-	d, _ := levels.Lookup(levels.ReviewParallel)
-	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: value, Version: c.own.Version(d.Setting)})
+	if s.lockedAbove(c, setting) {
+		return errors.New("a level above locks this setting")
+	}
+	d, _ := levels.Lookup(setting)
+	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: v, Version: c.own.Version(d.Setting)})
 	if p != nil {
 		return errors.New(p.detail)
 	}
@@ -261,4 +384,41 @@ func (l learnSource) SaveKept(ctx context.Context, repo string, value int, becau
 	}
 	s.afterSettings(repo)
 	return nil
+}
+
+// trialLevelValue is number's value in force at levels, as a trial reads
+// it (the most agents at once: the most of "Agents at the same time"); ok
+// is false when it can't be read.
+func trialLevelValue(eff levels.Effective, number string) (int, bool) {
+	switch number {
+	case config.TrialReviewParallel:
+		v, ok := eff.Get(levels.ReviewParallel).Value.(int)
+		return v, ok
+	case config.TrialMaxOpenPerFolder:
+		v, ok := eff.Get(levels.MaxOpenPerFolder).Value.(int)
+		return v, ok
+	case config.TrialAgents:
+		r, ok := eff.Get(levels.Agents).Value.(levels.AgentRange)
+		return r.Most, ok
+	}
+	return 0, false
+}
+
+// saveAuto makes the kept change tg, one Mergepace already makes, as its
+// auto suggestion does (suggestApplier.Apply): one claimed row, the
+// notice, What happened and Undo.
+func (l learnSource) saveAuto(ctx context.Context, repo string, tg runner.Target, because string) error {
+	s := l.s
+	sg := stats.Suggestion{ID: stats.SuggestFolderQueue, Kind: stats.KindAuto,
+		Numbers: []stats.Number{{Label: "Trial", Value: because}}}
+	if tg.Setting == runner.SettingOneAtATime {
+		sg.ID = stats.SuggestFileClash
+		sg.Numbers = append(sg.Numbers, stats.Number{Label: "File", Value: tg.Path})
+	}
+	t, ok := stats.Target(sg)
+	if !ok || t.Setting != tg.Setting {
+		return errors.New("this kept change can't be made")
+	}
+	_, err := suggestApplier{s: s, db: s.applyStore}.Apply(ctx, repo, sg, t, s.Now())
+	return err
 }

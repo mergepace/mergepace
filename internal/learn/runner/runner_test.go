@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -90,27 +91,42 @@ func (m *memStore) only(t *testing.T) learn.Trial {
 	return m.trials[0]
 }
 
-// fakeSource is a Source of fixed facts; days gives each day's numbers by
-// its trial day and side.
-type fakeSource struct {
-	mu      sync.Mutex
-	facts   Facts
-	factErr error
-	helps   bool
-	days    func(n int, s learn.Side) Day
-	seed    uint64
-	first   time.Time
-	saved   []int
-	saveErr error
+// saving is one SaveKept call.
+type saving struct {
+	tg    Target
+	value int
 }
 
-func (f *fakeSource) Facts(context.Context, string, time.Time) (Facts, error) {
+// fakeSource is a Source of fixed facts (the same for every setting
+// unless bySetting has its own); days gives each day's numbers by its
+// trial day and side.
+type fakeSource struct {
+	mu        sync.Mutex
+	facts     Facts
+	bySetting map[string]Facts
+	factErr   error
+	problems  []Problem
+	days      func(n int, s learn.Side) Day
+	seed      uint64
+	first     time.Time
+	saves     []saving
+	saveErr   error
+}
+
+func (f *fakeSource) Facts(_ context.Context, _ string, tg Target, _ time.Time) (Facts, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if v, ok := f.bySetting[tg.Setting]; ok {
+		return v, f.factErr
+	}
 	return f.facts, f.factErr
 }
 
-func (f *fakeSource) Helps(context.Context, string, time.Time) (bool, error) { return f.helps, nil }
+func (f *fakeSource) Problems(context.Context, string, time.Time) ([]Problem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.problems), nil
+}
 
 func (f *fakeSource) Days(_ context.Context, _ string, from, to time.Time) ([]Day, error) {
 	var out []Day
@@ -126,14 +142,25 @@ func (f *fakeSource) Days(_ context.Context, _ string, from, to time.Time) ([]Da
 	return out, nil
 }
 
-func (f *fakeSource) SaveKept(_ context.Context, _ string, v int, _ string) error {
+func (f *fakeSource) SaveKept(_ context.Context, _ string, tg Target, v int, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.saveErr != nil {
 		return f.saveErr
 	}
-	f.saved = append(f.saved, v)
+	f.saves = append(f.saves, saving{tg, v})
 	return nil
+}
+
+// saved are the values saved, in order.
+func (f *fakeSource) saved() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []int
+	for _, s := range f.saves {
+		out = append(out, s.value)
+	}
+	return out
 }
 
 func (f *fakeSource) set(fn func(*Facts)) {
@@ -144,6 +171,10 @@ func (f *fakeSource) set(fn func(*Facts)) {
 
 const repo = "acme/app"
 
+// reviewersProblem is the Report's reviewer_wait rule where more
+// reviewers would help.
+var reviewersProblem = Problem{Target: Target{Setting: config.TrialReviewParallel}, Source: SourceReviewerWait, Waited: time.Hour}
+
 var start = time.Date(2026, 12, 23, 15, 0, 0, 0, time.UTC)
 
 func tryFacts() Facts {
@@ -153,7 +184,7 @@ func tryFacts() Facts {
 func newRun(t *testing.T) (*Runner, *memStore, *fakeSource) {
 	t.Helper()
 	st := &memStore{}
-	src := &fakeSource{facts: tryFacts(), helps: true, seed: 7, first: start.Truncate(day).Add(day)}
+	src := &fakeSource{facts: tryFacts(), problems: []Problem{reviewersProblem}, seed: 7, first: start.Truncate(day).Add(day)}
 	return &Runner{Store: st, Source: src, Seed: func() uint64 { return 7 }}, st, src
 }
 
@@ -171,7 +202,7 @@ func TestValue(t *testing.T) {
 	first := start.Truncate(day).Add(day)
 	tr := learn.Trial{State: stateTrying, Setting: config.TrialReviewParallel, Old: json.RawMessage("2"), New: json.RawMessage("3"),
 		Seed: 7, Started: start, Ends: first.Add(learn.TrialDays * day)}
-	if v := Value(tr, 2, start); v != 2 {
+	if v := Value(tr, config.TrialReviewParallel, 2, start); v != 2 {
 		t.Fatalf("before day 0: %d", v)
 	}
 	newDays, oldDays := 0, 0
@@ -183,7 +214,7 @@ func TestValue(t *testing.T) {
 		} else {
 			oldDays++
 		}
-		if v := Value(tr, 2, at); v != want {
+		if v := Value(tr, config.TrialReviewParallel, 2, at); v != want {
 			t.Fatalf("day %d: %d, want %d", n, v, want)
 		}
 	}
@@ -194,7 +225,7 @@ func TestValue(t *testing.T) {
 	for n := 0; learn.DaySide(7, n) != learn.SideNew; n++ {
 		onNew = first.Add(time.Duration(n+1) * day)
 	}
-	if Value(tr, 2, onNew) != 3 {
+	if Value(tr, config.TrialReviewParallel, 2, onNew) != 3 {
 		t.Fatal("not new on a new day")
 	}
 	for name, mod := range map[string]func(*learn.Trial){
@@ -210,11 +241,11 @@ func TestValue(t *testing.T) {
 	} {
 		x := tr
 		mod(&x)
-		if v := Value(x, 2, onNew); v != 2 {
+		if v := Value(x, config.TrialReviewParallel, 2, onNew); v != 2 {
 			t.Errorf("%s: %d, want the saved 2", name, v)
 		}
 	}
-	if v := Value(tr, 5, onNew); v != 5 {
+	if v := Value(tr, config.TrialReviewParallel, 5, onNew); v != 5 {
 		t.Fatalf("saved changed since the start: %d, want 5", v)
 	}
 }
@@ -236,7 +267,7 @@ func TestNewValue(t *testing.T) {
 		{0, config.TrialRange{Fewest: 1, Most: 4}, true, 0, false},
 		{1, config.TrialRange{Fewest: 1, Most: 4}, true, 2, true},
 	} {
-		if got, ok := NewValue(c.saved, c.rg, c.ok); got != c.want || ok != c.wantOK {
+		if got, ok := NewValue(config.TrialReviewParallel, c.saved, c.rg, c.ok); got != c.want || ok != c.wantOK {
 			t.Errorf("%+v: got %d %v", c, got, ok)
 		}
 	}
@@ -252,7 +283,7 @@ func TestStartsOnlyWhenEverythingAllows(t *testing.T) {
 		"paused":        func(s *fakeSource) { s.facts.Paused = true },
 		"no range":      func(s *fakeSource) { s.facts.RangeOK = false },
 		"at the most":   func(s *fakeSource) { s.facts.Range.Most = 2 },
-		"rule not seen": func(s *fakeSource) { s.helps = false },
+		"rule not seen": func(s *fakeSource) { s.problems = nil },
 	} {
 		r, st, src := newRun(t)
 		mod(src)
@@ -284,7 +315,7 @@ func TestStartsOnlyWhenEverythingAllows(t *testing.T) {
 func TestNotAgainAfterDroppedOrKept(t *testing.T) {
 	t.Parallel()
 	r, st, _ := newRun(t)
-	st.trials = []learn.Trial{{ID: 1, Repo: repo, ChangeKey: ChangeKey(2, 3), Setting: config.TrialReviewParallel, State: stateDropped, Ends: start.Add(-80 * day)}}
+	st.trials = []learn.Trial{{ID: 1, Repo: repo, ChangeKey: ChangeKey(Target{Setting: config.TrialReviewParallel}, 2, 3), Setting: config.TrialReviewParallel, State: stateDropped, Ends: start.Add(-80 * day)}}
 	run(t, r, start)
 	if len(st.trials) != 1 {
 		t.Fatal("tried again within 90 days")
@@ -295,7 +326,7 @@ func TestNotAgainAfterDroppedOrKept(t *testing.T) {
 	}
 
 	r, st, _ = newRun(t)
-	st.trials = []learn.Trial{{ID: 1, Repo: repo, ChangeKey: ChangeKey(1, 2), Setting: config.TrialReviewParallel, State: stateKept, Ends: start.Add(-20 * day)}}
+	st.trials = []learn.Trial{{ID: 1, Repo: repo, ChangeKey: ChangeKey(Target{Setting: config.TrialReviewParallel}, 1, 2), Setting: config.TrialReviewParallel, State: stateKept, Ends: start.Add(-20 * day)}}
 	run(t, r, start)
 	if len(st.trials) != 1 {
 		t.Fatal("tried again within 30 days of a kept change")
@@ -405,8 +436,8 @@ func TestWatchesThenDecidesOnce(t *testing.T) {
 	if next := run(t, r, tr.Ends); !next.Equal(tr.Ends.Add(WatchFor)) || st.only(t).State != stateWatching {
 		t.Fatalf("after the last day: next %v, %s", next, st.only(t).State)
 	}
-	if next := run(t, r, tr.Ends.Add(3*day)); !next.Equal(tr.Ends.Add(WatchFor)) || len(src.saved) != 0 {
-		t.Fatalf("while watching: next %v, saved %v", next, src.saved)
+	if next := run(t, r, tr.Ends.Add(3*day)); !next.Equal(tr.Ends.Add(WatchFor)) || len(src.saved()) != 0 {
+		t.Fatalf("while watching: next %v, saved %v", next, src.saved())
 	}
 	src.saveErr = errors.New("database down")
 	if _, err := r.Run(context.Background(), repo, tr.Ends.Add(WatchFor)); err == nil || st.only(t).State != stateWatching {
@@ -414,12 +445,12 @@ func TestWatchesThenDecidesOnce(t *testing.T) {
 	}
 	src.saveErr = nil
 	run(t, r, tr.Ends.Add(WatchFor))
-	if got := st.only(t); got.State != stateKept || len(src.saved) != 1 || src.saved[0] != 3 {
-		t.Fatalf("kept: %s, saved %v", got.State, src.saved)
+	if got := st.only(t); got.State != stateKept || len(src.saved()) != 1 || src.saved()[0] != 3 {
+		t.Fatalf("kept: %s, saved %v", got.State, src.saved())
 	}
 	run(t, r, tr.Ends.Add(WatchFor+day))
-	if len(src.saved) != 1 || len(st.trials) != 1 {
-		t.Fatalf("decided twice: saved %v, %d trials", src.saved, len(st.trials))
+	if len(src.saved()) != 1 || len(st.trials) != 1 {
+		t.Fatalf("decided twice: saved %v, %d trials", src.saved(), len(st.trials))
 	}
 }
 
@@ -432,8 +463,8 @@ func TestDroppedOrChangedNeverSaves(t *testing.T) {
 	tr := st.only(t)
 	run(t, r, tr.Ends)
 	run(t, r, tr.Ends.Add(WatchFor))
-	if got := st.only(t); got.State != stateDropped || len(src.saved) != 0 {
-		t.Fatalf("no difference: %s, saved %v", got.State, src.saved)
+	if got := st.only(t); got.State != stateDropped || len(src.saved()) != 0 {
+		t.Fatalf("no difference: %s, saved %v", got.State, src.saved())
 	}
 	// Better, but an admin changed the setting while it was watched.
 	r, st, src = newRun(t)
@@ -443,8 +474,8 @@ func TestDroppedOrChangedNeverSaves(t *testing.T) {
 	run(t, r, tr.Ends)
 	src.set(func(f *Facts) { f.ByHand = tr.Ends.Add(day) })
 	run(t, r, tr.Ends.Add(WatchFor))
-	if got := st.only(t); got.State != stateStopped || len(src.saved) != 0 {
-		t.Fatalf("changed while watched: %s, saved %v", got.State, src.saved)
+	if got := st.only(t); got.State != stateStopped || len(src.saved()) != 0 {
+		t.Fatalf("changed while watched: %s, saved %v", got.State, src.saved())
 	}
 	// Better, but merges of the new side were undone.
 	r, st, src = newRun(t)
@@ -459,8 +490,8 @@ func TestDroppedOrChangedNeverSaves(t *testing.T) {
 	tr = st.only(t)
 	run(t, r, tr.Ends)
 	run(t, r, tr.Ends.Add(WatchFor))
-	if got := st.only(t); got.State != stateDropped || st.whys[got.ID].Code != "undone" || len(src.saved) != 0 {
-		t.Fatalf("undone: %s %+v, saved %v", got.State, st.whys[got.ID], src.saved)
+	if got := st.only(t); got.State != stateDropped || st.whys[got.ID].Code != "undone" || len(src.saved()) != 0 {
+		t.Fatalf("undone: %s %+v, saved %v", got.State, st.whys[got.ID], src.saved())
 	}
 }
 
@@ -470,7 +501,7 @@ func TestRestartCarriesOn(t *testing.T) {
 	run(t, r, start)
 	tr := st.only(t)
 	mid := FirstDay(tr).Add(6*day + time.Hour)
-	before := Value(tr, 2, mid)
+	before := Value(tr, config.TrialReviewParallel, 2, mid)
 	// A new runner (a restart, or another copy) with a different seed
 	// source reads the saved trial: the same days, the same value.
 	again := &Runner{Store: st, Source: src, Seed: func() uint64 { return 99 }}
@@ -478,7 +509,7 @@ func TestRestartCarriesOn(t *testing.T) {
 		t.Fatalf("next %v", next)
 	}
 	got, _, _ := st.Open(context.Background(), repo)
-	if got.Seed != tr.Seed || !got.Ends.Equal(tr.Ends) || Value(got, 2, mid) != before {
+	if got.Seed != tr.Seed || !got.Ends.Equal(tr.Ends) || Value(got, config.TrialReviewParallel, 2, mid) != before {
 		t.Fatalf("not the same trial after a restart: %+v", got)
 	}
 }
@@ -486,7 +517,7 @@ func TestRestartCarriesOn(t *testing.T) {
 func TestCompareGuardsAndTokens(t *testing.T) {
 	t.Parallel()
 	first := start.Truncate(day).Add(day)
-	tr := learn.Trial{Seed: 7, Ends: first.Add(14 * day)}
+	tr := learn.Trial{Seed: 7, Goal: GoalReviewerWait, Ends: first.Add(14 * day)}
 	var days []Day
 	for n := 0; n < learn.TrialDays; n++ {
 		d := Day{Day: first.Add(time.Duration(n) * day), Waits: 2, WaitSeconds: 600, Merged: 2, Reviewed: 2, Tokens: 100, RunsReported: 7, Runs: 10}
