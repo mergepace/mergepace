@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -688,5 +689,29 @@ func TestAPIClaimWithoutPathsTakesTheListedPaths(t *testing.T) {
 	}
 	if got, msg := app.claimPaths("acme/app", "#6", nil); msg != "" || !slices.Equal(got, []string{"web/**"}) {
 		t.Fatalf("listed paths: %v %q", got, msg)
+	}
+}
+
+// A key that works on another repository gets the same refusal for a task
+// on this repository's list and one that isn't, with no paths sent: it
+// can't tell which task names exist here (#842).
+func TestAPIClaimOutOfScopeKeyCannotTellListedTasks(t *testing.T) {
+	t.Parallel()
+
+	_, app, done := countingAPIServer(t, "secret", nil)
+	defer done()
+	ask := func(task string) (int, string) {
+		t.Helper()
+		body := `{"repo":"acme/app","agent":"builder-2","task":"` + task + `"}`
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/claim", strings.NewReader(body))
+		r = r.WithContext(context.WithValue(r.Context(), scopeKey{}, "acme/other"))
+		rec := httptest.NewRecorder()
+		app.apiClaim(rec, r)
+		return rec.Code, rec.Body.String()
+	}
+	listedCode, listedBody := ask("6")
+	unlistedCode, unlistedBody := ask("hotfix")
+	if listedCode != http.StatusForbidden || unlistedCode != listedCode || unlistedBody != listedBody {
+		t.Fatalf("listed: %d %s, unlisted: %d %s; want the same 403", listedCode, listedBody, unlistedCode, unlistedBody)
 	}
 }

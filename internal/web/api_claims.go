@@ -277,12 +277,14 @@ func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, `Send a "task" name (plain text) and at most 200 "paths".`)
 		return
 	}
+	if !inScope(w, r, req.Repo) || !apiAgentOwner(w, r, req.Agent) || !s.roleOK(w, r, req.Repo, req.Agent, useTake) {
+		return
+	}
+	// After the access checks: what the list holds is told only to a key
+	// that may use this repository.
 	paths, msg := s.claimPaths(req.Repo, req.Task, req.Paths)
 	if msg != "" {
 		writeErr(w, http.StatusUnprocessableEntity, msg)
-		return
-	}
-	if !inScope(w, r, req.Repo) || !apiAgentOwner(w, r, req.Agent) || !s.roleOK(w, r, req.Repo, req.Agent, useTake) {
 		return
 	}
 	if !s.handoutOK(w, r, req.Repo) {
