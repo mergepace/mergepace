@@ -845,6 +845,28 @@ func TestStatsBlockerRoots(t *testing.T) {
 	}
 }
 
+// A person's pull request has no stored row, so its end is known only from
+// the open list: known not to be open, it isn't the thing to merge first.
+func TestStatsPersonsMergedBlockerIsGone(t *testing.T) {
+	t.Parallel()
+	rows := []store.StatsBlocker{{Repo: "Acme/App", Blocker: "pr:278", WaitedSeconds: 3600}, {Repo: "acme/app", Blocker: "pr:9", WaitedSeconds: 60}, {Repo: "acme/app", Blocker: "#5", WaitedSeconds: 60}}
+	for name, tc := range map[string]struct {
+		f    reportFacts
+		gone int
+	}{"open list known": {reportFacts{PullsKnown: true, OpenPulls: []int{9}}, 1}, "not known": {reportFacts{}, 0}} {
+		got := blockers(rows, nil, endedPulls(nil, rows, tc.f.pullEnded), false, nil)
+		n := 0
+		for _, b := range got {
+			if b.Gone {
+				n++
+			}
+		}
+		if n != tc.gone || got[0].Gone != (tc.gone == 1) {
+			t.Errorf("%s: %+v, want %d gone", name, got, tc.gone)
+		}
+	}
+}
+
 // The Report asked to merge a pull request that had merged days before
 // (#477): one that merged or closed is never the thing to do first.
 func TestStatsMergedBlockerIsNotSuggested(t *testing.T) {
