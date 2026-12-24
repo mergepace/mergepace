@@ -174,7 +174,7 @@ func TestInviteRefusals(t *testing.T) {
 	other := OrgKey("github.com", "200")
 	mk := func() (Invite, string) {
 		t.Helper()
-		inv, token, err := db.MakeInvite(ctx, levels.Project, "p1", GrantViewer, inviteOwner, t0)
+		inv, token, err := db.MakeInvite(ctx, levels.Org, "github.com:301", GrantViewer, inviteOwner, t0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -195,11 +195,11 @@ func TestInviteRefusals(t *testing.T) {
 	if _, ok, err := db.WithdrawInvite(ctx, levels.Org, other, w.ID, inviteOwner, t0); err != nil || ok {
 		t.Fatalf("withdraw from another level: %v, %v", ok, err)
 	}
-	got, ok, err := db.WithdrawInvite(ctx, levels.Project, "p1", w.ID, inviteOwner, t0.Add(time.Minute))
+	got, ok, err := db.WithdrawInvite(ctx, levels.Org, "github.com:301", w.ID, inviteOwner, t0.Add(time.Minute))
 	if err != nil || !ok || !got.WithdrawnAt.Equal(t0.Add(time.Minute)) {
 		t.Fatalf("withdraw: %+v, %v, %v", got, ok, err)
 	}
-	if _, ok, err := db.WithdrawInvite(ctx, levels.Project, "p1", w.ID, inviteOwner, t0.Add(time.Minute)); err != nil || ok {
+	if _, ok, err := db.WithdrawInvite(ctx, levels.Org, "github.com:301", w.ID, inviteOwner, t0.Add(time.Minute)); err != nil || ok {
 		t.Fatalf("withdraw again: %v, %v", ok, err)
 	}
 	if _, _, err := db.AcceptInvite(ctx, withdrawn, testAccept(9, "4444", t0.Add(time.Hour))); !errors.Is(err, ErrInviteWithdrawn) {
@@ -213,7 +213,7 @@ func TestInviteRefusals(t *testing.T) {
 			t.Fatalf("expired at %v: %v", at, err)
 		}
 	}
-	if open, err := db.OpenInvites(ctx, levels.Project, "p1", t0.Add(InviteLifetime)); err != nil || len(open) != 0 {
+	if open, err := db.OpenInvites(ctx, levels.Org, "github.com:301", t0.Add(InviteLifetime)); err != nil || len(open) != 0 {
 		t.Fatalf("open after 7 days: %+v, %v", open, err)
 	}
 
@@ -229,7 +229,7 @@ func TestInviteRefusals(t *testing.T) {
 		t.Fatal("accepted with no account")
 	}
 
-	grants, err := db.LevelGrants(ctx, levels.Project, "p1")
+	grants, err := db.LevelGrants(ctx, levels.Org, "github.com:301")
 	if err != nil || len(grants) != 1 || grants[0].Grantee != "7" {
 		t.Fatalf("grants: %+v, %v", grants, err)
 	}
@@ -290,7 +290,7 @@ func TestInviteMakeRefusals(t *testing.T) {
 		t.Fatalf("open: %d, %v", len(open), err)
 	}
 	// Another level has its own 20.
-	if _, _, err := db.MakeInvite(ctx, levels.Project, "p1", GrantMember, inviteOwner, t0); err != nil {
+	if _, _, err := db.MakeInvite(ctx, levels.Org, "github.com:301", GrantMember, inviteOwner, t0); err != nil {
 		t.Fatal(err)
 	}
 	// Once one expires, there's room again.
@@ -357,17 +357,17 @@ func TestInviteOldOnesRemoved(t *testing.T) {
 	db := inviteDB(t)
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
-	if _, _, err := db.MakeInvite(ctx, levels.Project, "p1", GrantViewer, inviteOwner, t0); err != nil {
+	if _, _, err := db.MakeInvite(ctx, levels.Org, "github.com:301", GrantViewer, inviteOwner, t0); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := db.MakeInvite(ctx, levels.Project, "p2", GrantViewer, inviteOwner, t0); err != nil {
+	if _, _, err := db.MakeInvite(ctx, levels.Org, "github.com:302", GrantViewer, inviteOwner, t0); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := db.MakeInvite(ctx, levels.Project, "p1", GrantViewer, inviteOwner, t0.Add(InviteLifetime+inviteKeep+time.Hour)); err != nil {
+	if _, _, err := db.MakeInvite(ctx, levels.Org, "github.com:301", GrantViewer, inviteOwner, t0.Add(InviteLifetime+inviteKeep+time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	var p1, p2 int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE level_id = 'p1'), count(*) FILTER (WHERE level_id = 'p2') FROM invites`).Scan(&p1, &p2); err != nil {
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE level_id = 'github.com:301'), count(*) FILTER (WHERE level_id = 'github.com:302') FROM invites`).Scan(&p1, &p2); err != nil {
 		t.Fatal(err)
 	}
 	if p1 != 1 || p2 != 1 {
@@ -425,7 +425,7 @@ func TestInviteAudited(t *testing.T) {
 
 // A preview reads what an open invite gives without changing it: its
 // level's name, its role and how many repositories its level has (an
-// organization's that hold a place, a project's). A used, withdrawn,
+// organization's that hold a place). A used, withdrawn,
 // expired or unknown invite is refused as accepting it would be (#4615).
 func TestInvitePreview(t *testing.T) {
 	t.Parallel()
@@ -433,13 +433,10 @@ func TestInvitePreview(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
 	org := OrgKey("github.com", "100")
-	const project = "0190b7e4-0000-7000-8000-000000000001"
 	for _, q := range []string{
 		`INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '100', 'Acme')`,
 		`INSERT INTO org_repos (repo, org, taken) VALUES ('acme/app', 'acme', now()), ('acme/api', 'acme', now()), ('other/x', 'other', now())`,
 		`INSERT INTO org_repos (repo, org, taken, freed) VALUES ('acme/old', 'acme', now(), now())`,
-		`INSERT INTO projects (id, host, owner_id, name) VALUES ('` + project + `', 'github.com', '100', 'Mobile')`,
-		`INSERT INTO project_repos (host, repo_id, project_id, repo_name) VALUES ('github.com', '1', '` + project + `', 'acme/app')`,
 	} {
 		if _, err := db.pool.Exec(ctx, q); err != nil {
 			t.Fatal(err)
@@ -465,13 +462,6 @@ func TestInvitePreview(t *testing.T) {
 		t.Fatalf("audit after preview (want only the invite made): %+v, %v", list, err)
 	}
 
-	_, ptoken, err := db.MakeInvite(ctx, levels.Project, project, GrantViewer, inviteOwner, t0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := db.PreviewInvite(ctx, ptoken, t0); err != nil || got.Invite.LevelName != "Mobile" || got.Invite.Role != GrantViewer || got.Repos != 1 || !got.ReposKnown {
-		t.Fatalf("project preview: %+v, %v", got, err)
-	}
 	// An organization whose name isn't stored: its repositories can't be
 	// counted, which isn't 0.
 	_, utoken, err := db.MakeInvite(ctx, levels.Org, OrgKey("github.com", "300"), GrantViewer, inviteOwner, t0)
@@ -502,7 +492,7 @@ func TestInvitePreview(t *testing.T) {
 	if _, err := db.PreviewInvite(ctx, wtoken, t0); !errors.Is(err, ErrInviteWithdrawn) {
 		t.Fatalf("withdrawn: %v", err)
 	}
-	for _, tok := range []string{"", inviteTokenPrefix + "nope", strings.Repeat("a", 300), "mpx_" + strings.TrimPrefix(ptoken, inviteTokenPrefix)} {
+	for _, tok := range []string{"", inviteTokenPrefix + "nope", strings.Repeat("a", 300), "mpx_" + strings.TrimPrefix(utoken, inviteTokenPrefix)} {
 		if _, err := db.PreviewInvite(ctx, tok, t0); !errors.Is(err, ErrInviteUnknown) {
 			t.Fatalf("unknown %q: %v", tok, err)
 		}
@@ -510,26 +500,13 @@ func TestInvitePreview(t *testing.T) {
 }
 
 // "Delete this organization's data" removes every invite link made at the
-// organization and at its projects (a deleted one waiting for its 30 days
-// included), open, used or withdrawn, and leaves another organization's
+// organization, open, used or withdrawn, and leaves another organization's
 // alone (#4419).
 func TestDeleteOrgInvites(t *testing.T) {
 	t.Parallel()
 	db := inviteDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	live, err := db.MakeProject(ctx, "github.com", "7", "acme", "Mobile app", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone, err := db.MakeProject(ctx, "github.com", "7", "acme", "Old", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	others, err := db.MakeProject(ctx, "github.com", "8", "other", "Web", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
 	acme, other := OrgKey("github.com", "7"), OrgKey("github.com", "8")
 	mkAt := func(level levels.Kind, id string) (Invite, string) {
 		t.Helper()
@@ -539,7 +516,7 @@ func TestDeleteOrgInvites(t *testing.T) {
 		}
 		return inv, token
 	}
-	// At acme: one open, one used, one withdrawn; one at each project.
+	// At acme: one open, one used, one withdrawn.
 	mkAt(levels.Org, acme)
 	_, token := mkAt(levels.Org, acme)
 	if _, _, err := db.AcceptInvite(ctx, token, testAccept(7, "4242", now)); err != nil {
@@ -549,13 +526,7 @@ func TestDeleteOrgInvites(t *testing.T) {
 	if _, ok, err := db.WithdrawInvite(ctx, levels.Org, acme, withdrawn.ID, inviteOwner, now); err != nil || !ok {
 		t.Fatalf("withdraw: %v %v", ok, err)
 	}
-	mkAt(levels.Project, live.ID)
-	mkAt(levels.Project, gone.ID)
-	if err := db.DeleteProject(ctx, gone.ID, bob); err != nil {
-		t.Fatal(err)
-	}
 	mkAt(levels.Org, other)
-	mkAt(levels.Project, others.ID)
 	if _, err := db.AskOrgDelete(ctx, OrgDelete{Org: "acme", Host: "github.com", OwnerID: "7", By: "octo"}, now); err != nil {
 		t.Fatal(err)
 	}
@@ -568,7 +539,7 @@ func TestDeleteOrgInvites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"org " + other, "project " + others.ID}; !slices.Equal(left, want) {
+	if want := []string{"org " + other}; !slices.Equal(left, want) {
 		t.Errorf("invites left: %v, want %v", left, want)
 	}
 }

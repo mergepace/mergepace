@@ -404,9 +404,9 @@ func companyAccountMade(ctx context.Context, tx pgx.Tx, account int64) (bool, er
 }
 
 // grantsOutside counts the grants given to account at levels outside the
-// organization org (orgs.id): its own level, the code accounts linked to
-// it and their projects count as inside. Grants are only ever made at an
-// organization or a project (the grants table's check, checkGrantLevel):
+// organization org (orgs.id): its own level and the code accounts linked
+// to it count as inside. Grants are only ever made at a workspace (the
+// grants table's check, checkGrantLevel; a project's were moved, #808):
 // a role on one repository comes from the code host and is never a grant,
 // so none counts against a link. A grant whose level is anything else
 // counts as outside (fail closed).
@@ -414,9 +414,7 @@ func grantsOutside(ctx context.Context, tx pgx.Tx, account int64, org string) (i
 	var n int
 	err := tx.QueryRow(ctx, `WITH linked AS (SELECT host || ':' || owner_id AS k FROM workspace_sources WHERE org_id::text = lower($3))
 		SELECT count(*) FROM grants g WHERE g.grantee_kind = $1 AND g.grantee = $2::bigint::text AND NOT (
-			(g.level = 'org' AND (lower(g.level_id) = lower($3) OR g.level_id IN (SELECT k FROM linked)))
-			OR (g.level = 'project' AND g.level_id IN (SELECT p.id::text FROM projects p
-				WHERE p.org_id::text = lower($3) OR (p.host || ':' || p.owner_id) IN (SELECT k FROM linked))))`,
+			g.level = 'org' AND (lower(g.level_id) = lower($3) OR g.level_id IN (SELECT k FROM linked)))`,
 		GranteeAccount, account, org).Scan(&n)
 	return n, err
 }

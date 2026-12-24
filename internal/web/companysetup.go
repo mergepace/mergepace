@@ -360,11 +360,7 @@ func (s *Server) companyEndsOf(ctx context.Context, provider string, looser bool
 		if i == companyEndsShown {
 			break
 		}
-		where := "the organization"
-		if g.Level == levels.Project {
-			where = "a project"
-		}
-		e.Grants = append(e.Grants, fmt.Sprintf("Group %s: %s at %s", g.Grantee, roleName(g.Role), where))
+		e.Grants = append(e.Grants, fmt.Sprintf("Group %s: %s at the workspace", g.Grantee, roleName(g.Role)))
 	}
 	return e, nil
 }

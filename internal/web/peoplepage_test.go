@@ -61,8 +61,8 @@ func mustNot(t *testing.T, name, body string, not ...string) {
 	}
 }
 
-// The People tab is on an organization's and a project's page. Owners and
-// Admins get the forms; a Member sees the list and who to ask.
+// The People tab is on an organization's page, and a project's leads
+// there. Owners and Admins get the forms; a Member sees the list and who to ask.
 func TestPeopleTabShowsAndGives(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
@@ -71,8 +71,12 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 		t.Fatalf("tab: %d %s", code, body)
 	}
 	mustHave(t, "owner's tab", body, `href="/w/acme/people" aria-current="page"`, "Change on GitHub ↗", "Owner of acme, from GitHub", "Give the role", "Make an invite link", "Nobody has a role given here yet.")
+	// A project's tab leads to the workspace's: roles are given there only
+	// (#808).
 	_, project := ps.page("owner", "GET", projectPage+"/people", nil)
-	mustHave(t, "project tab", project, `href="`+projectPage+`/people" aria-current="page"`, "Give the role")
+	mustHave(t, "project tab", project, `href="`+projectPage+`/people" aria-current="page"`,
+		"Roles are given on the workspace: everyone with a role there sees this project too.", `href="/w/acme/people"`, "Open People")
+	mustNot(t, "project tab", project, "Give the role", "Make an invite link")
 
 	// Give ana Admin, bob Member; the answer is the tab with both.
 	for login, role := range map[string]string{"ana": "admin", "bob": "member"} {
