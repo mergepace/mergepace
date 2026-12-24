@@ -157,31 +157,11 @@ func (s *Server) repoListOf(r *http.Request, quick bool) repoList {
 	if !ok {
 		return repoList{repos: s.myReposNow(r)}
 	}
-	s.mu.Lock()
-	if s.repoLists == nil {
-		s.repoLists = map[string]*repoListEntry{}
-	}
-	e := s.repoLists[key]
+	e := repoListEntryFor(s, key)
 	if e == nil {
-		e = &repoListEntry{}
-		if !s.keepRepoListLocked(key, e) {
-			s.mu.Unlock()
-			return repoList{repos: s.myReposNow(r)}
-		}
+		return repoList{repos: s.myReposNow(r)}
 	}
-	s.mu.Unlock()
-	s.loadSavedRepoList(key, e)
-
-	s.mu.Lock()
-	has := e.usable(s.Now())
-	if e.reading == nil {
-		done := make(chan struct{})
-		e.reading = done
-		req := r.Clone(context.WithoutCancel(r.Context()))
-		s.goBackground("repository list", func() { s.refreshRepoList(key, e, req, done) })
-	}
-	done, late := e.reading, e.late == e.reading
-	s.mu.Unlock()
+	has, late, done := readRepoList(s, key, e, r)
 
 	switch {
 	case (has || quick) && late:
@@ -206,6 +186,51 @@ func (s *Server) repoListOf(r *http.Request, quick bool) repoList {
 		return repoList{reading: quick && e.reading != nil}
 	}
 	return repoList{repos: slices.Clone(e.repos), saved: e.saved, rereading: e.saved && e.reading != nil, at: e.at}
+}
+
+// repoListEntryFor is key's entry, made when there is none; nil when no more
+// lists can be kept.
+func repoListEntryFor(s *Server, key string) *repoListEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.repoLists == nil {
+		s.repoLists = map[string]*repoListEntry{}
+	}
+	e := s.repoLists[key]
+	if e == nil {
+		e = &repoListEntry{}
+		if !s.keepRepoListLocked(key, e) {
+			return nil
+		}
+	}
+	return e
+}
+
+// repoListAhead starts the read of the list of the person on r, which the
+// menu of the page being drawn asks for (repoListOf joins it).
+func repoListAhead(s *Server, r *http.Request) {
+	if key, ok := s.repoListKey(r); ok {
+		if e := repoListEntryFor(s, key); e != nil {
+			readRepoList(s, key, e, r)
+		}
+	}
+}
+
+// readRepoList starts a read of e, key's list, for the person on r unless
+// one runs, and doesn't wait for it: done closes when it ends. has says e
+// holds a list that may draw a page, late that a page waited frameWait for
+// this read already.
+func readRepoList(s *Server, key string, e *repoListEntry, r *http.Request) (has, late bool, done chan struct{}) {
+	s.loadSavedRepoList(key, e)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.reading == nil {
+		started := make(chan struct{})
+		e.reading = started
+		req := r.Clone(context.WithoutCancel(r.Context()))
+		s.goBackground("repository list", func() { s.refreshRepoList(key, e, req, started) })
+	}
+	return e.usable(s.Now()), e.late == e.reading, e.reading
 }
 
 // loadSavedRepoList fills e, when it has no list yet, with key's saved
