@@ -665,7 +665,7 @@ func TestOutcomeValuePeopleWithoutNumber(t *testing.T) {
 
 // #2357: a draft that adds an opened_by line counts a claimed task's pull
 // request as the agent's on that line before saving, though the facts
-// held were read under saved rules that don't ask (without claims).
+// held were read under saved rules that don't ask who opened it.
 func TestCustomizeLineCountsOpenedBy(t *testing.T) {
 	t.Parallel()
 
@@ -681,8 +681,7 @@ func TestCustomizeLineCountsOpenedBy(t *testing.T) {
 		{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}}},
 		Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}
 	saveLines(t, app, saved)
-	f := mergerule.Facts{Number: 42, Head: "abc123", Files: []string{"web/a.ts"}, Lines: 10, CI: mergerule.Passing}
-	app.keepAnswer(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", Checked: time.Now(), facts: f, hasFacts: true, sortedBy: approvalsKey(saved)})
+	app.keepAnswer(decide42(t, app)) // as the merge check reads and keeps it
 
 	c := noFollow()
 	_, b := postCustomize(t, c, srv.URL, customizeFields(t, customizePage(t, c, srv.URL)), "add:"+condBy)
