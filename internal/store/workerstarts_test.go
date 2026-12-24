@@ -853,6 +853,64 @@ func TestNoteStartClaimHeldClaimAndPerson(t *testing.T) {
 	}
 }
 
+// #816: a refusal for the pace target is kept on the start beside the
+// other reasons, on a "checks" start too, never replaces one of them, and
+// a grant clears it; a start that was never told to wait reads false.
+func TestNoteStartClaimHeldPace(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, id := range []string{"s-0000f1", "s-0000f2"} {
+		if err := db.AddStart(ctx, launcher.Start{ID: id, Repo: "acme/app", LauncherID: "l-1", Role: launcher.RoleBuilder, Rule: "checks", Task: "#3", PR: 9, Head: "abc", Reason: "checks", At: now, Result: launcher.ResultSent}); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := db.BindStart(ctx, "acme/app", id, "acct:7", ""); !ok || err != nil {
+			t.Fatalf("bind: %v %v", ok, err)
+		}
+	}
+	read := func(id string) launcher.Start {
+		t.Helper()
+		st, ok, err := db.Start(ctx, "acme/app", id)
+		if !ok || err != nil {
+			t.Fatalf("read: %v %v", ok, err)
+		}
+		return st
+	}
+	if st := read("s-0000f2"); st.HeldPace {
+		t.Fatalf("never told to wait, but held_pace: %+v", st)
+	}
+	if ok, err := db.NoteStartClaim(ctx, "acme/app", "s-0000f1", "acct:7", "#3", StartClaim{HeldPace: true}); !ok || err != nil {
+		t.Fatalf("note pace: %v %v", ok, err)
+	}
+	if st := read("s-0000f1"); !st.HeldPace || st.ClaimGranted {
+		t.Fatalf("after the pace refusal: %+v", st)
+	}
+	if got, err := db.RecentStarts(ctx, "acme/app", now.Add(-time.Hour)); err != nil || len(got) != 2 {
+		t.Fatalf("recent starts: %+v %v", got, err)
+	} else {
+		for _, st := range got {
+			if st.HeldPace != (st.ID == "s-0000f1") {
+				t.Fatalf("recent start %s held_pace %v", st.ID, st.HeldPace)
+			}
+		}
+	}
+	// Another caller's claim changes nothing.
+	if ok, err := db.NoteStartClaim(ctx, "acme/app", "s-0000f2", "acct:8", "#3", StartClaim{HeldPace: true}); ok || err != nil {
+		t.Fatalf("another caller: %v %v", ok, err)
+	}
+	if ok, err := db.NoteStartClaim(ctx, "acme/app", "s-0000f1", "acct:7", "#3", StartClaim{Granted: true}); !ok || err != nil {
+		t.Fatalf("grant: %v %v", ok, err)
+	}
+	if st := read("s-0000f1"); st.HeldPace || !st.ClaimGranted {
+		t.Fatalf("after the grant: %+v", st)
+	}
+	// Once granted, a later pace refusal isn't kept: the run got to try.
+	if ok, err := db.NoteStartClaim(ctx, "acme/app", "s-0000f1", "acct:7", "#3", StartClaim{HeldPace: true}); ok || err != nil {
+		t.Fatalf("pace after the grant: %v %v", ok, err)
+	}
+}
+
 // The watchdog reads a repository's newest starts (#3950): through every
 // launcher and rule, newest first, at most n, with the reason it reads its
 // own start by, any case of the repository's name, and none of another

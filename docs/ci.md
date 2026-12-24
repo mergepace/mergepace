@@ -285,6 +285,23 @@ failed before any test ran, Mergepace asks GitHub to run it again, once:
   stays a button there.
 - A cancelled run never counts as passed: merges wait for the new run.
 
+A job that fails in setup tests nothing, with this setting on or off, so no
+agent is started to fix it: Stuck now says the tests never ran, names the
+step, and offers to run it again. GitHub's own setup steps (**Set up job**,
+**Initialize containers**) count already. If your workflow has setup steps
+of its own, such as a composite action that checks the runner's disk, name
+them, exactly as the job's log shows them:
+
+```yaml
+ci:
+  setup_steps:
+    - Run ./.github/actions/check-disk
+```
+
+A summary job that runs after the others and fails only because they did
+counts as part of the same failure. A step that ran after the setup step,
+or another job that failed on its own, still counts as failing tests.
+
 It acts on the run's result as GitHub sends it, not on a timer. It writes
 to your repository's CI, so it is off by default and needs the GitHub App's
 **Actions: read and write** permission, the same as

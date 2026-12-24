@@ -2,6 +2,8 @@
 
 Mergepace can open a GitHub issue when the server itself hits an error, so an agent can fix it before anyone reads the log. It is off until you name the repository that gets the issues. This is for whoever runs or develops a Mergepace server; it has nothing to do with errors in your own repositories.
 
+The server's own errors go the same way in as [errors from your app](errors.md) with tasks as issues: the same rules decide when an error is worth an issue, and the same writer opens it, finds it again by its title and opens it again. `MERGEPACE_PROBLEMS_REPO` is the short way to turn that on for the server itself.
+
 ## Turn it on
 
 1. Install the server's GitHub App on that repository, with **Issues: Read and write**.

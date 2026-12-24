@@ -713,14 +713,39 @@ func (r Rule) unreadable() string {
 // the rules would let it merge (or ask for more) once they pass (#3063).
 const NeedsTests = "Waiting for tests to finish."
 
+// NeedsFailedTests is a decision's Needs when its tests failed and the
+// rules would let it merge (or ask for more) once they pass (#849): the
+// next step is the agent's own, not a person changing the rules.
+const NeedsFailedTests = "Its tests fail. Fix them on its branch, then ask again when they have finished."
+
+// NeedsRuleChange is a decision's Needs when the rules let nothing merge
+// it, whatever its tests say.
+const NeedsRuleChange = "These rules don't allow merging it. A person can change the rules."
+
 // ciStatePending is Facts.CIState while the checks are still running.
 const ciStatePending = "pending"
+
+// ciStateFailing is Facts.CIState when a check failed.
+const ciStateFailing = "failing"
 
 // waitsForTests reports whether nothing merges f under p only because its
 // tests are still running: they are pending, and with them passing the
 // rules would give another outcome than "nothing merges".
 func waitsForTests(p Policy, f Facts) bool {
-	if f.CIState != ciStatePending || f.CI == Passing {
+	return f.CIState == ciStatePending && passingWouldMerge(p, f)
+}
+
+// failsOnlyTests reports whether nothing merges f under p only because its
+// tests failed: with them passing the rules would give another outcome
+// than "nothing merges" (#849).
+func failsOnlyTests(p Policy, f Facts) bool {
+	return f.CIState == ciStateFailing && passingWouldMerge(p, f)
+}
+
+// passingWouldMerge reports whether, with f's tests passing, p would give
+// another outcome than "nothing merges". False when they already pass.
+func passingWouldMerge(p Policy, f Facts) bool {
+	if f.CI == Passing {
 		return false
 	}
 	f.CI, f.CIState = Passing, "passing"
@@ -823,10 +848,15 @@ func (p Policy) Decide(f Facts) Decision {
 			d.Needs = fmt.Sprintf("%s on GitHub (%d so far). An agent must not merge it.", approvalsText(need), f.Approvals)
 		}
 	default:
-		d.Needs = "These rules don't allow merging it. A person can change the rules."
-		if waitsForTests(p, f) {
-			// Only the wording: the outcome stays "nothing merges" (#3063).
+		// Only the wording: the outcome stays "nothing merges" (#3063,
+		// #849).
+		switch {
+		case waitsForTests(p, f):
 			d.Needs = NeedsTests
+		case failsOnlyTests(p, f):
+			d.Needs = NeedsFailedTests
+		default:
+			d.Needs = NeedsRuleChange
 		}
 	}
 	// merge.agent_checks (#154): an extra condition on every outcome that

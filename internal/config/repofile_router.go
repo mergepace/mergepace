@@ -27,13 +27,17 @@ type RepoRouterSettings struct {
 	// requests count as agents'. Only valid account names, at most
 	// MaxRepoAgentAuthors.
 	AgentAuthors []string
+	// SetupSteps are the file's ci.setup_steps (#816), as SetupStepsOf
+	// keeps them.
+	SetupSteps SetupSteps
 }
 
-// RepoRouter reads only handoff.open_pull_request and agents.authors from
-// a repository's own .mergepace.yml (b); other keys are left alone, as
-// RepoRerunFailedOnMain does. A file that can't be parsed or is larger than
-// a .mergepace.yml may be gives nothing (fail closed); a value that isn't
-// true, or an entry that isn't an account name, is left out.
+// RepoRouter reads only handoff.open_pull_request, agents.authors and
+// ci.setup_steps from a repository's own .mergepace.yml (b); other keys
+// are left alone, as RepoRerunFailedOnMain does. A file that can't be
+// parsed or is larger than a .mergepace.yml may be gives nothing (fail
+// closed); a value that isn't true, an entry that isn't an account name,
+// or a step name SetupStepsOf doesn't keep is left out.
 func RepoRouter(b []byte) RepoRouterSettings {
 	var out RepoRouterSettings
 	if len(b) > maxRepoFile {
@@ -46,10 +50,14 @@ func RepoRouter(b []byte) RepoRouterSettings {
 		Agents struct {
 			Authors yaml.Node `yaml:"authors"`
 		} `yaml:"agents"`
+		CI struct {
+			SetupSteps yaml.Node `yaml:"setup_steps"`
+		} `yaml:"ci"`
 	}
 	if err := yaml.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil && !errors.Is(err, io.EOF) {
 		return out
 	}
+	out.SetupSteps = SetupStepsOf(&f.CI.SetupSteps)
 	n := f.Handoff.OpenPullRequest
 	out.HandoffOpen = n.Kind == yaml.ScalarNode && n.Tag == "!!bool" && strings.EqualFold(n.Value, "true")
 	if a := f.Agents.Authors; a.Kind == yaml.SequenceNode {
@@ -70,9 +78,12 @@ func RepoRouter(b []byte) RepoRouterSettings {
 
 // Apply is c with s on top: handoff.open_pull_request turns on when the
 // file turns it on (never off: a person's own setting stays), and the
-// file's agents.authors are added to c's (compared without regard to case).
-// c is never changed.
+// file's agents.authors are added to c's (compared without regard to case),
+// and so are its ci.setup_steps (exact names). c is never changed.
 func (s RepoRouterSettings) Apply(c Config) Config {
+	if len(s.SetupSteps) > 0 {
+		c.CI.SetupSteps = c.CI.SetupSteps.With(s.SetupSteps)
+	}
 	if s.HandoffOpen {
 		c.Handoff.OpenPullRequest = true
 	}

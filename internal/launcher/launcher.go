@@ -456,6 +456,11 @@ type Start struct {
 	// fields above.
 	HeldClaim  string
 	HeldPerson bool
+	// HeldPace is true when Mergepace told this start's run to wait
+	// because the pace target was reached (#816): it claimed nothing
+	// through no fault of its own, so it isn't one that "ended without
+	// claiming". Cleared like the fields above once a claim is granted.
+	HeldPace bool
 	// ClaimGranted is true once a claim of this start's run was granted
 	// (#3831): the run got to try. A start without it, refused or never
 	// asked, ended with no claim and no push, so it doesn't use up the

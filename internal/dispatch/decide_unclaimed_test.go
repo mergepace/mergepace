@@ -128,3 +128,62 @@ func TestDecideReviewersPerHeadCapped(t *testing.T) {
 		},
 	})
 }
+
+// #816: builders Mergepace told to wait for the pace target claimed nothing
+// through no fault of their own, so they don't hold the pull request as
+// unclaimed; builders that ended with no claim and no refusal still do,
+// and that hold sends people to the failed CI run before the launcher.
+func TestDecideUnclaimedFixPaceRefusal(t *testing.T) {
+	ended := func(at time.Duration, pace bool) Start {
+		return Start{Role: RoleBuilder, Rule: RuleCIFailing, PR: 11, Head: "ccc", Task: "#5", At: ago(at), CalledIn: true, Ended: true, HeldPace: pace, Launcher: "cc"}
+	}
+	// twoEnded fails #11's CI and adds two builders that ended, told to
+	// wait for the pace or not.
+	twoEnded := func(pace bool) func(f *Facts) {
+		return func(f *Facts) {
+			f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5"}}
+			f.Starts = []Start{ended(5*time.Hour, pace), ended(3*time.Hour, pace)}
+		}
+	}
+	runDecideCases(t, []decideCase{
+		{
+			name: "two builders told to wait for the pace: no unclaimed hold, a builder starts",
+			edit: twoEnded(true),
+			want: want{rules: []Rule{RuleCIFailing}, notHeld: []string{"ended without claiming anything"}},
+		},
+		{
+			name: "two builders that ended with no claim and no refusal still hold it, CI run first",
+			edit: twoEnded(false),
+			want: want{held: []string{"2 builders ended without claiming anything", "First open its failed CI run", "If the tests did fail, check the agent on the launcher cc"}},
+		},
+	})
+}
+
+// #816: CI that failed only in a setup step tested nothing: no builder is
+// started for it, and the hold says the tests never ran, names the step
+// and says to run it again. Without a step, a builder starts as before.
+func TestDecideSetupOnlyStartsNoFixer(t *testing.T) {
+	runDecideCases(t, []decideCase{
+		{
+			name: "failed in a setup step: no builder, and the hold says why",
+			edit: func(f *Facts) {
+				f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5", SetupStep: "Run ./ci/check-disk"}}
+			},
+			want: want{held: []string{"#11: the tests never ran", "“Run ./ci/check-disk”", "Run the failed jobs again"}},
+		},
+		{
+			name: "no setup step: a builder starts as before",
+			edit: func(f *Facts) {
+				f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5"}}
+			},
+			want: want{rules: []Rule{RuleCIFailing}, notHeld: []string{"the tests never ran"}},
+		},
+		{
+			name: "task held: no builder and no setup hold",
+			edit: func(f *Facts) {
+				f.CIFailing = []CIFailure{{PR: 11, Head: "ccc", Task: "#5", TaskHeld: true, SetupStep: "Set up job"}}
+			},
+			want: want{none: true, notHeld: []string{"the tests never ran"}},
+		},
+	})
+}

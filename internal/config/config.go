@@ -8,8 +8,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -159,6 +162,14 @@ type Config struct {
 		// Mergepace can't read counts as empty (TrustedStatusesIn), and
 		// lock: may keep it to the server's pairs (LockedTrustedStatuses).
 		TrustedStatuses []TrustedStatus `yaml:"trusted_statuses"`
+		// SetupSteps is ci.setup_steps (#816): the exact names of the
+		// repository's own setup steps (a composite action that checks
+		// the runner's disk, say), which the client's SetupOnly treats
+		// like the code host's own "Set up job": a job that failed there,
+		// with no later step run, tested nothing. Empty (the default)
+		// names none. A name that isn't text, is empty or too long, or
+		// carries a control character is left out (SetupStepsOf).
+		SetupSteps SetupSteps `yaml:"setup_steps"`
 	} `yaml:"ci"`
 	// Tasks says where agents get work from.
 	Tasks struct {
@@ -854,4 +865,65 @@ func (c Config) QuietAfter() time.Duration {
 		return 0
 	}
 	return time.Duration(q) * time.Minute
+}
+
+// SetupSteps are the names ci.setup_steps lists (Config.CI.SetupSteps).
+type SetupSteps []string
+
+// Limits of ci.setup_steps: the most names kept, and the longest name.
+const (
+	MaxSetupSteps    = 20
+	MaxSetupStepName = 200
+)
+
+// UnmarshalYAML keeps the names SetupStepsOf keeps; anything else counts
+// as not named, never as an error, so one bad entry can't break the file.
+func (v *SetupSteps) UnmarshalYAML(n *yaml.Node) error {
+	*v = SetupStepsOf(n)
+	return nil
+}
+
+// SetupStepsOf is the step names n, ci.setup_steps as written, lists:
+// only plain text entries of a list (a number, a true or false, a map or
+// a null counts as not named: fail closed), each kept exactly as written,
+// without empty, too long (MaxSetupStepName bytes) or invalid text or
+// one with a control character, without repeats, at most MaxSetupSteps.
+func SetupStepsOf(n *yaml.Node) SetupSteps {
+	if n == nil || n.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var out SetupSteps
+	for _, e := range n.Content {
+		if len(out) == MaxSetupSteps {
+			break
+		}
+		if e.Kind != yaml.ScalarNode || e.Tag != "!!str" || !setupStepName(e.Value) || slices.Contains(out, e.Value) {
+			continue
+		}
+		out = append(out, e.Value)
+	}
+	return out
+}
+
+// setupStepName reports whether s may be a setup step's name: text with
+// something in it besides spaces, no longer than MaxSetupStepName, valid
+// UTF-8, and no control character.
+func setupStepName(s string) bool {
+	return strings.TrimSpace(s) != "" && len(s) <= MaxSetupStepName && utf8.ValidString(s) &&
+		!strings.ContainsFunc(s, unicode.IsControl)
+}
+
+// With is v with more's names added after its own (no repeats), at most
+// MaxSetupSteps; neither is changed.
+func (v SetupSteps) With(more SetupSteps) SetupSteps {
+	out := slices.Clone(v)
+	for _, s := range more {
+		if len(out) == MaxSetupSteps {
+			break
+		}
+		if setupStepName(s) && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
