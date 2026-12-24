@@ -51,8 +51,8 @@ type HostReviewDay struct {
 
 // attribute says who built the pull request opened at event index opened
 // (ix.evs): the agent that last held a claim on its task up to then;
-// otherwise the first agent name that asked can_merge about it. Both are
-// stable names. Without either, agent is "" and account is who opened it.
+// otherwise the first agent name that asked can_merge about it and didn't
+// approve it (a reviewer asks too). Both are stable names. Without either, agent is "" and account is who opened it.
 func (ix *index) attribute(repo string, pr int, task string, opened int) (agent, account string) {
 	if task != "" {
 		for _, j := range ix.byTask[taskOf(repo, task)] {
@@ -67,8 +67,15 @@ func (ix *index) attribute(repo string, pr int, task string, opened int) (agent,
 			return agent, ""
 		}
 	}
-	for _, j := range ix.byPull[pullKey{strings.ToLower(repo), pr}] {
-		if e := ix.evs[j]; e.Kind == events.CanMerge && strings.TrimSpace(e.Agent) != "" {
+	about := ix.byPull[pullKey{strings.ToLower(repo), pr}]
+	approved := map[string]bool{}
+	for _, j := range about {
+		if e := ix.evs[j]; e.Kind == events.Approved {
+			approved[agentname.Stable(e.Agent)] = true
+		}
+	}
+	for _, j := range about {
+		if e := ix.evs[j]; e.Kind == events.CanMerge && strings.TrimSpace(e.Agent) != "" && !approved[agentname.Stable(e.Agent)] {
 			return agentname.Stable(e.Agent), ""
 		}
 	}
