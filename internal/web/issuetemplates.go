@@ -108,14 +108,10 @@ type issueTemplateState struct {
 	sem chan struct{}
 }
 
-var issueTemplatesOf sync.Map // *Server → *issueTemplateState
-
 func (s *Server) issueTemplates() *issueTemplateState {
-	v, ok := issueTemplatesOf.Load(s)
-	if !ok {
-		v, _ = issueTemplatesOf.LoadOrStore(s, &issueTemplateState{m: map[string]*templateEntry{}, sem: make(chan struct{}, templateReadsAtOnce)})
-	}
-	return v.(*issueTemplateState)
+	return s.per.issueTemplates.get(func() *issueTemplateState {
+		return &issueTemplateState{m: map[string]*templateEntry{}, sem: make(chan struct{}, templateReadsAtOnce)}
+	})
 }
 
 // entryLocked is repo's entry, made when missing; over the cap, an entry

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/match"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // LongBody is the body length, in bytes, past which a task with MaxLongPaths
@@ -29,7 +30,7 @@ type Kind string
 
 const (
 	NoPaths      Kind = "no_paths"      // the task lists no files
-	PathNoMatch  Kind = "path_no_match" // a Paths entry matches no file and isn't marked "(new)" (What's new entries need no mark)
+	PathNoMatch  Kind = "path_no_match" // a Paths entry matches no file and isn't marked "(new)" (What's new entries need no mark; warning only: it is nearly always a file the task creates)
 	UnknownAfter Kind = "unknown_after" // an After: number that doesn't exist
 	NoDoneWhen   Kind = "no_done_when"  // no "Done when" checklist line
 	LongText     Kind = "long_body"     // a very long body for few Paths (warning only)
@@ -57,13 +58,14 @@ type Task struct {
 // files is the repository's file list.
 func Check(t Task, known func(ref int) bool, files []string) []Problem {
 	var out []Problem
+	form := taskform.Read(t.Body)
 	if len(t.Paths) == 0 {
 		out = append(out, Problem{Kind: NoPaths,
 			Message: "This task has no Paths line: add one listing the files it changes."})
 	}
 	for _, p := range t.Paths {
 		p = strings.TrimSpace(p)
-		if p == "" || markedNew(t.Body, p) || isWhatsNew(p) {
+		if p == "" || form.IsNew(p) || isWhatsNew(p) {
 			continue
 		}
 		if !matchesAny(p, files) {
@@ -72,8 +74,8 @@ func Check(t Task, known func(ref int) bool, files []string) []Problem {
 					Message: fmt.Sprintf("The Paths entry %q is a new file: it is accepted because its folder exists and its name is a test or doc name. Add \"(new)\" after it to say so.", p)})
 				continue
 			}
-			out = append(out, Problem{Kind: PathNoMatch, Subject: p,
-				Message: fmt.Sprintf("The Paths entry %q matches no file: fix the name, or add \"(new)\" after it if the task creates it.", p)})
+			out = append(out, Problem{Kind: PathNoMatch, Warning: true, Subject: p,
+				Message: fmt.Sprintf("The Paths entry %q matches no file: if the task creates it, add \"(new)\" after it; otherwise fix the name.", p)})
 		}
 	}
 	for _, n := range t.After {
@@ -83,7 +85,7 @@ func Check(t Task, known func(ref int) bool, files []string) []Problem {
 		}
 	}
 	out = append(out, noTestFiles(t.Paths, files)...)
-	if !hasDoneWhen(t.Body) {
+	if len(form.DoneWhen) == 0 {
 		out = append(out, Problem{Kind: NoDoneWhen,
 			Message: "This task has no \"Done when\" checklist: add one with at least one \"- [ ]\" line."})
 	}
@@ -152,22 +154,6 @@ const whatsNewDir = "docs/guide/whats-new/"
 // isWhatsNew reports whether a Paths entry is under the What's new folder.
 func isWhatsNew(p string) bool { return strings.HasPrefix(p, whatsNewDir) }
 
-// markedNew reports whether the body writes "(new)" right after path, as in
-// "internal/x/** (new)". The task sources drop the mark when they parse
-// Paths, so it is read from the body.
-func markedNew(body, path string) bool {
-	for rest := body; ; {
-		i := strings.Index(rest, path)
-		if i < 0 {
-			return false
-		}
-		rest = rest[i+len(path):]
-		if strings.HasPrefix(strings.TrimLeft(rest, " \t"), "(new)") {
-			return true
-		}
-	}
-}
-
 // looksNew reports whether p is a plain file that doesn't exist yet but
 // plausibly is one the task creates: its folder holds files and its name is
 // a test file's or a doc's. A path in a folder that doesn't exist, or a
@@ -190,66 +176,4 @@ func looksNew(p string, files []string) bool {
 		}
 	}
 	return false
-}
-
-// hasDoneWhen reports whether body has a "Done when" with something under
-// it: a heading ("## Done when") or label ("Done when:", "**Done when:**")
-// followed by list lines (checklist or plain bullets, or numbered), or a
-// label with text on the same line ("**Done when:** it works").
-func hasDoneWhen(body string) bool {
-	in := false
-	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
-		t := strings.TrimSpace(line)
-		heading := strings.HasPrefix(t, "#")
-		low := strings.TrimLeft(t, "#*_ \t")
-		if len(low) >= 9 && strings.EqualFold(low[:9], "done when") {
-			rest := strings.TrimLeft(low[9:], "*_ \t")
-			label, hasColon := strings.CutPrefix(rest, ":")
-			if !heading && !hasColon {
-				if rest != "" {
-					in = false // ordinary prose that starts with the words
-					continue
-				}
-			}
-			if hasColon && strings.Trim(label, "*_ \t") != "" {
-				return true
-			}
-			in = true
-			continue
-		}
-		if !in {
-			continue
-		}
-		if listLine(t) {
-			return true
-		}
-		if t != "" {
-			in = false
-		}
-	}
-	return false
-}
-
-// listLine reports whether t is a non-empty list line: "- x", "* x",
-// "- [ ] x" or "1. x".
-func listLine(t string) bool {
-	rest := ""
-	switch {
-	case strings.HasPrefix(t, "- "), strings.HasPrefix(t, "* "), strings.HasPrefix(t, "+ "), strings.HasPrefix(t, "• "):
-		_, rest, _ = strings.Cut(t, " ")
-	default:
-		i := 0
-		for i < len(t) && t[i] >= '0' && t[i] <= '9' {
-			i++
-		}
-		if i == 0 || i > 3 || i+1 >= len(t) || (t[i] != '.' && t[i] != ')') || t[i+1] != ' ' {
-			return false
-		}
-		rest = t[i+2:]
-	}
-	rest = strings.TrimSpace(rest)
-	for _, box := range []string{"[ ]", "[x]", "[X]"} {
-		rest = strings.TrimSpace(strings.TrimPrefix(rest, box))
-	}
-	return rest != ""
 }

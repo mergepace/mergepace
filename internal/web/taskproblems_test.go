@@ -61,14 +61,14 @@ func TestTaskProblemsLines(t *testing.T) {
 		queued(goodBody, []string{"web/gone.go"}, nil),
 		queued("no checklist", []string{"web/page.go", "web/page_test.go"}, nil),
 		queued(goodBody+strings.Repeat("x", taskcheck.LongBody), []string{"web/page.go", "web/page_test.go"}, nil),
-		queued(goodBody+"web/gone.go (new)", []string{"web/gone.go"}, nil),
+		queued(goodBody+"\nPaths: web/gone.go (new)", []string{"web/gone.go"}, nil),
 		queued(goodBody, []string{"web/page.go"}, nil),
 	}
 	got := s.taskProblems("acme/app", q, nil)
 	want := []string{
 		"",
 		"Needs a look: After #999 doesn't exist",
-		`Needs a look: web/gone.go matches no file (add "(new)" if the task creates it)`,
+		`Worth a look: web/gone.go matches no file (add "(new)" if the task creates it)`,
 		`Needs a look: no "Done when" checklist`,
 		"Worth a look: the text is very long for so few files; consider splitting it",
 		"",

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,18 +50,14 @@ func ParsePathsChecked(body string) ([]string, PathsUnread) {
 func ValidPath(s string) bool { return taskhelp.ValidPath(s) }
 
 // MaxAfter is the most tasks one task can wait for.
-const MaxAfter = 10
+const MaxAfter = taskhelp.MaxAfter
 
 // afterManyReason is why a task with more than MaxAfter refs on its After
 // lines is not handed out (fail closed).
 const afterManyReason = "Waits on more than 10 tasks: list at most 10 on its After lines"
 
-// afterLine matches "After: #31", "Depends on: #31, #40" and the same with
-// a list marker, bold or no colon, on a line of its own. The refs follow.
-var afterLine = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s*)?(?:\*\*)?(?:after|depends\s+on)(?:\*\*)?\s*:?\s*(?:\*\*)?\s*(.*)$`)
-
 // taskRef is a task ref the router knows: "#12" (an issue number).
-var taskRef = regexp.MustCompile(`^(?:#(` + githubRefDigits + `))$`)
+var taskRef = taskhelp.TaskRef
 
 // ParseAfter reads the tasks a task waits for from its text: lines like
 // "After: #31" or "Depends on: #31, #40" (any case). A line counts when its
@@ -85,16 +80,16 @@ func parseAfterAll(body string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
-		m := afterLine.FindStringSubmatch(line)
+		m := taskhelp.AfterLine.FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
-		words := strings.FieldsFunc(outsideNotes(m[1]), func(c rune) bool { return c == ',' || c == ' ' || c == '\t' })
-		if len(words) == 0 || !refStart.MatchString(strings.Trim(words[0], "`*")) {
+		words := strings.FieldsFunc(taskhelp.OutsideNotes(m[1]), func(c rune) bool { return c == ',' || c == ' ' || c == '\t' })
+		if len(words) == 0 || !taskhelp.RefStart.MatchString(strings.Trim(words[0], "`*")) {
 			continue
 		}
 		for _, w := range words {
-			w = afterWord(w)
+			w = taskhelp.AfterWord(w)
 			if !taskRef.MatchString(w) || seen[w] {
 				continue
 			}
@@ -103,42 +98,6 @@ func parseAfterAll(body string) []string {
 		}
 	}
 	return out
-}
-
-// refStart matches a word that starts like a ref ("#31", "#0"): a line whose
-// text starts with one is an After line.
-var refStart = regexp.MustCompile(`^#[0-9]`)
-
-// afterWord is a word of an After line with the marks around a ref taken
-// off: backticks, bold and quotes, a possessive ("#31's") and closing
-// punctuation.
-func afterWord(w string) string {
-	w = strings.Trim(w, "`*\"'")
-	w = strings.TrimSuffix(strings.TrimSuffix(w, "'s"), "’s")
-	return strings.Trim(strings.TrimRight(w, ".;:!?"), "`*\"'")
-}
-
-// outsideNotes is text with its notes in brackets ("(…)") blanked out. A
-// note still open at the end runs to the end; a stray ")" closes nothing,
-// so the words after it still count.
-func outsideNotes(text string) string {
-	var b strings.Builder
-	depth := 0
-	for _, c := range text {
-		switch {
-		case c == '(':
-			depth++
-			b.WriteRune(' ')
-		case c == ')':
-			depth = max(depth-1, 0)
-			b.WriteRune(' ')
-		case depth > 0:
-			b.WriteRune(' ')
-		default:
-			b.WriteRune(c)
-		}
-	}
-	return b.String()
 }
 
 // ClaimPaths readies the paths an agent sends with a claim: a leading "./"

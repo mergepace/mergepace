@@ -12,13 +12,11 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"weak"
 
 	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/agentplan"
@@ -2329,22 +2327,9 @@ func (c *agentsPlans) len() int {
 	return len(c.byRepo)
 }
 
-// agentsPlansOf holds each Server's agentsPlans, keyed weakly so a Server
-// that is gone (tests make many) takes its plans with it. A field on Server
-// would do as well; server.go wasn't this change's to edit.
-var agentsPlansOf sync.Map // weak.Pointer[Server] → *agentsPlans
-
 // agentsPlanCache is s's agentsPlans.
 func (s *Server) agentsPlanCache() *agentsPlans {
-	k := weak.Make(s)
-	if c, ok := agentsPlansOf.Load(k); ok {
-		return c.(*agentsPlans)
-	}
-	c, loaded := agentsPlansOf.LoadOrStore(k, &agentsPlans{})
-	if !loaded {
-		runtime.AddCleanup(s, func(k weak.Pointer[Server]) { agentsPlansOf.Delete(k) }, k)
-	}
-	return c.(*agentsPlans)
+	return s.per.agentsPlans.get(func() *agentsPlans { return &agentsPlans{} })
 }
 
 // agentsPlan is repo's "What this repository needs" (planNow). It waits

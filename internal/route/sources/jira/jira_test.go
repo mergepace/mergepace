@@ -198,11 +198,7 @@ func (f *fakeJira) seed(items []sourcetest.Item) []string {
 	f.issues = nil
 	var refs []string
 	for i, it := range items {
-		body := "Some description."
-		if len(it.Paths) > 0 {
-			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
-		}
-		body += it.DoneWhenText() + it.AfterText()
+		body := toWiki(it.Description())
 		pr := ""
 		if it.Urgent {
 			pr = "Highest"
@@ -230,7 +226,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
-			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, Seed: f.seed, Closed: f.isClosed,
+			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsText: true, Seed: f.seed, Closed: f.isClosed,
 			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "mob-12", "MOB-0", "MOB-", "MOB 12", "M-1"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(opts(), map[string]string{SecKey: k.Secret}, k.Client)
@@ -254,7 +250,7 @@ func TestTasksReadsTheProjectAndMapsTheFields(t *testing.T) {
 	t.Parallel()
 	tr, f := newFake(t)
 	f.issues = []*fakeIssue{
-		{n: 7, project: project, title: "Add export", desc: "Intro.\n\n## Done when\n- the export works\n- it is documented\n\nPaths: api/export.go, docs/export.md\n",
+		{n: 7, project: project, title: "Add export", desc: "Intro.\n\nh2. Done when\n# the export works\n# it is documented\n\n*Paths:* {{api/export.go}}, {{docs/export.md}}\n",
 			labels: []string{DefaultLabel}, priority: "High", created: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)},
 		{n: 8, project: project, title: "No label", labels: []string{"bug"}},
 		{n: 9, project: project, title: "Already done", labels: []string{DefaultLabel}, done: true},
@@ -265,7 +261,7 @@ func TestTasksReadsTheProjectAndMapsTheFields(t *testing.T) {
 		t.Fatalf("tasks %v, err %v; want only the open issue of the project with the label", tasks, err)
 	}
 	want := route.Task{Ref: "MOB-7", Title: "Add export", URL: tr.site + "/browse/MOB-7",
-		DoneWhen: "- the export works\n- it is documented", CheckText: "Intro.\n\n## Done when\n- the export works\n- it is documented\n\nPaths: api/export.go, docs/export.md\n", Paths: []string{"api/export.go", "docs/export.md"},
+		DoneWhen: "- the export works\n- it is documented", CheckText: "Intro.\n\n## Done when\n- the export works\n- it is documented\n\n**Paths:** `api/export.go`, `docs/export.md`\n", Paths: []string{"api/export.go", "docs/export.md"},
 		Order: time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC), Priority: 2, SourceName: "jira"}
 	if fmt.Sprint(tasks[0]) != fmt.Sprint(want) {
 		t.Errorf("got  %+v\nwant %+v", tasks[0], want)
@@ -544,4 +540,18 @@ func wantError(t *testing.T, name string, err error, want string) {
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("%s: error %v, want one saying %q", name, err, want)
 	}
+}
+
+// toWiki turns a plain task text into the markup Jira holds: bullets as
+// "*", bold labels as "*x*" and code as "{{x}}". The headings and numbered
+// lists are tested in wiki_test.go.
+func toWiki(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if rest, ok := strings.CutPrefix(l, "- "); ok {
+			l = "* " + rest
+		}
+		lines[i] = l
+	}
+	return strings.Join(lines, "\n")
 }

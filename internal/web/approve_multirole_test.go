@@ -129,7 +129,7 @@ func TestMultiRoleStartMustBeTheLaunchers(t *testing.T) {
 		t.Fatal("approval under another launcher's reviewer start: allowed")
 	}
 	// A start's claims that can't be read refuse (fail closed).
-	roleMemos.Delete(app)
+	app.per.roleMemo.clear()
 	app.roleMemo() // fresh memo
 	if _, err := app.startOf(ctx, "acme/app", "s-00000000a1"); err != nil {
 		t.Fatal(err)

@@ -73,15 +73,11 @@ type setupFlight struct {
 	ok   bool
 }
 
-// setupPartsOf holds each Server's setupParts (one in a running server).
-var setupPartsOf sync.Map // *Server → *setupParts
-
+// setupParts is s's setupParts (one in a running server).
 func (s *Server) setupParts() *setupParts {
-	if v, ok := setupPartsOf.Load(s); ok {
-		return v.(*setupParts)
-	}
-	v, _ := setupPartsOf.LoadOrStore(s, &setupParts{srv: s, flights: map[string]*setupFlight{}, last: newSetupLast(), after: time.After})
-	return v.(*setupParts)
+	return s.per.setupParts.get(func() *setupParts {
+		return &setupParts{srv: s, flights: map[string]*setupFlight{}, last: newSetupLast(), after: time.After}
+	})
 }
 
 // setupQuickView says whether a view may answer from the last answer: a

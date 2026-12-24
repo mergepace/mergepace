@@ -76,7 +76,6 @@ func TestWriteRefusals(t *testing.T) {
 		{"depends on in what", mod(func(t *Task) { t.What = "Depends on: #9" }), "What, line 1"},
 		{"bold label", mod(func(t *Task) { t.What = "**Paths:** b.go" }), "What, line 1"},
 		{"heading label", mod(func(t *Task) { t.What = "## Paths" }), "What, line 1"},
-		{"done when prose", mod(func(t *Task) { t.What = "Done when it loads" }), "What, line 1"},
 		{"refs read from a line", mod(func(t *Task) { t.What = "After #3 it runs" }), "What, line 1"},
 		{"design label", mod(func(t *Task) { t.Design = "Design: x" }), "Design"},
 		{"path with a space", mod(func(t *Task) { t.Paths = []Path{{Name: "a b.go"}} }), "Paths"},

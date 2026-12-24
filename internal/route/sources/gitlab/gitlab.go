@@ -24,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources"
 	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // Name is the source's name: its Spec's, and Task.SourceName.
@@ -229,9 +230,10 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 		if title == "" || !taskhelp.PlainText(title) {
 			title = ref
 		}
-		paths, unread := taskhelp.ParsePathsChecked(is.Description)
+		form := taskform.Read(is.Description)
+		paths, unread := form.PathNames(), taskhelp.PathsUnread(form.PathsUnread)
 		task := route.Task{
-			Ref: ref, Title: title, URL: is.WebURL, DoneWhen: taskhelp.DoneWhen(is.Description, route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(is.Description),
+			Ref: ref, Title: title, URL: is.WebURL, DoneWhen: form.DoneWhenText(route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(is.Description),
 			Paths: paths, PathsUnread: unread, Order: is.CreatedAt, Priority: priority(is.Labels), SourceName: Name,
 		}
 		task.SetAfter(is.Description)
