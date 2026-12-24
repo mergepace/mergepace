@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/match"
@@ -339,14 +338,14 @@ func (r *Router) reservedTexts(ctx context.Context, repo string, nums []int) map
 		return out
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	issues, err := r.Src.OpenIssues(ctx, owner, name, "")
+	issues, err := r.openIssues(ctx, owner, name)
 	if err != nil {
 		r.logger().Warn("route: couldn't read the open issues of the tasks with reserved files", "repo", repo, "err", err)
 		return out
 	}
-	byNumber := make(map[int]github.Issue, len(issues))
+	byNumber := make(map[int]openIssue, len(issues))
 	for _, is := range issues {
-		if is.PullRequest == nil {
+		if !is.Pull {
 			byNumber[is.Number] = is
 		}
 	}

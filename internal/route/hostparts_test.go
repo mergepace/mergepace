@@ -7,6 +7,8 @@ import "github.com/mergepace/mergepace/internal/github"
 // client has every one of these: a change to either side fails to build.
 var (
 	_ Source           = (*github.Client)(nil)
+	_ IssueList        = (*github.Client)(nil)
+	_ PatchSource      = (*github.Client)(nil)
 	_ TeamSource       = (*github.Client)(nil)
 	_ checkReader      = (*github.Client)(nil)
 	_ commitRunner     = (*github.Client)(nil)

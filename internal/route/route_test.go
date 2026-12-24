@@ -228,9 +228,9 @@ type pullCounter struct {
 	t *testing.T
 }
 
-func (p pullCounter) GetPull(context.Context, string, string, int) (github.PullDetail, error) {
+func (p pullCounter) ChangeNow(context.Context, string, string, int) (codehost.Change, error) {
 	p.t.Error("the router read a single pull request; the list must be enough")
-	return github.PullDetail{}, errors.New("not expected")
+	return codehost.Change{}, errors.New("not expected")
 }
 
 // blockingIssues serves the fake, but a list read waits until release is
