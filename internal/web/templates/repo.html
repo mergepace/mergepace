@@ -27,8 +27,12 @@
     <div id="status-live">{{with .Cards}}{{template "livestatus" .}}{{else}}<h1>Reading…</h1><p class="facts" role="status">Mergepace is reading this repository. The answer shows here in a moment.</p>{{end}}</div>
     {{template "headfolds" $}}
   </div>
-  <div id="live" class="today-needs" hx-get="/r/{{.Repo}}/live" hx-trigger="load, every 60s, mp:visible, mp:changed" hx-swap="innerHTML" data-changes="/r/{{.Repo}}/changes">
+  <div class="today-needs">
+  <div id="live" hx-get="/r/{{.Repo}}/live" hx-trigger="load, every 60s, mp:visible, mp:changed" hx-swap="innerHTML" data-changes="/r/{{.Repo}}/changes">
     {{with .Cards}}{{template "livebody" .}}{{else}}{{template "skeleton-live"}}{{end}}
+  </div>
+  {{/* Shown only while nothing needs the person (app.css); outside #live, so a refresh keeps it. */}}
+  {{with .Since}}{{if .Merged}}<p class="today-since">{{plural .Merged "pull request" "pull requests"}} merged since you were last here.</p>{{end}}{{end}}
   </div>
 </section>
 {{/* Right now: the line to main, which asks again on the repository's events and swaps only itself (parts.html "junction"); the one polite region that reads its summary out, kept outside it so a swap never drops it; then the lists behind it, folded, which refresh with the live part (out of band). */}}

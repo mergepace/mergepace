@@ -16,6 +16,8 @@ func TestHeading(t *testing.T) {
 		"broken":            {HeadIn{Changes: Changes{More: 3, Moving: 3, Held: 2}, MainRed: true}, "2 changes wait for the fix", "", false},
 		"broken, one held":  {HeadIn{Changes: Changes{More: 2, Moving: 2, Held: 1}, MainRed: true}, "1 change waits for the fix", "", false},
 		"broken, none held": {HeadIn{Changes: Changes{More: 2, Moving: 2}, MainRed: true}, "2 changes on the way to main", "", false},
+		"only one for you":  {HeadIn{Changes: Changes{More: 2, NeedsYou: 1}}, "1 change waits for you", "", false},
+		"only for you":      {HeadIn{Changes: Changes{More: 3, NeedsYou: 3}}, "3 changes wait for you", "", false},
 		"no task": {HeadIn{LastAsked: "1 hour ago"}, "Nothing is moving right now",
 			"Add a task and an agent starts on it. An agent last asked for work 1 hour ago.", true},
 		"no task, a draft": {HeadIn{Changes: Changes{More: 1}}, "Nothing is moving right now", "Add a task and an agent starts on it.", true},

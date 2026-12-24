@@ -155,6 +155,8 @@ func TestSinceLastSummaryLine(t *testing.T) {
 	_, page := get(t, c, site+"/r/acme/app/today")
 	sec := sinceSection(page)
 	inOrder(t, sec, "2 pull requests merged", `<a href="/r/acme/app/report">See them</a>`, "Task label", "bob · ")
+	// The place for what needs you says it too, while nothing does.
+	wantAll(t, page, `<p class="today-since">2 pull requests merged since you were last here.`)
 	if strings.Contains(sec, " stuck") {
 		t.Errorf("says something is stuck when nothing is:\n%s", sec)
 	}

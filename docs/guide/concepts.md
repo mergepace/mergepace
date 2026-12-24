@@ -21,21 +21,23 @@ and suggestions that can wait fold under "N suggestions, no rush".
 
 Below is the line to **main**: one row for each change on its way, with its
 title and who works on it. A mark on the row says where it is (**Building**,
-**Tests**, **Review** or **Merging**) and what it is doing. Green moves; red
-with a square is stopped and waits for you or for a fix. At most six rows
-show, and **See all work** opens the rest. At the end of the line, **Main**
-says whether its tests pass, how many changes merged today and the newest
-three. Under the rows, a small square stands for each task that hasn't
-started, grouped by what it waits for, such as another task or a busy folder.
-The line changes by itself as things happen, and a screen reader hears a
-short summary at most once a minute. The lists behind it (working now, up
-next, pull requests) are folded under it.
+**Tests**, **Review** or **Merging**) and what it is doing. Green moves by
+itself, amber waits for something, such as a review or a fix, and red with a
+square needs you. At most six rows show, and **See all work** opens the
+rest. At the end of the line, **Main** says whether its tests pass, how many
+changes merged today and the newest three. Under the rows, a small square
+stands for each task that hasn't started, grouped by what it waits for, such
+as another task or a busy folder. The line changes by itself as things
+happen, and a screen reader hears a short summary at most once a minute. The
+lists behind it (working now, up next, pull requests) are folded under it.
 
 Pull requests with merge conflicts are among the things that need you, and
 so are open security alerts, for people with write access. The **need you**
-button in the top bar and **All repositories** count the same things. **This week** has three numbers
-(changes merged, the typical wait to merge, how long main was broken) and
-the merges of each day, with a link to the **Full report**. Rows have a
+button in the top bar and **All repositories** count the same things. **This
+week** has three numbers (changes merged, the typical wait to merge, how
+long main was broken) and the merges of each day, with a link to the **Full
+report**.
+Rows have a
 title and one short line; files and agent names are folded under
 **Details**. A card or a **Why** link opens the task's own page: where it is
 on its way to main, the one thing it needs, and **What happened** in plain

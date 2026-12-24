@@ -121,8 +121,10 @@ type Changes struct {
 	Rows []ui.LineRow
 	More int
 	// Moving is how many move or wait on something other than a person;
-	// Held how many are ready but wait for main or for merging to go on.
-	Moving, Held int
+	// Held how many are ready but wait for main or for merging to go on;
+	// Active how many an agent, their tests or a merge works on now; and
+	// NeedsYou how many wait for a person.
+	Moving, Held, Active, NeedsYou int
 }
 
 // Count is how many changes there are.
@@ -162,6 +164,12 @@ func Of(f Facts) (c Changes) {
 	for i, p := range all {
 		if p.State == ui.StateNow || p.State == ui.StateHold {
 			c.Moving++
+		}
+		switch p.State {
+		case ui.StateNow:
+			c.Active++
+		case ui.StateStop:
+			c.NeedsYou++
 		}
 		if p.State == ui.StateHold && p.Place == ui.PlaceMerging {
 			c.Held++

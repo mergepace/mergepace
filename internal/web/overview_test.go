@@ -838,3 +838,23 @@ func TestNeedsPersonFilesText(t *testing.T) {
 		t.Errorf("capped: %q", got)
 	}
 }
+
+// A pull request's own tasks are the ones its description closes or is part
+// of, and the one its branch names, so its task never has a second row.
+func TestOverviewPullKnowsItsTasks(t *testing.T) {
+	t.Parallel()
+	s := overviewServer(t)
+	p := pull(20, "x")
+	p.Head.Ref = "fix/30-a-title"
+	p.Closes, p.PartOf = []int{31}, []int{32}
+	seedDecision(s, 20, mergerule.Facts{CIState: "pending"}, mergerule.Decision{}, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral([]github.PullRequest{p}), false, nil)
+	got := slices.Sorted(slices.Values(o.Pulls[0].Tasks))
+	if !slices.Equal(got, []int{30, 31, 32}) {
+		t.Fatalf("tasks = %v", got)
+	}
+	d := liveData{Repo: "acme/app", Over: o, Working: []working{{Lease: lease.Lease{Agent: "octo/a", Task: "#30"}}}}
+	if rows := d.line(overviewNow, time.UTC).Rows; len(rows) != 1 {
+		t.Errorf("one change has %d rows: %+v", len(rows), rows)
+	}
+}

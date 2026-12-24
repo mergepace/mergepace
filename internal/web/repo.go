@@ -2817,7 +2817,7 @@ func agentsBeforeLimit(agents string) string {
 
 // AnswerText is the sentence under Today's answer when it says what runs.
 // After "N things need you" it is "Everything else carries on without you."
-// only while an agent works or a change moves; else, and after "Nothing needs
+// only while an agent works or a change is worked on now; else, and after "Nothing needs
 // you", it says how main and the agents are (AgentsLine).
 func (d liveData) AnswerText() string {
 	agents := strings.TrimSuffix(d.AgentsLine(), ".")
@@ -2825,7 +2825,7 @@ func (d liveData) AnswerText() string {
 		return "The rest waits: nothing merges or starts while this repository is paused."
 	}
 	if d.Top != nil && d.Top.Facts == factsNeeds {
-		if d.Status.Agents > 0 || d.changes(time.Time{}).Moving > 0 {
+		if d.Status.Agents > 0 || d.changes(time.Time{}).Active > 0 {
 			return "Everything else carries on without you."
 		}
 		return "Tests pass on main. " + upperFirst(agents) + "."

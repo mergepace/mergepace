@@ -969,6 +969,8 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .today-need-body .ui-row-side { justify-content: flex-start; margin: var(--sp-3) 0 0; }
 .today-need-body .ui-row-side > a:not(.button) { display: inline-flex; align-items: center; min-height: 44px; }
 .today-none { margin: 0; padding: var(--sp-4) 0; border-top: 2px solid var(--fg); font-size: var(--fs-lg); color: var(--body); max-width: 60ch; }
+.today-since { margin: 0; color: var(--body); }
+.today-needs:not(:has(.today-none)) .today-since { display: none; }
 .today-needs-list > .ui-fold { margin-top: var(--sp-3); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: 0 var(--sp-4); }
 .today-needs-list > .ui-fold[open] { padding-bottom: var(--sp-3); }
 .today-week { margin: 0 0 var(--sp-5); }

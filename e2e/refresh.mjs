@@ -59,6 +59,20 @@ for (const width of [390, 1280]) {
     await refresh();
     check(!(await isOpen("#needs-more")), at("a refresh opened a fold that was closed by hand"));
   }
+  // Show opens an item, posts nothing, and closes the open one; a refresh
+  // leaves them as they are.
+  const items = page.locator(".today-need > details");
+  if (await items.count() > 1) {
+    const posts = [];
+    const seen = (r) => { if (r.method() === "POST") posts.push(r.url()); };
+    page.on("request", seen);
+    await items.nth(1).locator(":scope > summary").click();
+    await refresh();
+    const now = await items.evaluateAll((all) => all.map((d) => d.open));
+    check(now[1] && !now[0], at("a refresh changed which thing that needs you is open: " + now));
+    check(!posts.length, at("opening a thing that needs you posted to " + posts));
+    page.off("request", seen);
+  } else failures.push(at("no second thing that needs you to open"));
   await page.locator("#right-now-lists > summary").click();
   await page.locator("#needs-suggestions > summary").click();
   await page.locator("#needs-suggestions details > summary").first().click();

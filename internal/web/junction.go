@@ -84,7 +84,7 @@ func (d liveData) linePull(p overviewPull) todayline.Pull {
 	if p.ByAgent {
 		out.Who = "Agent"
 	}
-	for _, n := range p.Closes {
+	for _, n := range p.Tasks {
 		out.Tasks = append(out.Tasks, "#"+strconv.Itoa(n))
 	}
 	_, stuck := workStuck(d.Stuck)
@@ -93,9 +93,12 @@ func (d liveData) linePull(p overviewPull) todayline.Pull {
 		if a.PR != p.Number && (a.PR > 0 || a.Task == "" || !slices.Contains(out.Tasks, a.Task)) {
 			continue
 		}
-		if a.Role == route.RoleReviewer {
+		switch {
+		case a.Role == route.RoleReviewer:
 			out.Reviewing = true
-		} else {
+		case a.Role == route.RoleFixer || p.Phase == stats.PhaseTestsFailed || p.Phase == stats.PhaseChangesAsked || p.Phase == stateConflict:
+			// A builder can hold its claim after opening the pull
+			// request: it fixes only when something is to be fixed.
 			out.Fixing = true
 		}
 	}
@@ -177,7 +180,7 @@ func (d liveData) line(now time.Time, zone *time.Location) ui.Line {
 		asked = d.LastAgo
 	}
 	var add bool
-	l.Title, l.Text, add = todayline.Heading(todayline.HeadIn{Changes: c, MainRed: d.Status.MainRed, Paused: d.Paused, Unread: unread || d.Older && c.Count() == 0,
+	l.Title, l.Text, add = todayline.Heading(todayline.HeadIn{Changes: c, MainRed: d.Status.MainRed, Paused: d.Paused, Unread: unread || d.Older && c.Moving+c.NeedsYou == 0,
 		NoAgent: d.Connect, Waiting: max(d.Waits.Total(), len(d.Queue)), Next: d.nextText(), LastAsked: asked})
 	if add {
 		l.Action = &ui.Action{Label: "Add a task", Href: repoPath(d.Repo) + "/tasks?add=1"}
@@ -233,7 +236,21 @@ type junctionView struct {
 func (s *Server) lineView(r *http.Request, d *liveData) *junctionView {
 	d.Paused = d.Paused || s.Settings != nil && s.pauseShown(r.Context(), d.Repo) != nil
 	now := s.Now()
-	return &junctionView{Repo: d.Repo, Line: d.line(now, cmp.Or(clockOf(r, now).Zone, time.UTC))}
+	v := &junctionView{Repo: d.Repo, Line: d.line(now, cmp.Or(clockOf(r, now).Zone, time.UTC))}
+	if v.Action != nil && !s.mayAddTask(r, d.Repo) {
+		v.Action = nil
+	}
+	return v
+}
+
+// mayAddTask says whether the Work tab has the form to add a task for the
+// person on r (fillTaskList).
+func (s *Server) mayAddTask(r *http.Request, repo string) bool {
+	if s.ownList() == nil || !s.taskListOn(repo) {
+		return false
+	}
+	may, _, _ := s.taskPageBy(r.Context(), r, repo, false)
+	return may
 }
 
 // repoJunction is GET /r/<owner>/<name>/junction: the line alone, from the

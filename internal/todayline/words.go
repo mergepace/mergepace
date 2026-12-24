@@ -37,6 +37,10 @@ func Heading(in HeadIn) (title, text string, add bool) {
 			return "1 change on the way to main", "", false
 		}
 		return strconv.Itoa(in.Changes.Count()) + " changes on the way to main", "", false
+	case in.Changes.NeedsYou == 1:
+		return "1 change waits for you", "", false
+	case in.Changes.NeedsYou > 1:
+		return strconv.Itoa(in.Changes.NeedsYou) + " changes wait for you", "", false
 	case in.NoAgent && in.Waiting > 0:
 		return nothingMoves, "Tasks wait for an agent.", false
 	case in.NoAgent:

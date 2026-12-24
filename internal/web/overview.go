@@ -75,9 +75,9 @@ type overviewPull struct {
 	// Base, for one in conflict, is the branch it conflicts with, as pages
 	// name it.
 	Base string
-	// Closes are the tasks its description says it closes, and ByAgent says
+	// Tasks are the tasks it is the work of (route.OwnTasks), and ByAgent says
 	// an agent opened it (false when it couldn't be checked).
-	Closes  []int
+	Tasks   []int
 	ByAgent bool
 	// State is the short label ("Ready to merge"); Next says what happens
 	// next, in a sentence ("" when nothing needs saying).
@@ -203,7 +203,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	mode, modeKnown := s.modeShown(ctx, repo)
 	noReviewer := reviewerMissing(&s.plans, repo, now)
 	for _, p := range open {
-		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.AuthorLogin, Closes: p.Closes}
+		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.AuthorLogin, Tasks: route.OwnTasks(p.Head, p.Closes, p.PartOf)}
 		ans, err := s.decideMerge(ctx, repo, p.Number)
 		if err != nil || !ans.hasFacts {
 			item.Phase, item.State = stateUnknown, overviewLabel[stateUnknown]

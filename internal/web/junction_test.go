@@ -25,9 +25,10 @@ func lineCards() liveData {
 		{Lease: lease.Lease{Agent: "octo/builder-1", Task: "#12", Granted: lineNow.Add(-5 * time.Minute)}, Title: "Roles"},
 		{Lease: lease.Lease{Agent: "octo/builder-2", Task: "#30", Granted: lineNow.Add(-5 * time.Minute)}}, // back on #168, which closes #30
 	}
-	d.Status.Running = []route.RunningAgent{{Name: "s-1", StartID: "s-1", Role: route.RoleReviewer, PR: 164}, {Name: "octo/builder-1", Role: route.RoleBuilder, Task: "#12"}}
+	d.Status.Running = []route.RunningAgent{{Name: "s-1", StartID: "s-1", Role: route.RoleReviewer, PR: 164}, {Name: "octo/builder-1", Role: route.RoleBuilder, Task: "#12"},
+		{Name: "octo/builder-2", Role: route.RoleBuilder, Task: "#30"}}
 	d.Over.Pulls = []overviewPull{
-		{Number: 168, Title: "Export", Phase: stats.PhaseTests, ByAgent: true, Closes: []int{30}},
+		{Number: 168, Title: "Export", Phase: stats.PhaseTests, ByAgent: true, Tasks: []int{30}},
 		{Number: 103, Title: "Import", Phase: stats.PhaseChangesAsked, Opener: "octo"},
 		{Number: 170, Title: "Search", Phase: stats.PhaseReady, State: "Ready to merge", ByAgent: true},
 		{Number: 164, Title: "Sign-in", Phase: stats.PhaseReviewAgent, ByAgent: true},
@@ -70,12 +71,76 @@ func TestLineFromCards(t *testing.T) {
 	}
 }
 
+// A builder that still holds its claim after opening its pull request isn't
+// fixing it: only a fixer is, or whoever works on one that failed.
+func TestLineBuilderHoldingItsClaimIsNotFixing(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		role, phase string
+		red         bool
+		words       string
+	}{
+		{route.RoleBuilder, stats.PhaseReviewAgent, false, "Waits for review"},
+		{route.RoleBuilder, stats.PhaseReady, true, "Held"},
+		{route.RoleBuilder, stats.PhaseTestsFailed, false, "Fixing"},
+		{route.RoleBuilder, stats.PhaseChangesAsked, false, "Fixing"},
+		{route.RoleBuilder, stateConflict, false, "Fixing"},
+		{route.RoleFixer, stats.PhaseHeld, false, "Fixing"},
+	} {
+		d := liveData{Repo: "acme/app"}
+		d.Status.MainRed = c.red
+		d.Over.Pulls = []overviewPull{{Number: 7, Title: "x", Phase: c.phase, Tasks: []int{30}}}
+		d.Status.Running = []route.RunningAgent{{Name: "octo/a", Role: c.role, Task: "#30"}}
+		if got := d.line(lineNow, time.UTC).Rows[0].Words; got != c.words {
+			t.Errorf("%s on %s (main red %v): %q, want %q", c.role, c.phase, c.red, got, c.words)
+		}
+	}
+}
+
+// A change that waits for a person is never "nothing is moving, add a
+// task"; and cards saved before an update offer nothing to press.
+func TestLineOnlyWhatNeedsYou(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app"}
+	d.Over.Pulls = []overviewPull{{Number: 7, Title: "x", Phase: stats.PhaseReviewPeople}}
+	if l := d.line(lineNow, time.UTC); l.Title != "1 change waits for you" || l.Text != "" || l.Action != nil {
+		t.Errorf("%q, %q, %+v", l.Title, l.Text, l.Action)
+	}
+	d.Over.Pulls = append(d.Over.Pulls, overviewPull{Number: 8, Title: "y", Phase: stats.PhaseNoTests})
+	if l := d.line(lineNow, time.UTC); l.Title != "2 changes wait for you" {
+		t.Errorf("two: %q", l.Title)
+	}
+	old := liveData{Repo: "acme/app", Older: true}
+	old.Over.Pulls = []overviewPull{{Number: 45, Title: "Wording", Phase: stats.PhaseDraft}}
+	if l := old.line(lineNow, time.UTC); l.Action != nil || strings.Contains(l.Text, "Add a task") {
+		t.Errorf("older cards: %q, %+v", l.Text, l.Action)
+	}
+}
+
+// Add a task shows only to someone Work would show the form to.
+func TestLineAddTaskNeedsWriteAccess(t *testing.T) {
+	t.Parallel()
+	tp := newTaskPageTest(t, "write")
+	for _, perm := range []string{"write", "read"} {
+		tp.perm(perm)
+		seedLive(tp.app, "acme/app", true, time.Now(), liveData{Repo: "acme/app"}, false)
+		_, part := get(t, tp.c, tp.srv.URL+"/r/acme/app/junction")
+		if !strings.Contains(part, "Nothing is moving right now") || strings.Contains(part, "tasks?add=1") != (perm == "write") {
+			t.Errorf("with %s access:\n%s", perm, part)
+		}
+	}
+}
+
 // Merged today is the viewer's own day.
 func TestLineMergedTodayIsTheViewersDay(t *testing.T) {
 	t.Parallel()
 	d := lineCards()
 	if n := d.line(lineNow, time.FixedZone("ahead", 9*3600)).Main.Merged; n != 2 { // the day began at 15:00 UTC the day before
 		t.Errorf("at UTC+9: %d, want 2", n)
+	}
+	d.Merges = append(d.Merges, mergeSeen{170, lineNow.Add(-8 * time.Hour)}) // 04:00 UTC
+	if n := d.line(lineNow, time.FixedZone("behind", -5*3600)).Main.Merged; n != 1 {
+		t.Errorf("at UTC-5: %d, want 1", n)
 	}
 	d.MergesKnown = false
 	if d.line(lineNow, time.UTC).Main.Known {
@@ -211,4 +276,18 @@ func TestLineMotionAndSpeech(t *testing.T) {
 		t.Fatal(err)
 	}
 	has(t, string(js), "var junctionSayEvery = 60000;", `getElementById("junction-news")`)
+}
+
+// "Everything else carries on without you" only while something is worked
+// on: a pull request that only waits doesn't carry on.
+func TestAnswerIsNeverTooHopeful(t *testing.T) {
+	t.Parallel()
+	const hopeful = "Everything else carries on without you."
+	d := liveData{Repo: "acme/app", Top: &overviewCard{Facts: factsNeeds}}
+	for phase, want := range map[string]bool{stateUnknown: false, stateConflict: false, stats.PhaseHeld: false, stats.PhaseTests: true} {
+		d.Over.Pulls = []overviewPull{{Number: 7, Title: "x", Phase: phase}}
+		if got := d.AnswerText() == hopeful; got != want {
+			t.Errorf("%s: hopeful %v, want %v (%q)", phase, got, want, d.AnswerText())
+		}
+	}
 }
