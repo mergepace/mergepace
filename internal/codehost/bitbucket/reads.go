@@ -459,7 +459,7 @@ func (a *Adapter) Reviews(ctx context.Context, repoID string, number int) ([]cod
 			}
 		}
 		at := when(p.ParticipateOn)
-		r := codehost.Review{AccountID: p.User.id(), Verdict: v, At: at}
+		r := codehost.Review{AccountID: p.User.id(), Login: p.User.login(), Verdict: v, At: at}
 		if v == codehost.Approve && !at.IsZero() && !made.IsZero() && !at.Before(made) {
 			r.SHA = head
 		}
@@ -536,6 +536,7 @@ func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codeh
 		} `json:"content"`
 		User      userJSON `json:"user"`
 		CreatedOn string   `json:"created_on"`
+		UpdatedOn string   `json:"updated_on"`
 	}
 	page, err := list[comment](ctx, a, withQuery(u, url.Values{"pagelen": {"100"}, "sort": {"created_on"}}))
 	if err != nil {
@@ -549,7 +550,9 @@ func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codeh
 		if c.Deleted || c.User.id() == "" {
 			continue
 		}
-		out = append(out, codehost.Note{AccountID: c.User.id(), Body: c.Content.Raw, At: when(c.CreatedOn)})
+		at := when(c.CreatedOn)
+		out = append(out, codehost.Note{AccountID: c.User.id(), Login: c.User.login(), Body: c.Content.Raw, At: at,
+			Unedited: !at.IsZero() && when(c.UpdatedOn).Equal(at)})
 	}
 	return out, nil
 }
