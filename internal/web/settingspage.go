@@ -73,7 +73,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	add("repository", "Repository", repoLine, settingsRepository(repo, admin))
 	if !s.Hosted && s.serverAdmin(r) {
 		add("server", "Server", "Only whoever runs this server sees this.", []uiRow{
-			{Title: "Workspaces on this server", Line: "Who uses it and how close each is to its limits.", Action: &uiAction{Label: "Open", Href: "/admin"}}})
+			{Title: "Workspaces on this server", Line: "Who uses it and how close each is to its limits.", Action: &uiAction{Label: "Open", Href: "/admin/workspaces"}}})
 	}
 	add("help", "Help", "Guides and support.", s.settingsHelp(r))
 	d.SettingsView = v

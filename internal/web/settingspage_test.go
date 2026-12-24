@@ -116,7 +116,7 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 		{"/account?open=delete#delete-account", []string{`id="delete-account"`, "Delete my account"}},
 		{"/r/acme/app/report#download", []string{`id="download"`}},
 		{"/r/acme/app/stop", []string{`action="/r/acme/app/stop"`}},
-		{"/admin", []string{"Workspaces on this server"}},
+		{"/admin/workspaces", []string{"Workspaces on this server"}},
 		{"/docs", nil},
 		{"/docs/whats-new", nil},
 	} {
@@ -195,7 +195,7 @@ func TestSettingsPlanAndServerOnlyWhereTheyApply(t *testing.T) {
 
 	site, _, c = settingsPageSite(t, "admin", func(s *Server) { s.ServerAdmins = []string{"octo"} })
 	_, b = get(t, c, site+"/settings")
-	if !strings.Contains(b, `id="server-title">Server<`) || !hasLink(settingsLinks(t, b), "/admin") {
+	if !strings.Contains(b, `id="server-title">Server<`) || !hasLink(settingsLinks(t, b), "/admin/workspaces") {
 		t.Error("a self-hosted server's admin lacks Server")
 	}
 	site, _, c = settingsPageSite(t, "admin", func(s *Server) { s.ServerAdmins = []string{"someone"} })

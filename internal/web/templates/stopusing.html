@@ -85,7 +85,7 @@
   {{else}}
   {{if .Unread}}<p class="hint">Mergepace couldn't read whether a removal of {{.Owner}} is under way just now. Reload in a minute.</p>
   {{else if not .Finished.IsZero}}<p role="status">{{.Owner}}'s data was deleted on {{when .Finished}}. What Mergepace saved since is deleted if you press <strong>Remove {{.Owner}}</strong> again.</p>{{end}}
-  <p>You run this server, so, as on the <a href="/admin">admin page</a>, you can delete {{if eq .Projects "go"}}everything Mergepace keeps about {{.Owner}} here.{{else}}what Mergepace keeps about {{.Owner}} here, but its projects and its repositories' settings {{if eq .Projects "stay"}}stay{{else}}may stay{{end}} (<strong>Remove {{.Owner}}</strong> says why).{{end}} Nothing changes on {{hostName}}.</p>
+  <p>You run this server, so, as on the <a href="/admin/workspaces">admin page</a>, you can delete {{if eq .Projects "go"}}everything Mergepace keeps about {{.Owner}} here.{{else}}what Mergepace keeps about {{.Owner}} here, but its projects and its repositories' settings {{if eq .Projects "stay"}}stay{{else}}may stay{{end}} (<strong>Remove {{.Owner}}</strong> says why).{{end}} Nothing changes on {{hostName}}.</p>
   {{template "adminRemoveForm" .}}
   {{end}}
 </section>

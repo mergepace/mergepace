@@ -1,0 +1,349 @@
+package operator
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	op "github.com/mergepace/mergepace/internal/operator"
+	"github.com/mergepace/mergepace/internal/store"
+)
+
+var t0 = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+// fake is the cases and the log in memory.
+type fake struct {
+	mu    sync.Mutex
+	cases []store.OperatorCase // by ID, 1-based
+	acts  []store.OperatorAct
+	repos map[string][]string
+	down  bool
+}
+
+var errDown = errors.New("down")
+
+func (f *fake) OperatorCases(_ context.Context, open bool, _ int64, _ int) ([]store.OperatorCase, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return nil, errDown
+	}
+	var out []store.OperatorCase
+	for i := len(f.cases) - 1; i >= 0; i-- { // newest first, as the store does
+		if f.cases[i].Open() == open {
+			out = append(out, f.cases[i])
+		}
+	}
+	return out, nil
+}
+
+func (f *fake) OperatorCaseOf(_ context.Context, id int64) (store.OperatorCase, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return store.OperatorCase{}, false, errDown
+	}
+	for _, c := range f.cases {
+		if c.ID == id {
+			return c, true, nil
+		}
+	}
+	return store.OperatorCase{}, false, nil
+}
+
+func (f *fake) CloseOperatorCase(_ context.Context, id int64, by, why string, now time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.cases {
+		if f.cases[i].ID == id && f.cases[i].Open() {
+			f.cases[i].Closed, f.cases[i].ClosedBy, f.cases[i].ClosedWhy = now, by, why
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (f *fake) LogOperatorAct(_ context.Context, a store.OperatorAct) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.acts = append(f.acts, a)
+	return int64(len(f.acts)), nil
+}
+
+func (f *fake) OperatorLog(_ context.Context, _ int64, _ int) ([]store.OperatorAct, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.OperatorAct
+	for i := len(f.acts) - 1; i >= 0; i-- {
+		out = append(out, f.acts[i])
+	}
+	return out, nil
+}
+
+func (f *fake) OperatorRepoOrder(_ context.Context, owner string) ([]string, error) {
+	return f.repos[owner], nil
+}
+
+// site serves the pages, drawing a View as plain text of what the template
+// would show, so a test reads what a person reads.
+func site(t *testing.T, f *fake, admin bool, login string) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	Register(mux, Deps{
+		IsAdmin: func(*http.Request) bool { return admin },
+		Login:   func(*http.Request) string { return login },
+		Now:     func() time.Time { return t0 },
+		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store: func() Store {
+			if f == nil {
+				return nil
+			}
+			return f
+		},
+		IsHX:   func(r *http.Request) bool { return r.Header.Get("HX-Request") != "" },
+		Render: func(w http.ResponseWriter, _ *http.Request, v *View) { fmt.Fprint(w, text(v)) },
+		Wrap:   func(h http.HandlerFunc) http.Handler { return h },
+	})
+	s := httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	return s
+}
+
+func do(t *testing.T, method, url string, form url.Values) (int, string, string) {
+	t.Helper()
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(method, url, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header.Get("Location"), string(b)
+}
+
+// text is what a person would read on the page, one line each, with a
+// filled button marked "[filled]".
+func text(v *View) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "page=%s\n%s\n%s\n", v.Page, v.Head.Title, v.Head.Line)
+	for _, x := range []struct {
+		on  bool
+		say string
+	}{{v.NoDB, "NoDB"}, {v.Unread, "Unread"}} {
+		if x.on {
+			b.WriteString(x.say + "\n")
+		}
+	}
+	for _, m := range []string{v.Empty, v.Problem, v.Notice} {
+		if m != "" {
+			b.WriteString(m + "\n")
+		}
+	}
+	for _, r := range v.Rows {
+		fmt.Fprintf(&b, "%s | %s | %s", r.Title, r.Line, r.Action.Label)
+		if r.Action.Primary {
+			b.WriteString(" [filled]")
+		}
+		b.WriteString("\n")
+	}
+	if c := v.Case; c != nil {
+		for _, l := range append(append([]string{c.Sentence}, c.Facts...), c.Places...) {
+			b.WriteString(l + "\n")
+		}
+		b.WriteString(c.EndedLine + "\n")
+	}
+	for _, e := range v.Timeline.Events {
+		fmt.Fprintf(&b, "%s | %s\n", e.What, e.Why)
+	}
+	return b.String()
+}
+
+func twoCases() *fake {
+	return &fake{
+		cases: []store.OperatorCase{
+			{ID: 1, Owner: "acme", Source: op.Stuck, Cause: "ci_stuck", Opened: t0.Add(-5 * time.Hour), LastSeen: t0,
+				Places: []store.OperatorPlace{{Repo: "acme/secret-app", Ref: "#4", Since: t0.Add(-4 * time.Hour)}}},
+			{ID: 2, Source: op.Error, Cause: "k", Title: "A page failed", Opened: t0.Add(-time.Hour), LastSeen: t0, Version: "v9"},
+		},
+		repos: map[string][]string{"acme": {"acme/first", "acme/secret-app"}},
+	}
+}
+
+func TestEveryRouteIsNotFoundForAnyoneWhoDoesNotRunTheServer(t *testing.T) {
+	t.Parallel()
+	f := twoCases()
+	s := site(t, f, false, "someone")
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/admin"}, {"GET", "/admin/case/1"}, {"POST", "/admin/case/1/close"}, {"GET", "/admin/log"},
+		{"GET", "/admin/case/99"}, // the same answer as for a case that doesn't exist
+	} {
+		code, _, body := do(t, c.method, s.URL+c.path, url.Values{"why": {"fixed"}})
+		if code != http.StatusNotFound {
+			t.Errorf("%s %s: %d, want 404\n%s", c.method, c.path, code, body)
+		}
+	}
+	if f.cases[0].Closed != (time.Time{}) || len(f.acts) != 0 {
+		t.Error("a refused close changed something")
+	}
+	// A case that doesn't exist reads the same for the one who runs it.
+	admin := site(t, f, true, "me")
+	if code, _, _ := do(t, "GET", admin.URL+"/admin/case/99", nil); code != http.StatusNotFound {
+		t.Errorf("unknown case: %d", code)
+	}
+	if code, _, _ := do(t, "GET", admin.URL+"/admin/case/x", nil); code != http.StatusNotFound {
+		t.Errorf("bad id: %d", code)
+	}
+}
+
+func TestListShowsTheOldestFirstWithOneFilledButton(t *testing.T) {
+	t.Parallel()
+	s := site(t, twoCases(), true, "me")
+	_, _, body := do(t, "GET", s.URL+"/admin", nil)
+	a, b := strings.Index(body, "acme: work is stuck in 1 place"), strings.Index(body, "Mergepace: A page failed")
+	if a < 0 || b < 0 || a > b {
+		t.Fatalf("not the oldest first (%d, %d):\n%s", a, b, body)
+	}
+	if n := strings.Count(body, "[filled]"); n != 1 {
+		t.Errorf("%d filled buttons, want 1:\n%s", n, body)
+	}
+	if !strings.Contains(body, "2 cases need you.") {
+		t.Errorf("no count:\n%s", body)
+	}
+}
+
+func TestListStates(t *testing.T) {
+	t.Parallel()
+	_, _, body := do(t, "GET", site(t, &fake{}, true, "me").URL+"/admin", nil)
+	if !strings.Contains(body, "No open cases. New ones show up here by themselves.") {
+		t.Errorf("empty:\n%s", body)
+	}
+	_, _, body = do(t, "GET", site(t, &fake{down: true}, true, "me").URL+"/admin", nil)
+	if !strings.Contains(body, "Unread\n") {
+		t.Errorf("unreadable:\n%s", body)
+	}
+	_, _, body = do(t, "GET", site(t, nil, true, "me").URL+"/admin", nil)
+	if !strings.Contains(body, "NoDB\n") {
+		t.Errorf("no database:\n%s", body)
+	}
+}
+
+func TestOldListLinksLeadToItsNewPlace(t *testing.T) {
+	t.Parallel()
+	s := site(t, twoCases(), true, "me")
+	for _, q := range []string{"after=org099", "removed=acme"} {
+		code, loc, _ := do(t, "GET", s.URL+"/admin?"+q, nil)
+		if code != http.StatusSeeOther || loc != "/admin/workspaces?"+q {
+			t.Errorf("?%s: %d %q", q, code, loc)
+		}
+	}
+}
+
+func TestARepositoryIsANumberNeverAName(t *testing.T) {
+	t.Parallel()
+	s := site(t, twoCases(), true, "me")
+	for _, path := range []string{"/admin", "/admin/case/1", "/admin/log"} {
+		_, _, body := do(t, "GET", s.URL+path, nil)
+		if strings.Contains(body, "secret-app") || strings.Contains(body, "acme/") {
+			t.Errorf("%s names a repository:\n%s", path, body)
+		}
+	}
+	_, _, body := do(t, "GET", s.URL+"/admin/case/1", nil)
+	if !strings.Contains(body, "Repository 2, #4: stuck since 4 hours ago.") {
+		t.Errorf("the place isn't numbered by when it was added:\n%s", body)
+	}
+	// One that can't be found is not guessed.
+	f := twoCases()
+	f.repos = nil
+	_, _, body = do(t, "GET", site(t, f, true, "me").URL+"/admin/case/1", nil)
+	if !strings.Contains(body, "A repository, #4") || strings.Contains(body, "secret-app") {
+		t.Errorf("unknown repository:\n%s", body)
+	}
+}
+
+func TestClosingAsksForAReasonAndWritesTheLog(t *testing.T) {
+	t.Parallel()
+	f := twoCases()
+	s := site(t, f, true, "ada")
+	if code, _, body := do(t, "POST", s.URL+"/admin/case/1/close", url.Values{}); code != http.StatusBadRequest || !strings.Contains(body, "Pick why it closes") {
+		t.Errorf("no reason: %d\n%s", code, body)
+	}
+	if code, _, _ := do(t, "POST", s.URL+"/admin/case/1/close", url.Values{"why": {"because"}}); code != http.StatusBadRequest {
+		t.Errorf("a reason that isn't on the list: %d", code)
+	}
+	if !f.cases[0].Open() || len(f.acts) != 0 {
+		t.Fatal("a refused close changed something")
+	}
+	code, loc, _ := do(t, "POST", s.URL+"/admin/case/1/close", url.Values{"why": {"they_handle_it"}})
+	if code != http.StatusSeeOther || loc != "/admin" {
+		t.Fatalf("close: %d %q", code, loc)
+	}
+	if c := f.cases[0]; c.Open() || c.ClosedBy != "ada" || c.ClosedWhy != "They'll handle it" {
+		t.Errorf("case %+v", c)
+	}
+	if len(f.acts) != 1 || f.acts[0].By != "ada" || f.acts[0].Why != "They'll handle it" || f.acts[0].Case != 1 || f.acts[0].Owner != "acme" || !f.acts[0].At.Equal(t0) {
+		t.Errorf("log %+v", f.acts)
+	}
+	// A second press says it is closed already, and logs nothing more.
+	code, _, body := do(t, "POST", s.URL+"/admin/case/1/close", url.Values{"why": {"fixed"}})
+	if code != http.StatusOK || !strings.Contains(body, "This case is closed already.") || len(f.acts) != 1 {
+		t.Errorf("second press: %d, %d log lines\n%s", code, len(f.acts), body)
+	}
+	_, _, body = do(t, "GET", s.URL+"/admin/log", nil)
+	if !strings.Contains(body, "Closed a case") || !strings.Contains(body, "ada, in acme: They'll handle it") {
+		t.Errorf("log page:\n%s", body)
+	}
+}
+
+func TestLogShowsNewestFirst(t *testing.T) {
+	t.Parallel()
+	f := &fake{acts: []store.OperatorAct{{At: t0.Add(-time.Hour), By: "ada", What: "First thing"}, {At: t0, By: "bo", What: "Second thing", OwnerGone: true}}}
+	_, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin/log", nil)
+	if a, b := strings.Index(body, "Second thing"), strings.Index(body, "First thing"); a < 0 || b < 0 || a > b {
+		t.Errorf("order:\n%s", body)
+	}
+	if !strings.Contains(body, "bo, in a deleted workspace") {
+		t.Errorf("deleted workspace:\n%s", body)
+	}
+	_, _, body = do(t, "GET", site(t, &fake{}, true, "me").URL+"/admin/log", nil)
+	if !strings.Contains(body, "Nothing has been done yet") {
+		t.Errorf("empty log:\n%s", body)
+	}
+}
+
+func TestClosingWithHTMXAnswersWithTheListAndSaysSoOnASecondPress(t *testing.T) {
+	t.Parallel()
+	f := twoCases()
+	s := site(t, f, true, "ada")
+	press := func() (int, string) {
+		req, _ := http.NewRequest("POST", s.URL+"/admin/case/2/close", strings.NewReader(url.Values{"why": {"fixed"}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	code, body := press()
+	if code != http.StatusOK || !strings.Contains(body, "page=cases") || strings.Contains(body, "A page failed") {
+		t.Errorf("first press: %d\n%s", code, body)
+	}
+	// htmx swaps in only a 2xx answer, so the second press is a 200 too.
+	code, body = press()
+	if code != http.StatusOK || !strings.Contains(body, "This case is closed already.") {
+		t.Errorf("second press: %d\n%s", code, body)
+	}
+}

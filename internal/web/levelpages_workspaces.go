@@ -956,7 +956,7 @@ func (s *Server) workspaceNamePost(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	name, slug := strings.TrimSpace(r.PostFormValue("name")), strings.ToLower(strings.TrimSpace(r.PostFormValue("slug")))
 	tab := r.PostFormValue("tab")
-	if !slices.Contains([]string{orgTabProjects, orgTabLinked, orgTabPeople, orgTabRules, orgTabHowMuch}, tab) {
+	if !slices.Contains([]string{orgTabHome, orgTabProjects, orgTabLinked, orgTabPeople, orgTabRules, orgTabHowMuch}, tab) {
 		tab = orgTabRules
 	}
 	refuse := func(code int, why string) {
@@ -992,7 +992,11 @@ func (s *Server) workspaceNamePost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.Info("organization: renamed", "org", o.ID, "by", orgPerson(u).Login)
 	// The page again at its new address (Post/Redirect/Get).
-	http.Redirect(w, r, levelSpot{owner: sp.owner, slug: o.Slug}.base()+"/"+workspaceTabPath(tab), http.StatusSeeOther)
+	to := levelSpot{owner: sp.owner, slug: o.Slug}.base()
+	if tab != orgTabHome {
+		to += "/" + workspaceTabPath(tab)
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // orgDeleteStore is what Delete organization needs (store.DB).
