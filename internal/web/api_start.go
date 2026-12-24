@@ -854,10 +854,11 @@ func saveStartText(ctx context.Context, sv StartTextSaver, log *slog.Logger, st 
 	}
 }
 
-// startDecisions is repo's decisions block for start_info (decisions.Block),
-// or nil when none stand, the server has no database or they can't be read
-// (the run goes on without the background). Struck decisions come first
-// from the store, so it reads wider until BlockSize live ones are found.
+// startDecisions is repo's decisions block for start_info and for the
+// answers that hand out a task (decisions.Block, assignedRules), or nil when
+// none stand, the server has no database or they can't be read (the run goes
+// on without the background). Struck decisions come first from the store, so
+// it reads wider until BlockSize live ones are found.
 func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Data {
 	ds, err := s.decisionStore()
 	if err != nil {
@@ -866,7 +867,7 @@ func (s *Server) startDecisions(ctx context.Context, repo string) *decisions.Dat
 	for limit := decisions.BlockSize; ; limit *= 2 {
 		list, err := ds.Decisions(ctx, repo, limit)
 		if err != nil {
-			s.Log.Warn("start_info: reading decisions", "repo", repo, "err", err)
+			s.Log.Warn("an agent's answer: reading decisions", "repo", repo, "err", err)
 			return nil
 		}
 		live := 0
