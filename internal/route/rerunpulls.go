@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/codehost"
-
-	"github.com/mergepace/mergepace/internal/github"
 )
 
 // Re-run a pull request's stopped CI once (docs/design/launch/README.md,
@@ -24,9 +22,9 @@ import (
 // claim (first), taken only after every other check passed.
 
 // pullGetter is the optional part of a Source that reads one pull request
-// (github.Client.GetPull): its state and its newest commit.
+// (github.Client.ChangeNow): its state and its newest commit.
 type pullGetter interface {
-	GetPull(ctx context.Context, owner, name string, number int) (github.PullDetail, error)
+	ChangeNow(ctx context.Context, owner, name string, number int) (codehost.Change, error)
 }
 
 // StoppedRun says whether run (a finished workflow run, as the event
@@ -72,11 +70,11 @@ func (r *Router) RerunStoppedPull(ctx context.Context, repo string, run codehost
 		return "", false, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	p, err := pg.GetPull(ctx, owner, name, pr)
+	p, err := pg.ChangeNow(ctx, owner, name, pr)
 	if err != nil {
 		return "", false, err
 	}
-	if p.State != "open" || p.Merged || !strings.EqualFold(p.Head.SHA, run.SHA) {
+	if p.State != codehost.ChangeOpen || !strings.EqualFold(p.HeadSHA, run.SHA) {
 		return "", false, nil // closed, or a newer push replaced the run
 	}
 	if !r.rememberStoppedRerun(repo, run.ID) || (first != nil && !first()) {
