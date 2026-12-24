@@ -382,7 +382,7 @@ func TestPhoneLayoutRules(t *testing.T) {
 	has(t, string(css),
 		`.repo-button .repo-owner { display: none; }`,
 		`.top > .menu-wrap:has(.repo-button) { flex: 1 1 auto; min-width: 5rem; }`,
-		`.crumbs { flex-shrink: 100; }`,
+		`@media (max-width: 899px) { .crumbs, .crumbs + .menu-wrap::before { display: none; } }`,
 		`.page-head h1 { min-width: 0; overflow-wrap: anywhere;`,
 		`nav[aria-label="Repository"] { display: flex; flex-wrap: nowrap; overflow-x: auto;`,
 		`html, body { overflow-x: clip; }`)

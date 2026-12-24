@@ -16,14 +16,13 @@ a { color: var(--accent); }
 .crumbs a { color: var(--fg); text-decoration: none; }
 .crumbs a:hover { text-decoration: underline; }
 .crumbs + .menu-wrap { display: flex; align-items: center; }
-/* Phones: only the parent link stays, shortened to fit, so "where you are" is always there. */
-@media (max-width: 599px) { .crumbs li:not(:last-child) { display: none; } .crumbs li + li::before { content: none; } .crumbs a { display: block; max-width: 28vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+/* Below 900px there is no room for the path: the bar keeps the logo, the picker, the tabs and the pill (docs/design/app, "Getting around"). The picker's menu links to the workspace and its projects. */
+@media (max-width: 899px) { .crumbs, .crumbs + .menu-wrap::before { display: none; } }
 .repo-button .repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Phones (#2934): the picker keeps a readable label (the short name, owner dropped), the title wraps, the tabs scroll inside their bar and nothing widens the page. */
 @media (max-width: 599px) {
   .top { gap: 8px; padding-left: 12px; padding-right: 12px; }
   .top > .menu-wrap:has(.repo-button) { flex: 1 1 auto; min-width: 5rem; }
-  .crumbs { flex-shrink: 100; } /* the crumb gives way first: the picker keeps its short name whole */
   .repo-button { width: 100%; justify-content: space-between; padding: 0 10px; }
   .repo-button .repo-owner { display: none; }
   .page-head h1 { min-width: 0; overflow-wrap: anywhere; font-size: 22px; }
@@ -899,14 +898,17 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .appbar .menu-button[aria-expanded="true"] { border-color: var(--go-bright); background: color-mix(in srgb, var(--go-bright) 18%, var(--pine)); }
 .appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }
 .appbar .menu { color: var(--fg); }
-/* Phones: one row. The mark alone is the way home, and Settings moves into
+/* Below 900px the mark alone is the way home. Phones: one row, and Settings moves into
    the account menu (.phone-only), as does Organizations; with no account the
    bar keeps every link, since no menu offers them, and wraps to fit them. */
 .phone-only { display: none; }
-@media (max-width: 599px) {
-  .top.appbar:has(.account-button) { flex-wrap: nowrap; }
+@media (max-width: 899px) {
+  .top.appbar { gap: 8px; padding-left: 12px; padding-right: 12px; }
   .appbar .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .appbar .brand { min-width: 44px; justify-content: center; }
+}
+@media (max-width: 599px) {
+  .top.appbar:has(.account-button) { flex-wrap: nowrap; }
   .appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }
   .appbar > .spacer { flex: 0 0 0; }
   .appbar .needs-pill { white-space: nowrap; }
@@ -1167,7 +1169,6 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
   .today-num .lbl a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .section-head > a, [id="more"] p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .appbar .brand { min-height: 44px; }
-  .appbar .crumbs a { line-height: 44px; min-width: 44px; }
   main > p > a:only-child, .away-open a, .customize-link > a:first-child, p.actions > a, ul.rows .who > a, ol.rows .who > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   a.back { margin-top: 0; }

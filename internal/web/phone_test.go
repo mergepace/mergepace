@@ -57,8 +57,8 @@ func TestPhonePagesAnswer(t *testing.T) {
 var pressedLink = regexp.MustCompile(`<a\b[^>]*\baria-pressed=[^>]*>`)
 
 // TestPhoneTargetsInCSS keeps the phone pass's 44 px fixes in app.css: links
-// that stand on their own (back links, row titles, the app bar's name and
-// crumb, Settings' list) are 44 px tall on a phone (#199). The browser test
+// that stand on their own (back links, row titles, the app bar's name,
+// Settings' list) are 44 px tall on a phone (#199). The browser test
 // measures them; this catches the rules being dropped without a browser.
 func TestPhoneTargetsInCSS(t *testing.T) {
 	t.Parallel()
@@ -82,7 +82,6 @@ func TestPhoneTargetsInCSS(t *testing.T) {
 		".work-filters a { min-width: 44px;",
 		".settings-nav a { min-height: 44px;",
 		".appbar .brand { min-height: 44px; }",
-		".appbar .crumbs a { line-height: 44px; min-width: 44px; }",
 		".task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }",
 	} {
 		if !strings.Contains(block, want) {

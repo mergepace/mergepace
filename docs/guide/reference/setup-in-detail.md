@@ -93,7 +93,8 @@ lines sit under the **More: this week across all repositories** fold. With one
 repository, `/` still shows the list, with **New project** above it; it opens
 its Setup instead until setup is done. Every page's header shows where you are
 (owner › project › repository, each a link, the project left out when it holds
-only this repository). Its **Switch** menu lists your organizations, projects and
+only this repository). On a phone or a narrow window the header shows only the
+repository; its menu leads to the rest. Its **Switch** menu lists your organizations, projects and
 repositories and always ends with **New project**.
 Until a repository is set up, the front page shows **Get started** with the
 next step.
