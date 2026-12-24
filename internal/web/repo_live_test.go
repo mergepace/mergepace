@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -104,8 +104,8 @@ func TestRepoLiveClaimsHeld(t *testing.T) {
 // isn't a person's pull request that blocks tasks (#4087). Call it before
 // the first read: the router keeps what it read.
 func botIsAnAgent(app *Server) {
-	app.Router.AgentPull = func(_ context.Context, _ string, p github.PullRequest, _ config.Config) bool {
-		return p.User.Login == "bot"
+	app.Router.AgentPull = func(_ context.Context, _ string, p codehost.Change, _ config.Config) bool {
+		return p.AuthorLogin == "bot"
 	}
 }
 

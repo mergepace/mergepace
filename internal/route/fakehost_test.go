@@ -41,3 +41,40 @@ func TestRedMainOnAMadeUpHost(t *testing.T) {
 		t.Fatalf("after a failure: %+v, %v; want the fix-main task naming the run", res, err)
 	}
 }
+
+func (m madeUpHost) OpenChanges(ctx context.Context, _, _ string) ([]codehost.Change, error) {
+	return m.host.OpenChanges(ctx, "repo-1")
+}
+
+func (m madeUpHost) PullFiles(ctx context.Context, _, _ string, n int) ([]string, error) {
+	files, err := m.host.ChangeFiles(ctx, "repo-1", n)
+	return files.Paths, err
+}
+
+// A change open on the made-up host keeps its files busy, and the next task
+// handed out is one that doesn't touch them.
+func TestTaskHandedOutOnAMadeUpHost(t *testing.T) {
+	t.Parallel()
+	free := func(files ...string) *Task {
+		t.Helper()
+		host := codehosttest.NewFake()
+		host.AddRepo("repo-1", "acme/app")
+		if len(files) > 0 {
+			host.AddChange("repo-1", 5, "abc123", codehost.Files{Paths: files})
+		}
+		r := newRouter(t, baseFake())
+		r.Src = madeUpHost{fake: baseFake(), host: host}
+		res, err := r.Next(context.Background(), "acme/app", "builder-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Task
+	}
+	first := free()
+	if first == nil || len(first.Paths) == 0 {
+		t.Fatalf("nothing open: %+v, want a task with files", first)
+	}
+	if next := free(first.Paths[0]); next == nil || next.Ref == first.Ref {
+		t.Fatalf("with %s's files busy: %+v, want another task", first.Ref, next)
+	}
+}

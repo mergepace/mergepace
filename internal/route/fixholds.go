@@ -27,7 +27,7 @@ func (r *Router) fixHolds(snap *snapshot) []InFlight {
 	}
 	heads := map[int]string{}
 	for _, p := range snap.open {
-		heads[p.Number] = p.Head.SHA
+		heads[p.Number] = p.HeadSHA
 	}
 	asked := changesAsked(r.Events.KeptLonger(snap.repo), heads)
 	if len(asked) == 0 {

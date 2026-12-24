@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 )
 
@@ -32,6 +33,10 @@ func (h *holdPulls) OpenPulls(ctx context.Context, o, n string) ([]github.PullRe
 		<-hold
 	}
 	return open, nil
+}
+
+func (f *holdPulls) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.OpenPulls(ctx, owner, name))
 }
 
 func prs(st Status) []int {

@@ -33,12 +33,20 @@ func (p *pullSource) OpenPulls(context.Context, string, string) ([]github.PullRe
 	return append([]github.PullRequest(nil), p.pulls...), p.err
 }
 
+func (f *pullSource) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.OpenPulls(ctx, owner, name))
+}
+
 func (p *pullSource) PullFiles(context.Context, string, string, int) ([]string, error) {
 	return nil, nil
 }
 
 func (p *pullSource) PullsActiveSince(context.Context, string, string, time.Time) ([]github.PullRequest, error) {
 	return nil, nil
+}
+
+func (f *pullSource) ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.PullsActiveSince(ctx, owner, name, since))
 }
 
 func (p *pullSource) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // mergedCloses is what the pull requests merged into the default branch in
@@ -20,13 +20,13 @@ type mergedCloses struct {
 
 // mergedInto lists the pull requests of recent that were merged into
 // branch and say they close an issue.
-func mergedInto(recent []github.PullRequest, branch string) []mergedCloses {
+func mergedInto(recent []codehost.Change, branch string) []mergedCloses {
 	var out []mergedCloses
 	for _, p := range recent {
-		if p.MergedAt == nil || len(p.Closes) == 0 || !strings.EqualFold(p.BaseRef, branch) {
+		if p.Merged.IsZero() || len(p.Closes) == 0 || !strings.EqualFold(p.Base, branch) {
 			continue
 		}
-		out = append(out, mergedCloses{pr: p.Number, closes: slices.Clone(p.Closes), at: *p.MergedAt})
+		out = append(out, mergedCloses{pr: p.Number, closes: slices.Clone(p.Closes), at: p.Merged})
 	}
 	return out
 }

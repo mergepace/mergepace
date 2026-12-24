@@ -402,7 +402,7 @@ func (f *outsideFacts) run(ctx context.Context, s *Server, repo string) {
 	}
 	var p github.PullRequest
 	p.Number, p.Head.SHA = f.PR, f.Head
-	outside, total, atLeast, ok, err := s.Router.OutsidePaths(ctx, repo, p, paths)
+	outside, total, atLeast, ok, err := s.Router.OutsidePaths(ctx, repo, p.Neutral(), paths)
 	if err != nil || !ok {
 		return // not read: nothing is guessed
 	}
