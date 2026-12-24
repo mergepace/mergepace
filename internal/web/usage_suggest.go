@@ -21,6 +21,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"math"
 	"net/http"
 	"reflect"
@@ -86,6 +87,25 @@ type tokenReportReader interface {
 	StatsPulls(ctx context.Context, repos []string, from, to time.Time) ([]store.StatsPull, error)
 }
 
+// registerDue registers name's job on due for the repositories list names,
+// with a panic in run kept to that run, and reports whether it could: a
+// refusal is logged.
+func registerDue(due *duework.Scheduler, log *slog.Logger, name string, list func(context.Context) ([]string, error),
+	run func(context.Context, string, time.Time) (time.Time, error)) bool {
+	err := due.Register(duework.Job{
+		Name:  name,
+		Repos: list,
+		Run: func(ctx context.Context, repo string, now time.Time) (next time.Time, err error) {
+			safe.Step(ctx, name, func() { next, err = run(ctx, repo, now) })
+			return next, err
+		},
+	})
+	if err != nil {
+		log.Warn(name+": couldn't register its job", "err", err)
+	}
+	return err == nil
+}
+
 // KeepTokenReports gives each installed repository its weekly token report
 // and prompt suggestions (agentrules_suggest.go), until ctx ends. It needs the due-work scheduler, the saved
 // suggestions and the saved usage; without them it does nothing. In
@@ -101,16 +121,7 @@ func (s *Server) KeepTokenReports(ctx context.Context) {
 		name string
 		run  func(context.Context, string, time.Time) (time.Time, error)
 	}{{tokenReportJob, s.tokenReportRun}, {promptSuggestJob, s.promptSuggestRun}} {
-		err := s.Due.Register(duework.Job{
-			Name:  j.name,
-			Repos: list,
-			Run: func(rctx context.Context, repo string, now time.Time) (next time.Time, err error) {
-				safe.Step(rctx, j.name, func() { next, err = j.run(rctx, repo, now) })
-				return next, err
-			},
-		})
-		if err != nil {
-			s.Log.Warn(j.name+": couldn't register its job", "err", err)
+		if !registerDue(s.Due, s.Log, j.name, list, j.run) {
 			return
 		}
 	}

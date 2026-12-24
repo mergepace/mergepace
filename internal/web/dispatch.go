@@ -785,10 +785,12 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	}
 	s.forgetSeen(repo, open)
 	passed := ciPassedAt(evs)
-	// Reviewers at once (review.parallel) and the heads already handed to
-	// a reviewer run (#664).
+	// Reviewers at once (review.parallel), with a trial's value laid over
+	// the saved one on its new days (#553; the organization's cap still
+	// applies after it), and the heads already handed to a reviewer run
+	// (#664).
 	if s.Settings != nil {
-		f.ReviewParallel = own.Reviewers()
+		f.ReviewParallel = reviewersInForce(ctx, s.levelsStore(), repo, own.Reviewers(), s.Now())
 	}
 	// "Most reviews per run" in force: a reviewer start isn't sent for
 	// every waiting head when the running ones reach the rest (#5229). Not
