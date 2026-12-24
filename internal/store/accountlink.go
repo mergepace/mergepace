@@ -30,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
@@ -530,6 +531,9 @@ func (db *DB) DeleteCompanyAccount(ctx context.Context, account int64, now time.
 		if err != nil {
 			return err
 		}
+		if err := renameHostPerson(ctx, tx, have); err != nil {
+			return err
+		}
 		// The account goes before the audit lines are written, so they
 		// name it by its number only, never its name.
 		if err := deleteAccountRows(ctx, tx, account); err != nil {
@@ -543,6 +547,26 @@ func (db *DB) DeleteCompanyAccount(ctx context.Context, account int64, now time.
 		}
 		return nil
 	})
+}
+
+// renameHostPerson puts DeletedAccount in place of the names of have, an
+// account's sign-ins, where a code host's person is recorded as
+// hostconnect.PersonID has it: what they made, linked and changed.
+func renameHostPerson(ctx context.Context, tx pgx.Tx, have []LinkedIdentity) error {
+	var ids []string
+	for _, h := range have {
+		ids = append(ids, hostconnect.PersonID(h.Identity.Provider, h.Identity.Subject))
+	}
+	for _, q := range []string{
+		`UPDATE workspaces SET made_by_login = $2 WHERE made_by_id = ANY($1)`,
+		`UPDATE workspace_sources SET linked_by_login = $2 WHERE linked_by_id = ANY($1)`,
+		`UPDATE audit SET by_login = $2 WHERE by_id = ANY($1)`,
+	} {
+		if _, err := tx.Exec(ctx, q, ids, DeletedAccount); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addAccountChange records a change of account's sign-in methods, keeping

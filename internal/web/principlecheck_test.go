@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/principles"
@@ -266,6 +267,27 @@ func TestPrincipleWarnKeepsTheVerdict(t *testing.T) {
 	}
 	if sum := lastOf(t, sums()); !strings.Contains(sum, "- ⚠ Small pull requests: 2 lines (most 1)") {
 		t.Fatalf("summary:\n%s", sum)
+	}
+}
+
+// A principle on the task's files finds the task as the merge rules do: an
+// agent's pull request is one by its claim, on any branch, and the task is
+// one of any source.
+func TestPrincipleOutsidePathsByClaim(t *testing.T) {
+	t.Parallel()
+	for task, ref := range map[string]string{"#12": "fix/12-app", "LIN-482": "LIN-482"} {
+		app, h, _, sums, _ := principleSite(t, []agentrules.Block{
+			rulePrinciple("p1", "Stay in the task's files", agentrules.Warn, principles.Check{Kind: principles.OutsidePaths})})
+		h.mu.Lock()
+		h.ref, h.author, h.body = ref, "mallory", "Fixes "+task
+		h.mu.Unlock()
+		claimed := []events.Event{{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder", Task: task, Paths: events.ClaimPaths([]string{"docs/**"})}}
+		app.Events.Add(claimed[0])
+		app.FirstTaskClaim = savedFirstClaims(claimed, false)
+		run42(t, app)
+		if sum := lastOf(t, sums()); !strings.Contains(sum, "- ⚠ Stay in the task's files") || !strings.Contains(sum, "web/app.go") {
+			t.Errorf("%s on %s:\n%s", task, ref, sum)
+		}
 	}
 }
 

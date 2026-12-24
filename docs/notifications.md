@@ -308,8 +308,10 @@ you.") is one notification for you, and its button opens the case. Nobody
 else gets it, and it names no repository. When 5 or more cases open
 within a minute, you get one "5 new cases need you." that opens the list.
 The email follows your own choice under Email me, like any other
-notification. The Cases list on the server admin page always has every
-open case.
+notification.
+
+Work stuck in a workspace opens a case without a notification: look at
+the Cases list, or at the number beside **Operator** in the top bar.
 
 ## Follow a pull request
 

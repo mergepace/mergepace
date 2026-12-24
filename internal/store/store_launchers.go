@@ -89,6 +89,15 @@ func (db *DB) addLauncher(ctx context.Context, l launcher.Launcher, checked bool
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", launchersLockKey(lockOf)); err != nil {
 			return err
 		}
+		var sharedWith []sharedRepo
+		if replaces != "" && l.Level == launcher.LevelShared {
+			// Set up again of a shared launcher serves the same
+			// repositories as the one it replaces (#806).
+			var err error
+			if sharedWith, err = sharedReposOf(ctx, tx, replaces); err != nil {
+				return err
+			}
+		}
 		if replaces != "" {
 			tag, err := tx.Exec(ctx, `DELETE FROM launchers WHERE lower(repo) = lower($1) AND id = $2 AND level_kind = $3`, l.Repo, replaces, l.LevelOf())
 			if err != nil {
@@ -127,6 +136,9 @@ func (db *DB) addLauncher(ctx context.Context, l launcher.Launcher, checked bool
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrLauncherIDTaken
+		}
+		if err := shareWith(ctx, tx, l.ID, sharedWith); err != nil {
+			return err
 		}
 		return saveLauncherSecret(ctx, tx, l)
 	})

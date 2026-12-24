@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -104,11 +105,28 @@ func connectFail(err error) error {
 // group, so a page can show subgroups as folders. Anything it can't read
 // is an error, and so is a list over the cap.
 func (a *Adapter) ConnectableGroups(ctx context.Context, accessToken string) ([]Group, error) {
+	return a.groupsFrom(ctx, accessToken, levelMaintainer)
+}
+
+// OwnsGroup is whether the person who signed in with accessToken is Owner of
+// the group with GitLab's ID groupID, asked of GitLab now. An answer it can't
+// read is an error, never yes.
+func (a *Adapter) OwnsGroup(ctx context.Context, accessToken, groupID string) (bool, error) {
+	list, err := a.groupsFrom(ctx, accessToken, levelOwner)
+	if err != nil {
+		return false, err
+	}
+	return groupID != "" && slices.ContainsFunc(list, func(g Group) bool { return g.ID == groupID }), nil
+}
+
+// groupsFrom lists the groups where the person has the access level least
+// (levelMaintainer or levelOwner) or more.
+func (a *Adapter) groupsFrom(ctx context.Context, accessToken string, least int) ([]Group, error) {
 	if accessToken == "" {
 		return nil, errConnectNoToken
 	}
 	page, err := connectGet[groupAnswer](ctx, a, accessToken,
-		"/groups"+query("min_access_level", strconv.Itoa(levelMaintainer), "per_page", pageSize))
+		"/groups"+query("min_access_level", strconv.Itoa(least), "per_page", pageSize))
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +144,7 @@ func (a *Adapter) ConnectableGroups(ctx context.Context, accessToken string) ([]
 			return nil, errConnectOdd
 		}
 		if p := g.Permissions; p != nil && p.GroupAccess != nil {
-			if l := p.GroupAccess.AccessLevel; l != levelMaintainer && l != levelOwner {
+			if l := p.GroupAccess.AccessLevel; l < least || l != levelMaintainer && l != levelOwner {
 				continue // a level it doesn't know never counts as Maintainer
 			}
 		}
@@ -168,7 +186,8 @@ type connectProject struct {
 }
 
 // GroupRepos lists the repositories of the group with GitLab's ID groupID,
-// subgroups' included and archived ones left out, read with the person's
+// subgroups' included, and those archived or only shared with it by another
+// group left out, read with the person's
 // own accessToken. Every repository's owner is the group's top-level group
 // (a subgroup's repositories belong to it). Anything it can't read is an
 // error, and so is a list over the cap.
@@ -195,7 +214,7 @@ func (a *Adapter) GroupRepos(ctx context.Context, accessToken, groupID string) (
 	}
 	owner, _ := strconv.ParseInt(topID, 10, 64)
 	page, err := connectGet[connectProject](ctx, a, accessToken,
-		"/groups/"+groupID+"/projects"+query("include_subgroups", "true", "archived", "false", "per_page", pageSize))
+		"/groups/"+groupID+"/projects"+query("include_subgroups", "true", "with_shared", "false", "archived", "false", "per_page", pageSize))
 	if err != nil {
 		return nil, err
 	}
