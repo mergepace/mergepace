@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -115,6 +116,48 @@ func TestFailedAttemptSaysWhenOnlyTheRunnerFailed(t *testing.T) {
 			}
 			if runner != tc.runner || !reflect.DeepEqual(tests, tc.tests) {
 				t.Fatalf("got %v, %v; want %v, %v", tests, runner, tc.tests, tc.runner)
+			}
+		})
+	}
+}
+
+// GitHub leaves no annotation when a runner dies mid-job, only a step that
+// never finished: the job is read then, and only then.
+func TestFailedAttemptReadsALostRunnerWithNoAnnotation(t *testing.T) {
+	t.Parallel()
+	const lost = `{"status":"completed","conclusion":"failure","steps":[{"status":"in_progress","conclusion":null}]}`
+	for _, tc := range []struct {
+		name, notes, job string
+		status           int
+		runner           bool
+		jobReads         int32
+	}{
+		{"lost runner", `[]`, lost, 200, true, 1},
+		{"a warning beside it", `[{"annotation_level":"warning","message":"old action"}]`, lost, 200, true, 1},
+		{"a step failed", `[]`, `{"status":"completed","conclusion":"failure","steps":[{"status":"completed","conclusion":"failure"},{"status":"in_progress"}]}`, 200, false, 1},
+		{"every step finished", `[]`, `{"status":"completed","conclusion":"failure","steps":[{"status":"completed","conclusion":"success"}]}`, 200, false, 1},
+		{"not an Actions job", `[]`, `{"message":"Not Found"}`, 404, false, 1},
+		{"a failure annotation", `[{"annotation_level":"failure","message":"exit code 1"}]`, lost, 200, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var reads atomic.Int32
+			srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/repos/acme/app/actions/jobs/7" {
+					reads.Add(1)
+					w.WriteHeader(tc.status)
+					w.Write([]byte(tc.job))
+					return
+				}
+				w.Write([]byte(tc.notes))
+			}))
+			c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+			tests, runner, err := c.FailedAttempt(context.Background(), "acme", "app", 7)
+			if err != nil || len(tests) != 0 || runner != tc.runner {
+				t.Fatalf("got %v, %v, %v; want no tests, %v", tests, runner, err, tc.runner)
+			}
+			if got := reads.Load(); got != tc.jobReads {
+				t.Errorf("%d reads of the job, want %d", got, tc.jobReads)
 			}
 		})
 	}
