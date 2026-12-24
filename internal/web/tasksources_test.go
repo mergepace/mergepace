@@ -537,12 +537,11 @@ func plannerTasksSaved(fl *fakeLevels) (any, bool) {
 // plannerTasksRow is the row on page.
 func plannerTasksRow(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `id="planner-tasks"`)
-	if i < 0 {
+	row := between(page, `id="planner-tasks"`, "</ul>")
+	if row == "" {
 		t.Fatalf("no Who writes the planner's tasks row:\n%s", page)
 	}
-	j := strings.Index(page[i:], "</ul>")
-	return page[i : i+j]
+	return row
 }
 
 // pickPlannerTasks picks value on the row, with the version the page shows
