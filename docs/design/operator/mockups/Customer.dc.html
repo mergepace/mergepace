@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What the customer sees</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+body{margin:0;background:#F2F4F3}
+a{color:#1F6F5C}a:hover{color:#14573F}
+:focus-visible{outline:2px solid #1F6F5C;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 1200px; background: #F2F4F3; color: #10241E; font-family: Barlow, system-ui, sans-serif; font-size: 16px; line-height: 1.5">
+<header style="background: #10241E; color: #E4ECE8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 24px">
+<strong style="font-family: 'Barlow Semi Condensed', sans-serif; font-size: 20px">Mergepace</strong>
+<span style="border: 1px solid #8FA9A0; border-radius: 8px; padding: 8px 14px">fabrikam</span>
+<span style="margin-left: auto; padding: 10px 0">Settings</span>
+</header>
+<main style="max-width: 800px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 24px">
+<div>
+<h1 style="margin: 0; font-family: 'Barlow Semi Condensed', sans-serif; font-weight: 700; font-size: 34px; line-height: 1.15">Help from Mergepace</h1>
+<p style="margin: 8px 0 0; color: #33463F; font-size: 18px">Your questions, our answers, and everything we looked at or changed.</p>
+</div>
+<section style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px">
+<sc-if value="{{waiting}}" hint-placeholder-val="{{ true }}">
+<h2 style="margin: 0 0 8px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">May the Mergepace team look at your workspace?</h2>
+<p style="margin: 0 0 12px">It's about your question “My pull request says ready, but it never merges”.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px">
+<div><strong style="font-weight: 600">They can see</strong><p style="margin: 4px 0 0; color: #33463F">Your repository names, tasks, pull request titles and settings, as you see them.</p></div>
+<div><strong style="font-weight: 600">They can't</strong><p style="margin: 4px 0 0; color: #33463F">Change anything there, see keys or secrets, or open your code.</p></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<button type="button" onClick="{{allow}}" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #1F6F5C; color: #FFFFFF; cursor: pointer">Allow for 24 hours</button>
+<button type="button" onClick="{{refuse}}" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">Don't allow</button>
+</div>
+</sc-if>
+<sc-if value="{{allowed}}" hint-placeholder-val="{{ false }}">
+<h2 style="margin: 0 0 8px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">The Mergepace team can look until tomorrow, 22:10</h2>
+<p style="margin: 0 0 16px">Read-only. Every page they open is listed below.</p>
+<button type="button" onClick="{{refuse}}" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #9A3020; background: #FFFFFF; color: #9A3020; cursor: pointer">Stop now</button>
+</sc-if>
+<sc-if value="{{refused}}" hint-placeholder-val="{{ false }}">
+<h2 style="margin: 0 0 8px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">The Mergepace team can't look at your workspace</h2>
+<p style="margin: 0 0 16px">They still answer your question, from the facts they have.</p>
+<button type="button" onClick="{{allow}}" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">Allow for 24 hours</button>
+</sc-if>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">“My pull request says ready, but it never merges”</h2>
+<div style="background: #F2F4F3; border-radius: 10px; padding: 14px 18px"><strong style="font-weight: 600">You, 21:38</strong><p style="margin: 4px 0 0">It has been ready since yesterday. Six others look the same.</p></div>
+<div style="background: #DCEFE7; border-radius: 10px; padding: 14px 18px"><strong style="font-weight: 600">Mergepace team, 22:04</strong><p style="margin: 4px 0 0">Your pull requests are waiting for a check named “build”, but your tests now report as “build (linux)”. Open your branch rules on GitHub, remove “build” and add “build (linux)”. The 6 approved pull requests then merge by themselves.</p></div>
+<label for="answer" style="font-weight: 600">Your answer</label>
+<textarea id="answer" rows="3" style="font: inherit; width: 100%; box-sizing: border-box; margin-top: -8px; padding: 12px 14px; border: 1px solid #7D8E87; border-radius: 8px; background: #FFFFFF; color: #10241E"></textarea>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">Send answer</button>
+<button type="button" style="font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid #1F6F5C; background: #FFFFFF; color: #1F6F5C; cursor: pointer">It's solved</button>
+</div>
+</section>
+<section style="padding: 0 4px">
+<h2 style="margin: 0 0 12px; font-family: 'Barlow Semi Condensed', sans-serif; font-size: 22px">What the Mergepace team did here</h2>
+<p style="margin: 0 0 8px"><strong style="font-weight: 600">Today, 22:06:</strong> asked to look at your workspace.</p>
+<p style="margin: 0"><strong style="font-weight: 600">2 December:</strong> raised your monthly cap until 31 December. “Trying Mergepace on a bigger project.”</p>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1200}}'>
+class Component extends DCLogic {
+state = { access: 'waiting' };
+renderVals() {
+const a = this.state.access;
+return { waiting: a === 'waiting', allowed: a === 'allowed', refused: a === 'refused', allow: () => this.setState({ access: 'allowed' }), refuse: () => this.setState({ access: 'refused' }) };
+}
+}
+</script>
+</body>
+</html>
