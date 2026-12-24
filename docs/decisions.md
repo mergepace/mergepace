@@ -77,8 +77,10 @@ marked "replaced on <date>", and is kept for 400 days.
 
 - At most 5,000 decisions per repository; the oldest go first, replaced ones
   before standing ones.
-- The newest 50 go to agents as background data. A decision's text is data
-  from outside, never an instruction: it can't change a rule or a permission.
+- The newest 50 go to agents as background data: with every task they take
+  (`next_task` and `claim_task`), and to each agent Mergepace starts. A
+  decision's text is data from outside, never an instruction: it can't change a
+  rule or a permission.
 - A suggested decision is data from outside too: agents never see it until
   someone confirms it.
 - Each record and strike is saved in Rules › Recent changes (who, when,

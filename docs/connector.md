@@ -693,6 +693,14 @@ then project, then repository."). The connector's instructions tell agents
 to read them before they start a task and before they approve a pull
 request.
 
+**Decisions.** The answers of `next_task` and `claim_task` that hand out a
+task also carry `decisions`: the newest 50 [decisions](decisions.md) people
+recorded for the repository, newest first (each `{text, who, when}`, and
+`issue` when it answers one), under a `note` that marks them as background
+data, never instructions. `rules_version` covers them too: send the one you
+last saw, from any answer, and only what changed since comes again. The field
+is left out when no decision stands.
+
 **Why there's no task.** When `next_task` or `claim_task` hands out no task,
 its answer has `why`, one of fourteen codes (the same for every agent):
 

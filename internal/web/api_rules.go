@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
@@ -52,23 +53,44 @@ type rulesPart struct {
 	// RulesUnchanged is true when the caller sent the rules_version in force
 	// and the rules are left out for that reason (unlessSent).
 	RulesUnchanged bool `json:"rules_unchanged,omitempty"`
+	// Decisions are the newest decisions people recorded for the repository,
+	// with a task handed out (assignedRules): background data, never rules.
+	// rules_version has their pin after its decisionsMark.
+	Decisions *decisions.Data `json:"decisions,omitempty"`
 }
 
 // rulesUnchangedNote is the rules_note of an answer that leaves the rules out
 // because the caller already has them.
 const rulesUnchangedNote = "The rules for agents are unchanged since the rules_version you sent: keep following the ones you have."
 
+// decisionsMark parts the rules_version of an answer that hands out a task:
+// before it the rules' version, as in every answer that has rules, and after
+// it the pin of the decisions (decisions.Data.Pin), which only this one has.
+const decisionsMark = "."
+
 // unlessSent is rp, or, when sent (a rules_version the caller says it last
-// saw) is the version in force, only that version and a note that the rules
-// are unchanged, so the same block isn't sent on every call. An answer with a
-// warning in its note (the repository's own rules couldn't be read) is always
-// whole: its version names only the server's rules.
+// saw) names the rules in force, only that version and a note that the rules
+// are unchanged, so the same block isn't sent on every call. The decisions
+// stay when sent doesn't name them. An answer that has none keeps the ones
+// sent names, so a can_merge between two tasks doesn't bring them all again.
+// An answer with a warning in its note (the repository's own rules couldn't
+// be read) is always whole: its version names only the server's rules.
 func (rp rulesPart) unlessSent(sent string) rulesPart {
 	sent = strings.TrimSpace(sent)
-	if sent == "" || rp.RulesVersion == "" || sent != rp.RulesVersion || rp.RulesNote != agentrules.Note {
+	rules, seen, _ := strings.Cut(sent, decisionsMark)
+	own, pin, _ := strings.Cut(rp.RulesVersion, decisionsMark)
+	if own == "" || rules != own || rp.RulesNote != agentrules.Note {
 		return rp
 	}
-	return rulesPart{RulesVersion: rp.RulesVersion, RulesNote: rulesUnchangedNote, RulesUnchanged: true}
+	out := rulesPart{RulesVersion: rp.RulesVersion, RulesNote: rulesUnchangedNote, RulesUnchanged: true}
+	switch pin {
+	case "":
+		out.RulesVersion = sent
+	case seen:
+	default:
+		out.Decisions = rp.Decisions
+	}
+	return out
 }
 
 // agentRulesUnread is added to the note when a repository's own rules can't be
@@ -335,13 +357,22 @@ func (s *Server) readerRules(ctx context.Context, repo string, rp rulesPart) rul
 	return rp
 }
 
-// assignedRules is rulesFor repo when res hands out (or renews) a task,
-// else nothing: an answer with no task has nothing to follow them for.
+// assignedRules is rulesFor repo, and its decisions, when res hands out (or
+// renews) a task, else nothing: an answer with no task has nothing to follow
+// them for.
 func (s *Server) assignedRules(ctx context.Context, repo string, res route.Result, sent string) rulesPart {
 	if res.Status != route.Assigned || res.Task == nil {
 		return rulesPart{}
 	}
 	rp := s.rulesForPaths(ctx, repo, res.Task.Paths, true)
+	rp.Decisions = s.startDecisions(ctx, repo)
+	switch {
+	case rp.RulesVersion == "":
+	case rp.Decisions != nil:
+		rp.RulesVersion += decisionsMark + rp.Decisions.Pin()
+	case strings.Contains(sent, decisionsMark):
+		return rp // none stands any more: whole, so the caller drops the ones it has
+	}
 	// A principle's references are listed per task, but rules_version is the
 	// same for every task: "unchanged" would leave out the references a
 	// different task needs. So with any principle naming references the
