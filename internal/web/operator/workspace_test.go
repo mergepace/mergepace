@@ -67,6 +67,9 @@ func workspaceText(w *WorkspaceView) string {
 			b.WriteString(x.say + "\n")
 		}
 	}
+	if w.FixLine != "" {
+		b.WriteString("fixline: " + w.FixLine + "\n")
+	}
 	if w.Stuck != nil {
 		for _, r := range w.Stuck.Rows {
 			fmt.Fprintf(&b, "stuck: %v\n", plain(r))

@@ -169,6 +169,24 @@ folded away. It shows, in this order:
     number of breaks. Opens **Tests on main**.
   - **Biggest wait**: where waiting went most, in a sentence. Opens the
     suggestion at the top.
+- **More lines**, one line each under the numbers, with **Why** for how it
+  is counted:
+  - **Undone within 7 days**: merged pull requests from agents that a revert
+    undid within 7 days (Mergepace's own reverts, and merged pull requests
+    that revert one). A bad merge that got past tests and review.
+  - **Needed a person**: the share of merged pull requests from agents that
+    waited for people to approve, or had a commit or review from someone
+    who isn't an agent.
+  - **Agents busy**: how many agents were working on average, against
+    **Most agents at once**, with the free tasks left at the end. Low use
+    with free tasks left points to launchers; high use with none left points
+    to the planner.
+  - **Test minutes per merged**: the minutes the tests ran (stopped runs
+    included) divided by pull requests merged. Shown only where test minutes
+    are known.
+  - **Tokens per merged**, by size of task. A number shows only when at
+    least 70% of the period's runs reported usage; otherwise the line says
+    how many runs report and offers the setup button.
 - **Where the time went** has, above its table, **Ready to merged** (from
   the task's start) beside **Open to merged** (from when the pull request
   opened), so you can tell waiting before the pull request from waiting
