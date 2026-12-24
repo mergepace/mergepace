@@ -182,7 +182,7 @@ func TestLegalPagesFollowDocsBaseSetLater(t *testing.T) {
 // whoever runs a server with a database keeps the Organizations link there.
 func TestLegalPagesOrganizationsLink(t *testing.T) {
 	t.Parallel()
-	const link = `<a class="help-link org-link" href="/admin">Workspaces</a>`
+	const link = `<a class="help-link org-link" href="/admin">Operator</a>`
 	cfg := config.Default()
 	cfg.PrivacyFile = writeLegal(t, "p.md", "# Our privacy\n\nKept.\n")
 	cfg.TermsFile = writeLegal(t, "t.md", "# Our terms\n\nBe kind.\n")

@@ -1,0 +1,34 @@
+{{define "content"}}{{template "operatorblock" .}}{{end}}
+
+{{define "operatorblock"}}{{with .OperatorPage}}
+<section id="operator">
+  {{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") "cases") "Open" $.OperatorOpen)}}
+  {{template "mp-head" .Head}}
+  {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
+  {{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
+  {{if .NoDB}}<p>Cases need Mergepace's database, and this server has none.</p>
+  {{else if .Unread}}<p class="error" role="alert">Mergepace couldn't read this just now. Reload in a minute.</p>
+  {{else if eq .Page "case"}}{{template "operatorcase" .}}
+  {{else if .Empty}}<p class="muted" role="status">{{.Empty}}</p>
+  {{else if eq .Page "log"}}{{template "mp-timeline" .Timeline}}
+  {{else}}{{template "rows" .Rows}}{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "operatorcase"}}{{with .Case}}
+<p><a href="/admin">All cases</a></p>
+<section class="card" aria-labelledby="case-facts"><h2 id="case-facts">What we know</h2>
+  <ul>{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
+  {{if .Places}}<ul>{{range .Places}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</section>
+<section class="card" aria-labelledby="case-happened"><h2 id="case-happened">What happened</h2>{{template "mp-timeline" $.Timeline}}</section>
+{{if .Open}}
+<form method="post" action="/admin/case/{{.ID}}/close" hx-post="/admin/case/{{.ID}}/close" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="case-close">
+  <h2 id="case-close">Close this case</h2>
+  <div class="choices" role="radiogroup" aria-label="Why it closes">
+    {{range $i, $r := $.Reasons}}<label class="choice"><input type="radio" name="why" value="{{$r.Value}}"{{if eq $i 0}} checked{{end}}><span class="choice-title">{{$r.Text}}</span></label>{{end}}
+  </div>
+  <p><button type="submit" class="primary">Close the case</button></p>
+</form>
+{{else}}<p role="status">{{.EndedLine}}</p>{{end}}
+{{end}}{{end}}

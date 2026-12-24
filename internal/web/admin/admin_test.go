@@ -161,7 +161,7 @@ func TestListsAPageAtATime(t *testing.T) {
 	orgs[0] = store.OrgRow{Org: "acme", Repos: 450, Added: t0}
 	f := &fake{List: &admintest.List{Orgs: orgs, Today: 3, Use: map[string]orglimits.Counts{"acme": {orglimits.Repositories: 450}}, Agents: map[string]int{"acme": 2}}}
 	g := newRig(t, f)
-	if w := g.get("/admin"); w.Code != http.StatusOK {
+	if w := g.get("/admin/workspaces"); w.Code != http.StatusOK {
 		t.Fatalf("%d", w.Code)
 	}
 	v := g.last(t)
@@ -181,7 +181,7 @@ func TestListsAPageAtATime(t *testing.T) {
 	if len(f.Asked) != 1 || len(f.Asked[0]) != PageSize || f.Asked[0][0] != "acme" {
 		t.Errorf("agents counted for %v", f.Asked)
 	}
-	g.get("/admin?after=org099")
+	g.get("/admin/workspaces?after=org099")
 	v = g.last(t)
 	if len(v.Rows) != 1 || v.Rows[0].Org != "org100" || v.Next != "" || v.After != "org099" {
 		t.Errorf("last page: %+v", v)
@@ -193,24 +193,24 @@ func TestStates(t *testing.T) {
 	g := newRig(t, &fake{List: &admintest.List{Today: 4}})
 	n := 10
 	g.caps = orglimits.ForServer(config.OrgLimits{NewOrgsPerDay: &n}, false)
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	if v := g.last(t); v.NewToday != 4 || v.NewCap != 10 || len(v.Rows) != 0 {
 		t.Errorf("daily cap: %+v", v)
 	}
 	// Agents that can't be counted are unread, not 0.
 	g = newRig(t, &fake{List: &admintest.List{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}, AgentsDown: true}})
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	if v := g.last(t); !v.AgentsUnread || len(v.Rows) != 1 {
 		t.Errorf("agents down: %+v", v)
 	}
 	g = newRig(t, &fake{List: &admintest.List{Down: true}})
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	if v := g.last(t); !v.Unread || !v.NewUnread {
 		t.Errorf("down: %+v", v)
 	}
 	// No database: no list, nothing to remove.
 	g = newRig(t, nil)
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	if v := g.last(t); !v.NoDB || v.CanRemove {
 		t.Errorf("no database: %+v", v)
 	}
@@ -223,7 +223,7 @@ func TestAdminsOnly(t *testing.T) {
 	f := &fake{List: &admintest.List{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}}
 	g := newRig(t, f)
 	g.admin = false
-	if w := g.get("/admin"); w.Code != http.StatusNotFound {
+	if w := g.get("/admin/workspaces"); w.Code != http.StatusNotFound {
 		t.Errorf("GET: %d", w.Code)
 	}
 	if w := g.post(url.Values{"org": {"acme"}}); w.Code != http.StatusNotFound {
@@ -239,7 +239,7 @@ func TestRemove(t *testing.T) {
 	f := &fake{List: &admintest.List{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}}
 	g := newRig(t, f)
 	w := g.post(url.Values{"org": {" Acme "}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/admin?removed=acme" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/admin/workspaces?removed=acme" {
 		t.Fatalf("%d %q", w.Code, w.Header().Get("Location"))
 	}
 	if len(f.deleteAsks) != 1 || f.deleteAsks[0].Org != "acme" || f.deleteAsks[0].By != "octo" || f.deleteAsks[0].Host != "git.example" || g.kicks != 1 {
@@ -338,7 +338,7 @@ func TestRowsRemoving(t *testing.T) {
 		},
 	}
 	g := newRig(t, f)
-	g.get("/admin")
+	g.get("/admin/workspaces")
 	rows := map[string]Org{}
 	for _, r := range g.last(t).Rows {
 		rows[r.Org] = r
@@ -371,29 +371,29 @@ func TestRemovedShowsProgress(t *testing.T) {
 		"nohost":   {Org: "nohost", Reason: store.OrgDeleteAsked, Asked: t0, Due: t0, Started: t0},
 	}}
 	g := newRig(t, f)
-	g.get("/admin?removed=later")
+	g.get("/admin/workspaces?removed=later")
 	if v := g.last(t); v.Removing == nil || !v.RemovingLater || g.kicks != 0 {
 		t.Errorf("later: %+v, kicks %d", v, g.kicks)
 	}
-	g.get("/admin?removed=acme")
+	g.get("/admin/workspaces?removed=acme")
 	if v := g.last(t); v.Removing == nil || v.RemovingLater || v.RemovingNoHost || g.kicks != 1 {
 		t.Errorf("acme: %+v, kicks %d", v, g.kicks)
 	}
-	g.get("/admin?removed=uninst")
+	g.get("/admin/workspaces?removed=uninst")
 	if v := g.last(t); !v.RemovingCheck || !v.RemovingLater {
 		t.Errorf("uninstalled: %+v", v)
 	}
-	g.get("/admin?removed=nohost")
+	g.get("/admin/workspaces?removed=nohost")
 	if v := g.last(t); !v.RemovingNoHost || !v.CanFillHost {
 		t.Errorf("nohost: %+v", v)
 	}
 	kicks := g.kicks
-	g.get("/admin?removed=finished")
+	g.get("/admin/workspaces?removed=finished")
 	if v := g.last(t); v.RemovingNoHost || g.kicks != kicks {
 		t.Errorf("finished: %+v, kicks %d", v, g.kicks)
 	}
 	// One that isn't there says nothing.
-	g.get("/admin?removed=nobody")
+	g.get("/admin/workspaces?removed=nobody")
 	if v := g.last(t); v.Removing != nil {
 		t.Errorf("unknown: %+v", v.Removing)
 	}
