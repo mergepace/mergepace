@@ -510,9 +510,7 @@ func minutes(d time.Duration) string {
 // keep taking tasks.
 func (r *Router) startCheck(repo string, snap *snapshot, active []lease.Lease, lim pace.Limits, reserve int) (Result, bool) {
 	current := countAgents(active)
-	sig := snap.signals
-	sig.MainRed = false
-	d := pace.Next(current, sig, lim)
+	d := claimPace(current, snap.signals, lim)
 	if d.Agents > current+reserve {
 		return Result{}, true
 	}
@@ -530,6 +528,27 @@ func (r *Router) startCheck(repo string, snap *snapshot, active []lease.Lease, l
 		return Result{Status: Wait, Why: PaceReached, Reason: working + ", the most at once for this repository (Most agents at once on Team › How much agents may do).", Pace: &d}, false
 	}
 	return Result{Status: Wait, Why: PaceReached, Reason: fmt.Sprintf("%s and the target is %d right now: %s.", working, d.Agents, d.Reason), Pace: &d}, false
+}
+
+// claimPace is the pace target a claim is checked against with current
+// agents working: main counts as green (see startCheck).
+func claimPace(current int, sig pace.Signals, lim pace.Limits) pace.Decision {
+	sig.MainRed = false
+	return pace.Next(current, sig, lim)
+}
+
+// MaxClaimRoom bounds Status.ClaimRoom.
+const MaxClaimRoom = 50
+
+// claimRoom is Status.ClaimRoom: the target is worked out again for each
+// agent more, as startCheck does when that agent claims, because it often
+// rises with them.
+func claimRoom(current int, sig pace.Signals, lim pace.Limits) int {
+	room := 0
+	for room < MaxClaimRoom && claimPace(current+room, sig, lim).Agents > current+room {
+		room++
+	}
+	return room
 }
 
 // countAgents is how many agents hold leases: one per agent name and

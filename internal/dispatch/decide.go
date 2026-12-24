@@ -218,6 +218,12 @@ type RepoFacts struct {
 	// is made then: its agent would find nothing (#6493). False when not
 	// known: today's behaviour.
 	FixPaceReached bool
+	// ClaimRoom is how many more agents could claim one after the other
+	// before one is refused with pace_reached (route.Status.ClaimRoom).
+	// Builders that are on their way and hold no claim yet take these
+	// places first; no builder is started past them. 0 without
+	// FixPaceReached: not known, nothing waits for it.
+	ClaimRoom int
 	// ActiveAgents is how many agents hold claims. It stays claims only,
 	// on purpose (#680): pace and new-work starts count claims, as before.
 	// The repository page and repo_status show every running agent instead
