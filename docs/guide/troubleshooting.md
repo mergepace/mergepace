@@ -390,6 +390,9 @@ Tests are failing, still running, or none have run. Fix the failing test,
 wait for the run, or add CI under **Setup**.
 While they are still running, `can_merge` says "Waiting for tests to
 finish.": nothing to change, ask again once they have passed.
+When they failed and only they stand in the way, it says "Its tests fail.
+Fix them on its branch, then ask again when they have finished.": the
+agent fixes them, no person needs to change the rules.
 
 <a id="fix-main-not-recognised"></a>
 **"This pull request says it fixes main, but it isn't on the branch Mergepace gave the fix-main task, so it waits like any other."**
