@@ -1413,6 +1413,18 @@ never treats an unknown as "nothing waits" or "all clear".
   title or report text is on it. A part that can't be read says so and the
   others still show. Anyone who doesn't run the server, and anyone asking
   for a workspace that doesn't exist, gets "not found".
+- **Safe fixes (Unstick and Suggest it).** Each stuck thing on a
+  workspace's page, and on its case, shows its safe fix, or "None, a person
+  there decides". Where the repository chose "Fix what's safe" the button
+  names the fix, such as **Hand out again**, and Mergepace does it the next
+  time it looks at that repository, after checking again that it still
+  applies. Elsewhere it reads **Suggest it**, and the fix goes to the
+  workspace's admins to apply with one press. A press asks first, needs a
+  reason, and writes a line in the log; the workspace sees what was done
+  and the reason. The row then says how it goes (asked, done, or refused
+  and why) and updates by itself. Only a person signed in on the page can
+  press: never an access key, the API or an agent, and not on a server
+  without sign-in.
 - **Organizations on this server (`/admin/workspaces`).** Whoever runs the server (the
   same people who see server settings, above) can open `/admin/workspaces` (the
   **Workspaces** tab of the Operator pages, the guide and the
