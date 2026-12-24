@@ -901,7 +901,10 @@ type notesPage struct {
 	Fixed               int
 	FixedFirst          string
 	Answer              string
-	Follows             []notify.Follow
+	// Where is how many things need the person in each repository, most
+	// first, each opening its Today: the pill's number, added up.
+	Where   []uiRow
+	Follows []notify.Follow
 	// NeedUI, FixedUI and FollowUI are the same lists as shared rows.
 	NeedUI, FixedUI, FollowUI []uiRow
 	Err                       string
@@ -999,9 +1002,9 @@ var noteOpen = map[string]bool{
 
 // needsNow reads the Needs-you lines of repos for the person on r, the same
 // lines Today and All repositories show (needLines, homeRows), and returns how many there are in
-// all and which repositories have any.
-func (s *Server) needsNow(ctx context.Context, r *http.Request, repos []string) (total int, by map[string]bool) {
-	by = map[string]bool{}
+// all and in each repository (lower case) that has any.
+func (s *Server) needsNow(ctx context.Context, r *http.Request, repos []string) (total int, by map[string]int) {
+	by = map[string]int{}
 	if len(repos) > orgReposMax {
 		repos = repos[:orgReposMax]
 	}
@@ -1027,17 +1030,17 @@ func (s *Server) needsNow(ctx context.Context, r *http.Request, repos []string) 
 		}
 		if n > 0 {
 			total += n
-			by[strings.ToLower(repos[i])] = true
+			by[strings.ToLower(repos[i])] = n
 		}
 	}
 	return total, by
 }
 
 // noteRows adds the state and the one action to each notification.
-func noteRows(items []notify.Item, needy map[string]bool, now time.Time) []noteRow {
+func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRow {
 	out := make([]noteRow, 0, len(items))
 	for _, it := range items {
-		r := noteRow{Item: it, Open: noteOpen[it.Kind] && needy[strings.ToLower(it.Repo)]}
+		r := noteRow{Item: it, Open: noteOpen[it.Kind] && needy[strings.ToLower(it.Repo)] > 0}
 		repo := "/r/" + it.Repo
 		switch it.Kind {
 		case notify.KindSettingsLooser:
@@ -1112,7 +1115,7 @@ func noteFacts(ctx context.Context, s *Server, repo string) notify.Facts {
 	}
 	if s.Deploys != nil {
 		if d, found, err := s.Deploys.DeployFact(ctx, repo); err == nil && found {
-			f.Deployed = d.LastDeploy
+			f.Deployed, f.Deploys = d.LastDeploy, notify.Known(d.Follows(s.Now()), true)
 		}
 	}
 	return f
@@ -1164,6 +1167,22 @@ func (s *Server) looserRows(ctx context.Context, r *http.Request, keep func(noti
 		}
 	}
 	return noteRows(mine, nil, now)
+}
+
+// noteWhere is a row for each repository with something that needs the
+// person, the one with the most first (then as listed).
+func noteWhere(repos []string, needs map[string]int) []uiRow {
+	var out []uiRow
+	at := func(repo string) int { return needs[strings.ToLower(repo)] }
+	repos = slices.Clone(repos)
+	slices.SortStableFunc(repos, func(a, b string) int { return at(b) - at(a) })
+	for _, repo := range repos {
+		if n := at(repo); n > 0 {
+			out = append(out, uiRow{Title: repo, Line: plural(n, "thing needs you", "things need you"),
+				Action: &uiAction{Label: "Open Today", Href: repoPath(repo) + "/today", Aria: "Open Today for " + repo}})
+		}
+	}
+	return out
 }
 
 // noteAnswer is the card's plain answer, from the open items.
@@ -1243,13 +1262,20 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 	items, err := notify.List(r.Context(), s.Notify, person, notifyShown, now)
 	if err == nil {
 		d.Notes.Items = items
-		_, needy := s.needsNow(r.Context(), r, s.myReposNow(r))
+		mine := s.myReposNow(r)
+		total, needy := s.needsNow(r.Context(), r, mine)
 		d.Notes.Rows = noteRows(items, needy, now)
 		closeOver(d.Notes.Rows, items, login, now, func(repo string) notify.Facts { return noteFacts(r.Context(), s, repo) })
 		s.noteWhyLinks(d.Notes.Rows)
 		d.Notes.NeedRows, d.Notes.FixedRows, d.Notes.FixedFirst = foldNoteRows(d.Notes.Rows)
-		// The heading counts the lines listed under it, never another count.
-		d.Notes.Answer = noteAnswer(len(d.Notes.NeedRows))
+		// The heading is the pill's number, and the repositories listed
+		// under it add up to it. Alerts that ask with no such line (a
+		// looser change in a repository not listed now) still count.
+		d.Notes.Where = noteWhere(mine, needy)
+		if total == 0 {
+			total = len(d.Notes.NeedRows)
+		}
+		d.Notes.Answer = noteAnswer(total)
 		_, d.Notes.Digest = s.connectables().Lookup(digest.Name)
 		d.Notes.Fixed = len(d.Notes.FixedRows)
 		for _, it := range items {

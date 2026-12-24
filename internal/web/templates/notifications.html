@@ -20,8 +20,9 @@
 {{if .Err}}{{template "notice" ($.Bad .Err)}}{{else}}
 <section class="card" aria-labelledby="notes-title">
   <h2 id="notes-title">{{.Answer}}</h2>
-  <p id="notes-same">The same items as Today › Needs you. The bell counts only these.</p>
-  {{if .NeedUI}}<div id="notes-need">{{template "rows" .NeedUI}}</div>{{end}}
+  {{if .Where}}<p id="notes-same">The same items as Today › Needs you, in each repository.</p>
+  <div id="notes-where">{{template "rows" .Where}}</div>{{end}}
+  {{if .NeedUI}}{{if .Where}}<h3 id="notes-open">Alerts still open</h3>{{end}}<div id="notes-need">{{template "rows" .NeedUI}}</div>{{end}}
   {{if .Unread}}<div class="actions">{{template "ui-action" .MarkRead}}</div>{{end}}
 </section>
 {{template "emailme" $}}
