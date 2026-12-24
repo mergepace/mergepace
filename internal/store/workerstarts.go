@@ -521,8 +521,9 @@ var listenPing = 30 * time.Second
 // (#3481): granted, or refused because HeldBy (an open pull request) holds
 // File, or because main is broken (MainBroken), or because another
 // agent's claim on task HeldClaim holds File, or because the start's task
-// is held for a person (HeldPerson, #4393). The zero value is a refusal
-// for none of these reasons, which NoteStartClaim doesn't record.
+// is held for a person (HeldPerson, #4393), or because the pace target
+// was reached (HeldPace, #816). The zero value is a refusal for none of
+// these reasons, which NoteStartClaim doesn't record.
 type StartClaim struct {
 	Granted    bool
 	HeldBy     int
@@ -530,6 +531,7 @@ type StartClaim struct {
 	MainBroken bool
 	HeldClaim  string
 	HeldPerson bool
+	HeldPace   bool
 }
 
 // maxHeldFile caps the file kept with a refusal (a path in a claim), and
@@ -546,17 +548,25 @@ const (
 // nothing. A granted claim clears any refusal kept and stops later ones
 // from being kept: a run that got its claim counts as having tried. A
 // refusal replaces the one kept before: one reason at a time, in the
-// order of StartClaim's fields. ok reports whether the start changed.
+// order of StartClaim's fields. A pace refusal (HeldPace, #816) is kept
+// beside them instead, on fixing starts of every kind ("checks" too): it
+// only says the run was told to wait, so it never replaces another
+// reason. ok reports whether the start changed.
 func (db *DB) NoteStartClaim(ctx context.Context, repo, startID, holder, task string, c StartClaim) (bool, error) {
 	if holder == "" || startID == "" || task == "" {
 		return false, nil
 	}
-	const where = ` WHERE lower(repo) = lower($1) AND id = $2 AND bound_to = $3 AND lower(task) = lower($4)
-		AND role = 'builder' AND rule IN ('changes', 'ci_failing', 'conflict')`
+	const match = ` WHERE lower(repo) = lower($1) AND id = $2 AND bound_to = $3 AND lower(task) = lower($4) AND role = 'builder'`
+	const where = match + ` AND rule IN ('changes', 'ci_failing', 'conflict')`
 	if c.Granted {
 		tag, err := db.pool.Exec(ctx, `UPDATE launcher_starts SET claim_granted = true, held_by = 0, held_file = '', held_main = false,
-			held_claim = '', held_person = false`+where+`
-			AND (NOT claim_granted OR held_by <> 0 OR held_main OR held_claim <> '' OR held_person)`, repo, startID, holder, task)
+			held_claim = '', held_person = false, held_pace = false`+match+` AND rule IN ('changes', 'ci_failing', 'conflict', 'checks')
+			AND (NOT claim_granted OR held_by <> 0 OR held_main OR held_claim <> '' OR held_person OR held_pace)`, repo, startID, holder, task)
+		return tag.RowsAffected() > 0, err
+	}
+	if c.HeldPace && c.HeldBy <= 0 && !c.MainBroken && c.HeldClaim == "" && !c.HeldPerson {
+		tag, err := db.pool.Exec(ctx, `UPDATE launcher_starts SET held_pace = true`+match+`
+			AND rule IN ('changes', 'ci_failing', 'conflict', 'checks') AND NOT claim_granted AND NOT held_pace`, repo, startID, holder, task)
 		return tag.RowsAffected() > 0, err
 	}
 	if unsafeText(c.HeldClaim, maxHeldClaim) {

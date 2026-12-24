@@ -24,6 +24,17 @@ const (
 	lostRunnerJobs = `{"total_count":2,"jobs":[` +
 		`{"status":"completed","conclusion":"failure","started_at":"2026-12-23T16:50:27Z","completed_at":"2026-12-23T16:50:32Z","steps":[{"name":"Set up job","status":"in_progress","conclusion":null}]},` +
 		`{"status":"completed","conclusion":"failure","started_at":"2026-12-23T16:50:34Z","completed_at":"2026-12-23T16:50:38Z","steps":[{"name":"Summary","status":"completed","conclusion":"failure"}]}]}`
+	// ownSetupJobs: the repository's own setup step (a composite action
+	// checking the runner's disk) stopped the job, then the summary job
+	// failed because of it (#816).
+	ownSetupJobs = `{"total_count":2,"jobs":[` +
+		`{"status":"completed","conclusion":"failure","started_at":"2026-12-24T10:00:00Z","completed_at":"2026-12-24T10:01:00Z","steps":[{"name":"Set up job","status":"completed","conclusion":"success"},{"name":"Run ./.github/actions/check-disk","status":"completed","conclusion":"failure"},{"name":"Run tests","status":"completed","conclusion":"skipped"}]},` +
+		`{"status":"completed","conclusion":"failure","started_at":"2026-12-24T10:01:05Z","completed_at":"2026-12-24T10:01:20Z","steps":[{"name":"Set up job","status":"completed","conclusion":"success"},{"name":"All passed","status":"completed","conclusion":"failure"}]}]}`
+	// ownSetupAndTests: the same step stopped one job, while a job beside
+	// it failed its tests on its own.
+	ownSetupAndTests = `{"total_count":2,"jobs":[` +
+		`{"status":"completed","conclusion":"failure","started_at":"2026-12-24T10:00:00Z","completed_at":"2026-12-24T10:01:00Z","steps":[{"name":"Run ./.github/actions/check-disk","status":"completed","conclusion":"failure"},{"name":"Run tests","status":"completed","conclusion":"skipped"}]},` +
+		`{"status":"completed","conclusion":"failure","started_at":"2026-12-24T10:00:00Z","completed_at":"2026-12-24T10:03:00Z","steps":[{"name":"Run tests","status":"completed","conclusion":"failure"}]}]}`
 	testJobs = `{"total_count":1,"jobs":[{"status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success"},{"name":"Run tests","status":"completed","conclusion":"failure"}]}]}`
 )
 
@@ -38,16 +49,21 @@ func TestWebhookSetupFailedPullRunRerunOnce(t *testing.T) {
 		on               bool
 		attempt          string
 		want             int32
+		named            []string // ci.setup_steps
 	}{
-		{"setup failed", setupJobs, "open", 200, true, "1", 1},
-		{"runner lost", lostRunnerJobs, "open", 200, true, "1", 1},
-		{"runner lost, setting off", lostRunnerJobs, "open", 200, false, "1", 0},
-		{"real test failure", testJobs, "open", 200, true, "1", 0},
-		{"setting off", setupJobs, "open", 200, false, "1", 0},
-		{"closed pull request", setupJobs, "closed", 200, true, "1", 0},
-		{"newer push", setupJobs, "newer", 200, true, "1", 0},
-		{"second attempt", setupJobs, "open", 200, true, "2", 0},
-		{"unreadable jobs", setupJobs, "open", 500, true, "1", 0},
+		{"own setup step named", ownSetupJobs, "open", 200, true, "1", 1, []string{"Run ./.github/actions/check-disk"}},
+		{"own setup step not named", ownSetupJobs, "open", 200, true, "1", 0, nil},
+		{"own setup step named, setting off", ownSetupJobs, "open", 200, false, "1", 0, []string{"Run ./.github/actions/check-disk"}},
+		{"own setup step named, a test failed beside it", ownSetupAndTests, "open", 200, true, "1", 0, []string{"Run ./.github/actions/check-disk"}},
+		{"setup failed", setupJobs, "open", 200, true, "1", 1, nil},
+		{"runner lost", lostRunnerJobs, "open", 200, true, "1", 1, nil},
+		{"runner lost, setting off", lostRunnerJobs, "open", 200, false, "1", 0, nil},
+		{"real test failure", testJobs, "open", 200, true, "1", 0, nil},
+		{"setting off", setupJobs, "open", 200, false, "1", 0, nil},
+		{"closed pull request", setupJobs, "closed", 200, true, "1", 0, nil},
+		{"newer push", setupJobs, "newer", 200, true, "1", 0, nil},
+		{"second attempt", setupJobs, "open", 200, true, "2", 0, nil},
+		{"unreadable jobs", setupJobs, "open", 500, true, "1", 0, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -92,6 +108,7 @@ func TestWebhookSetupFailedPullRunRerunOnce(t *testing.T) {
 			leases, _ := lease.Open("")
 			cfg := config.Default()
 			cfg.CI.RerunStoppedOnPulls = c.on
+			cfg.CI.SetupSteps = c.named
 			app, err := New(client, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			if err != nil {
 				t.Fatal(err)
