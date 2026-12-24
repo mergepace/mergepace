@@ -25,6 +25,13 @@ func TestFindEveryKind(t *testing.T) {
 		return f
 	}
 	pr := func(p PR) func(*Facts) { return func(f *Facts) { f.PRs = []PR{p} } }
+	// quietThen is two days with nothing to do, then a task written d ago.
+	quietThen := func(d time.Duration) Facts {
+		return base(func(f *Facts) {
+			f.Tasks, f.LastAsked, f.ReadySince = []Task{{Ref: "#1", Ready: true}}, at(50*time.Hour), at(d)
+			f.Events = []events.Event{{At: at(50 * time.Hour), Kind: events.PRMerged}}
+		})
+	}
 	none := []string(nil)
 	cases := map[string]tc{
 		"nothing stuck": {base(func(*Facts) {}), none},
@@ -152,6 +159,18 @@ func TestFindEveryKind(t *testing.T) {
 			f.Tasks, f.LastAsked, f.WatchedSince = []Task{{Ref: "#1", Ready: true}}, time.Time{}, at(NoAgentAfter+tick)
 		}), []string{NoAgent}},
 		"no agent: nothing known": {base(func(f *Facts) { f.Tasks, f.LastAsked = []Task{{Ref: "#1", Ready: true}}, time.Time{} }), none},
+		// The first task after quiet days counts from when it was written,
+		// not from the last request and merge days before it.
+		"quiet days, then a task: just written":      {quietThen(NoAgentAfter - tick), none},
+		"quiet days, then a task: no agent since":    {quietThen(NoAgentAfter + tick), []string{NoAgent}},
+		"quiet days, then a task: under for a merge": {quietThen(NoMergesAfter - tick), []string{NoAgent}},
+		"quiet days, then a task: no merge since":    {quietThen(NoMergesAfter + tick), []string{NoAgent, NoMerges}},
+		"no agent: an old task, asked for since": {base(func(f *Facts) {
+			f.Tasks, f.LastAsked, f.ReadySince = []Task{{Ref: "#1", Ready: true}}, at(NoAgentAfter-tick), at(50*time.Hour)
+		}), none},
+		"no agent: nothing known but the task": {base(func(f *Facts) {
+			f.Tasks, f.LastAsked, f.ReadySince = []Task{{Ref: "#1", Ready: true}}, time.Time{}, at(50*time.Hour)
+		}), none},
 
 		// waiting_done: as soon as everything waited for is done.
 		"waiting: one still open": {base(func(f *Facts) {
@@ -264,6 +283,10 @@ func TestFindWaitingOne(t *testing.T) {
 	got = Find(Facts{Now: now, Tasks: []Task{{Ref: "#1", Ready: true}}, LastAsked: at(3 * time.Hour), Events: recent})
 	if len(got) != 1 || got[0].Why != "1 task is ready, and no agent has asked for work for 3 h." {
 		t.Errorf("%+v", got)
+	}
+	got = Find(Facts{Now: now, Tasks: []Task{{Ref: "#1", Ready: true}}, LastAsked: at(50 * time.Hour), ReadySince: at(3 * time.Hour), Events: recent})
+	if len(got) != 1 || got[0].Why != "1 task is ready, and no agent has asked for work for 3 h." || !got[0].Since.Equal(at(3*time.Hour)) {
+		t.Errorf("a task written 3 h ago: %+v", got)
 	}
 }
 

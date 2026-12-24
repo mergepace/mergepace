@@ -76,6 +76,9 @@ func everyStuck(now time.Time) []stuckLine {
 		if k == stuck.QuestionSettled {
 			it.RemoveLabel = "needs-answer"
 		}
+		if k == stuck.StartBlocked {
+			it.Refs, it.Fix = []string{"PR #61", "PR #62"}, stuck.NoReviewerFix
+		}
 		if k == stuck.FlakyTest {
 			it.Copy = "Fix the flaky test TestA."
 		}

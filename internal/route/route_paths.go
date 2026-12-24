@@ -162,8 +162,11 @@ type Queue struct {
 	// Ready counts the free tasks no agent holds that could all be claimed
 	// at once: in hand-out order, a task whose Paths overlap one already
 	// counted is listed but not counted.
-	Ready  int
-	Titles map[string]string // every ready issue's title by reference ("#12")
+	Ready int
+	// ReadySince is when the oldest task Ready counts was written (zero for
+	// none, or when one of them doesn't say).
+	ReadySince time.Time
+	Titles     map[string]string // every ready issue's title by reference ("#12")
 	// FreeTier is the tier of the first task that waits for nothing,
 	// among all of them (not only the first MaxQueue); empty for none or
 	// the fix-main task.
@@ -259,6 +262,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 	busy := r.busy(snap, active, "", "")
 	leased := r.taken(repo, snap, active)
 	var aside map[int]bool
+	var written []time.Time // when each task Ready counts was written
 	// While main is red, the fix-main task comes first, unless someone
 	// holds it or main is red only because CI runners were lost. It holds
 	// no files, so its paths never need a look.
@@ -268,6 +272,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 		if !leased[fix.Ref] {
 			q.Tasks = append(q.Tasks, Queued{Task: *fix})
 			q.Ready++
+			written = append(written, fix.Order)
 		}
 	}
 	// Tasks held for a person (needsperson.go), or edited after they were
@@ -375,6 +380,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 					q.StartHeld[tier]++
 				}
 				q.Ready++
+				written = append(written, task.Order)
 			}
 		}
 		held := waitsForPerson(t.WaitsFor)
@@ -393,6 +399,9 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 	q.PullBlocks = sortPullBlocks(pullBlocks, snap.inFlight)
 	if q.Ready == 0 {
 		q.NothingStartable = nothingStartable(heldBy)
+	} else {
+		// A time nobody knows is zero, before every other.
+		q.ReadySince = slices.MinFunc(written, time.Time.Compare)
 	}
 	return q, nil
 }

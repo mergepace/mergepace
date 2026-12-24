@@ -464,6 +464,15 @@ type reviewWait struct {
 	since  time.Time
 }
 
+// waitRefs are the heads in waits as an item's Refs.
+func waitRefs(waits []reviewWait) []string {
+	var out []string
+	for _, w := range waits {
+		out = append(out, fmt.Sprintf("PR #%d", w.number))
+	}
+	return out
+}
+
 // noReviewerWhy is the start_blocked item's why when it stands for the
 // heads in waits: how many, the longest wait and its pull request, then
 // the hold's own why (which names the launchers). waits is sorted, the
@@ -847,3 +856,10 @@ func CIHold(items []Item, start, now time.Time) (it Item, holds, lapsed bool) {
 func CIHoldWhy(it Item) string {
 	return it.Why + " No new work starts until CI starts again or someone presses “CI is fixed” (at most 6 h); fixing and reviewing go on."
 }
+
+// noReviewerHere is why no reviewer comes where nothing starts one
+// (Facts.NoReviewer), and NoReviewerFix what to do about it.
+const (
+	noReviewerHere = "No connection here starts reviewers."
+	NoReviewerFix  = "Add an agent that reviews on the Team page, or start a reviewer yourself. Or pick Balanced or Fast on the Rules page, so fewer changes need one."
+)

@@ -425,6 +425,14 @@ type Facts struct {
 	FlakyTasks []FlakyTask
 	// LastAsked is when an agent last asked for work (zero: not known).
 	LastAsked time.Time
+	// ReadySince is when the oldest of the ready Tasks was written (zero:
+	// not known). After quiet days with nothing to do, no agent and no merge
+	// are missed only from then.
+	ReadySince time.Time
+	// NoReviewer is true when nothing brings a reviewer to this repository
+	// by itself: no connection of it starts reviewers, and no reviewer
+	// session waits for work.
+	NoReviewer bool
 	// MainTests is the tests state on main, since MainTestsSince.
 	MainTests      string
 	MainTestsSince time.Time
@@ -705,6 +713,7 @@ func Find(f Facts) []Item {
 	// item to be listed: that item says, once, why no reviewer comes, and
 	// stands for the heads that wait for one (#2449: never two items for
 	// the same cause). -1: none.
+	// Where nothing starts reviewers at all, one item stands for them too.
 	noReviewer := -1
 	for i, h := range f.Held {
 		if blocksEveryReviewer(h) && !h.Since.IsZero() && f.Now.Sub(h.Since) >= StartBlockedAfter {
@@ -939,7 +948,7 @@ func Find(f Facts) []Item {
 				fmt.Sprintf("Tests passed on %s %s ago, and no reviewer has been started for it: %s", ref, ago(since), pausedWords(f.Paused)), resumeFix(f.Paused))
 		case p.Tests == TestsPassing && p.Needs == NeedsReviewer && !p.ReviewerOn && p.Approvals < max(p.Needed, 1):
 			since := latest(p.TestsSince, p.HeadPushed)
-			if noReviewer >= 0 {
+			if noReviewer >= 0 || f.NoReviewer {
 				if !since.IsZero() && f.Now.Sub(since) >= ReviewWaitingAfter {
 					waits = append(waits, reviewWait{p.Number, since})
 				}
@@ -952,6 +961,12 @@ func Find(f Facts) []Item {
 			add(ReviewWaiting, ref, since, ReviewWaitingAfter,
 				fmt.Sprintf("Tests passed on %s %s ago, and it still needs %s (%d so far).", ref, ago(since), approvals(p), p.Approvals), "")
 		}
+	}
+
+	if noReviewer < 0 && len(waits) > 0 {
+		why := noReviewerWhy(waits, noReviewerHere, ago) // sorts them, the longest first
+		add(StartBlocked, f.Repo, waits[0].since, StartBlockedAfter, why, NoReviewerFix)
+		out[len(out)-1].Refs = waitRefs(waits)
 	}
 
 	out = groupBehind(out, behind, ago)
@@ -1028,9 +1043,16 @@ func Find(f Facts) []Item {
 
 	if ready > 0 {
 		tasks := fmt.Sprintf("%d %s ready", ready, wording.Plural(ready, "task is", "tasks are"))
-		asked := firstKnown(f.LastAsked, f.WatchedSince)
+		// Nobody is missed before there was a task.
+		since := func(t time.Time) time.Time {
+			if t.IsZero() {
+				return t // not known
+			}
+			return latest(t, f.ReadySince)
+		}
+		asked := since(firstKnown(f.LastAsked, f.WatchedSince))
 		noAgentWhy := fmt.Sprintf("%s, and no agent has asked for work for %s.", tasks, ago(asked))
-		merged := lastMerge(f)
+		merged := since(lastMerge(f))
 		noMergesWhy := fmt.Sprintf("%s, and nothing has merged for %s.", tasks, ago(merged))
 		pauseFix := ""
 		if f.Paused != PauseNone {
@@ -1086,10 +1108,7 @@ func Find(f Facts) []Item {
 		case heldNoLauncher:
 			if i == noReviewer && len(waits) > 0 {
 				add(StartBlocked, f.Repo, h.Since, StartBlockedAfter, noReviewerWhy(waits, h.Why, ago), startBlockedFix(h.Role))
-				it := &out[len(out)-1]
-				for _, w := range waits {
-					it.Refs = append(it.Refs, fmt.Sprintf("PR #%d", w.number))
-				}
+				out[len(out)-1].Refs = waitRefs(waits)
 				continue
 			}
 			add(StartBlocked, f.Repo, h.Since, StartBlockedAfter, h.Why, startBlockedFix(h.Role))
