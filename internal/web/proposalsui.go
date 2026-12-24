@@ -290,7 +290,7 @@ func (s *Server) proposalsRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /r/{owner}/{name}/proposals/{id}/apply", s.settingsUI(s.applyProposal))
 	mux.Handle("POST /r/{owner}/{name}/proposals/{id}/skip", s.settingsUI(s.skipProposal))
 	mux.Handle("POST /r/{owner}/{name}/proposals/undo-instructions", s.settingsUI(s.undoInstructions))
-	mux.Handle("POST /r/{owner}/{name}/proposals/{id}/try", s.settingsUI(s.tryProposal))
+	mux.Handle("POST /r/{owner}/{name}/proposals/{id}/try", s.settingsUI(learnSource{s}.tryProposal))
 }
 
 // Try it (#557, docs/design/learning/README.md, "Instructions"): an
@@ -324,17 +324,17 @@ func proposalIdea(p proposals.Proposal, was string) (runner.TextIdea, bool) {
 // fillProposalTries adds to Rules › Rules for agents each new proposal
 // that only adds text for builders, while try is in force, with Try it for
 // an admin. Saved data only: the proposals and the settings.
-func (s *Server) fillProposalTries(ctx context.Context, v *agentRulesView, blocks []agentrules.Block) {
-	if s.Proposals == nil || s.Proposals.Store == nil {
+func (l learnSource) fillProposalTries(ctx context.Context, v *agentRulesView, blocks []agentrules.Block) {
+	if l.s.Proposals == nil || l.s.Proposals.Store == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, tokenReadWait)
 	defer cancel()
-	f, err := (learnSource{s}).TextFacts(ctx, v.Repo, runner.RoleBuilder, s.Now())
+	f, err := l.TextFacts(ctx, v.Repo, runner.RoleBuilder, l.s.Now())
 	if err != nil || !runner.AllowsText(f) {
 		return
 	}
-	list, err := s.Proposals.New(ctx, strings.ToLower(v.Repo))
+	list, err := l.s.Proposals.New(ctx, strings.ToLower(v.Repo))
 	if err != nil {
 		return
 	}
@@ -364,22 +364,22 @@ func (s *Server) fillProposalTries(ctx context.Context, v *agentRulesView, block
 // it. The admin check is made again here, and the proposal and the text it
 // adds to are read again; it answers on Rules › Rules for agents. The
 // proposal is marked applied once its trial is saved.
-func (s *Server) tryProposal(w http.ResponseWriter, r *http.Request) {
-	repo, ok := s.proposalPress(w, r)
+func (l learnSource) tryProposal(w http.ResponseWriter, r *http.Request) {
+	repo, ok := l.s.proposalPress(w, r)
 	if !ok {
 		return
 	}
-	p, ok := s.pressedProposal(w, r, repo)
+	p, ok := l.s.pressedProposal(w, r, repo)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
 	answer := func(code int, saved, problem string) {
-		s.agentRulesShow(w, r, repo, code, func(v *agentRulesView) { v.Saved, v.Problem = saved, problem })
+		l.s.agentRulesShow(w, r, repo, code, func(v *agentRulesView) { v.Saved, v.Problem = saved, problem })
 	}
-	now := s.Now()
-	f, err := (learnSource{s}).TextFacts(ctx, repo, runner.RoleBuilder, now)
+	now := l.s.Now()
+	f, err := l.TextFacts(ctx, repo, runner.RoleBuilder, now)
 	if err != nil {
 		answer(http.StatusServiceUnavailable, "", proposalTryFail)
 		return
@@ -389,7 +389,7 @@ func (s *Server) tryProposal(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusConflict, "", proposalTryNot)
 		return
 	}
-	t, err := s.startTextTrial(ctx, repo, idea, now)
+	t, err := l.startTextTrial(ctx, repo, idea, now)
 	switch {
 	case errors.Is(err, runner.ErrNotTry):
 		answer(http.StatusConflict, "", proposalTryOff)
@@ -404,12 +404,12 @@ func (s *Server) tryProposal(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusConflict, "", proposalTryNot)
 		return
 	case err != nil:
-		s.Log.Warn("proposals: starting a trial of a proposal", "repo", repo, "proposal", p.ID, "err", err)
+		l.s.Log.Warn("proposals: starting a trial of a proposal", "repo", repo, "proposal", p.ID, "err", err)
 		answer(http.StatusServiceUnavailable, "", proposalTryFail)
 		return
 	}
-	s.Log.Info("proposal tried", "repo", repo, "proposal", p.ID, "trial", t.ID, "by", s.user(r))
-	s.decided(ctx, r, repo, p, nil, false)
+	l.s.Log.Info("proposal tried", "repo", repo, "proposal", p.ID, "trial", t.ID, "by", l.s.user(r))
+	l.s.decided(ctx, r, repo, p, nil, false)
 	answer(http.StatusOK, proposalTrying, "")
 }
 

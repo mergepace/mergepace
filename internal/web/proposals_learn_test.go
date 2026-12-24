@@ -178,7 +178,7 @@ func TestProposalTriedOnlyOnPress(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, "Try it") || !strings.Contains(body, "Run go vet before you push.") {
 		t.Fatalf("Rules answered %d without Try it", code)
 	}
-	x.app.tryPromptSuggestions(context.Background(), "acme/app", x.now)
+	learnSource{x.app}.tryPromptSuggestions(context.Background(), "acme/app", x.now)
 	if n := tl.count(); n != 0 {
 		t.Fatalf("%d trials started without a press", n)
 	}
@@ -242,7 +242,7 @@ func TestHelperAddOnlyTriedByItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x.app.tryPromptSuggestions(ctx, "acme/app", x.now)
+	learnSource{x.app}.tryPromptSuggestions(ctx, "acme/app", x.now)
 	tr := tl.only(t)
 	if tr.Role != "builder" || string(tr.New) != `"Run go vet."` || !strings.HasPrefix(tr.Source, runner.SourceHelper+":") {
 		t.Fatalf("trial %+v", tr.Trial)
@@ -258,7 +258,7 @@ func TestHelperAddOnlyTriedByItself(t *testing.T) {
 		t.Fatalf("%d suggestions marked as being tried, want 1 (#%d)", got, kept[2].ID)
 	}
 	// Run again, nothing more starts: the one trial is open.
-	x.app.tryPromptSuggestions(ctx, "acme/app", x.now.Add(7*24*time.Hour))
+	learnSource{x.app}.tryPromptSuggestions(ctx, "acme/app", x.now.Add(7*24*time.Hour))
 	tl.only(t)
 }
 
@@ -272,7 +272,7 @@ func TestHelperNotTriedUnlessTry(t *testing.T) {
 		{Kind: helperuse.KindRoleText, Role: "builder", Text: "Run the tests.\nRun go vet."}}, x.now); err != nil {
 		t.Fatal(err)
 	}
-	x.app.tryPromptSuggestions(ctx, "acme/app", x.now)
+	learnSource{x.app}.tryPromptSuggestions(ctx, "acme/app", x.now)
 	if n := tl.count(); n != 0 {
 		t.Fatalf("%d trials under auto", n)
 	}

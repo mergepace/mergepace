@@ -786,7 +786,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	// Then, on a trial's new side, the block it adds after the admins'
 	// text (builders only, #557); its trial and side are saved with the
 	// start.
-	if added := s.trialText(ctx, st); added != "" {
+	if added := (learnSource{s}).trialText(ctx, st); added != "" {
 		text = strings.TrimRight(text, "\n") + "\n\n" + added
 	}
 	// Then the skills for its role, as references are listed: only to a

@@ -54,7 +54,7 @@ const (
 func (s *Server) promptSuggestRun(ctx context.Context, repo string, now time.Time) (time.Time, error) {
 	next, err := s.weeklyHelperRun(ctx, repo, now, helperuse.PromptSuggestions, recovery.PromptInstructions, weeklyAskOf(s.promptFacts, recovery.PromptCase, recovery.CheckPrompts))
 	if err == nil {
-		s.tryPromptSuggestions(ctx, repo, now)
+		learnSource{s}.tryPromptSuggestions(ctx, repo, now)
 	}
 	return next, err
 }
@@ -67,15 +67,15 @@ func (s *Server) promptSuggestRun(ctx context.Context, repo string, now time.Tim
 // suggestion (one that
 // changes or removes text, a rule, another role's text) still waits for an
 // admin's Apply, and so does this one when a trial can't start now.
-func (s *Server) tryPromptSuggestions(ctx context.Context, repo string, now time.Time) {
-	if s.HelperUses.Store == nil {
+func (l learnSource) tryPromptSuggestions(ctx context.Context, repo string, now time.Time) {
+	if l.s.HelperUses.Store == nil {
 		return
 	}
-	list, err := s.HelperUses.Waiting(ctx, repo, helperuse.PromptSuggestions)
+	list, err := l.s.HelperUses.Waiting(ctx, repo, helperuse.PromptSuggestions)
 	if err != nil || len(list) == 0 {
 		return
 	}
-	f, err := (learnSource{s}).TextFacts(ctx, repo, runner.RoleBuilder, now)
+	f, err := l.TextFacts(ctx, repo, runner.RoleBuilder, now)
 	if err != nil || !runner.AllowsText(f) {
 		return
 	}
@@ -84,12 +84,12 @@ func (s *Server) tryPromptSuggestions(ctx context.Context, repo string, now time
 		if !ok {
 			continue
 		}
-		_, err := s.startTextTrial(ctx, repo, idea, now)
+		_, err := l.startTextTrial(ctx, repo, idea, now)
 		if errors.Is(err, runner.ErrTriedLately) {
 			continue
 		}
 		if err != nil && !errors.Is(err, runner.ErrTrialOpen) {
-			s.Log.Warn("prompt suggestions: couldn't start a trial of a suggestion; it waits for an admin", "repo", repo, "suggestion", sg.ID, "err", err)
+			l.s.Log.Warn("prompt suggestions: couldn't start a trial of a suggestion; it waits for an admin", "repo", repo, "suggestion", sg.ID, "err", err)
 		}
 		return
 	}
@@ -262,7 +262,7 @@ func promptEdit(blocks []agentrules.Block, sg helperuse.Suggestion) (next []agen
 // what each changes, the text now and the new one, the numbers behind it,
 // and Apply and Skip for an admin. The rules' own viewers see them only.
 func (s *Server) fillPromptSuggestions(ctx context.Context, v *agentRulesView, blocks []agentrules.Block) {
-	s.fillProposalTries(ctx, v, blocks)
+	learnSource{s}.fillProposalTries(ctx, v, blocks)
 	list := s.helperWaiting(ctx, v.Repo, helperuse.PromptSuggestions)
 	if len(list) == 0 {
 		return

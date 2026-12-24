@@ -618,8 +618,8 @@ func (l learnSource) SaveKeptText(ctx context.Context, repo, role, added, becaus
 // are saved the first time (the first saved is kept); a fix start gets the
 // side of the start that opened its pull request. Anything that can't be
 // read or saved lays nothing, so the start is told the saved text alone.
-func (s *Server) trialText(ctx context.Context, st launcher.Start) string {
-	db := s.levelsStore()
+func (l learnSource) trialText(ctx context.Context, st launcher.Start) string {
+	db := l.s.levelsStore()
 	t, ok := openTrialOf(ctx, db, st.Repo)
 	if !ok || !runner.IsText(t) || !runner.MayTryText(string(st.Role)) {
 		return ""
@@ -628,10 +628,10 @@ func (s *Server) trialText(ctx context.Context, st launcher.Start) string {
 	if !ok {
 		return ""
 	}
-	now := s.Now()
-	f, err := (learnSource{s}).TextFacts(ctx, st.Repo, string(st.Role), now)
+	now := l.s.Now()
+	f, err := l.TextFacts(ctx, st.Repo, string(st.Role), now)
 	if err != nil {
-		s.Log.Warn("start_info: couldn't read a trial's facts; the start gets the saved text alone", "repo", st.Repo, "start", st.ID, "err", err)
+		l.s.Log.Warn("start_info: couldn't read a trial's facts; the start gets the saved text alone", "repo", st.Repo, "start", st.ID, "err", err)
 		return ""
 	}
 	if runner.AddedText(t, string(st.Role), learn.SideNew, f, now) == "" {
@@ -642,12 +642,12 @@ func (s *Server) trialText(ctx context.Context, st launcher.Start) string {
 		return ""
 	}
 	if id == 0 {
-		side, ok = runner.TrialSide(t, string(st.Role), st.ID, s.openerSide(ctx, starts, st, t))
+		side, ok = runner.TrialSide(t, string(st.Role), st.ID, l.openerSide(ctx, starts, st, t))
 		if !ok {
 			return ""
 		}
 		if err := starts.SaveStartTrial(ctx, st.Repo, st.ID, t.ID, side); err != nil {
-			s.Log.Warn("start_info: couldn't save a start's side of a trial; it gets the saved text alone", "repo", st.Repo, "start", st.ID, "err", err)
+			l.s.Log.Warn("start_info: couldn't save a start's side of a trial; it gets the saved text alone", "repo", st.Repo, "start", st.ID, "err", err)
 			return ""
 		}
 		if id, side, _, err = starts.StartTrialSide(ctx, st.Repo, st.ID); err != nil {
@@ -664,15 +664,15 @@ func (s *Server) trialText(ctx context.Context, st launcher.Start) string {
 // st fixes, from the saved runs: old when st fixes none, the opener isn't
 // in t, or it can't be read. A fix start never adds a task to the count
 // (each task counts for the start that took it first).
-func (s *Server) openerSide(ctx context.Context, starts trialStarts, st launcher.Start, t learn.Trial) learn.Side {
+func (l learnSource) openerSide(ctx context.Context, starts trialStarts, st launcher.Start, t learn.Trial) learn.Side {
 	if st.PR <= 0 {
 		return ""
 	}
-	rd, ok := s.Usage.(tokenReportReader)
+	rd, ok := l.s.Usage.(tokenReportReader)
 	if !ok {
 		return learn.SideOld
 	}
-	runs, err := rd.UsageRuns(ctx, []string{st.Repo}, t.Started, s.Now())
+	runs, err := rd.UsageRuns(ctx, []string{st.Repo}, t.Started, l.s.Now())
 	if err != nil {
 		return learn.SideOld
 	}
@@ -702,8 +702,8 @@ type textTrialDB interface {
 // (runner.NewTextTrial's checks on the saved facts, then the open trial
 // and the 90 days). The caller decides who may start it: the helper's
 // suggestion by itself, an agent's proposal only on an admin's press.
-func (s *Server) startTextTrial(ctx context.Context, repo string, idea runner.TextIdea, now time.Time) (learn.Trial, error) {
-	db := s.levelsStore()
+func (l learnSource) startTextTrial(ctx context.Context, repo string, idea runner.TextIdea, now time.Time) (learn.Trial, error) {
+	db := l.s.levelsStore()
 	if k, ok := db.(keptChains); ok {
 		db = k.LevelsStore
 	}
@@ -711,7 +711,7 @@ func (s *Server) startTextTrial(ctx context.Context, repo string, idea runner.Te
 	if !ok {
 		return learn.Trial{}, errors.New("this server keeps no trials")
 	}
-	f, err := (learnSource{s}).TextFacts(ctx, repo, idea.Role, now)
+	f, err := l.TextFacts(ctx, repo, idea.Role, now)
 	if err != nil {
 		return learn.Trial{}, err
 	}
@@ -738,6 +738,6 @@ func (s *Server) startTextTrial(ctx context.Context, repo string, idea runner.Te
 		}
 		return learn.Trial{}, err
 	}
-	s.Log.Info("trial started", "repo", repo, "trial", saved.ID, "role", idea.Role, "source", idea.Source)
+	l.s.Log.Info("trial started", "repo", repo, "trial", saved.ID, "role", idea.Role, "source", idea.Source)
 	return saved.Trial, nil
 }
