@@ -34,6 +34,11 @@ func insertSealed(t *testing.T, db *DB, table, id string, v []byte) {
 		_, err = db.pool.Exec(ctx, `INSERT INTO oauth_grants (id, user_id, gen, created, expires, last) VALUES ($1, 1, 1, $3, $3, $2)`, id, v, now)
 	case SealedTaskHooks:
 		_, err = db.pool.Exec(ctx, `INSERT INTO task_hook_secrets (id, secret, made_at) VALUES ($1, $2, $3)`, id, v, now)
+	case SealedHostTokens:
+		_, err = db.pool.Exec(ctx, `INSERT INTO sign_in_sessions (id, user_id, login, created, expires) VALUES ($1, 1, 'octo', $2, $2)`, "session-of-"+id, now)
+		if err == nil {
+			_, err = db.pool.Exec(ctx, `INSERT INTO host_tokens (id, session_hash, pair) VALUES ($1, $2, $3)`, id, "session-of-"+id, v)
+		}
 	case SealedSetupCodes:
 		insertSetupCode(t, db, id, v, v)
 	default:

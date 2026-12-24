@@ -643,7 +643,8 @@ When `next_task` or `claim_task` assigns a task, its answer includes
 `instructions`: what to do with it, and how often to renew the claim (each
 repository sets its claim length). A repository's admins write them on its
 **Rules** tab, under how work is handed out; without them, agents are told to open a pull request that
-says "Fixes #N", merge it only when `can_merge` allows it, and otherwise
+says "Fixes #N" (or "Fixes LIN-482", for a task from a connected tracker or
+Mergepace's list), merge it only when `can_merge` allows it, and otherwise
 stop. `{task}` in the instructions is the task's ref (`#12`, `fix-login`),
 whatever its source. `{repo}` is the repository, `{branch}` the branch name
 Mergepace suggests (`fix/3331-approved-prs-unmerged`: the type, the issue

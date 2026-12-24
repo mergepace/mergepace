@@ -333,11 +333,13 @@ document.addEventListener("htmx:configRequest", function (e) {
 // changes. Once the person submits it, an answer to a redraw still on its
 // way is dropped, and the request cancelled: it would swap the old view in
 // over what the submit is saving (#3424). A newer redraw cancelling an
-// older one is hx-sync="this:replace" on the form.
+// older one is hx-sync="this:replace" on the form. Enter in a box submits
+// "show", which the change's own redraw already answers.
 (function () {
   document.addEventListener("submit", function (e) {
     var f = e.target;
     if (!f || !f.hasAttribute || !f.hasAttribute("data-drop-late")) return;
+    if (window.htmx && e.submitter && e.submitter.value === "show") { e.preventDefault(); return; }
     f._mpSubmitted = true;
     if (window.htmx) window.htmx.trigger(f, "htmx:abort");
   }, true);
@@ -646,7 +648,9 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
 // A button that posts with htmx is disabled, and shown busy, until its
 // answer comes, so a second tap doesn't post twice. Every hx-post gets it
 // here, so no page has to add hx-disabled-elt. htmx swaps the answer in
-// place without moving the page, so the scroll position is kept.
+// place without moving the page, so the scroll position is kept. Not a form
+// that redraws itself as it changes (data-drop-late, above): what is on its
+// way then is no press, and Save or a second + pressed meanwhile counts.
 (function () {
   function buttons(el) {
     if (el.matches("button, input[type=submit]")) return [el];
@@ -660,6 +664,7 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
   document.addEventListener("htmx:beforeSend", function (e) {
     var d = e.detail, el = d && d.elt;
     if (!el || !el.matches || !d.requestConfig || String(d.requestConfig.verb).toLowerCase() === "get") return;
+    if (el.hasAttribute("data-drop-late")) return;
     var busy = buttons(el).filter(function (b) { return !b.disabled; });
     // A button that is disabled lets the focus go: it has it back with the
     // answer, or on the button drawn in its place (keep, above).
@@ -677,9 +682,10 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
 })();
 
 // A plain form marked data-once posts once: a second tap while it's on
-// its way does nothing, and its buttons are disabled and shown busy (#3179).
-// They're disabled just after the submit, so the button that sent it still
-// counts in what's sent; coming back to the page (Back) turns them on again.
+// its way does nothing: its buttons are disabled, and the pressed one is
+// shown busy (#3179). They're disabled just after the submit, so the button
+// that sent it still counts in what's sent; coming back to the page (Back)
+// turns them on again.
 (function () {
   document.addEventListener("submit", function (e) {
     var f = e.target;
@@ -687,8 +693,10 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
     if (f._mpSent) { e.preventDefault(); return; }
     f._mpSent = true;
     setTimeout(function () {
-      Array.prototype.forEach.call(f.querySelectorAll("button, input[type=submit]"), function (b) {
-        b.disabled = true; b.setAttribute("aria-busy", "true");
+      f._mpOff = Array.prototype.filter.call(f.querySelectorAll("button, input[type=submit]"), function (b) { return !b.disabled; });
+      f._mpOff.forEach(function (b) {
+        b.disabled = true;
+        if (!e.submitter || b === e.submitter) b.setAttribute("aria-busy", "true");
       });
     }, 0);
   });
@@ -696,9 +704,7 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
     Array.prototype.forEach.call(document.querySelectorAll("form[data-once]"), function (f) {
       if (!f._mpSent) return;
       f._mpSent = false;
-      Array.prototype.forEach.call(f.querySelectorAll("button, input[type=submit]"), function (b) {
-        b.disabled = false; b.removeAttribute("aria-busy");
-      });
+      (f._mpOff || []).forEach(function (b) { b.disabled = false; b.removeAttribute("aria-busy"); });
     });
   });
 })();

@@ -221,7 +221,11 @@ func (db *DB) SaveSignIn(ctx context.Context, s auth.SavedSession, perAccount in
 	if si.At.IsZero() {
 		si.At = s.Created
 	}
-	if err := db.SaveSessionSignIn(ctx, s.ID, identity, si); err != nil {
+	err = db.SaveSessionSignIn(ctx, s.ID, identity, si)
+	if err == nil && len(s.HostToken) > 0 {
+		err = db.SaveHostToken(ctx, s.ID, s.Identity.Provider, s.HostToken)
+	}
+	if err != nil {
 		if derr := db.DeleteSignIn(ctx, s.ID); derr != nil {
 			return 0, errors.Join(err, derr)
 		}

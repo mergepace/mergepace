@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -141,6 +142,13 @@ type signinData struct {
 	// through its company sign-in alone: such a session opens no
 	// repository, so the page says so and offers GitHub.
 	SignedInCompany string
+	// Hosts are the other code hosts to sign in with (internal/hostsignin),
+	// HostProblem what went wrong there and what to do next, and
+	// SignedInHost the one this browser is signed in with alone: such a
+	// session opens no repository yet.
+	Hosts        []hostsignin.Button
+	HostProblem  string
+	SignedInHost string
 }
 
 // GitHubURL starts GitHub sign-in, keeping next.
@@ -654,6 +662,10 @@ func (s *Server) renderSignin(w http.ResponseWriter, r *http.Request, code int, 
 		d.GitHub = true
 		d.Company = s.companyAvailable()
 		d.SignedInCompany = s.companySignedIn(r)
+		d.Hosts = s.MoreSignIns.Hosts.Buttons(d.Next)
+		if len(d.Hosts) > 0 {
+			d.SignedInHost = s.MoreSignIns.Hosts.SignedIn(s.Auth.Account(r))
+		}
 	case s.UIToken != "":
 		d.Password = true
 	default:

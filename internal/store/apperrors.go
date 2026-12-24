@@ -286,3 +286,34 @@ func (db *DB) ErrorVersions(ctx context.Context, repo string, kinds []string) ([
 	}
 	return out, nil
 }
+
+// AppErrorsSeen returns what apperrors.WouldMake reads of repo's kinds:
+// whether each was ever fatal and its count on each day since since (UTC).
+// One read of saved rows, at most apperrors.MaxKinds kinds; a kind with no
+// day in the window isn't returned.
+func (db *DB) AppErrorsSeen(ctx context.Context, repo string, since time.Time) ([]apperrors.Seen, error) {
+	rows, err := db.pool.Query(ctx, `SELECT k.kind, k.fatal, to_char(d.day, 'YYYY-MM-DD'), d.seen
+		FROM app_error_days d JOIN app_error_kinds k ON k.repo = d.repo AND k.kind = d.kind
+		WHERE d.repo = lower($1) AND d.day >= $2::date
+		ORDER BY k.kind, d.day LIMIT $3`, strings.TrimSpace(repo), since.UTC().Format(time.DateOnly), apperrors.MaxKinds*apperrors.WouldMakeDays)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []apperrors.Seen
+	last := ""
+	for rows.Next() {
+		var key, day string
+		var fatal bool
+		var n int64
+		if err := rows.Scan(&key, &fatal, &day, &n); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || key != last {
+			out = append(out, apperrors.Seen{Fatal: fatal, Days: map[string]int64{}})
+			last = key
+		}
+		out[len(out)-1].Days[day] = n
+	}
+	return out, rows.Err()
+}
