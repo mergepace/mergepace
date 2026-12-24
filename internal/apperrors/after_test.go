@@ -85,27 +85,26 @@ type fakeAfterTasks struct {
 }
 
 func (f *fakeAfterTasks) ReopenErrorTask(_ context.Context, _, ref, by, note string, needsYou bool) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	nu := ""
 	if needsYou {
 		nu = " needs-you"
 	}
-	f.said = append(f.said, "reopen "+ref+" "+by+nu+": "+note)
-	return nil
+	return f.say("reopen " + ref + " " + by + nu + ": " + note)
 }
 
 func (f *fakeAfterTasks) NoteErrorTask(_ context.Context, _, ref, note string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.said = append(f.said, "note "+ref+": "+note)
-	return nil
+	return f.say("note " + ref + ": " + note)
 }
 
 func (f *fakeAfterTasks) CloseErrorTask(_ context.Context, _, ref, note string) error {
+	return f.say("close " + ref + ": " + note)
+}
+
+// say records one line of what the task list was told.
+func (f *fakeAfterTasks) say(line string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.said = append(f.said, "close "+ref+": "+note)
+	f.said = append(f.said, line)
 	return nil
 }
 
