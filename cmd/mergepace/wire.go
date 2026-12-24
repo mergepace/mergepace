@@ -874,17 +874,10 @@ func (l errorTaskList) PutErrorTask(ctx context.Context, repo string, t apperror
 type onceKeysDB struct{ conn func() *store.DB }
 
 func (d onceKeysDB) ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error) {
-	db, err := connectedDB(d.conn)
-	if err != nil {
-		return false, err
-	}
-	return db.ClaimEventOnce(ctx, repo, key, now)
+	return onDB(func() (*store.DB, error) { return connectedDB(d.conn) }, func(db *store.DB) (bool, error) { return db.ClaimEventOnce(ctx, repo, key, now) })
 }
 
 func (d onceKeysDB) ForgetEventOnce(ctx context.Context, repo, key string) error {
-	db, err := connectedDB(d.conn)
-	if err != nil {
-		return err
-	}
-	return db.ForgetEventOnce(ctx, repo, key)
+	_, err := onDB(func() (*store.DB, error) { return connectedDB(d.conn) }, func(db *store.DB) (struct{}, error) { return struct{}{}, db.ForgetEventOnce(ctx, repo, key) })
+	return err
 }
