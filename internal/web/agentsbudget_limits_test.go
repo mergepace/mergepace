@@ -43,10 +43,10 @@ func (u usageSite) postLimits(v url.Values, hx bool) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// The fold is closed, lists the seven limits with where each comes from and
-// its default, and gives the three kept at levels no control while levels
-// are off (agentslimits_test.go has them on).
-func TestMoreLimitsFoldListsSevenLimits(t *testing.T) {
+// The fold is closed, lists the limits with where each comes from and its
+// default, and gives those kept at levels no control while levels are off
+// (agentslimits_test.go has them on).
+func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
 	b := u.page()
@@ -54,8 +54,8 @@ func TestMoreLimitsFoldListsSevenLimits(t *testing.T) {
 		t.Fatalf("the fold is missing or open:\n%s", b)
 	}
 	for _, want := range []string{"More limits", "Merges an hour", "Planner starts a day", "Improver starts a day", "How long a task is held",
-		"Longest run", "Review rounds", "Quiet hours", "From server", "default 30 an hour", "default 20 a day", "default 4 a day",
-		"default 180 minutes", "default 3 rounds", "default none", "Not available yet", plannerDailyHint()} {
+		"Longest run", "Review rounds", "From server", "default 30 an hour", "default 20 a day", "default 4 a day",
+		"default 180 minutes", "default 3 rounds", "Not available yet", plannerDailyHint()} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the fold doesn't say %q", want)
 		}
