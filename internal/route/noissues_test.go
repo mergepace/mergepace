@@ -41,7 +41,7 @@ func TestCodeHostWithoutIssues(t *testing.T) {
 	for _, on := range [][]string{nil, {config.SourceGitHub}} {
 		cfg := config.Default()
 		cfg.Tasks.Sources = on
-		if got := r.sources(cfg); len(got) != 0 {
+		if got := r.sources("acme/app", cfg); len(got) != 0 {
 			t.Errorf("sources %v: %v, want none", on, got)
 		}
 	}

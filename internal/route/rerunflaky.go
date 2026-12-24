@@ -112,8 +112,8 @@ func (r *Router) RerunReportedFlaky(ctx context.Context, repo string, pr int, he
 // run again, as RerunReportedFlaky says. started, when set, is called with
 // each run the code host accepted.
 func (r *Router) rerunCommitFailed(ctx context.Context, repo, head string, first func() bool, started func(id string)) (FlakyRerun, error) {
-	rr, ok := r.Src.(MainRerunner)
-	cr, ok2 := r.Src.(commitRunner)
+	rr, ok := r.SrcOf(repo).(MainRerunner)
+	cr, ok2 := r.SrcOf(repo).(commitRunner)
 	if !ok || !ok2 {
 		return FlakyRerunOff, nil
 	}

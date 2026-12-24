@@ -83,7 +83,7 @@ func (r *Router) asksQuestion(ctx context.Context, repo, task string) (asked, un
 	if label == "" {
 		return false, false, ""
 	}
-	for _, src := range r.sources(cfg) {
+	for _, src := range r.sources(repo, cfg) {
 		if src.Owns(task) {
 			if _, ok := src.(labelLister); !ok {
 				return false, false, label
@@ -130,7 +130,7 @@ func (r *Router) Asked(ctx context.Context, repo string) (refs map[string]bool, 
 		listers []labelLister
 		keys    []string // each one's sourceKey, "" when two share it
 	)
-	for _, src := range r.sources(cfg) {
+	for _, src := range r.sources(repo, cfg) {
 		if l, ok := src.(labelLister); ok {
 			listers = append(listers, l)
 			keys = append(keys, sourceKey(src))
@@ -485,7 +485,7 @@ func (r *Router) RemoveQuestionLabel(ctx context.Context, repo, ref string) erro
 	if label == "" {
 		return ErrNoLabelRemoval
 	}
-	for _, src := range r.sources(cfg) {
+	for _, src := range r.sources(repo, cfg) {
 		if !src.Owns(ref) {
 			continue
 		}

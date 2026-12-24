@@ -105,7 +105,7 @@ func (r *Router) noteRerun(ctx context.Context, repo, branch string, run codehos
 	if run.SHA == "" || (run.Branch != "" && run.Branch != branch) {
 		return
 	}
-	rr, ok := r.Src.(MainRerunner)
+	rr, ok := r.SrcOf(repo).(MainRerunner)
 	if !ok || !r.rerunOn(ctx, repo) {
 		return
 	}
@@ -175,7 +175,7 @@ func (r *Router) rerunAllowed(ctx context.Context, repo, branch string, run code
 		return false
 	}
 	head := ""
-	if bh, ok := r.Src.(branchHeader); ok {
+	if bh, ok := r.SrcOf(repo).(branchHeader); ok {
 		if head, err = bh.BranchHead(ctx, owner, name, branch); err != nil {
 			return false
 		}

@@ -52,7 +52,7 @@ func (r *Router) waitsLocked() *listcache.LRU[string, waitRead] {
 // until it is older than the window, and is then unknown (fail open: today's
 // behaviour). Reads are reused for runnerWaitEvery.
 func (r *Router) runnerWait(ctx context.Context, repo string, now time.Time) (time.Duration, bool) {
-	rw, ok := r.Src.(RunnerWaiter)
+	rw, ok := r.SrcOf(repo).(RunnerWaiter)
 	if !ok {
 		return 0, false
 	}

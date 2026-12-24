@@ -28,7 +28,7 @@ func (d *decider) fixersExhausted(c ChangeRequest, tries int) {
 func (d *decider) fixerStops(pr int, reviewID string) []string {
 	var starts []Start
 	for _, s := range d.f.Starts {
-		if s.Role != RoleBuilder || s.Rule != RuleChanges || s.PR != pr || s.ReviewID != reviewID || s.ClaimRefused() {
+		if s.Role != RoleBuilder || s.Rule != RuleChanges || s.PR != pr || s.ReviewID != reviewID || s.ClaimRefused() || s.ToldToWait() {
 			continue
 		}
 		starts = append(starts, s)

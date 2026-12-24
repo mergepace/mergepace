@@ -71,6 +71,17 @@ type Pickers interface {
 	LabelLister
 }
 
+// SrcOf is what repo ("owner/name") is read with: its own code host's
+// reader, else Src.
+func (r *Router) SrcOf(repo string) Source {
+	if r.SourceOf != nil {
+		if src := r.SourceOf(repo); src != nil {
+			return src
+		}
+	}
+	return r.Src
+}
+
 // Router decides who works on what.
 type Router struct {
 	// onHandoffs is OnHandoffsWaiting's function (handoff.go): the Router's own, so a Router that is dropped is freed.
@@ -78,8 +89,13 @@ type Router struct {
 	fixers     map[string]waitingFixers // pull requests that need a fixer, by repository (filesbusy.go)
 	ready      map[string]readyFixers   // fixes that can start now, by repository (filesbusy.go)
 	Src        Source
-	Leases     *lease.Store
-	Config     config.Config
+	// SourceOf, when set, gives the reader of a repository on another code
+	// host than Src's; nil from it (or no SourceOf) reads with Src. Every read
+	// goes through SrcOf, so an optional part one host has is never taken for
+	// what another can do.
+	SourceOf func(repo string) Source
+	Leases   *lease.Store
+	Config   config.Config
 	// ConfigFor, when set, gives one repository's settings (its own saved
 	// settings over Config); nil uses Config for every repository. With an
 	// error (the settings in force can't be told: the repository's ID

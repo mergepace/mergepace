@@ -272,7 +272,13 @@ type Break struct {
 	PR     int
 	Commit string    // the main_red Detail: the merge commit (12 characters)
 	From   time.Time // the main_red
-	To     time.Time // the next main_green; zero while main is still red
+	// To is the next main_green; zero while main is still red. It is From
+	// when that passing run was on Commit itself (Rerun): saved so, it
+	// failed main for no time and no screen lists it (BreaksIn).
+	To time.Time
+	// Rerun: the same commit passed when its tests ran again. The tests
+	// are unreliable; the merge didn't break main, so it isn't counted.
+	Rerun bool
 }
 
 // redPeriod is main failing from one main_red to the next main_green. Later
@@ -283,7 +289,9 @@ type redPeriod struct {
 	// afterFrom is the first main_red in the period that names a pull
 	// request (zero if none): red time from then on is "after a merge".
 	afterFrom time.Time
-	breaks    []int // positions in the breaks list
+	// afterCommit is that main_red's commit.
+	afterCommit string
+	breaks      []int // positions in the breaks list
 }
 
 // redPeriods reads main_red and main_green from evs (already sorted).
@@ -305,7 +313,7 @@ func redPeriods(evs []Event) ([]redPeriod, []Break) {
 			if e.PR != 0 {
 				p := &periods[i]
 				if p.afterFrom.IsZero() {
-					p.afterFrom = e.At
+					p.afterFrom, p.afterCommit = e.At, short(e.Detail)
 				}
 				if !named[pullOf(e)] {
 					named[pullOf(e)] = true
@@ -315,15 +323,35 @@ func redPeriods(evs []Event) ([]redPeriod, []Break) {
 			}
 		case events.MainGreen:
 			if i, red := open[low]; red {
-				periods[i].to = e.At
-				for _, b := range periods[i].breaks {
-					breaks[b].To = e.At
-				}
+				periods[i].end(e, breaks)
 				delete(open, low)
 			}
 		}
 	}
 	return periods, breaks
+}
+
+// end closes the period at green, the main_green after it. A break whose
+// own commit is the one that passed is a Rerun; red time "after a merge"
+// then starts at the first break left, if any.
+func (p *redPeriod) end(green Event, breaks []Break) {
+	p.to = green.At
+	passed := short(green.Detail)
+	var first time.Time
+	for _, i := range p.breaks {
+		b := &breaks[i]
+		if passed != "" && short(b.Commit) == passed {
+			b.Rerun, b.To = true, b.From
+			continue
+		}
+		b.To = green.At
+		if first.IsZero() {
+			first = b.From
+		}
+	}
+	if passed != "" && p.afterCommit == passed {
+		p.afterFrom = first
+	}
 }
 
 func sortedEvents(evs []Event) []Event {
@@ -333,7 +361,8 @@ func sortedEvents(evs []Event) []Event {
 // Breaks lists, for each pull request a main_red named, the merge commit
 // and the time main failed from and to (the next main_green; To is zero
 // while main is still red). A pull request is listed once, at its first
-// main_red. The result is in the order the main_red events happened.
+// main_red. One whose commit passed when its tests ran again is marked
+// Rerun. The result is in the order the main_red events happened.
 func Breaks(evs []Event) []Break {
 	_, breaks := redPeriods(sortedEvents(evs))
 	return breaks
@@ -341,7 +370,7 @@ func Breaks(evs []Event) []Break {
 
 // AddBreaks adds the main numbers to days, which AddCounts and Daily made:
 // MainBreaks (a main_red naming a pull request, counted on the day of the
-// first for each pull request), MainRedSeconds (all time main was failing,
+// first for each pull request, unless the same commit passed on a re-run), MainRedSeconds (all time main was failing,
 // from a main_red to the next main_green, split at midnight UTC; a red
 // still open runs to now) and MainRedSecondsAfterMerge (the part of it
 // from the first main_red in a red stretch that names a pull request).
@@ -351,7 +380,9 @@ func AddBreaks(days []Day, evs []Event, now time.Time) []Day {
 	secs := map[dayKey]*[2]time.Duration{}
 	periods, breaks := redPeriods(sortedUpTo(evs, now))
 	for _, b := range breaks {
-		get(b.Repo, b.From).MainBreaks++
+		if !b.Rerun {
+			get(b.Repo, b.From).MainBreaks++
+		}
 	}
 	for _, p := range periods {
 		end := p.to

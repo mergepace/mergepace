@@ -329,7 +329,7 @@ body.plain .group-list li { display: flex; flex-wrap: wrap; align-items: center;
 body.plain .group-list .hint { display: block; margin: 2px 0 0; }
 body.plain .group-actions { display: flex; align-items: center; gap: 8px; }
 body.plain .group-repos { max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
-body.plain.connect-group main > form.row, body.plain.connect-group #connect-group > .button, body.plain.connect-group #connect-group noscript .button { display: inline-block; margin-top: 16px; }
+body.plain.connect-group #connect-group > form.row, body.plain.connect-group #connect-group > .button, body.plain.connect-group #connect-group noscript .button { display: inline-block; margin-top: 16px; }
 body.plain.connect-group form.row button { margin: 0; }
 body.plain .brand { font-weight: 700; font-size: 20px; }
 body.plain .lede { margin: 8px 0 0; }

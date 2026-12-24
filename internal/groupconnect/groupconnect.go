@@ -29,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
@@ -54,6 +55,10 @@ const (
 	// timeout bounds the calls of one request: an action's, or the part's
 	// when the Handler sets no Wait.
 	timeout = 30 * time.Second
+	// addFor is how long a person coming back waits for webhooks to be added,
+	// enough for a few: a job adds the rest. removeFor is how long they are
+	// taken away for; nothing goes on with those left.
+	addFor, removeFor = 3 * time.Second, 12 * time.Second
 	// pickTTL is how long the host has to send the person back.
 	pickTTL = 10 * time.Minute
 	// maxForm bounds a form: hostconnect.MaxRepos IDs fit well.
@@ -100,7 +105,8 @@ type Tokens interface {
 // Store keeps the connections (store.DB).
 type Store interface {
 	HostConnections(ctx context.Context, host string, ownerIDs []string) ([]hostconnect.Connection, error)
-	SaveHostConnection(ctx context.Context, c hostconnect.Connection, pair, hookKey []byte, by workspaces.Person) error
+	SaveHostConnection(ctx context.Context, c hostconnect.Connection, pair, hookKey []byte, by workspaces.Person) (out []hostconnect.Repo, err error)
+	HostHooksMissing(ctx context.Context, host string, ownerIDs []string) (map[string][]hostconnect.Missing, error)
 	DeleteHostConnection(ctx context.Context, id string, by workspaces.Person) (bool, error)
 	KeepHostPicks(ctx context.Context, id string, picks []byte, now, expires time.Time) error
 	TakeHostPicks(ctx context.Context, id string, now time.Time) (picks []byte, ok bool, err error)
@@ -110,15 +116,25 @@ type Store interface {
 	DeleteWorkspace(ctx context.Context, id string, by workspaces.Person) error
 }
 
+// Hooks keeps the repositories' webhooks (*hosthooks.Keeper).
+type Hooks interface {
+	Added(ctx context.Context, connection string)
+	Remove(ctx context.Context, host, token string, repos []hostconnect.Repo) (left int)
+}
+
+var _ Hooks = (*hosthooks.Keeper)(nil)
 var _ Sessions = (*auth.Sessions)(nil)
 var _ Tokens = (*hosttoken.Keeper)(nil)
 
-// Handler connects groups of Hosts. A nil one, or one with no Store, Tokens or
-// Sealer, connects nothing.
+// Handler connects groups of Hosts. A nil one, or one with any of its
+// parts missing, connects nothing.
 type Handler struct {
 	Hosts    []Host
 	Sessions Sessions
 	Tokens   Tokens
+	// GroupTokens gives a connected group's own access, by the group's ID.
+	GroupTokens Tokens
+	Hooks       Hooks
 	// Store is the database, nil while it isn't connected.
 	Store  func() Store
 	Sealer hosttoken.Sealer
@@ -159,7 +175,15 @@ type Row struct {
 	Repos int
 	By    string    // who connected it
 	Ended time.Time // when the host refused it; zero while it works
+	// Waiting is how many webhooks are still to be added, and Problems, at
+	// most maxProblems, those that couldn't be; More says how many more.
+	Waiting  int
+	Problems []hostconnect.Missing
+	More     int
 }
+
+// maxProblems is the most webhooks a row names.
+const maxProblems = 5
 
 // Picked is the second step: the group's repositories.
 type Picked struct {
@@ -232,7 +256,7 @@ func (h *Handler) Offers(u *auth.User) (title, page string) {
 // on is whether there is a database to keep connections in, and a key to seal
 // them with.
 func (h *Handler) on() bool {
-	return h != nil && h.Store != nil && h.Tokens != nil && h.Sealer != nil
+	return h != nil && h.Store != nil && h.Tokens != nil && h.GroupTokens != nil && h.Hooks != nil && h.Sealer != nil
 }
 
 func signedInWith(u *auth.User, host string) bool {
@@ -458,6 +482,10 @@ func (v *visit) rows(ctx context.Context) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
+	missing, err := v.store.HostHooksMissing(ctx, v.host.ID, tops)
+	if err != nil {
+		return nil, err
+	}
 	by := map[string]hostconnect.Connection{}
 	for _, c := range list {
 		by[c.GroupID] = c
@@ -465,8 +493,21 @@ func (v *visit) rows(ctx context.Context) ([]Row, error) {
 	rows := make([]Row, 0, len(groups))
 	for _, g := range groups {
 		c := by[g.ID]
-		rows = append(rows, Row{Path: g.Path, ID: g.ID, Pick: at(PagePath, v.host.ID) + "?group=" + url.QueryEscape(g.ID),
-			Repos: len(c.Repos), By: c.Login, Ended: c.Ended})
+		row := Row{Path: g.Path, ID: g.ID, Pick: at(PagePath, v.host.ID) + "?group=" + url.QueryEscape(g.ID),
+			Repos: len(c.Repos), By: c.Login, Ended: c.Ended}
+		if c.Ended.IsZero() { // else that is what to say
+			for _, m := range missing[g.ID] {
+				switch {
+				case m.Why == "":
+					row.Waiting++
+				case len(row.Problems) < maxProblems:
+					row.Problems = append(row.Problems, m)
+				default:
+					row.More++
+				}
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
@@ -712,14 +753,24 @@ func (v *visit) save(ctx context.Context, g Group, repos []hostconnect.Repo, tok
 	c := hostconnect.Connection{Host: v.host.ID, GroupID: g.ID, GroupPath: g.Path, OwnerID: g.TopID, Account: v.account,
 		Login: v.login(), Repos: repos, Made: v.now().UTC()}
 	id := c.ID()
-	err := v.store.SaveHostConnection(ctx, c, v.Sealer.Seal(hosttoken.SealID(id), hosttoken.Encode(tok)),
+	out, err := v.store.SaveHostConnection(ctx, c, v.Sealer.Seal(hosttoken.SealID(id), hosttoken.Encode(tok)),
 		v.Sealer.Seal(hostconnect.HookKeySealID(id), hostconnect.NewHookKey()), v.person())
 	for _, known := range []error{hostconnect.ErrRepoTaken, hostconnect.ErrRepos, hostconnect.ErrNotLinked} {
 		if errors.Is(err, known) {
 			return refuse(http.StatusConflict, "%s", known.Error())
 		}
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// It is connected, whatever comes of these: the list says how they are.
+	remove, cancel := context.WithTimeout(ctx, removeFor)
+	defer cancel()
+	v.Hooks.Remove(remove, v.host.ID, tok.Access, out)
+	add, cancel := context.WithTimeout(ctx, addFor)
+	defer cancel()
+	v.Hooks.Added(add, id)
+	return nil
 }
 
 // Disconnect ends a group's connection.
@@ -730,10 +781,22 @@ func (h *Handler) Disconnect(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return View{}, err
 		}
-		c := hostconnect.Connection{Host: v.host.ID, GroupID: g.ID}
+		done := g.Path + " is disconnected. Mergepace deleted its access to it."
+		c, err := v.connection(ctx, g)
+		if err != nil || c == nil {
+			return View{Done: done}, err
+		}
+		// Read before it is deleted, to take the webhooks away with; "" when
+		// the host refuses it.
+		token, _ := v.GroupTokens.Token(ctx, g.ID, v.host.ID)
 		if _, err := v.store.DeleteHostConnection(ctx, c.ID(), v.person()); err != nil {
 			return View{}, err
 		}
-		return View{Done: g.Path + " is disconnected. Mergepace deleted its access to it."}, nil
+		hctx, cancel := context.WithTimeout(ctx, removeFor)
+		defer cancel()
+		if left := v.Hooks.Remove(hctx, v.host.ID, token, c.Repos); left > 0 {
+			done += fmt.Sprintf(" Its webhooks are still on %s in %s. They do nothing now; you can delete them there.", v.host.Title, count(left))
+		}
+		return View{Done: done}, nil
 	})
 }
