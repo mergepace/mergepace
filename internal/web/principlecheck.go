@@ -19,7 +19,6 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/principles"
-	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -348,7 +347,7 @@ func hasKind(rules []agentrules.Rule, k principles.Kind) bool {
 func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []agentrules.Rule) (principleIn, bool, error) {
 	ctx = integration.WithCaller(ctx, "merge check")
 	owner, name, _ := strings.Cut(ans.Repo, "/")
-	patches, err := route.PatchSourceFrom(s.GitHub).PullPatches(ctx, owner, name, ans.PR)
+	patches, err := s.GitHub.PullPatches(ctx, owner, name, ans.PR)
 	if err != nil {
 		return principleIn{}, false, err
 	}
