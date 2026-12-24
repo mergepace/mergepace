@@ -53,6 +53,10 @@ Task format: write every task issue's body in this layout (the title is the issu
 ```
 
 Mark a file the task creates with "(new)" after it, as the example shows. Put the lines {{.Repo}}'s agent rules ask for (such as "Home:" and "Parts:") right beside "Design:", as the example shows. Keep exactly one "Paths:" line.
+{{- if .WritesTasks}}
+
+Mergepace writes {{.Repo}}'s new task issues for you: never open one yourself. Send each new task with add_task, with your start_id and its parts as fields: title, what, done_when (the list), paths (a file the task creates with " (new)" after it), after, how_to_check, not_in_task, design, lines (the lines the agent rules ask for, such as "Home: …") and tier (light, standard or strong, as "Tier labels" says). Mergepace writes the layout above, adds the task label and the tier's label, and answers the issue's ref: use that ref where these steps say to list or link the task. At most 5 per run. If add_task refuses a field, fix what it says and send the task again; sending the same task again never opens it twice. If it says it can't write, open no issue another way: comment its reason on the issue you were planning (none for build tasks) and stop.
+{{- end}}
 
 Tier labels: {{.Repo}}'s strong and light labels ("{{.StrongLabel}}" and "{{.LightLabel}}") set which agents build a task. On a task issue you create, make ready or correct, add or remove them only as {{.Repo}}'s agent rules say which tasks get which tier. When the agent rules say nothing about tiers, add none and remove none.
 

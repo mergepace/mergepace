@@ -705,8 +705,32 @@ An organization or a project can set it for its repositories and lock it
 (`tasks.planner_tasks`, `planner` or `github`). A value Mergepace can't read
 counts as the planner.
 
-For now the planner still opens its own tasks either way: Mergepace starts
-writing them in a coming update, in the place this row names.
+With Mergepace picked, the planner's instructions tell it to send each new
+task with `add_task` and its start ID, as fields (title, what, Done when,
+Paths with "(new)" after a file the task creates, After, how to check, not in
+this task, design, the lines your agent rules ask for, and its tier).
+Mergepace then:
+
+- checks the task first: no "Done when", a path that wouldn't read back the
+  same, an `After` ref that names no task, or a line Mergepace would misread
+  writes nothing, and the answer lists each problem with its fix;
+- writes the text in the [one task format](design/tasks/README.md#one-task-format-amendment-2026-12-23-reviewed-the-same-day),
+  opens the issue with the task label and the tier's label (`strong` gets the
+  strong label, `light` the light one, `standard` none), and answers its ref;
+- saves the run, the title and the text's hash before it opens anything, so
+  the same task sent again, also after a crash, opens nothing twice. The same
+  title with other text is refused and names the task that exists;
+- writes at most 5 tasks for one run, counted by Mergepace.
+
+The start ID works only for that run: with its own start key, or through the
+connector from the account that took the start with `start_info`, while the
+run is open. When Mergepace can't write (no task label set, the app may not
+write issues, issues turned off, the 5 used), the planner gets the reason and
+nothing goes to another place. A task Mergepace wrote this way is handed out
+without a person adding the label while its text is unchanged; one without
+Paths, or whose Paths could reach the agent rules, `.mergepace.yml` or CI,
+waits for a person. With **The planner** picked, `add_task` with a start ID
+writes nothing and says so, and the planner opens its own tasks.
 
 One more sits under the choices whatever you pick:
 

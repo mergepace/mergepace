@@ -376,3 +376,77 @@ func TestCloseIssue(t *testing.T) {
 		t.Errorf("reopen sent %q", got)
 	}
 }
+
+// The planner's tasks as issues (#627): FindTask takes only the issue
+// Mergepace opened with the very title and text, OpenTask sends the labels
+// and says which one GitHub dropped, HasTask reads "#N" refs only.
+func TestTaskIssues(t *testing.T) {
+	t.Parallel()
+	var sent struct {
+		Title, Body string
+		Labels      []string
+	}
+	reads := 0
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/search/issues":
+			io.WriteString(w, `{"items":[
+				{"number":4,"title":"Show the queue","body":"other text","state":"open","user":{"login":"mergepace[bot]"}},
+				{"number":3,"title":"Show the queue","body":"the text","state":"open","user":{"login":"someone"}},
+				{"number":2,"title":"Show the queue","body":"the text","state":"closed","user":{"login":"mergepace[bot]"}}]}`)
+		case r.URL.Path == "/repos/o/r/issues" && r.Method == http.MethodPost:
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
+			labels := `[{"name":"agent-ready"},{"name":"agent-strong"}]`
+			if sent.Title == "Dropped" {
+				labels = `[{"name":"agent-ready"}]`
+			}
+			io.WriteString(w, `{"number":41,"labels":`+labels+`}`)
+		case r.URL.Path == "/repos/o/r/issues":
+			io.WriteString(w, `[{"number":5,"title":"Show the queue","body":"newer text","state":"open","user":{"login":"mergepace[bot]"}}]`)
+		case r.URL.Path == "/repos/o/r/issues/12":
+			reads++
+			io.WriteString(w, `{"number":12}`)
+		case r.URL.Path == "/repos/o/r/issues/99":
+			reads++
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"message":"Not Found"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	w := IssueWriter{C: &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}, Author: func(context.Context) string { return "mergepace[bot]" }}
+	ctx := context.Background()
+	if ref, err := w.FindTask(ctx, "o/r", "Show the queue", "the text"); err != nil || ref != "#2" {
+		t.Errorf("FindTask = %q, %v; want #2", ref, err)
+	}
+	if ref, err := w.FindTask(ctx, "o/r", "Show the queue", "new text"); err != nil || ref != "" {
+		t.Errorf("FindTask of other text = %q, %v", ref, err)
+	}
+	ref, err := w.OpenTask(ctx, "o/r", "Show the queue", "the text", []string{"agent-ready", "agent-strong"})
+	if err != nil || ref != "#41" || sent.Body != "the text" || len(sent.Labels) != 2 || sent.Labels[1] != "agent-strong" {
+		t.Errorf("OpenTask = %q, %v; sent %+v", ref, err, sent)
+	}
+	_, err = w.OpenTask(ctx, "o/r", "Dropped", "the text", []string{"agent-ready", "agent-strong"})
+	var dropped *LabelDroppedError
+	if !errors.As(err, &dropped) || dropped.DroppedLabel() != "agent-strong" || dropped.Ref != "#41" {
+		t.Errorf("a dropped label = %v", err)
+	}
+	if _, err := (IssueWriter{C: w.C}).OpenTask(ctx, "o/r", "t", "b", nil); err == nil {
+		t.Error("opened an issue without knowing its own login")
+	}
+	if _, err := w.OpenTask(ctx, "not-a-repo", "t", "b", nil); err == nil {
+		t.Error("opened an issue in a repository that isn't owner/name")
+	}
+	for ref, want := range map[string][2]bool{"#12": {true, true}, "#99": {false, true}, "ENG-4": {false, false}, "#0": {false, false}} {
+		has, mine, err := w.HasTask(ctx, "o/r", ref)
+		if err != nil || has != want[0] || mine != want[1] {
+			t.Errorf("HasTask(%s) = %v, %v, %v; want %v", ref, has, mine, err, want)
+		}
+	}
+	if reads != 2 {
+		t.Errorf("HasTask read %d issues, want 2: a ref of another form costs no read", reads)
+	}
+}

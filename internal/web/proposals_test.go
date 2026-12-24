@@ -109,12 +109,7 @@ func (m *proposalsMem) count() int {
 func proposalsApp(t *testing.T) (string, *Server, *proposalsMem) {
 	t.Helper()
 	site, app, db, _ := startInfoApp(t)
-	now := time.Now()
-	db.starts = append(db.starts,
-		launcher.Start{ID: "s-00000000f1", Repo: "acme/app", Role: launcher.RoleImprover, Rule: "improver", At: now.Add(-time.Minute), Result: launcher.ResultPending, BoundTo: lease.AccountHolder(1)},
-		launcher.Start{ID: "s-00000000f2", Repo: "acme/app", Role: launcher.RoleImprover, Rule: "improver", At: now.Add(-time.Minute), Result: launcher.ResultPending},
-		launcher.Start{ID: "s-00000000f3", Repo: "acme/app", Role: launcher.RoleImprover, Rule: "improver", At: now.Add(-launcher.StartInfoWindow - time.Minute), Result: launcher.ResultSent, BoundTo: lease.AccountHolder(1)},
-	)
+	addTakenFreeEndedStarts(db, launcher.RoleImprover, "improver", "s-00000000f1", "s-00000000f2", "s-00000000f3")
 	mem := &proposalsMem{}
 	app.Proposals = &proposals.Keeper{Store: mem}
 	return site.URL, app, mem
@@ -362,23 +357,14 @@ func TestProposeSplit(t *testing.T) {
 		return strings.NewReplacer(`"task":"#5"`, `"task":"`+task+`"`, `"close_pr":40`, `"close_pr":`+strconv.Itoa(pr)).Replace(splitProposal)
 	}
 
-	for name, c := range map[string]struct {
-		key, body string
-		code      int
-		want      string
-	}{
+	sendRefusals(t, addr, map[string]refusal{
 		"an improver":       {improver, splitProposal, http.StatusForbidden, msgSplitWho},
 		"not set aside":     {planner, change("#6", 40), http.StatusUnprocessableEntity, "#6 isn't set aside, so there's nothing to split. Send a split only for a task in start_info's set_aside list."},
 		"not a ready task":  {planner, change("#99", 40), http.StatusUnprocessableEntity, "#99 isn't set aside"},
 		"another pull":      {planner, change("#5", 41), http.StatusUnprocessableEntity, "The pull request of #5 is #40, not #41. Send close_pr #40"},
 		"one new task":      {planner, `{"title":"t","change":{"kind":"split","task":"#5","close_pr":40,"new_tasks":[{"title":"a","body":"b"}]}}`, http.StatusUnprocessableEntity, "2 to 5 new tasks"},
 		"a planner's issue": {planner, issueProposal, http.StatusForbidden, msgPlannerSplitOnly},
-	} {
-		code, out := sendJSON(t, http.MethodPost, addr, c.key, c.body)
-		if code != c.code || !strings.Contains(asString(out["error"]), c.want) {
-			t.Errorf("%s: %d %v, want %d %q", name, code, out, c.code, c.want)
-		}
-	}
+	})
 	if n := mem.count(); n != 0 {
 		t.Fatalf("refused splits kept %d rows", n)
 	}

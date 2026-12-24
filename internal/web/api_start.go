@@ -1125,11 +1125,13 @@ func (s *Server) designPaths(ctx context.Context, repo string) []string {
 }
 
 // plannerText is the planner role text start_info gives for repo, with its
-// labels, skip limit, away date and design paths.
+// labels, skip limit, away date, design paths and whether Mergepace writes
+// its tasks.
 func (s *Server) plannerText(ctx context.Context, repo string) string {
 	l, _ := s.plannerLabelSet(repo)
 	pl := l.skipLimit()
 	pl.Question, pl.Task, pl.Plan, pl.Strong, pl.Light = s.questionLabel(repo), l.Task, l.Plan, l.Strong, l.Light
+	pl.WritesTasks = plannerTasksOf(s).writes(ctx, repo)
 	return prompts.PlannerFor(repo, pl, s.awayEnds(repo), s.designPaths(ctx, repo))
 }
 
