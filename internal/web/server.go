@@ -63,6 +63,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/compress"
 	"github.com/mergepace/mergepace/internal/web/offsite"
+	"github.com/mergepace/mergepace/internal/web/operator"
 )
 
 //go:embed templates/*.html
@@ -1072,6 +1073,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"task":            nil,
 	"work":            nil,
 	"admin":           nil,
+	"operator":        nil,
 	"settingspage":    nil,
 	"devparts":        nil,
 	"devmessages":     nil,
@@ -2064,11 +2066,17 @@ type pageData struct {
 	Invite *inviteView
 	// TaskList is the page for Mergepace's list (tasklist.go).
 	TaskList *taskListView
+	// OperatorPage is a page of the operator's cases (operatorpage.go);
+	// OperatorOpen is how many cases are open, for the bar's link and
+	// the tabs: set for server admins only.
+	OperatorPage *operator.View
+	OperatorOpen int
 }
 
 func (s *Server) page(r *http.Request, d pageData) pageData {
 	d.User = s.user(r)
 	d.Admin = s.serverAdmin(r)
+	d.OperatorOpen = operatorOpen(r.Context(), s.Launch.Store, d.Admin)
 	d.KeyNotices = s.takeKeyNotices(r)
 	d.NoApp = s.App == nil
 	if d.Repos == nil {
