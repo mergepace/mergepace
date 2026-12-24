@@ -190,6 +190,9 @@ func TestConnectAGroup(t *testing.T) {
 	send := func(method, path string, form url.Values) (*http.Response, string) {
 		t.Helper()
 		req, _ := http.NewRequest(method, site.URL+path, strings.NewReader(form.Encode()))
+		if strings.Contains(path, "/part") {
+			req.Header.Set("HX-Request", "true")
+		}
 		if form != nil {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("Origin", form.Get("from"))
@@ -207,6 +210,19 @@ func TestConnectAGroup(t *testing.T) {
 		return url.QueryEscape(loc.Query().Get("state"))
 	}
 	const page = "/connect/host/" + host
+	// open is the page at path: its frame, then the part it loads.
+	open := func(path, part string) string {
+		t.Helper()
+		resp, frame := send("GET", path, nil)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(frame, `hx-get="`+part+`"`) || !strings.Contains(frame, "Reading ") {
+			t.Fatalf("%s: not the frame: %d\n%s", path, resp.StatusCode, frame)
+		}
+		resp, body := send("GET", strings.ReplaceAll(part, "&amp;", "&"), nil)
+		if resp.StatusCode != http.StatusOK || strings.Contains(body, "<body") || !strings.HasPrefix(body, `<div id="connect-group">`) {
+			t.Fatalf("%s: its part: %d\n%s", path, resp.StatusCode, body)
+		}
+		return body
+	}
 
 	// Signed out, it asks for that sign-in, not GitHub's.
 	if resp, body := send("GET", page, nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, `href="/login/host/groups.example?next=%2Fconnect%2Fhost%2Fgroups.example">Sign in with Forge</a>`) {
@@ -219,10 +235,10 @@ func TestConnectAGroup(t *testing.T) {
 	if _, body := send("GET", "/login", nil); !strings.Contains(body, `<a href="/connect/host/groups.example">Connect a Forge group</a>`) {
 		t.Errorf("the Sign in page doesn't lead there:\n%s", body)
 	}
-	if _, body := send("GET", page, nil); !strings.Contains(body, "groupsite") || !strings.Contains(body, `href="/connect/host/groups.example?group=5"`) {
+	if body := open(page, page+"/part"); !strings.Contains(body, "groupsite") || !strings.Contains(body, `href="/connect/host/groups.example?group=5"`) {
 		t.Fatalf("the list:\n%s", body)
 	}
-	_, body := send("GET", page+"?group=5", nil)
+	body := open(page+"?group=5", page+"/part?group=5")
 	for _, want := range []string{`name="repo" value="70" checked> groupsite/&lt;web&gt;`, "act on Forge as you (ana)", "makes an organization on Mergepace for groupsite", "Continue on Forge"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the group's page lacks %q:\n%s", want, body)
@@ -241,7 +257,7 @@ func TestConnectAGroup(t *testing.T) {
 	if resp.Header.Get("Location") != page+"?done=5" {
 		t.Fatalf("back: %d %s\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
-	if _, body := send("GET", page+"?done=5", nil); !strings.Contains(body, "groupsite is connected, with 1 repository.") || !strings.Contains(body, "Connected by ana · 1 repository<") {
+	if body := open(page+"?done=5", page+"/part?done=5"); !strings.Contains(body, "groupsite is connected, with 1 repository.") || !strings.Contains(body, "Connected by ana · 1 repository<") {
 		t.Errorf("after:\n%s", body)
 	}
 	conn, ok, err := db.HostConnectionOfRepo(context.Background(), host, "70")
