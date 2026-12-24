@@ -15,7 +15,7 @@
   --ink: #10241E; --ink-fg: #FFFFFF; /* the dark "Sign in with GitHub" button, the same in both themes */
 
   /* Scales: every size, space and corner comes from these. */
-  --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 26px; --fs-2xl: 38px;
+  --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 26px; --fs-2xl: 38px; --fs-hero: clamp(40px, 5vw, 60px);
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
   --r-sm: 6px; --r-md: 10px; --r-round: 999px;
 }
