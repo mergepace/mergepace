@@ -3,3 +3,6 @@ ci:
   rerun_stopped_on_pulls: true
 flaky:
   issues: true
+tasks:
+  # Security bugs first, then the Roadmap's two lists (owner, 2026-12-24).
+  focus: [security, now, next]
