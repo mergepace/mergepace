@@ -1052,8 +1052,8 @@ func (s *Server) workspaceDeletePost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// newOrgPath is New organization (#5095; docs/design/orgs, "First run and
-// New project"): one field, its name. It is not under /w/ so that no
+// newOrgPath is New workspace (#5095, #681; docs/design/workspace, "New
+// workspace"): its name and where its code is, on one page. It is not under /w/ so that no
 // organization's address can take its place.
 const newOrgPath = "/organizations/new"
 
@@ -1063,9 +1063,20 @@ type newOrgView struct {
 	// CanMake is false when the person can't make one (Failed says what to
 	// do), so the form is left out.
 	CanMake bool
+	// Code is "Where's the code?": the code accounts the person can take,
+	// then Skip for now; nil when there is none to take. Install adds one
+	// more on the code host ("" when it can't be offered), and Partly says
+	// not every code account could be checked in time.
+	Code    *uiChoices
+	Install string
+	Partly  bool
 }
 
+// newOrgSkip is the choice of no code account yet.
+const newOrgSkip = "skip"
+
 const (
+	newOrgAccountGoneText = "That code account can't be used for a new workspace any more: it was set up in another one, or you don't own it. Pick again."
 	newOrgNeedsSignInText = "Sign in to make a workspace."
 	newOrgNotAllowedText  = "Only people who may change this server's settings can make a workspace here. Ask one of them to make it for you."
 	newOrgOffText         = "Workspaces aren't on for this server yet. Ask whoever runs it to turn them on."
@@ -1084,6 +1095,109 @@ func (s *Server) newOrgMaker(r *http.Request) (workspaces.Person, bool) {
 	}
 	u := s.orgRoleUser(r, true)
 	return orgPerson(u), u != nil
+}
+
+// newOrgCodeWait bounds asking the code host which code accounts the
+// person owns, while New workspace waits (pageWait).
+const newOrgCodeWait = 2 * time.Second
+
+// newWorkspaceStore is what New workspace needs to take the workspace
+// Mergepace made by itself for a code account (store.DB).
+type newWorkspaceStore interface {
+	WorkspaceNotSetUp(ctx context.Context, id string) (bool, error)
+	TakeNewWorkspace(ctx context.Context, a workspaces.Account, name, slug string, by workspaces.Person, now time.Time) (workspaces.Workspace, error)
+}
+
+// newOrgAccount is a code account New workspace offers.
+type newOrgAccount struct {
+	linkCandidate
+	// own is the workspace Mergepace made for it, which nobody has set up
+	// and the new one takes the place of; zero when it is in none.
+	own workspaces.Workspace
+}
+
+// key is the account's value in the form.
+func (a newOrgAccount) key() string { return a.a.Host + ":" + a.a.OwnerID }
+
+// newOrgAccounts is the code accounts the person on r may start a new
+// workspace with: of their own repositories, owned by them on the code
+// host (asked again when fresh; without sign-in, any), and in no workspace
+// or in one nobody has set up. One in a workspace people use is left out:
+// moving it is #235. all is false when one couldn't be checked.
+func newOrgAccounts(ctx context.Context, s *Server, r *http.Request, fresh bool) (out []newOrgAccount, all bool) {
+	db := s.levelsStore()
+	ostore, ok := workspacesStoreOf(db)
+	if !ok {
+		return nil, true
+	}
+	taker, _ := unkept(db).(newWorkspaceStore)
+	svc := workspaces.Service{Store: ostore, Now: s.Now}
+	u := s.orgRoleUser(r, fresh)
+	noSignIn := u == nil && s.noSignInEditor(ctx, r, fresh)
+	all = true
+	for _, lc := range s.linkCandidatesOf(ctx, r, nil) {
+		if !noSignIn {
+			if u == nil {
+				return nil, true
+			}
+			h := webHostRoles{s: s, r: r, u: u, host: lc.a.Host, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
+			got, err := h.AccountRole(ctx, lc.a, orgPerson(u), fresh)
+			if err != nil {
+				all = false
+				continue
+			}
+			if got != codehost.RoleOwner {
+				continue
+			}
+		}
+		own, linked, err := svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
+		if err == nil && linked {
+			free := false
+			if taker != nil {
+				free, err = taker.WorkspaceNotSetUp(ctx, own.ID)
+			}
+			if err == nil && !free {
+				continue
+			}
+		}
+		if err != nil {
+			all = false
+			continue
+		}
+		out = append(out, newOrgAccount{linkCandidate: lc, own: own})
+	}
+	return out, all
+}
+
+// newOrgForm is New workspace's form with name typed and picked (an
+// account's key, newOrgSkip, or "" for the first one) on.
+func newOrgForm(s *Server, r *http.Request, name, picked string) *newOrgView {
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(newOrgCodeWait))
+	defer cancel()
+	v := &newOrgView{CanMake: true, Name: name, Install: s.installURLCached()}
+	accounts, all := newOrgAccounts(ctx, s, r, false)
+	v.Partly = !all
+	if len(accounts) == 0 {
+		return v
+	}
+	_, uid := s.userID(r)
+	c := &uiChoices{Name: "code", Label: "Where's the code?"}
+	on := false
+	for _, a := range accounts {
+		words := accountWords(a.a, a.a.Host, uid)
+		item := uiChoice{Value: a.key(), Title: strings.ToUpper(words[:1]) + words[1:], On: a.key() == picked}
+		if a.own.ID != "" {
+			item.Line = "Now in workspace " + a.own.Name + ", which nobody has set up: it takes the new name"
+		}
+		on = on || item.On
+		c.Items = append(c.Items, item)
+	}
+	c.Items = append(c.Items, uiChoice{Value: newOrgSkip, Title: "Skip for now", Line: "Link your code later", On: picked == newOrgSkip})
+	if !on && picked != newOrgSkip {
+		c.Items[0].On = true
+	}
+	v.Code = c
+	return v
 }
 
 // renderNewOrg answers with New organization's page, code as its status.
@@ -1112,13 +1226,14 @@ func (s *Server) newWorkspacePage(w http.ResponseWriter, r *http.Request) {
 		s.renderNewOrg(w, r, http.StatusNotFound, &newOrgView{Failed: newOrgOffText})
 		return
 	}
-	s.renderNewOrg(w, r, http.StatusOK, &newOrgView{CanMake: true})
+	s.renderNewOrg(w, r, http.StatusOK, newOrgForm(s, r, "", ""))
 }
 
 // newWorkspacePost is POST /organizations/new: it makes the organization with
 // the name (its address from the name; the daily cap and the cap per
-// person apply, refused with what to do) and opens its Linked tab, where
-// Link code is filled. A name that is empty or taken shows the form
+// person apply, refused with what to do) and the code account picked,
+// read fresh, and opens its page; with none picked, its Linked tab, where
+// code is linked. A name that is empty or taken shows the form
 // again with what to change.
 func (s *Server) newWorkspacePost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
@@ -1136,19 +1251,41 @@ func (s *Server) newWorkspacePost(w http.ResponseWriter, r *http.Request) {
 		s.renderNewOrg(w, r, http.StatusNotFound, &newOrgView{Failed: newOrgOffText})
 		return
 	}
-	name := strings.TrimSpace(r.PostFormValue("name"))
+	name, picked := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("code")
 	refuse := func(code int, why string) {
-		s.renderNewOrg(w, r, code, &newOrgView{CanMake: true, Name: name, Failed: why})
+		v := newOrgForm(s, r, name, picked)
+		v.Failed = why
+		s.renderNewOrg(w, r, code, v)
 	}
 	if _, err := workspaces.CheckName(name); err != nil {
 		refuse(http.StatusBadRequest, err.Error())
 		return
 	}
-	o, err := workspaces.Service{Store: ostore, Now: s.Now}.Make(r.Context(), name, by)
+	var from *newOrgAccount
+	if picked != "" && picked != newOrgSkip {
+		accounts, _ := newOrgAccounts(r.Context(), s, r, true)
+		if i := slices.IndexFunc(accounts, func(a newOrgAccount) bool { return a.key() == picked }); i >= 0 {
+			from = &accounts[i]
+		} else {
+			refuse(http.StatusConflict, newOrgAccountGoneText)
+			return
+		}
+	}
+	svc := workspaces.Service{Store: ostore, Now: s.Now}
+	var o workspaces.Workspace
+	var err error
+	if from != nil && from.own.ID != "" {
+		o, err = unkept(s.levelsStore()).(newWorkspaceStore).TakeNewWorkspace(r.Context(), from.a, name, workspaces.SlugFrom(name), by, s.Now())
+	} else {
+		o, err = svc.Make(r.Context(), name, by)
+	}
 	var full *orglimits.FullError
 	switch {
 	case errors.Is(err, workspaces.ErrNameTaken), errors.Is(err, workspaces.ErrSlugTaken):
 		refuse(http.StatusConflict, err.Error())
+		return
+	case errors.Is(err, workspaces.ErrLinkedElsewhere), errors.Is(err, workspaces.ErrNotLinked):
+		refuse(http.StatusConflict, newOrgAccountGoneText)
 		return
 	case errors.As(err, &full):
 		refuse(http.StatusTooManyRequests, full.Error())
@@ -1159,5 +1296,16 @@ func (s *Server) newWorkspacePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Info("organization: made", "org", o.ID, "by", by.Login)
-	http.Redirect(w, r, workspaceSlugPath(o.Slug)+"/"+workspaceTabPath(orgTabLinked), http.StatusSeeOther)
+	var linkErr error
+	if from != nil && from.own.ID == "" {
+		// Made, but not linked: its Linked tab offers the account again.
+		if linkErr = svc.Link(r.Context(), o.ID, from.a, by); linkErr != nil {
+			s.Log.Warn("new workspace: couldn't link the code account", "org", o.ID, "err", linkErr)
+		}
+	}
+	to := workspaceSlugPath(o.Slug)
+	if from == nil || linkErr != nil {
+		to += "/" + workspaceTabPath(orgTabLinked)
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
