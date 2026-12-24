@@ -188,6 +188,7 @@ func statsPage(t *testing.T, f *fakeStats) *Server {
 	t.Helper()
 	app, _ := tokenServer(t)
 	app.Now = func() time.Time { return statsNow }
+	app.keepRequire("acme/app", requireEntry{state: "no", at: statsNow}) // known, so the Report may suggest requiring it
 	if f != nil {
 		app.Usage = f
 	}
@@ -296,6 +297,7 @@ func statsAPI(t *testing.T, f *fakeStats) (*Server, string) {
 	app, srv := tokenServer(t)
 	app.Now = func() time.Time { return statsNow }
 	app.APIToken = sharedToken
+	app.keepRequire("acme/app", requireEntry{state: "no", at: statsNow})
 	if f != nil {
 		app.Usage = f
 	}

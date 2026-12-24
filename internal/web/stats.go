@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/pace"
 	"github.com/mergepace/mergepace/internal/route"
@@ -221,6 +222,10 @@ type statsFacts struct {
 	// checks (Setup's answer, no new call); for several repositories, only
 	// when it is so for every one.
 	PlanBlocked bool
+	// Required is true when the check is required on the default branch;
+	// RequireUnknown when that isn't known (saved answers only, no call).
+	// For several repositories it is required only when it is for each.
+	Required, RequireUnknown bool
 	// BlockerRoots follows blockers' After: lines to the first thing nobody
 	// can take (route.Router.BlockerRoots), for one repository; nil when
 	// unknown.
@@ -510,7 +515,22 @@ func (s *Server) statsFacts(ctx context.Context, repos []string) statsFacts {
 // waits for it (reportsnap.go). nil reads them as ever.
 func (s *Server) statsFactsOf(ctx context.Context, repos []string, saved *reportFacts) statsFacts {
 	f := statsFacts{CheckOff: len(repos) > 0, PlanBlocked: len(repos) > 0}
+	notRequired, unknown := false, false
 	for _, repo := range repos {
+		st := ""
+		if saved != nil && len(repos) == 1 {
+			st = saved.Require
+		}
+		if st == "" {
+			st = requireSaved(ctx, s, repo)
+		}
+		switch st {
+		case "":
+			unknown = true
+		case github.Required:
+		default:
+			notRequired = true
+		}
 		if s.checksOn() && !s.checkOff(repo) {
 			f.CheckOff = false
 		}
@@ -518,6 +538,8 @@ func (s *Server) statsFactsOf(ctx context.Context, repos []string, saved *report
 			f.PlanBlocked = false
 		}
 	}
+	f.Required = len(repos) > 0 && !notRequired && !unknown
+	f.RequireUnknown = !notRequired && unknown
 	if len(repos) != 1 {
 		return f
 	}
@@ -803,37 +825,39 @@ func sumStats(repos []string, days int, now time.Time, rows statsRows, f statsFa
 		return stats.Wait{Times: p.Starts, Total: secondsOf(p.Seconds), Longest: secondsOf(p.Longest)}
 	}
 	in := stats.SuggestInput{
-		CheckOff:           f.CheckOff,
-		CheckPlanBlocked:   f.PlanBlocked,
-		PeopleWaits:        map[string]stats.Wait{stats.LineDefault: wait(store.PartReviewPeopleDefault)},
-		CommitsWithResults: d.CommitsWithResults,
-		CommitsFailed:      d.CommitsFailed,
-		FixTests:           secondsOf(parts[stats.PartFixTests].Seconds),
-		PullsReviewed:      d.PRsReviewed,
-		PullsChangesAsked:  d.PRsChangesAsked,
-		FixReview:          secondsOf(parts[stats.PartFixReview].Seconds),
-		ChangesAskedRounds: d.ChangesAsked,
-		TestWaitUsual:      usual(testWait),
-		TestWaitSlowest:    secondsOf(parts[stats.PartTests].Longest),
-		TestsWaited:        secondsOf(parts[stats.PartTests].Seconds),
-		AllWaited:          secondsOf(a.WaitingSeconds),
-		TestRuns:           d.TestsRuns,
-		TestRunsStopped:    d.TestsStopped,
-		StoppedRan:         time.Duration(d.TestsStoppedMinutes) * time.Minute,
-		Generated:          f.Generated,
-		TasksTaken:         d.TasksTaken,
-		TasksGivenBack:     d.TasksGivenBack,
-		TasksRanOut:        d.TasksRanOut,
-		ClaimLength:        f.ClaimLength,
-		ReviewerWaits:      wait(stats.PartReviewAgent),
-		ReviewerRuns:       d.ReviewerRuns,
-		StartsHeldBudget:   d.StartsHeldBudget,
-		StartsHeldLimit:    d.StartsHeldLimit,
-		MergeWaits:         wait(stats.PartMerge),
-		AgentWaits:         wait(stats.PartAgent),
-		MergeGoal:          f.MergeGoal,
-		NoTaskAnswers:      map[string]int{},
-		MostAgentsToday:    mostAtOnce(spans, today, now),
+		CheckOff:            f.CheckOff,
+		CheckPlanBlocked:    f.PlanBlocked,
+		CheckRequired:       f.Required,
+		CheckRequireUnknown: f.RequireUnknown,
+		PeopleWaits:         map[string]stats.Wait{stats.LineDefault: wait(store.PartReviewPeopleDefault)},
+		CommitsWithResults:  d.CommitsWithResults,
+		CommitsFailed:       d.CommitsFailed,
+		FixTests:            secondsOf(parts[stats.PartFixTests].Seconds),
+		PullsReviewed:       d.PRsReviewed,
+		PullsChangesAsked:   d.PRsChangesAsked,
+		FixReview:           secondsOf(parts[stats.PartFixReview].Seconds),
+		ChangesAskedRounds:  d.ChangesAsked,
+		TestWaitUsual:       usual(testWait),
+		TestWaitSlowest:     secondsOf(parts[stats.PartTests].Longest),
+		TestsWaited:         secondsOf(parts[stats.PartTests].Seconds),
+		AllWaited:           secondsOf(a.WaitingSeconds),
+		TestRuns:            d.TestsRuns,
+		TestRunsStopped:     d.TestsStopped,
+		StoppedRan:          time.Duration(d.TestsStoppedMinutes) * time.Minute,
+		Generated:           f.Generated,
+		TasksTaken:          d.TasksTaken,
+		TasksGivenBack:      d.TasksGivenBack,
+		TasksRanOut:         d.TasksRanOut,
+		ClaimLength:         f.ClaimLength,
+		ReviewerWaits:       wait(stats.PartReviewAgent),
+		ReviewerRuns:        d.ReviewerRuns,
+		StartsHeldBudget:    d.StartsHeldBudget,
+		StartsHeldLimit:     d.StartsHeldLimit,
+		MergeWaits:          wait(stats.PartMerge),
+		AgentWaits:          wait(stats.PartAgent),
+		MergeGoal:           f.MergeGoal,
+		NoTaskAnswers:       map[string]int{},
+		MostAgentsToday:     mostAtOnce(spans, today, now),
 
 		ReviewerLauncherWorks: f.ReviewerLauncherWorks,
 		BuilderLauncherWorks:  f.BuilderLauncherWorks,
