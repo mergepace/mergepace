@@ -1,7 +1,8 @@
 package operator
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/recovery"
@@ -26,11 +27,8 @@ func StuckDue(items []recovery.Item, recoverAfter time.Duration, now time.Time) 
 		}
 		due = append(due, Found{Kind: it.Kind, Ref: it.Ref, Since: it.Since})
 	}
-	sort.Slice(due, func(i, j int) bool {
-		if due[i].Kind != due[j].Kind {
-			return due[i].Kind < due[j].Kind
-		}
-		return due[i].Ref < due[j].Ref
+	slices.SortFunc(due, func(a, b Found) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Ref, b.Ref))
 	})
 	return due, next
 }
