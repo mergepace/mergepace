@@ -189,14 +189,27 @@ async function checkPage(page, p, width, scheme) {
     }
   }
 
+  // The app bar with long names and a full pill: the test site's short ones
+  // always fit, a real workspace's don't.
+  await page.evaluate(() => {
+    const say = (sel, words) => document.querySelectorAll(sel).forEach((el) => { el.textContent = words; });
+    say(".appbar .crumbs a", "long-workspace");
+    say(".appbar .repo-name", "long-repository-name");
+    document.querySelector(".appbar .repo-button")?.setAttribute("aria-label", "Change repository, now long-repository-name");
+    const pill = document.querySelector(".appbar .needs-pill");
+    if (pill) { pill.hidden = false; pill.textContent = "14 need you"; }
+  });
+
   // No words on top of other words: two labels side by side that don't fit
   // draw over each other without widening the page or their own box.
   const covered = await page.evaluate(() => {
     const lines = [], out = [];
-    const walk = document.createTreeWalker(document.querySelector("main") || document.body, NodeFilter.SHOW_TEXT);
+    // The app bar's words count too: its workspace link once lay under the picker.
+    const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
-    while (walk.nextNode()) {
-      const t = walk.currentNode, el = t.parentElement;
+    while (words.nextNode()) {
+      const t = words.currentNode, el = t.parentElement;
+      if (!el.closest("main, .appbar")) continue;
       if (!t.data.trim() || !visible(el) || el.closest("svg, script, style, .sr-only, .skip, select, textarea, dialog")) continue;
       let fixed = false;
       for (let e = el; e; e = e.parentElement) if (["fixed", "sticky", "absolute"].includes(getComputedStyle(e).position)) fixed = true;
