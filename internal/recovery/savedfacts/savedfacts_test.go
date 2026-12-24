@@ -107,14 +107,17 @@ func TestStartEnd(t *testing.T) {
 		now  time.Time
 		want recovery.End
 	}{
-		"failed":                   {launcher.Start{At: at, Result: launcher.ResultFailed}, at.Add(time.Minute), recovery.EndRefused},
-		"limited":                  {launcher.Start{At: at, Result: launcher.ResultLimited}, at.Add(time.Minute), recovery.EndRefused},
-		"no call-in at 9m":         {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(9 * time.Minute), recovery.EndRunning},
-		"no call-in at 11m":        {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(11 * time.Minute), recovery.EndNoCallIn},
-		"called in, running":       {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndRunning},
-		"ended in 90s":             {launcher.Start{At: at, Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndFast},
-		"ended in 10m, no call-in": {launcher.Start{At: at, Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndNoCallIn},
-		"ended in 10m":             {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndDone},
+		"failed":                     {launcher.Start{At: at, Result: launcher.ResultFailed}, at.Add(time.Minute), recovery.EndRefused},
+		"limited":                    {launcher.Start{At: at, Result: launcher.ResultLimited}, at.Add(time.Minute), recovery.EndRefused},
+		"no call-in at 9m":           {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(9 * time.Minute), recovery.EndRunning},
+		"no call-in at 11m":          {launcher.Start{At: at, Result: launcher.ResultSent}, at.Add(11 * time.Minute), recovery.EndNoCallIn},
+		"called in, running":         {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndRunning},
+		"ended in 90s":               {launcher.Start{At: at, Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndFast},
+		"quick, called in, no claim": {launcher.Start{At: at, CalledIn: at.Add(time.Second), Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndDone},
+		"quick, claim granted":       {launcher.Start{At: at, CalledIn: at.Add(time.Second), ClaimGranted: true, Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndFast},
+		"quick, worker's start":      {launcher.Start{At: at, CalledIn: at.Add(time.Second), Offer: launcher.OfferState("answered"), Ended: at.Add(90 * time.Second), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndFast},
+		"ended in 10m, no call-in":   {launcher.Start{At: at, Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndNoCallIn},
+		"ended in 10m":               {launcher.Start{At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(10 * time.Minute), Result: launcher.ResultSent}, at.Add(time.Hour), recovery.EndDone},
 	} {
 		if got := startEnd(tc.st, tc.now); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
@@ -234,5 +237,27 @@ func TestRecoveryConnectionTryFollowsTheLauncher(t *testing.T) {
 	}
 	if !safeOffered(after, recovery.PauseConnection, "connection 1") {
 		t.Fatal("the other launcher (now connection 1) was refused by the old try")
+	}
+}
+
+func TestRecoveryQuickEmptyRunsDontOfferPause(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	at := now.Add(-time.Hour)
+	empty := func(id string, when time.Time) launcher.Start {
+		return launcher.Start{LauncherID: id, At: when, CalledIn: when.Add(time.Second), Ended: when.Add(time.Minute), Result: launcher.ResultSent}
+	}
+	ls := []launcher.Launcher{{ID: "a-1", Kind: "webhook"}, {ID: "b-2", Kind: "webhook"}}
+	starts := []launcher.Start{
+		empty("a-1", at), empty("a-1", at.Add(-time.Minute)), empty("a-1", at.Add(-2*time.Minute)),
+		fastStart("b-2", at), fastStart("b-2", at.Add(-time.Minute)), fastStart("b-2", at.Add(-2*time.Minute)),
+	}
+	facts := recovery.Facts{Now: now}
+	Targets(&facts, Inputs{Starts: starts, Launchers: ls, Now: now}, nil)
+	if safeOffered(facts, recovery.PauseConnection, "connection 1") {
+		t.Fatal("quick runs that called in and found no task: pause offered")
+	}
+	if !safeOffered(facts, recovery.PauseConnection, "connection 2") {
+		t.Fatal("quick runs that never called in: pause not offered")
 	}
 }

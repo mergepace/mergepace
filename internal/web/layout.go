@@ -62,6 +62,50 @@ type header struct {
 	// guess one). NewOrg is New workspace (newOrgPath), only for someone
 	// signed in ("" leaves it out).
 	NewProject, NewOrg string
+	// Groups are the switcher's workspaces with their repositories under
+	// each (menuGroups), the one you are in first.
+	Groups []menuGroup
+}
+
+// menuGroup is one workspace in the switcher: its page, its projects (of
+// the workspace you are in) and its repositories, by full name.
+type menuGroup struct {
+	Name, Link string
+	Projects   []crumb
+	Repos      []string
+}
+
+// Short is repo's name without its owner, as shown under its workspace.
+func (menuGroup) Short(repo string) string { return repo[strings.IndexByte(repo, '/')+1:] }
+
+// menuGroups puts the first menuLimit of repos under their workspaces, in
+// owners' order with the one named here first. A workspace with no
+// repository yet is listed too; none is folded (docs/design/workspace,
+// "Amendment (owner, 2026-12-23)").
+func menuGroups(owners []crumb, repos []string, projects []crumb, here string) []menuGroup {
+	var out []menuGroup
+	at := map[string]int{} // lower-cased name -> its place in out
+	for _, o := range owners {
+		at[strings.ToLower(o.Text)] = len(out)
+		out = append(out, menuGroup{Name: o.Text, Link: o.Link})
+	}
+	for _, repo := range repos[:min(menuLimit, len(repos))] {
+		owner, _, _ := strings.Cut(repo, "/")
+		k := strings.ToLower(owner)
+		i, ok := at[k]
+		if !ok { // past headerOrgsMax: its repositories are still listed
+			i = len(out)
+			at[k] = i
+			out = append(out, menuGroup{Name: owner, Link: orgPageOf("", owner)})
+		}
+		out[i].Repos = append(out[i].Repos, repo)
+	}
+	if i, ok := at[strings.ToLower(here)]; ok && here != "" {
+		g := out[i]
+		g.Projects = projects
+		out = slices.Insert(slices.Delete(out, i, i+1), 0, g)
+	}
+	return out
 }
 
 // crumb is one link of the header's path or switcher.
@@ -91,6 +135,13 @@ func headerOwner(r *http.Request, repo string, repos []string) string {
 // and New organization are always there (New organization for someone
 // signed in), with one repository too.
 func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
+	defer func() {
+		here := ""
+		if len(h.Path) > 0 {
+			here = h.Path[0].Text
+		}
+		h.Groups = menuGroups(h.Owners, d.Repos, h.Projects, here)
+	}()
 	repo := pageRepo(r, d)
 	h.NewProject = "/start"
 	if h.Who != "" {

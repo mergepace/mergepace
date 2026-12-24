@@ -88,6 +88,40 @@ func (t orgTable) UI() *uiTable {
 	return u
 }
 
+// Count is how many repositories the workspace has, over every page.
+func (g orgGroup) Count() string { return plural(len(g.all), "repository", "repositories") }
+
+// Short are the workspace's repositories in short, under its name: the
+// name, the agents working and what needs the person, the one that needs
+// them most first. The week's numbers
+// are in the fold under them (Table).
+func (g orgGroup) Short() []uiRow {
+	rows := make([]uiRow, 0, len(g.Rows))
+	list := slices.Clone(g.Rows)
+	slices.SortStableFunc(list, func(a, b orgRow) int { return orgNeedsOf(b) - orgNeedsOf(a) })
+	for _, r := range list {
+		row := uiRow{Title: r.Name[strings.IndexByte(r.Name, '/')+1:], Href: r.Link, Line: "No agents working"}
+		if r.agents > 0 {
+			row.Line = plural(r.agents, "agent", "agents") + " working"
+		}
+		switch n := orgNeedsOf(r); {
+		case r.red:
+			row.Pill = &uiPill{Text: "Tests failing on main", Tone: toneBad}
+		case n == 1:
+			row.Pill = &uiPill{Text: "1 needs you", Tone: toneWarn}
+		case n > 1:
+			row.Pill = &uiPill{Text: strconv.Itoa(n) + " need you", Tone: toneWarn}
+		default:
+			row.Pill = &uiPill{Text: r.Going, Tone: pillTone(r.Tone)}
+		}
+		if !r.hasData {
+			row.Line = ""
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 // StatusCard is the card that opens the page: the answer, its one line and
 // the one filled button, which opens the repository that needs people most.
 func (d orgData) StatusCard() *uiStatus {
@@ -172,6 +206,9 @@ func (s *Server) withRulesGaps(ctx context.Context, r *http.Request, d *orgData)
 	server := agentrules.Server(s.serverAgentRules())
 	for i := range d.Groups {
 		g := &d.Groups[i]
+		if mayInviteTo(ctx, s, r, g.Name, g.Plain) {
+			g.Invite = "/w/" + g.Name + "/people#invite"
+		}
 		if !s.orgGroupWritable(ctx, g.all, login, id) {
 			continue
 		}
@@ -181,6 +218,20 @@ func (s *Server) withRulesGaps(ctx context.Context, r *http.Request, d *orgData)
 		}
 		g.Gaps = s.orgGroupGaps(ctx, g.all)
 	}
+}
+
+// mayInviteTo says whether the person on r sees Invite people for the
+// workspace of owner, by the roles its own page goes by (mayInvite); never
+// for the one plain list, which has no such button.
+func mayInviteTo(ctx context.Context, s *Server, r *http.Request, owner string, plain bool) bool {
+	if plain || s.Auth == nil || !s.levelsOn(ctx) {
+		return false
+	}
+	c := &levelCall{db: s.levelsStore()}
+	if c.db == nil || s.readOrgLevel(ctx, r, c, owner) != nil {
+		return false
+	}
+	return mayInvite(ctx, s, r, c, s.canEditLevel(ctx, r, c.target, false).OK)
 }
 
 // orgGroupWritable says login has live code host write on one of the first

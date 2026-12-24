@@ -97,7 +97,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 		`aria-expanded="false"`,
 		`Find a workspace, project or repository`,
 		`href="/r/acme/other"`,
-		`aria-current="page"><span class="menu-name">✓ acme/app</span></a>`,
+		`aria-current="page"><span class="menu-name">✓ app</span></a>`,
 		`<a href="/">All repositories</a>`,
 		`+ Add a repository on GitHub ↗`,
 		`href="https://github.com/apps/mergepace-x/installations/new"`,
@@ -435,11 +435,11 @@ func TestRepositoryMenuShowsLabel(t *testing.T) {
 	s, srv := w.App, w.Srv
 
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
-	has(t, body, `<span class="menu-name">✓ acme/app</span></a>`)
+	has(t, body, `<span class="menu-name">✓ app</span></a>`)
 	lacks(t, body, `menu-going`)
 	s.orgLast.put("acme/app", orgRow{hasData: true, red: true}, nil, s.Now())
 	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/today")
-	has(t, body, `<span class="menu-name">✓ acme/app</span><span class="menu-going red">Tests failing</span></a>`)
+	has(t, body, `<span class="menu-name">✓ app</span><span class="menu-going red">Tests failing</span></a>`)
 }
 
 // #3323: the body's class is copied only from a swap that happens. A
@@ -760,13 +760,14 @@ func TestSwitcherSearchMarkupForKeys(t *testing.T) {
 		`id="repo-find" role="combobox"`,
 		`aria-controls="repo-menu"`,
 		`aria-activedescendant=""`,
-		`id="repo-opt-r0"`,
-		`id="repo-opt-r1"`)
+		`id="repo-opt-0"`,
+		`id="repo-opt-0-0"`,
+		`id="repo-opt-0-1"`)
 	js, err := os.ReadFile("static/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ArrowDown", "ArrowUp", `"Enter"`, "aria-activedescendant"} {
+	for _, want := range []string{"ArrowDown", "ArrowUp", `"Enter"`, "aria-activedescendant", "data-kept"} {
 		if !strings.Contains(string(js), want) {
 			t.Errorf("app.js lacks %s", want)
 		}
@@ -883,4 +884,43 @@ func TestPauseEverythingLooksEnabled(t *testing.T) {
 	has(t, string(css),
 		`.today-answer:has(.pause-fold[open], dialog[open]) { align-items: flex-start; }`,
 		`.pause-form select, form[role="search"] input[type="search"] { min-height: 44px;`)
+}
+
+// #236: the switcher lists every workspace with its repositories under it,
+// the one you are in first; one with no repository yet is there too, and a
+// repository whose workspace is past the cap is never left out.
+func TestMenuGroups(t *testing.T) {
+	t.Parallel()
+
+	owners := []crumb{{"acme", "/w/acme"}, {"Fresh", "/w/fresh"}, {"Zed", "/w/zed-2"}}
+	repos := []string{"acme/app", "zed/x", "acme/web", "late/one"}
+	show := func(gs []menuGroup) string {
+		var out []string
+		for _, g := range gs {
+			line := g.Name + " " + g.Link + ":"
+			for _, p := range g.Projects {
+				line += " [" + p.Text + "]"
+			}
+			for _, r := range g.Repos {
+				line += " " + g.Short(r)
+			}
+			out = append(out, line)
+		}
+		return strings.Join(out, "\n")
+	}
+	projects := []crumb{{"Mobile", "/w/zed-2/p/1"}}
+	for _, c := range []struct{ name, here, want string }{
+		{"home", "", "acme /w/acme: app web\nFresh /w/fresh:\nZed /w/zed-2: x\nlate /w/late: one"},
+		{"in zed", "zed", "Zed /w/zed-2: [Mobile] x\nacme /w/acme: app web\nFresh /w/fresh:\nlate /w/late: one"},
+	} {
+		if got := show(menuGroups(owners, repos, projects, c.here)); got != c.want {
+			t.Errorf("%s:\n%s\nwant:\n%s", c.name, got, c.want)
+		}
+	}
+	if got := menuGroups(nil, nil, nil, ""); len(got) != 0 {
+		t.Errorf("nothing to list: %+v", got)
+	}
+	if got := menuGroups(nil, orgRepos("acme", menuLimit+5), nil, ""); len(got) != 1 || len(got[0].Repos) != menuLimit {
+		t.Errorf("a long list isn't cut at %d", menuLimit)
+	}
 }

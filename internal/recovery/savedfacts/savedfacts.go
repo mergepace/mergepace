@@ -95,6 +95,13 @@ func startEnd(st launcher.Start, now time.Time) recovery.End {
 		return recovery.EndRefused
 	case !st.Ended.IsZero():
 		if st.Ended.Sub(st.At) < FastEnd {
+			// A run that called in by itself, was granted no claim and
+			// stopped found no task: that is a working connection. A worker's
+			// start (Offer set) is called in by the worker, so its agent may
+			// still have died at once: that stays fast.
+			if !st.CalledIn.IsZero() && !st.ClaimGranted && st.Offer == "" {
+				return recovery.EndDone
+			}
 			return recovery.EndFast
 		}
 		if st.CalledIn.IsZero() {
