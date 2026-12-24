@@ -95,15 +95,15 @@ func TestPageFrameSetupAnswersFromWhatIsKept(t *testing.T) {
 	app.frameSetups = map[string]*frameSetup{"acme/app": {reading: open}}
 	app.mu.Unlock()
 
-	if st := app.frameSetupState(context.Background(), "acme/app"); st != (setupState{}) {
-		t.Fatalf("nothing kept: %+v", st)
+	if st, known := app.frameSetupState(context.Background(), "acme/app"); known || st != (setupState{}) {
+		t.Fatalf("nothing kept: %+v, known %v", st, known)
 	}
 	app.mu.Lock()
 	app.frameSetups["acme/app"].st = setupState{Todo: 3}
 	app.frameSetups["acme/app"].known = true
 	app.mu.Unlock()
-	if st := app.frameSetupState(context.Background(), "acme/app"); st.Todo != 3 {
-		t.Fatalf("kept: %+v", st)
+	if st, known := app.frameSetupState(context.Background(), "acme/app"); !known || st.Todo != 3 {
+		t.Fatalf("kept: %+v, known %v", st, known)
 	}
 	app.mu.Lock()
 	same := app.frameSetups["acme/app"].reading == open

@@ -425,6 +425,9 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 		Brake: ans.brake, Hold: ans.hold, ChecksOnly: ans.ChecksOnly, Outcome: ans.Outcome,
 		Reviewers: ans.facts.ReviewerCount(), Approvals: ans.facts.Approvals,
 		RuleName: ans.Name, RuleLevel: ruleLevelName(ans), Why: ans.Why, Approved: ans.Approved, Needs: ans.Needs}
+	if ans.conflict {
+		in.ConflictsWith = baseName(ans.base)
+	}
 	for _, it := range ans.checklist {
 		in.Checklist = append(in.Checklist, it.Text)
 	}
