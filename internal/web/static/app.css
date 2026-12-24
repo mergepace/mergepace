@@ -1170,7 +1170,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
   .mp-line-row, .mp-waits { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
   .mp-line-row { padding: var(--sp-3) 0; }
   .mp-line-who { padding-right: 0; }
-  .mp-line-who a { min-height: 44px; }
+  .mp-line-who a { display: flex; align-items: flex-end; min-height: 44px; }
   .mp-line-track > .at { flex: 0 0 auto; padding: 0 var(--sp-1); }
   .mp-main { width: auto; padding: var(--sp-5) var(--sp-4); }
   .mp-main li a, .mp-main li span { min-height: 44px; min-width: 44px; }
