@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/testdb"
 	"github.com/mergepace/mergepace/internal/watchdog"
@@ -264,6 +265,37 @@ func TestWatchdogNamesTheClash(t *testing.T) {
 	s.Events.Add(events.Event{At: dispatchNow, Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder-s-00000000a3", Task: "#9"})
 	if f := run(); len(f.WatchdogHolds) != 0 {
 		t.Fatalf("a start found a task: %q", f.WatchdogHolds)
+	}
+}
+
+// Three starts in a row were told to wait: the line says what next_task
+// answered them, and says nothing when only no place was free, as there is
+// nothing for a person to do.
+func TestWatchdogSaysWhyStartsWereEmpty(t *testing.T) {
+	t.Parallel()
+	for why, want := range map[string]string{
+		"no_free_task": "The last 3 agents started found no task: no free task",
+		"pace_reached": "",
+		"":             "The last 3 agents started found no task and Mergepace couldn't say why",
+	} {
+		fake := watchdogLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{}}}
+		for i, id := range []string{"s-00000000a1", "s-00000000a2", "s-00000000a3"} {
+			at := dispatchNow.Add(-time.Duration(90-10*i) * time.Minute)
+			fake.add(launcher.Start{Repo: "acme/app", ID: id, LauncherID: "l-1", Role: launcher.RoleBuilder, Rule: string(dispatch.RuleNewWork),
+				Reason: "a free task", At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(2 * time.Minute), Result: launcher.ResultSent})
+		}
+		h, _ := watchdogHost(t, fake, dispatchNow)
+		prevented := &fakePrevented{}
+		if why != "" {
+			prevented.evs = append(prevented.evs, stats.Event{Kind: events.StartEmpty, At: dispatchNow.Add(-80 * time.Minute),
+				Detail: events.StartEmptyDetailFor("-", "", nil, "new_work", why)})
+		}
+		h.app.Usage = prevented
+		f := dispatch.RepoFacts{FreeTask: true, FreeTasks: 1, ActiveAgents: 1}
+		h.app.watchdogRun(context.Background(), "acme/app", &f, nil, route.Queue{}, nil)
+		if got := strings.Join(f.WatchdogHolds, "|"); got != want {
+			t.Errorf("%q: %q, want %q", why, got, want)
+		}
 	}
 }
 

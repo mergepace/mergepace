@@ -213,6 +213,11 @@ func TestStartsFoundNothing(t *testing.T) {
 			[]want{{StartsFoundNothing, 0, HealNameClash, "The last 3 agents started found no task: #3408 waits for internal/web/server.go, held by PR #3916"}}, &Clash{"#3408", "internal/web/server.go", "PR #3916"}},
 		{"no clash to name", Facts{Starts: []Start{none(nil), none(nil), none(nil)}},
 			[]want{{StartsFoundNothing, 0, HealNone, "The last 3 agents started found no task and Mergepace couldn't say why"}}, nil},
+		{"the reason they got", Facts{EmptyWhy: "no free task", Starts: []Start{none(nil), none(nil), none(nil)}},
+			[]want{{StartsFoundNothing, 0, HealNone, "The last 3 agents started found no task: no free task"}}, nil},
+		{"told to wait for a place", Facts{EmptyWhy: "enough agents are working", EmptyNoPlace: true, Starts: []Start{none(nil), none(nil), none(nil)}}, nil, nil},
+		{"a clash wins over the reason", Facts{EmptyWhy: "enough agents are working", EmptyNoPlace: true, Starts: []Start{none(nil), none(nil), none(clash)}},
+			[]want{{StartsFoundNothing, 0, HealNameClash, ""}}, &Clash{"#3408", "internal/web/server.go", "PR #3916"}},
 		{"2 in a row", Facts{Starts: []Start{none(clash), none(clash)}}, nil, nil},
 		{"the newest found one", Facts{Starts: []Start{none(clash), none(clash), none(clash), found}}, nil, nil},
 	}

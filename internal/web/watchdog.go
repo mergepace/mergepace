@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -340,6 +341,10 @@ func (s *Server) watchdogFacts(ctx context.Context, repo string, f dispatch.Repo
 			// with none, there was nothing to find.
 			wf.Starts = nil
 		}
+		if since, empty := watchdog.EmptySince(wf.Starts); empty {
+			why := emptyRunWhy(ctx, s.Usage, repo, since, now)
+			wf.EmptyWhy, wf.EmptyNoPlace = emptyWhyWords(why), why == route.PaceReached
+		}
 	}
 	s.watchdogMem.mu.Lock()
 	rw := s.watchdogMem.watch(repo)
@@ -365,6 +370,21 @@ func (s *Server) watchdogStarts(ctx context.Context, repo string) ([]launcher.St
 		return nil, false
 	}
 	return starts, true
+}
+
+// emptyRunWhy is the reason next_task gave most often, since since, to
+// starts for new work that found no task (the saved start_empty events),
+// as its code; "" when none is saved or they can't be read.
+func emptyRunWhy(ctx context.Context, usage any, repo string, since, now time.Time) string {
+	c, _ := usage.(PreventedCounter)
+	if c == nil {
+		return ""
+	}
+	groups, err := c.PreventedCounts(ctx, repo, since, now.Add(time.Minute))
+	if err != nil {
+		return ""
+	}
+	return stats.EmptyStartsOf(groups).TopWhy
 }
 
 // startFacts fills wf's start facts from starts (newest first): the agents
