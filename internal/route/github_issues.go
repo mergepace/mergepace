@@ -12,6 +12,8 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/match"
+	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // GitHubIssues is the task source for open GitHub issues that carry the
@@ -52,7 +54,7 @@ type GitHubIssues struct {
 
 // githubRefDigits is the issue number in a "#12" ref: no leading zero, at
 // most 9 digits.
-const githubRefDigits = `[1-9][0-9]{0,8}`
+const githubRefDigits = taskhelp.RefDigits
 
 // GitHubRefPattern is the form of ref the GitHub source owns ("#12"), as a
 // regular expression for the whole ref (task sources register it).
@@ -244,7 +246,8 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 			// for a person on a risky Paths line, whatever ideas says.
 			plannerOnly: plannerOnly,
 		}
-		t.Paths, t.PathsUnread = ParsePathsChecked(is.Body)
+		form := taskform.Read(is.Body)
+		t.Paths, t.PathsUnread = form.PathNames(), PathsUnread(form.PathsUnread)
 		t.text = suggestText(is.Body, t.Paths, t.PathsUnread)
 		t.CheckText = CutCheckText(is.Body)
 		// The whole text, hashed: an edit after it was labelled is told

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/match"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 const (
@@ -235,49 +236,22 @@ func testFilesOf(p string) []string {
 	return out
 }
 
-// DoneWhen reads the checklist lines ("- [ ] text") under a "Done when"
-// heading or label, up to the next heading or blank-then-label line.
+// DoneWhen reads the Done when list of body (taskform.Read): its items, at
+// most MaxDoneWhen of them each cut at MaxLine, and how many more there are.
 func DoneWhen(body string) ([]string, int) {
 	if len(body) > maxBody {
 		body = body[:maxBody]
 	}
 	var out []string
 	more := 0
-	in := false
-	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
-		t := strings.TrimSpace(line)
-		low := strings.ToLower(strings.Trim(t, "#*_: \t"))
-		if strings.HasPrefix(low, "done when") {
-			in = true
+	for _, item := range taskform.Read(body).DoneWhen {
+		if len(out) >= MaxDoneWhen {
+			more++
 			continue
 		}
-		if !in {
-			continue
-		}
-		item, ok := checklistItem(t)
-		if ok {
-			if len(out) >= MaxDoneWhen {
-				more++
-				continue
-			}
-			out = append(out, cut(item, MaxLine))
-			continue
-		}
-		if t != "" {
-			in = false // the checklist ended
-		}
+		out = append(out, cut(strings.Join(strings.Fields(item), " "), MaxLine))
 	}
 	return out, more
-}
-
-func checklistItem(t string) (string, bool) {
-	for _, p := range []string{"- [ ]", "- [x]", "- [X]", "* [ ]", "* [x]", "* [X]"} {
-		if s, ok := strings.CutPrefix(t, p); ok {
-			s = strings.TrimSpace(s)
-			return s, s != ""
-		}
-	}
-	return "", false
 }
 
 // cut shortens s to n characters, with "…" when it cut.

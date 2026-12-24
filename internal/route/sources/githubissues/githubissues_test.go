@@ -74,18 +74,14 @@ func TestGitHubPassesTheKit(t *testing.T) {
 		g.Label = func(string) string { return "agent-ready" }
 		g.Urgent = func(string) string { return "urgent" }
 		return sourcetest.Fixture{
-			Source: g, Repo: "acme/app", Foreign: []string{"ENG-12", "mp-1a2b3c", "#0", "#012"},
+			Source: g, Repo: "acme/app", ReadsText: true, Foreign: []string{"ENG-12", "mp-1a2b3c", "#0", "#012"},
 			Seed: func(items []sourcetest.Item) []string {
 				f.mu.Lock()
 				defer f.mu.Unlock()
 				f.issues, f.urgent = nil, map[int]bool{}
 				var refs []string
 				for i, it := range items {
-					body := "A description."
-					if len(it.Paths) > 0 {
-						body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
-					}
-					body += it.DoneWhenText()
+					body := it.Description()
 					f.issues = append(f.issues, github.Issue{Number: i + 1, Title: it.Title, Body: body})
 					f.urgent[i+1] = it.Urgent
 					refs = append(refs, fmt.Sprintf("#%d", i+1))

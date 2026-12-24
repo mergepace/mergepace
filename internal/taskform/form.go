@@ -5,7 +5,7 @@
 // It is pure: no store, no page, no vendor name. A task source turns its
 // platform's markup into plain text first and calls Read; it calls Write for
 // the text to store. Files come from taskhelp.ParsePaths and refs from
-// route.ParseAfterRefs, so no parser is copied here.
+// taskhelp.ParseAfterRefs, so no parser is copied here.
 package taskform
 
 import (
@@ -58,7 +58,8 @@ const (
 )
 
 // labelLine matches a line that starts one of the labels: with its colon
-// ("Paths: a.go", "- **After:** #1"), or as a heading on its own ("## Paths").
+// ("Paths: a.go", "- **After:** #1"), or on a line of its own as a heading
+// ("## Paths") or in bold ("**Done when**").
 var labelLine = regexp.MustCompile(`(?i)^\s*(?:[-*+]\s+)?(?:(#{1,6})\s*)?(?:\*\*|__)?\s*(done when|how to check|not in this task|paths|files|after|depends on|design|repository)\s*(?:\*\*|__)?\s*(:)?\s*(?:\*\*|__)?\s*(.*)$`)
 
 // labelOf says which label a line starts, lower case, and the text after it.
@@ -67,7 +68,11 @@ func labelOf(line string) (label, rest string, ok bool) {
 	if m == nil {
 		return "", "", false
 	}
-	if m[3] == "" && !(m[1] != "" && strings.TrimSpace(m[4]) == "") {
+	// Without a colon only a label on a line of its own counts: a heading
+	// ("## Done when") or bold ("**Done when**"); "Done when the tests
+	// pass." is a sentence.
+	alone := strings.TrimSpace(m[4]) == "" && (m[1] != "" || strings.ContainsAny(line, "*_"))
+	if m[3] == "" && !alone {
 		return "", "", false
 	}
 	return strings.ToLower(m[2]), strings.TrimSpace(m[4]), true

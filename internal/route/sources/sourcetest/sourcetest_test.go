@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources/sourcetest"
 	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // madeUp is a made-up tracker ("Trackly") whose tasks have refs like
@@ -75,7 +76,7 @@ func (m *madeUp) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
 		if !m.Owns(it.Key) {
 			continue
 		}
-		paths, _ := taskhelp.ParsePathsChecked(it.Body)
+		paths := taskform.Read(it.Body).PathNames()
 		task := route.Task{Ref: it.Key, Title: it.Title, Paths: paths, CheckText: route.CutCheckText(it.Body), SourceName: "trackly",
 			Priority: taskhelp.Priority(it.Priority, 1, 4, true), Order: time.Unix(int64(i), 0).UTC()}
 		task.SetAfter(it.Body)
@@ -146,7 +147,7 @@ func TestMadeUpTrackerPassesTheKit(t *testing.T) {
 	sourcetest.Run(t, madeUpSpec(), func(t *testing.T) sourcetest.Fixture {
 		m, fake := newTrackly(t)
 		return sourcetest.Fixture{
-			Source: m, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, Foreign: []string{"#12", "mp-1a2b3c", "ENG-12"},
+			Source: m, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsText: true, Foreign: []string{"#12", "mp-1a2b3c", "ENG-12"},
 			Seed:   fake.seed,
 			Closed: fake.closed,
 			Calls: func(t *testing.T, f *integrationtest.Fake) integrationtest.Call {
@@ -175,11 +176,7 @@ func (s *tracklyServer) seed(items []sourcetest.Item) []string {
 	var refs []string
 	for i, it := range items {
 		key := fmt.Sprintf("TRK-%d", i+1)
-		body := "Plain description."
-		if len(it.Paths) > 0 {
-			body += "\n\nPaths: " + strings.Join(it.Paths, ", ")
-		}
-		body += it.DoneWhenText() + it.AfterText()
+		body := it.Description()
 		prio := 3
 		if it.Urgent {
 			prio = 1
@@ -250,6 +247,15 @@ func (h hidesNoPaths) Tasks(ctx context.Context, repo string) ([]route.Task, err
 	return out, err
 }
 
+// losesNewMark is a source that cuts the "(new)" mark out of the text.
+type losesNewMark struct{ *madeUp }
+
+func (l losesNewMark) Tasks(ctx context.Context, repo string) ([]route.Task, error) {
+	return editTasks(ctx, l.madeUp, repo, func(tk *route.Task) {
+		tk.CheckText = strings.ReplaceAll(tk.CheckText, " (new)", "")
+	})
+}
+
 type wrongName struct{ *madeUp }
 
 func (wrongName) Name() string { return "tracker" }
@@ -269,13 +275,14 @@ func TestKitCatchesBrokenSources(t *testing.T) {
 		{"hides an item with no Paths line", "no Paths line", func(m *madeUp) route.TaskSource { return hidesNoPaths{m} }},
 		{"leaves the task text out", "task text", func(m *madeUp) route.TaskSource { return dropsText{m} }},
 		{"gives urgent no higher priority", "mapping", func(m *madeUp) route.TaskSource { return flatPriority{m} }},
+		{"loses the (new) mark of a file", "task format", func(m *madeUp) route.TaskSource { return losesNewMark{m} }},
 		{"names itself differently from its Spec", "spec", func(m *madeUp) route.TaskSource { return wrongName{m} }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			m, fake := newTrackly(t)
-			fx := sourcetest.Fixture{Source: tc.wrap(m), Repo: "acme/app", DoneCloses: true,
+			fx := sourcetest.Fixture{Source: tc.wrap(m), Repo: "acme/app", DoneCloses: true, ReadsText: true,
 				Foreign: []string{"#12"}, Seed: fake.seed, Closed: fake.closed}
 			if got := sourcetest.Check(context.Background(), tc.check, madeUpSpec(), fx); len(got) == 0 {
 				t.Errorf("the %q check passed a source that %s", tc.check, tc.name)
@@ -287,7 +294,7 @@ func TestKitCatchesBrokenSources(t *testing.T) {
 	}
 	for _, name := range sourcetest.Checks() {
 		m, fake := newTrackly(t)
-		fx := sourcetest.Fixture{Source: m, Repo: "acme/app", DoneCloses: true, Foreign: []string{"#12"}, Seed: fake.seed, Closed: fake.closed}
+		fx := sourcetest.Fixture{Source: m, Repo: "acme/app", DoneCloses: true, ReadsText: true, Foreign: []string{"#12"}, Seed: fake.seed, Closed: fake.closed}
 		if got := sourcetest.Check(context.Background(), name, madeUpSpec(), fx); len(got) != 0 {
 			t.Errorf("the made-up tracker fails %q: %v", name, got)
 		}
