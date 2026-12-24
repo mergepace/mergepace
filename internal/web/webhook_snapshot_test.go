@@ -43,7 +43,7 @@ func TestSnapshotChange(t *testing.T) {
 			t.Errorf("%s %s: %+v (pull %v), want %+v (pull %v)", c.event, c.body, got, pull != nil, c.want, c.pull)
 			continue
 		}
-		if pull != nil && (pull.Number != 4 || pull.Head.SHA != "abc") {
+		if pull != nil && (pull.Number != 4 || pull.HeadSHA != "abc") {
 			t.Errorf("%s: carried %+v, want #4 at abc", c.event, pull)
 		}
 		if pull != nil && pull.State == "open" && !slices.Equal(pull.Closes, []int{12}) {

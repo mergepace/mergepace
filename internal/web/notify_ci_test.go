@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -143,10 +143,10 @@ type headSource struct {
 	sha string
 }
 
-func (h headSource) OpenPulls(ctx context.Context, owner, name string) ([]github.PullRequest, error) {
-	prs, err := h.Source.OpenPulls(ctx, owner, name)
+func (h headSource) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	prs, err := h.Source.OpenChanges(ctx, owner, name)
 	for i := range prs {
-		prs[i].Head.SHA = h.sha
+		prs[i].HeadSHA = h.sha
 	}
 	return prs, err
 }

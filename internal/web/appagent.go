@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
@@ -92,8 +93,8 @@ func (s *Server) notOwnedAppPull(ctx context.Context, repo string, p github.Pull
 // HandoffAppPull is handoffAppPull for the router (route.Router.ListedPull),
 // so a builder may claim a hand-off's pull request as its task's own, as
 // the dispatcher starts it for (#6643).
-func (s *Server) HandoffAppPull(ctx context.Context, repo string, p github.PullRequest, _ config.Config) bool {
-	return s.handoffAppPull(ctx, repo, p)
+func (s *Server) HandoffAppPull(ctx context.Context, repo string, p codehost.Change, _ config.Config) bool {
+	return s.handoffAppPull(ctx, repo, github.PullOf(p))
 }
 
 // handoffPullOpened reports whether Mergepace opened pull request number

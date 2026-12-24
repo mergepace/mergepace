@@ -240,7 +240,7 @@ func (a *Adapter) Owner(ctx context.Context, path string) (codehost.Owner, error
 }
 
 func (a *Adapter) change(p github.PullRequest) codehost.Change {
-	c := ChangeOf(p)
+	c := p.Neutral()
 	if p.Base.Repo != nil {
 		c.WebURL = a.base + "/" + p.Base.Repo.FullName + "/pull/" + strconv.Itoa(p.Number)
 	}
@@ -248,36 +248,8 @@ func (a *Adapter) change(p github.PullRequest) codehost.Change {
 }
 
 // ChangeOf converts a pull request to a codehost.Change, with no web link
-// (that needs the host's address: Adapter.change adds it). Callers that
-// still hold a pull request use it to call code that takes a Change.
-func ChangeOf(p github.PullRequest) codehost.Change {
-	st := codehost.ChangeOpen
-	switch {
-	case p.MergedAt != nil:
-		st = codehost.ChangeMerged
-	case p.State == "closed":
-		st = codehost.ChangeClosed
-	}
-	c := codehost.Change{
-		Number: p.Number, Ref: "#" + strconv.Itoa(p.Number), Title: p.Title,
-		Head: p.Head.Ref, HeadSHA: p.Head.SHA, Draft: p.Draft, State: st,
-		AuthorID: p.User.Login, AuthorLogin: p.User.Login, AuthorIsBot: !p.AuthorIsPerson(),
-		FromFork: p.FromFork(), Created: p.CreatedAt, Updated: p.UpdatedAt,
-	}
-	if p.ClosedAt != nil {
-		c.Closed = *p.ClosedAt
-	}
-	if p.MergedAt != nil {
-		c.Merged = *p.MergedAt
-		// For an open pull request GitHub gives a trial merge commit: not
-		// a commit on the base branch, so it is kept only once merged.
-		c.MergeSHA = p.MergeCommitSHA
-	}
-	for _, l := range p.Labels {
-		c.Labels = append(c.Labels, l.Name)
-	}
-	return c
-}
+// (that needs the host's address: Adapter.change adds it).
+func ChangeOf(p github.PullRequest) codehost.Change { return p.Neutral() }
 
 // OpenChanges lists the open pull requests.
 func (a *Adapter) OpenChanges(ctx context.Context, repoID string) ([]codehost.Change, error) {

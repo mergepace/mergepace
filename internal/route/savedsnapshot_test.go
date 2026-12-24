@@ -108,9 +108,17 @@ func (c *countHost) OpenPulls(ctx context.Context, o, n string) ([]github.PullRe
 	c.add(&c.pulls)
 	return c.fake.OpenPulls(ctx, o, n)
 }
+
+func (f *countHost) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.OpenPulls(ctx, owner, name))
+}
 func (c *countHost) PullsActiveSince(ctx context.Context, o, n string, t time.Time) ([]github.PullRequest, error) {
 	c.add(&c.recent)
 	return c.fake.PullsActiveSince(ctx, o, n, t)
+}
+
+func (f *countHost) ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.PullsActiveSince(ctx, owner, name, since))
 }
 func (c *countHost) QueuedRuns(ctx context.Context, o, n string) (int, error) {
 	c.add(&c.queue)
@@ -221,7 +229,7 @@ func TestSavedSnapshotSkipsYoungParts(t *testing.T) {
 	if !sameBoard(got, first) || got.CIQueue != 3 {
 		t.Fatalf("new copy's board %+v, want the saved one %+v", got, first)
 	}
-	if pulls, _ := b.OpenPulls(Fresh(context.Background()), "acme/app"); len(pulls) != 1 || pulls[0].Number != 7 || pulls[0].Head.SHA != "abc7" {
+	if pulls, _ := b.OpenChanges(Fresh(context.Background()), "acme/app"); len(pulls) != 1 || pulls[0].Number != 7 || pulls[0].HeadSHA != "abc7" {
 		t.Fatalf("new copy's open pull requests %+v", pulls)
 	}
 
@@ -476,13 +484,46 @@ func TestSavedRunsKeepTheirForm(t *testing.T) {
 	}
 }
 
+// Pull requests saved before they had neutral words read as before: whose
+// they are, and whether they come from a fork, which an unknown one does.
+func TestSavedPullsReadTheirOldForm(t *testing.T) {
+	t.Parallel()
+	const own, fork = `{"id":1,"full_name":"Acme/App","private":true,"created_at":"2026-01-01T10:00:00Z"}`, `{"id":2,"full_name":"octo/app"}`
+	for _, c := range []struct {
+		name, saved       string
+		person, otherRepo bool
+		state             codehost.ChangeState
+	}{
+		{"a person's", `{"number":5,"state":"open","login":"octo","user_type":"User","head_repo":` + own + `,"base_repo":{"full_name":"acme/app"},"created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:00:00Z"}`, true, false, codehost.ChangeOpen},
+		{"a bot's", `{"number":5,"state":"open","login":"ci[bot]","user_type":"Bot","head_repo":` + own + `,"base_repo":` + own + `}`, false, false, codehost.ChangeOpen},
+		{"an unknown account", `{"number":5,"state":"open","login":"octo","head_repo":` + own + `,"base_repo":` + own + `}`, false, false, codehost.ChangeOpen},
+		{"a fork's", `{"number":5,"state":"open","login":"octo","user_type":"User","head_repo":` + fork + `,"base_repo":` + own + `}`, true, true, codehost.ChangeOpen},
+		{"a deleted fork's", `{"number":5,"state":"closed","login":"octo","user_type":"User","base_repo":` + own + `}`, true, true, codehost.ChangeClosed},
+		{"nothing known", `{"number":5,"state":"open"}`, false, true, codehost.ChangeOpen},
+		{"merged", `{"number":5,"state":"closed","merged_at":"2026-12-01T10:00:00Z","merge_commit_sha":"abc","login":"octo","user_type":"User","head_repo":` + own + `,"base_repo":` + own + `}`, true, false, codehost.ChangeMerged},
+	} {
+		var s savedPull
+		if err := json.Unmarshal([]byte(c.saved), &s); err != nil {
+			t.Fatal(err)
+		}
+		got := s.pull()
+		if got.AuthorIsBot == c.person || got.FromFork != c.otherRepo || got.State != c.state {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+		if again := toSavedPull(got).pull(); !reflect.DeepEqual(again, got) {
+			t.Errorf("%s saved again: %+v, want %+v", c.name, again, got)
+		}
+	}
+}
+
 // Every field of a pull request and a run comes back as it was saved, so
 // what a new copy shows and decides on is what was read. A field added to
-// github.PullRequest or codehost.Run fails here until it is saved too.
+// codehost.Change or codehost.Run fails here until it is saved too.
 func TestSavedSnapshotRoundTrip(t *testing.T) {
 	t.Parallel()
-	var p github.PullRequest
+	var p codehost.Change
 	fillAll(t, reflect.ValueOf(&p).Elem())
+	p.State, p.Ref, p.AuthorID, p.WebURL = codehost.ChangeMerged, "#"+strconv.Itoa(p.Number), p.AuthorLogin, "" // told by the others, or not kept
 	if got := toSavedPull(p).pull(); !reflect.DeepEqual(got, p) {
 		t.Fatalf("pull request after saving:\n got %+v\nwant %+v", got, p)
 	}
@@ -492,7 +533,7 @@ func TestSavedSnapshotRoundTrip(t *testing.T) {
 	if got := savedRuns(toSavedRuns([]codehost.Run{run})); !reflect.DeepEqual(got, []codehost.Run{run}) {
 		t.Fatalf("run after saving:\n got %+v\nwant %+v", got, run)
 	}
-	snap := &snapshot{branch: "main", open: []github.PullRequest{p}, failing: []codehost.Run{run}, lost: []codehost.Run{run},
+	snap := &snapshot{branch: "main", open: []codehost.Change{p}, failing: []codehost.Run{run}, lost: []codehost.Run{run},
 		merged: []mergedCloses{{pr: 4, closes: []int{5}, at: now}}, greenAt: now, redFrom: now.Add(time.Minute), mainKnown: true, mainFixRunning: true}
 	snap.signals.MainRed, snap.signals.CIQueue, snap.signals.MergeHours = true, 4, 1.5
 	for part := range nParts {

@@ -339,7 +339,7 @@ const filesAtOnce = 4
 // pullsFiles is pullFiles for each of open, in the same order, reading up
 // to filesAtOnce at the same time. The first read that fails stops the
 // others, and its error is returned.
-func (r *Router) pullsFiles(ctx context.Context, repo string, open []github.PullRequest) ([][]string, error) {
+func (r *Router) pullsFiles(ctx context.Context, repo string, open []codehost.Change) ([][]string, error) {
 	out := make([][]string, len(open))
 	workers := min(filesAtOnce, len(open))
 	if workers <= 1 {
@@ -388,13 +388,13 @@ func (r *Router) pullsFiles(ctx context.Context, repo string, open []github.Pull
 
 // pullFiles returns a pull request's files, read again only when its head
 // commit changes.
-func (r *Router) pullFiles(ctx context.Context, repo string, p github.PullRequest) ([]string, error) {
+func (r *Router) pullFiles(ctx context.Context, repo string, p codehost.Change) ([]string, error) {
 	key := strings.ToLower(repo) + "#" + strconv.Itoa(p.Number)
 	r.mu.Lock()
 	if r.files == nil {
 		r.files = map[string]prFiles{}
 	}
-	if c, ok := r.files[key]; ok && p.Head.SHA != "" && c.sha == p.Head.SHA && c.hasFile {
+	if c, ok := r.files[key]; ok && p.HeadSHA != "" && c.sha == p.HeadSHA && c.hasFile {
 		r.mu.Unlock()
 		return c.files, nil
 	}
@@ -402,8 +402,8 @@ func (r *Router) pullFiles(ctx context.Context, repo string, p github.PullReques
 	owner, name, _ := strings.Cut(repo, "/")
 	var files []string
 	var err error
-	if at, ok := r.Src.(PullFilesAt); ok && p.Head.SHA != "" {
-		files, err = at.PullFilesAt(ctx, owner, name, p.Number, p.Head.SHA)
+	if at, ok := r.Src.(PullFilesAt); ok && p.HeadSHA != "" {
+		files, err = at.PullFilesAt(ctx, owner, name, p.Number, p.HeadSHA)
 	} else {
 		files, err = r.Src.PullFiles(ctx, owner, name, p.Number)
 	}
@@ -412,8 +412,8 @@ func (r *Router) pullFiles(ctx context.Context, repo string, p github.PullReques
 	}
 	r.mu.Lock()
 	c := r.files[key]
-	if c.sha != p.Head.SHA {
-		c = prFiles{sha: p.Head.SHA}
+	if c.sha != p.HeadSHA {
+		c = prFiles{sha: p.HeadSHA}
 	}
 	c.files = files
 	c.hasFile = true
@@ -424,10 +424,10 @@ func (r *Router) pullFiles(ctx context.Context, repo string, p github.PullReques
 
 // pullEntries is pullFiles for PullEntries: the entry names, read again only
 // when the head commit changes.
-func (r *Router) pullEntries(ctx context.Context, pe PullEntries, repo string, p github.PullRequest) ([]string, error) {
+func (r *Router) pullEntries(ctx context.Context, pe PullEntries, repo string, p codehost.Change) ([]string, error) {
 	key := strings.ToLower(repo) + "#" + strconv.Itoa(p.Number)
 	r.mu.Lock()
-	if c, ok := r.files[key]; ok && p.Head.SHA != "" && c.sha == p.Head.SHA && c.entries != nil {
+	if c, ok := r.files[key]; ok && p.HeadSHA != "" && c.sha == p.HeadSHA && c.entries != nil {
 		r.mu.Unlock()
 		return c.entries, nil
 	}
@@ -445,8 +445,8 @@ func (r *Router) pullEntries(ctx context.Context, pe PullEntries, repo string, p
 		r.files = map[string]prFiles{}
 	}
 	c := r.files[key]
-	if c.sha != p.Head.SHA {
-		c = prFiles{sha: p.Head.SHA}
+	if c.sha != p.HeadSHA {
+		c = prFiles{sha: p.HeadSHA}
 	}
 	c.entries = names
 	r.files[key] = c
@@ -480,7 +480,7 @@ func (r *Router) TaskPaths(repo, ref string) (paths []string, ok bool) {
 // entries and may be cut: there
 // were then at least outside files outside paths. No paths: nothing to
 // compare, so ok is false.
-func (r *Router) OutsidePaths(ctx context.Context, repo string, p github.PullRequest, paths []string) (outside, total int, atLeast, ok bool, err error) {
+func (r *Router) OutsidePaths(ctx context.Context, repo string, p codehost.Change, paths []string) (outside, total int, atLeast, ok bool, err error) {
 	if len(paths) == 0 {
 		return 0, 0, false, false, nil
 	}
@@ -519,7 +519,7 @@ const maxUnreviewedRead = 30
 // from an account ReviewCounts accepts (an approval through Mergepace
 // always counts). What can't be read counts as not waiting: the pace then
 // holds builders as before, never starts anything extra.
-func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []github.PullRequest) int {
+func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []codehost.Change) int {
 	cc, ok := r.Src.(commitChecker)
 	if !ok || len(pulls) == 0 || r.Events == nil {
 		return 0
@@ -532,7 +532,7 @@ func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []githu
 	approved := map[int]bool{}
 	byNumber := map[int]string{}
 	for _, p := range pulls {
-		byNumber[p.Number] = p.Head.SHA
+		byNumber[p.Number] = p.HeadSHA
 	}
 	var logins []string
 	seen := map[string]bool{}
@@ -562,7 +562,7 @@ func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []githu
 	if len(logins) > 0 && r.ReviewCounts != nil {
 		counts = r.ReviewCounts(ctx, repo, logins)
 	}
-	reviewed := func(p github.PullRequest) bool {
+	reviewed := func(p codehost.Change) bool {
 		if approved[p.Number] {
 			return true
 		}
@@ -573,9 +573,9 @@ func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []githu
 		}
 		return false
 	}
-	var waiting []github.PullRequest
+	var waiting []codehost.Change
 	for _, p := range pulls {
-		if p.Draft || p.Head.SHA == "" || handed[dispatch.HeadKey(p.Number, p.Head.SHA)] || reviewed(p) {
+		if p.Draft || p.HeadSHA == "" || handed[dispatch.HeadKey(p.Number, p.HeadSHA)] || reviewed(p) {
 			continue
 		}
 		waiting = append(waiting, p)
@@ -583,7 +583,7 @@ func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []githu
 	if len(waiting) > 0 && r.HeadStarts != nil {
 		heads := make([]string, 0, len(waiting))
 		for _, p := range waiting {
-			heads = append(heads, p.Head.SHA)
+			heads = append(heads, p.HeadSHA)
 		}
 		if starts, err := r.HeadStarts(ctx, repo, heads); err == nil {
 			started := map[string]bool{}
@@ -595,7 +595,7 @@ func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []githu
 			}
 			kept := waiting[:0]
 			for _, p := range waiting {
-				if !started[dispatch.HeadKey(p.Number, p.Head.SHA)] {
+				if !started[dispatch.HeadKey(p.Number, p.HeadSHA)] {
 					kept = append(kept, p)
 				}
 			}
@@ -609,14 +609,14 @@ func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []githu
 	for _, p := range waiting {
 		key := strings.ToLower(repo) + "#" + strconv.Itoa(p.Number)
 		r.mu.Lock()
-		green := r.passed[key] == p.Head.SHA
+		green := r.passed[key] == p.HeadSHA
 		r.mu.Unlock()
 		if !green {
 			if reads >= maxUnreviewedRead || ctx.Err() != nil {
 				break
 			}
 			reads++
-			state, err := cc.CommitChecks(ctx, owner, name, p.Head.SHA, ownCheck, 0)
+			state, err := cc.CommitChecks(ctx, owner, name, p.HeadSHA, ownCheck, 0)
 			if err != nil || state != github.ChecksPassing {
 				continue
 			}
@@ -624,7 +624,7 @@ func (r *Router) unreviewedPulls(ctx context.Context, repo string, pulls []githu
 			if r.passed == nil {
 				r.passed = map[string]string{}
 			}
-			r.passed[key] = p.Head.SHA
+			r.passed[key] = p.HeadSHA
 			r.mu.Unlock()
 		}
 		n++
@@ -640,7 +640,7 @@ func headMatches(short, head string) bool {
 }
 
 // forgetClosed drops cached files of pull requests no longer open.
-func (r *Router) forgetClosed(repo string, open []github.PullRequest) {
+func (r *Router) forgetClosed(repo string, open []codehost.Change) {
 	repo = strings.ToLower(repo)
 	keep := map[string]bool{}
 	for _, p := range open {

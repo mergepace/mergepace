@@ -218,17 +218,17 @@ func (s *Server) mergedSince(ctx context.Context, repo string, since, until time
 	s.digests.mu.Unlock()
 	if !ok || fresh || now.Sub(m.at) > digestMergedFor || m.since.After(since) {
 		owner, name, _ := strings.Cut(repo, "/")
-		list, err := src.MergedSince(ctx, owner, name, since)
+		list, err := src.MergedChanges(ctx, owner, name, since)
 		if err != nil {
 			s.Log.Warn("digest: couldn't read the merged pull requests", "repo", repo, "err", err)
 			return nil, false
 		}
 		m = digestMerged{at: now, since: since}
 		for _, p := range list {
-			if p.MergedAt == nil {
+			if p.Merged.IsZero() {
 				continue
 			}
-			m.pulls = append(m.pulls, digest.Pull{Number: p.Number, Title: p.Title, MergedAt: *p.MergedAt})
+			m.pulls = append(m.pulls, digest.Pull{Number: p.Number, Title: p.Title, MergedAt: p.Merged})
 		}
 		s.digests.mu.Lock()
 		evict(s.digests.merged)
