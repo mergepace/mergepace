@@ -181,7 +181,7 @@ func TestOverviewSaysAConflict(t *testing.T) {
 		t.Errorf("order %v: a conflict goes after failing tests and before running ones", order)
 	}
 	// The board and the pull request's page say the same words.
-	if col, state, note := workPullPlace(got[30], false); col != colPull || state != ui.StateHold || note != "conflicts with main" {
+	if col, state, note := (liveData{}).pullPlace(got[30]); col != colPull || state != ui.StateHold || note != "conflicts with main" {
 		t.Errorf("on Work: column %d, %q, %q", col, state, note)
 	}
 	if names := o.conflicts(); len(names) != 5 || names[0].Number != 30 {
@@ -398,7 +398,7 @@ func TestRepoPageShowsLastCardsAtFirstPaint(t *testing.T) {
 	// inLive is the live part as first painted: from its div to the
 	// first card's text, or to the end when no cards are there.
 	inLive := func(body string) (string, bool) {
-		i := strings.Index(body, `id="right-now"`) // Right now, then the live part
+		i := strings.Index(body, `id="live"`) // the live part, then Right now and its lists
 		j := strings.Index(body, "No agent is working here")
 		if i < 0 {
 			t.Fatalf("no live part\n%s", body)
@@ -836,5 +836,25 @@ func TestNeedsPersonFilesText(t *testing.T) {
 	}
 	if got := needsPersonFilesText(many); !strings.HasSuffix(got, "f9 and 3 more.") || strings.Contains(got, "f10") {
 		t.Errorf("capped: %q", got)
+	}
+}
+
+// A pull request's own tasks are the ones its description closes or is part
+// of, and the one its branch names, so its task never has a second row.
+func TestOverviewPullKnowsItsTasks(t *testing.T) {
+	t.Parallel()
+	s := overviewServer(t)
+	p := pull(20, "x")
+	p.Head.Ref = "fix/30-a-title"
+	p.Closes, p.PartOf = []int{31}, []int{32}
+	seedDecision(s, 20, mergerule.Facts{CIState: "pending"}, mergerule.Decision{}, nil)
+	o := s.overviewOf(context.Background(), overviewRepo, neutral([]github.PullRequest{p}), false, nil)
+	got := slices.Sorted(slices.Values(o.Pulls[0].Tasks))
+	if !slices.Equal(got, []int{30, 31, 32}) {
+		t.Fatalf("tasks = %v", got)
+	}
+	d := liveData{Repo: "acme/app", Over: o, Working: []working{{Lease: lease.Lease{Agent: "octo/a", Task: "#30"}}}}
+	if rows := d.line(overviewNow, time.UTC).Rows; len(rows) != 1 {
+		t.Errorf("one change has %d rows: %+v", len(rows), rows)
 	}
 }

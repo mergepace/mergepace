@@ -130,7 +130,7 @@ func (s *Server) mayRunAgain(ctx context.Context, r *http.Request, repo string) 
 	if s.Router == nil || agentCall(r) {
 		return false
 	}
-	if _, ok := s.Router.Src.(suiteRerunner); !ok {
+	if _, ok := s.Router.SrcOf(repo).(suiteRerunner); !ok {
 		return false
 	}
 	who, ok := s.allowWho(r)
@@ -195,7 +195,7 @@ func (s *Server) runAgain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pr, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("pr")))
-	if s.rerunner() == nil {
+	if s.rerunner(repo) == nil {
 		s.liveFail(w, r, repo, runAgainOff, http.StatusServiceUnavailable)
 		return
 	}
@@ -239,11 +239,11 @@ var (
 )
 
 // rerunner is the router's source as a suiteRerunner, or nil.
-func (s *Server) rerunner() suiteRerunner {
+func (s *Server) rerunner(repo string) suiteRerunner {
 	if s.Router == nil {
 		return nil
 	}
-	r, _ := s.Router.Src.(suiteRerunner)
+	r, _ := s.Router.SrcOf(repo).(suiteRerunner)
 	return r
 }
 
@@ -253,7 +253,7 @@ func (s *Server) rerunner() suiteRerunner {
 // returns the apps' names and how many suites were asked; err is one of the
 // errRunAgain values, with apps set when known.
 func (s *Server) rerunOtherApps(ctx context.Context, repo string, pr int) (apps string, asked int, err error) {
-	rerun := s.rerunner()
+	rerun := s.rerunner(repo)
 	if rerun == nil {
 		return "", 0, errRunAgainOff
 	}

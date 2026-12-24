@@ -669,7 +669,7 @@ func readMissed(ctx context.Context, s *Server, repo string) (read, ended bool) 
 	if !held || err != nil || s.Router == nil {
 		return false, false
 	}
-	src, ok := s.Router.Src.(mergedReader)
+	src, ok := s.Router.SrcOf(repo).(mergedReader)
 	if !ok {
 		return false, false // the hold ends after its hour
 	}

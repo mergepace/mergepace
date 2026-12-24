@@ -25,10 +25,10 @@ type apiLimitNeed struct {
 // Whether the viewer is an admin is the caller's. Installations are told
 // once: every repository of one shows the same numbers.
 func (s *Server) apiLimitNeedFor(ctx context.Context, repo string) *apiLimitNeed {
-	if s.Router == nil || s.Router.Src == nil {
+	if s.Router == nil || s.Router.SrcOf(repo) == nil {
 		return nil
 	}
-	u, ok := s.Router.Src.(apiUser)
+	u, ok := s.Router.SrcOf(repo).(apiUser)
 	if !ok {
 		return nil
 	}

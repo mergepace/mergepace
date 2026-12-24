@@ -98,7 +98,7 @@ agent should take it and change only what the fix needs.
 **"Tests are failing on main and <name> is fixing them. Merges wait for the fix; call next_task for other work."**
 The agent asked for the fix-main task, and another agent (or its open pull
 request) already has it. Work goes on while main is red: `next_task` gives
-the agent another task. On Today, the answer card names the failing run, such as **"ci" failed on main** (or says **Tests are failing on main** when the run has no name), and that
+the agent another task. The top of Today names the failing run, such as **"ci" failed on main** (or says **Tests are failing on main** when the run has no name) and says that
 merges wait for the fix. Press **See the failing run ↗** there; merges start
 again once main passes.
 
