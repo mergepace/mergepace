@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/jobwatch"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -100,6 +101,7 @@ type Scheduler struct {
 	st    Store
 	o     Options
 	guard *safe.Guard
+	watch *jobwatch.Watch // when each expected job last finished (Expect, Late)
 
 	mu     sync.Mutex
 	jobs   map[string]Job
@@ -141,7 +143,7 @@ func New(st Store, o Options) (*Scheduler, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	return &Scheduler{st: st, o: o, jobs: map[string]Job{}, synced: map[string]time.Time{},
+	return &Scheduler{st: st, o: o, watch: jobwatch.New(), jobs: map[string]Job{}, synced: map[string]time.Time{},
 		// RunDue backs off by itself, and must never sleep in a request.
 		guard: &safe.Guard{Log: o.Log, Now: o.Now, Sleep: func(context.Context, time.Duration) {}}}, nil
 }
@@ -391,6 +393,9 @@ func (s *Scheduler) runPair(ctx context.Context, p store.DuePair) (r Ran, ran bo
 		r.Err = fmt.Errorf("due work: job %q panicked", p.Job)
 	}
 	end := s.o.Now()
+	if r.Err == nil {
+		s.watch.Done(p.Job, end) // a run with nothing to do counts too
+	}
 	if r.Err != nil {
 		r.Failures = failures + 1
 		r.Next = end.Add(s.backoff(r.Failures))
@@ -430,4 +435,50 @@ func (s *Scheduler) backoff(failures int) time.Duration {
 		d *= 2
 	}
 	return min(d, s.o.MaxBackoff)
+}
+
+// Expect says that job should finish about every every (zero or less: it is
+// not expected), counting from now, for Late. It is for a job that is on
+// here: one that is off, or never registered, is never late, whatever it
+// was told.
+func (s *Scheduler) Expect(job string, every time.Duration) {
+	s.watch.Expect(job, every, s.o.Now())
+}
+
+// Late lists the expected, registered jobs that have not finished for 3
+// times their pace and at least 30 minutes (jobwatch), on any server copy:
+// the last finish is the later of this copy's own and the one saved in the
+// job's rows (at most MaxRead of them), so a job another copy runs is not
+// late here. When the rows can't be read, it answers from this copy's own
+// finishes and says so in the error, which the caller may ignore.
+func (s *Scheduler) Late(ctx context.Context, now time.Time) ([]jobwatch.Late, error) {
+	s.mu.Lock()
+	var names []string
+	for _, n := range s.watch.Names() {
+		if _, ok := s.jobs[n]; ok {
+			names = append(names, n)
+		}
+	}
+	s.mu.Unlock()
+	if len(names) == 0 {
+		return nil, nil
+	}
+	var err error
+	// Every row, due or not: a time far ahead.
+	rows, rerr := s.st.DueWork(ctx, names, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), s.o.MaxRead)
+	if rerr != nil {
+		err = fmt.Errorf("due work: reading when jobs last ran: %w", rerr)
+	}
+	for _, p := range rows {
+		if !p.LastRun.IsZero() {
+			s.watch.Done(p.Job, p.LastRun)
+		}
+	}
+	var out []jobwatch.Late
+	for _, l := range s.watch.Late(now) {
+		if slices.Contains(names, l.Name) {
+			out = append(out, l)
+		}
+	}
+	return out, err
 }
