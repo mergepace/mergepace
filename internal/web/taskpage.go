@@ -463,6 +463,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	// Where it is, from Today's cards as kept: never a wait for a read.
 	var d liveData
 	var place taskPlace
+	prClosed, closedLine := closed, ""
 	if s.Router != nil {
 		res, has := todaySnap.entryFor(s, r, repo)
 		if has && !res.unreadable {
@@ -470,6 +471,19 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 			d.Limit = ""
 			s.liveForViewer(ctx, r, &d)
 			place = placeTask(d, task, pr, s.Now())
+			if closed {
+				// A closed pull request is no step: the cards as kept may
+				// still hold it. Where the task is now (on the list or
+				// worked on) is what the page says, with one line about
+				// the pull request.
+				place = placeTask(d, task, 0, s.Now())
+				if place.Found {
+					closed = false
+					closedLine = "Its pull request #" + strconv.Itoa(pr) + " was closed without merging."
+				} else {
+					place = taskPlace{Title: place.Title}
+				}
+			}
 			v.Updated = savedUpdated(res)
 			// A finished read of the history and of the board that found
 			// nothing: the number is unknown (the page answers 404).
@@ -572,16 +586,19 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	default:
 		line = taskNoNews
 	}
+	if closedLine != "" {
+		line = strings.TrimSpace(line + " " + closedLine)
+	}
 	v.Head = ui.PageHead{Title: title, Line: line}
 	v.Pill = taskPill(place, merged, closed)
-	if pr > 0 {
+	if pr > 0 && !v.Unknown {
 		if _, person := s.notifyPerson(r); person != 0 {
 			following := s.followedIn(r, repo)[pr]
 			switch {
 			case following:
 				v.Follow = taskPost(v.Self, "Following ✓", repo, "/unfollow", "pr", strconv.Itoa(pr))
 				v.Follow.Aria = "Stop following #" + strconv.Itoa(pr)
-			case !merged && !closed:
+			case !merged && !prClosed:
 				v.Follow = taskPost(v.Self, "Follow", repo, "/follow", "pr", strconv.Itoa(pr))
 				v.Follow.Aria = "Follow #" + strconv.Itoa(pr) + ": get a notification on each change"
 			}
@@ -590,7 +607,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 
 	// The one action needed.
 	v.Action = s.taskActionFor(r, d, place, v, undo, merged)
-	if !merged && !closed && pr > 0 && v.Action == nil {
+	if !merged && !prClosed && pr > 0 && v.Action == nil {
 		v.UndoLater = taskUndoLater
 	}
 
