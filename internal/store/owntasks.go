@@ -286,6 +286,26 @@ func (db *DB) DoneOwnTask(ctx context.Context, repo, ref, by string, now time.Ti
 	return t, true, nil
 }
 
+// OwnTaskDoneWhenMax is the most characters a task's Done when keeps.
+const OwnTaskDoneWhenMax = 10000
+
+// NoteOwnTask puts note, a line of Mergepace's own, on top of what repo's
+// task ref says, open or done, cut to OwnTaskDoneWhenMax. With reopen a done
+// task opens again, in its old place, for by; without, by is not read. No
+// such task is no change (false). It isn't counted against the changes per
+// minute, as DoneOwnTask isn't.
+func (db *DB) NoteOwnTask(ctx context.Context, repo, ref, by, note string, reopen bool, now time.Time) (OwnTask, bool, error) {
+	t, err := scanOwnTask(db.pool.QueryRow(ctx, `UPDATE own_tasks SET done_when = left($3 || E'\n\n' || done_when, $7),
+		state = CASE WHEN $4 THEN 'open' ELSE state END, done_at = CASE WHEN $4 THEN NULL ELSE done_at END,
+		changed_by = CASE WHEN $4 THEN $5 ELSE changed_by END, changed_at = $6
+		WHERE lower(repo) = $1 AND ref = $2 RETURNING `+ownTaskColumns,
+		strings.ToLower(repo), ref, note, reopen, by, now.UTC(), OwnTaskDoneWhenMax))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OwnTask{}, false, nil
+	}
+	return t, err == nil, err
+}
+
 // OpenOwnTasks lists up to limit (at most 10,000) of repo's open tasks,
 // oldest first (Order), then by ref.
 func (db *DB) OpenOwnTasks(ctx context.Context, repo string, limit int) ([]OwnTask, error) {

@@ -4,6 +4,9 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/store"
@@ -106,4 +109,31 @@ func (s *Server) repoOrgRepo(ctx context.Context, repo string) (org string, sr s
 	}
 	sr = store.Repository{Host: s.GitHub.Host(), OwnerID: strconv.FormatInt(id, 10), OwnerLogin: ownerOf(repo), Name: repo}
 	return store.OrgKey(sr.Host, sr.OwnerID), sr
+}
+
+// HelperOn reports whether cfg, a repository's settings in force, has s's
+// helper on for use u.
+func HelperOn(s *Server, cfg config.Config, u helperuse.Use) bool {
+	return s.Recovery.Store != nil && s.asking().Default(cfg).HelperUse(u)
+}
+
+// errorNotesAsker asks s's helper about an app's error, as its other uses
+// ask (askwho.Chooser): from the same checks a month.
+type errorNotesAsker struct {
+	s   *Server
+	cfg func(repo string) (config.Config, bool)
+}
+
+// ErrorNotesAsker is the helper for the notes on error tasks. cfg gives a
+// repository's settings in force; ok false asks nobody.
+func ErrorNotesAsker(s *Server, cfg func(repo string) (config.Config, bool)) apperrors.Asker {
+	return errorNotesAsker{s, cfg}
+}
+
+func (a errorNotesAsker) AskErrorNotes(ctx context.Context, repo, system, user string) (by, raw string) {
+	cfg, ok := a.cfg(repo)
+	if !ok || a.s.Recovery.Store == nil {
+		return "", ""
+	}
+	return a.s.asking().AskInForce(ctx, a.s.Recovery.Store, repo, cfg, system, user)
 }

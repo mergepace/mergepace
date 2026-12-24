@@ -233,18 +233,24 @@ func TestWatchdogEndsAStaleMergeStop(t *testing.T) {
 	}
 }
 
-// Three starts in a row found no task while a task waits for files
-// another pull request holds: held names the clash; still so after it,
-// the Needs-you line.
-func TestWatchdogNamesTheClash(t *testing.T) {
-	t.Parallel()
+// threeEmptyStarts are three builder starts that called in and ended after a
+// minute without a task.
+func threeEmptyStarts() watchdogLaunchers {
 	fake := watchdogLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{}}}
 	for i, id := range []string{"s-00000000a1", "s-00000000a2", "s-00000000a3"} {
 		at := dispatchNow.Add(-time.Duration(90-10*i) * time.Minute)
 		fake.add(launcher.Start{Repo: "acme/app", ID: id, LauncherID: "l-1", Role: launcher.RoleBuilder, Rule: string(dispatch.RuleNewWork),
 			Reason: "a free task", At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(2 * time.Minute), Result: launcher.ResultSent})
 	}
-	h, _ := watchdogHost(t, fake, dispatchNow)
+	return fake
+}
+
+// Three starts in a row found no task while a task waits for files
+// another pull request holds: held names the clash; still so after it,
+// the Needs-you line.
+func TestWatchdogNamesTheClash(t *testing.T) {
+	t.Parallel()
+	h, _ := watchdogHost(t, threeEmptyStarts(), dispatchNow)
 	s := h.app
 	queue := route.Queue{
 		Tasks:     []route.Queued{{Task: route.Task{Ref: "#12"}, WaitsFor: "PR #40"}},
@@ -278,13 +284,7 @@ func TestWatchdogSaysWhyStartsWereEmpty(t *testing.T) {
 		"pace_reached": "",
 		"":             "The last 3 agents started found no task and Mergepace couldn't say why",
 	} {
-		fake := watchdogLaunchers{&fakeLaunchers{saved: map[string]launcher.Launcher{}}}
-		for i, id := range []string{"s-00000000a1", "s-00000000a2", "s-00000000a3"} {
-			at := dispatchNow.Add(-time.Duration(90-10*i) * time.Minute)
-			fake.add(launcher.Start{Repo: "acme/app", ID: id, LauncherID: "l-1", Role: launcher.RoleBuilder, Rule: string(dispatch.RuleNewWork),
-				Reason: "a free task", At: at, CalledIn: at.Add(time.Minute), Ended: at.Add(2 * time.Minute), Result: launcher.ResultSent})
-		}
-		h, _ := watchdogHost(t, fake, dispatchNow)
+		h, _ := watchdogHost(t, threeEmptyStarts(), dispatchNow)
 		prevented := &fakePrevented{}
 		if why != "" {
 			prevented.evs = append(prevented.evs, stats.Event{Kind: events.StartEmpty, At: dispatchNow.Add(-80 * time.Minute),

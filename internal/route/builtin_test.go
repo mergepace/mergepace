@@ -884,3 +884,52 @@ func TestBuiltinTaskWaitsForItsAfter(t *testing.T) {
 		t.Fatalf("skipped %+v, want SECOND-1 waiting for FIRST-1", res.Skipped)
 	}
 }
+
+func (m *memTasks) NoteOwnTask(_ context.Context, repo, ref, by, note string, reopen bool, now time.Time) (store.OwnTask, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[m.key(repo, ref)]
+	if !ok || reopen && t.State == store.OwnTaskOpen {
+		return t, false, nil
+	}
+	t.DoneWhen, t.Changed = note+"\n\n"+t.DoneWhen, now
+	if reopen {
+		t.State, t.By, t.DoneAt = store.OwnTaskOpen, by, time.Time{}
+	}
+	m.tasks[m.key(repo, ref)] = t
+	return t, true, nil
+}
+
+// A line of Mergepace's own goes on a task open or done, and Reopen hands a
+// done one out again; each change is seen at once and recorded.
+func TestBuiltinNoteAndReopen(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b, inv, log := newBuiltin(&memTasks{})
+	if _, err := b.Put(ctx, "acme/app", "octo", TaskInput{Ref: "ABC-1", Title: "First", DoneWhen: "it works"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Done(ctx, "acme/app", "ABC-1"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(*inv)
+	if err := errors.Join(b.Note(ctx, "acme/app", "ABC-1", "Fixed."), b.Note(ctx, "acme/app", "ABC-9", "Fixed.")); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := b.Task(ctx, "acme/app", "ABC-1"); err != nil || !ok || got.State != store.OwnTaskDone || !strings.HasPrefix(got.DoneWhen, "Fixed.") {
+		t.Fatalf("noted: %+v %v %v", got, ok, err)
+	}
+	if err := b.Reopen(ctx, "acme/app", "ABC-1", "someone", "Opened again."); err != nil {
+		t.Fatal(err)
+	}
+	if tasks, err := b.Tasks(ctx, "acme/app"); err != nil || len(tasks) != 1 {
+		t.Fatalf("open after Reopen: %+v %v", tasks, err)
+	}
+	if n := len(*inv) - before; n != 2 {
+		t.Errorf("the cached list was dropped %d times, want once for each change", n)
+	}
+	pending, _ := log.Pending()
+	if last := pending[len(pending)-1]; last.Kind != events.TaskChanged || last.Task != "ABC-1" {
+		t.Errorf("recorded %+v", last)
+	}
+}

@@ -26,7 +26,7 @@ import (
 const (
 	BuiltinRefMax      = 50
 	BuiltinTitleMax    = 200
-	BuiltinDoneWhenMax = 10000
+	BuiltinDoneWhenMax = store.OwnTaskDoneWhenMax
 	// BuiltinURLMax bounds a task's URL, so a row stays small.
 	BuiltinURLMax = 2000
 	// BuiltinFieldMax bounds each of what, how to check, not in this task
@@ -743,6 +743,45 @@ func (b *Builtin) Closed(ctx context.Context, repo, ref string) error {
 	}
 	b.changed(repo, events.TaskChanged, builtinClosedBy, t.Ref, t.Title, now)
 	return nil
+}
+
+// ownTaskNoter is a store that can write on a task, open or done.
+type ownTaskNoter interface {
+	NoteOwnTask(ctx context.Context, repo, ref, by, note string, reopen bool, now time.Time) (store.OwnTask, bool, error)
+}
+
+// Note puts note, a line of Mergepace's own, on top of what repo's task ref
+// says, open or done. A task the list doesn't have changes nothing.
+func (b *Builtin) Note(ctx context.Context, repo, ref, note string) error {
+	return b.note(ctx, repo, ref, builtinBy, note, false)
+}
+
+// Reopen opens repo's done task ref again for by, with note on top.
+func (b *Builtin) Reopen(ctx context.Context, repo, ref, by, note string) error {
+	return b.note(ctx, repo, ref, by, note, true)
+}
+
+func (b *Builtin) note(ctx context.Context, repo, ref, by, note string, reopen bool) error {
+	db, ok := b.Store.(ownTaskNoter)
+	if !ok {
+		return errNoOwnTasks
+	}
+	now := b.now()
+	t, changed, err := db.NoteOwnTask(ctx, repo, ref, by, note, reopen, now)
+	if err != nil || !changed {
+		return err
+	}
+	b.changed(repo, events.TaskChanged, by, t.Ref, t.Title, now)
+	return nil
+}
+
+// Task is repo's task ref, open or done, and whether the list has it.
+func (b *Builtin) Task(ctx context.Context, repo, ref string) (store.OwnTask, bool, error) {
+	db, ok := b.Store.(ownTaskReader)
+	if !ok {
+		return store.OwnTask{}, false, errNoOwnTasks
+	}
+	return db.OwnTaskFor(ctx, repo, ref)
 }
 
 // RepoFilesState is where repo's task that adds missing files stands.
