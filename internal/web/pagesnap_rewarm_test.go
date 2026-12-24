@@ -14,7 +14,7 @@ import (
 func savedCardsOfShape(t *testing.T, st *MemoryPageSnaps, repo, shape string, at time.Time) {
 	t.Helper()
 	var b bytes.Buffer
-	if err := gob.NewEncoder(&b).Encode(savedLive{Shape: shape}); err != nil {
+	if err := gob.NewEncoder(&b).Encode(struct{ Shape string }{shape}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SaveLiveCards(context.Background(), repo, b.Bytes(), at); err != nil {

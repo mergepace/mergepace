@@ -16,6 +16,7 @@ package snap
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -87,6 +88,10 @@ type Page[H Host, T any] struct {
 	// Decode refuses bytes saved by code whose data had another shape.
 	Encode func(d T) ([]byte, error)
 	Decode func(data []byte) (T, error)
+	// DecodeOlder, when set, reads the bytes Decode refused with ErrShape
+	// if the code that saved them only had fewer fields (Grown). Only
+	// EntryOlder gives such data out.
+	DecodeOlder func(data []byte) (T, error)
 }
 
 // Slot is one repository's data and its read in flight, if any.
@@ -106,6 +111,9 @@ type Slot[T any] struct {
 	// Saved: D is the data saved in the database (loadSaved), read by this
 	// or another copy at At, until this copy's own read replaces it.
 	Saved bool
+	// Older: D was saved by code whose data had fewer fields (DecodeOlder).
+	// Only EntryOlder gives it out; to everyone else there is no data yet.
+	Older bool
 	// SavedLoad is closed when the read of the saved data ends; nil until
 	// one starts. Each slot reads it once.
 	SavedLoad chan struct{}
@@ -136,6 +144,7 @@ type Result[T any] struct {
 	Age        time.Duration // how old the data is (Entry)
 	Updating   bool          // a read is running behind it (Entry)
 	Saved      bool          // it is the saved data, not this copy's read
+	Older      bool          // saved by code whose data had fewer fields (EntryOlder)
 }
 
 // Inflight counts the reads in flight. It is a sync.WaitGroup that may be
@@ -217,7 +226,17 @@ func (c *Cache[T]) SlotLocked(repo string) *Slot[T] {
 // open repo (Host.AsPerson; #4243), so the installation's limit stays for
 // merges and starts; the token goes with that one read only and is never
 // kept in the slot. Nil r, or nobody signed in, reads as the installation.
+// Older data is not given out, but a read behind it starts.
 func (p *Page[H, T]) Peek(h H, r *http.Request, repo string) (res Result[T], has bool, age time.Duration, wait chan struct{}) {
+	res, has, age, wait = p.peek(h, r, repo)
+	if res.Older {
+		return Result[T]{}, false, 0, wait
+	}
+	return res, has, age, wait
+}
+
+// peek is Peek with older data given out too (Result.Older).
+func (p *Page[H, T]) peek(h H, r *http.Request, repo string) (res Result[T], has bool, age time.Duration, wait chan struct{}) {
 	base := context.Background()
 	if r != nil {
 		base = h.AsPerson(base, r, repo)
@@ -234,14 +253,14 @@ func (p *Page[H, T]) Peek(h H, r *http.Request, repo string) (res Result[T], has
 	p.expirePendingLocked(h, repo, sl)
 	// A read an event scheduled (Pending) covers a visit while pages listen;
 	// with none listening, a visit whose data is stale reads at once.
-	if sl.Loading == nil && (!sl.Pending || sl.Stale && !h.Listening(repo)) && (!sl.Has || sl.Stale || now.Sub(sl.At) >= p.Fresh) {
+	if sl.Loading == nil && (!sl.Pending || sl.Stale && !h.Listening(repo)) && (!sl.Has || sl.Older || sl.Stale || now.Sub(sl.At) >= p.Fresh) {
 		// A visit reads with the viewer's own token, inside the request.
 		// Only the reads events start wait on the job.
 		p.startLocked(h, base, repo, sl, sl.Stale)
 	}
 	if sl.Has {
-		res, has, age = Result[T]{D: sl.D, Unreadable: sl.Unreadable, Saved: sl.Saved}, true, max(now.Sub(sl.At), 0)
-		if sl.Loading != nil && age >= p.Fresh {
+		res, has, age = Result[T]{D: sl.D, Unreadable: sl.Unreadable, Saved: sl.Saved, Older: sl.Older}, true, max(now.Sub(sl.At), 0)
+		if sl.Loading != nil && (age >= p.Fresh || sl.Older) {
 			// Old data goes out with "· updating": tell the streams when
 			// the read ends so the page swaps in the new data (#4692).
 			sl.Wake = true
@@ -257,6 +276,16 @@ func (p *Page[H, T]) Peek(h H, r *http.Request, repo string) (res Result[T], has
 // the caller answers with a loading row.
 func (p *Page[H, T]) Entry(h H, r *http.Request, repo string) (Result[T], bool) {
 	res, has, age, wait := p.Peek(h, r, repo)
+	res.Age, res.Updating = age, wait != nil
+	return res, has
+}
+
+// EntryOlder is Entry, and also gives out data saved by code whose data had
+// fewer fields (Result.Older), with a read always running behind it. The
+// added fields are empty in it, so it is for showing only: what draws it
+// says it is being updated, never that all is well, and offers no press.
+func (p *Page[H, T]) EntryOlder(h H, r *http.Request, repo string) (Result[T], bool) {
+	res, has, age, wait := p.peek(h, r, repo)
 	res.Age, res.Updating = age, wait != nil
 	return res, has
 }
@@ -277,7 +306,7 @@ func (p *Page[H, T]) Wait(h H, ctx context.Context, r *http.Request, repo string
 		c := p.Cache(h)
 		c.Mu.Lock()
 		sl := c.M[strings.ToLower(repo)]
-		if sl != nil && sl.Has {
+		if sl != nil && sl.Has && !sl.Older {
 			res, has = Result[T]{D: sl.D, Unreadable: sl.Unreadable}, true
 		}
 		c.Mu.Unlock()
@@ -545,7 +574,7 @@ func (p *Page[H, T]) runRead(h H, base context.Context, repo string, sl *Slot[T]
 	at := h.Now()
 	ended = true
 	c.Mu.Lock()
-	sl.D, sl.Unreadable, sl.At, sl.Has, sl.Saved = d, unreadable, at, true, false
+	sl.D, sl.Unreadable, sl.At, sl.Has, sl.Saved, sl.Older = d, unreadable, at, true, false, false
 	sl.Loading = nil
 	wake := sl.Wake
 	sl.Wake = false
@@ -601,6 +630,11 @@ func (p *Page[H, T]) loadSaved(h H, repo string) {
 		return
 	}
 	d, err := p.Decode(data)
+	older := false
+	if errors.Is(err, ErrShape) && p.DecodeOlder != nil {
+		d, err = p.DecodeOlder(data)
+		older = err == nil
+	}
 	if err != nil {
 		h.Log().Info("page data: skipping the saved data", "page", p.Name, "repo", repo, "err", err)
 		return
@@ -608,7 +642,7 @@ func (p *Page[H, T]) loadSaved(h H, repo string) {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	if !sl.Has {
-		sl.D, sl.At, sl.Has, sl.Saved = d, at, true, true
+		sl.D, sl.At, sl.Has, sl.Saved, sl.Older = d, at, true, true, older
 	}
 }
 
@@ -637,7 +671,7 @@ func (p *Page[H, T]) Kept(h H, repo string) (d T, ok bool) {
 	c := p.Cache(h)
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
-	if sl := c.M[strings.ToLower(repo)]; sl != nil && sl.Has && !sl.Unreadable {
+	if sl := c.M[strings.ToLower(repo)]; sl != nil && sl.Has && !sl.Older && !sl.Unreadable {
 		return sl.D, true
 	}
 	return d, false
@@ -652,7 +686,7 @@ func (p *Page[H, T]) Known(h H, repo string) bool {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	sl := c.M[strings.ToLower(repo)]
-	return sl != nil && sl.Has
+	return sl != nil && sl.Has && !sl.Older
 }
 
 // Held is repo's data in memory or saved, without starting a read and
@@ -670,7 +704,7 @@ func (p *Page[H, T]) Held(h H, repo string) (d T, ok bool) {
 	}
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
-	if sl = c.M[strings.ToLower(repo)]; sl == nil || !sl.Has || sl.Unreadable {
+	if sl = c.M[strings.ToLower(repo)]; sl == nil || !sl.Has || sl.Older || sl.Unreadable {
 		return d, false
 	}
 	return sl.D, true
@@ -686,7 +720,7 @@ func (p *Page[H, T]) Put(h H, repo string, d T) {
 	sl := c.SlotLocked(repo)
 	sl.Used = at
 	if sl.Loading == nil {
-		sl.D, sl.Unreadable, sl.At, sl.Has, sl.Saved = d, false, at, true, false
+		sl.D, sl.Unreadable, sl.At, sl.Has, sl.Saved, sl.Older = d, false, at, true, false, false
 	}
 	c.Mu.Unlock()
 	p.Save(h, repo, d, false, at)

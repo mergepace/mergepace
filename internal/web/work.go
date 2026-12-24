@@ -297,7 +297,10 @@ func buildWorkBoard(in workIn) workBoard {
 
 	total := workFillColumns(&b, cols, in)
 	workFilters(&b, in)
-	if total == 0 {
+	switch {
+	case total == 0 && d.Older:
+		b.Loading = true // nothing in older cards doesn't mean there is nothing
+	case total == 0:
 		b.Empty = workEmpty(repo, in.show)
 	}
 	b.Updated = d.Updated
@@ -507,7 +510,7 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 		// board has only the list's own tasks.
 		return buildWorkBoard(workIn{d: liveData{Repo: repo}, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now})
 	}
-	res, has := todaySnap.entryFor(s, r, repo)
+	res, has := todaySnap.entryOlderFor(s, r, repo)
 	if !has || res.unreadable {
 		b := workBoard{Repo: repo, Show: show, All: q.Get("all") == "1", Loading: true}
 		return b

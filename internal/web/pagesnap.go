@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/duework"
@@ -41,9 +40,6 @@ const (
 	snapSavedTimeout = snap.SavedTimeout
 	snapSaveTimeout  = snap.SaveTimeout
 )
-
-// snapShape names the shape of t and every type in it (snap.Shape).
-func snapShape(t reflect.Type) string { return snap.Shape(t) }
 
 // KeepPageSnaps keeps every page's data in st as well as in memory. Set it
 // before the server answers.
@@ -96,6 +92,9 @@ type snapPage[T any] struct {
 	keep                             func(d T) bool
 	encode                           func(d T) ([]byte, error)
 	decode                           func(data []byte) (T, error)
+	// decodeOlder (snap.Page.DecodeOlder) is nil on a page that never shows
+	// data saved by code with fewer fields.
+	decodeOlder func(data []byte) (T, error)
 }
 
 // snapResult is a page's data as last read (snap.Result).
@@ -105,10 +104,11 @@ type snapResult[T any] struct {
 	age        time.Duration // how old the data is (entryFor)
 	updating   bool          // a read is running behind it (entryFor)
 	saved      bool          // it is the saved data, not this copy's read
+	older      bool          // saved by code whose data had fewer fields (entryOlderFor)
 }
 
 func resultOf[T any](r snap.Result[T]) snapResult[T] {
-	return snapResult[T]{d: r.D, unreadable: r.Unreadable, age: r.Age, updating: r.Updating, saved: r.Saved}
+	return snapResult[T]{d: r.D, unreadable: r.Unreadable, age: r.Age, updating: r.Updating, saved: r.Saved, older: r.Older}
 }
 
 // on is p as the cache's page.
@@ -120,7 +120,7 @@ func (p *snapPage[T]) on() *snap.Page[snapHost, T] {
 		Read: func(h snapHost, ctx context.Context, repo string) (T, bool) {
 			return p.read(h.s, ctx, repo)
 		},
-		Keep: p.keep, Encode: p.encode, Decode: p.decode,
+		Keep: p.keep, Encode: p.encode, Decode: p.decode, DecodeOlder: p.decodeOlder,
 	}
 }
 
@@ -133,6 +133,12 @@ func (p *snapPage[T]) peekFor(s *Server, r *http.Request, repo string) (res snap
 // entryFor is snap.Page.Entry.
 func (p *snapPage[T]) entryFor(s *Server, r *http.Request, repo string) (snapResult[T], bool) {
 	sr, ok := p.on().Entry(snapHost{s}, r, repo)
+	return resultOf(sr), ok
+}
+
+// entryOlderFor is snap.Page.EntryOlder: for showing only.
+func (p *snapPage[T]) entryOlderFor(s *Server, r *http.Request, repo string) (snapResult[T], bool) {
+	sr, ok := p.on().EntryOlder(snapHost{s}, r, repo)
 	return resultOf(sr), ok
 }
 
@@ -175,9 +181,9 @@ func (p *snapPage[T]) put(s *Server, repo string, d T) { p.on().Put(snapHost{s},
 // savedUpdated is the line over saved data a minute old or more: when it
 // was read ("Updated 3 minutes ago"), and "· updating" while a read runs
 // behind it. "" for this copy's own data (the page says when it is
-// updating).
+// updating). Data saved by code with fewer fields always says it.
 func savedUpdated[T any](res snapResult[T]) string {
-	if !res.saved || res.age < time.Minute {
+	if !res.saved || res.age < time.Minute && !res.older {
 		return ""
 	}
 	line := "Updated " + agoText(res.age)
