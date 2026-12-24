@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,6 +59,18 @@ type mergeRequest struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 	ClosedAt        *time.Time `json:"closed_at"`
 	MergedAt        *time.Time `json:"merged_at"`
+	MergeCommitSHA  string     `json:"merge_commit_sha"`
+	SquashSHA       string     `json:"squash_commit_sha"`
+}
+
+// mergeSHA is the commit the merge put at the tip of the target branch: the
+// merge commit; without one (a fast-forward merge), the squashed commit, else
+// the merge request's own last commit. "" when it isn't merged.
+func (m mergeRequest) mergeSHA() string {
+	if m.State != "merged" {
+		return ""
+	}
+	return cmp.Or(m.MergeCommitSHA, m.SquashSHA, m.SHA)
 }
 
 func (m mergeRequest) change(a *Adapter) codehost.Change {
@@ -74,7 +87,7 @@ func (m mergeRequest) change(a *Adapter) codehost.Change {
 	}
 	c := codehost.Change{
 		Number: m.IID, Ref: a.Info().Nouns.ChangeRef(m.IID), Title: m.Title,
-		Head: m.SourceBranch, HeadSHA: m.SHA, Base: m.TargetBranch,
+		Head: m.SourceBranch, HeadSHA: m.SHA, Base: m.TargetBranch, MergeSHA: m.mergeSHA(),
 		Draft: m.Draft || m.WorkInProgress, State: state, Labels: m.Labels, WebURL: web,
 		Created: m.CreatedAt, Updated: m.UpdatedAt, AuthorLogin: m.Author.Username,
 		// An author GitLab doesn't call a person is a bot, and a change
@@ -288,8 +301,9 @@ func (a *Adapter) QueuedRuns(ctx context.Context, repoID string) (int, error) {
 }
 
 // ChangeForCommit finds the merge request a commit belongs to: an open
-// one whose head is that commit first, then any whose head is it, then an
-// open one, then the first GitLab names. ErrNotFound when none.
+// one whose head is that commit first, then any whose head it is or whose
+// merge made it, then an open one, then the first GitLab names. ErrNotFound
+// when none.
 func (a *Adapter) ChangeForCommit(ctx context.Context, repoID, sha string) (codehost.Change, error) {
 	if !hexSHA.MatchString(sha) {
 		return codehost.Change{}, codehost.ErrNotFound
@@ -311,7 +325,7 @@ func (a *Adapter) ChangeForCommit(ctx context.Context, repoID, sha string) (code
 		if m.State == "opened" {
 			score++
 		}
-		if m.SHA != "" && strings.EqualFold(m.SHA, sha) {
+		if m.SHA != "" && strings.EqualFold(m.SHA, sha) || strings.EqualFold(m.mergeSHA(), sha) {
 			score += 2
 		}
 		if score > bestScore {

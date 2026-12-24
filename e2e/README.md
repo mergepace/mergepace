@@ -9,6 +9,8 @@ dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
 - on a phone, 44 px targets (links inside a sentence are exempt) and the
   repository tabs as a bar at the bottom;
 - no text runs out of its box, under the button or card beside it;
+- no words cover other words, in the page or in the app bar, which is filled
+  with long names and a full pill first;
 - a visible focus ring on the first Tab stops;
 - an accessibility scan (axe-core, WCAG 2.2 A and AA, contrast included)
   with no serious or critical findings.
