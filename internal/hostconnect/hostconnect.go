@@ -7,14 +7,13 @@
 package hostconnect
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/hosttoken"
+	"github.com/mergepace/mergepace/internal/integration/sign"
 )
 
 // MaxRepos is the most repositories one connection holds: as many as a
@@ -85,12 +84,14 @@ func HookKeySealID(id string) string { return "host-hook:" + id }
 
 // HookSecret is the secret of the webhook on the repository with ID repoID,
 // from its connection's key: another for each repository, so one that leaks
-// is good for that repository only. nil without a key or a repository.
+// is good for that repository only: the key's signature (sign.Sign) of the
+// repository, in hex. nil without a key or a repository.
 func HookSecret(key, repoID string) []byte {
 	if key == "" || repoID == "" {
 		return nil
 	}
-	m := hmac.New(sha256.New, []byte(key))
-	m.Write([]byte("mergepace webhook\x00" + repoID))
-	return []byte(hex.EncodeToString(m.Sum(nil)))
+	return []byte(strings.TrimPrefix(sign.Sign([]byte(key), hookPayload(repoID)), sign.Prefix))
 }
+
+// hookPayload is what a repository's webhook secret signs.
+func hookPayload(repoID string) []byte { return []byte("mergepace webhook\x00" + repoID) }

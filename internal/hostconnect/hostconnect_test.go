@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/integration/sign"
 )
 
 func TestHookSecret(t *testing.T) {
@@ -20,6 +22,9 @@ func TestHookSecret(t *testing.T) {
 	}
 	if bytes.Equal(one, HookSecret(a, "8")) || bytes.Equal(one, HookSecret(b, "7")) {
 		t.Error("another repository, or another connection, has the same secret")
+	}
+	if !sign.Verify([]byte(a), hookPayload("7"), sign.Prefix+string(one)) {
+		t.Error("the secret isn't the shared signature of the repository")
 	}
 	if HookSecret("", "7") != nil || HookSecret(a, "") != nil {
 		t.Error("a secret from nothing")
