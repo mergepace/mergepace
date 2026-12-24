@@ -158,18 +158,14 @@ func (q *workQueue) runOne(run func()) {
 	run()
 }
 
-var webhookWorkOf sync.Map // *Server → *workQueue
-
 // webhookWork is the server's queue for webhook work that reads the code
 // host; mainFollowing counts what it holds.
 func (s *Server) webhookWork() *workQueue {
-	if v, ok := webhookWorkOf.Load(s); ok {
-		return v.(*workQueue)
-	}
-	q := newWorkQueue(webhookWorkers, webhookQueued, s.mainFollowing(), s.Log)
-	q.inline = func() bool { return s.hookSetupNow() != nil }
-	v, _ := webhookWorkOf.LoadOrStore(s, q)
-	return v.(*workQueue)
+	return s.per.webhookWork.get(func() *workQueue {
+		q := newWorkQueue(webhookWorkers, webhookQueued, s.mainFollowing(), s.Log)
+		q.inline = func() bool { return s.hookSetupNow() != nil }
+		return q
+	})
 }
 
 // Webhook work in requests mode (#4907, part 10 of #4895). A host that
@@ -227,8 +223,6 @@ type hookSetup struct {
 	budget time.Duration
 }
 
-var hookSetupOf sync.Map // *Server → *hookSetup
-
 // UseWebhookWork gives the server a store for webhook work, so that in
 // requests mode a delivery finishes its work inside the request and saves
 // the rest, and registers the job that runs what is saved on the due-work
@@ -238,7 +232,7 @@ func (s *Server) UseWebhookWork(st WebhookWorkStore) error {
 	if st == nil {
 		return nil
 	}
-	hookSetupOf.Store(s, &hookSetup{st: st, budget: webhookWorkBudget})
+	s.per.hookSetup.set(&hookSetup{st: st, budget: webhookWorkBudget})
 	if s.Due == nil {
 		return nil
 	}
@@ -251,10 +245,7 @@ func (s *Server) hookSetupNow() *hookSetup {
 	if !s.requestsMode() {
 		return nil
 	}
-	if v, ok := hookSetupOf.Load(s); ok {
-		return v.(*hookSetup)
-	}
-	return nil
+	return s.per.hookSetup.peek()
 }
 
 // hookFacts is what a kind of webhook work reads: saved as JSON, and run

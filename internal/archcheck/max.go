@@ -15,10 +15,10 @@ const (
 	maxWebFiles      = 405
 	maxServerMethods = 3129
 	// maxServerFields is the fields of Server.
-	maxServerFields = 234
+	maxServerFields = 233
 	// maxGlobalMaps is the package variables that are a sync.Map: state that
 	// belongs in a field of the value it is about.
-	maxGlobalMaps = 22
+	maxGlobalMaps = 4
 	// maxLongFuncs is the functions of more than longFunc lines.
 	maxLongFuncs = 71
 )

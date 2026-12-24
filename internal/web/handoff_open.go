@@ -4,7 +4,6 @@ import (
 	"context"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
@@ -67,17 +66,13 @@ type handoffLook struct{ repo, task string }
 
 func handoffLookOwner(k handoffLook) string { return ownerOf(k.repo) }
 
-// handoffLooksBy holds each Server's looks (*Server → *listcache.LRU):
-// when this copy last started a try for each hand-off, so the decisions in
-// a burst start one, not one each, before the database is asked.
-var handoffLooksBy sync.Map
-
+// handoffLooks is when this copy last started a try for each hand-off, so
+// the decisions in a burst start one, not one each, before the database is
+// asked.
 func (s *Server) handoffLooks() *listcache.LRU[handoffLook, time.Time] {
-	v, ok := handoffLooksBy.Load(s)
-	if !ok {
-		v, _ = handoffLooksBy.LoadOrStore(s, listcache.NewLRU[handoffLook, time.Time](handoffLooksMax, handoffLooksMax/10, handoffLookOwner))
-	}
-	return v.(*listcache.LRU[handoffLook, time.Time])
+	return s.per.handoffLooks.get(func() *listcache.LRU[handoffLook, time.Time] {
+		return listcache.NewLRU[handoffLook, time.Time](handoffLooksMax, handoffLooksMax/10, handoffLookOwner)
+	})
 }
 
 // handoffTryStore is where the tries are counted: the router's hand-off

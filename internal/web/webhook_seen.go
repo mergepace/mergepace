@@ -132,8 +132,8 @@ type doneMarks struct {
 	wg      sync.WaitGroup
 }
 
-// doneMarks is s's own (Server.hookDone; its zero value is ready).
-func (s *Server) doneMarks() *doneMarks { return &s.hookDone }
+// doneMarks is s's own (perServer.hookDone; its zero value is ready).
+func (s *Server) doneMarks() *doneMarks { return &s.per.hookDone }
 
 // stopping is closed when the server shuts down (StopWaits).
 func (s *Server) stopping() <-chan struct{} {
@@ -216,8 +216,8 @@ type seenHooks struct {
 	next  int
 }
 
-// hooksSeen is s's own (Server.hookSeen; its zero value is ready).
-func (s *Server) hooksSeen() *seenHooks { return &s.hookSeen }
+// hooksSeen is s's own (perServer.hookSeen; its zero value is ready).
+func (s *Server) hooksSeen() *seenHooks { return &s.per.hookSeen }
 
 func (h *seenHooks) has(key string, now time.Time) bool {
 	h.mu.Lock()

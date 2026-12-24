@@ -171,24 +171,19 @@ type trainState struct {
 	waiting   func(ctx context.Context, repo string) map[int]int // pull request → tasks waiting for its files (mergetrain_priority.go)
 }
 
-// trainStates holds each server's trainState (Server has no field for it).
-var trainStates sync.Map // *Server → *trainState
-
 func (s *Server) train() *trainState {
-	if st, ok := trainStates.Load(s); ok {
-		return st.(*trainState)
-	}
-	st, _ := trainStates.LoadOrStore(s, &trainState{
-		marks:   listcache.NewLRU[string, trainMark](trainMarksMax, trainMarksPerRepo, trainMarkRepo),
-		known:   listcache.NewLRU[string, trainKnown](trainMarksMax, 1, func(k string) string { return k }),
-		files:   listcache.NewLRU[string, []string](trainFilesMax, trainFilesPerRepo, trainMarkRepo),
-		busy:    map[string]bool{},
-		landing: map[string]mergequeue.TrainPull{},
-		ciWait:  map[string]bool{},
-		lifted:  map[string]int{},
-		ciDelay: trainCIDelay,
+	return s.per.train.get(func() *trainState {
+		return &trainState{
+			marks:   listcache.NewLRU[string, trainMark](trainMarksMax, trainMarksPerRepo, trainMarkRepo),
+			known:   listcache.NewLRU[string, trainKnown](trainMarksMax, 1, func(k string) string { return k }),
+			files:   listcache.NewLRU[string, []string](trainFilesMax, trainFilesPerRepo, trainMarkRepo),
+			busy:    map[string]bool{},
+			landing: map[string]mergequeue.TrainPull{},
+			ciWait:  map[string]bool{},
+			lifted:  map[string]int{},
+			ciDelay: trainCIDelay,
+		}
 	})
-	return st.(*trainState)
 }
 
 // trainMarkRepo is the repository of a mark's key ("repo#pr").
