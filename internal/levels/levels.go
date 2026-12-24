@@ -686,7 +686,7 @@ var defs = append([]Def{
 		ok:      func(v any) bool { return config.BranchTypesError(v.(map[string]string)) == nil },
 		why:     func(v any) error { return config.BranchTypesError(v.(map[string]string)) },
 		fix:     func(v any) any { return config.CleanBranchTypes(v.(map[string]string)) }},
-}, append(usageDefs, append(rulesDefs, append(recoveryDefs, appErrorsDefs...)...)...)...)
+}, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, plannerTasksDefs...)...)...)...)...)
 
 // trainLevels are merge.train's values, the strictest first.
 var trainLevels = []string{config.TrainOff, config.TrainAuto}

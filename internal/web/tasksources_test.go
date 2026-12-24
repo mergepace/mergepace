@@ -3,6 +3,8 @@ package web
 import (
 	"bytes"
 	"context"
+	"errors"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,8 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -504,5 +508,193 @@ func TestTaskSourcesFoldOpensFromJump(t *testing.T) {
 	fold := sourcesFold(t, b)
 	if head := fold[:strings.Index(fold, ">")+1]; !strings.Contains(head, " open") {
 		t.Errorf("?open=tasks leaves the fold closed: %s", head)
+	}
+}
+
+// plannerTasksSite is sourcesSite with settings at levels on, read from a
+// fakeLevels, and acme/app's visibility as public says.
+func plannerTasksSite(t *testing.T, public bool, publicErr error) (*sourcesTest, *fakeLevels) {
+	t.Helper()
+	st := sourcesSite(t)
+	fl := heldLevels(st.app)
+	st.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
+	st.app.RepoPublic = func(context.Context, string) (bool, error) { return public, publicErr }
+	return st, fl
+}
+
+// plannerTasksSaved is the value saved at acme/app's level, and whether one
+// is set there.
+func plannerTasksSaved(fl *fakeLevels) (any, bool) {
+	fl.mu.Lock()
+	defer fl.mu.Unlock()
+	if fl.repo == nil {
+		return nil, false
+	}
+	e := fl.repo.Level.Settings[levels.PlannerTasks]
+	return e.Value, e.IsSet()
+}
+
+// plannerTasksRow is the row on page.
+func plannerTasksRow(t *testing.T, page string) string {
+	t.Helper()
+	i := strings.Index(page, `id="planner-tasks"`)
+	if i < 0 {
+		t.Fatalf("no Who writes the planner's tasks row:\n%s", page)
+	}
+	j := strings.Index(page[i:], "</ul>")
+	return page[i : i+j]
+}
+
+// pickPlannerTasks picks value on the row, with the version the page shows
+// now and confirm when it isn't empty.
+func (st *sourcesTest) pickPlannerTasks(t *testing.T, value, confirm string) (int, string) {
+	t.Helper()
+	m := sourcesVersionField.FindStringSubmatch(plannerTasksRow(t, st.page(t)))
+	if m == nil {
+		t.Fatal("no version on the row")
+	}
+	form := url.Values{"action": {plannerTasksAction}, plannerTasksAction: {value}, "v": {m[1]}}
+	if confirm != "" {
+		form.Set("confirm", confirm)
+	}
+	return st.post(t, form, true)
+}
+
+const plannerTasksLooserLine = "Looser: Mergepace may create tasks in GitHub issues, and agents may build them without a person adding the label."
+
+// Rules › More › Where tasks come from › Who writes the planner's tasks:
+// the planner by default; picking GitHub issues asks first with the
+// design's "Looser:" line (with the strangers' line on a public
+// repository) and saves at the repository's level only on Use it; going
+// back to the planner saves at once.
+func TestPlannerTasksRowSaves(t *testing.T) {
+	t.Parallel()
+	st, fl := plannerTasksSite(t, true, nil)
+	row := plannerTasksRow(t, st.page(t))
+	for _, want := range []string{"Who writes the planner&#39;s tasks", `value="planner" checked`, `value="github">`, "Mergepace, in GitHub issues"} {
+		if !strings.Contains(row, want) {
+			t.Fatalf("default row lacks %q:\n%s", want, row)
+		}
+	}
+	code, body := st.pickPlannerTasks(t, config.PlannerTasksGitHub, "")
+	if code != http.StatusOK || !strings.Contains(body, plannerTasksLooserLine+" Text from strangers can influence what the planner writes.") || !strings.Contains(body, ">Use it</button>") {
+		t.Fatalf("pick: %d\n%s", code, body)
+	}
+	if v, set := plannerTasksSaved(fl); set {
+		t.Fatalf("saved %v before Use it", v)
+	}
+	key := html.UnescapeString(fieldAfter(body[strings.Index(body, `id="planner-tasks-looser-title"`):], `name="confirm" value="`, `"`))
+	if key == "" {
+		t.Fatalf("no confirm key:\n%s", body)
+	}
+	if code, body := st.pickPlannerTasks(t, config.PlannerTasksGitHub, "wrong"); code != http.StatusOK || !strings.Contains(body, "Looser:") {
+		t.Fatalf("a confirm for other lines: %d\n%s", code, body)
+	}
+	if v, set := plannerTasksSaved(fl); set {
+		t.Fatalf("saved %v on another confirm", v)
+	}
+	code, body = st.pickPlannerTasks(t, config.PlannerTasksGitHub, key)
+	if code != http.StatusOK || !strings.Contains(body, "Saved: who writes the planner&#39;s tasks: The planner → Mergepace, in GitHub issues.") {
+		t.Fatalf("use it: %d\n%s", code, body)
+	}
+	if v, set := plannerTasksSaved(fl); !set || v != config.PlannerTasksGitHub {
+		t.Fatalf("saved %v (set %v), want github", v, set)
+	}
+	if row := plannerTasksRow(t, st.page(t)); !strings.Contains(row, `value="github" checked`) {
+		t.Fatalf("after the save:\n%s", row)
+	}
+	if code, body := st.pickPlannerTasks(t, config.PlannerTasksGitHub, ""); code != http.StatusOK || !strings.Contains(plannerTasksRow(t, body), "Nothing changed.") {
+		t.Fatalf("pick again: %d\n%s", code, body)
+	}
+	// Back to the planner is stricter: no ask.
+	if code, body := st.pickPlannerTasks(t, config.PlannerTasksPlanner, ""); code != http.StatusOK || !strings.Contains(body, "Saved: who writes the planner&#39;s tasks: Mergepace, in GitHub issues → The planner.") {
+		t.Fatalf("back to the planner: %d\n%s", code, body)
+	}
+	if v, _ := plannerTasksSaved(fl); v != config.PlannerTasksPlanner {
+		t.Fatalf("saved %v, want planner", v)
+	}
+}
+
+// The strangers' line is said on a public repository and on one whose
+// visibility can't be read, never on a private one.
+func TestPlannerTasksLooserVisibility(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		public    bool
+		err       error
+		strangers bool
+	}{
+		{"private", false, nil, false},
+		{"public", true, nil, true},
+		{"unreadable", false, errors.New("down"), true},
+	} {
+		st, _ := plannerTasksSite(t, tc.public, tc.err)
+		_, body := st.pickPlannerTasks(t, config.PlannerTasksGitHub, "")
+		if !strings.Contains(body, plannerTasksLooserLine) || strings.Contains(body, "Text from strangers") != tc.strangers {
+			t.Errorf("%s: strangers' line %v, want %v:\n%s", tc.name, !tc.strangers, tc.strangers, plannerTasksRow(t, body))
+		}
+	}
+}
+
+// Refused, saving nothing: a lock from above (no choice is shown), GitHub
+// issues turned off (only the planner can be picked), someone who isn't
+// an admin, a page out of date and a value Mergepace doesn't know.
+func TestPlannerTasksRowRefuses(t *testing.T) {
+	t.Parallel()
+	st, fl := plannerTasksSite(t, false, nil)
+	version := func() string {
+		return sourcesVersionField.FindStringSubmatch(plannerTasksRow(t, st.page(t)))[1]
+	}
+	for _, tc := range []struct {
+		name string
+		form url.Values
+		code int
+		says string
+	}{
+		{"out of date", url.Values{plannerTasksAction: {config.PlannerTasksGitHub}, "v": {"99"}}, http.StatusConflict, "changed since you opened the page"},
+		{"unknown value", url.Values{plannerTasksAction: {"jira"}, "v": {version()}}, http.StatusUnprocessableEntity, msgSourcesReload},
+	} {
+		tc.form.Set("action", plannerTasksAction)
+		if code, body := st.post(t, tc.form, false); code != tc.code || !strings.Contains(html.UnescapeString(body), tc.says) {
+			t.Errorf("%s: %d\n%s", tc.name, code, body)
+		}
+	}
+	// GitHub issues off: no place to pick, and a post for it is refused.
+	if code, body := st.turn(t, config.SourceGitHub, "off"); code != http.StatusOK {
+		t.Fatalf("turn GitHub issues off: %d\n%s", code, body)
+	}
+	row := plannerTasksRow(t, st.page(t))
+	if strings.Contains(row, `value="github"`) || !strings.Contains(row, "Mergepace can write them only in GitHub issues: turn that on above to choose it.") {
+		t.Fatalf("with GitHub issues off:\n%s", row)
+	}
+	form := url.Values{"action": {plannerTasksAction}, plannerTasksAction: {config.PlannerTasksGitHub}, "v": {"0"}}
+	if code, body := st.post(t, form, false); code != http.StatusConflict || !strings.Contains(body, "Turn GitHub issues on above, then pick it here.") {
+		t.Fatalf("pick with GitHub issues off: %d\n%s", code, body)
+	}
+	if code, body := st.turn(t, config.SourceGitHub, "on"); code != http.StatusOK {
+		t.Fatalf("turn GitHub issues on: %d\n%s", code, body)
+	}
+	// Locked by the organization: no choice, and a post is refused.
+	form.Set("v", version())
+	fl.set(&fl.org, levelsOrg, levels.PlannerTasks, levels.Entry{Value: config.PlannerTasksPlanner, Lock: levels.Locked})
+	row = plannerTasksRow(t, st.page(t))
+	if strings.Contains(row, `name="planner_tasks"`) || !strings.Contains(row, "Locked by organization acme, so it can&#39;t be changed here.") {
+		t.Fatalf("locked:\n%s", row)
+	}
+	if code, body := st.post(t, form, false); code != http.StatusConflict || !strings.Contains(plannerTasksRow(t, body), "Nothing was saved") {
+		t.Fatalf("pick under a lock: %d\n%s", code, body)
+	}
+	if v, set := plannerTasksSaved(fl); set {
+		t.Fatalf("a refused pick saved %v", v)
+	}
+	// Not an admin.
+	fl.set(&fl.org, levelsOrg, levels.PlannerTasks, levels.Entry{})
+	st.setAccess("write")
+	if code, body := st.post(t, form, false); code != http.StatusForbidden || !strings.Contains(html.UnescapeString(body), msgSourcesNotAdmin) {
+		t.Fatalf("not an admin: %d\n%s", code, body)
+	}
+	if v, set := plannerTasksSaved(fl); set {
+		t.Fatalf("a refused pick saved %v", v)
 	}
 }
