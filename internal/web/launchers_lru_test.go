@@ -21,7 +21,7 @@ func TestRunsAsReadsEvictPerOrganization(t *testing.T) {
 	now := time.Now()
 	app.Now = func() time.Time { return now }
 	app.Launch.Store = &fakeLaunchers{saved: map[string]launcher.Launcher{}}
-	runsAsMemos.Store(app, &runsAsMemo{reads: listcache.NewLRU[string, runsAsRead](3, 3, repoOwnerOfKey)})
+	app.per.runsAs.set(&runsAsMemo{reads: listcache.NewLRU[string, runsAsRead](3, 3, repoOwnerOfKey)})
 	gh.set("octo", 2, false)
 	ctx := context.Background()
 	app.launcherAccount(ctx, launcher.Launcher{ID: "l-1", Repo: "acme/app", RunsAs: "octo"})

@@ -184,8 +184,6 @@ func (m *adderIDMemo) keep(key string, account int64) {
 	}
 }
 
-var adderIDMemos sync.Map // *Server → *adderIDMemo
-
 const adderIDMax = 10000
 
 func adderIDMemoKey(launcherID, login string) string {
@@ -195,11 +193,11 @@ func adderIDMemoKey(launcherID, login string) string {
 // keptAdderID is the account ID this server copy kept for launcher
 // launcherID's adder login (keepAdderID), or 0.
 func (s *Server) keptAdderID(launcherID, login string) int64 {
-	v, ok := adderIDMemos.Load(s)
-	if !ok {
+	m := s.per.adderIDs.peek()
+	if m == nil {
 		return 0
 	}
-	return v.(*adderIDMemo).get(adderIDMemoKey(launcherID, login))
+	return m.get(adderIDMemoKey(launcherID, login))
 }
 
 // keepAdderID makes account, which holds login now and may write, the
@@ -229,10 +227,6 @@ func (s *Server) keepAdderID(ctx context.Context, l launcher.Launcher, login str
 			s.Log.Warn("dispatch: saving a connection's adder account", "repo", l.Repo, "launcher", l.ID, "err", err)
 		}
 	}
-	v, ok := adderIDMemos.Load(s)
-	if !ok {
-		v, _ = adderIDMemos.LoadOrStore(s, newAdderIDMemo(adderIDMax))
-	}
-	v.(*adderIDMemo).keep(adderIDMemoKey(l.ID, login), account)
+	s.per.adderIDs.get(func() *adderIDMemo { return newAdderIDMemo(adderIDMax) }).keep(adderIDMemoKey(l.ID, login), account)
 	return true
 }

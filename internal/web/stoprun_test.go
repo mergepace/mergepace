@@ -422,7 +422,7 @@ func TestStopRunConnectorUnreachedRepoCantTell(t *testing.T) {
 	}
 	for _, memo := range []string{"remembered", "read"} {
 		if memo == "read" {
-			stoppedMemos.Delete(app) // as on another server copy
+			app.per.stopped.clear() // as on another server copy
 		}
 		if err := app.mcpStopped(ctx, "acme/app", "octo/b1-s-00000000c1"); err != nil {
 			t.Fatalf("%s: a start stopped in a repository the session can't reach: %v", memo, err)
@@ -444,7 +444,7 @@ func TestStopRunConnectorUnreachedRepoCantTell(t *testing.T) {
 	if err := app.stopRun(context.Background(), "acme/app", "s-00000000c1", "octo", 1); err != nil {
 		t.Fatal(err)
 	}
-	stoppedMemos.Delete(app)
+	app.per.stopped.clear()
 	if err := app.mcpStopped(ctx, "acme/other", "octo/b1-s-00000000c1"); err == nil || err.Error() != msgRunStopped {
 		t.Fatalf("stopped in a repository it reaches, called in another: %v", err)
 	}
@@ -681,7 +681,7 @@ func TestStopRunOtherRepositoryCantTell(t *testing.T) {
 	}
 	for _, memo := range []string{"remembered", "read"} {
 		if memo == "read" {
-			stoppedMemos.Delete(app) // as on another server copy
+			app.per.stopped.clear() // as on another server copy
 		}
 		for _, unread := range []bool{false, true} {
 			db.setUnread(unread)
