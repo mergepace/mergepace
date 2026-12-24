@@ -301,19 +301,19 @@ func TestReportTextNeverLogged(t *testing.T) {
 
 	db := testDB(t)
 	ctx := context.Background()
-	const secret = "private-words-of-a-report"
+	const words = "private-words-of-a-report"
 	var errs []error
 	note := func(_ any, err error) { errs = append(errs, err) }
-	id, err := db.SaveReport(ctx, reportBy(1, "octo", "acme"), secret+" happened", secret+" expected", opNow)
+	id, err := db.SaveReport(ctx, reportBy(1, "octo", "acme"), words+" happened", words+" expected", opNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	note(db.SaveReport(ctx, reportBy(1, "octo", "acme"), secret+strings.Repeat("x", operator.TextMax), "y", opNow))
-	note(db.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 1, Text: secret, At: opNow}))
-	note(db.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 2, Text: secret, At: opNow}))
-	note(db.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 1, Text: secret + strings.Repeat("x", operator.TextMax), At: opNow}))
+	note(db.SaveReport(ctx, reportBy(1, "octo", "acme"), words+strings.Repeat("x", operator.TextMax), "y", opNow))
+	note(db.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 1, Text: words, At: opNow}))
+	note(db.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 2, Text: words, At: opNow}))
+	note(db.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 1, Text: words + strings.Repeat("x", operator.TextMax), At: opNow}))
 	for range operator.MessagesADay {
-		note(db.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 1, Text: secret, At: opNow}))
+		note(db.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 1, Text: words, At: opNow}))
 	}
 	note(db.SolveReport(ctx, 1, id, opNow))
 	_, _, err = db.ReportFor(ctx, 1, id)
@@ -322,8 +322,8 @@ func TestReportTextNeverLogged(t *testing.T) {
 	// A call that fails in the database says nothing of the text either.
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	note(db.SaveReport(cancelled, reportBy(1, "octo", "acme"), secret, secret, opNow))
-	note(db.AddReportMessage(cancelled, NewReportMessage{Case: id, Person: 1, Text: secret, At: opNow}))
+	note(db.SaveReport(cancelled, reportBy(1, "octo", "acme"), words, words, opNow))
+	note(db.AddReportMessage(cancelled, NewReportMessage{Case: id, Person: 1, Text: words, At: opNow}))
 
 	refused := 0
 	for _, err := range errs {

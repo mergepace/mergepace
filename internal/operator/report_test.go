@@ -41,8 +41,8 @@ func TestCheckReportAndMessage(t *testing.T) {
 			t.Errorf("CheckMessage(%.20q) = %v, want %v", c.text, err, c.want)
 		}
 	}
-	secret := "my-private-repo " + strings.Repeat("x", TextMax)
-	for _, err := range []error{CheckReport(secret, "x"), CheckMessage(secret), CheckReport("\xffmy-private-repo", "x")} {
+	words := "my-private-repo " + strings.Repeat("x", TextMax)
+	for _, err := range []error{CheckReport(words, "x"), CheckMessage(words), CheckReport("\xffmy-private-repo", "x")} {
 		if err == nil || strings.Contains(err.Error(), "my-private-repo") {
 			t.Errorf("refusal %v quotes the text", err)
 		}
