@@ -93,6 +93,8 @@ func TestFailedAttemptSaysWhenOnlyTheRunnerFailed(t *testing.T) {
 		tests  []events.FailedTest
 	}{
 		{"lost runner", `[{"annotation_level":"failure","title":"","message":"The self-hosted runner lost communication with the server. Verify the machine is running."}]`, true, nil},
+		{"lost hosted runner", `[{"annotation_level":"failure","title":"","message":"The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."}]`, true, nil},
+		{"lost hosted runner and a test", `[{"annotation_level":"failure","message":"The hosted runner lost communication with the server."},{"annotation_level":"failure","title":"TestA","message":"x"}]`, false, []events.FailedTest{{Name: "TestA"}}},
 		{"cancelled", `[{"annotation_level":"failure","title":"Check failure","message":"The operation was canceled."}]`, true, nil},
 		{"container set-up out of disk", `[{"annotation_level":"failure","title":"","message":"Failed to initialize container postgres: initdb: No space left on device"}]`, true, nil},
 		{"set-up and a test", `[{"annotation_level":"failure","message":"No space left on device"},{"annotation_level":"failure","title":"TestA","message":"x"}]`, false, []events.FailedTest{{Name: "TestA"}}},

@@ -72,6 +72,7 @@ func (c *Client) FailedTestFiles(ctx context.Context, owner, name string, checkR
 // setupProblemPhrases) counts the same.
 var runnerProblemNotes = []string{
 	"The self-hosted runner lost communication with the server.",
+	"The hosted runner lost communication with the server.",
 	"The operation was canceled.",
 }
 

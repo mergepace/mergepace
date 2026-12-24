@@ -40,7 +40,7 @@ Fixed rules decide, never a model. There is one open case per workspace and caus
 | Source | A case opens when |
 | --- | --- |
 | **Report** | Someone sends "Report a problem". Always |
-| **Stuck work** | The same thing is still stuck 2 hours after recovery's turn came (its "Recover after"; 30 minutes when recovery is off), and it isn't a kind only a person there can clear (`recovery.PersonOnly`) |
+| **Stuck work** | The same thing is still stuck 2 hours after recovery's turn came (its "Recover after"; 30 minutes when recovery is off), and it isn't a kind only a person there can clear (`recovery.PersonOnly`), a test that fails at random, or a wait Mergepace chose itself, such as a day's limit (owner, 2026-12-24: nothing to do about those) |
 | **Server errors** | A new kind of error, by the rules of `internal/problems`, or a background job that stopped |
 | **Plan** | The plan provider says a payment failed or a plan was cancelled, or the days of grace after the monthly cap started |
 
