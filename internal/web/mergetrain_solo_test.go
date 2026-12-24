@@ -80,7 +80,7 @@ func TestSoloMergeWaitsForTheTrain(t *testing.T) {
 
 // What merges at once although a train runs: the fix for a red main, a
 // pull request into another branch, one whose commit a train left out, and
-// any once the train is an hour old or a red train is being split.
+// any once the train is an hour old, or a part's split has no known start.
 func TestSoloMergeDoesNotWait(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -92,7 +92,7 @@ func TestSoloMergeDoesNotWait(t *testing.T) {
 		"the fix for main":    {ans: func(a *mergeAnswer) { a.fixMain = true }},
 		"another base":        {ans: func(a *mergeAnswer) { a.base = "release" }},
 		"an hour old":         {age: mergequeue.SoloWait},
-		"a part of a split":   {change: func(r *store.MergeTrain) { r.SplitOf = 1 }},
+		"a split not kept":    {change: func(r *store.MergeTrain) { r.SplitOf = 99 }},
 		"left out by a train": {left: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -113,5 +113,71 @@ func TestSoloMergeDoesNotWait(t *testing.T) {
 				t.Fatalf("merges %v, want #42 at once", got)
 			}
 		})
+	}
+}
+
+// While a red train is split, a pull request that could merge by itself
+// waits for every part, so main stays put under them and the split finds and
+// names the pull request that breaks it (#603).
+func TestSoloMergeWaitsWhileATrainIsSplit(t *testing.T) {
+	t.Parallel()
+	app, ops, mem := trainSplitSite(t, 4)
+	ops.breaks = map[int]bool{2: true}
+	readyAll(t, app, 1, 2, 3, 4)
+	solo := mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", base: "main", Decision: mergeAnswerAllowed()}
+	parts := 0
+	for ; parts < 20; parts++ {
+		cur, ok, err := mem.MergeTrainRunning(context.Background(), "acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			break
+		}
+		if _, waits := waitsForTrain(context.Background(), app, solo); !waits {
+			t.Errorf("#42 merges under train #%d (split of #%d)", cur.Number, cur.SplitOf)
+		}
+		trainCIEvent(t, app, cur.Number)
+	}
+	if landed, _ := ops.got(); !slices.Equal(landed, []int{1, 3, 4}) || !isLeft(app, 2) {
+		t.Fatalf("merged %v (#2 named: %v), want 1, 3 and 4 merged and #2 named; ended %v", landed, isLeft(app, 2), mem.endedWhy())
+	}
+	if parts < 3 {
+		t.Errorf("only %d trains ran, so nothing was split", parts)
+	}
+	if _, waits := waitsForTrain(context.Background(), app, solo); waits {
+		t.Error("#42 still waits after the split")
+	}
+}
+
+// The hour counts from the split's first train, however new the part that
+// tests now is, and the fix for a red main never waits for one (#603).
+func TestSoloMergeWaitsAtMostAnHourForASplit(t *testing.T) {
+	t.Parallel()
+	app, ops, mem := trainSplitSite(t, 4)
+	ops.breaks = map[int]bool{2: true}
+	readyAll(t, app, 1, 2, 3, 4)
+	trainCIEvent(t, app, 1)
+	if r := running(t, mem); r.SplitOf != 1 {
+		t.Fatalf("not split: %+v", r)
+	}
+	solo := mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123", base: "main", Decision: mergeAnswerAllowed()}
+	fix := solo
+	fix.fixMain = true
+	if _, waits := waitsForTrain(context.Background(), app, fix); waits {
+		t.Error("the fix for a red main waits for a split")
+	}
+	for _, c := range []struct {
+		age   time.Duration
+		waits bool
+	}{{mergequeue.SoloWait - 5*time.Minute, true}, {mergequeue.SoloWait, false}} {
+		first := app.Now().Add(-c.age)
+		mem.mu.Lock()
+		mem.started[1] = first
+		mem.mu.Unlock()
+		until, waits := waitsForTrain(context.Background(), app, solo)
+		if waits != c.waits || (waits && until.After(first.Add(mergequeue.SoloWait))) {
+			t.Errorf("first train %s old: waits %v until %v, want %v and at most an hour after it", c.age, waits, until, c.waits)
+		}
 	}
 }

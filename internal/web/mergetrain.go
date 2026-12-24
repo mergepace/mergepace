@@ -384,8 +384,8 @@ func waitsForTrain(ctx context.Context, s *Server, ans mergeAnswer) (time.Time, 
 }
 
 // trainWake checks again the pull requests that waited for repo's train run:
-// it ended, or its split began. Each merges by itself or joins the next
-// train. The train's own are left to whatever ended it.
+// it ended, and its split, if it had one. Each merges by itself or joins the
+// next train. The train's own are left to whatever ended it.
 func trainWake(s *Server, repo string, run mergequeue.Running) {
 	for _, p := range s.trainReady(repo, s.Now()) {
 		if _, in := trainHas(run, p.Number); !in {
@@ -462,7 +462,7 @@ func (s *Server) forgetTrainKnown(repo string) {
 // runningOf is a saved train as the train kind reads it.
 func runningOf(t store.MergeTrain) mergequeue.Running {
 	r := mergequeue.Running{Number: t.Number, Branch: t.Branch, BaseBranch: t.BaseBranch, Base: t.Base, Head: t.Head, Started: t.Started,
-		RetryCheck: t.RetryCheck, RetryBase: t.RetryBase, RetryHead: t.RetryHead, SplitOf: t.SplitOf}
+		RetryCheck: t.RetryCheck, RetryBase: t.RetryBase, RetryHead: t.RetryHead, SplitOf: t.SplitOf, SplitStarted: t.SplitStarted}
 	if len(t.Pulls) > 0 {
 		r.Pulls = trainPulls(t.Pulls)
 	}

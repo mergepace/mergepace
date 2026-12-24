@@ -97,6 +97,10 @@ type MergeTrain struct {
 	RetryBase, RetryHead string
 	Blamed               []MergeTrainBlamed
 	SplitOf              int
+	// SplitStarted is when train SplitOf started, read with the running
+	// train and never saved; zero when SplitOf is 0 or that train isn't
+	// kept any more.
+	SplitStarted time.Time
 
 	// If, when set, guards the save: it applies only while the saved
 	// train is still as If says (ErrMergeTrainMoved otherwise). Never
@@ -222,15 +226,18 @@ func trainNotSaved(ctx context.Context, q querier, key string, n int, g *MergeTr
 	return ErrMergeTrainEnded
 }
 
-// MergeTrainRunning is repo's running train, if one is.
+// MergeTrainRunning is repo's running train, if one is, with when the first
+// train of its split started (SplitStarted) when it is a part of one.
 func (db *DB) MergeTrainRunning(ctx context.Context, repo string) (MergeTrain, bool, error) {
 	var t MergeTrain
 	var pulls, halves, blamed []byte
+	var splitStarted *time.Time
 	err := db.pool.QueryRow(ctx, `SELECT number, state, branch, base_branch, base, head, pulls, started_at, updated_at,
-		halves, retry_check, blamed, split_of, retry_base, retry_head
-		FROM merge_trains WHERE repo = $1 AND ended_at IS NULL`, strings.ToLower(repo)).
+		halves, retry_check, blamed, split_of, retry_base, retry_head,
+		(SELECT f.started_at FROM merge_trains f WHERE f.repo = t.repo AND f.number = t.split_of)
+		FROM merge_trains t WHERE repo = $1 AND ended_at IS NULL`, strings.ToLower(repo)).
 		Scan(&t.Number, &t.State, &t.Branch, &t.BaseBranch, &t.Base, &t.Head, &pulls, &t.Started, &t.Updated,
-			&halves, &t.RetryCheck, &blamed, &t.SplitOf, &t.RetryBase, &t.RetryHead)
+			&halves, &t.RetryCheck, &blamed, &t.SplitOf, &t.RetryBase, &t.RetryHead, &splitStarted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MergeTrain{}, false, nil
 	}
@@ -247,6 +254,9 @@ func (db *DB) MergeTrainRunning(ctx context.Context, repo string) (MergeTrain, b
 		return MergeTrain{}, false, err
 	}
 	t.Started, t.Updated = t.Started.UTC(), t.Updated.UTC()
+	if splitStarted != nil {
+		t.SplitStarted = splitStarted.UTC()
+	}
 	return t, true, nil
 }
 

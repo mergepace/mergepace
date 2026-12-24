@@ -167,7 +167,9 @@ func TestRunningPulls(t *testing.T) {
 }
 
 // A running train holds a pull request that could merge by itself for an
-// hour at most; the parts of a split, and a train with no start, hold none.
+// hour at most. The parts of a split hold too, for an hour from when the
+// split's first train was built (#603); a train or split with no start holds
+// none.
 func TestHoldsSolo(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
@@ -175,13 +177,17 @@ func TestHoldsSolo(t *testing.T) {
 	if until, holds := r.HoldsSolo(at.Add(SoloWait - time.Second)); !holds || !until.Equal(at.Add(SoloWait)) {
 		t.Errorf("a testing train: %v %v", until, holds)
 	}
-	split, halves := r, r
-	split.SplitOf = 1
-	halves.Halves = [][]TrainPull{{{Number: 2}}}
+	// A part built 50 minutes after the split's first train.
+	part := Running{Number: 3, Started: at.Add(50 * time.Minute), SplitOf: 1, SplitStarted: at, Halves: [][]TrainPull{{{Number: 2}}}}
+	if until, holds := part.HoldsSolo(at.Add(SoloWait - time.Second)); !holds || !until.Equal(at.Add(SoloWait)) {
+		t.Errorf("a part of a split: %v %v, want until an hour after the first train", until, holds)
+	}
+	lost := part
+	lost.SplitStarted = time.Time{}
 	for name, c := range map[string]struct {
 		r   Running
 		now time.Time
-	}{"an hour old": {r, at.Add(SoloWait)}, "a part of a split": {split, at}, "halves left": {halves, at}, "no start": {Running{Number: 1}, at}} {
+	}{"an hour old": {r, at.Add(SoloWait)}, "a split an hour old": {part, at.Add(SoloWait)}, "a split with no start": {lost, part.Started}, "no start": {Running{Number: 1}, at}} {
 		if _, holds := c.r.HoldsSolo(c.now); holds {
 			t.Errorf("%s: holds", name)
 		}

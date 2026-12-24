@@ -125,10 +125,12 @@ An account that ever claimed a task in a repository is told the app was
 removed from it (not "no access") for as long as Mergepace keeps events,
 even after that account loses access.
 
-`repo` is optional: left out, it is the repository this agent (your account
+`repo` is optional: left out, it is the repository of the start the `agent`
+name ends with (a run Mergepace started), the one this agent (your account
 plus its `agent` name) used last, or your only one; otherwise the answer
-lists your choices. `can_merge` and `repo_status` use the repository you
-used last through any session. `can_merge` and `repo_status` (and
+lists your choices. Without an `agent` name, `can_merge`, `repo_status` and
+`follow_pr` use the repository you used last through any session.
+`can_merge` and `repo_status` (and
 `GET /api/v1/status?agent=…`) take an optional `agent` name (the same rules
 as below): it records which of your sessions asked, for the stats, and,
 when the call passes its checks, counts as that session's news for its
