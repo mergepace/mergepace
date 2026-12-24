@@ -20,7 +20,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/operator"
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/pagewait"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
@@ -46,6 +48,13 @@ type Deps struct {
 	Log   *slog.Logger
 	// Store is asked on every request; nil when there is no database.
 	Store func() Store
+	// The workspace page's other reads (nil: that part reads "couldn't
+	// read"): the use of each limit and the caps, the removals (nil
+	// without a database that can delete) and this server's code host.
+	Use     func() admin.UseReader
+	Caps    func() orglimits.Limits
+	Deletes func() admin.DeleteStore
+	Host    func() string
 	// IsHX says r asks for a part of a page (an htmx press).
 	IsHX func(r *http.Request) bool
 	// Render answers with the page, or with its block for an htmx
@@ -63,6 +72,8 @@ const (
 	PageCases = "cases"
 	PageCase  = "case"
 	PageLog   = "log"
+	// PageWorkspace is one workspace (workspace.go).
+	PageWorkspace = "workspace"
 )
 
 // Reasons for closing a case, by form value.
@@ -90,16 +101,21 @@ type View struct {
 	Day *ui.DayLanes
 	// Case is the one case; Closed says it is closed already (a second
 	// press says so, it isn't an error).
-	Case     *CaseView
-	Timeline ui.Timeline
-	Problem  string
-	Notice   string
-	Reasons  []Reason
+	Case *CaseView
+	// Workspace is the workspace page's parts (Page "workspace").
+	Workspace *WorkspaceView
+	Timeline  ui.Timeline
+	Problem   string
+	Notice    string
+	Reasons   []Reason
 }
 
 // CaseView is one case, with no repository name in it.
 type CaseView struct {
-	ID       int64
+	ID int64
+	// Owner is the workspace it is about, "" for the server's own: the
+	// case links to its page.
+	Owner    string
 	Sentence string
 	From     string
 	Facts    []string
@@ -116,6 +132,7 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("GET /admin/case/{id}", d.Wrap(h.caseOf))
 	mux.Handle("POST /admin/case/{id}/close", d.Wrap(h.closeCase))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
+	mux.Handle("GET /admin/workspace/{name}", d.Wrap(h.workspace))
 }
 
 type handler struct{ Deps }
@@ -311,7 +328,7 @@ func (h *handler) caseView(ctx context.Context, db Store, id int64) (*View, bool
 		return nil, false
 	}
 	n := h.numbers(ctx, db, c.Owner)
-	cv := &CaseView{ID: c.ID, Sentence: sentence(c), From: sourceName(c.Source), Open: c.Open()}
+	cv := &CaseView{ID: c.ID, Owner: c.Owner, Sentence: sentence(c), From: sourceName(c.Source), Open: c.Open()}
 	cv.Facts = append(cv.Facts, "Opened "+when(c.Opened, h.Now())+".", "Last seen "+when(c.LastSeen, h.Now())+".")
 	if c.Version != "" {
 		cv.Facts = append(cv.Facts, "On version "+c.Version+".")
@@ -462,6 +479,14 @@ func (h *handler) log(w http.ResponseWriter, r *http.Request) {
 	if len(acts) == 0 {
 		v.Empty = "Nothing has been done yet. What an operator does shows up here."
 	}
+	v.Timeline.Events = logEvents(acts)
+	h.show(w, r, http.StatusOK, v)
+}
+
+// logEvents is the operator's log as a timeline's events, in the order
+// given.
+func logEvents(acts []store.OperatorAct) []ui.Event {
+	var out []ui.Event
 	for _, a := range acts {
 		who := a.By
 		if who == "" {
@@ -477,7 +502,7 @@ func (h *handler) log(w http.ResponseWriter, r *http.Request) {
 		if a.Why != "" {
 			line += ": " + a.Why
 		}
-		v.Timeline.Events = append(v.Timeline.Events, ui.Event{At: a.At, State: "done", What: a.What, Why: line})
+		out = append(out, ui.Event{At: a.At, State: "done", What: a.What, Why: line})
 	}
-	h.show(w, r, http.StatusOK, v)
+	return out
 }

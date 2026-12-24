@@ -52,18 +52,8 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 		Now:     func() time.Time { return s.Now() },
 		Log:     s.Log,
 		List:    func() admin.ListStore { return s.orgListStore() },
-		Deletes: func() admin.DeleteStore {
-			if d := s.orgDeleteStore(); d != nil {
-				return d
-			}
-			return nil
-		},
-		Use: func() admin.UseReader {
-			if u := s.orgUseReader(); u != nil {
-				return u
-			}
-			return nil
-		},
+		Deletes: func() admin.DeleteStore { return adminDeletes(s) },
+		Use:     func() admin.UseReader { return adminUse(s) },
 		Owners: func() admin.OwnerReader {
 			if o := s.repoOwners(); o != nil {
 				return o
@@ -78,17 +68,35 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 			}
 			return out
 		},
-		Host: func() string {
-			if s.GitHub == nil {
-				return ""
-			}
-			return s.GitHub.Host()
-		},
+		Host:        func() string { return adminHost(s) },
 		KickDeletes: s.kickOrgDeletes,
 		IsHX:        isHX,
 		Render:      s.renderAdmin,
 		Wrap:        s.ui,
 	})
+}
+
+// adminUse, adminDeletes and adminHost give the admin and operator pages
+// what they read, each nil (or "") when this server has none.
+func adminUse(s *Server) admin.UseReader {
+	if u := s.orgUseReader(); u != nil {
+		return u
+	}
+	return nil
+}
+
+func adminDeletes(s *Server) admin.DeleteStore {
+	if d := s.orgDeleteStore(); d != nil {
+		return d
+	}
+	return nil
+}
+
+func adminHost(s *Server) string {
+	if s.GitHub == nil {
+		return ""
+	}
+	return s.GitHub.Host()
 }
 
 func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, v *admin.View) {
@@ -161,9 +169,13 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 			}
 			return nil
 		},
-		IsHX:   isHX,
-		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
-		Wrap:   s.ui,
+		Use:     func() admin.UseReader { return adminUse(s) },
+		Caps:    func() orglimits.Limits { return s.orgCaps() },
+		Deletes: func() admin.DeleteStore { return adminDeletes(s) },
+		Host:    func() string { return adminHost(s) },
+		IsHX:    isHX,
+		Render:  func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
+		Wrap:    s.ui,
 	})
 }
 

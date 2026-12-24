@@ -54,3 +54,23 @@ func TestKitRefusesLeakyProvider(t *testing.T) {
 		t.Errorf("the fake has problems: %q", p)
 	}
 }
+
+// A plan includes a feature only when it says so: the zero plan (one saved
+// before features existed) includes neither, and an unknown one never.
+func TestPlanIncludes(t *testing.T) {
+	t.Parallel()
+	for _, f := range []plans.Feature{plans.CompanySignIn, plans.AuditLog, "something_else"} {
+		if (plans.Plan{}).Includes(f) {
+			t.Errorf("the zero plan includes %s", f)
+		}
+		if (plans.Plan{CompanySignIn: true, AuditLog: true}).Includes(f) != (f != "something_else") {
+			t.Errorf("a plan with both includes %s = %v", f, f == "something_else")
+		}
+	}
+	if (plans.Plan{CompanySignIn: true}).Includes(plans.AuditLog) || !(plans.Plan{AuditLog: true}).Includes(plans.AuditLog) {
+		t.Error("each feature reads its own value")
+	}
+	if plans.CompanySignIn.Words() != "company sign-in" || plans.AuditLog.Words() != "the audit log download" {
+		t.Errorf("Words = %q, %q", plans.CompanySignIn.Words(), plans.AuditLog.Words())
+	}
+}

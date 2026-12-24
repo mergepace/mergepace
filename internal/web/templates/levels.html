@@ -109,10 +109,11 @@
 </section>
 {{end}}
 {{if eq .Tab "rules"}}{{with .Audit}}
-{{/* Everything changed here (#5086): every change and action kept at this level, folded so the tab doesn't grow; "Show older" swaps the next 50 in for itself (a plain link without script). Download (CSV) is all of them as this viewer reads them (#5242). */}}
+{{/* Everything changed here (#5086): every change and action kept at this level, folded so the tab doesn't grow; "Show older" swaps the next 50 in for itself (a plain link without script). Download (CSV) is all of them as this viewer reads them (#5242); where the plan doesn't include the audit log download, the shared notice with Settings › Plan takes its place (#719). */}}
 <details class="card" id="audit"{{if .Open}} open{{end}}>
   <summary>Everything changed here</summary>
   {{with .Download}}<p class="audit-download"><a href="{{.}}" download>Download (CSV)</a></p>{{end}}
+  {{with .NotInPlan}}{{template "notice" .}}{{end}}
   {{template "audit-page" .}}
   {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
 </details>

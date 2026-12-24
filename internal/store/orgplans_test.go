@@ -111,6 +111,39 @@ func TestPlanPaidSaved(t *testing.T) {
 	}
 }
 
+// What a plan includes (#719) is saved and read back, and a later change
+// that leaves it out turns it off again; a row saved before the columns
+// existed reads as including neither.
+func TestPlanFeaturesSaved(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	at := time.Date(2027, 1, 5, 10, 0, 0, 0, time.UTC)
+	both := plans.Plan{Name: "Big", CompanySignIn: true, AuditLog: true}
+	if _, err := db.ApplyPlanChange(ctx, plans.Change{EventID: "f1", Org: "Acme", Plan: both, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok, err := db.PlanOf(ctx, "acme"); err != nil || !ok || !p.CompanySignIn || !p.AuditLog {
+		t.Fatalf("PlanOf = %+v, %v, %v; want both included", p, ok, err)
+	}
+	if s, err := db.PlanStanding(ctx, "acme"); err != nil || !s.Own.CompanySignIn || !s.Own.AuditLog {
+		t.Fatalf("PlanStanding = %+v, %v; want both on its own plan", s, err)
+	}
+	audit := plans.Plan{Name: "Mid", AuditLog: true}
+	if _, err := db.ApplyPlanChange(ctx, plans.Change{EventID: "f2", Org: "acme", Plan: audit, At: at.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _, err := db.PlanOf(ctx, "acme"); err != nil || p.CompanySignIn || !p.AuditLog {
+		t.Fatalf("after a change without company sign-in, PlanOf = %+v, %v", p, err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO org_plans (org, name, merges_per_month, hosted_checks, changed_at) VALUES ('old', 'Old', 0, 0, $1)`, at); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok, err := db.PlanOf(ctx, "old"); err != nil || !ok || p.CompanySignIn || p.AuditLog {
+		t.Fatalf("a plan saved before = %+v, %v, %v; want neither included", p, ok, err)
+	}
+}
+
 // A plan change starts the month's grace afresh: an organization that used
 // its grace on Free and then upgrades gets its 7 days again at the new cap.
 func TestPlanChangeResetsGrace(t *testing.T) {
@@ -427,6 +460,14 @@ func TestWorkspacePlansMigration(t *testing.T) {
 		if got := kept(); got != want {
 			t.Fatalf("run %d: kept %s; want %s", run, got, want)
 		}
+	}
+	// PlanOf reads the columns of later migrations too (#719).
+	features, err := fs.ReadFile(migrations, "migrations/0213_plan_features.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, string(features)); err != nil {
+		t.Fatal(err)
 	}
 	if got, want := planNames(t, db, "acme", "gamma", "solo"), "acme:Pro gamma:Team solo:Free"; got != want {
 		t.Fatalf("plans after the migration: %s; want %s", got, want)
