@@ -86,6 +86,8 @@ type View struct {
 	// Empty is the line shown when there is nothing to list.
 	Empty string
 	Rows  []ui.Row
+	// Day is the last 24 hours of cases by source; nil when not drawn.
+	Day *ui.DayLanes
 	// Case is the one case; Closed says it is closed already (a second
 	// press says so, it isn't an error).
 	Case     *CaseView
@@ -249,6 +251,7 @@ func (h *handler) casesView(r *http.Request) *View {
 		return v
 	}
 	v.Head.Line = countLine(len(cases))
+	v.Day = h.dayLanes(ctx, db, cases)
 	if len(cases) == 0 {
 		v.Head.Line = "Nothing needs you."
 		v.Empty = "No open cases. New ones show up here by themselves."
