@@ -37,12 +37,13 @@ const (
 	SealedOAuthGrants  = "oauth_grants"      // last, the connector's last answer
 	SealedTaskHooks    = "task_hook_secrets" // secret, a task webhook's (TaskHookSealID)
 	SealedSetupCodes   = "setup_codes"       // code, and tokens once the code is approved
+	SealedHostTokens   = "host_tokens"       // pair, a person's sign-in with a code host (hosttoken.SealID)
 	maxSealedValuePage = 1000
 )
 
 // SealedTables lists every table with values sealed with the server key,
 // in the order the re-seal reads them.
-var SealedTables = []string{SealedLaunchers, SealedConnections, SealedSignIns, SealedCLICodes, SealedDeviceCodes, SealedNewKeys, SealedOAuthGrants, SealedTaskHooks, SealedSetupCodes}
+var SealedTables = []string{SealedLaunchers, SealedConnections, SealedSignIns, SealedCLICodes, SealedDeviceCodes, SealedNewKeys, SealedOAuthGrants, SealedTaskHooks, SealedSetupCodes, SealedHostTokens}
 
 // sealedColumns is each table's sealed columns. Only these names ever
 // reach a query: a table or column not listed is refused.
@@ -56,6 +57,7 @@ var sealedColumns = map[string][]string{
 	SealedOAuthGrants: {"last"},
 	SealedTaskHooks:   {"secret"},
 	SealedSetupCodes:  {"code", "tokens"},
+	SealedHostTokens:  {"pair"},
 }
 
 // SealedColumns returns table's sealed columns, in the order

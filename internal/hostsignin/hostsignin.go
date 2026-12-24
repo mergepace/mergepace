@@ -7,7 +7,8 @@
 // account is found by the host's stable account ID, or made, and the browser
 // gets a session with that sign-in. The session carries no role: a host only
 // vouches for who somebody is here. What they may do in a repository is read
-// from its host, live, and nothing here reads or keeps a token for that.
+// from its host, live, with the sign-in kept sealed beside the session
+// (internal/hosttoken).
 //
 // The sign-in in progress is kept in auth's pending cookie: signed, bound to
 // this browser's session, used once, for ten minutes.
@@ -26,6 +27,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 )
 
@@ -186,7 +188,7 @@ func (h *Handler) Finish(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	id, err := who(ctx, host, q.Get("code"), p.Verifier)
+	id, tok, err := who(ctx, host, q.Get("code"), p.Verifier)
 	if err != nil {
 		// The adapters' errors hold no token, code or secret.
 		h.Log.Warn("host sign-in: couldn't read who signed in", "host", host.ID, "err", err)
@@ -207,7 +209,7 @@ func (h *Handler) Finish(w http.ResponseWriter, r *http.Request) {
 		Identity: auth.Identity{Provider: host.ID, Issuer: host.URL, Subject: id.ID, Display: Shown(id.Login, "Someone on "+host.Title)},
 		// No organization: a host's sign-in vouches for none (access.SignIn).
 		SignIn:  access.SignIn{Provider: host.ID, Tenant: host.URL, At: now()},
-		Started: started,
+		Started: started, HostToken: hosttoken.Encode(tok),
 	}, next)
 	if err != nil {
 		h.Problem(w, r, http.StatusServiceUnavailable, p.Next, err.Error())
@@ -216,17 +218,17 @@ func (h *Handler) Finish(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// who trades code for a token, reads whose it is, and drops the token.
-func who(ctx context.Context, host Host, code, verifier string) (oauthclient.Identity, error) {
+// who trades code for a token pair and reads whose it is.
+func who(ctx context.Context, host Host, code, verifier string) (oauthclient.Identity, oauthclient.Token, error) {
 	tok, err := host.Flow.Exchange(ctx, code, verifier)
 	if err != nil {
-		return oauthclient.Identity{}, err
+		return oauthclient.Identity{}, oauthclient.Token{}, err
 	}
 	id, err := host.Identity(ctx, tok.Access)
-	if err != nil {
-		return oauthclient.Identity{}, err
+	if err == nil {
+		err = id.Check()
 	}
-	return id, id.Check()
+	return id, tok, err
 }
 
 // Shown is the name kept for a person whom a sign-in named name (its text,

@@ -155,7 +155,7 @@ func (s *Sessions) Callback(w http.ResponseWriter, r *http.Request) {
 		ttl = sessionTTL
 	}
 	sess := &session{user: user, token: tok}
-	err = s.start(w, r, sess, SavedSession{Started: started, Identity: s.identity(user)}, ttl)
+	err = s.start(w, r, sess, SavedSession{Started: started, Identity: s.identity(user)}, "", ttl)
 	switch {
 	case errors.Is(err, ErrSignedOutSince):
 		http.Error(w, MsgSignedOutSince, http.StatusConflict)
@@ -185,6 +185,10 @@ type AccountSignIn struct {
 	// Started is when the sign-in began (TakePending says): one begun
 	// before the account signed out everywhere is refused.
 	Started time.Time
+	// HostToken is the person's token pair with the code host that signed
+	// them in (hosttoken.Encode), kept sealed with the session; "" for none.
+	// A session that can't keep it isn't made.
+	HostToken string
 }
 
 // SignInAccount makes this browser's session from a sign-in through an
@@ -219,7 +223,7 @@ func (s *Sessions) signInAccount(w http.ResponseWriter, r *http.Request, a Accou
 	}
 	saved := SavedSession{Started: a.Started, Identity: a.Identity, SignIns: []access.SignIn{a.SignIn}}
 	sess := &session{}
-	err := s.start(w, r, sess, saved, sessionTTL)
+	err := s.start(w, r, sess, saved, a.HostToken, sessionTTL)
 	switch {
 	case errors.Is(err, ErrSignedOutSince):
 		return nil, errors.New(MsgSignedOutSince)
