@@ -356,6 +356,8 @@ func pullLine(p taskPlace) string {
 	switch {
 	case p.Pull.Phase == stats.PhaseDraft:
 		return "Opened on GitHub. Draft: it waits until it is marked ready for review."
+	case p.Pull.Phase == stateConflict:
+		return "Opened on GitHub. " + sentenceOf(p.Pull.State) + " " + p.Pull.Next
 	case p.Step == colPull && p.Pull.Phase != stats.PhaseTests:
 		return "Opened on GitHub. " + sentenceOf(p.Note)
 	}

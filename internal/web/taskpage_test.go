@@ -69,16 +69,20 @@ func TestTaskPageSaysWhatItWaitsFor(t *testing.T) {
 	app.Why = fakeWhy{evs: []events.Event{
 		{At: opened, Repo: "acme/app", Kind: events.PROpened, PR: 7},
 		{At: opened, Repo: "acme/app", Kind: events.PROpened, PR: 8},
+		{At: opened, Repo: "acme/app", Kind: events.PROpened, PR: 9},
 	}}
 	seedCards(app, liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{
 		{Number: 7, Title: "A page", Phase: stats.PhaseDraft, State: "Draft"},
 		{Number: 8, Title: "A fix", Phase: stats.PhaseTestsFailed, State: "Tests failing"},
+		{Number: 9, Title: "A clash", Phase: stateConflict, State: "Conflicts with main", Next: "It can't merge until main is merged into its branch."},
 	}}})
 	_, draft := whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
 	inOrder(t, draft, "Opened on GitHub. Draft: it waits until it is marked ready for review.", `class="ui-pill">Draft<`, "just started")
 	_, failing := whyPage(t, browser, srv.URL, "/r/acme/app/pr/8")
 	inOrder(t, failing, "Opened on GitHub. Tests failing: the agent fixes them.", `class="ui-pill warn">Waiting`)
-	for _, body := range []string{draft, failing} {
+	_, clash := whyPage(t, browser, srv.URL, "/r/acme/app/pr/9")
+	inOrder(t, clash, "Opened on GitHub. Conflicts with main. It can't merge until main is merged into its branch.", `class="ui-pill warn">Waiting`)
+	for _, body := range []string{draft, failing, clash} {
 		if strings.Contains(body, "waiting for tests") || strings.Contains(body, "for just started") {
 			t.Errorf("says it waits for tests, or \"for just started\":\n%s", body)
 		}

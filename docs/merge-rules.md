@@ -999,7 +999,11 @@ older than those in force, and checks that pull request again.
   (where Mergepace can start a reviewer; elsewhere "Needs a person: start a
   reviewer"), "Needs a person: approve it", "Needs a person: 1 of 2
   approved", "Waiting: main is broken since 14:05 UTC", "Can't tell: main's
-  tests couldn't be read".
+  tests couldn't be read". A pull request that conflicts with its base branch
+  says "Waiting: it conflicts with main" instead of waiting for tests or a
+  reviewer agent: it can't merge until main is merged into its branch and the
+  conflict is fixed, and GitHub starts no pull request tests on it before
+  that. `can_merge` says so under `needs` while it waits for tests.
 - **Failure:** the rules don't allow merging it as it is. When tests are what
   stand in the way first, the title says so ("Blocked: tests failed",
   "Blocked: tests didn't finish", "Blocked: tests were stopped") and the text

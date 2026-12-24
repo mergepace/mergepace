@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
@@ -653,22 +654,22 @@ func usageLooser(s Setting, b, a any) (looser, ok bool) {
 	return false, false
 }
 
-// budgetText describes one budget in words.
+// budgetText describes one budget in words, such as "500,000 tokens a week,
+// starting Monday 00:00 UTC".
 func budgetText(b settings.Budget) string {
-	var w string
+	window, starts := "a day", ", starting "+b.At+" UTC"
 	switch {
 	case b.Window == settings.WindowRolling:
-		w = "over the last " + wording.Count(b.Hours, "hour", "hours")
+		window, starts = "over the last "+wording.Count(b.Hours, "hour", "hours"), ""
 	case b.Every == settings.EveryWeek:
-		w = fmt.Sprintf("each week on %s at %s UTC", b.Day, b.At)
-	default:
-		w = fmt.Sprintf("each day at %s UTC", b.At)
+		day := time.Weekday((slices.Index(settings.Weekdays, b.Day) + 1) % 7) // Weekdays start on Monday
+		window, starts = "a week", fmt.Sprintf(", starting %s %s UTC", day, b.At)
 	}
-	t := wording.Thousands(int(b.Amount)) + " " + w
+	t := wording.Thousands(int(b.Amount)) + " tokens " + window
 	if b.Tier != "" {
 		t += " for " + b.Tier + " work"
 	}
-	return t
+	return t + starts
 }
 
 // budgetLines says, one line each, which budgets of before no budget of
@@ -688,7 +689,7 @@ func budgetLines(b, a []LevelBudget) []string {
 		for _, la := range a {
 			if y := la.Budget; sameWindow(x, y) {
 				if y.Amount > x.Amount {
-					why = append(why, fmt.Sprintf("the amount is raised to %s", wording.Thousands(int(y.Amount))))
+					why = append(why, fmt.Sprintf("the amount is raised to %s tokens", wording.Thousands(int(y.Amount))))
 				}
 				if y.ReservePercent() < x.ReservePercent() {
 					why = append(why, fmt.Sprintf("the reserve is lowered to %d%%", y.ReservePercent()))
@@ -703,10 +704,10 @@ func budgetLines(b, a []LevelBudget) []string {
 			}
 		}
 		if len(why) == 0 {
-			out = append(out, fmt.Sprintf("Looser: usage budgets: the budget of %s (from %s) is removed.", budgetText(x), from(lb.Level)))
+			out = append(out, fmt.Sprintf("Looser: the usage budget of %s (from %s) is removed.", budgetText(x), from(lb.Level)))
 			continue
 		}
-		out = append(out, fmt.Sprintf("Looser: usage budgets: for the budget of %s (from %s), %s.", budgetText(x), from(lb.Level), strings.Join(why, " and ")))
+		out = append(out, fmt.Sprintf("Looser: the usage budget of %s (from %s): %s.", budgetText(x), from(lb.Level), strings.Join(why, " and ")))
 	}
 	return out
 }

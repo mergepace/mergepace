@@ -602,9 +602,9 @@ type frameSetup struct {
 // frameSetupState is setupStateFor for the page frame (the Setup badge, the
 // menu's "Set up"). It never holds a page for more than frameWait: a slow
 // read goes on in the background, one per repository at a time, and the
-// page shows the numbers kept from the last read, or nothing when there
+// page shows the numbers kept from the last read; known is false when there
 // are none yet (the next load shows them).
-func (s *Server) frameSetupState(ctx context.Context, repo string) setupState {
+func (s *Server) frameSetupState(ctx context.Context, repo string) (st setupState, known bool) {
 	s.mu.Lock()
 	if s.frameSetups == nil {
 		s.frameSetups = map[string]*frameSetup{}
@@ -619,7 +619,7 @@ func (s *Server) frameSetupState(ctx context.Context, repo string) setupState {
 			}
 			if len(s.frameSetups) >= hostKept {
 				s.mu.Unlock()
-				return setupState{}
+				return setupState{}, false
 			}
 		}
 		e = &frameSetup{}
@@ -651,8 +651,5 @@ func (s *Server) frameSetupState(ctx context.Context, repo string) setupState {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e.known {
-		return e.st
-	}
-	return setupState{}
+	return e.st, e.known
 }
