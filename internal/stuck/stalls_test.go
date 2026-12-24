@@ -226,6 +226,45 @@ func TestFindNoReviewerFromLaunchersStateFoldsWaits(t *testing.T) {
 	}
 }
 
+// A repository where nothing starts reviewers (no connection has the role)
+// shows one item for every head that waits for one, with what to do about
+// it, as when its reviewer launchers are all broken; it never says that
+// Mergepace starts reviewers.
+func TestFindNothingStartsReviewersFoldsWaits(t *testing.T) {
+	t.Parallel()
+	young, old := notStarted(time.Hour), notStarted(2*time.Hour)
+	old.Number = 13
+	fresh := notStarted(ReviewWaitingAfter - tick)
+	fresh.Number = 14
+	f := Facts{Now: now, Repo: "o/r", Events: recent, LastAsked: at(tick), MainTests: TestsPassing, Starting: true, NoReviewer: true, PRs: []PR{young, old, fresh}}
+	got := Find(f)
+	if len(got) != 1 {
+		t.Fatalf("%d items, want one for both heads: %+v", len(got), got)
+	}
+	it := got[0]
+	if it.Kind != StartBlocked || it.Ref != "o/r" || !it.Since.Equal(at(2*time.Hour)) || !slices.Equal(it.Refs, []string{"PR #13", "PR #12"}) ||
+		it.Why != "2 pull requests wait for a review (oldest 2 h, PR #13): no connection here starts reviewers." || it.Fix != NoReviewerFix {
+		t.Fatalf("item %+v", it)
+	}
+
+	// The dispatcher's own hold says why no reviewer comes: said once.
+	f.Held = []HeldReason{{Why: "No reviewer can be started for o/r: Reviewer is broken.", Since: at(time.Hour), Code: heldNoLauncher, Role: "reviewer"}}
+	if got := Find(f); len(got) != 1 || got[0].Fix != startBlockedFix("reviewer") || len(got[0].Refs) != 2 {
+		t.Fatalf("with a hold: %+v", got)
+	}
+
+	// Nothing waits for a reviewer: nothing to say.
+	f.Held, f.PRs = nil, []PR{fresh}
+	if got := Find(f); len(got) != 0 {
+		t.Fatalf("no head waits long enough: %+v", got)
+	}
+	// Paused: the pause is why, for each head.
+	f.PRs, f.Paused = []PR{young}, PauseAll
+	if got := Find(f); len(got) != 1 || got[0].Kind != ReviewNotStarted {
+		t.Fatalf("paused: %+v", got)
+	}
+}
+
 // #2449: when a reviewer can still be started, or the hold isn't old
 // enough to be listed, each head keeps its own review_not_started item, as
 // before.

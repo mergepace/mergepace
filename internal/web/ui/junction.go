@@ -230,14 +230,15 @@ func (j Junction) Said() string {
 }
 
 // NotShown is the line under the picture for what has no lane: lanes past
-// the six, tasks waiting for a folder and the rest up next; "" for none.
+// the six, tasks that wait (for a folder, another task or a person: Work
+// says which) and the rest up next; "" for none.
 func (j Junction) NotShown() string {
 	var parts []string
 	if m := j.More(); m > 0 {
 		parts = append(parts, itoa(m)+" more agents or pull requests")
 	}
 	if j.Waiting > 0 {
-		parts = append(parts, count(j.Waiting, "task", "tasks")+" waiting for a folder")
+		parts = append(parts, count(j.Waiting, "task", "tasks")+" waiting")
 	}
 	if j.UpNext > 0 {
 		parts = append(parts, itoa(j.UpNext)+" more up next")

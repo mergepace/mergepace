@@ -64,6 +64,11 @@ func needRowsFixture() map[string]liveData {
 	with("stuck no link", func(d *liveData) {
 		d.Stuck = []stuckLine{item(stuck.NoMerges, "acme/app", "Nothing merged.", "Look at the rules.")}
 	})
+	with("stuck no reviewer", func(d *liveData) {
+		l := item(stuck.StartBlocked, "acme/app", "2 pull requests wait for a review (oldest 2 h, PR #13): no connection here starts reviewers.", stuck.NoReviewerFix)
+		l.Refs, l.URL = []string{"PR #13", "PR #12"}, ""
+		d.Stuck = []stuckLine{l}
+	})
 	with("stuck set aside", func(d *liveData) {
 		d.Stuck = []stuckLine{{Item: stuck.Item{Kind: stuck.Held, Since: now, Why: "#40 had 3 review rounds"}, URL: "https://github.com/acme/app/issues/40", SetAside: "#40", Rounds: 3}}
 	})
@@ -151,6 +156,26 @@ func TestNeedRowsOneButtonEach(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Pull requests that wait for a reviewer nothing starts are one row, whose
+// buttons do something about it: add an agent, or ask for fewer reviews.
+func TestNeedRowNoReviewer(t *testing.T) {
+	t.Parallel()
+	rows := needRowsFixture()["stuck no reviewer"].NeedRows()
+	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?add#add" ||
+		len(rows[0].Also) != 1 || rows[0].Also[0].Label != "Open the Rules page" || rows[0].Also[0].Href != "/r/acme/app/rules" {
+		t.Fatalf("rows %+v", rows)
+	}
+	if f := rows[0].Fold; f == nil || f.Summary != "2 pull requests waiting" || !strings.Contains(string(f.Extra), "PR #13") || !strings.Contains(string(f.Extra), "PR #12") {
+		t.Errorf("the pull requests aren't listed: %+v", f)
+	}
+	// One held back by a launcher that is broken or paused is fixed on Team.
+	d := needRowsFixture()["stuck no reviewer"]
+	d.Stuck[0].Fix = "Fix or add a connection for reviewers on the Team page."
+	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Team" {
+		t.Fatalf("a broken connection: %+v", r)
 	}
 }
 
