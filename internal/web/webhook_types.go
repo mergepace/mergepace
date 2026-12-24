@@ -31,6 +31,42 @@ type kickFacts struct{}
 
 func (*kickFacts) run(_ context.Context, s *Server, repo string) { s.Launch.kickIfLaunchers(repo) }
 
+// taskListLag is how long after an issue's delivery the task list is read
+// again for the open pages: the git host's list can lag a few seconds
+// behind its own events, and a list read too early is trusted for a while.
+const taskListLag = 5 * time.Second
+
+// tasksAfter has repo's task list and Today's cards read again once the git
+// host's list has caught up, and the open pages told (#677). A burst of
+// deliveries makes few reads: the cards wait liveCoalesce between two.
+func tasksAfter(ctx context.Context, s *Server, repo string) {
+	s.addHookWork(ctx, hookWork{Repo: repo, Key: "tasks|" + strings.ToLower(repo), Kind: "tasks", Facts: &tasksFacts{}, Wait: taskListLag})
+}
+
+// tasksFacts is that follow-up: it reads nothing but its repository.
+type tasksFacts struct{}
+
+func (*tasksFacts) run(_ context.Context, s *Server, repo string) {
+	if s.Router == nil {
+		return
+	}
+	s.Router.Changed(repo, route.Change{Tasks: true})
+	cardsAgain(s, s.changes.notify, repo)
+}
+
+// changesTasks reports whether an issues delivery can change the task lists
+// pages show, with label the task label: the issue has it, or it was just
+// set or removed, or the issue closed, opened again or went away (a task
+// may wait for it).
+func changesTasks(p *webhookPayload, label string) bool {
+	is := func(l webhookLabel) bool { return strings.EqualFold(l.Name, label) }
+	switch p.Action {
+	case "closed", "reopened", "deleted", "transferred":
+		return true
+	}
+	return p.Label != nil && is(*p.Label) || p.Issue != nil && slices.ContainsFunc(p.Issue.Labels, is)
+}
+
 // afterFunc is time.AfterFunc; tests swap it to run the follow-up at once.
 var afterFunc = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
 
