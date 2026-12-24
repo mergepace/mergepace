@@ -417,6 +417,27 @@ func (db *DB) DeleteStatsBefore(ctx context.Context, repo string, since time.Tim
 	})
 }
 
+// StatsPullsOverlong lists repo's saved pull requests (the newest
+// MaxStatsRefs, ordered by number) with a part that lasted longer than max:
+// more time than the repository has existed, so the part came from an older
+// repository with the same name (#700). A zero or negative max lists none.
+func (db *DB) StatsPullsOverlong(ctx context.Context, repo string, max time.Duration) ([]int, error) {
+	repo = strings.TrimSpace(repo)
+	if repo == "" || max <= 0 {
+		return nil, nil
+	}
+	conds := make([]string, len(pullParts))
+	for i, p := range pullParts {
+		conds[i] = p + "_seconds > $2"
+	}
+	rows, err := db.pool.Query(ctx, "SELECT pr FROM (SELECT pr FROM stats_pulls WHERE lower(repo) = lower($1) AND ("+
+		strings.Join(conds, " OR ")+") ORDER BY pr DESC LIMIT $3) t ORDER BY pr", repo, int64(max/time.Second), MaxStatsRefs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int])
+}
+
 func (p StatsPull) args(repo string) ([]any, error) {
 	if err := sameRepo(repo, p.Repo, fmt.Sprintf("pull request %d", p.PR)); err != nil {
 		return nil, err

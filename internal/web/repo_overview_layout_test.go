@@ -106,7 +106,7 @@ func TestOverviewMostAgentsBanner(t *testing.T) {
 
 	// Not an admin: the banner says who raises it, and where.
 	got := app.limitBanners(context.Background(), "acme/app", false)
-	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Text, "To allow more, an admin raises “Most agents at once” on Team › How much agents may do.") {
+	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Detail, "To allow more, an admin raises “Most agents at once” on Team › How much agents may do.") {
 		t.Fatalf("banners for someone who isn't an admin: %+v", got)
 	}
 
@@ -162,7 +162,7 @@ func TestOverviewMostAgentsAtHighest(t *testing.T) {
 	}
 	mostAgentsHeld(app, time.Now().Add(-45*time.Minute))
 	got := app.limitBanners(context.Background(), "acme/app", true)
-	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Text, "“Most agents at once” is already at its most: wait for an agent to finish.") {
+	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Detail, "“Most agents at once” is already at its most: wait for an agent to finish.") {
 		t.Fatalf("banners: %+v", got)
 	}
 }
