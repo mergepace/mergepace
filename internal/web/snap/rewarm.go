@@ -93,9 +93,10 @@ type RewarmOptions struct {
 // Rewarm reads again, in the background, the repositories whose saved data
 // for the page has another shape than this code's (ErrShape: a deploy
 // changed it) and was read lately, so the first visit finds current data
-// instead of "Reading…". Data of the same shape is left alone, and data of
-// another shape is still never shown: Decode keeps refusing it until the
-// new read replaces it. Each read is at Background priority, at most
+// instead of "Reading…". Data of the same shape is left alone. Data that
+// only lacks fields is read again too: until then a visit may show it
+// (EntryOlder). Any other is never shown. Each read is at Background
+// priority, at most
 // Parallel at a time, and each repository is read once however many
 // copies start together (Locker). It returns how many it read.
 func (p *Page[H, T]) Rewarm(ctx context.Context, h H, o RewarmOptions) (read int) {

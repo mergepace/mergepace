@@ -2,6 +2,7 @@ package learn
 
 import (
 	"cmp"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -10,8 +11,11 @@ import (
 // Lessons (docs/design/learning/README.md, "Lessons"; #558): a problem of
 // the same kind in several pull requests becomes a candidate instruction.
 // Mergepace saves which files reviewers' blocking findings name, never what
-// they say, so a lesson is made of one fixed sentence and a file pattern and
-// nothing else: no review text is read here or shown to an agent.
+// they say, as a folder and an extension ("internal/web/*.go"), so a lesson
+// is made of one fixed sentence and a folder and nothing else: no review
+// text is read here or shown to an agent. Only a folder the repository is
+// known to have (from the files Mergepace saved for its pull requests) makes
+// one, so a path-shaped word in a review never reaches an agent.
 
 // The design's numbers for lessons.
 const (
@@ -30,19 +34,20 @@ const (
 	maxFindings = 5000
 )
 
-// Finding is one pull request's blocking findings as saved: the files they
-// name. It holds no review text.
+// Finding is one pull request's blocking findings as saved: the file
+// patterns they name, each a folder and an extension ("internal/web/*.go").
+// It holds no review text.
 type Finding struct {
-	Pull  int
-	At    time.Time
-	Paths []string
+	Pull     int
+	At       time.Time
+	Patterns []string
 }
 
-// Candidate is a pattern named by the blocking findings of Pulls pull
+// Candidate is a folder named by the blocking findings of Pulls pull
 // requests inside the window.
 type Candidate struct {
-	Pattern string
-	Pulls   int
+	Folder string
+	Pulls  int
 }
 
 const (
@@ -73,11 +78,46 @@ func PlainPath(p string) bool {
 	return true
 }
 
-// Candidates are the patterns named in the blocking findings of
+// FolderOf is the folder of a saved pattern: "internal/web/*.go" gives
+// "internal/web". ok is false for a pattern at the top ("*.md") or one that
+// isn't a plain folder, "/*" and an extension of letters and digits: fail
+// closed.
+func FolderOf(pattern string) (string, bool) {
+	dir, file := path.Split(pattern)
+	dir = strings.TrimSuffix(dir, "/")
+	ext, ok := strings.CutPrefix(file, "*.")
+	if !ok || ext == "" || !PlainPath(dir) {
+		return "", false
+	}
+	for _, r := range ext {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return "", false
+		}
+	}
+	return dir, true
+}
+
+// KnownFolders are the folders files sit in (each file's own folder), from
+// the files Mergepace saved for a repository's pull requests. A file at the
+// top or one that isn't a plain path adds none.
+func KnownFolders(files []string) map[string]bool {
+	out := map[string]bool{}
+	for _, f := range files {
+		if dir := path.Dir(f); dir != "." && PlainPath(f) {
+			out[dir] = true
+		}
+	}
+	return out
+}
+
+// Candidates are the folders named in the blocking findings of
 // LessonPulls or more distinct pull requests in the LessonDays before now,
-// most pull requests first, then by name. A pattern that isn't a plain path
-// is dropped. Only the newest maxFindings findings are read.
-func Candidates(findings []Finding, now time.Time) []Candidate {
+// most pull requests first, then by name. Each pattern counts as its folder
+// (FolderOf), so a pull request counts once per folder whatever extensions
+// its findings name there. A pattern without a plain folder, or a folder
+// known doesn't hold, is dropped: with none known there is no candidate.
+// Only the newest maxFindings findings are read.
+func Candidates(findings []Finding, known map[string]bool, now time.Time) []Candidate {
 	since := now.Add(-LessonDays * 24 * time.Hour)
 	if len(findings) > maxFindings {
 		findings = findings[:maxFindings]
@@ -87,24 +127,25 @@ func Candidates(findings []Finding, now time.Time) []Candidate {
 		if f.At.Before(since) || f.At.After(now) {
 			continue
 		}
-		for _, p := range f.Paths {
-			if !PlainPath(p) {
+		for _, p := range f.Patterns {
+			dir, ok := FolderOf(p)
+			if !ok || !known[dir] {
 				continue
 			}
-			if pulls[p] == nil {
-				pulls[p] = map[int]bool{}
+			if pulls[dir] == nil {
+				pulls[dir] = map[int]bool{}
 			}
-			pulls[p][f.Pull] = true
+			pulls[dir][f.Pull] = true
 		}
 	}
 	var out []Candidate
-	for p, set := range pulls {
+	for dir, set := range pulls {
 		if len(set) >= LessonPulls {
-			out = append(out, Candidate{Pattern: p, Pulls: len(set)})
+			out = append(out, Candidate{Folder: dir, Pulls: len(set)})
 		}
 	}
 	slices.SortFunc(out, func(a, b Candidate) int {
-		return cmp.Or(b.Pulls-a.Pulls, strings.Compare(a.Pattern, b.Pattern))
+		return cmp.Or(b.Pulls-a.Pulls, strings.Compare(a.Folder, b.Folder))
 	})
 	return out
 }

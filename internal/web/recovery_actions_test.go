@@ -151,14 +151,14 @@ func TestRecoveryActChecksTheTargetStillApplies(t *testing.T) {
 	s, db := actionServer(t, &now, nil)
 	facts := recovery.Facts{Now: now}
 	c := recovery.Candidate{Action: recovery.RecheckMerge, Target: "PR #9"}
-	did, ok := s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, savedfacts.Refs{}, s.recoveryStillFn("acme/app", nil))
+	did, ok := s.recoveryAct(context.Background(), db, "acme/app", c, facts.Key(c), recoveryWho, 5, savedfacts.Refs{}, s.recoveryStillFn("acme/app", nil))
 	if ok || !strings.Contains(did, "no longer applies") || len(db.tried) != 0 {
 		t.Fatalf("%q %v %v", did, ok, db.tried)
 	}
 	// update_branch with no known head never runs.
 	findings := []watchdog.Finding{{Invariant: watchdog.FailingNoFixer, PR: 9, NeedsYou: "x"}}
 	c = recovery.Candidate{Action: recovery.UpdateBranch, Target: "PR #9"}
-	did, ok = s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, savedfacts.Refs{}, s.recoveryStillFn("acme/app", findings))
+	did, ok = s.recoveryAct(context.Background(), db, "acme/app", c, facts.Key(c), recoveryWho, 5, savedfacts.Refs{}, s.recoveryStillFn("acme/app", findings))
 	if ok || !strings.Contains(did, "head isn't known") {
 		t.Fatalf("%q %v", did, ok)
 	}
@@ -216,7 +216,7 @@ func TestRecoveryRefsForReadsLaunchersFromSavedData(t *testing.T) {
 			s.Launch.Store = st
 		}
 		facts := recovery.Facts{Now: now}
-		refs := s.recoveryRefsFor(context.Background(), "acme/app", &facts, nil, nil, nil, starts, now)
+		refs, _ := s.recoveryRefsFor(context.Background(), "acme/app", &facts, nil, nil, nil, starts, now)
 		return facts, refs
 	}
 
@@ -268,7 +268,7 @@ func threeActionServer(t *testing.T, now time.Time, paused bool) (*Server, *fake
 func actTry(t *testing.T, s *Server, db *fakeActionStore, c recovery.Candidate, refs savedfacts.Refs, findings []watchdog.Finding) (string, bool) {
 	t.Helper()
 	facts := recovery.Facts{Now: s.Now()}
-	return s.recoveryAct(context.Background(), db, "acme/app", c, facts, 5, refs, s.recoveryStillFn("acme/app", findings))
+	return s.recoveryAct(context.Background(), db, "acme/app", c, facts.Key(c), recoveryWho, 5, refs, s.recoveryStillFn("acme/app", findings))
 }
 
 func TestRecoveryPausesTheConnection(t *testing.T) {

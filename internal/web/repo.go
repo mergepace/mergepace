@@ -647,6 +647,11 @@ type liveData struct {
 	// Updated is "Updated 30 minutes ago · updating": the cards shown are
 	// older and a read is running behind them (#4692).
 	Updated string
+	// Older: the cards were saved before an update that added to them
+	// (decodeOlderLive), and a read runs behind them. What was added is
+	// empty, so they never say all is well (Answer) and their buttons are
+	// off until the new cards are in.
+	Older bool
 	// Limit is the git host's used-up API limit, in one sentence; it
 	// replaces the page's limit banner (out of band), so it is said once.
 	// Limited: the live numbers couldn't be read because of it (no other
@@ -1241,6 +1246,13 @@ func (d *liveData) needsMore(n int) {
 // seen (and whether their fold is open) and whether "Allow" shows.
 func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData) {
 	s.itemsForViewer(ctx, r, d, false)
+	if d.Older {
+		// Shown only: no button, and no pill, whose count could miss what
+		// an update added.
+		d.CanAllow, d.CanHandOut, d.CanRunAgain, d.CanAnswer = false, false, false, false
+		d.CanStartBuilder, d.CanUseFiles, d.CanResume = false, false, false
+		return
+	}
 	d.pill = s.todayPill(ctx, r, d)
 }
 
@@ -3107,7 +3119,7 @@ func (d liveData) TopShown() bool {
 	if d.Paused && top != nil && top.Facts == factsYes {
 		return false // its paused card is the answer
 	}
-	return top != nil && (d.State == nil || top.Tone == "bad" || top.Tone == "warn" && !d.State.Instead)
+	return top != nil && (d.Older || d.State == nil || top.Tone == "bad" || top.Tone == "warn" && !d.State.Instead)
 }
 
 // runsAsSeenParam is the query the Needs you item's button once was
@@ -3359,7 +3371,7 @@ func (d liveData) WorkingRows() []uiRow {
 		}
 		out = append(out, uiRow{Title: strings.TrimSpace(t.Task + " " + t.Title), Line: "Taken by " + by})
 	}
-	return out
+	return d.lookOnly(out)
 }
 
 // PullRows is Pull requests on their way as shared rows: title, one line
@@ -3381,7 +3393,7 @@ func (d liveData) PullRows() []uiRow {
 		d.markInTrain(&r, p.Number)
 		out = append(out, r)
 	}
-	return out
+	return d.lookOnly(out)
 }
 
 // QueueRows is Up next as shared rows: the task and one line (ready, or
@@ -3435,5 +3447,5 @@ func (d liveData) QueueRows() []uiRow {
 		}
 		out = append(out, r)
 	}
-	return out
+	return d.lookOnly(out)
 }

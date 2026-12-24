@@ -19,7 +19,6 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/prchecks"
-	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/wording"
 )
@@ -76,6 +75,9 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		held bool
 		prin principleReport
 		next string // the check's Next, which its title doesn't always change with
+		// watched is the title Watch only's check has in its place ("" out
+		// of Watch only): it changes when that one's title doesn't.
+		watched string
 	)
 	if undecided == nil {
 		// The rule-checked principles on the head (principlecheck.go),
@@ -101,14 +103,9 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		// merges: there is no decision to merge.
 		merge = false
 		d := undecidedDraft(undecided)
-		// Watch only holds nothing, this check included.
-		if m, known := s.modeOf(repo); known && m == settings.ModeWatch {
-			checkmsg.Watch(&d.Check, false)
-			// For the Report's "What Mergepace would have done" (#2029).
-			// A draft is skipped, as on the decided path (#2100): the
-			// draft flag was read with the head, so no other read.
-			s.wouldHold(mergeAnswer{Repo: repo, PR: pr, Head: undecided.head, Why: mergeFail(undecided), Draft: undecided.draft})
-		}
+		// Watch only holds nothing, this check included. The draft flag was
+		// read with the head, so no other read (#2029, #2100).
+		watched = watchOnly(s, &d, mergeAnswer{Repo: repo, PR: pr, Head: undecided.head, Draft: undecided.draft}, false, mergeFail(undecided))
 		run = s.renderCheck(d, repo, pr)
 	} else {
 		s.keepAnswer(ans)
@@ -130,10 +127,7 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		applyPrinciples(&d, &ans, prin)
 		// Watch only (mode.go): the check is neutral, never holding a
 		// merge. A mode that can't be read keeps the check as it is.
-		if m, known := s.modeOf(repo); known && m == settings.ModeWatch {
-			checkmsg.Watch(&d.Check, ans.Allowed && ans.brake == "")
-			s.wouldHold(ans) // for the Report's "What Mergepace would have done"
-		}
+		watched = watchOnly(s, &d, ans, held, "")
 		run, next = s.renderCheck(d, repo, pr), d.Message.Next
 		s.notWaitedFor(&run, repo) // apps that build nothing here (check_cifinish.go)
 	}
@@ -147,6 +141,9 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 	if next != "" {
 		sig += "|next:" + next // who merges it, say: post it again
 	}
+	if watched != "" {
+		sig += "|watched:" + watched // what it would say changed: post it again
+	}
 	if ps := principleSig(prin); ps != "" {
 		sig += "|principles:" + ps // a principle's line changed: post it again
 	}
@@ -155,8 +152,7 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 	}
 	// Waiting for CI (to finish, or to show up): only an event says when
 	// it changes, so it is decided again if none comes (recheckCIWaits).
-	ciWait := undecided == nil && ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI &&
-		(ans.CI == github.ChecksPending || ans.CI == github.ChecksNone)
+	ciWait := undecided == nil && waitsForTests(ans)
 	if ciWait && ans.CI == github.ChecksPending {
 		// Only an empty check suite left: decided again when it stops
 		// counting (check_cifinish.go, #169).

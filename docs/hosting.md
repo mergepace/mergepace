@@ -18,8 +18,8 @@ sign in with GitHub, and for merges, connect it as your own
 [GitHub App](github-app.md). Put it behind `https` before others use it: the
 password and the keys travel with each request.
 
-To stay on one version, use its number in place of `latest`
-(`:v0.1.0`). Updating: [Releases](releases.md#update).
+To stay on one version, use its number in place of `latest`, such as
+`:v0.1.1`. Updating: [Releases](releases.md#update).
 
 ## On Google Cloud Run
 
@@ -335,8 +335,16 @@ public address every 30 seconds; three failures in a row move the traffic
 back to the version that ran before, and the comment on the pull request
 says so. A failed deploy or smoke check leaves the previous version
 running. While the new version is tried, old and new both run for a few
-minutes, as in any Cloud Run deploy. The first deploy of a new service
-gets the traffic at once (there's nothing to move back to).
+minutes, as in any Cloud Run deploy. The step that moves the traffic also
+removes the tag `next`, and a version that fails before it gets the traffic
+loses the tag at the end of the run: Cloud Run keeps a tagged version's
+minimum copy running even with no traffic, so a tag left behind keeps a
+spare copy running, costing money and holding database connections. The
+first deploy of a new service gets the traffic at once (there's nothing to
+move back to).
+A deploy from before this change may have left a spare copy running. Stop
+it by removing the tag:
+`gcloud run services update-traffic SERVICE --region REGION --remove-tags next`.
 It runs on GitHub's `ubuntu-latest`; to use another runner, set the repository
 variable `DEPLOY_RUNS_ON` to its label in JSON, with the quotes (for example
 `"ubicloud-standard-2"`).
@@ -641,7 +649,10 @@ database from step 4b: the copies share their claims through it):
    to the service and use the socket form,
    `host=/cloudsql/PROJECT:REGION:INSTANCE user=... password=... dbname=...`.
    Each copy keeps up to `MERGEPACE_DB_MAX_CONNS` connections (default 4);
-   keep copies × this below the database's limit.
+   keep copies × this below the database's limit. A copy also opens a few
+   connections besides that pool (the listener and the locks), and a deploy
+   runs the old and the new version together for a while, so leave room for
+   both.
 4. Set `MERGEPACE_PUBLIC_URL` to the service's URL, and point the GitHub
    webhook at `<service URL>/webhooks/github`.
 5. Set `MERGEPACE_CLIENT_IP_HEADER` to `X-Forwarded-For`, so each visitor

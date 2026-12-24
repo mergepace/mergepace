@@ -11,7 +11,7 @@ hosted app doesn't wait for them.
 builds it hands out:
 
 ```sh
-docker pull ghcr.io/mergepace/mergepace:v0.1.0   # or :latest
+docker pull ghcr.io/mergepace/mergepace:latest   # or one version, such as :v0.1.1
 ```
 
 [Hosting](hosting.md#start-from-a-release) starts it in one command.
@@ -49,8 +49,8 @@ For whoever maintains this repository, or a copy of it.
 2. Tag it and push the tag:
 
    ```sh
-   git tag -a v0.1.0 -m v0.1.0 <commit>
-   git push origin v0.1.0
+   git tag -a v1.2.3 -m v1.2.3 <commit>
+   git push origin v1.2.3
    ```
 
 The `release` workflow does the rest: it checks that the commit is on `main`
