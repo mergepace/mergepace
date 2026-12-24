@@ -11,7 +11,7 @@
   {{else if eq .Page "case"}}{{template "operatorcase" .}}
   {{else if .Empty}}<p class="muted" role="status">{{.Empty}}</p>
   {{else if eq .Page "log"}}{{template "mp-timeline" .Timeline}}
-  {{else}}{{template "rows" .Rows}}{{end}}
+  {{else}}{{with .Day}}<section class="card" aria-labelledby="day-title"><h2 id="day-title">Last 24 hours, by where cases come from</h2>{{template "mp-daylanes" .}}</section>{{end}}{{template "rows" .Rows}}{{end}}
 </section>
 {{end}}{{end}}
 

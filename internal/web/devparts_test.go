@@ -66,3 +66,14 @@ func TestDevPartsShowsTeamParts(t *testing.T) {
 	has(t, body, `<svg class="mp-icon" viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">`, `<span class="choice-title">A chat app</span>`,
 		`<svg class="mp-lanes"`, `<rect class="hold"`, `<div class="mp-card now">`)
 }
+
+// The last-24-hours picture is in the gallery, with a mark of each shape.
+func TestDevPartsShowsDayLanes(t *testing.T) {
+	t.Parallel()
+	w := newWebTest(t)
+	code, body := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts")
+	if code != http.StatusOK {
+		t.Fatalf("GET /dev/parts = %d", code)
+	}
+	has(t, body, `class="mp-daylanes"`, `<rect class="stop"`, `<circle class="done"`, `Reports: 2`)
+}

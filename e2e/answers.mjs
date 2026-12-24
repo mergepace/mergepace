@@ -6,7 +6,8 @@
 //
 // Input (environment): E2E_BASE, the site's address; E2E_COOKIE, the signed-in
 // person's cookies; E2E_FIRST_BASE and E2E_FIRST_COOKIE, the same for a site
-// whose first run isn't done; E2E_CHANNEL and E2E_SHOTS as in phone.mjs.
+// whose first run isn't done; E2E_HOURS_BASE and E2E_HOURS_COOKIE, for one that
+// keeps quiet hours; E2E_CHANNEL and E2E_SHOTS as in phone.mjs.
 import * as playwright from "playwright";
 
 const base = process.env.E2E_BASE;
@@ -17,7 +18,7 @@ for (const width of [390, 1280]) {
   const check = (ok, what) => { if (!ok) failures.push(`${width} px: ${what}`); };
   // signedIn is a page of its own browser, signed in to site with cookies.
   const signedIn = async (site, cookies) => {
-    const context = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: width === 390 });
+    const context = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: width === 390, timezoneId: "Asia/Tokyo" });
     await context.addCookies(cookies.split("; ").map((c) => {
       const i = c.indexOf("=");
       return { name: c.slice(0, i), value: c.slice(i + 1), url: site };
@@ -195,6 +196,47 @@ for (const width of [390, 1280]) {
   check(await onScreen(".ui-looser button", "Use it", first), "First run: the level's question isn't on screen");
   check(await focusIn(".ui-looser", first), "First run: the level's question isn't read out (no focus)");
 
+  // When do they work? on Team: the hours are on this browser's clock, also
+  // on the first page it ever opens here. Change hours opens the form under
+  // the picture, and what a save says or asks stands over it, on screen.
+  const team = await signedIn(process.env.E2E_HOURS_BASE, process.env.E2E_HOURS_COOKIE);
+  const card = team.locator("#work-hours");
+  const says = async (what, ...words) => {
+    const text = (await card.innerText()).replace(/\s+/g, " ");
+    for (const w of words) check(text.includes(w), `${what}: "${w}" isn't in: ${text}`);
+  };
+  const press = async (label) => {
+    const done = team.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/agents/limits"));
+    await card.locator("button", { hasText: label }).click();
+    await done;
+    await team.waitForTimeout(300);
+    if (process.env.E2E_SHOTS) await team.screenshot({ path: `${process.env.E2E_SHOTS}/answers-hours-${label.toLowerCase().replaceAll(" ", "-")}-${width}.png` });
+  };
+  const changeHours = async () => {
+    const fold = card.locator("#quiet-hours");
+    if (!(await fold.evaluate((f) => f.open))) await fold.locator("summary").click();
+  };
+  await team.goto(process.env.E2E_HOURS_BASE + "/r/acme/app/team");
+  await team.waitForSelector('#work-hours[data-zone="Asia/Tokyo"]', { timeout: 5000 }).catch(() => check(false, "Team: the hours aren't on this browser's clock"));
+  await changeHours();
+  await press("Save the hours");
+  await says("Team: hours saved", "Saved: Quiet hours none → 22:00 to 06:00 every day", "06:00 to 22:00", "on your clock (Asia/Tokyo)");
+  check(await onScreen("#work-hours button", "Undo", team), "Team: that the hours were saved isn't on screen");
+  await changeHours();
+  await card.locator("select[name=quiet_end]").selectOption("5");
+  await press("Save the hours");
+  await says("Team: a shorter night", "Looser: 7 hours a week are no longer quiet.");
+  check(await onScreen("#work-hours button", "Use it", team), "Team: the question about the hours isn't on screen");
+  check(await focusIn("#work-hours .ui-looser", team), "Team: the question about the hours isn't read out (no focus)");
+  await card.locator("a", { hasText: "Keep the hours as they are" }).click();
+  await team.waitForSelector("#work-hours .ui-looser", { state: "detached" });
+  await says("Team: Keep the hours", "06:00 to 22:00");
+  await changeHours();
+  await press("Remove the hours");
+  await press("Use it");
+  await says("Team: hours removed", "Saved: Quiet hours 22:00 to 06:00 every day → none", "any hour");
+
+  await team.context().close();
   await first.context().close();
   await page.context().close();
 }

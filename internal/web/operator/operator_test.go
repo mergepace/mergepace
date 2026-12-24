@@ -150,6 +150,9 @@ func text(v *View) string {
 			b.WriteString(m + "\n")
 		}
 	}
+	if v.Day != nil {
+		b.WriteString("day: " + v.Day.Label() + "\n")
+	}
 	for _, r := range v.Rows {
 		fmt.Fprintf(&b, "%s | %s | %s", r.Title, r.Line, r.Action.Label)
 		if r.Action.Primary {
@@ -345,5 +348,17 @@ func TestClosingWithHTMXAnswersWithTheListAndSaysSoOnASecondPress(t *testing.T) 
 	code, body = press()
 	if code != http.StatusOK || !strings.Contains(body, "This case is closed already.") {
 		t.Errorf("second press: %d\n%s", code, body)
+	}
+}
+
+func TestListDrawsTheLast24HoursBySource(t *testing.T) {
+	t.Parallel()
+	f := twoCases()
+	f.cases = append(f.cases, store.OperatorCase{ID: 3, Source: op.Report, Opened: t0.Add(-2 * time.Hour), Closed: t0.Add(-time.Hour)},
+		store.OperatorCase{ID: 4, Source: op.Report, Opened: t0.Add(-30 * time.Hour), Closed: t0.Add(-29 * time.Hour)})
+	s := site(t, f, true, "")
+	code, _, body := do(t, "GET", s.URL+"/admin", nil)
+	if code != 200 || !strings.Contains(body, "Reports: 1. Stuck work: 1. Server errors: 1. Plan: 0.") {
+		t.Fatalf("%d %s", code, body)
 	}
 }
