@@ -469,6 +469,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 			sw.OpenAt = app.Router.CachedOpenAt
 			sw.ReadyRepos = app.Router.CachedTaskRepos
 			sw.Ready = app.Router.CachedReadyTasks
+			sw.Checks = app.Router.CachedTaskChecks
 		}
 		if app.Events != nil {
 			sw.Record = app.Events.Add
