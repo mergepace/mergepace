@@ -644,8 +644,7 @@ func (s *Server) conflictsOn(repo string) bool {
 // Watch only (fail closed).
 const keyAgentsTakeTasks = "agents_take_tasks"
 
-// agentsTakeTasksAnchor is the card's anchor, so Today's "Turn on" can
-// open it (#3274).
+// agentsTakeTasksAnchor is the card's anchor, for links to it (#3274).
 const agentsTakeTasksAnchor = "agents-take-tasks"
 
 // The card's buttons, under /r/{owner}/{name}/setup/.

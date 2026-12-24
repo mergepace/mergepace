@@ -272,13 +272,14 @@
 </section>
 {{end}}
 
-{{/* proposalnote is the answer to Apply or Skip on a proposal (proposalsui.go), in #said: what was saved with Undo, why nothing was, or the "Looser:" lines with Use it and Keep. */}}
+{{/* proposalnote is the answer to Apply or Skip on a proposal (proposalsui.go) and to Turn on (mode.go), in #said: what was saved with Undo, why nothing was, or the "Looser:" lines with Use it and Keep. */}}
 {{define "proposalnote"}}{{$repo := .Repo}}
 {{if .Problem}}<p class="error card error-card" role="alert" id="proposal-note">{{.Problem}} {{template "said-close"}}</p>{{end}}
 {{with .Ask}}<div class="card warn" role="status" id="proposal-note" tabindex="-1" data-focus>
-  <p><strong>Before you apply “{{.Title}}”</strong></p>
+  <p><strong>{{.Title}}</strong></p>
   <ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>
-  <div class="actions"><form method="post" action="/r/{{$repo}}/proposals/{{.ID}}/apply" hx-post="/r/{{$repo}}/proposals/{{.ID}}/apply" hx-target="#live" hx-swap="innerHTML" hx-sync="this:drop" class="inline"><input type="hidden" name="confirm" value="{{.Confirm}}"><button type="submit" class="primary">Use it</button></form> <a class="button" href="/r/{{$repo}}#waiting" data-said-close>{{.Keep}}</a></div>
+  <div class="ui-looser-actions"><form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#live" hx-swap="innerHTML" hx-sync="this:drop" class="inline">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<input type="hidden" name="confirm" value="{{.Confirm}}"><button type="submit" class="primary">Use it</button></form> <a class="button ui-act" href="/r/{{$repo}}#waiting" data-said-close>{{.Keep}}</a></div>
 </div>{{end}}
-{{if .Saved}}<div class="card" role="status" id="proposal-note">{{.Saved}}{{with .Link}} <a href="{{.}}">{{$.LinkText}}</a>{{end}}{{with .Undo}} · <form method="post" action="{{.Action}}"{{if .HX}} hx-post="{{.Action}}" hx-target="#live" hx-swap="innerHTML" hx-sync="this:drop"{{end}} class="inline">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit" class="link">Undo</button></form>{{end}} {{template "said-close"}}</div>{{end}}
+{{if .Saved}}<div class="card" role="status" id="proposal-note"><p>{{.Saved}}{{with .Link}} <a href="{{.}}">{{$.LinkText}}</a>{{end}}</p>
+  <div class="ui-looser-actions">{{with .Undo}}<form method="post" action="{{.Action}}"{{if .HX}} hx-post="{{.Action}}" hx-target="#live" hx-swap="innerHTML" hx-sync="this:drop"{{end}} class="inline">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit">Undo</button></form>{{end}} <button type="button" class="ui-act" data-said-close>Close</button></div></div>{{end}}
 {{end}}

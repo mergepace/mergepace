@@ -52,6 +52,33 @@ for (const width of [390, 1280]) {
   check(await onScreen("#mode-looser button", "Use it"), "What Mergepace does: the question isn't on screen");
   check(await focusIn("#mode-looser"), "What Mergepace does: the question isn't read out (no focus)");
 
+  // Turn on, on Today: asked, answered and undone there.
+  const said = page.locator("#said");
+  const turnOn = page.locator("#live button", { hasText: /^Turn on$/ });
+  const answered = async (words) => {
+    await page.waitForFunction((w) => document.querySelector("#said").textContent.includes(w), words);
+    await settled();
+  };
+  await open("/r/acme/app/today");
+  await turnOn.click();
+  await answered("Nothing is changed yet.");
+  await shot("turn-on");
+  check(await onScreen("#said button", "Use it"), "Turn on: the question isn't on screen");
+  check(await focusIn("#said [data-focus]"), "Turn on: the question isn't read out (no focus)");
+  await said.locator("a", { hasText: "Cancel" }).click();
+  await settled();
+  check((await said.textContent()).trim() === "" && await turnOn.count() === 1, "Turn on: Cancel didn't close the question");
+  await turnOn.click();
+  await answered("Nothing is changed yet.");
+  await said.locator("button", { hasText: "Use it" }).click();
+  await answered("Saved. Mergepace hands out tasks, starts agents and merges");
+  await shot("turned-on");
+  check(await turnOn.count() === 0, "Turn on: it is on, and Today still offers it");
+  check(!(await page.locator("#live").textContent()).includes("Watch only"), "Turn on: it is on, and Today still says Watch only");
+  await said.locator("button", { hasText: "Undo" }).click();
+  await answered("does nothing");
+  check(await turnOn.count() === 1, "Turn on: Undo didn't go back to Watch only");
+
   // Customize: an edit leaves the page and the focus where they are, also
   // when its answer takes a moment (the button is off until it comes).
   const edits = "**/rules/customize";

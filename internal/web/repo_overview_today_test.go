@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
@@ -447,9 +448,9 @@ func TestTodayStateCardsRender(t *testing.T) {
 	}
 	d := liveData{Repo: "acme/app", Top: &clear, Status: route.Status{Target: 2}, MainAgo: "3 min ago"}
 	d.State = todayState(todayIn{Repo: "acme/app", Watch: true})
-	d.TurnOn = "/r/acme/app/setup#agents-take-tasks"
+	d.TurnOn = &turnOnNeed{Mode: settings.ModeHandOut}
 	body := render(d)
-	for _, want := range []string{"Watching only: agents get no tasks", `href="/r/acme/app/setup#agents-take-tasks">Turn on</a>`} {
+	for _, want := range []string{"Watching only: agents get no tasks", ">Turn on</button>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Watch only lacks %q:\n%s", want, body)
 		}
@@ -458,8 +459,8 @@ func TestTodayStateCardsRender(t *testing.T) {
 		t.Errorf("Watch only still says all clear:\n%s", body)
 	}
 	// Without the right to change it, no Turn on.
-	d.TurnOn = ""
-	if body := render(d); strings.Contains(body, ">Turn on</a>") {
+	d.TurnOn = nil
+	if body := render(d); strings.Contains(body, ">Turn on</") {
 		t.Errorf("Turn on for someone who can't:\n%s", body)
 	}
 
@@ -472,7 +473,7 @@ func TestTodayStateCardsRender(t *testing.T) {
 	// Things need you and the state doesn't replace that: both show. The
 	// count is Needs you's own (one item here: Watching only).
 	needs := overviewStatus(overviewIn{Waiting: 2, Change: "x"})
-	d.Top, d.State, d.TurnOn = &needs, todayState(todayIn{Repo: "acme/app", Quiet: "07:00 UTC"}), "/r/acme/app/setup#agents-take-tasks"
+	d.Top, d.State, d.TurnOn = &needs, todayState(todayIn{Repo: "acme/app", Quiet: "07:00 UTC"}), &turnOnNeed{}
 	if body := render(d); !strings.Contains(body, "1 thing needs you") || !strings.Contains(body, "Quiet hours until 07:00 UTC") {
 		t.Errorf("quiet hours hid the count:\n%s", body)
 	}
