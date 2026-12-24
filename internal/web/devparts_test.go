@@ -20,7 +20,7 @@ func TestDevPartsShowsEveryPart(t *testing.T) {
 		`class="mp-bars"`, `class="mp-spark"`, `class="mp-range"`,
 		`class="status-card`, `class="ui-rows"`, `class="choices"`, `class="ui-fold"`, `class="ui-saved"`, `class="mp-said in-page"`,
 		`role="img" aria-label="Merged per day: Sun 18`, `Merged per day, a quiet week: nothing yet.`,
-		`class="mp-stack"`, `class="mp-strip"`, `class="mp-junction"`, `class="mp-junction live"`, `class="chip stop"`, `class="bar"`, `class="mp-dialog"`, `class="mp-section"`, `class="stepper"`,
+		`class="mp-stack"`, `class="mp-strip"`, `class="mp-junction"`, `class="bar"`, `class="mp-dialog"`, `class="mp-section"`, `class="stepper"`,
 		`No merges yet: nothing yet.`, `<ol class="mp-gates" aria-label="What happens to each change">`, `<li class="mp-gate off">`, `<span class="sr-only">Off. </span>`)
 	// The bars' reference line and the stacked bar's unit (the Report's
 	// charts, #196).
@@ -76,4 +76,24 @@ func TestDevPartsShowsDayLanes(t *testing.T) {
 		t.Fatalf("GET /dev/parts = %d", code)
 	}
 	has(t, body, `class="mp-daylanes"`, `<rect class="stop"`, `<circle class="done"`, `Reports: 2`)
+}
+
+// The line's rows say their state in words beside the picture, a title is
+// text and never markup, and a count that isn't known isn't drawn as 0.
+func TestDevPartsShowsTheLine(t *testing.T) {
+	t.Parallel()
+	w := newWebTest(t)
+	_, body := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts")
+	has(t, body, `role="img" aria-label="Merging: next to merge"`, `role="img" aria-label="Review: needs you"`, `<li class="mp-line-row stop">`,
+		`&lt;b&gt;and has a tag&lt;/b&gt;`, `<div class="mp-main red">`, `<strong>23</strong> merged today`, `<strong>30 tasks haven&#39;t started</strong>`, `2 more changes`)
+	if strings.Contains(body, "<b>and has a tag") {
+		t.Error("a title came out as markup")
+	}
+	red := body[strings.Index(body, `<div class="mp-main red">`):]
+	if strings.Contains(red[:strings.Index(red, "</div>")], "merged today") {
+		t.Error("an unknown count is shown")
+	}
+	if n := strings.Count(body, `<i></i>`); n < 30 {
+		t.Errorf("%d squares and dots, want one for each of the 30 waiting tasks", n)
+	}
 }

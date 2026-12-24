@@ -164,6 +164,9 @@ type Queue struct {
 	// at once: in hand-out order, a task whose Paths overlap one already
 	// counted is listed but not counted.
 	Ready int
+	// Waits counts every task that hasn't started by what it waits for, not
+	// only the ones Tasks lists (waitcounts.go).
+	Waits WaitCounts
 	// ReadySince is when the oldest task Ready counts was written (zero for
 	// none, or when one of them doesn't say).
 	ReadySince time.Time
@@ -350,6 +353,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 		t.Paths = slices.Clone(task.Paths) // the cached list stays as read
 		if h := hc.holdOf(t.Task); h.class != heldNone {
 			t.WaitsFor = h.waits
+			q.Waits.add(h)
 			if h.class == heldAfter && len(h.missing) > 0 {
 				addHeld(heldBy, afterMissingPhrase, afterMissingFirst(ref, h.missing), false)
 			} else {
@@ -382,6 +386,8 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 				}
 				q.Ready++
 				written = append(written, task.Order)
+			} else {
+				q.Waits.Files++
 			}
 		}
 		held := waitsForPerson(t.WaitsFor)
@@ -396,6 +402,7 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 		}
 	}
 	claimedTitles(q.Titles, active, snap.open)
+	q.Waits.Ready = q.Ready
 	q.FileWaits = sortFileWaits(fileWaits)
 	q.Folders = hc.folders().busyFolders(cfg.OpenPerFolder(), folderWaits)
 	q.PullBlocks = sortPullBlocks(pullBlocks, snap.inFlight)

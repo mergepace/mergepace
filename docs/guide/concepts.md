@@ -11,27 +11,33 @@ Mergepace works them out when it can). You see them on the **Work**
 tab, a board from **Up next** to **Merged today**: each card says why the
 task waits or who works on it.
 
-**Today** opens with one answer: how many things need you, one sentence
-about tests on main and the agents working, and **Pause everything…** and
-**Going away?** beside it. When the page shows what Mergepace saved, it says
-how old it is ("Updated 3 minutes ago"). **Right now** is a live picture:
-a lane for each agent at work and each open pull request, heading for
-**main**. Each lane's chip says in words what it is doing, coloured by its
-state (green moving, amber waiting on tests or a review, red needs you); the
-newest merge sits on main. It changes by itself as things happen, at most
-six lanes are drawn ("N more" counts the rest), and the line under it says
-what isn't shown, such as tasks waiting for a folder. With reduced motion
-set on your device nothing moves, and a screen reader hears a short summary
-at most once a minute. The lists behind it (working now, up next, pull
-requests) are folded under the picture. **Needs you** lists the
-first three things that need you, each with one button and a **Why** where
-there is one; the rest are folded under "N more need you", and suggestions
-that can wait fold under "N suggestions, no rush". Pull requests with merge
-conflicts are one of those things, and so are open security alerts, for
-people with write access. The **need you** button in the top bar and
-**All repositories** count the same things. **This week** has three numbers
-(changes merged, the typical wait to merge, how long main was broken) and
-the merges of each day, with a link to the **Full report**. Rows have a
+**Today** opens with how many things need you, or **Nothing needs you**, and
+one sentence about the rest, with **Pause everything…** and **Going away?**
+under it. When the page shows what Mergepace saved, it says how old it is
+("Updated 3 minutes ago"). Beside it are the first three things that need
+you. The first is open, with its button and a **Why** where there is one;
+press **Show** to open another. The rest are folded under "N more need you",
+and suggestions that can wait fold under "N suggestions, no rush".
+
+Below is the line to **main**: one row for each change on its way, with its
+title and who works on it. A mark on the row says where it is (**Building**,
+**Tests**, **Review** or **Merging**) and what it is doing. Green moves by
+itself, amber waits for something, such as a review or a fix, and red with a
+square needs you. At most six rows show, and **See all work** opens the
+rest. At the end of the line, **Main** says whether its tests pass, how many
+changes merged today and the newest three. Under the rows, a small square
+stands for each task that hasn't started, grouped by what it waits for, such
+as another task or a busy folder. The line changes by itself as things
+happen, and a screen reader hears a short summary at most once a minute. The
+lists behind it (working now, up next, pull requests) are folded under it.
+
+Pull requests with merge conflicts are among the things that need you, and
+so are open security alerts, for people with write access. The **need you**
+button in the top bar and **All repositories** count the same things. **This
+week** has three numbers (changes merged, the typical wait to merge, how
+long main was broken) and the merges of each day, with a link to the **Full
+report**.
+Rows have a
 title and one short line; files and agent names are folded under
 **Details**. A card or a **Why** link opens the task's own page: where it is
 on its way to main, the one thing it needs, and **What happened** in plain

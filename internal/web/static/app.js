@@ -1058,14 +1058,13 @@ document.addEventListener("change", function (e) {
   });
 })();
 
-// Right now's junction (#190). The part swaps itself on the repository's
-// events; this reads its summary (data-say) out from the page's one polite
-// region (#junction-news), at most once a minute: a change inside the minute
-// waits and only the newest is said. A new merge (data-merged changed) slides
-// into main; under reduced motion the CSS stops it.
+// Right now, the line to main (#190). The part swaps itself on the
+// repository's events; this reads its summary (data-say) out from the page's
+// one polite region (#junction-news), at most once a minute: a change inside
+// the minute waits and only the newest is said.
 (function () {
   var junctionSayEvery = 60000;
-  var lastSaid = 0, said = null, wait = null, merged = null;
+  var lastSaid = 0, said = null, wait = null;
   function say() {
     var news = document.getElementById("junction-news");
     var j = document.getElementById("junction");
@@ -1082,19 +1081,10 @@ document.addEventListener("change", function (e) {
     said = text;
     news.textContent = text;
   }
-  function arrived() {
-    var j = document.getElementById("junction");
-    var m = j && j.getAttribute("data-merged");
-    if (!m) return;
-    if (merged !== null && m !== merged && m !== "0") {
-      j.querySelectorAll(".merged").forEach(function (g) { g.classList.add("arrive"); });
-    }
-    merged = m;
-  }
-  document.addEventListener("htmx:afterSettle", function () { arrived(); say(); });
+  document.addEventListener("htmx:afterSettle", function () { say(); });
   // The first summary is the page's own: it was there before anything changed.
   var j = document.getElementById("junction");
-  if (j) { said = j.getAttribute("data-say"); merged = j.getAttribute("data-merged"); }
+  if (j) said = j.getAttribute("data-say");
 })();
 
 // An error in this page's own scripts is reported once per page view to
