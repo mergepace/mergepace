@@ -6,7 +6,7 @@ Mergepace works out its numbers (time to merge, pull requests, tasks, agent runs
 
 When a task is first listed as ready, Mergepace saves with its `task_seen` event whether it passed the task check: `passed`, `failed` or `unknown`. A warning alone counts as passed. `unknown` means a part of the check couldn't run, for example no saved list of the repository's files yet, or an `After:` task that isn't in the ready list; it is never counted as passed. The check uses what Mergepace already read (the ready list and the saved file list), so it makes no extra read of the code host, and the event holds no text from the task.
 
-After a restart a task can get a second `task_seen`. The first one stays the task's result. The Report doesn't show this number yet.
+After a restart a task can get a second `task_seen`. The first one stays the task's result. The Report's **New tasks** card counts them: for the chosen period and the one before, how many of the tasks first listed in it have a first result of `passed`, out of those with `passed` or `failed`. It reads these saved events only, never the code host. With fewer than 20 such tasks it shows the count, not a percentage. A task with `unknown` or no saved result isn't counted.
 
 ## Pull requests that ended unseen
 
