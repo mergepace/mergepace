@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/github"
 )
 
@@ -21,10 +23,6 @@ import (
 // Once per run across restarts and server copies is the caller's saved
 // claim (first), taken only after every other check passed.
 
-// stoppedConclusions are the workflow run conclusions that mean CI stopped
-// without a test failing.
-var stoppedConclusions = map[string]bool{"cancelled": true, "startup_failure": true}
-
 // pullGetter is the optional part of a Source that reads one pull request
 // (github.Client.GetPull): its state and its newest commit.
 type pullGetter interface {
@@ -34,8 +32,8 @@ type pullGetter interface {
 // StoppedRun says whether run (a finished workflow run, as the event
 // delivered it) is one RerunStoppedPull may act on at all: a workflow run
 // that was cancelled or never started, on its first attempt.
-func StoppedRun(run github.Run) bool {
-	return run.Kind == "" && run.ID > 0 && run.HeadSHA != "" && stoppedConclusions[run.Conclusion] && run.RunAttempt < 2
+func StoppedRun(run codehost.Run) bool {
+	return run.IsCI() && run.ID != "" && run.SHA != "" && (run.Result == codehost.RunCancelled || run.Failure == codehost.FailureStartup) && run.Attempt < 2
 }
 
 // RerunStoppedOnFor reports whether repo turned ci.rerun_stopped_on_pulls
@@ -64,7 +62,7 @@ func (r *Router) RerunStoppedOnFor(ctx context.Context, repo string, own func(ct
 // request isn't open or its newest commit isn't the run's, or anything
 // couldn't be read (fail closed). first is called last and says whether
 // this run was not asked for before (a saved claim); false means no call.
-func (r *Router) RerunStoppedPull(ctx context.Context, repo string, run github.Run, pr int, own func(ctx context.Context, repo string) bool, first func() bool) (res github.RerunResult, asked bool, err error) {
+func (r *Router) RerunStoppedPull(ctx context.Context, repo string, run codehost.Run, pr int, own func(ctx context.Context, repo string) bool, first func() bool) (res codehost.RerunResult, asked bool, err error) {
 	if r == nil || pr <= 0 || !StoppedRun(run) {
 		return "", false, nil
 	}
@@ -78,20 +76,20 @@ func (r *Router) RerunStoppedPull(ctx context.Context, repo string, run github.R
 	if err != nil {
 		return "", false, err
 	}
-	if p.State != "open" || p.Merged || !strings.EqualFold(p.Head.SHA, run.HeadSHA) {
+	if p.State != "open" || p.Merged || !strings.EqualFold(p.Head.SHA, run.SHA) {
 		return "", false, nil // closed, or a newer push replaced the run
 	}
 	if !r.rememberStoppedRerun(repo, run.ID) || (first != nil && !first()) {
 		return "", false, nil // asked before, by this copy or another
 	}
-	r.NoteStoppedRerun(repo, run.HeadSHA)
-	res, err = rr.RerunFailedJobs(ctx, repo, run.ID)
+	r.NoteStoppedRerun(repo, run.SHA)
+	res, err = rr.RerunCI(ctx, repo, run.ID)
 	switch res {
-	case github.RerunStarted:
+	case codehost.RerunStarted:
 		if err == nil {
 			r.noteRerunRefused(ctx, repo, false, r.now())
 		}
-	case github.RerunNotAllowed:
+	case codehost.RerunNotAllowed:
 		r.noteRerunRefused(ctx, repo, true, r.now())
 	}
 	return res, true, err
@@ -101,7 +99,7 @@ func (r *Router) RerunStoppedPull(ctx context.Context, repo string, run github.R
 // whether it wasn't before (a redelivered event within one copy changes
 // nothing, with no read of the database). It is held as done, so it never
 // keeps main broken; the saved claim is what holds across copies.
-func (r *Router) rememberStoppedRerun(repo string, runID int64) bool {
+func (r *Router) rememberStoppedRerun(repo, runID string) bool {
 	key := rerunKey(repo, runID)
 	now := r.now()
 	r.mu.Lock()

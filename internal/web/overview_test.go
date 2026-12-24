@@ -217,16 +217,16 @@ func (o *ovSource) PullFiles(context.Context, string, string, int) ([]string, er
 func (o *ovSource) PullsActiveSince(context.Context, string, string, time.Time) ([]github.PullRequest, error) {
 	return nil, nil
 }
-func (o *ovSource) BranchRuns(context.Context, string, string, string, int) ([]github.Run, error) {
+func (o *ovSource) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.run++
 	if o.green {
-		return []github.Run{{ID: 10, Name: "ci", Conclusion: "success", HTMLURL: "https://ci.example/run/10", CreatedAt: overviewNow.Add(-time.Minute)}}, nil
+		return []codehost.Run{{ID: "10", Name: "ci", Result: codehost.RunPassed, WebURL: "https://ci.example/run/10", Created: overviewNow.Add(-time.Minute)}}, nil
 	}
-	return []github.Run{
-		{ID: 9, Name: "ci", Conclusion: "failure", HTMLURL: "https://ci.example/run/9", CreatedAt: overviewNow.Add(-time.Minute)},
-		{ID: 8, Name: "ci", Conclusion: "success", HTMLURL: "https://ci.example/run/8", CreatedAt: overviewNow.Add(-time.Hour)},
+	return []codehost.Run{
+		{ID: "9", Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, WebURL: "https://ci.example/run/9", Created: overviewNow.Add(-time.Minute)},
+		{ID: "8", Name: "ci", Result: codehost.RunPassed, WebURL: "https://ci.example/run/8", Created: overviewNow.Add(-time.Hour)},
 	}, nil
 }
 func (o *ovSource) QueuedRuns(context.Context, string, string) (int, error) { return 0, nil }

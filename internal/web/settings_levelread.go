@@ -815,6 +815,9 @@ func serverLevelOf(c config.Config) levels.Level {
 		// suggestions.apply: auto unless the file says ask (or something
 		// Mergepace can't read, which counts as ask).
 		levels.SuggestionsApply: c.SuggestionsApply(),
+		// suggestions.ranges: the file's ranges that can be tried (#553);
+		// none set tries nothing.
+		levels.SuggestionsRanges: c.Suggestions.Ranges.Usable(),
 		// Recovery (docs/design/recovery): the file's values in force.
 		levels.RecoveryMode:    c.RecoveryMode(),
 		levels.RecoveryHelper:  levels.HelperValue(c.RecoveryHelper()),

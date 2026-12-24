@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 )
 
 // mainRuns sets acme/app's default-branch runs for app's router.
-func mainRuns(app *Server, runs ...github.Run) {
+func mainRuns(app *Server, runs ...codehost.Run) {
 	app.Router.Src = brakeHost{Client: app.GitHub, runs: runs}
 	app.Router.Invalidate("acme/app")
 }
@@ -24,17 +25,17 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 
 	at := time.Now()
 	// run is one of main's runs: its workflow, conclusion, commit and age.
-	run := func(name, conclusion, sha string, ago time.Duration) github.Run {
-		return github.Run{Name: name, Conclusion: conclusion, HeadSHA: sha, CreatedAt: at.Add(-ago)}
+	run := func(name, conclusion, sha string, ago time.Duration) codehost.Run {
+		return github.Run{Name: name, Conclusion: conclusion, HeadSHA: sha, CreatedAt: at.Add(-ago)}.Neutral()
 	}
 	for _, c := range []struct {
 		name               string
-		runs               []github.Run
+		runs               []codehost.Run
 		title, why, needs  string
 		notTitle, notNeeds string
 	}{{
 		name: "deploy fails, ci passes",
-		runs: []github.Run{
+		runs: []codehost.Run{
 			run("ci", "success", "bad0bad0bad0", 2*time.Minute),
 			run("deploy", "failure", "bad0bad0bad0", time.Minute),
 			run("deploy", "success", "good00good00", time.Hour),
@@ -46,7 +47,7 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 		notNeeds: "isn't a test",
 	}, {
 		name: "ci fails",
-		runs: []github.Run{
+		runs: []codehost.Run{
 			run("ci", "failure", "bad0bad0bad0", time.Minute),
 			run("deploy", "success", "bad0bad0bad0", 2*time.Minute),
 			run("ci", "success", "good00good00", time.Hour),
@@ -60,7 +61,7 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 		notNeeds: "isn't a test",
 	}, {
 		name: "both fail",
-		runs: []github.Run{
+		runs: []codehost.Run{
 			run("ci", "failure", "bad0bad0bad0", time.Minute),
 			run("deploy", "failure", "bad0bad0bad0", 2*time.Minute),
 		},
@@ -70,7 +71,7 @@ func TestMainRedNamesTheFailingWorkflow(t *testing.T) {
 		notNeeds: "isn't a test",
 	}, {
 		name: "no names",
-		runs: []github.Run{
+		runs: []codehost.Run{
 			run("", "failure", "bad0bad0bad0", time.Minute),
 		},
 		title:    "Tests are failing on `main`, so only",

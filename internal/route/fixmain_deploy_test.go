@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 // pullPaths is a PullWorkflowStore with a fixed answer.
@@ -26,10 +26,10 @@ func deployRouter(t *testing.T, lintPath, testPath string, store PullWorkflowSto
 	f.runs = redRunsWithIDs()
 	for i := range f.runs {
 		switch f.runs[i].ID {
-		case 41:
-			f.runs[i].Path = lintPath
-		case 42:
-			f.runs[i].Path = testPath
+		case "41":
+			f.runs[i].WorkflowPath = lintPath
+		case "42":
+			f.runs[i].WorkflowPath = testPath
 		}
 	}
 	r := newRouter(t, f)
@@ -108,10 +108,10 @@ func TestFailingTestRunStartsFixer(t *testing.T) {
 func TestOnlyDeploysIgnoresChecks(t *testing.T) {
 	t.Parallel()
 	r := &Router{PullWorkflows: pullPaths{paths: []string{"ci.yml"}}}
-	if r.onlyDeploys(context.Background(), "acme/app", []github.Run{{Path: "deploy.yml", Kind: github.RunCheck}}) {
+	if r.onlyDeploys(context.Background(), "acme/app", []codehost.Run{{WorkflowPath: "deploy.yml", Kind: codehost.KindCheck}}) {
 		t.Fatal("a check run counted as a deploy")
 	}
-	if !r.onlyDeploys(context.Background(), "acme/app", []github.Run{{Path: "deploy.yml"}}) {
+	if !r.onlyDeploys(context.Background(), "acme/app", []codehost.Run{{WorkflowPath: "deploy.yml"}}) {
 		t.Fatal("a workflow never run on pull requests didn't count as a deploy")
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -17,7 +19,7 @@ import (
 // runsUnreadable is a git host whose default branch's runs can't be read.
 type runsUnreadable struct{ *fake }
 
-func (runsUnreadable) BranchRuns(context.Context, string, string, string, int) ([]github.Run, error) {
+func (runsUnreadable) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
 	return nil, errors.New("runs unavailable")
 }
 
@@ -125,7 +127,7 @@ func TestMainStateFixPullFromAClaimEvent(t *testing.T) {
 // break.
 func TestMainStateFixPullWithoutGreenAtUsesMainGreen(t *testing.T) {
 	f := baseFake()
-	f.runs = []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-time.Minute))}
 	branch := FixMainBranch("claude/", "lease-1")
 	f.open = append(f.open, samePull(20, branch, "octo"))
 	r := newRouter(t, f)
@@ -164,7 +166,7 @@ func TestMainStateFixPullWithoutGreenAtUsesMainGreen(t *testing.T) {
 // hold a claim made in between (#1338).
 func TestMainStateFixPullWithoutBreakStartFailsClosed(t *testing.T) {
 	f := baseFake()
-	f.runs = []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-3 * time.Hour)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-3*time.Hour))}
 	branch := FixMainBranch("claude/", "lease-1")
 	f.open = append(f.open, samePull(20, branch, "octo"))
 	r := newRouter(t, f)
@@ -186,7 +188,7 @@ func TestMainStateFixPullWithoutBreakStartFailsClosed(t *testing.T) {
 	// it ran is from before main was red.
 	r.Events = &events.Log{}
 	r.Events.Add(events.Event{At: now.Add(-2 * time.Hour), Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-1", Task: FixMainRef, Detail: detail})
-	f.runs = []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-3 * time.Hour), UpdatedAt: now.Add(-90 * time.Minute)}}
+	f.runs = []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-3 * time.Hour), Updated: now.Add(-90 * time.Minute)}}
 	r.Invalidate("acme/app")
 	if ms := readMainState(t, r); len(ms.FixPulls) != 0 {
 		t.Fatalf("a claim from before the failing run finished: %+v, want held", ms)
@@ -198,7 +200,7 @@ func TestMainStateFixPullWithoutBreakStartFailsClosed(t *testing.T) {
 	// main fails again after that claim: its newest failing run is now
 	// later than the claim, so the fix is held (fail closed) and a person
 	// merges it.
-	f.runs = []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-time.Minute))}
 	r.Invalidate("acme/app")
 	if ms := readMainState(t, r); !ms.Red || len(ms.FixPulls) != 0 {
 		t.Fatalf("a claim from before main's newest failing run: %+v, want held", ms)
@@ -206,31 +208,31 @@ func TestMainStateFixPullWithoutBreakStartFailsClosed(t *testing.T) {
 	// A cancelled run between the failures may have been the fix (its run
 	// cut short by the next push): it ends the streak, so the claim from
 	// before it is held (fail closed).
-	f.runs = []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)},
-		{Name: "ci", Conclusion: "cancelled", CreatedAt: now.Add(-2 * time.Hour)},
-		{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-3 * time.Hour)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-time.Minute)),
+		ran("ci", "cancelled", now.Add(-2*time.Hour)),
+		ran("ci", "failure", now.Add(-3*time.Hour))}
 	r.Invalidate("acme/app")
 	if ms := readMainState(t, r); !ms.Red || len(ms.FixPulls) != 0 {
 		t.Fatalf("a claim from before a cancelled run: %+v, want held", ms)
 	}
 	// With only a run still going in between, main has failed without a
 	// break since then: the claim counts again.
-	f.runs = []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-time.Minute)},
-		{Name: "ci", Status: "in_progress", CreatedAt: now.Add(-2 * time.Hour)},
-		{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-3 * time.Hour)}}
+	f.runs = []codehost.Run{ran("ci", "failure", now.Add(-time.Minute)),
+		{Name: "ci", Status: codehost.RunRunning, Created: now.Add(-2 * time.Hour)},
+		ran("ci", "failure", now.Add(-3*time.Hour))}
 	r.Invalidate("acme/app")
 	if ms := readMainState(t, r); !slices.Equal(ms.FixPulls, []int{20}) {
 		t.Fatalf("a claim within one failing streak: %+v, want [20]", ms)
 	}
 	// Without run times, the newest main_red tells when the red was seen.
-	f.runs = []github.Run{{Name: "ci", Conclusion: "failure"}}
+	f.runs = []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests}}
 	r.Events.Add(events.Event{At: now.Add(-time.Minute), Repo: "acme/app", Kind: events.MainRed, Detail: "abc"})
 	r.Invalidate("acme/app")
 	if ms := readMainState(t, r); len(ms.FixPulls) != 0 {
 		t.Fatalf("a claim from before main_red, no run times: %+v, want held", ms)
 	}
 	// Nothing tells when the red was seen: nothing counts.
-	f.runs = []github.Run{{Name: "ci", Conclusion: "failure"}}
+	f.runs = []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests}}
 	r.Events = &events.Log{}
 	r.Invalidate("acme/app")
 	held, err := r.Leases.Grant("acme/app", "octo/builder-2", FixMainRef, nil, time.Hour, now)
@@ -251,11 +253,11 @@ func TestMainStateFixPullWithoutBreakStartFailsClosed(t *testing.T) {
 func TestMainStateNewestCancelledStillHoldsOldFix(t *testing.T) {
 	for _, newest := range []string{"cancelled", "skipped", "neutral"} {
 		f := baseFake()
-		f.runs = []github.Run{
-			{Name: "ci", Conclusion: newest, CreatedAt: now.Add(-time.Minute)},
-			{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-2 * time.Hour)},
-			{Name: "ci", Conclusion: "cancelled", CreatedAt: now.Add(-3 * time.Hour)},
-			{Name: "ci", Conclusion: "failure", CreatedAt: now.Add(-5 * time.Hour)},
+		f.runs = []codehost.Run{
+			ended(codehost.Run{Name: "ci", Created: now.Add(-time.Minute)}, newest),
+			ran("ci", "failure", now.Add(-2*time.Hour)),
+			ran("ci", "cancelled", now.Add(-3*time.Hour)),
+			ran("ci", "failure", now.Add(-5*time.Hour)),
 		}
 		branch := FixMainBranch("claude/", "lease-1")
 		f.open = append(f.open, samePull(20, branch, "octo"))
@@ -340,30 +342,30 @@ func TestRedStart(t *testing.T) {
 	at := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
 	for _, tc := range []struct {
 		name string
-		runs []github.Run
+		runs []codehost.Run
 		want time.Time
 	}{
-		{"nothing fails", []github.Run{{Name: "ci", Conclusion: "success", CreatedAt: at(1)}}, time.Time{}},
-		{"one failing run", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(1)}}, at(1)},
-		{"a streak", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(1)}, {Name: "ci", Conclusion: "failure", CreatedAt: at(3)}}, at(3)},
-		{"a pass ends it", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(1)}, {Name: "ci", Conclusion: "success", CreatedAt: at(2)},
-			{Name: "ci", Conclusion: "failure", CreatedAt: at(3)}}, at(1)},
-		{"cancelled ends it too", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(1)}, {Name: "ci", Conclusion: "cancelled", CreatedAt: at(2)},
-			{Name: "ci", Conclusion: "failure", CreatedAt: at(3)}}, at(1)},
-		{"skipped ends it too", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(1)}, {Name: "ci", Conclusion: "skipped", CreatedAt: at(2)},
-			{Name: "ci", Conclusion: "failure", CreatedAt: at(3)}}, at(1)},
-		{"newest cancelled: still failing", []github.Run{{Name: "ci", Conclusion: "cancelled", CreatedAt: at(1)}, {Name: "ci", Conclusion: "failure", CreatedAt: at(2)}}, at(2)},
-		{"newest skipped, then a pass: not failing", []github.Run{{Name: "ci", Conclusion: "skipped", CreatedAt: at(1)}, {Name: "ci", Conclusion: "success", CreatedAt: at(2)},
-			{Name: "ci", Conclusion: "failure", CreatedAt: at(3)}}, time.Time{}},
-		{"newest cancelled, a cancelled one below the failure ends it", []github.Run{{Name: "ci", Conclusion: "cancelled", CreatedAt: at(1)}, {Name: "ci", Conclusion: "failure", CreatedAt: at(2)},
-			{Name: "ci", Conclusion: "cancelled", CreatedAt: at(3)}, {Name: "ci", Conclusion: "failure", CreatedAt: at(5)}}, at(2)},
-		{"not finished doesn't", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(1)}, {Name: "ci", Status: "in_progress", CreatedAt: at(2)},
-			{Name: "ci", Conclusion: "failure", CreatedAt: at(3)}}, at(3)},
-		{"the finish", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(3), UpdatedAt: at(2)}}, at(2)},
-		{"passing workflows don't count", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(1)}, {Name: "lint", Conclusion: "success", CreatedAt: at(1)},
-			{Name: "lint", Conclusion: "failure", CreatedAt: at(5)}}, at(1)},
-		{"the earliest workflow", []github.Run{{Name: "ci", Conclusion: "failure", CreatedAt: at(1)}, {Name: "lint", Conclusion: "failure", CreatedAt: at(4)}}, at(4)},
-		{"no times", []github.Run{{Name: "ci", Conclusion: "failure"}}, time.Time{}},
+		{"nothing fails", []codehost.Run{ran("ci", "success", at(1))}, time.Time{}},
+		{"one failing run", []codehost.Run{ran("ci", "failure", at(1))}, at(1)},
+		{"a streak", []codehost.Run{ran("ci", "failure", at(1)), ran("ci", "failure", at(3))}, at(3)},
+		{"a pass ends it", []codehost.Run{ran("ci", "failure", at(1)), ran("ci", "success", at(2)),
+			ran("ci", "failure", at(3))}, at(1)},
+		{"cancelled ends it too", []codehost.Run{ran("ci", "failure", at(1)), ran("ci", "cancelled", at(2)),
+			ran("ci", "failure", at(3))}, at(1)},
+		{"skipped ends it too", []codehost.Run{ran("ci", "failure", at(1)), ran("ci", "skipped", at(2)),
+			ran("ci", "failure", at(3))}, at(1)},
+		{"newest cancelled: still failing", []codehost.Run{ran("ci", "cancelled", at(1)), ran("ci", "failure", at(2))}, at(2)},
+		{"newest skipped, then a pass: not failing", []codehost.Run{ran("ci", "skipped", at(1)), ran("ci", "success", at(2)),
+			ran("ci", "failure", at(3))}, time.Time{}},
+		{"newest cancelled, a cancelled one below the failure ends it", []codehost.Run{ran("ci", "cancelled", at(1)), ran("ci", "failure", at(2)),
+			ran("ci", "cancelled", at(3)), ran("ci", "failure", at(5))}, at(2)},
+		{"not finished doesn't", []codehost.Run{ran("ci", "failure", at(1)), {Name: "ci", Status: codehost.RunRunning, Created: at(2)},
+			ran("ci", "failure", at(3))}, at(3)},
+		{"the finish", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at(3), Updated: at(2)}}, at(2)},
+		{"passing workflows don't count", []codehost.Run{ran("ci", "failure", at(1)), ran("lint", "success", at(1)),
+			ran("lint", "failure", at(5))}, at(1)},
+		{"the earliest workflow", []codehost.Run{ran("ci", "failure", at(1)), ran("lint", "failure", at(4))}, at(4)},
+		{"no times", []codehost.Run{{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests}}, time.Time{}},
 	} {
 		if got := redStart(tc.runs); !got.Equal(tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
@@ -376,26 +378,26 @@ func TestRedStart(t *testing.T) {
 // and once it finishes green nothing fails.
 func TestCIRunningHoldsFixer(t *testing.T) {
 	at := time.Date(2026, 11, 11, 6, 0, 0, 0, time.UTC)
-	failed := github.Run{ID: 1, Name: "ci", HeadSHA: "aaa", Status: "completed", Conclusion: "failure", CreatedAt: at}
+	failed := codehost.Run{ID: "1", Name: "ci", SHA: "aaa", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at}
 	for _, c := range []struct {
 		name string
-		next github.Run
+		next codehost.Run
 		want bool
 	}{
-		{name: "newer commit still running", next: github.Run{ID: 2, Name: "ci", HeadSHA: "bbb", Status: "in_progress", CreatedAt: at.Add(time.Hour)}, want: true},
-		{name: "newer commit queued", next: github.Run{ID: 2, Name: "ci", HeadSHA: "bbb", Status: "queued", CreatedAt: at.Add(time.Hour)}, want: true},
-		{name: "newer commit finished red", next: github.Run{ID: 2, Name: "ci", HeadSHA: "bbb", Status: "completed", Conclusion: "failure", CreatedAt: at.Add(time.Hour)}},
-		{name: "re-run of the failing commit", next: github.Run{ID: 2, Name: "ci", HeadSHA: "aaa", Status: "in_progress", CreatedAt: at.Add(time.Hour)}, want: true}, // #1932
-		{name: "older commit running", next: github.Run{ID: 2, Name: "ci", HeadSHA: "bbb", Status: "in_progress", CreatedAt: at.Add(-time.Hour)}},
-		{name: "another workflow running", next: github.Run{ID: 2, Name: "lint", HeadSHA: "bbb", Status: "in_progress", CreatedAt: at.Add(time.Hour)}},
+		{name: "newer commit still running", next: codehost.Run{ID: "2", Name: "ci", SHA: "bbb", Status: codehost.RunRunning, Created: at.Add(time.Hour)}, want: true},
+		{name: "newer commit queued", next: codehost.Run{ID: "2", Name: "ci", SHA: "bbb", Status: codehost.RunQueued, Created: at.Add(time.Hour)}, want: true},
+		{name: "newer commit finished red", next: codehost.Run{ID: "2", Name: "ci", SHA: "bbb", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at.Add(time.Hour)}},
+		{name: "re-run of the failing commit", next: codehost.Run{ID: "2", Name: "ci", SHA: "aaa", Status: codehost.RunRunning, Created: at.Add(time.Hour)}, want: true}, // #1932
+		{name: "older commit running", next: codehost.Run{ID: "2", Name: "ci", SHA: "bbb", Status: codehost.RunRunning, Created: at.Add(-time.Hour)}},
+		{name: "another workflow running", next: codehost.Run{ID: "2", Name: "lint", SHA: "bbb", Status: codehost.RunRunning, Created: at.Add(time.Hour)}},
 	} {
-		runs := []github.Run{failed, c.next}
+		runs := []codehost.Run{failed, c.next}
 		if got := ciRunning(runs, failingRuns(runs), at.Add(90*time.Minute)); got != c.want {
 			t.Errorf("%s: ciRunning %v, want %v", c.name, got, c.want)
 		}
 	}
 	// Finished green: nothing fails, so nothing is held.
-	green := []github.Run{failed, {ID: 2, Name: "ci", HeadSHA: "bbb", Status: "completed", Conclusion: "success", CreatedAt: at.Add(time.Hour)}}
+	green := []codehost.Run{failed, {ID: "2", Name: "ci", SHA: "bbb", Status: codehost.RunFinished, Result: codehost.RunPassed, Created: at.Add(time.Hour)}}
 	if f := failingRuns(green); len(f) != 0 || ciRunning(green, f, at.Add(90*time.Minute)) {
 		t.Errorf("finished green: failing %v, want none held", f)
 	}
@@ -409,7 +411,7 @@ func TestCIRunningHoldsFixer(t *testing.T) {
 func TestRerunAsGitHubListsIt(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 13, 19, 0, 0, 0, time.UTC)
-	rerun := github.Run{ID: 2, Name: "ci", HeadSHA: "bbb", Status: "in_progress", RunAttempt: 2, CreatedAt: at.Add(time.Hour)}
+	rerun := codehost.Run{ID: "2", Name: "ci", SHA: "bbb", Status: codehost.RunRunning, Attempt: 2, Created: at.Add(time.Hour)}
 	for _, c := range []struct {
 		name              string
 		older             string
@@ -418,7 +420,7 @@ func TestRerunAsGitHubListsIt(t *testing.T) {
 		{name: "older run passed", older: "success"},
 		{name: "older run failed", older: "failure", wantRed: true, wantHeld: true},
 	} {
-		runs := []github.Run{rerun, {ID: 1, Name: "ci", HeadSHA: "aaa", Status: "completed", Conclusion: c.older, RunAttempt: 1, CreatedAt: at}}
+		runs := []codehost.Run{rerun, ended(codehost.Run{ID: "1", Name: "ci", SHA: "aaa", Status: codehost.RunFinished, Attempt: 1, Created: at}, c.older)}
 		failing := failingRuns(runs)
 		if red := len(failing) > 0; red != c.wantRed {
 			t.Errorf("%s: red %v, want %v", c.name, red, c.wantRed)
@@ -435,17 +437,17 @@ func TestRerunAsGitHubListsIt(t *testing.T) {
 func TestStatusMainCIRunning(t *testing.T) {
 	ctx := context.Background()
 	at := now.Add(-2 * time.Hour)
-	failed := github.Run{ID: 1, Name: "ci", HeadSHA: "aaa", Status: "completed", Conclusion: "failure", CreatedAt: at}
-	passed := github.Run{ID: 1, Name: "ci", HeadSHA: "aaa", Status: "completed", Conclusion: "success", CreatedAt: at}
-	running := github.Run{ID: 2, Name: "ci", HeadSHA: "bbb", Status: "in_progress", CreatedAt: at.Add(time.Hour)}
+	failed := codehost.Run{ID: "1", Name: "ci", SHA: "aaa", Status: codehost.RunFinished, Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: at}
+	passed := codehost.Run{ID: "1", Name: "ci", SHA: "aaa", Status: codehost.RunFinished, Result: codehost.RunPassed, Created: at}
+	running := codehost.Run{ID: "2", Name: "ci", SHA: "bbb", Status: codehost.RunRunning, Created: at.Add(time.Hour)}
 	for _, c := range []struct {
 		name         string
-		runs         []github.Run
+		runs         []codehost.Run
 		red, running bool
 	}{
-		{name: "red, newer commit running", runs: []github.Run{running, failed}, red: true, running: true},
-		{name: "red, nothing newer", runs: []github.Run{failed}, red: true},
-		{name: "green, newer commit running", runs: []github.Run{running, passed}},
+		{name: "red, newer commit running", runs: []codehost.Run{running, failed}, red: true, running: true},
+		{name: "red, nothing newer", runs: []codehost.Run{failed}, red: true},
+		{name: "green, newer commit running", runs: []codehost.Run{running, passed}},
 	} {
 		f := baseFake()
 		f.runs = c.runs
@@ -606,7 +608,7 @@ func TestMainStateQuarantineEndsWhenIssueCloses(t *testing.T) {
 func TestNoteMainRunQuarantinedFailureIsNotRed(t *testing.T) {
 	t.Parallel()
 	r, _, _ := quarantineRouter(t)
-	run := github.Run{ID: 42, Name: "ci", Conclusion: "failure", Status: "completed", HeadSHA: flakySHA, HeadBranch: "main", CreatedAt: now.Add(-time.Minute), RunAttempt: 1}
+	run := codehost.Run{ID: "42", Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, Status: codehost.RunFinished, SHA: flakySHA, Branch: "main", Created: now.Add(-time.Minute), Attempt: 1}
 	e, err := r.NoteMainRun(context.Background(), "acme/app", "main", run, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -630,7 +632,7 @@ func TestNoteMainRunSeedLeavesQuarantined(t *testing.T) {
 		if !quarantined {
 			q.list = nil
 		}
-		lint := github.Run{ID: 50, Name: "lint", Conclusion: "success", Status: "completed", HeadSHA: flakySHA, HeadBranch: "main", CreatedAt: now, RunAttempt: 1}
+		lint := codehost.Run{ID: "50", Name: "lint", Result: codehost.RunPassed, Status: codehost.RunFinished, SHA: flakySHA, Branch: "main", Created: now, Attempt: 1}
 		src.fake.runs = append(src.fake.runs, lint)
 		green := func() (bool, bool) { return false, true }
 		e, err := r.NoteMainRun(context.Background(), "acme/app", "main", lint, green)
@@ -653,18 +655,18 @@ func TestNoteMainRunSeedLeavesQuarantined(t *testing.T) {
 func TestMainStatusLikeCheckRun(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	run := func(kind, conclusion string, d time.Duration) github.Run {
-		return github.Run{ID: int64(d), Kind: kind, Name: "ci", HeadSHA: "aaa", Status: "completed", Conclusion: conclusion, CreatedAt: at.Add(d)}
+	run := func(kind codehost.RunKind, conclusion string, d time.Duration) codehost.Run {
+		return ended(codehost.Run{ID: d.String(), Kind: kind, Name: "ci", SHA: "aaa", Status: codehost.RunFinished, Created: at.Add(d)}, conclusion)
 	}
 	for _, c := range []struct {
 		name    string
-		runs    []github.Run
+		runs    []codehost.Run
 		wantRed bool
 	}{
-		{"newer green status after a failing check run", []github.Run{run(github.RunCheck, "failure", 0), run(github.RunStatus, "success", time.Minute)}, false},
-		{"older green status before a failing check run", []github.Run{run(github.RunCheck, "failure", time.Minute), run(github.RunStatus, "success", 0)}, true},
-		{"newer failing status after a passing check run", []github.Run{run(github.RunCheck, "success", 0), run(github.RunStatus, "failure", time.Minute)}, true},
-		{"green status doesn't hide a failing workflow", []github.Run{run("", "failure", 0), run(github.RunStatus, "success", time.Minute)}, true},
+		{"newer green status after a failing check run", []codehost.Run{run(codehost.KindCheck, "failure", 0), run(codehost.KindStatus, "success", time.Minute)}, false},
+		{"older green status before a failing check run", []codehost.Run{run(codehost.KindCheck, "failure", time.Minute), run(codehost.KindStatus, "success", 0)}, true},
+		{"newer failing status after a passing check run", []codehost.Run{run(codehost.KindCheck, "success", 0), run(codehost.KindStatus, "failure", time.Minute)}, true},
+		{"green status doesn't hide a failing workflow", []codehost.Run{run("", "failure", 0), run(codehost.KindStatus, "success", time.Minute)}, true},
 	} {
 		if red := len(failingRuns(c.runs)) > 0; red != c.wantRed {
 			t.Errorf("%s: red %v, want %v", c.name, red, c.wantRed)
@@ -680,14 +682,14 @@ func TestMainStateNamesFailing(t *testing.T) {
 	f := baseFake()
 	f.runs = redRunsWithIDs()
 	f.runs = append(f.runs,
-		github.Run{ID: 45, Name: "dep\nloy", Conclusion: "failure", CreatedAt: now.Add(-2 * time.Minute)},
-		github.Run{ID: 46, Name: strings.Repeat("x", 80), Conclusion: "failure", CreatedAt: now.Add(-4 * time.Minute)})
+		codehost.Run{ID: "45", Name: "dep\nloy", Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-2 * time.Minute)},
+		codehost.Run{ID: "46", Name: strings.Repeat("x", 80), Result: codehost.RunFailed, Failure: codehost.FailureTests, Created: now.Add(-4 * time.Minute)})
 	r := newRouter(t, f)
 	ms := readMainState(t, r)
 	if want := []string{"test", "dep loy", "lint"}; !ms.Red || !slices.Equal(ms.Failing, want) {
 		t.Fatalf("failing %q (red %v), want %q: cleaned, newest first, at most %d", ms.Failing, ms.Red, want, maxFailingNames)
 	}
-	if got := failingNames([]github.Run{{Name: strings.Repeat("é", 80)}, {Name: " "}}); len(got) != 1 || len([]rune(got[0])) != maxFailingName || !strings.HasSuffix(got[0], "…") {
+	if got := failingNames([]codehost.Run{{Name: strings.Repeat("é", 80)}, {Name: " "}}); len(got) != 1 || len([]rune(got[0])) != maxFailingName || !strings.HasSuffix(got[0], "…") {
 		t.Fatalf("long name: %q, want cut to %d runes", got, maxFailingName)
 	}
 	r = newRouter(t, baseFake())

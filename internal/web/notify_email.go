@@ -5,7 +5,7 @@ package web
 // recovery told about stuck work (#140, folded over 10 minutes), the
 // server's alert address (MERGEPACE_ALERT_EMAIL) gets one email per
 // problem. The owner chose one server-wide address for now (owner,
-// 2026-12-14); per-person addresses come with #4079.
+// 2026-12-14). Each person's own choice (#45) is at the end of the file.
 
 import (
 	"context"
@@ -13,10 +13,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/emailchoice"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/notify"
@@ -50,9 +52,9 @@ type AlertEmailKeys interface {
 	ForgetEventOnce(ctx context.Context, repo, key string) error
 }
 
-// AlertEmail is the alert emails' set-up: the email notifier (on), the one
-// address they go to, and where sent problems are saved. Server.AlertEmail
-// nil: no alert emails.
+// AlertEmail is the server's email set-up: the email notifier (on), the one
+// address the alert emails go to ("": no alert emails), and where sent
+// problems are saved. Server.AlertEmail nil: no email at all.
 type AlertEmail struct {
 	Notifier notifier.Notifier
 	To       string
@@ -261,4 +263,167 @@ func alertSubject(p alertProblem, repo string) string {
 	what, _, _ = strings.Cut(what, " in ")
 	what, _, _ = strings.Cut(what, " for ")
 	return "Mergepace: " + what
+}
+
+// ---- Each person's own choice (#45) --------------------------------------
+
+// emailConfirmPath is the page a confirmation link opens.
+const emailConfirmPath = "/notifications/email/confirm"
+
+// emailRoutes adds the presses of "Email me" and the page its link opens.
+func emailRoutes(mux *http.ServeMux, s *Server) {
+	mux.Handle("POST /notifications/email", s.ui(func(w http.ResponseWriter, r *http.Request) { saveEmailChoice(s, w, r) }))
+	mux.Handle("GET "+emailConfirmPath, s.ui(func(w http.ResponseWriter, r *http.Request) { emailConfirmPage(s, w, r, "") }))
+	mux.Handle("POST "+emailConfirmPath, s.ui(func(w http.ResponseWriter, r *http.Request) { confirmEmail(s, w, r) }))
+}
+
+// emailService is the choices' service, off without a mail server, a public
+// address for the link, or the database.
+func emailService(s *Server) emailchoice.Service {
+	var out emailchoice.Service
+	out.Store, _ = s.Notify.(emailchoice.Store)
+	if s.AlertEmail != nil && s.Auth != nil && s.Auth.PublicURL() != "" {
+		out.Notifier = s.AlertEmail.Notifier
+		out.ConfirmURL = strings.TrimSuffix(s.Auth.PublicURL(), "/") + emailConfirmPath
+	}
+	return out
+}
+
+// emailCard is "Email me" on Notifications, and the page its link opens
+// (Link set).
+type emailCard struct {
+	// Off: this server has no email.
+	Off bool
+	emailchoice.Saved
+	// Late: the waiting address's link has expired.
+	Late bool
+	// Problem is why the last press didn't work; Done, that it did.
+	Problem string
+	Done    bool
+	// Link is the token of the link just opened, for Address.
+	Link string
+}
+
+// Picks are the three choices.
+func (c *emailCard) Picks() *uiChoices {
+	pick := func(v emailchoice.Choice, title, line string) uiChoice {
+		return uiChoice{Value: string(v), Title: title, Line: line, On: c.Choice == v}
+	}
+	return &uiChoices{Name: "choice", Label: "What Mergepace emails you", Items: []uiChoice{
+		pick(emailchoice.Needs, "What needs me", "When something needs you"),
+		pick(emailchoice.Digest, "A daily digest", "One email a day"),
+		pick(emailchoice.Nothing, "Nothing", "No emails"),
+	}}
+}
+
+// Typed is the address in the box: the one that waits, or the confirmed one.
+func (c *emailCard) Typed() string {
+	if c.Pending != "" {
+		return c.Pending
+	}
+	return c.Address
+}
+
+// WaitRows is the line on the address that waits to be confirmed, with Send
+// again; none when nothing waits.
+func (c *emailCard) WaitRows() []uiRow {
+	if c.Pending == "" {
+		return nil
+	}
+	row := uiRow{Title: "Check your inbox", Line: "Open the link sent to " + c.Pending + " to confirm it.",
+		Action: &uiAction{Label: "Send again", Post: "/notifications/email", Target: "#email-me", Fields: []uiField{{Name: "again", Value: "1"}}}}
+	if c.Late {
+		row.Title, row.Line = "Your link has expired", "The one sent to "+c.Pending+" worked for a day."
+	}
+	if c.Address != "" {
+		row.Line += " Until you confirm, emails go to " + c.Address + "."
+	}
+	return []uiRow{row}
+}
+
+// newEmailCard is person's card. problem is why their last press failed.
+// A nil card isn't drawn: the choice can't be read just now.
+func newEmailCard(ctx context.Context, s *Server, person int64, problem error) *emailCard {
+	svc := emailService(s)
+	if !svc.On() {
+		return &emailCard{Off: true}
+	}
+	saved, err := svc.Store.EmailChoice(ctx, person)
+	if err != nil {
+		if !errors.Is(err, ErrNoDatabase) {
+			s.Log.Warn("email choice: couldn't read it", "err", err)
+		}
+		return nil
+	}
+	c := &emailCard{Saved: saved, Late: saved.Expired(s.Now())}
+	if problem != nil {
+		c.Problem = emailchoice.Text(problem)
+	}
+	return c
+}
+
+// saveEmailChoice is POST /notifications/email: Save, or Send again
+// (again=1). htmx gets the card back; without script, the page.
+func saveEmailChoice(s *Server, w http.ResponseWriter, r *http.Request) {
+	_, person := s.notifyPerson(r)
+	if person == 0 {
+		http.Error(w, "Notifications need sign-in with GitHub and Mergepace's database.", http.StatusNotFound)
+		return
+	}
+	svc := emailService(s)
+	var err error
+	if r.PostFormValue("again") != "" {
+		err = svc.Again(r.Context(), person, s.Now())
+	} else {
+		err = svc.Save(r.Context(), person, emailchoice.Choice(r.PostFormValue("choice")), r.PostFormValue("address"), s.Now())
+	}
+	if err != nil && !emailchoice.Known(err) && !errors.Is(err, ErrNoDatabase) {
+		s.Log.Warn("email choice: not saved, or its link not sent", "err", err)
+	}
+	if !isHX(r) {
+		if err != nil {
+			s.renderNotes(w, r, emailchoice.Text(err))
+			return
+		}
+		http.Redirect(w, r, "/notifications#email-me", http.StatusSeeOther)
+		return
+	}
+	card := newEmailCard(r.Context(), s, person, err)
+	if card == nil {
+		card = &emailCard{Problem: emailchoice.Text(err)}
+	}
+	card.Done = err == nil
+	s.renderHX(w, r, "notifications", "emailme", s.page(r, pageData{Notes: &notesPage{Email: card}}))
+}
+
+// emailConfirmPage is the page a confirmation link opens. It changes
+// nothing: mail scanners open links too, so a person presses Confirm.
+func emailConfirmPage(s *Server, w http.ResponseWriter, r *http.Request, problem string) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	card := &emailCard{Problem: problem}
+	_, person := s.notifyPerson(r)
+	if problem == "" {
+		link := r.URL.Query().Get("link")
+		addr, err := emailService(s).Look(r.Context(), person, link, s.Now())
+		if err != nil {
+			card.Problem = emailchoice.Text(err)
+		} else {
+			card.Address, card.Link = addr, link
+		}
+	}
+	s.render(w, "notifications", "layout.html", s.page(r, pageData{Title: "Confirm your email address", Notes: &notesPage{Confirm: card}}))
+}
+
+// confirmEmail is the page's Confirm.
+func confirmEmail(s *Server, w http.ResponseWriter, r *http.Request) {
+	_, person := s.notifyPerson(r)
+	if err := emailService(s).Confirm(r.Context(), person, r.PostFormValue("link"), s.Now()); err != nil {
+		if !emailchoice.Known(err) && !errors.Is(err, ErrNoDatabase) {
+			s.Log.Warn("email choice: couldn't confirm the address", "err", err)
+		}
+		emailConfirmPage(s, w, r, emailchoice.Text(err))
+		return
+	}
+	http.Redirect(w, r, "/notifications#email-me", http.StatusSeeOther)
 }

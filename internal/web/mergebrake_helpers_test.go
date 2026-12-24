@@ -2,11 +2,6 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/route"
-	"github.com/mergepace/mergepace/internal/settings"
 	"html"
 	"net/url"
 	"regexp"
@@ -14,17 +9,24 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // brakeHost is the git host with the default branch's workflow runs set
 // (err: they can't be read).
 type brakeHost struct {
 	*github.Client
-	runs []github.Run
+	runs []codehost.Run
 	err  error
 }
 
-func (m brakeHost) BranchRuns(context.Context, string, string, string, int) ([]github.Run, error) {
+func (m brakeHost) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
 	return m.runs, m.err
 }
 
@@ -32,15 +34,15 @@ func (m brakeHost) BranchRuns(context.Context, string, string, string, int) ([]g
 // it passed.
 func redMain(app *Server) {
 	at := time.Now()
-	app.Router.Src = brakeHost{Client: app.GitHub, runs: []github.Run{
-		{Name: "ci", Conclusion: "failure", HeadSHA: "bad0bad0bad0", CreatedAt: at.Add(-time.Minute)},
-		{Name: "ci", Conclusion: "success", HeadSHA: "good00good00", CreatedAt: at.Add(-time.Hour)},
+	app.Router.Src = brakeHost{Client: app.GitHub, runs: []codehost.Run{
+		{Name: "ci", Result: codehost.RunFailed, Failure: codehost.FailureTests, SHA: "bad0bad0bad0", Created: at.Add(-time.Minute)},
+		{Name: "ci", Result: codehost.RunPassed, SHA: "good00good00", Created: at.Add(-time.Hour)},
 	}}
 	app.Router.Invalidate("acme/app")
 }
 
 func greenMain(app *Server) {
-	app.Router.Src = brakeHost{Client: app.GitHub, runs: []github.Run{{Name: "ci", Conclusion: "success", CreatedAt: time.Now()}}}
+	app.Router.Src = brakeHost{Client: app.GitHub, runs: []codehost.Run{{Name: "ci", Result: codehost.RunPassed, Created: time.Now()}}}
 	app.Router.Invalidate("acme/app")
 }
 
@@ -129,12 +131,12 @@ type slowHost struct {
 	release chan struct{}
 }
 
-func (m slowHost) BranchRuns(ctx context.Context, owner, repo, branch string, n int) ([]github.Run, error) {
+func (m slowHost) CIRuns(ctx context.Context, owner, repo, branch string, n int) ([]codehost.Run, error) {
 	m.once.Do(func() {
 		close(m.entered)
 		<-m.release
 	})
-	return m.brakeHost.BranchRuns(ctx, owner, repo, branch, n)
+	return m.brakeHost.CIRuns(ctx, owner, repo, branch, n)
 }
 
 // brakeFields are the brake's fields as a browser sends them from page: each

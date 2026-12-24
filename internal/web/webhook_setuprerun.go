@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/github"
 )
 
@@ -13,17 +15,17 @@ import (
 // Router.RerunSetupPull (ci.rerun_stopped_on_pulls, off by default), which
 // re-runs it once, as a stopped one is, when its failed jobs never reached a
 // test.
-func (s *Server) rerunSetupPull(ctx context.Context, repo string, run github.Run, pr int) {
+func (s *Server) rerunSetupPull(ctx context.Context, repo string, run codehost.Run, pr int) {
 	owner, name, _ := strings.Cut(repo, "/")
-	key := fmt.Sprintf("rerun-stopped:%d", run.ID) // the stopped re-run's claim
+	key := fmt.Sprintf("rerun-stopped:%s", run.ID) // the stopped re-run's claim
 	res, asked, err := s.Router.RerunSetupPull(ctx, repo, run, pr, s.RerunStoppedOnPulls,
-		func(ctx context.Context) (bool, error) { return s.headSetupOnly(ctx, owner, name, run.HeadSHA) },
-		func() bool { return s.firstStoppedRerun(repo, key, run.HeadSHA) })
+		func(ctx context.Context) (bool, error) { return s.headSetupOnly(ctx, owner, name, run.SHA) },
+		func() bool { return s.firstStoppedRerun(repo, key, run.SHA) })
 	if err != nil && !asked {
 		s.Log.Warn("rerun setup-failed CI: couldn't read the pull request, so nothing was re-run", "repo", repo, "pr", pr)
 		return
 	}
-	if asked && res != github.RerunStarted {
+	if asked && res != codehost.RerunStarted {
 		s.Log.Info("rerun setup-failed CI: the run wasn't re-run; Stuck now says so and Run again stays", "repo", repo, "pr", pr, "run", run.ID, "outcome", string(res))
 	}
 }

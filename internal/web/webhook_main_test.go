@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
@@ -23,7 +25,7 @@ import (
 // pull request each commit was merged by.
 type mainHost struct {
 	mu       sync.Mutex
-	runs     []github.Run
+	runs     []codehost.Run
 	runsErr  error
 	runReads int
 	merged   map[string]int // commit → pull request
@@ -51,14 +53,14 @@ func (h *mainHost) PullsActiveSince(context.Context, string, string, time.Time) 
 
 func (h *mainHost) QueuedRuns(context.Context, string, string) (int, error) { return 0, nil }
 
-func (h *mainHost) BranchRuns(_ context.Context, _, _, branch string, n int) ([]github.Run, error) {
+func (h *mainHost) CIRuns(_ context.Context, _, _, branch string, n int) ([]codehost.Run, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.runReads++
 	if branch != "main" || n <= 0 {
 		return nil, nil
 	}
-	return append([]github.Run(nil), h.runs...), h.runsErr
+	return append([]codehost.Run(nil), h.runs...), h.runsErr
 }
 
 func (h *mainHost) MergedPullForCommit(_ context.Context, _, _, sha string) (int, error) {
@@ -81,14 +83,14 @@ func TestNoteMainRun(t *testing.T) {
 		return &route.Router{Src: h, Leases: store, Config: config.Default(), Now: func() time.Time { return now }}
 	}
 	var id int64
-	run := func(name, concl string) github.Run {
+	run := func(name, concl string) codehost.Run {
 		id++
 		sha := strconv.FormatInt(id, 10) + "77829e3a0b1c2d3e4f"
 		return github.Run{ID: id, Name: name, HeadBranch: "main", HeadSHA: sha, Event: "push", Status: "completed",
-			Conclusion: concl, CreatedAt: t0.Add(time.Duration(id) * time.Minute)}
+			Conclusion: concl, CreatedAt: t0.Add(time.Duration(id) * time.Minute)}.Neutral()
 	}
 	var rec func() (bool, bool) // what the event log says was recorded last; nil: nothing
-	note := func(t *testing.T, r *route.Router, ru github.Run) *events.Event {
+	note := func(t *testing.T, r *route.Router, ru codehost.Run) *events.Event {
 		t.Helper()
 		e, err := r.NoteMainRun(context.Background(), "acme/app", "main", ru, rec)
 		if err != nil {
@@ -96,7 +98,7 @@ func TestNoteMainRun(t *testing.T) {
 		}
 		return e
 	}
-	want := func(t *testing.T, e *events.Event, kind string, pr int, ru github.Run) {
+	want := func(t *testing.T, e *events.Event, kind string, pr int, ru codehost.Run) {
 		t.Helper()
 		if kind == "" {
 			if e != nil {
@@ -104,8 +106,8 @@ func TestNoteMainRun(t *testing.T) {
 			}
 			return
 		}
-		if e == nil || e.Kind != kind || e.PR != pr || e.Detail != ru.HeadSHA[:12] || e.Repo != "acme/app" || !e.At.Equal(now) {
-			t.Fatalf("got %+v, want %s with PR %d at %s", e, kind, pr, ru.HeadSHA[:12])
+		if e == nil || e.Kind != kind || e.PR != pr || e.Detail != ru.SHA[:12] || e.Repo != "acme/app" || !e.At.Equal(now) {
+			t.Fatalf("got %+v, want %s with PR %d at %s", e, kind, pr, ru.SHA[:12])
 		}
 	}
 
@@ -113,12 +115,12 @@ func TestNoteMainRun(t *testing.T) {
 		h := &mainHost{merged: map[string]int{}}
 		r := newRouter(h)
 		bad := run("ci", "failure")
-		h.merged[bad.HeadSHA] = 190
+		h.merged[bad.SHA] = 190
 		want(t, note(t, r, bad), events.MainRed, 190, bad)
-		want(t, note(t, r, run("ci", "timed_out")), "", 0, github.Run{}) // already red
+		want(t, note(t, r, run("ci", "timed_out")), "", 0, codehost.Run{}) // already red
 		good := run("ci", "success")
 		want(t, note(t, r, good), events.MainGreen, 0, good)
-		want(t, note(t, r, run("ci", "success")), "", 0, github.Run{})
+		want(t, note(t, r, run("ci", "success")), "", 0, codehost.Run{})
 		if h.runReads != 1 || h.prReads != 1 {
 			t.Fatalf("reads: runs %d, pull requests %d; want 1 and 1", h.runReads, h.prReads)
 		}
@@ -127,15 +129,15 @@ func TestNoteMainRun(t *testing.T) {
 	t.Run("re-run of an older run is the first delivery after a restart", func(t *testing.T) {
 		old := run("ci", "failure")
 		newer := run("ci", "success")
-		h := &mainHost{runs: []github.Run{newer, old}}
+		h := &mainHost{runs: []codehost.Run{newer, old}}
 		r := newRouter(h)                                // a restart: nothing in memory
 		rec = func() (bool, bool) { return false, true } // main_green was recorded last
 		t.Cleanup(func() { rec = nil })
 		rerun := old
-		rerun.RunAttempt = 2
-		want(t, note(t, r, rerun), "", 0, github.Run{}) // says nothing about main now
-		rerun.RunAttempt = 3
-		want(t, note(t, r, rerun), "", 0, github.Run{}) // nor does the next attempt
+		rerun.Attempt = 2
+		want(t, note(t, r, rerun), "", 0, codehost.Run{}) // says nothing about main now
+		rerun.Attempt = 3
+		want(t, note(t, r, rerun), "", 0, codehost.Run{}) // nor does the next attempt
 		next := run("ci", "failure")
 		want(t, note(t, r, next), events.MainRed, 0, next)
 	})
@@ -143,33 +145,33 @@ func TestNoteMainRun(t *testing.T) {
 	t.Run("re-run of an older run while the newest run is red, after a restart", func(t *testing.T) {
 		old := run("ci", "failure")
 		newer := run("ci", "failure")
-		h := &mainHost{runs: []github.Run{newer, old}}
+		h := &mainHost{runs: []codehost.Run{newer, old}}
 		r := newRouter(h)
 		rec = func() (bool, bool) { return true, true } // main_red was recorded last
 		t.Cleanup(func() { rec = nil })
 		rerun := old
-		rerun.RunAttempt, rerun.Conclusion = 2, "success"
-		want(t, note(t, r, rerun), "", 0, github.Run{}) // ci is still failing
-		want(t, note(t, r, run("lint", "success")), "", 0, github.Run{})
+		rerun.Attempt, rerun.Result = 2, codehost.RunPassed
+		want(t, note(t, r, rerun), "", 0, codehost.Run{}) // ci is still failing
+		want(t, note(t, r, run("lint", "success")), "", 0, codehost.Run{})
 	})
 
 	t.Run("restart: a newer run failed while down, an older one is delivered first", func(t *testing.T) {
 		old := run("ci", "success")
 		newer := run("ci", "failure") // delivery still to come
-		h := &mainHost{runs: []github.Run{newer, old}}
+		h := &mainHost{runs: []codehost.Run{newer, old}}
 		r := newRouter(h)
 		rec = func() (bool, bool) { return false, true } // main_green was recorded last
 		t.Cleanup(func() { rec = nil })
 		want(t, note(t, r, old), events.MainRed, 0, newer) // the change shown by the runs read
-		want(t, note(t, r, newer), "", 0, github.Run{})    // already recorded
+		want(t, note(t, r, newer), "", 0, codehost.Run{})  // already recorded
 	})
 
 	t.Run("two workflows", func(t *testing.T) {
 		r := newRouter(&mainHost{})
 		a := run("ci", "failure")
 		want(t, note(t, r, a), events.MainRed, 0, a)
-		want(t, note(t, r, run("lint", "failure")), "", 0, github.Run{})
-		want(t, note(t, r, run("ci", "success")), "", 0, github.Run{}) // lint still fails
+		want(t, note(t, r, run("lint", "failure")), "", 0, codehost.Run{})
+		want(t, note(t, r, run("ci", "success")), "", 0, codehost.Run{}) // lint still fails
 		b := run("lint", "success")
 		want(t, note(t, r, b), events.MainGreen, 0, b)
 	})
@@ -179,7 +181,7 @@ func TestNoteMainRun(t *testing.T) {
 		a := run("ci", "failure")
 		want(t, note(t, r, a), events.MainRed, 0, a)
 		for _, c := range []string{"cancelled", "skipped", "neutral", "", "action_required"} {
-			want(t, note(t, r, run("ci", c)), "", 0, github.Run{})
+			want(t, note(t, r, run("ci", c)), "", 0, codehost.Run{})
 		}
 		b := run("ci", "success")
 		want(t, note(t, r, b), events.MainGreen, 0, b)
@@ -189,18 +191,18 @@ func TestNoteMainRun(t *testing.T) {
 		r := newRouter(&mainHost{})
 		old := run("ci", "failure")
 		good := run("ci", "success")
-		want(t, note(t, r, good), "", 0, github.Run{})
-		want(t, note(t, r, old), "", 0, github.Run{})  // older than the success: ignored
-		want(t, note(t, r, good), "", 0, github.Run{}) // delivered twice
+		want(t, note(t, r, good), "", 0, codehost.Run{})
+		want(t, note(t, r, old), "", 0, codehost.Run{})  // older than the success: ignored
+		want(t, note(t, r, good), "", 0, codehost.Run{}) // delivered twice
 	})
 
 	t.Run("restart while red", func(t *testing.T) {
 		before := run("ci", "failure")
-		h := &mainHost{runs: []github.Run{before, run("docs", "success")}}
+		h := &mainHost{runs: []codehost.Run{before, run("docs", "success")}}
 		r := newRouter(h) // a new process: nothing in memory
 		again := run("ci", "failure")
 		h.runs = append(h.runs, again) // the list already has the run being delivered
-		want(t, note(t, r, again), "", 0, github.Run{})
+		want(t, note(t, r, again), "", 0, codehost.Run{})
 		good := run("ci", "success")
 		want(t, note(t, r, good), events.MainGreen, 0, good)
 		if h.runReads != 1 {
@@ -209,7 +211,7 @@ func TestNoteMainRun(t *testing.T) {
 	})
 
 	t.Run("restart while green", func(t *testing.T) {
-		h := &mainHost{runs: []github.Run{run("ci", "success")}}
+		h := &mainHost{runs: []codehost.Run{run("ci", "success")}}
 		r := newRouter(h)
 		bad := run("ci", "failure")
 		later := run("ci", "success") // newer than bad, already in the list
@@ -217,30 +219,30 @@ func TestNoteMainRun(t *testing.T) {
 		// later finished first and may have been delivered before the
 		// restart: bad, delivered late, says nothing about main now, and
 		// later's delivery (if it comes again) changes nothing.
-		want(t, note(t, r, bad), "", 0, github.Run{})
-		want(t, note(t, r, later), "", 0, github.Run{})
+		want(t, note(t, r, bad), "", 0, codehost.Run{})
+		want(t, note(t, r, later), "", 0, codehost.Run{})
 	})
 
 	// One push starts every workflow at the same time: after a restart, the
 	// other workflows' finished runs of that push stay in the state.
-	samePush := func(name, concl string, at time.Time, sha string) github.Run {
+	samePush := func(name, concl string, at time.Time, sha string) codehost.Run {
 		id++
 		return github.Run{ID: id, Name: name, HeadBranch: "main", HeadSHA: sha, Event: "push", Status: "completed",
-			Conclusion: concl, CreatedAt: at, RunAttempt: 1}
+			Conclusion: concl, CreatedAt: at, RunAttempt: 1}.Neutral()
 	}
 	recorded := func(red bool) func() (bool, bool) { return func() (bool, bool) { return red, true } }
 
 	t.Run("restart: another workflow of the same push already failed", func(t *testing.T) {
 		at := t0.Add(time.Hour)
 		lint := samePush("lint", "failure", at, "aaaa11112222bbbb")
-		h := &mainHost{runs: []github.Run{lint}}
+		h := &mainHost{runs: []codehost.Run{lint}}
 		r := newRouter(h)
 		rec = recorded(true) // lint's main_red was recorded before the restart
 		defer func() { rec = nil }()
-		tests := samePush("tests", "failure", at, lint.HeadSHA)
+		tests := samePush("tests", "failure", at, lint.SHA)
 		h.runs = append(h.runs, tests)
-		want(t, note(t, r, tests), "", 0, github.Run{}) // no second main_red
-		want(t, note(t, r, samePush("tests", "success", at.Add(time.Minute), "cccc")), "", 0, github.Run{})
+		want(t, note(t, r, tests), "", 0, codehost.Run{}) // no second main_red
+		want(t, note(t, r, samePush("tests", "success", at.Add(time.Minute), "cccc")), "", 0, codehost.Run{})
 		good := samePush("lint", "success", at.Add(2*time.Minute), "dddd33334444eeee")
 		want(t, note(t, r, good), events.MainGreen, 0, good)
 	})
@@ -248,13 +250,13 @@ func TestNoteMainRun(t *testing.T) {
 	t.Run("restart: the same push's other workflow failed, this one passes", func(t *testing.T) {
 		at := t0.Add(2 * time.Hour)
 		lint := samePush("lint", "failure", at, "ffff11112222aaaa")
-		h := &mainHost{runs: []github.Run{lint}}
+		h := &mainHost{runs: []codehost.Run{lint}}
 		r := newRouter(h)
 		rec = recorded(true)
 		defer func() { rec = nil }()
-		tests := samePush("tests", "success", at, lint.HeadSHA)
+		tests := samePush("tests", "success", at, lint.SHA)
 		h.runs = append(h.runs, tests)
-		want(t, note(t, r, tests), "", 0, github.Run{}) // lint still fails: not lost
+		want(t, note(t, r, tests), "", 0, codehost.Run{}) // lint still fails: not lost
 		good := samePush("lint", "success", at.Add(time.Minute), "1111aaaa2222bbbb")
 		want(t, note(t, r, good), events.MainGreen, 0, good)
 	})
@@ -262,27 +264,27 @@ func TestNoteMainRun(t *testing.T) {
 	t.Run("restart: recorded green, a pending failure of the same push is already listed", func(t *testing.T) {
 		at := t0.Add(3 * time.Hour)
 		lint := samePush("lint", "failure", at, "2222bbbb3333cccc") // its delivery hasn't come yet
-		h := &mainHost{runs: []github.Run{lint}}
+		h := &mainHost{runs: []codehost.Run{lint}}
 		r := newRouter(h)
 		rec = recorded(false)
 		defer func() { rec = nil }()
-		tests := samePush("tests", "failure", at, lint.HeadSHA)
+		tests := samePush("tests", "failure", at, lint.SHA)
 		h.runs = append(h.runs, tests)
 		want(t, note(t, r, tests), events.MainRed, 0, tests) // red, though lint's run was read first
-		want(t, note(t, r, lint), "", 0, github.Run{})       // lint's own delivery: already counted
+		want(t, note(t, r, lint), "", 0, codehost.Run{})     // lint's own delivery: already counted
 	})
 
 	t.Run("a re-run that passes", func(t *testing.T) {
 		r := newRouter(&mainHost{})
 		bad := run("ci", "failure")
-		bad.RunAttempt = 1
+		bad.Attempt = 1
 		want(t, note(t, r, bad), events.MainRed, 0, bad)
-		want(t, note(t, r, bad), "", 0, github.Run{}) // the same attempt delivered again
+		want(t, note(t, r, bad), "", 0, codehost.Run{}) // the same attempt delivered again
 		again := bad
-		again.RunAttempt, again.Conclusion = 2, "success" // same ID and creation time
+		again.Attempt, again.Result = 2, codehost.RunPassed // same ID and creation time
 		want(t, note(t, r, again), events.MainGreen, 0, again)
 		older := bad // attempt 1 delivered late
-		want(t, note(t, r, older), "", 0, github.Run{})
+		want(t, note(t, r, older), "", 0, codehost.Run{})
 	})
 
 	t.Run("reading the runs fails", func(t *testing.T) {
@@ -306,7 +308,7 @@ func TestNoteMainRun(t *testing.T) {
 		h.prErr = nil
 		h.merged = map[string]int{}
 		bad = run("ci", "failure")
-		h.merged[bad.HeadSHA] = 7
+		h.merged[bad.SHA] = 7
 		want(t, note(t, r, bad), events.MainRed, 0, bad) // backing off: not read
 		if h.prReads != 1 {
 			t.Fatalf("pull requests read %d times while backing off, want 1", h.prReads)
@@ -315,7 +317,7 @@ func TestNoteMainRun(t *testing.T) {
 		want(t, note(t, r, good), events.MainGreen, 0, good)
 		now = now.Add(31 * time.Second)
 		bad = run("ci", "failure")
-		h.merged[bad.HeadSHA] = 7
+		h.merged[bad.SHA] = 7
 		want(t, note(t, r, bad), events.MainRed, 7, bad)
 	})
 }

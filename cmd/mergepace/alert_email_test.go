@@ -13,8 +13,9 @@ import (
 	"github.com/mergepace/mergepace/internal/web"
 )
 
-// #6495: alert emails are on only with the mail server, one alert address
-// and a database; otherwise off, with one plain line saying what to set
+// #6495: email is on with the mail server and a database, and alert emails
+// also need one alert address (#45: without it people still choose their
+// own); otherwise off, with one plain line saying what to set
 // (never the mail server's password).
 func TestAlertEmailFrom(t *testing.T) {
 	t.Parallel()
@@ -24,14 +25,15 @@ func TestAlertEmailFrom(t *testing.T) {
 		env     map[string]string
 		keeper  *persister
 		on      bool
+		to      string
 		logSays string
 	}{
-		{"nothing set", nil, &persister{}, false, ""},
-		{"no alert address", map[string]string{email.EnvURL: smtp}, &persister{}, false, EnvAlertEmail},
-		{"no mail server", map[string]string{EnvAlertEmail: "ops@example.com"}, &persister{}, false, email.EnvURL},
-		{"bad alert address", map[string]string{email.EnvURL: smtp, EnvAlertEmail: "Ops <ops@example.com>"}, &persister{}, false, "isn't one email address"},
-		{"no database", map[string]string{email.EnvURL: smtp, EnvAlertEmail: "ops@example.com"}, nil, false, "DATABASE_URL"},
-		{"all set", map[string]string{email.EnvURL: smtp, EnvAlertEmail: " ops@example.com "}, &persister{}, true, ""},
+		{"nothing set", nil, &persister{}, false, "", ""},
+		{"no alert address", map[string]string{email.EnvURL: smtp}, &persister{}, true, "", EnvAlertEmail},
+		{"no mail server", map[string]string{EnvAlertEmail: "ops@example.com"}, &persister{}, false, "", email.EnvURL},
+		{"bad alert address", map[string]string{email.EnvURL: smtp, EnvAlertEmail: "Ops <ops@example.com>"}, &persister{}, true, "", "isn't one email address"},
+		{"no database", map[string]string{email.EnvURL: smtp, EnvAlertEmail: "ops@example.com"}, nil, false, "", "DATABASE_URL"},
+		{"all set", map[string]string{email.EnvURL: smtp, EnvAlertEmail: " ops@example.com "}, &persister{}, true, "ops@example.com", ""},
 	}
 	for _, c := range cases {
 		var buf bytes.Buffer
@@ -52,7 +54,7 @@ func TestAlertEmailFrom(t *testing.T) {
 		if a == nil {
 			continue
 		}
-		if a.To != "ops@example.com" || !a.Notifier.On() {
+		if a.To != c.to || !a.Notifier.On() {
 			t.Errorf("%s: to %q, notifier on %v", c.name, a.To, a.Notifier.On())
 		}
 		// The database isn't open yet: nothing is claimed, so nothing is sent.
