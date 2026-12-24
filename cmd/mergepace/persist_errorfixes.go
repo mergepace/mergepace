@@ -35,29 +35,10 @@ const jobErrorFixes = "app error fixes"
 // reads saved rows only.
 const errorFixesEvery = errorLook
 
-// errorWatchesDB keeps the watches and the waits in the database.
-type errorWatchesDB struct{ conn func() *store.DB }
-
-func (d errorWatchesDB) StartErrorWatch(ctx context.Context, repo string, w apperrors.Watch) (int, error) {
-	return readOnDB(d.conn, func(db *store.DB) (int, error) { return db.StartErrorWatch(ctx, repo, w) })
-}
-
-func (d errorWatchesDB) ErrorWatches(ctx context.Context, repo string) ([]apperrors.Watch, error) {
-	return readOnDB(d.conn, func(db *store.DB) ([]apperrors.Watch, error) { return db.ErrorWatches(ctx, repo) })
-}
-
-func (d errorWatchesDB) MoveErrorWatch(ctx context.Context, repo string, w apperrors.Watch, from string) (bool, error) {
-	return readOnDB(d.conn, func(db *store.DB) (bool, error) { return db.MoveErrorWatch(ctx, repo, w, from) })
-}
-
-func (d errorWatchesDB) ErrorVersions(ctx context.Context, repo string, kinds []string) ([]string, error) {
-	return readOnDB(d.conn, func(db *store.DB) ([]string, error) { return db.ErrorVersions(ctx, repo, kinds) })
-}
-
 // errorWaitsDB keeps the waits in the database, for tasks in Mergepace's own
 // list only: an issue can't be handed out later by itself, so it never waits.
 type errorWaitsDB struct {
-	conn   func() *store.DB
+	*store.DB
 	issues func(repo string) bool
 }
 
@@ -67,19 +48,7 @@ func (d errorWaitsDB) SaveErrorWait(ctx context.Context, repo string, w apperror
 	if d.issues(repo) {
 		return errIssuesDontWait
 	}
-	db, err := connectedDB(d.conn)
-	if err != nil {
-		return err
-	}
-	return db.SaveErrorWait(ctx, repo, w)
-}
-
-func (d errorWaitsDB) ErrorWaits(ctx context.Context, repo string) ([]apperrors.Wait, error) {
-	return readOnDB(d.conn, func(db *store.DB) ([]apperrors.Wait, error) { return db.ErrorWaits(ctx, repo) })
-}
-
-func (d errorWaitsDB) EndErrorWait(ctx context.Context, repo, ref string) (bool, error) {
-	return readOnDB(d.conn, func(db *store.DB) (bool, error) { return db.EndErrorWait(ctx, repo, ref) })
+	return d.DB.SaveErrorWait(ctx, repo, w)
 }
 
 // AnyErrorIssue is what the merge rules ask of a pull request's issues
@@ -176,7 +145,7 @@ func errorNotes(app *web.Server, own *route.Builtin, conn func() *store.DB, inFo
 			_, v, ok := inForce(repo)
 			return ok && v.HelperSees == config.AppErrorsText
 		},
-		Waits: errorWaitsDB{conn: conn, issues: func(repo string) bool {
+		Waits: errorWaitsDB{DB: followingDB(conn, errNoDB), issues: func(repo string) bool {
 			_, v, ok := inForce(repo)
 			return ok && v.TasksIn == config.AppErrorsIssues
 		}},

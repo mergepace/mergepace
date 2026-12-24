@@ -113,6 +113,14 @@ func (l *errorLab) task(ref string) store.OwnTask {
 	return t
 }
 
+// openAgain checks that ref alone is open, for by, and says why.
+func (l *errorLab) openAgain(ref, by, says string) {
+	l.t.Helper()
+	if got := l.task(ref); len(l.open()) != 1 || got.By != by || !strings.Contains(got.DoneWhen, says) {
+		l.t.Fatalf("open %v, by %q, says %q; want it open for %q, saying %q", l.open(), got.By, got.DoneWhen, by, says)
+	}
+}
+
 // An error's whole life on a server as it runs: a crash makes a task, its
 // fix merges and is deployed, the crash comes back in the new version and
 // the task opens again for an agent; back once more, it waits for a person.
@@ -135,16 +143,12 @@ func TestErrorComesBackAfterItsFix(t *testing.T) {
 	}
 	l.now = l.now.Add(time.Hour)
 	l.saw("v2")
-	if got := l.task(ref); len(l.open()) != 1 || got.By != apperrors.FixBy || !strings.Contains(got.DoneWhen, "seen again in version") {
-		t.Fatalf("seen again: open %v, by %q, says %q", l.open(), got.By, got.DoneWhen)
-	}
+	l.openAgain(ref, apperrors.FixBy, "seen again in version")
 	l.now = l.now.Add(time.Hour)
 	l.merged(ref, "c2")
 	l.now = l.now.Add(time.Hour)
 	l.saw("v3")
-	if got := l.task(ref); len(l.open()) != 1 || got.By != apperrors.AskBy || !strings.Contains(got.DoneWhen, "after a second fix") {
-		t.Fatalf("after the second fix: open %v, by %q, says %q", l.open(), got.By, got.DoneWhen)
-	}
+	l.openAgain(ref, apperrors.AskBy, "after a second fix")
 }
 
 // Quiet for two days after the deploy, the task says the fix worked: the
