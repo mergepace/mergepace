@@ -58,6 +58,18 @@ func TestDuration(t *testing.T) {
 	}
 }
 
+// When it isn't known whether the check is required, the rule never says to
+// require it.
+func TestMainBreaksRequireUnknownSaysNothing(t *testing.T) {
+	t.Parallel()
+	two := []MainBreak{{Pull: 12, Failed: 48 * mins}, {Pull: 15, Failed: 90 * mins}}
+	for _, s := range Suggest(SuggestInput{MainBreaks: two, MainTotals: totals(two), CheckRequireUnknown: true}) {
+		if s.ID == SuggestMainBreaks {
+			t.Fatalf("shown with the answer unknown: %q", s.Sentence)
+		}
+	}
+}
+
 func TestMainBreaks(t *testing.T) {
 	two := []MainBreak{{Pull: 12, Failed: 48 * mins}, {Pull: 15, Failed: 90 * mins}}
 	for name, c := range map[string]struct {
