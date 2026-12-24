@@ -112,6 +112,8 @@ type Store interface {
 	TakeHostPicks(ctx context.Context, id string, now time.Time) (picks []byte, ok bool, err error)
 	WorkspaceOfAccount(ctx context.Context, host, ownerID string) (workspaces.Workspace, bool, error)
 	MakeWorkspace(ctx context.Context, name, slug string, by workspaces.Person) (workspaces.Workspace, error)
+	// AdminWorkspaces lists up to two organizations the person is an Admin of.
+	AdminWorkspaces(ctx context.Context, who workspaces.Person, account int64) ([]workspaces.Workspace, error)
 	LinkWorkspaceSource(ctx context.Context, id string, a workspaces.Account, by workspaces.Person) error
 	DeleteWorkspace(ctx context.Context, id string, by workspaces.Person) error
 }
@@ -712,12 +714,26 @@ func (v *visit) allowed(ctx context.Context, code, verifier string) (oauthclient
 	return tok, nil
 }
 
-// link makes an organization for g's top-level group, named for it, and links
-// the two.
+// link links g's top-level group to the one organization its person is
+// already an Admin of, or else makes one named for the group.
 func (v *visit) link(ctx context.Context, g Group) error {
 	by := v.person()
 	var o workspaces.Workspace
-	var err error
+	mine, err := v.store.AdminWorkspaces(ctx, by, v.account)
+	if err != nil {
+		return err
+	}
+	if len(mine) == 1 {
+		// Nothing to undo if it fails: it was there before.
+		err = v.store.LinkWorkspaceSource(ctx, mine[0].ID, workspaces.Account{Host: v.host.ID, OwnerID: g.TopID, Login: g.TopPath}, by)
+		switch {
+		case errors.Is(err, workspaces.ErrLinkedElsewhere):
+			return nil
+		case !errors.Is(err, workspaces.ErrTooManyAccounts):
+			return err
+		}
+		// It holds as many as it may: this group gets one of its own.
+	}
 	for _, suffix := range []string{"", " (" + v.host.Title + ")", " 2", " 3", " 4", " 5"} {
 		name := g.TopPath
 		if room := workspaces.MaxName - len([]rune(suffix)); len([]rune(name)) > room {

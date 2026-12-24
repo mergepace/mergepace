@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -644,5 +645,73 @@ func TestPreviewStartsCarryHeldFiles(t *testing.T) {
 	}
 	if held != 2 {
 		t.Fatalf("the preview's starts carry %d held ones, want 2: %+v", held, got)
+	}
+}
+
+// A claim of a task on the list with no paths takes the task's own Paths
+// (as the list holds them now), through the API: the answer lists them. A
+// task on no list, or with no Paths line, still needs paths, and says why.
+func TestAPIClaimWithoutPathsTakesTheListedPaths(t *testing.T) {
+	t.Parallel()
+
+	srv, app, done := countingAPIServer(t, "secret", nil)
+	defer done()
+	code, out := post(t, srv.URL+"/api/v1/next", "secret", `{"repo":"acme/app","agent":"builder-1"}`)
+	if code != 200 || out["status"] != "assigned" {
+		t.Fatalf("next: %d %v", code, out)
+	}
+	// builder-1 holds #6 (web/**): builder-2 asks for it without paths and
+	// is refused as a conflict over the task's own files.
+	code, out = post(t, srv.URL+"/api/v1/claim", "secret", `{"repo":"acme/app","agent":"builder-2","task":"6"}`)
+	if code != http.StatusConflict || out["status"] != "conflict" {
+		t.Fatalf("claim without paths: %d %v, want a conflict on the listed files", code, out)
+	}
+	if got := out["task"].(map[string]any)["paths"].([]any); len(got) != 1 || got[0] != "web/**" {
+		t.Fatalf("paths %v, want the list's [web/**]", got)
+	}
+	// Not on the list: paths are needed.
+	code, out = post(t, srv.URL+"/api/v1/claim", "secret", `{"repo":"acme/app","agent":"builder-2","task":"hotfix"}`)
+	if code != http.StatusUnprocessableEntity || out["error"] != noPathsRule {
+		t.Fatalf("unlisted task: %d %v, want 422 with the paths rule", code, out)
+	}
+	// Sent paths work as before, and a refused one is still refused.
+	code, out = post(t, srv.URL+"/api/v1/claim", "secret", `{"repo":"acme/app","agent":"builder-2","task":"hotfix","paths":["docs/a.md"]}`)
+	if code != 200 || out["status"] != "assigned" {
+		t.Fatalf("claim with paths: %d %v", code, out)
+	}
+	code, out = post(t, srv.URL+"/api/v1/claim", "secret", `{"repo":"acme/app","agent":"builder-3","task":"hotfix-2","paths":["**"]}`)
+	if code != http.StatusUnprocessableEntity || out["error"] != route.PathRule {
+		t.Fatalf("whole repository: %d %v", code, out)
+	}
+	// What a list holds is what counts, never what the caller sent.
+	if got, msg := app.claimPaths("acme/app", "6", []string{"docs/**"}); msg != "" || !slices.Equal(got, []string{"docs/**"}) {
+		t.Fatalf("sent paths: %v %q", got, msg)
+	}
+	if got, msg := app.claimPaths("acme/app", "#6", nil); msg != "" || !slices.Equal(got, []string{"web/**"}) {
+		t.Fatalf("listed paths: %v %q", got, msg)
+	}
+}
+
+// A key that works on another repository gets the same refusal for a task
+// on this repository's list and one that isn't, with no paths sent: it
+// can't tell which task names exist here (#842).
+func TestAPIClaimOutOfScopeKeyCannotTellListedTasks(t *testing.T) {
+	t.Parallel()
+
+	_, app, done := countingAPIServer(t, "secret", nil)
+	defer done()
+	ask := func(task string) (int, string) {
+		t.Helper()
+		body := `{"repo":"acme/app","agent":"builder-2","task":"` + task + `"}`
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/claim", strings.NewReader(body))
+		r = r.WithContext(context.WithValue(r.Context(), scopeKey{}, "acme/other"))
+		rec := httptest.NewRecorder()
+		app.apiClaim(rec, r)
+		return rec.Code, rec.Body.String()
+	}
+	listedCode, listedBody := ask("6")
+	unlistedCode, unlistedBody := ask("hotfix")
+	if listedCode != http.StatusForbidden || unlistedCode != listedCode || unlistedBody != listedBody {
+		t.Fatalf("listed: %d %s, unlisted: %d %s; want the same 403", listedCode, listedBody, unlistedCode, unlistedBody)
 	}
 }

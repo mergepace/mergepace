@@ -262,12 +262,14 @@ func each[T any](items []T, do func(T)) {
 // the very repository it names, on a connected group; anything else is
 // refused, always in the same words.
 func (k *Keeper) Receive(w http.ResponseWriter, r *http.Request) {
-	host, ok := k.host(r.PathValue("host"))
-	if !ok {
-		http.NotFound(w, r)
+	if k.Blocked(w, r) {
 		return
 	}
-	if k.Blocked(w, r) {
+	host, ok := k.host(r.PathValue("host"))
+	if !ok {
+		// Counted like any bad request, so an address can't try host names
+		// for ever.
+		k.Refuse(w, r, http.StatusNotFound, "This server doesn't list that code host.")
 		return
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(readFor))

@@ -279,3 +279,25 @@ func TestConnectorAnswersNameTheWrongField(t *testing.T) {
 		}
 	}
 }
+
+// claim_task through the connector: a task on the list needs no paths (its
+// own are claimed); one on no list still needs them, and the refusal says
+// why.
+func TestConnectorClaimWithoutPaths(t *testing.T) {
+	t.Parallel()
+
+	_, _, _, call := connectorTasks(t, "write")
+	if got, why := call("next_task", map[string]any{"repo": "acme/app", "agent": "builder-1"}); why != "" || got["status"] != "assigned" {
+		t.Fatalf("next_task: %v %s", got, why)
+	}
+	got, why := call("claim_task", map[string]any{"repo": "acme/app", "agent": "builder-2", "task": "#6"})
+	if why != "" || got["status"] != "conflict" || fmt.Sprint(got["task"].(map[string]any)["paths"]) != "[web/**]" {
+		t.Fatalf("listed task without paths: %v %s, want its own web/** claimed", got, why)
+	}
+	if _, why = call("claim_task", map[string]any{"repo": "acme/app", "agent": "builder-2", "task": "hotfix"}); why != noPathsRule {
+		t.Fatalf("unlisted task without paths: %q, want %q", why, noPathsRule)
+	}
+	if got, why = call("claim_task", map[string]any{"repo": "acme/app", "agent": "builder-2", "task": "hotfix", "paths": []string{"docs/a.md"}}); why != "" || got["status"] != "assigned" {
+		t.Fatalf("with paths: %v %s", got, why)
+	}
+}
