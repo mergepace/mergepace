@@ -36,6 +36,8 @@ type orgPageStore struct {
 	unlinked map[string][]workspaces.Unlinked
 	// makeErr is what MakeWorkspace answers when set (the daily cap).
 	makeErr error
+	// setUp are the workspaces somebody has set up, by ID.
+	setUp map[string]bool
 }
 
 func (f *orgPageStore) WorkspaceUnlinked(_ context.Context, id string, since time.Time) ([]workspaces.Unlinked, error) {
@@ -87,6 +89,29 @@ func (f *orgPageStore) MakeWorkspace(_ context.Context, name, slug string, by wo
 	}
 	o := workspaces.Workspace{ID: fmt.Sprintf("0192f0a0-0000-7000-8000-%012d", 900+len(f.orgs)), Name: name, Slug: slug, MadeBy: by}
 	f.orgs[o.ID] = o
+	return o, nil
+}
+
+// WorkspaceNotSetUp: nobody made it, and setUp doesn't hold it.
+func (f *orgPageStore) WorkspaceNotSetUp(_ context.Context, id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.orgs[id].MadeBy == (workspaces.Person{}) && !f.setUp[id], nil
+}
+
+func (f *orgPageStore) TakeNewWorkspace(ctx context.Context, a workspaces.Account, name, slug string, by workspaces.Person, now time.Time) (workspaces.Workspace, error) {
+	id := f.linkedTo(a.Host, a.OwnerID)
+	if free, _ := f.WorkspaceNotSetUp(ctx, id); !free {
+		return workspaces.Workspace{}, workspaces.ErrLinkedElsewhere
+	}
+	o, err := f.RenameWorkspace(ctx, id, name, slug, by, now)
+	if err != nil {
+		return o, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	o.MadeBy = by
+	f.orgs[id] = o
 	return o, nil
 }
 
