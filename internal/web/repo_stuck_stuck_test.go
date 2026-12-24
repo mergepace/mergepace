@@ -77,8 +77,8 @@ func TestRepoLiveStuckNeedsTwoLinksRules(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
-	inOrder(t, body, "Needs you", html.EscapeString("PR #2 needs 2 reviewer agents, but Mergepace's own starts count as one"),
-		html.EscapeString(stuck.StartsCountAsOneFix), `href="/r/acme/app/rules">Open the Rules page</a>`)
+	inOrder(t, body, "Needs you", `href="/r/acme/app/rules">Open the Rules page</a>`,
+		html.EscapeString("PR #2 needs 2 reviewer agents, but Mergepace's own starts count as one"), html.EscapeString(stuck.StartsCountAsOneFix))
 	if strings.Contains(body, "Rules: /r/") {
 		t.Errorf("page shows the raw Rules address:\n%s", body)
 	}
@@ -90,7 +90,7 @@ func TestRepoLiveNothingStuck(t *testing.T) {
 	app, srv := boardServer(t)
 	waitingReview(app, 20*time.Minute) // not yet an hour
 	code, body := get(t, noFollow(), srv.URL+"/r/acme/app/live")
-	if code != http.StatusOK || !strings.Contains(body, "Needs you") || !strings.Contains(body, "Nothing needs you right now.") {
+	if code != http.StatusOK || !strings.Contains(body, "Needs you") || !strings.Contains(body, "What needs you next shows up here.") {
 		t.Fatalf("%d\n%s", code, body)
 	}
 }

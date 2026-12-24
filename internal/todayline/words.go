@@ -1,0 +1,59 @@
+package todayline
+
+import "strconv"
+
+// HeadIn is what the line's heading is worked out from.
+type HeadIn struct {
+	Changes Changes
+	MainRed bool
+	Paused  bool
+	// Unread: the pull requests couldn't be read, so nothing is claimed
+	// about them. NoAgent: no agent has connected.
+	Unread, NoAgent bool
+	// Waiting is how many tasks haven't started; Next is the page's own
+	// sentence for what happens next, and LastAsked when an agent last
+	// asked for work ("1 hour ago"), "" for either when not known.
+	Waiting         int
+	Next, LastAsked string
+}
+
+const nothingMoves = "Nothing is moving right now"
+
+// Heading is the line's heading and, when nothing moves, why; add says the
+// next step is to add a task.
+func Heading(in HeadIn) (title, text string, add bool) {
+	switch {
+	case in.Unread:
+		return "Changes on the way to main", "Mergepace couldn't read them just now. It tries again by itself.", false
+	case in.Paused:
+		return "Everything is paused", "Nothing merges and no agent starts until someone resumes it.", false
+	case in.MainRed && in.Changes.Held > 0:
+		if in.Changes.Held == 1 {
+			return "1 change waits for the fix", "", false
+		}
+		return strconv.Itoa(in.Changes.Held) + " changes wait for the fix", "", false
+	case in.Changes.Moving > 0:
+		if in.Changes.Count() == 1 {
+			return "1 change on the way to main", "", false
+		}
+		return strconv.Itoa(in.Changes.Count()) + " changes on the way to main", "", false
+	case in.Changes.NeedsYou == 1:
+		return "1 change waits for you", "", false
+	case in.Changes.NeedsYou > 1:
+		return strconv.Itoa(in.Changes.NeedsYou) + " changes wait for you", "", false
+	case in.NoAgent && in.Waiting > 0:
+		return nothingMoves, "Tasks wait for an agent.", false
+	case in.NoAgent:
+		return nothingMoves, "It starts here when an agent takes its first task.", false
+	case in.Waiting > 0:
+		if in.Next == "" {
+			return nothingMoves, "Tasks wait to start.", false
+		}
+		return nothingMoves, in.Next, false
+	}
+	text = "Add a task and an agent starts on it."
+	if in.LastAsked != "" {
+		text += " An agent last asked for work " + in.LastAsked + "."
+	}
+	return nothingMoves, text, true
+}

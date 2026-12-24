@@ -871,7 +871,7 @@ func TestPauseEverythingLooksEnabled(t *testing.T) {
 	}
 	var found bool
 	for _, line := range strings.Split(string(css), "\n") {
-		if strings.HasPrefix(line, ".today-answer .pause-fold > summary {") {
+		if strings.HasPrefix(line, ".today-head .pause-fold > summary, ") {
 			found = true
 			if !strings.Contains(line, "color: var(--fg)") {
 				t.Fatalf("Pause everything keeps the muted colour: %s", line)
@@ -882,7 +882,6 @@ func TestPauseEverythingLooksEnabled(t *testing.T) {
 		t.Fatal("Today's Pause everything rule is gone: update this test")
 	}
 	has(t, string(css),
-		`.today-answer:has(.pause-fold[open], dialog[open]) { align-items: flex-start; }`,
 		`.pause-form select, form[role="search"] input[type="search"] { min-height: 44px;`)
 }
 

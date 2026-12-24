@@ -47,10 +47,12 @@ type site struct {
 	picks   map[string][]byte
 	orgs    map[string]workspaces.Workspace // by the top-level group linked
 	made    []workspaces.Workspace
-	taken   []string // organizations' names in use
+	taken   []string               // organizations' names in use
+	admin   []workspaces.Workspace // organizations ana is an Admin of
 	saving  error
 	missing map[string][]hostconnect.Missing
 	hooked  []string // the connections webhooks were added for
+	active  []string // the connections a visit woke
 	removed []string // the repositories they were taken away from, with which token
 	left    int
 	link    error
@@ -184,6 +186,9 @@ func (s *site) WorkspaceOfAccount(_ context.Context, _, owner string) (workspace
 	o, ok := s.orgs[owner]
 	return o, ok, nil
 }
+func (s *site) AdminWorkspaces(context.Context, workspaces.Person, int64) ([]workspaces.Workspace, error) {
+	return s.admin, nil
+}
 func (s *site) MakeWorkspace(_ context.Context, name, _ string, by workspaces.Person) (workspaces.Workspace, error) {
 	if slices.Contains(s.taken, name) {
 		return workspaces.Workspace{}, workspaces.ErrNameTaken
@@ -205,6 +210,13 @@ func (s *site) DeleteWorkspace(_ context.Context, id string, _ workspaces.Person
 
 func (s *site) HostHooksMissing(context.Context, string, []string) (map[string][]hostconnect.Missing, error) {
 	return s.missing, nil
+}
+func (s *site) HostConnectionsActive(_ context.Context, ids []string, at time.Time) error {
+	if !at.Equal(clock) {
+		return errors.New("not the page's clock")
+	}
+	s.active = append(s.active, ids...)
+	return nil
 }
 func (s *site) Added(_ context.Context, id string) { s.hooked = append(s.hooked, id) }
 func (s *site) Remove(_ context.Context, _, token string, repos []hostconnect.Repo) int {
@@ -402,6 +414,34 @@ func TestReturnRefused(t *testing.T) {
 	}
 }
 
+// Someone who is already an Admin of one organization has the group linked
+// to it, and no second one is made; with two it can't tell which, so it makes
+// one as before.
+func TestAnAdminHasTheGroupLinkedToTheirOrganization(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.admin = []workspaces.Workspace{{ID: "mine", Name: "Mine"}}
+	// The page says so before anything is connected.
+	s.read(t, page+"?group=11")
+	if p := s.view.Picked; p == nil || p.Joins != "Mine" || p.MakesOrg {
+		t.Errorf("before connecting, it says: %+v", p)
+	}
+	s.finish("code=good&state=" + s.start(t, "11", "101"))
+	if got := s.orgs["11"].ID; got != "mine" || len(s.made) != 0 || len(s.conns) != 1 {
+		t.Errorf("linked to %q, made %+v, %d connected: %q", got, s.made, len(s.conns), s.view.Problem)
+	}
+	s = newSite(t)
+	s.admin = []workspaces.Workspace{{ID: "a"}, {ID: "b"}}
+	s.read(t, page+"?group=11")
+	if p := s.view.Picked; p == nil || p.Joins != "" || !p.MakesOrg {
+		t.Errorf("with two, it says: %+v", p)
+	}
+	s.finish("code=good&state=" + s.start(t, "11", "101"))
+	if len(s.made) != 1 || len(s.conns) != 1 {
+		t.Errorf("with two: made %+v, %d connected", s.made, len(s.conns))
+	}
+}
+
 func TestTheOrganizationMade(t *testing.T) {
 	t.Parallel()
 	// Its name is in use: another one that says which it is.
@@ -548,7 +588,13 @@ func TestRowsSayHowWebhooksAre(t *testing.T) {
 		list = append(list, hostconnect.Missing{Path: "top/x", Why: "The host said no."})
 	}
 	s.missing = map[string][]hostconnect.Missing{"11": append(list, hostconnect.Missing{Path: "top/y"})}
+	s.active = nil
 	s.read(t, page)
+	// Looking at the list wakes the groups it shows, so a quiet one's
+	// webhooks are looked at again.
+	if !slices.Equal(s.active, []string{"11:forge.example"}) {
+		t.Errorf("the visit woke %q", s.active)
+	}
 	if r := s.view.Groups[1]; r.Waiting != 1 || len(r.Problems) != maxProblems || r.More != 2 {
 		t.Errorf("%d waiting, %d named, %d more", r.Waiting, len(r.Problems), r.More)
 	}

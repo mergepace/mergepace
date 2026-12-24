@@ -34,6 +34,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/apperrors/tools"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -1430,9 +1431,13 @@ func (s *Server) Routes() (http.Handler, error) {
 	}
 	// Signed by GitHub, so not behind the web password.
 	mux.HandleFunc("POST /webhooks/github", s.webhook)
-	if k := s.MoreSignIns.Hooks; k != nil {
-		k.Blocked, k.Refuse = s.hookBlocked, s.hookFailed
-		mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
+	if g := s.MoreSignIns.Groups; g != nil {
+		// Groups', not MoreSignIns.Hooks: that one is only set with the
+		// database, after the routes are made.
+		if k, ok := g.Hooks.(*hosthooks.Keeper); ok {
+			k.Blocked, k.Refuse = s.hookBlocked, s.hookFailed
+			mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
+		}
 	}
 	mux.HandleFunc("POST /hooks/plans/{kind}", s.plansHook)
 	mux.Handle("GET /plans/upgrade", s.ui(s.planUpgrade))
@@ -2367,7 +2372,7 @@ func appErrorsDeps(s *Server) apperrors.Deps {
 		return st
 	}
 	return apperrors.Deps{
-		Tools: apperrors.Tools(),
+		Tools: tools.Tools(),
 		Connection: func(ctx context.Context, repo, tool string) (apperrors.Connected, bool, error) {
 			ref, ok := s.repoRef(ctx, repo)
 			if !ok {

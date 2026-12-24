@@ -21,24 +21,28 @@
 {{end}}
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
 {{if .Live}}
-{{/* Today (docs/design/app, "Screens › Today"): the answer card with Pause everything and Going away, Right now, Needs you beside This week, then More. The answer's facts refresh with the live part (an out-of-band swap), the Pause and Away forms don't, so a refresh never closes a choice someone is making. */}}
-<section class="card status-line today-answer" aria-label="Answer">
-  <div id="status-live">{{with .Cards}}{{template "livestatus" .}}{{else}}<h1>Reading…</h1><p class="facts" role="status">Mergepace is reading this repository. The answer shows here in a moment.</p>{{end}}</div>
-  {{template "headfolds" $}}
+{{/* Today (docs/design/app, "Today: needs you, then the line"): the answer with Pause everything and Going away beside what needs you, then the line to main, the lists behind it, what changed since the last visit, This week and More. The answer's facts refresh with the live part (an out-of-band swap), the Pause and Away forms don't, so a refresh never closes a choice someone is making. */}}
+<section class="today-top" aria-label="What needs you">
+  <div class="today-head">
+    <div id="status-live">{{with .Cards}}{{template "livestatus" .}}{{else}}<h1>Reading…</h1><p class="facts" role="status">Mergepace is reading this repository. The answer shows here in a moment.</p>{{end}}</div>
+    {{template "headfolds" $}}
+  </div>
+  <div class="today-needs">
+  <div id="live" hx-get="/r/{{.Repo}}/live" hx-trigger="load, every 60s, mp:visible, mp:changed" hx-swap="innerHTML" data-changes="/r/{{.Repo}}/changes">
+    {{with .Cards}}{{template "livebody" .}}{{else}}{{template "skeleton-live"}}{{end}}
+  </div>
+  {{/* Shown only while nothing needs the person (app.css); outside #live, so a refresh keeps it. */}}
+  {{with .Since}}{{if .Merged}}<p class="today-since">{{plural .Merged "pull request" "pull requests"}} merged since you were last here.</p>{{end}}{{end}}
+  </div>
 </section>
-{{/* Right now (#190): the live junction, which asks again on the repository's events and swaps only itself (parts.html "junction"); the one polite region that reads its summary out, kept outside it so a swap never drops it; then the lists behind the picture, folded, which refresh with the live part (out of band). */}}
-<section class="junction-card" aria-labelledby="right-now-title">
-  <div class="junction-head"><h2 id="right-now-title">Right now</h2><span class="junction-help">Live. Each lane is an agent or a pull request; each chip is its work, heading for main.</span><a href="/r/{{.Repo}}/tasks">Open Work</a></div>
-  {{with .Cards}}{{template "junction" .JunctionView}}{{else}}{{template "junction" (dict "Repo" .Repo "Reading" true)}}{{end}}
+{{/* Right now: the line to main, which asks again on the repository's events and swaps only itself (parts.html "junction"); the one polite region that reads its summary out, kept outside it so a swap never drops it; then the lists behind it, folded, which refresh with the live part (out of band). */}}
+<section class="line-card" aria-labelledby="right-now-title">
+  {{with .Line}}{{template "junction" .}}{{else}}{{template "junction" (dict "Repo" .Repo "Reading" true)}}{{end}}
   <p id="junction-news" class="sr-only" aria-live="polite"></p>
 </section>
 <div id="right-now" class="today-now">{{with .Cards}}{{template "livenow" .}}{{end}}</div>
-<div class="today-grid">
-<div id="live" class="today-needs" hx-get="/r/{{.Repo}}/live" hx-trigger="load, every 60s, mp:visible, mp:changed" hx-swap="innerHTML" data-changes="/r/{{.Repo}}/changes">
-  {{with .Cards}}{{template "livebody" .}}{{else}}{{with $.RepoPage.Since}}{{template "sincelast" .}}{{end}}{{template "skeleton-live"}}{{end}}
-</div>
+{{with .Since}}{{template "sincelast" .}}{{end}}
 {{with .Week}}{{template "thisweek" .}}{{end}}
-</div>
 <details class="card" id="more"{{if .MoreOpen}} open{{end}}>
   <summary>More: what happened{{if .Seen}}, agents seen here{{end}}</summary>
   {{with .Happened}}{{template "happened" .}}{{end}}
@@ -60,7 +64,7 @@
 <section class="card status {{.Tone}}" aria-labelledby="status-title" role="status">
   <h1 id="status-title">{{.Title}}</h1>
   {{if .Brake}}{{with $.Brake}}<p class="warn" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{localTimes .After}}{{if .Rules}} <a href="/r/{{$.Repo}}/rules#merge-stop">See it on the Rules tab</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
-  <p>{{if .Facts}}{{localTimes $.AnswerText}}{{else}}{{localTimes .Text}}{{end}}{{with .Link}} <a href="{{.}}">{{$.Answer.LinkText}}</a>{{end}}{{with .Change}} <a href="{{.}}">Change on Team</a>{{end}}</p>
+  <p>{{if .Facts}}{{localTimes $.AnswerText}}{{else}}{{localTimes .Text}}{{end}}{{with .Link}} <a href="{{.}}">{{$.Answer.LinkText}}</a>{{end}}</p>
 </section>
 {{end}}{{end}}{{with .State}}
 <section class="card status {{.Tone}}" aria-labelledby="state-title" role="status">
@@ -92,23 +96,28 @@
 {{/* liveloading is /live's answer while there are no cards yet: a loading row that asks again in a few seconds (#4692). */}}
 {{define "liveloading"}}<div hx-get="/r/{{.Repo}}/live" hx-trigger="load delay:3s" hx-target="#live" hx-swap="innerHTML">{{template "skeleton-live"}}</div>{{end}}
 
-{{/* livebody is Needs you (liveData.Needs): at most three items, the rest folded, then the suggestions, folded as no rush; and Since you were last here. */}}
+{{/* livebody is Needs you (liveData.Needs): at most three items, the first open and the others one line each, the rest folded, then the suggestions, folded as no rush. */}}
 {{define "livebody"}}{{if .Removed}}{{else}}
 {{if or .Limited .Err}}{{else}}{{$n := .Needs}}
 <section class="today-needs-list" id="waiting" aria-labelledby="waiting-title">
-  <h2 id="waiting-title">Needs you</h2>
-  {{if $n.All}}{{template "rows" $n.Shown}}
+  <h2 id="waiting-title" class="sr-only">Needs you</h2>
+  {{if $n.All}}<ul class="today-need-rows">{{range $n.Items}}{{template "today-need" .}}{{end}}</ul>
   {{with $n.More}}<details class="ui-fold" id="needs-more"><summary>{{len .}} more need{{if eq (len .) 1}}s{{end}} you</summary>{{template "rows" .}}</details>{{end}}
-  {{else if .Older}}<p class="muted">Reading what needs you…</p>
-  {{else}}<p class="muted">Nothing needs you right now.</p>{{end}}
+  {{else if .Older}}<p class="today-none">Reading what needs you…</p>
+  {{else}}<p class="today-none">What needs you next shows up here.</p>{{end}}
   {{with .SuggestionCount}}<details class="ui-fold" id="needs-suggestions"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
   {{template "rows" $n.Suggestions}}
   {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="/r/{{$.Repo}}/setup">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
   </details>{{end}}
 </section>
 {{end}}
-{{if .Since}}{{template "sincelast" .Since}}{{else}}<div id="since-last" hx-preserve hidden></div>{{end}}
 {{end}}{{end}}
+
+{{/* today-need is one thing that needs you (needItem): its title and, open, why, its buttons and a link. Opening one closes the others (one name); a closed one's Show opens it and never acts. The class fold keeps it as the person left it through a refresh (app.js). */}}
+{{define "today-need"}}{{with .Row}}<li class="today-need"{{range .Data}} data-{{.Name}}="{{.Value}}"{{end}}><details class="fold" name="needs"{{with .ID}} id="{{.}}"{{end}}{{if $.Open}} open{{end}}><summary><h3 class="ui-row-title">{{if .New}}<span class="ui-pill">New</span> {{end}}{{if .Times}}{{localTimes .Title}}{{else}}{{.Title}}{{end}}</h3><span class="today-need-show" aria-hidden="true">Show</span></summary>
+<div class="today-need-body">{{if .LineHTML}}<p class="ui-row-line">{{.LineHTML}}</p>{{else}}{{with .Line}}<p class="ui-row-line">{{localTimes .}}</p>{{end}}{{end}}{{with .Note}}{{template "notice" .}}{{end}}{{with .Extra}}{{.}}{{end}}
+{{if or .Action .Also .Href .Pill .Value .Stepper}}<div class="ui-row-side">{{$inc := .Include}}{{with .Action}}{{template "ui-action" (.In $inc)}}{{end}}{{range .Also}}{{template "ui-action" (.In $inc)}}{{end}}{{with .Stepper}}{{template "stepper" .}}{{end}}{{if and .Href (not $.SameLink)}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer">See it on {{hostName}} ↗{{else}}>See the details{{end}}</a>{{end}}{{with .Value}}<strong>{{.}}</strong>{{end}}{{template "pill" .Pill}}</div>{{end}}
+{{with .Details}}<details class="working-details"><summary>Details</summary>{{range .}}{{if .}}<span class="path">{{localTimes .}}</span>{{end}}{{end}}</details>{{end}}{{template "fold" .Fold}}</div></details></li>{{end}}{{end}}
 
 {{/* livenow is the lists behind Right now's junction, folded: what works now, what comes next, and the pull requests on their way. */}}
 {{define "livenow"}}{{if .Removed}}{{else}}
@@ -263,9 +272,9 @@
 </section>
 {{end}}
 
-{{/* sincelast is Today's "Since you were last here" (sincelast.go): the changes since the person's last visit, with Undo going through the Rules page's Undo, which asks "Looser:" first when the change back loosens anything (boosted: it goes on to the Rules page, where the answer or the question shows). A refresh of the live part keeps it (the placeholder above has hx-preserve). */}}
+{{/* sincelast is Today's "Since you were last here" (sincelast.go): the changes since the person's last visit, with Undo going through the Rules page's Undo, which asks "Looser:" first when the change back loosens anything (boosted: it goes on to the Rules page, where the answer or the question shows). */}}
 {{define "sincelast"}}
-<section class="card" id="since-last" hx-preserve aria-labelledby="since-last-title">
+<section class="card" id="since-last" aria-labelledby="since-last-title">
   <h2 id="since-last-title">Since you were last here ({{when .Last}})</h2>
   {{with .Summary}}<p class="what">{{.}} · <a href="/r/{{$.Repo}}/report">See them</a></p>{{end}}
   {{template "rows" .Rows}}

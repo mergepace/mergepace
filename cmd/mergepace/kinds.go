@@ -6,7 +6,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
-	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/apperrors/tools"
 	githubqueue "github.com/mergepace/mergepace/internal/codehost/githubhost/mergequeue"
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/identity"
@@ -59,7 +59,7 @@ func init() {
 	integration.RegisterConnectable(&sources.Confluence{Client: docSourceClient})
 	// The error tools a repository connects to (docs/design/errors): each
 	// one the signed webhook's Tools registry lists.
-	for _, t := range apperrors.Tools().All() {
+	for _, t := range tools.Tools().All() {
 		integration.RegisterConnectable(t)
 	}
 	// The task trackers a repository connects to: every registered source

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -63,9 +64,11 @@ func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, 
 		if err := fillOrgIDs(ctx, tx, c.Host, c.OwnerID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO host_connections (id, host, group_id, group_path, owner_id, account_id, login, made_at, pair, hook_secret)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-			ON CONFLICT (id) DO UPDATE SET group_path = $4, owner_id = $5, account_id = $6, login = $7, made_at = $8, pair = $9, ended_at = NULL`,
+		// Connecting it is something happening: its webhooks are looked at.
+		if _, err := tx.Exec(ctx, `INSERT INTO host_connections (id, host, group_id, group_path, owner_id, account_id, login, made_at, pair, hook_secret, active_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $8)
+			ON CONFLICT (id) DO UPDATE SET group_path = $4, owner_id = $5, account_id = $6, login = $7, made_at = $8, pair = $9, ended_at = NULL,
+				active_at = greatest(host_connections.active_at, $8)`,
 			c.ID(), c.Host, c.GroupID, c.GroupPath, c.OwnerID, c.Account, c.Login, c.Made, pair, hookKey); err != nil {
 			return err
 		}
@@ -124,18 +127,45 @@ func (db *DB) hostConnections(ctx context.Context, where string, args ...any) ([
 		if list, err = pgx.CollectRows(rows, scanHostConnection); err != nil {
 			return err
 		}
+		// One read for all of them, so a hundred groups cost what one does.
+		ids := make([]string, len(list))
+		at := make(map[string]int, len(list))
 		for i := range list {
-			rows, err := tx.Query(ctx, `SELECT repo_id, repo_path FROM host_connection_repos WHERE connection_id = $1 ORDER BY repo_path, repo_id`, list[i].ID())
-			if err != nil {
-				return err
-			}
-			if list[i].Repos, err = pgx.CollectRows(rows, pgx.RowToStructByPos[hostconnect.Repo]); err != nil {
-				return err
-			}
+			ids[i] = list[i].ID()
+			at[ids[i]] = i
+		}
+		rows, err = tx.Query(ctx, `SELECT connection_id, repo_id, repo_path FROM host_connection_repos WHERE connection_id = ANY($1) ORDER BY repo_path, repo_id`, ids)
+		if err != nil {
+			return err
+		}
+		var id string
+		var r hostconnect.Repo
+		_, err = pgx.ForEachRow(rows, []any{&id, &r.ID, &r.Path}, func() error {
+			list[at[id]].Repos = append(list[at[id]].Repos, r)
+			return nil
+		})
+		if err != nil {
+			return err
 		}
 		return nil
 	})
 	return list, err
+}
+
+// AdminWorkspaces lists up to two organizations the person is an Admin of
+// through Mergepace itself: one they made, or one with a role of admin or
+// owner granted to the account. Two means "more than one": the caller
+// doesn't guess between them.
+func (db *DB) AdminWorkspaces(ctx context.Context, who workspaces.Person, account int64) ([]workspaces.Workspace, error) {
+	rows, err := db.pool.Query(ctx, `SELECT `+prefixed("w", workspaceCols)+` FROM workspaces w
+		WHERE ($1 <> '' AND w.made_by_id = $1)
+		OR EXISTS (SELECT 1 FROM grants g WHERE g.level = 'org' AND g.level_id = w.id::text AND g.grantee_kind = 'account'
+			AND g.grantee = $2 AND g.role IN ('admin', 'owner'))
+		ORDER BY w.made_at, w.id LIMIT 2`, who.ID, strconv.FormatInt(account, 10))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (workspaces.Workspace, error) { return scanWorkspace(row) })
 }
 
 // HostHookKey is the sealed hook key of the connection named id; ok is false
@@ -220,14 +250,14 @@ func (t hostConnectionTokens) RenewHostToken(ctx context.Context, id string, ren
 
 // TakeDueHostHooks is hosthooks.Store's: each repository goes to one server
 // copy only, until until.
-func (db *DB) TakeDueHostHooks(ctx context.Context, connection string, now, until time.Time, limit int) ([]hosthooks.Due, error) {
+func (db *DB) TakeDueHostHooks(ctx context.Context, connection string, now, until, activeSince time.Time, limit int) ([]hosthooks.Due, error) {
 	rows, err := db.pool.Query(ctx, `WITH due AS (
 			SELECT r.host, r.repo_id FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
-			WHERE r.hook_next <= $2 AND c.pair IS NOT NULL AND ($1 = '' OR c.id = $1)
+			WHERE r.hook_next <= $2 AND c.pair IS NOT NULL AND ($1 = '' OR c.id = $1) AND ($1 <> '' OR c.active_at >= $5)
 			ORDER BY r.hook_next, r.host, r.repo_id LIMIT $4 FOR UPDATE OF r SKIP LOCKED)
 		UPDATE host_connection_repos r SET hook_next = $3 FROM due, host_connections c
 		WHERE r.host = due.host AND r.repo_id = due.repo_id AND c.id = r.connection_id
-		RETURNING r.host, r.repo_id, c.id, c.group_id, r.hook_at IS NULL, c.hook_secret`, connection, now, until, limit)
+		RETURNING r.host, r.repo_id, c.id, c.group_id, r.hook_at IS NULL, c.hook_secret`, connection, now, until, limit, activeSince)
 	if err != nil {
 		return nil, err
 	}
@@ -243,6 +273,17 @@ func (db *DB) SetHostHook(ctx context.Context, d hosthooks.Due, at time.Time, pr
 	}
 	_, err := db.pool.Exec(ctx, `UPDATE host_connection_repos SET hook_at = coalesce($4, hook_at), hook_problem = $5, hook_next = $6
 		WHERE host = $1 AND repo_id = $2 AND connection_id = $3`, d.Host, d.RepoID, d.Connection, in, problem, next)
+	return err
+}
+
+// HostConnectionsActive is hosthooks.Store's: it says something happened at
+// at for the connections with these IDs. One that was active in the hour
+// before is left as it is, so a burst of events writes nothing.
+func (db *DB) HostConnectionsActive(ctx context.Context, ids []string, at time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := db.pool.Exec(ctx, `UPDATE host_connections SET active_at = $2 WHERE id = ANY($1) AND active_at < $2::timestamptz - interval '1 hour'`, ids, at)
 	return err
 }
 

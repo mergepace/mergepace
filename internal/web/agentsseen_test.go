@@ -144,7 +144,7 @@ func TestAgentsSeenPage(t *testing.T) {
 	if strings.Contains(b, "New agents") || strings.Contains(b, "octo/builder-c") {
 		t.Fatalf("Today lists new agents:\n%s", b)
 	}
-	if !strings.Contains(b, "Nothing needs you right now.") || strings.Contains(b, "New agent today") {
+	if !strings.Contains(b, "What needs you next shows up here.") || strings.Contains(b, "New agent today") {
 		t.Fatalf("a new agent shown as stuck:\n%s", b)
 	}
 	if strings.Contains(b, "old-builder") || strings.Contains(b, "/agents/accept") {
@@ -196,7 +196,7 @@ func TestAgentsSeenPage(t *testing.T) {
 	b = live()
 	stuckPart := b
 	if !strings.Contains(stuckPart, "Agent not accepted yet") || !strings.Contains(stuckPart, "It gets no work until an admin accepts it") || !strings.Contains(stuckPart, "builder-x (first seen") ||
-		!strings.Contains(stuckPart, `name="agent" value="builder-x"`) || strings.Contains(stuckPart, "Nothing needs you right now.") {
+		!strings.Contains(stuckPart, `name="agent" value="builder-x"`) || strings.Contains(stuckPart, "What needs you next shows up here.") {
 		t.Fatalf("no Accept for the waiting agent in Stuck now:\n%s", b)
 	}
 	if strings.Contains(b, "octo/builder-c") || strings.Contains(b, "New agents") {
@@ -639,7 +639,7 @@ func TestSeenListsCapped(t *testing.T) {
 		t.Fatalf("setting off: %d waiting, %d new, %d more", len(v.Waiting), len(v.New), v.NewMore)
 	}
 	_, b := get(t, c, srv.URL+"/r/acme/app/live")
-	if strings.Contains(b, "And 5 more: see") || strings.Contains(b, "New agents") || !strings.Contains(b, "Nothing needs you right now.") {
+	if strings.Contains(b, "And 5 more: see") || strings.Contains(b, "New agents") || !strings.Contains(b, "What needs you next shows up here.") {
 		t.Fatalf("new agents shown on Today:\n%s", b)
 	}
 	v = app.seenFor(ctx, "acme/app", settings.Settings{OnlyKnownAgents: true}, false)

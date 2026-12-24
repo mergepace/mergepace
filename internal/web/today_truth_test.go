@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -70,24 +72,22 @@ func TestPullStateIsOneOnTodayAndWork(t *testing.T) {
 			work[n] = card.State
 		}
 	}
-	want := map[string]string{"#1": ui.StateNow, "#2": ui.StateHold, "#3": ui.StateHold, "#4": ui.StateHold, "#5": ui.StateHold,
+	// Tests that run move by themselves, so they are green (owner, 2026-12-24).
+	want := map[string]string{"#1": ui.StateNow, "#2": ui.StateNow, "#3": ui.StateHold, "#4": ui.StateHold, "#5": ui.StateHold,
 		"#6": ui.StateHold, "#7": ui.StateNext, "#8": ui.StateStop, "#9": ui.StateStop}
-	lanes := d.Junction().Lanes
-	if len(lanes) != len(want) {
-		t.Fatalf("lanes %+v", lanes)
-	}
-	for _, l := range lanes {
-		n := strings.TrimPrefix(l.Name, "Pull request ")
-		if l.State != want[n] || work[n] != want[n] {
-			t.Errorf("%s: %s on Today, %s on Work, want %s", n, l.State, work[n], want[n])
+	for _, p := range d.Over.Pulls {
+		n := "#" + strconv.Itoa(p.Number)
+		_, state, words := todayline.PlaceOf(d.linePull(p), false)
+		if state != want[n] || work[n] != want[n] {
+			t.Errorf("%s: %s on Today, %s on Work, want %s", n, state, work[n], want[n])
 		}
-		if says := strings.Contains(l.Text, "needs "); says != (l.State == ui.StateStop) {
-			t.Errorf("%s: %q says it needs someone: %v, state %s", n, l.Text, says, l.State)
+		if says := words == "Needs you"; says != (state == ui.StateStop) {
+			t.Errorf("%s: %q says it needs you: %v, state %s", n, words, says, state)
 		}
 	}
 }
 
-// A paused repository has its paused card; "All clear" never stands beside
+// A paused repository has its paused card; "Nothing needs you" never stands beside
 // it. What needs the person still shows.
 func TestPausedIsNotAllClear(t *testing.T) {
 	t.Parallel()
@@ -102,12 +102,12 @@ func TestPausedIsNotAllClear(t *testing.T) {
 		_, body := get(t, c, srv.URL+"/r/acme/app/live")
 		return body
 	}
-	has(t, page(), "All clear")
+	has(t, page(), "Nothing needs you")
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Paused = &settings.Pause{By: "octo", Since: now} }); err != nil {
 		t.Fatal(err)
 	}
 	body := page()
-	lacks(t, body, "All clear", "Nothing needs you.<")
+	lacks(t, body, "Nothing needs you", "Nothing needs you.<")
 	has(t, body, "<h1>Today</h1>")
 }
 
