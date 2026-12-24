@@ -29,9 +29,11 @@ From the top:
   to the first thing nobody can take and names that, with the same choices
   as **Needs you**. A suggestion to require Mergepace's check says it
   can't be done here when your code host's plan doesn't allow it.
-- **For engineers** (folded): the flow, **Numbers** (merged, time to merge,
-  reviews, test runs cancelled, tokens per merged pull request; "Updated"
-  says when they were worked out), **Where the time went**, **Wasted
+- **For engineers** (folded): the flow, **Numbers** (merged a day, ready to
+  merged, merged first time, runs wasted, main green and biggest wait, each
+  against the days before; "Updated" says when they were worked out), the
+  **More** lines (undone within 7 days, needed a person, agents busy, test
+  minutes per merged, tokens per merged), **Where the time went**, **Wasted
   work**, **Usage**, **Agents**, **Tests on main**, **Files changed by
   several pull requests**, **Everything that happened** (filterable;
   **Changes and actions** goes back 400 days) and **GitHub calls**.
