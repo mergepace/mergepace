@@ -119,23 +119,23 @@ func TestChainCarriesOrgSlug(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	renamed, err := db.RenameWorkspace(ctx, o.ID, o.Name, "northwind", workspaces.Person{ID: alice.ID, Login: alice.Login}, time.Now())
+	renamed, err := db.RenameWorkspace(ctx, o.ID, "Northwind Inc", "northwind", workspaces.Person{ID: alice.ID, Login: alice.Login}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err = db.ReadChain(ctx, appRepo); err != nil || c.Slug != "northwind" || c.Slug != renamed.Slug {
-		t.Fatalf("after the rename: slug %q, err %v", c.Slug, err)
+	if c, err = db.ReadChain(ctx, appRepo); err != nil || c.Slug != "northwind" || c.Slug != renamed.Slug || c.Workspace != "Northwind Inc" {
+		t.Fatalf("after the rename: slug %q, name %q, err %v", c.Slug, c.Workspace, err)
 	}
 	oc, err := db.ReadOrgChain(ctx, appRepo.Host, appRepo.OwnerID, "fabrikam")
-	if err != nil || oc.Slug != "northwind" {
-		t.Fatalf("organization chain: slug %q, err %v", oc.Slug, err)
+	if err != nil || oc.Slug != "northwind" || oc.Workspace != "Northwind Inc" {
+		t.Fatalf("organization chain: slug %q, name %q, err %v", oc.Slug, oc.Workspace, err)
 	}
 	pc, _, err := db.ReadProjectChain(ctx, p.ID)
 	if err != nil || pc.Slug != "northwind" {
 		t.Fatalf("project chain: slug %q, err %v", pc.Slug, err)
 	}
 	other := Repository{Host: "github.com", OwnerID: "999", RepoID: "300", OwnerLogin: "loner", Name: "loner/x"}
-	if c, err = db.ReadChain(ctx, other); err != nil || c.Slug != "" || c.Org.Level.Ref.Name != "loner" {
+	if c, err = db.ReadChain(ctx, other); err != nil || c.Slug != "" || c.Workspace != "" || c.Org.Level.Ref.Name != "loner" {
 		t.Fatalf("code account linked to no organization: slug %q, org %+v, err %v", c.Slug, c.Org, err)
 	}
 }

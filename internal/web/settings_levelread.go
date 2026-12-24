@@ -375,6 +375,8 @@ type levelsRead struct {
 	// account is linked to, "" when it is linked to none (#5505): links to
 	// the organization's pages are built from it, never from the login.
 	slug string
+	// workspace is that workspace's name, "" when linked to none (#682).
+	workspace string
 }
 
 // levelsUnusableError is settings at levels that can't be used: a locked or
@@ -546,7 +548,7 @@ func (s *Server) readLevels(ctx context.Context, repo string, rid repoIDRead) (*
 	if err != nil {
 		return nil, &levelsUnusableError{err: err}
 	}
-	lr := levelsRead{eff: eff, key: serverKey + "|" + storedLevelKey(chain.Org) + "|" + storedLevelKey(chain.Project) + "|" + storedLevelKey(chain.Repo) + keptKey(chain.Kept), given: chain.Kept != nil, slug: chain.Slug}
+	lr := levelsRead{eff: eff, key: serverKey + "|" + storedLevelKey(chain.Org) + "|" + storedLevelKey(chain.Project) + "|" + storedLevelKey(chain.Repo) + keptKey(chain.Kept), given: chain.Kept != nil, slug: chain.Slug, workspace: chain.Workspace}
 	if chain.Project != nil {
 		lr.project = chain.Project.Level.Ref.Name
 	}

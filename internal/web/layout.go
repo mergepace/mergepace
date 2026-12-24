@@ -79,28 +79,32 @@ type menuGroup struct {
 func (menuGroup) Short(repo string) string { return repo[strings.IndexByte(repo, '/')+1:] }
 
 // menuGroups puts the first menuLimit of repos under their workspaces, in
-// owners' order with the one named here first. A workspace with no
+// owners' order with the one at the page here first. places is each
+// lower-cased owner's workspace; two owners of one workspace are one entry. A workspace with no
 // repository yet is listed too; none is folded (docs/design/workspace,
 // "Amendment (owner, 2026-12-23)").
-func menuGroups(owners []crumb, repos []string, projects []crumb, here string) []menuGroup {
+func menuGroups(owners []crumb, places map[string]crumb, repos []string, projects []crumb, here string) []menuGroup {
 	var out []menuGroup
-	at := map[string]int{} // lower-cased name -> its place in out
+	at := map[string]int{} // a workspace's page -> its place in out
 	for _, o := range owners {
-		at[strings.ToLower(o.Text)] = len(out)
+		at[o.Link] = len(out)
 		out = append(out, menuGroup{Name: o.Text, Link: o.Link})
 	}
 	for _, repo := range repos[:min(menuLimit, len(repos))] {
 		owner, _, _ := strings.Cut(repo, "/")
-		k := strings.ToLower(owner)
-		i, ok := at[k]
+		p, ok := places[strings.ToLower(owner)]
+		if !ok {
+			p = crumb{owner, orgPageOf("", owner)}
+		}
+		i, ok := at[p.Link]
 		if !ok { // past headerOrgsMax: its repositories are still listed
 			i = len(out)
-			at[k] = i
-			out = append(out, menuGroup{Name: owner, Link: orgPageOf("", owner)})
+			at[p.Link] = i
+			out = append(out, menuGroup{Name: p.Text, Link: p.Link})
 		}
 		out[i].Repos = append(out[i].Repos, repo)
 	}
-	if i, ok := at[strings.ToLower(here)]; ok && here != "" {
+	if i, ok := at[here]; ok {
 		g := out[i]
 		g.Projects = projects
 		out = slices.Insert(slices.Delete(out, i, i+1), 0, g)
@@ -135,40 +139,43 @@ func headerOwner(r *http.Request, repo string, repos []string) string {
 // and New organization are always there (New organization for someone
 // signed in), with one repository too.
 func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
+	places := map[string]crumb{} // lower-cased owner -> its workspace
 	defer func() {
 		here := ""
 		if len(h.Path) > 0 {
-			here = h.Path[0].Text
+			here = h.Path[0].Link
 		}
-		h.Groups = menuGroups(h.Owners, d.Repos, h.Projects, here)
+		h.Groups = menuGroups(h.Owners, places, d.Repos, h.Projects, here)
 	}()
 	repo := pageRepo(r, d)
 	h.NewProject = "/start"
 	if h.Who != "" {
 		h.NewOrg = newOrgPath
 	}
-	seen := map[string]bool{}
-	firstRepo := map[string]string{} // lower-cased owner -> its first repository
+	// Each owner's workspace, from the chain kept in memory (#5917, #5505),
+	// for the owners listed only. Two code accounts of one workspace are one.
+	seen, listed := map[string]bool{}, map[string]bool{}
+	var firsts []string // the first repository of each owner
 	for _, name := range d.Repos {
 		o, _, _ := strings.Cut(name, "/")
 		if k := strings.ToLower(o); !seen[k] {
 			seen[k] = true
-			firstRepo[k] = name
-			h.Owners = append(h.Owners, crumb{o, orgPageOf("", o)}) // the login until the slug is read below
+			firsts = append(firsts, name)
 		}
 	}
-	s.headerMadeOrgs(r, h, seen)
+	slices.SortFunc(firsts, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	for _, name := range firsts[:min(headerOrgsMax, len(firsts))] {
+		o, _, _ := strings.Cut(name, "/")
+		p := workspaceKept(r.Context(), s, name)
+		places[strings.ToLower(o)] = p
+		if !listed[p.Link] {
+			listed[p.Link] = true
+			h.Owners = append(h.Owners, p)
+		}
+	}
+	s.headerMadeOrgs(r, h, listed)
 	slices.SortFunc(h.Owners, func(a, b crumb) int { return strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text)) })
-	if len(h.Owners) > headerOrgsMax {
-		h.Owners = h.Owners[:headerOrgsMax]
-	}
-	// Each owner with a repository links by its organization's slug from
-	// the chain kept in memory (#5917, #5505), for the owners listed only.
-	for i, o := range h.Owners {
-		if repo, ok := firstRepo[strings.ToLower(o.Text)]; ok {
-			h.Owners[i].Link = s.orgPageKept(r.Context(), repo)
-		}
-	}
+	h.Owners = h.Owners[:min(headerOrgsMax, len(h.Owners))]
 	owner := headerOwner(r, repo, d.Repos)
 	if owner == "" {
 		return
@@ -184,24 +191,34 @@ func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
 			}
 		}
 	}
+	// A workspace's own page is at its slug, which a rename parts from its
+	// code account's login (#682).
+	if from == "" {
+		for _, name := range d.Repos {
+			if o, _, _ := strings.Cut(name, "/"); places[strings.ToLower(o)].Link == orgPageOf("", owner) {
+				from = name
+				break
+			}
+		}
+	}
 	// The organization's page comes from its slug in the chain kept in
 	// memory (#5505), never from the login.
-	org := orgPageOf("", owner)
+	place := crumb{owner, orgPageOf("", owner)}
 	if from != "" {
-		org = s.orgPageKept(r.Context(), from)
+		place = workspaceKept(r.Context(), s, from)
 	}
+	org := place.Link
 	h.NewProject = org + "/projects"
 	onProject := r.PathValue("project")
 	if repo == "" && r.PathValue("owner") == "" {
 		// The home page: no place to name yet, and with several workspaces
 		// none to put a project in either (#654).
-		// Two code accounts of one workspace lead to the same page.
 		if slices.ContainsFunc(h.Owners, func(o crumb) bool { return o.Link != org }) {
 			h.NewProject = ""
 		}
 		return
 	}
-	h.Path = []crumb{{owner, org}}
+	h.Path = []crumb{place}
 	pdb, ok := projectsStoreOf(s.levelsStore())
 	if !ok {
 		return
@@ -246,10 +263,10 @@ func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
 
 // headerMadeOrgs adds to the switcher the organizations the person made
 // with New organization that have no code account yet (no repository
-// leads to them), up to headerOrgsMax. seen holds the lower-cased names
+// leads to them), up to headerOrgsMax. listed holds the pages
 // already listed. A failed read leaves them out: the switcher never
 // waits on it.
-func (s *Server) headerMadeOrgs(r *http.Request, h *header, seen map[string]bool) {
+func (s *Server) headerMadeOrgs(r *http.Request, h *header, listed map[string]bool) {
 	u := s.orgRoleUser(r, false)
 	ostore, ok := workspacesStoreOf(s.levelsStore())
 	if u == nil || !ok {
@@ -266,9 +283,9 @@ func (s *Server) headerMadeOrgs(r *http.Request, h *header, seen map[string]bool
 		return
 	}
 	for _, o := range list {
-		if k := strings.ToLower(o.Name); !seen[k] {
-			seen[k] = true
-			h.Owners = append(h.Owners, crumb{o.Name, workspaceSlugPath(o.Slug)})
+		if p := workspaceSlugPath(o.Slug); !listed[p] {
+			listed[p] = true
+			h.Owners = append(h.Owners, crumb{o.Name, p})
 		}
 	}
 }

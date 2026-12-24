@@ -12,22 +12,22 @@ import (
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
-// slugOf is the slug of the organization the code account is linked to, as
-// store.DB's chain reads carry it (StoredChain.Slug).
-func (l *orgPageLevels) slugOf(host, ownerID string) string {
+// named puts the slug and name of the workspace the code account is linked
+// to into c, as store.DB's chain reads carry them.
+func (l *orgPageLevels) named(c *store.StoredChain, host, ownerID string) {
 	o, _, _ := l.WorkspaceOfAccount(context.Background(), host, ownerID)
-	return o.Slug
+	c.Slug, c.Workspace = o.Slug, o.Name
 }
 
 func (l *orgPageLevels) ReadChain(ctx context.Context, r store.Repository) (store.StoredChain, error) {
 	c, err := l.pageLevels.ReadChain(ctx, r)
-	c.Slug = l.slugOf(r.Host, r.OwnerID)
+	l.named(&c, r.Host, r.OwnerID)
 	return c, err
 }
 
 func (l *orgPageLevels) ReadOrgChain(ctx context.Context, host, ownerID, login string) (store.StoredChain, error) {
 	c, err := l.pageLevels.ReadOrgChain(ctx, host, ownerID, login)
-	c.Slug = l.slugOf(host, ownerID)
+	l.named(&c, host, ownerID)
 	return c, err
 }
 

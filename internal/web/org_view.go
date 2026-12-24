@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -172,12 +173,8 @@ func (d *orgData) inWorkspaces(owners []crumb) {
 		return
 	}
 	d.Several = true
-	has := map[string]bool{}
-	for _, o := range d.owners {
-		has[o] = true
-	}
 	for _, o := range owners {
-		if !has[strings.ToLower(o.Text)] {
+		if !slices.ContainsFunc(d.places, func(p crumb) bool { return p.Link == o.Link }) {
 			if d.View.Page <= 1 && (d.View.Show == "" || d.View.Show == orgShowAll) && strings.Contains(strings.ToLower(o.Text), strings.ToLower(d.View.Q)) {
 				d.Bare = append(d.Bare, o)
 			}

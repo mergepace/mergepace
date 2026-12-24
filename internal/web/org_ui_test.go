@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // The page's own fetch gives the numbers again, without the layout; with
@@ -596,5 +598,70 @@ func TestHomeInviteFollowsRoles(t *testing.T) {
 		if mayInviteTo(r.Context(), app, r, "acme", true) {
 			t.Errorf("%s: the one plain list offers Invite people", login)
 		}
+	}
+}
+
+// #682: Your workspaces and the switcher name a workspace as it is named
+// now, not by its code account, and two code accounts of one workspace are
+// one entry with both their repositories.
+func TestRenamedWorkspaceNamedOnHomeAndSwitcher(t *testing.T) {
+	t.Parallel()
+	o, f := newOrgPageSite(t, "", []string{"loner/x"}, nil)
+	ctx := context.Background()
+	if _, err := f.RenameWorkspace(ctx, fabrikamID, "Fabrikam Inc", "fabrikam-inc", workspaces.Person{}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	o.app.levels.cache.Changed()
+	repos := []string{"acme/app", "loner/x"}
+
+	d := o.app.orgPage(ctx, repos)
+	var groups []string
+	for _, g := range d.Groups {
+		groups = append(groups, g.Name+" "+g.Link)
+	}
+	slices.Sort(groups)
+	if want := []string{"Fabrikam Inc /w/fabrikam-inc", "loner /w/loner"}; !slices.Equal(groups, want) {
+		t.Errorf("groups = %q, want %q", groups, want)
+	}
+	h := header{Who: "octo"}
+	r := o.signedIn(httptest.NewRequest("GET", "/", nil))
+	o.app.headerPlaces(r, pageData{Repos: repos}, &h)
+	d.inWorkspaces(h.Owners)
+	for _, b := range d.Bare {
+		if b.Link == "/w/fabrikam-inc" || b.Link == "/w/loner" {
+			t.Errorf("%v is listed again as having no repository", b)
+		}
+	}
+	r = o.signedIn(httptest.NewRequest("GET", "/r/acme/app/today", nil))
+	r.SetPathValue("owner", "acme")
+	r.SetPathValue("name", "app")
+	h = header{Who: "octo"}
+	o.app.headerPlaces(r, pageData{Repos: repos}, &h)
+	if len(h.Path) == 0 || h.Path[0] != (crumb{"Fabrikam Inc", "/w/fabrikam-inc"}) {
+		t.Errorf("path = %v, want the workspace's name first", h.Path)
+	}
+	if g := h.Groups[0]; g.Name != "Fabrikam Inc" || !slices.Equal(g.Repos, []string{"acme/app"}) {
+		t.Errorf("first in the menu: %+v, want the workspace you are in", g)
+	}
+
+	// The workspace's own page, at its new slug.
+	r = o.signedIn(httptest.NewRequest("GET", "/w/fabrikam-inc", nil))
+	r.SetPathValue("owner", "fabrikam-inc")
+	h = header{Who: "octo"}
+	o.app.headerPlaces(r, pageData{Repos: repos}, &h)
+	if len(h.Path) != 1 || h.Path[0] != (crumb{"Fabrikam Inc", "/w/fabrikam-inc"}) || h.Groups[0].Name != "Fabrikam Inc" {
+		t.Errorf("on its own page: path = %v, first in the menu %+v", h.Path, h.Groups[0])
+	}
+
+	both := map[string]crumb{"acme": {"Fabrikam Inc", "/w/fabrikam-inc"}, "beta": {"Fabrikam Inc", "/w/fabrikam-inc"}}
+	rows := make([]orgBuilt, 2)
+	rows[0].row.Name, rows[1].row.Name = "acme/app", "beta/web"
+	limits := map[string][]string{"acme": {"a"}, "beta": {"b"}}
+	d = o.app.orgPageOf([]string{"acme/app", "beta/web"}, rows, orgReads{places: both, limits: limits})
+	if len(d.Groups) != 1 || len(d.Groups[0].Rows) != 2 || !slices.Equal(d.Limits, []string{"a", "b"}) || len(d.places) != 1 {
+		t.Errorf("two code accounts of one workspace: %+v, limits %q", d.Groups, d.Limits)
+	}
+	if got := menuGroups([]crumb{both["acme"]}, both, []string{"acme/app", "beta/web"}, nil, ""); len(got) != 1 || len(got[0].Repos) != 2 {
+		t.Errorf("menu: %+v, want one workspace with both", got)
 	}
 }
