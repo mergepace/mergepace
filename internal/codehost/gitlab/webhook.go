@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -26,6 +27,28 @@ func CheckWebhook(h http.Header, secret []byte) error {
 		return ErrBadToken
 	}
 	return nil
+}
+
+// EventRepo is the ID of the project a webhook's body names, "" when it names
+// none. Only the token says whether to believe it (CheckWebhook).
+func EventRepo(body []byte) string {
+	var e struct {
+		ProjectID json64 `json:"project_id"`
+		Project   struct {
+			ID json64 `json:"id"`
+		} `json:"project"`
+	}
+	if json.Unmarshal(body, &e) != nil {
+		return ""
+	}
+	id := string(e.Project.ID)
+	if id == "" {
+		id = string(e.ProjectID)
+	}
+	if !numeric(id) {
+		return ""
+	}
+	return id
 }
 
 // CheckEvent is CheckWebhook behind codehost.Hooker: GitLab doesn't sign

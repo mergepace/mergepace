@@ -9,12 +9,12 @@
 <body class="plain connect-group">
 <main class="wide">
     <div class="brand"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"> Mergepace</div>
-    {{if .Reading}}<div id="connect-group" role="status" hx-get="{{.Reading}}" hx-trigger="load" hx-swap="outerHTML" hx-request='{"timeout":60000}'>
+    {{if .Reading}}<div id="connect-group" role="status" hx-get="{{.Reading}}" hx-trigger="load" hx-swap="outerHTML" hx-request='{"timeout":60000}' data-load-part>
     <h1>Connect a {{.Host}} group</h1>
-    <p class="lede">{{.ReadingText}}</p>
+    <p class="lede" data-loading>{{.ReadingText}}</p>
+    <p class="error" data-load-failed hidden>Mergepace couldn't read them from {{.Host}} just now. Reload the page in a minute.</p>
     <noscript><a class="button" href="{{.Reading}}">Show them</a></noscript>
     </div>{{else}}{{template "connectgroup-part" .}}{{end}}
-    {{if not .SignIn}}<form class="row" method="post" action="/logout" hx-boost="true"><button type="submit" class="secondary">Sign out</button></form>{{end}}
 </main>
 </body>
 </html>
@@ -50,7 +50,9 @@
       {{range .Groups}}<li>
         <div><strong>{{.Path}}</strong>
           {{if not .Ended.IsZero}}<span class="hint">Mergepace lost its access on {{when .Ended}}. Connect it again.</span>
-          {{else if .Repos}}<span class="hint">Connected by {{.By}} · {{.Repos}} {{if eq .Repos 1}}repository{{else}}repositories{{end}}</span>{{end}}</div>
+          {{else if .Repos}}<span class="hint">Connected by {{.By}} · {{.Repos}} {{if eq .Repos 1}}repository{{else}}repositories{{end}}{{if .Waiting}} · adding webhooks, {{.Waiting}} to go{{end}}</span>
+          {{if .Problems}}<span class="hint">These send Mergepace nothing yet. It tries again every hour:</span>
+          <ul class="hint">{{range .Problems}}<li>{{.Path}}: {{.Why}}</li>{{end}}{{if .More}}<li>and {{.More}} more</li>{{end}}</ul>{{end}}{{end}}</div>
         <div class="group-actions"><a class="button" href="{{.Pick}}" aria-label="{{if not .Ended.IsZero}}Connect {{.Path}} again{{else if .Repos}}Change {{.Path}}{{else}}Connect {{.Path}}{{end}}">{{if not .Ended.IsZero}}Connect again{{else if .Repos}}Change{{else}}Connect{{end}}</a>
         {{if .Repos}}<form class="row" method="post" action="{{$.Action}}/disconnect" hx-boost="true"><input type="hidden" name="group" value="{{.ID}}"><button type="submit" class="secondary" aria-label="Disconnect {{.Path}}">Disconnect</button></form>{{end}}</div>
       </li>
@@ -58,4 +60,5 @@
     </ul>
     {{else if not .Problem}}<p class="lede">You aren't Maintainer or Owner of any group on {{.Host}}. Ask an Owner of your group there.</p>{{end}}
     {{end}}
+    {{if not .SignIn}}<form class="row" method="post" action="/logout" hx-boost="true"><button type="submit" class="secondary">Sign out</button></form>{{end}}
 </div>{{end}}

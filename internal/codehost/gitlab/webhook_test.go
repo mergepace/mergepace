@@ -48,3 +48,20 @@ func TestCheckWebhook(t *testing.T) {
 		}
 	}
 }
+
+func TestEventRepo(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]string{
+		`{"object_kind":"push","project_id":7,"project":{"id":7}}`: "7",
+		`{"object_kind":"pipeline","project":{"id":8}}`:            "8",
+		`{"object_kind":"push","project_id":9}`:                    "9",
+		`{"project":{"id":"7/../8"}}`:                              "",
+		`{"project":{"id":-1}}`:                                    "",
+		`{}`:                                                       "",
+		`not json`:                                                 "",
+	} {
+		if got := EventRepo([]byte(body)); got != want {
+			t.Errorf("%s: %q, want %q", body, got, want)
+		}
+	}
+}
