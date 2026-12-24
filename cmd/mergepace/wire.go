@@ -125,12 +125,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// The status issue, where a repository's own .mergepace.yml turns
 		// it on: only issues the App itself opened are its own.
 		app.RepoFiles = gh
-		app.StatusIssues = github.IssueWriter{C: gh, Author: func(ctx context.Context) string {
-			if slug := ghApp.Slug(ctx); slug != "" {
-				return slug + "[bot]"
-			}
-			return ""
-		}}
+		app.StatusIssues = github.IssueWriter{C: gh, Author: appLogin(ghApp)}
 	}
 	app.Commit = version
 	app.WebhookSecret = in.Getenv("MERGEPACE_WEBHOOK_SECRET")
@@ -170,6 +165,11 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// current ID (routerConfig).
 	configFor := routerConfig(prefs, app.RepoIDs != nil, app.CurrentRepoID)
 	app.Router = &route.Router{Src: gh, Leases: leases, Config: cfg, ConfigFor: configFor, Now: in.Now, RiskyPaths: app.RiskyPaths, Events: app.Events, Log: log}
+	if ghApp != nil {
+		// Mergepace's own account: an issue it opened for a planner start
+		// counts as a task only as route/plannertasks.go says (#625).
+		app.Router.SelfLogin = appLogin(ghApp)
+	}
 	// Only reviews the merge rules count end a pull request's wait for a
 	// reviewer in the pace signals (#1647).
 	app.Router.ReviewCounts = app.PaceReviewCounts
@@ -750,4 +750,15 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	p.ghCalls, p.Answers = ghCalls, ghAnswers
 	p.starts = starts
 	return p, nil
+}
+
+// appLogin is the GitHub App's own account ("<slug>[bot]"), "" while its
+// name can't be read.
+func appLogin(a *ghapp.App) func(context.Context) string {
+	return func(ctx context.Context) string {
+		if slug := a.Slug(ctx); slug != "" {
+			return slug + "[bot]"
+		}
+		return ""
+	}
 }

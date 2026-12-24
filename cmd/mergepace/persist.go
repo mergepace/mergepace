@@ -604,6 +604,10 @@ func useDatabase(app *web.Server, keeper *persister) {
 		// server copy and a restart hold the same tasks edited after they
 		// were labelled by someone without write access (#5319).
 		app.Router.TaskTexts = taskTextsDB{keeper.conn.Load}
+		// The tasks Mergepace writes for planner starts are kept in the
+		// database, so every server copy and a restart count the same
+		// ones (#625).
+		app.Router.PlannerTasks = plannerTasksDB{keeper.conn.Load}
 		// Tasks set aside after too many review rounds, or too big, aren't
 		// handed out (#316): the rounds are the database's (app.TaskRounds
 		// below), the limits in force read fresh for each call.
@@ -2460,4 +2464,64 @@ func (d quarantineDB) NoteJobRun(ctx context.Context, repo, job string, run int6
 		out = append(out, route.FlakyQuiet{Test: q.Test, Job: q.Job, Issue: q.Issue, Since: q.QuietSince(), Runs: q.QuietRuns})
 	}
 	return out, nil
+}
+
+// plannerTasksDB keeps the tasks Mergepace writes for planner starts in the
+// database (route.PlannerTaskStore, #625). Until the database is connected
+// every call fails: no such task counts, and none is written.
+type plannerTasksDB struct{ conn func() *store.DB }
+
+func plannerTask(p store.PlannerTask) route.PlannerTask {
+	return route.PlannerTask{Start: p.Start, Role: p.Role, Title: p.Title, Key: p.Key, Ref: p.Ref}
+}
+
+func (d plannerTasksDB) PlannerTasks(ctx context.Context, repo string, refs []string) (map[string]route.PlannerTask, error) {
+	db := d.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	rows, err := db.PlannerTasks(ctx, repo, refs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]route.PlannerTask, len(rows))
+	for ref, p := range rows {
+		out[ref] = plannerTask(p)
+	}
+	return out, nil
+}
+
+func (d plannerTasksDB) SavePlannerTask(ctx context.Context, repo, start, title, key string, at time.Time) (route.PlannerTask, error) {
+	db := d.conn()
+	if db == nil {
+		return route.PlannerTask{}, errNoDB
+	}
+	p, err := db.SavePlannerTask(ctx, repo, start, title, key, at)
+	switch {
+	case errors.Is(err, store.ErrNotPlannerStart):
+		return route.PlannerTask{}, route.ErrNotPlannerStart
+	case errors.Is(err, store.ErrPlannerTaskLimit):
+		return route.PlannerTask{}, route.ErrPlannerTaskLimit
+	case errors.Is(err, store.ErrPlannerTitleTaken):
+		return plannerTask(p), route.ErrPlannerTitleTaken
+	case err != nil:
+		return route.PlannerTask{}, err
+	}
+	return plannerTask(p), nil
+}
+
+func (d plannerTasksDB) SetPlannerTaskRef(ctx context.Context, repo, start, title, ref string, at time.Time) error {
+	db := d.conn()
+	if db == nil {
+		return errNoDB
+	}
+	return db.SetPlannerTaskRef(ctx, repo, start, title, ref, at)
+}
+
+func (d plannerTasksDB) EditPlannerTaskText(ctx context.Context, repo, ref, oldKey, newKey string, at time.Time) (bool, error) {
+	db := d.conn()
+	if db == nil {
+		return false, errNoDB
+	}
+	return db.EditPlannerTaskText(ctx, repo, ref, oldKey, newKey, at)
 }
