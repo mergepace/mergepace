@@ -257,7 +257,7 @@ func TestConnectAGroup(t *testing.T) {
 	if resp.Header.Get("Location") != page+"?done=5" {
 		t.Fatalf("back: %d %s\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
 	}
-	if body := open(page+"?done=5", page+"/part?done=5"); !strings.Contains(body, "groupsite is connected, with 1 repository.") || !strings.Contains(body, "Connected by ana · 1 repository<") {
+	if body := open(page+"?done=5", page+"/part?done=5"); !strings.Contains(body, "groupsite is connected, with 1 repository.") || !strings.Contains(body, `<span class="connected">Connected</span> by ana · 1 repository<`) {
 		t.Errorf("after:\n%s", body)
 	}
 	conn, ok, err := db.HostConnectionOfRepo(context.Background(), host, "70")
