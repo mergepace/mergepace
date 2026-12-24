@@ -14,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -181,7 +182,7 @@ func stuckPlaces(cases []store.OperatorCase, nums repoNumbers, now time.Time) st
 			continue
 		}
 		for _, p := range c.Places {
-			out = append(out, stuckPlace{where: nums.name(p.Repo), what: causeWords(c.Cause), since: p.Since, for_: max(now.Sub(p.Since), 0)})
+			out = append(out, stuckPlace{where: nums.name(p.Repo), what: recovery.Words(c.Cause), since: p.Since, for_: max(now.Sub(p.Since), 0)})
 		}
 	}
 	// The longest first; a stable order for equal ones.
@@ -194,12 +195,12 @@ func stuckPlaces(cases []store.OperatorCase, nums repoNumbers, now time.Time) st
 	return out
 }
 
-func causeWords(cause string) string {
-	if cause == "" {
-		return "Work is stuck"
+// capital is s with its first letter in upper case, for a table cell.
+func capital(s string) string {
+	if s == "" {
+		return ""
 	}
-	w := strings.ReplaceAll(cause, "_", " ")
-	return strings.ToUpper(w[:1]) + w[1:]
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // line is the page head's one sentence: running, or what is stuck and for
@@ -211,7 +212,7 @@ func (s stuckSet) line(unread bool) string {
 	case len(s) == 0:
 		return "Running. Nothing is stuck."
 	}
-	l := fmt.Sprintf("Stuck: %s in %s, for %s.", strings.ToLower(s[0].what), s[0].where, duration(s[0].for_))
+	l := fmt.Sprintf("Stuck: %s in %s, for %s.", s[0].what, s[0].where, duration(s[0].for_))
 	if n := len(s) - 1; n > 0 {
 		l += fmt.Sprintf(" %d more %s.", n, plural(n, "place", "places"))
 	}
@@ -224,7 +225,7 @@ func (s stuckSet) table() *ui.Table {
 	}
 	t := &ui.Table{Label: "What is stuck", Head: []string{"Where", "What waits", "For"}, RowHead: true, Stack: true}
 	for _, p := range s {
-		t.Rows = append(t.Rows, []template.HTML{ui.CellBold(p.where), ui.CellText(p.what), ui.CellText(duration(p.for_))})
+		t.Rows = append(t.Rows, []template.HTML{ui.CellBold(p.where), ui.CellText(capital(p.what)), ui.CellText(duration(p.for_))})
 	}
 	return t
 }

@@ -83,3 +83,19 @@ func TestErrorOver(t *testing.T) {
 		}
 	}
 }
+
+// Nothing for an operator to do about a flaky test or a wait Mergepace
+// chose: neither is ever due, and the ones that matter still are.
+func TestStuckDueSkipsWhatNeedsNoOperator(t *testing.T) {
+	t.Parallel()
+	items := []recovery.Item{
+		{Kind: "flaky_test", Ref: "ci", Since: t0},
+		{Kind: "held", Ref: "acme/app", Since: t0},
+		{Kind: "start_blocked", Ref: "acme/app", Since: t0},
+		{Kind: "changes_not_fixed", Ref: "#7", Since: t0},
+	}
+	due, next := StuckDue(items, 0, t0.Add(100*time.Hour))
+	if len(due) != 2 || due[0].Kind != "changes_not_fixed" || due[1].Kind != "start_blocked" || !next.IsZero() {
+		t.Fatalf("due=%v next=%v", due, next)
+	}
+}
