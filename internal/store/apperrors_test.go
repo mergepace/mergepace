@@ -306,4 +306,18 @@ func TestErrorWatches(t *testing.T) {
 	if got, err := db.ErrorWatches(ctx, "acme/other"); err != nil || len(got) != 0 {
 		t.Fatalf("another repository: %+v %v", got, err)
 	}
+	// A task waiting for another's fix: its watch is no fix of its own,
+	// however often that fix merges, and its own fix is its first.
+	waiting := apperrors.Watch{Ref: "err-waiting", By: apperrors.FixBy, Kinds: []string{"err-waiting"}, Commit: "abc",
+		MergedAt: t0, WaitsFor: ref, State: apperrors.Watching, Since: t0}
+	for i, commit := range []string{"abc", "abd"} {
+		waiting.Commit = commit
+		if n, err := db.StartErrorWatch(ctx, "acme/app", waiting); err != nil || n != 0 {
+			t.Fatalf("wait %d: %d fixes %v", i, n, err)
+		}
+	}
+	waiting.Commit, waiting.WaitsFor = "own", ""
+	if n, err := db.StartErrorWatch(ctx, "acme/app", waiting); err != nil || n != 1 {
+		t.Fatalf("its own fix: %d %v", n, err)
+	}
 }

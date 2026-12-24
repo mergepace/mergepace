@@ -30,7 +30,10 @@ func (f *fakeWatches) StartErrorWatch(_ context.Context, _ string, w Watch) (int
 	if ok && strings.EqualFold(old.Commit, w.Commit) {
 		return old.Fixes, nil
 	}
-	w.Fixes = old.Fixes + 1
+	w.Fixes = old.Fixes
+	if w.WaitsFor == "" {
+		w.Fixes++
+	}
 	w.Old = slices.Clone(w.Old)
 	f.w[w.Ref] = w
 	return w.Fixes, nil
@@ -400,6 +403,50 @@ func TestAfterWaitingTaskClosesWhenQuiet(t *testing.T) {
 			at.waits.count() != 1 {
 			t.Fatalf("quiet: %q, %d waits", got, at.waits.count())
 		}
+	}
+}
+
+// #573: a task that waited for another's fix counts that fix as none of
+// its own: seen again after its own first fix, it opens again for an
+// agent, not for a person.
+func TestAfterWaitingTaskOwnFixIsFirst(t *testing.T) {
+	t.Parallel()
+	other := Report{Type: "RangeError", File: "app/list.js", Function: "page", Count: 1}
+	at := newAfter()
+	ctx := context.Background()
+	_ = at.waits.SaveErrorWait(ctx, "acme/app", Wait{Ref: kindRef(other), For: kindRef(afterErr), Since: afterT0, Task: Task{Ref: kindRef(other), By: FixBy}})
+	at.merge(t, "fix1")
+	at.merge(t, "fix1b") // a second fix of the same cause while it still waits
+	if w := at.watches.get(kindRef(other)); w.WaitsFor != kindRef(afterErr) || w.Fixes != 0 {
+		t.Fatalf("waiting watch: %+v", w)
+	}
+	r := other
+	r.At = afterT0.Add(30 * time.Minute)
+	if err := at.a.Saw(ctx, "acme/app", []Report{r}); err != nil { // its wait ends: Release hands it out
+		t.Fatal(err)
+	}
+	if _, err := at.waits.EndErrorWait(ctx, "acme/app", kindRef(other)); err != nil {
+		t.Fatal(err)
+	}
+	at.clock.now = afterT0.Add(time.Hour)
+	if err := at.a.Merged(ctx, "acme/app", kindRef(other), FixBy, "own", nil, at.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	if w := at.watches.get(kindRef(other)); w.Fixes != 1 || w.WaitsFor != "" || w.State != Watching {
+		t.Fatalf("its own fix: %+v", w)
+	}
+	deployed := afterT0.Add(2 * time.Hour)
+	at.deployAt("own", at.clock.now, deployed)
+	r.Version, r.At = "v9", deployed.Add(time.Hour)
+	if err := at.a.Saw(ctx, "acme/app", []Report{r}); err != nil {
+		t.Fatal(err)
+	}
+	got := at.tasks.all()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "reopen "+kindRef(other)+" "+FixBy+": ") {
+		t.Fatalf("seen again after its own first fix: %q", got)
+	}
+	if w := at.watches.get(kindRef(other)); w.State != Reopened {
+		t.Fatalf("state: %+v", w)
 	}
 }
 

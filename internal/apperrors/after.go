@@ -102,7 +102,8 @@ type Watch struct {
 // Watches keeps the watches across restarts and server copies.
 type Watches interface {
 	// StartErrorWatch saves w as ref's watch, replacing a finished one;
-	// fixes is how many fixes of ref merged, w's counted.
+	// fixes is how many fixes of ref merged, w's counted. A watch with
+	// WaitsFor set watches another task's fix and counts as no fix of ref.
 	StartErrorWatch(ctx context.Context, repo string, w Watch) (fixes int, err error)
 	// ErrorWatches are repo's watches still Watching.
 	ErrorWatches(ctx context.Context, repo string) ([]Watch, error)

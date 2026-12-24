@@ -216,9 +216,10 @@ var _ apperrors.Watches = (*DB)(nil)
 
 // StartErrorWatch saves w as the watch of repo's task w.Ref after its fix
 // merged (#573), replacing the watch of an earlier fix; fixes is how many
-// fixes of the task merged, w's counted. The same fix saved again (the
-// same commit) changes nothing, so a merge told twice, or to two server
-// copies, counts once.
+// fixes of the task merged, w's counted. A waiting task's watch
+// (w.WaitsFor set) watches another task's fix, so it counts as no fix of
+// its own. The same fix saved again (the same commit) changes nothing, so
+// a merge told twice, or to two server copies, counts once.
 func (db *DB) StartErrorWatch(ctx context.Context, repo string, w apperrors.Watch) (int, error) {
 	repo = strings.ToLower(strings.TrimSpace(repo))
 	if !strings.Contains(repo, "/") || w.Ref == "" || w.Commit == "" {
@@ -227,9 +228,9 @@ func (db *DB) StartErrorWatch(ctx context.Context, repo string, w apperrors.Watc
 	var fixes int
 	err := db.pool.QueryRow(ctx, `INSERT INTO app_error_watches AS w (repo, ref, by_, kinds, commit_sha, merged_at, fixes, waits_for, old,
 			deployed_at, state, since, version)
-		VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, NULL, $9, $10, '')
+		VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 = '' THEN 1 ELSE 0 END, $7, $8, NULL, $9, $10, '')
 		ON CONFLICT (repo, ref) DO UPDATE SET by_ = EXCLUDED.by_, kinds = EXCLUDED.kinds, commit_sha = EXCLUDED.commit_sha,
-			merged_at = EXCLUDED.merged_at, fixes = w.fixes + 1, waits_for = EXCLUDED.waits_for, old = EXCLUDED.old,
+			merged_at = EXCLUDED.merged_at, fixes = w.fixes + CASE WHEN EXCLUDED.waits_for = '' THEN 1 ELSE 0 END, waits_for = EXCLUDED.waits_for, old = EXCLUDED.old,
 			deployed_at = NULL, state = EXCLUDED.state, since = EXCLUDED.since, version = ''
 		WHERE lower(w.commit_sha) <> lower(EXCLUDED.commit_sha)
 		RETURNING fixes`,
