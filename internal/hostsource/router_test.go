@@ -13,4 +13,5 @@ var (
 	_ route.FileLister    = (*hostsource.Repo)(nil)
 	_ route.CommitPulls   = (*hostsource.Repo)(nil)
 	_ codehost.FileReader = (*hostsource.Repo)(nil)
+	_ route.RepoFiles     = hostsource.Files{}
 )

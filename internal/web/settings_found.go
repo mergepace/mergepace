@@ -39,6 +39,9 @@ func (s *Server) readRepoID(ctx context.Context, repo string) repoIDRead {
 		return repoIDRead{}
 	}
 	if keptIDs(ctx) {
+		if h, i, elsewhere := identElsewhere(ctx, s.Router, repo); elsewhere {
+			return repoIDRead{byID: true, host: h, id: i}
+		}
 		if s.GitHub == nil || s.GitHub.Host() == "" {
 			return repoIDRead{byID: true}
 		}
