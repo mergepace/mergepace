@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -330,6 +331,22 @@ func (r *Runner) text(ctx context.Context, repo string, t learn.Trial, now time.
 // came from (SourceHelper or SourceProposal, with its ID) and its goal.
 type TextIdea struct {
 	Role, Added, Source, Goal string
+}
+
+// AddedIdea is the trial idea for a suggested new text of role, from
+// source (SourceHelper or SourceProposal) with its ID, when role may be
+// tried and text only adds to was (the role's own text now); ok false for
+// anything else. Helper suggestions and agents' proposals both go through
+// it, so they are tried by the same rule.
+func AddedIdea(role, was, text, source string, id int64) (TextIdea, bool) {
+	if !MayTryText(role) {
+		return TextIdea{}, false
+	}
+	added, ok := Added(was, text)
+	if !ok {
+		return TextIdea{}, false
+	}
+	return TextIdea{Role: role, Added: added, Source: source + ":" + strconv.FormatInt(id, 10), Goal: GoalGivenBack}, true
 }
 
 // NewTextTrial is the trial of idea in repo at now, to be saved, when f

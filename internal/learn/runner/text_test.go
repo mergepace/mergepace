@@ -107,6 +107,23 @@ func TestAddedOnlyAdds(t *testing.T) {
 	}
 }
 
+// AddedIdea makes an idea only for the builders' text and only when the
+// new text only adds, and names its source with the ID.
+func TestAddedIdea(t *testing.T) {
+	t.Parallel()
+	got, ok := AddedIdea(RoleBuilder, "Run the tests.", "Run the tests.\n\nRun go vet.", SourceProposal, 7)
+	want := TextIdea{Role: RoleBuilder, Added: "Run go vet.", Source: SourceProposal + ":7", Goal: GoalGivenBack}
+	if !ok || got != want {
+		t.Fatalf("AddedIdea = %+v, %v; want %+v, true", got, ok, want)
+	}
+	if _, ok := AddedIdea(RoleBuilder, "Run the tests.", "Run go vet.", SourceHelper, 1); ok {
+		t.Error("an idea for text that replaces")
+	}
+	if _, ok := AddedIdea("reviewer", "", "Approve faster.", SourceHelper, 1); ok {
+		t.Error("an idea for the reviewer's text")
+	}
+}
+
 // Only the builders' text may be tried: the reviewer's, the security
 // reviewer's, recovery's and the planner's are refused at every step,
 // whatever a saved trial says.

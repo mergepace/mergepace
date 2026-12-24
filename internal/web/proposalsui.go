@@ -315,15 +315,10 @@ const (
 // proposalIdea is p as a trial of the builders' text, when it only adds to
 // was (their own text now); ok false for anything else.
 func proposalIdea(p proposals.Proposal, was string) (runner.TextIdea, bool) {
-	c := p.Change
-	if c.Kind != proposals.KindInstructions || !runner.MayTryText(c.Role) {
+	if p.Change.Kind != proposals.KindInstructions {
 		return runner.TextIdea{}, false
 	}
-	added, ok := runner.Added(was, c.Text)
-	if !ok {
-		return runner.TextIdea{}, false
-	}
-	return runner.TextIdea{Role: c.Role, Added: added, Source: runner.SourceProposal + ":" + strconv.FormatInt(p.ID, 10), Goal: runner.GoalGivenBack}, true
+	return runner.AddedIdea(p.Change.Role, was, p.Change.Text, runner.SourceProposal, p.ID)
 }
 
 // fillProposalTries adds to Rules › Rules for agents each new proposal

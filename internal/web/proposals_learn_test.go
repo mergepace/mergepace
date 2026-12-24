@@ -101,11 +101,11 @@ func (l *textLevels) addStart(at time.Time, ids ...string) {
 
 func (l *textLevels) only(t *testing.T) store.TrialResult {
 	t.Helper()
+	if n := l.count(); n != 1 {
+		t.Fatalf("%d trials, want 1", n)
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.trials) != 1 {
-		t.Fatalf("%d trials, want 1", len(l.trials))
-	}
 	return l.trials[0]
 }
 

@@ -100,9 +100,8 @@ func TestStartInfoRefusesOtherRolesTrial(t *testing.T) {
 func TestStartInfoNoTrialBlockWhilePaused(t *testing.T) {
 	t.Parallel()
 	app, tl, _, ids := trialStartApp(t, "builder")
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
-		st.Paused = &settings.Pause{By: "octo", Since: app.Now()}
-	}); err != nil {
+	pause := func(st *settings.Settings) { st.Paused = &settings.Pause{By: "octo", Since: app.Now()} }
+	if _, _, err := app.Settings.Update("acme/app", pause); err != nil {
 		t.Fatal(err)
 	}
 	if ans := startInfoAs(t, app, ids[0]); strings.Contains(ans.RoleText, trialBlock) {

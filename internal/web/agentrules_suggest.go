@@ -104,15 +104,8 @@ const promptTried = "Being tried on half the builder starts. The Report shows ho
 // promptIdea is sg as a trial of the builders' text, when it only adds to
 // was (their own text now); ok false for anything else.
 func promptIdea(sg helperuse.Suggestion, was string) (runner.TextIdea, bool) {
-	c := sg.Change
-	if c.Kind != helperuse.KindRoleText || !runner.MayTryText(c.Role) {
-		return runner.TextIdea{}, false
-	}
-	added, ok := runner.Added(was, c.Text)
-	if !ok {
-		return runner.TextIdea{}, false
-	}
-	return runner.TextIdea{Role: c.Role, Added: added, Source: runner.SourceHelper + ":" + strconv.FormatInt(sg.ID, 10), Goal: runner.GoalGivenBack}, true
+	idea, ok := runner.AddedIdea(sg.Change.Role, was, sg.Change.Text, runner.SourceHelper, sg.ID)
+	return idea, ok && sg.Change.Kind == helperuse.KindRoleText
 }
 
 // promptFacts reads what the helper may know about repo: the texts and
