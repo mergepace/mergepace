@@ -279,7 +279,7 @@ func TestAgentChecksSkippedNeedCI(t *testing.T) {
 	// The server's minimum already stops red CI on its own line; the
 	// reason a skipped check alone holds is in mergerule's tests.
 	if _, out := canMerge(t, srv.URL, 42); out["allowed"] != false ||
-		!strings.Contains(str(out["why"]), "`tests` not run here") || strings.Contains(str(out["why"])+str(out["needs"]), "Fix them") {
+		!strings.Contains(str(out["why"]), "`tests` not run here") || strings.Contains(str(out["why"])+str(out["needs"]), "Agent checks failed") {
 		t.Fatalf("skipped with CI red: %v", out)
 	}
 
