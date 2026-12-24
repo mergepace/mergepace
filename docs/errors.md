@@ -1,0 +1,66 @@
+# Errors from your app
+
+Mergepace can count the errors your app hits in production, sent by the error tool you already use, so each one can become a task that an agent fixes. This page is about the signed webhook that receives them and what Mergepace keeps. Making tasks from them, and the page to connect a tool, come next ([the design](design/errors/README.md)). For the Mergepace server's own errors, see [Issues for the server's own errors](server-problems.md).
+
+Receiving errors changes nothing by itself: they are only counted.
+
+## Send errors
+
+Each repository connects its error tool once, and gets an address and a signing secret, shown once. Your tool posts each error to the address:
+
+```
+POST /api/v1/errors/error-webhook/{owner}/{name}
+```
+
+The body is one JSON error, or a list of up to 100. Only `type` is needed:
+
+| Field | What it is |
+| --- | --- |
+| `type` | The kind of error, for example `TypeError` |
+| `file`, `function` | Where it happened, without the line number if you can |
+| `group` | Your tool's own name for the group of errors it is in, when it has one |
+| `text` | The error's message |
+| `fatal` | `true` for a crash, or an error your tool calls fatal |
+| `version` | The version of your app that hit it |
+| `environment` | Where it happened. Only `production`, or no environment, counts |
+| `people` | How many people it reached |
+| `count` | How many times it happened, when your tool sends several at once (1 if left out) |
+| `at` | When it happened, such as `2026-12-24T10:00:00Z` (now if left out) |
+| `url` | A link to the error in your tool |
+
+Any other field is ignored and never kept.
+
+Sign each request as the [task webhook](tasks.md#from-a-webhook) is signed: `X-Mergepace-Timestamp` is the Unix time in seconds, and `X-Mergepace-Signature` is `sha256=` and the hex HMAC-SHA256, under the signing secret, of the timestamp, a dot, and the exact body. A request signed more than 5 minutes from now is refused.
+
+For example, with `curl` and `openssl`:
+
+```sh
+body='{"type":"TypeError","file":"app/cart.js","function":"total","text":"total is undefined"}'
+ts=$(date +%s)
+sig=$(printf '%s.%s' "$ts" "$body" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^.* //')
+curl -X POST "https://mergepace.example/api/v1/errors/error-webhook/acme/app" \
+  -H "X-Mergepace-Timestamp: $ts" -H "X-Mergepace-Signature: sha256=$sig" -d "$body"
+```
+
+## What the answers mean
+
+| Answer | Why | What to do |
+| --- | --- | --- |
+| `200`, `counted` | Counted. Its `message` says how many, and why any weren't (not from production, or a new kind past the limit below) | Nothing |
+| `200`, `already_counted` | Mergepace counted this exact request before | Nothing |
+| `400` | Signed rightly, but not the format: the answer says what to fix | Fix the body |
+| `401` | The signature doesn't match, the time is more than 5 minutes off, or the repository isn't connected. Mergepace gives the same answer for all of them, so the address tells a stranger nothing | Check the address, the secret and the sender's clock |
+| `413` | The request is over 64 KB | Send fewer errors at once, or shorter text |
+| `429` | Too many requests with a bad signature from your address in a minute, or too many errors for this connection in 15 minutes | Wait as `Retry-After` says. Send several errors in one request |
+| `503` | The database couldn't be reached, or the server can't open the secret | Sign it again and send it in a minute, or make a new secret |
+
+## What is kept
+
+- **One row per kind of error.** A kind is named by its type, file and function, or by your tool's group. Never by its text or line number, so a new version keeps it. Repeats add to its count, with a count for each day, so a flood of errors never fills the database.
+- Its newest text, the newest 20 versions, whether it was ever fatal, and when it was first and last seen.
+- At most 1,000 kinds for each repository. An error of a new kind past that isn't counted, and the answer says so. A kind not seen for 400 days goes.
+- **The text goes 30 days after the kind was last seen**, the rest after 400 days. Deleting an organization's data deletes both.
+- **Never kept:** what your tool sends about people and requests (user, cookies, headers, request body, values of variables). Mergepace doesn't read those fields, so they are never saved, logged or shown, whatever your tool sends.
+- The text is outside text: anyone who uses your app can cause an error and choose part of its message. It is kept as data and never written to the log.
+
+When two server copies receive the same error, each counts it once, and they make one kind between them.

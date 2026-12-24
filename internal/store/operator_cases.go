@@ -462,3 +462,33 @@ func (db *DB) cleanOperatorSome(ctx context.Context, now time.Time) error {
 	}
 	return nil
 }
+
+// OpenErrorCases lists the server's open error cases, for the job that
+// closes the ones that are over (operator.CloseQuietErrors). At most
+// operatorErrorsMax come back; the rest are met at the next look.
+func (db *DB) OpenErrorCases(ctx context.Context) ([]operator.ErrorCase, error) {
+	rows, err := db.pool.Query(ctx, `SELECT id, last_seen, version FROM operator_cases
+		WHERE owner = '' AND source = $1 AND closed IS NULL ORDER BY last_seen LIMIT $2`, string(operator.Error), operatorErrorsMax)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (c operator.ErrorCase, err error) {
+		return c, r.Scan(&c.ID, &c.LastSeen, &c.Version)
+	})
+}
+
+// operatorErrorsMax bounds one look at the open error cases: the oldest
+// seen come first, and they are the ones that can be over.
+const operatorErrorsMax = 500
+
+// CloseErrorCase closes open error case id for Mergepace itself (no
+// person: closed_by stays empty), saying why. closed is false for a case
+// that is closed already, not an error one, or unknown.
+func (db *DB) CloseErrorCase(ctx context.Context, id int64, why string, now time.Time) (closed bool, err error) {
+	tag, err := db.pool.Exec(ctx, `UPDATE operator_cases SET closed = $2, closed_by = '', closed_why = $3
+		WHERE id = $1 AND owner = '' AND source = $4 AND closed IS NULL`, id, now, cutText(why, operatorWhyMax), string(operator.Error))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}

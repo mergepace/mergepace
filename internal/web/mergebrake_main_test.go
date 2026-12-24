@@ -402,7 +402,7 @@ func TestUnnamedRedDecisionLooksAgain(t *testing.T) {
 func TestOwnRevertMergesWhileMainIsRed(t *testing.T) {
 	t.Parallel()
 
-	app, h := approvedSite(t, true)
+	app, _ := approvedSite(t, true)
 	ownRevertOf(t, app, events.AutoReverted, 42)
 	if stop, _ := app.mergeStop("acme/app", mergerule.Default()); stop == nil {
 		t.Fatal("no stop after a bad merge to test against")
@@ -423,7 +423,7 @@ func TestOwnRevertMergesWhileMainIsRed(t *testing.T) {
 		t.Fatal("the brake no longer holds the repository")
 	}
 	app.runCheck(context.Background(), "acme/app", 42, 0)
-	if got := merges(h); !reflect.DeepEqual(got, []string{"PUT squash abc123"}) {
+	if got := app.RevertHost.(*revertHost).merges; !reflect.DeepEqual(got, []string{"abc123"}) {
 		t.Fatalf("Mergepace's own revert: merges %v", got)
 	}
 }
@@ -481,7 +481,11 @@ func TestOtherRevertsWaitWhileMainIsRed(t *testing.T) {
 				t.Fatalf("can_merge: %+v (held %v)", ans, held)
 			}
 			app.runCheck(context.Background(), "acme/app", 42, 0)
-			if got := merges(h); len(got) != 0 {
+			got := merges(h)
+			if rh, ok := app.RevertHost.(*revertHost); ok {
+				got = append(got, rh.merges...)
+			}
+			if len(got) != 0 {
 				t.Fatalf("merged: %v", got)
 			}
 		})

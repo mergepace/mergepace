@@ -198,6 +198,12 @@ type Config struct {
 		// comes from the repository's saved settings only, never from a
 		// .mergepace.yml, so a file in the repository can't turn one on.
 		Sources []string `yaml:"-"`
+		// PlannerTasks is who writes the planner's tasks (tasks design,
+		// "Mergepace writes the planner's tasks"; #626): PlannerTasksPlanner
+		// (the default, also for a value Mergepace can't read) or the place
+		// Mergepace writes them in (PlannerTasksPlaces). See
+		// config_plannertasks.go.
+		PlannerTasks string `yaml:"planner_tasks"`
 	} `yaml:"tasks"`
 	// Leases tunes file claims.
 	Leases struct {
@@ -711,6 +717,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := AppErrorsError(c.AppErrors); err != nil {
+		return err
+	}
+	if err := PlannerTasksError(c.Tasks.PlannerTasks); err != nil {
 		return err
 	}
 	if !KnownTriage(c.Triage) {

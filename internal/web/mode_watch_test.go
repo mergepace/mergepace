@@ -233,7 +233,7 @@ func TestModePage(t *testing.T) {
 	}
 	// Looser: nothing saved until "Use it".
 	code, b := post(url.Values{"mode": {"full"}}, "")
-	if code != http.StatusOK || mode() != settings.ModeWatch || !strings.Contains(b, "This change is looser") ||
+	if code != http.StatusOK || mode() != settings.ModeWatch || !strings.Contains(b, "Nothing is changed yet.") ||
 		!strings.Contains(b, "Looser: Mergepace will hand out tasks") || !strings.Contains(b, "Looser: Mergepace and agents will merge") {
 		t.Fatalf("looser without confirming: %d %s", code, mode())
 	}

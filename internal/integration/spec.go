@@ -22,6 +22,7 @@ const (
 	AreaDocSource  Area = "doc_source"  // where documents agents may read come from
 	AreaIdentity   Area = "identity"    // signs people in
 	AreaModel      Area = "model"       // a language model recovery asks (docs/design/recovery)
+	AreaErrorTool  Area = "error_tool"  // sends the errors a team's app hits (docs/design/errors)
 )
 
 // OptionKind is how an option is typed in.

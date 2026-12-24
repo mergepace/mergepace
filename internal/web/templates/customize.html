@@ -25,7 +25,8 @@
   <input type="hidden" name="open_pick" value="{{.OpenPick}}">
   <ol class="custom-lines">
   {{range $l := .Lines}}{{$p := printf "r%d_" .N}}
-  <li{{if .Fixed}} class="always-on"{{else if .Picking}} class="picking"{{end}} id="line-{{.N}}"{{if and $v.CanEdit (not .Fixed)}} draggable="true" data-line="{{.N}}"{{end}}>
+  <li{{if .Fixed}} class="always-on"{{else if .Picking}} class="picking"{{end}} id="line-{{.N}}"{{if eq $v.At (printf "line-%d" .N)}} tabindex="-1" data-focus{{end}}{{if and $v.CanEdit (not .Fixed)}} draggable="true" data-line="{{.N}}"{{end}}>
+    <span class="hint">{{.N}}.</span>
     <input type="hidden" name="{{$p}}name" value="{{.Name}}">
     {{if .Raw.Dragged}}<input type="hidden" name="{{$p}}dragged" value="1">{{end}}
     {{range .Conds}}<input type="hidden" name="{{$p}}has" value="{{.Kind}}">{{$c := .}}{{range .Opened}}<input type="hidden" name="{{$p}}{{$c.Kind}}_open" value="{{.}}">{{end}}{{end}}
@@ -109,7 +110,7 @@
   {{if or .AnyCount .Uncounted}}<p class="hint">Counts are of {{if .CountMore}}the {{.Counted}} newest{{else}}your{{end}} open pull requests.{{if .Uncounted}} {{.Uncounted}} can't be checked right now and aren't counted.{{end}}</p>{{end}}
 </section>
 {{if .CanEdit}}
-<section class="card" aria-labelledby="eff" id="before-save">
+<section class="card" aria-labelledby="eff" id="before-save"{{if eq .At "before-save"}} tabindex="-1" data-focus{{end}}>
   <h2 id="eff">Before you save</h2>
   {{if .Looser}}
   <div id="customize-looser" tabindex="-1" data-focus>

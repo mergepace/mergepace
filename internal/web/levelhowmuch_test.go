@@ -209,8 +209,8 @@ func TestOrgHowMuchLimits(t *testing.T) {
 	wantIn(t, "raise merges", page, "Looser:", "Looser:")
 	_, page = o.post("/w/acme/rules", form("setting", "claim_minutes", "act", "set", "value", "200", "v", "0"))
 	wantIn(t, "raise claim", page, "Looser: a quiet agent keeps its task 200 minutes, instead of 120.")
-	if n := strings.Count(page, `class="ui-looser-title"`); n != 1 {
-		t.Errorf("raise claim shows %d Looser lines for one change, want 1 (the preview's):\n%s", n, page)
+	if n := strings.Count(page, `class="ui-looser"`); n != 1 {
+		t.Errorf("raise claim shows %d Looser questions for one change, want 1 (the preview's):\n%s", n, page)
 	}
 	if len(o.fl.savesMade()) != 1 {
 		t.Fatalf("a looser limit saved without Use it: %+v", o.fl.savesMade())

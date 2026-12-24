@@ -588,6 +588,23 @@ type modeView struct {
 	Confirm string
 }
 
+// LooserUI is the question before a mode that lets Mergepace do more; nil
+// when nothing is asked. held is the version of the levels the page shows.
+func (v *modeView) LooserUI(held string) *uiLooser {
+	if len(v.Looser) == 0 {
+		return nil
+	}
+	fields := []string{"mode", v.Pick, "confirm", v.Confirm}
+	if held != "" {
+		fields = append(fields, "lv", held)
+	}
+	use := uiPostAction("Use it", repoPath(v.Repo)+"/mode", fields...)
+	use.Plain, use.Primary = true, true
+	ask := uiLooserAsk("mode-ask", use, &uiAction{Label: "Cancel", Href: repoPath(v.Repo) + "/rules#mode"}, v.Looser...)
+	ask.Title = "Nothing is changed yet."
+	return ask
+}
+
 // modeChoice is one mode's button.
 type modeChoice struct {
 	Value, Name, Text string

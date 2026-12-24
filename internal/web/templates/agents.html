@@ -101,7 +101,7 @@
 </section>
 {{if .Tab}}{{template "needs" .}}{{end}}
 {{if .Tab}}{{with .Add.Made}}
-<div class="card just-made" role="status" id="made-secret">
+<div class="card just-made" role="status" id="made-secret" tabindex="-1" data-focus>
   <p><strong>Saved. Copy the {{.Label}} now: it's shown once.</strong></p>
   {{template "copyline" (dict "Rows" 1 "ID" "made-secret-value" "Label" (printf "The %s" .Label) "Text" .Secret "ButtonLabel" (printf "Copy the %s" .Label))}}
   {{with .Help}}<p class="hint">{{.}}</p>{{end}}
@@ -297,7 +297,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 
 {{/* A launcher form of "Add an agent" (agentsadd.go): the fields its kind's Spec asks for, the task size under More choices, and Save. */}}
 {{define "launcherform"}}{{$f := .Form}}
-  {{if $f.Err}}<p class="error" role="alert" id="{{$f.ID}}-error">{{$f.Err}}</p>{{end}}
+  {{if $f.Err}}<p class="error" role="alert" id="{{$f.ID}}-error" tabindex="-1" data-focus>{{$f.Err}}</p>{{end}}
   {{if $f.CanAdd}}<form method="post" action="{{$f.Action}}" id="{{$f.ID}}-form" autocomplete="off">
     {{if ne $f.ID "routine"}}<input type="hidden" name="kind" value="{{$f.Kind}}">{{end}}
     {{with $f.Replaces}}<input type="hidden" name="replaces" value="{{.}}">

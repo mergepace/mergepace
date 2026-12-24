@@ -680,7 +680,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		loops.start(func() { rechecker.Run(ctx) })
 		later(func() { go app.RecheckStale(ctx) })
 	}
-	later(func() { report.start(ctx, app.StatusIssues, keeper, cfg.Tasks.Label) })
+	later(func() { report.start(ctx, app.StatusIssues, keeper, cfg.Tasks.Label, due) })
 	// The status issue (docs/design/ui, "When you're away"), on one server
 	// copy at a time with a database, so two copies never open two issues.
 	if keeper != nil {
@@ -705,6 +705,11 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// the suggestions live in the database, so none without one.
 	if keeper != nil {
 		loops.alone(ctx, "token reports", keeper.conn.Load, app.KeepTokenReports, log)
+	}
+	// The cases of server errors that stayed away close by themselves
+	// (#736): a job on the due-work scheduler, woken when a case opens.
+	if keeper != nil {
+		loops.alone(ctx, "operator error cases", keeper.conn.Load, keepErrorCases(due, keeper.conn.Load, background, log), log)
 	}
 	// Trials of "Mergepace tries changes and keeps what helps" (#553): a
 	// job per repository on the due-work scheduler, reading saved facts

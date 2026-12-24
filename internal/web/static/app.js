@@ -17,6 +17,27 @@ function mpTyped(root) {
   return false;
 }
 
+// mpShow brings el on screen when it isn't all there: to the middle, or from
+// its top when it is taller than the screen. On a phone the repository's
+// tabs cover the bottom.
+function mpShow(el) {
+  var tabs = document.querySelector(".appbar > nav"), bottom = innerHeight, r = el.getBoundingClientRect();
+  if (tabs && getComputedStyle(tabs).position === "fixed") bottom = tabs.getBoundingClientRect().top;
+  if (r.top < 0 || r.bottom > bottom) el.scrollIntoView({ block: r.height < bottom ? "center" : "start" });
+}
+// mpNoFocus: nothing on the page has the focus.
+function mpNoFocus() { return !document.activeElement || document.activeElement === document.body; }
+// mpAsk gives the part of root marked data-focus the focus, so it is read
+// out and answered, and brings it on screen: a question asked first
+// ("Looser:"), what went wrong, a secret shown once, the rule a button
+// changed.
+function mpAsk(root) {
+  var q = root && root.querySelector("[data-focus]");
+  if (!q) return;
+  q.focus({ preventScroll: true });
+  mpShow(q);
+}
+
 // Copy buttons: <button data-copy="input-id">.
 document.addEventListener("click", function (e) {
   var b = e.target.closest("[data-copy]");
@@ -393,6 +414,12 @@ document.addEventListener("htmx:configRequest", function (e) {
     var ev = d.requestConfig && d.requestConfig.triggeringEvent;
     return !press(d) && !(ev && /^(click|submit|change|input|key|toggle)/.test(ev.type));
   }
+  // redraws: a form that shows what it would do as it is filled in
+  // (Customize) isn't answered yet: the page stays where the person is.
+  function redraws(d) {
+    var el = d.requestConfig && d.requestConfig.elt;
+    return !!(el && el.hasAttribute && el.hasAttribute("data-drop-late"));
+  }
   function repeats(el) { return /every |mp:changed/.test((el && el.getAttribute && el.getAttribute("hx-trigger")) || ""); }
   function words(el) {
     if (!el) return "";
@@ -418,10 +445,10 @@ document.addEventListener("htmx:configRequest", function (e) {
     });
   }
   function foldWords(d) { var s = d.querySelector("summary"); return s ? s.getAttribute("aria-label") || words(s) : ""; }
-  function ownWords(el) { return el.tagName + (el.getAttribute("aria-label") || words(el)); }
-  var scrolls = "[role=region][tabindex], pre", focusable = "summary, a, button";
+  function ownWords(el) { return el.tagName + (el.getAttribute("aria-label") || (el.matches("select, input") ? el.name : words(el))); }
+  var scrolls = "[role=region][tabindex], pre", focusable = "summary, a, button, select, input:not([type=hidden])";
   function keep(d) {
-    var b = { folds: {}, scrolls: {}, focus: null, mine: null, said: null, old: new Set(), byItself: byItself(d) };
+    var b = { folds: {}, scrolls: {}, at: null, focus: null, mine: null, said: null, old: new Set(), byItself: byItself(d) };
     each("details", foldWords, function (k, el) {
       b.folds[k] = { open: el.open, touched: !!el._mpTouched };
       b.old.add(el);
@@ -430,12 +457,13 @@ document.addEventListener("htmx:configRequest", function (e) {
       if (el.scrollLeft || el.scrollTop) b.scrolls[k] = [el.scrollLeft, el.scrollTop];
       b.old.add(el);
     });
-    if (!b.byItself) b.said = answerLines().map(function (a) { return a[0]; });
-    var at = document.activeElement;
-    if (at && at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
-    // htmx puts the focus back on an id too, but not into a fold it has just
-    // drawn closed: the text a person selected there would be let go.
-    if (at && at.id) b.field = { id: at.id, value: at.value, from: at.selectionStart, to: at.selectionEnd };
+    if (!b.byItself && !redraws(d)) b.said = answerLines().map(function (a) { return a[0]; });
+    var at = document.activeElement, sent = d.requestConfig && d.requestConfig.elt;
+    if (mpNoFocus()) at = sent && sent._mpAt;
+    if (at) {
+      if (at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
+      b.at = { el: at, value: at.value, from: at.selectionStart, to: at.selectionEnd, top: at.getBoundingClientRect().top };
+    }
     if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
       var own = d.requestConfig.elt.closest("details");
       if (own && (!own.matches(folds) || own.closest(".ui-row"))) each("details", foldWords, function (k, el) { if (el === own) b.mine = k; });
@@ -462,17 +490,26 @@ document.addEventListener("htmx:configRequest", function (e) {
       el.scrollLeft = b.scrolls[k][0];
       el.scrollTop = b.scrolls[k][1];
     });
-    if (b.focus && (!document.activeElement || document.activeElement === document.body)) {
-      each(focusable, ownWords, function (k, el) { if (k === b.focus) el.focus({ preventScroll: true }); });
-      b.focus = null;
+    var at = b.at, f = at && again(b);
+    if (!f) return;
+    // htmx puts the focus back on an id too, but not into a fold it has just
+    // drawn closed: the text a person selected there would be let go.
+    if (mpNoFocus() && (!f.id || f.value === at.value)) {
+      f.focus({ preventScroll: true });
+      if (typeof at.from === "number" && f.value === at.value && document.activeElement === f) f.setSelectionRange(at.from, at.to);
     }
-    if (b.field && (!document.activeElement || document.activeElement === document.body)) {
-      var f = document.getElementById(b.field.id);
-      if (f && f.value === b.field.value) {
-        f.focus({ preventScroll: true });
-        if (typeof b.field.from === "number" && document.activeElement === f) f.setSelectionRange(b.field.from, b.field.to);
-      }
-    }
+    // It stays where it is on screen: what is drawn above it pushes it away,
+    // and some browsers follow what the answer replaced.
+    var by = f.getClientRects().length ? f.getBoundingClientRect().top - at.top : 0;
+    if (!settled && at.top >= 0 && at.top < innerHeight && Math.abs(by) >= 1) scrollBy(0, by);
+  }
+  // again is what had the focus, or the one drawn in its stead.
+  function again(b) {
+    var was = b.at.el, now = null;
+    if (was.isConnected) return was;
+    if (was.id) return document.getElementById(was.id);
+    if (b.focus) each(focusable, ownWords, function (k, el) { if (k === b.focus) now = el; });
+    return now;
   }
   function editing(part) {
     var at = document.activeElement;
@@ -535,11 +572,7 @@ document.addEventListener("htmx:configRequest", function (e) {
     b.said = null;
     if (box && box.firstElementChild) return;
     var fresh = answerLines().filter(function (a) { return had.indexOf(a[0]) < 0; })[0];
-    if (!fresh) return;
-    var r = fresh[1].getBoundingClientRect(), head = document.querySelector(".appbar > nav");
-    var bottom = innerHeight;
-    if (head && getComputedStyle(head).position === "fixed") bottom = head.getBoundingClientRect().top;
-    if (r.top < 0 || r.bottom > bottom) fresh[1].scrollIntoView({ block: "center" });
+    if (fresh) mpShow(fresh[1]);
   }
   document.addEventListener("htmx:oobAfterSwap", function () { back(false); });
   document.addEventListener("htmx:afterSwap", function () { back(false); });
@@ -615,6 +648,9 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
     var d = e.detail, el = d && d.elt;
     if (!el || !el.matches || !d.requestConfig || String(d.requestConfig.verb).toLowerCase() === "get") return;
     var busy = buttons(el).filter(function (b) { return !b.disabled; });
+    // A button that is disabled lets the focus go: it has it back with the
+    // answer, or on the button drawn in its place (keep, above).
+    el._mpAt = busy.indexOf(document.activeElement) >= 0 ? document.activeElement : null;
     busy.forEach(function (b) { b.disabled = true; b.setAttribute("aria-busy", "true"); });
     el._mpBusy = busy;
   });
@@ -622,7 +658,8 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
     var el = e.detail && e.detail.elt;
     if (!el || !el._mpBusy) return;
     el._mpBusy.forEach(function (b) { b.disabled = false; b.removeAttribute("aria-busy"); });
-    el._mpBusy = null;
+    if (el._mpAt && el._mpAt.isConnected && mpNoFocus()) el._mpAt.focus({ preventScroll: true });
+    el._mpBusy = el._mpAt = null;
   });
 })();
 
@@ -722,8 +759,7 @@ document.addEventListener("htmx:afterSettle", function (e) {
   var t = e.detail && e.detail.target;
   var box = document.getElementById("answers") || document.getElementById("change-merge");
   if (!box || !t || (t !== box && !box.contains(t) && t.id !== box.id)) return;
-  var q = box.querySelector("[data-focus]");
-  if (q) q.focus();
+  mpAsk(box);
 });
 
 // Customize your rules: drag a rule onto another to move it there. It posts
@@ -786,11 +822,7 @@ document.addEventListener("htmx:afterSettle", function (e) {
   });
   // After a redraw, a question the page asks first ("Looser:", a problem)
   // takes the focus.
-  document.addEventListener("htmx:afterSettle", function () {
-    var box = document.getElementById("customize");
-    var q = box && box.querySelector("[data-focus]");
-    if (q) q.focus();
-  });
+  document.addEventListener("htmx:afterSettle", function () { mpAsk(document.getElementById("customize")); });
 })();
 
 // Steppers (− value +, the "stepper" block): − and + step the box by its
@@ -874,6 +906,9 @@ function mpOpenHash() {
   mpHashOpened = location.href;
 }
 mpOpenHash();
+// A form that posts as a whole page is answered with one the browser shows
+// from its top: what it asks is often far below that.
+if (!location.hash) mpAsk(document.getElementById("main"));
 window.addEventListener("hashchange", mpOpenHash);
 document.addEventListener("htmx:load", mpOpenHash);
 
