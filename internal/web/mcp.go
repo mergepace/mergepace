@@ -738,12 +738,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 		},
 		{
 			Name: "claim_task", Title: "Claim files for my own task",
-			Description: "Claim a task you chose yourself and the files it will touch, so other agents are routed around it. Returns status assigned with a claim ID, conflict (the files are busy, with who holds them), or wait.",
+			Description: "Claim a task you chose yourself and the files it will touch, so other agents are routed around it. Leave out paths for a task on the repository's list that has a Paths line: its own files are claimed, and the answer lists them. Any other task needs paths. Returns status assigned with a claim ID, conflict (the files are busy, with who holds them), or wait.",
 			InputSchema: obj(map[string]any{
 				"repo": repoProp, "agent": agentProp, "rules_version": rulesVersionProp,
 				"task":  map[string]any{"type": "string", "description": "A short name, e.g. #42 or fix-login.", "maxLength": 200},
-				"paths": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.MaxPathLength}, "minItems": 1, "maxItems": 200, "description": "Files or globs in the repository, e.g. api/users.go, web/src/settings/**: not starting with / and with no .., backtick, invisible or control characters."},
-			}, "agent", "task", "paths"),
+				"paths": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.MaxPathLength}, "maxItems": 200, "description": "Optional for a task on the list with a Paths line, which is claimed with its own files. Otherwise files or globs in the repository, e.g. api/users.go, web/src/settings/**: not starting with / and with no .., backtick, invisible or control characters."},
+			}, "agent", "task"),
 			Call: func(ctx context.Context, args json.RawMessage) (any, error) {
 				var a struct {
 					Repo, Agent, Task string
@@ -775,12 +775,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				if !route.PlainText(a.Task) {
 					return nil, &mcp.UserError{Msg: route.PlainTextRule}
 				}
-				if a.Task == "" || len(a.Task) > 200 || len(a.Paths) == 0 || len(a.Paths) > 200 {
-					return nil, &mcp.UserError{Msg: `Send a "task" name and 1 to 200 "paths".`}
+				if a.Task == "" || len(a.Task) > 200 || len(a.Paths) > 200 {
+					return nil, &mcp.UserError{Msg: `Send a "task" name and at most 200 "paths".`}
 				}
-				paths, ok := route.ClaimPaths(a.Paths)
-				if !ok {
-					return nil, &mcp.UserError{Msg: route.PathRule}
+				paths, msg := s.claimPaths(repo, a.Task, a.Paths)
+				if msg != "" {
+					return nil, &mcp.UserError{Msg: msg}
 				}
 				if err := s.handoutRefusal(ctx, repo); err != nil {
 					return nil, &mcp.UserError{Msg: err.Error()}

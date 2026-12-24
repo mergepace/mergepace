@@ -13,6 +13,7 @@ package operator
 import (
 	"context"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -59,6 +60,13 @@ type Deps struct {
 	Caps    func() orglimits.Limits
 	Deletes func() admin.DeleteStore
 	Host    func() string
+	// Mode reads repo's recovery mode, from the settings saved for it, or
+	// read fresh from the database when fresh (just before a press); nil:
+	// unknown, so a fix can only be suggested (fixes.go).
+	Mode func(ctx context.Context, repo string, fresh bool) (recovery.Mode, error)
+	// Wake asks for repo's dispatcher run now, after a fix was asked for
+	// it; nil: it runs at the repository's next run.
+	Wake func(ctx context.Context, repo string)
 	// IsHX says r asks for a part of a page (an htmx press).
 	IsHX func(r *http.Request) bool
 	// Render answers with the page, or with its block for an htmx
@@ -123,10 +131,20 @@ type CaseView struct {
 	Sentence string
 	From     string
 	Facts    []string
-	Places   []string
-	Open     bool
+	Places   []Place
+	// FixesShown: each place shows its safe fix (a stuck-work case, with
+	// a store for fixes).
+	FixesShown bool
+	Open       bool
 	// How it ended, when it did.
 	EndedLine string
+}
+
+// Place is one stuck thing on a case: where and since when, and its safe
+// fix (fixes.go) when the case shows fixes.
+type Place struct {
+	Text string
+	Fix  template.HTML
 }
 
 // Register adds the pages' routes.
@@ -137,6 +155,8 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("POST /admin/case/{id}/close", d.Wrap(h.closeCase))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
 	mux.Handle("GET /admin/workspace/{name}", d.Wrap(h.workspace))
+	mux.Handle("GET /admin/workspace/{name}/fix/{id}", d.Wrap(h.fixCell))
+	mux.Handle("POST /admin/workspace/{name}/fix/{id}", d.Wrap(h.pressFix))
 }
 
 type handler struct{ Deps }
@@ -370,8 +390,17 @@ func (h *handler) caseView(ctx context.Context, db Store, id int64) (*View, bool
 	if c.Version != "" {
 		cv.Facts = append(cv.Facts, "On version "+c.Version+".")
 	}
+	var fixes *fixSet
+	if c.Source == operator.Stuck && c.Open() {
+		fixes = h.readFixes(ctx, db, c.Owner, h.Now())
+	}
+	cv.FixesShown = fixes != nil
 	for _, p := range c.Places {
-		cv.Places = append(cv.Places, fmt.Sprintf("%s, %s: stuck since %s.", n.name(p.Repo), p.Ref, when(p.Since, h.Now())))
+		pl := Place{Text: fmt.Sprintf("%s, %s: stuck since %s.", n.name(p.Repo), p.Ref, when(p.Since, h.Now()))}
+		if fixes != nil {
+			pl.Fix = fixes.cell(p.Repo, p.Ref, n.name(p.Repo), c.ID)
+		}
+		cv.Places = append(cv.Places, pl)
 	}
 	if !c.Open() {
 		by := "Mergepace"

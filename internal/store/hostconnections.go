@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -124,18 +125,45 @@ func (db *DB) hostConnections(ctx context.Context, where string, args ...any) ([
 		if list, err = pgx.CollectRows(rows, scanHostConnection); err != nil {
 			return err
 		}
+		// One read for all of them, so a hundred groups cost what one does.
+		ids := make([]string, len(list))
+		at := make(map[string]int, len(list))
 		for i := range list {
-			rows, err := tx.Query(ctx, `SELECT repo_id, repo_path FROM host_connection_repos WHERE connection_id = $1 ORDER BY repo_path, repo_id`, list[i].ID())
-			if err != nil {
-				return err
-			}
-			if list[i].Repos, err = pgx.CollectRows(rows, pgx.RowToStructByPos[hostconnect.Repo]); err != nil {
-				return err
-			}
+			ids[i] = list[i].ID()
+			at[ids[i]] = i
+		}
+		rows, err = tx.Query(ctx, `SELECT connection_id, repo_id, repo_path FROM host_connection_repos WHERE connection_id = ANY($1) ORDER BY repo_path, repo_id`, ids)
+		if err != nil {
+			return err
+		}
+		var id string
+		var r hostconnect.Repo
+		_, err = pgx.ForEachRow(rows, []any{&id, &r.ID, &r.Path}, func() error {
+			list[at[id]].Repos = append(list[at[id]].Repos, r)
+			return nil
+		})
+		if err != nil {
+			return err
 		}
 		return nil
 	})
 	return list, err
+}
+
+// AdminWorkspaces lists up to two organizations the person is an Admin of
+// through Mergepace itself: one they made, or one with a role of admin or
+// owner granted to the account. Two means "more than one": the caller
+// doesn't guess between them.
+func (db *DB) AdminWorkspaces(ctx context.Context, who workspaces.Person, account int64) ([]workspaces.Workspace, error) {
+	rows, err := db.pool.Query(ctx, `SELECT `+prefixed("w", workspaceCols)+` FROM workspaces w
+		WHERE ($1 <> '' AND w.made_by_id = $1)
+		OR EXISTS (SELECT 1 FROM grants g WHERE g.level = 'org' AND g.level_id = w.id::text AND g.grantee_kind = 'account'
+			AND g.grantee = $2 AND g.role IN ('admin', 'owner'))
+		ORDER BY w.made_at, w.id LIMIT 2`, who.ID, strconv.FormatInt(account, 10))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (workspaces.Workspace, error) { return scanWorkspace(row) })
 }
 
 // HostHookKey is the sealed hook key of the connection named id; ok is false

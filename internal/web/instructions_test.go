@@ -13,7 +13,7 @@ import (
 )
 
 func assignedTo(task string, own *route.OwnPull) route.Result {
-	return route.Result{Status: route.Assigned, Task: &route.Task{Ref: task}, Lease: &lease.Lease{ID: "l1"}, Own: own}
+	return route.Result{Status: route.Assigned, Task: &route.Task{Ref: task}, Lease: &lease.Lease{ID: "l1", Paths: []string{"web/**"}}, Own: own}
 }
 
 const mergeAndRenew = "When its CI has finished, ask Mergepace whether it may be merged (can_merge, or mergepace can-merge): " +
@@ -244,5 +244,33 @@ func TestSuggestedBranchUsesRepositoryNaming(t *testing.T) {
 	s = &Server{Settings: &settings.Store{Base: base}}
 	if got := s.branchOf("acme/app", res); got != "style/12-tidy-the-page" {
 		t.Errorf("fallback branch = %q", got)
+	}
+}
+
+// A task with no files is told so, in place of "touching only the files you
+// were given"; a repository's own text stays as written.
+func TestInstructionsForATaskWithNoFiles(t *testing.T) {
+	t.Parallel()
+
+	s := &Server{Settings: &settings.Store{Base: config.Default()}}
+	res := assignedTo("#93", nil)
+	res.Lease.Paths = nil
+	got := s.instructions("acme/app", res)
+	if !strings.HasPrefix(got, "Work on #93 in acme/app on a branch named feat/93. "+noFilesSentence+" ") || strings.Contains(got, "only the files you were given") {
+		t.Errorf("no files: %q", got)
+	}
+	own := assignedTo("#93", &route.OwnPull{Number: 7, Branch: "feat/93"})
+	own.Lease.Paths = nil
+	if got := s.instructions("acme/app", own); !strings.Contains(got, noFilesSentence) || strings.Contains(got, "only the files you were given") {
+		t.Errorf("no files, own pull request: %q", got)
+	}
+	st := s.Settings.For("acme/app")
+	st.Instructions = "Do {task} in {repo} carefully."
+	st.UpdatedAt = time.Now()
+	if err := s.Settings.Set(st); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.instructions("acme/app", res); !strings.HasPrefix(got, "Do #93 in acme/app carefully. ") || strings.Contains(got, noFilesSentence) {
+		t.Errorf("the repository's own text: %q", got)
 	}
 }
