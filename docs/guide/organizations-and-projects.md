@@ -149,3 +149,15 @@ with a button for the first plan on sale and the rest under **Other plans**
 there). From 80% of the cap, **Upgrade** also shows next to
 that line. Only the workspace's admins can use them.
 Merges into public repositories don't count.
+
+A workspace has one plan, whichever of its code accounts pays for it:
+merges from all its accounts count together toward its cap, and its 7
+days start when the first of them reaches it. When its accounts have
+different plans, the workspace uses the highest (a paid plan before a
+free one, then the biggest cap), so nobody loses what they pay for. An
+account whose workspace's plan is paid through another account shows
+"Paid through …" and no button: the admins of the paying account change
+it. If two accounts pay, the workspace keeps using the plan it had, and
+both rows say "You pay twice" with the one to cancel under **Manage
+plan**. When the plan in use ends while another account still pays, the
+other one takes over, so the workspace doesn't drop to Free.
