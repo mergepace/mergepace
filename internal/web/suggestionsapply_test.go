@@ -29,3 +29,22 @@ func TestSuggestionsApplyServerLevel(t *testing.T) {
 		t.Fatalf("lock: %+v, want locked", e)
 	}
 }
+
+// The server's file sets suggestions.ranges at the server level with only
+// the ranges that can be tried, and lock.suggestions.ranges locks it
+// there: a range that can't be read leaves that number unset.
+func TestSuggestionsRangesServerLevel(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	cfg.Suggestions.Ranges.ReviewParallel = config.TrialRange{Fewest: 1, Most: 4}
+	cfg.Suggestions.Ranges.Agents = config.TrialRange{Fewest: 5, Most: 2} // upside down
+	e := serverLevelOf(cfg).Settings[levels.SuggestionsRanges]
+	r, _ := e.Value.(config.TrialRanges)
+	if r.ReviewParallel != (config.TrialRange{Fewest: 1, Most: 4}) || r.Agents.Set() || e.Lock != "" {
+		t.Fatalf("ranges: %+v lock %q", r, e.Lock)
+	}
+	cfg.Lock.Modes = map[string]string{"suggestions.ranges": config.LockStricter}
+	if e := serverLevelOf(cfg).Settings[levels.SuggestionsRanges]; e.Lock != levels.Stricter {
+		t.Fatalf("lock: %+v, want stricter", e)
+	}
+}

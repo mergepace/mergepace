@@ -109,6 +109,7 @@ var orgRuleSettings = []struct {
 	{"stuck", levels.RecoveryAfter},
 	{"stuck", levels.RecoveryActions},
 	{"stuck", levels.RecoveryChecks},
+	{"learn", levels.SuggestionsApply},
 }
 
 // orgRuleSetting reports whether s is one the Rules tab changes.

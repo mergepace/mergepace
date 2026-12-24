@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/recovery"
@@ -208,6 +209,8 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 			return nil, levelPickText
 		}
 		return raw, ""
+	case levels.SuggestionsApply:
+		return s.learnValueFrom(c.target.Owner, raw)
 	case levels.RecoveryMode, levels.RecoveryHelper:
 		return s.recoveryValueFrom(context.Background(), c, d, raw)
 	case levels.Reviewers, levels.RiskyFiles:
@@ -289,6 +292,14 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 		preview = nil // the preview counts a level that sets none as looser
 	}
 	lines := looserOnce(preview, s.howMuchLooser(c, d, change))
+	var extra *checkedChange
+	if d.Setting == levels.SuggestionsApply && change.Op == store.SetValue && change.Value == config.SuggestionsTry {
+		// Trying changes also saves how far each number may move.
+		extra = s.learnRangesChange(ctx, c)
+		if l, ok := s.learnTryLines(c, change, extra); ok && len(l) > 0 {
+			lines = l
+		}
+	}
 	if d.Setting == levels.RecoveryMode && len(lines) > 0 && change.Value == string(recovery.ModeFix) {
 		// The design's question, word for word (rules_recovery.go).
 		lines = []string{recoveryLooserText}
@@ -300,7 +311,7 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 		return
 	}
 	before := levelChoiceText(d.Setting, s.orgInForce(c, d))
-	if p, retry := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
+	if p, retry := s.commitLevelChanges(ctx, r, c, d, ck, extra); p != nil {
 		if retry {
 			w.Header().Set("Retry-After", "60")
 		}

@@ -3,6 +3,9 @@ package web
 import (
 	"context"
 	"fmt"
+	"maps"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -199,4 +202,191 @@ func (s *Server) recoveryValueFrom(ctx context.Context, c *levelCall, d levels.D
 		return nil, "Nothing was saved: that choice isn't available here any more. Pick one of the choices."
 	}
 	return nil, levelPickText
+}
+
+// "Apply suggestions" on Rules (docs/design/learning/README.md, "What a
+// person sees"; #554): one question, with three choices, in the same
+// level rows as every other. Choosing "Try changes and keep what helps"
+// also fills in how far each number may move (suggestions.ranges), saved
+// with it in one save and asked "Looser:" first.
+
+// learnChoices are the question's choices, strictest first. The last is
+// offered only where the server offers it (config.Config.TryOffered).
+var learnChoices = []choice{
+	{config.SuggestionsAsk, "Ask me"},
+	{config.SuggestionsAuto, "Safe ones by itself"},
+	{config.SuggestionsTry, "Try changes and keep what helps"},
+}
+
+// learnChoiceTexts say what each choice does under its title.
+var learnChoiceTexts = map[string]string{
+	config.SuggestionsAsk:  "Every suggestion waits for you to apply it.",
+	config.SuggestionsAuto: "Mergepace makes the changes that are never looser, and tells you, with Undo.",
+	config.SuggestionsTry:  "As above, and Mergepace tries a few numbers for 14 days and keeps one only if it clearly helps.",
+}
+
+// learnNeverText is what a trial never touches, in one sentence.
+const learnNeverText = "Mergepace never tries merge rules, approvals, required checks, permissions, budgets or the reviewers' text."
+
+// learnRowTitle is the question's title and hint.
+func learnRowTitle(s levels.Setting) (title, hint string, ok bool) {
+	if s != levels.SuggestionsApply {
+		return "", "", false
+	}
+	return "Apply suggestions", "What Mergepace does with the changes it suggests. " + learnNeverText, true
+}
+
+// learnCurrent is the choice in force for an organization: a saved try
+// where the server doesn't offer it counts as auto, and a value that can't
+// be read as ask (the strictest).
+func learnCurrent(v any, offered bool) string {
+	cur := config.CleanSuggestions(fmt.Sprint(v))
+	if cur == config.SuggestionsTry && !offered {
+		return config.SuggestionsAuto
+	}
+	return cur
+}
+
+// learnChoiceTitle is a choice's title, "Ask me" for one it doesn't know.
+func learnChoiceTitle(v any) string {
+	cur, _ := v.(string)
+	for _, ch := range learnChoices {
+		if ch.Value == config.CleanSuggestions(cur) {
+			return ch.Title
+		}
+	}
+	return learnChoices[0].Title
+}
+
+// learnRowFill sets the question's choices and value on row for the
+// organization owner.
+func (s *Server) learnRowFill(row *levelRow, v any, owner string) {
+	offered := s.Config.TryOffered(owner)
+	cur := learnCurrent(v, offered)
+	row.Value = learnChoiceTitle(cur)
+	for _, ch := range learnChoices {
+		if ch.Value == config.SuggestionsTry && !offered {
+			continue
+		}
+		row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, Text: learnChoiceTexts[ch.Value], On: ch.Value == cur})
+	}
+}
+
+// learnValueFrom reads the value a post sets: one of the choices, and
+// "try" only where the server offers it.
+func (s *Server) learnValueFrom(owner, raw string) (any, string) {
+	raw = strings.TrimSpace(raw)
+	if !slices.ContainsFunc(learnChoices, func(ch choice) bool { return ch.Value == raw }) {
+		return nil, levelPickText
+	}
+	if raw == config.SuggestionsTry && !s.Config.TryOffered(owner) {
+		return nil, "Nothing was saved: this server doesn't offer trying changes to " + owner + ". Pick Ask me or Safe ones by itself."
+	}
+	return raw, ""
+}
+
+// learnDefaultRanges are the ranges "try" starts with: the ranges in force
+// where they can be used, and for each other number half to double the
+// value in force (1 to 4 for open pull requests per folder), inside the
+// setting's limit. A number whose value can't be read stays out: it
+// isn't tried.
+func learnDefaultRanges(eff levels.Effective) config.TrialRanges {
+	have, _ := eff.Get(levels.SuggestionsRanges).Value.(config.TrialRanges)
+	out := have.Usable()
+	around := func(v, limit int) config.TrialRange {
+		return config.TrialRange{Fewest: max(1, (v+1)/2), Most: min(limit, 2*v)}
+	}
+	if _, ok := out.Range(config.TrialReviewParallel); !ok {
+		if v, ok := eff.Get(levels.ReviewParallel).Value.(int); ok && v >= 1 {
+			if r := around(v, config.MaxTrialReviewParallel); config.TrialRangeUsable(config.TrialReviewParallel, r) {
+				out.ReviewParallel = r
+			}
+		}
+	}
+	if _, ok := out.Range(config.TrialAgents); !ok {
+		if v, ok := eff.Get(levels.Agents).Value.(levels.AgentRange); ok && v.Most >= 1 {
+			if r := around(v.Most, config.MaxTrialAgents); config.TrialRangeUsable(config.TrialAgents, r) {
+				out.Agents = r
+			}
+		}
+	}
+	if _, ok := out.Range(config.TrialMaxOpenPerFolder); !ok {
+		out.MaxOpenPerFolder = config.TrialRange{Fewest: 1, Most: 4}
+	}
+	return out
+}
+
+// learnRangesChange is the change of suggestions.ranges that goes with
+// choosing "try" at the call's level: nil when the ranges in force already
+// are what it would save, when a level above locks them (their ranges are
+// then the ones the question shows) or when the level's checks refuse it
+// (then nothing is tried: the strictest).
+func (s *Server) learnRangesChange(ctx context.Context, c *levelCall) *checkedChange {
+	server, _ := s.serverLevel()
+	eff, err := levels.Resolve(chainTo(c), server)
+	if err != nil {
+		return nil
+	}
+	cur := eff.Get(levels.SuggestionsRanges)
+	if cur.LockedBy != nil && levelRank(cur.LockedBy.Kind) < levelRank(c.ref.Kind) {
+		return nil
+	}
+	want := learnDefaultRanges(eff)
+	if have, _ := cur.Value.(config.TrialRanges); have.Usable() == want {
+		return nil
+	}
+	d, _ := levels.Lookup(levels.SuggestionsRanges)
+	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: want, Version: c.own.Version(d.Setting)})
+	if p != nil {
+		return nil
+	}
+	return ck
+}
+
+// learnTryLines are the "Looser:" lines of choosing "try" with ranges saved
+// too: one for each number that may then be tried, from the settings as the
+// two changes leave them. ok is false when they can't be worked out.
+func (s *Server) learnTryLines(c *levelCall, apply store.Change, ranges *checkedChange) ([]string, bool) {
+	after := chainTo(c)
+	own := levels.Level{Ref: c.ref, Settings: map[levels.Setting]levels.Entry{}}
+	var cur **levels.Level
+	switch c.ref.Kind {
+	case levels.Org:
+		cur = &after.Org
+	case levels.Project:
+		cur = &after.Project
+	default:
+		return nil, false
+	}
+	if *cur != nil {
+		own.Ref = (*cur).Ref
+		maps.Copy(own.Settings, (*cur).Settings)
+	}
+	set := func(ch store.Change) {
+		e := own.Settings[levels.Setting(ch.Setting)]
+		e.Value = ch.Value
+		own.Settings[levels.Setting(ch.Setting)] = e
+	}
+	set(apply)
+	if ranges != nil {
+		set(ranges.change)
+	}
+	*cur = &own
+	server, _ := s.serverLevel()
+	lines, err := levels.SettingLooser(levels.SuggestionsApply, chainTo(c), after, server)
+	return lines, err == nil
+}
+
+// commitLevelChanges saves ck, with extra (when not nil) in the same save,
+// as the person on r.
+func (s *Server) commitLevelChanges(ctx context.Context, r *http.Request, c *levelCall, d levels.Def, ck, extra *checkedChange) (*levelProblem, bool) {
+	if extra == nil {
+		return s.commitLevelChange(ctx, r, c, d, ck)
+	}
+	login, id := s.userID(r)
+	if p, retry := s.saveLevelChangesAs(ctx, heldBy{login: login, id: id}, c, ck, extra); p != nil {
+		return p, retry
+	}
+	s.levelChangeSavedBy(c, d, ck, pagePauseBy(login))
+	return nil, false
 }
