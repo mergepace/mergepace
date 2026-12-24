@@ -101,6 +101,11 @@ signed in with GitHub.
 3. Press **Save**. Mergepace reads your sign-in first and says what's
    wrong if it can't; **Test** does that without saving.
 
+On a server that sells plans, the first setup needs a plan that includes
+company sign-in: otherwise the tab says so in place of the form, with
+**Open Settings › Plan**. A sign-in already set up keeps working, and can
+still be changed and removed, whatever the plan.
+
 The client secret is kept sealed and never shown again: leave it empty to
 keep it, or paste a new one to replace it.
 
