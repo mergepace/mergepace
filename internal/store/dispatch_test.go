@@ -83,8 +83,7 @@ func TestTryLockRepo(t *testing.T) {
 	unlock3.Unlock()
 
 	// With no lock held, the lock connection is closed.
-	v, _ := locks.Load(db)
-	l := v.(*repoLocks)
+	l := db.repoLocks.Load()
 	l.mu.Lock()
 	idle := l.conn == nil
 	l.mu.Unlock()
@@ -283,7 +282,7 @@ func fakeLockDB(t *testing.T, timeout time.Duration) (*DB, *[]*pgConn, *chan str
 	var conns []*pgConn
 	pg := &fakePG{owner: map[int64]*pgConn{}}
 	var dialHang chan struct{}
-	locks.Store(db, &repoLocks{held: map[int64]bool{}, connect: func(ctx context.Context) (lockConn, error) {
+	db.repoLocks.Store(&repoLocks{held: map[int64]bool{}, connect: func(ctx context.Context) (lockConn, error) {
 		mu.Lock()
 		hang := dialHang
 		mu.Unlock()
@@ -302,7 +301,6 @@ func fakeLockDB(t *testing.T, timeout time.Duration) (*DB, *[]*pgConn, *chan str
 	}})
 	t.Cleanup(func() {
 		lockTimeout = old
-		locks.Delete(db)
 	})
 	return db, &conns, &dialHang
 }

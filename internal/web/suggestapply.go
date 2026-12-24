@@ -122,6 +122,7 @@ func (a suggestApplier) Facts(ctx context.Context, repo string, _ stats.Suggesti
 	}
 	f := stats.ApplyFacts{Read: true}
 	f.Apply, _ = eff.Get(levels.SuggestionsApply).Value.(string)
+	f.Tried = triedAt(a.s, repo, f.Apply)
 	switch t.Setting {
 	case stats.TargetOneAtATime:
 		f.LockedAbove = a.s.lockedAbove(c, levels.OneAtATime)
@@ -150,6 +151,13 @@ func (a suggestApplier) Facts(ctx context.Context, repo string, _ stats.Suggesti
 		return stats.ApplyFacts{}
 	}
 	return f
+}
+
+// triedAt reports whether apply, suggestions.apply in force for repo, is
+// try and the server offers it to repo's organization: then trials
+// measure the changes that can be switched by day (stats.Measured).
+func triedAt(s *Server, repo, apply string) bool {
+	return config.CleanSuggestions(apply) == config.SuggestionsTry && s.Config.TryOffered(ownerOf(repo))
 }
 
 // lockedAbove reports whether a level above the call's repository (its
@@ -327,7 +335,7 @@ func (a suggestApplier) Apply(ctx context.Context, repo string, sg stats.Suggest
 		return false, err
 	}
 	row := store.SuggestionApplied{ID: c.ID, Repo: strings.ToLower(strings.TrimSpace(repo)), Rule: sg.ID, Target: key.Target, Setting: t.Setting,
-		Changed: changed, Because: suggestNumbers(sg), AppliedAt: now, UndoUntil: now.Add(suggestUndoFor)}
+		Changed: changed, Because: a.because(ctx, repo, sg, t), AppliedAt: now, UndoUntil: now.Add(suggestUndoFor)}
 	if err := db.FinishSuggestion(ctx, c, before, after, changed, row.Because, row.AppliedAt, row.UndoUntil); err != nil {
 		// The note stays: the copy that takes the claim over finishes it.
 		return changed, err
@@ -337,6 +345,21 @@ func (a suggestApplier) Apply(ctx context.Context, repo string, sg stats.Suggest
 		a.s.notifyRow(ctx, db, row, now)
 	}
 	return changed, nil
+}
+
+// because is the numbers behind sg for its saved row (suggestNumbers);
+// under try, a task handed out first adds that no trial measures it.
+func (a suggestApplier) because(ctx context.Context, repo string, sg stats.Suggestion, t stats.AutoTarget) string {
+	b := suggestNumbers(sg)
+	if t.Setting != stats.TargetFirst {
+		return b
+	}
+	if _, eff, _, ok := a.s.repoLevelRead(ctx, repo); ok {
+		if apply, _ := eff.Get(levels.SuggestionsApply).Value.(string); triedAt(a.s, repo, apply) {
+			b += ". " + stats.NotMeasured
+		}
+	}
+	return b
 }
 
 // suggestBecause is the numbers behind sg on What happened's line.
@@ -794,7 +817,7 @@ func (s *Server) shownAt(ctx context.Context, repo string, a *statsAnswer, now t
 				a.Suggestions[i].Sentence = "Mergepace does this: " + d
 			}
 		default:
-			if _, why := stats.Decide(sg, nil, ap.Facts(ctx, repo, sg, t, now), now); why != stats.WhyNotHeldTwice {
+			if _, why := stats.Decide(sg, nil, ap.Facts(ctx, repo, sg, t, now), now); why != stats.WhyNotHeldTwice && why != stats.WhyTried {
 				a.Suggestions[i].Kind = string(stats.KindAsk)
 			}
 		}

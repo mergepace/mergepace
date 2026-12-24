@@ -60,10 +60,15 @@ type repoLocks struct {
 	connect func(ctx context.Context) (lockConn, error)
 }
 
-// locks maps each *DB that took a repository lock to its repoLocks (one
-// small entry per DB, which lives as long as the server). It lives here
-// rather than in DB so that the dispatcher's storage stays in this file.
-var locks sync.Map // *DB -> *repoLocks
+// lockState is db's repoLocks, made by the first lock taken. Two callers
+// racing to make it end up with the same one.
+func (db *DB) lockState() *repoLocks {
+	if l := db.repoLocks.Load(); l != nil {
+		return l
+	}
+	db.repoLocks.CompareAndSwap(nil, &repoLocks{held: map[int64]bool{}})
+	return db.repoLocks.Load()
+}
 
 // RepoLockKey is the advisory lock key of repo's dispatcher run: a hash of
 // the lower-case repository name, so Acme/App and acme/app share one lock.
@@ -115,8 +120,7 @@ func (db *DB) tryLock(ctx context.Context, key int64) (*RepoLock, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	v, _ := locks.LoadOrStore(db, &repoLocks{held: map[int64]bool{}})
-	l := v.(*repoLocks)
+	l := db.lockState()
 	// The time limit starts before waiting for mu, so the whole call is
 	// bounded.
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lockTimeout)

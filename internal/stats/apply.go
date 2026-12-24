@@ -115,6 +115,11 @@ type ApplyFacts struct {
 	// Undone is when the same rule was last undone at this level; zero when
 	// never.
 	Undone time.Time
+	// Tried is true when try is in force and offered at the level: then
+	// the two changes that can be switched by day (routing.one_at_a_time
+	// and routing.folders_first) are measured by a trial first, which
+	// makes them only when they help (learning design, "Numbers").
+	Tried bool
 }
 
 // The reasons Decide gives, in plain words. Each one but WhyApplied says
@@ -128,7 +133,17 @@ const (
 	WhySetByHand    = "An admin changed this setting here in the last 30 days, so a person decides."
 	WhyUndone       = "This change was undone here in the last 30 days, so a person decides."
 	WhyNotHeldTwice = "Mergepace makes this change once it holds on two checks 15 minutes apart."
+	WhyTried        = "Mergepace tries this change on half of 14 days first, and keeps it only if it helps."
+	// NotMeasured is said of a task handed out first under try: it can't be
+	// switched by day, so no trial measures it.
+	NotMeasured = "Not measured: a task handed out first can't be switched on and off by day"
 )
+
+// Measured reports whether t's change is measured by a trial before it is
+// made, under try: the two that can be switched by day.
+func Measured(t AutoTarget) bool {
+	return t.Setting == TargetOneAtATime || t.Setting == TargetFoldersFirst
+}
 
 // Decide says whether the auto suggestion s is applied now, at the level
 // facts are about, and why. seen are the times of the ticks in a row on
@@ -137,11 +152,13 @@ const (
 // one of the auto rows (Target), the facts were read, suggestions.apply
 // in force is auto or try, the setting isn't locked above, no admin set it by hand
 // at this level and the same rule wasn't undone there in the last
-// ApplyQuietFor, and the condition held on the last two ticks, at least
+// ApplyQuietFor, under try the change isn't one a trial measures first
+// (Measured), and the condition held on the last two ticks, at least
 // ApplyHeldFor apart. Otherwise s shows as ask, with the reason. A time
 // after now can't be trusted: it counts as recent (fail closed).
 func Decide(s Suggestion, seen []time.Time, facts ApplyFacts, now time.Time) (apply bool, why string) {
-	if _, ok := Target(s); !ok {
+	t, ok := Target(s)
+	if !ok {
 		return false, WhyNotAuto
 	}
 	switch {
@@ -155,6 +172,8 @@ func Decide(s Suggestion, seen []time.Time, facts ApplyFacts, now time.Time) (ap
 		return false, WhySetByHand
 	case within(facts.Undone, ApplyQuietFor, now):
 		return false, WhyUndone
+	case facts.Tried && Measured(t):
+		return false, WhyTried
 	}
 	if n := len(seen); n < 2 || seen[n-1].After(now) || seen[n-1].Sub(seen[n-2]) < ApplyHeldFor {
 		return false, WhyNotHeldTwice
