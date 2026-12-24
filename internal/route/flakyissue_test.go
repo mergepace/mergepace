@@ -2,6 +2,7 @@ package route
 
 import (
 	"fmt"
+	"github.com/mergepace/mergepace/internal/taskform"
 	"strings"
 	"testing"
 
@@ -16,7 +17,7 @@ func TestFlakyUnitsAndText(t *testing.T) {
 		t.Fatalf("units = %v, jobOnly %v", names, jobOnly)
 	}
 	body := FlakyIssueBody("TestA", false, d, "https://h/runs/9", "")
-	for _, want := range []string{"`TestA`", "test (ubuntu)", "0123456", "Done when: the test passes 50 times in a row", "https://h/runs/9"} {
+	for _, want := range []string{"`TestA`", "test (ubuntu)", "0123456", "Done when:\n- [ ] The test passes 50 times in a row", "https://h/runs/9"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
@@ -96,9 +97,35 @@ func TestFlakyIssueBodyFormat(t *testing.T) {
 	t.Parallel()
 	d := events.FlakyDetailFiles("0123456789abcdef", "test", []string{"TestA"}, []string{"pkg/a_test.go"})
 	b := FlakyIssueBody("TestA", false, d, "https://h/runs/9", "pkg/a_test.go")
-	for _, want := range []string{"`TestA` failed and then passed on the same commit, `0123456`.", "[See the run that passed](https://h/runs/9)", "**Next:** find why it fails at random", "\n\nPaths: pkg/a_test.go\n\n", "\n\nDone when: the test passes 50 times in a row", "<summary>For engineers</summary>", "`flaky.issues`", "<sub>Opened by Mergepace</sub>"} {
+	for _, want := range []string{"`TestA` failed and then passed on the same commit, `0123456`.", "[See the run that passed](https://h/runs/9)", "**Next:** find why it fails at random", "\n\nDone when:\n- [ ] The test passes 50 times in a row", "\n\nPaths: pkg/a_test.go\n\n", "<summary>For engineers</summary>", "`flaky.issues`", "<sub>Opened by Mergepace</sub>"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("body lacks %q:\n%s", want, b)
+		}
+	}
+}
+
+// Both kinds of flaky issue are tasks in the one layout: the reader finds
+// their Done when and Paths, the proof comes before Next, and the small line
+// is last.
+func TestFlakyIssuesAreTasksInTheOneLayout(t *testing.T) {
+	t.Parallel()
+	d := events.FlakyDetailFiles("0123456789abcdef", "test", []string{"TestA"}, []string{"pkg/a_test.go"})
+	for name, b := range map[string]string{
+		"one":   FlakyIssueBody("TestA", false, d, "https://h/runs/9", "pkg/a_test.go"),
+		"group": FlakyGroupBody("test", []string{"TestA", "TestB"}, 2, d, "https://h/runs/9"),
+	} {
+		form := taskform.Read(b)
+		if len(form.DoneWhen) != 1 || !strings.Contains(form.DoneWhen[0], "50 times in a row") {
+			t.Errorf("%s: Done when read as %q:\n%s", name, form.DoneWhen, b)
+		}
+		if name == "one" && strings.Join(form.PathNames(), ",") != "pkg/a_test.go" {
+			t.Errorf("%s: Paths read as %q", name, form.PathNames())
+		}
+		if strings.Index(b, "[See the run") > strings.Index(b, "**Next:**") {
+			t.Errorf("%s: the proof link comes after Next:\n%s", name, b)
+		}
+		if !strings.HasSuffix(b, "</sub>") {
+			t.Errorf("%s: the small line is not last:\n%s", name, b)
 		}
 	}
 }

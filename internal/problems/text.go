@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/taskform"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -126,10 +127,10 @@ func (p Problem) Body(version string) string {
 		why += ", in " + message.Quote(p.Where, 100)
 	}
 	next := "find the cause and fix that, with a test that fails without the fix. Don't only hide the log line."
+	t := taskform.Task{Title: p.Title(), DoneWhen: []string{"The error no longer happens, or it is handled and logged as a warning because nothing is broken."}}
 	if p.File != "" {
-		next += "\n\nPaths: " + p.paths()
+		t.Paths = []taskform.Path{{Name: p.File}, {Name: strings.TrimSuffix(p.File, ".go") + "_test.go"}}
 	}
-	next += "\n\nDone when: the error no longer happens, or it is handled and logged as a warning because nothing is broken."
 	detail := []string{}
 	if p.File != "" {
 		detail = append(detail, "- From: `"+p.File+"`, `"+p.Func+"`.")
@@ -142,12 +143,19 @@ func (p Problem) Body(version string) string {
 	if len(p.Stack) > 0 {
 		detail = append(detail, "", "Where it crashed, innermost first:", "", "```", strings.Join(p.Stack, "\n"), "```")
 	}
-	return message.Issue(message.Message{Why: why, Next: next, Detail: detail}).Body
+	return taskIssue(message.Message{Why: why, Next: next, Detail: detail}, t)
 }
 
-// paths are the files a fix most likely changes: the source file and its test.
-func (p Problem) paths() string {
-	return p.File + ", " + strings.TrimSuffix(p.File, ".go") + "_test.go"
+// taskIssue writes m in the one task layout (message.TaskIssue). If the
+// writer refuses (a file name it can't read back), the issue is still
+// opened, as plain text with its Done when line, and the task check sends
+// it to a person.
+func taskIssue(m message.Message, t taskform.Task) string {
+	if r, err := message.TaskIssue(m, "", t); err == nil {
+		return r.Body
+	}
+	m.Next += "\n\nDone when: " + strings.Join(t.DoneWhen, " ")
+	return message.Issue(m).Body
 }
 
 // AgainComment says a closed problem came back.
@@ -174,9 +182,9 @@ func togetherBody(ps []Problem, version string) string {
 		}
 		b.WriteString("\n")
 	}
-	return message.Issue(message.Message{
+	return taskIssue(message.Message{
 		Why:    wording.Count(len(ps), "kind", "kinds") + " of errors came within minutes of each other on the live server. They likely share one cause, such as the database not answering, so this is one issue:\n\n" + strings.TrimRight(b.String(), "\n"),
 		Next:   "a person checks the server's log for that time and says what the cause was. If it was an outage that is over, close this.",
 		Detail: []string{"Version: `" + version + "`."},
-	}).Body
+	}, taskform.Task{Title: togetherTitle, DoneWhen: []string{"The log for that time is checked and the cause is written here, or this is closed because the outage is over."}})
 }

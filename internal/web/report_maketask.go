@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // MadeTaskStore keeps the tasks made with "Make one task": *store.DB is one.
@@ -317,19 +318,29 @@ func (s *Server) renderMakeTask(w http.ResponseWriter, r *http.Request, repo str
 	s.render(w, "report_maketask", "layout.html", d)
 }
 
-// makeTaskBody is the new issue's body: what it joins, the Done when
-// lines (each a list item, so no line of the old tasks' text can start a
-// "Paths:" or "After:" line), then the Paths line Mergepace reads.
+// makeTaskBody is the new issue's body, in the one task layout
+// (taskform.Write): what it joins, the Done when lines, then the Paths line
+// Mergepace reads. The old tasks' lines are outside text: each starts with
+// its task's ref, so none can start a label.
 func makeTaskBody(v *makeTaskView, olds []string, by string) string {
-	var b strings.Builder
-	b.WriteString("Joins " + strings.Join(olds, ", ") + ": " + v.Kind + " in " + v.Folder + ", made from the Report's suggestion by " + pagePauseBy(by) + ".\n\n")
-	b.WriteString("Done when:\n")
-	for _, d := range v.DoneWhen {
-		b.WriteString("- " + d + "\n")
+	t := taskform.Task{
+		Title: v.Title,
+		What:  "Joins " + strings.Join(olds, ", ") + ": " + v.Kind + " in " + v.Folder + ", made from the Report's suggestion by " + pagePauseBy(by) + ".",
 	}
-	b.WriteString("- Every task it joins is done.\n\n")
-	b.WriteString("Paths: " + strings.Join(v.Paths, ", ") + "\n")
-	return b.String()
+	t.DoneWhen = slices.Clone(v.DoneWhen)
+	for _, p := range v.Paths {
+		t.Paths = append(t.Paths, taskform.Path{Name: p})
+	}
+	t.DoneWhen = append(t.DoneWhen, "Every task it joins is done.")
+	body, err := taskform.Write(t)
+	if err != nil {
+		// Only a title or a path the writer can't read back is left: the
+		// issue is still made, plain, and a person adds the files.
+		t.Paths = nil
+		t.What = "Joins " + strings.Join(olds, ", ") + "."
+		body, _ = taskform.Write(t)
+	}
+	return body
 }
 
 // makeTaskDoneWhen is the new own task's Done when.
