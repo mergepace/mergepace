@@ -26,6 +26,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -60,6 +61,7 @@ const (
 	teamPartUsage     = "usage"     // the usage reports (no_work runs, usage per role)
 	teamPartQuestions = "questions" // the tasks waiting for an answer
 	teamPartStuck     = "stuck"     // Stuck now
+	teamPartChecks    = "checks"    // the answers to Check lines
 )
 
 // teamReport is the team report of one repository over one period.
@@ -93,6 +95,37 @@ type teamReport struct {
 	// usage, and then UsageHidden says so.
 	Usage       map[string]teamUsage `json:"usage,omitempty"`
 	UsageHidden bool                 `json:"usage_hidden,omitempty"`
+	// Checks are the answers to the Check lines of agent-found issues
+	// whose 14 days after their pull request went live ended since the
+	// previous improver start: each once (#559).
+	Checks []teamCheck `json:"checks,omitempty"`
+}
+
+// teamCheck is one answer to a Check line, as facts: "looks better", "no
+// clear change" or "looks worse", with the numbers. It never says the pull
+// request caused it.
+type teamCheck struct {
+	Issue      string  `json:"issue"`
+	Number     string  `json:"number"`
+	Should     string  `json:"should"` // "go down" or "go up"
+	Answer     string  `json:"answer"`
+	Before     float64 `json:"before"`
+	After      float64 `json:"after"`
+	BeforeDays int     `json:"before_days"`
+	AfterDays  int     `json:"after_days"`
+	ChangePct  float64 `json:"change_pct"`
+	Words      string  `json:"words"`
+}
+
+// teamCheckFrom turns an answer into report facts.
+func teamCheckFrom(r learn.CheckResult) teamCheck {
+	should := "go up"
+	if r.Down {
+		should = "go down"
+	}
+	return teamCheck{Issue: r.Ref, Number: r.Number, Should: should, Answer: r.Answer,
+		Before: r.Before, After: r.After, BeforeDays: r.BeforeDays, AfterDays: r.AfterDays,
+		ChangePct: math.Round(r.ChangePct*10) / 10, Words: learn.CheckWords(r)}
 }
 
 // teamPulls is the pull requests opened, merged and closed in the period.
@@ -207,6 +240,9 @@ type teamFacts struct {
 	// report is for.
 	Skip   string
 	Unread []string
+	// Checks are the answers to Check lines due since the previous
+	// improver start (learn.CheckDueIn).
+	Checks []learn.CheckResult
 	// Weights gives a report's usage weights.
 	Weights func(source string) usage.Weights
 }
@@ -484,6 +520,13 @@ func buildTeamReport(f teamFacts) teamReport {
 		rep.Questions.Refs = append(rep.Questions.Refs, ref)
 	}
 
+	for _, c := range f.Checks {
+		if len(rep.Checks) == teamListCap {
+			break
+		}
+		rep.Checks = append(rep.Checks, teamCheckFrom(c))
+	}
+
 	unread := slices.Clone(f.Unread)
 	slices.Sort(unread)
 	rep.Unread = slices.Compact(unread)
@@ -539,6 +582,23 @@ type teamUsageReader interface {
 	UsageReports(ctx context.Context, repo string, from, to time.Time) ([]store.UsageReport, error)
 }
 
+// teamCheckReader reads the answers to a repository's Check lines due in
+// (since, now]: agent-found issues, from saved facts, never the code host
+// on a page's path. An error leaves "checks" in the report's unread parts.
+type teamCheckReader interface {
+	CheckAnswers(ctx context.Context, repo string, since, now time.Time) ([]learn.CheckResult, error)
+}
+
+// checkReaderOf returns u's teamCheckReader, if it has one. This reader is
+// optional on purpose: no store lists it in UsageReaders until a follow-up
+// task adds CheckAnswers to it, and without one the report simply has no
+// "checks". Once a store has it, move it into UsageReaders and look it up
+// as the other readers are.
+func checkReaderOf(u any) (teamCheckReader, bool) {
+	x, ok := u.(teamCheckReader)
+	return x, ok
+}
+
 // teamReportFor gathers repo's facts from from to now and builds its team
 // report. seeUsage: the caller may see usage. skip is a start to leave out
 // of the start counts ("" for none).
@@ -564,6 +624,15 @@ func (s *Server) teamReportFor(ctx context.Context, repo string, from time.Time,
 		f.Unread = append(f.Unread, teamPartUsage)
 	} else {
 		f.Reports = list
+	}
+
+	if x, ok := checkReaderOf(s.Usage); ok {
+		if list, err := x.CheckAnswers(ctx, repo, from, now); err != nil {
+			s.Log.Warn("team report: reading the Check answers", "repo", repo, "err", err)
+			f.Unread = append(f.Unread, teamPartChecks)
+		} else {
+			f.Checks = list
+		}
 	}
 
 	if s.Launch.Held != nil {
