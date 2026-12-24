@@ -88,6 +88,10 @@ func StopPeriods(evs []Event, end time.Time) []StopPeriod {
 // StopEventKinds are the kinds StopPeriods reads.
 var StopEventKinds = []string{PausedEverything, ResumedEverything, PauseUntilChanged, MergeHoldStarted, MergeHoldEnded, MergeResumed, MainRed, MainGreen}
 
+// MainEventKinds are the kinds stats.MainRedEpisodes reads: when the tests
+// on main failed and passed again, and what says why.
+var MainEventKinds = []string{MainRed, MainGreen, PRMerged, AutoReverted, Flaky, PRRerunAfterMain}
+
 // JoinPeriods sorts ps and joins the ones that overlap, so a pause and a
 // hold at the same time, or a repository's own pause and its
 // organization's (#5711), count once.

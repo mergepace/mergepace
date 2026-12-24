@@ -51,6 +51,7 @@
   {{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}
   {{with .WaitRows}}{{template "rows" .}}{{end}}
   <form method="post" action="/notifications/email" hx-post="/notifications/email" hx-target="#email-me" hx-swap="outerHTML" hx-sync="this:drop">
+    <input type="hidden" name="tz" value="" data-tz>
     {{template "choices" .Picks}}
     <label>Send them to
       <input type="email" name="address" value="{{.Typed}}" maxlength="254" autocomplete="email" placeholder="name@example.com"></label>

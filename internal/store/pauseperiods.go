@@ -17,21 +17,26 @@ import (
 // those hours out (#5622, #5623). Names match without case.
 func (db *DB) PauseEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {
 	kinds := events.StopEventKinds
-	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, detail FROM (
-		(SELECT DISTINCT ON (kind) id, at, repo, kind, agent, detail FROM events
+	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, pr, detail FROM (
+		(SELECT DISTINCT ON (kind) id, at, repo, kind, agent, pr, detail FROM events
 			WHERE lower(repo) = lower($1) AND kind = ANY($4) AND at < $2
 			ORDER BY kind, at DESC, id DESC)
 		UNION ALL
-		(SELECT id, at, repo, kind, agent, detail FROM events
+		(SELECT id, at, repo, kind, agent, pr, detail FROM events
 			WHERE lower(repo) = lower($1) AND kind = ANY($4) AND at >= $2 AND at <= $3
 			ORDER BY at, id LIMIT 1000)
 	) e ORDER BY at, id`, repo, from, to, kinds)
 	if err != nil {
 		return nil, err
 	}
+	return shortEvents(rows)
+}
+
+// shortEvents reads rows of at, repo, kind, agent, pr and detail.
+func shortEvents(rows pgx.Rows) ([]events.Event, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (events.Event, error) {
 		var e events.Event
-		err := row.Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.Detail)
+		err := row.Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.PR, &e.Detail)
 		e.At = e.At.UTC()
 		return e, err
 	})
