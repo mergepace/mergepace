@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -41,6 +42,7 @@ type devParts struct {
 	Lanes    ui.Lanes
 	Agents   []ui.TaskCard
 	Junction ui.Junction
+	Day      ui.DayLanes
 }
 
 func exampleParts() *devParts {
@@ -110,6 +112,7 @@ func exampleParts() *devParts {
 		Lanes: ui.Lanes{N: 4, Calm: 3},
 		Agents: []ui.TaskCard{{Title: "Builder 1", Note: "Working", State: ui.StateNow}, {Title: "Builder 2", Note: "Waiting for a folder", State: ui.StateHold},
 			{Title: "Builder 3", Note: "Not seen for 2 days", State: ui.StateNext}},
+		Day: exampleDay(),
 		Junction: ui.Junction{Merged: 172, Waiting: 4, UpNext: 18, Lanes: []ui.JunctionLane{
 			{Name: "reviewer-1", Text: "reviewing #164", State: ui.StateNow},
 			{Name: "Pull request #168", Text: "tests running", State: ui.StateHold, Pull: true},
@@ -184,4 +187,17 @@ func exampleMessages() *devMessages {
 // else gets a 404, as if it weren't there.
 func (s *Server) devMessagesPage(w http.ResponseWriter, r *http.Request) {
 	s.devGallery(w, r, "devmessages", pageData{Title: "Messages", MessagesGallery: exampleMessages()})
+}
+
+// exampleDay is the last-24-hours picture of cases: four sources, each shape.
+func exampleDay() ui.DayLanes {
+	to := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	from := to.Add(-24 * time.Hour)
+	at := func(h float64) time.Time { return from.Add(time.Duration(h * float64(time.Hour))) }
+	return ui.NewDayLanes(from, to, []ui.DayLane{
+		{Name: "Reports", Marks: []ui.DayMark{{At: at(2), State: ui.StateDone}, {At: at(24), State: ui.StateStop}}},
+		{Name: "Stuck work", Marks: []ui.DayMark{{At: at(4), State: ui.StateDone}, {At: at(12), State: ui.StateDone}, {At: at(18), State: ui.StateNow}, {At: at(21), State: ui.StateStop}}},
+		{Name: "Server errors", Marks: []ui.DayMark{{At: at(9), State: ui.StateStop}}},
+		{Name: "Plan", Marks: []ui.DayMark{{At: at(0), State: ui.StateDone}}},
+	})
 }
