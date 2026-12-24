@@ -39,7 +39,8 @@ type Feed struct {
 
 // Note saves repo's stuck items as they are at now: each still stuck
 // StuckAfter after recoverAfter (StuckDue) joins or opens its case, and the
-// cases of kinds no longer stuck there close. next is when the next item
+// cases of kinds no longer stuck there, or that never open one
+// (OpensCase), close. next is when the next item
 // becomes due (zero for none), for the dispatcher to run again then. Only a
 // complete list may be given: a list or settings that couldn't be read
 // must not be noted at all, so open cases stay open. A failed write is
@@ -52,7 +53,7 @@ func (f *Feed) Note(ctx context.Context, repo string, items []recovery.Item, rec
 	due, next := StuckDue(items, recoverAfter, now)
 	still := map[string]bool{}
 	for _, it := range items {
-		if it.Kind != "" {
+		if it.Kind != "" && OpensCase(it.Kind) {
 			still[it.Kind] = true
 		}
 	}

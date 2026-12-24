@@ -145,3 +145,24 @@ func TestFeedNilSavesNothing(t *testing.T) {
 		t.Fatalf("nil feed: next %v, err %v", next, err)
 	}
 }
+
+// A case opened for a kind that no longer opens one closes at the next
+// write: the kind isn't among the ones still stuck.
+func TestFeedLeavesOutWhatNeedsNoOperator(t *testing.T) {
+	t.Parallel()
+	st := &fakeStuck{}
+	f := &Feed{Store: st}
+	since := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	items := []recovery.Item{
+		{Kind: "held", Ref: "acme/app", Since: since},
+		{Kind: "flaky_test", Ref: "ci", Since: since},
+		{Kind: "merge_failed", Ref: "PR #4", Since: since},
+	}
+	next, err := f.Note(context.Background(), "acme/app", items, 0, since.Add(5*time.Hour))
+	if err != nil || !next.IsZero() || st.calls != 1 {
+		t.Fatalf("err %v, next %v, calls %d", err, next, st.calls)
+	}
+	if len(st.due) != 1 || st.due[0].Kind != "merge_failed" || len(st.still) != 1 || !st.still["merge_failed"] {
+		t.Fatalf("due %v, still %v, want merge_failed alone", st.due, st.still)
+	}
+}
