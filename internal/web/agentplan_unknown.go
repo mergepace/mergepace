@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentplan"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
@@ -61,7 +61,7 @@ type unknownLate struct {
 // unknown is the whole list: the rules and settings were read and open
 // gone over. Without a store, or when it can't be saved or read, all stay
 // young: as before, never counted on a guess.
-func (s *Server) unknownTooLong(ctx context.Context, repo string, open []github.PullRequest, unknown []int, decided bool) unknownLate {
+func (s *Server) unknownTooLong(ctx context.Context, repo string, open []codehost.Change, unknown []int, decided bool) unknownLate {
 	if s.UnknownSince == nil || !decided {
 		// The rules or settings couldn't be read: nothing to note, and the
 		// saved times are kept rather than dropped, so one failed read
@@ -83,7 +83,7 @@ func (s *Server) unknownTooLong(ctx context.Context, repo string, open []github.
 	}
 	heads := make(map[int]string, len(open))
 	for _, p := range open {
-		heads[p.Number] = p.Head.SHA
+		heads[p.Number] = p.HeadSHA
 	}
 	list := make([]store.UnknownPR, 0, len(unknown))
 	for _, n := range unknown {

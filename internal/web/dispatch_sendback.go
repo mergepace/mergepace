@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/principles"
@@ -344,25 +344,25 @@ func (s *Server) labelSetAside(ctx context.Context, repo, task string) {
 // current head, and the deciding merge rule asks for a reviewer agent that
 // hasn't approved it yet (#1553). A rule that asks for something else starts
 // nothing.
-func (s *Server) personWaitsForReview(ctx context.Context, repo string, p github.PullRequest, decides *int) (mergeAnswer, bool) {
-	if p.Draft || p.FromFork() {
+func (s *Server) personWaitsForReview(ctx context.Context, repo string, p codehost.Change, decides *int) (mergeAnswer, bool) {
+	if p.Draft || p.FromFork {
 		return mergeAnswer{}, false
 	}
 	ans, ok := s.prDecision(ctx, repo, p, decides)
-	return ans, ok && ans.Head == p.Head.SHA && s.reviewWaits(ans)
+	return ans, ok && ans.Head == p.HeadSHA && s.reviewWaits(ans)
 }
 
 // addPersonWaiting adds a person's pull request that personWaitsForReview
 // found to f: waiting for a reviewer, or, when a run Mergepace started
 // already approved this head, held as for an agent's pull request. Its
 // decision is the one personWaitsForReview made, so nothing more is read.
-func (s *Server) addPersonWaiting(ctx context.Context, repo string, f *dispatch.RepoFacts, p github.PullRequest, ans mergeAnswer, since time.Time, reads *baseChangeReads, fixMain bool) {
-	need := s.reviewNeedOn(ctx, repo, f.ReviewEvents, p.Number, p.Head.SHA, "dispatch", func() time.Time { return p.UpdatedAt }, reads)
+func (s *Server) addPersonWaiting(ctx context.Context, repo string, f *dispatch.RepoFacts, p codehost.Change, ans mergeAnswer, since time.Time, reads *baseChangeReads, fixMain bool) {
+	need := s.reviewNeedOn(ctx, repo, f.ReviewEvents, p.Number, p.HeadSHA, "dispatch", func() time.Time { return p.Updated }, reads)
 	if need.Reviewing {
 		return // another launcher's run is reviewing this head (#4323)
 	}
 	if need.Approved() {
-		f.StartApproved = append(f.StartApproved, dispatch.PRHead{PR: p.Number, Head: p.Head.SHA, FixMain: fixMain, Strong: ans.risky || ans.alerts, WaitingSince: since, AuthorPerson: true})
+		f.StartApproved = append(f.StartApproved, dispatch.PRHead{PR: p.Number, Head: p.HeadSHA, FixMain: fixMain, Strong: ans.risky || ans.alerts, WaitingSince: since, AuthorPerson: true})
 		// The launchers those runs came through let the decider start the
 		// next reviewer through another (#2879, #4044).
 		if len(need.Through) > 0 {
@@ -373,19 +373,19 @@ func (s *Server) addPersonWaiting(ctx context.Context, repo string, f *dispatch.
 		}
 		return
 	}
-	f.WaitingReview = append(f.WaitingReview, dispatch.PRHead{PR: p.Number, Head: p.Head.SHA, Strong: ans.risky || ans.alerts, WaitingSince: since, FixMain: fixMain, ChangesAsked: s.changesStand(ans)})
+	f.WaitingReview = append(f.WaitingReview, dispatch.PRHead{PR: p.Number, Head: p.HeadSHA, Strong: ans.risky || ans.alerts, WaitingSince: since, FixMain: fixMain, ChangesAsked: s.changesStand(ans)})
 }
 
 // abandonedDraft reports whether draft pull request p has had no news for
 // the length of a claim (cfg.Leases.TTLMinutes): nobody pushed to it or
 // wrote on it. updated_at moves with any news, so a draft people still
 // talk about isn't taken over; at worst a quiet one waits a little longer.
-func abandonedDraft(p github.PullRequest, now time.Time, cfg config.Config) bool {
-	if !p.Draft || p.UpdatedAt.IsZero() {
+func abandonedDraft(p codehost.Change, now time.Time, cfg config.Config) bool {
+	if !p.Draft || p.Updated.IsZero() {
 		return false
 	}
 	ttl := time.Duration(cfg.Leases.TTLMinutes) * time.Minute
-	return ttl > 0 && now.Sub(p.UpdatedAt) >= ttl
+	return ttl > 0 && now.Sub(p.Updated) >= ttl
 }
 
 // pullsSharingFiles lists the open pull requests whose changed files

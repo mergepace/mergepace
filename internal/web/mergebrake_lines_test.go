@@ -2,14 +2,15 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 	"net/http"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // A page read (the Overview, the Rules tab) shows the stop but never

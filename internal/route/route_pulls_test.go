@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
@@ -27,8 +28,8 @@ func TestAgentPullHook(t *testing.T) {
 		r.Src = cf
 		r.Events = &events.Log{}
 		if hook {
-			r.AgentPull = func(_ context.Context, _ string, p github.PullRequest, _ config.Config) bool {
-				return p.Head.Ref == "fix/thing"
+			r.AgentPull = func(_ context.Context, _ string, p codehost.Change, _ config.Config) bool {
+				return p.Head == "fix/thing"
 			}
 		}
 		snap, err := r.readSnapshot(context.Background(), "acme/app")
@@ -173,9 +174,9 @@ func TestOpenPullsClonesLabels(t *testing.T) {
 	if err != nil || len(first) != 1 || len(first[0].Labels) != 1 {
 		t.Fatalf("%v %v", first, err)
 	}
-	first[0].Labels[0].Name = "changed"
+	first[0].Labels[0] = "changed"
 	again, _ := r.OpenPulls(context.Background(), "acme/app")
-	if again[0].Labels[0].Name != "needs-answer" {
-		t.Errorf("the snapshot's label changed to %q", again[0].Labels[0].Name)
+	if again[0].Labels[0] != "needs-answer" {
+		t.Errorf("the snapshot's label changed to %q", again[0].Labels[0])
 	}
 }

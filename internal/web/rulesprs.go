@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -233,8 +233,8 @@ func (s *Server) rulesPRs(ctx context.Context, repo string, policy mergerule.Pol
 	if err != nil {
 		return &rulesPRList{Err: true}
 	}
-	slices.SortFunc(open, func(a, b github.PullRequest) int {
-		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+	slices.SortFunc(open, func(a, b codehost.Change) int {
+		if c := b.Created.Compare(a.Created); c != 0 {
 			return c
 		}
 		return cmp.Compare(b.Number, a.Number)
@@ -297,7 +297,7 @@ func (s *Server) rulesPRs(ctx context.Context, repo string, policy mergerule.Pol
 		var e mergerule.Expectation
 		if ok {
 			shown := policy
-			if inForce && soloOK && s.soloAsksAgent(ctx, repo, p.User.Login, policy, h.facts) {
+			if inForce && soloOK && s.soloAsksAgent(ctx, repo, p.AuthorLogin, policy, h.facts) {
 				shown = soloPolicy
 			}
 			e, ok = expectChain(shown, h.facts, floors)
@@ -317,7 +317,7 @@ func (s *Server) rulesPRs(ctx context.Context, repo string, policy mergerule.Pol
 			if w, ok := pullStateWords(ph.Phase, held); ok {
 				row.Text, row.Decided, row.Waits = w, "", true
 			}
-			if h.facts.Head != "" && (p.Head.SHA == "" || strings.EqualFold(h.facts.Head, p.Head.SHA)) && (len(h.facts.AgentChecks) > 0 || h.facts.AgentChecksUnread) {
+			if h.facts.Head != "" && (p.HeadSHA == "" || strings.EqualFold(h.facts.Head, p.HeadSHA)) && (len(h.facts.AgentChecks) > 0 || h.facts.AgentChecksUnread) {
 				// The checks on the commit the row was decided at, read
 				// from the database only for rows whose facts had checks
 				// (or couldn't read them): most have none. Marking one
@@ -447,12 +447,12 @@ func expectChain(policy mergerule.Policy, f mergerule.Facts, floors []rulesFloor
 // another view's included. With openedBy (the rules shown ask opened_by),
 // facts read without claims (the merge check's, under saved rules that
 // don't ask it) aren't used, and are read again.
-func (s *Server) openFacts(ctx context.Context, repo string, open []github.PullRequest, openedBy bool) (out map[int]heldFact, reading bool) {
+func (s *Server) openFacts(ctx context.Context, repo string, open []codehost.Change, openedBy bool) (out map[int]heldFact, reading bool) {
 	out = map[int]heldFact{}
 	now := s.Now()
 	type read struct {
 		i int
-		p github.PullRequest
+		p codehost.Change
 	}
 	var reads []read
 	for i, p := range open {
@@ -484,7 +484,7 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []github.PullR
 	entries := make([]*rulesFactsEntry, len(reads))
 	mine := make([]bool, len(reads))
 	for k, rd := range reads {
-		entries[k], mine[k] = s.startRulesFacts(ctx, repo, rd.p.Number, rd.p.Head.SHA)
+		entries[k], mine[k] = s.startRulesFacts(ctx, repo, rd.p.Number, rd.p.HeadSHA)
 	}
 	// Reads have their own deadline, so a page given up on (or one that
 	// stopped waiting) doesn't stop them, nor fail another view waiting
@@ -562,10 +562,10 @@ func (s *Server) openFacts(ctx context.Context, repo string, open []github.PullR
 // ok is false after a read of the head listed that failed in the last
 // rulesFactsFresh, with nothing newer kept since: it never counts as
 // fine. busy is true while a read of the pull request is under way.
-func (s *Server) heldFacts(repo string, p github.PullRequest, now time.Time, openedBy bool) (f heldFact, fresh, ok, busy bool) {
+func (s *Server) heldFacts(repo string, p codehost.Change, now time.Time, openedBy bool) (f heldFact, fresh, ok, busy bool) {
 	var at time.Time
 	keep := s.rulesKeep()
-	if ans, kept, has := s.keptDecision(repo, p.Number); has && ans.hasFacts && ans.Head == p.Head.SHA && (!openedBy || readsOpenedBy(ans.sortedBy)) {
+	if ans, kept, has := s.keptDecision(repo, p.Number); has && ans.hasFacts && ans.Head == p.HeadSHA && (!openedBy || readsOpenedBy(ans.sortedBy)) {
 		f, at, ok = heldFact{ans.facts, ans.sortedBy, ans.cut}, kept, true
 	}
 	e := s.rulesFacts.get(repo, p.Number)
@@ -581,7 +581,7 @@ func (s *Server) heldFacts(repo string, p github.PullRequest, now time.Time, ope
 	case rulesStale(e, now, keep):
 		// This page's read is too old to stop another.
 	case !e.ok:
-		if e.listed != p.Head.SHA {
+		if e.listed != p.HeadSHA {
 			// It failed on another head: the new one may read fine.
 			break
 		}
@@ -589,12 +589,12 @@ func (s *Server) heldFacts(repo string, p github.PullRequest, now time.Time, ope
 			return heldFact{}, true, false, false
 		}
 		return f, true, true, false
-	case e.facts.Head == p.Head.SHA:
+	case e.facts.Head == p.HeadSHA:
 		if e.at.After(at) {
 			f, at = heldFact{e.facts, e.sortedBy, e.cut}, e.at
 		}
 		return f, true, true, false
-	case e.listed == p.Head.SHA:
+	case e.listed == p.HeadSHA:
 		// The read found a newer head than the listing still shows: those
 		// facts are the pull request's latest, and reading again before
 		// the listing catches up would find the same.

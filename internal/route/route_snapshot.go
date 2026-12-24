@@ -9,9 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/replay"
@@ -107,7 +106,7 @@ type repoParts struct {
 // change count it made.
 type pendPull struct {
 	gen uint64
-	pr  github.PullRequest
+	pr  codehost.Change
 }
 
 // partsFor is key's repoParts, made on first use. The caller holds r.mu.
@@ -178,7 +177,7 @@ type Change struct {
 	// Pull: this pull request as the webhook carried it, put in the open
 	// list in place of listing them all again (State other than "open":
 	// taken out). Its files are read again only when its head moved.
-	Pull *github.PullRequest
+	Pull *codehost.Change
 	// Pulls: the open pull requests are listed again.
 	Pulls bool
 	// Merged: a pull request closed, so the last 24 hours' list is read
@@ -277,34 +276,34 @@ func (r *Router) Changed(repo string, c Change) (wait time.Duration, follow bool
 // the list already holds a newer copy. An open one replaces its copy or
 // joins the list (newest created first, as the git host lists them); a
 // closed one leaves it. open isn't changed.
-func carryPulls(open []github.PullRequest, carried []pendPull) []github.PullRequest {
-	newest := map[int]github.PullRequest{}
+func carryPulls(open []codehost.Change, carried []pendPull) []codehost.Change {
+	newest := map[int]codehost.Change{}
 	var order []int
 	for _, e := range carried {
 		old, ok := newest[e.pr.Number]
 		if !ok {
 			order = append(order, e.pr.Number)
 		}
-		if !ok || !e.pr.UpdatedAt.Before(old.UpdatedAt) {
+		if !ok || !e.pr.Updated.Before(old.Updated) {
 			newest[e.pr.Number] = e.pr
 		}
 	}
 	out := slices.Clone(open)
 	for _, n := range order {
 		pr := newest[n]
-		i := slices.IndexFunc(out, func(p github.PullRequest) bool { return p.Number == n })
-		if i >= 0 && out[i].UpdatedAt.After(pr.UpdatedAt) {
+		i := slices.IndexFunc(out, func(p codehost.Change) bool { return p.Number == n })
+		if i >= 0 && out[i].Updated.After(pr.Updated) {
 			continue // the list's copy is newer: this delivery came late
 		}
 		switch {
-		case !strings.EqualFold(pr.State, "open"):
+		case pr.State != codehost.ChangeOpen:
 			if i >= 0 {
 				out = slices.Delete(out, i, i+1)
 			}
 		case i >= 0:
 			out[i] = pr
 		default:
-			at := slices.IndexFunc(out, func(p github.PullRequest) bool { return p.CreatedAt.Before(pr.CreatedAt) })
+			at := slices.IndexFunc(out, func(p codehost.Change) bool { return p.Created.Before(pr.Created) })
 			if at < 0 {
 				at = len(out)
 			}
@@ -319,21 +318,21 @@ func carryPulls(open []github.PullRequest, carried []pendPull) []github.PullRequ
 // closed is added at now (an earlier time stays), one whose newest copy is
 // open again is dropped. ended isn't changed.
 func carryEnded(ended map[int]time.Time, carried []pendPull, now time.Time) map[int]time.Time {
-	newest := map[int]github.PullRequest{}
+	newest := map[int]codehost.Change{}
 	var order []int
 	for _, e := range carried {
 		old, ok := newest[e.pr.Number]
 		if !ok {
 			order = append(order, e.pr.Number)
 		}
-		if !ok || !e.pr.UpdatedAt.Before(old.UpdatedAt) {
+		if !ok || !e.pr.Updated.Before(old.Updated) {
 			newest[e.pr.Number] = e.pr
 		}
 	}
 	out := make(map[int]time.Time, len(ended)+len(order))
 	maps.Copy(out, ended)
 	for _, n := range order {
-		if strings.EqualFold(newest[n].State, "open") {
+		if newest[n].State == codehost.ChangeOpen {
 			delete(out, n)
 		} else if _, ok := out[n]; !ok {
 			out[n] = now
@@ -577,7 +576,7 @@ func Dispatch(ctx context.Context) context.Context {
 // is a copy, slices of each pull request included (Files, Closes, Fixes,
 // PartOf), so
 // changing the result never changes the snapshot.
-func (r *Router) OpenPulls(ctx context.Context, repo string) ([]github.PullRequest, error) {
+func (r *Router) OpenPulls(ctx context.Context, repo string) ([]codehost.Change, error) {
 	snap, err := r.view(ctx, repo)
 	if err != nil {
 		return nil, hostErr(err)
@@ -883,7 +882,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 	} else {
 		snap.branch, snap.partAt[partInfo] = base.branch, base.partAt[partInfo]
 	}
-	var open []github.PullRequest
+	var open []codehost.Change
 	var was map[string]int // branches open when saved, checked against this fresh list
 	switch {
 	case patch:
@@ -891,7 +890,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 		snap.endedPulls = carryEnded(base.endedPulls, carried, now)
 	case need(partPulls):
 		var err error
-		if open, err = r.Src.OpenPulls(ctx, owner, name); err != nil {
+		if open, err = r.Src.OpenChanges(ctx, owner, name); err != nil {
 			return nil, err
 		}
 		snap.partAt[partPulls] = now
@@ -905,23 +904,23 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 	}
 	snap.open = open
 	agentOpen := 0
-	var agentPulls []github.PullRequest
+	var agentPulls []codehost.Change
 	allFiles, err := r.pullsFiles(ctx, repo, open)
 	if err != nil {
 		return nil, err
 	}
 	for i, p := range open {
 		files := allFiles[i]
-		isAgent := replay.IsAgent(githubhost.ChangeOf(p), cfg)
+		isAgent := replay.IsAgent(p, cfg)
 		if !isAgent && r.AgentPull != nil {
 			isAgent = r.AgentPull(ctx, repo, p, cfg)
 		}
 		// A hand-off's pull request, opened by Mergepace's own App, is its
 		// builder's as a listed author's is (ListedPull, #6643).
-		listed := cfgErr == nil && (ListedAuthor(cfg.Agents.Authors, p.User.Login) || (r.ListedPull != nil && r.ListedPull(ctx, repo, p, cfg)))
+		listed := cfgErr == nil && (ListedAuthor(cfg.Agents.Authors, p.AuthorLogin) || (r.ListedPull != nil && r.ListedPull(ctx, repo, p, cfg)))
 		snap.inFlight = append(snap.inFlight, InFlight{Source: "PR #" + strconv.Itoa(p.Number), Paths: files,
-			PR: p.Number, Branch: p.Head.Ref, closes: p.Closes, fixes: p.Fixes, partOf: p.PartOf, fork: p.FromFork(),
-			author: p.User.Login, listed: listed, agent: isAgent, opened: p.CreatedAt})
+			PR: p.Number, Branch: p.Head, closes: p.Closes, fixes: p.Fixes, partOf: p.PartOf, fork: p.FromFork,
+			author: p.AuthorLogin, listed: listed, agent: isAgent, opened: p.Created})
 		if isAgent {
 			agentOpen++
 			agentPulls = append(agentPulls, p)
@@ -934,17 +933,17 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 
 	mergedNums := map[int]bool{} // pull requests the recent read shows merged
 	if need(partRecent) {
-		recent, err := r.Src.PullsActiveSince(ctx, owner, name, now.Add(-24*time.Hour))
+		recent, err := r.Src.ChangesActiveSince(ctx, owner, name, now.Add(-24*time.Hour))
 		if err != nil {
 			return nil, err
 		}
 		var opened, merged []time.Time
 		for _, p := range recent {
-			if p.MergedAt != nil {
+			if !p.Merged.IsZero() {
 				mergedNums[p.Number] = true
 			}
-			if p.MergedAt != nil && now.Sub(*p.MergedAt) < 24*time.Hour {
-				opened, merged = append(opened, p.CreatedAt), append(merged, *p.MergedAt)
+			if !p.Merged.IsZero() && now.Sub(p.Merged) < 24*time.Hour {
+				opened, merged = append(opened, p.Created), append(merged, p.Merged)
 			}
 		}
 		// Time while everything was paused isn't merge time (#5622).
@@ -982,8 +981,8 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 	// names a stall that the merge time, of merged ones only, can't show.
 	snap.signals.OldestOpenHours = 0
 	for _, p := range agentPulls {
-		if !p.CreatedAt.IsZero() && now.After(p.CreatedAt) {
-			snap.signals.OldestOpenHours = max(snap.signals.OldestOpenHours, now.Sub(p.CreatedAt).Hours())
+		if !p.Created.IsZero() && now.After(p.Created) {
+			snap.signals.OldestOpenHours = max(snap.signals.OldestOpenHours, now.Sub(p.Created).Hours())
 		}
 	}
 	snap.signals.Runners = cfg.CI.Runners

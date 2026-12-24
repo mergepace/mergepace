@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/github"
 )
 
 // ran is a run of workflow name created at that ended as word says.
@@ -42,4 +43,16 @@ func ended(r codehost.Run, word string) codehost.Run {
 	as := savedRuns([]savedRun{{Conclusion: word}})[0]
 	r.Result, r.Failure = as.Result, as.Failure
 	return r
+}
+
+// neutral is pulls as the router gives them.
+func neutral(pulls []github.PullRequest) []codehost.Change {
+	out, _ := github.NeutralPulls(pulls, nil)
+	return out
+}
+
+// neutralOf is one pull request as a delivery carries it.
+func neutralOf(p github.PullRequest) *codehost.Change {
+	c := p.Neutral()
+	return &c
 }

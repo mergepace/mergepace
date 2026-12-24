@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
@@ -525,12 +526,12 @@ func fillQuestionLabel(f *dispatch.RepoFacts, label string) {
 // prAsked reports whether pull request p carries the question label
 // (tasks.question_label; "" when off), compared as GitHub compares label
 // names, without regard to case.
-func prAsked(p github.PullRequest, label string) bool {
+func prAsked(p codehost.Change, label string) bool {
 	if label == "" {
 		return false
 	}
 	for _, l := range p.Labels {
-		if strings.EqualFold(l.Name, label) {
+		if strings.EqualFold(l, label) {
 			return true
 		}
 	}
@@ -544,7 +545,7 @@ func prAsked(p github.PullRequest, label string) bool {
 // it says it is part of ("Part of #12", as the router counts it the task's
 // own pull request), else its branch. A failed read is an error, not the
 // branch: a wrong task would say nobody holds it.
-func (s *Server) prTask(ctx context.Context, owner, name string, p github.PullRequest) (string, error) {
+func (s *Server) prTask(ctx context.Context, owner, name string, p codehost.Change) (string, error) {
 	task, _, err := s.prTaskRead(ctx, owner, name, p)
 	return task, err
 }
@@ -552,7 +553,7 @@ func (s *Server) prTask(ctx context.Context, owner, name string, p github.PullRe
 // prTaskRead is prTask that also gives the pull request's detail as read
 // (nil when the source can't read one), so the same read serves the
 // changed-files count (noChangesPRs).
-func (s *Server) prTaskRead(ctx context.Context, owner, name string, p github.PullRequest) (string, *github.PullDetail, error) {
+func (s *Server) prTaskRead(ctx context.Context, owner, name string, p codehost.Change) (string, *github.PullDetail, error) {
 	if getter, ok := s.Router.Src.(pullGetter); ok {
 		d, err := getter.GetPull(ctx, owner, name, p.Number)
 		if err != nil {
@@ -570,9 +571,9 @@ func (s *Server) prTaskRead(ctx context.Context, owner, name string, p github.Pu
 		if refs := github.PartOf(d.Body); len(refs) > 0 {
 			return "#" + strconv.Itoa(refs[0]), &d, nil
 		}
-		return p.Head.Ref, &d, nil
+		return p.Head, &d, nil
 	}
-	return p.Head.Ref, nil, nil
+	return p.Head, nil, nil
 }
 
 // emptyRead is what d says of whether head changes no files: only an answer

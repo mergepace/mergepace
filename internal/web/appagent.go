@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -48,9 +48,8 @@ func (s *Server) appAgentLogin(ctx context.Context) string {
 // listedAgentPull reports whether p comes from an agent the repository
 // names (replay.IsListedAgent), or is a hand-off's that Mergepace's own
 // App opened itself. Never a fork's.
-func (s *Server) listedAgentPull(ctx context.Context, repo string, p github.PullRequest, cfg config.Config) bool {
-	c := githubhost.ChangeOf(p)
-	if replay.IsListedAgent(c, cfg) {
+func (s *Server) listedAgentPull(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool {
+	if replay.IsListedAgent(p, cfg) {
 		return true
 	}
 	return s.handoffAppPull(ctx, repo, p)
@@ -60,39 +59,38 @@ func (s *Server) listedAgentPull(ctx context.Context, repo string, p github.Pull
 // Mergepace's own App opened itself (listedAgentPull's second half), and
 // nothing more: the builders and claims (#6643) take this part alone, so
 // they don't widen to whatever else listedAgentPull counts.
-func (s *Server) handoffAppPull(ctx context.Context, repo string, p github.PullRequest) bool {
-	return s.appAuthoredPull(ctx, p) && s.handoffPullOpened(repo, p.Number, p.Head.Ref)
+func (s *Server) handoffAppPull(ctx context.Context, repo string, p codehost.Change) bool {
+	return s.appAuthoredPull(ctx, p) && s.handoffPullOpened(repo, p.Number, p.Head)
 }
 
 // appAuthoredPull reports whether Mergepace's own App wrote p, from the
 // repository itself and not on a mergepace/ setup branch: a hand-off's
 // pull request when handoffPullOpened finds it (handoffAppPull), and one no
 // builder may own when it doesn't (notOwnedAppPull, #228).
-func (s *Server) appAuthoredPull(ctx context.Context, p github.PullRequest) bool {
-	c := githubhost.ChangeOf(p)
-	if c.FromFork || mergerule.SetupBranch(p.Head.Ref) || c.AuthorLogin == "" {
+func (s *Server) appAuthoredPull(ctx context.Context, p codehost.Change) bool {
+	if p.FromFork || mergerule.SetupBranch(p.Head) || p.AuthorLogin == "" {
 		return false
 	}
 	login := s.appAgentLogin(ctx)
-	return login != "" && strings.EqualFold(c.AuthorLogin, login)
+	return login != "" && strings.EqualFold(p.AuthorLogin, login)
 }
 
 // notOwnedAppPull reports whether p, a pull request the App wrote, needs a
 // builder by its merge decision ans (failing tests, changes asked, a
 // conflict or missing checks on its head) that none may own because it
 // isn't a hand-off on record: the dispatcher says so (#228).
-func (s *Server) notOwnedAppPull(ctx context.Context, repo string, p github.PullRequest, ans mergeAnswer) bool {
-	if ans.Draft || ans.Head != p.Head.SHA {
+func (s *Server) notOwnedAppPull(ctx context.Context, repo string, p codehost.Change, ans mergeAnswer) bool {
+	if ans.Draft || ans.Head != p.HeadSHA {
 		return false
 	}
 	needs := ans.CI == github.ChecksFailing || ans.changesAsked || ans.conflict || (ans.testsPass() && checksNotReported(ans))
-	return needs && s.appAuthoredPull(ctx, p) && !s.handoffPullOpened(repo, p.Number, p.Head.Ref)
+	return needs && s.appAuthoredPull(ctx, p) && !s.handoffPullOpened(repo, p.Number, p.Head)
 }
 
 // HandoffAppPull is handoffAppPull for the router (route.Router.ListedPull),
 // so a builder may claim a hand-off's pull request as its task's own, as
 // the dispatcher starts it for (#6643).
-func (s *Server) HandoffAppPull(ctx context.Context, repo string, p github.PullRequest, _ config.Config) bool {
+func (s *Server) HandoffAppPull(ctx context.Context, repo string, p codehost.Change, _ config.Config) bool {
 	return s.handoffAppPull(ctx, repo, p)
 }
 

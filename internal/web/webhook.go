@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	signature "github.com/mergepace/mergepace/internal/integration/sign"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -669,7 +670,7 @@ func snapshotChange(event string, p *webhookPayload, body []byte) route.Change {
 // the git host's open list gives it (with the issues and tasks its
 // description names, as github.Client.OpenPulls reads them); nil when it
 // can't be read. The description is read only for those refs, never kept.
-func payloadPull(body []byte) *github.PullRequest {
+func payloadPull(body []byte) *codehost.Change {
 	var v struct {
 		PullRequest *struct {
 			github.PullRequest
@@ -684,7 +685,8 @@ func payloadPull(body []byte) *github.PullRequest {
 	pr.Fixes = github.FixedTasks(v.PullRequest.Body)
 	pr.PartOf = github.PartOf(v.PullRequest.Body)
 	pr.FollowUps = github.FollowUps(v.PullRequest.Body)
-	return &pr
+	change := pr.Neutral()
+	return &change
 }
 
 // accessEvent drops the saved answers about access (#4009) a delivery says

@@ -116,12 +116,20 @@ func (f *fake) OpenPulls(context.Context, string, string) ([]github.PullRequest,
 	return f.open, nil
 }
 
+func (f *fake) OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.OpenPulls(ctx, owner, name))
+}
+
 func (f *fake) PullFiles(_ context.Context, _, _ string, n int) ([]string, error) {
 	return f.files[n], nil
 }
 
 func (f *fake) PullsActiveSince(context.Context, string, string, time.Time) ([]github.PullRequest, error) {
 	return f.recent, nil
+}
+
+func (f *fake) ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error) {
+	return github.NeutralPulls(f.PullsActiveSince(ctx, owner, name, since))
 }
 
 func (f *fake) CIRuns(context.Context, string, string, string, int) ([]codehost.Run, error) {
