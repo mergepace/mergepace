@@ -71,12 +71,7 @@ func plannerTaskSite(t *testing.T) (string, *Server, *plannertask.MemStore, *tas
 	t.Helper()
 	site, app, db, _ := startInfoApp(t)
 	settleBackground(t, app)
-	now := time.Now()
-	db.starts = append(db.starts,
-		launcher.Start{ID: "s-000000009a", Repo: "acme/app", Role: launcher.RolePlanner, Rule: "runway", At: now.Add(-time.Minute), Result: launcher.ResultPending, BoundTo: lease.AccountHolder(1)},
-		launcher.Start{ID: "s-000000009b", Repo: "acme/app", Role: launcher.RolePlanner, Rule: "runway", At: now.Add(-time.Minute), Result: launcher.ResultPending},
-		launcher.Start{ID: "s-000000009c", Repo: "acme/app", Role: launcher.RolePlanner, Rule: "runway", At: now.Add(-launcher.StartInfoWindow - time.Minute), Result: launcher.ResultSent, BoundTo: lease.AccountHolder(1)},
-	)
+	addTakenFreeEndedStarts(db, launcher.RolePlanner, "runway", "s-000000009a", "s-000000009b", "s-000000009c")
 	choice := &atomic.Value{}
 	choice.Store(config.PlannerTasksGitHub)
 	prev := app.Router.ConfigFor
@@ -135,11 +130,7 @@ func TestPlannerTaskWithAStartKey(t *testing.T) {
 	app.Issued.Add(kc, time.Now())
 	addr := site + "/api/v1/tasks"
 
-	for name, c := range map[string]struct {
-		key, body string
-		code      int
-		want      string
-	}{
+	sendRefusals(t, addr, map[string]refusal{
 		"another start's key":   {other, plannerTaskBody("s-000000009a", ""), http.StatusForbidden, msgPlannerTaskWho},
 		"a run that ended":      {ended, plannerTaskBody("s-000000009c", ""), http.StatusForbidden, ""},
 		"a builder's start key": {builder, plannerTaskBody("s-00000000b1", ""), http.StatusForbidden, msgPlannerTaskWho},
@@ -147,12 +138,7 @@ func TestPlannerTaskWithAStartKey(t *testing.T) {
 		"no done when":          {planner, strings.Replace(plannerTaskBody("s-000000009a", ""), `"- [ ] The queue shows on Today"`, `""`, 1), http.StatusBadRequest, "Done when: it has no results"},
 		"an unknown after ref":  {planner, strings.Replace(plannerTaskBody("s-000000009a", ""), `"#12"`, `"#99"`, 1), http.StatusBadRequest, "After names #99"},
 		"a ref of the list":     {planner, plannerTaskBody("s-000000009a", `"ref":"LIN-4"`), http.StatusBadRequest, msgPlannerTaskOnlyFields},
-	} {
-		code, out := sendJSON(t, http.MethodPost, addr, c.key, c.body)
-		if code != c.code || !strings.Contains(asString(out["error"]), c.want) {
-			t.Errorf("%s: %d %v, want %d %q", name, code, out, c.code, c.want)
-		}
-	}
+	})
 	if n := len(host.all()); n != 0 || mem.Saves() > 0 && len(mem.Rows()) != 0 {
 		t.Fatalf("refused tasks opened %d issues, saved %v", n, mem.Rows())
 	}
@@ -268,5 +254,37 @@ func TestAPITaskPlannerFieldsNeedAStart(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.tasks) != 0 {
 		t.Fatalf("kept %v", f.tasks)
+	}
+}
+
+// addTakenFreeEndedStarts adds three starts of role in acme/app: took,
+// which octo took with start_info; free, which nobody took; and ended,
+// whose start_info window has passed.
+func addTakenFreeEndedStarts(db *startsDB, role launcher.Role, rule, took, free, ended string) {
+	now := time.Now()
+	db.starts = append(db.starts,
+		launcher.Start{ID: took, Repo: "acme/app", Role: role, Rule: rule, At: now.Add(-time.Minute), Result: launcher.ResultPending, BoundTo: lease.AccountHolder(1)},
+		launcher.Start{ID: free, Repo: "acme/app", Role: role, Rule: rule, At: now.Add(-time.Minute), Result: launcher.ResultPending},
+		launcher.Start{ID: ended, Repo: "acme/app", Role: role, Rule: rule, At: now.Add(-launcher.StartInfoWindow - time.Minute), Result: launcher.ResultSent, BoundTo: lease.AccountHolder(1)},
+	)
+}
+
+// refusal is a call sendRefusals makes: a key and a body, and the code and
+// the error text it must answer.
+type refusal struct {
+	key, body string
+	code      int
+	want      string
+}
+
+// sendRefusals posts each case to addr and fails each answer that isn't its
+// code with its error text.
+func sendRefusals(t *testing.T, addr string, cases map[string]refusal) {
+	t.Helper()
+	for name, c := range cases {
+		code, out := sendJSON(t, http.MethodPost, addr, c.key, c.body)
+		if code != c.code || !strings.Contains(asString(out["error"]), c.want) {
+			t.Errorf("%s: %d %v, want %d %q", name, code, out, c.code, c.want)
+		}
 	}
 }
