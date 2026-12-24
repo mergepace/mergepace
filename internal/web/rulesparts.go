@@ -209,6 +209,9 @@ func (s *Server) rulesTopFor(ctx context.Context, repo string, f *mergeForm) *ru
 		on, riskyReviewer = answerOf(p)
 	}
 	t.Levels, t.Chosen = levelChoices(on, riskyReviewer, t.CanPick)
+	if f.Level != nil && f.Level.Pick != nil {
+		showPick(t.Levels, f.Level.Pick.Name)
+	}
 	if t.Chosen == "" && (on != "" || known || !f.Reading) {
 		t.Now = levelNow(on)
 	}

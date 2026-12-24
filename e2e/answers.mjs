@@ -5,7 +5,8 @@
 // Customize leaves the page and the focus where the person is.
 //
 // Input (environment): E2E_BASE, the site's address; E2E_COOKIE, the signed-in
-// person's cookies; E2E_CHANNEL and E2E_SHOTS as in phone.mjs.
+// person's cookies; E2E_FIRST_BASE and E2E_FIRST_COOKIE, the same for a site
+// whose first run isn't done; E2E_CHANNEL and E2E_SHOTS as in phone.mjs.
 import * as playwright from "playwright";
 
 const base = process.env.E2E_BASE;
@@ -14,19 +15,24 @@ const failures = [];
 const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
 for (const width of [390, 1280]) {
   const check = (ok, what) => { if (!ok) failures.push(`${width} px: ${what}`); };
-  const context = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: width === 390 });
-  await context.addCookies(process.env.E2E_COOKIE.split("; ").map((c) => {
-    const i = c.indexOf("=");
-    return { name: c.slice(0, i), value: c.slice(i + 1), url: base };
-  }));
-  const page = await context.newPage();
-  page.on("pageerror", (e) => check(false, "script error: " + e.message));
+  // signedIn is a page of its own browser, signed in to site with cookies.
+  const signedIn = async (site, cookies) => {
+    const context = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: width === 390 });
+    await context.addCookies(cookies.split("; ").map((c) => {
+      const i = c.indexOf("=");
+      return { name: c.slice(0, i), value: c.slice(i + 1), url: site };
+    }));
+    const opened = await context.newPage();
+    opened.on("pageerror", (e) => check(false, "script error: " + e.message));
+    return opened;
+  };
+  const page = await signedIn(base, process.env.E2E_COOKIE);
   // settled: the page is drawn and nothing on it moves any more.
   const settled = () => page.waitForTimeout(300);
   const open = async (path) => { await page.goto(base + path); await settled(); };
   const shot = async (name) => { if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/answers-${name}-${width}.png` }); };
   // onScreen: the control is where a person sees it, under nothing else.
-  const onScreen = (sel, words) => page.evaluate(([s, w]) => {
+  const onScreen = (sel, words, on = page) => on.evaluate(([s, w]) => {
     const el = [...document.querySelectorAll(s)].find((x) => x.textContent.trim() === w);
     if (!el) return false;
     const r = el.getBoundingClientRect();
@@ -34,7 +40,7 @@ for (const width of [390, 1280]) {
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return !!hit && el.contains(hit);
   }, [sel, words]);
-  const focusIn = (sel) => page.evaluate((s) => !!document.querySelector(s)?.contains(document.activeElement), sel);
+  const focusIn = (sel, on = page) => on.evaluate((s) => !!document.querySelector(s)?.contains(document.activeElement), sel);
 
   // What Mergepace does, deep in Rules' folds: the question comes up.
   await open("/r/acme/app/rules#mode");
@@ -151,7 +157,46 @@ for (const width of [390, 1280]) {
   await page.locator(".pause-form select[name=until]").selectOption("date");
   check(await date.isVisible(), "Pause everything: picking a date shows no date to fill in");
 
-  await context.close();
+  // Careful, Balanced and Fast on Rules: the question comes under the choice.
+  // Keep leaves the rules in force; Use it saves, on the last pass, as the
+  // checks above need the rules they start with.
+  await open("/r/acme/app/rules");
+  const picked = () => page.evaluate(() => document.querySelector("#rules-level input:checked")?.value);
+  const pick = async (level) => {
+    await page.locator("#rules-level .choice", { hasText: level }).click();
+    await page.waitForSelector("#level-ask-title");
+    await settled();
+  };
+  await pick("Fast");
+  await shot("level");
+  check(await onScreen("#level-ask button", "Use it"), "Rules: the level's question isn't on screen");
+  check(await focusIn("#level-ask"), "Rules: the level's question isn't read out (no focus)");
+  await page.locator("#level-ask a", { hasText: "Keep my rules" }).click();
+  await page.waitForSelector("#level-ask-title", { state: "detached" });
+  check((await picked()) === undefined, `Rules: Keep my rules left ${await picked()} picked`);
+  if (width === 1280) {
+    await pick("Fast");
+    await page.locator("#level-ask button", { hasText: "Use it" }).click();
+    await page.waitForSelector("#saved-line");
+    await settled();
+    await shot("level-saved");
+    check((await picked()) === "answer:tests_pass", `Rules: Use it left ${await picked()} picked`);
+    check(await page.evaluate(() => document.querySelector("#saved-line").textContent.includes("Saved: Your own rules → Fast")), "Rules: a saved level isn't said");
+    check(await page.evaluate(() => !document.getElementById("customize-fold").open), "Rules: a level opened the fold under it");
+  }
+
+  // On the first run the page comes back whole, with its question on screen.
+  const first = await signedIn(process.env.E2E_FIRST_BASE, process.env.E2E_FIRST_COOKIE);
+  await first.goto(process.env.E2E_FIRST_BASE + "/start?repo=acme/app&step=careful");
+  await first.locator(".choice", { hasText: "Fast" }).click();
+  await first.locator("button", { hasText: "Use this" }).click();
+  await first.waitForSelector("#level-ask-title");
+  await first.waitForTimeout(300);
+  check(await onScreen(".ui-looser button", "Use it", first), "First run: the level's question isn't on screen");
+  check(await focusIn(".ui-looser", first), "First run: the level's question isn't read out (no focus)");
+
+  await first.context().close();
+  await page.context().close();
 }
 await browser.close();
 for (const f of failures) console.log(f);

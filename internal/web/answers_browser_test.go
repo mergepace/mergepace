@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/settings"
@@ -30,10 +29,9 @@ func TestAnswersOnScreenBrowser(t *testing.T) {
 	if _, _, err := tp.app.Settings.Update("acme/app", func(st *settings.Settings) { st.Mode = settings.ModeWatch }); err != nil {
 		t.Fatal(err)
 	}
-	base, _ := url.Parse(tp.srv.URL)
-	var cookies []string
-	for _, k := range tp.c.Jar.Cookies(base) {
-		cookies = append(cookies, k.Name+"="+k.Value)
-	}
-	runE2E(t, "answers.mjs", "E2E_BASE="+tp.srv.URL, "E2E_COOKIE="+strings.Join(cookies, "; "))
+	first, _, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	person, _ := signIn(t, first, "good")
+	runE2E(t, "answers.mjs", "E2E_BASE="+tp.srv.URL, "E2E_COOKIE="+cookieLine(tp.srv.URL, tp.c),
+		"E2E_FIRST_BASE="+first.URL, "E2E_FIRST_COOKIE="+cookieLine(first.URL, person))
 }
