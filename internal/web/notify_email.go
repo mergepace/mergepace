@@ -14,12 +14,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/emailchoice"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -59,6 +63,8 @@ type AlertEmail struct {
 	Notifier notifier.Notifier
 	To       string
 	Keys     AlertEmailKeys
+	// sending: a round of the emails people chose runs on this copy.
+	sending atomic.Bool
 }
 
 // alertProblem is one problem worth an email: Mergepace's own words, the
@@ -377,6 +383,9 @@ func saveEmailChoice(s *Server, w http.ResponseWriter, r *http.Request) {
 	} else {
 		err = svc.Save(r.Context(), person, emailchoice.Choice(r.PostFormValue("choice")), r.PostFormValue("address"), s.Now())
 	}
+	if z, ok := s.Notify.(emailchoice.Sends); ok && err == nil && r.PostFormValue("tz") != "" {
+		err = z.SetEmailZone(r.Context(), person, emailchoice.Zone(r.PostFormValue("tz")))
+	}
 	if err != nil && !emailchoice.Known(err) && !errors.Is(err, ErrNoDatabase) {
 		s.Log.Warn("email choice: not saved, or its link not sent", "err", err)
 	}
@@ -426,4 +435,133 @@ func confirmEmail(s *Server, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/notifications#email-me", http.StatusSeeOther)
+}
+
+// ---- Sending what people chose (#46) --------------------------------------
+
+// chosenEmailsFor bounds one round of the emails people chose; what is left
+// waits for the next.
+const chosenEmailsFor = 2 * time.Minute
+
+// sendChosenEmails starts sending what is due now (emailchoice.Sender), one
+// round at a time. It runs beside the notifications' watch, so building a
+// digest or a slow mail server never holds up a notification.
+func sendChosenEmails(ctx context.Context, s *Server) {
+	svc := emailService(s)
+	sends, ok := s.Notify.(emailchoice.Sends)
+	if !ok || !svc.On() || !s.AlertEmail.sending.CompareAndSwap(false, true) {
+		return
+	}
+	mail, now := s.AlertEmail, s.Now()
+	sender := emailchoice.Sender{
+		Store: sends, Notifier: svc.Notifier,
+		SettingsURL: strings.TrimSuffix(s.Auth.PublicURL(), "/") + "/notifications#email-me",
+		Needs: func(ctx context.Context, p emailchoice.Person, since time.Time) ([]notify.Item, error) {
+			return emailNeeds(ctx, s, p, since)
+		},
+		Check: func(ctx context.Context, p emailchoice.Person, items []notify.Item) ([]notify.Item, error) {
+			return emailStillNeeds(ctx, s, sends, p, items)
+		},
+		Digest: func(ctx context.Context, p emailchoice.Person) ([]emailchoice.RepoLine, error) {
+			return emailDigest(ctx, s, sends, p)
+		},
+		Warn: s.notifyErr,
+	}
+	s.goBackground("chosen emails", func() {
+		defer mail.sending.Store(false)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chosenEmailsFor)
+		defer cancel()
+		sender.Run(ctx, now)
+	})
+}
+
+// emailRepos are p's repositories lately, those they can still open now, by
+// lower-case name.
+func emailRepos(ctx context.Context, s *Server, sends emailchoice.Sends, p emailchoice.Person, only map[string]bool, limit int) ([]notify.Viewer, error) {
+	seen, err := sends.EmailRepos(ctx, p.ID, s.Now().Add(-notify.SeenFor), notifyRepos)
+	if err != nil {
+		return nil, err
+	}
+	var out []notify.Viewer
+	for _, v := range seen {
+		if len(out) == limit {
+			break
+		}
+		if only != nil && !only[strings.ToLower(v.Repo)] {
+			continue
+		}
+		access, err := s.notifyAccess(ctx, v)
+		if err != nil {
+			return nil, err // not known: the next round asks again
+		}
+		if notify.Reads(access) {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// emailNeeds are p's notifications since then, from the database only: it
+// runs every round, for everyone who chose them.
+func emailNeeds(ctx context.Context, s *Server, p emailchoice.Person, since time.Time) ([]notify.Item, error) {
+	all, err := notify.List(ctx, s.Notify, p.ID, notifyShown, s.Now())
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(it notify.Item) bool { return !it.At.After(since) }), nil
+}
+
+// emailStillNeeds are those of items that still need p, as the
+// Notifications page shows them, about repositories they can still open.
+// It reads access and facts, so it runs only for what is due.
+func emailStillNeeds(ctx context.Context, s *Server, sends emailchoice.Sends, p emailchoice.Person, items []notify.Item) ([]notify.Item, error) {
+	now := s.Now()
+	about := map[string]bool{}
+	for _, it := range items {
+		about[strings.ToLower(it.Repo)] = true
+	}
+	if len(about) == 0 {
+		return nil, nil
+	}
+	repos, err := emailRepos(ctx, s, sends, p, about, len(about))
+	if err != nil || len(repos) == 0 {
+		return nil, err
+	}
+	open := map[string]bool{}
+	for _, v := range repos {
+		open[strings.ToLower(v.Repo)] = true
+	}
+	rows := noteRows(items, about, now)
+	closeOver(rows, items, repos[0].Login, now, func(repo string) notify.Facts { return noteFacts(ctx, s, repo) })
+	var out []notify.Item
+	for _, r := range rows {
+		if r.Open && open[strings.ToLower(r.Repo)] {
+			out = append(out, r.Item)
+		}
+	}
+	return out, nil
+}
+
+// emailDigest is a line for each of p's repositories where something
+// happened, read as the installation, as the digest webhook is.
+func emailDigest(ctx context.Context, s *Server, sends emailchoice.Sends, p emailchoice.Person) ([]emailchoice.RepoLine, error) {
+	repos, err := emailRepos(ctx, s, sends, p, nil, digest.MaxAccountRepos)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(repos))
+	for i, v := range repos {
+		names[i] = v.Repo
+	}
+	ctx = integration.WithPriority(integration.WithCaller(ctx, "digest"), integration.Background)
+	var out []emailchoice.RepoLine
+	for _, d := range s.accountDigest(ctx, nil, names).Repos {
+		if !d.Quiet() {
+			out = append(out, emailchoice.RepoLine{Repo: d.Repo, Text: d.Headline(), Link: s.notifyLinks().Repo(d.Repo) + "/digest"})
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // half read: the next round builds it whole
+	}
+	return out, nil
 }
