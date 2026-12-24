@@ -854,7 +854,7 @@ func TestHeaderPlacesLinksOwnersBySlug(t *testing.T) {
 	for _, c := range h.Owners {
 		got = append(got, c.Text+" "+c.Link)
 	}
-	if want := "acme /w/fabrikam-inc,loner /w/loner"; !strings.Contains(strings.Join(got, ","), want) {
+	if want := "Fabrikam Inc /w/fabrikam-inc,loner /w/loner"; !strings.Contains(strings.Join(got, ","), want) {
 		t.Errorf("owners = %q, want to contain %q", strings.Join(got, ","), want)
 	}
 }
@@ -894,6 +894,7 @@ func TestMenuGroups(t *testing.T) {
 
 	owners := []crumb{{"acme", "/w/acme"}, {"Fresh", "/w/fresh"}, {"Zed", "/w/zed-2"}}
 	repos := []string{"acme/app", "zed/x", "acme/web", "late/one"}
+	places := map[string]crumb{"zed": {"Zed", "/w/zed-2"}}
 	show := func(gs []menuGroup) string {
 		var out []string
 		for _, g := range gs {
@@ -911,16 +912,16 @@ func TestMenuGroups(t *testing.T) {
 	projects := []crumb{{"Mobile", "/w/zed-2/p/1"}}
 	for _, c := range []struct{ name, here, want string }{
 		{"home", "", "acme /w/acme: app web\nFresh /w/fresh:\nZed /w/zed-2: x\nlate /w/late: one"},
-		{"in zed", "zed", "Zed /w/zed-2: [Mobile] x\nacme /w/acme: app web\nFresh /w/fresh:\nlate /w/late: one"},
+		{"in zed", "/w/zed-2", "Zed /w/zed-2: [Mobile] x\nacme /w/acme: app web\nFresh /w/fresh:\nlate /w/late: one"},
 	} {
-		if got := show(menuGroups(owners, repos, projects, c.here)); got != c.want {
+		if got := show(menuGroups(owners, places, repos, projects, c.here)); got != c.want {
 			t.Errorf("%s:\n%s\nwant:\n%s", c.name, got, c.want)
 		}
 	}
-	if got := menuGroups(nil, nil, nil, ""); len(got) != 0 {
+	if got := menuGroups(nil, nil, nil, nil, ""); len(got) != 0 {
 		t.Errorf("nothing to list: %+v", got)
 	}
-	if got := menuGroups(nil, orgRepos("acme", menuLimit+5), nil, ""); len(got) != 1 || len(got[0].Repos) != menuLimit {
+	if got := menuGroups(nil, nil, orgRepos("acme", menuLimit+5), nil, ""); len(got) != 1 || len(got[0].Repos) != menuLimit {
 		t.Errorf("a long list isn't cut at %d", menuLimit)
 	}
 }

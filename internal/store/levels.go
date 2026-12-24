@@ -132,6 +132,8 @@ type StoredChain struct {
 	// account's login, which another organization may later be named
 	// after. "" when the code account is linked to no organization.
 	Slug string
+	// Workspace is that workspace's name, "" when linked to none (#682).
+	Workspace string
 	// SettingsVersion is the counter as it was before the rows were read, so
 	// a cache entry made from them is never newer than its version.
 	SettingsVersion int64
@@ -187,7 +189,7 @@ func readChainTx(ctx context.Context, tx pgx.Tx, repo Repository) (StoredChain, 
 		return StoredChain{}, err
 	}
 	var err error
-	out.Org, out.Slug, err = orgLevel(ctx, tx, repo.Host, repo.OwnerID, repo.OwnerLogin)
+	out.Org, err = orgLevel(ctx, tx, repo.Host, repo.OwnerID, repo.OwnerLogin, &out)
 	if err != nil {
 		return StoredChain{}, err
 	}
@@ -238,11 +240,11 @@ func (db *DB) ReadOrgChain(ctx context.Context, host, ownerID, ownerLogin string
 		if err := tx.QueryRow(ctx, `SELECT version FROM settings_version`).Scan(&out.SettingsVersion); err != nil {
 			return err
 		}
-		org, slug, err := orgLevel(ctx, tx, host, ownerID, ownerLogin)
+		org, err := orgLevel(ctx, tx, host, ownerID, ownerLogin, &out)
 		if err != nil {
 			return err
 		}
-		out.Org, out.Slug = org, slug
+		out.Org = org
 		return readLevel(ctx, tx, out.Org)
 	})
 	if err != nil {
@@ -273,7 +275,7 @@ func (db *DB) ReadProjectChain(ctx context.Context, id string) (StoredChain, Pro
 		if err != nil {
 			return err
 		}
-		if out.Org, out.Slug, err = orgLevel(ctx, tx, p.Host, p.OwnerID, ""); err != nil {
+		if out.Org, err = orgLevel(ctx, tx, p.Host, p.OwnerID, "", &out); err != nil {
 			return err
 		}
 		out.Project = &StoredLevel{Level: levels.Level{Ref: p.Ref()}}
@@ -291,23 +293,23 @@ func (db *DB) ReadProjectChain(ctx context.Context, id string) (StoredChain, Pro
 }
 
 // orgLevel is the organization (host, ownerID) as an empty level, named as
-// it was last seen (orgs), else fallback, and the slug of the organization
-// made in Mergepace its code account is linked to ("" when none): one read.
-func orgLevel(ctx context.Context, tx pgx.Tx, host, ownerID, fallback string) (*StoredLevel, string, error) {
-	var login, slug string
-	err := tx.QueryRow(ctx, `SELECT COALESCE(h.owner_login, ''), COALESCE(o.slug, '')
+// it was last seen (orgs), else fallback. The slug and name of the workspace
+// its code account is linked to ("" when none) go into out: one read.
+func orgLevel(ctx context.Context, tx pgx.Tx, host, ownerID, fallback string, out *StoredChain) (*StoredLevel, error) {
+	var login string
+	err := tx.QueryRow(ctx, `SELECT COALESCE(h.owner_login, ''), COALESCE(o.slug, ''), COALESCE(o.name, '')
 		FROM (SELECT 1) x
 		LEFT JOIN host_owners h ON h.host = $1 AND h.owner_id = $2
 		LEFT JOIN workspace_sources l ON l.host = $1 AND l.owner_id = $2
-		LEFT JOIN workspaces o ON o.id = l.org_id`, host, ownerID).Scan(&login, &slug)
+		LEFT JOIN workspaces o ON o.id = l.org_id`, host, ownerID).Scan(&login, &out.Slug, &out.Workspace)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	name := fallback
 	if login != "" {
 		name = login
 	}
-	return &StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Org, ID: OrgKey(host, ownerID), Name: name}}}, slug, nil
+	return &StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Org, ID: OrgKey(host, ownerID), Name: name}}}, nil
 }
 
 // givenUpJoin joins a given-up try t (not copied since) to the saved row s
