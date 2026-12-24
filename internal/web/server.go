@@ -1225,13 +1225,19 @@ func (s *Server) Routes() (http.Handler, error) {
 		}
 		// Connect a group of one (internal/groupconnect).
 		if h := s.MoreSignIns.Groups; h != nil {
+			h.Wait = pageWait(connectGroupWait)
 			h.Show = func(w http.ResponseWriter, _ *http.Request, code int, v groupconnect.View) {
-				renderPlain(s, w, "connectgroup", code, struct {
+				name := "connectgroup"
+				if v.Part {
+					name = "connectgroup-part"
+				}
+				renderPlainAs(s, w, "connectgroup", name, code, struct {
 					uiMsg
 					groupconnect.View
 				}{View: v})
 			}
 			mux.HandleFunc("GET "+groupconnect.PagePath, h.Page)
+			mux.HandleFunc("GET "+groupconnect.PartPath, h.Part)
 			mux.Handle("POST "+groupconnect.PagePath, s.sameOrigin(http.HandlerFunc(h.Connect)))
 			mux.Handle("POST "+groupconnect.DisconnectPath, s.sameOrigin(http.HandlerFunc(h.Disconnect)))
 			mux.HandleFunc("GET "+groupconnect.FinishPath, h.Finish)

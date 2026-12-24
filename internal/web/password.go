@@ -682,11 +682,17 @@ func (s *Server) renderSignin(w http.ResponseWriter, r *http.Request, code int, 
 // renderPlain answers with a page that stands alone, outside the layout,
 // never kept by the browser: page is its template's name too.
 func renderPlain(s *Server, w http.ResponseWriter, page string, code int, d any) {
+	renderPlainAs(s, w, page, page, code, d)
+}
+
+// renderPlainAs renders the template name of page's templates: the page
+// itself, or one of its parts.
+func renderPlainAs(s *Server, w http.ResponseWriter, page, name string, code int, d any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
-	if err := s.pageTemplates(page).ExecuteTemplate(w, page, d); err != nil {
-		s.Log.Error("render", "page", page, "err", err)
+	if err := s.pageTemplates(page).ExecuteTemplate(w, name, d); err != nil {
+		s.Log.Error("render", "page", page, "part", name, "err", err)
 	}
 }
 
