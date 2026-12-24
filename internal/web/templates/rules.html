@@ -706,7 +706,7 @@
 {{if not $.Merge.Reading}}<div id="errors-question" hx-get="/r/{{.Repo}}/rules/errors" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"></div>{{end}}
 {{end}}{{end}}{{end}}
 
-{{/* "What should happen with errors from your app?" (rules_recovery.go errorsQuestionFor, #574): loaded behind the page from saved data, and left out where the server doesn't offer it. Three choices, Nothing first; where tasks go is folded away; a pick that lets agents start work asks "Looser:" first. */}}
+{{/* "What should happen with errors from your app?" (rules_recovery.go errorsQuestionFor, #574): loaded behind the page from saved data, and left out where the server doesn't offer it. Three choices, Nothing first; where tasks go and what the helper may see are folded away (the text choice only for an organization admin); a pick that lets agents start work, or the helper see an error's text, asks "Looser:" first. */}}
 {{define "errors-question"}}<section class="card" id="errors-question" aria-labelledby="errors-question-title">
   <h2 id="errors-question-title">What should happen with errors from your app?</h2>
   {{template "saved" .SavedUI}}
@@ -722,7 +722,7 @@
   </form>
   {{else}}{{template "choices" .Choices}}{{end}}
   <details class="fold" id="errors-where"{{if .WhereOpen}} open{{end}}>
-    <summary><span>Where tasks go</span></summary>
+    <summary><span>Where tasks go, and what the helper may see</span></summary>
     {{if .CanEdit}}
     <form method="post" action="/r/{{.Repo}}/rules/errors" hx-post="/r/{{.Repo}}/rules/errors" hx-target="#errors-question" hx-swap="outerHTML" hx-sync="this:drop" data-autosubmit>
       <input type="hidden" name="setting" value="app_errors.tasks_in"><input type="hidden" name="v" value="{{.WhereVersion}}">
@@ -730,6 +730,16 @@
       <noscript><button type="submit">Save</button></noscript>
     </form>
     {{else}}{{template "choices" .Where}}{{end}}
+    {{with .Sees}}<div id="errors-sees">
+    {{if $.CanEdit}}
+    <form method="post" action="/r/{{$.Repo}}/rules/errors" hx-post="/r/{{$.Repo}}/rules/errors" hx-target="#errors-question" hx-swap="outerHTML" hx-sync="this:drop" data-autosubmit>
+      <input type="hidden" name="setting" value="app_errors.helper_sees"><input type="hidden" name="v" value="{{$.SeesVersion}}">
+      {{template "choices" .}}
+      <noscript><button type="submit">Save</button></noscript>
+    </form>
+    {{else}}{{template "choices" .}}{{end}}
+    {{with $.SeesNote}}<p class="hint" role="note">{{.}}</p>{{end}}
+    </div>{{end}}
   </details>
   {{end}}
   <p class="hint"><a href="/r/{{.Repo}}/team#error-tool">Connect your error tool on Team</a>. <a href="/docs/errors">How it works</a></p>

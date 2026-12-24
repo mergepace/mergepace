@@ -74,6 +74,12 @@ func (c Connection) Check() error {
 	return nil
 }
 
+// PersonID is how the person with this stable ID on host is recorded where
+// the main host's account IDs are too (workspaces.Person.ID): with the host in
+// front, so that they are never taken for the main host's account with the
+// same number, which owns what it made.
+func PersonID(host, id string) string { return host + ":" + id }
+
 // NewHookKey is a new connection's key, which its webhooks' secrets are made
 // from. Seal it for HookKeySealID; never log or show it.
 func NewHookKey() string { return rand.Text() + rand.Text() }

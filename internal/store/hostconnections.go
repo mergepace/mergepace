@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 const hostConnectionCols = `host, group_id, group_path, owner_id, account_id, login, made_at, ended_at`
@@ -30,8 +32,9 @@ func scanHostConnection(row pgx.CollectableRow) (hostconnect.Connection, error) 
 // hosttoken.SealID(c.ID())) and, for a new one, its sealed hook key
 // (hostconnect.HookKeySealID). Connecting a group again replaces its person,
 // pair and repositories and keeps its hook key, so its webhooks go on
-// working. Whether the person may connect it is the caller's to check.
-func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, pair, hookKey []byte) error {
+// working. Its organization's history says by connected it. Whether they may
+// is the caller's to check.
+func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, pair, hookKey []byte, by workspaces.Person) error {
 	if err := errors.Join(c.Check(), secret.CheckSealed(pair), secret.CheckSealed(hookKey)); err != nil {
 		return err
 	}
@@ -67,14 +70,14 @@ func (db *DB) SaveHostConnection(ctx context.Context, c hostconnect.Connection, 
 		if int(tag.RowsAffected()) != len(ids) {
 			return hostconnect.ErrRepoTaken
 		}
-		return nil
+		return auditHostConnection(ctx, tx, c, by, "group connected", fmt.Sprintf("Connected %s on %s (repositories: %d).", c.GroupPath, c.Host, len(ids)))
 	})
 }
 
 // HostConnections lists the connected groups of the code account with
-// ownerID on host, by path, each with its repositories.
-func (db *DB) HostConnections(ctx context.Context, host, ownerID string) ([]hostconnect.Connection, error) {
-	return db.hostConnections(ctx, `host = $1 AND owner_id = $2`, host, ownerID)
+// one of ownerIDs on host, by path, each with its repositories.
+func (db *DB) HostConnections(ctx context.Context, host string, ownerIDs []string) ([]hostconnect.Connection, error) {
+	return db.hostConnections(ctx, `host = $1 AND owner_id = ANY($2)`, host, ownerIDs)
 }
 
 // HostConnectionOfRepo is the connection that has the repository with ID
@@ -87,12 +90,12 @@ func (db *DB) HostConnectionOfRepo(ctx context.Context, host, repoID string) (c 
 	return list[0], true, nil
 }
 
-func (db *DB) hostConnections(ctx context.Context, where, a, b string) ([]hostconnect.Connection, error) {
+func (db *DB) hostConnections(ctx context.Context, where string, args ...any) ([]hostconnect.Connection, error) {
 	var list []hostconnect.Connection
 	// Both reads see one moment, so a connection never comes with another
 	// save's repositories.
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+hostConnectionCols+` FROM host_connections WHERE `+where+` ORDER BY group_path, id`, a, b)
+		rows, err := tx.Query(ctx, `SELECT `+hostConnectionCols+` FROM host_connections WHERE `+where+` ORDER BY group_path, id`, args...)
 		if err != nil {
 			return err
 		}
@@ -120,10 +123,58 @@ func (db *DB) HostHookKey(ctx context.Context, id string) ([]byte, bool, error) 
 }
 
 // DeleteHostConnection disconnects a group: its tokens, hook key and
-// repositories go. It reports whether there was one.
-func (db *DB) DeleteHostConnection(ctx context.Context, id string) (bool, error) {
-	tag, err := db.pool.Exec(ctx, `DELETE FROM host_connections WHERE id = $1`, id)
-	return err == nil && tag.RowsAffected() > 0, err
+// repositories go, and its organization's history says by did it. It reports
+// whether there was one.
+func (db *DB) DeleteHostConnection(ctx context.Context, id string, by workspaces.Person) (bool, error) {
+	found := false
+	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `DELETE FROM host_connections WHERE id = $1 RETURNING `+hostConnectionCols, id)
+		if err != nil {
+			return err
+		}
+		gone, err := pgx.CollectRows(rows, scanHostConnection)
+		if err != nil || len(gone) == 0 {
+			return err
+		}
+		found = true
+		return auditHostConnection(ctx, tx, gone[0], by, "group disconnected", fmt.Sprintf("Disconnected %s on %s.", gone[0].GroupPath, gone[0].Host))
+	})
+	return found && err == nil, err
+}
+
+// auditHostConnection writes summary in the history of the organization c's
+// group is linked to.
+func auditHostConnection(ctx context.Context, tx pgx.Tx, c hostconnect.Connection, by workspaces.Person, what, summary string) error {
+	id, err := linkedWorkspace(ctx, tx, c.Host, c.OwnerID)
+	if err != nil {
+		return err
+	}
+	o, err := scanWorkspace(tx.QueryRow(ctx, `SELECT `+workspaceCols+` FROM workspaces WHERE id = $1`, id))
+	if err != nil {
+		return err
+	}
+	return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), what, summary)
+}
+
+// KeepHostPicks keeps picks, what a person picked before the host asked them,
+// under id until expires, and forgets those that expired by now.
+func (db *DB) KeepHostPicks(ctx context.Context, id string, picks []byte, now, expires time.Time) error {
+	if _, err := db.pool.Exec(ctx, `DELETE FROM host_connect_picks WHERE expires <= $1`, now); err != nil {
+		return err
+	}
+	_, err := db.pool.Exec(ctx, `INSERT INTO host_connect_picks (id, picks, expires) VALUES ($1, $2, $3)`, id, picks, expires)
+	return err
+}
+
+// TakeHostPicks gives back what KeepHostPicks kept under id, once; ok is
+// false when there is nothing, or it expired by now.
+func (db *DB) TakeHostPicks(ctx context.Context, id string, now time.Time) (picks []byte, ok bool, err error) {
+	var expires time.Time
+	err = db.pool.QueryRow(ctx, `DELETE FROM host_connect_picks WHERE id = $1 RETURNING picks, expires`, id).Scan(&picks, &expires)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !expires.After(now) {
+		return nil, false, nil
+	}
+	return picks, err == nil, err
 }
 
 // HostConnectionTokens is where the connections' token pairs are kept, for a
