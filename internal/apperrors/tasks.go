@@ -46,6 +46,11 @@ type Task struct {
 	Title    string
 	DoneWhen string
 	Priority int
+	// Notes is the helper's notes, nil without them (notes.go).
+	Notes *Notes
+	// WaitsFor is the task this one waits for, "" when it doesn't wait.
+	// A waiting task has AskBy until its wait ends.
+	WaitsFor string
 }
 
 // Tasks puts a task in the list. It has no files: what the helper may
@@ -71,6 +76,9 @@ type Maker struct {
 	Keys  Keys
 	Now   func() time.Time
 	Log   *slog.Logger
+	// Notes adds the helper's notes to each new kind's task; nil makes
+	// tasks without notes.
+	Notes *Noter
 
 	mu   sync.Mutex
 	seen map[string]*faults.Sightings // repo and kind key
@@ -90,20 +98,23 @@ func (m *Maker) Saw(ctx context.Context, repo string, reports []Report) error {
 		return nil
 	}
 	repo = strings.ToLower(repo)
+	var errs []error
+	if err := m.Release(ctx, repo, reports); err != nil {
+		errs = append(errs, err)
+	}
 	due := m.due(repo, reports)
 	if len(due) == 0 {
-		return nil
+		return errors.Join(errs...)
 	}
 	by := FixBy
 	if act == ActAsk {
 		by = AskBy
 	}
-	var errs []error
 	if faults.OneForAll(len(due)) {
-		errs = append(errs, m.make(ctx, repo, togetherTask(due, by), due))
+		errs = append(errs, m.make(ctx, repo, togetherTask(due, by), due, nil))
 	} else {
 		for _, r := range due {
-			errs = append(errs, m.make(ctx, repo, kindTask(r, by), []Report{r}))
+			errs = append(errs, m.make(ctx, repo, kindTask(r, by), []Report{r}, &r))
 		}
 	}
 	return errors.Join(errs...)
@@ -180,8 +191,9 @@ func (m *Maker) forget(repo string, rs []Report) {
 
 // make writes t once. The kind's once-key says a task was made already; the
 // day's keys keep it to faults.MaxNewADay across server copies. A key is
-// given back when the task couldn't be written.
-func (m *Maker) make(ctx context.Context, repo string, t Task, rs []Report) error {
+// given back when the task couldn't be written. For one kind's task (note,
+// not nil) the helper is asked for notes first, once, as the keys are held.
+func (m *Maker) make(ctx context.Context, repo string, t Task, rs []Report, note *Report) error {
 	now := m.Now()
 	kindKey := "apperr-task:" + t.Ref
 	first, err := m.Keys.ClaimEventOnce(ctx, repo, kindKey, now)
@@ -200,7 +212,16 @@ func (m *Maker) make(ctx context.Context, repo string, t Task, rs []Report) erro
 		}
 		return err
 	}
+	var wait *Wait
+	if note != nil {
+		if t, wait = m.noted(ctx, repo, t, *note); wait != nil && !m.hold(ctx, repo, *wait) {
+			t, wait = wait.Task, nil
+		}
+	}
 	if err := m.Tasks.PutErrorTask(ctx, repo, t); err != nil {
+		if wait != nil {
+			m.unhold(ctx, repo, wait.Ref)
+		}
 		m.give(ctx, repo, kindKey)
 		m.give(ctx, repo, dayKey)
 		return fmt.Errorf("app errors: couldn't make the task: %w", err)
@@ -237,7 +258,7 @@ func (m *Maker) give(ctx context.Context, repo, key string) {
 // text: it goes only into DoneWhen, which reaches an agent inside the marked
 // "task text" block, quoted line by line.
 func kindTask(r Report, by string) Task {
-	t := Task{Ref: RefPrefix + r.Key()[:12], By: by, Priority: priority(r)}
+	t := Task{Ref: kindRef(r), By: by, Priority: priority(r)}
 	t.Title = "Fix the error " + quote1(r.Type, 80) + where(r)
 	var b strings.Builder
 	b.WriteString("An error from the app's error tool. Find its cause and fix it; it stopped being a problem when it is not seen again after the fix is deployed.\n\n")
@@ -259,6 +280,9 @@ func kindTask(r Report, by string) Task {
 	t.DoneWhen = b.String()
 	return t
 }
+
+// kindRef is the ref of the task for r's kind.
+func kindRef(r Report) string { return RefPrefix + r.Key()[:12] }
 
 // togetherTask is the one task for many kinds seen at once. It names the
 // kinds and keeps their text out: each is found again by its name.
