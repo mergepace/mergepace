@@ -1273,6 +1273,18 @@ never treats an unknown as "nothing waits" or "all clear".
     panicked, never its message. The health addresses' own `503`s aren't
     counted, so the check passes again as soon as the database is back, and
     once fewer than 20 remain in the last 5 minutes;
+  - `background job not finished: "token report" (22 days). …`: a job
+    that Mergepace runs by itself (a weekly report, a clean-up, a sweep)
+    has not finished for 3 times its usual pace, and at least 30
+    minutes. The answer names the job, never a repository. Look in the
+    server log for the one Error line ("background job has stopped
+    running") and the job's own lines before it, then check that the
+    server has been running and the database is reachable. A job that
+    ran and had nothing to do counts as finished, and a job that is
+    switched off isn't watched. When more than one server copy runs, a
+    job another copy runs is read from what is saved, so it isn't late
+    on the others. This never fails `/healthz` or `/readyz`, so the host
+    doesn't restart the server for it;
   - `no webhook for 42 minutes: …`: while the GitHub App is installed
     somewhere, no webhook arrived for 30 minutes or more. In the App's
     **Advanced** page, look at **Recent deliveries**. It can also appear
