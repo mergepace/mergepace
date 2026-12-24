@@ -1,13 +1,46 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"html/template"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/stats"
 )
+
+// MainEventReader reads the saved events of a repository's times with
+// failing tests on main (store.DB.MainEvents).
+type MainEventReader interface {
+	MainEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error)
+}
+
+// mainEpisodes are repo's times with failing tests on main since from, for
+// every screen that says how long main was red. They come from the saved
+// events: the ones in memory (events.Log.KeptLonger) are only the newest few
+// hours of a busy repository, so a week read from them alone looks green.
+// Memory adds what isn't saved yet, and is all there is without a database
+// or when it can't be read. Events from before the repository was created
+// are an older one's with the same name.
+func mainEpisodes(ctx context.Context, s *Server, repo string, from time.Time) []stats.RedEpisode {
+	now := s.Now()
+	var evs []events.Event
+	if x, _ := s.Usage.(MainEventReader); x != nil {
+		saved, err := x.MainEvents(ctx, repo, from, now)
+		if err != nil && !errors.Is(err, ErrNoDatabase) {
+			s.Log.Warn("reading when the tests on main failed", "repo", repo, "err", err)
+		}
+		evs = saved
+	}
+	if s.Events != nil {
+		evs = append(evs, s.Events.KeptLonger(repo)...)
+	}
+	since, _ := s.RepoIDs.HistorySince(repo)
+	return stats.MainRedEpisodes(events.KeepSince(evs, func(e events.Event) time.Time { return e.At }, since), now)
+}
 
 // reportRedRows is the most episodes the Report lists (the newest).
 const reportRedRows = 10
@@ -23,6 +56,8 @@ type reportMainRed struct {
 	Days    []reportRedDay
 	Rows    []reportRedRow
 	More    string // "Showing the newest 10 of 14.", "" when all are shown
+
+	episodes []stats.RedEpisode // the period's, for "Was main green?" (chartsFor)
 }
 
 // reportRedDay is one day with some red time.
@@ -71,7 +106,7 @@ func reportMainRedFor(eps []stats.RedEpisode, from, to, now time.Time) *reportMa
 	if len(inPeriod) == 0 {
 		return nil
 	}
-	v := &reportMainRed{Count: plural2(sum.Episodes, "time", "times")}
+	v := &reportMainRed{Count: plural2(sum.Episodes, "time", "times"), episodes: slices.Clone(inPeriod)}
 	v.Summary = "Main's tests failed " + plural2(sum.Episodes, "time", "times") + " in this period."
 	if sum.Episodes > 0 {
 		v.Summary += " " + strconv.Itoa(int(sum.FlakyShare*100+0.5)) + "% passed on a re-run (flaky)."

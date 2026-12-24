@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/testdb"
 )
@@ -552,7 +553,7 @@ func TestFlakyMainRedsAndInput(t *testing.T) {
 	evs = append(evs, ep(30*time.Hour, 29*time.Hour, true)...) // fixed by a merge
 	evs = append(evs, ep(9*24*time.Hour, 9*24*time.Hour-time.Hour, false)...)
 	evs = append(evs, events.Event{At: now.Add(-2 * time.Hour), Repo: "acme/app", Kind: events.MainRed, Detail: "abc"}) // still red
-	if n := FlakyMainReds(evs, now); n != 1 {
+	if n := FlakyMainReds(stats.MainRedEpisodes(evs, now), now); n != 1 {
 		t.Fatalf("counted %d, want 1", n)
 	}
 	if _, ok := FlakyMainInput("acme/app", 1); ok {

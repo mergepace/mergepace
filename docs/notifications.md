@@ -32,8 +32,9 @@ work without script.
 
 **Email me** is where you choose what Mergepace emails you: what needs you, a
 daily digest, or nothing (the default). Type your address once and open the
-link Mergepace sends to confirm it. Without a mail server the card says so;
-see [Email](email.md).
+link Mergepace sends to confirm it. What needs you comes a few minutes after
+it comes up, the digest in your morning. Without a mail server the card says
+so; see [Email](email.md).
 
 An alert moves there by itself once its problem ends: everything runs again
 after a pause, CI starts, a deploy arrives, the pull request merges or

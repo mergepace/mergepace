@@ -422,6 +422,7 @@ func (s *Server) notifyTick(ctx context.Context, w *notifyWatch) {
 	}
 	if stuckToo {
 		s.emailAlerts(ctx, repos) // problems a person must see, to the alert address
+		sendChosenEmails(ctx, s)  // what each person chose to be emailed
 	}
 	w.cursor = kept // repositories nobody watches any more are forgotten
 	w.last = now

@@ -247,14 +247,7 @@ func TestStatsWorkerWritesUsageRows(t *testing.T) {
 		URL: "https://hooks.example.com/start", Sealed: sealer.Seal("l-000000000001", "s3cret-token-value"), Created: now.Add(-48 * time.Hour), CreatedBy: "octo"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AddStart(ctx, launcher.Start{ID: "s-aaaa000001", Repo: "acme/app", LauncherID: "l-000000000001", Role: launcher.RoleBuilder, Rule: "new_work",
-		At: now.Add(-2 * time.Hour), CalledIn: now.Add(-119 * time.Minute), Result: launcher.ResultSent}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := db.AddUsageReport(ctx, mpusage.Report{Repo: "acme/app", ReportID: "r1", StartID: "s-aaaa000001", Kind: "final", Role: "builder", Tokens: mpusage.Tokens{Read: &read}},
-		store.UsageMeta{ReceivedAt: now.Add(-time.Minute), Login: "octo"}); err != nil {
-		t.Fatal(err)
-	}
+	seedUsageRun(t, ctx, db, now, read)
 	if err := db.AddEvents(ctx, []events.Event{
 		{At: now.Add(-12 * 24 * time.Hour), Repo: "acme/app", Kind: events.Approved, Agent: "octo/r", PR: 7, Detail: "abc"},
 		{At: now.Add(-2 * 24 * time.Hour), Repo: "acme/app", Kind: events.PRReverts, PR: 9, Detail: "7"},
@@ -882,5 +875,68 @@ func TestStatsUsageDBGroupSamples(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Group != stats.EstimateByOrg || got[0].Tier != "strong" || got[0].Estimate.Samples != 6 || got[0].Estimate.Median != 100 {
 		t.Fatalf("estimates read back: %+v, want one group-5 row of 6 samples", got)
+	}
+}
+
+// A repository with more events in the last 30 days than one read returns
+// still gets its usage: the wider events (for the reviews later wrong) are
+// the newest that fit. Before, that read failed and no usage row was saved,
+// so the Report said no agent reports its usage.
+func TestStatsWorkerSavesUsageOfABusyRepository(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	url := testdb.Fresh(t, store.SchemaKey(), func(ctx context.Context, url string) error {
+		db, err := store.Open(ctx, url)
+		if err == nil {
+			db.Close()
+		}
+		return err
+	})
+	db, err := store.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	now := time.Now().UTC().Truncate(time.Second)
+	read := int64(70)
+	seedUsageRun(t, ctx, db, now, read)
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, `INSERT INTO events (at, repo, kind) SELECT $1::timestamptz, 'acme/app', 'ci_passed' FROM generate_series(1, $2::int)`,
+		now.Add(-10*24*time.Hour), store.MaxStatsRows+1); err != nil {
+		t.Fatal(err)
+	}
+
+	w := newStatsWorker(func() *store.DB { return db }, nil, nil, nil, func() {}, slog.Default())
+	if err := w.Refresh(ctx, "acme/app", now); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	days, err := db.UsageDays(ctx, []string{"acme/app"}, now.Add(-72*time.Hour), now.Add(time.Hour))
+	reported, tokens := 0, 0.0
+	for _, d := range days {
+		reported += d.RunsReported
+		if d.Usage != nil {
+			tokens += *d.Usage
+		}
+	}
+	if err != nil || reported != 1 || tokens != 70 {
+		t.Fatalf("usage days: %+v, %v; want the one run that reported 70", days, err)
+	}
+}
+
+// seedUsageRun saves one finished start of acme/app and its final usage report.
+func seedUsageRun(t *testing.T, ctx context.Context, db *store.DB, now time.Time, read int64) {
+	t.Helper()
+	if err := db.AddStart(ctx, launcher.Start{ID: "s-aaaa000001", Repo: "acme/app", LauncherID: "l-000000000001", Role: launcher.RoleBuilder, Rule: "new_work",
+		At: now.Add(-2 * time.Hour), CalledIn: now.Add(-119 * time.Minute), Result: launcher.ResultSent}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.AddUsageReport(ctx, mpusage.Report{Repo: "acme/app", ReportID: "r1", StartID: "s-aaaa000001", Kind: "final", Role: "builder", Tokens: mpusage.Tokens{Read: &read}},
+		store.UsageMeta{ReceivedAt: now.Add(-time.Minute), Login: "octo"}); err != nil {
+		t.Fatal(err)
 	}
 }

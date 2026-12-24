@@ -16,19 +16,18 @@ import (
 
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 )
 
 // attemptsSrc is a Source that also lists job attempts.
 type attemptsSrc struct {
 	Source
-	attempts []github.JobAttempt
+	attempts []codehost.JobAttempt
 	tests    map[int64][]string
 	err      error
 	reads    int
 }
 
-func (a *attemptsSrc) JobAttempts(ctx context.Context, owner, name, sha string) ([]github.JobAttempt, error) {
+func (a *attemptsSrc) JobAttempts(ctx context.Context, owner, name, sha string) ([]codehost.JobAttempt, error) {
 	a.reads++
 	return a.attempts, a.err
 }
@@ -37,15 +36,16 @@ func (a *attemptsSrc) FailedTests(ctx context.Context, owner, name string, id in
 	return a.tests[id], nil
 }
 
-func at(min int, id int64, job, conclusion string) github.JobAttempt {
-	return github.JobAttempt{ID: id, Job: job, Status: "completed", Conclusion: conclusion,
-		StartedAt: time.Date(2026, 11, 16, 10, min, 0, 0, time.UTC)}
+func at(min int, id int64, job, conclusion string) codehost.JobAttempt {
+	r := ended(codehost.Run{}, conclusion)
+	return codehost.JobAttempt{ID: id, Job: job, Status: codehost.RunFinished, Result: r.Result, Failure: r.Failure,
+		Skipped: conclusion == "skipped" || conclusion == "neutral", Started: time.Date(2026, 11, 16, 10, min, 0, 0, time.UTC)}
 }
 
 func TestNoteFlakyRecordsFailThenPass(t *testing.T) {
 	t.Parallel()
 	src := &attemptsSrc{
-		attempts: []github.JobAttempt{
+		attempts: []codehost.JobAttempt{
 			at(0, 1, "test", "failure"), at(10, 2, "test", "success"),
 			at(0, 3, "lint", "success"),
 			at(0, 4, "build", "failure"), at(10, 5, "build", "failure"), // still red: not flaky
@@ -71,7 +71,7 @@ func TestNoteFlakyRecordsFailThenPass(t *testing.T) {
 
 func TestNoteFlakyJobOnlyWithoutTestNames(t *testing.T) {
 	t.Parallel()
-	src := &attemptsSrc{attempts: []github.JobAttempt{at(0, 1, "test", "timed_out"), at(5, 2, "test", "success")}}
+	src := &attemptsSrc{attempts: []codehost.JobAttempt{at(0, 1, "test", "timed_out"), at(5, 2, "test", "success")}}
 	got, _ := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: "abc", Result: codehost.RunPassed, Attempt: 3}, 0)
 	if len(got) != 1 || got[0].Detail != "abc test" || got[0].PR != 0 {
 		t.Fatalf("events = %+v", got)
@@ -80,7 +80,7 @@ func TestNoteFlakyJobOnlyWithoutTestNames(t *testing.T) {
 
 func TestNoteFlakyReadsOnlyAfterAPassingRerun(t *testing.T) {
 	t.Parallel()
-	src := &attemptsSrc{attempts: []github.JobAttempt{at(0, 1, "test", "failure"), at(5, 2, "test", "success")}}
+	src := &attemptsSrc{attempts: []codehost.JobAttempt{at(0, 1, "test", "failure"), at(5, 2, "test", "success")}}
 	r := &Router{Src: src}
 	for _, run := range []codehost.Run{
 		{SHA: "abc", Result: codehost.RunPassed, Attempt: 1}, // first attempt: nothing failed before
@@ -101,11 +101,11 @@ func TestNoteFlakyReadsOnlyAfterAPassingRerun(t *testing.T) {
 // host keeps them.
 type shaAttempts struct {
 	Source
-	bySHA map[string][]github.JobAttempt
+	bySHA map[string][]codehost.JobAttempt
 	read  []string
 }
 
-func (a *shaAttempts) JobAttempts(_ context.Context, _, _, sha string) ([]github.JobAttempt, error) {
+func (a *shaAttempts) JobAttempts(_ context.Context, _, _, sha string) ([]codehost.JobAttempt, error) {
 	a.read = append(a.read, sha)
 	return a.bySHA[sha], nil
 }
@@ -121,7 +121,7 @@ func (a *shaAttempts) FailedTests(context.Context, string, string, int64) ([]str
 func TestNoteFlakyNeverMixesCommits(t *testing.T) {
 	t.Parallel()
 	a, b := "bcce655000000000000000000000000000000000", "a6ca552000000000000000000000000000000000"
-	src := &shaAttempts{bySHA: map[string][]github.JobAttempt{
+	src := &shaAttempts{bySHA: map[string][]codehost.JobAttempt{
 		a: {at(0, 1, "test (all)", "failure")},
 		b: {at(10, 2, "test (all)", "success"), at(20, 3, "test (all)", "success")},
 	}}
@@ -153,7 +153,7 @@ func TestNoteFlakyReadFailureRecordsNothing(t *testing.T) {
 
 func TestFlakyJobsOrder(t *testing.T) {
 	t.Parallel()
-	got := flakyJobs([]github.JobAttempt{at(0, 1, "b", "failure"), at(1, 2, "a", "failure"), at(2, 3, "b", "failure"), at(9, 4, "a", "success"), at(9, 5, "b", "success")})
+	got := flakyJobs([]codehost.JobAttempt{at(0, 1, "b", "failure"), at(1, 2, "a", "failure"), at(2, 3, "b", "failure"), at(9, 4, "a", "success"), at(9, 5, "b", "success")})
 	if len(got) != 2 || got[0].job != "b" || got[1].job != "a" || !reflect.DeepEqual(got[0].failed, []int64{3, 1}) {
 		t.Fatalf("got %+v", got)
 	}
@@ -168,7 +168,7 @@ func (a *attemptsFilesSrc) FailedTestFiles(ctx context.Context, owner, name stri
 
 func TestNoteFlakyCarriesTheTestFile(t *testing.T) {
 	t.Parallel()
-	src := &attemptsFilesSrc{attemptsSrc{attempts: []github.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}}}
+	src := &attemptsFilesSrc{attemptsSrc{attempts: []codehost.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}}}
 	got, err := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", codehost.Run{SHA: "0123456789abcdef", Result: codehost.RunPassed, Attempt: 2}, 0)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("events = %+v, err %v", got, err)
@@ -195,20 +195,20 @@ func (a *attemptsRunnerSrc) FailedAttempt(ctx context.Context, owner, name strin
 func TestNoteFlakyIgnoresRunnerProblems(t *testing.T) {
 	t.Parallel()
 	run := codehost.Run{SHA: "0123456789abcdef", Result: codehost.RunPassed, Attempt: 2}
-	pass := func(job string, id int64) github.JobAttempt { return at(50, id, job, "success") }
+	pass := func(job string, id int64) codehost.JobAttempt { return at(50, id, job, "success") }
 	cases := []struct {
 		name     string
-		attempts []github.JobAttempt
+		attempts []codehost.JobAttempt
 		runner   map[int64]bool
 		fail     map[int64]bool
 		want     int
 	}{
-		{"only failure was the runner", []github.JobAttempt{at(0, 1, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true}, nil, 0},
-		{"all failures were the runner", []github.JobAttempt{at(0, 1, "a", "failure"), at(5, 3, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true, 3: true}, nil, 0},
-		{"four set-up failures then a pass", []github.JobAttempt{at(0, 1, "a", "failure"), at(1, 3, "a", "failure"), at(2, 4, "a", "failure"), at(3, 5, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true, 3: true, 4: true, 5: true}, nil, 0},
-		{"one real failure", []github.JobAttempt{at(0, 1, "a", "failure"), at(5, 3, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true}, nil, 1},
-		{"read failed", []github.JobAttempt{at(0, 1, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true}, map[int64]bool{1: true}, 1},
-		{"real failure", []github.JobAttempt{at(0, 1, "a", "failure"), pass("a", 2)}, nil, nil, 1},
+		{"only failure was the runner", []codehost.JobAttempt{at(0, 1, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true}, nil, 0},
+		{"all failures were the runner", []codehost.JobAttempt{at(0, 1, "a", "failure"), at(5, 3, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true, 3: true}, nil, 0},
+		{"four set-up failures then a pass", []codehost.JobAttempt{at(0, 1, "a", "failure"), at(1, 3, "a", "failure"), at(2, 4, "a", "failure"), at(3, 5, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true, 3: true, 4: true, 5: true}, nil, 0},
+		{"one real failure", []codehost.JobAttempt{at(0, 1, "a", "failure"), at(5, 3, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true}, nil, 1},
+		{"read failed", []codehost.JobAttempt{at(0, 1, "a", "failure"), pass("a", 2)}, map[int64]bool{1: true}, map[int64]bool{1: true}, 1},
+		{"real failure", []codehost.JobAttempt{at(0, 1, "a", "failure"), pass("a", 2)}, nil, nil, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -224,7 +224,7 @@ func TestNoteFlakyIgnoresRunnerProblems(t *testing.T) {
 
 func TestNoteFlakyCountsUnreadRunnerFailures(t *testing.T) {
 	t.Parallel()
-	var attempts []github.JobAttempt
+	var attempts []codehost.JobAttempt
 	runner := map[int64]bool{}
 	for i := int64(1); i <= flakyTestReads+1; i++ { // one more failed attempt than the read cap
 		attempts = append(attempts, at(int(i), i, "a", "failure"))
@@ -339,7 +339,7 @@ func (m *memQuarantine) tests() (out []string) {
 type quarantineSrc struct {
 	*fake
 	mu          sync.Mutex
-	attempts    map[string][]github.JobAttempt
+	attempts    map[string][]codehost.JobAttempt
 	failed      map[int64][]events.FailedTest
 	runner      map[int64]bool
 	states      map[int]string
@@ -348,7 +348,7 @@ type quarantineSrc struct {
 	finds       int
 }
 
-func (q *quarantineSrc) JobAttempts(_ context.Context, _, _, sha string) ([]github.JobAttempt, error) {
+func (q *quarantineSrc) JobAttempts(_ context.Context, _, _, sha string) ([]codehost.JobAttempt, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return q.attempts[sha], nil
@@ -396,7 +396,7 @@ func quarantineRouter(t *testing.T) (*Router, *quarantineSrc, *memQuarantine) {
 	}
 	src := &quarantineSrc{
 		fake: f,
-		attempts: map[string][]github.JobAttempt{flakySHA: {
+		attempts: map[string][]codehost.JobAttempt{flakySHA: {
 			at(0, 4, "lint", "success"), at(0, 5, "test", "failure"),
 		}},
 		failed: map[int64][]events.FailedTest{5: {{Name: "TestRace"}}},
@@ -416,7 +416,7 @@ func TestNoteFlakyQuarantinesMainTests(t *testing.T) {
 	t.Parallel()
 	r, src, q := quarantineRouter(t)
 	q.list = nil
-	src.attempts["0123456789abcdef"] = []github.JobAttempt{
+	src.attempts["0123456789abcdef"] = []codehost.JobAttempt{
 		at(0, 1, "test", "failure"), at(10, 2, "test", "success"),
 		at(0, 3, "e2e", "failure"), at(10, 6, "e2e", "success"),
 	}
@@ -462,7 +462,7 @@ func TestNoteFlakyDoesNotQuarantineTestsThatFailTogether(t *testing.T) {
 		r, src, q := quarantineRouter(t)
 		q.list = nil
 		readMainState(t, r)
-		src.attempts["0123456789abcdef"] = []github.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}
+		src.attempts["0123456789abcdef"] = []codehost.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}
 		var found []events.FailedTest
 		for i := range n {
 			found = append(found, events.FailedTest{Name: fmt.Sprintf("TestT%02d", i)})
@@ -495,7 +495,7 @@ func TestQuarantineListIsCapped(t *testing.T) {
 		src.states[100+i] = "open"
 	}
 	readMainState(t, r)
-	src.attempts["0123456789abcdef"] = []github.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}
+	src.attempts["0123456789abcdef"] = []codehost.JobAttempt{at(0, 1, "test", "failure"), at(10, 2, "test", "success")}
 	src.failed[1] = []events.FailedTest{{Name: "TestNew"}}
 	run := codehost.Run{SHA: "0123456789abcdef", Branch: "main", Event: "push", Result: codehost.RunPassed, Attempt: 2}
 	if _, err := r.NoteFlaky(context.Background(), "acme/app", run, 0); err != nil {
@@ -619,5 +619,18 @@ func TestFailedTestNamesCutListIsNeverNamed(t *testing.T) {
 	}
 	if src.failedReads != 2 {
 		t.Fatalf("%d reads for 2 attempts called twice, want 2", src.failedReads)
+	}
+}
+
+// Which jobs failed on a commit is told only when every job's newest
+// attempt says something: a skipped job is fine, a stale one isn't told.
+func TestNewestFailedReadsEveryEnd(t *testing.T) {
+	t.Parallel()
+	for word, want := range map[string]bool{"success": true, "skipped": true, "neutral": true, "failure": true, "timed_out": true,
+		"cancelled": false, "startup_failure": false, "stale": false, "action_required": false} {
+		ids, ok := newestFailed([]codehost.JobAttempt{at(0, 1, "test", "failure"), at(0, 2, "lint", word)})
+		if ok != want || (ok && ids[0] != 1) {
+			t.Errorf("%s: ids %v, ok %v; want ok %v", word, ids, ok, want)
+		}
 	}
 }

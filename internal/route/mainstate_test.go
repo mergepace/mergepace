@@ -554,14 +554,14 @@ func TestMainStateQuarantineFailsClosed(t *testing.T) {
 		{"the runner failed", func(_ *Router, s *quarantineSrc, _ *memQuarantine) { s.runner = map[int64]bool{5: true} }},
 		{"a job still going", func(_ *Router, s *quarantineSrc, _ *memQuarantine) {
 			a := at(5, 6, "lint", "")
-			a.Status = "in_progress"
+			a.Status = codehost.RunRunning
 			s.attempts[flakySHA] = append(s.attempts[flakySHA], a)
 		}},
 		{"a job cancelled", func(_ *Router, s *quarantineSrc, _ *memQuarantine) {
 			s.attempts[flakySHA] = append(s.attempts[flakySHA], at(5, 6, "e2e", "cancelled"))
 		}},
 		{"no failed job found", func(_ *Router, s *quarantineSrc, _ *memQuarantine) {
-			s.attempts[flakySHA] = []github.JobAttempt{at(0, 4, "lint", "success")}
+			s.attempts[flakySHA] = []codehost.JobAttempt{at(0, 4, "lint", "success")}
 		}},
 		{"the test isn't listed", func(_ *Router, _ *quarantineSrc, q *memQuarantine) { q.list[0].Test = "TestOther" }},
 		{"no flaky issue", func(_ *Router, s *quarantineSrc, _ *memQuarantine) { s.titled = nil }},
