@@ -48,6 +48,12 @@ curl -X POST "https://mergepace.example/api/v1/errors/error-webhook/acme/app" \
   -H "X-Mergepace-Timestamp: $ts" -H "X-Mergepace-Signature: sha256=$sig" -d "$body"
 ```
 
+## Send errors from Sentry
+
+Sentry is a second way in, with no code of your own: its issue alerts post to the same kind of address, `POST /api/v1/errors/sentry/{owner}/{name}`. Mergepace reads from each alert the issue's group, the error's type, the file and function where it happened (the newest call in your own code), its version and environment, how often it was seen and how many people it reached, whether Sentry calls it fatal, and the link to it. Sentry signs the exact body with your integration's client secret in `Sentry-Hook-Signature`; Mergepace checks it as it does the other signatures, and answers the same way (see the table below). Sentry signs no time of its own, so the alert's own time, in the signed body, must be at most 10 minutes old and at most 5 minutes ahead: a copy of an old alert sent again is refused with `401`, and an alert with no time is too. The steps in Sentry are in [Fix errors from your app](guide/how-to/fix-errors-from-your-app.md).
+
+What Sentry sends about people and requests (user, IP address, cookies, headers, request body, breadcrumbs, devices) is never read, so it is never saved, logged or shown. Choosing Sentry on the Error tool card isn't offered yet: until it is, the address answers as an unconnected one does.
+
 ## What the answers mean
 
 | Answer | Why | What to do |
