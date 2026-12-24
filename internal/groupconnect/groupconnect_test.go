@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
@@ -485,19 +486,28 @@ func TestPageAnswersBeforeTheHost(t *testing.T) {
 		t.Errorf("the frame read the person's sign-in %d times", read)
 	}
 
-	// The part, past its wait: a sentence, and a 200 for htmx to show.
-	s.h.Wait = time.Nanosecond
-	r := httptest.NewRequest("GET", "/connect/host/forge.example/part", nil)
-	r.Header.Set("HX-Request", "true")
-	s.mux.ServeHTTP(httptest.NewRecorder(), r)
-	if s.code != http.StatusOK || !s.view.Part || s.view.Problem != "Forge is slow to answer just now. Reload the page to try again." {
-		t.Errorf("the part past its wait: %d %+v", s.code, s.view)
-	}
-	// Without script, the part's address is the whole page, with its status.
-	s.do("GET", "/connect/host/forge.example/part", nil)
-	if s.code != http.StatusGatewayTimeout || s.view.Part {
-		t.Errorf("the part without script: %d %+v", s.code, s.view)
-	}
+	// The part, past its wait, on fake time: a host that never answers
+	// holds the part only until its wait ends.
+	synctest.Test(t, func(t *testing.T) {
+		never := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+		host.Identity = func(ctx context.Context, _ string) (oauthclient.Identity, error) {
+			return oauthclient.Identity{}, never(ctx)
+		}
+		host.Groups = func(ctx context.Context, _ string) ([]Group, error) { return nil, never(ctx) }
+		s.h.Wait = 5 * time.Second
+		// With script: a sentence, and a 200 for htmx to show.
+		r := httptest.NewRequest("GET", "/connect/host/forge.example/part", nil)
+		r.Header.Set("HX-Request", "true")
+		s.mux.ServeHTTP(httptest.NewRecorder(), r)
+		if s.code != http.StatusOK || !s.view.Part || s.view.Problem != "Forge is slow to answer just now. Reload the page to try again." {
+			t.Errorf("the part past its wait: %d %+v", s.code, s.view)
+		}
+		// Without script, the part's address is the whole page, with its status.
+		s.do("GET", "/connect/host/forge.example/part", nil)
+		if s.code != http.StatusGatewayTimeout || s.view.Part {
+			t.Errorf("the part without script: %d %+v", s.code, s.view)
+		}
+	})
 }
 
 type tokensFunc func(ctx context.Context, session, host string) (string, error)
