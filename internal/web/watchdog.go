@@ -140,6 +140,7 @@ func (s *Server) watchdogRun(ctx context.Context, repo string, f *dispatch.RepoF
 	findings := watchdog.Check(wf, now)
 	recheck, endStop, update := s.watchdogHeal(repo, f, findings, now)
 	s.recoveryNote(ctx, repo, f, findings, pulls, starts, stuckOf) // after the rules: recovery (docs/design/recovery)
+	s.stuckCases(ctx, repo, *f, findings, stuckOf)                 // operator cases, with recovery on or off (docs/design/operator)
 	if line := s.slotStallLine(repo, pulls); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
 	}
