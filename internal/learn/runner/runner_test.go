@@ -156,9 +156,9 @@ func (f *fakeSource) SaveKept(_ context.Context, _ string, tg Target, v int, _ s
 func (f *fakeSource) saved() []int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []int
-	for _, s := range f.saves {
-		out = append(out, s.value)
+	out := make([]int, len(f.saves))
+	for i, s := range f.saves {
+		out[i] = s.value
 	}
 	return out
 }

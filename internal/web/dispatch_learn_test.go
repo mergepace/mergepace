@@ -39,9 +39,15 @@ func (l *trialLevels) OpenTrial(context.Context, string) (store.TrialResult, boo
 // reviewersTrial is a trial of 2 to 3 reviewers at once whose day 0 is
 // dispatchNow's day.
 func reviewersTrial() *store.TrialResult {
+	return dispatchTrial(config.TrialReviewParallel, "2", "3")
+}
+
+// dispatchTrial is a trial of setting from one value to another, with seed 7, whose
+// day 0 is dispatchNow's day.
+func dispatchTrial(setting, from, to string) *store.TrialResult {
 	first := dispatchNow.Truncate(24 * time.Hour)
-	return &store.TrialResult{Trial: learn.Trial{ID: 1, Repo: "acme/app", State: "trying", Setting: config.TrialReviewParallel,
-		Old: json.RawMessage("2"), New: json.RawMessage("3"), Seed: 7, Started: first.Add(-time.Hour), Ends: first.Add(learn.TrialDays * 24 * time.Hour)}}
+	return &store.TrialResult{Trial: learn.Trial{ID: 1, Repo: "acme/app", State: "trying", Setting: setting,
+		Old: json.RawMessage(from), New: json.RawMessage(to), Seed: 7, Started: first.Add(-time.Hour), Ends: first.Add(learn.TrialDays * 24 * time.Hour)}}
 }
 
 // A trial's value is laid over the saved "Reviewers at once" on its new
@@ -135,8 +141,7 @@ func TestRepoFactsAgentsTrial(t *testing.T) {
 
 	h := newDispatchHost(t)
 	first := dispatchNow.Truncate(24 * time.Hour)
-	tr := &store.TrialResult{Trial: learn.Trial{ID: 1, Repo: "acme/app", State: "trying", Setting: config.TrialAgents,
-		Old: json.RawMessage("8"), New: json.RawMessage("9"), Seed: 7, Started: first.Add(-time.Hour), Ends: first.Add(learn.TrialDays * 24 * time.Hour)}}
+	tr := dispatchTrial(config.TrialAgents, "8", "9")
 	tl := &trialLevels{fakeLevels: &fakeLevels{version: 1}, trial: tr}
 	h.app.UseLevels(func(context.Context) bool { return false }, func() LevelsStore { return tl })
 	newDay, oldDay := -1, -1
