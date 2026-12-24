@@ -595,6 +595,12 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			if kind := s.cleanupHead(repo, fl.PR, ans.Head); kind != needsNothing {
 				p.CleanupOnly = kind == cleanupStep
 				p.NoRunner = kind == noRunner
+				if kind == setupFailed {
+					// The setup step it stopped in, as the dispatcher read
+					// it (#816); re-run once already, as a stopped run?
+					p.SetupStep = cleanupApp(s.queue(), repo, fl.PR, ans.Head, setupFailed)
+					p.RerunDone = s.stoppedRerunDone(ctx, repo, ans.Head)
+				}
 				if p.NotFinished = kind == notFinished; p.NotFinished {
 					// Re-run once already (saved; unreadable counts as done)?
 					p.RerunDone = s.stoppedRerunDone(ctx, repo, ans.Head)
