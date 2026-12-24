@@ -25,9 +25,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -91,7 +91,7 @@ func (s *Server) trainSaveLeft(ctx context.Context, repo string, pr int, head, c
 // host but the task of a pull request not read before (failingTask). Saved
 // leavings that can't be read add nothing (logged): no builder is started
 // from them this run.
-func (s *Server) trainFixFacts(ctx context.Context, repo, owner, name, defaultBranch string, open []github.PullRequest, cfg config.Config, fixWait map[string]bool, fixMain map[int]bool, f *dispatch.RepoFacts) {
+func (s *Server) trainFixFacts(ctx context.Context, repo, owner, name, defaultBranch string, open []codehost.Change, cfg config.Config, fixWait map[string]bool, fixMain map[int]bool, f *dispatch.RepoFacts) {
 	ts := s.trainStore()
 	if ts == nil {
 		return
@@ -106,7 +106,7 @@ func (s *Server) trainFixFacts(ctx context.Context, repo, owner, name, defaultBr
 	if len(left) == 0 {
 		return
 	}
-	pulls := make(map[int]github.PullRequest, len(open))
+	pulls := make(map[int]codehost.Change, len(open))
 	for _, p := range open {
 		pulls[p.Number] = p
 	}
@@ -116,7 +116,7 @@ func (s *Server) trainFixFacts(ctx context.Context, repo, owner, name, defaultBr
 	}
 	for _, l := range left {
 		p, ok := pulls[l.PR]
-		if !ok || p.Head.SHA != l.Head || p.Draft || !s.builderMayOwnPull(ctx, repo, p, defaultBranch, cfg) {
+		if !ok || p.HeadSHA != l.Head || p.Draft || !s.builderMayOwnPull(ctx, repo, p, defaultBranch, cfg) {
 			continue
 		}
 		if l.Check == "" {

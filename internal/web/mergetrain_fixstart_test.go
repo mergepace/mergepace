@@ -37,7 +37,7 @@ func knownTask(app *Server, n int, head, task string) {
 // saved leavings, with fixWait the tasks held.
 func trainFacts(app *Server, open []github.PullRequest, fixWait map[string]bool) dispatch.RepoFacts {
 	f := dispatch.RepoFacts{Repo: "acme/app"}
-	app.trainFixFacts(context.Background(), "acme/app", "acme", "app", "main", open, config.Config{}, fixWait, map[int]bool{}, &f)
+	app.trainFixFacts(context.Background(), "acme/app", "acme", "app", "main", neutral(open), config.Config{}, fixWait, map[int]bool{}, &f)
 	return f
 }
 
@@ -130,7 +130,7 @@ func TestTrainConflictStartsABuilder(t *testing.T) {
 	// the same head.
 	real := dispatch.Conflict{PR: 4, Head: trainSHA("4"), Base: "main", Task: "#44"}
 	facts = dispatch.RepoFacts{Repo: "acme/app", Conflicts: []dispatch.Conflict{real}}
-	app.trainFixFacts(context.Background(), "acme/app", "acme", "app", "main", open, config.Config{}, nil, nil, &facts)
+	app.trainFixFacts(context.Background(), "acme/app", "acme", "app", "main", neutral(open), config.Config{}, nil, nil, &facts)
 	if len(facts.Conflicts) != 1 || facts.Conflicts[0].PR != 4 || facts.Conflicts[0].Head != trainSHA("4") || facts.Conflicts[0].Train != left[0].Why {
 		t.Fatalf("conflicts %+v, want #4's conflict with main naming the train", facts.Conflicts)
 	}
@@ -199,7 +199,7 @@ func TestTrainFixFactsLimits(t *testing.T) {
 	f = dispatch.RepoFacts{Repo: "acme/app",
 		CIFailing: []dispatch.CIFailure{{PR: 1, Head: trainSHA("1")}},
 		Conflicts: []dispatch.Conflict{{PR: 2, Head: trainSHA("2")}, {PR: 2, Head: trainSHA("2b")}, {PR: 2, Head: trainSHA("2"), Moved: true}}}
-	app.trainFixFacts(ctx, "acme/app", "acme", "app", "main", open, config.Config{}, nil, nil, &f)
+	app.trainFixFacts(ctx, "acme/app", "acme", "app", "main", neutral(open), config.Config{}, nil, nil, &f)
 	if len(f.CIFailing) != 1 || f.CIFailing[0].TrainCheck != "" {
 		t.Errorf("listed twice: %+v", f.CIFailing)
 	}
@@ -210,7 +210,7 @@ func TestTrainFixFactsLimits(t *testing.T) {
 	// Conflicts turned off: the conflict starts nothing.
 	cfg := config.Config{Conflicts: "off"}
 	f = dispatch.RepoFacts{Repo: "acme/app"}
-	app.trainFixFacts(ctx, "acme/app", "acme", "app", "main", open, cfg, nil, nil, &f)
+	app.trainFixFacts(ctx, "acme/app", "acme", "app", "main", neutral(open), cfg, nil, nil, &f)
 	if len(f.Conflicts) != 0 || len(f.CIFailing) != 1 {
 		t.Errorf("with conflicts off: %+v %+v", f.Conflicts, f.CIFailing)
 	}

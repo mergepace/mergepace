@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"io"
 	"log/slog"
 	"maps"
@@ -15,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/ghapp"
@@ -245,14 +246,14 @@ func TestSweepBackoffOnlyWhenQueued(t *testing.T) {
 		defer q.mu.Unlock()
 		return q.sweepFails["acme/a"][1]
 	}
-	due, next := app.sweepDue("acme/a", prs)
+	due, next := app.sweepDue("acme/a", neutral(prs))
 	if done, cut := app.queueSwept("acme/a", due, 1, next); done != 1 || !cut {
 		t.Fatalf("queued %d, cut %v", done, cut)
 	}
 	if f := backoff(); f.fails != 0 || f.wait != 0 {
 		t.Fatalf("cut off but backed off: %+v", f)
 	}
-	due, next = app.sweepDue("acme/a", prs)
+	due, next = app.sweepDue("acme/a", neutral(prs))
 	if done, _ := app.queueSwept("acme/a", due, 2, next); done != 2 {
 		t.Fatalf("queued %d, want both", done)
 	}
@@ -328,11 +329,11 @@ func TestSweepSkipsUnchangedRecheck(t *testing.T) {
 	move(5 * time.Minute) // 10 minutes after the post, 5 after the last decision
 	p := github.PullRequest{Number: 42}
 	p.Head.SHA = "abc123"
-	if due, _ := app.sweepDue("acme/app", []github.PullRequest{p}); len(due) != 0 {
+	if due, _ := app.sweepDue("acme/app", neutral([]github.PullRequest{p})); len(due) != 0 {
 		t.Fatal("queued a pull request decided 5 minutes ago on its head")
 	}
 	move(3 * time.Hour)
-	if due, _ := app.sweepDue("acme/app", []github.PullRequest{p}); len(due) != 1 {
+	if due, _ := app.sweepDue("acme/app", neutral([]github.PullRequest{p})); len(due) != 1 {
 		t.Fatal("not queued 3 hours after its last decision")
 	}
 }

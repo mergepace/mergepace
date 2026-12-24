@@ -1,7 +1,7 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -10,7 +10,7 @@ import (
 // (route.ParseAfter), and only for a pull request an agent the repository
 // names wrote (listedAgentPull). The caller's loop is already bounded
 // (dispatchMaxPulls), and a ref that can't be read counts as waiting.
-func collectAfterText(m map[int]string, p github.PullRequest) map[int]string {
+func collectAfterText(m map[int]string, p codehost.Change) map[int]string {
 	if p.AfterText == "" {
 		return m
 	}
@@ -23,13 +23,13 @@ func collectAfterText(m map[int]string, p github.PullRequest) map[int]string {
 
 // collectAfterOwn adds the tasks p is the work of (route.OwnTasks), when it
 // has After lines, so it never waits for its own task (#604).
-func collectAfterOwn(m map[int][]int, p github.PullRequest) map[int][]int {
+func collectAfterOwn(m map[int][]int, p codehost.Change) map[int][]int {
 	if p.AfterText == "" {
 		return m
 	}
 	if m == nil {
 		m = map[int][]int{}
 	}
-	m[p.Number] = route.OwnTasks(p.Head.Ref, p.Closes, p.PartOf)
+	m[p.Number] = route.OwnTasks(p.Head, p.Closes, p.PartOf)
 	return m
 }

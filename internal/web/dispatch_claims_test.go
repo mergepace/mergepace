@@ -342,7 +342,7 @@ func TestBuilderMayOwn(t *testing.T) {
 		{"a listed bot", pull("claude[bot]", "claude/1-x", false), listed, true},
 		{"a listed bot on the default branch", pull("claude[bot]", "main", false), listed, false},
 	} {
-		if got := builderMayOwn(c.p, "main", c.cfg); got != c.want {
+		if got := builderMayOwn(c.p.Neutral(), "main", c.cfg); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -756,14 +756,14 @@ func TestBuilderMayOwnAHandoffPull(t *testing.T) {
 		h.mu.Unlock()
 	}
 	set("feat/12-a-thing")
-	if app.builderMayOwnPull(ctx, "acme/app", pull("feat/12-a-thing"), "main", config.Config{}) {
+	if app.builderMayOwnPull(ctx, "acme/app", pull("feat/12-a-thing").Neutral(), "main", config.Config{}) {
 		t.Fatal("the App's pull request with no hand-off gets builders")
 	}
 	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.HandoffPROpened, PR: 42, Task: "#12", Detail: "feat/12-a-thing"})
-	if !app.builderMayOwnPull(ctx, "acme/app", pull("feat/12-a-thing"), "main", config.Config{}) {
+	if !app.builderMayOwnPull(ctx, "acme/app", pull("feat/12-a-thing").Neutral(), "main", config.Config{}) {
 		t.Fatal("a hand-off's pull request gets no builder")
 	}
-	if builderMayOwnListed(pull("main"), "main", config.Config{}, true) {
+	if builderMayOwnListed(pull("main").Neutral(), "main", config.Config{}, true) {
 		t.Fatal("a hand-off's pull request on the default branch gets builders")
 	}
 }

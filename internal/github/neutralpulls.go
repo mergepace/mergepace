@@ -84,36 +84,6 @@ func (p PullRequest) Neutral() codehost.Change {
 	return c
 }
 
-// PullOf is c as a pull request, the way back from Neutral, for the pages
-// that haven't moved to codehost.Change yet (#661). Only what c says is in
-// it: the head's repository is the base's, or not known.
-func PullOf(c codehost.Change) PullRequest {
-	p := PullRequest{Number: c.Number, Title: c.Title, State: "open", Draft: c.Draft, CreatedAt: c.Created, UpdatedAt: c.Updated,
-		MergeCommitSHA: c.MergeSHA, BaseRef: c.Base, Files: c.Files, Closes: c.Closes, Fixes: c.Fixes, PartOf: c.PartOf,
-		FollowUps: c.FollowUps, AfterText: c.AfterText}
-	p.Head.Ref, p.Head.SHA = c.Head, c.HeadSHA
-	p.User.Login, p.User.Type = c.AuthorLogin, "User"
-	if c.AuthorIsBot {
-		p.User.Type = "Bot"
-	}
-	if own := (&Repo{FullName: "own/repository"}); !c.FromFork {
-		p.Head.Repo, p.Base.Repo = own, own
-	}
-	if c.State != codehost.ChangeOpen {
-		p.State = "closed"
-	}
-	if !c.Closed.IsZero() {
-		p.ClosedAt = &c.Closed
-	}
-	if !c.Merged.IsZero() {
-		p.MergedAt = &c.Merged
-	}
-	for _, l := range c.Labels {
-		p.Labels = append(p.Labels, Label{Name: l})
-	}
-	return p
-}
-
 // Author is who opened d and from where, in neutral words: its number,
 // branch, author and whether it comes from a fork. The author's kind of
 // account isn't known here, so it doesn't read as a person's.

@@ -105,7 +105,7 @@ type Input struct {
 	SuiteWait      time.Duration
 	// FailedJob and FailedURL: the failed job, when one is known.
 	FailedJob, FailedURL string
-	// DidNotFinish: a test job was cancelled or timed out; nothing failed.
+	// DidNotFinish: a test job was cancelled, timed out or lost its runner; nothing failed.
 	DidNotFinish bool
 	// Brake: the title saved with a hold, "" when nothing holds it; Hold:
 	// that hold's words on the check.
@@ -187,7 +187,7 @@ func failed(m message.Message) Check {
 // DidNotFinish is the check for tests where a job was cancelled or timed
 // out and nothing failed a test (#84).
 var DidNotFinish = message.Message{State: message.Blocked, What: "tests didn't finish",
-	Why:  "A test job was cancelled or timed out before it finished. Nothing failed.",
+	Why:  "A test job was cancelled, timed out or lost its runner before it finished. Nothing failed.",
 	Next: "Someone with write access runs the tests again once."}
 
 // testsCheck is the check for a rule that waits for tests that haven't

@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentplan"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -38,20 +38,20 @@ const keyAgentPlan = "agent_plan"
 // planFor makes repo's plan from st, q (nil: the tasks couldn't be read,
 // so none count as free) and open (the open pull requests from the same
 // snapshot), and notes it.
-func (s *Server) planFor(ctx context.Context, repo string, st route.Status, q *route.Queue, open []github.PullRequest) agentplan.Plan {
+func (s *Server) planFor(ctx context.Context, repo string, st route.Status, q *route.Queue, open []codehost.Change) agentplan.Plan {
 	return s.planForReads(ctx, repo, st, q, open, nil)
 }
 
 // planForReads is planFor with reads, what a dispatcher run already read of
 // the timelines (nil: none).
-func (s *Server) planForReads(ctx context.Context, repo string, st route.Status, q *route.Queue, open []github.PullRequest, reads *baseChangeReads) agentplan.Plan {
+func (s *Server) planForReads(ctx context.Context, repo string, st route.Status, q *route.Queue, open []codehost.Change, reads *baseChangeReads) agentplan.Plan {
 	p, _ := s.planWithStuck(ctx, repo, st, q, open, reads)
 	return p
 }
 
 // planWithStuck is planForReads with repo_status's stuck items for the pull
 // requests unknown too long (agentplan_unknown.go).
-func (s *Server) planWithStuck(ctx context.Context, repo string, st route.Status, q *route.Queue, open []github.PullRequest, reads *baseChangeReads) (agentplan.Plan, []stuck.Item) {
+func (s *Server) planWithStuck(ctx context.Context, repo string, st route.Status, q *route.Queue, open []codehost.Change, reads *baseChangeReads) (agentplan.Plan, []stuck.Item) {
 	f := agentplan.Facts{PaceTarget: st.Target}
 	if st.TargetUnknown {
 		// The settings can't be read now (Status.TargetUnknown): ask for no
@@ -194,14 +194,14 @@ func asksReviewer(p mergerule.Policy) bool {
 // Such a head whose rule asks for 2 or more reviewer agents is in second
 // instead (#2881): it still waits, for a reviewer under another name or a
 // person, and the plan says so rather than "nothing waits".
-func (s *Server) planWaiting(ctx context.Context, repo string, open []github.PullRequest, reads *baseChangeReads) (out []agentplan.Review, second []int, unknown []int) {
+func (s *Server) planWaiting(ctx context.Context, repo string, open []codehost.Change, reads *baseChangeReads) (out []agentplan.Review, second []int, unknown []int) {
 	out, second, unknown, _ = s.planWaitingRan(ctx, repo, open, reads)
 	return out, second, unknown
 }
 
 // planWaitingRan is planWaiting, also saying whether it went over open:
 // false when the settings couldn't be read, so unknown isn't the list.
-func (s *Server) planWaitingRan(ctx context.Context, repo string, open []github.PullRequest, reads *baseChangeReads) (out []agentplan.Review, second []int, unknown []int, ran bool) {
+func (s *Server) planWaitingRan(ctx context.Context, repo string, open []codehost.Change, reads *baseChangeReads) (out []agentplan.Review, second []int, unknown []int, ran bool) {
 	cfg, err := s.Router.ConfigOf(repo)
 	if err != nil {
 		return nil, nil, nil, false // no settings to tell agents' pull requests by: none counted
@@ -228,7 +228,7 @@ func (s *Server) planWaitingRan(ctx context.Context, repo string, open []github.
 			}
 			looked++
 		} else {
-			if p.Draft || p.FromFork() || peopleLooked == dispatchMaxPulls {
+			if p.Draft || p.FromFork || peopleLooked == dispatchMaxPulls {
 				continue
 			}
 			peopleLooked++
@@ -240,13 +240,13 @@ func (s *Server) planWaitingRan(ctx context.Context, repo string, open []github.
 			unknown = append(unknown, p.Number)
 			continue
 		}
-		if ans.Head != p.Head.SHA || !s.reviewWaits(ans) {
+		if ans.Head != p.HeadSHA || !s.reviewWaits(ans) {
 			continue
 		}
 		if !read {
 			evs, read = s.Events.KeptLonger(repo), true
 		}
-		if need := s.reviewNeedOn(ctx, repo, evs, p.Number, p.Head.SHA, "agent plan", nil, reads); need.Approved() {
+		if need := s.reviewNeedOn(ctx, repo, evs, p.Number, p.HeadSHA, "agent plan", nil, reads); need.Approved() {
 			if need.Reviewing {
 				continue // another launcher's run is reviewing it (#4323)
 			}
@@ -479,11 +479,11 @@ func sayUnknown(p *agentplan.Plan, unknown []int) {
 // plan, one read per head. It asks no check to run. A pull request whose
 // merge check is queued or running isn't read: the check is about to decide
 // it. false: not known.
-func (s *Server) planDecision(ctx context.Context, repo string, p github.PullRequest, decides *int) (mergeAnswer, bool) {
-	if p.Head.SHA == "" {
+func (s *Server) planDecision(ctx context.Context, repo string, p codehost.Change, decides *int) (mergeAnswer, bool) {
+	if p.HeadSHA == "" {
 		return mergeAnswer{}, false // no head to decide on
 	}
-	if ans, _, ok := s.keptDecision(repo, p.Number); ok && ans.Head == p.Head.SHA {
+	if ans, _, ok := s.keptDecision(repo, p.Number); ok && ans.Head == p.HeadSHA {
 		return ans, true
 	}
 	if s.checksOn() && !s.checkOff(repo) && s.checkWaiting(repo, p.Number) {
@@ -501,5 +501,5 @@ func (s *Server) planDecision(ctx context.Context, repo string, p github.PullReq
 		return mergeAnswer{}, false
 	}
 	s.keepAnswer(ans)
-	return ans, ans.Head == p.Head.SHA
+	return ans, ans.Head == p.HeadSHA
 }

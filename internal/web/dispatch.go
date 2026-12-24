@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"net/http"
 	"strings"
 	"time"
@@ -833,7 +832,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			// It has its own cap, as in the agent plan (planWaiting), so
 			// many of them never push an agent's pull request past the
 			// cap (#4044).
-			if !p.Draft && !p.FromFork() && peopleLooked < dispatchMaxPulls {
+			if !p.Draft && !p.FromFork && peopleLooked < dispatchMaxPulls {
 				peopleLooked++
 				if ans, ok := s.personWaitsForReview(ctx, repo, p, &decides); ok {
 					s.addPersonWaiting(ctx, repo, &f, p, ans, passed[p.Number], reads, fixMain[p.Number])
@@ -846,7 +845,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		}
 		// The router counts agents' pull requests by branch and account
 		// alone: one found by its claimed task counts here too.
-		if !replay.IsAgent(githubhost.ChangeOf(p), cfg) {
+		if !replay.IsAgent(p, cfg) {
 			f.AgentPulls++
 		}
 		looked++
@@ -877,15 +876,15 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		if !fixable && ok && s.notOwnedAppPull(ctx, repo, p, ans) {
 			f.NotOwned = append(f.NotOwned, p.Number) // said, not skipped (#228)
 		}
-		if ok && !ans.Draft && ans.Head == p.Head.SHA {
+		if ok && !ans.Draft && ans.Head == p.HeadSHA {
 			// Green and approved for an agent or Mergepace to merge: the
 			// same reading as ReadyToMerge below.
 			ready := ans.testsPass() && ans.Outcome.Kind == mergerule.AgentMerges && ans.Allowed && agentsMerge
-			watched = append(watched, watchdogPull{pr: p.Number, head: p.Head.SHA, ready: ready, answer: ans.Why})
+			watched = append(watched, watchdogPull{pr: p.Number, head: p.HeadSHA, ready: ready, answer: ans.Why})
 		}
 		// Only failing CI starts a builder: stopped CI (cancelled, stale or
 		// waiting for a person) needs running again, not fixing.
-		if fixable && ok && !ans.Draft && ans.CI == github.ChecksFailing && ans.Head == p.Head.SHA {
+		if fixable && ok && !ans.Draft && ans.CI == github.ChecksFailing && ans.Head == p.HeadSHA {
 			task, err := s.failingTask(ctx, repo, owner, name, p)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -893,11 +892,12 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				}
 				s.Log.Warn("dispatch: couldn't read a failing pull request's task; trying next time", "repo", repo, "pr", p.Number, "err", err)
 			} else {
-				c := dispatch.CIFailure{PR: p.Number, Head: p.Head.SHA, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain[p.Number]), Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain[p.Number]}
+				held, tier := fixHeld(fixWait, task, fixMain[p.Number]), dispatch.ParseTier(s.Router.CachedTier(repo, task))
+				c := dispatch.CIFailure{PR: p.Number, Head: p.HeadSHA, Task: task, TaskHeld: held, Tier: tier, FixMain: fixMain[p.Number]}
 				if ciFor == nil {
 					ciFor = map[int]headCIFor{}
 				}
-				ciFor[p.Number] = headCIFor{base: ans.base, untrusted: append(append([]string{p.User.Login}, cfg.Agents.Authors...), ans.people...), trusted: cfg.CI.TrustedStatuses, head: ans.headPeople, headKnown: ans.headRead}
+				ciFor[p.Number] = headCIFor{base: ans.base, untrusted: append(append([]string{p.AuthorLogin}, cfg.Agents.Authors...), ans.people...), trusted: cfg.CI.TrustedStatuses, head: ans.headPeople, headKnown: ans.headRead}
 				if ans.risky {
 					c.Tier = dispatch.TierStrong
 				}
@@ -916,13 +916,13 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// it only delays the reviewer, who starts once tests pass on the
 		// head (#5056). A real conflict is fixed right away, above.
 		moved := false
-		if fixable && cfg.ConflictsOn() && ok && !ans.Draft && !ans.conflict && ans.Head == p.Head.SHA && reviewIsIn(ans) {
+		if fixable && cfg.ConflictsOn() && ok && !ans.Draft && !ans.conflict && ans.Head == p.HeadSHA && reviewIsIn(ans) {
 			// A hold saved before the repository turned fresh base off
 			// starts nothing: the switch is read now, not the old hold
 			// (#4923).
-			if r, held := s.freshHeldOf(repo, p.Number, p.Head.SHA); held && r.moved {
+			if r, held := s.freshHeldOf(repo, p.Number, p.HeadSHA); held && r.moved {
 				moved = s.freshBaseOn(ctx, repo)
-			} else if !held && freshAgain < dispatchDecides && !s.freshKnown(repo, p.Number, p.Head.SHA) && ans.Allowed {
+			} else if !held && freshAgain < dispatchDecides && !s.freshKnown(repo, p.Number, p.HeadSHA) && ans.Allowed {
 				// No answer on this copy (a restart, a deploy, another
 				// copy): work it out again, at most dispatchDecides reads
 				// a run (#4006).
@@ -934,7 +934,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			// builder can merge main into it now (#4285). Saved facts only:
 			// the memory of updateMovedBranch.
 			if !moved && ans.Allowed {
-				if _, gaveUp := s.branchGivenUp(repo, p.Number, p.Head.SHA); gaveUp {
+				if _, gaveUp := s.branchGivenUp(repo, p.Number, p.HeadSHA); gaveUp {
 					moved = true
 				}
 			}
@@ -954,7 +954,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			movedPulls = append(movedPulls, movedPull{p: p, ans: ans, fixable: fixable})
 			moved = false
 		}
-		if fixable && cfg.ConflictsOn() && ok && !ans.Draft && (ans.conflict || moved) && ans.Head == p.Head.SHA {
+		if fixable && cfg.ConflictsOn() && ok && !ans.Draft && (ans.conflict || moved) && ans.Head == p.HeadSHA {
 			if c, ok := s.conflictStart(ctx, repo, owner, name, p, ans, moved, fixWait, fixMain[p.Number]); ok {
 				f.Conflicts = append(f.Conflicts, c)
 			} else if ctx.Err() != nil {
@@ -966,7 +966,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// branch (#4285): the same start as a conflict, worded to continue
 		// the pull request. Only saved facts: the open pull request list and
 		// the claims.
-		if fixable && cfg.ConflictsOn() && ok && ans.Draft && ans.Head == p.Head.SHA && abandonedDraft(p, s.Now(), cfg) {
+		if fixable && cfg.ConflictsOn() && ok && ans.Draft && ans.Head == p.HeadSHA && abandonedDraft(p, s.Now(), cfg) {
 			task, err := s.failingTask(ctx, repo, owner, name, p)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -974,7 +974,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				}
 				s.Log.Warn("dispatch: couldn't read an abandoned draft's task; trying next time", "repo", repo, "pr", p.Number, "err", err)
 			} else {
-				f.Conflicts = append(f.Conflicts, dispatch.Conflict{PR: p.Number, Head: p.Head.SHA, Base: ans.base, Abandoned: true, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain[p.Number]), Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain[p.Number]})
+				f.Conflicts = append(f.Conflicts, dispatch.Conflict{PR: p.Number, Head: p.HeadSHA, Base: ans.base, Abandoned: true, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain[p.Number]), Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain[p.Number]})
 			}
 		}
 		// Approved, tests passing, waiting only for agent checks nobody
@@ -982,7 +982,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// Read from the kept merge answer; the task is read once per head
 		// like a failing pull request's. A claim or run on it is seen by
 		// the dispatcher (TaskHeld, fixing).
-		if fixable && ok && !ans.Draft && ans.Head == p.Head.SHA && ans.testsPass() && checksNotReported(ans) {
+		if fixable && ok && !ans.Draft && ans.Head == p.HeadSHA && ans.testsPass() && checksNotReported(ans) {
 			task, err := s.failingTask(ctx, repo, owner, name, p)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -990,7 +990,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				}
 				s.Log.Warn("dispatch: couldn't read a pull request's task for its checks; trying next time", "repo", repo, "pr", p.Number, "err", err)
 			} else {
-				c := dispatch.ChecksMissing{PR: p.Number, Head: p.Head.SHA, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain[p.Number]), Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain[p.Number]}
+				held, tier := fixHeld(fixWait, task, fixMain[p.Number]), dispatch.ParseTier(s.Router.CachedTier(repo, task))
+				c := dispatch.ChecksMissing{PR: p.Number, Head: p.HeadSHA, Task: task, TaskHeld: held, Tier: tier, FixMain: fixMain[p.Number]}
 				if ans.risky {
 					c.Tier = dispatch.TierStrong
 				}
@@ -999,15 +1000,15 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		}
 		// Tests still running: the head may wait only for another app's
 		// check (read below, for the Stuck page).
-		if ok && !ans.Draft && ans.CI == github.ChecksPending && ans.Head == p.Head.SHA {
-			pending = append(pending, pendingHead{pr: p.Number, head: p.Head.SHA})
+		if ok && !ans.Draft && ans.CI == github.ChecksPending && ans.Head == p.HeadSHA {
+			pending = append(pending, pendingHead{pr: p.Number, head: p.HeadSHA})
 		}
 		waiting := -1 // its place in f.WaitingReview, if it waits for a reviewer
 		ready := -1   // its place in f.ReadyToMerge, if it is ready to merge
 		if ok && !ans.Draft && ans.testsPass() {
 			var need reviewNeed // the runs that approved this head, and whether another launcher's run reviews it
 			if waitsForReviewer(ans) {
-				need = s.reviewNeedOn(ctx, repo, f.ReviewEvents, p.Number, p.Head.SHA, "dispatch", func() time.Time { return p.UpdatedAt }, reads)
+				need = s.reviewNeedOn(ctx, repo, f.ReviewEvents, p.Number, p.HeadSHA, "dispatch", func() time.Time { return p.Updated }, reads)
 			}
 			switch {
 			case waitsForReviewer(ans) && need.Reviewing:
@@ -1019,7 +1020,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				// same reviewer (#1484); the hold says so and what to do
 				// (#1494). The launchers those runs came through let the
 				// decider start the next one through another (#2879).
-				f.StartApproved = append(f.StartApproved, dispatch.PRHead{PR: p.Number, Head: p.Head.SHA, FixMain: fixMain[p.Number], Strong: ans.risky || ans.alerts, WaitingSince: passed[p.Number], AuthorPerson: p.AuthorIsPerson()})
+				f.StartApproved = append(f.StartApproved, dispatch.PRHead{PR: p.Number, Head: p.HeadSHA, FixMain: fixMain[p.Number], Strong: ans.risky || ans.alerts, WaitingSince: passed[p.Number], AuthorPerson: !p.AuthorIsBot})
 				if len(need.Through) > 0 {
 					if f.ApprovedThrough == nil {
 						f.ApprovedThrough = map[int][]string{}
@@ -1027,7 +1028,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 					f.ApprovedThrough[p.Number] = need.Through
 				}
 			case waitsForReviewer(ans):
-				w := dispatch.PRHead{PR: p.Number, Head: p.Head.SHA, Strong: ans.risky || ans.alerts, WaitingSince: passed[p.Number], FixMain: fixMain[p.Number]}
+				w := dispatch.PRHead{PR: p.Number, Head: p.HeadSHA, Strong: ans.risky || ans.alerts, WaitingSince: passed[p.Number], FixMain: fixMain[p.Number]}
 				// Reviewers skip a pull request whose task is still
 				// claimed (its builder isn't done), so none is started
 				// for it yet. Its task is read (once per head) only
@@ -1062,14 +1063,14 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				// can_merge (#1110): the merge check's reading here, and
 				// the dispatcher's own below.
 				ready = len(f.ReadyToMerge)
-				f.ReadyToMerge = append(f.ReadyToMerge, dispatch.PRHead{PR: p.Number, Head: p.Head.SHA, FixMain: fixMain[p.Number],
+				f.ReadyToMerge = append(f.ReadyToMerge, dispatch.PRHead{PR: p.Number, Head: p.HeadSHA, FixMain: fixMain[p.Number],
 					ChangesAsked: s.changesStand(ans)})
 			}
 		}
 		// A principle set to Send back fails on its head (#3471): as the
 		// merge check found it on this head, so nothing more is read.
-		if fixable && ok && !ans.Draft && ans.Head == p.Head.SHA {
-			if failing := s.sendBackOn(ctx, repo, p.Number, p.Head.SHA); len(failing) > 0 {
+		if fixable && ok && !ans.Draft && ans.Head == p.HeadSHA {
+			if failing := s.sendBackOn(ctx, repo, p.Number, p.HeadSHA); len(failing) > 0 {
 				task, err := s.failingTask(ctx, repo, owner, name, p)
 				if err != nil {
 					if ctx.Err() != nil {
@@ -1077,13 +1078,13 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 					}
 					s.Log.Warn("dispatch: couldn't read the task of a pull request that fails a principle; trying next time", "repo", repo, "pr", p.Number, "err", err)
 				} else {
-					b := dispatch.SendBack{PR: p.Number, Head: p.Head.SHA, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain[p.Number]),
+					b := dispatch.SendBack{PR: p.Number, Head: p.HeadSHA, Task: task, TaskHeld: fixHeld(fixWait, task, fixMain[p.Number]),
 						Tier: dispatch.ParseTier(s.Router.CachedTier(repo, task)), FixMain: fixMain[p.Number], Failing: failing}
 					if ans.risky {
 						b.Tier = dispatch.TierStrong
 					}
 					f.SendBack = append(f.SendBack, b)
-					sendBackOpened = append(sendBackOpened, p.CreatedAt)
+					sendBackOpened = append(sendBackOpened, p.Created)
 				}
 			}
 		}
@@ -1126,11 +1127,11 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			// The fix needs the task's tier, or strong when the pull
 			// request touches risky files (or its decision isn't known).
 			c.Tier = dispatch.ParseTier(s.Router.CachedTier(repo, c.Task))
-			if !ok || ans.Head != p.Head.SHA || ans.risky {
+			if !ok || ans.Head != p.HeadSHA || ans.risky {
 				c.Tier = dispatch.TierStrong
 			}
 			f.ChangesRequested = append(f.ChangesRequested, c)
-			askedOn = append(askedOn, p.Head.SHA)
+			askedOn = append(askedOn, p.HeadSHA)
 		}
 	}
 	s.sendBackRounds(ctx, repo, f.SendBack, sendBackOpened)

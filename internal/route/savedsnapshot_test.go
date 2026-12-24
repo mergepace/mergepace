@@ -229,7 +229,7 @@ func TestSavedSnapshotSkipsYoungParts(t *testing.T) {
 	if !sameBoard(got, first) || got.CIQueue != 3 {
 		t.Fatalf("new copy's board %+v, want the saved one %+v", got, first)
 	}
-	if pulls, _ := b.OpenChanges(Fresh(context.Background()), "acme/app"); len(pulls) != 1 || pulls[0].Number != 7 || pulls[0].HeadSHA != "abc7" {
+	if pulls, _ := b.OpenPulls(Fresh(context.Background()), "acme/app"); len(pulls) != 1 || pulls[0].Number != 7 || pulls[0].HeadSHA != "abc7" {
 		t.Fatalf("new copy's open pull requests %+v", pulls)
 	}
 
