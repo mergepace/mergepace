@@ -165,13 +165,14 @@ stop after a bad merge).
 A pull request that can merge as it is merges at once, on its own, while no
 train runs. While a train is testing, it waits and goes in the next one: merging
 it would move the default branch under the train, whose tests would then count
-for nothing. It is checked again as soon as the train ends. It never waits
-longer than an hour from when the train was built, and it doesn't wait at all
-when:
+for nothing. It is checked again as soon as the train ends. When a train
+fails and is split (see below), it waits for the parts too, so the split keeps
+its place and finds the pull request that breaks it. It never waits longer than
+an hour from when the train was built (the first one, when it was split), and
+it doesn't wait at all when:
 
 - it fixes a red default branch;
-- a train failed with its commit, or left it out;
-- the running train is a part of a red train being split (see below).
+- a train failed with its commit, or left it out.
 
 This is about Mergepace's own merges. A person can still merge at any time, and
 so can an agent that merges by itself when `can_merge` allows it.
