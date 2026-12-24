@@ -21,9 +21,14 @@
 # GitHub answer caches, so frequent deploys cost API calls (#3121).
 # A new version starts with no traffic under the tag `next`, passes a smoke
 # check there (/ready, /health, /healthz/deep on its own address), and only
-# then gets the traffic. For 5 minutes after that, /healthz/deep failing 3
-# times in a row moves the traffic back to the version that ran before (kept
-# short: the job holds its runner, which may also run main's tests).
+# then gets the traffic, losing the tag in the same step: Cloud Run keeps a
+# tagged version's minimum copy running even with no traffic, so a tag left
+# behind keeps a spare copy (and its database connections) running all day.
+# A version that fails before it gets the traffic loses the tag in the last
+# step. For 5 minutes after that, /healthz/deep failing 3 times in a row
+# moves the traffic back to the version that ran before, by its revision
+# name (kept short: the job holds its runner, which may also run main's
+# tests).
 # Self-hosters who deploy by hand can delete this file.
 name: deploy
 
@@ -316,7 +321,9 @@ jobs:
         if: steps.go.outputs.deploy == 'true' && steps.cloudrun.outputs.prev != ''
         env:
           REV: ${{ steps.smoke.outputs.rev }}
-        run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --quiet --to-revisions "$REV=100"
+        # The tag goes too: the smoke check above was its only use, and a
+        # tagged version keeps its minimum copy running with no traffic.
+        run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --quiet --to-revisions "$REV=100" --remove-tags next
 
       # For 5 minutes, the public address must keep answering /healthz/deep.
       # Three failures in a row move the traffic back to the version before.
@@ -377,3 +384,19 @@ jobs:
             msg="Deploy of ${SHA} failed (${OUTCOME}). Cloud Run only switches to a version that started and passed its checks, so the previous version is still running."
           fi
           gh api "repos/$REPO/issues/$pr/comments" -f body="${msg} Log: ${RUN_URL}" > /dev/null
+
+      # A version that failed before it got the traffic (its deploy, smoke
+      # check or the move itself) still has the tag `next`, which keeps a
+      # spare copy of it running. Remove the tag; when that fails, only warn:
+      # the previous version still serves. Not for a new service (no version
+      # before, no tag).
+      - name: Remove the tag from a version that didn't get the traffic
+        if: >-
+          always() && steps.go.outputs.deploy == 'true' &&
+          steps.cloudrun.outputs.prev != '' && steps.promote.outcome != 'success'
+        run: |
+          if gcloud run services update-traffic "$SERVICE" --region "$REGION" --quiet --remove-tags next; then
+            echo "Removed the tag next: no spare copy is left running."
+          else
+            echo "::warning::Couldn't remove the tag next, so a spare copy may keep running. Run: gcloud run services update-traffic $SERVICE --region $REGION --remove-tags next"
+          fi
