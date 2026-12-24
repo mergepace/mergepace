@@ -151,6 +151,50 @@ func peopleMergeWords(repo string) string {
 // modeTurnOn is how a person turns more on.
 const modeTurnOn = "An admin turns it on on the repository's Rules page."
 
+// turnOnNeed is Today's Needs you item in Watch only. Mode is the mode its
+// "Turn on" asks for; "" for a viewer who isn't an admin.
+type turnOnNeed struct{ Mode string }
+
+// turnOnMode is the mode Today's "Turn on" asks for: the one the newest
+// change to Watch only took over from (kept are the repository's kept-longer
+// events, in any order), so turning Mergepace on again gives back what was
+// on; else, and while the server's settings refuse that one, takeTasksMode.
+func turnOnMode(c config.Config, kept []events.Event) string {
+	var last events.Event
+	for _, e := range kept {
+		if e.Kind == events.ModeChanged && e.At.After(last.At) {
+			last = e
+		}
+	}
+	if last.Detail == settings.ModeFull+" "+settings.ModeWatch && fileModeRefuses(c, settings.ModeFull) == "" {
+		return settings.ModeFull
+	}
+	return takeTasksMode
+}
+
+// modeNote is what a mode picked on Today answers with there (proposalNote):
+// what Mergepace does now, with Undo back to was; the "Looser:" question;
+// or why nothing changed (err, setMode's).
+func modeNote(repo, was, mode string, err error) *proposalNote {
+	post := repoPath(repo) + "/mode"
+	var need *errModeNeedsConfirm
+	switch {
+	case errors.As(err, &need):
+		return &proposalNote{Ask: &proposalAsk{Title: "Nothing is changed yet.", Post: post, Fields: []levelField{{"mode", mode}},
+			Lines: need.lines, Confirm: looserKey(need.lines), Keep: "Cancel"}}
+	case err != nil:
+		return &proposalNote{Problem: err.Error()}
+	}
+	n := &proposalNote{Saved: "Saved. " + modeTexts[mode]}
+	if mode == settings.ModeHandOut {
+		n.Link, n.LinkText = repoPath(repo)+"/rules#mode", "Let it merge too"
+	}
+	if was != mode {
+		n.Undo = &proposalUndo{Action: post, HX: true, Fields: []levelField{{"mode", was}}}
+	}
+	return n
+}
+
 // watchResultFor is next_task's and claim_task's answer in Watch only; ok
 // false otherwise. A mode that can't be read is left to pausedResult,
 // which holds then too. It is given repo's mode already read (m, known:
@@ -946,7 +990,8 @@ func (s *Server) noEvents(ctx context.Context, repo string) bool {
 }
 
 // modePage is POST /r/{owner}/{name}/mode: a mode picked on the Rules
-// page (admins, asked fresh). Looser shows its "Looser:" lines first.
+// page, or Turn on on Today (htmx: answered there). Admins, asked fresh.
+// Looser shows its "Looser:" lines first.
 func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
 		http.Error(w, "Only a person on Mergepace's pages can change the mode: keys can't. An admin picks it on the repository's Rules page.", http.StatusForbidden)
@@ -975,7 +1020,11 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mode := r.PostFormValue("mode")
+	was, _ := s.modeOf(repo)
 	_, err := s.setMode(r.Context(), repo, s.heldByOf(r), mode, postedConfirm(r))
+	if s.liveHXWith(w, r, repo, "", err == nil, modeNote(repo, was, mode, err).on(repo)) {
+		return // pressed on Today
+	}
 	var need *errModeNeedsConfirm
 	var me *modeErr
 	switch {

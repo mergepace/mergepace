@@ -764,9 +764,10 @@ type liveData struct {
 	Quiet string
 	// State is Today's state card under the answer (todayState): Watch
 	// only, no agent, budget reached, quiet hours, read-only. TurnOn is
-	// where Watch only's "Turn on" goes, for a viewer who may.
+	// Watch only's Needs you item, for a viewer who may change the
+	// repository.
 	State  *overviewCard
-	TurnOn string
+	TurnOn *turnOnNeed
 	// Paused: everything is, so the page's paused card is the answer and
 	// "All clear" doesn't show.
 	Paused bool
@@ -1256,7 +1257,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	d.needsMore(len(d.Seen.Waiting) + d.Seen.WaitingMore)
 	d.Paused = s.Settings != nil && s.pauseShown(ctx, d.Repo) != nil
 	d.State, d.TurnOn = s.todayStateFor(ctx, r, d)
-	if d.TurnOn != "" {
+	if d.TurnOn != nil {
 		d.needsMore(1)
 	}
 	if len(d.Held) > 0 || d.Over.allowAsked() {
@@ -3044,15 +3045,15 @@ func todayState(in todayIn) *overviewCard {
 	return nil
 }
 
-// todayStateFor is d's state card for the viewer, and where Watch only's
-// "Turn on" goes (only for someone who may change the repository). A paused
+// todayStateFor is d's state card for the viewer, and Watch only's Needs you
+// item (only for someone who may change the repository). A paused
 // repository has none: its paused card says it.
-func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData) (*overviewCard, string) {
+func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData) (*overviewCard, *turnOnNeed) {
 	if d.Removed || d.Err != "" || d.Limited || d.Top == nil {
-		return nil, ""
+		return nil, nil
 	}
 	if d.Paused {
-		return nil, ""
+		return nil, nil
 	}
 	in := todayIn{Repo: d.Repo, NoAgent: d.Connect, Reached: len(d.Reached) > 0, Quiet: d.Quiet,
 		Tasks: len(d.Queue), Waiting: d.Waiting}
@@ -3065,9 +3066,12 @@ func (s *Server) todayStateFor(ctx context.Context, r *http.Request, d *liveData
 	if may, _, _ := s.pageAccess(ctx, r, d.Repo, false); !may {
 		in.ReadOnly = true
 	}
-	turnOn := ""
+	var turnOn *turnOnNeed
 	if in.Watch && !in.ReadOnly {
-		turnOn = repoPath(d.Repo) + "/setup#agents-take-tasks"
+		turnOn = &turnOnNeed{}
+		if s.canEdit(ctx, r, d.Repo) {
+			turnOn.Mode = turnOnMode(s.Config, s.Events.KeptLonger(d.Repo))
+		}
 	}
 	return todayState(in), turnOn
 }

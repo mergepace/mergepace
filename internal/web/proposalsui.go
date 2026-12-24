@@ -133,6 +133,17 @@ type proposalNote struct {
 	Ask     *proposalAsk
 }
 
+// on puts n in the toast of repo's Today (liveHXWith).
+func (n *proposalNote) on(repo string) func(*liveData) {
+	n.Repo = repo
+	return func(d *liveData) {
+		if d.Proposals == nil {
+			d.Proposals = &proposalsNeed{}
+		}
+		d.Proposals.Note = n
+	}
+}
+
 // proposalUndo is an Undo button: where it posts and what it sends. HX:
 // it answers in Needs you (an instruction block's); otherwise the page it
 // posts to answers (the Rules page's Undo).
@@ -142,11 +153,13 @@ type proposalUndo struct {
 	HX     bool
 }
 
-// proposalAsk is the "Looser:" question before a looser change is saved:
-// "Use it" sends Confirm back with the proposal; Keep saves nothing.
+// proposalAsk is the "Looser:" question before a looser change is saved,
+// under Title: "Use it" sends Confirm back to Post, with Fields; Keep saves
+// nothing.
 type proposalAsk struct {
-	ID      int64
 	Title   string
+	Post    string
+	Fields  []levelField
 	Lines   []string
 	Confirm string
 	Keep    string
@@ -587,7 +600,7 @@ func (s *Server) applySetting(ctx context.Context, r *http.Request, repo string,
 	// meanwhile that changes them asks again rather than saving what
 	// wasn't shown.
 	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
-		return &proposalNote{Ask: &proposalAsk{ID: p.ID, Title: p.Title, Lines: lines, Confirm: key,
+		return &proposalNote{Ask: &proposalAsk{Title: "Before you apply “" + p.Title + "”", Post: repoPath(repo) + "/proposals/" + strconv.FormatInt(p.ID, 10) + "/apply", Lines: lines, Confirm: key,
 			Keep: "Keep " + settingWords(d, current)}}, http.StatusOK
 	}
 	if prob, _ := s.commitLevelChange(ctx, r, c, d, ck); prob != nil {
@@ -920,13 +933,7 @@ func (s *Server) skipProposal(w http.ResponseWriter, r *http.Request) {
 // status, the "Looser:" question as text (it needs the page to confirm),
 // else back to the page.
 func (s *Server) proposalAnswer(w http.ResponseWriter, r *http.Request, repo string, note *proposalNote, code int) {
-	if s.liveHXWith(w, r, repo, "", false, func(d *liveData) {
-		if d.Proposals == nil {
-			d.Proposals = &proposalsNeed{}
-		}
-		note.Repo = repo
-		d.Proposals.Note = note
-	}) {
+	if s.liveHXWith(w, r, repo, "", false, note.on(repo)) {
 		return
 	}
 	switch {
