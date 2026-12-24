@@ -9,18 +9,10 @@
 {{with .Mode}}
 <section class="card" id="mode" aria-labelledby="mode-title">
   <h2 id="mode-title">What Mergepace does</h2>
-  {{if .Problem}}<p class="error card error-card" role="alert">{{.Problem}}</p>{{end}}
+  {{if .Problem}}<p class="error card error-card" role="alert" tabindex="-1" data-focus>{{.Problem}}</p>{{end}}
   {{if .Saved}}<p role="status">{{if .Known}}Saved. Mergepace now works in {{.Name}}.{{else}}Saved: {{.Name}}. Mergepace works in it once it can read this repository's settings again.{{end}}</p>{{end}}
   {{if not .Known}}<p class="hint" role="status">Mergepace can't read this repository's settings just now, so it holds everything.{{if .StricterOnly}} Until it can, only the modes stricter than the one saved can be picked.{{end}} Reload in a minute.</p>{{end}}
-  {{if .Looser}}
-  <form class="card error-card" role="alert" id="mode-looser" method="post" action="/r/{{.Repo}}/mode">{{with $.Merge.Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
-    <p>Nothing is changed yet. This change is looser:{{range .Looser}}<br><strong>{{.}}</strong>{{end}}</p>
-    <input type="hidden" name="mode" value="{{.Pick}}">
-    <input type="hidden" name="confirm" value="{{.Confirm}}">
-    <button type="submit" class="primary">Use it</button>
-    <a class="button secondary" href="/r/{{.Repo}}/rules#mode">Cancel</a>
-  </form>
-  {{end}}
+  {{with .LooserUI $.Merge.Held}}<div id="mode-looser">{{template "looser" .}}</div>{{end}}
   <form method="post" action="/r/{{.Repo}}/mode">{{with $.Merge.Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
     <ul class="rows">
       {{range .Choices}}<li><span class="who">{{if $.Merge.Mode.CanEdit}}<button type="submit" name="mode" value="{{.Value}}" class="chip {{if .On}}on{{end}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{if .On}}✓ {{end}}{{.Name}}</button>{{else}}{{.Name}}{{if .On}} <span class="pill agent_merges">On</span>{{end}}{{end}}</span><span class="what">{{.Text}}</span></li>

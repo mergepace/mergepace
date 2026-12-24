@@ -480,20 +480,6 @@ func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codeh
 	return out, nil
 }
 
-// Merge merges the pull request only while its head is still sha.
-func (a *Adapter) Merge(ctx context.Context, repoID string, number int, sha string) error {
-	owner, name, err := a.known(repoID)
-	if err != nil {
-		return err
-	}
-	err = a.api.MergePull(ctx, owner, name, number, sha, a.method)
-	var ge *github.Error
-	if errors.As(err, &ge) && ge.Status == http.StatusConflict {
-		return codehost.ErrStale
-	}
-	return fail(err)
-}
-
 // RevertChange opens a pull request that reverts merged pull request number,
 // through GitHub's own revert.
 func (a *Adapter) RevertChange(ctx context.Context, repoID string, number int, title, body string) (codehost.Change, error) {
@@ -581,8 +567,7 @@ func failCheck(err error) error {
 	case http.StatusNotFound:
 		return codehost.ErrNotFound
 	case http.StatusForbidden:
-		b := strings.ToLower(ge.Body)
-		if strings.Contains(b, "rate limit") || strings.Contains(b, "abuse") || strings.Contains(b, "secondary") {
+		if limited(ge) {
 			return err
 		}
 		msg := ge.Message()

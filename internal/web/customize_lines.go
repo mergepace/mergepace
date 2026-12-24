@@ -552,6 +552,33 @@ type customizeView struct {
 	// OpenPick is the picker panel open ("2:touches"), sent back with every
 	// post so a redraw keeps it open.
 	OpenPick string
+	// At is the part a pressed button is answered at (shownPart).
+	At string
+}
+
+// shownPart is the id of the part to show after the button verb on line i,
+// from 0, of n: a new line, where a moved one went (to), the one now in a
+// removed one's place, or "Before you save" after Cancel there. "" while
+// editing: the page stays where the person is.
+func shownPart(verb string, i, to, n int) string {
+	switch verb {
+	case "", "preview":
+		return ""
+	case "cancel":
+		return "before-save"
+	case "add":
+		i = n - 1
+	case "up":
+		i--
+	case "down":
+		i++
+	case "move":
+		i = to
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("line-%d", min(max(i, 0), n-1)+1)
 }
 
 // customLine is one line on the page.

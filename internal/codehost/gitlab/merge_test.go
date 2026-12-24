@@ -145,6 +145,9 @@ func TestMergeNotMergeableSaysWhatToDo(t *testing.T) {
 			t.Errorf("Merge of !%d = %v; want a plain error", number, err)
 			continue
 		}
+		if r, ok := codehost.RefusedMerge(err); !ok || r.Status == 0 || (r.Why == codehost.MergeNoPermission) != (number == 11 || number == 12) {
+			t.Errorf("Merge of !%d refused as %+v", number, r)
+		}
 		msg := err.Error()
 		if !strings.Contains(msg, "!"+itoa(number)) || !strings.Contains(msg, words) {
 			t.Errorf("Merge of !%d = %q; want it to name !%d and say %q", number, msg, number, words)
@@ -169,6 +172,9 @@ func TestMergeNeverGuessesItMerged(t *testing.T) {
 		if err == nil || errors.Is(err, codehost.ErrStale) {
 			t.Errorf("Merge of !%d = %v; want an error", number, err)
 			continue
+		}
+		if r, ok := codehost.RefusedMerge(err); ok {
+			t.Errorf("Merge of !%d with no clear answer is read as a refusal: %+v", number, r)
 		}
 		if strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "boom") {
 			t.Errorf("Merge of !%d = %q: holds the token or GitLab's answer", number, err)

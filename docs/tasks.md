@@ -665,6 +665,34 @@ that uses them:
   issues from reviews go to builders without a person" first. Off, a person
   adds the task label.
 
+### Who writes the planner's tasks
+
+**Rules › More › Where tasks come from** has one more row: **Who writes the
+planner's tasks**.
+
+- **The planner** (the default): the planner opens its own task issues, as
+  before.
+- **Mergepace, in GitHub issues**: the planner sends each task to Mergepace,
+  which writes it there in one format. It's offered only while GitHub issues
+  is on above, because that is the only place Mergepace can write tasks in for
+  now. With more places, you pick one; Mergepace never picks for you, and if
+  the place you picked is turned off, the planner writes its own tasks until
+  it is on again.
+
+Only the repository's admins can change it. Picking Mergepace asks first:
+"Looser: Mergepace may create tasks in GitHub issues, and agents may build
+them without a person adding the label." On a public repository, or one whose
+visibility Mergepace can't read, it adds "Text from strangers can influence
+what the planner writes." Nothing is saved until you press **Use it**. Going
+back to the planner needs no confirmation.
+
+An organization or a project can set it for its repositories and lock it
+(`tasks.planner_tasks`, `planner` or `github`). A value Mergepace can't read
+counts as the planner.
+
+For now the planner still opens its own tasks either way: Mergepace starts
+writing them in a coming update, in the place this row names.
+
 One more sits under the choices whatever you pick:
 
 - **Improvement ideas** (`ideas`): who accepts `idea` issues. **Ask a person**

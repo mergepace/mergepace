@@ -574,7 +574,7 @@ func (v *customizeView) LooserUI() *uiLooser {
 	}
 	use := uiFormAction("Use it", "customize-form", "action", "save")
 	use.Primary = true
-	return uiLooserAsk("customize-looser", use, uiFormAction("Cancel", "customize-form", "action", "preview"), v.Looser...)
+	return uiLooserAsk("customize-looser", use, uiFormAction("Cancel", "customize-form", "action", "cancel"), v.Looser...)
 }
 
 // ChangeNotes are the "Before you save" lines as notices: a looser one is

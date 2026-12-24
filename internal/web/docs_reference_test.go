@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/docs/guide"
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/config"
 )
 
@@ -160,6 +161,9 @@ func TestReferenceAPIPaths(t *testing.T) {
 		"/api/v1/digest":                          true,
 		// The signed task webhook (taskhook.go), without an access key.
 		"/api/v1/tasks/hook/{owner}/{name}": true,
+		// The signed errors webhook (internal/apperrors), registered
+		// apart from apiMethods.
+		strings.TrimPrefix(apperrors.Route, "POST "): true,
 		// The settings API (levels.go): several methods per address.
 		"/api/v1/settings":                               true,
 		"/api/v1/levels/settings/{setting}":              true,
