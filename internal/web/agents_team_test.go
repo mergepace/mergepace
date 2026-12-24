@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/agentplan"
 )
 
 // onTeam is a redirect's address on the Team page: some buttons still send
@@ -155,6 +157,12 @@ func TestTeamOnSharedComponents(t *testing.T) {
 	rows := d.NeedsRows()
 	if len(rows) != 1 || rows[0].Pill == nil || rows[0].Pill.Tone != toneWarn || rows[0].Action == nil || rows[0].Action.Label != "Add" {
 		t.Errorf("Needs you rows: %+v", rows)
+	}
+	// The button is on this page: the words don't send anyone to it.
+	plan := agentplan.Make(agentplan.Facts{PaceTarget: 5, FreeTasks: 2, FreeTiers: []string{"standard", "standard"}})
+	d = pageData{Add: addAgentsData{Plan: []planLine{{Text: plan.Builders.Text, Gap: true, Add: "/r/acme/app/team?add=1#add"}}}}
+	if rows := d.NeedsRows(); len(rows) != 1 || rows[0].Title != "Builders: 0 working of 2 needed. No builder launcher" {
+		t.Errorf("a missing builder on Team: %+v", rows)
 	}
 }
 

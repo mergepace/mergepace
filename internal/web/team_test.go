@@ -202,9 +202,9 @@ func TestTeamAgentCards(t *testing.T) {
 	want := []ui.TaskCard{
 		{Title: "octo's builder worker", Note: "Waiting for work", State: ui.StateHold},
 		{Title: "octo's reviewer worker", Note: "Update this worker: it is too old for this server and gets no work. On its machine, run mergepace update, then start it again.", State: ui.StateStop},
+		{Title: "gone", Note: statusKeyCancelled, State: ui.StateStop},
 		{Title: "builder-1", Note: statusWorking, State: ui.StateNow},
 		{Title: "builder-2", Note: "Paused", State: ui.StateNext},
-		{Title: "gone", Note: statusKeyCancelled, State: ui.StateStop},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("cards = %+v", got)
@@ -219,6 +219,26 @@ func TestTeamAgentCards(t *testing.T) {
 	}
 	if n := len(d.AgentCards()); n != teamCardsShown {
 		t.Errorf("%d cards, want at most %d", n, teamCardsShown)
+	}
+}
+
+// "Right now" is who is at work, then who is ready for work: however many
+// agents went quiet, they come after and never push them off the page.
+func TestAgentCardsAtWorkBeforeQuiet(t *testing.T) {
+	t.Parallel()
+	d := pageData{}
+	for range teamCardsShown + 3 {
+		d.AgentRows = append(d.AgentRows, agentRow{Name: "quiet", Status: statusQuiet, Class: statusClass(statusQuiet)})
+	}
+	d.AgentRows = append(d.AgentRows,
+		agentRow{Name: "ready", Status: statusWaiting, Class: statusClass(statusWaiting)},
+		agentRow{Name: "working", Status: statusWorking, Class: statusClass(statusWorking)})
+	var got []string
+	for _, c := range d.AgentCards()[:3] {
+		got = append(got, c.Title)
+	}
+	if strings.Join(got, " ") != "working ready quiet" {
+		t.Errorf("first cards %q", got)
 	}
 }
 
