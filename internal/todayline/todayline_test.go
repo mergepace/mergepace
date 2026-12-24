@@ -2,6 +2,7 @@ package todayline
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,5 +128,15 @@ func TestMinutes(t *testing.T) {
 	rows, _ := Rows(Facts{Now: noon, Works: []Work{{Task: "#1", Since: noon.Add(-2 * time.Minute)}}})
 	if got := rows[0].Label(); got != "Building: writing, 2 min" {
 		t.Errorf("label = %q", got)
+	}
+}
+
+// A very long title is cut on whole characters, so one change can't fill
+// the page.
+func TestLongTitleIsCut(t *testing.T) {
+	t.Parallel()
+	rows, _ := Rows(Facts{Pulls: []Pull{{Number: 1, Title: strings.Repeat("é", 300)}}})
+	if got := []rune(rows[0].Title); len(got) != titleMax || got[titleMax-1] != '…' {
+		t.Errorf("title is %d characters, ending in %q", len(got), got[len(got)-1])
 	}
 }

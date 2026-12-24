@@ -19,6 +19,9 @@ import (
 // Shown is the most rows the line draws.
 const Shown = 6
 
+// titleMax is the longest title a row shows, in characters.
+const titleMax = 90
+
 // PhaseConflict is the phase of a pull request that conflicts with its base
 // branch, which the stats phases don't have.
 const PhaseConflict = "conflict"
@@ -143,6 +146,7 @@ func Rows(f Facts) (rows []ui.LineRow, more int) {
 			cmp.Compare(b.number, a.number), b.since.Compare(a.since))
 	})
 	for _, p := range all[:min(len(all), Shown)] {
+		p.Title = cut(p.Title, titleMax)
 		rows = append(rows, p.LineRow)
 	}
 	return rows, len(all) - len(rows)
@@ -202,4 +206,13 @@ func forWords(since, now time.Time) string {
 		return strconv.Itoa(int(d/time.Minute)) + " min"
 	}
 	return strconv.Itoa(int(d/time.Hour)) + " h"
+}
+
+// cut shortens s to n characters, ending in "…" when it was longer.
+func cut(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return strings.TrimSpace(string(r[:n-1])) + "…"
 }

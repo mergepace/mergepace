@@ -77,3 +77,23 @@ func TestDevPartsShowsDayLanes(t *testing.T) {
 	}
 	has(t, body, `class="mp-daylanes"`, `<rect class="stop"`, `<circle class="done"`, `Reports: 2`)
 }
+
+// The line's rows say their state in words beside the picture, a title is
+// text and never markup, and a count that isn't known isn't drawn as 0.
+func TestDevPartsShowsTheLine(t *testing.T) {
+	t.Parallel()
+	w := newWebTest(t)
+	_, body := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts")
+	has(t, body, `role="img" aria-label="Merging: next to merge"`, `role="img" aria-label="Review: needs you"`, `<li class="mp-line-row stop">`,
+		`&lt;b&gt;and has a tag&lt;/b&gt;`, `<div class="mp-main red">`, `<strong>23</strong> merged today`, `<strong>30 tasks haven&#39;t started</strong>`, `2 more changes`)
+	if strings.Contains(body, "<b>and has a tag") {
+		t.Error("a title came out as markup")
+	}
+	red := body[strings.Index(body, `<div class="mp-main red">`):]
+	if strings.Contains(red[:strings.Index(red, "</div>")], "merged today") {
+		t.Error("an unknown count is shown")
+	}
+	if n := strings.Count(body, `<i></i>`); n < 30 {
+		t.Errorf("%d squares and dots, want one for each of the 30 waiting tasks", n)
+	}
+}

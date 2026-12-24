@@ -25,6 +25,8 @@
 {{template "mp-lanes" .Parts.Lanes}}
 <h2>Cases in the last 24 hours</h2>
 <div class="card">{{template "mp-daylanes" .Parts.Day}}</div>
+<h2>The line, main and what waits</h2>
+{{range .Parts.Lines}}<div class="line-card">{{template "mp-line" .}}</div>{{end}}
 <h2>Junction, still</h2>
 {{template "mp-junction"}}
 <h2>Junction, live</h2>

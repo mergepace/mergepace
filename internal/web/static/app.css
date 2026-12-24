@@ -1100,6 +1100,73 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .away-form label:not(.inline) { display: grid; gap: var(--sp-1); font-weight: 600; }
 .away-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: var(--sp-2); }
 .away-form legend { font-weight: 600; margin-bottom: var(--sp-1); }
+/* Line */
+/* Today's line to main (docs/design/app, "The line"): pine in both themes.
+   A row's track runs through four equal places; behind the pill it is thick
+   and bright, ahead of it thin. Under 900 px the rows stack and main follows. */
+.line-card { background: var(--pine); color: var(--on-pine); border-radius: var(--r-md); overflow: hidden; margin-bottom: var(--sp-5); }
+.line-card .progress-line { color: var(--on-pine); padding: var(--sp-5) var(--sp-6); }
+.mp-line { display: flex; align-items: stretch; background: var(--pine); color: var(--on-pine); --rail: color-mix(in srgb, var(--on-pine-muted) 45%, var(--pine)); --rule: color-mix(in srgb, var(--on-pine-muted) 22%, var(--pine)); }
+.mp-line a { color: inherit; text-underline-offset: 3px; }
+.mp-line-way { flex: 1 1 0; min-width: 0; padding: var(--sp-5) 0 var(--sp-5) var(--sp-6); }
+.mp-line-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-5); padding-right: var(--sp-5); }
+.mp-line-head > div { flex: 1 1 320px; }
+.mp-line-head h2 { margin: 0; color: var(--paper); font-family: var(--display); font-size: var(--fs-xl); line-height: 1.15; }
+.mp-line-head p { margin: var(--sp-1) 0 0; max-width: 62ch; }
+.mp-line-head > a:not(.button) { display: inline-flex; align-items: center; min-height: 44px; color: var(--go-bright); font-weight: 600; }
+.mp-line-head .button { background: none; color: var(--paper); border-color: var(--on-pine-muted); }
+.mp-line-places, .mp-line-row { display: grid; grid-template-columns: minmax(180px, 27%) minmax(0, 1fr); }
+.mp-line-places { grid-template-columns: minmax(180px, 27%) repeat(4, minmax(0, 1fr)); margin-top: var(--sp-4); padding-bottom: var(--sp-2); font-weight: 500; text-align: center; }
+.mp-line-rows, .mp-main ul, .mp-waits ul { list-style: none; margin: 0; padding: 0; }
+.mp-line-row { align-items: center; border-top: 1px solid var(--rule); padding: var(--sp-2) 0; min-height: 60px; }
+.mp-line-who { min-width: 0; padding-right: var(--sp-5); line-height: 1.3; overflow-wrap: anywhere; }
+.mp-line-who a, .mp-line-who strong { display: block; color: var(--paper); font-weight: 600; text-decoration: none; }
+.mp-line-who a:hover { text-decoration: underline; }
+.mp-line-who > span { font-size: var(--fs-sm); color: color-mix(in srgb, var(--on-pine) 70%, var(--on-pine-muted)); }
+.mp-line-track { display: flex; align-items: center; min-width: 0; min-height: 36px; }
+.mp-line-track > span { flex: 1 1 0; min-width: 0; height: 2px; background: var(--rail); }
+.mp-line-track > .past { height: 6px; margin-right: -1px; background: var(--go-bright); }
+.mp-line-track > .at { display: flex; align-items: center; justify-content: center; height: 36px; background: linear-gradient(var(--go-bright), var(--go-bright)) left center / 50% 6px no-repeat, linear-gradient(var(--rail), var(--rail)) right center / 50% 2px no-repeat; }
+.mp-line-track > .at:first-child { background: linear-gradient(var(--rail), var(--rail)) right center / 50% 2px no-repeat; }
+.mp-line-pill { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 14px; border-radius: var(--r-round); border: 2px solid var(--go-bright); background: var(--go-bright); color: var(--pine); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.mp-line-pill i { width: 9px; height: 9px; border-radius: var(--r-round); background: currentColor; }
+.mp-line-row.hold .mp-line-pill { background: var(--pine); border-color: var(--hold); color: color-mix(in srgb, var(--hold) 45%, var(--paper)); }
+.mp-line-row.stop .mp-line-pill { background: color-mix(in srgb, var(--stop) 30%, var(--paper)); border-color: color-mix(in srgb, var(--stop) 30%, var(--paper)); }
+.mp-line-row.stop .mp-line-pill i { border-radius: 2px; }
+.mp-line-row.next .mp-line-pill { background: var(--pine); border-color: var(--on-pine-muted); color: var(--on-pine); }
+.mp-line-row.next .mp-line-pill i { background: none; border: 2px solid currentColor; }
+.mp-line-more { margin: 0; padding: var(--sp-3) 0; border-top: 1px solid var(--rule); }
+.mp-main { flex: none; width: 220px; padding: var(--sp-5); background: var(--go); color: var(--paper); }
+.mp-main.red { background: var(--stop); }
+.mp-main h3 { margin: 0; font-family: var(--display); font-size: var(--fs-xl); line-height: 1.15; color: inherit; }
+.mp-main p { margin: 0 0 var(--sp-4); font-weight: 500; }
+.mp-main-n strong { display: block; font-family: var(--display); font-size: 56px; line-height: 1; }
+.mp-main li { display: flex; justify-content: space-between; gap: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--paper) 40%, transparent); font-size: var(--fs-sm); }
+.mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 36px; }
+.mp-waits { display: grid; grid-template-columns: minmax(180px, 27%) minmax(0, 1fr); border-top: 1px solid var(--rule); padding: var(--sp-4) var(--sp-5) 0 0; }
+.mp-waits p { margin: 0; padding-right: var(--sp-5); }
+.mp-waits p strong { display: block; color: var(--paper); font-weight: 600; }
+.mp-waits p span, .mp-waits li { font-size: var(--fs-sm); }
+.mp-waits ul { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-6); }
+.mp-waits li { flex: 0 1 auto; max-width: 190px; }
+.mp-waits-n { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: var(--sp-2); }
+.mp-waits-n i { width: 13px; height: 13px; border-radius: 3px; background: color-mix(in srgb, var(--on-pine-muted) 75%, var(--pine)); }
+@media (prefers-reduced-motion: no-preference) { .mp-line-row.now .mp-line-pill i { animation: line-beat 2s ease-in-out infinite; } }
+@keyframes line-beat { 50% { opacity: .35; } }
+@media (max-width: 899px) {
+  .mp-line { flex-direction: column; }
+  .mp-line-way { padding: var(--sp-5) var(--sp-4); }
+  .mp-line-head, .mp-waits { padding-right: 0; }
+  .mp-line-places { display: none; }
+  .mp-line-rows { margin-top: var(--sp-3); }
+  .mp-line-row, .mp-waits { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+  .mp-line-row { padding: var(--sp-3) 0; }
+  .mp-line-who { padding-right: 0; }
+  .mp-line-who a { min-height: 44px; }
+  .mp-line-track > .at { flex: 0 0 auto; padding: 0 var(--sp-1); }
+  .mp-main { width: auto; padding: var(--sp-5) var(--sp-4); }
+  .mp-main li a, .mp-main li span { min-height: 44px; min-width: 44px; }
+}
 /* Junction */
 /* Today's live Right now (#190; docs/design/app, "Screens › Today",
    "Motion"): pine in both themes, like the still junction above. Moving
