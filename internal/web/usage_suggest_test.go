@@ -383,3 +383,20 @@ func TestWeeklySuggestionsStartByThemselves(t *testing.T) {
 		})
 	}
 }
+
+// A job that can't be registered is an error: its feature never runs.
+func TestRegisterDueRefusalIsAnError(t *testing.T) {
+	t.Parallel()
+	var buf strings.Builder
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	due, err := duework.New(new(store.DB), duework.Options{Holder: "a", Log: log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registerDue(due, log, "", nil, nil) {
+		t.Fatal("a job with no run was registered")
+	}
+	if !strings.Contains(buf.String(), "level=ERROR") {
+		t.Fatalf("not logged as an error: %s", buf.String())
+	}
+}
