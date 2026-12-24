@@ -404,3 +404,32 @@ func TestOwnTaskFieldsKept(t *testing.T) {
 		t.Fatalf("old row: %+v %v %v", old.OwnTaskFields, ok, err)
 	}
 }
+
+// EditOwnTask applies an edit as PutOwnTask does: only the fields an edit
+// may change, and nothing for a missing task, a done one or a refused edit.
+func TestOwnTaskEditOutsideTheDatabase(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	cur := OwnTask{Repo: "acme/app", Ref: "LIN-1", Title: "Old", State: OwnTaskOpen, By: "a"}
+	edit := func(c OwnTask) (OwnTask, error) {
+		c.Title, c.Ref, c.State = "New", "LIN-2", OwnTaskDone
+		c.What = "Export it."
+		return c, nil
+	}
+	got, did, err := EditOwnTask(cur, true, edit, "b", now)
+	if err != nil || did != OwnTaskUpdated || got.Title != "New" || got.What != "Export it." || got.Ref != "LIN-1" || got.State != OwnTaskOpen || got.By != "b" || !got.Changed.Equal(now) {
+		t.Fatalf("edit: %+v %q %v", got, did, err)
+	}
+	if _, _, err := EditOwnTask(OwnTask{}, false, edit, "b", now); !errors.Is(err, ErrOwnTaskNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+	done := cur
+	done.State = OwnTaskDone
+	if got, did, err := EditOwnTask(done, true, edit, "b", now); err != nil || did != OwnTaskIgnored || got.Title != "Old" {
+		t.Fatalf("done: %+v %q %v", got, did, err)
+	}
+	refused := errors.New("no")
+	if got, _, err := EditOwnTask(cur, true, func(OwnTask) (OwnTask, error) { return OwnTask{}, refused }, "b", now); !errors.Is(err, refused) || got.Title != "Old" {
+		t.Fatalf("refused: %+v %v", got, err)
+	}
+}

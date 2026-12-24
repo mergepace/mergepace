@@ -160,6 +160,20 @@ func (h *taskHookTest) send(t *testing.T, url, body, sig, ts string) (int, strin
 }
 
 // signed posts body signed with key at at.
+// refuses sends each body, signed and a second after the one before, and
+// fails the test for each one not refused as a bad request.
+func (h *taskHookTest) refuses(t *testing.T, bodies map[string]string) {
+	t.Helper()
+	for name, body := range bodies {
+		h.mu.Lock()
+		h.now = h.now.Add(time.Second)
+		h.mu.Unlock()
+		if code, out := h.signed(t, h.secret, body, h.clock()); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, code, out)
+		}
+	}
+}
+
 func (h *taskHookTest) signed(t *testing.T, key, body string, at time.Time) (int, string) {
 	t.Helper()
 	sig, ts := signature.SignAt([]byte(key), []byte(body), at)
@@ -208,7 +222,7 @@ func TestTaskHookAddsAndRemoves(t *testing.T) {
 func TestTaskHookSameChecksAsTheAPI(t *testing.T) {
 	t.Parallel()
 	h := taskHookServer(t)
-	for name, body := range map[string]string{
+	h.refuses(t, map[string]string{
 		"bad path":      `{"title":"x","paths":["../etc/passwd"]}`,
 		"github ref":    `{"ref":"#12","title":"x"}`,
 		"no title":      `{"ref":"LIN-1"}`,
@@ -218,14 +232,7 @@ func TestTaskHookSameChecksAsTheAPI(t *testing.T) {
 		"remove empty":  `{"remove":" "}`,
 		"not json":      `title=x`,
 		"two values":    `{"title":"x"}{"title":"y"}`,
-	} {
-		h.mu.Lock()
-		h.now = h.now.Add(time.Second)
-		h.mu.Unlock()
-		if code, out := h.signed(t, h.secret, body, h.clock()); code != http.StatusBadRequest {
-			t.Errorf("%s: %d %s", name, code, out)
-		}
-	}
+	})
 	if len(h.tasks.tasks) != 0 {
 		t.Fatalf("added: %+v", h.tasks.tasks)
 	}
@@ -626,17 +633,10 @@ func TestTaskHookEveryField(t *testing.T) {
 	if code != http.StatusCreated || got.What != "Export it." || !slices.Equal(got.After, []string{"LIN-8"}) || got.HowToCheck != "go test ./api" || got.NotInTask != "The page." || got.Design != "tasks design" {
 		t.Fatalf("add: %d %s", code, body)
 	}
-	for name, body := range map[string]string{
+	h.refuses(t, map[string]string{
 		"files in what": `{"title":"x","what":"Paths: a.go"}`,
 		"remove more":   `{"remove":"LIN-9","what":"x"}`,
-	} {
-		h.mu.Lock()
-		h.now = h.now.Add(time.Second)
-		h.mu.Unlock()
-		if code, out := h.signed(t, h.secret, body, h.clock()); code != http.StatusBadRequest {
-			t.Errorf("%s: %d %s", name, code, out)
-		}
-	}
+	})
 	if len(h.tasks.tasks) != 1 {
 		t.Fatalf("tasks: %+v", h.tasks.tasks)
 	}

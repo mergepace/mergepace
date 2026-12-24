@@ -43,21 +43,11 @@ func (m *memTasks) PutOwnTask(_ context.Context, t store.OwnTask, opts store.Own
 	k := m.key(t.Repo, t.Ref)
 	old, ok := m.tasks[k]
 	if opts.Edit != nil {
-		switch {
-		case !ok:
-			return "", store.ErrOwnTaskNotFound
-		case old.State == store.OwnTaskDone:
-			return store.OwnTaskIgnored, nil
+		edited, did, err := store.EditOwnTask(old, ok, opts.Edit, t.By, now)
+		if did == store.OwnTaskUpdated {
+			m.tasks[k] = edited
 		}
-		next, err := opts.Edit(old)
-		if err != nil {
-			return "", err
-		}
-		old.Title, old.URL, old.Paths, old.DoneWhen, old.Priority = next.Title, next.URL, next.Paths, next.DoneWhen, next.Priority
-		old.OwnTaskFields = next.OwnTaskFields
-		old.By, old.Changed = t.By, now
-		m.tasks[k] = old
-		return store.OwnTaskUpdated, nil
+		return did, err
 	}
 	switch {
 	case ok && opts.New:

@@ -175,21 +175,11 @@ func (f *fakeOwnTasks) PutOwnTask(_ context.Context, t store.OwnTask, opts store
 		return "", store.ErrOwnTaskTaken
 	}
 	if opts.Edit != nil {
-		switch {
-		case !ok:
-			return "", store.ErrOwnTaskNotFound
-		case cur.State == store.OwnTaskDone:
-			return store.OwnTaskIgnored, nil
+		edited, did, err := store.EditOwnTask(cur, ok, opts.Edit, t.By, now)
+		if did == store.OwnTaskUpdated {
+			f.tasks[k] = edited
 		}
-		next, err := opts.Edit(cur)
-		if err != nil {
-			return "", err
-		}
-		cur.Title, cur.URL, cur.Paths, cur.DoneWhen, cur.Priority = next.Title, next.URL, next.Paths, next.DoneWhen, next.Priority
-		cur.OwnTaskFields = next.OwnTaskFields
-		cur.By, cur.Changed = t.By, now
-		f.tasks[k] = cur
-		return store.OwnTaskUpdated, nil
+		return did, err
 	}
 	if ok && cur.State == store.OwnTaskDone {
 		return store.OwnTaskIgnored, nil

@@ -92,6 +92,35 @@ type OwnTaskFields struct {
 	Design     string
 }
 
+// WithEdit is t with the fields an edit may change (Title, URL, Paths,
+// DoneWhen, Priority, OwnTaskFields) taken from next; the rest stay t's.
+func (t OwnTask) WithEdit(next OwnTask) OwnTask {
+	t.Title, t.URL, t.DoneWhen, t.Priority, t.Paths = next.Title, next.URL, next.DoneWhen, next.Priority, next.Paths
+	t.OwnTaskFields = next.OwnTaskFields
+	return t
+}
+
+// EditOwnTask is how a list without a database (a test's fake) applies an
+// edit as PutOwnTask does: cur is the task it keeps with the ref (ok says
+// whether it has one). No task is ErrOwnTaskNotFound and a done one is
+// OwnTaskIgnored, with cur unchanged; otherwise it is cur with the edit's
+// fields, by and now as By and Changed, and OwnTaskUpdated.
+func EditOwnTask(cur OwnTask, ok bool, edit func(OwnTask) (OwnTask, error), by string, now time.Time) (OwnTask, string, error) {
+	switch {
+	case !ok:
+		return cur, "", ErrOwnTaskNotFound
+	case cur.State == OwnTaskDone:
+		return cur, OwnTaskIgnored, nil
+	}
+	next, err := edit(cur)
+	if err != nil {
+		return cur, "", err
+	}
+	cur = cur.WithEdit(next)
+	cur.By, cur.Changed = by, now
+	return cur, OwnTaskUpdated, nil
+}
+
 // OwnTaskPut is how PutOwnTask is to add a task.
 type OwnTaskPut struct {
 	// New: the task must be new (a ref Mergepace made); a ref already kept
@@ -162,8 +191,7 @@ func (db *DB) PutOwnTask(ctx context.Context, t OwnTask, opts OwnTaskPut, now ti
 		if err != nil {
 			return "", err
 		}
-		t.Title, t.URL, t.DoneWhen, t.Priority, t.Paths = next.Title, next.URL, next.DoneWhen, next.Priority, next.Paths
-		t.OwnTaskFields = next.OwnTaskFields
+		t = t.WithEdit(next)
 		t.Order, opts.KeepOrder = cur.Order, true
 	}
 	paths, after := orEmpty(t.Paths), orEmpty(t.After)
