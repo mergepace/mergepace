@@ -144,7 +144,8 @@ document.addEventListener("htmx:responseError", function (e) {
 
 // Hidden tabs and changes (#3503). A tab that stays hidden for 2 minutes
 // stops asking: its polling parts send nothing and its stream closes. Shown
-// again, it asks once. A page with data-changes holds one light stream
+// again, it asks once. After a shorter time away it asks only if something
+// changed meanwhile (#769). A page with data-changes holds one light stream
 // (server-sent events) that says when something changed; its parts that
 // listen (hx-trigger "mp:changed") then ask again, and only then. Their
 // slow poll (every 60 s) is the backstop for when the stream drops.
@@ -154,13 +155,15 @@ document.addEventListener("htmx:responseError", function (e) {
   var source = null;
   var timer = null;
   var asked = null;
+  var missed = false; // something changed while the tab was hidden
   function stopped() { return document.hidden && hiddenSince && Date.now() - hiddenSince >= hiddenStop; }
   function changed() {
-    if (document.hidden || !window.htmx || asked) return;
+    if (document.hidden) { missed = true; return; }
+    if (!window.htmx || asked) return;
     // A burst of changes asks once.
     asked = setTimeout(function () {
       asked = null;
-      if (document.hidden) return;
+      if (document.hidden) { missed = true; return; }
       document.querySelectorAll("[hx-trigger*='mp:changed']").forEach(function (el) { htmx.trigger(el, "mp:changed"); });
     }, 1000);
   }
@@ -206,7 +209,10 @@ document.addEventListener("htmx:responseError", function (e) {
     open();
     if (wasStopped && window.htmx) {
       document.querySelectorAll("[hx-trigger*='mp:visible']").forEach(function (el) { htmx.trigger(el, "mp:visible"); });
+    } else if (missed) {
+      changed();
     }
+    missed = false;
   });
   document.addEventListener("htmx:afterSettle", open);
   open();
