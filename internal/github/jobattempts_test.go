@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/events"
 )
@@ -32,7 +33,7 @@ func TestJobAttemptsReadsEveryAttempt(t *testing.T) {
 	if query != "all" {
 		t.Fatalf("filter = %q, want all (every attempt)", query)
 	}
-	if len(got) != 2 || got[0].Conclusion != "failure" || got[1].Conclusion != "success" || got[1].ID != 2 {
+	if len(got) != 2 || !got[0].TestsFailed() || got[1].Result != codehost.RunPassed || got[1].ID != 2 {
 		t.Fatalf("attempts = %+v", got)
 	}
 }

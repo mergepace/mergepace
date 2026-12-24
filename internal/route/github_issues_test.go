@@ -209,7 +209,7 @@ func TestTrustCheckCapsUnknownLookups(t *testing.T) {
 	for i := 0; i < maxTrustReads+5; i++ {
 		login := fmt.Sprintf("w%d", i)
 		src.perm[login] = "write"
-		ok, _ := c.check(context.Background(), issue(login), "agent-ready", "")
+		ok, _, _ := c.check(context.Background(), issue(login), "agent-ready", "")
 		if want := i < maxTrustReads; ok != want {
 			t.Fatalf("issue %d: task = %v, want %v", i, ok, want)
 		}
@@ -217,7 +217,7 @@ func TestTrustCheckCapsUnknownLookups(t *testing.T) {
 	if got := len(src.lookups); got != maxTrustReads {
 		t.Fatalf("%d lookups, want %d", got, maxTrustReads)
 	}
-	if ok, _ := c.check(context.Background(), issue("w0"), "agent-ready", ""); !ok {
+	if ok, _, _ := c.check(context.Background(), issue("w0"), "agent-ready", ""); !ok {
 		t.Fatal("an author already asked about isn't answered past the cap")
 	}
 }
@@ -244,7 +244,7 @@ func TestTrustCheckReadsAssociations(t *testing.T) {
 		{"rae", "", false},              // not sent: asked, and only reads
 		{"otto", "NONE", false},         // an outsider: no lookup
 	} {
-		if ok, _ := c.check(context.Background(), issue(tc.login, tc.assoc), "agent-ready", ""); ok != tc.want {
+		if ok, _, _ := c.check(context.Background(), issue(tc.login, tc.assoc), "agent-ready", ""); ok != tc.want {
 			t.Errorf("%s (%q): task = %v, want %v", tc.login, tc.assoc, ok, tc.want)
 		}
 	}

@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/replay"
@@ -21,6 +22,18 @@ func TestNeutralRunKeepsTheVerdict(t *testing.T) {
 	for in, want := range map[string]codehost.RunStatus{"": "", "completed": codehost.RunFinished, "in_progress": codehost.RunRunning, "queued": codehost.RunQueued, "waiting": codehost.RunQueued} {
 		if got := (Run{Status: in}).Neutral().Status; got != want {
 			t.Errorf("status %q reads as %q, want %q", in, got, want)
+		}
+	}
+}
+
+// An attempt says "tests failed", "passed" and "skipped" exactly where
+// GitHub's conclusion did; a stale job isn't a skipped one.
+func TestNeutralAttemptKeepsTheVerdict(t *testing.T) {
+	t.Parallel()
+	for _, c := range []string{"", "success", "failure", "timed_out", "startup_failure", "cancelled", "skipped", "neutral", "action_required", "stale"} {
+		a := neutralAttempt(7, "test", "completed", c, time.Time{})
+		if a.TestsFailed() != (c == "failure" || c == "timed_out") || (a.Result == codehost.RunPassed) != (c == "success") || a.Skipped != (c == "skipped" || c == "neutral") {
+			t.Errorf("%q reads as %+v", c, a)
 		}
 	}
 }

@@ -290,9 +290,10 @@ func (s statsUsageDB) UsageInputs(ctx context.Context, repo string, since time.T
 		return stats.UsageInputs{}, err
 	}
 	// The events of the last 30 days, for the reviews later wrong: the
-	// worker's own are the last 48 hours (bounded by the store's row
-	// limit; the caller holds the repository's lock).
-	wider, err := db.StatsEvents(ctx, repo, now.Add(-stats.ReviewWrongWindow), nil, nil)
+	// worker's own are the last 48 hours. A busy repository can have more
+	// than one read returns: then the newest that fit, so its usage is
+	// still saved (the caller holds the repository's lock).
+	wider, err := db.NewestStatsEvents(ctx, repo, now.Add(-stats.ReviewWrongWindow))
 	if err != nil {
 		return stats.UsageInputs{}, err
 	}

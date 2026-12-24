@@ -7,18 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 )
-
-// JobAttempt is one run of one CI job on a commit: GitHub lists a check
-// run for each attempt, so a job that failed and was re-run appears twice.
-type JobAttempt struct {
-	ID         int64
-	Job        string
-	Status     string // "completed" once it has finished
-	Conclusion string // "success", "failure", "timed_out", "cancelled"…
-	StartedAt  time.Time
-}
 
 // maxJobAttempts is the most check runs JobAttempts reads of one commit:
 // one page. A commit with more is read as far as that.
@@ -26,7 +17,7 @@ const maxJobAttempts = 100
 
 // JobAttempts lists every attempt of every job on commit sha, not only the
 // newest (check runs with filter=all), oldest first.
-func (c *Client) JobAttempts(ctx context.Context, owner, name, sha string) ([]JobAttempt, error) {
+func (c *Client) JobAttempts(ctx context.Context, owner, name, sha string) ([]codehost.JobAttempt, error) {
 	var page struct {
 		CheckRuns []struct {
 			ID         int64     `json:"id"`
@@ -40,9 +31,9 @@ func (c *Client) JobAttempts(ctx context.Context, owner, name, sha string) ([]Jo
 	if err := c.get(ctx, fmt.Sprintf("%s/commits/%s/check-runs?%s", repoPath(owner, name), url.PathEscape(sha), q.Encode()), &page); err != nil {
 		return nil, err
 	}
-	out := make([]JobAttempt, 0, len(page.CheckRuns))
+	out := make([]codehost.JobAttempt, 0, len(page.CheckRuns))
 	for _, r := range page.CheckRuns {
-		out = append(out, JobAttempt{ID: r.ID, Job: r.Name, Status: r.Status, Conclusion: r.Conclusion, StartedAt: r.StartedAt})
+		out = append(out, neutralAttempt(r.ID, r.Name, r.Status, r.Conclusion, r.StartedAt))
 	}
 	return out, nil
 }

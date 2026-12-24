@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 )
@@ -130,4 +131,11 @@ func neutralResult(s string) codehost.RunResult {
 		return codehost.RunCancelled
 	}
 	return codehost.RunFailed
+}
+
+// neutralAttempt is a check run as one attempt of a job.
+func neutralAttempt(id int64, job, status, conclusion string, started time.Time) codehost.JobAttempt {
+	r := Run{Status: status, Conclusion: conclusion}.Neutral()
+	return codehost.JobAttempt{ID: id, Job: job, Status: r.Status, Result: r.Result, Failure: r.Failure,
+		Skipped: conclusion == "skipped" || conclusion == "neutral", Started: started}
 }
