@@ -601,6 +601,9 @@ type reportStatsView struct {
 	// SelfHealed is "Mergepace fixed by itself" (#3952), nil when the
 	// counts can't be read.
 	SelfHealed *reportSelfHealed
+	// FirstCheck is how many new tasks passed the task check on the first
+	// try (stats.FirstCheckLine); "" when none has a saved result.
+	FirstCheck string
 
 	// Flaky tests of the last 7 days: Flaky is nil when there were none.
 	Flaky *reportFlaky

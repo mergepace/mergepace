@@ -538,3 +538,15 @@ func (u usageDB) OnboardingTimes(ctx context.Context, repo string) (code, taken,
 	}
 	return db.OnboardingTimes(ctx, repo)
 }
+
+var _ web.FirstCheckCounter = usageDB{}
+
+// FirstCheckCounts counts how many new tasks passed the task check when
+// first listed, through the persister's database.
+func (u usageDB) FirstCheckCounts(ctx context.Context, repo string, from, to time.Time) (stats.FirstChecks, error) {
+	db := u.p.conn.Load()
+	if db == nil {
+		return stats.FirstChecks{}, web.ErrNoDatabase
+	}
+	return db.FirstCheckCounts(ctx, repo, from, to)
+}
