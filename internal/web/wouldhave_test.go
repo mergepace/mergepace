@@ -166,18 +166,17 @@ func TestWouldHold(t *testing.T) {
 
 	app, _, _ := launcherServer(t)
 	ans := mergeAnswer{Repo: "acme/app", PR: 15, Head: "abc"}
-	ans.Why = "Tests are failing."
-	app.wouldHold(ans)
-	app.wouldHold(ans)
+	app.wouldHold(ans, "tests are failing")
+	app.wouldHold(ans, "tests are failing")
 	allowed := ans
 	allowed.PR, allowed.Allowed = 16, true
-	app.wouldHold(allowed)
+	app.wouldHold(allowed, "")
 	draft := ans
 	draft.PR, draft.Draft = 17, true
-	app.wouldHold(draft)
+	app.wouldHold(draft, "tests are failing")
 	braked := allowed
 	braked.PR, braked.brake = 18, "Tests fail on main"
-	app.wouldHold(braked)
+	app.wouldHold(braked, "tests fail on main")
 	evs := kindEvents(app, events.WouldHave)
 	if len(evs) != 2 || evs[0].Detail != "held #15: tests are failing" || evs[1].Detail != "held #18: tests fail on main" {
 		t.Fatalf("would-have events %+v", evs)
