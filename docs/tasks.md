@@ -122,11 +122,25 @@ curl -X DELETE "$MERGEPACE_URL/api/v1/tasks" -H "Authorization: Bearer $MERGEPAC
 - **Sending a ref again** (`POST`) replaces the open task with what you send.
   A done task is never opened again: the answer says `ignored`. `PATCH`
   changes only the fields you send and keeps the task's place in the list.
+- **The other fields of a task**, all optional: `what` (what and why, in 1 to
+  3 sentences), `after` (a list of refs of the tasks it waits for, such as
+  `ENG-4` or `#12`), `how_to_check` (the command or steps that show it works),
+  `not_in_task` (what a builder could wrongly add) and `design` (the design
+  sections it follows, on one line). An agent given the task gets them all;
+  "how to check" is only a suggestion, never in place of the repository's own
+  checks. A task isn't handed out while a task in its `after` is open. Leave
+  them out and the task is as before. Mergepace refuses a field it would
+  misread later: a line in `what`, `how_to_check` or `not_in_task` that starts
+  like `Paths:`, `After:` or `Done when:`, a blank line in `how_to_check` or
+  `not_in_task`, or a ref it can't read. The answer names the field and how to
+  fix it.
 - **Each answer** gives the task as Mergepace keeps it: `status` (`added`,
   `updated`, `ignored` or `removed`), `ref`, `title`, `url`, `paths`,
-  `done_when`, `priority` and `source` (`builtin`). Through the connector, it
-  also names the `repo`.
+  `done_when`, `priority`, the other fields it has and `source` (`builtin`).
+  Through the connector, it also names the `repo`.
 - **Limits:** a title of up to 200 characters, a done-when of up to 10,000,
+  `what`, `how_to_check`, `not_in_task` and `design` of up to 2,000 each, up
+  to 10 refs in `after`,
   a URL starting with `http://` or `https://`, valid paths, a body of up to
   16 KB, 1,000 open tasks per repository (a setting) and 60 changes a minute
   per repository. A broken limit answers 400 saying which; too many changes
@@ -160,7 +174,8 @@ X-Mergepace-Signature: sha256=<hex HMAC-SHA256 of the timestamp, ".", and the bo
   kept but not handed out.
 - **The body** is a task with the same fields and limits as `POST
   /api/v1/tasks` (`ref`, `title`, `url`, `paths`, `done_when`, `priority`,
-  `created_at`; `repo` can be left out, the address says it), or
+  `created_at`, `what`, `after`, `how_to_check`, `not_in_task`, `design`;
+  `repo` can be left out, the address says it), or
   `{"remove": "LIN-482"}` to remove one. The answers are the same too. Every
   change shows in the repository's activity as made by `webhook`.
 - **Sign each request** just before sending it: the timestamp must be within 5

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/taskform"
 )
 
 // tasksAPI is a server whose repository has two ready tasks (#5 and #6)
@@ -173,20 +175,11 @@ func (f *fakeOwnTasks) PutOwnTask(_ context.Context, t store.OwnTask, opts store
 		return "", store.ErrOwnTaskTaken
 	}
 	if opts.Edit != nil {
-		switch {
-		case !ok:
-			return "", store.ErrOwnTaskNotFound
-		case cur.State == store.OwnTaskDone:
-			return store.OwnTaskIgnored, nil
+		edited, did, err := store.EditOwnTask(cur, ok, opts.Edit, t.By, now)
+		if did == store.OwnTaskUpdated {
+			f.tasks[k] = edited
 		}
-		next, err := opts.Edit(cur)
-		if err != nil {
-			return "", err
-		}
-		cur.Title, cur.URL, cur.Paths, cur.DoneWhen, cur.Priority = next.Title, next.URL, next.Paths, next.DoneWhen, next.Priority
-		cur.By, cur.Changed = t.By, now
-		f.tasks[k] = cur
-		return store.OwnTaskUpdated, nil
+		return did, err
 	}
 	if ok && cur.State == store.OwnTaskDone {
 		return store.OwnTaskIgnored, nil
@@ -645,5 +638,93 @@ func TestConnectorRemoveTaskNeedsRepo(t *testing.T) {
 	}
 	if got, why := call("remove_task", map[string]any{"repo": "acme/app", "ref": "ENG-1"}); why != "" || got["status"] != "removed" {
 		t.Fatalf("remove_task with repo: %v %s", got, why)
+	}
+}
+
+// The fields of the one task format go in through POST, PATCH and the
+// connector's add_task and edit_task, come back in the answer, and are
+// refused as taskform's writer refuses them, with its words (#624).
+func TestAPITaskEveryField(t *testing.T) {
+	t.Parallel()
+
+	_, f, u, tok := ownTasksAPI(t)
+	code, body := call(t, http.MethodPost, u, tok, `{"ref":"ENG-5","title":"Export","done_when":"- CSV downloads","what":"Export the list as CSV.",`+
+		`"after":["ENG-4","#12"],"how_to_check":"go test ./api","not_in_task":"The page that shows it.","design":"docs/design/tasks/README.md (One task format)"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	want := store.OwnTaskFields{What: "Export the list as CSV.", After: []string{"ENG-4", "#12"}, HowToCheck: "go test ./api",
+		NotInTask: "The page that shows it.", Design: "docs/design/tasks/README.md (One task format)"}
+	got := taskAnswer(t, body)
+	if gotF := (store.OwnTaskFields{What: got.What, After: got.After, HowToCheck: got.HowToCheck, NotInTask: got.NotInTask, Design: got.Design}); !reflect.DeepEqual(gotF, want) {
+		t.Fatalf("answered %+v, want %+v", gotF, want)
+	}
+	if kept := f.tasks[ownKey("acme/app", "ENG-5")].OwnTaskFields; !reflect.DeepEqual(kept, want) {
+		t.Fatalf("kept %+v", kept)
+	}
+
+	// PATCH changes only the field sent.
+	code, body = call(t, http.MethodPatch, u, tok, `{"ref":"ENG-5","how_to_check":"go vet ./api"}`)
+	if got := taskAnswer(t, body); code != http.StatusOK || got.HowToCheck != "go vet ./api" || got.What != want.What || len(got.After) != 2 {
+		t.Fatalf("edit: %d %s", code, body)
+	}
+
+	// Left out, a task is as before: no fields in the answer.
+	code, body = call(t, http.MethodPost, u, tok, `{"ref":"ENG-6","title":"Plain","done_when":"Works"}`)
+	if got := taskAnswer(t, body); code != http.StatusCreated || got.What != "" || got.After != nil || strings.Contains(body, `"design"`) {
+		t.Fatalf("plain task: %d %s", code, body)
+	}
+
+	// The writer's refusal, word for word, and nothing changes.
+	_, werr := taskform.Write(taskform.Task{Title: "T", What: "Fix it.\nPaths: web/x.go", DoneWhen: []string{"D"}})
+	var fe *taskform.Error
+	if !errors.As(werr, &fe) {
+		t.Fatalf("the writer takes it: %v", werr)
+	}
+	msg, _ := json.Marshal(fe.Error())
+	code, body = call(t, http.MethodPost, u, tok, `{"ref":"ENG-7","title":"t","what":"Fix it.\nPaths: web/x.go"}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, strings.Trim(string(msg), `"`)) {
+		t.Fatalf("refused: %d %s, want %s", code, body, msg)
+	}
+	if code, body := call(t, http.MethodPatch, u, tok, `{"ref":"ENG-5","after":["the login task"]}`); code != http.StatusBadRequest || !strings.Contains(body, "After:") {
+		t.Fatalf("bad after: %d %s", code, body)
+	}
+	if code, body := call(t, http.MethodDelete, u, tok, `{"ref":"ENG-5","design":"x"}`); code != http.StatusBadRequest || !strings.Contains(body, `only \"repo\" and \"ref\"`) {
+		t.Fatalf("remove with a field: %d %s", code, body)
+	}
+	if _, ok := f.tasks[ownKey("acme/app", "ENG-7")]; ok || f.tasks[ownKey("acme/app", "ENG-5")].HowToCheck != "go vet ./api" || len(f.tasks[ownKey("acme/app", "ENG-5")].After) != 2 {
+		t.Fatalf("a refused call changed the list: %+v", f.tasks)
+	}
+}
+
+// The connector's add_task and edit_task take the same fields, and their
+// schemas list them (#624).
+func TestConnectorTaskEveryField(t *testing.T) {
+	t.Parallel()
+
+	_, app, f, call := connectorTasks(t, "write")
+	got, why := call("add_task", map[string]any{"repo": "acme/app", "ref": "ENG-1", "title": "Export", "what": "Export it.", "after": []string{"ENG-0"}, "design": "tasks design"})
+	if why != "" || got["what"] != "Export it." || got["design"] != "tasks design" {
+		t.Fatalf("add_task: %v %s", got, why)
+	}
+	if got, why := call("edit_task", map[string]any{"repo": "acme/app", "ref": "ENG-1", "not_in_task": "The page."}); why != "" || got["not_in_task"] != "The page." || got["what"] != "Export it." {
+		t.Fatalf("edit_task: %v %s", got, why)
+	}
+	f.mu.Lock()
+	kept := f.tasks[ownKey("acme/app", "ENG-1")].OwnTaskFields
+	f.mu.Unlock()
+	if !reflect.DeepEqual(kept, store.OwnTaskFields{What: "Export it.", After: []string{"ENG-0"}, NotInTask: "The page.", Design: "tasks design"}) {
+		t.Fatalf("kept %+v", kept)
+	}
+	for _, tl := range app.mcpTools(nil) {
+		if tl.Name != "add_task" && tl.Name != "edit_task" {
+			continue
+		}
+		props, _ := tl.InputSchema["properties"].(map[string]any)
+		for _, name := range []string{"what", "after", "how_to_check", "not_in_task", "design"} {
+			if props[name] == nil {
+				t.Errorf("%s's schema has no %s", tl.Name, name)
+			}
+		}
 	}
 }
