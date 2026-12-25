@@ -673,7 +673,7 @@ func (s *Server) grantCan(ctx context.Context, r *http.Request, level access.Lev
 	check := access.Checker{Requires: s.CompanyRequired}
 	u := s.grantUser(r, action.Writes())
 	if u != nil {
-		check.Grants = accountGrants{db: s.People, u: u}
+		check = grantChecker(s.People, u, s.CompanyRequired)
 	} else if u = s.orgRoleUser(r, action.Writes()); u == nil {
 		return s.companyCan(ctx, r, level, action)
 	}
@@ -773,7 +773,7 @@ func (s *Server) companyCan(ctx context.Context, r *http.Request, level access.L
 	if scoped == nil {
 		return false, nil
 	}
-	check := access.Checker{Grants: accountGrants{db: s.People, u: scoped}, Requires: s.CompanyRequired}
+	check := grantChecker(s.People, scoped, s.CompanyRequired)
 	ok, why := check.Can(ctx, scoped.Who(), action, level)
 	if !ok && why.Reason == access.NotAnswered {
 		return false, why.Err

@@ -20,8 +20,9 @@ the header.
   user. Its name always comes with the host, such as "GitHub organization
   mergepace" or "your GitHub account octo-owner".
 - **Work source**: a tracker connection, such as "Jira site acme.atlassian.net".
-- **Link to** and **Unlink from**: how code and work join or leave a
-  workspace.
+- **Connected**: the accounts whose repositories are in a workspace.
+  **Connect to** and **Disconnect** add or take one away, in **Settings ›
+  Workspace**.
 
 ## Find your way around
 
@@ -46,30 +47,47 @@ one.
 
 Press **New workspace** in the header's switcher, or on the home page.
 Type its name, pick where its code is, and press **Make workspace**. Its page
-opens with that code account linked.
+opens with that code account connected.
 
 You can pick a code account you own that no team uses in Mergepace yet.
 Mergepace gives every new code account a workspace of its own; while nobody
 has set that one up, it takes the new name. If your account isn't on the list,
 press **Install Mergepace on the account** first, then open the page again.
 
-**Skip for now** makes the workspace without code: its page opens on
-**Linked**, where you link code later.
+**Skip for now** makes the workspace without code: its page opens on its
+settings, where you connect code later.
 
-## Link code and work
+## Settings › Workspace
 
-On **Linked**, press **Link to** next to a code account you own. You need to
-be the owner of that account on its host and an Admin of the workspace.
-If you are an Admin but not the owner, the page says "Ask an owner of GitHub
-organization acme to link it".
+A workspace's name, address, connected accounts, plan and deleting it are
+in **Settings**, section **Workspace**: it lists each of your workspaces,
+the one you came from first. Press **Open** next to one
+(`/w/<workspace>/settings`). The page has, in order:
 
-Each code account can belong to only one workspace. If it is already
-linked to another, the list says so and you can't pick it here.
+- **Name and address**: its owners change them and press **Save**. The old
+  address keeps leading there for 90 days. Anyone else sees them as text.
+- **Connected**: each account whose repositories are in the workspace, with
+  how many of them you can see, and **Disconnect** for those who may.
+- **Connect another account**: the accounts of your repositories that
+  aren't in it yet.
+- **Plan**, on a server that sells plans: it leads to **Settings › Plan**.
+- **Delete this workspace**, for its owners, at the bottom.
+
+## Connect code and work
+
+Under **Connect another account**, press **Connect to** next to a code
+account you own. You need to be the owner of that account on its host and an
+Admin of the workspace. If you are an Admin but not the owner, the page says
+"Ask an owner of GitHub organization acme to connect it".
+
+Each code account can belong to only one workspace. If it is already in
+another, the list says so and you can't pick it here. Moving one from
+another workspace isn't offered yet: disconnect it there first.
 
 Use **Connect work** to add a tracker. Its connection belongs to this
 workspace, and only this workspace's projects use it.
 
-Once a code account is linked, its repositories can join the workspace's
+Once a code account is connected, its repositories can join the workspace's
 projects. A repository that isn't in a project gets no agents and no merges
 from Mergepace.
 
@@ -77,7 +95,7 @@ from Mergepace.
 
 **Projects** lists the workspace's projects, problems first. **New
 project** makes one inside the workspace. A project belongs to exactly one
-workspace, and it can hold repositories from any code account linked to
+workspace, and it can hold repositories from any code account connected to
 it, on any host.
 
 ### A project's page
@@ -157,9 +175,9 @@ or on the repository.
 
 Each person has one role in the workspace:
 
-- **Owner**: made the workspace, or owns a linked code account on its host.
+- **Owner**: made the workspace, or owns a connected code account on its host.
   Owners can delete the workspace.
-- **Admin**: can change rules and limits, link and unlink code, and manage
+- **Admin**: can change rules and limits, connect and disconnect code, and manage
   people. A change that makes rules looser also needs admin on each repository
   it reaches, on the host.
 - **Member**: has write access to at least one of the workspace's
@@ -204,18 +222,19 @@ decisions people recorded for the workspace's repositories, newest first,
 with the repository and the issue each one answers. It only lists: press a
 decision to open it on its repository. See [Decisions](../decisions.md).
 
-## Unlink code, or delete the workspace
+## Disconnect code, or delete the workspace
 
-- **Unlink** on **Linked** takes a code account's repositories out of the
-  workspace's projects. The page first lists what gets looser, and only
-  the admins of those repositories can finish it.
-- **Delete workspace** is at the bottom of **Rules › More**. Only an Owner
-  can do it: type the workspace's name and press **Delete workspace**.
-  Its projects, settings and connections go with it, and its code accounts are
-  unlinked. Nothing changes on the code host.
+- **Disconnect** under **Connected** in **Settings › Workspace** takes a
+  code account's repositories out of the workspace's projects. The page
+  first lists what gets looser, and only the admins of the workspace or the
+  account's owners can finish it.
+- **Delete this workspace** is at the bottom of **Settings › Workspace**.
+  Only an Owner can do it: type the workspace's name and press **Delete
+  workspace**. Its projects, settings and connections go with it, and its
+  code accounts are disconnected. Nothing changes on the code host.
 
 If the Mergepace GitHub App is removed from a code account, only that account
-is unlinked. The workspace keeps its other code, projects and connections.
+is disconnected. The workspace keeps its other code, projects and connections.
 
 ## On a shared server with a monthly cap
 

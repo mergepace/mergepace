@@ -645,6 +645,60 @@ func (l learnSource) SaveKeptText(ctx context.Context, repo, role, added, becaus
 	return nil
 }
 
+// errTextChanged: the role's text isn't what the trial left, so nothing is
+// taken out.
+var errTextChanged = errors.New("the text was changed since")
+
+// UndoKeptText takes added out of role's own instructions block in repo,
+// through the same save as SaveKeptText (history, limits and Undo). It does
+// it only when the block is still exactly what the kept change left: what
+// it was before (was) with added after it. Anything else changes nothing
+// (errTextChanged), so what an admin wrote stays word for word.
+func (l learnSource) UndoKeptText(ctx context.Context, repo, role, was, added, because string) error {
+	s := l.s
+	if !runner.MayTryText(role) {
+		return runner.ErrRoleRefused
+	}
+	was, added = strings.TrimSpace(was), strings.TrimSpace(added)
+	if added == "" {
+		return runner.ErrNotAdded
+	}
+	want := added
+	if was != "" {
+		want = was + "\n\n" + added
+	}
+	var changed, looser bool
+	_, _, err := s.updateHeld(keptIDsOnly(ctx), asServer, repo, func(st *settings.Settings) {
+		changed, looser = false, false
+		blocks := slices.Clone(st.AgentRules)
+		i := instructionsBlock(blocks, role)
+		if i < 0 || strings.TrimSpace(blocks[i].Text) != want {
+			changed = true
+			return
+		}
+		next := *st
+		next.AgentRules = setRoleBlock(blocks, i, role, was)
+		if len(settings.AgentRulesLooser(*st, next)) > 0 {
+			looser = true
+			return
+		}
+		st.AgentRules = next.AgentRules
+		st.UpdatedBy, st.UpdatedAt = learnName, s.Now().UTC()
+	})
+	if err != nil {
+		return err
+	}
+	if changed {
+		return errTextChanged
+	}
+	if looser {
+		return errTextLooser
+	}
+	s.Log.Info("settings change", "repo", repo, "by", learnName, "change", "what "+roleTold(role)+" are told: "+because)
+	s.afterAgentRules(repo)
+	return nil
+}
+
 // trialText is the block st's run is told after the admins' text from
 // repo's open instruction trial, "" for none. The start's trial and side
 // are saved the first time (the first saved is kept); a fix start gets the

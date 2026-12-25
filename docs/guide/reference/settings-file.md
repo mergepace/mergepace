@@ -376,8 +376,12 @@ What else the helper may do besides working out stuck work: see
 Each switch is `on` or `off`. Left out, it follows `recovery.helper`: on with
 `hosted`, `model` or `agent`, off with `rules`. With `rules` every use is off,
 even one set to `on`. Any value Mergepace can't read counts as `off`. A
-suggestion always waits for a person to apply it, whatever
-`suggestions.apply` says.
+suggestion waits for a person to apply it, whatever `suggestions.apply` says,
+with one exception: only under `suggestions.apply: try`, Mergepace may try a
+prompt suggestion that only adds text for builders. It gives the text to half
+of the builder starts and keeps it only if the numbers show it helped; see
+[`suggestions.apply`](#suggestions) and
+[What else the helper may do](../how-to/when-work-gets-stuck.md#what-else-the-helper-may-do).
 
 | Key | Type | Default | What it does |
 |---|---|---|---|

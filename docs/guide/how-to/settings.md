@@ -14,6 +14,13 @@ undone still asks first there.
   what Mergepace may see on GitHub, **Sign out everywhere** and **Delete**
   your account. The last two open the account page with that fold open,
   where you confirm.
+- **Workspace**: each of your workspaces, the one of the page you were on
+  first, with **Open**: its settings page has its **Name and address**
+  (owners change them), the accounts **Connected** to it (**Disconnect**
+  says what gets looser first), **Connect another account**, its plan, and
+  **Delete this workspace** at the bottom (owners only). **New workspace**
+  ends the list. See
+  [Workspaces and projects](../organizations-and-projects.md#settings--workspace).
 - **Plan**: only on a server with plans. Each of your organizations, with
   its plan and its merged agent pull requests this month. Only an
   organization's admins can change its plan.

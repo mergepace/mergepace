@@ -59,6 +59,8 @@ import (
 type PeopleStore interface {
 	LevelGrants(ctx context.Context, level levels.Kind, levelID string) ([]store.Grant, error)
 	AccountGrants(ctx context.Context, account int64, refs []levels.Ref) ([]store.Grant, error)
+	// AccountGrantStops is account's stops on refs (grantChecker).
+	AccountGrantStops(ctx context.Context, account int64, refs []levels.Ref) ([]store.GrantStop, error)
 	AddGrant(ctx context.Context, g store.Grant, mayChange string) (store.GrantChange, error)
 	RemoveGrant(ctx context.Context, level levels.Kind, levelID, granteeKind, grantee string, by store.Who, at time.Time, mayChange string) (store.GrantChange, bool, error)
 	CodeHostAccount(ctx context.Context, provider, subject, display string, like int64, now time.Time) (int64, error)
@@ -267,7 +269,17 @@ func (s *Server) peopleLevelOf(w http.ResponseWriter, c *levelCall) (*peopleLeve
 func (s *Server) peopleCheck(p peopleCaller, lv *peopleLevel) access.Checker {
 	t := lv.call.target
 	only := &roleScope{accountID: p.u.ID, orgID: lv.codeHostOrgID(), ownerID: t.OwnerID, repo: t.Repo}
-	return access.Checker{Roles: codeHostRoles{s: s, only: only}, Grants: accountGrants{db: p.db, u: p.u}, Requires: s.CompanyRequired}
+	check := grantChecker(p.db, p.u, s.CompanyRequired)
+	check.Roles = codeHostRoles{s: s, only: only}
+	return check
+}
+
+// grantChecker is the access check of u's own grants from db, with their
+// stops (a group grant counts only for a sign-in after its level's stop)
+// and requires: no code host roles (the caller adds its own).
+func grantChecker(db PeopleStore, u *auth.User, requires access.Requires) access.Checker {
+	a := accountGrants{db: db, u: u}
+	return access.Checker{Grants: a, Stops: a, Requires: requires}
 }
 
 // peopleWho is p for the access check at lv: a session with the code host
@@ -283,26 +295,37 @@ func (s *Server) peopleWho(ctx context.Context, p peopleCaller, lv *peopleLevel)
 	return who
 }
 
-// accountGrants is the access check's grants: the signed-in person's own,
-// by their Mergepace account, from the database (always fresh).
+// accountGrants is the access check's grants and their stops: the
+// signed-in person's own, by their Mergepace account, from the database
+// (always fresh).
 type accountGrants struct {
 	db PeopleStore
 	u  *auth.User
 }
 
-func (a accountGrants) Granted(ctx context.Context, who access.Who, asked []access.Level, _ bool) ([]access.Grant, error) {
-	if who.AccountID != a.u.ID || a.u.AccountID <= 0 || (who.Account != 0 && who.Account != a.u.AccountID) {
-		return nil, nil
-	}
-	// Roles are given on the workspace only (#808): a project holds none,
-	// so only the workspace is asked.
+// own is whether who is a's person, with a Mergepace account.
+func (a accountGrants) own(who access.Who) bool {
+	return who.AccountID == a.u.ID && a.u.AccountID > 0 && (who.Account == 0 || who.Account == a.u.AccountID)
+}
+
+// grantRefs is the levels of asked that hold grants and stops: roles are
+// given on the workspace only (#808), so a project holds none and only
+// the workspace is asked.
+func grantRefs(asked []access.Level) []levels.Ref {
 	refs := make([]levels.Ref, 0, len(asked))
 	for _, l := range asked {
 		if l.Kind == access.Organization {
 			refs = append(refs, levels.Ref{Kind: levels.Org, ID: l.ID})
 		}
 	}
-	grants, err := a.db.AccountGrants(ctx, a.u.AccountID, refs)
+	return refs
+}
+
+func (a accountGrants) Granted(ctx context.Context, who access.Who, asked []access.Level, _ bool) ([]access.Grant, error) {
+	if !a.own(who) {
+		return nil, nil
+	}
+	grants, err := a.db.AccountGrants(ctx, a.u.AccountID, grantRefs(asked))
 	if err != nil {
 		return nil, err
 	}
@@ -316,6 +339,31 @@ func (a accountGrants) Granted(ctx context.Context, who access.Who, asked []acce
 	}
 	return out, nil
 }
+
+// Stopped is the person's stops on asked (access.Stops), each under the
+// level asked. Someone else's are an error, so their group grants never
+// count; a read that fails is its error, and counts as stopped.
+func (a accountGrants) Stopped(ctx context.Context, who access.Who, asked []access.Level) ([]access.Stop, error) {
+	if !a.own(who) {
+		return nil, errNotOwnStops
+	}
+	stops, err := a.db.AccountGrantStops(ctx, a.u.AccountID, grantRefs(asked))
+	if err != nil {
+		return nil, err
+	}
+	var out []access.Stop
+	for _, st := range stops {
+		for _, l := range asked {
+			if l.ID == st.LevelID && levelKindOf(l.Kind) == st.Level {
+				out = append(out, access.Stop{Level: l, At: st.At})
+			}
+		}
+	}
+	return out, nil
+}
+
+// errNotOwnStops is Stopped's answer for someone other than its person.
+var errNotOwnStops = errors.New("web: stops are read only for the signed-in person")
 
 // codeHostOrgID is the key of the code account whose code host owners are
 // Owners at l.
