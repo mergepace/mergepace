@@ -65,8 +65,10 @@ func ForTask(evs []events.Event, task string) []Line {
 // ForTaskAndPR is the timeline of task and its pull request pr as one
 // story (the task page, #192): the events about either, each once (the
 // same event may be read with the task and with the pull request). Either
-// may be empty or 0.
-func ForTaskAndPR(evs []events.Event, task string, pr int) []Line {
+// may be empty or 0. failed is what was saved about pr's failed runs
+// (#26): a failure it has names for names them ("Tests failed: TestX and
+// 2 more"); one it hasn't reads as before.
+func ForTaskAndPR(evs []events.Event, task string, pr int, failed ...events.FailedRun) []Line {
 	if task == "" && pr <= 0 {
 		return nil
 	}
@@ -82,10 +84,10 @@ func ForTaskAndPR(evs []events.Event, task string, pr int) []Line {
 		}
 		seen[key] = true
 		return true
-	}, max(pr, 0))
+	}, max(pr, 0), failed...)
 }
 
-func build(evs []events.Event, about func(events.Event) bool, pr int) []Line {
+func build(evs []events.Event, about func(events.Event) bool, pr int, failed ...events.FailedRun) []Line {
 	var picked []events.Event
 	for _, e := range evs {
 		if about(e) {
@@ -100,6 +102,11 @@ func build(evs []events.Event, about func(events.Event) bool, pr int) []Line {
 		l, ok := word(e, pr)
 		if !ok {
 			continue
+		}
+		if e.Kind == events.CIFailed {
+			if r, named := events.FailedRunOf(e, failed); named {
+				l = failedLine(r)
+			}
 		}
 		l.At = e.At
 		if e.Kind == events.ClaimReleased && handedIn(picked, i) {
@@ -388,3 +395,39 @@ func name(s string) string {
 
 // clean keeps stored words (those with an underscore) out of the lines.
 func clean(s string) string { return strings.ReplaceAll(s, "_", "-") }
+
+// failedLine is the line of a failed run whose names were saved (#26):
+// the first name in the title, how many failed in the reason. The names
+// are outside text, cut when saved (events.FailedName), and shown as they
+// are: never through clean, which is for Mergepace's own words.
+func failedLine(r events.FailedRun) Line {
+	count := max(r.Count, len(r.Names))
+	title := "Tests failed: " + r.Names[0]
+	if count > 1 {
+		title += fmt.Sprintf(" and %d more", count-1)
+	}
+	var reason string
+	switch {
+	case r.Jobs && count == 1:
+		reason = "CI finished and the job " + r.Names[0] + " failed."
+	case r.Jobs:
+		reason = fmt.Sprintf("CI finished and %d jobs failed: %s.", count, listNames(r.Names, count))
+	case count == 1:
+		reason = "CI finished and the test " + r.Names[0] + " failed."
+	default:
+		reason = fmt.Sprintf("CI finished and %d tests failed: %s.", count, listNames(r.Names, count))
+	}
+	return Line{Title: title, Reason: reason, Waits: true}
+}
+
+// listNames is names in words: "A, B and C", or "A, B, C and others" when
+// count is more than the names kept.
+func listNames(names []string, count int) string {
+	if count > len(names) {
+		return strings.Join(names, ", ") + " and others"
+	}
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}

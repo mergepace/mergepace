@@ -160,7 +160,8 @@ const (
 )
 
 // SaveFailedTests keeps the tests a finished, failed CI job attempt of
-// repo named (named false: it named none), as read at at. Saving the same
+// repo named (named false: it named none), as read at at, and copies the
+// named ones to the failed job kept for it (SaveFailedJob). Saving the same
 // attempt again replaces it. In the same write it deletes repo's reads
 // older than a week and, past the cap, the oldest.
 func (db *DB) SaveFailedTests(ctx context.Context, repo string, attempt int64, tests []string, named bool, at time.Time) error {
@@ -179,6 +180,10 @@ func (db *DB) SaveFailedTests(ctx context.Context, repo string, attempt int64, t
 	if _, err := tx.Exec(ctx, `INSERT INTO quarantine_reads (repo, attempt_id, tests, named, saved_at) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (repo, attempt_id) DO UPDATE SET tests = EXCLUDED.tests, named = EXCLUDED.named, saved_at = EXCLUDED.saved_at`,
 		repo, attempt, tests, named, at.UTC()); err != nil {
+		return err
+	}
+	// The failed job's history line names these tests from now on (#26).
+	if err := saveFailedTestNames(ctx, tx, repo, attempt, tests, named); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM quarantine_reads WHERE repo = $1 AND saved_at <= $2`, repo, at.Add(-quarantineReadsKeep).UTC()); err != nil {
