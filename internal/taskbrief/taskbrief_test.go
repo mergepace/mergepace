@@ -198,3 +198,23 @@ func TestRecentTitleStaysOnOneLine(t *testing.T) {
 		t.Errorf("long title is %d characters: %q", n, title)
 	}
 }
+
+func TestForReviewUntested(t *testing.T) {
+	t.Parallel()
+	tree := []string{"a.go", "a_test.go", "b.go", "b_test.go", "c.go", "new.go"}
+	b := ForReview([]string{"a.go", "b.go", "b_test.go", "new.go", "c.go"}, tree, nil)
+	if want := []string{"a_test.go"}; !slices.Equal(b.Untested, want) {
+		t.Errorf("Untested = %v, want %v", b.Untested, want)
+	}
+	if want := []string{"a.go", "b.go", "b_test.go", "c.go", "new.go"}; !slices.Equal(b.Files, want) {
+		t.Errorf("Files = %v, want %v", b.Files, want)
+	}
+	if got := b.Text(); !strings.Contains(got, "Tests beside the changed files that didn't change:\n- a_test.go\n") {
+		t.Errorf("text lacks the untested line:\n%s", got)
+	}
+	// Findings on the changed files only, and no recent merges.
+	b = ForReview([]string{"a.go"}, tree, []Finding{{Pattern: "a.go", PRs: 2}, {Pattern: "zzz/**", PRs: 9}})
+	if len(b.Reviewed) != 1 || b.Reviewed[0].Pattern != "a.go" || len(b.Recent) != 0 {
+		t.Errorf("Reviewed %v, Recent %v", b.Reviewed, b.Recent)
+	}
+}
