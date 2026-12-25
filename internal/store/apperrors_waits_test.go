@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -96,4 +97,49 @@ func TestNoteOwnTask(t *testing.T) {
 	if _, ok, err := db.NoteOwnTask(ctx, "acme/app", "err-2", "x", "note", true, t0); err != nil || ok {
 		t.Fatalf("a task that isn't there: %v %v", ok, err)
 	}
+}
+
+// Removing a waiting task ends its wait with it, so the copy of its text
+// goes and it isn't handed out again later. Another task's wait, and
+// another repository's, stay; so does the wait of a task that can't be
+// removed.
+func TestRemovedTaskEndsItsWait(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	for _, at := range []struct{ repo, ref string }{{"acme/app", "err-1"}, {"acme/app", "err-2"}, {"acme/other", "err-1"}} {
+		if _, err := db.PutOwnTask(ctx, OwnTask{Repo: at.repo, Ref: at.ref, Title: "Fix it", DoneWhen: "it stops", Order: t0, By: "error"}, OwnTaskPut{}, t0); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SaveErrorWait(ctx, at.repo, apperrors.Wait{Ref: at.ref, For: "err-9", Since: t0, Task: apperrors.Task{Ref: at.ref, DoneWhen: "the error's text"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waiting := func(repo, want string) {
+		t.Helper()
+		waits, err := db.ErrorWaits(ctx, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var refs []string
+		for _, w := range waits {
+			refs = append(refs, w.Ref)
+		}
+		if got := strings.Join(refs, ","); got != want {
+			t.Errorf("%s: %q waits, want %q", repo, got, want)
+		}
+	}
+	if _, err := db.RemoveOwnTask(ctx, "Acme/App", "err-1", t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	waiting("acme/app", "err-2")
+	waiting("acme/other", "err-1")
+	if _, _, err := db.DoneOwnTask(ctx, "acme/app", "err-2", "builtin", t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RemoveOwnTask(ctx, "acme/app", "err-2", t0.Add(2*time.Hour)); !errors.Is(err, ErrOwnTaskIsDone) {
+		t.Fatalf("removing a done task: %v", err)
+	}
+	waiting("acme/app", "err-2")
 }
