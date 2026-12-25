@@ -43,15 +43,17 @@ const (
 
 // Brief is what an agent is told about a task's files.
 type Brief struct {
-	Files     []string  // existing files the Paths cover, sorted, at most MaxFiles
-	MoreFiles int       // files past MaxFiles
-	Tests     []string  // existing test files next to Files, at most MaxTests
-	MoreTests int       // test files past MaxTests
-	New       []string  // listed paths that match nothing yet (the task creates them)
-	DoneWhen  []string  // checklist lines, at most MaxDoneWhen, each cut at MaxLine
-	MoreDone  int       // checklist lines past MaxDoneWhen
-	Reviewed  []Finding // file patterns reviewers asked for changes on, at most MaxFindings
-	Recent    []Merged  // last merged pull requests on the same files, newest first, at most MaxRecent
+	Files        []string  // existing files the Paths cover, sorted, at most MaxFiles
+	MoreFiles    int       // files past MaxFiles
+	Tests        []string  // existing test files next to Files, at most MaxTests
+	MoreTests    int       // test files past MaxTests
+	New          []string  // listed paths that match nothing yet (the task creates them)
+	DoneWhen     []string  // checklist lines, at most MaxDoneWhen, each cut at MaxLine
+	MoreDone     int       // checklist lines past MaxDoneWhen
+	Reviewed     []Finding // file patterns reviewers asked for changes on, at most MaxFindings
+	Untested     []string  // review: changed files whose test file is in the tree and didn't change, at most MaxTests
+	MoreUntested int       // untested files past MaxTests
+	Recent       []Merged  // last merged pull requests on the same files, newest first, at most MaxRecent
 }
 
 // Merged is a merged pull request and the files it changed. Only its number,
@@ -88,6 +90,34 @@ func (b Brief) WithRecent(paths []string, merged []Merged, now time.Time) Brief 
 	}
 	b.Recent = keep
 	return b
+}
+
+// ForReview makes the brief of a pull request handed to a reviewer: the
+// changed files, the changed files whose test file is in the tree but not in
+// changed (Untested), and the saved findings on those files. It uses only
+// file names: never the pull request's title or text.
+func ForReview(changed, tree []string, found []Finding) Brief {
+	inTree := make(map[string]bool, len(tree))
+	for _, p := range tree {
+		inTree[p] = true
+	}
+	files, isChanged, untested := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, f := range changed {
+		if f = strings.TrimSpace(f); f != "" {
+			files[f], isChanged[f] = true, true
+		}
+	}
+	for f := range files {
+		for _, t := range testFilesOf(f) {
+			if inTree[t] && !isChanged[t] {
+				untested[t] = true
+			}
+		}
+	}
+	var b Brief
+	b.Files, b.MoreFiles = capped(sorted(files), MaxFiles)
+	b.Untested, b.MoreUntested = capped(sorted(untested), MaxTests)
+	return b.WithFindings(sorted(files), found)
 }
 
 // oneLine puts outside text on one line (any run of white space becomes one
@@ -281,6 +311,7 @@ func (b Brief) Text() string {
 	}
 	list("Files to start from", b.Files, b.MoreFiles)
 	list("Tests next to them", b.Tests, b.MoreTests)
+	list("Tests beside the changed files that didn't change", b.Untested, b.MoreUntested)
 	list("Files this task creates", b.New, 0)
 	if len(b.Reviewed) > 0 {
 		w.WriteString("Reviews asked for changes on these files before (pull requests in the last 14 days):\n")
