@@ -335,9 +335,10 @@ type levelPage struct {
 	// Repeated is the rules set in several repositories here, with Move
 	// it (levelrepeated.go).
 	Repeated *levelRepeated
-	// Linked is the Linked tab; OrgName the organization's name and
-	// address at the top, for its Owner to change; OrgDelete "Delete
-	// organization" at the bottom of Rules › More (#5094).
+	// Linked is Settings › Workspace (#235): its name and address
+	// (OrgName, for its Owner to change), its connected accounts, its
+	// plan and, at the bottom, Delete this workspace (OrgDelete, for its
+	// Owner).
 	Linked    *linkedView
 	OrgName   *orgNameView
 	OrgDelete *orgDeleteOwnView
@@ -474,8 +475,10 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		}
 		v.Crumbs = []levelCrumb{orgCrumb, {Text: here}}
 		// No tabs: a project holds no settings and no roles (#656).
+	} else if tab == orgTabLinked {
+		settingsPageHead(v, mo)
 	} else {
-		v.Tabs = orgTabs(sp, tab, mo != nil)
+		v.Tabs = orgTabs(sp, tab)
 	}
 	switch {
 	case state != nil:
@@ -558,10 +561,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		case tab == orgTabDecisions:
 			v.Answer = orgDecisionsAnswer(len(repos))
 		case tab == orgTabLinked:
-			v.Answer = "Code and work linked to " + mo.org.Name
-			if v.Linked != nil {
-				v.Answer = v.Linked.Answer
-			}
+			v.Answer = settingsAnswer(mo)
 		case tab == orgTabHowMuch:
 			v.Answer = howMuchAnswer(len(repos), v)
 		default:
@@ -585,15 +585,12 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 	s.render(w, "levels", "layout.html", s.page(r, pageData{Title: v.Heading, Level: v}))
 }
 
-// orgTabs are an organization's tabs in the design's order
-// (docs/design/workspace, "Screens"): Home · Projects · Linked ·
-// People · Rules · How much, with tab on; Linked only for an organization
-// made in Mergepace (made).
-func orgTabs(sp levelSpot, tab string, made bool) []levelTab {
+// orgTabs are a workspace's tabs in the design's order
+// (docs/design/workspace, "Screens"): Home · Projects · People · Rules ·
+// How much, with tab on. Its settings (name, connected accounts, plan,
+// delete) are no tab: they are Settings › Workspace (#235).
+func orgTabs(sp levelSpot, tab string) []levelTab {
 	out := []levelTab{{Text: "Home", Link: sp.base(), On: tab == orgTabHome}, {Text: "Projects", Link: sp.base() + "/projects", On: tab == orgTabProjects}}
-	if made {
-		out = append(out, levelTab{Text: "Linked", Link: sp.base() + "/" + workspaceTabPath(orgTabLinked), On: tab == orgTabLinked})
-	}
 	return append(out, levelTab{Text: "People", Link: sp.base() + "/people", On: tab == orgTabPeople},
 		levelTab{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules || tab == orgTabDecisions}, levelTab{Text: "How much", Link: sp.base() + "/" + workspaceTabPath(orgTabHowMuch), On: tab == orgTabHowMuch})
 }

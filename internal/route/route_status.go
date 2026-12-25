@@ -60,7 +60,8 @@ type Status struct {
 	// otherwise.
 	MainRunnerLost *LostRun `json:"main_runner_lost,omitempty"`
 	// MainDeployOnly is true while main is red and every failing run is a
-	// deploy workflow (no test run): no fixer is started, merges still wait.
+	// deploy workflow (no test run) that failed once: no fixer is started
+	// yet, merges still wait. False once one fails again (failedAgain).
 	MainDeployOnly bool `json:"main_deploy_only,omitempty"`
 	// MainFailingLink is the page of the newest failing run on main while
 	// main is red, from the runs the router already read for its signals

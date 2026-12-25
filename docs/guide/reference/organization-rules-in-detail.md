@@ -10,33 +10,35 @@ Each project in the organization has a page like it, for the repositories in tha
 
 Open `/w/` and the organization's address on your Mergepace server, for example `https://mergepace.example.com/w/fabrikam` (organizations are now called workspaces; the old `/o/` addresses redirect to `/w/`). An organization made from a GitHub organization or account starts with its login as its address, so `/w/acme` keeps working; the code account's login also still opens its organization's page after a rename.
 
-You see the page when you can open at least one repository of a code account linked to that organization in Mergepace. An organization with no code account linked yet opens, on **Linked**, only for the person who made it when sign-in with GitHub is on, and without sign-in only for whoever may change repository settings. Press **Link to** next to a GitHub organization or account you own. Without sign-in, that person can also rename the organization, but can't delete it. Until then its other tabs say **Link a code account first**, and to anyone else its address answers as if no organization had it. The heading is **Organization:** and its name. It has five tabs:
+You see the page when you can open at least one repository of an account connected to that workspace in Mergepace. A workspace with no connected account yet opens on its settings page, **Workspace settings:** and its name, only for the person who made it when sign-in with GitHub is on, and without sign-in only for whoever may change repository settings. Press **Connect to** next to a GitHub organization or account you own. Without sign-in, that person can also rename the workspace, but can't delete it. Until then its other tabs say **Connect an account first**, and to anyone else its address answers as if no workspace had it. The heading is **Workspace:** and its name. It has four tabs:
 
 - **Projects**: group repositories into projects. **Open** next to a project opens its page.
-- **Linked**: the code linked to the organization. See [Link and unlink code](#link-and-unlink-code).
 - **People**: who has which role here ([Give people a role](../how-to/people.md)).
 - **Rules**: the rules below.
 - **How much**: how much agents may do in every repository here. See [Set limits for every repository](#set-limits-for-every-repository).
 
-## Rename the organization
+Its name, address, connected accounts, plan and deleting it are no tab: they are on its settings page, `/w/<workspace>/settings`. Open it from **Settings › Workspace**, which lists each of your workspaces with **Open**.
 
-The organization's owners see **Rename** under the heading. Change the **Name** and, if you like, the **Address** (lower-case letters, digits and `-`; left empty, it is made from the name), then press **Save**. The page opens at its new address. The old address keeps leading there for 90 days, and no other organization can take it in that time. A name or address another organization has is refused, with what you typed kept so you can change it.
+## Rename the workspace
 
-## Link and unlink code
+On its settings page, the workspace's owners change **Name and address**: the **Name** and, if you like, the **Address** (lower-case letters, digits and `-`; left empty, it is made from the name), then press **Save**. The page opens at its new address. The old address keeps leading there for 90 days, and no other workspace can take it in that time. A name or address another workspace has is refused, with what you typed kept so you can change it. Anyone else sees the name and address, and that only an owner can change them.
 
-The **Linked** tab, **Code and work linked to** the organization's name, lists each code account linked to it, for example "GitHub organization acme · 3 repositories in projects", with **Unlink from** the organization's name for its admins and the code account's owners.
+## Connect and disconnect accounts
 
-- **Unlink** first says what it does, starting "Looser:": the code account's repositories stop taking the rules and limits of the organization and its projects. Press **Unlink** to do it, or **Keep it linked**. Unlinking the last code account takes you back to the home page.
-- **Link code from GitHub** lists the code accounts of your repositories that aren't linked yet. Linking needs both roles: you own the code account on GitHub, and you're an admin of the organization. Then the row has **Link to** the organization's name. Otherwise it says who can: "Ask an owner of GitHub organization beta to link it." A code account linked to another organization says so, and names it only to the code account's owners.
+**Connected** lists each account connected to the workspace, for example "GitHub organization acme · 3 repositories, 2 in projects" (the repositories you can see), with **Disconnect** for its admins and the account's owners.
+
+- **Disconnect** first says what it does, starting "Looser:": the account's repositories stop taking the rules and limits of the workspace and its projects. Press **Disconnect** to do it, or **Keep it connected**. Disconnecting the last account takes you back to the home page.
+- **Connect another account** lists the accounts of your repositories that aren't connected yet. Connecting needs both roles: you own the account on GitHub, and you're an admin of the workspace. Then the row has **Connect to** the workspace's name. Otherwise it says who can: "Ask an owner of GitHub organization beta to connect it." An account in another workspace says so, and names it only to the account's owners.
 - **Install on another GitHub account** installs the app where your other code is, so it shows here.
-- **Unlinked in the last 30 days** lists the code accounts that were unlinked from the organization, for example "GitHub organization acme was unlinked on 30 Nov 2026: the app was removed." The same list appears when a person unlinked one. To link it again, an owner of that code account and an admin of the organization link it under **Link code**. The list is empty, and hidden, when nothing was unlinked.
+- **Disconnected in the last 30 days** lists the accounts that were disconnected from the workspace, for example "GitHub organization acme was unlinked on 30 Nov 2026: the app was removed." The same list appears when a person disconnected one. To connect it again, an owner of that account and an admin of the workspace connect it under **Connect another account**. The list is empty, and hidden, when nothing was disconnected.
 - Work sources (a Jira site, a Linear workspace) are connected on each repository for now.
+- On a server that sells plans, **Plan** leads to **Settings › Plan**, where the workspace's plan and its count are.
 
-## Delete the organization
+## Delete the workspace
 
-At the bottom of the **Rules** tab, the organization's owners find **More: delete this organization**. It lists what goes: its projects and every setting at it and below it, with their history; its people's roles, connections and launchers with their secrets; and what Mergepace keeps about the repositories of its code accounts, which are unlinked. Nothing changes on the code host. Type the organization's name exactly as shown and press **Delete organization**.
+At the bottom of its settings page, the workspace's owners find **Delete this workspace**. It lists what goes: its projects and every setting at it and below it, with their history; its people's roles, connections and launchers with their secrets; and what Mergepace keeps about the repositories of its connected accounts, which are disconnected. Nothing changes on the code host. Type the workspace's name exactly as shown and press **Delete workspace**.
 
-You need to own every code account linked to it on GitHub, since each one's data is deleted; otherwise nothing is deleted, and the page says so. Unlink the ones you don't own first, or ask their owners. The organization goes at once; its repositories' data is deleted in the background, as [Deleting everything](../what-mergepace-keeps.md#deleting-everything) describes.
+You need to own every account connected to it on GitHub, since each one's data is deleted; otherwise nothing is deleted, and the page says so. Disconnect the ones you don't own first, or ask their owners. The workspace goes at once; its repositories' data is deleted in the background, as [Deleting everything](../what-mergepace-keeps.md#deleting-everything) describes.
 
 The card at the top says how many of your repositories follow these rules, and how many values are set here.
 

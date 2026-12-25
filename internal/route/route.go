@@ -518,9 +518,9 @@ type snapshot struct {
 	// run, on a newer commit or as a re-run on its own commit, started less
 	// than two hours ago (mainstate.go, ciRunning).
 	mainFixRunning bool
-	// deployOnly: every failing run on main is a deploy workflow (deployOnly
-	// in fixmain.go), so no fixer is started; merges still wait. False when
-	// in doubt.
+	// deployOnly: every failing run on main is a deploy workflow (onlyDeploys
+	// in fixmain.go) that failed once (failedAgain), so no fixer is started
+	// yet; merges still wait. False when in doubt.
 	deployOnly bool
 	// mainKnown: the default branch's runs could be read, so signals.MainRed
 	// says whether its tests fail (false: it can't be told; MainState).
@@ -976,7 +976,11 @@ type Result struct {
 	// the usage limits' UsageCodes). It is empty when a task was
 	// assigned or renewed, and for a short wait that none of them fits (the
 	// git host couldn't be read just now): try again in a minute.
-	Why     string         `json:"why,omitempty"`
+	Why string `json:"why,omitempty"`
+	// Cause says what kept the place from the agent when Why is
+	// PaceReached ("" for the pace target itself): for Mergepace's own
+	// records, not in the answer (pacecause.go).
+	Cause   string         `json:"-"`
 	Reason  string         `json:"reason"`
 	Task    *Task          `json:"task,omitempty"`
 	Lease   *lease.Lease   `json:"lease,omitempty"`

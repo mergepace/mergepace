@@ -38,8 +38,9 @@ type lockConn interface {
 // connection that took them, so the connection has to stay with them for
 // the whole run; keeping them all on one connection means runs never take
 // the pool's few connections away from the queries they make while they
-// hold the lock. The connection is opened by the first lock and closed when
-// the last one is let go, so a scale-to-zero database can still sleep.
+// hold the lock. The connection is opened by the first lock and kept until
+// nobody has used it for lockIdle (lockconn.go), so a scale-to-zero database
+// can still sleep.
 //
 // PostgreSQL gives a lock again to the connection that already holds it, so
 // held refuses a second holder within this server copy; other copies have
@@ -58,6 +59,18 @@ type repoLocks struct {
 	// connect opens the lock connection; nil: a pgx connection to the
 	// DB's database. Tests set it.
 	connect func(ctx context.Context) (lockConn, error)
+
+	// idle closes the connection once it has rested for lockIdle; rests
+	// counts the rests, so a timer that is too late does nothing. stopped:
+	// it no longer rests (stop).
+	idle    *time.Timer
+	rests   int
+	stopped bool
+	// dialFails is how many connections in a row were refused, dialErr the
+	// last one's error, and dialAfter when the next may be tried.
+	dialFails int
+	dialAfter time.Time
+	dialErr   error
 }
 
 // lockState is db's repoLocks, made by the first lock taken. Two callers
@@ -131,28 +144,41 @@ func (db *DB) tryLock(ctx context.Context, key int64) (*RepoLock, bool, error) {
 	if l.held[key] {
 		return nil, false, nil
 	}
-	if l.conn == nil {
-		conn, err := l.dial(qctx, db)
-		if err != nil {
-			return nil, false, fmt.Errorf("connecting for the lock: %w", err)
-		}
-		l.conn = conn
+	rested := l.conn != nil && len(l.held) == 0
+	got, err := l.ask(qctx, db, key)
+	if err != nil && rested && l.conn == nil && qctx.Err() == nil {
+		// The connection died while it rested: ask again on a new one.
+		got, err = l.ask(qctx, db, key)
 	}
-	var got bool
-	if err := l.conn.QueryRow(qctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&got); err != nil {
-		l.dropClosed()
-		l.closeIfIdle()
+	if err != nil {
 		return nil, false, err
 	}
 	if !got {
-		l.closeIfIdle()
+		l.rest()
 		return nil, false, nil
 	}
 	l.held[key] = true
 	return &RepoLock{l: l, key: key, conn: l.conn}, true, nil
 }
 
-// dial opens the lock connection. l.mu must be held.
+// ask asks for lock key on the lock connection, opening it when there is
+// none. After an error with no lock held, the connection is closed. l.mu
+// must be held.
+func (l *repoLocks) ask(ctx context.Context, db *DB, key int64) (got bool, err error) {
+	if err := l.open(ctx, db); err != nil {
+		return false, err
+	}
+	if err := l.conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&got); err != nil {
+		l.dropClosed()
+		if len(l.held) == 0 {
+			l.closeConn()
+		}
+		return false, err
+	}
+	return got, nil
+}
+
+// dial makes a connection for the locks. l.mu must be held.
 func (l *repoLocks) dial(ctx context.Context, db *DB) (lockConn, error) {
 	if l.connect != nil {
 		return l.connect(ctx)
@@ -185,7 +211,7 @@ func (k *RepoLock) Unlock() {
 		defer l.mu.Unlock()
 		l.dropClosed()
 		if !l.held[k.key] || l.conn != k.conn {
-			l.closeIfIdle()
+			l.rest()
 			return
 		}
 		delete(l.held, k.key)
@@ -194,7 +220,7 @@ func (k *RepoLock) Unlock() {
 			// the others on it: their runs see it in Held.
 			l.closeConn()
 		}
-		l.closeIfIdle()
+		l.rest()
 	})
 }
 
@@ -217,14 +243,6 @@ func (l *repoLocks) closeConn() {
 		l.conn = nil
 	}
 	clear(l.held)
-}
-
-// closeIfIdle closes the lock connection when no lock is held. l.mu must
-// be held.
-func (l *repoLocks) closeIfIdle() {
-	if len(l.held) == 0 {
-		l.closeConn()
-	}
 }
 
 // maxRunID caps a start's saved run ID, in bytes.

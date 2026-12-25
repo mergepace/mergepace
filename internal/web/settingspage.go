@@ -2,9 +2,10 @@ package web
 
 // The Settings page (docs/design/app, "Screens › Settings"; mockup
 // Settings.dc.html; #198): one page from the app bar, in sections:
-// Notifications, Account, Plan (only where a plan provider is set),
-// Repository (export, stop using), Server (admins of a self-hosted server)
-// and Help. Each row leads to the page or dialog that already does it
+// Notifications, Account, Workspace (each of the person's workspaces,
+// leading to its Settings › Workspace page, #235), Plan (only where a plan
+// provider is set), Repository (export, stop using), Server (admins of a
+// self-hosted server) and Help. Each row leads to the page or dialog that already does it
 // (the account page, Needs you, the digest, Going away, Stop using, the
 // server admin page), so every confirmation stays where it is and nothing
 // new is decided here. It reads what is kept (kept access, saved settings
@@ -14,6 +15,8 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/planpick"
@@ -67,6 +70,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		accountLine = "Signed in as " + who + "."
 	}
 	add("account", "Account", accountLine, settingsAccount(who, d.Head.SettingsURL))
+	add("workspace", "Workspace", "Each workspace's name and address, connected accounts and plan, and deleting it.", s.settingsWorkspaces(r, d))
 	if s.Plans.Provider != nil {
 		// A plan picked on the website (internal/planpick) comes first,
 		// and is forgotten once shown.
@@ -102,6 +106,55 @@ func settingsHref(repo string) string {
 		return "/settings"
 	}
 	return "/settings?repo=" + url.QueryEscape(repo)
+}
+
+// settingsWorkspacesMax is the most workspaces Settings › Workspace lists.
+const settingsWorkspacesMax = 20
+
+// settingsWorkspaces is the Workspace rows (#235; docs/design/workspace,
+// "Screens"): each of the person's workspaces as the switcher lists them
+// (d.Head.Owners, from what is kept: the page never waits on the code
+// host), the one of the page they came from first, each leading to its
+// Settings › Workspace page; then New workspace, for someone signed in.
+// A code account in no workspace has no such page, so it is left out.
+func (s *Server) settingsWorkspaces(r *http.Request, d pageData) []uiRow {
+	none, seen := map[string]bool{}, map[string]bool{}
+	for _, repo := range d.Repos {
+		o, _, _ := strings.Cut(repo, "/")
+		if k := strings.ToLower(o); !seen[k] && len(seen) < headerOrgsMax {
+			seen[k] = true
+			if c, in := workspaceKeptIn(r.Context(), s, repo); !in {
+				none[c.Link] = true
+			}
+		}
+	}
+	list := slices.Clone(d.Head.Owners)
+	if len(d.Head.Path) > 0 {
+		here := d.Head.Path[0].Link
+		if i := slices.IndexFunc(list, func(c crumb) bool { return c.Link == here }); i > 0 {
+			first := list[i]
+			list = slices.Insert(slices.Delete(list, i, i+1), 0, first)
+		}
+	}
+	var rows []uiRow
+	for _, w := range list {
+		if none[w.Link] || !strings.HasPrefix(w.Link, "/w/") {
+			continue
+		}
+		if len(rows) == settingsWorkspacesMax {
+			rows = append(rows, uiRow{Title: "More workspaces", Line: "Open the others from the switcher at the top."})
+			break
+		}
+		rows = append(rows, uiRow{Title: w.Text, Line: "Name and address, connected accounts, plan, and deleting it.",
+			Action: &uiAction{Label: "Open", Href: w.Link + "/settings", Aria: "Open the settings of workspace " + w.Text}})
+	}
+	if len(rows) == 0 {
+		rows = append(rows, uiRow{Title: "No workspace yet", Line: "A workspace holds your team's repositories, people and rules."})
+	}
+	if d.Head.NewOrg != "" {
+		rows = append(rows, uiRow{Title: "New workspace", Line: "Its name, then where its code is.", Action: &uiAction{Label: "New workspace", Href: d.Head.NewOrg}})
+	}
+	return rows
 }
 
 // onlyAdmins is said where a row's change is for the repository's admins.

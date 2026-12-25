@@ -207,7 +207,10 @@ type rulesPressKey struct{}
 // behind the answer. again is where the page asks for the new list while
 // one is being read, as a visit does.
 func rulesAfterPress(s *Server, r *http.Request, repo string, policy mergerule.Policy) (l *rulesPRList, updated, again string) {
-	again = repoPath(repo) + "/rules?refreshed=1"
+	// The new page says what was saved too, with its Undo (#1132).
+	q := r.URL.Query()
+	q.Set("refreshed", "1")
+	again = repoPath(repo) + "/rules?" + q.Encode()
 	res, has := rulesSnap.entryFor(s, r, repo)
 	if !has || res.unreadable || !samePolicy(res.d.Policy, policy) {
 		rulesSnap.stale(s, repo) // the rules changed, or nothing is kept: read again

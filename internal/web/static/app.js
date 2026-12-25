@@ -609,10 +609,7 @@ document.addEventListener("htmx:configRequest", function (e) {
     // A question takes the focus too, so it is read out and answered next.
     var q = fresh[1].closest("[data-focus]");
     if (q) q.focus({ preventScroll: true });
-    // Drawn in a part that is asking for itself again, it would be gone in a
-    // moment.
-    var goes = fresh[1].closest("[hx-get][hx-trigger~=load]");
-    if (!q && fresh[1].getAttribute("role") === "status" && (goes || !mpInView(fresh[1]))) toast(fresh[1]);
+    if (!q && fresh[1].getAttribute("role") === "status" && !mpInView(fresh[1])) toast(fresh[1]);
     else mpShow(fresh[1]);
   }
   // toast shows what was done, drawn above or below the screen, in #said: the
