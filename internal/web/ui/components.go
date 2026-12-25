@@ -128,6 +128,10 @@ type Row struct {
 	// Note is a message about this row (what went wrong when its button was
 	// pressed), shown under its line.
 	Note *Notice
+	// Answer is what the last press on this row did, asked or refused, under
+	// the row at its full width: the person looks there, not at the top of
+	// the list.
+	Answer *Answer
 	// Value is the row's value in bold, on the right before its pill (a
 	// setting's value); Stepper puts a − value + box there, each press saving
 	// at once.
@@ -233,6 +237,23 @@ type SaveBar struct {
 type Saved struct {
 	What string
 	Undo *Action
+}
+
+// Answer is what a press left: what was saved with Undo, what stopped it, or
+// the question to answer first (template "answer"). It stands where the press
+// was made.
+type Answer struct {
+	Saved  *Saved
+	Notice *Notice
+	Looser *Looser
+}
+
+// AnswerOf is the answer made of those that aren't nil; nil with none.
+func AnswerOf(saved *Saved, notice *Notice, looser *Looser) *Answer {
+	if saved == nil && notice == nil && looser == nil {
+		return nil
+	}
+	return &Answer{Saved: saved, Notice: notice, Looser: looser}
 }
 
 // Empty is what a list shows when it has nothing: one line and up to one

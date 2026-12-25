@@ -64,7 +64,7 @@
 {{end}}{{end}}
 
 {{/* The part of a report that changes: its state and the answers. The open page asks for it again every 30 seconds and when it is shown, and swaps only this, so the answer box is never redrawn. */}}
-{{define "support-live"}}<div id="report-live" hx-get="/support/{{.ID}}/live" hx-trigger="every 30s, mp:visible" hx-swap="outerHTML">
+{{define "support-live"}}<div id="report-live" hx-get="/support/{{.ID}}/live" hx-trigger="every 30s, mp:visible" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
 <p>{{template "pill" .State}}</p>
 <section class="mp-section" aria-labelledby="report-messages-title"><h2 id="report-messages-title">Answers</h2>
   {{if .Messages}}{{range .Messages}}<article><p><strong>{{.Who}}</strong> <span class="muted">{{localTimes .When}}</span></p><p class="lines">{{.Text}}</p></article>{{end}}

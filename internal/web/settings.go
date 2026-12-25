@@ -380,26 +380,13 @@ const rulesBodyID = "rules-body"
 // refusal (4xx, 5xx) keeps its page but gets 200, as htmx drops any other
 // answer and the problem is said inside the body; a redirect to the Rules
 // page becomes that page's body, read now (so it says "Saved." and the
-// new values). A plain-text error (a form too large) keeps its status.
+// new values); the page stays where the person is, and app.js shows what was
+// saved on screen. A plain-text error (a form too large) keeps its status.
 type rulesBodyWriter struct {
 	http.ResponseWriter
 	s     *Server
 	r     *http.Request
 	moved bool
-}
-
-// validFragment is true for a fragment that is safe to put in an htmx
-// selector: letters, digits, "-" and "_" only.
-func validFragment(f string) bool {
-	if f == "" {
-		return false
-	}
-	for _, c := range f {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-			return false
-		}
-	}
-	return true
 }
 
 func (w *rulesBodyWriter) WriteHeader(code int) {
@@ -411,10 +398,6 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 		loc, err := url.Parse(w.Header().Get("Location"))
 		if err == nil && strings.HasSuffix(loc.Path, "/rules") {
 			w.Header().Del("Location")
-			if validFragment(loc.Fragment) {
-				// The swapped body scrolls to what was saved.
-				w.Header().Set("HX-Reswap", "outerHTML show:#"+loc.Fragment+":top")
-			}
 			w.moved = true
 			next := w.r.Clone(w.r.Context())
 			next.Method, next.Body, next.ContentLength = http.MethodGet, http.NoBody, 0

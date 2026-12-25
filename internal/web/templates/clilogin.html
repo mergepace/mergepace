@@ -110,7 +110,7 @@
 </body>
 </html>
 {{end}}
-{{define "setuprows"}}<div id="setup-rows"{{range .Rows}}{{if or (eq .State "waiting") (eq .State "approved")}} hx-get="/cli/setup/part{{if $.Back}}?back={{$.Back}}{{end}}" hx-trigger="every 3s" hx-swap="outerHTML"{{break}}{{end}}{{end}}>
+{{define "setuprows"}}<div id="setup-rows"{{range .Rows}}{{if or (eq .State "waiting") (eq .State "approved")}} hx-get="/cli/setup/part{{if $.Back}}?back={{$.Back}}{{end}}" hx-trigger="every 3s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"{{break}}{{end}}{{end}}>
 {{if .ReadFailed}}{{template "notice" ($.Warn "Couldn't load your setup codes. Refresh in a moment.")}}{{end}}
 {{range $i, $r := .Rows}}
 <section aria-live="polite">
