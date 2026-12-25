@@ -19,8 +19,10 @@ import (
 // on one page and one on the next. A repository with no cards kept counts
 // what its row on All repositories knows (orgSnapshotRow).
 //
-// Nothing here reads the git host or starts a read: the cards are the ones
-// kept or saved, and access comes from the answers already kept.
+// Counting never reads the git host or starts a read: the cards are the
+// ones kept or saved, and access comes from the answers already kept. Only
+// the Notifications page, which lists the repositories by that count, has
+// old cards read again first (needsReadAgain).
 
 const (
 	// needLinesFor is how long a person's lines for a repository are reused:
@@ -28,6 +30,10 @@ const (
 	// drops them at once (needLinesStale), and Today replaces them.
 	needLinesFor = 30 * time.Second
 	needLinesMax = 5000
+
+	// needsReadMax is how many repositories the Notifications page starts
+	// a read of old cards for at once.
+	needsReadMax = 10
 )
 
 // needLinesKept is one person's lines for one repository.
@@ -165,4 +171,34 @@ func (s *Server) needsOpen(ctx context.Context, r *http.Request, repos []string,
 	}
 	n += len(s.looserRows(ctx, r, func(it notify.Item) bool { return on[strings.ToLower(it.Repo)] }))
 	return n + s.viewerNeeds(ctx, r, repos)
+}
+
+// needsReadAgain starts a read of the cards of the repositories the
+// Notifications page lists (needy, of repos) when they are old: with no
+// event, a thing that ended by itself stayed in their count until someone
+// opened Today. It never waits: the page answers at once with the last
+// count, and the next count, a refresh later, is from the new cards.
+func needsReadAgain(s *Server, r *http.Request, repos []string, needy map[string]int) {
+	if s.Router == nil {
+		return
+	}
+	started := 0
+	for _, repo := range repos {
+		if started == needsReadMax {
+			break
+		}
+		if needy[strings.ToLower(repo)] == 0 {
+			continue
+		}
+		if _, kept := todaySnap.held(s, repo); !kept {
+			continue // counted from its row on All repositories, not from cards
+		}
+		if _, _, age, wait := s.livePeekFor(r, repo); wait != nil && age >= liveFresh {
+			started++
+			s.goBackground("needs-read-again", func() {
+				<-wait
+				s.needLinesStale(repo)
+			})
+		}
+	}
 }
