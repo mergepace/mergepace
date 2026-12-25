@@ -29,6 +29,19 @@ type sessions struct {
 	pending    []byte
 	signed     []auth.AccountSignIn
 	err        error
+	account    *auth.User     // who is signed in
+	proved     *auth.Identity // by a link
+	rechecked  int64
+}
+
+func (s *sessions) Account(*http.Request) *auth.User { return s.account }
+
+func (s *sessions) SessionHash(*http.Request) string { return "hash" }
+func (s *sessions) Recheck(account int64)            { s.rechecked = account }
+
+func (s *sessions) SetLinkProof(_ http.ResponseWriter, _ *http.Request, id auth.Identity) error {
+	s.proved = &id
+	return s.err
 }
 
 func (s *sessions) SetPending(_ http.ResponseWriter, _ *http.Request, p []byte) error {
@@ -89,6 +102,10 @@ func newSite(t *testing.T) *site {
 		Problem: func(w http.ResponseWriter, _ *http.Request, code int, next, problem string) {
 			w.WriteHeader(code)
 			io.WriteString(w, next+"|"+problem)
+		},
+		LinkProblem: func(w http.ResponseWriter, _ *http.Request, code int, problem string) {
+			w.WriteHeader(code)
+			io.WriteString(w, "account page|"+problem)
 		}}
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("GET "+StartPath, s.h.Start)
@@ -252,6 +269,97 @@ func TestShown(t *testing.T) {
 	for login, want := range map[string]string{" ana ": "ana", "": "Someone on Forge", "a\xffb": "ab", strings.Repeat("é", 300): strings.Repeat("é", nameMax)} {
 		if got := Shown(login, "Someone on Forge"); got != want {
 			t.Errorf("%.20q: %.20q, want %.20q", login, got, want)
+		}
+	}
+}
+
+// A link's return proves who the person is on the host to the page that
+// confirms it, and signs nobody in; what goes wrong is said on the account
+// page.
+func TestLink(t *testing.T) {
+	t.Parallel()
+	begin := func(t *testing.T, s *site) string {
+		t.Helper()
+		link, listed, problem := s.h.StartLink(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/account/link/host/forge.example", nil), "forge.example")
+		to, err := url.Parse(link)
+		if !listed || problem != "" || err != nil || to.Host != "example.com" {
+			t.Fatalf("start: %q, %v, %q", link, listed, problem)
+		}
+		return "/auth/host/forge.example/callback?state=" + url.QueryEscape(to.Query().Get("state"))
+	}
+	s := newSite(t)
+	s.account = &auth.User{AccountID: 4}
+	w := s.get(begin(t, s) + "&code=good")
+	want := auth.Identity{Provider: "forge.example", Issuer: "https://forge.example", Subject: "77", Display: "ana"}
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != auth.LinkPath || s.proved == nil || *s.proved != want {
+		t.Errorf("back from the host: %d %s, proved %+v", w.Code, w.Header().Get("Location"), s.proved)
+	}
+	for name, c := range map[string]struct {
+		query string
+		out   bool // signed out meanwhile
+		code  int
+	}{
+		"cancelled":  {"&error=access_denied", false, http.StatusForbidden},
+		"a bad code": {"&code=bad", false, http.StatusBadGateway},
+		"signed out": {"&code=good", true, http.StatusBadRequest},
+	} {
+		s := newSite(t)
+		back := begin(t, s)
+		if !c.out {
+			s.account = &auth.User{AccountID: 4}
+		}
+		if w := s.get(back + c.query); w.Code != c.code || !strings.HasPrefix(w.Body.String(), "account page|") || s.proved != nil {
+			t.Errorf("%s: %d %s, proved %+v", name, w.Code, w.Body.String(), s.proved)
+		}
+		if len(s.signed) != 0 {
+			t.Errorf("%s: signed in %+v", name, s.signed)
+		}
+	}
+	if len(s.signed) != 0 {
+		t.Errorf("a link signed in %+v", s.signed)
+	}
+	if _, listed, _ := s.h.StartLink(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), "gone.example"); listed {
+		t.Error("a host that isn't listed can be linked")
+	}
+}
+
+// A sign-in linked to the account a browser uses with the main host is kept
+// beside that session; any other replaces it.
+func TestKeptWithTheSession(t *testing.T) {
+	t.Parallel()
+	main := &auth.User{ID: 1, Login: "octo", AccountID: 4}
+	for name, c := range map[string]struct {
+		who    *auth.User
+		linked bool
+		err    error
+		code   int
+		kept   bool // else signed in anew, unless err
+	}{
+		"linked":                    {who: main, linked: true, code: http.StatusSeeOther, kept: true},
+		"not linked":                {who: main, code: http.StatusSeeOther},
+		"signed out":                {linked: true, code: http.StatusSeeOther},
+		"signed in with a host too": {who: &auth.User{AccountID: 4}, linked: true, code: http.StatusSeeOther},
+		"the database is away":      {who: main, err: errors.New("away"), code: http.StatusServiceUnavailable},
+	} {
+		s := newSite(t)
+		s.account = c.who
+		var got auth.AccountSignIn
+		s.h.Keep = func(_ context.Context, session string, account int64, a auth.AccountSignIn) (bool, error) {
+			if session != "hash" || account != 4 {
+				t.Errorf("%s: kept with %s of %d", name, session, account)
+			}
+			got = a
+			return c.linked, c.err
+		}
+		w := s.get("/auth/host/forge.example/callback?code=good&state=" + url.QueryEscape(s.start(t, "forge.example", "/next")))
+		if w.Code != c.code || c.code == http.StatusSeeOther && w.Header().Get("Location") != "/next" {
+			t.Errorf("%s: %d %s", name, w.Code, w.Header().Get("Location"))
+		}
+		if anew := len(s.signed) == 1; anew != (!c.kept && c.err == nil) {
+			t.Errorf("%s: signed in anew %v", name, anew)
+		}
+		if c.kept && (got.Identity.Subject != "77" || got.HostToken == "" || s.rechecked != 4) {
+			t.Errorf("%s: kept %+v, rechecked %d", name, got.Identity, s.rechecked)
 		}
 	}
 }

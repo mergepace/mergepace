@@ -46,20 +46,8 @@ const (
 	fixPoll = "every 10s"
 )
 
-// fixLabels are the safe actions as their buttons read. An action that
-// isn't here is never offered (fail closed).
-var fixLabels = map[recovery.Action]string{
-	recovery.HandOutAgain:    "Hand out again",
-	recovery.PauseConnection: "Pause the connection",
-	recovery.UpdateBranch:    "Update the branch",
-	recovery.RunAgain:        "Run the check again",
-	recovery.EndClaim:        "End the claim",
-	recovery.StartFixer:      "Start a fixer",
-	recovery.RecheckMerge:    "Check the merge again",
-}
-
 // fixLabel is the action's button, or "" for one that can't be pressed.
-func fixLabel(a recovery.Action) string { return fixLabels[a] }
+func fixLabel(a recovery.Action) string { return op.Label(a) }
 
 // fixSet is one workspace's saved fixes, and which of its repositories
 // let Mergepace fix what's safe, read once for a page.

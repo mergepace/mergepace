@@ -148,6 +148,9 @@ func TestShareHostSignIns(t *testing.T) {
 	} else if flow, ok := groups.Flow("gitlab.com"); !ok || !slices.Equal(flow.Scopes, []string{"api"}) {
 		t.Errorf("a group's access is renewed with %+v", flow.Scopes)
 	}
+	if m.Hosts.Keep == nil {
+		t.Error("a linked sign-in can't be kept with a session")
+	}
 	// The database isn't connected: nothing half there.
 	db = nil
 	if k.Store() != nil || m.Groups.Store() != nil {
@@ -155,6 +158,9 @@ func TestShareHostSignIns(t *testing.T) {
 	}
 	if _, err := m.Groups.GroupTokens.Token(t.Context(), "5", "gitlab.com"); !errors.Is(err, errNoDB) {
 		t.Errorf("a token without a database: %v", err)
+	}
+	if kept, err := m.Hosts.Keep(t.Context(), "h", 1, auth.AccountSignIn{}); kept || !errors.Is(err, errNoDB) {
+		t.Errorf("kept without a database: %v, %v", kept, err)
 	}
 
 	var none web.MoreSignIns

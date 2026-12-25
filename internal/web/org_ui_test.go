@@ -148,7 +148,7 @@ func TestOrgMoreFoldAtTheBottom(t *testing.T) {
 	t.Parallel()
 
 	app := orgStatsSite(t, twoReposTwoDays())
-	st, _ := app.orgStatsFor(context.Background(), []string{"acme/app", "acme/web"})
+	st, _ := app.orgStatsFor(context.Background(), nil, []string{"acme/app", "acme/web"})
 	if st.Count == 0 {
 		t.Fatalf("no suggestions to fold: %+v", st)
 	}
