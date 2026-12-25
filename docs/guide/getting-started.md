@@ -38,6 +38,11 @@ their limits**.
 Open Mergepace and press **Sign in with GitHub**. The first time makes your
 account. Mergepace reads which repositories you can see and changes nothing.
 
+The Sign in page shows **What happens next** beside the buttons (under them on
+a phone): the four steps below and about how long they take. If the server also
+offers sign-in with another code host whose repositories Mergepace can't open
+yet, a line under its button says so; it goes away once they can be opened.
+
 **Pick the repository your agents work in.** With none yet, press
 **Install on GitHub ↗**, pick the account or organization, then the
 repositories; GitHub sends you back and the next screen opens. With several,
