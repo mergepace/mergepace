@@ -698,7 +698,7 @@
 {{template "rows" .Stuck}}
 {{if .StuckUnknown}}<p class="hint">Mergepace can't read this setting just now. Until it can, it only tells you.</p>{{else}}<p class="hint">Worked out by: {{.Helper}}. Set in Mergepace's settings file: <a href="/docs/reference/settings-file#recovery">how to change it</a>.</p>{{end}}
 </section>
-{{if not $.Merge.Reading}}<div id="errors-question" hx-get="/r/{{.Repo}}/rules/errors" hx-trigger="load" hx-target="this" hx-swap="outerHTML" aria-busy="true"></div>{{end}}
+{{if not $.Merge.Reading}}<div id="errors-question" hx-get="/r/{{.Repo}}/rules/errors" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" aria-busy="true"></div>{{end}}
 {{end}}{{end}}{{end}}
 
 {{/* "What should happen with errors from your app?" (rules_recovery.go errorsQuestionFor, #574): loaded behind the page from saved data, and left out where the server doesn't offer it. Three choices, Nothing first; where tasks go and what the helper may see are folded away (the text choice only for an organization admin); a pick that lets agents start work, or the helper see an error's text, asks "Looser:" first. */}}

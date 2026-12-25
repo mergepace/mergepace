@@ -7,7 +7,7 @@
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>{{end}}
 <section class="task-where" aria-label="Where it is">{{template "mp-steps" .Steps}}</section>
-{{with .HeldPart}}<div id="held" hx-get="{{.}}" hx-trigger="load" hx-swap="outerHTML"></div>{{end}}
+{{with .HeldPart}}<div id="held" hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"></div>{{end}}
 {{template "taskheld" $}}
 {{with .Action}}<section class="mp-section task-action{{if .Ask}} ask{{end}}" id="task-action" aria-labelledby="task-action-title">
   <h2 id="task-action-title">{{.Title}}</h2>
