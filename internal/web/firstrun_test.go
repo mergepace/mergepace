@@ -215,6 +215,12 @@ var (
 // firstApp is a server with sign-in and the GitHub App, on firstHost.
 func firstApp(t *testing.T) (*httptest.Server, *Server, *firstHost, *firstFiles, *firstSetup) {
 	t.Helper()
+	return firstAppWith(t, nil)
+}
+
+// firstAppWith is firstApp with prep run on the server before it starts.
+func firstAppWith(t *testing.T, prep func(*Server)) (*httptest.Server, *Server, *firstHost, *firstFiles, *firstSetup) {
+	t.Helper()
 	h := &firstHost{}
 	h.perm.Store("admin")
 	gh := httptest.NewTLSServer(http.HandlerFunc(h.serve))
@@ -242,6 +248,9 @@ func firstApp(t *testing.T) (*httptest.Server, *Server, *firstHost, *firstFiles,
 		GitHubURL: gh.URL, APIURL: gh.URL, HTTP: gh.Client()})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if prep != nil {
+		prep(s)
 	}
 	mountApp(t, site, s)
 	site.Start()

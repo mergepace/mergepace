@@ -131,8 +131,11 @@ func repoMarkerAt(slug, repo, tab string, from levels.Ref, lock *levels.Ref) lev
 	case levels.Group, levels.Org:
 		return levelMarker{From: "From " + markerPlace(from), Link: markerLinkAt(slug, repo, from, tab)}
 	}
-	return levelMarker{From: "From server"}
+	return levelMarker{From: repoFromServer}
 }
+
+// repoFromServer marks a repository's value that is the server's.
+const repoFromServer = "From server"
 
 // markerPlace names a level in a marker: "server", "organization acme" or
 // "project Mobile app".
@@ -199,6 +202,16 @@ func (m levelMarker) UIPill() *uiPill {
 		text = "🔒 " + text
 	}
 	return &uiPill{Text: text, Href: m.Link}
+}
+
+// rowPill is UIPill on a row that already says its default: nothing for a
+// value that simply is the server's (docs/design/simple, "Levels show only
+// when they matter").
+func (m levelMarker) rowPill() *uiPill {
+	if m.From == repoFromServer && !m.Locked {
+		return nil
+	}
+	return m.UIPill()
 }
 
 // saysBelowOnlyWhenDifferent leaves "Repositories may set anything" to the

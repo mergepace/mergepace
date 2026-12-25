@@ -64,7 +64,7 @@ func TestAgentsOtherWaysLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, b := get(t, c, srv.URL+"/r/acme/app/team")
-	m := regexp.MustCompile(`<section class="card" aria-labelledby="([^"]+)">\s*<p id="planner-agent">`).FindStringSubmatch(b)
+	m := regexp.MustCompile(`<section aria-labelledby="([^"]+)">\s*<p id="planner-agent">`).FindStringSubmatch(b)
 	if m == nil || !strings.Contains(b, `id="`+m[1]+`"`) {
 		t.Fatalf("the section's label points at nothing (%v):\n%s", m, b)
 	}
@@ -75,7 +75,7 @@ func TestAgentsOtherWaysLabel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tag := regexp.MustCompile(`<section class="card" aria-labelledby="[^\n]*planner-agent[^\n]*">`).Find(src)
+	tag := regexp.MustCompile(`<section aria-labelledby="[^\n]*planner-agent[^\n]*">`).Find(src)
 	if tag == nil {
 		t.Fatal("no section labelled by the planner line")
 	}
