@@ -17,7 +17,7 @@
     <div class="signin-cols">
     <div class="signin-main">
     <h1>Sign in or sign up</h1>
-    {{if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
+    {{if .Plan}}{{template "notice" (.Notice .PlanLine)}}{{else if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
     {{if .GitHub}}
     <p class="lede">Uses your GitHub account. Reads which repositories you can see; changes nothing.</p>
     <a class="button primary github" href="{{.GitHubURL}}">Sign in with GitHub</a>
