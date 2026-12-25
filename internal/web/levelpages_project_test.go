@@ -156,8 +156,7 @@ func TestProjectPageOldTabs(t *testing.T) {
 func TestProjectPageHistory(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
-	withAudit(o, pl, store.AuditLine{AuditEntry: store.AuditEntry{ID: 9, At: auditAt, By: store.Who{ID: "7", Login: "alice"},
-		Level: levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}, What: "project renamed", Summary: "Renamed project Phone to Mobile app."}})
+	withAudit(o, pl, projectAuditLine("project renamed", "Renamed project Phone to Mobile app."))
 	_, page := o.get(projectPage)
 	wantIn(t, "history", auditFold(t, page), "Download (CSV)")
 	r := o.signedIn(httptest.NewRequest(http.MethodGet, projectPage+"?audit=1", nil))

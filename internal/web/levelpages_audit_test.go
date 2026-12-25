@@ -46,6 +46,12 @@ func (a *auditLevels) AuditPage(_ context.Context, level levels.Ref, before stor
 	return mine[from:end], next, nil
 }
 
+// projectAuditLine is one entry kept at project Mobile app, by alice.
+func projectAuditLine(what, summary string) store.AuditLine {
+	return store.AuditLine{AuditEntry: store.AuditEntry{ID: 9, At: auditAt, By: store.Who{ID: "7", Login: "alice"},
+		Level: levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}, What: what, Summary: summary}}
+}
+
 // withAudit makes o's level store (pl) answer with lines.
 func withAudit(o *levelPageSite, pl *projectPageLevels, lines ...store.AuditLine) *auditLevels {
 	a := &auditLevels{projectPageLevels: pl, lines: lines}
@@ -176,9 +182,8 @@ func TestLevelAuditStates(t *testing.T) {
 	}
 	// One octo sees: the project's own entries, its name from the level.
 	pl.setRepos("acme/app")
-	withAudit(p, pl, store.AuditLine{AuditEntry: store.AuditEntry{ID: 9, At: auditAt, By: store.Who{ID: "7", Login: "alice"},
-		Level: levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}, What: "project brought back",
-		Summary: "Brought back project Mobile app with its settings and locks and its 2 repositories. acme/secret follows it again."}})
+	withAudit(p, pl, projectAuditLine("project brought back",
+		"Brought back project Mobile app with its settings and locks and its 2 repositories. acme/secret follows it again."))
 	_, page = p.get(projectPage)
 	fold := auditFold(t, page)
 	wantIn(t, "project", fold, "Brought back project Mobile app.", "the admins of project Mobile app")
