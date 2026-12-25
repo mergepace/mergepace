@@ -142,7 +142,18 @@ func (x orgRepoStats) cell() string {
 	if name != "" {
 		name = strings.ToUpper(name[:1]) + name[1:]
 	}
-	return name + ", " + stats.Duration(secondsOf(x.biggest.Seconds))
+	return name + ", " + stats.Duration(secondsOf(x.biggest.usualSeconds(orgStatsDays)))
+}
+
+// usualSeconds is the usual wait of one task in the part: the average per
+// start, never more than the days counted (a week's table never shows 80
+// days). A part nothing started in keeps its total, as that is all there is.
+func (p statsPart) usualSeconds(days int) int64 {
+	sec := p.Seconds
+	if p.Started > 0 {
+		sec = p.AverageSeconds
+	}
+	return min(sec, int64(days)*86400)
 }
 
 // orgStatsFor reads and builds the stats sections for repos, which the
