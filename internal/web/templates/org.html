@@ -77,7 +77,7 @@
 {{/* The one question after installing (#756; firstrun.go's joinAsk): which workspace the code account joins, with the existing one picked; where adding it makes something looser, the "Looser:" list and its yes in place of the form. */}}
 {{define "join-ask"}}{{with .}}
     {{template "notice" .Failed}}
-    {{if .Looser}}{{template "looser" .Looser}}{{else}}<form method="post" action="{{.Post}}">
+    {{if .Looser}}{{template "looser" .Looser}}{{else}}<form method="post" action="{{.Post}}" hx-boost="true">
       <input type="hidden" name="repo" value="{{.Repo}}">
       {{template "choices" .Choices}}
       <p class="actions"><button type="submit" class="primary">Continue</button></p>
