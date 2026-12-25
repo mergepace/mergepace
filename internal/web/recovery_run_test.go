@@ -128,7 +128,7 @@ func TestRecoveryTellsTheHelpersCause(t *testing.T) {
 		t.Fatalf("saved check: %+v", c)
 	}
 	line := s.recoveryHeldLine(context.Background(), "acme/app", recovery.StuckKey(facts), now)
-	if line != `Stuck. Suggested by the test model: "The builder ends at once; its sign-in may have expired."` {
+	if line != `Stuck. Suggested by the test model: “The builder ends at once; its sign-in may have expired.”` {
 		t.Fatalf("held line %q", line)
 	}
 	if s.recoveryHeldLine(context.Background(), "acme/app", "other stuck things", now) != "" {
@@ -322,7 +322,7 @@ func TestRecoveryToldLineSurvivesARestart(t *testing.T) {
 	}
 	fresh, _ := recoveryServer(t, &now, asker)
 	fresh.Recovery.Store = db
-	want := `Stuck. Suggested by the test model: "Builds end at once."`
+	want := `Stuck. Suggested by the test model: “Builds end at once.”`
 	if got := fresh.recoveryHeldLine(context.Background(), "acme/app", recovery.StuckKey(facts), now); got != want {
 		t.Fatalf("after a restart: %q", got)
 	}

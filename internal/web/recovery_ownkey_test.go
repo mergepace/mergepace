@@ -118,7 +118,7 @@ func TestRecoveryAsksTheOrganizationsOwnKey(t *testing.T) {
 		t.Fatalf("saved check: %+v", c)
 	}
 	line := o.s.recoveryHeldLine(ctx, "acme/app", recovery.StuckKey(facts), now)
-	if line != `Stuck. Suggested by your model key: "The builder's sign-in expired."` {
+	if line != `Stuck. Suggested by your model key: “The builder's sign-in expired.”` {
 		t.Fatalf("held line %q", line)
 	}
 	if o.db.counts[askwho.CountKey(askwho.CountModel, store.OrgKey("github.com", "42"), o.conn.ID)] != 1 {

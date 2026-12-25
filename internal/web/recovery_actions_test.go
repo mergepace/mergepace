@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -97,7 +98,7 @@ func TestRecoveryFixRunsTheActionOnce(t *testing.T) {
 		t.Fatalf("tries %v, today %d", db.tried, db.today)
 	}
 	line := s.recoveryHeldLine(context.Background(), "acme/app", recovery.StuckKey(facts), now)
-	if line != `Stuck. Suggested by the test model: "The merge check missed its last event." Mergepace did: checked the merge of PR #4 again.` {
+	if line != `Stuck. Suggested by the test model: “The merge check missed its last event.” Mergepace did: checked the merge of PR #4 again.` {
 		t.Fatalf("held line %q", line)
 	}
 	// A later check for the same things: the action is tried already, so
@@ -515,4 +516,84 @@ type removedAfterRead struct{ *fakeLaunchers }
 
 func (r *removedAfterRead) SetLauncherPaused(context.Context, string, string, bool) (bool, error) {
 	return false, nil
+}
+
+// fakePosted is the saved posted checks, as recovery's fresh read sees them.
+type fakePosted struct {
+	checks map[int]store.PostedCheck
+	err    error
+}
+
+func (f *fakePosted) SavePostedCheck(context.Context, store.PostedCheck) error { return nil }
+
+func (f *fakePosted) PostedCheckOf(_ context.Context, _ string, pr int) (store.PostedCheck, bool, error) {
+	c, ok := f.checks[pr]
+	return c, ok, f.err
+}
+
+// Right before it acts, recovery reads the saved facts again for every
+// action that names a pull request, merging and updating a branch
+// included: a head that moved since the run, a read that failed or no
+// saved row means nothing runs and nothing is tried.
+func TestRecoveryReadsSavedFactsAgainBeforeEveryAction(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	refs := savedfacts.Refs{Heads: map[string]string{"PR #4": "old"}}
+	findings := []watchdog.Finding{
+		{Invariant: watchdog.ApprovedNotMerged, PR: 4, NeedsYou: "x"},
+		{Invariant: watchdog.FailingNoFixer, PR: 4, Head: "old", NeedsYou: "x"},
+	}
+	for _, action := range []recovery.Action{recovery.RecheckMerge, recovery.UpdateBranch, recovery.StartFixer} {
+		for name, posted := range map[string]*fakePosted{
+			"the head moved": {checks: map[int]store.PostedCheck{4: {PR: 4, Head: "new"}}},
+			"read failed":    {checks: map[int]store.PostedCheck{4: {PR: 4, Head: "old"}}, err: errors.New("down")},
+			"nothing saved":  {},
+		} {
+			s, db := actionServer(t, &now, nil)
+			s.KeepPostedChecks(func() PostedCheckStore { return posted })
+			c := recovery.Candidate{Action: action, Target: "PR #4"}
+			facts := recovery.Facts{Now: now}
+			did, ok := s.recoveryAct(context.Background(), db, "acme/app", c, facts.Key(c), recoveryWho, 5, refs, s.recoveryStillFn("acme/app", findings))
+			if ok || !strings.Contains(did, "no longer applies") || len(db.tried) != 0 {
+				t.Errorf("%s, %s: %q %v, tries %v", action, name, did, ok, db.tried)
+			}
+		}
+	}
+	// The saved head is the case's: it goes on.
+	s, db := actionServer(t, &now, nil)
+	s.KeepPostedChecks(func() PostedCheckStore {
+		return &fakePosted{checks: map[int]store.PostedCheck{4: {PR: 4, Head: "old"}}}
+	})
+	c := recovery.Candidate{Action: recovery.StartFixer, Target: "PR #4"}
+	facts := recovery.Facts{Now: now}
+	if did, ok := s.recoveryAct(context.Background(), db, "acme/app", c, facts.Key(c), recoveryWho, 5, refs, s.recoveryStillFn("acme/app", findings)); !ok {
+		t.Fatalf("a head that still holds was refused: %q", did)
+	}
+}
+
+// When the server can't ask for a check to run again, the message says
+// that, and says the code host couldn't be reached or didn't take it only
+// when that is what happened.
+func TestRecoveryRunAgainSaysWhyItFailed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{errRunAgainOff, "this server can't ask for a check to run again"},
+		{errRunAgainUnread, "the code host couldn't be reached"},
+		{errRunAgainRefused, "the code host didn't take it"},
+	} {
+		if got := runAgainFailed("PR #9", tc.err); !strings.HasSuffix(got, tc.want) {
+			t.Errorf("%v: %q, want it to end %q", tc.err, got, tc.want)
+		}
+	}
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s, db, _, _, refs := threeActionServer(t, now, false)
+	s.Router = nil // no way to ask the code host
+	c := recovery.Candidate{Action: recovery.RunAgain, Target: "PR #9"}
+	did, ok := actTry(t, s, db, c, refs, nil)
+	if ok || strings.Contains(did, "didn't take it") {
+		t.Fatalf("%q %v", did, ok)
+	}
 }

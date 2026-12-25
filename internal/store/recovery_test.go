@@ -203,3 +203,40 @@ func TestModelChecksMonthlyCap(t *testing.T) {
 		t.Fatalf("cap 0: ok=%v err=%v", ok, err)
 	}
 }
+
+// Deleting an organization's data deletes its recovery rows too: checks,
+// tries, the repositories' counts and the counts of its model connections
+// (kept as kind:organization:connection), and leaves another
+// organization's alone.
+func TestOrgDeleteRemovesRecoveryRows(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, repo := range []string{"acme/app", "other/app"} {
+		if _, opened, err := db.OpenRecoveryCheck(ctx, repo, "main_red@main", "rules", "", now.Add(time.Hour), now); err != nil || !opened {
+			t.Fatalf("open %s: opened=%v err=%v", repo, opened, err)
+		}
+		if ok, err := db.TryRecoveryAction(ctx, repo, "k1", 5, now); err != nil || !ok {
+			t.Fatalf("try %s: ok=%v err=%v", repo, ok, err)
+		}
+	}
+	for _, key := range []string{"model:Acme:c1", "agent:acme:c2", "model:other:c3"} {
+		if ok, err := db.CountModelCheck(ctx, key, 5, now); err != nil || !ok {
+			t.Fatalf("count %s: ok=%v err=%v", key, ok, err)
+		}
+	}
+	deleteAccountData(t, db, "acme")
+	for table, want := range map[string]int{"recovery_checks": 1, "recovery_tries": 1} {
+		if n := countRows(t, db, `SELECT count(*) FROM `+table); n != want {
+			t.Errorf("%s: %d rows left, want %d (other's)", table, n, want)
+		}
+	}
+	// Actions' counts: other's one; checks' counts: other's one.
+	if n := countRows(t, db, `SELECT count(*) FROM recovery_counts`); n != 2 {
+		t.Errorf("recovery_counts: %d rows left, want 2 (other's actions and model count)", n)
+	}
+	if n := countRows(t, db, `SELECT count(*) FROM recovery_counts WHERE lower(split_part(owner, ':', 2)) = 'acme' OR split_part(owner, '/', 1) = 'acme'`); n != 0 {
+		t.Errorf("%d of acme's counts are left", n)
+	}
+}

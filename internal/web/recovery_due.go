@@ -57,6 +57,9 @@ func (s *Server) recoveryJob(repos func(context.Context) ([]string, error)) duew
 		Name:  RecoveryJobName,
 		Repos: repos,
 		Run: func(ctx context.Context, repo string, now time.Time) (time.Time, error) {
+			// Its run may make the check that waits (recoveryNote), with
+			// no request waiting for the helper.
+			s.recoveryMemory().markDueRun(repo, s.Now())
 			s.Launch.kick(repo)
 			return time.Time{}, ctx.Err()
 		},

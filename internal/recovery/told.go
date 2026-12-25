@@ -1,9 +1,6 @@
 package recovery
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 // What people are told about a check: fixed words around the helper's cause,
 // what Mergepace did and what was tried before.
@@ -15,7 +12,7 @@ import (
 func ToldLine(helper, cause, did string, tried []Candidate) string {
 	line := "Stuck."
 	if cause != "" {
-		line += fmt.Sprintf(" Suggested by %s: %q", helper, cause)
+		line += " Suggested by " + helper + ": “" + cause + "”"
 	}
 	if did != "" {
 		line += " Mergepace did: " + did + "."
