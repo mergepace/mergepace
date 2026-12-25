@@ -18,12 +18,8 @@ import (
 
 func (u usageSite) limitsVersion() string {
 	u.t.Helper()
-	b := u.page()
-	m := regexp.MustCompile(`action="/r/acme/app/agents/limits"[^>]*><input type="hidden" name="v" value="([0-9a-f]+)"`).FindStringSubmatch(b)
-	if m == nil {
-		u.t.Fatalf("no limits version on the page:\n%s", b)
-	}
-	return m[1]
+	_, form, _ := strings.Cut(u.page(), `action="/r/acme/app/agents/limits"`)
+	return fieldAfter(form, `name="v" value="`, `"`)
 }
 
 func (u usageSite) postLimits(v url.Values, hx bool) (int, string) {
