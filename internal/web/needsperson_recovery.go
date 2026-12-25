@@ -24,6 +24,7 @@ package web
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -31,7 +32,9 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // recoveryNeed is the Needs-you item of repo's told check.
@@ -54,6 +57,27 @@ type recoveryNeed struct {
 	// Person is the told line's sentence for what only a person can clear
 	// ("" for none), as the rules told it.
 	Person string
+	// Team is the fix Mergepace's team suggested about the same stuck
+	// thing: it joins this item, so there is one, not two (#828). Apart
+	// are its suggestions about other things, each its own item. NoCheck:
+	// no told check, so only Apart show.
+	Team    *teamFix
+	Apart   []teamFix
+	NoCheck bool
+	// TeamAdmin: the viewer may apply or refuse the team's suggestions.
+	TeamAdmin bool
+}
+
+// Items is how many Needs-you items n makes.
+func (n *recoveryNeed) Items() int {
+	if n == nil {
+		return 0
+	}
+	c := len(n.Apart)
+	if !n.NoCheck {
+		c++
+	}
+	return c
 }
 
 // recoveryStuck is one stuck thing of a check.
@@ -148,20 +172,18 @@ func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed
 	}
 	if d := recoveryDidOf(c); d.did != "" {
 		n.Did = d.did
-		if strings.HasPrefix(d.did, "paused ") {
-			n.Undo = s.recoveryPausedLauncher(repo, d.at)
+		if strings.HasPrefix(d.did, "paused ") && s.Events != nil {
+			n.Undo = recoveryPausedLauncher(s.Events.Recent(repo, events.KeepPerRepo), d.at)
 		}
 	}
 	return n
 }
 
 // recoveryPausedLauncher is the connection recovery paused for the check
-// opened at since: the newest pause recorded by recoveryWho since then.
-func (s *Server) recoveryPausedLauncher(repo string, since time.Time) string {
-	if s.Events == nil {
-		return ""
-	}
-	for _, e := range s.Events.Recent(repo, events.KeepPerRepo) { // newest first
+// opened at since: the newest pause recorded by recoveryWho since then, in
+// recent (newest first).
+func recoveryPausedLauncher(recent []events.Event, since time.Time) string {
+	for _, e := range recent {
 		if e.At.Before(since) {
 			break
 		}
@@ -172,11 +194,25 @@ func (s *Server) recoveryPausedLauncher(repo string, since time.Time) string {
 	return ""
 }
 
-// recoveryNeedForViewer is the item with what the viewer on r may press.
+// recoveryNeedForViewer is the item with what the viewer on r may press,
+// with the fixes Mergepace's team suggested to the repository's admins.
 func (s *Server) recoveryNeedForViewer(ctx context.Context, r *http.Request, repo string) *recoveryNeed {
 	n := s.recoveryNeedFor(ctx, repo)
-	if n == nil {
+	fs, _ := s.Launch.Store.(OperatorFixStore)
+	fixes := teamFixesFor(ctx, fs, s.Log, repo, s.Now())
+	switch {
+	case n == nil && len(fixes) == 0:
 		return nil
+	case n == nil:
+		n = &recoveryNeed{NoCheck: true}
+	}
+	n.joinTeamFixes(fixes)
+	if len(fixes) > 0 && !agentCall(r) {
+		ok, err := s.editAccess(ctx, r, repo, false)
+		n.TeamAdmin = err == nil && ok
+	}
+	if n.NoCheck {
+		return n
 	}
 	if n.Undo != "" {
 		ok, err := s.editAccess(ctx, r, repo, false)
@@ -238,7 +274,245 @@ func (d liveData) recoveryRow(n recoveryNeed) uiRow {
 	why = append(why, "Mergepace checks every answer against its own facts, and only does an action from its safe list.")
 	r.Fold = &uiFold{Summary: "Why", Extra: htmlList(why)}
 	r.Action = d.recoveryButton(n)
+	if f := n.Team; f != nil {
+		r.Details = append(r.Details, teamFixLines(*f, n.TeamAdmin)...)
+		if n.TeamAdmin {
+			// The team's fix is the item's one button; what it had goes beside.
+			apply, no := d.teamFixButtons(*f)
+			r.Also = append(r.Also, no, r.Action)
+			r.Action = apply
+		}
+	}
 	return r
+}
+
+// OperatorFixStore is the part of the database that keeps the fixes
+// Mergepace's team suggested (store.DB's operator fixes; #828). Without
+// it, no suggestion shows.
+type OperatorFixStore interface {
+	OperatorFixes(ctx context.Context, owner string) ([]store.OperatorFix, error)
+	AskOperatorFix(ctx context.Context, id int64, to operator.FixState, by, why string, at time.Time) (bool, error)
+	EndOperatorFix(ctx context.Context, id int64, state operator.FixState, result string, at time.Time) error
+}
+
+// teamFix is a fix Mergepace's team suggested to a repository's admins,
+// where it didn't choose "Fix what's safe" (docs/design/operator/README.md,
+// "What an operator may do": Suggest it; #828).
+type teamFix struct {
+	ID     int64
+	Action recovery.Action
+	Target string
+	For    string
+	// Why is the operator's reason: display text only, never a link.
+	Why string
+}
+
+// teamFixesMax bounds the suggestions one repository's Needs you shows.
+const teamFixesMax = 5
+
+// teamFixPath is, under a repository's path, where a suggestion's Apply
+// and No thanks post.
+const teamFixPath = "/team-fix"
+
+// teamFixesFor are repo's suggestions in fs still waiting for its admins
+// at now, from the database only; none without fs, or when they can't be
+// read just now.
+func teamFixesFor(ctx context.Context, fs OperatorFixStore, log *slog.Logger, repo string, now time.Time) []teamFix {
+	if fs == nil {
+		return nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, recoveryToldReadTimeout)
+	defer cancel()
+	owner, _, _ := strings.Cut(repo, "/")
+	saved, err := fs.OperatorFixes(rctx, owner)
+	if err != nil {
+		log.Warn("needs you: couldn't read the fixes Mergepace's team suggested", "repo", repo, "err", err)
+		return nil
+	}
+	return teamFixesOf(saved, repo, now)
+}
+
+// teamFixesOf are the fixes among saved that wait for repo's admins at
+// now (operator.SuggestionOpen), oldest first, at most teamFixesMax. An
+// action without a button is left out (fail closed).
+func teamFixesOf(saved []store.OperatorFix, repo string, now time.Time) []teamFix {
+	var out []teamFix
+	for i := len(saved) - 1; i >= 0 && len(out) < teamFixesMax; i-- { // saved is newest first
+		f := saved[i]
+		if !strings.EqualFold(f.Repo, repo) || !operator.SuggestionOpen(f.State, f.SuggestedAt, now) || operator.Label(f.Action) == "" {
+			continue
+		}
+		out = append(out, teamFix{ID: f.ID, Action: f.Action, Target: f.Target, For: f.For, Why: f.SuggestedWhy})
+	}
+	return out
+}
+
+// joinTeamFixes puts fixes on n: the first about one of the check's stuck
+// things joins its item, and the rest are items of their own.
+func (n *recoveryNeed) joinTeamFixes(fixes []teamFix) {
+	refs := []string{n.Target}
+	for _, x := range n.Stuck {
+		refs = append(refs, x.Ref)
+	}
+	for _, f := range fixes {
+		if !n.NoCheck && n.Team == nil && operator.SameThing(f.Target, f.For, refs) {
+			n.Team = &f
+			continue
+		}
+		n.Apart = append(n.Apart, f)
+	}
+}
+
+// teamFixWhat is what f would do, and to what, in words: "update the
+// branch · PR #12".
+func teamFixWhat(f teamFix) string {
+	what := lowerFirst(operator.Label(f.Action))
+	if f.Target != "" {
+		what += " · " + f.Target
+	}
+	return what
+}
+
+// teamFixLines are the lines that say what f would do and why, and who
+// may answer when the viewer can't.
+func teamFixLines(f teamFix, admin bool) []string {
+	lines := []string{operator.Team + " suggests: " + teamFixWhat(f) + ".", "Their reason: “" + f.Why + "”"}
+	if admin {
+		return append(lines, "It runs as your own press, after Mergepace checks it still applies. Your recovery setting stays as it is.")
+	}
+	return append(lines, teamFixWhoCan)
+}
+
+// teamFixWhoCan is what someone who may not answer a suggestion is told.
+const teamFixWhoCan = "An admin of this repository can apply it or say no thanks."
+
+// teamFixButtons are f's two buttons: apply it, and No thanks.
+func (d liveData) teamFixButtons(f teamFix) (apply, no *uiAction) {
+	id := strconv.FormatInt(f.ID, 10)
+	return d.needPost(operator.Label(f.Action), teamFixPath, "fix", id, "do", "apply"),
+		d.needPost("No thanks", teamFixPath, "fix", id, "do", "no")
+}
+
+// teamFixRow is a suggestion about something no other item is about.
+func (d liveData) teamFixRow(f teamFix, admin bool) uiRow {
+	r := uiRow{ID: "team-fix-" + strconv.FormatInt(f.ID, 10), Title: operator.Team + " suggests a fix",
+		Line: upperFirst(teamFixWhat(f)) + ".", Pill: &uiPill{Text: "Suggested", Tone: toneWarn},
+		Details: teamFixLines(f, admin)}
+	if admin {
+		apply, no := d.teamFixButtons(f)
+		r.Action, r.Also = apply, []*uiAction{no}
+		return r
+	}
+	r.Line += " " + teamFixWhoCan
+	r.Action = needLink("Open Team", teamPath(d.Repo))
+	return r
+}
+
+// The press's answers, in plain words.
+const (
+	teamFixRefused = "Only an admin of this repository can apply or refuse a fix Mergepace's team suggested. Ask one of them."
+	teamFixGone    = "That suggestion isn't waiting any more: it was answered, or what it was about moved on. Needs you below is as it is now."
+	teamFixProblem = "Couldn't save that just now, so nothing changed. Try again in a minute."
+	teamFixNone    = "This server keeps no suggested fixes. Nothing changed."
+	teamFixAsk     = "Press the suggestion's button again: Mergepace didn't get which one."
+)
+
+// pressTeamFix is POST /r/{owner}/{name}/team-fix: an admin of the
+// repository applies a fix Mergepace's team suggested (do apply: it runs
+// as that person's own press, on the repository's next dispatcher run,
+// after the target is checked again) or refuses it (do no). The admin
+// check is made again here, whatever the page showed; a key's or an
+// agent's call is refused. The workspace's recovery setting never changes.
+func (s *Server) pressTeamFix(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	if err := r.ParseForm(); err != nil {
+		s.liveFail(w, r, repo, formTooLarge, http.StatusRequestEntityTooLarge)
+		return
+	}
+	if r.Header.Get("Authorization") != "" || agentCall(r) {
+		s.liveFail(w, r, repo, teamFixRefused, http.StatusForbidden)
+		return
+	}
+	may, problem := s.mayEdit(r.Context(), r, repo)
+	switch {
+	case problem != "":
+		w.Header().Set("Retry-After", "60")
+		s.liveFail(w, r, repo, problem, http.StatusServiceUnavailable)
+		return
+	case !may:
+		s.liveFail(w, r, repo, teamFixRefused, http.StatusForbidden)
+		return
+	}
+	fs, _ := s.Launch.Store.(OperatorFixStore)
+	if fs == nil {
+		s.liveFail(w, r, repo, teamFixNone, http.StatusNotFound)
+		return
+	}
+	id, err := strconv.ParseInt(r.PostFormValue("fix"), 10, 64)
+	do := r.PostFormValue("do")
+	if err != nil || id <= 0 || (do != "apply" && do != "no") {
+		s.liveFail(w, r, repo, teamFixAsk, http.StatusUnprocessableEntity)
+		return
+	}
+	login, _ := s.userID(r)
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	switch done, err := answerTeamFix(ctx, fs, repo, id, do == "apply", pagePauseBy(login), s.Now()); {
+	case err != nil:
+		s.Log.Warn("needs you: answering a fix Mergepace's team suggested", "repo", repo, "err", err)
+		w.Header().Set("Retry-After", "60")
+		s.liveFail(w, r, repo, teamFixProblem, http.StatusServiceUnavailable)
+		return
+	case !done:
+		s.liveFail(w, r, repo, teamFixGone, http.StatusConflict)
+		return
+	case do == "apply":
+		s.Log.Info("needs you: a suggested fix applied", "repo", repo, "fix", id, "by", login)
+		s.kickAfter(ctx, repo, 0) // so it runs now, not at a later run
+	default:
+		s.Log.Info("needs you: a suggested fix refused", "repo", repo, "fix", id, "by", login)
+	}
+	if s.liveApply(w, r, repo, func(*liveData) {}) { // Needs you is built again from the saved fixes
+		return
+	}
+	http.Redirect(w, r, repoPath(repo)+"#waiting", http.StatusSeeOther)
+}
+
+// answerTeamFix applies (apply) or refuses suggestion id of repo, as by,
+// at now: done is false when it isn't one of repo's suggestions still
+// waiting (answered, moved on, or another repository's). One nobody
+// answered in time ends as such first. Applied, it is asked to run as by's
+// own press, with the reason the team gave.
+func answerTeamFix(ctx context.Context, fs OperatorFixStore, repo string, id int64, apply bool, by string, now time.Time) (done bool, err error) {
+	owner, _, _ := strings.Cut(repo, "/")
+	saved, err := fs.OperatorFixes(ctx, owner)
+	if err != nil {
+		return false, err
+	}
+	var f *store.OperatorFix
+	for i := range saved {
+		if saved[i].ID == id && strings.EqualFold(saved[i].Repo, repo) && saved[i].State == operator.FixSuggested {
+			f = &saved[i]
+			break
+		}
+	}
+	switch {
+	case f == nil:
+		return false, nil
+	case !operator.SuggestionOpen(f.State, f.SuggestedAt, now):
+		return false, fs.EndOperatorFix(ctx, id, operator.FixRefused, operator.Unanswered, now)
+	case !apply:
+		return true, fs.EndOperatorFix(ctx, id, operator.FixRefused, by+" said no thanks", now)
+	}
+	why := strings.TrimSpace(f.SuggestedWhy)
+	if why == "" {
+		why = "applied what " + operator.Team + " suggested"
+	}
+	return fs.AskOperatorFix(ctx, id, operator.FixAsked, by, why, now)
 }
 
 // recoveryButton is the item's one button: Undo for a paused connection,

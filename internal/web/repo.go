@@ -1373,7 +1373,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil {
 		d.Recovery = n
-		d.Waiting++
+		d.Waiting += n.Items()
 	}
 	if n := s.tokenNeedFor(ctx, r, d.Repo); n != nil {
 		d.TokenReport = n
@@ -2757,7 +2757,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	// with the same Hand it out again as review rounds (#5114).
 	d.Held = s.heldRowsFor(ctx, repo, q.Tasks)
 	d.Stuck = append(d.Stuck, givenBackLines(d.Held, q.Tasks, d.Stuck)...)
-	d.Held = heldForAllow(d.Held)
+	d.Held = heldForAllow(append(d.Held, heldInWork(ctx, s, repo, q.HeldInWork, d.Over)...))
 	d.Waivable = s.waivableRows(ctx, repo, d.Stuck)
 	d.Reached = s.budgetReachedRows(ctx, repo)
 	if chain, err := s.DispatchUsageChain(ctx, repo); err == nil {

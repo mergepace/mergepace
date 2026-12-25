@@ -94,10 +94,12 @@ func (f OperatorFix) Candidate() recovery.Candidate {
 
 // SyncOperatorFixes saves the fixes repo has now: each of now that can be
 // a fix (operator.IsFix: never ask_person) is offered, or, when it is live
-// already, noted as seen at at. An offered fix not in now turns gone. One
-// that was asked or suggested keeps its state and record until it ends
-// (EndOperatorFix): Mergepace checks it again before it runs. Two server
-// copies syncing at once save each fix once.
+// already, noted as seen at at. An offered or suggested fix not in now
+// turns gone: its stuck thing moved on (#828). A suggestion nobody
+// answered within operator.SuggestFor ends refused, saying so. One that
+// was asked keeps its state and record until it ends (EndOperatorFix):
+// Mergepace checks it again before it runs. Two server copies syncing at
+// once save each fix once.
 func (db *DB) SyncOperatorFixes(ctx context.Context, repo string, now []recovery.Candidate, at time.Time) error {
 	repo = strings.ToLower(strings.TrimSpace(repo))
 	owner := operatorOwner(repo)
@@ -129,9 +131,14 @@ func (db *DB) SyncOperatorFixes(ctx context.Context, repo string, now []recovery
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE operator_fixes SET state = $2, ended = $3
-			WHERE repo = $1 AND state = $4
+			WHERE repo = $1 AND state = ANY($4::text[])
 			AND NOT EXISTS (SELECT 1 FROM unnest($5::text[], $6::text[]) AS n(a, t) WHERE n.a = action AND n.t = target)`,
-			repo, string(operator.FixGone), at, string(operator.FixOffered), actions, targets); err != nil {
+			repo, string(operator.FixGone), at, []string{string(operator.FixOffered), string(operator.FixSuggested)}, actions, targets); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE operator_fixes SET state = $2, ended = $3, result = $4
+			WHERE repo = $1 AND state = $5 AND (suggested_at IS NULL OR suggested_at <= $6)`,
+			repo, string(operator.FixRefused), at, operator.Unanswered, string(operator.FixSuggested), at.Add(-operator.SuggestFor)); err != nil {
 			return err
 		}
 		return cleanOperatorFixes(ctx, tx, repo, at)

@@ -134,6 +134,10 @@ func (o ownerStoreDB) NoteRepoOwners(ctx context.Context, repos []string, ownerI
 	return o.db.NoteRepoOwners(ctx, repos, ownerID)
 }
 
+func (o ownerStoreDB) FillRepoOwner(ctx context.Context, repo, host, repoID string, ownerID int64) (int64, error) {
+	return o.db.FillRepoOwner(ctx, repo, host, repoID, ownerID)
+}
+
 func (o ownerStoreDB) OwnerIDOf(ctx context.Context, org string) (store.RepoOwners, error) {
 	return o.db.OwnerIDOf(ctx, org)
 }
@@ -144,6 +148,56 @@ func (o ownerStoreDB) ReposDropped(ctx context.Context, repos []string) (map[str
 
 func (o ownerStoreDB) UndropRepos(ctx context.Context, repos []string) error {
 	return o.db.UndropRepos(ctx, repos)
+}
+
+// #325: a repository taken on from a page has no owner recorded, so the
+// Stop page refuses its real owner. The next signed delivery records the
+// owner, even right after the page was open; an unsigned one never does,
+// and another account named later changes nothing and is logged.
+func TestDeliveryRecordsMissingOwner(t *testing.T) {
+	t.Parallel()
+	db := sharedDB(t)
+	var log syncBuffer
+	app, err := New(reachHost(t, func(string) bool { return true }), config.Default(), slog.New(slog.NewTextHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.pickerHost = &pickerFake{head: "h1"}
+	app.Settings = &settings.Store{Base: config.Default()}
+	app.WebhookSecret = "s3cret"
+	app.Launch.Store = ownerStoreDB{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, db}
+	srv := serveApp(t, app)
+	owner := func() (int64, bool) {
+		t.Helper()
+		o, err := db.OwnerIDOf(context.Background(), "octo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.Owner()
+	}
+	if code, msg := app.takeOnRepo(context.Background(), "octo/app"); code != 0 {
+		t.Fatalf("page take-on: %d %s", code, msg)
+	}
+	named := func(id string) string {
+		return `{"action":"opened","repository":{"id":99,"full_name":"octo/app","owner":{"login":"octo","id":` + id + `}},"issue":{"number":` + id + `}}`
+	}
+	if code := deliver(t, srv.URL, "issues", named("7"), "sha256=bad"); code < 400 {
+		t.Fatalf("a bad signature: %d", code)
+	}
+	if id, ok := owner(); ok {
+		t.Fatalf("an unsigned delivery recorded %d", id)
+	}
+	for _, id := range []string{"7", "8"} {
+		if code := deliver(t, srv.URL, "issues", named(id), sign("s3cret", named(id))); code >= 300 {
+			t.Fatalf("delivery naming %s: %d", id, code)
+		}
+		if got, ok := owner(); !ok || got != 7 {
+			t.Fatalf("after a delivery naming %s: owner %d %v, want 7", id, got, ok)
+		}
+	}
+	if said := log.String(); !strings.Contains(said, "names another owner") || !strings.Contains(said, "named=8 recorded=7") {
+		t.Errorf("the other account isn't in the log: %s", said)
+	}
 }
 
 // #2222: end to end, with a real database: the app installed on an

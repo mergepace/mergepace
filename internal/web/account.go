@@ -52,6 +52,7 @@ import (
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
@@ -150,6 +151,8 @@ type accountView struct {
 	// GitHubLink and CompanyLink: "Link another" offers GitHub, and your
 	// company.
 	GitHubLink, CompanyLink bool
+	// HostLinks are the other code hosts "Link another" offers.
+	HostLinks []hostsignin.Button
 	// MethodSaid is the line after a change, or what went wrong
 	// (MethodBad).
 	MethodSaid string

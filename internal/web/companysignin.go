@@ -273,17 +273,9 @@ func (s *Server) companyFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	identity := auth.Identity{Provider: c.Provider, Issuer: issuer, Subject: id.Subject, Display: hostsignin.Shown(id.Name, "Someone at "+c.OrgName)}
 	if p.Link {
-		// TakePending gave it back only to the session that started it;
-		// that session must still be signed in.
-		if s.Auth.Account(r) == nil {
-			fail(http.StatusBadRequest, auth.MsgLinkEnded)
-			return
+		if code, problem := hostsignin.ProveLink(s.Auth, w, r, identity); problem != "" {
+			fail(code, problem)
 		}
-		if err := s.Auth.SetLinkProof(w, r, identity); err != nil {
-			fail(http.StatusInternalServerError, auth.MsgCantSignIn)
-			return
-		}
-		http.Redirect(w, r, auth.LinkPath, http.StatusSeeOther)
 		return
 	}
 	var groups []string

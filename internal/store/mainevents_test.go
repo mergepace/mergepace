@@ -26,6 +26,7 @@ func TestMainEvents(t *testing.T) {
 		{At: at(time.Hour), Repo: "acme/app", Kind: events.CIPassed, PR: 4}, // another kind
 		{At: at(2 * time.Hour), Repo: "acme/other", Kind: events.MainRed, PR: 5},
 		{At: at(3 * time.Hour), Repo: "acme/app", Kind: events.AutoReverted, PR: 6},
+		{At: at(4 * time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 8, Title: "Add dark mode"},
 		{At: now.Add(time.Hour), Repo: "acme/app", Kind: events.MainRed, PR: 7}, // after to
 	}, now); err != nil {
 		t.Fatal(err)
@@ -38,7 +39,7 @@ func TestMainEvents(t *testing.T) {
 	for _, e := range evs {
 		got = append(got, e.Kind+" "+e.At.Sub(from).String())
 	}
-	want := []string{"main_green -47h0m0s", "main_red -1h0m0s", "main_green 1h0m0s", "auto_reverted 3h0m0s"}
+	want := []string{"main_green -47h0m0s", "main_red -1h0m0s", "main_green 1h0m0s", "auto_reverted 3h0m0s", "pr_merged 4h0m0s"}
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -49,6 +50,9 @@ func TestMainEvents(t *testing.T) {
 	}
 	if evs[1].PR != 2 || evs[1].Detail != "abc" {
 		t.Errorf("the red names pull request %d, %q", evs[1].PR, evs[1].Detail)
+	}
+	if evs[4].Title != "Add dark mode" {
+		t.Errorf("the merge's title = %q", evs[4].Title)
 	}
 }
 

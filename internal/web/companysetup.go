@@ -88,6 +88,7 @@ const (
 
 // companySetupRoutes adds the company sign-in's API.
 func (s *Server) companySetupRoutes(mux *http.ServeMux) {
+	linkHostRoutes(s, mux) // the other sign-ins a person links (accountlink.go)
 	mux.Handle("GET "+companySetupPath, s.peopleAPI(s.apiCompanyRead))
 	mux.Handle("PUT "+companySetupPath, s.peopleAPI(s.apiCompanySave))
 	mux.Handle("DELETE "+companySetupPath, s.peopleAPI(s.apiCompanyRemove))

@@ -87,7 +87,8 @@ func (r *accessRun) ended() bool {
 }
 
 // hostCheck is one repository's answer in access: the person can open
-// repo on the git host and, with withApp, the App is installed there. Any
+// repo on the git host and, with withApp, the App is installed there. One on
+// another code host answers for itself (canSeeElsewhere). Any
 // panic in it (the person's check, the App's) answers an error, so it
 // counts as no answer (fail closed), never a crash; only the panic's type
 // is logged, never its value (it may hold a request or a token).
@@ -98,6 +99,9 @@ func (s *Server) hostCheck(ctx context.Context, r *http.Request, repo string, wi
 			ok, err = false, errors.New("access check panicked")
 		}
 	}()
+	if ok, elsewhere, err := canSeeElsewhere(ctx, s, r, repo); elsewhere {
+		return ok, err
+	}
 	ok, err = s.authCanSee(ctx, r, repo)
 	if err != nil || !ok || !withApp || s.App == nil {
 		return ok, err
@@ -108,6 +112,32 @@ func (s *Server) hostCheck(ctx context.Context, r *http.Request, repo string, wi
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// repoSeer is a reader that knows whether the person with a web session's hash
+// can open its repository, with their own sign-in on its host
+// (hostsource.Repo).
+type repoSeer interface {
+	CanSee(ctx context.Context, session string) (bool, error)
+}
+
+// canSeeElsewhere is whether the person on r can open repo when it isn't on the
+// main host (Router.SourceOf); elsewhere is false for one that is. The main host
+// is never asked in its place, as it can have another repository by that name.
+func canSeeElsewhere(ctx context.Context, s *Server, r *http.Request, repo string) (ok, elsewhere bool, err error) {
+	if s.Router == nil || s.Router.SourceOf == nil {
+		return false, false, nil
+	}
+	src := s.Router.SourceOf(repo)
+	if src == nil {
+		return false, false, nil
+	}
+	if seer, is := src.(repoSeer); is && s.Auth != nil {
+		if session := s.Auth.SessionHash(r); session != "" {
+			ok, err = seer.CanSee(ctx, session)
+		}
+	}
+	return ok && err == nil, true, err
 }
 
 // authCanSee asks the git host whether the person on r can open repo

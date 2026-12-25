@@ -146,7 +146,7 @@ var errOwnerUnrecorded = errors.New("the owner's account isn't recorded")
 // Where the button would be, when the person may not press it.
 var (
 	ownerUncheckedText  = "Mergepace couldn't check this account with " + hostName + ". Try again in a minute."
-	ownerUnrecordedText = "Mergepace hasn't recorded who owns this data yet, so it can't confirm this account does. The next push or pull request in this account records it: then come back here. To delete now, remove the Mergepace app from this account and add it again: Mergepace deletes its data 30 days later."
+	ownerUnrecordedText = "Mergepace hasn't recorded who owns this data yet, so it can't confirm this account does. The next push or pull request in each of its repositories records it: then come back here. To delete now, remove the Mergepace app from this account and add it again: Mergepace deletes its data 30 days later."
 	// On a server without the GitHub App there's no app to remove: a
 	// repository it first took on through the API keeps no owner ID (IDs
 	// come only from signed deliveries), so whoever runs it removes the

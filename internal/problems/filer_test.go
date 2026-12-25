@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/clienterr"
 )
 
 type issue struct {
@@ -107,6 +109,60 @@ func TestOneIssuePerProblem(t *testing.T) {
 	}
 	if got := strings.Join(h.issues[0].labels, ","); got != "bug,agent-ready" {
 		t.Errorf("labels = %s", got)
+	}
+}
+
+// #675 (owner, 2026-12-24): agents may take a new issue as Mergepace wrote
+// it, so its exact text is kept. Every other one waits for a person, as
+// before.
+func TestNewIssueTextIsKeptForAgents(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	many := make([]Problem, Together)
+	for i := range many {
+		many[i] = crashed(fmt.Sprint("f", i))
+	}
+	cut := crashed("a")
+	cut.Text, cut.Cut = "couldn't read …", true
+	for _, c := range []struct {
+		name string
+		ps   []Problem
+		want int
+	}{
+		{"a crash", []Problem{crashed("a")}, 1},
+		{"something from outside was cut out of it", []Problem{cut}, 0},
+		{"a report anyone signed in can send", []Problem{{Text: clienterr.Message, File: "internal/clienterr/handler.go", Crash: true}}, 0},
+		{"many at once", many, 0},
+	} {
+		clk, h, _, f := setup()
+		kept := map[int]string{}
+		f.Approve = func(_ context.Context, repo string, n int, body string) error {
+			if repo != "acme/app" {
+				t.Errorf("%s: kept for %s", c.name, repo)
+			}
+			kept[n] = body
+			return errors.New("down") // the issue is written either way
+		}
+		col := New(clk.now)
+		for _, p := range c.ps {
+			col.add(p)
+		}
+		if !f.File(ctx, col) || len(h.issues) != 1 {
+			t.Fatalf("%s: %d issues, want 1", c.name, len(h.issues))
+		}
+		if len(kept) != c.want || (c.want == 1 && kept[1] != h.issues[0].body) {
+			t.Errorf("%s: kept %v, want %d", c.name, kept, c.want)
+		}
+		clear(kept)
+		h.issues[0].closed = clk.now()
+		clk.add(48 * time.Hour)
+		f.Started, f.Version = clk.now(), "def"
+		again := New(clk.now)
+		again.add(crashed("a"))
+		f.File(ctx, again)
+		if c.name == "a crash" && len(kept) != 0 {
+			t.Errorf("an issue opened again was kept again: %v", kept)
+		}
 	}
 }
 

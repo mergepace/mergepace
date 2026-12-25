@@ -91,7 +91,11 @@ func (d liveData) FirstNeed() *needLine {
 	switch {
 	case len(d.Seen.Waiting) > 0:
 		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Team", Href: repo + "/team"}
-	case d.Recovery != nil:
+	case d.Recovery != nil && d.Recovery.NoCheck && len(d.Recovery.Apart) > 0:
+		// Its buttons post, so the banner goes to the item; the
+		// operator's reason stays in the item.
+		return &needLine{Text: "Mergepace's team suggests a fix", Action: "See it", Href: "#waiting"}
+	case d.Recovery != nil && !d.Recovery.NoCheck:
 		// Its button may post, so the banner goes to the item. Fixed words:
 		// the helper's cause stays in the item, quoted and labelled.
 		return &needLine{Text: "Work is stuck", Action: "See why", Href: "#waiting"}
@@ -452,7 +456,12 @@ func (d liveData) NeedRows() []uiRow {
 			Pill: &uiPill{Text: "New agent", Tone: toneWarn}, Action: needLink("See agents", d.Seen.OpenLink())})
 	}
 	if n := d.Recovery; n != nil {
-		add(d.recoveryRow(*n))
+		if !n.NoCheck {
+			add(d.recoveryRow(*n))
+		}
+		for _, f := range n.Apart {
+			add(d.teamFixRow(f, n.TeamAdmin))
+		}
 	}
 	if n := d.TokenReport; n != nil {
 		if len(n.List) > 0 {
