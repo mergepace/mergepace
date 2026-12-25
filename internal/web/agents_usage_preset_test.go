@@ -207,7 +207,7 @@ func TestUsageNowReadsTheLevelsAbove(t *testing.T) {
 	if !ok || cfg.Pace.MaxAgents != app.Settings.Base.Pace.MaxAgents {
 		t.Fatalf("before: %d agents (known %v), want the server's %d", cfg.Pace.MaxAgents, ok, app.Settings.Base.Pace.MaxAgents)
 	}
-	fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 2}})
+	fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 2}})
 	app.LevelsChanged()
 	cfg, _, ok = app.usageNow(ctx, "acme/app")
 	if !ok || cfg.Pace.MaxAgents != 2 || cfg.Pace.MinAgents != 1 {
@@ -238,7 +238,7 @@ func TestUsagePresetKeepsWhatIsInherited(t *testing.T) {
 	fl := heldLevels(app)
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
 	small, _ := settings.UsageByKey(settings.UsageSmall)
-	fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: small.MaxAgents}})
+	fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: small.MaxAgents}})
 	// The start budget and Reviewers at once are held at levels too
 	// (#3673): the repository's level has Low's, and its saved row's
 	// copies don't count once levels are read.

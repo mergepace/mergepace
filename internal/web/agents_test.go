@@ -66,9 +66,9 @@ func TestUsageFewestAboveMostInForceRefused(t *testing.T) {
 		{"organization", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 		}, "Most (4 from organization "},
-		{"project", func(fl *fakeLevels) {
-			fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
-		}, "Most (4 from project "},
+		{"set by the workspace", func(fl *fakeLevels) {
+			fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
+		}, "Most (4 from organization "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -104,7 +104,7 @@ func TestUsageRaiseMostAndFewestTogether(t *testing.T) {
 	}
 }
 
-// #4420: under an unlocked organization or project Most, one save that raises
+// #4420: under an unlocked organization Most or one the workspace set, one save that raises
 // Most and Fewest isn't held to that lower Most: it gets the "Looser"
 // confirmation and saves once it confirms. A Most locked at the organization
 // still refuses the raise.
@@ -118,8 +118,8 @@ func TestUsageRaiseMostAndFewestUnderHigherLevel(t *testing.T) {
 		{"organization", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 		}, false},
-		{"project", func(fl *fakeLevels) {
-			fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
+		{"set by the workspace", func(fl *fakeLevels) {
+			fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 		}, false},
 		{"locked organization", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}, Lock: levels.Locked})

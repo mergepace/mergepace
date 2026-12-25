@@ -218,7 +218,7 @@ func TestCodeHostRoleWhoSeveralAccounts(t *testing.T) {
 	}
 	ol.link(workspaces.Account{Host: "gitlab.example", OwnerID: "7", Login: "acme-gl"})
 	const every = "an admin of every repository it applies to"
-	for _, k := range []levels.Kind{levels.Org, levels.Project} {
+	for _, k := range []levels.Kind{levels.Org, levels.Group} {
 		if got := who(k); got != every {
 			t.Errorf("several code accounts at %s: %q, want %q", k, got, every)
 		}

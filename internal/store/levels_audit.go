@@ -54,14 +54,14 @@ type Below struct {
 	More   int
 }
 
-// LevelsBelow lists the levels below level (an organization or a project)
-// that set their own value of setting s, with each one's version: for an
-// organization, its projects and its repositories (those its projects hold
+// LevelsBelow lists the levels below level (an organization) that set their
+// own value of setting s, with each one's version: its repositories (those
+// its projects hold
 // and those whose rows note it as their owner), and for usage budgets the
 // shared budgets of its workspace (an organization's lock stops them
 // counting, store.AddShared, so its confirmation names them, as it named a
-// project's budget before #805); for a project, its repositories. Projects
-// and shared budgets first, then repositories, each by name.
+// project's budget before #805). Shared budgets first, then repositories,
+// each by name.
 func (db *DB) LevelsBelow(ctx context.Context, level levels.Ref, s levels.Setting) (Below, error) {
 	d, ok := levels.Lookup(s)
 	if !ok {
@@ -78,11 +78,7 @@ func (db *DB) LevelsBelow(ctx context.Context, level levels.Ref, s levels.Settin
 		}
 		host, owner := level.ID[:i], level.ID[i+1:]
 		q = `WITH b AS (
-			SELECT 0 AS o, 'project' AS kind, l.level_key AS key, p.name AS name, l.value, l.version
-				FROM level_settings l JOIN projects p ON l.level_key = p.id::text
-				WHERE l.level_kind = 'project' AND l.setting = $3 AND l.value IS NOT NULL AND p.host = $1 AND p.owner_id = $2
-			UNION
-			SELECT 1, 'repo', l.level_key, coalesce(nullif(l.repo_name, ''), r.repo_name, ''), l.value, l.version
+			SELECT 1 AS o, 'repo' AS kind, l.level_key AS key, coalesce(nullif(l.repo_name, ''), r.repo_name, '') AS name, l.value, l.version
 				FROM level_settings l LEFT JOIN project_repos r ON l.level_key = r.host || ':' || r.repo_id
 				WHERE l.level_kind = 'repo' AND l.setting = $3 AND l.value IS NOT NULL AND l.level_key LIKE $1 || ':%'
 					AND (l.owner_id = $2 OR r.project_id IN (SELECT id FROM projects WHERE host = $1 AND owner_id = $2))
@@ -92,12 +88,6 @@ func (db *DB) LevelsBelow(ctx context.Context, level levels.Ref, s levels.Settin
 				WHERE $3 = 'usage_budgets')
 			SELECT kind, key, name, value, version, count(*) OVER () FROM b ORDER BY o, lower(name), key LIMIT $4`
 		args = []any{host, owner, string(s), MaxBelow}
-	case levels.Project:
-		q = `SELECT 'repo', l.level_key, coalesce(nullif(l.repo_name, ''), r.repo_name), l.value, l.version, count(*) OVER ()
-			FROM project_repos r JOIN level_settings l ON l.level_kind = 'repo' AND l.level_key = r.host || ':' || r.repo_id
-			WHERE r.project_id::text = $1 AND l.setting = $2 AND l.value IS NOT NULL
-			ORDER BY lower(coalesce(nullif(l.repo_name, ''), r.repo_name)), l.level_key LIMIT $3`
-		args = []any{level.ID, string(s), MaxBelow}
 	default:
 		return Below{}, nil // a repository has no levels below
 	}

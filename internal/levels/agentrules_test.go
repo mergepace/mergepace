@@ -23,14 +23,14 @@ func titles(rules []agentrules.Rule) []string {
 	return out
 }
 
-// rulesChain sets blocks at the organization, project and repository, each
-// with its lock.
+// rulesChain sets blocks at the organization, as the workspace's value on
+// the repository (copied from project Mobile app, so still named after it)
+// and at the repository, each with its lock.
 func rulesChain(org, project Lock) Chain {
-	return Chain{
-		Org:     level(orgRef, one(AgentRules, setLock(blocks("Org rule"), org))),
-		Project: level(projectRef, one(AgentRules, setLock(blocks("Project rule"), project))),
-		Repo:    level(repoRef, one(AgentRules, set(blocks("Repo rule 1", "Repo rule 2")))),
-	}
+	return withWS(Chain{
+		Org:  level(orgRef, one(AgentRules, setLock(blocks("Org rule"), org))),
+		Repo: level(repoRef, one(AgentRules, set(blocks("Repo rule 1", "Repo rule 2")))),
+	}, projectRef, one(AgentRules, setLock(blocks("Project rule"), project)))
 }
 
 func rulesServer(lock Lock) Level {
@@ -143,11 +143,10 @@ func TestReferencesAddUpBelowALockToo(t *testing.T) {
 	}
 	srv := server()
 	srv.Settings[References] = set(ref("server"))
-	c := Chain{
-		Org:     level(orgRef, one(References, setLock(ref("org"), Locked))),
-		Project: level(projectRef, one(References, set(ref("project")))),
-		Repo:    level(repoRef, one(References, set(ref("repo")))),
-	}
+	c := withWS(Chain{
+		Org:  level(orgRef, one(References, setLock(ref("org"), Locked))),
+		Repo: level(repoRef, one(References, set(ref("repo")))),
+	}, projectRef, one(References, set(ref("project"))))
 	eff := resolveOK(t, c, srv)
 	got := eff.References()
 	var levels []Ref
@@ -169,7 +168,7 @@ func TestAgentRulesUnusableValueRefusedBelowALock(t *testing.T) {
 	for name, c := range map[string]Chain{
 		"open":        {Repo: level(repoRef, one(AgentRules, set("not blocks")))},
 		"below lock":  {Org: level(orgRef, one(AgentRules, setLock(blocks("Org rule"), Locked))), Repo: level(repoRef, one(AgentRules, set("not blocks")))},
-		"lower locks": {Org: level(orgRef, one(AgentRules, setLock(blocks("Org rule"), Locked))), Project: level(projectRef, one(AgentRules, setLock(42, Locked)))},
+		"lower locks": {Org: level(orgRef, one(AgentRules, setLock(blocks("Org rule"), Locked))), Repo: onRepo(one(AgentRules, setLock(42, Locked)), nil)},
 	} {
 		if _, err := Resolve(c, server()); err == nil || !strings.Contains(err.Error(), "Rules for agents at") || !strings.Contains(err.Error(), "can't be used") {
 			t.Errorf("%s: %v, want a refusal", name, err)
@@ -183,7 +182,7 @@ func TestAgentRulesSaveUnderALock(t *testing.T) {
 	edited := blocks("Keep tests green", "No vendor names")
 	edited[1].Text = "Vendor names are fine."
 	orgLocked := Chain{Org: level(orgRef, one(AgentRules, setLock(blocks("Org rule"), Locked))),
-		Project: level(projectRef, one(AgentRules, set(saved))), Repo: level(repoRef, nil)}
+		Repo: level(repoRef, one(AgentRules, set(saved)))}
 	cases := []struct {
 		name     string
 		chain    Chain
@@ -192,21 +191,21 @@ func TestAgentRulesSaveUnderALock(t *testing.T) {
 		was, now any
 		want     string // "" is allowed
 	}{
-		{"remove one", orgLocked, server(), projectRef, saved, saved[:1], ""},
-		{"remove all", orgLocked, server(), projectRef, saved, nil, ""},
-		{"keep, in another order", orgLocked, server(), projectRef, saved, []agentrules.Block{saved[1], saved[0]}, ""},
-		{"keep, with spaces", orgLocked, server(), projectRef, saved, []agentrules.Block{{Title: " Keep tests green ", Text: "Keep tests green text.\r\n"}, saved[1]}, ""},
-		{"add one", orgLocked, server(), projectRef, saved, append(blocks("New rule"), saved...),
+		{"remove one", orgLocked, server(), repoRef, saved, saved[:1], ""},
+		{"remove all", orgLocked, server(), repoRef, saved, nil, ""},
+		{"keep, in another order", orgLocked, server(), repoRef, saved, []agentrules.Block{saved[1], saved[0]}, ""},
+		{"keep, with spaces", orgLocked, server(), repoRef, saved, []agentrules.Block{{Title: " Keep tests green ", Text: "Keep tests green text.\r\n"}, saved[1]}, ""},
+		{"add one", orgLocked, server(), repoRef, saved, append(blocks("New rule"), saved...),
 			`fabrikam locked rules: you can't add a rule here. Remove Rule 1 ("New rule"), or ask an admin of fabrikam to unlock rules.`},
-		{"edit one", orgLocked, server(), projectRef, saved, edited,
+		{"edit one", orgLocked, server(), repoRef, saved, edited,
 			`fabrikam locked rules: you can remove this block, not change it. Rule 2 ("No vendor names") was changed: put it back as it was, or remove it.`},
 		{"add to none", orgLocked, server(), repoRef, nil, blocks("New rule"), "fabrikam locked rules: you can't add a rule here."},
 		{"the server locks", Chain{Repo: level(repoRef, nil)}, rulesServer(Locked), repoRef, nil, blocks("New rule"), "this Mergepace server locked rules"},
-		{"a lock Mergepace doesn't know", Chain{Org: level(orgRef, one(AgentRules, Entry{Lock: "frozen"}))}, server(), projectRef, nil, blocks("New rule"), "fabrikam locked rules"},
+		{"a lock Mergepace doesn't know", Chain{Org: level(orgRef, one(AgentRules, Entry{Lock: "frozen"}))}, server(), repoRef, nil, blocks("New rule"), "fabrikam locked rules"},
 		{"the locking level itself may add", orgLocked, server(), orgRef, blocks("Org rule"), blocks("Org rule", "New rule"), ""},
 		{"no lock above", rulesChain(Open, Open), server(), repoRef, nil, blocks("New rule"), ""},
 		{"a lock below doesn't bind", rulesChain(Open, Locked), server(), orgRef, nil, blocks("New rule"), ""},
-		{"a value that can't be read", orgLocked, server(), projectRef, saved, "rules", "can't be read"},
+		{"a value that can't be read", orgLocked, server(), repoRef, saved, "rules", "can't be read"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -221,7 +220,7 @@ func TestAgentRulesSaveUnderALock(t *testing.T) {
 		})
 	}
 	// Only the settings that keep their values below a lock.
-	if err := BelowLock(orgLocked, server(), projectRef, Label, "a", "b"); err == nil {
+	if err := BelowLock(orgLocked, server(), repoRef, Label, "a", "b"); err == nil {
 		t.Error("label: allowed")
 	}
 }
@@ -268,7 +267,7 @@ func TestAgentRulesValidate(t *testing.T) {
 			"Rules for agents at this server would be 4,600 characters; the most is 4,000. Shorten or remove a block."},
 		{"too many blocks", Level{Ref: repoRef, Settings: one(AgentRules, set(blocks("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11")))},
 			"Rules for agents at fabrikam/app have 11 blocks; the most is 10. Remove a block."},
-		{"no text", Level{Ref: projectRef, Settings: one(AgentRules, set([]agentrules.Block{{Title: "Empty"}}))}, `Rule 1 ("Empty") at Mobile app has no text.`},
+		{"no text", Level{Ref: orgRef, Settings: one(AgentRules, set([]agentrules.Block{{Title: "Empty"}}))}, `Rule 1 ("Empty") at fabrikam has no text.`},
 		{"only stricter", Level{Ref: orgRef, Settings: one(AgentRules, setLock(over[:1], Stricter))}, "can be open or locked"},
 		{"wrong type", Level{Ref: orgRef, Settings: one(AgentRules, set("rules"))}, "must be a list of rules"},
 		{"reference without a title", Level{Ref: orgRef, Settings: one(References, set([]agentrules.Reference{{Source: "web", Address: "https://example.com/a"}}))},
@@ -295,7 +294,7 @@ func TestAgentRulesValidate(t *testing.T) {
 func TestPrincipleReferenceNotListedByItsLevelIsRefused(t *testing.T) {
 	t.Parallel()
 	named := []agentrules.Block{{Title: "Rule", Text: "x.", Principle: agentrules.Principle{CheckedBy: agentrules.ByReviewer, References: []string{"git:acme/app:docs/a.md"}}}}
-	for _, ref := range []Ref{orgRef, projectRef, repoRef} {
+	for _, ref := range []Ref{orgRef, repoRef} {
 		err := level(ref, one(AgentRules, set(named))).Validate()
 		if err == nil || !strings.Contains(err.Error(), "doesn't list") {
 			t.Fatalf("%v: an unlisted reference: %v", ref.Kind, err)

@@ -34,17 +34,16 @@ import (
 // (levels.Kind), in the order their locks are taken (budgetOrder: a
 // workspace budget, BudgetShared, after the organization's).
 const (
-	BudgetServer  = "server"
-	BudgetOrg     = "org"
-	BudgetProject = "project"
-	BudgetRepo    = "repo"
+	BudgetServer = "server"
+	BudgetOrg    = "org"
+	BudgetRepo   = "repo"
 )
 
 // budgetOrder is the order the levels' locks are taken in.
-var budgetOrder = []string{BudgetServer, BudgetOrg, BudgetShared, BudgetProject, BudgetRepo}
+var budgetOrder = []string{BudgetServer, BudgetOrg, BudgetShared, BudgetRepo}
 
 // BudgetLevel is one level with a usage budget: its kind and key (the
-// server's is "", an organization's, project's or repository's its level
+// server's is "", an organization's, shared budget's or repository's its level
 // key: a repository's is store.RepoKey, host:repo_id, and always the
 // report's own repository). A repository's level without a key (its ID not
 // known) goes by the repository's owner/name, as before keys were kept.

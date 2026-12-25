@@ -87,9 +87,8 @@ func TestRepoFilesLocks(t *testing.T) {
 	}
 	// stricter with no value of its own floors with the value from above.
 	c = Chain{
-		Org:     level(orgRef, one(RepoFiles, set(rf("security", "required")))),
-		Project: level(projectRef, one(RepoFiles, Entry{Lock: Stricter})),
-		Repo:    level(repoRef, one(RepoFiles, set(rf("security", "off")))),
+		Org:  level(orgRef, one(RepoFiles, set(rf("security", "required")))),
+		Repo: onRepo(one(RepoFiles, Entry{Lock: Stricter}), one(RepoFiles, set(rf("security", "off")))),
 	}
 	if got := repoFilesOf(t, c, srv); got.Value.(map[string]string)["security"] != "required" {
 		t.Errorf("floor from above: %+v", got)

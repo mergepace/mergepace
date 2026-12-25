@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mergepace/mergepace/internal/levels"
 )
@@ -42,7 +41,7 @@ func TestMoveProjectRepo(t *testing.T) {
 		t.Errorf("settings version %d, want %d", after, v+1)
 	}
 	c, _ := db.ReadChain(ctx, appRepo)
-	if c.Project == nil || c.Project.Level.Ref.ID != b.ID {
+	if c.Project == nil || c.Project.ID != b.ID {
 		t.Fatalf("project after the move: %+v", c.Project)
 	}
 	if repos, _ := db.ProjectRepos(ctx, a.ID); len(repos) != 0 {
@@ -78,42 +77,10 @@ func TestMoveProjectRepo(t *testing.T) {
 	}
 }
 
-// A move rebuilds the usage buckets of the projects with a budget of their
-// own, in its transaction: their old buckets go (no reports count now);
-// another project's are left alone.
-func TestMoveProjectRepoRebuildsBuckets(t *testing.T) {
-	t.Parallel()
-	db := testDB(t)
-	ctx := context.Background()
-	a, _ := db.MakeProject(ctx, "github.com", "100", "fabrikam", "Client X", alice)
-	b, _ := db.MakeProject(ctx, "github.com", "100", "fabrikam", "Mobile app", alice)
-	if err := db.AddRepo(ctx, a.ID, appRepo, alice); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC()
-	for _, id := range []string{a.ID, b.ID} {
-		if _, err := db.pool.Exec(ctx, `INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('project', $1, '', $2, 7)`,
-			id, now.Truncate(10*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	counts := func(string) (*BudgetCount, error) { return &BudgetCount{}, nil }
-	if err := db.MoveProjectRepo(ctx, RepoMove{Repo: appRepo, From: a.ID, To: b.ID, Who: bob,
-		Buckets: &MoveBuckets{Projects: []string{a.ID}, Counts: counts, Now: now}}); err != nil {
-		t.Fatal(err)
-	}
-	if rep, _ := bucketSum(t, db, BudgetProject, a.ID); rep != 0 {
-		t.Errorf("Client X's buckets after the move: %v, want rebuilt empty", rep)
-	}
-	if rep, _ := bucketSum(t, db, BudgetProject, b.ID); rep != 7 {
-		t.Errorf("Mobile app has no budget of its own, its buckets: %v, want left alone (7)", rep)
-	}
-}
-
 // versionsOfChain is the versions a preview would have read.
 func versionsOfChain(c StoredChain) []LevelVersions {
 	var out []LevelVersions
-	for _, l := range []*StoredLevel{c.Org, c.Project, c.Repo} {
+	for _, l := range []*StoredLevel{c.Org, c.Repo} {
 		if l != nil {
 			out = append(out, LevelVersions{Level: l.Level.Ref, Versions: l.Versions})
 		}
@@ -133,13 +100,13 @@ func TestMoveAndDeleteRefuseChangedSettings(t *testing.T) {
 	if err := db.AddRepo(ctx, a.ID, appRepo, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedBeforeTheMove(ctx, db, a.Ref(), alice, levels.Label, "x", 0, ""); err != nil {
+	if _, err := db.SetSetting(ctx, orgRef(appRepo), alice, levels.Label, "x", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := db.ReadChain(ctx, appRepo)
 	pv := versionsOfChain(c)
-	// A setting at the project changes after the preview.
-	if _, err := savedBeforeTheMove(ctx, db, a.Ref(), alice, levels.Label, "y", c.Project.Version(levels.Label), ""); err != nil {
+	// A setting at the organization changes after the preview.
+	if _, err := db.SetSetting(ctx, orgRef(appRepo), alice, levels.Label, "y", c.Org.Version(levels.Label), ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.MoveProjectRepo(ctx, RepoMove{Repo: appRepo, From: a.ID, To: b.ID, Who: bob, Versions: pv}); !errors.Is(err, ErrProjectsChanged) {
@@ -149,7 +116,7 @@ func TestMoveAndDeleteRefuseChangedSettings(t *testing.T) {
 	if err := db.DeleteProjectChecked(ctx, a.ID, bob, keys, "", pv); !errors.Is(err, ErrProjectsChanged) {
 		t.Fatalf("delete after a change: %v, want ErrProjectsChanged", err)
 	}
-	if c, _ := db.ReadChain(ctx, appRepo); c.Project == nil || c.Project.Level.Ref.ID != a.ID {
+	if c, _ := db.ReadChain(ctx, appRepo); c.Project == nil || c.Project.ID != a.ID {
 		t.Fatalf("a refused change was made: %+v", c.Project)
 	}
 	// A setting nobody had set before also counts.
@@ -373,7 +340,7 @@ func TestMoveProjectReposAndMakeWithRepos(t *testing.T) {
 	b, _ := db.MakeProject(ctx, "github.com", "100", "fabrikam", "Other", alice)
 	c, _ := db.ReadChain(ctx, appRepo)
 	pv := versionsOfChain(c)
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "y", 0, ""); err != nil {
+	if _, err := db.SetSetting(ctx, orgRef(appRepo), alice, levels.Label, "y", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	m := RepoMoves{Repos: []MovedRepo{{Repo: appRepo, From: p.ID}, {Repo: webRepo, From: p.ID}}, To: b.ID, Who: bob, Versions: pv}

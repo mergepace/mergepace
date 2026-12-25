@@ -222,7 +222,7 @@ func (ck *checkedChange) allLooser() []string {
 // changeLevel makes before it saves, and saves nothing: a problem says what
 // is wrong, else the change is ready for saveLevelChange.
 func (s *Server) checkLevelChange(ctx context.Context, c *levelCall, d levels.Def, change store.Change) (*checkedChange, *levelProblem) {
-	if c.ref.Kind == levels.Project {
+	if c.ref.Kind == levels.Group {
 		// A project's settings, budgets, rules and pauses moved to its
 		// repositories and its workspace (#805, #326): a project takes no
 		// new one, gone for good (the store refuses it too).
@@ -305,8 +305,6 @@ func chainWith(c *levelCall, d levels.Def, change store.Change) (levels.Chain, b
 	switch c.ref.Kind {
 	case levels.Org:
 		cur = &after.Org
-	case levels.Project:
-		cur = &after.Project
 	case levels.Repo:
 		cur = &after.Repo
 	default:
@@ -621,7 +619,7 @@ func (s *Server) reread(ctx context.Context, r *http.Request, c *levelCall) (*le
 		err = s.readRepoLevel(ctx, r, again, c.repo)
 	case levels.Org:
 		err = s.readOrgLevel(ctx, r, again, c.target.Owner)
-	case levels.Project:
+	case levels.Group:
 		err = s.readProjectLevel(ctx, r, again, c.ref.ID)
 	}
 	return again, err == nil
@@ -675,7 +673,7 @@ func levelThis(k levels.Kind) string {
 	switch k {
 	case levels.Org:
 		return "this organization"
-	case levels.Project:
+	case levels.Group:
 		return "this project"
 	}
 	return "this repository"
@@ -688,7 +686,7 @@ func levelRank(k levels.Kind) int {
 	switch k {
 	case levels.Org:
 		return 1
-	case levels.Project:
+	case levels.Group:
 		return 2
 	case levels.Repo:
 		return 3
@@ -716,9 +714,7 @@ func levelAllowed(chain store.StoredChain, server levels.Level, at levels.Ref, d
 	var cur *levels.Level
 	switch at.Kind {
 	case levels.Org:
-		cur, trial.Project, trial.Repo = trial.Org, nil, nil
-	case levels.Project:
-		cur, trial.Repo = trial.Project, nil
+		cur, trial.Repo = trial.Org, nil
 	case levels.Repo:
 		cur = trial.Repo
 	default:
@@ -735,8 +731,6 @@ func levelAllowed(chain store.StoredChain, server levels.Level, at levels.Ref, d
 	switch at.Kind {
 	case levels.Org:
 		trial.Org = &own
-	case levels.Project:
-		trial.Project = &own
 	case levels.Repo:
 		trial.Repo = &own
 	}

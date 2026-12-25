@@ -119,7 +119,7 @@ func ValidGrantRole(role string) bool {
 // a workspace only (ErrProjectNoRoles at a project).
 func checkGrantLevel(level levels.Kind, levelID string) error {
 	switch {
-	case level == levels.Project:
+	case level == levels.Group:
 		return ErrProjectNoRoles
 	case level != levels.Org:
 		return fmt.Errorf("Roles are given on the workspace, not at %q.", string(level))

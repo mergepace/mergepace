@@ -11,7 +11,7 @@ import (
 // step U11). They are level settings like the others, with these
 // differences:
 //   - usage budgets add up: a repository's budgets are every budget at the
-//     server, organization, project and repository, not the nearest level's
+//     server, organization, shared and repository, not the nearest level's
 //     (see Effective.Budgets). "Only stricter" lets lower levels add
 //     budgets but not remove those above; "locked" stops lower levels
 //     adding their own;
@@ -166,7 +166,8 @@ func sumBudgets(ls []at) []LevelBudget {
 }
 
 // Budgets are every usage budget in force for the repository: the server's,
-// the organization's, the project's and the repository's own, top first.
+// the organization's, the workspace budgets it counts in and the
+// repository's own, top first.
 // Work must fit every one. Unlike other settings they are added, never
 // replaced by the nearest level's.
 func (e Effective) Budgets() []LevelBudget {

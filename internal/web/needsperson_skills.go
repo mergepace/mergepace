@@ -410,7 +410,7 @@ func withoutSkill(refs []agentrules.Reference, name string) ([]agentrules.Refere
 // levelWhere names the call's level as a "Looser:" line says it:
 // "organization acme", "project Mobile app".
 func levelWhere(c *levelCall) string {
-	if c.ref.Kind == levels.Project {
+	if c.ref.Kind == levels.Group {
 		return "project " + cmpOr(c.project.Name, c.ref.Name)
 	}
 	return "organization " + c.target.Owner

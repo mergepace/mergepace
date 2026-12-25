@@ -360,8 +360,7 @@ func (s *Server) levelsAbove(ctx context.Context, repo string) func(levels.Setti
 				defer cancel()
 				if r, err := s.levelsRepo(rctx, repo, s.readRepoID(rctx, repo)); err == nil {
 					if chain, err := db.ReadChain(rctx, r); err == nil {
-						c := chain.Chain()
-						c.Repo = nil
+						c := levels.Above(chain.Chain())
 						server, _ := s.serverLevel()
 						if e, err := levels.Resolve(c, server); err == nil {
 							eff = &e

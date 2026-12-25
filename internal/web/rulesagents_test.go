@@ -802,7 +802,7 @@ func TestAgentRulesRepoShowsLevelsAbove(t *testing.T) {
 	t.Parallel()
 	app, fl, _ := rulesLevelsApp(t, "read")
 	setRules(app, fl, &fl.org, levelsOrg, "Org rule", levels.Locked)
-	setRules(app, fl, &fl.project, levelsProject, "Project rule", "")
+	setWorkspaceRules(app, fl, "Project rule", "")
 	view := func(canEdit bool) *agentRulesView {
 		t.Helper()
 		var st settings.Settings

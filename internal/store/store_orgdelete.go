@@ -481,7 +481,8 @@ func bumpRepoSettings(ctx context.Context, tx pgx.Tx, _ OrgDelete) (bool, error)
 	return false, bumpSettingsChanges(ctx, tx)
 }
 
-// levelBelowOrg keeps the organization's own level out of a level table.
+// levelBelowOrg keeps the organization's own level out of a level table
+// (a project's rows are its history only: projects hold no settings).
 const levelBelowOrg = `level_kind IN ('project', 'repo')`
 
 // levelOrg is the organization's own level in a level table.
@@ -542,7 +543,7 @@ var orgDeleteStages = []orgDeleteStage{
 	// repository) and the repository's name: their sealed secrets go with
 	// the launchers' (#346), found by either. A shared one (a project's,
 	// moved to its repositories, #806) keeps its project's ID.
-	{table: "connections", only: `level IN ('project', 'shared', 'repo')`, key: "level_id", keys: orgLevelKeys, keep: keepConnection},
+	{table: "connections", only: `level IN ('shared', 'repo')`, key: "level_id", keys: orgLevelKeys, keep: keepConnection},
 	{table: "connections", match: `level = 'repo' AND ` + orgOf, keep: keepConnection},
 	{table: "new_keys", match: orgOf},
 	{table: "agent_tokens", cancel: `UPDATE agent_tokens SET cancelled = $2, cancelled_by = $3, cancelled_by_id = 0, changed = clock_timestamp()
@@ -557,23 +558,21 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "audit", only: levelOrg, key: "level_key", keys: orgGrantKeys},
 	// Budget buckets name a repository by its level key (store.RepoKey,
 	// #2899) or, when its key wasn't known, its name (kept 8 days), the
-	// organization by its login or level key, a project by its ID. A
+	// organization by its login or level key. A
 	// repository that moved out during the deletion keeps those under its
 	// key, of either kind and in any case (keepUsageBucket).
 	{table: "usage_buckets", match: `level_kind IN ('repository', 'repo') AND lower(split_part(level_key, '/', 1)) = $1`},
 	{table: "usage_buckets", only: `level_kind IN ('repository', 'repo')`, key: "lower(level_key)", keys: orgBucketKeysLower, keep: keepUsageBucket},
 	{table: "usage_buckets", only: `level_kind IN ('organization', 'org')`, key: "lower(level_key)", keys: orgOwnKeys},
-	{table: "usage_buckets", only: `level_kind = 'project'`, key: "lower(level_key)", keys: orgAllProjects},
-	// Roles given at the organization and at its projects (#4372; grants,
-	// migration 0139): before the projects, through which the second
-	// stage finds its keys.
+	// A workspace budget's spending (#805) whose repositories are all the
+	// organization's (orgSharedBudgets).
+	{table: "usage_buckets", only: `level_kind = 'shared'`, key: "lower(level_key)", keys: orgSharedBudgets},
+	// Roles given at the organization (#4372; grants, migration 0139; a
+	// project holds none since migration 0214).
 	{table: "grants", only: `level = 'org'`, key: "level_id", keys: orgGrantKeys},
-	{table: "grants", only: `level = 'project'`, key: "level_id", keys: orgAllProjects},
-	// Invite links made at the organization and at its projects, open,
-	// used or withdrawn (#4419; invites, migration 0140, keyed as grants
-	// are): before the projects too.
+	// Invite links made at the organization, open, used or withdrawn
+	// (#4419; invites, migration 0140, keyed as grants are).
 	{table: "invites", only: `level = 'org'`, key: "level_id", keys: orgGrantKeys},
-	{table: "invites", only: `level = 'project'`, key: "level_id", keys: orgAllProjects},
 	{table: "projects", key: "id::text", keys: orgProjects, bump: bumpLevelSettings},
 	{table: "deleted_projects", key: "id::text", keys: orgDeletedProjects},
 	// An old name of a moved repository that another repository's
@@ -928,4 +927,28 @@ func (st orgDeleteStage) countWithin(ctx context.Context, tx pgx.Tx, d OrgDelete
 		return 0, false, err
 	}
 	return n, true, nil
+}
+
+// orgSharedBudgets are the IDs, in lower case, of the workspace budgets
+// that hold repositories and only the organization's own (by their code
+// host and ID, as orgLevelKeys finds them): their spending counts go with
+// the organization's data. A budget with a repository of another
+// organization keeps its counts, so no other repository's budget counts
+// less.
+func orgSharedBudgets(ctx context.Context, tx pgx.Tx, d OrgDelete) ([]string, error) {
+	mine, err := orgLevelKeys(ctx, tx, d)
+	if err != nil {
+		return nil, err
+	}
+	if mine == nil {
+		mine = []string{}
+	}
+	rows, err := tx.Query(ctx, `SELECT lower(b.id::text) FROM workspace_budgets b
+		WHERE EXISTS (SELECT 1 FROM workspace_budget_repos r WHERE r.budget_id = b.id)
+			AND NOT EXISTS (SELECT 1 FROM workspace_budget_repos r WHERE r.budget_id = b.id
+				AND NOT (r.host || ':' || r.repo_id = ANY($1::text[])))`, mine)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
