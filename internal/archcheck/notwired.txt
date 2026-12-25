@@ -13,7 +13,6 @@ codehost/bitbucket.SignInApp.ClientSecret: #531, nobody signs in through it yet
 launcher.Stopper: #1016, no launcher ends a run on its platform; "Stop this run" refuses its calls
 launcher/label.Kind.Host: #1014, the issue label launcher
 route.Router.LauncherLabels: #1014, the issue label launcher
-web.teamCheckReader: #915, the answers to a task's Check lines
 
 # Filled outside this repository, or left to a default that is right.
 dispatch.RepoFacts.PlannerChangesUnread: events are read from memory, which can't fail

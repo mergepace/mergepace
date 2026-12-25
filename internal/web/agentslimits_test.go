@@ -472,128 +472,50 @@ func TestMoreLimitsFormRowsUndo(t *testing.T) {
 	}
 }
 
-// One Save for the whole of More limits (#5783): every control, the steppers
-// included, sits in one form with one Save and one Discard, and nothing
-// saves until Save is pressed.
-func TestMoreLimitsOneSaveForTheWholeForm(t *testing.T) {
+// Each limit saves by itself (#1083): every stepper and small form posts on
+// its own when its box is left, one save at a time, and there is no Save for
+// the whole fold.
+func TestMoreLimitsEachSavesByItself(t *testing.T) {
 	t.Parallel()
 	u, fl := limitsLevelsSite(t)
 	b := u.page()
-	for _, want := range []string{`id="limits-form"`, `id="limits-save-bar"`, `name="run_minutes" value="180"`, `form="limits-form"`, `name="has" value="biggest_task"`, `>Discard</a>`} {
-		if !strings.Contains(b, want) {
-			t.Fatalf("the fold lacks %q:\n%s", want, b)
+	fold := b[strings.Index(b, `<details id="more-limits"`):]
+	fold = fold[:strings.Index(fold, "</details>")]
+	const auto = `hx-trigger="submit, change" hx-sync="closest [data-autosave]:drop"`
+	steppers, forms := strings.Count(fold, `class="stepper"`), strings.Count(fold, `name="limit" value="`)
+	if steppers != len(limitDefs) || forms != len(limitFormDefs) || strings.Count(fold, auto) != steppers+forms {
+		t.Fatalf("%d steppers and %d small forms, %d save by themselves:\n%s", steppers, forms, strings.Count(fold, auto), fold)
+	}
+	if n := strings.Count(fold, `name="v" value="`+u.limitsVersion()+`"`); n < steppers+forms {
+		t.Errorf("%d of %d forms send the version they were drawn with", n, steppers+forms)
+	}
+	for _, gone := range []string{"save-bar", "Discard", "Not saved yet", "save_all"} {
+		if strings.Contains(fold, gone) {
+			t.Errorf("the fold still has %q", gone)
 		}
 	}
-	for _, gone := range []string{"Set quiet hours", `aria-label="One less: Longest run"`} {
-		// The − and + still show, as buttons that only change the box.
-		if strings.Contains(b, gone) && gone == "Set quiet hours" {
-			t.Errorf("a control still saves on its own: %q", gone)
-		}
+	// − sends the box's own number too: the pressed one is saved, alone.
+	code, b := u.postLimits(url.Values{"run_minutes": {"180"}, "run_minutes.step": {"170"}, "v": {u.limitsVersion()}}, true)
+	if code != http.StatusOK || !strings.Contains(b, "Saved: Longest run 180 minutes → 170 minutes") || !strings.Contains(b, ">Undo</button>") {
+		t.Fatalf("a press of −: %d\n%s", code, b)
 	}
-	if strings.Contains(b, `name="run_minutes" value="170"`) {
-		t.Errorf("a stepper still saves at once")
+	set := fl.level(apiRepo).Level.Settings
+	if set[levels.RunMinutes].Value != 170 || set[levels.ReviewRounds].IsSet() {
+		t.Fatalf("stored run %v, rounds %v", set[levels.RunMinutes].Value, set[levels.ReviewRounds].Value)
 	}
-	// Two controls changed, one Save.
+}
+
+// A page from before each limit saved by itself sends the whole form: nothing
+// of it is saved, not just its first number, and the page says so.
+func TestMoreLimitsWholeFormFromAnOldPageSavesNothing(t *testing.T) {
+	t.Parallel()
+	u, fl := limitsLevelsSite(t)
 	code, b := u.postLimits(url.Values{"save_all": {"1"}, "run_minutes": {"120"}, "review_rounds": {"2"}, "v": {u.limitsVersion()}}, true)
-	if code != http.StatusOK || !strings.Contains(b, "Saved: Longest run 180 minutes → 120 minutes; Review rounds 3 rounds → 2 rounds") {
-		t.Fatalf("one save: %d\n%s", code, b)
+	if code != http.StatusOK || !strings.Contains(b, "Nothing was saved") {
+		t.Fatalf("old page: %d\n%s", code, b)
 	}
-	if fl.level(apiRepo).Level.Settings[levels.RunMinutes].Value != 120 || fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value != 2 {
-		t.Fatalf("stored %v and %v, want 120 and 2", fl.level(apiRepo).Level.Settings[levels.RunMinutes].Value, fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value)
-	}
-	// A number and a small form together.
-	form := url.Values{"save_all": {"1"}, "run_minutes": {"100"}, "review_rounds": {"2"}, "has": {"biggest_task", "use_leftover", "plan_limit"},
-		"amount": {"900k"}, "hold": {"1"}, "percent": {"95"}, "v": {u.limitsVersion()}}
-	code, b = u.postLimits(form, true)
-	if code != http.StatusOK || !strings.Contains(b, "Longest run 120 minutes → 100 minutes") || !strings.Contains(b, "Biggest task none → 900k tokens, big tasks held") {
-		t.Fatalf("two kinds: %d\n%s", code, b)
-	}
-	// Boxes left as they are (the plan limit at its default, the leftover
-	// box off) are not changes: nothing is set for them here.
-	if fl.level(apiRepo).Level.Settings[levels.PlanLimit].IsSet() || fl.level(apiRepo).Level.Settings[levels.UseLeftover].IsSet() || fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value != 2 {
-		t.Fatalf("an unchanged box was saved")
-	}
-	// Save with nothing changed says so.
-	form.Set("v", u.limitsVersion())
-	if code, b = u.postLimits(form, true); code != http.StatusOK || !strings.Contains(b, "Nothing changed") {
-		t.Fatalf("nothing changed: %d\n%s", code, b)
-	}
-}
-
-// "Looser:" is asked once for the whole form, and nothing is saved, not
-// even the stricter change, until Use it.
-func TestMoreLimitsOneSaveAsksLooserOnce(t *testing.T) {
-	t.Parallel()
-	u, fl := limitsLevelsSite(t)
-	form := url.Values{"save_all": {"1"}, "run_minutes": {"300"}, "review_rounds": {"5"}, "has": {"use_leftover"}, "leftover": {"1"}, "v": {u.limitsVersion()}}
-	code, b := u.postLimits(form, true)
-	if code != http.StatusOK || strings.Count(b, `class="ui-looser"`) != 1 || !strings.Contains(b, "a run may take up to 300 minutes") || !strings.Contains(b, "review round") || !strings.Contains(b, "agents use what&#39;s left") {
-		t.Fatalf("question: %d\n%s", code, b)
-	}
-	if fl.level(apiRepo).Level.Settings[levels.RunMinutes].IsSet() || fl.level(apiRepo).Level.Settings[levels.UseLeftover].IsSet() {
-		t.Fatalf("saved before Use it")
-	}
-	if !strings.Contains(b, `name="save_all" value="1"`) || !strings.Contains(b, `name="run_minutes" value="300"`) {
-		t.Fatalf("Use it doesn't send the whole form back:\n%s", b)
-	}
-	form.Set("confirm", fieldAfter(b, `name="confirm" value="`, `"`))
-	form.Set("v", u.limitsVersion())
-	code, b = u.postLimits(form, true)
-	if code != http.StatusOK || !strings.Contains(b, "Saved: ") || fl.level(apiRepo).Level.Settings[levels.RunMinutes].Value != 300 || fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value != 5 {
-		t.Fatalf("use it: %d\n%s", code, b)
-	}
-	if on, _ := fl.level(apiRepo).Level.Settings[levels.UseLeftover].Value.(bool); !on {
-		t.Fatalf("use_leftover not on")
-	}
-}
-
-// A refused or stale Save saves none of the changes and says what to do.
-func TestMoreLimitsOneSaveRefusedSavesNothing(t *testing.T) {
-	t.Parallel()
-	u, fl := limitsLevelsSite(t)
-	saved := func() bool {
-		return fl.level(apiRepo).Level.Settings[levels.RunMinutes].IsSet() || fl.level(apiRepo).Level.Settings[levels.ReviewRounds].IsSet()
-	}
-	// One number out of range.
-	code, b := u.postLimits(url.Values{"save_all": {"1"}, "run_minutes": {"120"}, "review_rounds": {"99"}, "v": {u.limitsVersion()}}, true)
-	if !strings.Contains(b, "Nothing was saved") || !strings.Contains(b, "Type one in that range") || saved() {
-		t.Fatalf("out of range: %d saved=%v\n%s", code, saved(), b)
-	}
-	// A small form with a bad box.
-	code, b = u.postLimits(url.Values{"save_all": {"1"}, "run_minutes": {"120"}, "has": {"biggest_task"}, "amount": {"lots"}, "v": {u.limitsVersion()}}, true)
-	if !strings.Contains(b, "Nothing was saved: type the biggest task") || saved() {
-		t.Fatalf("bad box: %d\n%s", code, b)
-	}
-	// The form was open while something else changed.
-	v := u.limitsVersion()
-	if c, _ := u.postLimits(url.Values{"review_rounds": {"2"}, "v": {v}}, true); c != http.StatusOK {
-		t.Fatalf("other change: %d", c)
-	}
-	code, b = u.postLimits(url.Values{"save_all": {"1"}, "run_minutes": {"120"}, "v": {v}}, true)
-	if !strings.Contains(b, "Nothing was saved: a limit changed while you were looking") || fl.level(apiRepo).Level.Settings[levels.RunMinutes].IsSet() {
-		t.Fatalf("stale: %d\n%s", code, b)
-	}
-	// A limit locked above is refused with who can unlock it, and the other
-	// change in the same Save isn't made.
-	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60, Lock: levels.Locked})
-	code, b = u.postLimits(url.Values{"save_all": {"1"}, "run_minutes": {"50"}, "review_rounds": {"1"}, "v": {u.limitsVersion()}}, true)
-	if !strings.Contains(b, "is locked by organization acme") || fl.level(apiRepo).Level.Settings[levels.ReviewRounds].Value != 2 {
-		t.Fatalf("locked: %d %s", code, b[max(0, strings.Index(b, "ui-notice")-50):][:min(600, len(b))])
-	}
-}
-
-// Discard drops what was typed: it is a link back to the saved page, so
-// nothing is posted.
-func TestMoreLimitsDiscardPostsNothing(t *testing.T) {
-	t.Parallel()
-	u, fl := limitsLevelsSite(t)
-	b := u.page()
-	i := strings.Index(b, `id="limits-save-bar"`)
-	if i < 0 || !strings.Contains(b[i:], `href="/r/acme/app/agents#more-limits"`) {
-		t.Fatalf("no Discard link in the bar:\n%s", b)
-	}
-	if fl.level(apiRepo).Level.Settings[levels.RunMinutes].IsSet() {
-		t.Fatalf("something is set without a Save")
+	if set := fl.level(apiRepo).Level.Settings; set[levels.RunMinutes].IsSet() || set[levels.ReviewRounds].IsSet() {
+		t.Fatal("part of the old form was saved")
 	}
 }
 

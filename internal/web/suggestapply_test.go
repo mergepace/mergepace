@@ -547,3 +547,17 @@ func TestSuggestionFoldersFirstHeldBack(t *testing.T) {
 		}
 	}
 }
+
+// A suggestion a trial tries first says so, not that Mergepace turns it on
+// (#960).
+func TestTriedSentenceSaysItIsTried(t *testing.T) {
+	t.Parallel()
+	got := triedSentence("5 pull requests waited 30m: tasks aren't handed out in free folders first here. Mergepace turns that back on.")
+	want := "5 pull requests waited 30m: tasks aren't handed out in free folders first here. " + stats.WhyTried
+	if got != want {
+		t.Errorf("triedSentence = %q, want %q", got, want)
+	}
+	if got := triedSentence("Keep fewer tasks open."); !strings.HasSuffix(got, stats.WhyTried) || strings.Contains(got, "turns that back on") {
+		t.Errorf("triedSentence = %q", got)
+	}
+}

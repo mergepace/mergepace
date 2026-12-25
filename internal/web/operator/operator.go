@@ -39,6 +39,10 @@ type Store interface {
 	OperatorLog(ctx context.Context, before int64, limit int) ([]store.OperatorAct, error)
 	OperatorRepoOrder(ctx context.Context, owner string) ([]string, error)
 	OperatorRuns(ctx context.Context, person int64) ([]string, error)
+	// The reports (reports.go).
+	ReportOfCase(ctx context.Context, caseID int64) (store.SavedReport, bool, error)
+	ReportTurns(ctx context.Context, cases []int64) (map[int64]operator.Turn, error)
+	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
 }
 
 // Deps is all the pages take from the server.
@@ -86,6 +90,10 @@ type Deps struct {
 	// admin.FreshFor goes, coming back to back.
 	SignedInAt  func(r *http.Request) time.Time
 	SignInAgain func(back string) string
+	// Answered tells person, who sent the report on case caseID, in the
+	// app that the team answered it with message msg, once per message;
+	// nil: they see it on their report only.
+	Answered func(ctx context.Context, person, caseID, msg int64) error
 }
 
 // Wait bounds the pages' reads.
@@ -130,6 +138,8 @@ type View struct {
 	// Case is the one case; Closed says it is closed already (a second
 	// press says so, it isn't an error).
 	Case *CaseView
+	// Report is the case's report, when it is one (reports.go).
+	Report *ReportView
 	// Workspace is the workspace page's parts (Page "workspace").
 	Workspace *WorkspaceView
 	// People is the list of accounts (Page "people"), Person one of them
@@ -176,6 +186,7 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("GET /admin", d.Wrap(h.cases))
 	mux.Handle("GET /admin/case/{id}", d.Wrap(h.caseOf))
 	mux.Handle("POST /admin/case/{id}/close", d.Wrap(h.closeCase))
+	mux.Handle("POST /admin/case/{id}/answer", d.Wrap(h.answer))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
 	mux.Handle("GET /admin/people", d.Wrap(h.people))
 	mux.Handle("GET /admin/person/{id}", d.Wrap(h.person))
@@ -322,7 +333,6 @@ func (h *handler) casesView(r *http.Request) *View {
 	own := h.runs(ctx, db, r)
 	all := len(cases)
 	cases = leaveOut(cases, own)
-	v.Head.Line = countLine(len(cases))
 	v.Day = h.dayLanes(ctx, db, cases, own)
 	if len(cases) == 0 {
 		v.Head.Line = "Nothing needs you."
@@ -332,18 +342,55 @@ func (h *handler) casesView(r *http.Request) *View {
 		}
 		return v
 	}
-	// The oldest first: the store lists the newest first.
+	turns := h.turns(ctx, db, cases)
+	// What needs you first, then reports waiting for their sender; each
+	// the oldest first: the store lists the newest first.
+	var waiting []ui.Row
 	for i := len(cases) - 1; i >= 0; i-- {
 		c := cases[i]
 		row := ui.Row{
-			Title:  sentence(c),
-			Line:   sourceName(c.Source) + ", opened " + when(c.Opened, h.Now()),
-			Action: &ui.Action{Label: "Look at it", Href: "/admin/case/" + strconv.FormatInt(c.ID, 10), Primary: len(v.Rows) == 0},
-			ID:     "case-" + strconv.FormatInt(c.ID, 10),
+			Title: sentence(c),
+			Line:  sourceName(c.Source) + ", opened " + when(c.Opened, h.Now()),
+			ID:    "case-" + strconv.FormatInt(c.ID, 10),
+		}
+		row.Action = &ui.Action{Label: "Look at it", Href: "/admin/case/" + strconv.FormatInt(c.ID, 10)}
+		if t, ok := turns[c.ID]; ok {
+			row.Pill = turnPill(t)
+			if t == operator.TheirsTurn {
+				waiting = append(waiting, row)
+				continue
+			}
 		}
 		v.Rows = append(v.Rows, row)
 	}
+	// A report waiting for its sender doesn't need you.
+	v.Head.Line = countLine(len(v.Rows))
+	if len(v.Rows) == 0 {
+		v.Head.Line = "Nothing needs you."
+	}
+	v.Rows = append(v.Rows, waiting...)
+	v.Rows[0].Action.Primary = true
 	return v
+}
+
+// turns is whose turn it is on each report among cases. When that can't
+// be read, none has a turn: each is listed as needing you.
+func (h *handler) turns(ctx context.Context, db Store, cases []store.OperatorCase) map[int64]operator.Turn {
+	var ids []int64
+	for _, c := range cases {
+		if c.Source == operator.Report {
+			ids = append(ids, c.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	turns, err := db.ReportTurns(ctx, ids)
+	if err != nil {
+		h.Log.Warn("operator page: couldn't read whose turn the reports are, so each is listed as needing you", "err", err)
+		return nil
+	}
+	return turns
 }
 
 // runs are the owners of the workspaces the person behind r runs
@@ -467,6 +514,10 @@ func (h *handler) caseOf(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		http.NotFound(w, r)
 		return
+	}
+	h.withReport(ctx, db, v, id, r)
+	if v.Report != nil && r.URL.Query().Get("done") == "sent" {
+		v.Notice = msgSent
 	}
 	h.show(w, r, http.StatusOK, v)
 }

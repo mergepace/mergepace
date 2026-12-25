@@ -88,6 +88,11 @@ type repoAlerts struct {
 	// Router is the file's handoff.open_pull_request and agents.authors,
 	// for the router's settings (#6598), read the same fail-closed way.
 	Router config.RepoRouterSettings
+	// AppErrorsRefused says why the file's app_errors.orgs doesn't count
+	// (config.RepoAppErrors), for the Repository files row; "" when the
+	// file doesn't name it. It never counts either way: only the server's
+	// file names who is offered errors from their app.
+	AppErrorsRefused string
 	// LabelHow and LabelLines say how to turn tasks.create_label on in
 	// the existing file without breaking it (config.CreateLabelChange);
 	// Broken: the file can't be parsed, so nothing can be added to it
@@ -360,6 +365,9 @@ func (s *Server) repoAlertsFor(ctx context.Context, repo string, fresh time.Dura
 		a.RerunReportedFlakyOnPulls = config.RepoRerunReportedFlakyOnPulls(body)
 		a.NotMineOtherPRs = config.RepoNotMineOtherPRs(body)
 		a.Router = config.RepoRouter(body)
+		if err := config.RepoAppErrors(body); err != nil {
+			a.AppErrorsRefused = err.Error()
+		}
 		al, err := config.RepoAlerts(body)
 		switch {
 		case err != nil:

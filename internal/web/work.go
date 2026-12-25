@@ -155,10 +155,13 @@ type workCard struct {
 
 // workStuck are the tasks (by ref) and pull requests (by number) Today's
 // Needs you lists as stuck, so the board shows them red and its Needs you
-// filter keeps them.
+// filter keeps them. What Mergepace is dealing with itself isn't among them.
 func workStuck(lines []stuckLine) (tasks map[string]bool, pulls map[int]bool) {
 	tasks, pulls = map[string]bool{}, map[int]bool{}
 	for _, l := range lines {
+		if l.OnIt {
+			continue
+		}
 		if l.SetAside != "" {
 			tasks[l.SetAside] = true
 		}

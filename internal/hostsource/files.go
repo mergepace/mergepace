@@ -20,6 +20,21 @@ func (r *Repo) Ident(ctx context.Context) (host, id string, err error) {
 	return r.host, f.RepoID, nil
 }
 
+// Owner is Ident, with the ID there of who the repository belongs to: the
+// organization's rules are found by it.
+func (r *Repo) Owner(ctx context.Context) (host, owner, id string, err error) {
+	if host, id, err = r.Ident(ctx); err != nil {
+		return "", "", "", err
+	}
+	f, err := r.s.find(ctx, r.host, r.path)
+	if err == nil && f.OwnerID == "" {
+		err = errNoOwner
+	}
+	return host, f.OwnerID, id, err
+}
+
+var errNoOwner = errors.New("the repository's connection doesn't say whose it is")
+
 // DefaultHead is the default branch and the commit at its tip.
 func (r *Repo) DefaultHead(ctx context.Context, owner, name string) (branch, head string, err error) {
 	if branch, err = r.DefaultBranch(ctx, owner, name); err != nil {

@@ -38,6 +38,12 @@ type fake struct {
 	wsDown map[string]bool
 	// workspaces are the owners the workspace page finds.
 	workspaces map[string]store.OrgRow
+	// reports are the reports by case ID (reports_test.go); reportsDown
+	// fails their reads, turnsDown the Cases list's read of whose turn.
+	reports     map[int64]*store.SavedReport
+	reportsDown bool
+	turnsDown   bool
+	lastMessage int64
 }
 
 var errDown = errors.New("down")
@@ -192,6 +198,9 @@ func text(v *View) string {
 	}
 	for _, r := range v.Rows {
 		fmt.Fprintf(&b, "%s | %s | %s", r.Title, r.Line, r.Action.Label)
+		if r.Pill != nil {
+			b.WriteString(" (" + r.Pill.Text + ")")
+		}
 		if r.Action.Primary {
 			b.WriteString(" [filled]")
 		}
@@ -208,6 +217,9 @@ func text(v *View) string {
 			}
 		}
 		b.WriteString(c.EndedLine + "\n")
+	}
+	if rv := v.Report; rv != nil {
+		b.WriteString(reportText(rv))
 	}
 	for _, e := range v.Timeline.Events {
 		fmt.Fprintf(&b, "%s | %s\n", e.What, e.Why)

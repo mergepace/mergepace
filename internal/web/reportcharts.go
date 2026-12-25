@@ -264,6 +264,22 @@ type answerFacts struct {
 	HostMerged int
 }
 
+const (
+	// manyTimesPct is the change from last week, in percent, from which the
+	// answer gives last week's count instead: "up 2793%" says nothing.
+	manyTimesPct = 200
+	// mainRedMinShare is the part of the period main must have been broken
+	// for it to be the one thing to fix while a biggest wait is known.
+	mainRedMinShare = 0.05
+)
+
+// mainRedIsWorst says that main being broken is what to fix first: nothing
+// is known to wait, or main was broken for mainRedMinShare of the period.
+func (f answerFacts) mainRedIsWorst() bool {
+	period := time.Duration(f.Days) * 24 * time.Hour
+	return f.MainRed > 0 && (f.BigName == "" || f.MainRed.Seconds() >= mainRedMinShare*period.Seconds())
+}
+
 // reportAnswerOf is the Report's answer card: what merged (against last
 // week, for a week), then the one thing to fix.
 func reportAnswerOf(f answerFacts) *uiStatus {
@@ -282,6 +298,8 @@ func reportAnswerOf(f answerFacts) *uiStatus {
 		case changePct(f.ThisWeek, f.LastWeek) < stats.HeadlineChangePct:
 			// The limit Today and the digest use, so they agree.
 			a.Title += ", about the same as last week"
+		case f.ThisWeek > f.LastWeek && changePct(f.ThisWeek, f.LastWeek) >= manyTimesPct:
+			a.Title += ", up from " + strconv.Itoa(f.LastWeek) + " last week"
 		case f.ThisWeek > f.LastWeek:
 			a.Title += ", up " + strconv.Itoa(changePct(f.ThisWeek, f.LastWeek)) + "% on last week"
 		default:
@@ -290,14 +308,14 @@ func reportAnswerOf(f answerFacts) *uiStatus {
 		a.Title += "."
 	}
 	switch {
-	case f.MainRed > 0:
+	case f.mainRedIsWorst():
 		a.Text = "The one thing to fix: main was broken for " + stats.Duration(f.MainRed)
 		if f.Flaky > 0 {
 			a.Text += ", and " + plural(f.Flaky, "test fails", "tests fail") + " at random"
 		}
 		a.Text += "."
 	case f.BigName != "":
-		a.Text = "The biggest wait: " + f.BigName + ", " + f.BigShare + " of the time."
+		a.Text = "The biggest wait: " + f.BigName + ", " + f.BigShare + " of all waiting."
 	}
 	return a
 }
