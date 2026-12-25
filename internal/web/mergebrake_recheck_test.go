@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -346,5 +347,35 @@ func TestBrakeRecheckHeldBlockingFirst(t *testing.T) {
 	// #2 blocks two tasks, #1 one, #3 none.
 	if !at(2).Before(at(1)) || !at(1).Before(at(3)) {
 		t.Fatalf("check times #1 %v, #2 %v, #3 %v: want #2, then #1, then #3", at(1), at(2), at(3))
+	}
+}
+
+// When merging starts again, the held pull requests are checked again and
+// one train is gathered from them (#932): it waits for every planned check,
+// GatherLimit after the last one at the latest. While merging is still
+// stopped nothing is gathered.
+func TestBrakeRecheckHeldGathersATrain(t *testing.T) {
+	t.Parallel()
+
+	app, _, _, _ := trainSite(t)
+	now := time.Now()
+	app.Now = func() time.Time { return now }
+	held := map[int]time.Time{}
+	for pr := 1; pr <= 8; pr++ {
+		held[pr] = now.Add(-time.Duration(pr) * time.Minute)
+	}
+	redMain(app)
+	app.brakeRecheckHeld(context.Background(), "acme/app", held)
+	if _, ok := app.train().gathers.Get("acme/app"); ok {
+		t.Fatal("gathered while main is red")
+	}
+	greenMain(app)
+	app.brakeRecheckHeld(context.Background(), "acme/app", held)
+	g, ok := app.train().gathers.Get("acme/app")
+	if !ok || g.Planned != 8 || len(g.Waiting) != 8 || !g.Until.Equal(now.Add(7*time.Second+mergequeue.GatherLimit)) {
+		t.Fatalf("gather %+v (%v)", g, ok)
+	}
+	if got := len(queuedPRs(app)); got != 8 {
+		t.Fatalf("%d checks queued, want 8", got)
 	}
 }

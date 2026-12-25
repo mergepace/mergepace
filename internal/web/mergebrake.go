@@ -1554,6 +1554,9 @@ func (s *Server) brakeRecheckHeld(ctx context.Context, repo string, held map[int
 	}
 	sortHeldRecheck(prs, held, blocks)
 	now := s.Now()
+	// One train takes those that are ready once all were checked, not the
+	// first two checked (#932: trainGatherChecked).
+	trainGatherStart(ctx, s, repo, prs, now.Add(time.Duration(len(prs)-1)*time.Second))
 	for i, pr := range prs {
 		s.forgetPR(repo, pr)
 		s.schedule(checkJob{repo: repo, pr: pr, at: now.Add(time.Duration(i) * time.Second)})

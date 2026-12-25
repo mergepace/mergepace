@@ -1673,6 +1673,18 @@ Mergepace looks at what changed on its base branch (main) since then:
   `repo_status`'s `train` line says which train runs, or why none does
   ("only one pull request is ready", "merge trains are off", "the code host's
   merge queue is on" …).
+- When merging starts again after a stop (the stop ended by itself, an
+  admin pressed **Resume merging**, or main turned green), Mergepace checks
+  the pull requests it held again first, one second apart, and builds one
+  train from all that are ready, up to `merge.train_size` (6 unless changed),
+  instead of sending the first two checked. The train leaves as soon as each
+  was checked or that many are ready, and at most a minute after the last
+  check was planned, with what is ready then. Meanwhile a pull request that
+  could merge on its own waits for that train too (the fix for main never
+  waits), and its held line and `repo_status`'s `train` line say "Merging
+  starts again: checking N pull requests, then one train takes those that
+  are ready." A restart meanwhile only means the train leaves at once, as
+  outside this case.
 - Several pull requests in one folder are ready at once: Mergepace lets one
   through and the others say "Waiting: #N merges first". Once #N merges,
   main moved under them, so each is updated and tested again before it
