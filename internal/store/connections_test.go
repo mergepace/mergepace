@@ -777,3 +777,88 @@ func TestServingConnections(t *testing.T) {
 		t.Errorf("a repository nothing serves: %+v %v", got, err)
 	}
 }
+
+// A refused sign-in is saved with its first time, ends with the next call
+// that works or a new secret, and never marks a revoked connection.
+func TestConnectionSignInRefused(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 9, 12, 0, 0, time.UTC)
+	sealer, err := secret.NewSealer("connections test key: thirty-two characters or more")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := testConnection("c-1", "github.com:41", now)
+	c.SealedSecret = sealer.Seal(c.ID, `{"token":"t0p"}`)
+	if err := db.AddConnection(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	read := func() Connection {
+		t.Helper()
+		got, ok, err := db.LevelConnection(ctx, "repo", "github.com:41", "fake")
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		return got
+	}
+	if got := read(); got.Refused() || got.RefusedAt != nil {
+		t.Fatalf("new: refused %v", got.RefusedAt)
+	}
+	// The first refusal is kept; a later one doesn't move it.
+	for _, at := range []time.Time{now, now.Add(time.Hour)} {
+		if err := db.MarkConnectionRefused(ctx, c.ID, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := read(); !got.Refused() || !got.RefusedAt.Equal(now) {
+		t.Fatalf("refused: %v", got.RefusedAt)
+	}
+	// A call that worked before the refusal doesn't end it; one after does.
+	if err := db.MarkConnectionUsed(ctx, c.ID, "references", now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !got.Refused() {
+		t.Fatal("an older call that worked ended the refusal")
+	}
+	if err := db.MarkConnectionUsed(ctx, c.ID, "references", now.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got.Refused() || got.RefusedAt != nil {
+		t.Fatalf("a call that worked didn't end it: %v", got.RefusedAt)
+	}
+	// A refusal older than the last call that worked is left out (it
+	// raced the call).
+	if err := db.MarkConnectionRefused(ctx, c.ID, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got.Refused() {
+		t.Fatal("a refusal before the last call that worked was saved")
+	}
+	// A new secret ends it.
+	later := now.Add(3 * time.Hour)
+	if err := db.MarkConnectionRefused(ctx, c.ID, later); err != nil {
+		t.Fatal(err)
+	}
+	got := read()
+	sealed := sealer.Seal(c.ID, `{"token":"n3w"}`)
+	if ok, err := db.SetConnectionSecret(ctx, c.ID, got.SealedSecret, sealed, nil, "octo", later); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if got := read(); got.Refused() || got.RefusedAt != nil {
+		t.Fatalf("a new secret didn't end it: %v", got.RefusedAt)
+	}
+	// A revoked connection is never refused.
+	if err := db.MarkConnectionRefused(ctx, c.ID, later.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := db.RevokeConnectionSecret(ctx, c.ID, sealed, "octo", later.Add(2*time.Minute)); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if err := db.MarkConnectionRefused(ctx, c.ID, later.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got.Refused() || got.RefusedAt != nil {
+		t.Fatalf("revoked: refused %v", got.RefusedAt)
+	}
+}

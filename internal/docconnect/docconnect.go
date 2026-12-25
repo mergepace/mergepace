@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
@@ -77,11 +78,16 @@ func (r Repo) Workspace() string {
 
 // Read is the outcome of one read: the document, or why not. Stop is a
 // read that found the page may not be sent at all now (agentrules.Read's
-// Stop): nothing old is served either.
+// Stop): nothing old is served either. Refused is a read the source
+// answered by refusing the connection's sign-in (a token that ran out):
+// not a stop, so the text read before is still served (marked, see
+// Gate.ReadOn), and the connection is marked refused by its log
+// (Uses.Log).
 type Read struct {
-	Doc  sources.Doc
-	Err  error
-	Stop bool
+	Doc     sources.Doc
+	Err     error
+	Stop    bool
+	Refused bool
 }
 
 func stop(err error) Read    { return Read{Err: err, Stop: true} }
@@ -148,13 +154,34 @@ func (rd *Reader) Read(ctx context.Context, src sources.Through, level, at, addr
 		// scope is checked with no repository named.
 		g.Test = true
 	}
+	var log func(context.Context, integration.Use)
 	if rd.Log != nil {
 		org, _, _ := strings.Cut(at, "/")
-		g.Log = rd.Log(conn, strings.ToLower(strings.TrimSpace(org)), forRepo)
+		log = rd.Log(conn, strings.ToLower(strings.TrimSpace(org)), forRepo)
+	}
+	// Each call's answer is seen here, so a refused sign-in is told apart
+	// from a page that failed whatever words the source put in its error.
+	var mu sync.Mutex
+	refused := false
+	g.Log = func(ctx context.Context, u integration.Use) {
+		if integration.SignInRefusedStatus(u.Status) {
+			mu.Lock()
+			refused = true
+			mu.Unlock()
+		}
+		if log != nil {
+			log(ctx, u)
+		}
 	}
 	reader := src.Through(rd.Client, func(context.Context) (integration.Connection, error) { return opened, nil })
 	doc, err := sources.Fetch(integration.WithGuard(ctx, g), reader, address)
-	if err != nil {
+	mu.Lock()
+	refused = refused || integration.IsSignInRefused(err)
+	mu.Unlock()
+	switch {
+	case err != nil && refused:
+		return Read{Err: RefusedError(title), Refused: true}
+	case err != nil:
 		return Read{Err: err, Stop: errors.Is(err, integration.ErrOutOfScope)}
 	}
 	return Read{Doc: doc}
@@ -208,12 +235,26 @@ func (g *Gate) Serves(ctx context.Context, src sources.Through, workspace, repo,
 	if g == nil || g.Store == nil || workspace == "" || repo == "" {
 		return false
 	}
+	c, err := g.conn(ctx, src, workspace)
+	if err != nil || c.SealedSecret == nil || !c.Serves(repo) {
+		return false
+	}
+	return src.Within(integration.Connection{Options: c.Options, Scope: c.Scope}, address) == nil
+}
+
+// conn is workspace's connection to src, read once per Gate: errNoConn
+// when there is none, the store's error when it can't be read (not kept:
+// the next answer asks again).
+func (g *Gate) conn(ctx context.Context, src sources.Through, workspace string) (store.Connection, error) {
+	if g == nil || g.Store == nil || workspace == "" {
+		return store.Connection{}, errNoConn
+	}
 	key := workspace + " " + src.Name()
 	c, ok := g.read[key]
 	if !ok {
 		conn, found, err := g.Store.LevelConnection(ctx, Level, workspace, src.Name())
 		if err != nil {
-			return false // not kept: the next answer asks again
+			return store.Connection{}, err
 		}
 		if g.read == nil {
 			g.read = map[string]gateConn{}
@@ -221,8 +262,8 @@ func (g *Gate) Serves(ctx context.Context, src sources.Through, workspace, repo,
 		c = gateConn{conn, found}
 		g.read[key] = c
 	}
-	if !c.found || c.conn.SealedSecret == nil || !c.conn.Serves(repo) {
-		return false
+	if !c.found {
+		return store.Connection{}, errNoConn
 	}
-	return src.Within(integration.Connection{Options: c.conn.Options, Scope: c.conn.Scope}, address) == nil
+	return c.conn, nil
 }
