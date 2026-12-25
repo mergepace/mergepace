@@ -169,3 +169,18 @@ func TestSetupRepoFilesDoesNotAskCIWithoutTheDefaultBranch(t *testing.T) {
 		t.Errorf("CI asked %d times without a default branch", asked)
 	}
 }
+
+// #963: what the repository's file says that doesn't count there comes
+// first, also when the levels can't be read.
+func TestRepoFilesStepSaysWhatDoesntCount(t *testing.T) {
+	t.Parallel()
+	v := repoFilesView{Refused: []string{config.RepoAppErrorsOrgsRefused}}
+	got, clean := v.text(filesRow(file("readme", "present")))
+	if got != config.RepoAppErrorsOrgsRefused || clean {
+		t.Errorf("text %q, clean %v", got, clean)
+	}
+	v.Unread = "the settings couldn't be read. Reload to try again"
+	if got, _ = v.text(filesRow(file("readme", "present"))); !strings.HasPrefix(got, config.RepoAppErrorsOrgsRefused+" Can't check:") {
+		t.Errorf("unread: %q", got)
+	}
+}

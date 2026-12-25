@@ -154,3 +154,34 @@ func TestAppErrorsChangeNeedsOrgAdmin(t *testing.T) {
 		t.Errorf("text kept, act changed: %v", err)
 	}
 }
+
+// #963: app_errors.orgs in a repository's own file is refused, with words
+// a person reads on Setup; the rest of app_errors, and other files, aren't.
+func TestRepoAppErrorsRefusesOrgs(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		file    string
+		refused bool
+	}{
+		"orgs listed":        {"app_errors:\n  act: ask\n  orgs: [acme]\n", true},
+		"orgs empty":         {"app_errors:\n  orgs: []\n", true},
+		"flow style":         {"app_errors: {orgs: [acme]}\n", true},
+		"no orgs":            {"app_errors:\n  act: ask\n  helper_sees: names\n", false},
+		"no app_errors":      {"alerts:\n  issue: true\n", false},
+		"orgs elsewhere":     {"tasks:\n  orgs: [acme]\n", false},
+		"empty file":         {"", false},
+		"can't be parsed":    {"app_errors: [\n", false},
+		"app_errors a value": {"app_errors: on\n", false},
+	} {
+		err := RepoAppErrors([]byte(tc.file))
+		if (err != nil) != tc.refused {
+			t.Errorf("%s: %v, want refused %v", name, err, tc.refused)
+		}
+		if err != nil && err.Error() != RepoAppErrorsOrgsRefused {
+			t.Errorf("%s: %q", name, err)
+		}
+	}
+	if !strings.Contains(RepoAppErrorsOrgsRefused, "Remove it") {
+		t.Errorf("no next step: %q", RepoAppErrorsOrgsRefused)
+	}
+}
