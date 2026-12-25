@@ -297,7 +297,7 @@ func decisionProblem(err error) string {
 	case errors.Is(err, decisions.ErrEmpty), errors.Is(err, decisions.ErrTooLong), errors.Is(err, ErrDecisionsNeedDatabase), errors.Is(err, ErrDecisionNotFound), errors.Is(err, ErrSuggestionGone):
 		return err.Error()
 	}
-	return "Mergepace couldn't save that just now. Try again in a minute."
+	return "Couldn't save the decision. Nothing changed. Try again in 1 minute."
 }
 
 func decisionCode(err error) int {
