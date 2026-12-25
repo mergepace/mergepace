@@ -22,7 +22,7 @@
   {{with .Result}}<p role="status"><strong>{{.}}</strong></p>{{end}}
   {{with .Waits}}<p>{{.}}</p>{{end}}
   {{with $why.StartNow}}{{with .Result}}<p role="status"><strong>{{.}}</strong></p>{{end}}{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}{{if .Button}}
-  <form method="post" action="{{$why.TaskHref}}">
+  <form method="post" action="{{$why.TaskHref}}" hx-post="{{$why.TaskHref}}" hx-target="#task-error" hx-select="#task-error" hx-swap="outerHTML" hx-sync="this:drop">
     <input type="hidden" name="start" value="1">
     <button type="submit" class="primary">Start now</button>
   </form>
