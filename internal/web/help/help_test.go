@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/operator"
-	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/help/helptest"
 )
 
 var t0 = time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
@@ -21,53 +21,10 @@ var t0 = time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
 // me is the signed-in person's account ID.
 const me = 7
 
-// fake is the reports in memory, keeping what SaveReport is given.
-type fake struct {
-	mu      sync.Mutex
-	saved   []store.SavedReport // by case ID, 1-based
-	saveErr error
-	listErr error
-}
-
-func (f *fake) SaveReport(_ context.Context, r operator.ReportFacts, happened, expected string, now time.Time) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.saveErr != nil {
-		return 0, f.saveErr
-	}
-	if err := operator.CheckReport(happened, expected); err != nil {
-		return 0, err
-	}
-	id := int64(len(f.saved) + 1)
-	f.saved = append(f.saved, store.SavedReport{ReportFacts: r, Case: id, Happened: happened, Expected: expected, Sent: now, Turn: operator.OursTurn})
-	return id, nil
-}
-
-func (f *fake) ReportsOf(_ context.Context, person, _ int64, _ int) ([]store.SavedReport, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []store.SavedReport
-	for i := len(f.saved) - 1; i >= 0; i-- {
-		if f.saved[i].PersonID == person {
-			out = append(out, f.saved[i])
-		}
-	}
-	return out, f.listErr
-}
-
-func (f *fake) ReportFor(_ context.Context, person, id int64) (store.SavedReport, bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if id < 1 || id > int64(len(f.saved)) || f.saved[id-1].PersonID != person {
-		return store.SavedReport{}, false, nil
-	}
-	return f.saved[id-1], true, nil
-}
-
 // site is the pages on a mux with the server's own pages beside them.
 type site struct {
 	mux  *http.ServeMux
-	db   *fake
+	db   *helptest.Reports
 	on   bool // reports on
 	who  int64
 	open map[string]bool // repositories the person can open now
@@ -83,7 +40,7 @@ type site struct {
 
 func newSite(t *testing.T) *site {
 	t.Helper()
-	s := &site{mux: http.NewServeMux(), db: &fake{}, on: true, who: me,
+	s := &site{mux: http.NewServeMux(), db: &helptest.Reports{}, on: true, who: me,
 		open: map[string]bool{"acme/app": true}, mayOpen: map[string]bool{"acme/app": true}}
 	page := func(w http.ResponseWriter, r *http.Request) {}
 	s.mux.HandleFunc("GET /r/{owner}/{name}", page)
@@ -188,8 +145,8 @@ func TestReportsOffAsBefore(t *testing.T) {
 	if rec, _ := s.get(t, "/support/1"); rec.Code != http.StatusNotFound {
 		t.Errorf("a report: code %d, want 404", rec.Code)
 	}
-	if len(s.db.saved) != 0 {
-		t.Errorf("saved %d reports with reports off", len(s.db.saved))
+	if len(s.db.Saved) != 0 {
+		t.Errorf("saved %d reports with reports off", len(s.db.Saved))
 	}
 }
 
@@ -208,8 +165,8 @@ func TestReportsSignedOut(t *testing.T) {
 		t.Fatalf("with an address: %+v", v)
 	}
 	rec, v := s.send(t, report("/settings", false))
-	if rec.Code != http.StatusForbidden || v == nil || v.Page != PageSignIn || len(s.db.saved) != 0 {
-		t.Fatalf("send signed out: code %d, view %+v, saved %d", rec.Code, v, len(s.db.saved))
+	if rec.Code != http.StatusForbidden || v == nil || v.Page != PageSignIn || len(s.db.Saved) != 0 {
+		t.Fatalf("send signed out: code %d, view %+v, saved %d", rec.Code, v, len(s.db.Saved))
 	}
 }
 
@@ -226,7 +183,7 @@ func TestReportUntickedSavesNoName(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/support/1?sent=1" {
 		t.Fatalf("code %d, location %q", rec.Code, rec.Header().Get("Location"))
 	}
-	got := s.db.saved[0]
+	got := s.db.Saved[0]
 	if got.Owner != "" || len(got.Names) != 0 || got.Route != "/r/{owner}/{name}/pr/{n}" || got.Version != "abc1234" || !got.Sent.Equal(t0) || got.PersonID != me {
 		t.Errorf("saved %+v", got.ReportFacts)
 	}
@@ -252,7 +209,7 @@ func TestReportTickedNamesCheckedAgain(t *testing.T) {
 	if rec, _ := s.send(t, form); rec.Code != http.StatusSeeOther {
 		t.Fatalf("code %d", rec.Code)
 	}
-	got := s.db.saved[0]
+	got := s.db.Saved[0]
 	if got.Owner != "acme" || strings.Join(got.Names, ",") != "acme/app,task mp-4" || got.Route != "/r/{owner}/{name}/task/{id}" {
 		t.Fatalf("saved %+v", got.ReportFacts)
 	}
@@ -263,8 +220,8 @@ func TestReportTickedNamesCheckedAgain(t *testing.T) {
 	s.open["acme/app"] = false
 	rec, v := s.send(t, report("/r/acme/app", true))
 	if rec.Code != http.StatusForbidden || v == nil || v.Form == nil || v.Form.Happened != "It never merges.\nSix others too." || !v.Form.Send ||
-		!strings.Contains(v.Problem, "Untick the box") || len(s.db.saved) != 1 {
-		t.Fatalf("code %d, view %+v, saved %d", rec.Code, v, len(s.db.saved))
+		!strings.Contains(v.Problem, "Untick the box") || len(s.db.Saved) != 1 {
+		t.Fatalf("code %d, view %+v, saved %d", rec.Code, v, len(s.db.Saved))
 	}
 }
 
@@ -318,11 +275,11 @@ func TestReportFailedSendKeepsText(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || v.Form.Happened != form.Get("happened") || v.Problem != "Say what you expected to happen, then press Send again." {
 		t.Fatalf("code %d, problem %q, form %+v", rec.Code, v.Problem, v.Form)
 	}
-	s.db.saveErr = &operator.TooMany{Again: t0.Add(time.Hour)}
+	s.db.SaveErr = &operator.TooMany{Again: t0.Add(time.Hour)}
 	if rec, v = s.send(t, report("/settings", false)); rec.Code != http.StatusTooManyRequests || !strings.Contains(v.Problem, "You can send again at 10:00 UTC") || v.Form.Expected != "It merges." {
 		t.Fatalf("too many: code %d, problem %q", rec.Code, v.Problem)
 	}
-	s.db.saveErr = errors.New("down")
+	s.db.SaveErr = errors.New("down")
 	if rec, v = s.send(t, report("/settings", false)); rec.Code != http.StatusServiceUnavailable || v.Problem != msgSendFailed || v.Form.Happened == "" {
 		t.Fatalf("down: code %d, problem %q", rec.Code, v.Problem)
 	}
@@ -345,12 +302,12 @@ func TestReportsOnlyTheirOwn(t *testing.T) {
 		t.Fatalf("someone else's list: %+v", v.Reports)
 	}
 	s.who = me
-	s.db.saved[0].Turn = operator.TheirsTurn
+	s.db.Saved[0].Turn = operator.TheirsTurn
 	_, v := s.get(t, "/support")
 	if len(v.Reports) != 1 || v.Reports[0].Href != "/support/1" || v.Reports[0].Title != "It never merges." || !strings.HasPrefix(v.Reports[0].Pill.Text, "Your turn") {
 		t.Fatalf("list %+v", v.Reports)
 	}
-	s.db.listErr = errors.New("down")
+	s.db.ListErr = errors.New("down")
 	if _, v = s.get(t, "/support"); !v.Unread || v.Form == nil {
 		t.Fatalf("list down: %+v", v)
 	}
@@ -379,9 +336,11 @@ func TestLink(t *testing.T) {
 
 func TestCleanFromStaysOnThisServer(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]string{"//evil.example": "/", "https://x": "/", "/a?b=c": "/a", "/x\ny": "/", "/ok": "/ok"} {
-		if got := CleanFrom(in); got != want {
-			t.Errorf("CleanFrom(%q) = %q, want %q", in, got, want)
+	for _, c := range []struct{ in, want string }{
+		{"//evil.example", "/"}, {"https://x", "/"}, {"/a?b=c", "/a"}, {"/x\ny", "/"}, {"/ok", "/ok"},
+	} {
+		if got := CleanFrom(c.in); got != c.want {
+			t.Errorf("CleanFrom(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
@@ -392,7 +351,7 @@ func TestReportSentFromHTMX(t *testing.T) {
 	s := newSite(t)
 	s.hx = true
 	rec, _ := s.send(t, report("/settings", false))
-	if rec.Code != http.StatusOK || rec.Header().Get("HX-Redirect") != "/support/1?sent=1" || len(s.db.saved) != 1 {
-		t.Fatalf("code %d, HX-Redirect %q, saved %d", rec.Code, rec.Header().Get("HX-Redirect"), len(s.db.saved))
+	if rec.Code != http.StatusOK || rec.Header().Get("HX-Redirect") != "/support/1?sent=1" || len(s.db.Saved) != 1 {
+		t.Fatalf("code %d, HX-Redirect %q, saved %d", rec.Code, rec.Header().Get("HX-Redirect"), len(s.db.Saved))
 	}
 }

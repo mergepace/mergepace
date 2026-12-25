@@ -22,9 +22,9 @@ import (
 // cmd/mergepace's storeparts test reads the methods of each part web looks
 // for on Launch.Store from this package's own interface declarations.
 type HelpStore interface {
-	SaveReport(ctx context.Context, r operator.ReportFacts, happened, expected string, now time.Time) (int64, error)
-	ReportsOf(ctx context.Context, person int64, before int64, limit int) ([]store.SavedReport, error)
 	ReportFor(ctx context.Context, person, caseID int64) (store.SavedReport, bool, error)
+	ReportsOf(ctx context.Context, person int64, before int64, limit int) ([]store.SavedReport, error)
+	SaveReport(ctx context.Context, r operator.ReportFacts, happened, expected string, now time.Time) (int64, error)
 }
 
 var _ help.Store = HelpStore(nil)
@@ -32,8 +32,8 @@ var _ help.Store = HelpStore(nil)
 // ToldStore is what telling the operators of a new report reads, or is
 // none here.
 type ToldStore interface {
-	OperatorPeople(ctx context.Context, logins []string, now time.Time) ([]int64, error)
 	OperatorCaseTimes(ctx context.Context, from time.Time) ([]store.OperatorCaseTime, error)
+	OperatorPeople(ctx context.Context, logins []string, now time.Time) ([]int64, error)
 }
 
 var _ told.Store = ToldStore(nil)
