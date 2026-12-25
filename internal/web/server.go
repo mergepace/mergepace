@@ -26,6 +26,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/clienterr"
 	"github.com/mergepace/mergepace/internal/groupconnect"
+	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
 
@@ -1969,6 +1970,8 @@ type pageData struct {
 	// sent no link Mergepace trusts).
 	SSO    bool
 	SSOURL string
+	// ErrorLink is what to do about Error, after it; zero for nothing.
+	ErrorLink hostsignin.Button
 	// Access keys: whether they can be made, and a new one to show once.
 	TokensOn     bool
 	NewToken     string
@@ -2413,7 +2416,7 @@ var repoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 func validRepo(repo string) bool {
 	owner, name, ok := strings.Cut(repo, "/")
-	return ok && repoRe.MatchString(repo) && github.ValidRepo(owner, name)
+	return ok && repoRe.MatchString(repo) && github.ValidRepo(owner, name) || hostconnect.ValidRepo(repo)
 }
 
 // barPct scales v against the largest value in a list, for bar widths.

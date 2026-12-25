@@ -108,8 +108,12 @@ func workspaceApp(t *testing.T, list *fakeOrgList, deletes *fakeOrgDeletes, case
 	return app, site
 }
 
+// postAdmin presses Remove with v, picking a reason when v has none.
 func postAdmin(t *testing.T, c *http.Client, site string, v url.Values) (int, string, string) {
 	t.Helper()
+	if !v.Has("why") {
+		v.Set("why", "they_asked")
+	}
 	req, _ := http.NewRequest(http.MethodPost, site+"/admin/remove", strings.NewReader(v.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", site)
@@ -221,13 +225,31 @@ func TestAdminPageServerAdminsOnly(t *testing.T) {
 	}
 }
 
+// removeSite is a server with sign-in where octo, signed in on c, runs
+// it, with list as its organizations and deletes as its deletions.
+func removeSite(t *testing.T, list *fakeOrgList, deletes *fakeOrgDeletes) (*Server, *httptest.Server, *http.Client) {
+	t.Helper()
+	site, app, c, _ := adminSite(t, `{"login":"octo","id":1,"type":"User"}`)
+	app.Launch.Store = adminDB{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, deletes, list}
+	app.ServerAdmins = []string{"octo"}
+	return app, site, c
+}
+
+// removeWorkspaceSite is removeSite whose database also has the
+// workspace pages, for the organizations of list.
+func removeWorkspaceSite(t *testing.T, list *fakeOrgList, deletes *fakeOrgDeletes) (*Server, *httptest.Server, *http.Client) {
+	t.Helper()
+	app, site, c := removeSite(t, list, deletes)
+	app.Launch.Store = wsDB{&fakeOperatorDB{adminDB: app.Launch.Store.(adminDB)}, list.Orgs}
+	return app, site, c
+}
+
 // "Remove" starts deleting the organization's data as "Delete this
 // organization's data" does, then shows how far it got.
 func TestAdminPageRemove(t *testing.T) {
 	t.Parallel()
 	deletes := &fakeOrgDeletes{rows: map[string]store.OrgDelete{}, batches: 1000}
-	_, site := adminApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}, deletes)
-	c := noFollow()
+	_, site, c := removeSite(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}, deletes)
 	code, loc, body := postAdmin(t, c, site.URL, url.Values{"org": {" Acme "}})
 	if code != http.StatusSeeOther || loc != "/admin/workspaces?removed=acme" {
 		t.Fatalf("%d %q\n%s", code, loc, body)
@@ -246,6 +268,10 @@ func TestAdminPageRemove(t *testing.T) {
 	if code, _, body := postAdmin(t, c, site.URL, url.Values{"org": {"a/b"}}); code != http.StatusBadRequest || !strings.Contains(body, "Pick an organization from the list") {
 		t.Errorf("bad name: %d\n%s", code, body)
 	}
+	// No reason: refused, nothing asked.
+	if code, _, body := postAdmin(t, c, site.URL, url.Values{"org": {"acme"}, "why": {""}}); code != http.StatusBadRequest || !strings.Contains(body, "Pick why you remove acme") {
+		t.Errorf("no reason: %d\n%s", code, body)
+	}
 	if len(deletes.asked) != 1 {
 		t.Errorf("asked again: %+v", deletes.asked)
 	}
@@ -260,6 +286,23 @@ func TestAdminPageRemove(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Cache-Control") != "no-store" {
 		t.Errorf("refused: %d, Cache-Control %q", resp.StatusCode, resp.Header.Get("Cache-Control"))
+	}
+}
+
+// On a server without sign-in nobody is signed in on the page, so Remove
+// is refused there and deletes nothing (#832).
+func TestAdminPageRemoveNeedsSignIn(t *testing.T) {
+	t.Parallel()
+	deletes := &fakeOrgDeletes{rows: map[string]store.OrgDelete{}}
+	_, site := workspaceApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}, deletes)
+	if _, page := get(t, noFollow(), site.URL+"/admin/workspace/acme"); strings.Contains(page, `action="/admin/remove"`) || !strings.Contains(page, "this server has no sign-in") {
+		t.Errorf("Remove offered without sign-in:\n%s", page)
+	}
+	if code, _, body := postAdmin(t, noFollow(), site.URL, url.Values{"org": {"acme"}}); code != http.StatusForbidden || !strings.Contains(body, "needs you signed in") {
+		t.Errorf("no sign-in: %d\n%s", code, body)
+	}
+	if len(deletes.asked) != 0 {
+		t.Errorf("asked to delete: %+v", deletes.asked)
 	}
 }
 
@@ -323,8 +366,7 @@ func TestAdminPageRemovingStates(t *testing.T) {
 		"acme":   {Org: "acme", Host: "github.com", Reason: store.OrgDeleteAsked, Asked: now, Due: now.Add(time.Hour), Started: now, Counting: true},
 		"nohost": {Org: "nohost", Reason: store.OrgDeleteAsked, Asked: now, Due: now.Add(time.Hour), Started: now, Done: 3, Total: 9},
 	}}
-	app, site := workspaceApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}, {Org: "nohost", Repos: 1}}}, deletes)
-	c := noFollow()
+	app, site, c := removeWorkspaceSite(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}, {Org: "nohost", Repos: 1}}}, deletes)
 	_, body := get(t, c, site.URL+"/admin/workspaces?removed=acme")
 	app.orgDeleter().wg.Wait()
 	if !strings.Contains(body, "Removing acme… Mergepace deletes") || strings.Contains(body, " of 0)") {
@@ -415,12 +457,11 @@ func TestAdminPageListsOffFeatures(t *testing.T) {
 func TestAdminPageRemoveSwapsItsBlock(t *testing.T) {
 	t.Parallel()
 	deletes := &fakeOrgDeletes{rows: map[string]store.OrgDelete{}, batches: 1000}
-	_, site := workspaceApp(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}, deletes)
-	c := noFollow()
+	_, site, c := removeWorkspaceSite(t, &fakeOrgList{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}, deletes)
 	// Remove is on the workspace's own page, a form that goes
 	// back to the list; the list has none.
 	_, page := get(t, c, site.URL+"/admin/workspace/acme")
-	for _, want := range []string{`method="post" action="/admin/remove"`, `name="org" value="acme"`} {
+	for _, want := range []string{`method="post" action="/admin/remove"`, `name="org" value="acme"`, `name="why" value="they_asked" required`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page lacks %q\n%s", want, page)
 		}
@@ -428,12 +469,12 @@ func TestAdminPageRemoveSwapsItsBlock(t *testing.T) {
 	if _, list := get(t, c, site.URL+"/admin/workspaces"); strings.Contains(list, `action="/admin/remove"`) {
 		t.Errorf("the list still has Remove:\n%s", list)
 	}
-	resp, b := hxPost(t, c, site.URL, "/admin/remove", url.Values{"org": {"a/b"}})
+	resp, b := hxPost(t, c, site.URL, "/admin/remove", url.Values{"org": {"a/b"}, "why": {"they_asked"}})
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
 		strings.Contains(b, "<html") || !strings.Contains(b, `id="admin"`) || !strings.Contains(b, "Pick an organization from the list") {
 		t.Fatalf("refused: %d\n%s", resp.StatusCode, b)
 	}
-	resp, b = hxPost(t, c, site.URL, "/admin/remove", url.Values{"org": {"acme"}})
+	resp, b = hxPost(t, c, site.URL, "/admin/remove", url.Values{"org": {"acme"}, "why": {"they_asked"}})
 	if resp.StatusCode != http.StatusOK || strings.Contains(b, "<html") || !strings.Contains(b, `id="admin"`) || !strings.Contains(b, "Removing acme") {
 		t.Fatalf("removed: %d\n%s", resp.StatusCode, b)
 	}

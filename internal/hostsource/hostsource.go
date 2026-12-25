@@ -38,6 +38,8 @@ type Reader interface {
 	codehost.Windowed
 	codehost.TreeReader
 	codehost.FileReader
+	codehost.AccountRoles
+	codehost.MemberRepos
 }
 
 // Found is a connected repository: its stable ID on its host, and the group
@@ -49,6 +51,13 @@ type Store interface {
 	// ConnectedRepo finds the repository at path on host; ok is false when no
 	// group's connection has it.
 	ConnectedRepo(ctx context.Context, host, path string) (f Found, ok bool, err error)
+	// LinkedAccounts are the stable IDs on host of the sign-ins linked to the
+	// account of the person who is user on the main host; none when they
+	// linked none.
+	LinkedAccounts(ctx context.Context, user int64, host string) ([]string, error)
+	// ConnectedPaths are the paths of those of the repositories with these IDs
+	// on host that a group's connection has.
+	ConnectedPaths(ctx context.Context, host string, ids []string) ([]string, error)
 }
 
 // Tokens gives a group's access token (hosttoken.Keeper).
@@ -72,6 +81,7 @@ type Sources struct {
 
 	kept *listcache.LRU[string, keptRepo]
 	seen *listcache.LRU[string, seenBy] // see person.go
+	mine *listcache.LRU[string, theirs] // by session; see mine.go
 }
 
 type keptRepo struct {
@@ -83,7 +93,8 @@ type keptRepo struct {
 func New(store func() Store, tokens Tokens) *Sources {
 	return &Sources{Store: store, Tokens: tokens, Hosts: map[string]Reader{},
 		kept: listcache.NewLRU[string, keptRepo](keptMost, keptMost, nil),
-		seen: listcache.NewLRU[string, seenBy](seenMost, seenEach, sessionOf)}
+		seen: listcache.NewLRU[string, seenBy](seenMost, seenEach, sessionOf),
+		mine: listcache.NewLRU[string, theirs](mineMost, mineMost, nil)}
 }
 
 func (s *Sources) now() time.Time {

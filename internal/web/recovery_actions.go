@@ -125,7 +125,7 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 		case errors.Is(err, errRunAgainNotPending), errors.Is(err, errRunAgainNone):
 			return "didn't " + c.String() + ": it no longer applies", false
 		}
-		return "tried to run the check on " + c.Target + " again: the code host didn't take it", false
+		return runAgainFailed(c.Target, err), false
 	case recovery.StartFixer:
 		pr, ok := prOf(c.Target)
 		if !ok || refs.Heads[c.Target] == "" {
@@ -135,6 +135,41 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 		return "asked for one more fixer on " + c.Target, true
 	}
 	return "didn't " + c.String() + ": that action isn't on here", false
+}
+
+// runAgainFailed says why the check on target wasn't asked to run again,
+// by whose side it failed: this server can't ask, the code host couldn't be
+// reached, or it didn't take the ask.
+func runAgainFailed(target string, err error) string {
+	switch {
+	case errors.Is(err, errRunAgainOff):
+		return "didn't run the check on " + target + " again: this server can't ask for a check to run again"
+	case errors.Is(err, errRunAgainUnread):
+		return "tried to run the check on " + target + " again: the code host couldn't be reached"
+	}
+	return "tried to run the check on " + target + " again: the code host didn't take it"
+}
+
+// recoveryPullHolds re-reads, right before the action, the head saved for
+// pull request target (the check Mergepace posted last) and says whether it
+// is still the head the case named. Nothing saved to read (no database) leaves
+// the run's own findings as the only facts; a saved read that fails, or finds
+// no row or another head, counts as changed (fail closed).
+func recoveryPullHolds(ctx context.Context, db PostedCheckStore, repo, target, head string) bool {
+	if db == nil {
+		return true
+	}
+	pr, ok := prOf(target)
+	if !ok {
+		return false
+	}
+	rctx, cancel := context.WithTimeout(ctx, postedReadFor)
+	defer cancel()
+	c, found, err := db.PostedCheckOf(rctx, repo, pr)
+	if err != nil || !found {
+		return false
+	}
+	return head == "" || c.Head == head
 }
 
 // recoveryLauncher is repo's launcher id, from saved data only (no code
@@ -155,8 +190,11 @@ func (s *Server) recoveryLauncher(ctx context.Context, repo, id string) (launche
 }
 
 // recoveryTargetHolds re-reads what the action's target stands on, just
-// before its try is saved: the connection still isn't paused, the other
-// app's check is still pending at the same head.
+// before its try is saved, for every action: the connection still isn't
+// paused, the other app's check is still pending at the same head, a task
+// is still set aside, a pull request is still at the head the case named.
+// What the run found is never trusted alone: the case may have waited for
+// the helper.
 func (s *Server) recoveryTargetHolds(ctx context.Context, repo string, c recovery.Candidate, refs savedfacts.Refs) bool {
 	switch c.Action {
 	case recovery.PauseConnection:
@@ -168,9 +206,11 @@ func (s *Server) recoveryTargetHolds(ctx context.Context, repo string, c recover
 			return false
 		}
 		head, _, pending := s.otherAppPendingMark(repo, pr)
-		return pending && head == refs.Heads[c.Target]
+		return pending && head == refs.Heads[c.Target] && recoveryPullHolds(ctx, s.postedStore(), repo, c.Target, refs.Heads[c.Target])
+	case recovery.RecheckMerge, recovery.UpdateBranch, recovery.StartFixer:
+		return recoveryPullHolds(ctx, s.postedStore(), repo, c.Target, refs.Heads[c.Target])
 	}
-	return true
+	return true // hand_out_again: recoveryStillFn reads the dispatcher's held list now
 }
 
 // askRecoveryFix keeps an ask for one more fixer on pull request pr at

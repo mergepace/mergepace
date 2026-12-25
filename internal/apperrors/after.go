@@ -46,6 +46,11 @@ const (
 	// NoVersionAfter is how long after the deploy finished a sighting
 	// without a version counts as "seen again".
 	NoVersionAfter = 30 * time.Minute
+	// ClockSkew is how much the clock that read a commit and the clock
+	// that saw its merge may differ: a commit first read less than this
+	// after the merge may have been read before it, so it isn't taken to
+	// hold the fix.
+	ClockSkew = time.Minute
 	// DeployWithin is how long after the merge a deploy of the fix is
 	// waited for.
 	DeployWithin = 7 * 24 * time.Hour
@@ -275,12 +280,12 @@ func (a *After) each(ctx context.Context, repo string, step func(Watch, deploy.F
 
 // deployed is w with the time its fix was deployed, when the saved fact
 // shows it: the fix's own commit deployed, or a commit that became the
-// newest after the fix merged (so it holds the fix).
+// newest more than ClockSkew after the fix merged (so it holds the fix).
 func deployed(w Watch, f deploy.Fact, found bool) Watch {
 	if !w.DeployedAt.IsZero() || !found || !f.Deployed || f.DeployedAt.IsZero() {
 		return w
 	}
-	if strings.EqualFold(f.Commit, w.Commit) || !f.First.Before(w.MergedAt) {
+	if strings.EqualFold(f.Commit, w.Commit) || f.First.After(w.MergedAt.Add(ClockSkew)) {
 		w.DeployedAt = f.DeployedAt.UTC()
 	}
 	return w

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -81,129 +82,123 @@ func rowOf(t *testing.T, page, id string) string {
 	return page[i : i+1+j]
 }
 
-// The project's page, inherited: the path above it, its tabs, the intro,
-// and each value from the organization (a link to it) or the server. Its
-// first address redirects to Rules.
-func TestProjectPageInherited(t *testing.T) {
+// A project's page is the workspace's Home narrowed to it (#656): the
+// path above it, its answer, its own repositories that the person can see
+// and the line on where rules come from; no tabs, no settings, no Try it,
+// whatever is set or locked above.
+func TestProjectPageIsHome(t *testing.T) {
 	t.Parallel()
 	for _, ro := range []bool{false, true} {
-		o, _ := newProjectPageSite(t)
+		o, pl := newProjectPageSite(t)
+		pl.setRepos("acme/app", "acme/secret")
+		o.app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app", "acme/web"}, nil }
 		if ro {
 			o.role(acmeMember, http.StatusOK)
 		}
-		o.fl.put(apiOrg, levels.Mode, levels.Entry{Value: settings.ModeHandOut})
+		o.fl.put(apiOrg, levels.Mode, levels.Entry{Value: settings.ModeHandOut, Lock: levels.Locked})
+		o.fl.put(apiProject, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
 		code, page := o.get(projectPage)
 		if code != http.StatusOK {
 			t.Fatalf("readOnly %v: GET: %d\n%s", ro, code, page)
 		}
-		wantIn(t, "inherited", page, `<a href="/w/acme">Workspace acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
-			"Project: Mobile app", `aria-label="Project"`, `href="`+projectPage+`/rules" aria-current="page"`, `href="`+projectPage+`/team"`,
-			"These settings apply to the 1 repository in Mobile app, unless it sets its own. Where nothing is set here, the workspace's value applies.",
-			"Rules for every repository here", "Nothing merges while tests fail")
-		wantNotIn(t, "inherited", page, `href="`+projectPage+`/projects"`, "Set here")
-		mode := rowOf(t, page, "row-mode")
-		wantIn(t, "from organization", mode, `<a class="ui-pill" href="/w/acme/rules#row-mode">From workspace acme</a>`)
-		wantIn(t, "from server", rowOf(t, page, "row-reviewers"), "From this server")
+		wantIn(t, "home", page, `<a href="/w/acme">Workspace acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
+			"Project: Mobile app", "1 repository. Nothing needs you.", projectNoSettingsText, `href="/r/acme/app"`)
+		wantNotIn(t, "home", page, `class="tabs"`, `href="`+projectPage+`/rules"`, `href="`+projectPage+`/team"`, `href="`+projectPage+`/people"`,
+			"Rules for every repository here", "How much agents may do", "Try it", "?change=", "row-mode", "Locked by",
+			"Make a project", "Invite people", "acme/secret")
+		_, cards, _ := strings.Cut(page, `id="ws-home"`)
+		wantIn(t, "cards", cards, `href="/r/acme/app"`)
+		wantNotIn(t, "cards", cards, `href="/r/acme/web"`)
 		if ro {
-			wantIn(t, "read-only", page, "Only the admins of acme on GitHub can change them.")
-			wantNotIn(t, "read-only", page, "?change=")
+			wantNotIn(t, "read-only", page, "Add repositories", "Rename or delete", `action="/w/acme/projects"`)
 		} else {
-			wantIn(t, "admin", mode, `href="?change=mode#row-mode"`)
-		}
-		if code, page := o.get(projectPage + "/team"); code != http.StatusOK || !strings.Contains(page, "How much agents may do, for every repository here") {
-			t.Errorf("how much: %d\n%s", code, page)
+			wantIn(t, "admin", page, ">Add repositories<", `name="act" value="add-preview"`, `name="repo" value="acme/web"`, ">Add<",
+				"Rename or delete", `name="act" value="rename"`, `name="act" value="delete-preview"`)
+			wantNotIn(t, "admin", page, `name="repo" value="acme/app"`)
 		}
 	}
+	// The workspace's Projects tab opens it.
 	o, _ := newProjectPageSite(t)
-	if code, _ := o.get("/o/acme/p/" + apiProjectID + "/settings"); code != http.StatusMovedPermanently {
-		t.Errorf("GET the old settings address: %d, want a redirect to Rules", code)
-	}
-	// The organization's Projects tab opens it.
 	_, page := o.get("/w/acme/projects")
-	wantIn(t, "projects tab", page, `<a href="`+projectPage+`/rules">Open<span class="sr-only"> project Mobile app</span></a>`)
+	wantIn(t, "projects tab", page, `<a href="`+projectPage+`">Open<span class="sr-only"> project Mobile app</span></a>`)
 }
 
-// Overridden: a value set on the project says "Set here"; Change offers
-// "Use the workspace value" and the lock question for the project's
-// repositories, and a change saves at the project, not the organization.
-func TestProjectPageOverridden(t *testing.T) {
+// The old addresses of a project's tabs lead to its page, query kept; the
+// old settings address too. A project nobody may see is still not found
+// once there.
+func TestProjectPageOldTabs(t *testing.T) {
+	t.Parallel()
+	o, pl := newProjectPageSite(t)
+	for _, tail := range []string{"/rules", "/team", "/people", "/rules?try=acme/app"} {
+		target := projectPage + tail
+		code, page := o.get(target)
+		_, q, _ := strings.Cut(tail, "?")
+		want := projectPage
+		if q != "" {
+			want += "?" + q
+		}
+		if code != http.StatusMovedPermanently || !strings.Contains(page, `href="`+want+`"`) {
+			t.Errorf("GET %s: %d, want a redirect to %s\n%s", target, code, want, page)
+		}
+	}
+	if code, _ := o.get("/o/acme/p/" + apiProjectID + "/settings"); code != http.StatusMovedPermanently {
+		t.Errorf("GET the old settings address: %d, want a redirect", code)
+	}
+	pl.setRepos("acme/secret")
+	o.role(acmeMember, http.StatusOK)
+	if code, _ := o.get(projectPage); code != http.StatusNotFound {
+		t.Errorf("a project of repositories octo can't see: %d, want 404", code)
+	}
+}
+
+// Its history stays readable on the project's page: Everything changed
+// here, with "Show older" answered on the page itself.
+func TestProjectPageHistory(t *testing.T) {
+	t.Parallel()
+	o, pl := newProjectPageSite(t)
+	withAudit(o, pl, projectAuditLine("project renamed", "Renamed project Phone to Mobile app."))
+	_, page := o.get(projectPage)
+	wantIn(t, "history", auditFold(t, page), "Download (CSV)")
+	r := o.signedIn(httptest.NewRequest(http.MethodGet, projectPage+"?audit=1", nil))
+	r.Host = "localhost"
+	r.Header.Set("HX-Request", "true")
+	w := httptest.NewRecorder()
+	o.h.ServeHTTP(w, r)
+	if part := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(part, `class="audit-page"`) || strings.Contains(part, "<main") {
+		t.Errorf("Show older: %d\n%s", w.Code, part)
+	}
+}
+
+// A project holds no settings since projects became groups (#326): every
+// post to its Rules (a value, "Use the workspace value", a lock) is gone,
+// says where to set it instead, and saves nothing.
+func TestProjectPageTakesNoSettings(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
-	code, page := o.post(projectPage+"/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"))
-	if code != http.StatusOK {
-		t.Fatalf("set: %d\n%s", code, page)
-	}
-	saves := o.fl.savesMade()
-	if len(saves) != 1 || saves[0].level != apiProject || saves[0].changes[0].Value != settings.ModeWatch {
-		t.Fatalf("saves: %+v", saves)
-	}
-	wantIn(t, "saved", page, "Saved: Agents take tasks: Agents take tasks and merge → Watch only", ">Undo<", `action="`+projectPage+`/rules"`)
-	wantIn(t, "set here", rowOf(t, page, "row-mode"), "Set here")
-	_, page = o.get(projectPage + "/rules?change=mode")
-	wantIn(t, "change", page, "Use the workspace value", "Can repositories in Mobile app change this?", "Save the lock",
-		`href="`+projectPage+`/rules#row-mode">Close`)
-	wantNotIn(t, "change", page, "Use this server's value", "can repositories in acme")
-	// "Use the workspace value" takes it back.
-	code, page = o.post(projectPage+"/rules", form("setting", "mode", "act", "use_server", "v", "1"))
-	if code != http.StatusOK || len(o.fl.savesMade()) != 1 {
-		// Back to the server's Full is looser: asked first.
-		t.Fatalf("use parent: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
-	}
-	wantIn(t, "looser", page, "Looser:", `href="`+projectPage+`/rules">Keep Watch only`)
-
-	// Read-only: the value set here shows as text, and a post is refused.
-	o, _ = newProjectPageSite(t)
-	o.role(acmeMember, http.StatusOK)
-	o.fl.put(apiProject, levels.Mode, levels.Entry{Value: settings.ModeWatch})
-	_, page = o.get(projectPage + "/rules?change=mode")
-	wantIn(t, "read-only", rowOf(t, page, "row-mode"), "Set here")
-	wantNotIn(t, "read-only", page, "?change=", "Use the workspace value", "Save the lock")
-	if code, _ := o.post(projectPage+"/rules", form("setting", "mode", "act", "use_server", "v", "1")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
-		t.Errorf("member's post: %d", code)
+	for _, f := range []url.Values{
+		form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"),
+		form("setting", "mode", "act", "use_server", "v", "1"),
+		form("setting", "mode", "act", "lock", "lock", "locked", "v", "0"),
+	} {
+		code, page := o.post(projectPage+"/rules", f)
+		if code != http.StatusGone || len(o.fl.savesMade()) != 0 {
+			t.Errorf("%s: %d, %d saves\n%s", f.Get("act"), code, len(o.fl.savesMade()), page)
+		}
+		wantIn(t, f.Get("act"), page, "Projects no longer hold settings: set it on the workspace or the repository.")
 	}
 }
 
-// save_conflict: a post sent with a version that moved saves nothing and
-// says when it changed; others are refused before that.
-func TestProjectPageSaveConflict(t *testing.T) {
-	t.Parallel()
-	o, _ := newProjectPageSite(t)
-	if code, page := o.post(projectPage+"/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusOK {
-		t.Fatalf("first save: %d\n%s", code, page)
-	}
-	code, page := o.post(projectPage+"/rules", form("setting", "mode", "act", "set", "value", settings.ModeHandOut, "v", "0"))
-	if code != http.StatusConflict || len(o.fl.savesMade()) != 1 {
-		t.Fatalf("stale: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
-	}
-	wantIn(t, "conflict", page, "Someone else changed this at 14:02. Reload to see their change, then make yours again.")
-	o.role(acmeMember, http.StatusOK)
-	if code, page := o.post(projectPage+"/rules", form("setting", "mode", "act", "set", "value", settings.ModeHandOut, "v", "0")); code != http.StatusForbidden ||
-		strings.Contains(page, "Someone else changed this") || len(o.fl.savesMade()) != 1 {
-		t.Errorf("member's stale post: %d\n%s", code, page)
-	}
-}
-
-// A value locked at the organization shows as text with its marker, who
-// can unlock it and a link to the organization; the project can't change
-// or lock it, whatever a post says. A floor from the organization says so.
+// Under the workspace's lock, a project still takes nothing, whatever a
+// post says (a project holds no settings: #326).
 func TestProjectPageLockedAtOrg(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
 	o.fl.put(apiOrg, levels.Mode, levels.Entry{Value: settings.ModeHandOut, Lock: levels.Locked})
-	o.fl.put(apiOrg, levels.StopAfterBreak, levels.Entry{Value: "until_person", Lock: levels.Stricter})
-	o.fl.put(apiProject, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
-	_, page := o.get(projectPage + "/rules?change=mode")
-	mode := rowOf(t, page, "row-mode")
-	wantIn(t, "locked", mode, `<a class="ui-pill" href="/w/acme/rules#row-mode">🔒 Locked by workspace acme</a>`, "An admin of acme can unlock it.",
-		"Below this level: Locked (by workspace acme)", "On")
-	wantNotIn(t, "locked", mode, "?change=", "Save the lock")
-	wantIn(t, "floor", rowOf(t, page, "row-merge-stop_after_break"), "Set here",
-		"Projects and repositories in acme may only make it stricter (from workspace acme).")
 	for _, f := range []url.Values{
 		form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"),
 		form("setting", "mode", "act", "lock", "lock", "locked", "v", "0"),
 	} {
-		if code, page := o.post(projectPage+"/rules", f); code != http.StatusConflict || len(o.fl.savesMade()) != 0 {
+		if code, page := o.post(projectPage+"/rules", f); code != http.StatusGone || len(o.fl.savesMade()) != 0 {
 			t.Errorf("%s under the organization's lock: %d, %d saves\n%s", f.Get("act"), code, len(o.fl.savesMade()), page)
 		}
 	}
@@ -246,7 +241,7 @@ func TestProjectPageNotFound(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("empty project, admin: %d\n%s", code, page)
 	}
-	wantIn(t, "empty", page, "No repository is in Mobile app yet.")
+	wantIn(t, "empty", page, "No repository is in Mobile app yet. Add repositories to it here.")
 	wantNotIn(t, "empty", page, "Try it")
 	o, pl = newProjectPageSite(t)
 	pl.setRepos()
@@ -264,7 +259,7 @@ func TestProjectOrgCrumbLink(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
 	ps.makeBlind("cat")
-	path := "/w/acme/p/" + apiProjectID + "/rules"
+	path := "/w/acme/p/" + apiProjectID
 	link := `<a href="/w/acme">Workspace acme</a>`
 	give := func(q string) {
 		t.Helper()

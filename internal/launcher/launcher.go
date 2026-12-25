@@ -27,6 +27,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/plaintext"
@@ -345,6 +346,9 @@ func checkRepoID(host, id string) string {
 
 // validRepo reports whether repo is written as owner/name.
 func validRepo(repo string) bool {
+	if hostconnect.ValidRepo(repo) {
+		return true
+	}
 	owner, name, _ := strings.Cut(repo, "/")
 	return repoRe.MatchString(repo) && owner != "." && owner != ".." && name != "." && name != ".."
 }

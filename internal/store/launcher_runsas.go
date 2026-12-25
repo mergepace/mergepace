@@ -69,12 +69,17 @@ func (db *DB) SetLauncherAdderID(ctx context.Context, id, login string, accountI
 // Sealed is set, its new sealed secret. By and ByID are who saved it: when
 // RunsAs changes they become the launcher's maker (created_by and
 // created_by_id), as SetLauncherRunsAs does, since the approval keys of
-// its runs are made in the maker's name.
+// its runs are made in the maker's name. URL, when set and not the
+// launcher's address now, is its new address (#843): only with a new
+// Sealed, so the secret it had is never sent to another address. Check it
+// with its kind (launcher.Kind.CheckURL) first: the store only checks it
+// is a plain https:// address.
 type LauncherChange struct {
 	Roles    []launcher.Role
 	Tier     string
 	RunsAs   string
 	RunsAsID int64
+	URL      string
 	By       string
 	ByID     int64
 	// Sealed is the new secret, sealed under the launcher's ID; nil keeps
@@ -85,9 +90,10 @@ type LauncherChange struct {
 
 // ChangeLauncher saves to on repo's launcher id in one transaction, and
 // only while the launcher is still as from says (the roles it serves, its
-// tier, its runs_as login and, when a secret is given, its sealed secret):
-// a launcher removed or changed meanwhile, by anyone, is left as it is and
-// ok is false. It changes nothing else, so it can't undo a pause or a
+// tier, its runs_as login, its address and, when a secret is given, its
+// sealed secret): a launcher removed or changed meanwhile, by anyone, is
+// left as it is and ok is false. A new address without a new secret is
+// refused (ErrAddressNeedsSecret). It changes nothing else, so it can't undo a pause or a
 // broken mark saved at the same time.
 func (db *DB) ChangeLauncher(ctx context.Context, repo, id string, from launcher.Launcher, to LauncherChange) (ok bool, err error) {
 	if len(to.Roles) == 0 {
@@ -110,6 +116,21 @@ func (db *DB) ChangeLauncher(ctx context.Context, repo, id string, from launcher
 			return false, err
 		}
 	}
+	to.URL = strings.TrimSpace(to.URL)
+	if to.URL == "" {
+		to.URL = from.URL
+	}
+	if to.URL != from.URL {
+		if to.Sealed == nil {
+			return false, ErrAddressNeedsSecret
+		}
+		// The launcher's own address check (Validate), on this address.
+		addr := from
+		addr.URL, addr.Secret, addr.Sealed = to.URL, "", []byte{1}
+		if err := addr.Validate(); err != nil {
+			return false, err
+		}
+	}
 	roles := roleNames(to.Roles)
 	if len(roles) == 1 {
 		roles = roleNames(nil) // one role: kept in role alone, as SaveLauncher does
@@ -119,13 +140,15 @@ func (db *DB) ChangeLauncher(ctx context.Context, repo, id string, from launcher
 		tag, err := tx.Exec(ctx, `UPDATE launchers SET role = $6, roles = $7, tier = $8, runs_as = $9,
 				runs_as_id = CASE WHEN $10 THEN $11 ELSE runs_as_id END,
 				created_by = CASE WHEN $10 THEN $12 ELSE created_by END,
-				created_by_id = CASE WHEN $10 THEN $13 ELSE created_by_id END
+				created_by_id = CASE WHEN $10 THEN $13 ELSE created_by_id END,
+				url = $15
 			WHERE lower(repo) = lower($1) AND id = $2 AND level_kind = 'repo'
 				AND (CASE WHEN cardinality(roles) = 0 THEN ARRAY[role] ELSE roles END) = $3::text[]
 				AND (CASE WHEN tier = '' THEN 'standard' ELSE tier END) = $4
-				AND lower(runs_as) = lower($5)`,
+				AND lower(runs_as) = lower($5)
+				AND url = $14`,
 			repo, id, roleNames(from.Serves()), launcher.TierOf(from), strings.TrimSpace(from.RunsAs),
-			string(to.Roles[0]), roles, to.Tier, to.RunsAs, moved, to.RunsAsID, to.By, to.ByID)
+			string(to.Roles[0]), roles, to.Tier, to.RunsAs, moved, to.RunsAsID, to.By, to.ByID, from.URL, to.URL)
 		if err != nil {
 			return err
 		}
@@ -152,6 +175,11 @@ func (db *DB) ChangeLauncher(ctx context.Context, repo, id string, from launcher
 	}
 	return err == nil, err
 }
+
+// ErrAddressNeedsSecret refuses a ChangeLauncher that gives a launcher a
+// new address without a new secret: the one it has is never sent to
+// another address.
+var ErrAddressNeedsSecret = errors.New("a new address needs a new token or secret in the same change")
 
 // errLauncherMoved ends ChangeLauncher's transaction when the launcher
 // isn't as it was read any more.

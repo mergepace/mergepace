@@ -25,12 +25,10 @@ func deletedForUndo(t *testing.T, db *DB) (Project, DeletedProject) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Save(ctx, p.Ref(), alice, []Change{{Setting: levels.Agents, Op: SetLock, Lock: levels.Stricter, Value: levels.AgentRange{Fewest: 1, Most: 3}, Summary: "Only stricter below."}}); err != nil {
-		t.Fatal(err)
-	}
+	stricterAgentsBeforeTheMove(t, db, p.Ref())
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
 		t.Fatal(err)
 	}
@@ -80,15 +78,12 @@ func TestUndoProjectDelete(t *testing.T) {
 	if err != nil || c.Project == nil || c.Project.Level.Ref.ID != p.ID {
 		t.Fatalf("fabrikam/app's chain = %+v, %v; want in Mobile app", c, err)
 	}
-	st := c.Project.Level.Settings
-	if st[levels.Label].Value != "mobile" || st[levels.Agents].Lock != levels.Stricter || st[levels.Agents].Value != (levels.AgentRange{Fewest: 1, Most: 3}) {
-		t.Fatalf("settings = %+v", st)
+	// Its settings don't come back: projects hold none since they became
+	// groups (#326). What it set stays in its history.
+	if st := c.Project.Level.Settings; len(st) != 0 {
+		t.Fatalf("settings = %+v, want none", st)
 	}
-	// Each setting's version moves on past the delete's.
-	if v := c.Project.Versions; v[levels.Label] != d.Level.Versions[levels.Label]+1 || v[levels.Agents] != d.Level.Versions[levels.Agents]+1 {
-		t.Fatalf("versions = %+v, delete's %+v", v, d.Level.Versions)
-	}
-	if h, _ := db.History(ctx, p.Ref(), levels.Label); len(h) != 3 || h[0].By != alice || !strings.Contains(h[0].Summary, "Brought back project Mobile app") {
+	if h, _ := db.History(ctx, p.Ref(), levels.Label); len(h) != 2 || strings.Contains(h[0].Summary, "Brought back") {
 		t.Fatalf("history = %+v", h)
 	}
 	if repos, _ := db.ProjectRepos(ctx, p.ID); len(repos) != 2 {
@@ -100,7 +95,7 @@ func TestUndoProjectDelete(t *testing.T) {
 	for _, ref := range []levels.Ref{orgRef(appRepo), p.Ref()} {
 		a, _ := db.AuditFor(ctx, ref, 1)
 		if len(a) != 1 || a[0].What != "project brought back" || a[0].By != alice ||
-			a[0].Summary != "Brought back project Mobile app with its settings and locks and its 2 repositories. Nothing gets looser." {
+			a[0].Summary != "Brought back project Mobile app and its 2 repositories. Nothing gets looser." {
 			t.Fatalf("%s audit = %+v", ref.Kind, a)
 		}
 	}
@@ -115,7 +110,7 @@ func TestUndoProjectDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2, err := db.DeletedProject(ctx, p.ID)
-	if err != nil || d2.Level.Level.Settings[levels.Label].Value != "mobile" {
+	if err != nil || len(d2.Level.Level.Settings) != 0 {
 		t.Fatalf("deleted again = %+v, %v", d2, err)
 	}
 	if _, err := db.UndoProjectDelete(ctx, undoOf(d2, alice)); err != nil {

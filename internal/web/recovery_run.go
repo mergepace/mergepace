@@ -113,6 +113,9 @@ type recoveryMem struct {
 	// opened and hasn't closed yet, by repository (recovery_agent.go).
 	starts *listcache.LRU[string, dispatch.RecoveryAsk]
 	agents *listcache.LRU[string, bool]
+	// dueRuns are the repositories whose next dispatcher run was asked for
+	// by recovery's due work, with when (markDueRun), bounded by recoveryRepos.
+	dueRuns map[string]time.Time
 	// approver is the approver summaries made on this copy
 	// (approver_summary.go), made when missing.
 	approver *approverMem
@@ -228,10 +231,50 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 		}
 	}
 	if s.requestsMode() {
-		run(ctx)
+		if s.Due == nil || m.takeDueRun(repo, now) {
+			run(ctx) // as its own piece of due work (recoveryJob), or nothing to save it on
+			return
+		}
+		// An agent's call (or any request) never waits for the helper: the
+		// check is saved as due now, and runs as its own piece of due work,
+		// where the dispatcher's run it asks for finds it (recoveryJob).
+		m.mu.Lock()
+		delete(m.running, strings.ToLower(repo))
+		m.mu.Unlock()
+		if err := s.Due.WakeAt(ctx, RecoveryJobName, strings.ToLower(repo), now); err != nil && ctx.Err() == nil {
+			s.Log.Warn("recovery: couldn't save the check as due work; the next run tries again", "repo", repo, "err", err)
+		}
 		return
 	}
 	s.goBackground("recovery check", func() { run(context.WithoutCancel(ctx)) })
+}
+
+// dueRunFor is how long the due work's mark for the dispatcher's run it
+// asked for stays good.
+const dueRunFor = 5 * time.Minute
+
+// markDueRun notes that repo's next dispatcher run is the due work's own, so
+// its recovery check may run in it, with no request waiting.
+func (m *recoveryMem) markDueRun(repo string, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.dueRuns == nil {
+		m.dueRuns = map[string]time.Time{}
+	}
+	if len(m.dueRuns) < recoveryRepos {
+		m.dueRuns[strings.ToLower(repo)] = now
+	}
+}
+
+// takeDueRun reports whether this run is one the due work asked for, and
+// forgets the mark: one run per mark.
+func (m *recoveryMem) takeDueRun(repo string, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := strings.ToLower(repo)
+	at, ok := m.dueRuns[key]
+	delete(m.dueRuns, key)
+	return ok && now.Sub(at) < dueRunFor
 }
 
 // stuckFacts is recovery's facts for repo from what the dispatcher's run

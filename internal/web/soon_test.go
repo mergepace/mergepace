@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +10,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // soonServer serves h as the Team page's handler, wrapped in soon. The wait
@@ -134,5 +141,108 @@ func TestSoonLeavesPartsAlone(t *testing.T) {
 		if !same {
 			t.Errorf("%s %s went through a build", r.Method, r.URL)
 		}
+	}
+}
+
+// pageReads counts the reads of settings at levels made for a page.
+type pageReads struct {
+	LevelsStore
+	n *atomic.Int32
+}
+
+func (p pageReads) ReadChain(ctx context.Context, r store.Repository) (store.StoredChain, error) {
+	if ctx.Value(pageChainsKey{}) != nil {
+		p.n.Add(1)
+	}
+	return p.LevelsStore.ReadChain(ctx, r)
+}
+
+// #1028: Rules has about fifteen parts that need the repository's settings
+// at levels: they are read once for the page, and again for the next one.
+func TestPageReadsItsSettingsOnce(t *testing.T) {
+	t.Parallel()
+	srv, app, _, hl, c := undoSite(t)
+	var n atomic.Int32
+	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return pageReads{hl, &n} })
+	for page := int32(1); page <= 2; page++ {
+		app.LevelsChanged() // nothing kept from before
+		if code, b := get(t, c, srv.URL+"/r/acme/app/rules"); code != http.StatusOK {
+			t.Fatalf("rules: %d\n%s", code, b)
+		}
+		if got := n.Load(); got != page {
+			t.Fatalf("%d reads after %d pages", got, page)
+		}
+	}
+	app.WaitRulesReads()
+}
+
+// A part that changes the settings it was given changes them for itself
+// alone, a failed read is asked again, and outside a page every read is its
+// own.
+func TestPageSettingsAreEachPartsOwn(t *testing.T) {
+	t.Parallel()
+	repo := store.Repository{Host: "github.com", OwnerID: "5", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}
+	db := &fakeLevels{version: 1, fail: true, repo: &store.StoredLevel{Level: levels.Level{Ref: levelsRepo, Settings: map[levels.Setting]levels.Entry{}}}}
+	k := keptChains{LevelsStore: db}
+	now := time.Now()
+	ctx := onePageChains(context.Background(), func() time.Time { return now })
+	if _, err := k.ReadChain(ctx, repo); err == nil {
+		t.Fatal("a failed read answered")
+	}
+	db.fail = false
+	first, err := k.ReadChain(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Repo.Level.Ref.Name = "changed"
+	first.Repo.Level.Settings[levels.AgentRules] = levels.Entry{}
+	for range 2 {
+		again, err := k.ReadChain(ctx, repo)
+		if err != nil || again.Repo.Level.Ref.Name != "acme/app" || len(again.Repo.Level.Settings) != 0 {
+			t.Fatalf("another part's change is seen: %+v %v", again.Repo, err)
+		}
+		again.Repo.Level.Settings[levels.AgentRules] = levels.Entry{}
+	}
+	if db.chainReads != 2 {
+		t.Fatalf("%d reads for one page, want the failed one and one more", db.chainReads)
+	}
+	now = now.Add(levelsCheckEvery) // a page still being built then asks again
+	if _, _ = k.ReadChain(ctx, repo); db.chainReads != 3 {
+		t.Fatalf("%d reads after levelsCheckEvery", db.chainReads)
+	}
+	_, _ = k.ReadChain(context.Background(), repo)
+	_, _ = k.ReadChain(context.Background(), repo)
+	if db.chainReads != 5 {
+		t.Fatalf("%d reads: outside a page each asks", db.chainReads)
+	}
+}
+
+// A page being built uses the owner it knows, however old, and one read
+// behind it brings it up to date; anything else waits for the read.
+func TestPageDoesNotWaitForTheOwner(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-release
+		_, _ = w.Write([]byte(`{"id":9,"full_name":"acme/app","owner":{"login":"renamed","id":5}}`))
+	}))
+	t.Cleanup(gh.Close)
+	s := &Server{GitHub: &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, Now: time.Now, Log: slog.New(slog.DiscardHandler)}
+	old := store.Repository{Host: "github.com", OwnerID: "5", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}
+	s.levels.mu.Lock()
+	s.levels.ownerCache().Put("acme/app", levelsOwner{repo: old, at: time.Now().Add(-2 * levelsOwnerFor)})
+	s.levels.mu.Unlock()
+	rid := repoIDRead{byID: true, host: "github.com", id: "9"}
+	got, err := s.levelsRepo(onePageChains(context.Background(), time.Now), "acme/app", rid) // the host answers nobody yet
+	if err != nil || got != old {
+		t.Fatalf("page got %+v %v", got, err)
+	}
+	close(release)
+	if got, err := s.levelsRepo(context.Background(), "acme/app", rid); err != nil || got.OwnerLogin != "renamed" {
+		t.Fatalf("outside a page: %+v %v", got, err)
+	}
+	// Another repository under the name: never the owner kept.
+	if _, err := s.levelsRepo(onePageChains(context.Background(), time.Now), "acme/app", repoIDRead{byID: true, host: "github.com", id: "10"}); err == nil {
+		t.Fatal("the owner of another repository's ID was used")
 	}
 }

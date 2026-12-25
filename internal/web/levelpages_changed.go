@@ -31,7 +31,7 @@ import (
 // Words of the fold.
 const (
 	auditNone       = "Nothing has changed here yet."
-	auditUnreadable = "Changes can't be read right now. Try again in a minute."
+	auditUnreadable = "Couldn't read the changes. Reload the page in 1 minute."
 	auditCutHint    = "Some entries are shortened here: the admins of %s see each one in full."
 )
 

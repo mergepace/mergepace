@@ -894,9 +894,11 @@ const (
 // read it from the code host: the tab's count and the Setup page's own
 // rows read it from here, so they make no call to the code host.
 type usageMergedCache struct {
-	mu   sync.Mutex // guards making m and hook
+	mu   sync.Mutex // guards making m and hook, and reading
 	m    *listcache.LRU[string, usageMergedRead]
 	hook *listcache.LRU[string, usageHookRead]
+	// reading is the repositories whose hook is being read behind a page.
+	reading map[string]bool
 }
 
 // reads and hooks are the caches, made on first use so a zero cache
@@ -928,10 +930,32 @@ type usageHookRead struct {
 }
 
 // hookOn is what was last read of whether repo has the usage hook, and
-// whether that is fresh (read in the last usageMergedFor).
-func (c *usageMergedCache) hookOn(repo string, now time.Time) (on, fresh bool) {
+// whether it was read at all and is fresh (in the last usageMergedFor).
+func (c *usageMergedCache) hookOn(repo string, now time.Time) (on, known, fresh bool) {
 	e, ok := c.hooks().Get(strings.ToLower(repo))
-	return e.on, ok && now.Sub(e.read) < usageMergedFor && !now.Before(e.read)
+	return e.on, ok, ok && now.Sub(e.read) < usageMergedFor && !now.Before(e.read)
+}
+
+// startHook says whether the caller may read repo's hook behind a page: one
+// read at a time per repository. endHook ends it.
+func (c *usageMergedCache) startHook(repo string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := strings.ToLower(repo)
+	if c.reading[k] {
+		return false
+	}
+	if c.reading == nil {
+		c.reading = map[string]bool{}
+	}
+	c.reading[k] = true
+	return true
+}
+
+func (c *usageMergedCache) endHook(repo string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.reading, strings.ToLower(repo))
 }
 
 // putHook keeps what was read for repo.
@@ -944,12 +968,32 @@ func (c *usageMergedCache) putHook(repo string, on bool, now time.Time) {
 // report" isn't offered, and the runs from before the first report (the
 // hook wasn't there to report) aren't counted. Kept for usageMergedFor, so
 // the page, the checker and the tabs make one read between them. When the
-// files can't be read it is false: nothing is assumed installed.
+// files can't be read it is false: nothing is assumed installed. A page
+// being built (onePageChains) uses the last answer when it is older too, and
+// one read behind it brings it up to date: the read is three calls to the
+// code host, one after another.
 func (s *Server) usageHookOnMain(ctx context.Context, repo string) bool {
-	now := s.Now()
-	if on, fresh := s.usageMerged.hookOn(repo, now); fresh {
+	on, known, fresh := s.usageMerged.hookOn(repo, s.Now())
+	if fresh {
 		return on
 	}
+	if known && ctx.Value(pageChainsKey{}) != nil {
+		if s.usageMerged.startHook(repo) {
+			bg := context.WithoutCancel(ctx)
+			s.goBackground("usage hook behind the page", func() {
+				defer s.usageMerged.endHook(repo)
+				readUsageHook(bg, s, repo)
+			})
+		}
+		return on
+	}
+	return readUsageHook(ctx, s, repo)
+}
+
+// readUsageHook reads usageHookOnMain's answer from the code host and keeps
+// it; a read that fails keeps nothing.
+func readUsageHook(ctx context.Context, s *Server, repo string) bool {
+	now := s.Now()
 	owner, name, ok := strings.Cut(repo, "/")
 	if s.RepoFiles == nil || !ok {
 		return false

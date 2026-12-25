@@ -79,3 +79,11 @@ Without `MERGEPACE_E2E=1` the test skips, so `go test ./...` needs no Node.
 Options: `E2E_BROWSER=webkit` runs in Safari's engine; `E2E_CHANNEL=chrome`
 uses an installed Chrome instead of Playwright's Chromium; `E2E_SHOTS=<folder>` saves a screenshot of each page
 and size, to compare with `docs/design/app/mockups/`.
+
+`slowanswers.mjs` (`TestSlowAnswersStayPutBrowser`, `internal/web/slowanswers_browser_test.go`)
+opens Setup and Rules at 390 and 1280 px with every part the page asks for
+after its first paint answering 2.5 seconds late, and looks every 100 ms: no
+button or link on screen may move by more than 8 px from where the first paint
+put it (a part that comes in below what is on screen is no move). Run it with
+`MERGEPACE_E2E=1 go test -count=1 -run TestSlowAnswersStayPutBrowser ./internal/web`;
+`E2E_DELAY` (ms) changes the delay.

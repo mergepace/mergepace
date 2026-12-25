@@ -22,11 +22,11 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// The organization's and a project's Rules show "When work gets stuck"
-// with its question and the advanced rows under it (#141).
+// The organization's Rules show "When work gets stuck" with its question
+// and the advanced rows under it (#141); a project has no Rules (#656).
 func TestRulesWhenWorkGetsStuck(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"/w/acme/rules", projectPage + "/rules"} {
+	for _, path := range []string{"/w/acme/rules"} {
 		o, _ := newProjectPageSite(t)
 		_, page := o.get(path)
 		wantIn(t, path, page, "When work gets stuck", `id="row-recovery-mode"`, "Tell me", `id="row-recovery-helper"`, "Who works it out", "Rules only",
@@ -521,13 +521,13 @@ func TestAppErrorsTextSettingsAPI(t *testing.T) {
 	if code, out := put("repo=acme%2Fapp", "names"); code != http.StatusOK || len(fl.savesMade()) != 1 {
 		t.Fatalf("names by a repository admin: %d %v", code, out)
 	}
-	for _, q := range []string{"org=acme", "project=" + apiProjectID} {
+	for _, q := range []string{"org=acme"} {
 		if code, _ := put(q, "text"); code != http.StatusForbidden || len(fl.savesMade()) != 1 {
 			t.Fatalf("text at %s by someone who isn't the organization's admin: %d", q, code)
 		}
 	}
 	answer("octo", acmeAdmin, http.StatusOK)
-	for i, q := range []string{"repo=acme%2Fapp", "org=acme", "project=" + apiProjectID} {
+	for i, q := range []string{"repo=acme%2Fapp", "org=acme"} {
 		if code, out := put(q, "text"); code != http.StatusOK || out["value"] != "text" || len(fl.savesMade()) != 2+i {
 			t.Fatalf("text by an organization admin at %s: %d %v", q, code, out)
 		}

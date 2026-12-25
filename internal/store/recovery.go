@@ -43,6 +43,9 @@ var recoveryStages = []orgDeleteStage{
 	{table: "recovery_checks", key: "repo"},
 	{table: "recovery_tries", key: "repo"},
 	{table: "recovery_counts", match: `kind = '` + recoveryCountActions + `' AND lower(split_part(owner, '/', 1)) = $1`},
+	// The model connections' counts are kept under kind:organization:
+	// connection (askwho.CountKey).
+	{table: "recovery_counts", match: `kind = '` + recoveryCountChecks + `' AND lower(split_part(owner, ':', 2)) = $1`},
 }
 
 func init() { orgDeleteStages = append(orgDeleteStages, recoveryStages...) }

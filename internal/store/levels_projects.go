@@ -723,24 +723,13 @@ func (db *DB) UndoProjectDelete(ctx context.Context, u ProjectUndo) (Project, er
 			}
 			return err
 		}
-		summary := fmt.Sprintf("Brought back project %s with its settings and locks and %s.", p.Name, reposBack(len(back), had))
+		summary := fmt.Sprintf("Brought back project %s and %s.", p.Name, reposBack(len(back), had))
 		if note := strings.TrimSpace(u.Note); note != "" {
 			summary += " " + note
 		}
-		// Its settings and locks come back as they were when it was
-		// deleted: each a change after the delete's own history row, which
-		// carries the value it had.
-		if _, err := tx.Exec(ctx, `INSERT INTO level_settings (level_kind, level_key, setting, value, lock, version, updated_by_id, updated_by_login, updated_at)
-			SELECT level_kind, level_key, setting, value_before, lock_before, version + 1, $3, $4, now() FROM level_settings_history
-			WHERE level_kind = 'project' AND level_key = $1 AND at = $2 AND (value_before IS NOT NULL OR lock_before <> 'open')`,
-			p.ID, deletedAt, u.Who.ID, u.Who.Login); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO level_settings_history (level_kind, level_key, setting, version, value_before, lock_before, by_id, by_login, at, summary)
-			SELECT level_kind, level_key, setting, version, NULL, 'open', $2, $3, now(), $4 FROM level_settings
-			WHERE level_kind = 'project' AND level_key = $1`, p.ID, u.Who.ID, u.Who.Login, oneLine(summary)); err != nil {
-			return err
-		}
+		// Its settings don't come back: projects hold none since they
+		// became groups (#326). What it set before its delete stays in its
+		// history only.
 		// No longer a deleted project: it can't be brought back twice.
 		if _, err := tx.Exec(ctx, `DELETE FROM deleted_projects WHERE id = $1`, p.ID); err != nil { // its repository list goes with it
 			return err

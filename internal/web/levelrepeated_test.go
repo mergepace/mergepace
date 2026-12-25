@@ -284,10 +284,9 @@ func TestRepeatedOnlyAdminsMove(t *testing.T) {
 	}
 }
 
-// On a project's page the sentence names the project; under the
-// organization's lock, which refuses new rules there, the rule shows
-// without Move it, saying why.
-func TestRepeatedProjectLockedAbove(t *testing.T) {
+// A project's page offers no Move it (#656): a project holds no rules
+// (#326), so a rule set in several of its repositories isn't moved there.
+func TestRepeatedNotOnProjectPage(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
 	o.app.Settings = &settings.Store{Base: config.Default()}
@@ -299,12 +298,8 @@ func TestRepeatedProjectLockedAbove(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, page := o.get(projectPage + "/rules")
-	wantIn(t, "project", page, "The same rule is set in 3 repositories of Mobile app. Move it to the project?", `name="act" value="preview"`)
-	o.fl.put(apiOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: "Org rule", Text: "From acme."}}, Lock: levels.Locked})
-	_, page = o.get(projectPage + "/rules")
-	wantIn(t, "locked", page, "The same rule is set in 3 repositories of Mobile app.", "🔒 acme locked rules for agents, so this can't be moved to the project.")
-	wantNotIn(t, "locked", page, `name="act" value="preview"`)
+	_, page := o.get(projectPage)
+	wantNotIn(t, "project", page, `id="repeated"`, "Move it to the project?", `name="act" value="preview"`)
 }
 
 // The Move it preview says a rule moved up reaches only callers with write

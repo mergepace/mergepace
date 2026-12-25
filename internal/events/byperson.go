@@ -27,6 +27,7 @@ var byPerson = map[string]bool{
 	LauncherRunsAsChanged:  true,
 	LauncherRunsAsSeen:     true,
 	LauncherSecretReplaced: true,
+	LauncherAddressChanged: true,
 	LauncherRebound:        true,
 	LaunchBudgetChanged:    true,
 	LaunchPaused:           true,

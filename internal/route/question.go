@@ -402,6 +402,26 @@ func stripRecommendTail(o string) string {
 	return strings.TrimSpace(recommendTail.ReplaceAllString(o, ""))
 }
 
+// QuestionText is the question a question line asks, without the words that
+// start it and without its options when ParseOptions reads them (they are
+// shown as buttons); "" when nothing is left. It is outside text: shown as
+// plain text only.
+func QuestionText(line string) string {
+	line = fullQuestionLine(line)
+	if opts, _ := ParseOptions(line); len(opts) > 0 {
+		line, _, _ = strings.Cut(line, "Options:")
+	}
+	for again := true; again; { // "Question: Owner? Which way?"
+		again = false
+		for _, p := range questionPrefixes {
+			if rest, ok := strings.CutPrefix(line, p); ok {
+				line, again = strings.TrimSpace(rest), true
+			}
+		}
+	}
+	return strings.TrimSpace(strings.TrimRight(line, "*_ "))
+}
+
 // openQuestion finds the newest question line written by an account with
 // write access (mayWrite) in comments, oldest first, and whether it is
 // settled: a later comment from an account with write access (a reply: any

@@ -10,12 +10,9 @@ agentrules/sources.Confluence.Connection: #1015, a rules page there says to conn
 cmd/mergepace.labelHost.gh: #1014, the issue label launcher can't be added yet
 codehost/azuredevops.SignInConfig.ClientSecret: #531, nobody signs in through it yet
 codehost/bitbucket.SignInApp.ClientSecret: #531, nobody signs in through it yet
-hostsource.Files.Main: #1006, no repository on another host can be opened yet
 launcher.Stopper: #1016, no launcher ends a run on its platform; "Stop this run" refuses its calls
-hostsource.Sources.People: #1006, nobody can open a repository on another code host yet
 launcher/label.Kind.Host: #1014, the issue label launcher
 route.Router.LauncherLabels: #1014, the issue label launcher
-route.Router.SourceOf: #1006, every repository is read from the server's own code host
 web.teamCheckReader: #915, the answers to a task's Check lines
 
 # Filled outside this repository, or left to a default that is right.

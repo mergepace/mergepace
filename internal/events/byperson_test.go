@@ -19,7 +19,9 @@ func TestByPerson(t *testing.T) {
 		"run_stopped", "launcher_tested",
 	}
 	want := append(slices.Clone(was), SettingChanged, ProposalApplied, ProposalSkipped, ProposalDropped, TokenCancelled, MergeRecorded, MergeUndone,
-		AwayStarted, AwayEnded, AgentForgotten, MergeResumed, CheckRequired, ReferenceMoved, TaskAccepted, BuilderAsked, OperatorFixed)
+		AwayStarted, AwayEnded, AgentForgotten, MergeResumed, CheckRequired, ReferenceMoved, TaskAccepted, BuilderAsked, OperatorFixed,
+		// A new address on the Team page (#843).
+		LauncherAddressChanged)
 	slices.Sort(want)
 	got := ByPersonKinds()
 	if !slices.Equal(got, want) {

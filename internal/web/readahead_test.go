@@ -3,20 +3,25 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
-// roleReads signals each read of a person's role on a repository.
+// roleReads signals each read of a person's role on a repository, or of the
+// paths that hold of when set.
 type roleReads struct {
 	next  http.RoundTripper
 	asked chan struct{}
+	of    string
 }
 
 func (h *roleReads) RoundTrip(r *http.Request) (*http.Response, error) {
-	if strings.HasSuffix(r.URL.Path, "/permission") {
+	if h.of == "" && strings.HasSuffix(r.URL.Path, "/permission") || h.of != "" && strings.Contains(r.URL.Path, h.of) {
 		h.asked <- struct{}{}
 	}
 	return h.next.RoundTrip(r)
@@ -126,5 +131,97 @@ func TestListIsReadWhileAccessIsChecked(t *testing.T) {
 		if n := len(roles); n != reads {
 			t.Errorf("may open %v: the role was read %d times, want %d", may, n, reads)
 		}
+	}
+}
+
+// Setup, whose access is always checked live, reads the person's list beside
+// that check too, and their role once it says yes (#1045).
+func TestSetupReadsAhead(t *testing.T) {
+	t.Parallel()
+	for _, may := range []bool{true, false} {
+		url, app, c, roles := goneSite(t, accessSeenFor+time.Minute)
+		held := &heldList{release: make(chan struct{}), repos: []string{"acme/app"}, entered: make(chan struct{}, 1)}
+		app.setListRepos(held.list)
+		answer := make(chan struct{})
+		app.canSeeFn = func(context.Context, *http.Request, string) (bool, error) {
+			<-answer
+			return may, nil
+		}
+		code := make(chan int, 1)
+		go func() {
+			resp, err := c.Get(strings.TrimSuffix(url, "today") + "setup")
+			if err != nil {
+				code <- 0
+				return
+			}
+			resp.Body.Close()
+			code <- resp.StatusCode
+		}()
+		starts(t, "the read of the list", held.entered)
+		if len(roles) != 0 {
+			t.Error("the role was read before the person's access was known")
+		}
+		close(answer)
+		want := http.StatusNotFound
+		if may {
+			want = http.StatusOK
+			starts(t, "the read of the role", roles)
+		}
+		close(held.release)
+		if got := <-code; got != want {
+			t.Errorf("may open %v: answered %d, want %d", may, got, want)
+		}
+		settleBackground(t, app)
+		if !may && len(roles) != 0 {
+			t.Error("the role was read for a repository the person may not open")
+		}
+	}
+}
+
+// Team's list of people needs the person's role at the organization and
+// their repositories: the role is read while the list still is.
+func TestOrganizationRoleIsReadWhileTheListIs(t *testing.T) {
+	t.Parallel()
+	l := newLevelPageSite(t)
+	h := &roleReads{next: l.app.GitHub.HTTP.Transport, asked: make(chan struct{}, 20), of: "/memberships/"}
+	l.app.GitHub.HTTP = &http.Client{Transport: h}
+	held := &heldList{release: make(chan struct{}), repos: []string{"acme/app"}}
+	l.app.setListRepos(held.list)
+	l.app.frameAfterFn = func(time.Duration) <-chan time.Time { return nil }
+	r := l.signedIn(httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil))
+	people := teamPeopleAhead(l.app, r, "acme/app")
+	starts(t, "the read of the role at the organization", h.asked)
+	close(held.release)
+	people()
+	settleBackground(t, l.app)
+	if n := len(h.asked); n != 0 {
+		t.Errorf("the role was read %d more times", n)
+	}
+}
+
+// The Needs you count in every page's bar reads nothing from the code host,
+// a file list that is due again included.
+func TestNeedsCountReadsNoFileList(t *testing.T) {
+	t.Parallel()
+	_, app, _ := mergeSite(t)
+	host := &pickerFake{head: "c1", paths: []string{"go.mod"}}
+	app.pickerHost = host
+	now := time.Now()
+	app.Now = func() time.Time { return now }
+	ctx := context.Background()
+	if _, err := app.Router.Status(ctx, "acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	app.foundNow(ctx, "acme/app") // known, then due again
+	now = now.Add(codehost.HeadTTL + time.Minute)
+	host.mu.Lock()
+	before := host.heads
+	host.mu.Unlock()
+	app.needsNow(ctx, httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"})
+	settleBackground(t, app)
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if before == 0 || host.heads != before {
+		t.Errorf("the default branch was read %d times, then %d", before, host.heads)
 	}
 }

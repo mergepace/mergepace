@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -772,9 +771,7 @@ func TestStopRunRowHX(t *testing.T) {
 	if _, err := app.Router.Leases.Grant("acme/app", "octo/builder-s-00000000d1", "#9", []string{"a.go"}, time.Hour, now.Add(-3*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.SeenAgents.Store.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: "octo/builder", Via: agents.ViaStart, FirstSeen: now.Add(-time.Hour), LastSeen: now.Add(-time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
+	noteSeenAgent(t, app, "octo/builder")
 	const path = "/r/acme/app/agents/stop-run"
 	start := url.Values{"start": {"s-00000000d1"}}
 

@@ -28,10 +28,3 @@ type Tool interface {
 
 // SecretKey is the name of the signing secret in a tool's connection.
 const SecretKey = "secret"
-
-// Tools are the error tools Mergepace knows, by name.
-func Tools() *integration.Registry[Tool] {
-	var r integration.Registry[Tool]
-	r.Register(Webhook{})
-	return &r
-}

@@ -3,10 +3,12 @@ package mergequeue
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/integration"
 )
 
 // A green train merges (docs/design/launch, "Merge train when the code host
@@ -265,4 +267,70 @@ func (t Train) End(ctx context.Context, repoID, branch string) {
 		return
 	}
 	t.drop(ctx, repoID, branch)
+}
+
+// CancelCI stops the CI of train r that is still queued or running, when r
+// ended without landing (#936): nothing can merge from it any more, and its
+// jobs take runners the next train waits for. Only the runs of r's exact
+// head on r's own branch (TrainBranch of its number) are asked for; a train
+// whose branch or head isn't known stops nothing (fail closed), and the
+// adapter checks the commit is exactly one it can name. A
+// host that can't stop runs answers codehost.ErrUnsupported, one that may
+// not codehost.ErrCancelNotAllowed. It answers how many runs it stopped.
+func (t Train) CancelCI(ctx context.Context, repoID string, r Running) (int, error) {
+	if t.Host == nil || r.Number <= 0 || r.Branch != TrainBranch(r.Number) || r.Head == "" {
+		return 0, codehost.ErrUnsupported
+	}
+	return codehost.CancelRuns(ctx, t.Host, repoID, r.Branch, r.Head)
+}
+
+// A merge train that ends without landing stops its CI (#936; decision:
+// owner, 2026-12-24). The code host doesn't stop a run when its branch is
+// deleted, and each train has its own branch, so a repository's own
+// "cancel in progress" setting doesn't either: the old run's jobs would
+// take runners the next train waits for. Once the end is saved, the caller
+// hands the ended train to StopEndedCI: the runs still queued or running on
+// that train's own branch, at its exact head, are asked to stop (CancelCI);
+// nothing else ever is. A landed train's branch is "" by then, so it is
+// left alone.
+//
+// It runs in the background, once per end, as best effort: a host that
+// can't stop runs, a connection that may not (it lacks the permission),
+// an error or a slow answer never holds up the next train or a
+// merge. Nothing reads the stopped run afterwards: its train ended, so its
+// CI event finds another train running, or none, and no pull request has
+// the train's commit as its head, so it starts no builder and no re-run.
+
+// StopCIFor caps one ended train's stop of its CI.
+const StopCIFor = time.Minute
+
+// StopEndedCI stops the CI still running for train r of repo ("owner/name"
+// on h), which just ended without landing, through start (the caller's
+// background start, which keeps a panic from stopping the server). Nothing
+// starts when h can't stop runs, or r has no branch (a landed train's) or
+// head. ctx carries the caller's values only: the stop has its own time
+// limit and outlives the caller.
+func StopEndedCI(ctx context.Context, h codehost.Host, repo string, r Running, start func(name string, fn func()), log *slog.Logger) {
+	if _, ok := h.(codehost.RunCanceller); !ok || r.Branch == "" || r.Head == "" || start == nil {
+		return
+	}
+	ctx = integration.WithCaller(context.WithoutCancel(ctx), "merge train")
+	start("merge train: stop an ended train's CI", func() {
+		ctx, cancel := context.WithTimeout(ctx, StopCIFor)
+		defer cancel()
+		info, err := h.Repo(ctx, repo)
+		if err != nil || info.ID == "" {
+			log.Warn("merge train: couldn't read the repository, so an ended train's CI runs to its end", "repo", repo, "train", r.Number, "err", err)
+			return
+		}
+		n, err := Train{Host: h}.CancelCI(ctx, info.ID, r)
+		switch {
+		case errors.Is(err, codehost.ErrUnsupported), errors.Is(err, codehost.ErrCancelNotAllowed):
+			log.Debug("merge train: an ended train's CI can't be stopped here; it runs to its end", "repo", repo, "train", r.Number, "err", err)
+		case err != nil:
+			log.Warn("merge train: couldn't stop an ended train's CI; it runs to its end", "repo", repo, "train", r.Number, "stopped", n, "err", err)
+		case n > 0:
+			log.Info("merge train: stopped an ended train's CI", "repo", repo, "train", r.Number, "runs", n)
+		}
+	})
 }

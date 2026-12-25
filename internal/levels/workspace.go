@@ -16,8 +16,15 @@ import (
 // Resolve walks those values as a level of their own, in the place a
 // project's values sit (below the project, when the chain still has one,
 // and above the repository): their locks bind the repository's own value
-// exactly as a project's did. Nothing writes them yet (#326 copies the
-// projects' values down), so every chain without them resolves as before.
+// exactly as a project's did. Migration 0216 (#326) copies each project's
+// values down onto its repositories this way.
+//
+// A value copied from a project keeps the project it came from
+// (FromWorkspace.CopiedFrom). Rules for agents and references are named
+// after it as before (agentrules.Project: "Rules from project Mobile app",
+// principle ids project:pN), so a waiver or an override of a project's
+// principle still matches, and its references are still found where the
+// project's were saved. Every other setting is named after the workspace.
 
 // Setter says who set a value a repository carries from above it.
 type Setter string
@@ -39,6 +46,21 @@ type FromWorkspace struct {
 	SetBy Setter `json:"set_by"`
 	Value any    `json:"value,omitempty"`
 	Lock  Lock   `json:"lock,omitempty"`
+	// CopiedFrom is the project the value was copied from when projects
+	// became groups (a Project ref: its ID and name), nil for one the
+	// workspace set itself.
+	CopiedFrom *Ref `json:"copied_from,omitempty"`
+}
+
+// namedFrom is the level a setting's value at a level is named after in
+// what Resolve answers: the project a workspace value of rules for agents
+// or references was copied from (so their principle ids, labels and saved
+// references stay the project's), else the level itself.
+func namedFrom(d Def, l *Level, e Entry) Ref {
+	if d.keepBelow && e.copiedFrom != nil && e.copiedFrom.Kind == Project && e.copiedFrom.ID != "" {
+		return *e.copiedFrom
+	}
+	return l.Ref
 }
 
 // lock is w's lock as Resolve uses it: a setter Mergepace doesn't know
@@ -76,7 +98,7 @@ func setByWorkspace(repo *Level, ref Ref) *Level {
 		if out == nil {
 			out = &Level{Ref: ref, Settings: map[Setting]Entry{}}
 		}
-		out.Settings[s] = Entry{Value: e.Workspace.Value, Lock: e.Workspace.lock()}
+		out.Settings[s] = Entry{Value: e.Workspace.Value, Lock: e.Workspace.lock(), copiedFrom: e.Workspace.CopiedFrom}
 	}
 	return out
 }

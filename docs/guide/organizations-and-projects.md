@@ -80,6 +80,26 @@ project** makes one inside the workspace. A project belongs to exactly one
 workspace, and it can hold repositories from any code account linked to
 it, on any host.
 
+### A project's page
+
+A project's page is the workspace's **Home** for just its repositories: how
+many there are and how many need you, what needs you, each repository as a
+card, and this week's numbers. It shows only the project's repositories you
+can see. A project has no settings and no tabs: its rules come from the
+workspace and from each repository. The old addresses of a project's
+**Rules**, **How much** and **People** lead to its page.
+
+Admins of the workspace get:
+
+- **Add repositories**: tick the workspace's repositories to add, each with
+  the project it is in now, then press **Add**. Mergepace shows what moves
+  before anything does.
+- **Rename or delete**: a new name, or **Delete project**, which only removes
+  the group; its repositories and their rules stay as they are. A deleted
+  project can be brought back for 30 days from **Projects**.
+
+**Everything changed here** at the bottom keeps the project's history.
+
 ### Shared budgets
 
 A project no longer holds a usage budget. A budget a project had became a
@@ -109,6 +129,30 @@ acme**: the workspace's admins look after it, as for one set on the workspace.
 A repository added to the project later doesn't get it. A tracker connected to
 a project moved the same way.
 
+### Settings, rules and pauses
+
+A project no longer holds settings. Each setting a project had, its rules for
+agents and their references, and its pause, are now **set by the workspace**
+on each repository that was in the project then, with the project's lock:
+
+- a locked value can't be changed on the repository;
+- an only-stricter value can only be made stricter there;
+- an open value is the repository's default, which it can change.
+
+A repository's own values stay as they were, so every repository works
+exactly as before. The project's rules for agents are still shown and sent as
+**Rules from project Mobile app**, with the same names, so a principle you let
+merge still matches. Their references stay as they were, read once for all of
+the project's repositories. They don't count in the repository's own list: its
+own limit of 10 references and 10 rules doesn't change. A paused project's
+repositories stay paused, from the same time.
+
+Each copied value is in the repository's history ("Copied from project Mobile
+app when projects became groups"), and open pull requests are checked again.
+A repository added to the project later gets none of this, and one moved out
+keeps it. Saving a setting on a project is refused: set it on the workspace
+or on the repository.
+
 ## Who can do what
 
 Each person has one role in the workspace:
@@ -131,8 +175,8 @@ who is still being emailed; an invite whose email can't be sent is withdrawn. Or
 can be given a role there too.
 
 Roles are given on the workspace only, never on a project: everyone with a
-role on the workspace sees all its projects. A project's **People** tab leads
-to the workspace's.
+role on the workspace sees all its projects. A project's old **People**
+address leads to the project's page.
 
 ### Roles that were given on a project
 
@@ -149,7 +193,7 @@ has a lower role."), and each moved role is in the project's history.
 ## Rules and limits
 
 **Rules** and **How much** apply to every repository in the workspace's
-projects, unless a project or a repository sets its own. See [How to set rules
+projects, unless a repository sets its own. See [How to set rules
 for a workspace](how-to/set-rules-for-an-organization.md) and
 [Workspace rules in detail](reference/organization-rules-in-detail.md).
 

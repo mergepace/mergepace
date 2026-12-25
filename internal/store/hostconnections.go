@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsource"
@@ -131,6 +132,18 @@ func (db *DB) ConnectedRepo(ctx context.Context, host, path string) (hostsource.
 		return hostsource.Found{}, false, err
 	}
 	return list[0], true, nil
+}
+
+// LinkedAccounts is hostsource.Store's. The main host's sign-in is known by its
+// user ID; one that is on two accounts (the server moved to another main host)
+// is refused, as whose it is can't be told.
+func (db *DB) LinkedAccounts(ctx context.Context, user int64, host string) ([]string, error) {
+	rows, err := db.pool.Query(ctx, `SELECT subject FROM identities WHERE provider_config = $3 AND account_id =
+		(SELECT account_id FROM identities WHERE provider_config = $1 AND subject = $2::bigint::text) ORDER BY id`, auth.ProviderGitHub, user, host)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func (db *DB) hostConnections(ctx context.Context, where string, args ...any) ([]hostconnect.Connection, error) {
@@ -305,14 +318,21 @@ func (db *DB) HostConnectionsActive(ctx context.Context, ids []string, at time.T
 	return err
 }
 
+// ConnectedPaths is hostsource.Store's.
+func (db *DB) ConnectedPaths(ctx context.Context, host string, ids []string) (paths []string, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT coalesce(array_agg(repo_path ORDER BY repo_path), '{}') FROM host_connection_repos
+		WHERE host = $1 AND repo_id = ANY($2)`, host, ids).Scan(&paths)
+	return paths, err
+}
+
 // HostHookKeyOfRepo is hosthooks.Store's.
-func (db *DB) HostHookKeyOfRepo(ctx context.Context, host, repoID string) (connection string, key []byte, ok bool, err error) {
-	err = db.pool.QueryRow(ctx, `SELECT c.id, c.hook_secret FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
-		WHERE r.host = $1 AND r.repo_id = $2`, host, repoID).Scan(&connection, &key)
+func (db *DB) HostHookKeyOfRepo(ctx context.Context, host, repoID string) (k hosthooks.HookKey, ok bool, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT c.id, r.repo_path, c.hook_secret FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
+		WHERE r.host = $1 AND r.repo_id = $2`, host, repoID).Scan(&k.Connection, &k.Path, &k.Key)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, false, nil
+		return hosthooks.HookKey{}, false, nil
 	}
-	return connection, key, err == nil, err
+	return k, err == nil, err
 }
 
 // HostHooksMissing says, for each connected group of one of ownerIDs on host

@@ -93,6 +93,8 @@ type adminRemoveView struct {
 	Finished time.Time
 	// Unread: whether a removal is under way couldn't be read just now.
 	Unread bool
+	// Reasons are why Remove is pressed, one to pick (admin.ActReasons).
+	Reasons []admin.Reason
 }
 
 // adminRemoveView's Projects.
@@ -346,7 +348,7 @@ func stopStatus(w http.ResponseWriter, r *http.Request, code int) {
 // says it, with what an earlier removal saved too, and a removal under way
 // or finished is said as /admin says it.
 func (s *Server) adminRemoveFor(ctx context.Context, db OrgDeleteStore, owner string) *adminRemoveView {
-	v := &adminRemoveView{Owner: owner, Projects: projectsGo}
+	v := &adminRemoveView{Owner: owner, Projects: projectsGo, Reasons: admin.ActReasons}
 	v.CanFillHost = s.GitHub != nil && s.GitHub.Host() != ""
 	ctx, cancel := context.WithTimeout(ctx, takeOnWait)
 	defer cancel()

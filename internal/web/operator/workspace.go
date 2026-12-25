@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +64,9 @@ type WorkspaceView struct {
 	// Log is what operators did here (LogUnread: couldn't be read).
 	Log       ui.Timeline
 	LogUnread bool
+	// People are the roles given in Mergepace; nil when this server's
+	// store can't list them.
+	People *WorkspacePeople
 	// Remove is the data it can delete; nil without a database for it.
 	Remove *RemoveView
 }
@@ -77,6 +79,9 @@ type RemoveView struct {
 	// NoHost: this server can't tell which projects are the workspace's,
 	// so the confirmation says they stay (admin.RemoveState).
 	NoHost bool
+	// NoSignIn: nobody is signed in on the page, so Remove can't be
+	// pressed (it needs a sign-in from the last admin.FreshFor).
+	NoSignIn bool
 }
 
 // workspaceName is the name in the address, in lower case, as the list
@@ -113,7 +118,11 @@ func (h *handler) workspace(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.show(w, r, http.StatusOK, h.workspaceView(ctx, db, ws, row))
+	v := h.workspaceView(ctx, db, ws, row)
+	if rv := v.Workspace.Remove; rv != nil {
+		rv.NoSignIn = h.Login(r) == ""
+	}
+	h.show(w, r, http.StatusOK, v)
 }
 
 // workspaceView reads each part of the page on its own.
@@ -161,6 +170,7 @@ func (h *handler) workspaceView(ctx context.Context, db Store, ws WorkspaceStore
 		wv.LogUnread = true
 	}
 	wv.Log = ui.Timeline{Events: logEvents(acts)}
+	wv.People = h.workspacePeople(ctx, db, row.Org)
 	wv.Remove = h.removeView(ctx, row.Org, now)
 	return v
 }
@@ -341,4 +351,4 @@ func (h *handler) removeView(ctx context.Context, org string, now time.Time) *Re
 }
 
 // workspaceLink is where a workspace's page is.
-func workspaceLink(owner string) string { return "/admin/workspace/" + url.PathEscape(owner) }
+func workspaceLink(owner string) string { return admin.WorkspaceLink(owner) }

@@ -35,7 +35,9 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	mux.Handle("GET /w/{owner}/projects", s.orgUI(s.ownerPage(orgTabProjects)))
 	mux.Handle("GET /w/{owner}/team", s.orgUI(s.ownerPage(orgTabHowMuch)))
 	mux.Handle("POST /w/{owner}/rules", s.settingsUI(s.levelRulesPost(false)))
-	mux.Handle("GET /w/{owner}/p/{project}", s.orgUI(s.projectPage(orgTabRules)))
+	mux.Handle("GET /w/{owner}/p/{project}", s.orgUI(s.projectPage(orgTabHome)))
+	// A project holds no settings (#326), so it has no Rules or How much
+	// any more (#656): their addresses lead to its page.
 	mux.Handle("GET /w/{owner}/p/{project}/rules", s.orgUI(s.projectPage(orgTabRules)))
 	mux.Handle("GET /w/{owner}/p/{project}/team", s.orgUI(s.projectPage(orgTabHowMuch)))
 	mux.Handle("POST /w/{owner}/p/{project}/rules", s.settingsUI(s.levelRulesPost(true)))
@@ -197,13 +199,24 @@ func (s *Server) ownerHome(w http.ResponseWriter, r *http.Request) {
 	s.ownerPage(tab)(w, r)
 }
 
-// projectPage shows a project's page on tab.
+// projectPage shows a project's page (#656: its Home, narrowed to it). A
+// project has no tabs: any other tab's address (Rules, How much, People:
+// a project holds no settings and no roles) leads to the page, after the
+// same checks, so the redirect never tells whether a project exists.
 func (s *Server) projectPage(tab string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		seen := s.ownerSeen(r, r.PathValue("owner"))
 		id := r.PathValue("project")
 		if seen == "" || !projectIDShape(id) {
 			s.notFound(w, r)
+			return
+		}
+		if tab != orgTabHome {
+			to := orgPageAt(r) + "/p/" + id
+			if r.URL.RawQuery != "" {
+				to += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, to, http.StatusMovedPermanently)
 			return
 		}
 		s.renderLevel(w, r, levelSpot{owner: seen, project: id}, tab, http.StatusOK, nil, r.URL.Query().Get("change"), nil)
@@ -486,7 +499,7 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if start {
-			ctx, cancel := context.WithTimeout(context.WithValue(context.WithoutCancel(r.Context()), soonKey{}, true), soonBuildFor)
+			ctx, cancel := context.WithTimeout(onePageChains(context.WithValue(context.WithoutCancel(r.Context()), soonKey{}, true), s.Now), soonBuildFor)
 			br := r.WithContext(ctx)
 			s.goBackground("page", func() {
 				defer cancel()

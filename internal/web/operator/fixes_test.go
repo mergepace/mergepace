@@ -72,12 +72,6 @@ func (f *fixFake) state(id int64) op.FixState {
 	return ""
 }
 
-func (f *fixFake) logged() []store.OperatorAct {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]store.OperatorAct(nil), f.acts...)
-}
-
 // fixesFake is acme stuck in acme/secret-app (#4, Repository 2) with a
 // safe fix on offer for it, and another place with none.
 func fixesFake() *fixFake {

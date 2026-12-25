@@ -3,6 +3,7 @@ package codehosttest
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -262,6 +263,18 @@ func (f *Fake) Role(_ context.Context, id, login string) (codehost.Role, error) 
 		return codehost.RoleMember, nil
 	}
 	return codehost.RoleNone, nil
+}
+
+// AccountRole is Role: an account's ID is its login here.
+func (f *Fake) AccountRole(ctx context.Context, id, account string) (codehost.Role, error) {
+	return f.Role(ctx, id, account)
+}
+
+// MemberRepos lists every repository; a test that needs fewer wraps it.
+func (f *Fake) MemberRepos(context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(maps.Keys(f.repos)), nil
 }
 
 // Reviews: the made-up host has no approvals.

@@ -176,7 +176,7 @@ func TestProjectTakesNoRole(t *testing.T) {
 		"open invites": func() error { _, err := db.OpenInvites(ctx, levels.Project, proj, t0); return err }(),
 		"withdraw":     func() error { _, _, err := db.WithdrawInvite(ctx, levels.Project, proj, 1, by, t0); return err }(),
 		"email invites": func() error {
-			_, err := db.MakeEmailInvites(ctx, levels.Project, proj, GrantViewer, "w", [][]byte{{1}}, by, t0)
+			_, err := db.MakeEmailInvites(ctx, levels.Project, proj, GrantViewer, "w", [][]byte{{1}}, by, t0, nil)
 			return err
 		}(),
 	} {

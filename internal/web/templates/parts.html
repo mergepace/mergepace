@@ -53,3 +53,5 @@
 {{if .Pick.Alone}}<p class="hint">{{.AloneText}} {{with .AddReviewerUI}}<a href="{{.Href}}">{{.Label}}</a>{{end}}</p>{{end}}
 {{with .OpenNow}}<p class="hint">{{.}}</p>{{end}}
 </section>{{end}}{{end}}{{end}}{{end}}
+{{/* Why an operator acts (admin.ActReasons): one must be picked, none is picked first. Data: the reasons. */}}
+{{define "operator-why"}}<div class="choices" role="radiogroup" aria-label="Why">{{range .}}<label class="choice"><input type="radio" name="why" value="{{.Value}}" required><span class="choice-title">{{.Text}}</span></label>{{end}}</div>{{end}}

@@ -6,6 +6,10 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
+// goneProjectName names the project a workspace value was copied from once
+// that project is gone for good (purged 30 days after its delete).
+const goneProjectName = "a deleted project"
+
 // readWorkspaceValue is the value and lock the workspace set on a
 // repository for setting d, as level_settings keeps them next to the
 // repository's own (migration 0198; levels.FromWorkspace): nil when the row

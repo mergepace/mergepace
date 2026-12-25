@@ -201,7 +201,9 @@ func (s *Server) planUndo(ctx context.Context, db LevelsStore, uc *undoCall) (mo
 		vs = versionsOf(vs, seen, before.Repo)
 		plan.versions = append(plan.versions, storedVersions(before.Repo)...)
 	}
-	head := "Undoing the delete brings back project " + d.Name + " with its settings and locks"
+	// Its settings don't come back: projects hold none since they became
+	// groups (#326).
+	head := "Undoing the delete brings back project " + d.Name
 	switch had := len(d.Repos); {
 	case had == 0:
 		head += ". It had no repositories."

@@ -36,6 +36,7 @@ import (
 	"github.com/mergepace/mergepace/internal/groupconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsignin"
+	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -84,6 +85,9 @@ type MoreSignIns struct {
 	// Hooks is Groups' keeper of their repositories' webhooks once it has the
 	// database; nil: there is none.
 	Hooks *hosthooks.Keeper
+	// Repos reads the repositories of those groups, for the router and the
+	// files; nil: there are none.
+	Repos *hostsource.Sources
 }
 
 // connectGroupWait is how long Connect a group's part waits for the host's

@@ -66,7 +66,7 @@ func TestRecoveryStuckItemBecomesDue(t *testing.T) {
 		t.Fatalf("the case carries outside text:\n%s", asked)
 	}
 	run() // the next dispatcher run shows the told line
-	want := `Stuck. Suggested by the test model: "Nobody reviews it."`
+	want := `Stuck. Suggested by the test model: “Nobody reviews it.”`
 	if len(f.WatchdogHolds) != 1 || f.WatchdogHolds[0] != want {
 		t.Fatalf("held lines %q, want %q", f.WatchdogHolds, want)
 	}
@@ -216,7 +216,7 @@ func TestRecoveryPersonOnlyTakesTheRules(t *testing.T) {
 	if len(asker.asked) != 1 || counted() != 1 || strings.Join(helpers(), ",") != "rules,hosted,rules" {
 		t.Fatalf("asked %d, counted %d, checks %v: want a second check by the rules", len(asker.asked), counted(), helpers())
 	}
-	want := `Stuck. Suggested by the test model: "Nobody reviews it." ` + recovery.PersonRest
+	want := `Stuck. Suggested by the test model: “Nobody reviews it.” ` + recovery.PersonRest
 	f = &dispatch.RepoFacts{}
 	s.recoveryNote(ctx, repo, f, []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour)}}, nil, nil, func() []stuck.Item { return items })
 	settleBackground(t, s)

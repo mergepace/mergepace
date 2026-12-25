@@ -482,6 +482,20 @@ type PathLister interface {
 	ChangedPaths(ctx context.Context, repoID string, number int) ([]string, error)
 }
 
+// AccountRoles is the optional read of a role by an account's stable ID on the
+// host, for a person known by the sign-in they linked: a login can be renamed
+// and taken by someone else. It fails closed as Host.Role does.
+type AccountRoles interface {
+	AccountRole(ctx context.Context, repoID, accountID string) (Role, error)
+}
+
+// MemberRepos is the optional list, by stable ID, of the repositories whose code
+// the person whose token the call carries can read as a member. One with more
+// than the adapter reads is cut short, never an error.
+type MemberRepos interface {
+	MemberRepos(ctx context.Context) ([]string, error)
+}
+
 // Reverter is the optional undo of a merge: the host's own revert of a
 // merged change, opened as a new change. It sits beside Host, not on it, so
 // a host that can't do it needn't change; ask with a type assertion and

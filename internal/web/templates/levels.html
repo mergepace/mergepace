@@ -1,10 +1,12 @@
-{{/* An organization's page (levelpages.go): the tabs Projects · Rules · How much, the answer card, the Rules tab (with Rules for agents under it) and the How much tab (levelhowmuch.go; the Projects tab is the "projects" block at the end). A project's page is the same one level down: the path "Organization acme › Project Mobile app" above it, and the tabs Rules · How much. The forms post without script; each answer is the page again with what happened at the top of the Rules card. */}}
+{{/* An organization's page (levelpages.go): the tabs Projects · Rules · How much, the answer card, the Rules tab (with Rules for agents under it) and the How much tab (levelhowmuch.go; the Projects tab is the "projects" block at the end). A project's page is the workspace's Home narrowed to it (#656): the path "Workspace acme › Project Mobile app" above it, no tabs and no settings, and for admins Add repositories, Rename and Delete. The forms post without script; each answer is the page again with what happened at the top of the Rules card. */}}
 {{define "content"}}{{with .Level}}{{$v := .}}{{if .NewOrg}}{{template "new-org" .}}{{else}}
 {{with .Crumbs}}<nav aria-label="Breadcrumb" class="crumbs"><ol class="inline">{{range .}}<li>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a> ›{{else}}<span aria-current="page">{{.Text}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}
 <div class="page-head">
   <h1>{{.Heading}}</h1>
   {{if or .Invite .MakeProject}}<div class="links">{{with .MakeProject}}<a class="button{{if not $v.Invite}} primary{{end}}" href="{{.}}">Make a project</a>{{end}}{{with .Invite}}<a class="button{{if $v.Home}} primary{{end}}" href="{{.}}">Invite people</a>{{end}}</div>{{end}}
+  {{with .ProjectHead}}{{if .CanAdd}}{{template "project-add" .}}{{end}}{{end}}
 </div>
+{{with .ProjectHead}}{{template "project-own" .}}{{end}}
 {{with .OrgName}}{{/* The organization's name and address, changed in place by its Owner (#5094); open again with what was typed when a change was refused. */}}
 <details class="org-rename"{{if .Failed}} open{{end}}>
   <summary>Rename</summary>
@@ -18,12 +20,13 @@
   </form>
 </details>
 {{end}}
-<div class="tabs"><nav aria-label="{{.Nav}}">
-  {{range .Tabs}}<a href="{{.Link}}" {{if .On}}aria-current="page"{{end}}>{{.Text}}</a>
+{{with .Tabs}}<div class="tabs"><nav aria-label="{{$v.Nav}}">
+  {{range .}}<a href="{{.Link}}" {{if .On}}aria-current="page"{{end}}>{{.Text}}</a>
   {{end}}
-</nav></div>
+</nav></div>{{end}}
 <section class="card" id="answer" aria-labelledby="answer-title">
   <h2 id="answer-title">{{.Answer}}</h2>
+  {{with .Home}}{{with .Note}}<p class="hint">{{.}}</p>{{end}}{{end}}
   {{with .State}}{{template "notice" .UI}}{{end}}
 </section>
 {{with .Home}}{{partial "home" "ws-home" .}}{{end}}
@@ -108,7 +111,8 @@
   {{end}}
 </section>
 {{end}}
-{{if eq .Tab "rules"}}{{with .Audit}}
+{{end}}
+{{with .Audit}}
 {{/* Everything changed here (#5086): every change and action kept at this level, folded so the tab doesn't grow; "Show older" swaps the next 50 in for itself (a plain link without script). Download (CSV) is all of them as this viewer reads them (#5242); where the plan doesn't include the audit log download, the shared notice with Settings › Plan takes its place (#719). */}}
 <details class="card" id="audit"{{if .Open}} open{{end}}>
   <summary>Everything changed here</summary>
@@ -117,7 +121,6 @@
   {{template "audit-page" .}}
   {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
 </details>
-{{end}}{{end}}
 {{end}}
 {{end}}{{end}}{{end}}
 
@@ -236,7 +239,6 @@
         <input type="hidden" name="act" value="make">
         <p><label for="make-name">Name</label><br><input id="make-name" name="name" value="{{.MakeName}}" maxlength="60" required></p>
         {{template "project-pick" (.PickFor "")}}
-        <p class="hint">A new project sets nothing, so its repositories keep the workspace's values until something is set on it.</p>
         <p><button type="submit" class="primary">Make it</button></p>
       </form>
     </details>{{end}}
@@ -255,11 +257,11 @@
     </form>
   </div>
   {{end}}
-  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories, so they share settings and their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only the admins of this workspace can make one.")}}{{end}}
-  {{else}}<p class="hint">A project groups repositories, so their settings and numbers can be shared. A repository is in one project at most.</p>{{end}}
+  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only the admins of this workspace can make one.")}}{{end}}
+  {{else}}<p class="hint">A project groups repositories, so their numbers add up. Their rules come from the workspace and each repository. A repository is in one project at most.</p>{{end}}
   {{range .Groups}}
   <div class="project" {{if .ID}}id="project-{{.ID}}"{{end}}>
-    <h3>{{.Name}} <span class="hint">{{.Count}}</span>{{if and .ID (or .Repos $p.CanEdit)}} <a href="/w/{{$owner}}/p/{{.ID}}/rules">Open<span class="sr-only"> project {{.Name}}</span></a>{{end}}</h3>
+    <h3>{{.Name}} <span class="hint">{{.Count}}</span>{{if and .ID (or .Repos $p.CanEdit)}} <a href="/w/{{$owner}}/p/{{.ID}}">Open<span class="sr-only"> project {{.Name}}</span></a>{{end}}</h3>
     {{if .Editable}}{{if .ID}}
     <div class="inline">
       <details><summary class="button secondary" aria-label="Rename project {{.Name}}">Rename</summary>
@@ -285,6 +287,27 @@
   {{if not .CanEdit}}<p class="hint">Only the admins of this workspace can change projects.</p>{{end}}
 </section>
 {{end}}{{end}}
+
+{{/* project-add is a project page's Add repositories (#656), in its page head: one checklist of the workspace's repositories not in it yet, each with where it is now, and one Add. It posts to the Projects tab, which shows what changes before anything moves. */}}
+{{define "project-add"}}<details class="make-project">
+  <summary class="button primary">Add repositories</summary>
+  <form method="post" action="{{.Post}}" id="add" aria-label="Add repositories to project {{.Name}}">
+    <input type="hidden" name="act" value="add-preview"><input type="hidden" name="project" value="{{.ID}}">
+    {{template "project-pick" .Pick}}
+    <p><button type="submit" class="primary">Add</button></p>
+  </form>
+</details>{{end}}
+
+{{/* project-own is a project page's Rename and Delete (#656), in one fold under its page head: one form, its button says which. Delete shows what it does first, on the Projects tab. */}}
+{{define "project-own"}}<details class="org-rename" id="project-own">
+  <summary>Rename or delete</summary>
+  <form method="post" action="{{.Post}}"><input type="hidden" name="project" value="{{.ID}}">
+    <p><label for="project-name">Name</label> <input id="project-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
+    <p><button type="submit" name="act" value="rename" class="secondary">Rename</button></p>
+    <p class="hint">Deleting the project only removes the group: its repositories and their rules stay as they are.</p>
+    <p><button type="submit" name="act" value="delete-preview" class="danger" formnovalidate>Delete project</button></p>
+  </form>
+</details>{{end}}
 
 {{/* The Move form of one repository row: the projects block (data: the block and the repository). */}}
 {{define "project-move"}}{{$p := index . 0}}{{$r := index . 1}}<form method="post" action="{{$p.Post}}" hx-post="{{$p.Post}}" hx-target="#projects" hx-swap="outerHTML" hx-sync="this:drop" class="inline"><input type="hidden" name="act" value="move-preview"><input type="hidden" name="repo" value="{{$r.Name}}">

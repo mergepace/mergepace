@@ -2,12 +2,14 @@
 
 {{define "operatorblock"}}{{with .OperatorPage}}
 <section id="operator">
-  {{if eq .Page "workspace"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" $.OperatorOpen)}}{{else}}{{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") "cases") "Open" $.OperatorOpen)}}{{end}}
+  {{if eq .Page "workspace"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" $.OperatorOpen)}}{{else if or (eq .Page "people") (eq .Page "person")}}{{template "operatortabs" (dict "Current" "people" "Open" $.OperatorOpen)}}{{else}}{{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") "cases") "Open" $.OperatorOpen)}}{{end}}
   {{template "mp-head" .Head}}
   {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
   {{if .NoDB}}<p>Cases need Mergepace's database, and this server has none.</p>
   {{else if .Unread}}<p class="error" role="alert">Mergepace couldn't read this just now. Reload in a minute.</p>
+  {{else if eq .Page "people"}}{{template "operatorpeople" .}}
+  {{else if eq .Page "person"}}{{template "operatorperson" .}}
   {{else if eq .Page "case"}}{{template "operatorcase" .}}
   {{else if eq .Page "workspace"}}{{template "operatorworkspace" .}}
   {{else if .Empty}}<p class="muted" role="status">{{.Empty}}</p>
@@ -34,6 +36,56 @@
 {{else}}<p role="status">{{.EndedLine}}</p>{{end}}
 {{end}}{{end}}
 
+{{/* The accounts, newest first, a page at a time, with a search by name or login. */}}
+{{define "operatorpeople"}}{{with .People}}
+<form method="get" action="/admin/people" role="search" class="card" aria-labelledby="people-search">
+  <h2 id="people-search">Search</h2>
+  <p><label for="people-q">Name or login</label> <input id="people-q" type="search" name="q" value="{{.Q}}" maxlength="60" autocomplete="off"> <button type="submit" class="secondary">Search</button></p>
+</form>
+{{if $.Empty}}<p class="muted" role="status">{{$.Empty}}</p>{{else}}{{template "rows" .Rows}}{{end}}
+{{with .Older}}<p><a href="{{.}}">Older accounts</a></p>{{end}}
+{{end}}{{end}}
+
+{{/* One account: how they sign in, their roles, and how far each workspace got. */}}
+{{define "operatorperson"}}{{with .Person}}
+<p><a href="/admin/people">All people</a></p>
+<section class="card" aria-labelledby="person-in"><h2 id="person-in">How they sign in</h2><p>{{.SignIns}}</p></section>
+<section class="card" aria-labelledby="person-ws"><h2 id="person-ws">Workspaces</h2>
+  {{if .Workspaces}}{{template "table" .Workspaces}}{{else}}<p class="muted">Mergepace gave them no role in a workspace.</p>{{end}}
+  <p class="hint">{{.Note}}</p>
+</section>
+{{with .Steps}}<section class="card" aria-labelledby="person-steps"><h2 id="person-steps">How far they got</h2>{{template "table" .}}</section>{{end}}
+{{with .Acts}}{{template "operatoracts" (dict "Acts" . "Reasons" $.ActReasons)}}{{end}}
+{{end}}{{end}}
+
+{{/* What an operator may do to one account: each asks first, says what stops and what stays, and needs a reason. Data: Acts (operator.PersonActs), Reasons. */}}
+{{define "operatoracts"}}{{with .Acts}}
+<section class="card" aria-labelledby="person-acts"><h2 id="person-acts">Their account</h2>
+  {{if .SignedOut}}<p class="hint">Signing someone out or deleting an account needs you signed in on this page.</p>
+  {{else if .Self}}<p>This is the account you're signed in with. To sign out everywhere or delete it, go to <a href="/account?open=delete">Settings › Account</a>.</p>
+  {{else}}
+  {{if .SignOut}}<details class="ask-first">
+    <summary class="button secondary"><span class="ask-go">Sign out everywhere</span><span class="ask-back">Keep them signed in</span></summary>
+    <form method="post" action="/admin/person/{{.ID}}/sign-out" hx-post="/admin/person/{{.ID}}/sign-out" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop">
+      <p>Sign them out everywhere? Every browser and agent app they're signed in with stops at once. Their account, roles, keys and history stay, and they can sign in again.</p>
+      {{template "operator-why" $.Reasons}}
+      <p><button type="submit" class="danger">Sign out everywhere</button></p>
+    </form>
+  </details>{{end}}
+  {{if .Delete}}<details class="ask-first">
+    <summary class="button danger"><span class="ask-go">Delete account</span><span class="ask-back">Keep the account</span></summary>
+    <form method="post" action="/admin/person/{{.ID}}/delete" hx-post="/admin/person/{{.ID}}/delete" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop">
+      {{if .OnlyOwner}}<p role="alert"><strong>They are the only Owner Mergepace gave in {{range $i, $w := .OnlyOwner}}{{if $i}}, {{end}}{{$w}}{{end}}.</strong> Once deleted, only Owners from {{hostName}} are left there.</p>{{end}}
+      <p>Delete this account? As when they delete it themselves, this goes: their connections and their secrets (first), the access keys they made (they stop working at once), their sign-ins everywhere, their notifications and the roles given to them. The tasks they hold are given back. Their workspaces, repositories and approvals stay, and history shows "a deleted account" in place of their login.</p>
+      <p>It can't be undone. Signing in again later starts a new account.{{if not .Fresh}} You signed in here more than 15 minutes ago, so this asks you to sign in again first, then comes back here.{{end}}</p>
+      {{template "operator-why" $.Reasons}}
+      <p><button type="submit" class="danger">Delete account</button></p>
+    </form>
+  </details>{{end}}
+  {{end}}
+</section>
+{{end}}{{end}}
+
 {{/* One workspace: stuck work, plan and limits, cases before, what operators did, Remove. A part that couldn't be read says so; the others still show. */}}
 {{define "operatorworkspace"}}{{with .Workspace}}
 <p><a href="/admin/workspaces">All workspaces</a></p>
@@ -56,13 +108,20 @@
   {{else if .Log.Events}}{{template "mp-timeline" .Log}}
   {{else}}<p class="muted">Nothing has been done here yet.</p>{{end}}
 </section>
+{{with .People}}<section class="card" aria-labelledby="ws-people"><h2 id="ws-people">People</h2>
+  {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read the roles just now. Reload in a minute.</p>
+  {{else if .Rows}}{{template "rows" .Rows}}
+  {{else}}<p class="muted">Mergepace gave nobody a role here.</p>{{end}}
+  <p class="hint">{{.Note}}</p>
+</section>{{end}}
 {{with .Remove}}<section class="card" aria-labelledby="ws-remove"><h2 id="ws-remove">Remove its data</h2>
   {{if .Removing}}<p role="status">Removing {{.Org}}… <a href="/admin/workspaces?removed={{.Org}}">See how far it got</a>.</p>
-  {{else}}{{template "adminRemove" (dict "Org" .Org "NoHost" .NoHost)}}{{end}}
+  {{else if .NoSignIn}}<p class="hint">Removing a workspace's data needs you signed in on this page, and this server has no sign-in. Its admins can delete it on a repository's Stop using page.</p>
+  {{else}}{{template "adminRemove" (dict "Org" .Org "NoHost" .NoHost "Reasons" $.ActReasons)}}{{end}}
 </section>{{end}}
 {{end}}{{end}}
 
-{{/* Remove for one workspace (asks first). Data: Org; NoHost. Pressed with script, it swaps the page for the list's progress block (the address follows); without, it goes back to the list (this server can't tell which projects are the workspace's, so they stay). */}}
+{{/* Remove for one workspace (asks first, needs a reason and a sign-in from the last 15 minutes). Data: Org; NoHost; Reasons. Pressed with script, it swaps the page for the list's progress block (the address follows); without, it goes back to the list (this server can't tell which projects are the workspace's, so they stay). */}}
 {{define "adminRemove"}}
 <details class="ask-first">
   <summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.Org}}</span></span><span class="ask-back">Keep {{.Org}}</span></summary>
@@ -79,7 +138,8 @@
       <li>Stats and history</li>
     </ul>
     {{if .NoHost}}<p>Its projects and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Org}}'s. Press Remove again once it is.</p>{{end}}
-    <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the workspace can start again unless you remove the app from it there too.</p>
+    <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the workspace can start again unless you remove the app from it there too. With a sign-in here more than 15 minutes old, this asks you to sign in again first.</p>
+    {{template "operator-why" .Reasons}}
     <button type="submit" class="danger">Remove {{.Org}}</button>
   </form>
 </details>

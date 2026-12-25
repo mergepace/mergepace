@@ -495,7 +495,7 @@ func TestLevelAuditDownloadLink(t *testing.T) {
 	if strings.Count(fold, "Download (CSV)") != 1 || !strings.Contains(fold, `href="/api/v1/export?format=csv&org=acme&what=audit" download>Download (CSV)<`) {
 		t.Errorf("organization's link:\n%s", fold)
 	}
-	_, page = o.get(projectPage + "/rules")
+	_, page = o.get(projectPage)
 	if fold = auditFold(t, page); !strings.Contains(fold, `href="/api/v1/export?format=csv&org=acme&project=`+apiProjectID+`&what=audit"`) {
 		t.Errorf("project's link:\n%s", fold)
 	}

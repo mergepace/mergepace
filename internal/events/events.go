@@ -439,6 +439,14 @@ const (
 	LaunchResumed       = "launch_resumed"        // starts for the repository resumed
 )
 
+// LauncherAddressChanged: a person gave a launcher a new address on the
+// Team page (#843), with its new token or secret in the same Save. Detail:
+// the launcher (its new host only), then ": was at <old host>". Never the
+// whole address, which can hold a key in its path. Kept longer
+// (keptLonger): Recent changes lists it, and the row asks for Test until a
+// test after it.
+const LauncherAddressChanged = "launcher_address_changed"
+
 // LauncherRebound: an admin pressed "Use for this repository" on a launcher
 // saved for an earlier repository of the same name (#56): it now belongs to
 // the repository at that name. Detail names the launcher, then ", with a new
@@ -900,6 +908,8 @@ var keptLonger = map[string]bool{
 	LauncherRolesChanged: true,
 	// And so does removing a launcher that makes them count (#4924).
 	LauncherRemoved: true,
+	// And a new address (#843).
+	LauncherAddressChanged: true,
 }
 
 // StuckWhat is what a StuckSeen event is about (its Detail's second word).
@@ -1068,8 +1078,9 @@ var auditKinds = map[string]bool{
 	LauncherAdded: true, LauncherRemoved: true, LauncherPaused: true,
 	LauncherResumed: true, LauncherTierChanged: true, LauncherRolesChanged: true,
 	LauncherRunsAsChanged: true, LauncherSecretReplaced: true, LauncherRebound: true,
-	UsageReportIgnored: true,
-	AwayStarted:        true, AwayEnded: true, AgentForgotten: true, MergeResumed: true, CheckRequired: true,
+	LauncherAddressChanged: true,
+	UsageReportIgnored:     true,
+	AwayStarted:            true, AwayEnded: true, AgentForgotten: true, MergeResumed: true, CheckRequired: true,
 	// The changes to a repository's own task list (tasks design, "Secret").
 	TaskAdded: true, TaskChanged: true, TaskRemoved: true,
 	// A pin moved by a push (projects design, "Who moves a pin").

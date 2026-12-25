@@ -428,6 +428,15 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, repo string)
 	return k, true, false, nil
 }
 
+// sourceElsewhere is the reader of a repository that isn't on the main host, nil
+// for one that is.
+func sourceElsewhere(rt *route.Router, repo string) route.Source {
+	if rt == nil || rt.SourceOf == nil {
+		return nil
+	}
+	return rt.SourceOf(repo)
+}
+
 // repoIdent is a reader that knows its repository's code host and stable ID
 // without asking the host (hostsource.Repo).
 type repoIdent interface {
@@ -439,10 +448,7 @@ type repoIdent interface {
 // when they can't be read: the main host is never asked in its place, as it
 // can have another repository by that name.
 func identElsewhere(ctx context.Context, rt *route.Router, repo string) (host, id string, elsewhere bool) {
-	if rt == nil || rt.SourceOf == nil {
-		return "", "", false
-	}
-	src := rt.SourceOf(repo)
+	src := sourceElsewhere(rt, repo)
 	if src == nil {
 		return "", "", false
 	}

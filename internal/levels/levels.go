@@ -747,6 +747,9 @@ type Entry struct {
 	// set on it, kept next to the repository's own (workspace.go); nil when
 	// it set none.
 	Workspace *FromWorkspace `json:"workspace,omitempty"`
+	// copiedFrom is, on the level of the values the workspace set
+	// (setByWorkspace), the project the value was copied from (namedFrom).
+	copiedFrom *Ref
 }
 
 // IsSet reports whether the level sets its own value.
@@ -1027,7 +1030,7 @@ func resolve(d Def, top []*Level) (Resolved, place, error) {
 			continue
 		}
 		e := l.Settings[d.Setting]
-		a := at{ref: l.Ref, pos: i, lock: e.Lock}
+		a := at{ref: namedFrom(d, l, e), pos: i, lock: e.Lock}
 		switch {
 		case i == len(top)-1: // the repository: nothing below to lock
 			a.lock = Open

@@ -27,6 +27,8 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostsignin"
+	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
@@ -115,6 +117,18 @@ func (s *Server) pathRepoSaved(w http.ResponseWriter, r *http.Request) (repo str
 			return "", false, false
 		}
 		msg := "You can't open " + repo + " on GitHub, or the Mergepace app isn't installed on it."
+		var signIn hostsignin.Button
+		if src := sourceElsewhere(s.Router, repo); src != nil && s.Auth != nil {
+			back := repoPath(repo)
+			if _, page := firstPaint(r); page {
+				back = r.URL.Path // the page they wanted
+			}
+			var err error
+			_, user := s.userID(r)
+			if msg, signIn, err = hostsource.Refusal(r.Context(), src, s.MoreSignIns.Hosts, repo, s.Auth.SessionHash(r), user, back); err != nil {
+				s.Log.Warn("a repository on another code host: reading the sign-in", "err", err)
+			}
+		}
 		switch {
 		case isJSONRoute(r):
 			writeErr(w, http.StatusNotFound, msg)
@@ -123,7 +137,7 @@ func (s *Server) pathRepoSaved(w http.ResponseWriter, r *http.Request) (repo str
 			http.Error(w, msg, http.StatusNotFound)
 		default:
 			w.WriteHeader(http.StatusNotFound)
-			s.render(w, "home", "layout.html", s.page(r, pageData{Title: "Not found", Repos: s.myRepos(r), Error: msg}))
+			s.render(w, "home", "layout.html", s.page(r, pageData{Title: "Not found", Repos: s.myRepos(r), Error: msg, ErrorLink: signIn}))
 		}
 		return "", false, false
 	}
@@ -1015,6 +1029,10 @@ type stuckLine struct {
 	Options     []string
 	Recommended int
 	Note        string
+	// Question is a needs_answer item's question, whole and without its
+	// options (route.QuestionText; outside text); "" when it couldn't be
+	// read, and on cards saved before it was kept (questionWords).
+	Question string
 	// RefURLs are the links of Refs, one each ("" when a ref isn't a pull
 	// request), for a grouped item's folded list (#5808).
 	RefURLs []string
@@ -2249,7 +2267,7 @@ func (s *Server) renderAgents(w http.ResponseWriter, r *http.Request, repo strin
 const agentsIdleDays = 7
 
 func (s *Server) agentsData(r *http.Request, d *pageData) {
-	s.agentsListData(r, d)
+	s.agentsListData(r, d, true)
 	if id := r.URL.Query().Get("open"); teamFolds[id].block != "" {
 		d.FoldOpen = id
 	}
@@ -2260,7 +2278,7 @@ func (s *Server) agentsData(r *http.Request, d *pageData) {
 // agentsListData fills what "Your agents" shows (the list part,
 // agentsListPart, is only that card): the rows, the counts above them and
 // whether this person may pause agents and test launchers.
-func (s *Server) agentsListData(r *http.Request, d *pageData) {
+func (s *Server) agentsListData(r *http.Request, d *pageData, withIdle bool) {
 	d.AgentRows, d.AgentsErr, d.AgentsTesting = nil, "", false
 	rows, starting, err := s.agentsView(r.Context(), d.Repo, s.Now())
 	if err != nil {
@@ -2297,6 +2315,13 @@ func (s *Server) agentsListData(r *http.Request, d *pageData) {
 	}
 	d.AgentGroups = groupAgents(rows, d.AgentRows)
 	d.AgentsStarting = starting
+	may, _, _ := s.pageAccess(r.Context(), r, d.Repo, false)
+	d.CanWrite = may
+	d.CanAdmin = s.canEdit(r.Context(), r, d.Repo)
+	d.RepoPage = &repoData{Repo: d.Repo, RunsAsFix: runsAsFix, Inherited: inherited, SetUpAgainAsk: s.setUpAgainAsks(r, d.Repo, atLevel)}
+	if !withIdle { // a row's answer (agentSlotData) needs no Report numbers
+		return
+	}
 	d.AgentsIdleShow, d.AgentsIdle, d.AgentsIdleDays, d.AgentsIdleLink = false, 0, agentsIdleDays, ""
 	if st, err := s.readStatsAt(r, []string{d.Repo}, agentsIdleDays, s.Now()); err == nil && st.State == statsReady {
 		d.AgentsIdleShow = true
@@ -2307,10 +2332,6 @@ func (s *Server) agentsListData(r *http.Request, d *pageData) {
 			}
 		}
 	}
-	may, _, _ := s.pageAccess(r.Context(), r, d.Repo, false)
-	d.CanWrite = may
-	d.CanAdmin = s.canEdit(r.Context(), r, d.Repo)
-	d.RepoPage = &repoData{Repo: d.Repo, RunsAsFix: runsAsFix, Inherited: inherited, SetUpAgainAsk: s.setUpAgainAsks(r, d.Repo, atLevel)}
 }
 
 // How long the Agents page waits for a fresh "What this repository needs"

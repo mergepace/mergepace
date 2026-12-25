@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // postHX posts v to path as htmx does (HX-Request), from the site's own
@@ -62,10 +64,7 @@ func TestAgentPauseRowHX(t *testing.T) {
 		app.perms = nil
 		app.permMu.Unlock()
 	}
-	now := app.Now()
-	if _, err := app.SeenAgents.Store.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: "octo/builder-a", Via: agents.ViaStart, FirstSeen: now.Add(-time.Hour), LastSeen: now.Add(-time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
+	noteSeenAgent(t, app, "octo/builder-a")
 	agent := url.Values{"agent": {"octo/builder-a"}}
 
 	set("read")
@@ -153,5 +152,50 @@ func TestAgentsLauncherRowHX(t *testing.T) {
 	onlyRow(t, code, hd, body, `aria-label="Pause l-3"`, launcherResumedNotice)
 	if code, _ := postPage(t, browser, site.URL, pause, l3); code != http.StatusSeeOther {
 		t.Fatalf("no script: %d", code)
+	}
+}
+
+// statsTrap is a stats store that counts reads of the Report's days; any
+// other read panics (nothing is behind it).
+type statsTrap struct {
+	UsageStore
+	StatsStore
+	reads atomic.Int32
+}
+
+func (s *statsTrap) StatsDays(context.Context, []string, time.Time, time.Time) ([]store.StatsDay, error) {
+	s.reads.Add(1)
+	return nil, nil
+}
+
+// #844: Pause and Resume answer with the agent's row alone: no read of the
+// Report's numbers, so the press isn't slow. The row stays where it is,
+// saying Paused with Resume, and Resume puts it back the same way.
+func TestAgentPauseRowReadsOnlyRow(t *testing.T) {
+	t.Parallel()
+
+	srv, app, h, c := signedInMergeSite(t)
+	h.mu.Lock()
+	h.octo = "write"
+	h.mu.Unlock()
+	trap := &statsTrap{UsageStore: app.Usage}
+	app.Usage = trap
+	noteSeenAgent(t, app, "octo/builder-a")
+	agent := url.Values{"agent": {"octo/builder-a"}}
+	code, hd, body := postHX(t, c, srv.URL, "/r/acme/app/agents/pause", agent)
+	onlyRow(t, code, hd, body, "Paused", `aria-label="Resume octo/builder-a"`)
+	code, hd, body = postHX(t, c, srv.URL, "/r/acme/app/agents/resume", agent)
+	onlyRow(t, code, hd, body, `aria-label="Pause octo/builder-a"`)
+	if n := trap.reads.Load(); n != 0 {
+		t.Fatalf("the answer read the Report's numbers %d times", n)
+	}
+}
+
+// noteSeenAgent records an agent as seen a minute ago on acme/app.
+func noteSeenAgent(t *testing.T, app *Server, name string) {
+	t.Helper()
+	now := app.Now()
+	if _, err := app.SeenAgents.Store.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: name, Via: agents.ViaStart, FirstSeen: now.Add(-time.Hour), LastSeen: now.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
 	}
 }

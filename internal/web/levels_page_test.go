@@ -20,7 +20,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
 	ps.makeBlind("cat")
-	org, project := peopleOrg, "project="+apiProjectID
+	org := peopleOrg
 	give := func(role string) {
 		t.Helper()
 		if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+org, fmt.Sprintf(`{"login":"cat","role":%q}`, role)); code != http.StatusOK {
@@ -45,7 +45,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	}
 
 	// No role: acme isn't there for cat.
-	for _, q := range []string{org, project} {
+	for _, q := range []string{org} {
 		if code, out := ps.call("cat", http.MethodGet, "/api/v1/levels/settings/agents?"+q, ""); code != http.StatusNotFound {
 			t.Errorf("cat, no role, reads %s: %d %v", q, code, out)
 		}
@@ -56,12 +56,12 @@ func TestLevelGrantsOnPages(t *testing.T) {
 
 	// A Viewer sees acme and its project, read-only.
 	give("viewer")
-	for _, q := range []string{org, project} {
+	for _, q := range []string{org} {
 		if code, out := ps.call("cat", http.MethodGet, "/api/v1/levels/settings/agents?"+q, ""); code != http.StatusOK {
 			t.Errorf("cat, Viewer, reads %s: %d %v", q, code, out)
 		}
 	}
-	for _, path := range []string{"/w/acme/rules", "/w/acme/team", "/w/acme/people", "/w/acme/p/" + apiProjectID + "/rules"} {
+	for _, path := range []string{"/w/acme/rules", "/w/acme/team", "/w/acme/people", projectPage} {
 		code, body := ps.page("cat", http.MethodGet, path, nil)
 		if code != http.StatusOK {
 			t.Fatalf("cat, Viewer, opens %s: %d\n%s", path, code, body)

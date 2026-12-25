@@ -34,9 +34,15 @@ type agentSlot struct {
 // agentSlotData is the Agents tab's rows as read now, with the row that
 // match picks as an agentSlot; ok is false when no row matches.
 func (s *Server) agentSlotData(r *http.Request, repo string, match func(agentRow) bool) (agentSlot, bool) {
-	d := s.connectPage(r, pageData{Repo: repo, Tab: tabAgents})
+	// Only the rows and who may press: not the whole Team page (the
+	// stats, budgets, add-an-agent and the menu), which took seconds (#844).
+	d := pageData{Repo: repo, Tab: tabAgents}
+	s.agentsListData(r, &d, false)
 	for _, a := range d.AgentRows {
 		if match(a) {
+			if a.IsLauncher {
+				d.RepoPage.Budget = s.agentsBudget(r, repo, d.CanWrite)
+			}
 			return agentSlot{Row: agentRowOf(d, a), Poll: a.Status == statusTesting}, true
 		}
 	}
@@ -449,6 +455,28 @@ func (s *Server) teamPeople(r *http.Request, repo string) *teamPeopleView {
 		v.Links = append(v.Links, &uiAction{Label: "Change who has a role at " + names[i], Href: sp.base() + "/people"})
 	}
 	return v
+}
+
+// teamPeopleAhead starts teamPeople beside the rest of a visit to Team and
+// gives what waits for it. It asks the code host who the person is at the
+// organization, which nothing else on the page needs, and first: the list
+// needs the person's repositories too, whose read is under way. nil when it
+// broke.
+func teamPeopleAhead(s *Server, r *http.Request, repo string) func() *teamPeopleView {
+	var v *teamPeopleView
+	done := make(chan struct{})
+	s.goBackground("team people", func() {
+		defer close(done)
+		if login, id := s.userID(r); id > 0 {
+			ctx := r.Context()
+			if o, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo)); err == nil {
+				ownerID, _ := strconv.ParseInt(o.OwnerID, 10, 64)
+				_, _ = s.isOwnerAdmin(ctx, id, login, ownerID, repo, false) // kept for the list to use
+			}
+		}
+		v = s.teamPeople(r, repo)
+	})
+	return func() *teamPeopleView { <-done; return v }
 }
 
 // repoProject is the ID and name of the project repo is in, or "" when it
