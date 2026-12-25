@@ -468,6 +468,12 @@ func (s *Server) heldFrom(ctx context.Context, repo string, row settings.Setting
 			if next != cur {
 				want, was = next, cur
 			}
+		case levels.ApprovalCarriesOver:
+			// A new repository's own start (#1319): the row's value is
+			// brought as it is, when it is on and the level isn't yet.
+			if cur, _ := own[n].Value.(bool); !cur && row.Merge != nil && row.Merge.CarryOn() {
+				want, was = true, false
+			}
 		case levels.StartBudget, levels.ReviewParallel:
 			rowN, def := row.DailyStarts, s.Settings.Base.Pace.DailyStarts
 			if n == levels.ReviewParallel {

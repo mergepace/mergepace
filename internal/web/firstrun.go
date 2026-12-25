@@ -214,6 +214,11 @@ func (fr *firstRun) PartHref() string {
 	return u
 }
 
+// firstCarryLine is said on the Careful step while an approval counts after
+// main is merged in (a new repository starts so, #1319), with where to turn
+// it off.
+const firstCarryLine = "An approval counts after main is merged in. Turn it off in Rules › Customize › Merge safety."
+
 // firstCareful is step 3: the three cards, and what a pick posts with.
 type firstCareful struct {
 	Action string
@@ -593,6 +598,9 @@ func (s *Server) firstCarefulFor(ctx context.Context, r *http.Request, repo stri
 		on, riskyReviewer = answerOf(cfg.Merge)
 		c.Version = rulesVersion(cfg.Merge, s.Settings != nil && s.Settings.For(repo).Merge != nil)
 		c.Held = s.heldShown(ctx, repo)
+	}
+	if known && cfg.Merge.CarryOn() {
+		c.Note = strings.TrimSpace(c.Note + " " + firstCarryLine)
 	}
 	var chosen string
 	c.Levels, chosen = levelChoices(on, riskyReviewer, c.CanPick) // the same choice as Rules
