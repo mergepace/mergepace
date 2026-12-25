@@ -111,6 +111,12 @@ func (db *DB) TierWeek(ctx context.Context, repo string, since time.Time) (tierr
 	return w, nil
 }
 
+// tierSuggestionStage deletes the dismissals of an organization's
+// repositories with its data ("Delete this organization's data").
+var tierSuggestionStage = orgDeleteStage{table: "tier_suggestion_dismissed", key: "repo"}
+
+func init() { orgDeleteStages = append(orgDeleteStages, tierSuggestionStage) }
+
 // TierSuggestionDismissed is until when repo's "Small tasks could run on a
 // lighter model" is hidden; zero when it isn't.
 func (db *DB) TierSuggestionDismissed(ctx context.Context, repo string) (time.Time, error) {
