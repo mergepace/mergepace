@@ -54,7 +54,7 @@ func TestReportSaysMostlyUnknown(t *testing.T) {
 	if body := page(75810); strings.Contains(body, "The biggest wait:") || strings.Contains(body, "Average change:") || !strings.Contains(body, why) {
 		t.Error("a biggest wait or an average change is named from the 3% that is known")
 	}
-	if body := page(60); !strings.Contains(body, "The biggest wait: an agent, 100% of the time.") || !strings.Contains(body, "Average change:") || strings.Contains(body, why) {
+	if body := page(60); !strings.Contains(body, "The biggest wait: an agent, 100% of all waiting.") || !strings.Contains(body, "Average change:") || strings.Contains(body, why) {
 		t.Error("nearly all is known: the biggest wait and the average change are missing")
 	}
 }
