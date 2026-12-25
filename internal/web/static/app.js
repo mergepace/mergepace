@@ -566,11 +566,6 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
   document.addEventListener("htmx:beforeSend", function (e) { if (press(e.detail)) waiting++; });
   document.addEventListener("htmx:afterRequest", function (e) { if (press(e.detail) && waiting) waiting--; });
-  // Measured again last, right before the redraw (window hears an event after
-  // document): a person's scroll until then counts, and is not undone.
-  window.addEventListener("htmx:beforeSwap", function () {
-    if (before && before.at && before.at.el.isConnected) before.at.top = before.at.el.getBoundingClientRect().top;
-  });
   document.addEventListener("htmx:beforeSwap", function (e) {
     var d = e.detail;
     before = null;
