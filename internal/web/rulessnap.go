@@ -171,3 +171,66 @@ func (s *Server) rulesSnapPut(repo string, policy mergerule.Policy, l *rulesPRLi
 	c.CanFollow, c.Followed = false, nil // each viewer's own
 	rulesSnap.put(s, repo, rulesPageFacts{Policy: policy, PRs: c})
 }
+
+// rulesPressAnswer says r is a save's answer drawn as the Rules page: a
+// post that sent no unsaved rule lines (not a preview, not "Show all"). It
+// answers from the saved list instead of reading the code host again
+// (#846).
+func rulesPressAnswer(r *http.Request, mf *mergeForm) bool {
+	return !mf.Dirty && mf.Problem == "" && afterSaveAnswer(r) && r.PostFormValue("all") != "1"
+}
+
+// asSaveAnswer is r marked as the answer to a save of a setting
+// (afterSaveAnswer); other actions, such as marking a check not run, show
+// what they changed from a fresh read.
+func asSaveAnswer(r *http.Request) *http.Request {
+	if fresh, _ := r.Context().Value(rulesFreshKey{}).(bool); fresh {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), rulesPressKey{}, true))
+}
+
+// afterSaveAnswer says r is the answer to a save of a setting: the
+// "Set for you" controls (renderSet), or the Rules page a save's redirect
+// is read as (rulesBodyWriter).
+func afterSaveAnswer(r *http.Request) bool {
+	pressed, _ := r.Context().Value(rulesPressKey{}).(bool)
+	return pressed
+}
+
+// rulesPressKey marks the Rules page a save's answer is drawn as.
+type rulesPressKey struct{}
+
+// rulesAfterPress is the list a save's answer shows: the one kept when it
+// was decided under policy (the rules shown), with how old it is. With
+// none kept, or kept for other rules, the list is nil and a read starts
+// behind the answer. again is where the page asks for the new list while
+// one is being read, as a visit does.
+func rulesAfterPress(s *Server, r *http.Request, repo string, policy mergerule.Policy) (l *rulesPRList, updated, again string) {
+	again = repoPath(repo) + "/rules?refreshed=1"
+	res, has := rulesSnap.entryFor(s, r, repo)
+	if !has || res.unreadable || !samePolicy(res.d.Policy, policy) {
+		rulesSnap.stale(s, repo) // the rules changed, or nothing is kept: read again
+		return nil, "", again
+	}
+	c := res.d.PRs
+	if res.age >= time.Minute {
+		updated = "Updated " + agoText(res.age)
+		if res.updating {
+			updated += " · updating"
+		}
+	}
+	if !res.updating {
+		again = ""
+	}
+	return &c, updated, again
+}
+
+// rulesFreshKey marks an action whose answer shows the list of pull
+// requests as it just changed it, so it is read again, not kept.
+type rulesFreshKey struct{}
+
+// freshListAnswer is r marked so a Rules answer reads the list again.
+func freshListAnswer(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), rulesFreshKey{}, true))
+}

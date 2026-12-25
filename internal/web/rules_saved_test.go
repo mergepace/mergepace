@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -142,20 +141,6 @@ func TestRulesKeptBuildsStayBounded(t *testing.T) {
 	}
 }
 
-// countHost counts the calls that reach the code host.
-type countHost struct {
-	inner http.RoundTripper
-	mu    sync.Mutex
-	urls  []string
-}
-
-func (c *countHost) RoundTrip(r *http.Request) (*http.Response, error) {
-	c.mu.Lock()
-	c.urls = append(c.urls, r.Method+" "+r.URL.Path)
-	c.mu.Unlock()
-	return c.inner.RoundTrip(r)
-}
-
 // savedRulesPage draws the Rules page for address from kept state alone
 // (rulesFromSaved) as the signed-in person c, and returns the answer with
 // the code host calls it made.
@@ -165,7 +150,7 @@ func savedRulesPage(t *testing.T, srv string, app *Server, c *http.Client, addre
 	if inner == nil {
 		inner = http.DefaultTransport
 	}
-	count := &countHost{inner: inner}
+	count := &hostCalls{next: inner}
 	app.GitHub.HTTP.Transport = count
 	req := httptest.NewRequest(http.MethodGet, address, nil)
 	req.SetPathValue("owner", "acme")
@@ -176,9 +161,7 @@ func savedRulesPage(t *testing.T, srv string, app *Server, c *http.Client, addre
 	}
 	rec := httptest.NewRecorder()
 	ok = app.rulesFromSaved(rec, req, "acme/app", 0)
-	count.mu.Lock()
-	defer count.mu.Unlock()
-	return ok, rec.Body.String(), count.urls
+	return ok, rec.Body.String(), count.take()
 }
 
 // #5658: a first load with saved state is the whole page, the section a
