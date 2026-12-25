@@ -120,7 +120,7 @@ Where a helper is set and "What the helper may do" leaves **Errors** on (`helper
 - **What it gives:** a title, the likely cause in at most 2 sentences, up to 5 files to look at, and how bad it is (broken for everyone, for some, or small). The task shows these as "Suggested by" the helper. They are a suggestion: files that aren't in your repository are dropped, and none becomes the task's files.
 - **An answer of any other shape**, or one that is too long, is dropped, and the task stands without notes.
 - **No helper, no checks left this month, or no answer within 10 seconds:** the task is made at once, without notes.
-- **"Same cause as" another open error task:** the task waits for that one ("Waits for …: the helper thinks they share a cause"). A person can start it at any time. It is handed out when its error is seen again, or after 7 days, so a wrong guess costs time and never loses an error. The helper can only name a task from the list it was sent, and a crash never waits.
+- **"Same cause as" another open error task:** the task waits for that one ("Waits for …: the helper thinks they share a cause"). A person can start it at any time: the task's page names the task it waits for and has **Start now** (for people with write access to the repository; a second press changes nothing). Otherwise it is handed out when its error is seen again, or after 7 days, so a wrong guess costs time and never loses an error. The helper can only name a task from the list it was sent, and a crash never waits.
 
 ### What the helper may see
 
