@@ -204,6 +204,8 @@ type TrialTask struct {
 	// request had changes asked. Undone: its merge was undone within 7
 	// days.
 	GivenBack, ChangesAsked, Undone bool
+	// BrokeMain: its merge broke main's tests.
+	BrokeMain bool
 	// Tokens is the usage its start reported, when TokensKnown.
 	Tokens      float64
 	TokensKnown bool
@@ -238,6 +240,7 @@ func countText(t learn.Trial, tasks []TrialTask, now time.Time) (learn.Shares, l
 	}
 	var sh learn.Shares
 	var asked, undone, tokens [2]float64
+	var broke [2]int
 	var known, n [2]int
 	for _, x := range first {
 		if x.Taken.Before(t.Started) || x.FirstTaken.Before(x.Taken) || x.Ended.IsZero() || now.Before(x.Ended.Add(WatchFor)) {
@@ -265,13 +268,16 @@ func countText(t learn.Trial, tasks []TrialTask, now time.Time) (learn.Shares, l
 		if x.Undone {
 			undone[i]++
 		}
+		if x.BrokeMain {
+			broke[i]++
+		}
 		if x.TokensKnown {
 			known[i]++
 			tokens[i] += x.Tokens
 		}
 	}
 	sh.NewTasks, sh.OldTasks = n[0], n[1]
-	g := learn.Guards{NewUndone: int(undone[0]), OldUndone: int(undone[1]),
+	g := learn.Guards{NewUndone: int(undone[0]), OldUndone: int(undone[1]), NewBreaks: broke[0], OldBreaks: broke[1],
 		NewAsked: per(asked[0], n[0]), OldAsked: per(asked[1], n[1])}
 	if all := n[0] + n[1]; all > 0 && (known[0]+known[1])*100 >= stats.TokensKnownPct*all && known[0] > 0 && known[1] > 0 {
 		g.TokensKnown = true

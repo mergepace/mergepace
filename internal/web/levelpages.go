@@ -256,8 +256,10 @@ type levelResult struct {
 	Ask  *levelAsk
 	// Ranges are boxes the question shows beside its lines (the ranges
 	// "Try changes" may use); "Use it" sends them back.
-	Ranges  []stepper
-	Problem string
+	Ranges []stepper
+	// RangesText are the ranges a level above locks, shown as words.
+	RangesText []string
+	Problem    string
 	// Post is where the result's forms post; Page the Rules tab's address.
 	Post, Page string
 	// Target is the card the answer to Undo and Use it replaces.

@@ -315,3 +315,22 @@ func TestTextStopsWhenAdminChangesText(t *testing.T) {
 		t.Fatalf("%s %+v", got.State, st.whys[tr.ID])
 	}
 }
+
+// A merge that broke main counts for the side of the trial that made it
+// (#960).
+func TestCountTextBreaksBySide(t *testing.T) {
+	t.Parallel()
+	tr := learn.Trial{Started: start, Goal: GoalGivenBack}
+	now := start.Add(30 * day)
+	at := start.Add(time.Hour)
+	task := func(n, s string, side learn.Side, broke bool) TrialTask {
+		return TrialTask{Task: n, Start: s, Side: side, Taken: at, FirstTaken: at, Ended: at.Add(time.Hour), BrokeMain: broke}
+	}
+	_, g := countText(tr, []TrialTask{
+		task("#1", "s-a", learn.SideNew, true), task("#2", "s-b", learn.SideNew, true),
+		task("#3", "s-c", learn.SideOld, true), task("#4", "s-d", learn.SideOld, false),
+	}, now)
+	if g.NewBreaks != 2 || g.OldBreaks != 1 {
+		t.Fatalf("breaks new %d old %d, want 2 and 1", g.NewBreaks, g.OldBreaks)
+	}
+}
