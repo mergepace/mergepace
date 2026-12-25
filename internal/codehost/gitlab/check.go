@@ -75,7 +75,7 @@ func (a *Adapter) ReportCheck(ctx context.Context, repoID, sha string, c codehos
 	if strings.HasPrefix(c.URL, "https://") || strings.HasPrefix(c.URL, "http://") {
 		body.TargetURL = c.URL
 	}
-	err := a.call(ctx, http.MethodPost, "/projects/"+repoID+"/statuses/"+sha, body, nil)
+	err := a.postStatus(ctx, repoID, sha, body)
 	if err == nil {
 		return nil
 	}
@@ -94,4 +94,31 @@ func (a *Adapter) ReportCheck(ctx context.Context, repoID, sha string, c codehos
 	// Anything else (a server error, a rate limit) passes through: the
 	// client's errors hold no secret.
 	return err
+}
+
+// postStatus sends the status. GitLab changes a status only while it is
+// pending or running, and refuses (400) a move to the state it already has.
+// So a waiting check whose words changed is sent again as the other waiting
+// state: pending becomes running and running becomes pending. A passed or
+// failed check is never sent as anything else, and the commit never shows a
+// pass meanwhile. Any other refusal is returned as it is.
+func (a *Adapter) postStatus(ctx context.Context, repoID, sha string, body statusBody) error {
+	path := "/projects/" + repoID + "/statuses/" + sha
+	err := a.call(ctx, http.MethodPost, path, body, nil)
+	if err == nil || (body.State != "pending" && body.State != "running") {
+		return err
+	}
+	var e *integration.Error
+	if !errors.As(err, &e) || e.Status != http.StatusBadRequest {
+		return err
+	}
+	if body.State == "pending" {
+		body.State = "running"
+	} else {
+		body.State = "pending"
+	}
+	if err2 := a.call(ctx, http.MethodPost, path, body, nil); err2 != nil {
+		return err
+	}
+	return nil
 }

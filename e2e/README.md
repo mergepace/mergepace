@@ -81,13 +81,13 @@ the journey broke.
 
 ## In CI
 
-The job `test (browser)` (`.github/workflows/ci.yml`) runs `phone.mjs`,
-`refresh.mjs` and `answers.mjs`. Four are left out: `press.mjs`, which takes
-minutes for each world, `workspace.mjs`, which needs a database, and
-`staysput.mjs`, `slowanswers.mjs` and `journey.mjs`, which haven't had the repeated runs a test
-needs before it joins (adding `journey.mjs` to that job is a line in `.github/workflows/ci.yml` for a person). It runs on pull requests that change `internal/web`, `e2e` or the workflow, and on merge trains. A failed run
-keeps its screenshots for 7 days, under the run's artifacts. A new test joins by
-its name in that job's `-run`, once repeated runs pass.
+The job `test (browser)` (`.github/workflows/ci.yml`) runs all of these but
+`press.mjs`, which takes minutes for each world, and `workspace.mjs`, which
+needs a database. It runs on pull requests that change `internal/web`, `e2e` or
+the workflow, and on merge trains. A failed run keeps its screenshots for 7
+days, under the run's artifacts. A new test joins by itself when its name ends
+in `Browser`: check first that it passes many times in a row, as a shaky one
+stops every merge.
 
 A step that finds something on the page and then uses it does both in one
 `page.evaluate`: the page's own refresh can redraw it in between.

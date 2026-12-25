@@ -275,3 +275,19 @@ func TestSendAnswerRefusals(t *testing.T) {
 		t.Errorf("a refusal sent something: %+v, %d log lines, told %d", rep.Messages, len(f.logged()), told)
 	}
 }
+
+// A report sent without names has no owner: it reads as someone's, never as
+// Mergepace's own, on the Cases list and on its case (#1285).
+func TestReportWithoutNamesIsSomeones(t *testing.T) {
+	t.Parallel()
+	f := withReports()
+	f.cases[len(f.cases)-1].Owner = ""
+	f.reports[4].Owner = ""
+	s := site(t, f, true, "me")
+	for _, path := range []string{"/admin", "/admin/case/4"} {
+		_, _, body := do(t, "GET", s.URL+path, nil)
+		if !strings.Contains(body, "Someone sent a report.") || strings.Contains(body, "Mergepace sent a report") {
+			t.Errorf("%s:\n%s", path, body)
+		}
+	}
+}

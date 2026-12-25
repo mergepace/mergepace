@@ -101,6 +101,7 @@
     <input type="hidden" name="delete" value="org">
     <p>Delete {{.Owner}}'s data? For every repository of {{.Owner}}, this goes:</p>
     <ul>
+      <li>Its own settings and their history</li>
       <li>Settings of its projects and repositories</li>
       <li>Projects</li>
       <li>Launchers and their secrets (first)</li>
@@ -123,7 +124,8 @@
     <input type="hidden" name="org" value="{{.Owner}}">
     <p>Remove {{.Owner}}? For every repository of {{.Owner}}, this goes:</p>
     <ul>
-      {{if eq .Projects "go"}}<li>Settings of its repositories</li>
+      {{if eq .Projects "go"}}<li>Its own settings and their history</li>
+      <li>Settings of its repositories</li>
       <li>Its projects and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Owner}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
       <li>Launchers and their secrets (first)</li>
       <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
