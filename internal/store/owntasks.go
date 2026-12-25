@@ -264,6 +264,11 @@ func (db *DB) RemoveOwnTask(ctx context.Context, repo, ref string, now time.Time
 	if _, err := tx.Exec(ctx, `DELETE FROM own_tasks WHERE lower(repo) = $1 AND ref = $2`, repo, ref); err != nil {
 		return OwnTask{}, err
 	}
+	// A task made from an error may wait for another one's fix: its saved
+	// wait holds the whole task and would put it back on the list.
+	if _, err := tx.Exec(ctx, `DELETE FROM app_error_waits WHERE repo = $1 AND ref = $2`, repo, ref); err != nil {
+		return OwnTask{}, err
+	}
 	return t, tx.Commit(ctx)
 }
 
