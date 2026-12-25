@@ -38,6 +38,8 @@ type CIJob struct {
 	Created    time.Time
 	Started    time.Time
 	Completed  time.Time
+	// Labels are what the job asks of its runner.
+	Labels []string
 }
 
 // CIBounds caps what is kept per repository: its newest Runs runs and
@@ -187,15 +189,16 @@ func (db *DB) SaveCIJobs(ctx context.Context, host, repo string, jobs []CIJob, e
 				continue
 			}
 			var inserted bool
-			err := tx.QueryRow(ctx, `INSERT INTO ci_jobs (host, repo, job_id, run_id, attempt, status, conclusion, created_at, started_at, completed_at, saved_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			err := tx.QueryRow(ctx, `INSERT INTO ci_jobs (host, repo, job_id, run_id, attempt, status, conclusion, created_at, started_at, completed_at, saved_at, labels)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 				ON CONFLICT (repo, host, job_id) DO UPDATE SET run_id = EXCLUDED.run_id, attempt = EXCLUDED.attempt,
 					status = EXCLUDED.status, conclusion = EXCLUDED.conclusion, created_at = EXCLUDED.created_at,
 					started_at = COALESCE(EXCLUDED.started_at, ci_jobs.started_at),
-					completed_at = COALESCE(EXCLUDED.completed_at, ci_jobs.completed_at), saved_at = EXCLUDED.saved_at
+					completed_at = COALESCE(EXCLUDED.completed_at, ci_jobs.completed_at), saved_at = EXCLUDED.saved_at,
+					labels = CASE WHEN EXCLUDED.labels = '{}' THEN ci_jobs.labels ELSE EXCLUDED.labels END
 				WHERE `+rank("EXCLUDED.status")+` >= `+rank("ci_jobs.status")+`
 				RETURNING (xmax = 0)`,
-				host, repo, j.ID, j.RunID, j.Attempt, j.Status, j.Conclusion, j.Created.UTC(), nullTime(j.Started), nullTime(j.Completed), at).Scan(&inserted)
+				host, repo, j.ID, j.RunID, j.Attempt, j.Status, j.Conclusion, j.Created.UTC(), nullTime(j.Started), nullTime(j.Completed), at, jobLabels(j.Labels)).Scan(&inserted)
 			if err != nil && err != pgx.ErrNoRows {
 				return err
 			}
@@ -213,6 +216,27 @@ func (db *DB) SaveCIJobs(ctx context.Context, host, repo string, jobs []CIJob, e
 		}
 		return nil
 	})
+}
+
+// maxJobLabels and maxJobLabel bound what is kept of a job's labels, which
+// come from outside.
+const (
+	maxJobLabels = 20
+	maxJobLabel  = 100
+)
+
+// jobLabels is labels as they are kept: never nil, bounded.
+func jobLabels(labels []string) []string {
+	out := []string{}
+	for _, l := range labels[:min(len(labels), maxJobLabels)] {
+		if r := []rune(strings.ToValidUTF8(strings.ReplaceAll(l, "\x00", ""), "")); len(r) > maxJobLabel {
+			l = string(r[:maxJobLabel])
+		} else {
+			l = string(r)
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 // noteCIEvent notes at as the newest event of a kind (col: runs_at or
@@ -280,7 +304,7 @@ func (db *DB) CIJobs(ctx context.Context, host, repo string, runIDs []int64) ([]
 	if len(runIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := db.pool.Query(ctx, `SELECT job_id, run_id, attempt, status, conclusion, created_at, started_at, completed_at
+	rows, err := db.pool.Query(ctx, `SELECT job_id, run_id, attempt, status, conclusion, created_at, started_at, completed_at, labels
 		FROM ci_jobs WHERE host = $1 AND repo = $2 AND run_id = ANY($3::bigint[]) ORDER BY created_at, job_id`, host, repo, runIDs)
 	if err != nil {
 		return nil, err
@@ -290,7 +314,7 @@ func (db *DB) CIJobs(ctx context.Context, host, repo string, runIDs []int64) ([]
 	for rows.Next() {
 		var j CIJob
 		var started, completed *time.Time
-		if err := rows.Scan(&j.ID, &j.RunID, &j.Attempt, &j.Status, &j.Conclusion, &j.Created, &started, &completed); err != nil {
+		if err := rows.Scan(&j.ID, &j.RunID, &j.Attempt, &j.Status, &j.Conclusion, &j.Created, &started, &completed, &j.Labels); err != nil {
 			return nil, err
 		}
 		j.Created = j.Created.UTC()
