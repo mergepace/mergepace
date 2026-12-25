@@ -126,21 +126,21 @@ func MovesPreview(project string, isNew bool, moves []Move, server Level) (Previ
 	return p, nil
 }
 
-// LinkPreview is the preview of linking a code account (named account, as
-// the screen names it: "GitLab group acme") to organization org
-// (docs/design/orgs, "Roles": a repository that joins can't inherit a
-// value nobody with a role on it approved): each of the code account's
-// repositories (moves, one each: Before its chain now, After with org's
-// level, and no project, since it joins none by being linked) and its
-// lines as in MovePreview, "Looser:" lines first. Nothing is linked until
-// it is confirmed.
+// LinkPreview is the preview of adding a code account (named account, as
+// the screen names it: "GitLab group acme") to workspace org
+// (docs/design/workspace, "One person, a big organization"; a repository
+// that joins can't inherit a value nobody with a role on it approved):
+// each of the code account's repositories (moves, one each: Before its
+// chain now, After with org's level, and no project, since it joins none
+// by being added) and its lines as in MovePreview, "Looser:" lines first.
+// Nothing is added until it is confirmed.
 func LinkPreview(account, org string, moves []Move, server Level) (Preview, error) {
 	var p Preview
 	switch len(moves) {
 	case 0:
-		p.Lines = append(p.Lines, fmt.Sprintf("Linking %s to organization %s changes no repositories: Mergepace serves none of its repositories yet.", account, org))
+		p.Lines = append(p.Lines, fmt.Sprintf("Adding %s to workspace %s changes no repositories: Mergepace serves none of its repositories yet.", account, org))
 	default:
-		p.Lines = append(p.Lines, fmt.Sprintf("Linking %s to organization %s changes %s:", account, org,
+		p.Lines = append(p.Lines, fmt.Sprintf("Adding %s to workspace %s changes %s:", account, org,
 			wording.Count(len(moves), "repository", "repositories")))
 	}
 	for _, m := range moves {
@@ -151,7 +151,7 @@ func LinkPreview(account, org string, moves []Move, server Level) (Preview, erro
 		p.Lines = append(p.Lines, fmt.Sprintf("%s changes:", m.Repo))
 		p.add(ch)
 	}
-	p.Lines = append(p.Lines, "Nothing changes until you link it.")
+	p.Lines = append(p.Lines, "Nothing changes until you add it.")
 	return p, nil
 }
 

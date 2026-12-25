@@ -772,7 +772,7 @@ func TestRulesLinesUnreadableIsLooser(t *testing.T) {
 	}
 }
 
-// Linking a code account to an organization previews what each of its
+// Adding a code account to a workspace previews what each of its
 // repositories gets from the organization, "Looser:" lines first: an
 // organization that merges more freely than the code account's old one
 // is looser there.
@@ -789,10 +789,10 @@ func TestLinkPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	linesEqual(t, p,
-		"Linking GitLab group fabrikam to organization FABRIKAM changes 1 repository:",
+		"Adding GitLab group fabrikam to workspace FABRIKAM changes 1 repository:",
 		"fabrikam/app changes:",
 		`Looser: "Everything else" was a reviewer agent (from organization fabrikam), now the agent merges it (from organization FABRIKAM).`,
-		"Nothing changes until you link it.",
+		"Nothing changes until you add it.",
 	)
 	if !p.Looser {
 		t.Error("Looser is false")
@@ -807,8 +807,8 @@ func TestLinkPreview(t *testing.T) {
 		t.Errorf("same floor: %q", p.Lines)
 	}
 	p, _ = LinkPreview("GitLab group fabrikam", "FABRIKAM", nil, server())
-	linesEqual(t, p, "Linking GitLab group fabrikam to organization FABRIKAM changes no repositories: Mergepace serves none of its repositories yet.",
-		"Nothing changes until you link it.")
+	linesEqual(t, p, "Adding GitLab group fabrikam to workspace FABRIKAM changes no repositories: Mergepace serves none of its repositories yet.",
+		"Nothing changes until you add it.")
 }
 
 // Turning the triage agent on (#5594) is looser, off is stricter, and a

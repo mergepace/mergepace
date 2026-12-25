@@ -39,7 +39,8 @@
   <div class="first-run-text">
   {{if .Page}}<h1 id="first-run-title">{{.Title}}</h1>{{else}}<h2 id="first-run-title">{{.Title}}</h2>{{end}}
   <p class="lede">{{.Line}}</p>
-  {{if eq .Open "repo"}}
+  {{if .Join}}{{template "join-ask" .Join}}
+  {{else if eq .Open "repo"}}
     {{with .Pick}}<form method="get" action="/start">
       <input type="hidden" name="step" value="agent">
       {{template "choices" .}}
@@ -66,11 +67,21 @@
     {{with .TourLink}}<p><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
   {{end}}
   </div>
-  {{if eq .Open "repo"}}{{template "mp-junction"}}{{end}}
+  {{if and (eq .Open "repo") (not .Join)}}{{template "mp-junction"}}{{end}}
   </div>
-  {{if eq .Open "tour"}}<div class="mp-cards first-tour">{{range .Tour}}{{template "mp-card" .}}{{end}}</div>
+  {{if and (eq .Open "tour") (not .Join)}}<div class="mp-cards first-tour">{{range .Tour}}{{template "mp-card" .}}{{end}}</div>
   <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/today">Go to Today</a></p>{{end}}
 </section>
+{{end}}{{end}}
+
+{{/* The one question after installing (#756; firstrun.go's joinAsk): which workspace the code account joins, with the existing one picked; where adding it makes something looser, the "Looser:" list and its yes in place of the form. */}}
+{{define "join-ask"}}{{with .}}
+    {{template "notice" .Failed}}
+    {{if .Looser}}{{template "looser" .Looser}}{{else}}<form method="post" action="{{.Post}}">
+      <input type="hidden" name="repo" value="{{.Repo}}">
+      {{template "choices" .Choices}}
+      <p class="actions"><button type="submit" class="primary">Continue</button></p>
+    </form>{{end}}
 {{end}}{{end}}
 
 {{define "org-gaps"}}{{with .}}<details class="org-gaps"><summary>{{.Title}}</summary>{{template "rows" .Rows}}</details>{{end}}{{end}}
