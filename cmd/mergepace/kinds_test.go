@@ -1,6 +1,15 @@
 package main
 
 import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"github.com/mergepace/mergepace/internal/integration/safehttp"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
 	"reflect"
 	"testing"
 
@@ -116,5 +125,58 @@ func TestRegisterMergeQueues(t *testing.T) {
 	q, ok := mergequeue.Queues().Lookup(githubqueue.GitHubName)
 	if !ok || q.Event() != "merge_group" {
 		t.Fatalf("github_merge_queue isn't registered: %v %v", q, ok)
+	}
+}
+
+type loopResolver struct{ a netip.Addr }
+
+func (r loopResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return []netip.Addr{r.a}, nil
+}
+
+// readThroughDocSourceClient reads a body of n bytes through a copy of
+// docSourceClient that may reach the test server.
+func readThroughDocSourceClient(t *testing.T, n int) int {
+	t.Helper()
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write(make([]byte, n))
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+	host, _, _ := net.SplitHostPort(u.Host)
+	addr := netip.MustParseAddr(host)
+	pool := x509.NewCertPool()
+	pool.AddCert(ts.Certificate())
+	c := &integration.Client{
+		Name:    docSourceClient.Name,
+		MaxBody: docSourceClient.MaxBody,
+		HTTP: &safehttp.Client{
+			TLS:       &tls.Config{RootCAs: pool},
+			Resolver:  loopResolver{addr},
+			AllowAddr: func(a netip.Addr) bool { return a == addr },
+		},
+	}
+	resp, err := c.Do(context.Background(), integration.Request{URL: ts.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(resp.Body)
+}
+
+func TestDocSourceClientReadsWordFilesUpTo8MB(t *testing.T) {
+	t.Parallel()
+	if docSourceClient.MaxBody != 8<<20 {
+		t.Fatalf("MaxBody = %d, want 8 MB", docSourceClient.MaxBody)
+	}
+	if got := readThroughDocSourceClient(t, 2<<20); got != 2<<20 {
+		t.Fatalf("read %d bytes of a 2 MB body", got)
+	}
+}
+
+// A body over 8 MB is not read past the limit.
+func TestDocSourceClientStopsAt8MB(t *testing.T) {
+	t.Parallel()
+	if got := readThroughDocSourceClient(t, 9<<20); got != 8<<20 {
+		t.Fatalf("read %d bytes of a 9 MB body, want %d", got, 8<<20)
 	}
 }

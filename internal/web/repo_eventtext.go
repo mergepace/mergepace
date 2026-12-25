@@ -247,6 +247,10 @@ func eventTextAt(e events.Event, now time.Time) string {
 			return "A reviewer was started for " + pr + " at " + short(head)
 		}
 		return who + " was handed " + pr + " at " + short(head) + " to review"
+	case events.FixerStarted:
+		return "A fixer was started for " + pr
+	case events.FixerEnded:
+		return "The fixer for " + pr + " stopped without a change"
 	case events.ReviewHandoutEnded:
 		head, rest, _ := strings.Cut(e.Detail, " ")
 		_, why, _ := strings.Cut(rest, " ")

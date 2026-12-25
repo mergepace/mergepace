@@ -108,12 +108,18 @@ var identityClient = &integration.Client{
 	Health: &integration.Health{},
 }
 
+// docSourceMaxBody is the most bytes of a doc source's answer read: a
+// Word file up to 8 MB.
+const docSourceMaxBody = 8 << 20
+
 // docSourceClient makes the doc sources' calls that connections test (and
 // later read with), with its own per-host limit and Health.
 var docSourceClient = &integration.Client{
-	Name:   "docsources",
-	Title:  "The doc sources' addresses",
-	Health: &integration.Health{},
+	Name:  "docsources",
+	Title: "The doc sources' addresses",
+	// A Word file is read whole, so answers up to 8 MB are kept.
+	MaxBody: docSourceMaxBody,
+	Health:  &integration.Health{},
 }
 
 // notifierClient makes the notifiers' calls (the daily digest's), with
