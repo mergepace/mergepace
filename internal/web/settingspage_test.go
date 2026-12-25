@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"html"
 	"net/http"
@@ -10,9 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // settingsPageSite is a signed-in site where octo is permission perm on
@@ -260,5 +265,113 @@ func TestAwayNeverLoosens(t *testing.T) {
 		if !reflect.DeepEqual(before, after) {
 			t.Fatalf("%v: away mode changed more than itself:\nbefore %+v\nafter  %+v", ticked, before, after)
 		}
+	}
+}
+
+// workspaceDocsSite is Settings › Workspace of FABRIKAM (acme) with Confluence to
+// connect, a connection store, a key, acme/app private and acme/site
+// public (as kept), and the references db.
+func workspaceDocsSite(t *testing.T) (*levelPageSite, *fakeConnections, *refsDB) {
+	t.Helper()
+	o, _ := newOrgPageSite(t, "", []string{"acme/site", "acme/api"}, nil)
+	db := &fakeConnections{}
+	o.app.Connectables = &integration.Registry[integration.Connectable]{}
+	integration.RegisterConnectableIn(o.app.Connectables, &sources.Confluence{})
+	o.app.Connections = db
+	sealer, err := secret.NewSealer("documents test key: at least thirty-two characters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.app.Launch.Sealer = sealer
+	refs := &refsDB{}
+	o.app.Launch.Store = refs
+	o.app.RepoPublic = func(_ context.Context, repo string) (bool, error) { return repo == "acme/site", nil }
+	o.app.keepRepoFacts("acme/app", true, 50)
+	o.app.keepRepoFacts("acme/site", false, 50)
+	return o, db, refs
+}
+
+// An admin of the workspace connects Confluence on Settings › Workspace ›
+// Documents: the row comes from its Spec, the form asks what the Spec
+// lists and which repositories may use it (a public one, or one not known
+// to be private, can't be ticked); the token is sealed, never shown again,
+// and the row says "Saved", by whom and when. Change keeps the token;
+// Disconnect asks first with how many documents on Rules stop being read.
+func TestWorkspaceDocumentsConnect(t *testing.T) {
+	t.Parallel()
+	o, db, refs := workspaceDocsSite(t)
+	code, page := o.get("/w/fabrikam/settings")
+	if code != http.StatusOK {
+		t.Fatalf("%d %s", code, page)
+	}
+	wantIn(t, "the section", page, `id="documents"`, "Documents", "Confluence", "Not connected.", `aria-label="Connect Confluence"`)
+	wantNotIn(t, "closed", page, `id="documents-form"`)
+
+	_, page = o.get("/w/fabrikam/settings?connect=confluence")
+	wantIn(t, "the form", page, `id="documents-form"`, `name="option:url"`, `name="option:email"`, `name="scope:spaces"`, `name="secret:token"`,
+		"Which repositories may use it", "Select all", `value="acme/app">`, `value="acme/api" disabled> acme/api <span class="hint">Public, so it never gets private pages`,
+		`value="acme/site" disabled>`)
+
+	fake := "confluence-fake-value-5678"
+	add := url.Values{"act": {"docs-save"}, "integration": {"confluence"}, "option:url": {"https://acme.atlassian.net/wiki"},
+		"option:email": {"bot@example.com"}, "scope:spaces": {"ENG\r\nOPS"}, "repo": {"acme/app", "acme/site"}, "secret:token": {fake}}
+	code, page = o.post("/w/fabrikam/settings", add)
+	if code != http.StatusOK {
+		t.Fatalf("connect: %d %s", code, page)
+	}
+	saved, ok := db.find("org", "github.com:50", "confluence")
+	if !ok || saved.Scope["spaces"] != "ENG\nOPS" || strings.Join(saved.MayServe, ",") != "acme/app" || saved.SealedSecret == nil {
+		t.Fatalf("saved: %+v %v (the public one is never sent)", saved, ok)
+	}
+	if strings.Contains(page, fake) || bytes.Contains(saved.SealedSecret, []byte(fake)) {
+		t.Fatal("the token is shown or not sealed")
+	}
+	wantIn(t, "connected", page, "Saved Confluence for FABRIKAM.", "Connected. Spaces: ENG, OPS · 1 repository may use it · not used yet.", "Token: Saved by octo", `aria-label="Change Confluence"`)
+
+	// Change: Select all ticks every private one; an empty token keeps it.
+	change := url.Values{"act": {"docs-save"}, "integration": {"confluence"}, "option:url": {"https://acme.atlassian.net/wiki"}, "scope:spaces": {"ENG"}, "all": {"1"}}
+	if code, page := o.post("/w/fabrikam/settings", change); code != http.StatusOK || !strings.Contains(page, "Saved Confluence") {
+		t.Fatalf("change: %d %s", code, page)
+	}
+	if got, _ := db.find("org", "github.com:50", "confluence"); got.Scope["spaces"] != "ENG" || strings.Join(got.MayServe, ",") != "acme/app" || got.SealedSecret == nil {
+		t.Errorf("changed: %+v", got)
+	}
+	// A refused save keeps what was typed, never the token.
+	bad := url.Values{"act": {"docs-save"}, "integration": {"confluence"}, "option:url": {"not an address"}, "scope:spaces": {"ENG"}, "secret:token": {fake}}
+	code, page = o.post("/w/fabrikam/settings", bad)
+	if code < 400 || !strings.Contains(page, "Nothing was saved.") || !strings.Contains(page, `value="not an address"`) || strings.Contains(page, fake) {
+		t.Errorf("refused: %d", code)
+	}
+
+	refs.repo = []store.StoredReference{{Reference: agentrules.Reference{Source: "confluence", Address: "https://acme.atlassian.net/wiki/spaces/ENG/pages/1"}},
+		{Reference: agentrules.Reference{Source: "web", Address: "https://docs.example.com"}}}
+	code, page = o.post("/w/fabrikam/settings", form("act", "docs-remove", "integration", "confluence"))
+	if _, still := db.find("org", "github.com:50", "confluence"); code != http.StatusOK || !still {
+		t.Fatalf("disconnect, not confirmed: %d", code)
+	}
+	wantIn(t, "asked", page, "Disconnect Confluence from FABRIKAM?", "1 document on Rules stops being read", `name="confirm" value="yes"`, "Keep it connected")
+	code, page = o.post("/w/fabrikam/settings", form("act", "docs-remove", "integration", "confluence", "confirm", "yes"))
+	if _, still := db.find("org", "github.com:50", "confluence"); code != http.StatusOK || still {
+		t.Fatalf("disconnect: %d", code)
+	}
+	wantIn(t, "disconnected", page, "Disconnected Confluence from FABRIKAM.", "Not connected.")
+}
+
+// Someone who isn't an admin of the workspace sees the state and no
+// button, and a post from them is refused, saving nothing.
+func TestWorkspaceDocumentsNotAdmin(t *testing.T) {
+	t.Parallel()
+	o, db, _ := workspaceDocsSite(t)
+	o.role(acmeMember, http.StatusOK)
+	o.perm("write")
+	_, page := o.get("/w/fabrikam/settings?connect=confluence")
+	wantIn(t, "state", page, `id="documents"`, "Confluence", "Not connected.", docsOnlyAdmin)
+	wantNotIn(t, "no button", page, `aria-label="Connect Confluence"`, `id="documents-form"`)
+	add := url.Values{"act": {"docs-save"}, "integration": {"confluence"}, "option:url": {"https://acme.atlassian.net/wiki"}, "scope:spaces": {"ENG"}}
+	if code, _ := o.post("/w/fabrikam/settings", add); code != http.StatusForbidden || len(db.rows) != 0 {
+		t.Errorf("a member's post: %d, %d rows", code, len(db.rows))
+	}
+	if code, _ := o.post("/w/fabrikam/settings", form("act", "docs-save", "integration", "tracker")); code != http.StatusBadRequest {
+		t.Errorf("a source a workspace doesn't connect: %d", code)
 	}
 }
