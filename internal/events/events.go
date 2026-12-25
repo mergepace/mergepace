@@ -67,9 +67,18 @@ const (
 	// Mergepace didn't start), a space, and why: run_ended (the run sent
 	// its final report) or not_started (the launcher refused the start).
 	ReviewHandoutEnded = "review_handout_ended"
-	MainFixed          = "main_fixed" // the default branch's CI passes again: Agent is who held the fix-main task, if anyone
-	MainRed            = "main_red"   // tests on the default branch start failing: PR is the pull request that broke it, when known; Detail is the commit (12 characters)
-	MainGreen          = "main_green" // every test failing on the default branch passes again: Detail is the commit (12 characters)
+	// FixerStarted: Mergepace started a builder to fix a pull request (a
+	// review asked for changes, CI failed, a merge conflict, or the agent
+	// checks). Agent is "Mergepace"; PR and Task are the work's; Detail is
+	// "<start ID> <rule>" (FixerDetail). Kept longer, so a task's history
+	// still shows it.
+	FixerStarted = "fixer_started"
+	// FixerEnded: that fixer's run ended and the pull request had no new
+	// commit since it started. Same fields and Detail as FixerStarted.
+	FixerEnded = "fixer_ended"
+	MainFixed  = "main_fixed" // the default branch's CI passes again: Agent is who held the fix-main task, if anyone
+	MainRed    = "main_red"   // tests on the default branch start failing: PR is the pull request that broke it, when known; Detail is the commit (12 characters)
+	MainGreen  = "main_green" // every test failing on the default branch passes again: Detail is the commit (12 characters)
 	// MergeFailed: Mergepace tried to merge a pull request the merge rules
 	// allow ("Mergepace merges") and the code host refused. PR is the pull
 	// request; Detail is the head commit (12 characters), a space, the
@@ -891,7 +900,7 @@ func TaskChange(repo, kind, by, ref, title string, at time.Time) Event {
 // kinds here they stay among the newest KeepLongerPerRepo, and for
 // KeepLongerFor whatever comes after).
 var keptLonger = map[string]bool{
-	ReviewHandedOut: true, ReviewHandoutEnded: true, Approved: true, Review: true,
+	ReviewHandedOut: true, ReviewHandoutEnded: true, FixerStarted: true, FixerEnded: true, Approved: true, Review: true,
 	PROpened: true, PRMerged: true, PRClosed: true, PRPushed: true,
 	CIHoldStarted: true, CIHoldEnded: true, CIHoldCleared: true, CIFixed: true,
 	BuilderAsked: true,
@@ -1274,4 +1283,14 @@ func ParseStartEmpty(detail string) (tier string, kinds []string, skips []StartE
 		}
 	}
 	return tier, kinds, skips
+}
+
+// FixerDetail builds a fixer_started or fixer_ended event's Detail: the
+// start's ID and the rule that made it (fixed words, never outside text).
+func FixerDetail(startID, rule string) string { return startID + " " + rule }
+
+// ParseFixerDetail reads FixerDetail's answer back.
+func ParseFixerDetail(detail string) (startID, rule string) {
+	startID, rule, _ = strings.Cut(strings.TrimSpace(detail), " ")
+	return startID, rule
 }

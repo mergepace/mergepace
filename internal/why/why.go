@@ -264,6 +264,11 @@ func word(e events.Event, pr int) (Line, bool) {
 		return l("Handed to a reviewer", "Mergepace gave this commit to one reviewer so it is read once.")
 	case events.ReviewHandoutEnded:
 		return l("Review hand-out ended", "The reviewer's run ended or could not start, so another can be chosen.")
+	case events.FixerStarted:
+		_, rule := events.ParseFixerDetail(e.Detail)
+		return l("Fixer started", "Mergepace started an agent to "+fixerWhy(rule)+".")
+	case events.FixerEnded:
+		return wait("Fixer stopped without a change", "The agent that was started to fix this ended and pushed nothing, so Mergepace can start another.")
 	case events.MergeCheck:
 		switch e.Detail {
 		case "success":
@@ -430,4 +435,19 @@ func listNames(names []string, count int) string {
 		return names[0]
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// fixerWhy is what a fixer was started for, by the rule that started it.
+func fixerWhy(rule string) string {
+	switch rule {
+	case "changes":
+		return "answer the changes a review asked for"
+	case "ci_failing":
+		return "fix the failing tests"
+	case "conflict":
+		return "fix the merge conflict"
+	case "checks":
+		return "run the checks before merging"
+	}
+	return "fix this"
 }

@@ -354,3 +354,16 @@ func TestFailedNames(t *testing.T) {
 		t.Errorf("without saved names: %+v", old)
 	}
 }
+
+func TestFixerLines(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	evs := []events.Event{
+		{At: t0, Kind: events.FixerStarted, Task: "#7", PR: 3, Detail: events.FixerDetail("s-1", "ci_failing")},
+		{At: t0.Add(time.Minute), Kind: events.FixerEnded, Task: "#7", PR: 3, Detail: events.FixerDetail("s-1", "ci_failing")},
+	}
+	got := ForTask(evs, "#7")
+	if len(got) != 2 || got[0].Title != "Fixer started" || got[0].Reason != "Mergepace started an agent to fix the failing tests." || got[1].Title != "Fixer stopped without a change" || !got[1].Waits {
+		t.Fatalf("lines: %+v", got)
+	}
+}
