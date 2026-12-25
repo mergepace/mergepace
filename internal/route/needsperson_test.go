@@ -297,9 +297,11 @@ func TestNeedsPersonQueue(t *testing.T) {
 	}
 }
 
-// A held task an agent's open pull request already does is listed apart
-// (#978), never as next work or in the counts: claim_task still asks for its
-// allow. A fork's or a person's pull request lists nothing.
+// A held task an open pull request of the repository's own already does is
+// listed apart (#978), with that pull request, whoever opened it, drafts
+// included (#1084), never as next work or in the counts: claim_task still
+// asks for its allow, and claims it once allowed. A fork's pull request
+// lists nothing.
 func TestHeldInWork(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -312,7 +314,8 @@ func TestHeldInWork(t *testing.T) {
 		{"an agent's", func(*github.PullRequest) {}, false, 1},
 		{"allowed", func(*github.PullRequest) {}, true, 0},
 		{"a fork's", func(p *github.PullRequest) { p.Head.Repo = &github.Repo{FullName: "eve/app"} }, false, 0},
-		{"a person's", func(p *github.PullRequest) { p.Head.Ref, p.User.Login = "tidy", "ann" }, false, 0},
+		{"a person's", func(p *github.PullRequest) { p.Head.Ref, p.User.Login = "tidy", "ann" }, false, 1},
+		{"a person's draft", func(p *github.PullRequest) { p.Head.Ref, p.User.Login, p.Draft = "tidy", "ann", true }, false, 1},
 	} {
 		f := ideasFake()
 		pr := github.PullRequest{Number: 7, Closes: []int{40}}
@@ -331,8 +334,43 @@ func TestHeldInWork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(q.HeldInWork) != c.want || (c.want == 1 && (q.HeldInWork[0].Ref != "#40" || q.HeldInWork[0].WaitsFor != NeedsPersonWaits)) {
+		if len(q.HeldInWork) != c.want || (c.want == 1 && (q.HeldInWork[0].Ref != "#40" || q.HeldInWork[0].WaitsFor != NeedsPersonWaits || q.HeldInWork[0].PR != 7)) {
 			t.Errorf("%s: held in work %+v, want %d", c.name, q.HeldInWork, c.want)
+		}
+		if c.want == 1 && slices.ContainsFunc(q.Tasks, func(x Queued) bool { return x.Ref == "#40" }) {
+			t.Errorf("%s: #40 listed as next work: %+v", c.name, q.Tasks)
+		}
+	}
+}
+
+// A person's own chat that opened the pull request before claiming its
+// held task claims it as "person" once a person allows it (#1084), and not
+// before: nothing gets looser.
+func TestHeldInWorkClaimAfterAllow(t *testing.T) {
+	t.Parallel()
+	ctx := WithOwner(context.Background(), "ann")
+	for _, allow := range []bool{false, true} {
+		f := ideasFake()
+		pr := github.PullRequest{Number: 7, Closes: []int{40}}
+		pr.Head.Ref, pr.User.Login = "tidy", "ann"
+		pr.Head.Repo, pr.Base.Repo = &github.Repo{FullName: "acme/app"}, &github.Repo{FullName: "acme/app"}
+		f.open = []github.PullRequest{pr}
+		r := ideasRouter(t, f, config.IdeasDecide)
+		r.TaskAllows = func(context.Context, string, []string) (map[string]string, error) {
+			if !allow {
+				return nil, nil
+			}
+			return map[string]string{"#40": PathsKey([]string{".github/**"})}, nil
+		}
+		c, err := r.Claim(ctx, "acme/app", "person", "#40", []string{".github/**"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Status == Assigned; got != allow {
+			t.Fatalf("allowed %v: claim %+v", allow, c)
+		}
+		if !allow && !strings.Contains(c.Reason, "Today") {
+			t.Fatalf("not allowed: reason %q doesn't send to Today", c.Reason)
 		}
 	}
 }
