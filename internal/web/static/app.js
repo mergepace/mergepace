@@ -893,16 +893,18 @@ document.addEventListener("htmx:afterSettle", function (e) {
   });
   // A stepper that saves at once also saves a typed number when it changes
   // (its form's hx-trigger "change"). An emptied box goes back to the saved
-  // number and one out of range says why in place: neither posts.
+  // number and one out of range says why in place: neither posts. The small
+  // forms of [data-autosave] do the same.
   document.addEventListener("change", function (e) {
     var b = e.target;
-    if (!b.matches || !b.matches('.stepper form input[type="number"]')) return;
+    if (!b.matches || !b.matches('.stepper form input[type="number"], [data-autosave] form input')) return;
     if (b.value.trim() === "") {
       b.value = b.defaultValue;
-      sync(b.closest(".stepper"));
+      var g = b.closest(".stepper");
+      if (g) sync(g);
       e.stopPropagation();
-    } else if (!b.checkValidity()) {
-      b.reportValidity();
+    } else if (!b.form.checkValidity()) {
+      b.form.reportValidity();
       e.stopPropagation();
     }
   }, true);
@@ -1053,21 +1055,46 @@ document.addEventListener("change", function (e) {
   htmx.ajax("GET", location.pathname + location.search, { source: part, target: id, select: id, swap: "outerHTML" });
 })();
 
-// Team › How much › More limits: every control belongs to one form with one
-// Save. Any change marks it "Not saved yet".
+// Where every box saves by itself ([data-autosave]: Team › How much › More
+// limits), one save goes at a time and its answer draws the part again. A box
+// changed meanwhile keeps what was typed and saves next: when it is left, or
+// at once when it already was. While a question ("Looser:") waits for its
+// answer it stays in its box and nothing more is sent.
 (function () {
-  function mark(f) {
-    var bar = document.getElementById(f.id.replace("-form", "-save-bar"));
-    var t = bar && bar.querySelector("[data-unsaved]");
-    if (t) t.hidden = false;
+  var boxes = "[data-autosave] input:not([type=hidden])", left = [], back = [];
+  function changed(b) { return b.type === "checkbox" ? b.checked !== b.defaultChecked : b.value !== b.defaultValue; }
+  function send(b) {
+    if (!b.isConnected || !changed(b) || !b.form.checkValidity() || document.querySelector("[data-autosave] .ui-looser")) return false;
+    b.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
   }
-  document.addEventListener("change", function (e) {
-    var f = e.target && e.target.form;
-    if (f && f.hasAttribute && f.hasAttribute("data-save-form")) mark(f);
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var d = e.detail, sent = d && d.requestConfig && d.requestConfig.elt;
+    left = [];
+    if (!d || d.boosted || !d.shouldSwap || !d.target) return;
+    d.target.querySelectorAll(boxes).forEach(function (b) {
+      if (changed(b) && !(sent && sent.contains(b))) left.push({ name: b.name, value: b.value, checked: b.checked });
+    });
   });
-  document.addEventListener("input", function (e) {
-    var f = e.target && e.target.form;
-    if (f && f.hasAttribute && f.hasAttribute("data-save-form")) mark(f);
+  document.addEventListener("htmx:afterSwap", function () {
+    left.forEach(function (w) {
+      document.querySelectorAll(boxes).forEach(function (b) {
+        if (b.name !== w.name) return;
+        b.value = w.value;
+        b.checked = w.checked;
+        back.push(b);
+      });
+    });
+    left = [];
+  });
+  // Sent once htmx has set the new part up.
+  document.addEventListener("htmx:afterSettle", function () {
+    var kept = back, sent = false;
+    back = [];
+    kept.forEach(function (b) {
+      if (b !== document.activeElement) sent = sent || send(b);
+      else b.addEventListener("blur", function () { setTimeout(function () { send(b); }); }, { once: true });
+    });
   });
 })();
 

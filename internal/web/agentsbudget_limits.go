@@ -171,9 +171,6 @@ type limitsResult struct {
 	// Hours: the hours form was pressed, so the answer stands over their
 	// picture instead of in the fold.
 	Hours bool
-	// Lines, when set, says what the one Save of the form saved, a line for
-	// each limit (no Undo for several).
-	Lines []string
 	// Ask is the "Looser:" question.
 	Ask *limitsAsk
 }
@@ -209,11 +206,15 @@ type limitsView struct {
 	Unknown string
 }
 
-// Stepper is row's stepper: a press changes the box, and the form's one
-// Save saves it with the rest.
+// limitsSync is what the fold's saves wait on: one goes at a time, since
+// each sends the version of all the limits it was drawn with.
+const limitsSync = "closest [data-autosave]"
+
+// Stepper is row's stepper: a press, or leaving the box, saves it.
 func (v limitsView) Stepper(row limitRow) stepper {
 	s := intStepper(row.Key, row.Name, row.Value, row.Min, row.Max)
-	s.Form = limitsFormID
+	s.Post = &stepperPost{URL: v.limitsPostURL(), Down: row.Down, Up: row.Up, Sync: limitsSync,
+		Hidden: []stepperField{{"v", v.Version}}}
 	return s
 }
 
@@ -396,6 +397,9 @@ func (s *Server) limitsViewFor(r *http.Request, repo string, res *limitsResult) 
 	v.Open = !res.Hours && (res.Saved || res.Ask != nil || refused)
 	for _, row := range f.rows {
 		row.Edit = row.Edit && v.CanEdit
+		if row.Form != nil {
+			row.Form.Hidden = append(row.Form.Hidden, uiField{Name: "v", Value: v.Version})
+		}
 		if row.Key == limitQuiet {
 			v.Hours, v.HoursOpen = &row, res.Hours && refused || row.Key == named
 			if row.Quiet != nil && r.PostForm.Has(quietStartField) && (res.Ask != nil || res.Problem != "") {
@@ -428,7 +432,7 @@ func (s *Server) limitsBack(w http.ResponseWriter, r *http.Request, repo string,
 }
 
 // saveLimits is POST /r/{owner}/{name}/agents/limits: one number of the
-// fold, or, with save_all, every changed control of the form at once. Lower
+// fold, or one of its small forms. Lower
 // saves at once with Undo; higher asks "Looser:" first and saves on "Use
 // it" (confirm). The admin check is made again here.
 func (s *Server) saveLimits(w http.ResponseWriter, r *http.Request) {
@@ -447,9 +451,10 @@ func (s *Server) saveLimits(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(code int, problem string) { s.limitsBack(w, r, repo, code, limitsResult{Problem: problem}) }
 	if r.PostFormValue(saveAllField) != "" {
-		s.saveAllLimits(w, r, repo)
+		s.limitsBack(w, r, repo, http.StatusConflict, limitsResult{Stale: true})
 		return
 	}
+	pressedSteps(r.PostForm)
 	var def limitDef
 	var n int
 	found := false
