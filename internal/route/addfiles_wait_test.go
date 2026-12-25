@@ -967,3 +967,27 @@ func TestReservationsOfWaitingTasksNeverLoop(t *testing.T) {
 		t.Fatalf("next: %+v, want #10 not held by a reservation of #11, which waits for #12", got)
 	}
 }
+
+// The files a linked issue lists count when files are added, whether it
+// writes a "Paths:" line or a "## Paths" heading with a list under it; a
+// "Paths:" line wins over a heading, and a line that can't be read is
+// still reported.
+func TestIssueFilePathsReadsAHeadingList(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, body string
+		want       []string
+		unread     bool
+	}{
+		{"line", "Do it\n\nPaths: a/b.go, c/d.go\n", []string{"a/b.go", "c/d.go"}, false},
+		{"heading", "Do it\n\n## Paths\n\n- a/b.go\n- `c/d.go` (new)\n\n## Done when\n- x\n", []string{"a/b.go", "c/d.go"}, false},
+		{"line wins", "## Paths\n- x/y.go\n\nPaths: a/b.go\n", []string{"a/b.go"}, false},
+		{"none", "Do it\n", nil, false},
+		{"unreadable", "Paths: and their _test.go files, a/b.go\n", nil, true},
+	} {
+		got, unread := issueFilePaths(c.body)
+		if !slices.Equal(got, c.want) || (unread != "") != c.unread {
+			t.Errorf("%s: paths %q unread %q, want %q (unread %v)", c.name, got, unread, c.want, c.unread)
+		}
+	}
+}
