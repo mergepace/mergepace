@@ -160,7 +160,7 @@ func TestLevelAuditStates(t *testing.T) {
 	wantIn(t, "none", auditFold(t, page), "Nothing has changed here yet.")
 	a.fail = errors.New("db down")
 	_, page = o.get("/w/acme/rules")
-	wantIn(t, "failed", auditFold(t, page), "Changes can't be read right now. Try again in a minute.")
+	wantIn(t, "failed", auditFold(t, page), "Couldn't read the changes. Reload the page in 1 minute.")
 	wantIn(t, "failed", page, "Rules for every repository here")
 
 	// A project of repositories octo can't see: no page, so no list.

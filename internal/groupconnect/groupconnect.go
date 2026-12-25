@@ -178,6 +178,9 @@ type Row struct {
 	// Repos is how many repositories are connected, 0 for a group that
 	// isn't.
 	Repos int
+	// Open is the connected repositories, by path, at most maxOpen: a longer
+	// list is in the person's own.
+	Open  []Link
 	By    string    // who connected it
 	Ended time.Time // when the host refused it; zero while it works
 	// Waiting is how many webhooks are still to be added, and Problems, at
@@ -186,6 +189,12 @@ type Row struct {
 	Problems []hostconnect.Missing
 	More     int
 }
+
+// Link is a repository's page.
+type Link struct{ Path, To string }
+
+// maxOpen is the most repositories a row links.
+const maxOpen = 5
 
 // maxProblems is the most webhooks a row names.
 const maxProblems = 5
@@ -509,6 +518,10 @@ func (v *visit) rows(ctx context.Context) ([]Row, error) {
 		row := Row{Path: g.Path, ID: g.ID, Pick: at(PagePath, v.host.ID) + "?group=" + url.QueryEscape(g.ID),
 			Repos: len(c.Repos), By: c.Login, Ended: c.Ended}
 		if c.Ended.IsZero() { // else that is what to say
+			repos := slices.SortedFunc(slices.Values(c.Repos), func(a, b hostconnect.Repo) int { return cmp.Compare(a.Path, b.Path) })
+			for _, r := range repos[:min(len(repos), maxOpen)] {
+				row.Open = append(row.Open, Link{r.Path, "/r/" + hostconnect.RepoName(v.host.ID, r.Path) + "/today"})
+			}
 			for _, m := range missing[g.ID] {
 				switch {
 				case m.Why == "":

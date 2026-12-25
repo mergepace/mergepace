@@ -489,6 +489,13 @@ type AccountRoles interface {
 	AccountRole(ctx context.Context, repoID, accountID string) (Role, error)
 }
 
+// MemberRepos is the optional list, by stable ID, of the repositories whose code
+// the person whose token the call carries can read as a member. One with more
+// than the adapter reads is cut short, never an error.
+type MemberRepos interface {
+	MemberRepos(ctx context.Context) ([]string, error)
+}
+
 // Reverter is the optional undo of a merge: the host's own revert of a
 // merged change, opened as a new change. It sits beside Host, not on it, so
 // a host that can't do it needn't change; ask with a type assertion and

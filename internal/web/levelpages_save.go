@@ -187,7 +187,7 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 		server, _ := s.serverLevel()
 		eff, err := levels.Resolve(chainTo(c), server)
 		if err != nil {
-			return nil, "Nothing was saved: the settings above " + levelThis(c.ref.Kind) + " can't be used just now. Try again in a minute."
+			return nil, "Couldn't read the settings above " + levelThis(c.ref.Kind) + ". Nothing changed. Try again in 1 minute."
 		}
 		cur, _ := eff.Get(levels.Merge).Value.(mergerule.Policy)
 		p, _ := answerPolicy(raw, cur, nil, false)
@@ -523,7 +523,7 @@ func (s *Server) levelTry(ctx context.Context, r *http.Request, c *levelCall, re
 		if !errors.As(err, &p) {
 			s.Log.Warn("level page: couldn't read the repository's settings for Try it", "repo", found, "err", err)
 		}
-		t.Problem = "Mergepace can't read " + found + "'s settings just now. Try again in a minute."
+		t.Problem = "Couldn't read the settings of " + found + ". Try again in 1 minute."
 		return t
 	}
 	in := false
@@ -544,7 +544,7 @@ func (s *Server) levelTry(ctx context.Context, r *http.Request, c *levelCall, re
 	server, _ := s.serverLevel()
 	eff, err := levels.Resolve(rc.chain.Chain(), server)
 	if err != nil {
-		t.Problem = "Mergepace can't combine " + found + "'s settings just now. Try again in a minute."
+		t.Problem = "Couldn't read the settings of " + found + ". Try again in 1 minute."
 		return t
 	}
 	if floor, _, ok := s.Config.Lock.MergeFloor(s.Config.Merge); ok && testsGuard(floor) {
