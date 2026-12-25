@@ -210,6 +210,11 @@ func TestReferenceAPIPaths(t *testing.T) {
 		"/api/v1/repos/{owner}/{name}/integrations/{integration}":        true,
 		"/api/v1/repos/{owner}/{name}/integrations/{integration}/secret": true,
 		"/api/v1/repos/{owner}/{name}/integrations/{integration}/test":   true,
+		// A workspace's own connections (integrations.go integrationRoutes).
+		"/api/v1/workspaces/{slug}/integrations":                      true,
+		"/api/v1/workspaces/{slug}/integrations/{integration}":        true,
+		"/api/v1/workspaces/{slug}/integrations/{integration}/secret": true,
+		"/api/v1/workspaces/{slug}/integrations/{integration}/test":   true,
 	}
 	for p := range apiMethods {
 		known[p] = true
