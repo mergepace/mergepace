@@ -14,7 +14,8 @@ import (
 // TestRefreshKeepsStateBrowser opens Today, signed in, in a real browser
 // (e2e/refresh.mjs): a refresh keeps the folds, the scroll position, typed
 // text and what a press said, and a press always answers on screen, also
-// when it fails. It runs only with MERGEPACE_E2E=1 (e2e/README.md).
+// when it fails. A scroll made after a refresh is asked for and before it is
+// drawn is kept too: the page doesn't jump back. It runs only with MERGEPACE_E2E=1 (e2e/README.md).
 func TestRefreshKeepsStateBrowser(t *testing.T) {
 	if os.Getenv("MERGEPACE_E2E") != "1" {
 		t.Skip("browser test: set MERGEPACE_E2E=1 (see e2e/README.md)")
