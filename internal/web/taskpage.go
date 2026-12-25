@@ -428,6 +428,25 @@ func taskPost(back, label, repo, path string, pairs ...string) *ui.Action {
 	return a
 }
 
+// failedRuns is what was saved about pull request pr's failed runs, so
+// its history names the tests or jobs that failed (#26). None when the
+// history wasn't read, there is no store for them or it can't be read:
+// each failure then reads "Tests failed" as before.
+func (s *Server) failedRuns(ctx context.Context, repo string, pr int, read bool) []events.FailedRun {
+	st, ok := s.Launch.Store.(FailedNamesStore)
+	if !read || !ok || pr <= 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, whyReadWait)
+	defer cancel()
+	runs, err := st.FailedRuns(ctx, repo, pr)
+	if err != nil {
+		s.Log.Warn("task page: reading which tests failed", "repo", repo, "pr", pr, "err", err)
+		return nil
+	}
+	return runs
+}
+
 // taskPageFor builds the task page of task and/or pull request pr for the
 // viewer on r. Only saved data is read.
 func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task string, pr int) *whyView {
@@ -454,7 +473,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	if task != "" {
 		v.Self = whyTaskPath(repo, task)
 	}
-	lines := why.ForTaskAndPR(evs, task, pr)
+	lines := why.ForTaskAndPR(evs, task, pr, s.failedRuns(ctx, repo, pr, histRead)...)
 	for _, l := range lines {
 		state := ui.StateDone
 		if l.Waits {

@@ -361,6 +361,16 @@ Checks are queued and none starts, so nothing can merge. See
 [CI isn't starting](ci-not-starting.md): no runner has the job's labels, the
 branch is on an older workflow, or your Actions minutes ran out.
 
+<a id="tests-failed-names"></a>
+**"Tests failed: TestX and 2 more"** in a task's **What happened**.
+CI finished on the pull request and those tests failed. Mergepace names the
+first test and says how many more; the line below lists up to three. When it
+hasn't read the tests' names (it reads them only when it starts an agent to
+fix the failure), it names the CI job that failed instead. A failure from
+before Mergepace kept these names, or one whose job it never heard about,
+says only **Tests failed**: open the pull request's checks on the code host
+to see which test it was.
+
 <a id="behind-main"></a>
 **"… is approved and held … only because main moved under it, and nothing will update its branch."**
 The pull request is approved, but its base branch moved, and nothing is

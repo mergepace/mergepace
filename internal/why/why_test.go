@@ -317,3 +317,43 @@ func TestSameAnswerSameCommitOneLine(t *testing.T) {
 		t.Fatalf("times: %+v", lines[1])
 	}
 }
+
+// A failure whose names were saved names them, as text only: the first in
+// the title with how many more, the rest in the reason, tests before jobs.
+// An older failure, with nothing saved, reads as before (#26).
+func TestFailedNames(t *testing.T) {
+	t.Parallel()
+	at := func(min int) time.Time { return t0.Add(time.Duration(min) * time.Minute) }
+	evs := []events.Event{
+		ev(0, events.CIFailed, 7, "", "", "CI"),
+		ev(60, events.CIFailed, 7, "", "", "CI"),
+		ev(120, events.CIFailed, 7, "", "", "CI"),
+		ev(180, events.CIFailed, 7, "", "", "CI"),
+		ev(240, events.CIFailed, 7, "", "", "CI"),
+	}
+	failed := []events.FailedRun{
+		{PR: 7, Run: "CI", At: at(60), Names: []string{"TestX_a", "TestY", "TestZ"}, Count: 3},
+		{PR: 7, Run: "CI", At: at(120), Names: []string{"<b>lint</b>"}, Count: 1, Jobs: true},
+		{PR: 7, Run: "CI", At: at(180), Names: []string{"TestX"}, Count: 1},
+		{PR: 7, Run: "CI", At: at(240), Names: []string{"unit", "web", "vet"}, Count: 5, Jobs: true},
+	}
+	got := ForTaskAndPR(evs, "", 7, failed...)
+	want := []struct{ title, reason string }{
+		{"Tests failed", "CI finished and a test failed."},
+		{"Tests failed: TestX_a and 2 more", "CI finished and 3 tests failed: TestX_a, TestY and TestZ."},
+		{"Tests failed: <b>lint</b>", "CI finished and the job <b>lint</b> failed."},
+		{"Tests failed: TestX", "CI finished and the test TestX failed."},
+		{"Tests failed: unit and 4 more", "CI finished and 5 jobs failed: unit, web, vet and others."},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("lines: %+v", got)
+	}
+	for i, w := range want {
+		if got[i].Title != w.title || got[i].Reason != w.reason || !got[i].Waits {
+			t.Errorf("line %d = %q / %q, want %q / %q", i, got[i].Title, got[i].Reason, w.title, w.reason)
+		}
+	}
+	if old := ForTaskAndPR(evs[:1], "", 7); len(old) != 1 || old[0].Title != "Tests failed" {
+		t.Errorf("without saved names: %+v", old)
+	}
+}
