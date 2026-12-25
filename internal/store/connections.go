@@ -196,6 +196,11 @@ func (db *DB) LevelConnections(ctx context.Context, level, levelID string) ([]Co
 	if err != nil {
 		return nil, err
 	}
+	return collectConnections(rows)
+}
+
+// collectConnections reads rows of connectionReadCols.
+func collectConnections(rows pgx.Rows) ([]Connection, error) {
 	defer rows.Close()
 	var out []Connection
 	for rows.Next() {
@@ -206,6 +211,23 @@ func (db *DB) LevelConnections(ctx context.Context, level, levelID string) ([]Co
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// maxServing caps ServingConnections' answer.
+const maxServing = 20
+
+// ServingConnections returns the connections at level to integration whose
+// "may serve" names repo (owner/name, any case), by level ID: at most a
+// few, as each repository is in one workspace. It reads only the
+// database, so a page can ask it on its way.
+func (db *DB) ServingConnections(ctx context.Context, level, integ, repo string) ([]Connection, error) {
+	rows, err := db.pool.Query(ctx, `SELECT `+connectionReadCols+` FROM connections
+		WHERE level = $1 AND integration = $2 AND EXISTS (SELECT 1 FROM unnest(may_serve) m WHERE lower(m) = lower($3))
+		ORDER BY level_id LIMIT $4`, level, integ, strings.TrimSpace(repo), maxServing)
+	if err != nil {
+		return nil, err
+	}
+	return collectConnections(rows)
 }
 
 // AddConnection adds c and never replaces a connection: the level already

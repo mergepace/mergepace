@@ -71,6 +71,31 @@ var Default integration.Registry[DocSource]
 // connection. Connected says whether it has one now.
 type Connectable interface{ Connected() bool }
 
+// Opener gives the connection one read goes through: its options, scope and
+// secrets, opened for that read only.
+type Opener func(ctx context.Context) (integration.Connection, error)
+
+// Through is implemented by a source that reads only through a connection
+// a workspace keeps (internal/docconnect finds it). Through is a copy of
+// the source that reads with open's connection, through client (nil keeps
+// the source's own). Within says, with no call, whether address lies inside
+// conn's scope (options and scope; no secret needed), in plain words that
+// say who can widen it when it doesn't: what was read from outside the
+// scope is never served.
+type Through interface {
+	DocSource
+	Connectable
+	Through(client *integration.Client, open Opener) DocSource
+	Within(conn integration.Connection, address string) error
+}
+
+// ThroughOf is src as a Through source; ok is false for one that reads
+// with no connection.
+func ThroughOf(src DocSource) (Through, bool) {
+	t, ok := src.(Through)
+	return t, ok
+}
+
 // Readable is true when src can read a document now: it needs no connection,
 // or it has one. A source that can only answer "isn't connected" is not
 // readable, so no list offers it; it comes back once it has a connection.

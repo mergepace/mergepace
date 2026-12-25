@@ -9,6 +9,7 @@ import (
 	"github.com/mergepace/mergepace/internal/apperrors/tools"
 	githubqueue "github.com/mergepace/mergepace/internal/codehost/githubhost/mergequeue"
 	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/identity"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -121,6 +122,18 @@ func (l launcherDB) LevelConnections(ctx context.Context, level, levelID string)
 		return nil, err
 	}
 	return db.LevelConnections(ctx, level, levelID)
+}
+
+// launcherDB finds the workspace connections that serve a repository
+// (#1015), for the list of documents on its Rules.
+var _ docconnect.Serving = launcherDB{}
+
+func (l launcherDB) ServingConnections(ctx context.Context, level, integ, repo string) ([]store.Connection, error) {
+	db, err := l.db()
+	if err != nil {
+		return nil, err
+	}
+	return db.ServingConnections(ctx, level, integ, repo)
 }
 
 func (l launcherDB) AddConnection(ctx context.Context, c store.Connection) error {
