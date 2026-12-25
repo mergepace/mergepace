@@ -1,9 +1,11 @@
 package gitlab
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/integration/sign"
@@ -55,10 +57,14 @@ func EventRepo(body []byte) string {
 // EventAbout is the merge request, or the commit, a webhook's body is about.
 func EventAbout(body []byte) codehost.Event {
 	var e struct {
-		Kind       string `json:"object_kind"`
+		Kind    string `json:"object_kind"`
+		Project struct {
+			DefaultBranch string `json:"default_branch"`
+		} `json:"project"`
 		Attributes struct {
 			IID int    `json:"iid"`
 			SHA string `json:"sha"`
+			changeAttributes
 		} `json:"object_attributes"`
 		MergeRequest struct {
 			IID int `json:"iid"`
@@ -70,7 +76,9 @@ func EventAbout(body []byte) codehost.Event {
 	var out codehost.Event
 	switch e.Kind {
 	case "merge_request":
-		out.Change = max(e.Attributes.IID, 0)
+		if out.Change = max(e.Attributes.IID, 0); out.Change > 0 {
+			out.Step = e.Attributes.step(e.Project.DefaultBranch)
+		}
 	case "note", "pipeline":
 		out.Change = max(e.MergeRequest.IID, 0)
 	}
@@ -78,6 +86,49 @@ func EventAbout(body []byte) codehost.Event {
 		out.SHA = e.Attributes.SHA
 	}
 	return out
+}
+
+// changeAttributes is what a merge request's event says of it.
+type changeAttributes struct {
+	Action        string `json:"action"`
+	OldRev        string `json:"oldrev"` // set when commits were pushed
+	UpdatedAt     string `json:"updated_at"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	SourceBranch  string `json:"source_branch"`
+	TargetBranch  string `json:"target_branch"`
+	SourceProject int64  `json:"source_project_id"`
+	TargetProject int64  `json:"target_project_id"`
+	MergeCommit   string `json:"merge_commit_sha"`
+	SquashCommit  string `json:"squash_commit_sha"`
+	LastCommit    struct {
+		ID string `json:"id"`
+	} `json:"last_commit"`
+}
+
+// step is what the event says happened, nil for a change of its text, labels,
+// reviewers or approvals.
+func (a changeAttributes) step(defaultBranch string) *codehost.Step {
+	what := map[string]codehost.StepKind{"open": codehost.StepOpened, "reopen": codehost.StepReopened,
+		"merge": codehost.StepMerged, "close": codehost.StepClosed}[a.Action]
+	if a.Action == "update" && a.OldRev != "" {
+		what = codehost.StepPushed
+	}
+	if what == "" {
+		return nil
+	}
+	s := &codehost.Step{What: what, Title: a.Title, Body: a.Description, Head: a.SourceBranch, Base: a.TargetBranch,
+		HeadSHA: a.LastCommit.ID, FromFork: a.SourceProject <= 0 || a.SourceProject != a.TargetProject, DefaultBranch: defaultBranch}
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05 MST"} { // GitLab writes either
+		if at, err := time.Parse(layout, a.UpdatedAt); err == nil {
+			s.At = at.UTC()
+		}
+	}
+	if what == codehost.StepMerged {
+		// A fast-forward makes no commit of its own.
+		s.MergeCommit = cmp.Or(a.MergeCommit, a.SquashCommit, a.LastCommit.ID)
+	}
+	return s
 }
 
 // CheckEvent is CheckWebhook behind codehost.Hooker: GitLab doesn't sign
