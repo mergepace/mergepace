@@ -415,6 +415,10 @@ func usageValues(cfg config.Config, rev int) map[string]int {
 // usageForm is the choice for repo, or nil when this server keeps no
 // settings or they can't be read just now.
 func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState) *usageView {
+	people := func() *teamPeopleView { return s.teamPeople(r, repo) }
+	if back == usageBackAgents && state == nil && r.Method == http.MethodGet {
+		people = teamPeopleAhead(s, r, repo)
+	}
 	cfg, rev, lv, ok := s.usageNowFrom(r.Context(), repo)
 	if !ok {
 		return nil
@@ -461,7 +465,7 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 	}
 	if back == usageBackAgents {
 		v.Team = s.teamForm(r, repo, cfg, team)
-		v.People = s.teamPeople(r, repo)
+		v.People = people()
 		var res *budgetResult
 		if state != nil {
 			res = state.Budget

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -309,5 +310,53 @@ func TestSetupQuickViewOnlyForPlainViews(t *testing.T) {
 		if got := setupQuickView(httptest.NewRequest(tc.method, tc.url, nil), tc.p); got != tc.want {
 			t.Errorf("%s %s %+v: %v, want %v", tc.method, tc.url, tc.p, got, tc.want)
 		}
+	}
+}
+
+// #1045: after a pause the last answer shows at once: the reads are due
+// again, so waiting for them "a moment" never helps. A newer one is still
+// waited for. What the repository's own file says, a read of the code host,
+// isn't waited for either.
+func TestSetupAfterAPauseWaitsForNothing(t *testing.T) {
+	t.Parallel()
+
+	site := newHeldSetupSite(t, setupFastRows())
+	site.page(t, "")
+	site.hold()
+	site.later()
+	var waits []time.Duration
+	site.clock(func(d time.Duration) <-chan time.Time {
+		waits = append(waits, d)
+		return waitedAlready(d)
+	})
+	site.page(t, "")
+	key := ""
+	ps := site.app.setupParts()
+	ps.last.Range(func(k string, v setupLive) bool { key = k; return true })
+	v, _ := ps.last.Get(key)
+	v.At = v.At.Add(-2 * time.Minute)
+	ps.keep(key, v)
+	b := site.page(t, "")
+	if len(waits) != 2 || waits[0] != setupQuickWait || waits[1] != 0 {
+		t.Errorf("waits %v, want %v for a new answer and none for one from 2 minutes ago", waits, setupQuickWait)
+	}
+	if !strings.Contains(b, stillReading) || !strings.Contains(b, readHook) || !strings.Contains(b, labelButton) {
+		t.Errorf("not the last answer with its refresh:\n%s", b)
+	}
+}
+
+// The line about conflicts comes from the saved settings: a repository's own
+// file can't change it, so a check of that file never holds the page.
+func TestSetupConflictsLineDoesNotReadTheFile(t *testing.T) {
+	t.Parallel()
+
+	site := newHeldSetupSite(t, setupFastRows())
+	let := make(chan struct{})
+	site.app.Router.RepoFile = func(_ string, c config.Config) config.Config { <-let; return c }
+	defer close(let)
+	site.app.frameAfterFn = func(time.Duration) <-chan time.Time { return waitedAlready(0) }
+	site.clock(waitedAlready)
+	if b := site.page(t, ""); !strings.Contains(b, "fix an agent&#39;s pull request that conflicts") {
+		t.Errorf("no line about conflicts:\n%s", b)
 	}
 }

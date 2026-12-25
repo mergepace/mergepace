@@ -430,7 +430,8 @@ func (s *Server) teamUsage(r *http.Request, repo string) *teamUsageStep {
 	}
 	server, err := s.usageServer(r)
 	agent := err != nil || s.usageViaConnector(r.Context(), repo)
-	may, _ := s.mayEdit(r.Context(), r, repo)
+	// Shown as every button is, from the kept answer; the press asks fresh.
+	may := s.canEdit(r.Context(), r, repo)
 	return &teamUsageStep{Repo: repo, Add: &usageAdd{Action: repoPath(repo) + "/setup/" + setupUsageReport, Line: usageAddLine(server, agent)}, Edit: may}
 }
 
