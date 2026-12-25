@@ -64,7 +64,7 @@ func (s *Server) levelAgentRules(ctx context.Context, r *http.Request, v *levelP
 			Locks: lockChoices(d, ownLock(c, d.Setting), false)}
 	}
 	ownLevel := agentrules.LevelOrganization
-	if c.ref.Kind == levels.Project {
+	if c.ref.Kind == levels.Group {
 		ownLevel = agentrules.LevelProject
 	}
 	see := a.CanEdit || s.levelRulesSeen(ctx, r, repos)
@@ -153,7 +153,7 @@ func (s *Server) levelReferences(ctx context.Context, r *http.Request, a *agentR
 		a.Above = append(a.Above, uiRow{Title: row.Title, Line: row.line(), Pill: &uiPill{Text: "from this server"}})
 	}
 	// The organization's, on a project's page.
-	if c.ref.Kind == levels.Project {
+	if c.ref.Kind == levels.Group {
 		var orgRefs []agentrules.Reference
 		var orgFrom agentrules.From
 		for _, lr := range eff.References() {

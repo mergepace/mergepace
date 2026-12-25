@@ -10,8 +10,8 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 )
 
-// OwnedBy lists only what the person made: launchers at a repository, a
-// project and an organization, keys and repository-owned keys, and
+// OwnedBy lists only what the person made: launchers at a repository,
+// shared by repositories (a project's before #327) and at an organization, keys and repository-owned keys, and
 // connections; not cancelled or expired keys, removed launchers, a
 // launcher's own secret, or anyone else's.
 func TestOwnedBy(t *testing.T) {
@@ -32,7 +32,7 @@ func TestOwnedBy(t *testing.T) {
 		byID                     int64
 	}{
 		{"l-repo", "acme/app", "repo", "", "octo", 1},
-		{"l-project", "acme", "project", "p1", "octo", 1},
+		{"l-shared", "acme", "shared", "github.com:9", "octo", 1},
 		{"l-org", "acme", "org", "github.com:9", "octo", 1},
 		{"l-old", "acme/app", "repo", "", "octo", 0},
 		{"l-other", "acme/app", "repo", "", "hubot", 2},
@@ -60,8 +60,8 @@ func TestOwnedBy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ids := launcherIDs(got.Launchers); ids != "l-org,l-project,l-repo" || got.LaunchersTotal != 3 {
-		t.Errorf("launchers without login: %s (%d), want l-org,l-project,l-repo", ids, got.LaunchersTotal)
+	if ids := launcherIDs(got.Launchers); ids != "l-org,l-repo,l-shared" || got.LaunchersTotal != 3 {
+		t.Errorf("launchers without login: %s (%d), want l-org,l-repo,l-shared", ids, got.LaunchersTotal)
 	}
 	for _, l := range got.Launchers {
 		if l.Sealed != nil || l.Secret != "" {
@@ -89,7 +89,7 @@ func TestOwnedBy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ids := launcherIDs(got.Launchers); ids != "l-org,l-project,l-old,l-repo" || got.LaunchersTotal != 4 {
+	if ids := launcherIDs(got.Launchers); ids != "l-org,l-old,l-repo,l-shared" || got.LaunchersTotal != 4 {
 		t.Errorf("launchers with login: %s (%d)", ids, got.LaunchersTotal)
 	}
 

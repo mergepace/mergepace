@@ -217,7 +217,7 @@ func TestRaiseLimitReadsTheLevels(t *testing.T) {
 	if app.Settings.Base.Pace.MaxAgents == 2 {
 		t.Fatal("the server's most agents is already 2: the test can't tell them apart")
 	}
-	fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 2}})
+	fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 2}})
 	app.LevelsChanged()
 	ctx := context.Background()
 	shown := func() (config.Config, int) {
@@ -351,9 +351,9 @@ func TestRulesFoundOffLockedAbove(t *testing.T) {
 		{"organization", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.RiskyFoundOff, levels.Entry{Value: []string{}, Lock: levels.Locked})
 		}, "organization acme"},
-		{"project", func(fl *fakeLevels) {
-			fl.set(&fl.project, levelsProject, levels.RiskyFoundOff, levels.Entry{Lock: levels.Locked})
-		}, "project Mobile app"},
+		{"set by the workspace", func(fl *fakeLevels) {
+			fl.setWorkspace(levels.RiskyFoundOff, levels.Entry{Value: []string{}, Lock: levels.Locked})
+		}, "organization acme"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

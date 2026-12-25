@@ -276,7 +276,7 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 	}
 	usageShown := v.CanEdit || s.levelUsageShown(r, c, repos)
 	for _, x := range orgHowMuchSettings {
-		if x.setting == levels.UsageBudgets && c.ref.Kind == levels.Project {
+		if x.setting == levels.UsageBudgets && c.ref.Kind == levels.Group {
 			continue // a project holds no budget: its shared one moved to the workspace (#805)
 		}
 		d, _ := levels.Lookup(x.setting)
@@ -617,8 +617,6 @@ func (s *Server) inForceBeforeAfter(c *levelCall, d levels.Def, change store.Cha
 	switch c.ref.Kind {
 	case levels.Org:
 		cur = &ch.Org
-	case levels.Project:
-		cur = &ch.Project
 	default:
 		return nil, nil, false
 	}

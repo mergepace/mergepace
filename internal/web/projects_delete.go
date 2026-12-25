@@ -23,10 +23,6 @@ func (s *Server) commitDelete(ctx context.Context, r *http.Request, pdb projects
 func (s *Server) commitUndo(ctx context.Context, r *http.Request, pdb projectsStore, uc *undoCall, plan movePlan) (store.Project, error) {
 	u := store.ProjectUndo{ID: uc.d.ID, DeletedAt: uc.d.DeletedAt, Who: s.whoOn(r), Repos: plan.repos,
 		Note: auditLines(plan.preview.Lines), Versions: plan.versions}
-	if hasOwnBudget(&uc.d.Level) {
-		u.Buckets = &store.UndoBuckets{Now: s.Now(),
-			Counts: func(repo string) (*store.BudgetCount, error) { return s.budgetCount(ctx, repo) }}
-	}
 	return pdb.UndoProjectDelete(ctx, u)
 }
 
@@ -134,7 +130,7 @@ func (s *Server) readDeleted(ctx context.Context, r *http.Request, db LevelsStor
 	if chain.Org.Level.Ref.Name == "" {
 		chain.Org.Level.Ref.Name = sr.OwnerLogin
 	}
-	target := levelTarget{Kind: levels.Project, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo}
+	target := levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo}
 	if ed := s.mayEditLevel(ctx, r, target); !ed.OK {
 		p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
 		if ed.Failed {
@@ -148,16 +144,15 @@ func (s *Server) readDeleted(ctx context.Context, r *http.Request, db LevelsStor
 	return &undoCall{d: d, org: chain.Org, orgLogin: sr.OwnerLogin}, nil
 }
 
-// planUndo works out "Undo the delete": the project comes back with its
-// settings and locks, and each repository of its list that is in no
+// planUndo works out "Undo the delete": the project comes back (without
+// settings: projects hold none), and each repository of its list that is in no
 // project now moves into it; those in another project now stay there.
 func (s *Server) planUndo(ctx context.Context, db LevelsStore, uc *undoCall) (movePlan, *levelProblem) {
 	var plan movePlan
 	d := uc.d
-	level := d.Level
 	server, _ := s.serverLevel()
 	seen := map[string]bool{}
-	vs := versionsOf(nil, seen, uc.org, &level)
+	vs := versionsOf(nil, seen, uc.org)
 	vs = append(vs, moveVersion{Level: deletedVersionLevel, ID: d.ID, Version: d.DeletedAt.UnixMicro()})
 	plan.versions = storedVersions(uc.org)
 	plan.repos = []string{}
@@ -186,9 +181,7 @@ func (s *Server) planUndo(ctx context.Context, db LevelsStore, uc *undoCall) (mo
 			// It went into a project since the list was read.
 			return plan, &levelProblem{code: http.StatusConflict, detail: levelPreviewMovedText}
 		}
-		after := before
-		after.Project = &level
-		pv, err := levels.MovePreview(levels.Move{Repo: r.Name, Before: before.Chain(), After: after.Chain()}, server)
+		pv, err := levels.MovePreview(levels.Move{Repo: r.Name, Before: before.Chain(), After: before.Chain(), ToProject: d.Name}, server)
 		if err != nil {
 			return plan, &levelProblem{code: http.StatusServiceUnavailable,
 				detail: "Mergepace can't tell what undoing this delete changes just now (" + err.Error() + "), so nothing was changed."}

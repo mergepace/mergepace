@@ -264,7 +264,7 @@ func (s *Server) canEditLevel(ctx context.Context, r *http.Request, t levelTarge
 			return levelEdit{Why: repoAdminsOnlyText}
 		}
 		return levelEdit{OK: true}
-	case levels.Org, levels.Project:
+	case levels.Org, levels.Group:
 		return s.canEditOwnerLevel(ctx, r, t, fresh)
 	}
 	return levelEdit{Why: levelUnknownText}
@@ -440,7 +440,7 @@ func (s *Server) orgWideEdit(ctx context.Context, r *http.Request, u *auth.User,
 			return levelEdit{Why: workspaces.ErrTooManyRepos.Error()}
 		}
 		repos = s.orgLevelRepos(ctx, accounts, target, t.Repo, h.via)
-	case levels.Project:
+	case levels.Group:
 		pdb, ok := projectsStoreOf(s.levelsStore())
 		if !ok || t.ProjectID == "" {
 			return alone()
@@ -913,12 +913,12 @@ func grantLevel(c *levelCall) (access.Level, bool) {
 	switch c.ref.Kind {
 	case levels.Org:
 		return org, true
-	case levels.Project:
+	case levels.Group:
 		return access.ProjectIn(c.ref.ID, cmp.Or(c.ref.Name, c.ref.ID), org), true
 	case levels.Repo:
 		var above []access.Level
-		if p := c.chain.Project; p != nil && p.Level.Ref.ID != "" {
-			ref := p.Level.Ref
+		if p := c.chain.Project; p != nil && p.ID != "" {
+			ref := p.Ref()
 			above = append(above, access.Level{Kind: access.Project, ID: ref.ID, Name: cmp.Or(ref.Name, ref.ID)})
 		}
 		return access.Repo(c.repo).In(append(above, org)...), true

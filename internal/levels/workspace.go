@@ -13,11 +13,11 @@ import (
 // value copied down from a project keeps its meaning once projects hold no
 // settings.
 //
-// Resolve walks those values as a level of their own, in the place a
-// project's values sit (below the project, when the chain still has one,
-// and above the repository): their locks bind the repository's own value
-// exactly as a project's did. Migration 0216 (#326) copies each project's
-// values down onto its repositories this way.
+// Resolve walks those values as a level of their own, between the
+// organization and the repository: their locks bind the repository's own
+// value exactly as a project's did before projects became groups.
+// Migration 0216 (#326) copied each project's values down onto its
+// repositories this way.
 //
 // A value copied from a project keeps the project it came from
 // (FromWorkspace.CopiedFrom). Rules for agents and references are named
@@ -47,7 +47,7 @@ type FromWorkspace struct {
 	Value any    `json:"value,omitempty"`
 	Lock  Lock   `json:"lock,omitempty"`
 	// CopiedFrom is the project the value was copied from when projects
-	// became groups (a Project ref: its ID and name), nil for one the
+	// became groups (a Group ref: its ID and name), nil for one the
 	// workspace set itself.
 	CopiedFrom *Ref `json:"copied_from,omitempty"`
 }
@@ -57,7 +57,7 @@ type FromWorkspace struct {
 // or references was copied from (so their principle ids, labels and saved
 // references stay the project's), else the level itself.
 func namedFrom(d Def, l *Level, e Entry) Ref {
-	if d.keepBelow && e.copiedFrom != nil && e.copiedFrom.Kind == Project && e.copiedFrom.ID != "" {
+	if d.keepBelow && e.copiedFrom != nil && e.copiedFrom.Kind == Group && e.copiedFrom.ID != "" {
 		return *e.copiedFrom
 	}
 	return l.Ref
@@ -104,13 +104,13 @@ func setByWorkspace(repo *Level, ref Ref) *Level {
 }
 
 // walk is the levels Resolve walks for chain, top first: the server, the
-// organization, the project, the values the workspace set on the
-// repository (setByWorkspace) and the repository. Missing levels are nil,
-// except the workspace's values, which are left out when there are none,
-// so a chain without them walks exactly the four levels it always did. The
-// repository is always last.
+// organization, the values the workspace set on the repository
+// (setByWorkspace) and the repository. Missing levels are nil, except the
+// workspace's values, which are left out when there are none, so a chain
+// without them walks the three levels of the chain. The repository is
+// always last.
 func walk(c Chain, server *Level) []*Level {
-	top := []*Level{server, c.Org, c.Project}
+	top := []*Level{server, c.Org}
 	if ws := setByWorkspace(c.Repo, workspaceRef(c)); ws != nil {
 		top = append(top, ws)
 	}
@@ -125,8 +125,6 @@ func above(top []*Level, k Kind) []*Level {
 		return nil
 	case Org:
 		return top[:1]
-	case Project:
-		return top[:2]
 	}
 	return top[:len(top)-1]
 }
@@ -200,4 +198,26 @@ func RepoSaveHeld(repo Level, s Setting, v any) error {
 		return nil
 	}
 	return fmt.Errorf("%s is set by the workspace, so this repository can't change it. Only workspace admins can change it.", d.Name)
+}
+
+// Above is c without the repository's own values and locks: what the
+// repository follows when it sets none of its own. The values the
+// workspace set on it stay (Entry.Workspace), since they sit above the
+// repository's own, where a project's level did (#327).
+func Above(c Chain) Chain {
+	if c.Repo == nil {
+		return c
+	}
+	var ws *Level
+	for s, e := range c.Repo.Settings {
+		if e.Workspace == nil {
+			continue
+		}
+		if ws == nil {
+			ws = &Level{Ref: c.Repo.Ref, Settings: map[Setting]Entry{}}
+		}
+		ws.Settings[s] = Entry{Workspace: e.Workspace}
+	}
+	c.Repo = ws
+	return c
 }

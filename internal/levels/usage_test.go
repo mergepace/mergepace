@@ -194,9 +194,8 @@ func TestBudgetsAddUpAcrossLevels(t *testing.T) {
 	srv.Settings[UsageBudgets] = set(settings.Budgets{weekly()})
 	srv.Settings[RunUsage] = set(settings.RunUsage{"builder": 500_000})
 	c := Chain{
-		Org:     level(orgRef, one(UsageBudgets, set(settings.Budgets{rolling5()}))),
-		Project: level(projectRef, one(UsageBudgets, set(settings.Budgets{rolling5(), rolling5()}))),
-		Repo:    level(repoRef, one(UsageBudgets, set(settings.Budgets{weekly()}))),
+		Org:  level(orgRef, one(UsageBudgets, set(settings.Budgets{rolling5()}))),
+		Repo: onRepo(one(UsageBudgets, set(settings.Budgets{rolling5(), rolling5()})), one(UsageBudgets, set(settings.Budgets{weekly()}))),
 	}
 	if err := c.Validate(srv); err != nil {
 		t.Fatal(err)
@@ -207,7 +206,8 @@ func TestBudgetsAddUpAcrossLevels(t *testing.T) {
 	for _, b := range got {
 		kinds = append(kinds, b.Level.Kind)
 	}
-	want := []Kind{Server, Org, Project, Project, Repo}
+	// The workspace's values on the repository are named after it (Org).
+	want := []Kind{Server, Org, Org, Org, Repo}
 	if len(kinds) != len(want) {
 		t.Fatalf("budgets from %v, want every level's: %v", kinds, want)
 	}
@@ -220,7 +220,7 @@ func TestBudgetsAddUpAcrossLevels(t *testing.T) {
 		t.Error("budgets make the per-run usage limit required")
 	}
 	// A level with no budgets of its own adds none and removes none.
-	c.Project = level(projectRef, nil)
+	c.Repo = level(repoRef, one(UsageBudgets, set(settings.Budgets{weekly()})))
 	if n := len(resolveOK(t, c, srv).Budgets()); n != 3 {
 		t.Errorf("%d budgets, want 3", n)
 	}
@@ -234,11 +234,10 @@ func TestBudgetsAddUpAcrossLevels(t *testing.T) {
 func TestBudgetLocks(t *testing.T) {
 	t.Parallel()
 	srv := plainServer()
-	repoBudget := level(repoRef, one(UsageBudgets, set(settings.Budgets{weekly()})))
-	projBudget := level(projectRef, one(UsageBudgets, set(settings.Budgets{rolling5()})))
+	repoBudget := onRepo(one(UsageBudgets, set(settings.Budgets{rolling5()})), one(UsageBudgets, set(settings.Budgets{weekly()})))
 
 	// "Only stricter": lower levels add theirs, those above stay.
-	c := Chain{Org: level(orgRef, one(UsageBudgets, setLock(settings.Budgets{rolling5()}, Stricter))), Project: projBudget, Repo: repoBudget}
+	c := Chain{Org: level(orgRef, one(UsageBudgets, setLock(settings.Budgets{rolling5()}, Stricter))), Repo: repoBudget}
 	if err := c.Validate(srv); err != nil {
 		t.Fatalf("stricter allowed on budgets: %v", err)
 	}

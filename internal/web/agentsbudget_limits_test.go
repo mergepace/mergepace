@@ -263,10 +263,10 @@ func TestMoreLimitsLockedAbove(t *testing.T) {
 	u := newUsageSite(t, "admin")
 	fl := heldLevels(u.app)
 	u.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
-	fl.set(&fl.project, levelsProject, levels.ClaimMinutes, levels.Entry{Value: 45, Lock: levels.Locked})
+	fl.setWorkspace(levels.ClaimMinutes, levels.Entry{Value: 45, Lock: levels.Locked})
 	u.app.LevelsChanged()
 	b := u.page()
-	if !strings.Contains(b, "45 minutes without news") || !strings.Contains(b, "Locked by project ") || !strings.Contains(b, "How much") {
+	if !strings.Contains(b, "45 minutes without news") || !strings.Contains(b, "Locked by organization acme") || !strings.Contains(b, "How much") {
 		t.Fatalf("lock not shown:\n%s", b)
 	}
 	if strings.Contains(b, `aria-label="One less: How long a task is held"`) {
@@ -283,10 +283,10 @@ func TestMoreLimitsLockedAbove(t *testing.T) {
 		t.Fatalf("locked post with unset=1: %d\n%s", code, body)
 	}
 	// A level's value for the read-only rows shows with where it comes from.
-	fl.set(&fl.project, levelsProject, levels.ReviewRounds, levels.Entry{Value: 2})
+	fl.setWorkspace(levels.ReviewRounds, levels.Entry{Value: 2})
 	u.app.LevelsChanged()
-	if b := u.page(); !strings.Contains(b, "From project ") || !strings.Contains(b, `name="review_rounds" value="2"`) {
-		t.Errorf("review rounds from the project not shown")
+	if b := u.page(); !strings.Contains(b, "From organization acme") || !strings.Contains(b, `name="review_rounds" value="2"`) {
+		t.Errorf("review rounds the workspace set not shown")
 	}
 }
 

@@ -12,13 +12,14 @@ import (
 )
 
 // levelRefsSite is the project page site whose organization lists a
-// public page and a private repository folder and whose project lists a
-// repository file, all pinned in db.
+// public page and a private repository folder and whose repository has a
+// repository file the workspace set on it, copied from project Mobile app
+// (#327), all pinned in db.
 func levelRefsSite(t *testing.T) (*levelPageSite, *refsDB) {
 	t.Helper()
 	o, _ := newProjectPageSite(t)
 	o.fl.put(apiOrg, levels.References, levels.Entry{Value: []agentrules.Reference{refOrgPage, refOrgGuides}})
-	o.fl.put(apiProject, levels.References, levels.Entry{Value: []agentrules.Reference{refProject}})
+	o.fl.putWorkspace(levels.References, []agentrules.Reference{refProject}, "")
 	orgAt, projectAt := store.RefAt("acme", apiOrg.ID), store.RefAt("acme", apiProject.ID)
 	pinned := func(id int64, r agentrules.Reference) store.StoredReference {
 		return store.StoredReference{ID: id, Reference: r, Pinned: agentrules.Pinned{Pin: "pin" + fmt.Sprint(id), PinnedText: "text", State: agentrules.StatePinned}}

@@ -109,7 +109,7 @@ func (s *Server) levelAudit(ctx context.Context, r *http.Request, c *levelCall, 
 // levelExportHref is the download of c's level's changes as CSV.
 func levelExportHref(c *levelCall) string {
 	q := url.Values{"org": {c.target.Owner}, "what": {"audit"}, "format": {"csv"}}
-	if c.ref.Kind == levels.Project {
+	if c.ref.Kind == levels.Group {
 		q.Set("project", c.ref.ID)
 	}
 	return "/api/v1/export?" + q.Encode()
@@ -201,11 +201,11 @@ func auditRepos(e store.AuditLine) (names []string, known bool) {
 // auditProject names the project of a project's entry: the level's own,
 // or at the organization the project the same entry was written at.
 func auditProject(e store.AuditLine) string {
-	if e.Level.Kind == levels.Project {
+	if e.Level.Kind == levels.Group {
 		return e.Level.Name
 	}
 	for _, l := range e.Also {
-		if l.Kind == levels.Project {
+		if l.Kind == levels.Group {
 			return l.Name
 		}
 	}

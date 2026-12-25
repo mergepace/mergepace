@@ -340,7 +340,7 @@ func rulesAboveOf(repo string, h mergeHold) *rulesAbove {
 		return nil
 	}
 	switch h.from.Kind {
-	case levels.Org, levels.Project:
+	case levels.Org, levels.Group:
 		return &rulesAbove{Place: markerPlace(h.from), Link: markerLinkOn(repo, h.from, orgTabRules)}
 	}
 	return &rulesAbove{Place: "this server"}

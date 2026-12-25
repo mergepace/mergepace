@@ -366,7 +366,7 @@ func (s *Server) mayWaiveAt(ctx context.Context, r *http.Request, repo string, f
 			if from.ID == "" {
 				return levelEdit{Why: levelUnknownText}
 			}
-			t.Kind, t.ProjectID = levels.Project, from.ID
+			t.Kind, t.ProjectID = levels.Group, from.ID
 		}
 	default:
 		return levelEdit{Why: levelUnknownText}

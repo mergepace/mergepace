@@ -59,7 +59,7 @@ func TestChainThroughTheOrganization(t *testing.T) {
 	if err := db.AddRepo(ctx, p.ID, appRepo, alice); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := db.ReadChain(ctx, appRepo); c.Project == nil || c.Project.Level.Ref.ID != p.ID {
+	if c, _ := db.ReadChain(ctx, appRepo); c.Project == nil || c.Project.ID != p.ID {
 		t.Fatalf("project in the organization: %+v", c.Project)
 	}
 

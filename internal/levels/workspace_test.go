@@ -14,25 +14,23 @@ func fromWS(own, v any, lock Lock) Entry {
 	return Entry{Value: own, Workspace: &FromWorkspace{SetBy: SetByWorkspace, Value: v, Lock: lock}}
 }
 
-// A chain without values the workspace set walks exactly the four levels it
-// always did, so every value saved today resolves as before.
+// A chain without values the workspace set walks exactly its own three
+// levels, so every value saved today resolves as before.
 func TestWalkWithoutWorkspaceValues(t *testing.T) {
 	t.Parallel()
 	srv := server()
 	org := level(orgRef, one(Label, set("org")))
-	project := level(projectRef, one(Agents, setLock(AgentRange{Fewest: 1, Most: 3}, Stricter)))
 	repo := level(repoRef, one(Label, set("mine")))
 	for _, c := range []Chain{
-		{Org: org, Project: project, Repo: repo},
 		{Org: org, Repo: repo},
 		{Repo: repo},
 		{Org: org},
 		{},
 	} {
 		got := walk(c, &srv)
-		want := []*Level{&srv, c.Org, c.Project, c.Repo}
+		want := []*Level{&srv, c.Org, c.Repo}
 		if !reflect.DeepEqual(got, want) {
-			t.Errorf("walk(%+v) = %d levels, want the four it always walked", c, len(got))
+			t.Errorf("walk(%+v) = %d levels, want the chain's three", c, len(got))
 		}
 	}
 }
@@ -119,60 +117,40 @@ func TestResolveUnusableWorkspaceValue(t *testing.T) {
 	}
 }
 
-// The workspace's values are resolved where a project's sit today: the same
-// values as a project give the same values in force, locks, floors and
-// kept values, named after the workspace instead of the project.
+// The workspace's values are resolved where a project's sat before
+// projects held no settings: between the organization and the repository,
+// with a project's locks, floors and kept values, named after the
+// workspace.
 func TestWorkspaceValuesSitWhereProjectsDid(t *testing.T) {
 	t.Parallel()
 	srv := server()
 	org := level(orgRef, one(MaxPerHour, set(6)))
-	projectValues := map[Setting]Entry{
+	repo := onRepo(map[Setting]Entry{
 		Label:      setLock("project's", Locked),
 		Agents:     setLock(AgentRange{Fewest: 1, Most: 3}, Stricter),
 		MaxPerHour: setLock(4, Stricter),
 		AimHours:   set(5.0),
-		RiskyFiles: setLock([]string{"secrets/**"}, Stricter),
-	}
-	own := map[Setting]any{Label: "mine", Agents: AgentRange{Fewest: 1, Most: 6}, MaxPerHour: 10, ClaimMinutes: 30}
-	withProject := level(repoRef, map[Setting]Entry{})
-	withCopies := level(repoRef, map[Setting]Entry{})
-	for s, v := range own {
-		withProject.Settings[s] = set(v)
-		withCopies.Settings[s] = set(v)
-	}
-	for s, e := range projectValues {
-		c := withCopies.Settings[s]
-		c.Workspace = &FromWorkspace{SetBy: SetByWorkspace, Value: e.Value, Lock: e.Lock}
-		withCopies.Settings[s] = c
-	}
-	before := resolveOK(t, Chain{Org: org, Project: level(projectRef, projectValues), Repo: withProject}, srv)
-	after := resolveOK(t, Chain{Org: org, Repo: withCopies}, srv)
-	rename := func(r Ref) Ref {
-		if r == projectRef {
-			return orgRef
+	}, map[Setting]Entry{
+		Label: set("mine"), Agents: set(AgentRange{Fewest: 1, Most: 6}), MaxPerHour: set(10), ClaimMinutes: set(30),
+	})
+	eff := resolveOK(t, Chain{Org: org, Repo: repo}, srv)
+	for _, want := range []Resolved{
+		// Locked: the workspace's value holds, the repository's own is kept.
+		{Setting: Label, Set: true, Value: "project's", From: orgRef, LockedBy: refPtr(orgRef),
+			Kept: []Held{{Level: repoRef, Value: "mine"}}},
+		// Only stricter: a floor on the repository's own value.
+		{Setting: Agents, Set: true, Value: AgentRange{Fewest: 1, Most: 3}, From: repoRef,
+			Floors: []Held{{Level: orgRef, Value: AgentRange{Fewest: 1, Most: 3}}}},
+		// Below the workspace's floor, the organization's open value no longer decides.
+		{Setting: MaxPerHour, Set: true, Value: 4, From: repoRef, Floors: []Held{{Level: orgRef, Value: 4}}},
+		// Open: the repository's default, over the organization's and the server's.
+		{Setting: AimHours, Set: true, Value: 5.0, From: orgRef},
+		// Not set by the workspace: the repository's own.
+		{Setting: ClaimMinutes, Set: true, Value: 30, From: repoRef},
+	} {
+		if got := eff.Get(want.Setting); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", want.Setting, got, want)
 		}
-		return r
-	}
-	for _, d := range Defs() {
-		b, a := before.Get(d.Setting), after.Get(d.Setting)
-		if b.Set != a.Set || !reflect.DeepEqual(b.Value, a.Value) || rename(b.From) != a.From || b.FromLock != a.FromLock {
-			t.Errorf("%s: %v from %v, want %v from %v as with the project", d.Setting, a.Value, a.From, b.Value, rename(b.From))
-		}
-		if (b.LockedBy == nil) != (a.LockedBy == nil) || b.LockedBy != nil && rename(*b.LockedBy) != *a.LockedBy {
-			t.Errorf("%s: locked by %v, want %v", d.Setting, a.LockedBy, b.LockedBy)
-		}
-		if len(b.Floors) != len(a.Floors) || len(b.Kept) != len(a.Kept) {
-			t.Errorf("%s: %d floors and %d kept, want %d and %d", d.Setting, len(a.Floors), len(a.Kept), len(b.Floors), len(b.Kept))
-			continue
-		}
-		for i := range b.Floors {
-			if rename(b.Floors[i].Level) != a.Floors[i].Level || !reflect.DeepEqual(b.Floors[i].Value, a.Floors[i].Value) {
-				t.Errorf("%s: floor %d = %+v, want %+v", d.Setting, i, a.Floors[i], b.Floors[i])
-			}
-		}
-	}
-	if len(before.MergeSets) != len(after.MergeSets) {
-		t.Errorf("%d merge sets, want %d", len(after.MergeSets), len(before.MergeSets))
 	}
 }
 
@@ -271,7 +249,7 @@ func TestBelowLockSetByWorkspace(t *testing.T) {
 func TestCopiedFromProjectKeepsItsNames(t *testing.T) {
 	t.Parallel()
 	srv := server()
-	from := &Ref{Kind: Project, ID: projectRef.ID, Name: projectRef.Name}
+	from := &Ref{Kind: Group, ID: projectRef.ID, Name: projectRef.Name}
 	rule := agentrules.Block{Title: "Style", Text: "Follow the style guide.", Principle: agentrules.Principle{ID: "p1", CheckedBy: "reviewer"}}
 	style := agentrules.Reference{Source: "web", Address: "https://example.com/style", Title: "Style guide"}
 	repo := &Level{Ref: repoRef, Settings: map[Setting]Entry{

@@ -64,7 +64,7 @@ func TestMoveHostRepoRenameKeepsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Project == nil || c.Project.Level.Ref.ID != p.ID {
+	if c.Project == nil || c.Project.ID != p.ID {
 		t.Fatalf("project after a rename = %+v, want %s", c.Project, p.Name)
 	}
 	if v := c.Repo.Level.Settings[levels.RiskyFiles].Value; !reflect.DeepEqual(v, []string{"**/billing/**"}) {

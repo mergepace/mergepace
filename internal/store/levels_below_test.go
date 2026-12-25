@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// An organization's and a project's own levels read alone, with their
-// versions, for the settings API (#215): the project with its
-// organization above it, and no repository.
+// An organization's own level read alone, with its versions, for the
+// settings API (#215), and a project with its organization's level above
+// it, and no repository: a project holds no settings of its own (#327).
 func TestReadOrgAndProjectChain(t *testing.T) {
 	t.Parallel()
 
@@ -24,12 +24,6 @@ func TestReadOrgAndProjectChain(t *testing.T) {
 	if _, err := db.SetSetting(ctx, orgRef(appRepo), alice, levels.Label, "org-ready", 0, "Task label: org-ready."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-ready", 0, "Task label: mobile-ready."); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-2", 1, "Task label: mobile-2."); err != nil {
-		t.Fatal(err)
-	}
 
 	c, err := db.ReadOrgChain(ctx, appRepo.Host, appRepo.OwnerID, "fabrikam")
 	if err != nil {
@@ -38,7 +32,7 @@ func TestReadOrgAndProjectChain(t *testing.T) {
 	if c.Project != nil || c.Repo != nil || c.Org == nil || c.Org.Level.Ref.ID != OrgKey(appRepo.Host, appRepo.OwnerID) || c.Org.Level.Ref.Name != "fabrikam" {
 		t.Fatalf("org chain = %+v", c)
 	}
-	if c.Org.Level.Settings[levels.Label].Value != "org-ready" || c.Org.Version(levels.Label) != 1 || c.SettingsVersion != 3 {
+	if c.Org.Level.Settings[levels.Label].Value != "org-ready" || c.Org.Version(levels.Label) != 1 || c.SettingsVersion != 1 {
 		t.Errorf("org level %+v versions %v, counter %d", c.Org.Level, c.Org.Versions, c.SettingsVersion)
 	}
 	// An organization nothing was saved for is empty, not an error.
@@ -56,8 +50,8 @@ func TestReadOrgAndProjectChain(t *testing.T) {
 	if got.ID != p.ID || got.OwnerID != appRepo.OwnerID || got.Host != appRepo.Host || c.Repo != nil {
 		t.Fatalf("project = %+v, chain %+v", got, c)
 	}
-	if c.Project.Level.Ref != p.Ref() || c.Project.Level.Settings[levels.Label].Value != "mobile-2" || c.Project.Version(levels.Label) != 2 {
-		t.Errorf("project level %+v versions %v", c.Project.Level, c.Project.Versions)
+	if c.Project == nil || c.Project.Ref() != p.Ref() || c.Project.Host != appRepo.Host || c.Project.OwnerID != appRepo.OwnerID {
+		t.Errorf("chain's project = %+v, want %+v", c.Project, p)
 	}
 	if c.Org.Level.Ref.ID != OrgKey(appRepo.Host, appRepo.OwnerID) || c.Org.Level.Settings[levels.Label].Value != "org-ready" {
 		t.Errorf("project's organization %+v", c.Org.Level)
@@ -70,9 +64,10 @@ func TestReadOrgAndProjectChain(t *testing.T) {
 }
 
 // LevelsBelow lists the lower levels that set their own value: an
-// organization's projects and repositories (in a project, or noting it as
-// their owner), a project's repositories; not another organization's, not
-// a level whose row has no value, not another setting.
+// organization's repositories (in a project, or noting it as their owner);
+// not another organization's, not a level whose row has no value, not
+// another setting. A project holds no settings (#327), so nothing is below
+// it.
 func TestLevelsBelow(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
@@ -88,13 +83,7 @@ func TestLevelsBelow(t *testing.T) {
 	gone := Repository{Host: "github.com", OwnerID: "100", RepoID: "202", OwnerLogin: "fabrikam", Name: "fabrikam/gone"}
 	set := func(ref levels.Ref, s levels.Setting, v any) {
 		t.Helper()
-		save := db.Save
-		if ref.Kind == levels.Project {
-			save = func(ctx context.Context, ref levels.Ref, who Who, cs []Change) (int64, error) {
-				return savedChangesBeforeTheMove(ctx, db, ref, who, cs)
-			}
-		}
-		if _, err := save(ctx, ref, alice, []Change{{Setting: s, Op: SetValue, Value: v}}); err != nil {
+		if _, err := db.Save(ctx, ref, alice, []Change{{Setting: s, Op: SetValue, Value: v}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -104,7 +93,6 @@ func TestLevelsBelow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	set(p.Ref(), levels.Agents, levels.AgentRange{Fewest: 1, Most: 3})
 	set(repoRef(appRepo), levels.Agents, levels.AgentRange{Fewest: 2, Most: 4}) // found through its project
 	setRepo(webRepo, levels.Agents, levels.AgentRange{Fewest: 1, Most: 2})      // through its row's owner
 	setRepo(other, levels.Agents, levels.AgentRange{Fewest: 1, Most: 9})        // another organization
@@ -122,13 +110,12 @@ func TestLevelsBelow(t *testing.T) {
 	for _, v := range b.Values {
 		got = append(got, fmt.Sprintf("%s %s %v v%d", v.Level.Kind, v.Level.Name, v.Value, v.Version))
 	}
-	want := []string{"project Mobile app {1 3} v1", "repo fabrikam/app {2 4} v1", "repo fabrikam/web {1 2} v1"}
+	want := []string{"repo fabrikam/app {2 4} v1", "repo fabrikam/web {1 2} v1"}
 	if fmt.Sprint(got) != fmt.Sprint(want) || b.More != 0 {
 		t.Errorf("below the organization: %q (more %d), want %q", got, b.More, want)
 	}
-	b, err = db.LevelsBelow(ctx, p.Ref(), levels.Agents)
-	if err != nil || len(b.Values) != 1 || b.Values[0].Level.Name != "fabrikam/app" || b.Values[0].Level.ID != RepoKey("github.com", "200") {
-		t.Errorf("below the project: %+v, %v", b, err)
+	if b, err := db.LevelsBelow(ctx, p.Ref(), levels.Agents); err != nil || len(b.Values) != 0 {
+		t.Errorf("below a project: %+v, %v; want nothing", b, err)
 	}
 	if b, err := db.LevelsBelow(ctx, repoRef(appRepo), levels.Agents); err != nil || len(b.Values) != 0 {
 		t.Errorf("below a repository: %+v, %v; want nothing", b, err)

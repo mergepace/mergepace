@@ -462,8 +462,6 @@ func learnTryLines(s learnSaver, c *levelCall, apply store.Change, ranges *check
 	switch c.ref.Kind {
 	case levels.Org:
 		cur = &after.Org
-	case levels.Project:
-		cur = &after.Project
 	default:
 		return nil, false
 	}

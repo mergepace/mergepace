@@ -160,13 +160,20 @@ func triedAt(s *Server, repo, apply string) bool {
 	return config.CleanSuggestions(apply) == config.SuggestionsTry && s.Config.TryOffered(ownerOf(repo))
 }
 
-// lockedAbove reports whether a level above the call's repository (its
-// project, its organization or the server) locks setting, locked or "only
-// stricter": Mergepace never applies a suggestion over a lock.
+// lockedAbove reports whether a level above the call's repository (the
+// workspace's value set on it, its organization or the server) locks
+// setting, locked or "only stricter": Mergepace never applies a suggestion
+// over a lock. A value the workspace set by a setter Mergepace doesn't know
+// counts as locked.
 func (s *Server) lockedAbove(c *levelCall, setting levels.Setting) bool {
 	server, _ := s.serverLevel()
 	ch := c.chain.Chain()
-	for _, l := range []*levels.Level{&server, ch.Org, ch.Project} {
+	if ch.Repo != nil {
+		if w := ch.Repo.Settings[setting].Workspace; w != nil && (w.SetBy != levels.SetByWorkspace || (w.Lock != "" && w.Lock != levels.Open)) {
+			return true
+		}
+	}
+	for _, l := range []*levels.Level{&server, ch.Org} {
 		if l == nil {
 			continue
 		}

@@ -194,12 +194,6 @@ func (db *DB) PlanReports(ctx context.Context, repo string, levels []BudgetLevel
 			where = append(where, resv(fmt.Sprintf(`((v.org_key <> '' AND lower(v.org_key) = lower($%[1]d))
 				OR (v.repo_key <> '' AND v.repo_key IN (%[2]s)))`, n, orgRepoKeysSQL(n))),
 				`(NOT `+resv(`v.org_key <> ''`)+` AND lower(split_part(u.repo, '/', 1)) = lower(split_part($1, '/', 1)))`)
-		case BudgetProject:
-			args = append(args, l.Key)
-			n := len(args)
-			where = append(where, resv(fmt.Sprintf(`(v.repo_key IN (SELECT host || ':' || repo_id FROM project_repos WHERE project_id::text = lower($%[1]d))
-				OR (v.repo_key = '' AND v.project_key <> '' AND v.project_key = lower($%[1]d)))`, n)),
-				fmt.Sprintf(`lower(u.repo) IN (SELECT lower(repo_name) FROM project_repos WHERE project_id::text = lower($%d) AND repo_name <> '')`, n))
 		case BudgetServer:
 			where = append(where, `true`)
 		}

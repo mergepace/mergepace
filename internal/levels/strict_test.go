@@ -210,19 +210,18 @@ func TestMergeSetsKeepTheServersAgentLists(t *testing.T) {
 
 func TestReviewersIntersectedListsAdded(t *testing.T) {
 	c := Chain{
-		Org:     level(orgRef, one(Reviewers, setLock([]string{"a", "B", "c"}, Stricter))),
-		Project: level(projectRef, one(Reviewers, setLock([]string{"b", "c", "d"}, Stricter))),
-		Repo:    level(repoRef, one(Reviewers, set([]string{" b ", "c", "e"}))),
+		Org:  level(orgRef, one(Reviewers, setLock([]string{"a", "B", "c"}, Stricter))),
+		Repo: onRepo(one(Reviewers, setLock([]string{"b", "c", "d"}, Stricter)), one(Reviewers, set([]string{" b ", "c", "e"}))),
 	}
 	got := resolveOK(t, c, server()).Get(Reviewers)
 	if !reflect.DeepEqual(got.Value, []string{"b", "c"}) || len(got.Floors) != 2 {
 		t.Errorf("reviewers %+v", got)
 	}
-	// Without the repository's own list, the project's is in force, still
+	// Without the repository's own list, the workspace's is in force, still
 	// intersected with the organization's.
-	c.Repo = nil
+	c.Repo = onRepo(one(Reviewers, setLock([]string{"b", "c", "d"}, Stricter)), nil)
 	if got := resolveOK(t, c, server()).Get(Reviewers).Value; !reflect.DeepEqual(got, []string{"b", "c"}) {
-		t.Errorf("project's own: %v", got)
+		t.Errorf("workspace's own: %v", got)
 	}
 	// A floor that nobody at or above sets trusts nobody (fail closed).
 	srv := server()
@@ -254,11 +253,10 @@ func TestMergeSetsTopFirstEachAtItsLevel(t *testing.T) {
 	srv.Settings[Reviewers] = set([]string{"server-bot"})
 	c := Chain{
 		Org: level(orgRef, map[Setting]Entry{Merge: set(agentMerges), Reviewers: set([]string{"server-bot", "org-bot"})}),
-		Project: level(projectRef, map[Setting]Entry{
+		Repo: onRepo(map[Setting]Entry{
 			Merge:     {Lock: Locked},
 			Reviewers: set([]string{"project-bot"}),
-		}),
-		Repo: level(repoRef, map[Setting]Entry{Merge: set(needsReviewer), Reviewers: set([]string{"repo-bot"})}),
+		}, map[Setting]Entry{Merge: set(needsReviewer), Reviewers: set([]string{"repo-bot"})}),
 	}
 	eff := resolveOK(t, c, srv)
 	var levels []Ref
@@ -267,7 +265,7 @@ func TestMergeSetsTopFirstEachAtItsLevel(t *testing.T) {
 		levels = append(levels, s.Level)
 		trusted = append(trusted, s.Reviewers)
 	}
-	if !reflect.DeepEqual(levels, []Ref{serverRef, projectRef}) {
+	if !reflect.DeepEqual(levels, []Ref{serverRef, orgRef}) {
 		t.Fatalf("levels %v", levels)
 	}
 	if !reflect.DeepEqual(trusted, [][]string{{"server-bot"}, {"project-bot"}}) {
@@ -277,7 +275,7 @@ func TestMergeSetsTopFirstEachAtItsLevel(t *testing.T) {
 		t.Errorf("set in force %+v", eff.MergeSets[1].Policy)
 	}
 	chain := eff.MergeChain(green, []string{"project-bot", "repo-bot"}, nil)
-	if chain[0].Level != "this server's minimum" || chain[1].Level != "project Mobile app" {
+	if chain[0].Level != "this server's minimum" || chain[1].Level != "organization fabrikam" {
 		t.Errorf("names %q, %q", chain[0].Level, chain[1].Level)
 	}
 	if !slices.Equal(chain[0].Facts.Reviewers, nil) || !slices.Equal(chain[1].Facts.Reviewers, []string{"project-bot"}) {
@@ -331,14 +329,14 @@ func TestFactsLeaveTheReadAlone(t *testing.T) {
 // facts: the lock's level can't trust its own reviewer past it.
 func TestStricterLevelAboveAValuelessLockKeepsItsFacts(t *testing.T) {
 	c := Chain{
-		Org:     level(orgRef, one(Merge, Entry{Lock: Stricter})),
-		Project: level(projectRef, map[Setting]Entry{Merge: {Lock: Locked}, Reviewers: set([]string{"project-bot"})}),
+		Org:  level(orgRef, one(Merge, Entry{Lock: Stricter})),
+		Repo: onRepo(map[Setting]Entry{Merge: {Lock: Locked}, Reviewers: set([]string{"project-bot"})}, nil),
 	}
 	eff := resolveOK(t, c, server()) // the server sets the rules
 	if got := eff.Get(Merge); got.From != serverRef || got.Floors != nil {
 		t.Fatalf("merge %+v", got)
 	}
-	if len(eff.MergeSets) != 2 || eff.MergeSets[0].Level != orgRef || eff.MergeSets[1].Level != projectRef {
+	if len(eff.MergeSets) != 2 || eff.MergeSets[0].Level != orgRef || eff.MergeSets[1].Level != orgRef {
 		t.Fatalf("sets %+v", eff.MergeSets)
 	}
 	if len(eff.MergeSets[0].Reviewers) != 0 || !reflect.DeepEqual(eff.MergeSets[1].Reviewers, []string{"project-bot"}) {

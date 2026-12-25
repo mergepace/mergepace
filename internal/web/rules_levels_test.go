@@ -58,6 +58,14 @@ func setRules(app *Server, fl *fakeLevels, l **store.StoredLevel, ref levels.Ref
 	app.LevelsChanged()
 }
 
+// setWorkspaceRules is setRules for the rules the workspace set on the
+// repository, copied from project Mobile app (fakeLevels.setWorkspace):
+// where a project's rules were before projects became groups (#327).
+func setWorkspaceRules(app *Server, fl *fakeLevels, title string, lock levels.Lock) {
+	fl.setWorkspace(levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: title, Text: "From " + levelsProject.Name + "."}}, Lock: lock})
+	app.LevelsChanged()
+}
+
 // ruleLevels is each rule as "level: title".
 func ruleLevels(rules []agentrules.Rule) []string {
 	var out []string
@@ -86,7 +94,7 @@ func TestRulesStackOrganizationAndProject(t *testing.T) {
 	}
 	setRules(app, fl, &fl.org, levelsOrg, "Org rule", "")
 	withOrg := app.rulesFor(ctx, "acme/app")
-	setRules(app, fl, &fl.project, levelsProject, "Project rule", "")
+	setWorkspaceRules(app, fl, "Project rule", "")
 	rp := app.rulesFor(ctx, "acme/app")
 	want := starterThen("organization: Org rule", "project: Project rule", "repository: Repo rule")
 	if got := ruleLevels(rp.Rules); !slices.Equal(got, want) {
@@ -106,7 +114,7 @@ func TestRulesStackOrganizationAndProject(t *testing.T) {
 	versions := []string{before.RulesVersion, withOrg.RulesVersion, rp.RulesVersion}
 	setRules(app, fl, &fl.org, levelsOrg, "Org rule, changed", "")
 	versions = append(versions, app.rulesFor(ctx, "acme/app").RulesVersion)
-	setRules(app, fl, &fl.project, levelsProject, "Project rule, changed", "")
+	setWorkspaceRules(app, fl, "Project rule, changed", "")
 	versions = append(versions, app.rulesFor(ctx, "acme/app").RulesVersion)
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
 		st.AgentRules = []agentrules.Block{{Title: "Repo rule, changed", Text: "From the repository."}}
@@ -151,7 +159,7 @@ func TestRulesPublicReaderGetsNoOrganizationRules(t *testing.T) {
 		fl  *fakeLevels
 	}{{reader, rfl}, {writer, wfl}} {
 		setRules(a.app, a.fl, &a.fl.org, levelsOrg, "Org rule", "")
-		setRules(a.app, a.fl, &a.fl.project, levelsProject, "Project rule", "")
+		setWorkspaceRules(a.app, a.fl, "Project rule", "")
 		a.app.keepRepoFacts("acme/app", false, 5)
 	}
 	ctx := connectorCtx("octo", 1)
@@ -254,7 +262,7 @@ func TestRulesRepositoryOverridesTightenEveryLevel(t *testing.T) {
 	ctx := connectorCtx("octo", 1)
 	app.Settings.Base.AgentRules = append(slices.Clone(app.Settings.Base.AgentRules), reviewerPrinciple("p1", "Server principle", agentrules.Warn))
 	fl.set(&fl.org, levelsOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Org principle", agentrules.Warn)}, Lock: levels.Locked})
-	fl.set(&fl.project, levelsProject, levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Project principle", agentrules.Advise)}})
+	fl.setWorkspace(levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Project principle", agentrules.Advise)}})
 	app.LevelsChanged()
 
 	before := app.rulesFor(ctx, "acme/app")
@@ -360,10 +368,10 @@ func TestRulesMarkersFromLevels(t *testing.T) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs})
 			fl.set(&fl.org, levelsOrg, levels.Reviewers, levels.Entry{Value: []string{"review-bot[bot]"}})
 		}, `<a href="/w/acme/rules">From organization acme</a>`, `<a class="ui-pill" href="/w/acme/rules">From organization acme</a>`},
-		{"project", func(fl *fakeLevels) {
+		{"set by the workspace", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs})
-			fl.set(&fl.project, levelsProject, levels.Merge, levels.Entry{Value: people})
-		}, `<a href="/w/acme/p/p1/rules">From project Mobile app</a>`, "From server"},
+			fl.setWorkspace(levels.Merge, levels.Entry{Value: people})
+		}, `<a href="/w/acme/rules">From organization acme</a>`, "From server"},
 		{"own, under only stricter", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs, Lock: levels.Stricter})
 			fl.set(&fl.repo, levelsRepo, levels.Merge, levels.Entry{Value: people})
@@ -614,7 +622,7 @@ func TestRulesFromAboveHeldWhileRepositoryMoved(t *testing.T) {
 	t.Parallel()
 	app, fl, _ := rulesLevelsApp(t, "read")
 	setRules(app, fl, &fl.org, levelsOrg, "Org rule", "")
-	setRules(app, fl, &fl.project, levelsProject, "Project rule", "")
+	setWorkspaceRules(app, fl, "Project rule", "")
 	var reads atomic.Int64
 	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reads.Add(1)

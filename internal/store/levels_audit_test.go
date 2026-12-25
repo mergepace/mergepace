@@ -38,7 +38,7 @@ func TestAuditPage(t *testing.T) {
 	if list[0].What != "project deleted" || list[0].By != alice || list[1].What != "project made" {
 		t.Fatalf("organization, newest first = %+v", list)
 	}
-	if len(list[0].Also) != 1 || list[0].Also[0].Kind != levels.Project || list[0].Also[0].Name != "Mobile app" {
+	if len(list[0].Also) != 1 || list[0].Also[0].Kind != levels.Group || list[0].Also[0].Name != "Mobile app" {
 		t.Fatalf("the delete's other levels = %+v, want the project", list[0].Also)
 	}
 	list, _, err = db.AuditPage(ctx, p.Ref(), "", 0)

@@ -44,7 +44,7 @@ const apiProjectID = "0190a1b2-0000-7000-8000-00000000000a"
 
 var (
 	apiOrg     = levels.Ref{Kind: levels.Org, ID: "github.com:50", Name: "acme"}
-	apiProject = levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}
+	apiProject = levels.Ref{Kind: levels.Group, ID: apiProjectID, Name: "Mobile app"}
 	apiRepo    = levels.Ref{Kind: levels.Repo, ID: "github.com:9", Name: "acme/app"}
 	// apiChangedAt is when every stored setting was last changed.
 	apiChangedAt = time.Date(2026, 11, 19, 14, 2, 0, 0, time.UTC)
@@ -67,6 +67,9 @@ func (f *apiLevels) level(ref levels.Ref) *store.StoredLevel {
 
 // put stores e for s at ref, as a save made elsewhere does.
 func (f *apiLevels) put(ref levels.Ref, s levels.Setting, e levels.Entry) {
+	if ref.Kind == levels.Group {
+		panic("a project holds no settings (#327): put the value on the repository's workspace entry (putWorkspace)")
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	l := f.level(ref)
@@ -76,13 +79,30 @@ func (f *apiLevels) put(ref levels.Ref, s levels.Setting, e levels.Entry) {
 	f.counter++
 }
 
+// putWorkspace stores value and lock as the value the workspace set on
+// acme/app for s (Entry.Workspace), copied from project Mobile app as
+// migration 0216 did, keeping the repository's own value: where a
+// project's values were before projects became groups (#327).
+func (f *apiLevels) putWorkspace(s levels.Setting, value any, lock levels.Lock) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l := f.level(apiRepo)
+	e := l.Level.Settings[s]
+	from := apiProject
+	e.Workspace = &levels.FromWorkspace{SetBy: levels.SetByWorkspace, Value: value, Lock: lock, CopiedFrom: &from}
+	l.Level.Settings[s] = e
+	l.Versions[s]++
+	f.byKey[string(apiRepo.Kind)+"|"+apiRepo.ID] = l
+	f.counter++
+}
+
 func (f *apiLevels) ReadChain(_ context.Context, r store.Repository) (store.StoredChain, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if r.OwnerID != "50" || r.RepoID != "9" {
 		return store.StoredChain{}, store.ErrProjectNotFound
 	}
-	return store.StoredChain{Org: f.level(apiOrg), Project: f.level(apiProject), Repo: f.level(apiRepo), SettingsVersion: f.counter}, nil
+	return store.StoredChain{Org: f.level(apiOrg), Project: apiProjectRow(), Repo: f.level(apiRepo), SettingsVersion: f.counter}, nil
 }
 
 func (f *apiLevels) ReadOrgChain(_ context.Context, host, ownerID, login string) (store.StoredChain, error) {
@@ -100,8 +120,13 @@ func (f *apiLevels) ReadProjectChain(_ context.Context, id string) (store.Stored
 	if !strings.EqualFold(id, apiProjectID) {
 		return store.StoredChain{}, store.Project{}, store.ErrProjectNotFound
 	}
-	p := store.Project{ID: apiProjectID, Host: "github.com", OwnerID: "50", Name: "Mobile app"}
-	return store.StoredChain{Org: f.level(apiOrg), Project: f.level(apiProject), SettingsVersion: f.counter}, p, nil
+	p := apiProjectRow()
+	return store.StoredChain{Org: f.level(apiOrg), Project: p, SettingsVersion: f.counter}, *p, nil
+}
+
+// apiProjectRow is project "Mobile app" of acme: it holds no settings.
+func apiProjectRow() *store.Project {
+	return &store.Project{ID: apiProjectID, Host: "github.com", OwnerID: "50", Name: "Mobile app"}
 }
 
 func (f *apiLevels) SettingsVersion(context.Context) (int64, error) {
@@ -115,6 +140,10 @@ func (f *apiLevels) Save(_ context.Context, ref levels.Ref, who store.Who, chang
 	defer f.mu.Unlock()
 	if f.saveErr != nil {
 		return 0, f.saveErr
+	}
+	if ref.Kind == levels.Group {
+		// As store.DB.Save: a project holds no settings (#327).
+		return 0, store.ErrProjectNoSettings
 	}
 	l := f.level(ref)
 	for _, c := range changes {
@@ -137,7 +166,7 @@ func (f *apiLevels) Save(_ context.Context, ref levels.Ref, who store.Who, chang
 				e.Value = c.Value
 			}
 		}
-		if e.IsSet() || (e.Lock != "" && e.Lock != levels.Open) {
+		if e.IsSet() || (e.Lock != "" && e.Lock != levels.Open) || e.Workspace != nil {
 			l.Level.Settings[c.Setting] = e
 		} else {
 			delete(l.Level.Settings, c.Setting)
@@ -150,16 +179,14 @@ func (f *apiLevels) Save(_ context.Context, ref levels.Ref, who store.Who, chang
 	return f.counter, nil
 }
 
-// LevelsBelow is store.DB.LevelsBelow on the fake: below acme, Mobile app
-// and acme/app; below Mobile app, acme/app.
+// LevelsBelow is store.DB.LevelsBelow on the fake: below acme, acme/app
+// (a project holds no settings).
 func (f *apiLevels) LevelsBelow(_ context.Context, ref levels.Ref, s levels.Setting) (store.Below, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var under []levels.Ref
 	switch ref {
 	case apiOrg:
-		under = []levels.Ref{apiProject, apiRepo}
-	case apiProject:
 		under = []levels.Ref{apiRepo}
 	}
 	var out store.Below
