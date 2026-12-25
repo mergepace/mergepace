@@ -5,6 +5,17 @@ import (
 	"testing"
 )
 
+// wantStartedApart checks what g says of main's deploys, by workflow.
+func wantStartedApart(t *testing.T, g DeployHost, workflow string) func(name string, want bool) {
+	return func(name string, want bool) {
+		t.Helper()
+		got, err := g.StartedApart(context.Background(), "acme/app", "main", workflow)
+		if err != nil || got != want {
+			t.Errorf("%s: %v %v, want %v", name, got, err, want)
+		}
+	}
+}
+
 // #1265: deploys start apart from the push only when every one of the
 // newest was started by a timer or by hand; one the push started, or one
 // whose start isn't known, says no.
@@ -22,13 +33,7 @@ func TestDeployHostStartedApartByDeployments(t *testing.T) {
 			{"id":11,"head_sha":"abc1234","event":"workflow_dispatch"},
 			{"id":12,"head_sha":"abc1234","event":"schedule"}]}`,
 	})
-	check := func(name string, want bool) {
-		t.Helper()
-		got, err := g.StartedApart(context.Background(), "acme/app", "main", "")
-		if err != nil || got != want {
-			t.Errorf("%s: %v %v, want %v", name, got, err, want)
-		}
-	}
+	check := wantStartedApart(t, g, "")
 	check("a timer and by hand", true)
 	set(runs, `{"workflow_runs":[
 		{"id":11,"head_sha":"abc1234","event":"workflow_dispatch"},
@@ -51,13 +56,7 @@ func TestDeployHostStartedApartByWorkflow(t *testing.T) {
 		{"id":3,"event":"push","status":"completed","conclusion":"skipped"},
 		{"id":2,"event":"schedule","status":"in_progress"},
 		{"id":1,"event":"workflow_dispatch","status":"completed","conclusion":"success"}]}`})
-	check := func(name string, want bool) {
-		t.Helper()
-		got, err := g.StartedApart(context.Background(), "acme/app", "main", "deploy.yml")
-		if err != nil || got != want {
-			t.Errorf("%s: %v %v, want %v", name, got, err, want)
-		}
-	}
+	check := wantStartedApart(t, g, "deploy.yml")
 	check("a timer and by hand, the push's run skipped", true)
 	set(path, `{"workflow_runs":[
 		{"id":2,"event":"workflow_dispatch","status":"completed","conclusion":"success"},
