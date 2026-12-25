@@ -1970,6 +1970,8 @@ type pageData struct {
 	// sent no link Mergepace trusts).
 	SSO    bool
 	SSOURL string
+	// ErrorLink is what to do about Error, after it; zero for nothing.
+	ErrorLink hostsignin.Button
 	// Access keys: whether they can be made, and a new one to show once.
 	TokensOn     bool
 	NewToken     string
