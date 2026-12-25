@@ -47,6 +47,8 @@ type Store interface {
 	SaveReport(ctx context.Context, r operator.ReportFacts, happened, expected string, now time.Time) (int64, error)
 	ReportsOf(ctx context.Context, person int64, before int64, limit int) ([]store.SavedReport, error)
 	ReportFor(ctx context.Context, person, caseID int64) (store.SavedReport, bool, error)
+	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
+	SolveReport(ctx context.Context, person, caseID int64, now time.Time) (solved bool, err error)
 }
 
 var _ Store = (*store.DB)(nil)
@@ -105,6 +107,9 @@ const (
 	PageForm = "form"
 	// PageReport is one of the person's reports with its messages.
 	PageReport = "report"
+	// PageLive is only the part of a report that changes (its state and
+	// answers), for the open page to swap in.
+	PageLive = "live"
 )
 
 // View is what the template draws.
@@ -149,6 +154,9 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.HandleFunc("GET /support", h.support)
 	mux.Handle("POST /support", h.whenOn(h.send))
 	mux.Handle("GET /support/{id}", h.whenOn(h.report))
+	mux.Handle("GET /support/{id}/live", h.whenOn(h.live))
+	mux.Handle("POST /support/{id}", h.whenOn(h.answer))
+	mux.Handle("POST /support/{id}/solved", h.whenOn(h.solved))
 }
 
 type handler struct {

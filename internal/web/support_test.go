@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/config"
@@ -230,5 +231,46 @@ func TestReportsOffSignedInAsBefore(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound || len(db.Kept()) != 0 {
 		t.Fatalf("send: code %d, saved %d", resp.StatusCode, len(db.Kept()))
+	}
+}
+
+// The report page's answers swap alone: the answer box sits outside what
+// the page asks for again, a new answer shows in that part, and a closed
+// report says beforehand that writing opens it again.
+func TestReportAnswerPageWiring(t *testing.T) {
+	site, browser, db := reportsSite(t, "on")
+	post := func(path string, form url.Values) *http.Response {
+		req, _ := http.NewRequest(http.MethodPost, site.URL+path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", site.URL)
+		resp, err := browser.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	post("/support", url.Values{"from": {"/docs"}, "happened": {"It broke."}, "expected": {"It works."}})
+	_, body := getStatus(t, browser, site.URL+"/support/1")
+	live := strings.Index(body, `id="report-live"`)
+	box := strings.Index(body, `id="report-message"`)
+	if live < 0 || box < 0 || !strings.Contains(body, `hx-get="/support/1/live"`) || !strings.Contains(body, "It's solved") || box < live {
+		t.Fatalf("answer page: %.2500s", body)
+	}
+	if resp := post("/support/1", url.Values{"message": {"More details."}}); resp.Header.Get("Location") != "/support/1?answered=1" {
+		t.Fatalf("answer: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	db.TeamAnswers(1, "We found it.", time.Now())
+	code, part := getStatus(t, browser, site.URL+"/support/1/live")
+	if code != http.StatusOK || !strings.Contains(part, "We found it.") || strings.Contains(part, "<textarea") {
+		t.Fatalf("live part: code %d, %.1500s", code, part)
+	}
+	post("/support/1/solved", nil)
+	_, body = getStatus(t, browser, site.URL+"/support/1?solved=1")
+	if !strings.Contains(body, "Sending an answer opens it again.") || strings.Contains(body, ">It's solved</button>") {
+		t.Fatalf("closed page: %.2500s", body)
+	}
+	if code, _ := getStatus(t, noFollowT(t), site.URL+"/support/1/live"); code == http.StatusOK {
+		t.Errorf("live part open to someone signed out")
 	}
 }

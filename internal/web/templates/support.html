@@ -1,7 +1,7 @@
 {{define "content"}}{{template "supportblock" .}}{{end}}
 
 {{/* Report a problem (internal/web/help). A person's words are drawn as text only, keeping their lines. Data: help.View. */}}
-{{define "supportblock"}}{{with .HelpPage}}<section id="support">
+{{define "supportblock"}}{{with .HelpPage}}{{if eq .Page "live"}}{{with .Report}}{{template "support-live" .}}{{end}}{{else}}<section id="support">
 {{template "mp-head" .Head}}
 {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
 {{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
@@ -9,7 +9,7 @@
 {{else if eq .Page "signin"}}<p><a class="button primary" href="{{.SignIn}}">Sign in</a></p>
 {{else if eq .Page "form"}}{{template "support-form" .}}
 {{else if eq .Page "report"}}{{template "support-report" .}}{{end}}
-</section>{{end}}{{end}}
+</section>{{end}}{{end}}{{end}}
 
 {{define "support-email"}}{{$who := .Who}}{{with .Email}}<p class="lede">Look in <a href="/docs/troubleshooting">Troubleshooting</a> first: most problems have a fix there. If yours doesn't, send what happened to {{$who}}.</p>
 <section class="card">
@@ -43,7 +43,6 @@
 {{end}}
 
 {{define "support-report"}}<p><a href="/support">Your reports</a></p>{{with .Report}}
-<p>{{template "pill" .State}}</p>
 <section class="mp-section" aria-labelledby="report-sent-title"><h2 id="report-sent-title">What you sent</h2>
   <h3>What happened</h3><p class="lines">{{.Happened}}</p>
   <h3>What you expected</h3><p class="lines">{{.Expected}}</p>
@@ -51,8 +50,24 @@
   <ul><li>The kind of page: {{if .Route}}{{.Route}}{{else}}not known{{end}}</li>
   {{if .Names}}<li>The names you sent: {{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}</li>{{else}}<li>No names from the page.</li>{{end}}</ul>
 </section>
+{{template "support-live" .}}
+<form method="post" action="/support/{{.ID}}" hx-post="/support/{{.ID}}" hx-target="#support" hx-swap="outerHTML" hx-sync="this:drop" class="mp-section" aria-labelledby="report-answer-title">
+  <h2 id="report-answer-title">Write an answer</h2>
+  <p class="field"><label for="report-message">Your answer</label><br><textarea id="report-message" name="message" rows="3" maxlength="{{.TextMax}}" required>{{.Draft}}</textarea></p>
+  {{if .Closed}}<p class="hint">{{.Reopen}}</p>{{end}}
+  <p><button type="submit" class="primary">Send</button></p>
+</form>
+{{if not .Closed}}<form method="post" action="/support/{{.ID}}/solved" hx-post="/support/{{.ID}}/solved" hx-target="#support" hx-swap="outerHTML" hx-sync="this:drop" class="mp-section">
+  <p class="hint">Fixed, or no longer a problem? Closing it tells the team nothing more is needed. Writing again opens it again.</p>
+  <p><button type="submit">It's solved</button></p>
+</form>{{end}}
+{{end}}{{end}}
+
+{{/* The part of a report that changes: its state and the answers. The open page asks for it again every 30 seconds and when it is shown, and swaps only this, so the answer box is never redrawn. */}}
+{{define "support-live"}}<div id="report-live" hx-get="/support/{{.ID}}/live" hx-trigger="every 30s, mp:visible" hx-swap="outerHTML">
+<p>{{template "pill" .State}}</p>
 <section class="mp-section" aria-labelledby="report-messages-title"><h2 id="report-messages-title">Answers</h2>
   {{if .Messages}}{{range .Messages}}<article><p><strong>{{.Who}}</strong> <span class="muted">{{localTimes .When}}</span></p><p class="lines">{{.Text}}</p></article>{{end}}
   {{else}}<p class="muted">No answer yet. It shows here, and Mergepace tells you in your notifications.</p>{{end}}
 </section>
-{{end}}{{end}}
+</div>{{end}}
