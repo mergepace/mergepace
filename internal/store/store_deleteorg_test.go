@@ -942,7 +942,8 @@ func TestOrgUninstalled(t *testing.T) {
 }
 
 // "Delete this organization's data" removes the roles given at the
-// organization and leaves another organization's alone (#4372).
+// organization, and the stops of group roles there (#1017), and leaves
+// another organization's alone (#4372).
 func TestDeleteOrgGrants(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
@@ -956,6 +957,12 @@ func TestDeleteOrgGrants(t *testing.T) {
 	}
 	for _, g := range []Grant{at(levels.Org, acme), at(levels.Org, other)} {
 		if _, err := db.AddGrant(ctx, g, GrantOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// And the stops of people's group roles there (#1017).
+	for _, org := range []string{acme, other} {
+		if err := db.StopGrants(ctx, GrantStop{Level: levels.Org, LevelID: org, Account: 501, By: Who{ID: "1", Login: "owner"}, At: now}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -985,5 +992,15 @@ func TestDeleteOrgGrants(t *testing.T) {
 	}
 	if want := []string{"org " + other}; !slices.Equal(left, want) {
 		t.Errorf("grants left: %v, want %v", left, want)
+	}
+	rows, err = db.pool.Query(ctx, `SELECT level || ' ' || level_id FROM grant_stops ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"org " + other}; !slices.Equal(left, want) {
+		t.Errorf("grant stops left: %v, want %v", left, want)
 	}
 }
