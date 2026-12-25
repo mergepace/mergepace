@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -519,5 +520,41 @@ func TestStatusIssueRefusalSharedAcrossCopies(t *testing.T) {
 	now = now.Add(time.Minute)
 	if r, ok := other.issueSync("acme/app"); ok || r.Refused != nil {
 		t.Fatalf("an unknown note was read: %+v %v", r, ok)
+	}
+}
+
+// #963: app_errors.orgs in a repository's own file is refused: the read
+// says why, the Repository files row on Setup shows it in plain words, and
+// it never offers the organization the choice.
+func TestRepoFileAppErrorsOrgsRefusedOnSetup(t *testing.T) {
+	t.Parallel()
+	body0 := "app_errors:\n  act: ask\n  orgs: [acme]\n"
+	site, app := connectorApp(t, "admin")
+	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{
+		row(setupcheck.KeyInstalled, setupcheck.Done, "Installed"), filesRow(file("readme", "present"))}}
+	app.RepoFiles, app.StatusIssues = fakeRepoFiles{file: body0, found: true}, fakeIssueWriter{}
+	if a := app.repoAlertsFor(context.Background(), "acme/app", 0); a.AppErrorsRefused != config.RepoAppErrorsOrgsRefused {
+		t.Fatalf("read %+v", a)
+	}
+	if app.Config.AppErrorsOffered("acme") {
+		t.Fatal("a repository's file offered its organization the choice")
+	}
+	browser, _ := signIn(t, site, "good")
+	code, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	if code != http.StatusOK {
+		t.Fatalf("got %d\n%s", code, body)
+	}
+	if want := template.HTMLEscapeString(config.RepoAppErrorsOrgsRefused); !strings.Contains(body, want) {
+		t.Errorf("Setup doesn't say app_errors.orgs is refused:\n%s", body)
+	}
+
+	// Without orgs, nothing is said.
+	app.RepoFiles = fakeRepoFiles{file: "app_errors:\n  act: ask\n", found: true}
+	app.statusIssue.forgetAlerts("acme/app")
+	if a := app.repoAlertsFor(context.Background(), "acme/app", 0); a.AppErrorsRefused != "" {
+		t.Fatalf("refused without orgs: %+v", a)
+	}
+	if _, body = get(t, browser, site.URL+"/r/acme/app/setup"); strings.Contains(body, "app_errors.orgs") {
+		t.Error("Setup names app_errors.orgs when the file doesn't")
 	}
 }

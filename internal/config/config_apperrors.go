@@ -1,11 +1,15 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"unicode"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Errors from a team's own app (docs/design/errors/README.md, "Settings";
@@ -152,6 +156,36 @@ func orgNameOK(o string) bool {
 		}
 	}
 	return true
+}
+
+// RepoAppErrorsOrgsRefused is the answer when a repository's own
+// .mergepace.yml names app_errors.orgs: only the server's file does.
+const RepoAppErrorsOrgsRefused = "app_errors.orgs in this repository's " + FileName + " doesn't count: only the server's own settings file says which organizations are offered errors from their app. Remove it from this file."
+
+// RepoAppErrors reads only the app_errors section of a repository's own
+// .mergepace.yml (b), as RepoAlerts does, and refuses app_errors.orgs
+// there (RepoAppErrorsOrgsRefused): it never counts from a repository's
+// file, whatever it says. A file that can't be parsed says nothing here;
+// the readers of the keys Mergepace acts on report it.
+func RepoAppErrors(b []byte) error {
+	if len(b) > maxRepoFile {
+		return nil
+	}
+	var f struct {
+		AppErrors yaml.Node `yaml:"app_errors"`
+	}
+	if err := yaml.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil && !errors.Is(err, io.EOF) {
+		return nil
+	}
+	if f.AppErrors.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(f.AppErrors.Content); i += 2 {
+		if strings.TrimSpace(f.AppErrors.Content[i].Value) == "orgs" {
+			return errors.New(RepoAppErrorsOrgsRefused)
+		}
+	}
+	return nil
 }
 
 // AppErrorsLooser says what gets looser when app_errors goes from was to
