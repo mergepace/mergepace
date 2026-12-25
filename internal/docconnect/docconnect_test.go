@@ -173,6 +173,9 @@ func TestReaderReadsThroughTheWorkspaceConnection(t *testing.T) {
 			t.Fatalf("%s: %+v", tc.level, got)
 		}
 		last := (*uses)[len(*uses)-1]
+		if wantLevel := map[bool]string{true: integration.LevelWorkspace}[tc.wantFor == ""]; last.Level != wantLevel {
+			t.Errorf("%s: logged for level %q, want %q", tc.level, last.Level, wantLevel)
+		}
 		if last.For != tc.wantFor || last.Reach.Entry != "ENG" || last.Outcome != integration.UseOK {
 			t.Errorf("%s: logged %+v", tc.level, last)
 		}
@@ -443,5 +446,18 @@ func TestUsesLog(t *testing.T) {
 		if marks := map[bool]int{true: 1, false: 0}[inUse]; len(f.marked) != marks {
 			t.Errorf("in use %v: marked %v", inUse, f.marked)
 		}
+	}
+}
+
+// A read for the workspace's own Rules is logged as read for the
+// workspace, not as a test with no one named.
+func TestUsesLogSaysWorkspace(t *testing.T) {
+	t.Parallel()
+	f := &fakeUses{}
+	log := docconnect.Uses{Store: f}.Log(store.Connection{ID: "c-9", Integration: "confluence"}, "acme", "", "", true)
+	log(context.Background(), integration.Use{Method: "GET", Level: integration.LevelWorkspace, Outcome: integration.UseOK})
+	log(context.Background(), integration.Use{Method: "GET", For: "acme/app", Level: integration.LevelWorkspace, Outcome: integration.UseOK})
+	if len(f.rows) != 2 || f.rows[0].For != integration.LevelWorkspace || f.rows[1].For != "acme/app" {
+		t.Errorf("logged %+v", f.rows)
 	}
 }

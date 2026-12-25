@@ -155,6 +155,14 @@ func TestGuardScope(t *testing.T) {
 		if u := logs.last(t); u.Outcome != UseOK || u.For != "" {
 			t.Errorf("a test logged as %+v", u)
 		}
+		// A read for a workspace's Rules says so in the log.
+		ws := &Guard{Spec: g.Spec, Scope: g.Scope, Test: true, Level: LevelWorkspace, Log: logs.add}
+		if _, err := c.Do(WithGuard(context.Background(), ws), Request{URL: base + "/projects/WEB"}); err != nil {
+			t.Fatalf("a workspace read: %v", err)
+		}
+		if u := logs.last(t); u.Level != LevelWorkspace || u.For != "" {
+			t.Errorf("a workspace read logged as %+v", u)
+		}
 		// An empty scope reaches nothing.
 		empty := &Guard{Spec: g.Spec, Test: true}
 		if _, err := c.Do(WithGuard(context.Background(), empty), Request{URL: base + "/projects/WEB"}); !errors.Is(err, ErrOutOfScope) {
