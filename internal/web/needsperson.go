@@ -213,6 +213,7 @@ var needKindTitles = map[string]string{
 	stuck.NoMerges:           "Nothing has merged lately",
 	stuck.Held:               "Task held",
 	stuck.CINotStarted:       "CI doesn't start",
+	stuck.CIBlocked:          "Tests wait for a machine",
 	stuck.CIStopped:          "CI stopped",
 	stuck.FlakyTest:          "A test fails at random",
 	stuck.ReviewNotCounted:   "A review didn't count",
@@ -237,7 +238,7 @@ func stuckPill(l stuckLine) string {
 	switch l.Kind {
 	case stuck.NeedsAnswer, stuck.QuestionSettled:
 		return "Question"
-	case stuck.MainRed, stuck.FlakyTest, stuck.FailingNotFixed, stuck.CIStopped, stuck.CINotStarted, stuck.ChecksMissing:
+	case stuck.MainRed, stuck.FlakyTest, stuck.FailingNotFixed, stuck.CIStopped, stuck.CINotStarted, stuck.CIBlocked, stuck.ChecksMissing:
 		return "Test"
 	case stuck.Held, stuck.TaskDoneElsewhere, stuck.IssueDoneElsewhere, stuck.PathsUnread, stuck.WaitingDone, stuck.WaitingNotTask:
 		return "Task"

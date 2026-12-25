@@ -523,7 +523,9 @@ func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData 
 	reading := s.orgReading(repos)
 	for i, repo := range repos {
 		row, n, at := rows[i].row, rows[i].needs, rows[i].at
-		if !at.IsZero() && at.Before(d.Updated) {
+		// A row with no numbers (never saved again) says nothing about how
+		// old the numbers shown are.
+		if row.hasData && !at.IsZero() && at.Before(d.Updated) {
 			d.Updated = at // the page says how old its oldest numbers are
 		}
 		org, _, _ := strings.Cut(repo, "/")

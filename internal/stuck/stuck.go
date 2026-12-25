@@ -497,6 +497,9 @@ type Facts struct {
 	// Handoffs are the saved pending hand-offs (#6264), at most MaxItems:
 	// each becomes a handoff_pending item.
 	Handoffs []PendingHandoff
+	// Blocked are the kinds of runner nothing serves, from the saved job
+	// times: each becomes a ci_blocked item.
+	Blocked []RunnerBlock
 }
 
 // PullBlocks is one person's pull request whose passing CI (since Since)
@@ -1166,6 +1169,7 @@ func Find(f Facts) []Item {
 	out = append(out, notMineItems(f, have)...)
 	out = append(out, handoffPendingItems(f)...)
 	out = append(out, noCIItems(f)...)
+	out = append(out, ciBlockedItems(f)...)
 
 	out = groupChains(out, f.PRs)
 
