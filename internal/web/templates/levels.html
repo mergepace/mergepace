@@ -362,7 +362,7 @@
   {{template "rows" .Rows}}
   {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
   {{with .Form}}
-  <form method="post" action="{{.Post}}" id="{{.ID}}">
+  <form method="post" action="{{.Post}}" id="{{.ID}}" hx-boost="true">
     <input type="hidden" name="act" value="docs-save">
     <input type="hidden" name="integration" value="{{.Name}}">
     {{template "integration-fields" .Fields}}
