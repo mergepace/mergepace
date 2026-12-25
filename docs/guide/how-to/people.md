@@ -159,6 +159,9 @@ listed under **Sign-in methods** on your **Account** page.
 3. Press **Link**. From then on, signing in with either one opens the same
    account.
 
+When you're signed in with GitHub and then sign in with a linked code host,
+such as GitLab, this browser keeps both sign-ins.
+
 Mergepace never links sign-ins by their email, and only from your own
 account page in the same browser: a sign-in that comes back without the
 link you started there signs in as usual, or fails, and never links.

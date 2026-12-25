@@ -26,7 +26,7 @@
     {{with .Problem}}{{template "notice" ($.Bad .)}}{{end}}
     {{if .SignIn}}
     <h1>Connect a {{.Host}} group</h1>
-    <p class="lede">Sign in with {{.Host}} to see your groups there. It replaces the sign-in this browser has with Mergepace now.</p>
+    <p class="lede">Sign in with {{.Host}} to see your groups there. Unless that sign-in is linked to the Mergepace account you use here, it replaces the one this browser has now.</p>
     <a class="button primary" href="{{.SignIn}}">Sign in with {{.Host}}</a>
     {{else if .Picked}}{{with .Picked}}
     <h1>{{if .Again}}Change {{.Path}}{{else}}Connect {{.Path}}{{end}}</h1>

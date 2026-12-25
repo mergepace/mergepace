@@ -440,7 +440,8 @@ func deleteAccountRows(ctx context.Context, tx pgx.Tx, account int64) error {
 // account's last one or inUse (the identity the session asking acts
 // with). The sign-ins made through it end: browser sessions signed in
 // with it (a GitHub one's by its user ID), and agent apps approved with
-// it. The change is recorded for the next sign-in's notice. It returns
+// it; a GitHub session only loses it. The change is recorded for the next
+// sign-in's notice. It returns
 // the identity unlinked.
 func (db *DB) UnlinkIdentity(ctx context.Context, account, identity int64, inUse auth.Identity, now time.Time) (LinkedIdentity, error) {
 	var gone LinkedIdentity
@@ -466,9 +467,16 @@ func (db *DB) UnlinkIdentity(ctx context.Context, account, identity int64, inUse
 		case sameIdentity(gone.Identity, inUse):
 			return ErrIdentityInUse
 		}
-		// Sessions signed in through it, then agent apps approved with it.
-		if _, err := tx.Exec(ctx, `DELETE FROM sign_in_sessions WHERE account_id = $1 AND id IN
-			(SELECT session_hash FROM session_signins WHERE identity_id = $2)`, account, identity); err != nil {
+		// Sessions signed in through it, then agent apps approved with it. A
+		// GitHub session that had another code host's sign-in beside it goes
+		// on without that one (AddHostSignIn).
+		provider := gone.Identity.Provider
+		if _, err := tx.Exec(ctx, `DELETE FROM sign_in_sessions WHERE account_id = $1 AND (user_id IS NULL OR $3) AND id IN
+			(SELECT session_hash FROM session_signins WHERE identity_id = $2)`, account, identity, provider == auth.ProviderGitHub); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM host_tokens t USING session_signins s
+			WHERE s.identity_id = $1 AND t.session_hash = s.session_hash AND t.id = s.session_hash || ':' || $2::text`, identity, provider); err != nil {
 			return err
 		}
 		user := gitHubUser(gone.Identity)
