@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,7 +135,7 @@ func (db *DB) operatorPersonWorkspaces(ctx context.Context, account int64, login
 	rows, err := db.pool.Query(ctx, `SELECT lower(h.owner_login), max(CASE g.role WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'member' THEN 2 ELSE 1 END)
 		FROM grants g JOIN host_owners h ON g.level_id = h.host || ':' || h.owner_id
 		WHERE g.level = 'org' AND g.grantee_kind = 'account' AND g.grantee = $1::text AND h.owner_login <> ''
-		GROUP BY lower(h.owner_login) ORDER BY lower(h.owner_login) LIMIT $2`, account, operatorWorkspacesMax)
+		GROUP BY lower(h.owner_login) ORDER BY lower(h.owner_login) LIMIT $2`, strconv.FormatInt(account, 10), operatorWorkspacesMax)
 	if err != nil {
 		return nil, err
 	}
