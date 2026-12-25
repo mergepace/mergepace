@@ -212,3 +212,40 @@ func TestKindShape(t *testing.T) {
 		t.Fatal("a launcher without a label passed")
 	}
 }
+
+// accessHost is a fakeHost that says whether Mergepace may add labels.
+type accessHost struct {
+	fakeHost
+	can bool
+	err error
+}
+
+func (h *accessHost) CanLabel(context.Context, string) (bool, error) { return h.can, h.err }
+
+// A launcher is added only where Mergepace may add labels: without a Host
+// (fail closed), refused access and access that can't be read each say
+// what to do; a Host that can't tell lets it be added. Nothing is claimed.
+func TestCheckAdd(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		host Host
+		want string
+	}{
+		"no host":      {nil, NoHost},
+		"allowed":      {&accessHost{can: true}, ""},
+		"refused":      {&accessHost{}, "turn on Issues: write"},
+		"can't tell":   {&accessHost{err: errors.New("down")}, CantTellAccess},
+		"doesn't tell": {&fakeHost{}, ""},
+	} {
+		err := (&Kind{Host: c.host}).CheckAdd(context.Background(), "acme/app", JulesLabel)
+		switch {
+		case c.want == "" && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "down")):
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+		if h, ok := c.host.(*accessHost); ok && len(h.agents) != 0 {
+			t.Errorf("%s: assigned %v", name, h.agents)
+		}
+	}
+}

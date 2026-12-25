@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/launcher/label"
 )
 
 func TestLauncherAddPastedSecret(t *testing.T) {
@@ -436,5 +438,68 @@ func TestLauncherAddWhileOrgDeleting(t *testing.T) {
 	if code != http.StatusConflict || !strings.Contains(body, launchersDeleting) || strings.Contains(body, "database") ||
 		strings.Contains(body, "tok-123") || len(db.saved) != 0 {
 		t.Fatalf("while acme's data is being deleted: %d %s, %d saved", code, body, len(db.saved))
+	}
+}
+
+// labelAccessHost is a label kind's Host for the add API: it hands out no
+// task, and says whether Mergepace may add labels (can) or can't tell
+// (err).
+type labelAccessHost struct {
+	can bool
+	err error
+}
+
+func (labelAccessHost) Assign(context.Context, string, string) (label.Assigned, bool, error) {
+	return label.Assigned{}, false, nil
+}
+func (labelAccessHost) Release(string)                                      {}
+func (labelAccessHost) AddLabel(context.Context, string, int, string) error { return nil }
+func (h labelAccessHost) CanLabel(context.Context, string) (bool, error)    { return h.can, h.err }
+
+// A label launcher (Jules) is added with its label in "url", as a builder
+// whatever roles are left out, with no secret asked for or shown; without
+// Issues: write it isn't added, and the answer says what to turn on.
+func TestLauncherAddIssueLabel(t *testing.T) {
+	t.Parallel()
+
+	app, u, db := launcherServer(t)
+	app.Launch.Kinds.Register(&label.Kind{Host: labelAccessHost{can: true}})
+	code, body := call(t, "POST", u, sharedToken, `{"repo":"acme/app","kind":"issue_label","url":"jules"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("%d %s", code, body)
+	}
+	var v launcherView
+	decodeJSON(t, body, &v)
+	if v.Kind != launcher.KindIssueLabel || v.Role != "builder" || v.SecretShownOnce != "" || strings.Contains(body, "secret") {
+		t.Fatalf("got %+v\n%s", v, body)
+	}
+	if saved := db.saved[v.ID]; saved.URL != "jules" || len(saved.Sealed) == 0 || saved.Role != launcher.RoleBuilder || len(saved.Roles) > 1 {
+		t.Fatalf("saved %+v", saved)
+	}
+
+	before := len(db.saved)
+	for name, c := range map[string]struct {
+		host labelAccessHost
+		body string
+		want string
+	}{
+		"a secret":          {labelAccessHost{can: true}, `{"repo":"acme/app","kind":"issue_label","url":"jules","secret":"x"}`, `Leave \"secret\" out`},
+		"a reviewer":        {labelAccessHost{can: true}, `{"repo":"acme/app","kind":"issue_label","url":"jules","roles":["builder","reviewer"]}`, "never reviews"},
+		"a bad label":       {labelAccessHost{can: true}, `{"repo":"acme/app","kind":"issue_label","url":"a,b"}`, "no commas"},
+		"no Issues: write":  {labelAccessHost{}, `{"repo":"acme/app","kind":"issue_label","url":"jules"}`, "turn on Issues: write"},
+		"can't tell access": {labelAccessHost{err: errors.New("down")}, `{"repo":"acme/app","kind":"issue_label","url":"jules"}`, "Try again in a minute"},
+	} {
+		app, u, db := launcherServer(t)
+		app.Launch.Kinds.Register(&label.Kind{Host: c.host})
+		code, body := call(t, "POST", u, sharedToken, c.body)
+		if code != http.StatusUnprocessableEntity || !strings.Contains(body, c.want) || strings.Contains(body, "down") {
+			t.Errorf("%s: %d %s, want 422 with %q", name, code, body, c.want)
+		}
+		if len(db.saved) != 0 {
+			t.Errorf("%s: saved %d", name, len(db.saved))
+		}
+	}
+	if len(db.saved) != before {
+		t.Fatalf("refused launchers were saved")
 	}
 }
