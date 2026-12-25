@@ -268,7 +268,8 @@ func newOrgPageSite(t *testing.T, maker string, repos []string, ids map[string]s
 }
 
 // /w/{slug} shows the workspace: its name, the tabs
-// in the design's order with Linked, and its links at its slug; its
+// in the design's order (its settings are no tab: Settings › Workspace,
+// #235), and its links at its slug; its
 // code account's login still opens it; an old slug redirects, with the
 // tab, for a page, and a slug nobody has is not found.
 func TestOrgPageBySlug(t *testing.T) {
@@ -278,16 +279,16 @@ func TestOrgPageBySlug(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("/w/fabrikam/rules: %d %s", code, page)
 	}
-	wantIn(t, "by slug", page, "Workspace: FABRIKAM", `href="/w/fabrikam/projects"`, `href="/w/fabrikam/settings"`, `href="/w/fabrikam/people"`, `href="/w/fabrikam/team"`, `action="/w/fabrikam/rules"`)
+	wantIn(t, "by slug", page, "Workspace: FABRIKAM", `href="/w/fabrikam/projects"`, `href="/w/fabrikam/people"`, `href="/w/fabrikam/team"`, `action="/w/fabrikam/rules"`)
 	tabs := regexp.MustCompile(`<a href="/w/fabrikam/([a-z-]+)"[^>]*>(Projects|Linked|People|Rules|How much)</a>`).FindAllStringSubmatch(page, -1)
 	var order []string
 	for _, m := range tabs {
 		order = append(order, m[2])
 	}
-	if strings.Join(order, " · ") != "Projects · Linked · People · Rules · How much" {
+	if strings.Join(order, " · ") != "Projects · People · Rules · How much" {
 		t.Errorf("tabs: %v", order)
 	}
-	if code, page := o.get("/w/acme/rules"); code != http.StatusOK || !strings.Contains(page, "Workspace: FABRIKAM") || !strings.Contains(page, `href="/w/fabrikam/settings"`) {
+	if code, page := o.get("/w/acme/rules"); code != http.StatusOK || !strings.Contains(page, "Workspace: FABRIKAM") || !strings.Contains(page, `href="/w/fabrikam/people"`) {
 		t.Errorf("/w/acme/rules: %d, want the organization's page with its slug's links", code)
 	}
 	if _, err := f.RenameWorkspace(context.Background(), fabrikamID, "Fabrikam Inc", "fabrikam-inc", workspaces.Person{}, time.Time{}); err != nil {
@@ -330,17 +331,17 @@ func TestOrgPageSeveralAccounts(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("linked: %d %s", code, page)
 	}
-	wantIn(t, "linked", page, "Code and work linked to FABRIKAM", "GitHub organization acme", "GitHub organization beta", "Unlink from FABRIKAM")
+	wantIn(t, "linked", page, "Workspace settings: FABRIKAM", "FABRIKAM holds the repositories of 2 connected accounts.", "Connected", "GitHub organization acme", "GitHub organization beta", `aria-label="Disconnect GitHub organization beta from FABRIKAM"`, "1 repository.")
 }
 
-// The Linked tab lists the code accounts unlinked in the last 30 days: one
+// Settings › Workspace lists the accounts disconnected in the last 30 days: one
 // the app was removed from, one a person unlinked; an older one and an
 // empty list show nothing.
 func TestOrgPageUnlinkedList(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", nil, nil)
 	_, page := o.get("/w/fabrikam/settings")
-	if strings.Contains(page, "Unlinked in the last 30 days") {
+	if strings.Contains(page, "Disconnected in the last 30 days") {
 		t.Errorf("an empty list shows a section")
 	}
 	now := o.app.Now() // the server's clock, not the wall clock: they drift apart
@@ -352,13 +353,13 @@ func TestOrgPageUnlinkedList(t *testing.T) {
 	}}
 	f.mu.Unlock()
 	_, page = o.get("/w/fabrikam/settings")
-	wantIn(t, "unlinked", page, "Unlinked in the last 30 days", "GitHub organization gone was unlinked on 30 Nov 2026: the app was removed.", "Unlinked beta from organization FABRIKAM.", "an owner of that code account and an admin here link it")
+	wantIn(t, "unlinked", page, "Disconnected in the last 30 days", "GitHub organization gone was unlinked on 30 Nov 2026: the app was removed.", "Unlinked beta from organization FABRIKAM.", "an owner of that account and an admin here connect it under Connect another account")
 	if strings.Contains(page, "ancient") {
 		t.Errorf("a code account unlinked over 30 days ago is listed")
 	}
 }
 
-// Link to FABRIKAM: offered for a code account of the person's repositories
+// Connect to FABRIKAM: offered for a code account of the person's repositories
 // they own, and linking needs both roles, read fresh; one they don't own
 // says whom to ask; one linked to another organization says so (naming
 // it to its owners); a code account not among the person's is refused.
@@ -369,7 +370,7 @@ func TestOrgPageLink(t *testing.T) {
 	o.gh("/orgs/delta/memberships/octo", `{"state":"active","role":"admin","user":{"login":"octo","id":1},"organization":{"login":"delta","id":80}}`)
 	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b2", Name: "Other", Slug: "other"}, workspaces.Account{Host: "github.com", OwnerID: "80", Login: "delta"})
 	_, page := o.get("/w/fabrikam/settings")
-	wantIn(t, "candidates", page, "Link to FABRIKAM", "Linking puts a code account's repositories in FABRIKAM", "To undo it, press Unlink from FABRIKAM above.", "Ask an owner of GitHub organization gamma to link it.", "This code account is linked to organization Other. Unlink it there first.")
+	wantIn(t, "candidates", page, "Connect another account", "Connect to FABRIKAM", "Connecting puts an account's repositories in FABRIKAM", "To undo it, press Disconnect above.", "Ask an owner of GitHub organization gamma to connect it.", "This code account is linked to organization Other. Unlink it there first.")
 
 	// One they don't own: refused, nothing linked.
 	code, page := o.post("/w/fabrikam/settings", form("act", "link", "host", "github.com", "owner_id", "70"))
@@ -392,7 +393,7 @@ func TestOrgPageLink(t *testing.T) {
 	if code != http.StatusOK || f.linkedTo("github.com", "60") != fabrikamID {
 		t.Fatalf("linking beta: %d %s", code, page)
 	}
-	wantIn(t, "linked", page, "Linked GitHub organization beta to FABRIKAM.")
+	wantIn(t, "linked", page, "Connected GitHub organization beta to FABRIKAM.")
 	// Not an admin of FABRIKAM: no longer owner of acme, the only way in.
 	o.role(acmeMember, http.StatusOK)
 	o.perm("write")
@@ -406,7 +407,7 @@ func TestOrgPageLink(t *testing.T) {
 	wantIn(t, "needs admin", page, workspaces.ErrLinkNeedsAdmin.Error())
 }
 
-// Unlink asks first, with what it does ("Looser:"), then unlinks; the
+// Disconnect asks first, with what it does ("Looser:"), then disconnects; the
 // last code account's unlink leaves the page; someone who is neither an
 // admin of the organization nor an owner of the code account can't.
 func TestOrgPageUnlink(t *testing.T) {
@@ -417,12 +418,12 @@ func TestOrgPageUnlink(t *testing.T) {
 	if code != http.StatusOK || f.linkedTo("github.com", "60") != fabrikamID {
 		t.Fatalf("unlink, not confirmed: %d, linked to %q", code, f.linkedTo("github.com", "60"))
 	}
-	wantIn(t, "asked", page, "Unlink GitHub organization beta from FABRIKAM?", "Looser: its repositories stop taking the rules and limits of FABRIKAM and its projects", `name="confirm" value="yes"`, "Keep it linked")
+	wantIn(t, "asked", page, "Disconnect GitHub organization beta from FABRIKAM?", "Looser: its repositories stop taking the rules and limits of FABRIKAM and its projects", `name="confirm" value="yes"`, "Keep it connected")
 	code, page = o.post("/w/fabrikam/settings", form("act", "unlink", "host", "github.com", "owner_id", "60", "confirm", "yes"))
 	if code != http.StatusOK || f.linkedTo("github.com", "60") != "" {
 		t.Fatalf("unlink: %d, linked to %q", code, f.linkedTo("github.com", "60"))
 	}
-	wantIn(t, "unlinked", page, "Unlinked GitHub organization beta from FABRIKAM.")
+	wantIn(t, "unlinked", page, "Disconnected GitHub organization beta from FABRIKAM.")
 	if code, _ := o.post("/w/fabrikam/settings", form("act", "unlink", "host", "github.com", "owner_id", "60", "confirm", "yes")); code != http.StatusConflict {
 		t.Errorf("unlinking again: %d, want 409", code)
 	}
@@ -440,18 +441,21 @@ func TestOrgPageUnlink(t *testing.T) {
 	}
 }
 
-// Rename: its Owner changes the name and address in place, and the
-// answer goes to the new address; a taken name or a bad address is
-// refused with what was typed; someone who isn't its Owner can't.
+// Rename: its Owner changes the name and address on Settings ›
+// Workspace (#235), and the answer goes to the new address; a taken name
+// or a bad address is refused with what was typed, on Settings ›
+// Workspace; another tab has no form; someone who isn't its Owner reads
+// them as text and can't.
 func TestOrgPageRename(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", nil, nil)
 	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b2", Name: "Other", Slug: "other"})
-	_, page := o.get("/w/fabrikam/people")
-	wantIn(t, "owner", page, "Rename", `action="/w/fabrikam/name"`, `value="FABRIKAM"`)
+	_, page := o.get("/w/fabrikam/settings")
+	wantIn(t, "owner", page, "Name and address", `action="/w/fabrikam/name"`, `value="FABRIKAM"`, `name="tab" value="linked"`)
+	wantNotIn(t, "owner", mustGet(t, o, "/w/fabrikam/people"), `action="/w/fabrikam/name"`)
 
 	code, page := o.post("/w/fabrikam/name", form("name", "other", "slug", "x", "tab", "people"))
-	if code != http.StatusConflict || !strings.Contains(page, workspaces.ErrNameTaken.Error()) || !strings.Contains(page, `value="other"`) {
+	if code != http.StatusConflict || !strings.Contains(page, workspaces.ErrNameTaken.Error()) || !strings.Contains(page, `value="other"`) || !strings.Contains(page, "Workspace settings: FABRIKAM") {
 		t.Fatalf("a taken name: %d", code)
 	}
 	if code, _ := o.post("/w/fabrikam/name", form("name", "FABRIKAM", "slug", "Not a slug!")); code != http.StatusBadRequest {
@@ -488,8 +492,9 @@ func TestOrgPageRename(t *testing.T) {
 	m, mf := newOrgPageSite(t, "", nil, nil)
 	m.role(acmeMember, http.StatusOK)
 	m.perm("write")
-	_, page = m.get("/w/fabrikam/rules")
+	_, page = m.get("/w/fabrikam/settings")
 	wantNotIn(t, "member", page, `action="/w/fabrikam/name"`, "Delete workspace")
+	wantIn(t, "member", page, "FABRIKAM · address /w/fabrikam. "+orgOwnerOnlyText)
 	if code, _ := m.post("/w/fabrikam/name", form("name", "Mine", "slug", "mine")); code != http.StatusForbidden {
 		t.Errorf("rename by a member: %d", code)
 	}
@@ -498,17 +503,19 @@ func TestOrgPageRename(t *testing.T) {
 	}
 }
 
-// Delete organization: at the bottom of Rules for its Owner; refused
+// Delete this workspace: at the bottom of Settings › Workspace for its
+// Owner (no longer on Rules, #235); refused
 // without its name typed exactly, or for someone who doesn't own every
 // code account linked to it (each one's data is deleted); otherwise the
 // organization is deleted and the answer is the home page.
 func TestOrgPageDelete(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "1", []string{"beta/web"}, map[string]string{"beta": "60"})
-	_, page := o.get("/w/fabrikam/rules")
-	wantIn(t, "owner", page, "Delete workspace", `action="/w/fabrikam/delete"`, "Type <strong>FABRIKAM</strong> to confirm")
+	_, page := o.get("/w/fabrikam/settings")
+	wantIn(t, "owner", page, "Delete this workspace", "Delete workspace", `action="/w/fabrikam/delete"`, "Type <strong>FABRIKAM</strong> to confirm")
+	wantNotIn(t, "rules", mustGet(t, o, "/w/fabrikam/rules"), `action="/w/fabrikam/delete"`)
 
-	if code, page := o.post("/w/fabrikam/delete", form("name", "fabrikam")); code != http.StatusBadRequest || !strings.Contains(page, orgDeleteTypeText) || len(f.deleted) != 0 {
+	if code, page := o.post("/w/fabrikam/delete", form("name", "fabrikam")); code != http.StatusBadRequest || !strings.Contains(page, orgDeleteTypeText) || !strings.Contains(page, `<details class="card" id="org-delete" open>`) || len(f.deleted) != 0 {
 		t.Fatalf("the name not typed exactly: %d", code)
 	}
 	// A code account octo doesn't own linked too: refused.
@@ -586,9 +593,9 @@ func TestOrgPageOneSpelling(t *testing.T) {
 const freshID = "0192f0a0-0000-7000-8000-0000000000c3"
 
 // An organization with no code account linked yet (#5507) opens at
-// /w/{slug} for its maker on Linked, with Link code filled for a code
-// account they own; its other tabs say to link a code account first with
-// that one button; nothing else under it answers. Its maker renames it,
+// /w/{slug} for its maker on Settings › Workspace, with Connect another
+// account filled for an account they own; its other tabs say to connect an
+// account first with that one button; nothing else under it answers. Its maker renames it,
 // links its first code account (the page then reads through it), and an
 // organization with a code account opens on Home.
 func TestOrgPageNoCodeAccount(t *testing.T) {
@@ -601,20 +608,19 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("/w/fresh: %d %s", code, page)
 	}
-	wantIn(t, "Linked", page, "Workspace: Fresh", "Code and work linked to Fresh", "No code is linked yet.",
-		`<a href="/w/fresh/settings" aria-current="page">Linked</a>`, "Link to Fresh", "This code account is linked to organization FABRIKAM.", "Rename", `action="/w/fresh/name"`)
-	if !regexp.MustCompile(`<button[^>]*class="[^"]*primary[^"]*"[^>]*aria-label="Link GitHub organization beta to Fresh"|aria-label="Link GitHub organization beta to Fresh"[^>]*class="[^"]*primary`).MatchString(page) {
-		t.Errorf("Link to Fresh isn't the filled button:\n%s", page)
+	wantIn(t, "settings", page, "Workspace settings: Fresh", "Fresh has no connected account yet.", "No account is connected yet.",
+		`<a href="/settings#workspace">Settings</a>`, "Connect to Fresh", "This code account is linked to organization FABRIKAM.", "Name and address", `action="/w/fresh/name"`, "Delete workspace", `action="/w/fresh/delete"`)
+	if !regexp.MustCompile(`<button[^>]*class="[^"]*primary[^"]*"[^>]*aria-label="Connect GitHub organization beta to Fresh"|aria-label="Connect GitHub organization beta to Fresh"[^>]*class="[^"]*primary`).MatchString(page) {
+		t.Errorf("Connect to Fresh isn't the filled button:\n%s", page)
 	}
 	for _, tab := range []string{"rules", "projects", "people", "team"} {
 		code, page := o.get("/w/fresh/" + tab)
 		if code != http.StatusOK {
 			t.Fatalf("/w/fresh/%s: %d", tab, code)
 		}
-		wantIn(t, tab, page, "Link a code account first", noCodeOrgText, `href="/w/fresh/settings"`, "Link code")
-		wantNotIn(t, tab, page, "Rules for every repository here", "Try it")
+		wantIn(t, tab, page, "Connect an account first", noCodeOrgText, `href="/w/fresh/settings"`, "Connect an account")
+		wantNotIn(t, tab, page, "Rules for every repository here", "Try it", `action="/w/fresh/delete"`)
 	}
-	wantIn(t, "delete", mustGet(t, o, "/w/fresh/rules"), "Delete workspace", `action="/w/fresh/delete"`)
 	// Nothing that reads or changes settings answers without a code account.
 	for _, p := range []string{"/w/fresh/p/0192f0a0-0000-7000-8000-0000000000d4"} {
 		if code, _ := o.get(p); code != http.StatusNotFound {
@@ -643,8 +649,8 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("after linking: %d", code)
 	}
-	wantIn(t, "after linking", page, "GitHub organization beta", "Unlink from Fresh")
-	wantNotIn(t, "after linking", page, "Link a code account first")
+	wantIn(t, "after linking", page, "GitHub organization beta", `aria-label="Disconnect GitHub organization beta from Fresh"`)
+	wantNotIn(t, "after linking", page, "Connect an account first")
 
 	// One code account: the page opens on Home.
 	o.fl.ownerID = "50"
@@ -653,7 +659,7 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 		t.Fatalf("/w/fabrikam: %d", code)
 	}
 	wantIn(t, "one code account", page, "1 repository.", `<a href="/w/fabrikam" aria-current="page">Home</a>`)
-	wantNotIn(t, "one code account", page, "Link a code account first")
+	wantNotIn(t, "one code account", page, "Connect an account first")
 }
 
 // Its maker renames an organization with no code account, and deletes it;
@@ -790,16 +796,16 @@ func TestOrgPageNoCodeAccountWithoutSignIn(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("/w/fresh without sign-in: %d %s", w.Code, page)
 	}
-	wantIn(t, "Linked", page, "Workspace: Fresh", "Code and work linked to Fresh", `<a href="/w/fresh/settings" aria-current="page">Linked</a>`,
-		"Link to Fresh", `aria-label="Link GitHub organization beta to Fresh"`, "Rename", `action="/w/fresh/name"`)
-	wantNotIn(t, "Linked", page, "Ask an owner of")
+	wantIn(t, "settings", page, "Workspace settings: Fresh", "Fresh has no connected account yet.",
+		"Connect to Fresh", `aria-label="Connect GitHub organization beta to Fresh"`, "Name and address", `action="/w/fresh/name"`)
+	wantNotIn(t, "settings", page, "Ask an owner of", "Delete workspace")
 	for _, tab := range []string{"rules", "projects", "people", "team"} {
 		w := send(http.MethodGet, "/w/fresh/"+tab, nil, false)
 		page := html.UnescapeString(w.Body.String())
 		if w.Code != http.StatusOK {
 			t.Fatalf("/w/fresh/%s: %d", tab, w.Code)
 		}
-		wantIn(t, tab, page, "Link a code account first", noCodeOrgText)
+		wantIn(t, tab, page, "Connect an account first", noCodeOrgText)
 		wantNotIn(t, tab, page, "Rules for every repository here", "Delete workspace")
 	}
 	// Settings stay read-only: nothing that reads or changes them answers.
@@ -842,4 +848,74 @@ func TestOrgPageMergeRowSaysWhichRules(t *testing.T) {
 	row = html.UnescapeString(rowOf(t, page, "row-merge"))
 	wantIn(t, "set here", row, levelMergeOwnHint, "Set here")
 	wantNotIn(t, "set here", row, levelMergeSoloHint)
+}
+
+// Settings › Workspace (#235): /settings lists each of the person's
+// workspaces, each leading to its own settings page (name, connected
+// accounts, plan, delete); a code account in no workspace (beta, gamma)
+// has no such page and isn't listed; New workspace ends the list. The
+// workspace's tabs no longer hold them.
+func TestSettingsWorkspaceSection(t *testing.T) {
+	t.Parallel()
+	o, _ := newOrgPageSite(t, "1", []string{"beta/web", "gamma/api"}, map[string]string{"beta": "60", "gamma": "70"})
+	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/settings", nil))
+	r.Host = "localhost"
+	w := httptest.NewRecorder()
+	o.app.settingsPage(w, r)
+	page := html.UnescapeString(w.Body.String())
+	i := strings.Index(page, `id="workspace-title"`)
+	if w.Code != http.StatusOK || i < 0 {
+		t.Fatalf("/settings: %d, no Workspace section:\n%s", w.Code, page)
+	}
+	wantIn(t, "nav", page, `href="#workspace"`)
+	section := page[i:]
+	section = section[:strings.Index(section, "</section>")]
+	inOrder(t, section, "FABRIKAM", `href="/w/fabrikam/settings"`, "New workspace", `href="`+newOrgPath+`"`)
+	wantNotIn(t, "workspace section", section, "/w/beta", "/w/gamma")
+	inOrder(t, page, `id="account-title"`, `id="workspace-title"`, `id="repository-title"`)
+	// No tab of the workspace leads to its settings or holds them.
+	for _, tab := range []string{"", "/rules", "/people", "/projects", "/team"} {
+		wantNotIn(t, "tab "+tab, mustGet(t, o, "/w/fabrikam"+tab), ">Linked<", `action="/w/fabrikam/name"`, `action="/w/fabrikam/delete"`)
+	}
+}
+
+// The Workspace rows: the workspace of the page the person came from
+// first, then the others as the switcher orders them; an account in no
+// workspace and anything not a workspace's page left out; at most
+// settingsWorkspacesMax, then one line saying where the rest are; none
+// says so; New workspace only for someone signed in.
+func TestSettingsWorkspaceRows(t *testing.T) {
+	t.Parallel()
+	s := &Server{}
+	r := httptest.NewRequest(http.MethodGet, "/settings", nil)
+	titles := func(rows []uiRow) (out []string) {
+		for _, row := range rows {
+			out = append(out, row.Title)
+		}
+		return out
+	}
+	var d pageData
+	d.Head.Owners = []crumb{{"Alpha", "/w/alpha"}, {"Beta", "/w/beta"}, {"Gamma", "/w/gamma"}, {"Old", "/o/old"}}
+	d.Head.Path = []crumb{{"Gamma", "/w/gamma"}}
+	d.Head.NewOrg = newOrgPath
+	rows := s.settingsWorkspaces(r, d)
+	if got := strings.Join(titles(rows), ", "); got != "Gamma, Alpha, Beta, New workspace" {
+		t.Errorf("rows: %s", got)
+	}
+	if rows[0].Action == nil || rows[0].Action.Href != "/w/gamma/settings" {
+		t.Errorf("Gamma's row leads to %+v", rows[0].Action)
+	}
+	d.Head.Path, d.Head.NewOrg = nil, ""
+	d.Head.Owners = nil
+	for i := range settingsWorkspacesMax + 3 {
+		d.Head.Owners = append(d.Head.Owners, crumb{fmt.Sprintf("W%02d", i), fmt.Sprintf("/w/w%02d", i)})
+	}
+	rows = s.settingsWorkspaces(r, d)
+	if len(rows) != settingsWorkspacesMax+1 || rows[settingsWorkspacesMax].Title != "More workspaces" || rows[settingsWorkspacesMax].Action != nil {
+		t.Errorf("past the most: %v", titles(rows))
+	}
+	d.Head.Owners = nil
+	if got := strings.Join(titles(s.settingsWorkspaces(r, d)), ", "); got != "No workspace yet" {
+		t.Errorf("none: %s", got)
+	}
 }
