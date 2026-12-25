@@ -156,7 +156,8 @@ func cloneHalves(hs [][]TrainPull) [][]TrainPull {
 // base branch's head, a full SHA) and merges into it, in their order, the
 // exact heads of pulls: a half of a red train, or a single pull request
 // tested alone. One that conflicts (the base branch moved since it was
-// tested) is left out and given to Fix. When none merged, the branch is
+// tested) is left out and given to Fix. CI starts once, after the last
+// merge, as for Build. When none merged, the branch is
 // deleted and Built.Branch is "". Any other host error deletes the branch
 // and is returned. The caller holds the repository's train lock.
 func (t Train) BuildHalf(ctx context.Context, repoID string, n int, base string, pulls []TrainPull) (Built, error) {
@@ -185,6 +186,10 @@ func (t Train) BuildHalf(ctx context.Context, repoID string, n int, base string,
 	if len(b.Pulls) == 0 {
 		t.drop(ctx, repoID, b.Branch)
 		b.Branch, b.Head = "", base
+		return b, nil
+	}
+	if err := t.startCI(ctx, repoID, &b); err != nil {
+		return Built{}, err
 	}
 	return b, nil
 }

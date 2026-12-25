@@ -176,9 +176,23 @@ type repo struct {
 	redSince             time.Time
 	redTotal, redLongest time.Duration
 	// branches are the branches made through the API (a merge train's),
-	// by name; trees the tree of each commit a merge into one made.
+	// by name; trees the tree of each commit a merge into one, or a commit
+	// made through the API, made, and made the message and parents of
+	// each.
 	branches map[string]*branch
 	trees    map[string]string
+	made     map[string]madeCommit
+	// ciStarts counts the CI runs started on each branch made through the
+	// API (#1168). CI runs on every branch: each push to one starts a run,
+	// unless its head commit's message says "[skip ci]", as GitHub
+	// Actions does.
+	ciStarts map[string]int
+}
+
+// madeCommit is a commit made through the API: its message and parents.
+type madeCommit struct {
+	message string
+	parents []string
 }
 
 // branch is a branch made through the API: its head, the pull request
@@ -264,7 +278,8 @@ func (h *Host) addRepo(name string, areas []string, tasks int, label string) {
 	defer h.mu.Unlock()
 	h.taskLabel = label
 	r := &repo{name: name, id: len(h.repos) + 1000, next: 1, issues: map[int]*issue{}, pulls: map[int]*pull{},
-		commits: map[string]commit{}, statuses: map[string][]status{}, branches: map[string]*branch{}, trees: map[string]string{}}
+		commits: map[string]commit{}, statuses: map[string][]status{}, branches: map[string]*branch{}, trees: map[string]string{},
+		made: map[string]madeCommit{}, ciStarts: map[string]int{}}
 	for _, a := range areas {
 		r.files = append(r.files, a+"/main.go", a+"/main_test.go")
 	}
@@ -1528,13 +1543,54 @@ func (h *Host) branchRoute(rp *repo, r *http.Request, sub string, body []byte) (
 			return 422, jsonObj{"message": "Reference name is not valid"}, true
 		case rp.branches[name] != nil || name == "main":
 			return 422, jsonObj{"message": "Reference already exists"}, true
-		case in.SHA != rp.mainSHA:
+		case !rp.knownCommit(in.SHA):
 			return 422, jsonObj{"message": "Object does not exist"}, true
 		}
 		rp.branches[name] = &branch{head: in.SHA, files: map[string]bool{}}
+		rp.pushed(name, in.SHA)
 		return 201, jsonObj{"ref": in.Ref, "object": jsonObj{"sha": in.SHA}}, true
+	case sub == "git/commits" && r.Method == http.MethodPost:
+		var in struct {
+			Message, Tree string
+			Parents       []string
+		}
+		json.Unmarshal(body, &in)
+		for _, p := range in.Parents {
+			if !rp.knownCommit(p) {
+				return 422, jsonObj{"message": "Parent SHA does not exist"}, true
+			}
+		}
+		if in.Tree == "" || len(in.Parents) == 0 {
+			return 422, jsonObj{"message": "Invalid request"}, true
+		}
+		sha := rp.newSHA()
+		rp.trees[sha] = in.Tree
+		rp.made[sha] = madeCommit{message: in.Message, parents: in.Parents}
+		return 201, jsonObj{"sha": sha, "tree": jsonObj{"sha": in.Tree}}, true
+	case strings.HasPrefix(sub, "git/refs/heads/") && r.Method == http.MethodPatch:
+		name := strings.TrimPrefix(sub, "git/refs/heads/")
+		var in struct {
+			SHA   string
+			Force bool
+		}
+		json.Unmarshal(body, &in)
+		b := rp.branches[name]
+		switch {
+		case b == nil:
+			return 422, jsonObj{"message": "Reference does not exist"}, true
+		case !rp.knownCommit(in.SHA):
+			return 422, jsonObj{"message": "Object does not exist"}, true
+		case !in.Force && !rp.buildsOn(in.SHA, b.head):
+			return 422, jsonObj{"message": "Update is not a fast forward"}, true
+		}
+		b.head = in.SHA
+		rp.pushed(name, in.SHA)
+		return 200, jsonObj{"ref": "refs/heads/" + name, "object": jsonObj{"sha": in.SHA}}, true
 	case sub == "merges" && r.Method == http.MethodPost:
-		var in struct{ Base, Head string }
+		var in struct {
+			Base, Head string
+			Message    string `json:"commit_message"`
+		}
 		json.Unmarshal(body, &in)
 		b := rp.branches[in.Base]
 		if b == nil {
@@ -1561,14 +1617,20 @@ func (h *Host) branchRoute(rp *repo, r *http.Request, sub string, body []byte) (
 			b.files[f] = true
 		}
 		b.merged = append(b.merged, in.Head)
+		parent := b.head
 		b.head = rp.newSHA()
 		rp.trees[b.head] = fmt.Sprintf("tree-%x", fnv64([]byte(strings.Join(b.merged, "+"))))
+		rp.made[b.head] = madeCommit{message: in.Message, parents: []string{parent, in.Head}}
+		rp.pushed(in.Base, b.head)
 		return 201, jsonObj{"sha": b.head, "commit": jsonObj{"tree": jsonObj{"sha": rp.trees[b.head]}}}, true
 	case strings.HasPrefix(sub, "git/commits/") && r.Method == http.MethodGet:
 		sha := strings.TrimPrefix(sub, "git/commits/")
 		tree, known := rp.trees[sha]
+		if !known && sha == rp.mainSHA {
+			tree, known = "tree-"+sha, true
+		}
 		if !known {
-			return 0, nil, false // as before: only the commits a merge into a branch made
+			return 0, nil, false // as before: only main's head and the commits made through the API
 		}
 		return 200, jsonObj{"sha": sha, "tree": jsonObj{"sha": tree}}, true
 	case strings.HasPrefix(sub, "git/ref/heads/") && r.Method == http.MethodGet:
@@ -1587,6 +1649,52 @@ func (h *Host) branchRoute(rp *repo, r *http.Request, sub string, body []byte) (
 		return 204, nil, true
 	}
 	return 0, nil, false
+}
+
+// knownCommit says whether sha is main's head or a commit made through the
+// API: the ones a branch may be made at or moved to.
+func (rp *repo) knownCommit(sha string) bool {
+	_, made := rp.made[sha]
+	return sha != "" && (sha == rp.mainSHA || made)
+}
+
+// buildsOn says whether commit sha is old or has old among its ancestors,
+// following the parents of the commits made through the API.
+func (rp *repo) buildsOn(sha, old string) bool {
+	seen := map[string]bool{}
+	next := []string{sha}
+	for len(next) > 0 {
+		c := next[0]
+		next = next[1:]
+		if c == old {
+			return true
+		}
+		if !seen[c] {
+			seen[c] = true
+			next = append(next, rp.made[c].parents...)
+		}
+	}
+	return false
+}
+
+// pushed is a push of head to branch: it starts CI there, unless head's
+// message skips it.
+func (rp *repo) pushed(branch, head string) {
+	if !strings.Contains(rp.made[head].message, "[skip ci]") {
+		rp.ciStarts[branch]++
+	}
+}
+
+// branchCIStarts counts the CI runs started on branch br of repository
+// name, deleted or not.
+func (h *Host) branchCIStarts(name, br string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rp := h.repos[strings.ToLower(name)]
+	if rp == nil {
+		return 0
+	}
+	return rp.ciStarts[br]
 }
 
 // branchHeads is what branch of repository name holds: the pull request

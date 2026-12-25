@@ -192,6 +192,7 @@ func Run(t *testing.T, newFixture func(t *testing.T) Fixture) {
 		const branch = "mergepace/train/1"
 		errs := map[string]error{"CreateBranch": f.Host.CreateBranch(ctx, r.ID, branch, f.Head)}
 		_, errs["MergeInto"] = f.Host.MergeInto(ctx, r.ID, branch, f.Head)
+		_, errs["StartCI"] = f.Host.StartCI(ctx, r.ID, branch, f.Head)
 		same, err := f.Host.SameTree(ctx, r.ID, f.Head, f.Head)
 		errs["SameTree"] = err
 		errs["DeleteBranch"] = f.Host.DeleteBranch(ctx, r.ID, branch)
