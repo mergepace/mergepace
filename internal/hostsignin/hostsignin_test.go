@@ -31,9 +31,13 @@ type sessions struct {
 	err        error
 	account    *auth.User     // who is signed in
 	proved     *auth.Identity // by a link
+	rechecked  int64
 }
 
 func (s *sessions) Account(*http.Request) *auth.User { return s.account }
+
+func (s *sessions) SessionHash(*http.Request) string { return "hash" }
+func (s *sessions) Recheck(account int64)            { s.rechecked = account }
 
 func (s *sessions) SetLinkProof(_ http.ResponseWriter, _ *http.Request, id auth.Identity) error {
 	s.proved = &id
@@ -316,5 +320,46 @@ func TestLink(t *testing.T) {
 	}
 	if _, listed, _ := s.h.StartLink(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), "gone.example"); listed {
 		t.Error("a host that isn't listed can be linked")
+	}
+}
+
+// A sign-in linked to the account a browser uses with the main host is kept
+// beside that session; any other replaces it.
+func TestKeptWithTheSession(t *testing.T) {
+	t.Parallel()
+	main := &auth.User{ID: 1, Login: "octo", AccountID: 4}
+	for name, c := range map[string]struct {
+		who    *auth.User
+		linked bool
+		err    error
+		code   int
+		kept   bool // else signed in anew, unless err
+	}{
+		"linked":                    {who: main, linked: true, code: http.StatusSeeOther, kept: true},
+		"not linked":                {who: main, code: http.StatusSeeOther},
+		"signed out":                {linked: true, code: http.StatusSeeOther},
+		"signed in with a host too": {who: &auth.User{AccountID: 4}, linked: true, code: http.StatusSeeOther},
+		"the database is away":      {who: main, err: errors.New("away"), code: http.StatusServiceUnavailable},
+	} {
+		s := newSite(t)
+		s.account = c.who
+		var got auth.AccountSignIn
+		s.h.Keep = func(_ context.Context, session string, account int64, a auth.AccountSignIn) (bool, error) {
+			if session != "hash" || account != 4 {
+				t.Errorf("%s: kept with %s of %d", name, session, account)
+			}
+			got = a
+			return c.linked, c.err
+		}
+		w := s.get("/auth/host/forge.example/callback?code=good&state=" + url.QueryEscape(s.start(t, "forge.example", "/next")))
+		if w.Code != c.code || c.code == http.StatusSeeOther && w.Header().Get("Location") != "/next" {
+			t.Errorf("%s: %d %s", name, w.Code, w.Header().Get("Location"))
+		}
+		if anew := len(s.signed) == 1; anew != (!c.kept && c.err == nil) {
+			t.Errorf("%s: signed in anew %v", name, anew)
+		}
+		if c.kept && (got.Identity.Subject != "77" || got.HostToken == "" || s.rechecked != 4) {
+			t.Errorf("%s: kept %+v, rechecked %d", name, got.Identity, s.rechecked)
+		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
 	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // forgeSignIn is "Sign in with Forge", where everyone is ana (77).
@@ -305,9 +306,14 @@ func TestConnectAGroup(t *testing.T) {
 func TestLinkAnotherHost(t *testing.T) {
 	t.Parallel()
 	for _, own := range []bool{false, true} {
-		site, db, _ := companySiteOn(t, twoGitHubUsers(t), nil, func(app *Server) { app.MoreSignIns.Hosts = forgeSignIn(t, app.Auth) })
+		site, db, _ := companySiteOn(t, twoGitHubUsers(t), nil, func(app *Server) {
+			app.MoreSignIns.Hosts = forgeSignIn(t, app.Auth)
+			app.MoreSignIns.Hosts.Keep = func(ctx context.Context, session string, account int64, a auth.AccountSignIn) (bool, error) {
+				return app.CompanySignIns.(*store.DB).AddHostSignIn(ctx, session, account, a.Identity, a.SignIn, app.Launch.Sealer.Seal("x", a.HostToken))
+			}
+		})
 		if own { // ana signed in with the host first, which made an account
-			resp, err := noFollowThere(t, site.URL+"/login/host/forge.example")
+			resp, err := signInThere(t, noFollowT(t), site.URL+"/login/host/forge.example")
 			if err != nil || resp.StatusCode != http.StatusSeeOther {
 				t.Fatalf("sign in with the host first: %v", err)
 			}
@@ -342,24 +348,31 @@ func TestLinkAnotherHost(t *testing.T) {
 		if own {
 			form, changed = url.Values{"move": {"1"}}, "moved"
 		}
-		if code, to, _ := linkPost(t, c, site.URL, auth.LinkPath, form, site.URL); code != http.StatusSeeOther || to != "/account?changed="+changed {
-			t.Fatalf("confirmed: %d %s", code, to)
+		code, to, _ := linkPost(t, c, site.URL, auth.LinkPath, form, site.URL)
+		if want := "/login/host/forge.example?next=" + url.QueryEscape("/account?changed="+changed); code != http.StatusSeeOther || to != want {
+			t.Fatalf("confirmed: %d %s, want %s", code, to, want)
+		}
+		// Which signs in with the host too, keeping this session.
+		if resp, err := signInThere(t, c, site.URL+to); err != nil || resp.Header.Get("Location") != "/account?changed="+changed {
+			t.Fatalf("signing in with it too: %v, %v", resp, err)
 		}
 		have := identities(t, db, account)
 		if len(have) != 2 || have[1].Identity != (auth.Identity{Provider: "forge.example", Issuer: "https://forge.example", Subject: "77", Display: "ana"}) || have[1].Method != "forge.example" {
 			t.Errorf("sign-in methods %+v", have)
 		}
-		if s := sessionOf(t, site, db, c); s.User.ID != 1 || s.User.AccountID != account {
+		s := sessionOf(t, site, db, c)
+		if s.User.ID != 1 || s.User.AccountID != account {
 			t.Errorf("the session changed: %+v", s.User)
+		}
+		if _, ok, err := db.HostToken(context.Background(), hosttoken.ID(s.ID, "forge.example")); !ok || err != nil {
+			t.Errorf("the host's sign-in isn't kept with the session: %v", err)
 		}
 	}
 }
 
-// noFollowThere signs a new browser in with the host whose sign-in starts at
-// start.
-func noFollowThere(t *testing.T, start string) (*http.Response, error) {
+// signInThere signs c in with the host whose sign-in starts at start.
+func signInThere(t *testing.T, c *http.Client, start string) (*http.Response, error) {
 	t.Helper()
-	c := noFollowT(t)
 	resp, err := c.Get(start)
 	if err != nil {
 		return nil, err

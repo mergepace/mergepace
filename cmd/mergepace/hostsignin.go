@@ -117,6 +117,14 @@ func shareHostSignIns(m *web.MoreSignIns, conn func() *store.DB, sealer *secret.
 		}
 		return nil
 	}), Sealer: sealer, Flow: m.Hosts.Flow}
+	m.Hosts.Keep = func(ctx context.Context, session string, account int64, a auth.AccountSignIn) (bool, error) {
+		db := conn()
+		if db == nil {
+			return false, errNoDB
+		}
+		host := a.Identity.Provider
+		return db.AddHostSignIn(ctx, session, account, a.Identity, a.SignIn, sealer.Seal(hosttoken.SealID(hosttoken.ID(session, host)), a.HostToken))
+	}
 	m.Groups.Store = func() groupconnect.Store {
 		if db := conn(); db != nil {
 			return db

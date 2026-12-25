@@ -430,7 +430,13 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	if plan.Move {
 		changed = "moved"
 	}
-	http.Redirect(w, r, "/account?changed="+changed, http.StatusSeeOther)
+	next := "/account?changed=" + changed
+	if at := s.MoreSignIns.Hosts.Page(id.Provider, next); at != "" {
+		// The code host's sign-in was only read to prove it: signing in with it
+		// once more, which asks nothing, keeps it with this session.
+		next = at
+	}
+	goTo(w, r, next)
 }
 
 // unlink is POST unlinkPath: Unlink on one sign-in method.
