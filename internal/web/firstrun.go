@@ -25,8 +25,9 @@ package web
 // (GET /start?repo=…&step=careful|tour). The first run is done once an
 // agent took a first task (or, in Watch only, once Mergepace recorded whom
 // it would have given one): done, it stays done (labelTried.finished, and
-// Noted.FirstRunDone for every server copy). Until then All repositories
-// shows it, and Setup shows it at any time. Each fact is recorded once as
+// Noted.FirstRunDone for every server copy). Until one of the person's
+// repositories is done All repositories shows it (firstRunDoneInAny), and
+// Setup shows it at any time. Each fact is recorded once as
 // an onboarding_step event, for the Report's time to first merge.
 
 import (
@@ -427,6 +428,22 @@ func (s *Server) firstRunOpen(ctx context.Context, r *http.Request, repo string)
 		return fr
 	}
 	return nil
+}
+
+// firstRunDoneInAny says whether someone with several repositories is past
+// the first run: it was seen done in one of them, or an agent's pull request
+// merged there. All repositories then never shows the steps for another one
+// they opened, which keeps its own on its Setup page (#1063). What is held in
+// memory answers first; saved notes are read for at most firstPickMax
+// repositories. With one repository it is always false: firstRunOpen decides.
+func firstRunDoneInAny(s *Server, repos []string) bool {
+	if len(repos) < 2 {
+		return false
+	}
+	if slices.ContainsFunc(repos, s.firstLabels.wasDone) || s.agentMerged(repos) {
+		return true
+	}
+	return slices.ContainsFunc(repos[:min(len(repos), firstPickMax)], s.firstRunSeenDone)
 }
 
 // firstRunSeenDone reports whether repo's first run was seen done, by this
