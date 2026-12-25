@@ -39,6 +39,12 @@ scale; that Add a task starts in the title, or in the box that was refused;
 that Turn on asks, answers and is undone on Today; that a task card's menu
 isn't cut off; and that Customize's Save stays above a phone's tabs.
 
+`staysput.mjs` (`TestPagesStayPutBrowser`, `internal/web/staysput_browser_test.go`)
+saves values far down Team, at 390 and 1280 px, and checks that the page stays
+where the person is and that what was saved, or is asked, is on screen; and that
+Rules keeps its contents when a small part of it answers before the page's own
+refresh.
+
 `press.mjs` (`TestPressEverythingBrowser`, `internal/web/pressall_browser_test.go`)
 presses every button, fold and choice on every page, at phone width, in each
 of `TestPressEverything`'s worlds (an admin, a writer, a reader, nobody

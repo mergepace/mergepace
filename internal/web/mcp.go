@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,6 +155,7 @@ func (s *Server) visibleRepos(ctx context.Context) ([]map[string]string, int, er
 	}
 	u := mcpUser(ctx)
 	mine, recent := savedOwnRepos(ctx, s.orgLast.lists, u.ID, s.Now())
+	installed = withConnected(s.Router, installed, mine)
 	all := ownrepos.ToCheck(installed, mine, u.Login, recent)
 	skipped := 0
 	if len(all) > maxChecked {
@@ -185,6 +187,20 @@ func (s *Server) visibleRepos(ctx context.Context) ([]map[string]string, int, er
 		}
 	}
 	return out, skipped, nil
+}
+
+// withConnected is installed with the repositories of mine that are on
+// another code host (connected there, not installed): the App knows nothing
+// of them, but the person's own list does, and their access to each is still
+// asked of its own host.
+func withConnected(rt *route.Router, installed, mine []string) []string {
+	out := slices.Clone(installed)
+	for _, repo := range mine {
+		if sourceElsewhere(rt, repo) != nil && !slices.Contains(out, repo) {
+			out = append(out, repo)
+		}
+	}
+	return out
 }
 
 // savedOwnRepos is a person's own list of repositories as the code host

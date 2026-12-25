@@ -66,7 +66,7 @@ func hostSignIns(cfg config.Config, sessions *auth.Sessions, getenv func(string)
 				}
 				return out, err
 			}})
-		hooks = append(hooks, hosthooks.Host{ID: h.ID, EventRepo: gitlab.EventRepo, Check: a.CheckEvent,
+		hooks = append(hooks, hosthooks.Host{ID: h.ID, EventRepo: gitlab.EventRepo, About: gitlab.EventAbout, Check: a.CheckEvent,
 			Open: func(token string) (hosthooks.Hooks, error) {
 				return gitlab.New(gitlab.Config{ID: h.ID, BaseURL: h.URL, Token: func(context.Context) (string, error) { return token, nil }})
 			}})

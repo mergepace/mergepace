@@ -70,9 +70,6 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 		s.Log.Warn("merge check: couldn't read the pull request; trying again", "repo", repo, "pr", pr, "err", err)
 		return s.backoff(tries + 1), checkNotTried
 	}
-	if undecided != nil && sourceElsewhere(s.Router, repo) != nil {
-		return 0, checkNotTried // no check to say it on there yet
-	}
 	var (
 		run  github.CheckRun
 		held bool
@@ -113,11 +110,6 @@ func (s *Server) postCheck(ctx context.Context, repo string, pr, tries int, merg
 	} else {
 		s.keepAnswer(ans)
 		s.notePhase(repo, pr, ans.Head, ans.phase) // right after the decision, before posting
-		if sourceElsewhere(s.Router, repo) != nil {
-			// Decided, for whoever looks for work; the check and the merge aren't
-			// made on another code host yet (#531).
-			return 0, checkNotTried
-		}
 		// The brake (mergebrake.go): main red holds the check too; the
 		// stop after a bad merge is kept up to date here, so it is
 		// noticed while the break is fresh.

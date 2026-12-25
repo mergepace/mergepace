@@ -1367,6 +1367,9 @@ type mergeAnswer struct {
 	// dirs the folders Head changes (dirsAll: every one), for the
 	// fresh-base rule (freshHold, #3757). Kept in memory only.
 	baseSHA string
+	// files are the files Head changes (for a reviewer's brief); kept in
+	// memory only.
+	files   []string
 	dirs    []string
 	dirsAll bool
 	// carryOn: merge.approval_carries_over was on when Head was decided
@@ -2015,6 +2018,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			docs = s.docsFactsFor(dctx, repo, f.Files)
 			cancel()
 		}
+		ans.files = f.Files
 		ans.dirs, ans.dirsAll = prDirs(f.Files, f.Partial, f.Submodules, docs)
 		if who.peopleRead != nil {
 			ans.people = who.peopleRead.logins()

@@ -1220,7 +1220,7 @@ func (s *Server) Routes() (http.Handler, error) {
 				s.renderSignin(w, r, code, signinData{Next: next, HostProblem: problem})
 			}
 			mux.HandleFunc("GET "+hostsignin.StartPath, h.Start)
-			mux.HandleFunc("GET "+hostsignin.FinishPath, h.Finish)
+			mux.HandleFunc("GET "+hostsignin.FinishPath, finishHostSignIn(s, h))
 		}
 		// Connect a group of one (internal/groupconnect).
 		if h := s.MoreSignIns.Groups; h != nil {

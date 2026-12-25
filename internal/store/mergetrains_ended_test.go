@@ -38,7 +38,7 @@ func TestEndedMergeTrains(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("ended since a day ago: %+v %v", got, err)
 	}
-	if got[0].Number != 3 || got[0].Why != MergeTrainLanded || got[0].Pulls != 2 || got[0].Ended.Sub(got[0].Started) != 6*time.Minute {
+	if got[0].Number != 3 || got[0].Why != MergeTrainLanded || got[0].Pulls != 2 || len(got[0].Numbers) != 2 || got[0].Numbers[0] != 3 || got[0].Numbers[1] != 4 || got[0].Ended.Sub(got[0].Started) != 6*time.Minute {
 		t.Errorf("newest: %+v", got[0])
 	}
 	if got[1].Why != "red" {

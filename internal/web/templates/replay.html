@@ -1,7 +1,7 @@
 {{define "status"}}
 {{with .Job}}
 {{if not .Done}}
-<div class="card progress" hx-get="/replay/{{.ID}}/status" hx-trigger="every 2s" hx-swap="outerHTML" role="status" aria-live="polite">
+<div class="card progress" hx-get="/replay/{{.ID}}/status" hx-trigger="every 2s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" role="status" aria-live="polite">
   <span class="spinner" aria-hidden="true"></span> {{.Progress}}…
   <noscript><p>Reload this page to see progress.</p></noscript>
 </div>
@@ -12,7 +12,7 @@
 </div>
 {{else}}
 {{/* Still loading the changed files: keep refreshing until they're in. */}}
-{{if and .Report .Report.FilesPending}}<div hx-get="/replay/{{.ID}}/status" hx-trigger="every 2s" hx-swap="outerHTML">{{end}}
+{{if and .Report .Report.FilesPending}}<div hx-get="/replay/{{.ID}}/status" hx-trigger="every 2s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">{{end}}
 {{template "report" .Report}}
 <p class="hint"><a href="/replay/{{.ID}}/json">Download as JSON</a></p>
 {{if and .Report .Report.FilesPending}}</div>{{end}}

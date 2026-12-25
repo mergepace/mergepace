@@ -112,6 +112,9 @@ type usageView struct {
 	Restore []usageRestore
 	Stale   bool
 	Problem string
+	// Pressed is the row the last press was about ("" for a size or none):
+	// its answer stands under it.
+	Pressed string
 	// Team is "Your team" (team.go), on the Agents screen only; nil
 	// elsewhere or while the launchers can't be read.
 	Team *teamView
@@ -463,6 +466,9 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 		v.Confirm, v.Problem, v.Stale, v.Saved, v.Changes, v.Forgot, v.Restore = state.Confirm, state.Problem, state.Stale, state.Saved, state.Changes, state.Forgot, state.Restore
 		team = state.Team
 		v.OpenRows = v.OpenRows || state.inFold()
+		if back == usageBackAgents && state.Budget == nil && state.Limits == nil && state.Team == nil {
+			v.Pressed = usageRowPressed(r.PostForm)
+		}
 	}
 	if back == usageBackAgents {
 		v.Team = s.teamForm(r, repo, cfg, team)
@@ -1177,6 +1183,8 @@ func (u usageView) LooserUI() *uiLooser {
 // nil when there is none.
 func (u usageView) NoticeUI() *uiNotice {
 	switch {
+	case u.Saved && len(u.Changes) == 0 && len(u.Forgot) == 0:
+		return &uiNotice{Text: "Nothing changed: it was already set that way."}
 	case u.Saved && len(u.Changes) == 0 && len(u.Forgot) > 0 && u.SavedUI() == nil:
 		return &uiNotice{Tone: toneOK, Text: "Saved: this repository's own value is gone. The value above applies."}
 	case u.Stale:

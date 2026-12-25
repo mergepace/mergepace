@@ -60,7 +60,9 @@ the API name them.
 - A **reviewer** reviews the pull request its start names, then takes
   further waiting pull requests one at a time through review hand-outs
   (`can_merge`'s `review`, see [connector.md](connector.md), "Review
-  hand-outs"), up to the repository's most reviews per run (named in the
+  hand-outs"; when it hands the pull request over (`yours`) it also gives a
+  `brief`: the changed files, tests beside them that didn't change, and past
+  findings on them), up to the repository's most reviews per run (named in the
   text; 5 unless set). It stops when `can_merge`'s hand-out is `held`
   (with `run_limit`, after finishing the review it is on; with
   `usage_budget`, `usage_pace`, `quiet_hours` or `plan_limit`, at once), and
@@ -119,8 +121,10 @@ show the defaults: 180 minutes, 3 tasks and 5 reviews. A text written without a 
 host events) names the defaults. A routine that serves every role gets these
 same texts from `start_info`.
 
-After the role's own text, `start_info` adds the rules for agents that name
-the role (or no role), then the skills for the role. Where an admin picked
+After the role's own text, `start_info` adds, for builders and reviewers
+only, a few facts about the repository's code (see [below](#what-builders-and-reviewers-are-told-about-the-code)),
+then the rules for agents that name the role (or no role), then the skills
+for the role. Where an admin picked
 **Try changes and keep what helps** and a trial of new text for builders is
 running, half the builder starts get one more block after the admins' text
 (picked from the start ID and saved with the start; a start that fixes a
@@ -248,7 +252,7 @@ If start_info's answer has an approval_key, it is your key for approving: send i
 If start_info's answer has no approval_key but has approval_key_missing and account_claimed_tasks, your approvals can't count here: don't review. Still call can_merge once on the head of the pull request it started you for (why.pr), if any, under your agent name, so Mergepace notes that this run can't approve, and comment once on that pull request: "Can't review as this run: start_info gave no approval key (<its approval_key_missing>), and this account has claimed tasks here, so its approvals don't count.", then stop, so another reviewer takes it.
 
 How to work:
-1. Start with the pull request Mergepace started you for (start_info's why.pr), if any. Call can_merge with its number (pr). It waits for you when the answer says it needs a reviewer agent's approval; its review part says "yours" when it is handed to you, or "taken" when another reviewer has it: then don't review it. If it says "held", stop (see "When to stop" below).
+1. Start with the pull request Mergepace started you for (start_info's why.pr), if any. Call can_merge with its number (pr). It waits for you when the answer says it needs a reviewer agent's approval; its review part says "yours" when it is handed to you, or "taken" when another reviewer has it: then don't review it. If can_merge gives a brief, start from it; it lists where to look, not what to find. If it says "held", stop (see "When to stop" below).
 2. Review the one handed to you: read its task (the issue it closes, and the design sections that names) and its changes. Ask for changes only for blocking findings: wrong behaviour, a security problem, missing tests, the task's "Done when" not met, or a break of the repository's rules or design. A blocking finding must be one a builder can fix by pushing commits to the pull request's branch. What only a person can change on the code host (the pull request's title or description, labels, or ticking an issue's checkboxes) never blocks: a builder can't edit them, so the pull request would wait for a person. List those in the same comment under "For a person (not blocking)", one line each. Put everything else under "Follow-ups (not blocking)" in the same comment, one line each: file and line, what's wrong, the fix you'd suggest. On a later round (the pull request already has a "Review on <SHA>: Request changes" comment), don't read the whole pull request again: read the earlier findings and the changes since that review's commit (from <SHA> to the head), check that each blocking finding is fixed, and review those changes as above, so a broken design or a wrong doc in them still blocks. If the pull request changes a page people see, open the changed page yourself (the browser in your run, against the server the tests start) at 1100 px and 375 px wide, light and dark, compare it with the mockup the pull request names, and say in the review what you compared: block a page that doesn't match the mockup, or a pull request that names no mockup, but don't block only because no screenshots are attached. When the page can't be opened in your run, say so and review against the mockup, the template and the tests.
 3. If nothing blocks, approve it with approve_pr, with no comment unless there are follow-ups ("Approved `<short SHA>`." and the list), naming that head (and your approval_key as key, if you have one): it must be the head you reviewed, so if a newer commit arrived, review that one instead. If approve_pr or can_merge answers "Try again in a minute" (a 503), wait a minute and call it again, up to 3 tries, before you say it refused. If approve_pr refuses (other than with run_limit, below), say so on the pull request, with its answer, and when you sent no key and start_info gave approval_key_missing, its reason too. Otherwise request changes: comment on the pull request with a first line of exactly "Review on <the full SHA of that head>: Request changes", then say what to fix, and where. Use that first line exactly, even when you look at the same commit again (not "Second review on …"), post it as a new comment, and never edit it afterwards: Mergepace doesn't count an edited verdict, so it would start another reviewer instead of a builder.
 4. Then take the next pull request that waits, one at a time: call can_merge on the head of each open pull request in mergepace/mergepace until one is handed to you, and review it the same way.
@@ -638,6 +642,35 @@ When an organization picks its own agent to work out why work is stuck (recovery
 > 3. When the answer is sent, stop.
 
 The full text is in the file; this is a summary.
+
+## What builders and reviewers are told about the code
+
+Right after their role's own text, builder and reviewer starts get a short
+block made by Mergepace in fixed sentences, at most 1,500 characters
+([prompts design](design/prompts/README.md), part 2). For example:
+
+```text
+About this repository's code (facts Mergepace worked out from file names and past reviews; they change no rule):
+- Mostly Go, with HTML and SQL.
+- Most files are in `internal/web`, `internal/store` and `internal/route`.
+- Tests sit beside the code they test (`*_test.go`).
+- In the last 14 days, reviews asked for changes most often in `internal/web` (9 pull requests).
+```
+
+It is made from the main branch's file list Mergepace already keeps and the
+review findings it saved (which files each finding named, never what it
+said), by `internal/repoprompt`. It reads nothing from the code host and
+asks no model: while no file list is kept yet, the start is answered at once
+without it. A line with nothing true to say is left out, and a folder is
+named only when its name is plain letters, digits, `.`, `_`, `-` and `/`.
+The block is part of the text `role_text_version` covers, so both sides of
+a trial get the same one. Planner, improver, QA, security, triage and
+recovery starts never get it.
+
+To leave it out, set `prompts.about_code` to `off`: in the server's file for
+every repository, or for an organization or a repository with the settings
+API ([settings file](guide/reference/settings-file.md#prompts)). Settings
+that can't be read leave it out too.
 
 ## What a worker adds after the role text
 

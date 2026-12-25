@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 )
@@ -57,6 +58,7 @@ func newSite() *site {
 				return s, nil
 			},
 			EventRepo: func(body []byte) string { return string(body) },
+			About:     func(body []byte) codehost.Event { return codehost.Event{SHA: string(body)} },
 			Check: func(h http.Header, _, secret []byte) error {
 				if h.Get("Secret") != string(secret) {
 					return errors.New("wrong")
@@ -266,7 +268,7 @@ func TestReceive(t *testing.T) {
 			c.change(s)
 		}
 		var told []string
-		s.Arrived = func(repo string) { told = append(told, repo) }
+		s.Arrived = func(repo string, about codehost.Event) { told = append(told, repo+" "+about.SHA) }
 		mux := http.NewServeMux()
 		mux.HandleFunc("POST "+ReceivePath, s.Receive)
 		r := httptest.NewRequest("POST", "/webhooks/host/"+c.host, strings.NewReader(c.repo))
@@ -282,7 +284,7 @@ func TestReceive(t *testing.T) {
 		// Only an event that is believed wakes its group.
 		if woke := c.code == http.StatusNoContent; !slices.Equal(s.active, map[bool][]string{true: {connection + " at 0s"}}[woke]) {
 			t.Errorf("%s: active %q, want woken %v", name, s.active, woke)
-		} else if !slices.Equal(told, map[bool][]string{true: {"forge.example:acme/apps:70"}}[woke]) {
+		} else if !slices.Equal(told, map[bool][]string{true: {"forge.example:acme/apps:70 70"}}[woke]) {
 			t.Errorf("%s: told of %q", name, told)
 		}
 	}

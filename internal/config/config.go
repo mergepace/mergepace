@@ -171,6 +171,16 @@ type Config struct {
 		// carries a control character is left out (SetupStepsOf).
 		SetupSteps SetupSteps `yaml:"setup_steps"`
 	} `yaml:"ci"`
+	// Prompts says what Mergepace adds to the agents' instructions
+	// (docs/design/prompts/README.md).
+	Prompts struct {
+		// AboutCode is prompts.about_code: AboutCodeOn (the default, also
+		// when left out) gives builders and reviewers a few sentences
+		// about the repository's code, made from its saved file list and
+		// review findings; AboutCodeOff leaves them out. Off is stricter:
+		// a value Mergepace can't read counts as off (AboutCodeIn).
+		AboutCode string `yaml:"about_code"`
+	} `yaml:"prompts"`
 	// Tasks says where agents get work from.
 	Tasks struct {
 		// Label marks open issues that are ready for an agent.
@@ -739,6 +749,9 @@ func (c Config) Validate() error {
 	if err := PlannerTasksError(c.Tasks.PlannerTasks); err != nil {
 		return err
 	}
+	if err := AboutCodeError(c.Prompts.AboutCode); err != nil {
+		return err
+	}
 	if !KnownTriage(c.Triage) {
 		return fmt.Errorf("triage must be one of %s, not %q", strings.Join(TriageLevels, ", "), c.Triage)
 	}
@@ -932,4 +945,36 @@ func (v SetupSteps) With(more SetupSteps) SetupSteps {
 		}
 	}
 	return out
+}
+
+// prompts.about_code's values, strictest first (AboutCodeChoices).
+const (
+	AboutCodeOff = "off"
+	AboutCodeOn  = "on"
+)
+
+// AboutCodeChoices are prompts.about_code's values, strictest first: off
+// sends agents less.
+var AboutCodeChoices = []string{AboutCodeOff, AboutCodeOn}
+
+// CleanAboutCode reads v as one of AboutCodeChoices, ignoring case and
+// spaces: left out is on (the default), and a value Mergepace can't read
+// is off, the stricter (fail closed).
+func CleanAboutCode(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return AboutCodeOn
+	}
+	return cleanChoice(AboutCodeChoices, v)
+}
+
+// AboutCodeIn reports whether prompts.about_code is on in c.
+func (c Config) AboutCodeIn() bool { return CleanAboutCode(c.Prompts.AboutCode) == AboutCodeOn }
+
+// AboutCodeError says what is wrong with v as prompts.about_code, or nil:
+// on, off, or left out.
+func AboutCodeError(v string) error {
+	if v == "" || knownChoice(AboutCodeChoices, v) {
+		return nil
+	}
+	return fmt.Errorf("prompts.about_code must be on or off, not %q. Leave it out for on", v)
 }
