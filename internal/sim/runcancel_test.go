@@ -2,14 +2,11 @@ package sim
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
-	"github.com/mergepace/mergepace/internal/github"
 )
 
 // An ended train's CI stopped through the GitHub adapter on the fake host
@@ -34,13 +31,7 @@ func TestCancelTrainRunsOnTheFakeHost(t *testing.T) {
 	h.pushLocked(rp, head, "main", false)   // main, queued
 	h.mu.Unlock()
 
-	gh := &github.Client{BaseURL: h.URL(), HTTP: &http.Client{Timeout: 30 * time.Second, Transport: h.Client().Transport}, Now: clk.now,
-		RepoToken: func(context.Context, string, string) (string, error) { return serverToken, nil }}
-	host := githubhost.NewAdapter(gh, "github", "", "")
-	repo, err := host.Repo(ctx, "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
+	host, repo := fakeHostAdapter(t, h, clk, "acme/app")
 	n, err := codehost.CancelRuns(ctx, host, repo.ID, train, head)
 	if err != nil || n != 2 {
 		t.Fatalf("CancelRuns = %d, %v; want 2", n, err)
