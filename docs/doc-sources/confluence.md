@@ -1,5 +1,7 @@
 # Confluence doc source
 
+> **Can't be connected yet.** This server has no way to connect Confluence, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
+
 The `confluence` source reads pages of your Confluence as text, so an agent
 can be given them as a reference. It needs a connection: an organization
 connects Confluence once, and its repositories use it.

@@ -106,6 +106,11 @@ func (s *SharePoint) login() string {
 
 func init() { Default.Register(&SharePoint{}) }
 
+// Connected is true once the connection holds a tenant, client and secret.
+func (s *SharePoint) Connected() bool {
+	return s != nil && s.Connection.Secrets["client_secret"] != "" && s.Connection.Options["client_id"] != "" && s.Connection.Options["tenant"] != ""
+}
+
 // Name is "sharepoint".
 func (*SharePoint) Name() string { return sharePointName }
 

@@ -265,7 +265,7 @@ func ownRules(blocks []agentrules.Block) []ruleRow {
 func sourceChoices() []sourceChoice {
 	var out []sourceChoice
 	for _, n := range sources.Default.Names() {
-		if src, ok := sources.Default.Lookup(n); ok {
+		if src, ok := sources.Default.Lookup(n); ok && sources.Readable(src) {
 			out = append(out, sourceChoice{Name: n, Title: src.Spec().Title})
 		}
 	}

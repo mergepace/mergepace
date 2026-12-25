@@ -1,5 +1,7 @@
 # Google Docs doc source
 
+> **Can't be connected yet.** This server has no way to connect Google Docs, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
+
 The `googledocs` source reads Google Docs as text, so an agent can be given
 one as a reference. Mergepace reads only the documents you name. It never
 searches your Google account or Drive.
