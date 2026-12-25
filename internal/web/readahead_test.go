@@ -12,14 +12,16 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 )
 
-// roleReads signals each read of a person's role on a repository.
+// roleReads signals each read of a person's role on a repository, or of the
+// paths that hold of when set.
 type roleReads struct {
 	next  http.RoundTripper
 	asked chan struct{}
+	of    string
 }
 
 func (h *roleReads) RoundTrip(r *http.Request) (*http.Response, error) {
-	if strings.HasSuffix(r.URL.Path, "/permission") {
+	if h.of == "" && strings.HasSuffix(r.URL.Path, "/permission") || h.of != "" && strings.Contains(r.URL.Path, h.of) {
 		h.asked <- struct{}{}
 	}
 	return h.next.RoundTrip(r)
@@ -176,25 +178,12 @@ func TestSetupReadsAhead(t *testing.T) {
 	}
 }
 
-// memberReads signals each read of a person's role at an organization.
-type memberReads struct {
-	next  http.RoundTripper
-	asked chan struct{}
-}
-
-func (h *memberReads) RoundTrip(r *http.Request) (*http.Response, error) {
-	if strings.Contains(r.URL.Path, "/memberships/") {
-		h.asked <- struct{}{}
-	}
-	return h.next.RoundTrip(r)
-}
-
 // Team's list of people needs the person's role at the organization and
 // their repositories: the role is read while the list still is.
 func TestOrganizationRoleIsReadWhileTheListIs(t *testing.T) {
 	t.Parallel()
 	l := newLevelPageSite(t)
-	h := &memberReads{next: l.app.GitHub.HTTP.Transport, asked: make(chan struct{}, 20)}
+	h := &roleReads{next: l.app.GitHub.HTTP.Transport, asked: make(chan struct{}, 20), of: "/memberships/"}
 	l.app.GitHub.HTTP = &http.Client{Transport: h}
 	held := &heldList{release: make(chan struct{}), repos: []string{"acme/app"}}
 	l.app.setListRepos(held.list)
