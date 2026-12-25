@@ -40,6 +40,7 @@ func TestAgentsScreenPlanTop(t *testing.T) {
 	// A known gap: free strong tasks, room for one agent by the pace, and
 	// no agent connected. Its line says what is missing and has an Add link
 	// that opens the routine; the computer form is filled in from the plan.
+	settleBackground(t, app) // the first page's access check still reads the router
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
 	app.Router = &route.Router{Src: gapSource{Source: app.Router.Src}, Leases: app.Router.Leases, Config: app.Router.Config, ConfigFor: app.Router.ConfigFor, Now: time.Now}
 	forgetTeamFacts(app)
