@@ -9,6 +9,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -543,9 +544,7 @@ func (r *Runner) launch(ctx context.Context, repo string) {
 		var err error
 		safe.Step(ctx, "dispatcher", func() { err = r.Run(ctx, repo) })
 		r.slots.release(org)
-		if err != nil && ctx.Err() == nil {
-			r.log().Error("dispatch: run failed", "repo", repo, "error", err)
-		}
+		r.logRunErr(ctx, repo, err)
 		if !r.runAgain(ctx, key) {
 			return
 		}
@@ -572,4 +571,27 @@ func (r *Runner) runAgain(ctx context.Context, key string) bool {
 	delete(r.again, key)
 	delete(r.running, key)
 	return false
+}
+
+// FactsUnreadError marks a run that couldn't read its repository's facts from
+// the git host (down, rate limited, a timeout). Nothing is broken here: the
+// run says so as a hold on the repository, and the next event or backstop
+// tries again.
+type FactsUnreadError struct{ Err error }
+
+func (e *FactsUnreadError) Error() string { return e.Err.Error() }
+func (e *FactsUnreadError) Unwrap() error { return e.Err }
+
+// logRunErr logs a run's error: a warning when the git host couldn't be read
+// (already shown as a hold), an error for anything else.
+func (r *Runner) logRunErr(ctx context.Context, repo string, err error) {
+	if err == nil || ctx.Err() != nil {
+		return
+	}
+	var unread *FactsUnreadError
+	if errors.As(err, &unread) {
+		r.log().Warn("dispatch: run skipped, the repository's facts couldn't be read", "repo", repo, "error", err)
+		return
+	}
+	r.log().Error("dispatch: run failed", "repo", repo, "error", err)
 }
