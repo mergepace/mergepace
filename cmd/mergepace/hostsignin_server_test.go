@@ -24,8 +24,14 @@ import (
 // hostServer is a whole server as it starts, one that lists gitlab.com.
 func hostServer(t *testing.T, dbURL string) *serverParts {
 	t.Helper()
-	ts := githubtest.NewServer(t, http.NotFoundHandler())
-	sessions, err := auth.New(auth.Config{ClientID: "c", ClientSecret: "s", PublicURL: "https://mergepace.example"})
+	ts := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/user/installations" { // everyone's list on GitHub is empty
+			_, _ = w.Write([]byte(`{"installations":[]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	sessions, err := auth.New(auth.Config{ClientID: "c", ClientSecret: "s", PublicURL: "https://mergepace.example", GitHubURL: ts.URL, APIURL: ts.URL, HTTP: githubtest.HTTP(ts)})
 	if err != nil {
 		t.Fatal(err)
 	}

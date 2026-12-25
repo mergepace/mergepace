@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,6 +81,15 @@ func (k *kept) LinkedAccounts(_ context.Context, user int64, host string) ([]str
 		return nil, errors.New("away")
 	}
 	return k.linked[fmt.Sprintf("%d on %s", user, host)], nil
+}
+
+func (k *kept) ConnectedPaths(_ context.Context, host string, ids []string) (paths []string, err error) {
+	for name, f := range k.repos {
+		if at, path, _ := strings.Cut(name, ":"); at == host && slices.Contains(ids, f.RepoID) {
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
 }
 
 func (k *kept) Token(_ context.Context, group, host string) (string, error) {

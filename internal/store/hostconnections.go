@@ -318,6 +318,15 @@ func (db *DB) HostConnectionsActive(ctx context.Context, ids []string, at time.T
 	return err
 }
 
+// ConnectedPaths is hostsource.Store's.
+func (db *DB) ConnectedPaths(ctx context.Context, host string, ids []string) ([]string, error) {
+	rows, err := db.pool.Query(ctx, `SELECT repo_path FROM host_connection_repos WHERE host = $1 AND repo_id = ANY($2) ORDER BY repo_path`, host, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // HostHookKeyOfRepo is hosthooks.Store's.
 func (db *DB) HostHookKeyOfRepo(ctx context.Context, host, repoID string) (k hosthooks.HookKey, ok bool, err error) {
 	err = db.pool.QueryRow(ctx, `SELECT c.id, r.repo_path, c.hook_secret FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id

@@ -52,6 +52,7 @@
         <div><strong>{{.Path}}</strong>
           {{if not .Ended.IsZero}}<span class="hint">Mergepace lost its access on {{when .Ended}}. Connect it again.</span>
           {{else if .Repos}}<span class="hint"><span class="connected">Connected</span> by {{.By}} · {{.Repos}} {{if eq .Repos 1}}repository{{else}}repositories{{end}}{{if .Waiting}} · adding webhooks, {{.Waiting}} to go{{end}}</span>
+          {{with .Open}}<span class="hint">Open {{range $i, $r := .}}{{if $i}}, {{end}}<a href="{{$r.To}}">{{$r.Path}}</a>{{end}}</span>{{end}}
           {{if .Problems}}<span class="hint">These send Mergepace nothing yet. It tries again every hour:</span>
           <ul class="hint">{{range .Problems}}<li>{{.Path}}: {{.Why}}</li>{{end}}{{if .More}}<li>and {{.More}} more</li>{{end}}</ul>{{end}}{{end}}</div>
         <div class="group-actions"><a class="button" href="{{.Pick}}" aria-label="{{if not .Ended.IsZero}}Connect {{.Path}} again{{else if .Repos}}Change {{.Path}}{{else}}Connect {{.Path}}{{end}}">{{if not .Ended.IsZero}}Connect again{{else if .Repos}}Change{{else}}Connect{{end}}</a>
