@@ -236,9 +236,10 @@ agent takes it.
 Merge rules decide, for each pull request, who may merge it. On the **Rules**
 tab you pick **Careful**, **Balanced** or **Fast** at the top; a looser pick
 lists every **Looser:** line under the choice before anything is saved.
-**Customize › Who may merge** opens **Change who may merge**, with all four
-answers and what a pick means for each open pull request. **What's on now**
-lists the rules in force, **What Mergepace does** says whether agents take tasks and merge,
+Under **Customize**, each part is a fold that says what it is set to while it
+is closed. **When agents' pull requests can merge** lists the rules in force and
+has **Change who may merge**, with all four answers and what a pick means for
+each open pull request, **What Mergepace does** says whether agents take tasks and merge,
 take tasks while people merge, or only watch, and **Merge safety** holds the
 checks around merging. The answers are:
 

@@ -102,7 +102,7 @@ func TestRulesAdvancedSectionNamed(t *testing.T) {
 
 	srv, _, _ := mergeSite(t)
 	_, page := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
-	if !strings.Contains(page, "<h2 id=\"merge-safety-title\">"+rulesAdvanced+"</h2>") {
+	if !strings.Contains(page, "<summary><strong>"+rulesAdvanced+"</strong>") {
 		t.Fatalf("no section %q on the page", rulesAdvanced)
 	}
 }
@@ -421,7 +421,7 @@ func TestSetForYouShowsReviewersAtOnce(t *testing.T) {
 // closed and what sits under it, by counting <details> depth.
 func moreSettings(t *testing.T, page string) (outside, inside, openTag string) {
 	t.Helper()
-	i := strings.Index(page, `<details class="card more-settings" id="more-settings"`)
+	i := strings.Index(page, `<details class="limit-group more-settings" id="more-settings"`)
 	if i < 0 {
 		t.Fatalf("no More settings:\n%s", page)
 	}
@@ -587,7 +587,7 @@ func TestRulesRecentLinkFromToday(t *testing.T) {
 }
 
 func moreOpenTag(page string) string {
-	i := strings.Index(page, `<details class="card more-settings" id="more-settings"`)
+	i := strings.Index(page, `<details class="limit-group more-settings" id="more-settings"`)
 	if i < 0 {
 		return ""
 	}

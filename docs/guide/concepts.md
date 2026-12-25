@@ -135,7 +135,7 @@ question, how careful Mergepace should be, with three choices:
 Under it, a picture shows the gates each change passes on its way to main
 (tests, reviewer, up to date with main, one at a time) for the choice in
 force. **Only people approve**, stricter than Careful, is under
-**Customize › Who may merge**.
+**Customize › When agents' pull requests can merge**, then **Change who may merge**.
 
 Nothing merges while tests fail or haven't run. A **reviewer agent** reviews
 and approves, so a rule that asks for a review doesn't need a person.

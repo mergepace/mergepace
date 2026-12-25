@@ -232,7 +232,7 @@ func TestRaiseLimitReadsTheLevels(t *testing.T) {
 	if cfg.Pace.MaxAgents != 2 {
 		t.Fatalf("in force: %d agents, want the project's 2", cfg.Pace.MaxAgents)
 	}
-	if _, b := get(t, noFollow(), site.URL+"/r/acme/app/rules"); !strings.Contains(b, "<p>2 at once · ") {
+	if _, b := get(t, noFollow(), site.URL+"/r/acme/app/rules"); !strings.Contains(b, ">2 at once · ") {
 		t.Fatalf("the Rules page doesn't show the project's 2 agents at once:\n%s", b)
 	}
 	raise := func(action, field, value, v string) (*http.Response, string) {
@@ -299,14 +299,14 @@ func TestSetForYouFewestAgents(t *testing.T) {
 	}
 }
 
-// The Rules page's one-line card names the Agents choice as the page does
-// and its button opens it (#3271, #3135).
+// The Rules page's one line names the Agents choice as the page does and
+// its link opens it (#3271, #3135).
 func TestReviewersLinkNamesHowMuchAgentsMayDo(t *testing.T) {
 	t.Parallel()
 
 	site, _ := settingsSite(t)
 	_, body := get(t, noFollow(), site.URL+"/r/acme/app/rules")
-	if !strings.Contains(body, `<a class="button secondary" href="/r/acme/app/team#how-much">Change on Team</a>`) || !strings.Contains(body, "<h3 id=\"how-much-title\">How much agents may do</h3>") ||
+	if !strings.Contains(body, `<a href="/r/acme/app/team#how-much">How much agents may do</a>`) ||
 		strings.Contains(body, "How much can agents use?") || strings.Contains(body, "tasks a day") {
 		t.Errorf("the reviewers link is wrong:\n%s", body)
 	}
