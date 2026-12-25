@@ -80,6 +80,26 @@ project** makes one inside the workspace. A project belongs to exactly one
 workspace, and it can hold repositories from any code account linked to
 it, on any host.
 
+### A project's page
+
+A project's page is the workspace's **Home** for just its repositories: how
+many there are and how many need you, what needs you, each repository as a
+card, and this week's numbers. It shows only the project's repositories you
+can see. A project has no settings and no tabs: its rules come from the
+workspace and from each repository. The old addresses of a project's
+**Rules**, **How much** and **People** lead to its page.
+
+Admins of the workspace get:
+
+- **Add repositories**: tick the workspace's repositories to add, each with
+  the project it is in now, then press **Add**. Mergepace shows what moves
+  before anything does.
+- **Rename or delete**: a new name, or **Delete project**, which only removes
+  the group; its repositories and their rules stay as they are. A deleted
+  project can be brought back for 30 days from **Projects**.
+
+**Everything changed here** at the bottom keeps the project's history.
+
 ### Shared budgets
 
 A project no longer holds a usage budget. A budget a project had became a
@@ -155,8 +175,8 @@ who is still being emailed; an invite whose email can't be sent is withdrawn. Or
 can be given a role there too.
 
 Roles are given on the workspace only, never on a project: everyone with a
-role on the workspace sees all its projects. A project's **People** tab leads
-to the workspace's.
+role on the workspace sees all its projects. A project's old **People**
+address leads to the project's page.
 
 ### Roles that were given on a project
 

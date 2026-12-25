@@ -32,7 +32,7 @@ func TestProjectsTabWithNoProject(t *testing.T) {
 	fp.projects = map[string]store.Project{}
 	fp.in = ""
 	_, page := o.get("/w/acme/projects")
-	wantIn(t, "no_projects", page, "No projects yet. A project groups repositories, so they share settings and their numbers add up. Make one, then move repositories into it.",
+	wantIn(t, "no_projects", page, "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.",
 		"Make a project", "Not in a project", "acme/app")
 }
 

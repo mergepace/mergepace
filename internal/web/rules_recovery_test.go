@@ -22,11 +22,11 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// The organization's and a project's Rules show "When work gets stuck"
-// with its question and the advanced rows under it (#141).
+// The organization's Rules show "When work gets stuck" with its question
+// and the advanced rows under it (#141); a project has no Rules (#656).
 func TestRulesWhenWorkGetsStuck(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"/w/acme/rules", projectPage + "/rules"} {
+	for _, path := range []string{"/w/acme/rules"} {
 		o, _ := newProjectPageSite(t)
 		_, page := o.get(path)
 		wantIn(t, path, page, "When work gets stuck", `id="row-recovery-mode"`, "Tell me", `id="row-recovery-helper"`, "Who works it out", "Rules only",

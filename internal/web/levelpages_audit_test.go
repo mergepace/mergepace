@@ -46,6 +46,12 @@ func (a *auditLevels) AuditPage(_ context.Context, level levels.Ref, before stor
 	return mine[from:end], next, nil
 }
 
+// projectAuditLine is one entry kept at project Mobile app, by alice.
+func projectAuditLine(what, summary string) store.AuditLine {
+	return store.AuditLine{AuditEntry: store.AuditEntry{ID: 9, At: auditAt, By: store.Who{ID: "7", Login: "alice"},
+		Level: levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}, What: what, Summary: summary}}
+}
+
 // withAudit makes o's level store (pl) answer with lines.
 func withAudit(o *levelPageSite, pl *projectPageLevels, lines ...store.AuditLine) *auditLevels {
 	a := &auditLevels{projectPageLevels: pl, lines: lines}
@@ -168,18 +174,17 @@ func TestLevelAuditStates(t *testing.T) {
 	withAudit(p, pl, orgAuditLines()...)
 	pl.setRepos("acme/secret")
 	p.role(acmeMember, http.StatusOK)
-	if code, page := p.get(projectPage + "/rules"); code != http.StatusNotFound || strings.Contains(page, "Everything changed here") {
+	if code, page := p.get(projectPage); code != http.StatusNotFound || strings.Contains(page, "Everything changed here") {
 		t.Errorf("project octo can't see: %d\n%s", code, page)
 	}
-	if code, page := p.get(projectPage + "/rules?audit=1"); code != http.StatusNotFound || strings.Contains(page, "Moving") {
+	if code, page := p.get(projectPage + "?audit=1"); code != http.StatusNotFound || strings.Contains(page, "Moving") {
 		t.Errorf("a page of it: %d\n%s", code, page)
 	}
 	// One octo sees: the project's own entries, its name from the level.
 	pl.setRepos("acme/app")
-	withAudit(p, pl, store.AuditLine{AuditEntry: store.AuditEntry{ID: 9, At: auditAt, By: store.Who{ID: "7", Login: "alice"},
-		Level: levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}, What: "project brought back",
-		Summary: "Brought back project Mobile app with its settings and locks and its 2 repositories. acme/secret follows it again."}})
-	_, page = p.get(projectPage + "/rules")
+	withAudit(p, pl, projectAuditLine("project brought back",
+		"Brought back project Mobile app with its settings and locks and its 2 repositories. acme/secret follows it again."))
+	_, page = p.get(projectPage)
 	fold := auditFold(t, page)
 	wantIn(t, "project", fold, "Brought back project Mobile app.", "the admins of project Mobile app")
 	wantNotIn(t, "project", fold, "acme/secret")
@@ -199,7 +204,7 @@ func TestLevelAuditDownloadNotInPlan(t *testing.T) {
 	wantIn(t, "not included", fold, "acme's plan doesn't include the audit log download.", `href="/settings#plan"`, "Open Settings › Plan", "Keep it quiet")
 	wantNotIn(t, "not included", fold, "Download (CSV)")
 	plan.set(plans.Plan{}, false, true)
-	_, page = o.get(projectPage + "/rules")
+	_, page = o.get(projectPage)
 	fold = auditFold(t, page)
 	wantIn(t, "unread", fold, "Try again in a minute.")
 	wantNotIn(t, "unread", fold, "Download (CSV)", "Open Settings › Plan")

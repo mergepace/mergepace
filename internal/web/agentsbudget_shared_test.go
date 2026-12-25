@@ -95,18 +95,17 @@ func TestSharedBudgetUnreadHolds(t *testing.T) {
 	}
 }
 
-// A project takes no usage budget (#805): its How much tab has no budget
-// row, and a save of one is refused with 410 and the design's sentence,
-// with nothing saved.
+// A project takes no usage budget (#805): its page has no budget row
+// (no How much at all: #656), and a save of one is refused with 410 and
+// the design's sentence, with nothing saved.
 func TestProjectBudgetGone(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
-	code, page := o.get(projectPage + "/team")
+	code, page := o.get(projectPage)
 	if code != http.StatusOK {
 		t.Fatalf("GET: %d", code)
 	}
-	wantNotIn(t, "project how much", page, `id="row-usage_budgets"`, "?change=usage_budgets")
-	wantIn(t, "project how much", page, `id="row-agents"`)
+	wantNotIn(t, "project page", page, `id="row-usage_budgets"`, "?change=usage_budgets", `id="row-agents"`)
 	code, page = o.post(projectPage+"/rules", form("setting", "usage_budgets", "act", "set", "amount", "2M", "v", "0"))
 	if code != http.StatusGone || !strings.Contains(page, "Projects no longer hold settings: set it on the workspace or the repository.") {
 		t.Errorf("a project budget's save: %d\n%s", code, page)
