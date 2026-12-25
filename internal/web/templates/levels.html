@@ -339,6 +339,7 @@
   {{template "rows" .Unlinked}}
 </section>
 {{end}}
+{{if .Docs}}{{template "workspace-docs" $}}{{end}}
 <section class="card" id="work" aria-labelledby="work-title">
   <h2 id="work-title">Work</h2>
   <p class="hint">{{.Work}}</p>
@@ -349,6 +350,32 @@
 </section>{{end}}
 {{with $.OrgDelete}}{{template "org-delete" $}}{{end}}
 {{end}}{{end}}
+
+{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. */}}
+{{define "workspace-docs"}}{{$p := .}}{{with .Linked.Docs}}
+<section class="card" id="documents" aria-labelledby="documents-title">
+  <h2 id="documents-title">Documents</h2>
+  <p class="hint">{{.What}}</p>
+  {{with .Fails}}{{template "notice" ($p.Bad .)}}{{end}}
+  {{with .Done}}{{template "notice" ($p.Notice .)}}{{end}}
+  {{template "looser" .Ask}}
+  {{template "rows" .Rows}}
+  {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
+  {{with .Form}}
+  <form method="post" action="{{.Post}}" id="{{.ID}}">
+    <input type="hidden" name="act" value="docs-save">
+    <input type="hidden" name="integration" value="{{.Name}}">
+    {{template "integration-fields" .Fields}}
+    <fieldset class="pick"><legend>Which repositories may use it</legend>
+      {{if .Repos}}<p><label><input type="checkbox" name="all" value="1"> Select all</label></p>
+      {{range .Repos}}<p><label><input type="checkbox" name="repo" value="{{.Name}}"{{if .Ticked}} checked{{end}}{{if .Locked}} disabled{{end}}> {{.Name}}{{with .Line}} <span class="hint">{{.}}</span>{{end}}</label></p>{{end}}
+      {{else}}<p class="hint">{{.NoRepo}}</p>{{end}}
+    </fieldset>
+    <p><button type="submit" class="primary">Save</button> <a class="button" href="{{.Back}}">Cancel</a></p>
+  </form>
+  {{with .Remove}}<p>{{template "ui-action" .}}</p>{{end}}
+  {{end}}
+</section>{{end}}{{end}}
 
 {{/* org-delete is Delete this workspace at the bottom of Settings › Workspace (#5094, #235), for its Owner: what goes, then its name typed to confirm. */}}
 {{define "org-delete"}}{{with .OrgDelete}}
