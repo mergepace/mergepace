@@ -9,6 +9,7 @@ package hostconnect
 import (
 	"crypto/rand"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -84,6 +85,9 @@ func (c Connection) Check() error {
 	return nil
 }
 
+// maxName is the longest repository name taken.
+const maxName = 1000
+
 // PersonID is how the person with this stable ID on host is recorded where
 // the main host's account IDs are too (workspaces.Person.ID): with the host in
 // front, so that they are never taken for the main host's account with the
@@ -121,6 +125,25 @@ func SplitRepo(name string) (host, path string, ok bool) {
 		return "", "", false
 	}
 	return host, path, true
+}
+
+// namePart is each part of a name: hosts, groups and projects have no other
+// characters.
+var namePart = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,255}$`)
+
+// ValidRepo reports whether name is one that RepoName makes. It says nothing
+// about whether there is such a repository or who may open it.
+func ValidRepo(name string) bool {
+	host, path, ok := SplitRepo(name)
+	if !ok || len(name) > maxName {
+		return false
+	}
+	for _, part := range append(strings.Split(path, "/"), host) {
+		if !namePart.MatchString(part) {
+			return false
+		}
+	}
+	return true
 }
 
 // NewHookKey is a new connection's key, which its webhooks' secrets are made

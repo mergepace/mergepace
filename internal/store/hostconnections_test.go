@@ -377,10 +377,10 @@ func TestHostHooks(t *testing.T) {
 	}
 	set(due["71"], now, "", now) // left out meanwhile: nothing to say it on
 
-	if id, key, ok, err := s.HostHookKeyOfRepo(ctx, "forge.example", "72"); id != c.ID() || string(key) != string(s.key) || !ok || err != nil {
-		t.Errorf("the key: %q, %v, %v", id, ok, err)
+	if k, ok, err := s.HostHookKeyOfRepo(ctx, "forge.example", "72"); k.Connection != c.ID() || k.Path != "acme/5/72" || string(k.Key) != string(s.key) || !ok || err != nil {
+		t.Errorf("the key: %q of %q, %v, %v", k.Connection, k.Path, ok, err)
 	}
-	if _, _, ok, err := s.HostHookKeyOfRepo(ctx, "forge.example", "71"); ok || err != nil {
+	if _, ok, err := s.HostHookKeyOfRepo(ctx, "forge.example", "71"); ok || err != nil {
 		t.Errorf("a repository left out has a key: %v, %v", ok, err)
 	}
 	if _, err := s.HostConnectionTokens().RenewHostToken(ctx, c.ID(), func([]byte) ([]byte, bool, error) { return nil, true, nil }); err != nil {

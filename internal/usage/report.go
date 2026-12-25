@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/hostconnect"
 )
 
 // Limits on what a report may hold.
@@ -535,6 +536,9 @@ func checkFuture(p *[]string, field, verb string, t time.Time, ok bool, now time
 }
 
 func validRepo(repo string) bool {
+	if hostconnect.ValidRepo(repo) {
+		return true
+	}
 	owner, name, ok := strings.Cut(repo, "/")
 	if !ok || !repoPart.MatchString(owner) || !repoPart.MatchString(name) {
 		return false
