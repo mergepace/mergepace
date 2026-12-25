@@ -113,6 +113,19 @@ func (s *Server) heldRowsFor(ctx context.Context, repo string, queue []route.Que
 	return s.withGiveBackWhys(ctx, repo, rows)
 }
 
+// heldInWork are the rows of the tasks held for an allow whose pull request
+// is open already (route.Queue.HeldInWork, #978), but for one whose pull
+// request has its own Allow on o: one press is enough.
+func heldInWork(ctx context.Context, s *Server, repo string, tasks []route.Queued, o overview) []heldRow {
+	var left []route.Queued
+	for _, t := range tasks {
+		if !slices.ContainsFunc(o.Pulls, func(p overviewPull) bool { return p.AllowTask == t.Ref }) {
+			left = append(left, t)
+		}
+	}
+	return s.heldRowsFor(ctx, repo, left)
+}
+
 // withGiveBackWhys adds to the Why of each row set aside for its claims
 // given back what the builders said when they gave it back (#6491), from
 // the saved give-backs (the database, no call to the git host). Their
@@ -361,17 +374,18 @@ func (s *Server) allowTask(w http.ResponseWriter, r *http.Request) {
 	// saves it, for the Paths line Mergepace read. A task that is no
 	// longer held, or whose line can't be read, is passed over when
 	// others can be allowed.
+	tasks := slices.Concat(q.Tasks, q.HeldInWork)
 	var todo []route.Queued
 	var fix, gone string
 	for _, want := range refs {
-		i := slices.IndexFunc(q.Tasks, func(t route.Queued) bool { return t.Ref == want })
+		i := slices.IndexFunc(tasks, func(t route.Queued) bool { return t.Ref == want })
 		switch {
-		case i < 0 || !heldForPerson(q.Tasks[i]):
+		case i < 0 || !heldForPerson(tasks[i]):
 			gone = want
-		case q.Tasks[i].WaitsFor == route.NeedsFixWaits:
+		case tasks[i].WaitsFor == route.NeedsFixWaits:
 			fix = want
 		default:
-			todo = append(todo, q.Tasks[i])
+			todo = append(todo, tasks[i])
 		}
 	}
 	if len(todo) == 0 {

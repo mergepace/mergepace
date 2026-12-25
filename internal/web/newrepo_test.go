@@ -176,8 +176,8 @@ func TestTokenOnlyFirstSightStartsWatchOnly(t *testing.T) {
 }
 
 // #1612: nothing changes for a repository with its own settings or any
-// events, with a mode set above, with the GitHub App, or while settings
-// can't be read.
+// events, with the GitHub App, or while settings can't be read (a mode set
+// above: TestOnlyNewRepositoriesStartInWatchOnly).
 func TestTokenOnlyFirstSightKeepsWhatIsThere(t *testing.T) {
 	t.Parallel()
 
@@ -192,12 +192,6 @@ func TestTokenOnlyFirstSightKeepsWhatIsThere(t *testing.T) {
 			}
 		}},
 		{"events", func(app *Server) { app.Events.Add(events.Event{Repo: "acme/new", Kind: events.PROpened, PR: 1}) }},
-		{"a mode set above", func(app *Server) {
-			app.ModeAbove = func(context.Context, string) (string, error) { return settings.ModeFull, nil }
-		}},
-		{"the mode above can't be read", func(app *Server) {
-			app.ModeAbove = func(context.Context, string) (string, error) { return "", context.DeadlineExceeded }
-		}},
 		{"the GitHub App", func(app *Server) { app.App = &ghapp.App{} }},
 		{"settings not ready", func(app *Server) { app.SettingsReady = func() bool { return false } }},
 	} {

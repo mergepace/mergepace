@@ -381,12 +381,6 @@ type Server struct {
 	// #1334). An error counts as yes (nothing changes). Without it, only
 	// the events kept in memory and RepoClaimed count.
 	RepoHasEvents func(ctx context.Context, repo string) (bool, error)
-	// ModeAbove, when set, is the mode set for repo above it (a project,
-	// its organization or the server: docs/design/projects), "" when none
-	// is. A new repository starts in Watch only only when none is, and
-	// not when it can't be read (startWatching). nil: nothing above sets a
-	// mode.
-	ModeAbove func(ctx context.Context, repo string) (string, error)
 	// Events records what happens to work (claims, pull requests, CI,
 	// merge decisions). New makes it; the persister writes it.
 	Events *events.Log
@@ -1309,6 +1303,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// "Hand it out again" on a task set aside after too many review rounds
 	// (repo.go, #316): a person only.
 	mux.Handle("POST /r/{owner}/{name}/tasks/hand-out-again", s.ui(s.handOutAgain))
+	mux.Handle("POST /r/{owner}/{name}"+teamFixPath, s.ui(s.pressTeamFix)) // a fix Mergepace's team suggested (needsperson_recovery.go)
 	// "Start a builder on this pull request now" on a stuck agent pull
 	// request (startbuilder.go, #5721): an admin only.
 	mux.Handle("POST /r/{owner}/{name}"+startBuilderPath, s.ui(s.startBuilder))

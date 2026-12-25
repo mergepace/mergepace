@@ -3,6 +3,8 @@ package operator
 import (
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/recovery"
 )
@@ -120,4 +122,49 @@ func DoneText(a Asked, did string) string {
 		return did
 	}
 	return did + ". Reason: " + why
+}
+
+// labels are the safe actions as a fix's button reads, on the operator's
+// pages and in a workspace's Needs you. An action that isn't here is never
+// offered (fail closed).
+var labels = map[recovery.Action]string{
+	recovery.HandOutAgain:    "Hand out again",
+	recovery.PauseConnection: "Pause the connection",
+	recovery.UpdateBranch:    "Update the branch",
+	recovery.RunAgain:        "Run the check again",
+	recovery.EndClaim:        "End the claim",
+	recovery.StartFixer:      "Start a fixer",
+	recovery.RecheckMerge:    "Check the merge again",
+}
+
+// Label is a's button, or "" for an action that can't be pressed.
+func Label(a recovery.Action) string { return labels[a] }
+
+// SuggestFor is how long a suggestion waits for the workspace's admins
+// (#828): after it, nobody answered, and it ends by itself.
+const SuggestFor = 3 * 24 * time.Hour
+
+// Unanswered is how a suggestion nobody answered within SuggestFor ends,
+// in words.
+const Unanswered = "Nobody answered the suggestion in 3 days, so it ended"
+
+// SuggestionOpen reports whether a fix in state, suggested at at, still
+// waits for the workspace's admins at now: suggested, with a time, less
+// than SuggestFor ago. Anything else (no time saved included) is not
+// shown and can't be applied (fail closed).
+func SuggestionOpen(state FixState, at, now time.Time) bool {
+	return state == FixSuggested && !at.IsZero() && now.Sub(at) < SuggestFor
+}
+
+// SameThing reports whether a fix with target and forRef is about one of
+// refs (a stuck thing's refs, such as #12), so it joins that thing's item
+// instead of making a second one.
+func SameThing(target, forRef string, refs []string) bool {
+	for _, r := range refs {
+		r = strings.TrimSpace(r)
+		if r != "" && (strings.EqualFold(r, target) || strings.EqualFold(r, forRef)) {
+			return true
+		}
+	}
+	return false
 }

@@ -49,8 +49,17 @@ for (const width of [390, 1280]) {
   }, sel);
   const isOpen = (sel) => page.locator(sel).evaluate((d) => d.open);
 
+  // The first page ever opened is drawn before the browser has named its time
+  // zone: the line is asked for again at once, and never on the next pages.
+  let lines = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/junction")) lines++; });
+  await open();
+  check(lines === 1, at(`the first page asked for the line ${lines} times, want 1`));
+  lines = 0;
+
   // Folds, opened and closed by hand, and the page's own scroll.
   await open();
+  check(lines === 0, at(`the next page asked for the line ${lines} times, want 0`));
   if (await page.locator("#needs-more").count()) {
     await page.locator("#needs-more > summary").click();
     await refresh();

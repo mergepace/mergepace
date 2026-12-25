@@ -1,0 +1,90 @@
+package hostsource
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/integration/oauthclient"
+)
+
+const (
+	seenFor  = 5 * time.Minute // how long an answer about a person is reused, as the main host's is
+	seenMost = 10000           // answers kept in all
+	seenEach = 500             // and for one session
+)
+
+// seenBy is whether a person could open a repository.
+type seenBy struct {
+	ok bool
+	at time.Time
+}
+
+// personKey marks a call made as a person, with their session's hash.
+type personKey struct{}
+
+func seenKey(session, host, path string) string {
+	return session + " " + host + ":" + strings.ToLower(path)
+}
+
+// sessionOf is a seenKey's session.
+func sessionOf(key string) string {
+	session, _, _ := strings.Cut(key, " ")
+	return session
+}
+
+// CanSee reports whether the person whose web session has this hash can open
+// the repository on its host, with their own sign-in there, and a connected
+// group has it. Seeing its page there isn't enough: they must be able to read
+// its code, since Mergepace shows file names. False, with no error, for
+// someone who isn't signed in with the host in that session. An error is a host
+// or a database that can't answer now: no access either.
+func (r *Repo) CanSee(ctx context.Context, session string) (bool, error) {
+	h, ok := r.s.Hosts[r.host]
+	if !ok || session == "" || r.s.People == nil {
+		return false, nil
+	}
+	f, err := r.s.find(ctx, r.host, r.path)
+	switch {
+	case errors.Is(err, ErrNotConnected):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	key := seenKey(session, r.host, r.path)
+	now := r.s.now()
+	if a, ok := r.s.seen.Get(key); ok && now.Sub(a.at) < seenFor {
+		return a.ok, nil
+	}
+	if _, err := r.s.People.Token(ctx, session, r.host); errors.Is(err, oauthclient.ErrSignInAgain) {
+		return false, nil // not kept: they may sign in with it any moment
+	} else if err != nil {
+		return false, err
+	}
+	sees, err := r.readsCode(context.WithValue(ctx, personKey{}, session), h, f.RepoID)
+	if err != nil {
+		return false, err
+	}
+	r.s.seen.Put(key, seenBy{sees, now})
+	return sees, nil
+}
+
+// readsCode reports whether ctx's person can read the code of the repository
+// with ID id, which must still be the one at r's path.
+func (r *Repo) readsCode(ctx context.Context, h Reader, id string) (bool, error) {
+	got, err := h.Repo(ctx, r.path)
+	if errors.Is(err, codehost.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || got.ID != id || got.DefaultBranch == "" {
+		return false, err
+	}
+	owner, name := r.split()
+	head, err := h.BranchHead(ctx, owner, name, got.DefaultBranch)
+	if errors.Is(err, codehost.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && head != "", err
+}

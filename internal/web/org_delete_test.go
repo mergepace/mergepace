@@ -113,7 +113,7 @@ func TestDeleteOrgDataNeedsARecordedID(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
-			if page := rec.Body.String(); !strings.Contains(page, "The next push or pull request in this account records it") || !strings.Contains(page, "remove the Mergepace app from this account and add it again") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) || strings.Contains(page, `name="delete"`) {
+			if page := rec.Body.String(); !strings.Contains(page, "The next push or pull request in each of its repositories records it") || !strings.Contains(page, "remove the Mergepace app from this account and add it again") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) || strings.Contains(page, `name="delete"`) {
 				t.Errorf("page:\n%s", page)
 			}
 			rec = httptest.NewRecorder()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/problems"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -49,6 +51,30 @@ func TestProblemsFrom(t *testing.T) {
 		if !strings.Contains(buf.String(), "still logged") {
 			t.Errorf("%s: the log lost a line", c.name)
 		}
+	}
+}
+
+type keptTexts struct {
+	route.TaskTextStore
+	got []string
+}
+
+func (k *keptTexts) ApproveTaskText(_ context.Context, repo, task, key, by string, _, hostAt time.Time) error {
+	k.got = append(k.got, repo, task, key, by, hostAt.Format(time.DateOnly))
+	return nil
+}
+
+// #675: a new issue's text is kept as Mergepace's own words, never as a
+// person's approval, for exactly that text.
+func TestOwnIssueText(t *testing.T) {
+	t.Parallel()
+	k := &keptTexts{}
+	if err := ownIssueText(k, time.Now)(context.Background(), "acme/app", 12, "Why: x"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"acme/app", "#12", route.TextKey("Why: x"), route.OwnTaskText, "0001-01-01"}
+	if !slices.Equal(k.got, want) {
+		t.Errorf("kept %q, want %q", k.got, want)
 	}
 }
 
