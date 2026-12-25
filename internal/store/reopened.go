@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// reopenedIssuesStage deletes the rows of an organization's repositories
+// with its data ("Delete this organization's data"), as issue_states'.
+// Added after the stages already listed, so a deletion under way keeps its
+// place in them.
+var reopenedIssuesStage = orgDeleteStage{table: "reopened_issues", key: "repo"}
+
+func init() { orgDeleteStages = append(orgDeleteStages, reopenedIssuesStage) }
+
 // SaveReopenedIssue keeps that issue number of repo was put back as a task
 // (reopened, or given the task label again) at at (#1210), so every server
 // copy, and the same one after a restart, knows that a pull request merged
