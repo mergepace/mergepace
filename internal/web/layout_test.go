@@ -924,3 +924,23 @@ func TestMenuGroups(t *testing.T) {
 		t.Errorf("a long list isn't cut at %d", menuLimit)
 	}
 }
+
+// A change's link on the line and a merge's on main are 44 px to press at
+// every width, and a bar of Team's hours is a box of its own that keeps the
+// columns it shares with the others.
+func TestLineLinksAndHoursCSS(t *testing.T) {
+	t.Parallel()
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`.mp-line-who a::after { content: ""; position: absolute; inset: -12px 0; }`,
+		".mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px;",
+		".mp-hours .mp-range { grid-column: 1 / -1; grid-template-columns: subgrid;",
+	} {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("app.css lacks %q", want)
+		}
+	}
+}
