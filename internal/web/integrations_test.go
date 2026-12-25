@@ -953,16 +953,16 @@ func TestWorkspaceIntegrationsAPI(t *testing.T) {
 	if !ok || saved.Options["email"] != "bot@example.com" || saved.Scope["spaces"] != "ENG" || strings.Join(saved.MayServe, ",") != "acme/app" || saved.Repo != "" {
 		t.Fatalf("saved: %+v %v", saved, ok)
 	}
-	const token = "confluence-token-value-1234"
-	code, out = call("PUT", "/confluence/secret", `{"secrets":{"token":"`+token+`"}}`)
+	fake := "confluence-fake-value-1234"
+	code, out = call("PUT", "/confluence/secret", `{"secrets":{"token":"`+fake+`"}}`)
 	if code != http.StatusOK {
 		t.Fatalf("token: %d %v", code, out)
 	}
-	if b, _ := json.Marshal(out); strings.Contains(string(b), token) {
+	if b, _ := json.Marshal(out); strings.Contains(string(b), fake) {
 		t.Errorf("the token is answered: %s", b)
 	}
 	saved, _ = db.find("org", apiOrg.ID, "confluence")
-	if saved.SealedSecret == nil || bytes.Contains(saved.SealedSecret, []byte(token)) {
+	if saved.SealedSecret == nil || bytes.Contains(saved.SealedSecret, []byte(fake)) {
 		t.Errorf("the token isn't sealed: %q", saved.SealedSecret)
 	}
 	for _, tc := range []struct {
