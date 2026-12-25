@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +16,6 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
-	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
@@ -296,26 +296,40 @@ func TestAnswerIsNeverTooHopeful(t *testing.T) {
 	}
 }
 
-// Merges come from the stored statistics and Mergepace's own events, each
-// once and newest first; without either, their number isn't known.
+// Merges come from the saved events and the ones in memory, each once and
+// newest first. However busy the repository, people's merges are counted;
+// when they can't all be read, their number isn't known.
 func TestMergesSeen(t *testing.T) {
 	t.Parallel()
+	merge := func(pr, ago int) events.Event {
+		return events.Event{At: lineNow.Add(-time.Duration(ago) * time.Minute), Repo: "acme/app", Kind: events.PRMerged, PR: pr}
+	}
 	log := &events.Log{}
-	log.Add(events.Event{At: lineNow.Add(-2 * time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 5})
-	log.Add(events.Event{At: lineNow.Add(-time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 6})
-	kept := newFakeStats()
-	for pr, at := range map[int]time.Time{6: lineNow.Add(-time.Hour), 4: lineNow.Add(-3 * time.Hour)} {
-		kept.pulls = append(kept.pulls, store.StatsPull{Repo: "acme/app", PR: pr, Opened: at.Add(-time.Hour), Ended: at, Outcome: stats.OutcomeMerged})
+	log.Add(merge(5, 600))
+	for range events.KeepPerRepo { // pushes 5 out of memory
+		log.Add(events.Event{At: lineNow.Add(-time.Hour), Repo: "acme/app", Kind: events.ClaimGranted, Task: "#1"})
 	}
-	got, known := mergesSeen(context.Background(), log, kept, "acme/app", lineNow)
-	var prs []int
-	for _, m := range got {
-		prs = append(prs, m.PR)
-	}
-	if !known || !slices.Equal(prs, []int{6, 5, 4}) {
-		t.Errorf("merges %v, known %v", prs, known)
-	}
-	if got, known := mergesSeen(context.Background(), nil, nil, "acme/app", lineNow); known || len(got) != 0 {
-		t.Errorf("with nothing to read: %v, known %v", got, known)
+	log.Add(merge(6, 30))
+	saved := savedMain{fakeStats: newFakeStats(), main: []events.Event{merge(4, 700), merge(5, 600), merge(6, 30), {At: lineNow, Kind: events.MainRed}}}
+	for name, c := range map[string]struct {
+		log   *events.Log
+		usage any
+		want  []int
+		known bool
+	}{
+		"saved and in memory":   {log, saved, []int{6, 5, 4}, true},
+		"no database":           {log, newFakeStats(), []int{6}, false},
+		"the read fails":        {log, savedMain{fakeStats: newFakeStats(), err: errors.New("down")}, []int{6}, false},
+		"nothing to read":       {nil, nil, nil, false},
+		"a quiet one in memory": {&events.Log{}, nil, nil, true},
+	} {
+		got, known := mergesSeen(context.Background(), c.log, c.usage, "acme/app", lineNow)
+		var prs []int
+		for _, m := range got {
+			prs = append(prs, m.PR)
+		}
+		if known != c.known || !slices.Equal(prs, c.want) {
+			t.Errorf("%s: merges %v, known %v; want %v, %v", name, prs, known, c.want, c.known)
+		}
 	}
 }

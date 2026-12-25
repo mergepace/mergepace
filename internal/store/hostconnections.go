@@ -13,6 +13,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
+	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/workspaces"
@@ -111,6 +112,23 @@ func (db *DB) HostConnectionOfRepo(ctx context.Context, host, repoID string) (c 
 	list, err := db.hostConnections(ctx, `id = (SELECT connection_id FROM host_connection_repos WHERE host = $1 AND repo_id = $2)`, host, repoID)
 	if err != nil || len(list) == 0 {
 		return c, false, err
+	}
+	return list[0], true, nil
+}
+
+// ConnectedRepo is hostsource.Store's. Paths differ in more than case on every
+// host, so case doesn't count. When one repository was moved and another took
+// its path before the first was read again, two rows can have it: then neither
+// is given, as which one is meant can't be told.
+func (db *DB) ConnectedRepo(ctx context.Context, host, path string) (hostsource.Found, bool, error) {
+	rows, err := db.pool.Query(ctx, `SELECT r.repo_id, c.group_id FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
+		WHERE r.host = $1 AND lower(r.repo_path) = lower($2) LIMIT 2`, host, path)
+	if err != nil {
+		return hostsource.Found{}, false, err
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[hostsource.Found])
+	if err != nil || len(list) != 1 {
+		return hostsource.Found{}, false, err
 	}
 	return list[0], true, nil
 }
@@ -315,4 +333,7 @@ func (db *DB) HostHooksMissing(ctx context.Context, host string, ownerIDs []stri
 	return out, err
 }
 
-var _ hosthooks.Store = (*DB)(nil)
+var (
+	_ hosthooks.Store  = (*DB)(nil)
+	_ hostsource.Store = (*DB)(nil)
+)

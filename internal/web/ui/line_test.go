@@ -46,6 +46,7 @@ func TestSaid(t *testing.T) {
 		want string
 	}{
 		{Line{}, "Right now: nothing is moving."},
+		{Line{Unread: true}, "Right now: the changes couldn't be read."},
 		{Line{Rows: []LineRow{now}}, "Right now: 1 change on the way."},
 		{Line{Rows: []LineRow{stop, now}, More: 3}, "Right now: 5 changes on the way, 1 needs you."},
 		{Line{Rows: []LineRow{stop, stop}, Main: MainBlock{Red: true}}, "Right now: tests fail on main, 2 changes on the way, 2 need you."},

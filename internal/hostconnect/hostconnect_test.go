@@ -78,3 +78,28 @@ func TestNamesFromAnotherHost(t *testing.T) {
 		t.Error("a name without its host")
 	}
 }
+
+// The name a repository on another host goes by has one slash, is never one of
+// the main host's, and leads back to its path.
+func TestRepoName(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]string{
+		"acme/web":          "forge.example:acme/web",
+		"acme/apps/web":     "forge.example:acme/apps:web",
+		"acme/a/b/web.site": "forge.example:acme/a:b:web.site",
+	} {
+		got := RepoName("forge.example", path)
+		if got != want {
+			t.Errorf("%s is named %s, want %s", path, got, want)
+		}
+		if host, back, ok := SplitRepo(got); !ok || host != "forge.example" || back != path {
+			t.Errorf("%s leads to %s on %s, %v", got, back, host, ok)
+		}
+	}
+	for _, name := range []string{"", "acme/web", "acme", "forge.example:acme", "forge.example:acme/", "forge.example:/web", ":acme/web",
+		"forge.example:acme/apps/web", "forge.example:acme/apps::web", "forge.example:acme/..:web", "forge.example:a:b/web"} {
+		if host, path, ok := SplitRepo(name); ok {
+			t.Errorf("%q is taken for %s on %s", name, path, host)
+		}
+	}
+}
