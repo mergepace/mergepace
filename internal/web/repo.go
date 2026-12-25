@@ -1022,6 +1022,9 @@ type stuckLine struct {
 	// RefURLs are the links of Refs, one each ("" when a ref isn't a pull
 	// request), for a grouped item's folded list (#5808).
 	RefURLs []string
+	// OnIt: Mergepace is already dealing with it (stuck.Item.ByItself), so
+	// it doesn't count as Needs you (agoWords sets it).
+	OnIt bool
 }
 
 // givenBackLines are the set-aside lines of the queue's tasks set aside
@@ -1236,6 +1239,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 // the time they were read. The lists are copied before they change: the
 // cached d is shared.
 func (d *liveData) agoWords(now time.Time) {
+	d.Stuck = markOnIt(d.Stuck, now)
 	if !d.LastAt.IsZero() {
 		d.LastAgo = agoMark(d.LastAt, now)
 	}
@@ -1378,6 +1382,9 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil {
 		d.Recovery = n
 		d.Waiting += n.Items()
+		if n.onIt(d.Stuck) {
+			d.Waiting--
+		}
 	}
 	if n := s.tokenNeedFor(ctx, r, d.Repo); n != nil {
 		d.TokenReport = n
@@ -2764,6 +2771,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	// with the same Hand it out again as review rounds (#5114).
 	d.Held = s.heldRowsFor(ctx, repo, q.Tasks)
 	d.Stuck = append(d.Stuck, givenBackLines(d.Held, q.Tasks, d.Stuck)...)
+	d.Stuck = markOnIt(d.Stuck, s.Now())
 	d.Held = heldForAllow(append(d.Held, heldInWork(ctx, s, repo, q.HeldInWork, d.Over)...))
 	d.Waivable = s.waivableRows(ctx, repo, d.Stuck)
 	d.Reached = s.budgetReachedRows(ctx, repo)
@@ -2857,7 +2865,7 @@ func (d liveData) stuckForYou() []stuckLine {
 	}
 	var out []stuckLine
 	for _, it := range d.Stuck {
-		if it.Kind == stuck.MainRed || listed[strings.TrimPrefix(it.Ref, "PR ")] {
+		if it.Kind == stuck.MainRed || it.OnIt || listed[strings.TrimPrefix(it.Ref, "PR ")] {
 			continue
 		}
 		out = append(out, it)

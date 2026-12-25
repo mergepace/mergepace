@@ -61,6 +61,7 @@ Replaces the answer card and the live junction on Today. The old top said "3 thi
 - One side: the page's `h1` ("3 things need you", "Nothing needs you", "Tests fail on main"), one sentence, then Pause everything and Going away as quiet links that open the same choices as before.
 - Other side: the Needs-you items, at most 3; the rest and the suggestions fold as before. The first is open: its title, one or two sentences of why, the buttons the item already has, and a link. The others show their title and one small button that opens the item; it never acts.
 - One filled button on the page: the first item's.
+- An item needs a person only when a person can do something Mergepace isn't already doing (owner, 2026-12-25). What Mergepace is dealing with folds under them as "Mergepace is on it: 3 things": not counted anywhere, never red on the line or the board. One that lasts too long (4 hours for an abandoned draft, a day for the rest) counts again.
 - With no items, the same place says what merged since the person was last here.
 - The sentence is never more hopeful than the facts: "Everything else carries on without you" only while an agent works or a pull request moves.
 

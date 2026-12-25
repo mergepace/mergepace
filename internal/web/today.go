@@ -22,9 +22,10 @@ const todayNeedsShown = 3
 
 // todayNeeds is Today's Needs you: the one set of things that wait for a
 // person here (All), split into the items shown and the rest, folded; and
-// the suggestions (proposals), which wait for no one and fold as "no rush".
+// the suggestions (proposals), which wait for no one and fold as "no rush";
+// and OnIt, what Mergepace is already dealing with, folded and not counted.
 type todayNeeds struct {
-	All, Shown, More, Suggestions []uiRow
+	All, Shown, More, OnIt, Suggestions []uiRow
 }
 
 // needItem is one of the items Today shows, as its template draws it.
@@ -62,6 +63,10 @@ func (d liveData) Needs() todayNeeds {
 		}
 		if strings.HasPrefix(r.ID, proposalRowPrefix) {
 			n.Suggestions = append(n.Suggestions, r)
+			continue
+		}
+		if r.OnIt {
+			n.OnIt = append(n.OnIt, r)
 			continue
 		}
 		n.All = append(n.All, r)
