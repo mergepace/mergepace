@@ -273,6 +273,17 @@ func (s *Server) linkGitHub(w http.ResponseWriter, r *http.Request) {
 	goTo(w, r, to)
 }
 
+// linkHostRoutes serves linking another code host's sign-in, and says on the
+// account page what goes wrong with one.
+func linkHostRoutes(s *Server, mux *http.ServeMux) {
+	mux.Handle("POST "+linkHostPath, s.linkOrigin(linkHost(s)))
+	if h := s.MoreSignIns.Hosts; h != nil {
+		h.LinkProblem = func(w http.ResponseWriter, r *http.Request, code int, problem string) {
+			s.accountAnswer(w, r, code, problem+msgNothingLinked)
+		}
+	}
+}
+
 // linkHost is POST linkHostPath: "Link another", another code host.
 func linkHost(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
