@@ -16,13 +16,16 @@ func TestReopenedIssues(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	keep := 24 * time.Hour
-	read := func(repo string, since time.Time, most int) map[int]time.Time {
+	must := func(got map[int]time.Time, err error) map[int]time.Time {
 		t.Helper()
-		got, err := db.ReopenedIssues(ctx, repo, since, most)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
+	}
+	read := func(repo string, since time.Time, most int) map[int]time.Time {
+		t.Helper()
+		return must(db.ReopenedIssues(ctx, repo, since, most))
 	}
 	if got := read("acme/app", t0.Add(-keep), 10); len(got) != 0 {
 		t.Fatalf("reopened issues before any save: %v", got)
