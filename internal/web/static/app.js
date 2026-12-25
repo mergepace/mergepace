@@ -481,7 +481,7 @@ document.addEventListener("htmx:configRequest", function (e) {
     if (mpNoFocus()) at = sent && sent._mpAt;
     if (at) {
       if (at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
-      b.at = { el: at, value: at.value, from: at.selectionStart, to: at.selectionEnd, top: at.getBoundingClientRect().top, y: scrollY };
+      b.at = { el: at, value: at.value, from: at.selectionStart, to: at.selectionEnd, top: at.getBoundingClientRect().top };
     }
     if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
       var own = d.requestConfig.elt.closest("details");
@@ -519,9 +519,8 @@ document.addEventListener("htmx:configRequest", function (e) {
     }
     // It stays where it is on screen: what is drawn above it pushes it away,
     // and some browsers follow what the answer replaced.
-    // A scroll since it was measured moved it on screen by itself: that is
-    // the person's, not the redraw's, and is not scrolled back.
-    var by = f.getClientRects().length ? f.getBoundingClientRect().top - (at.top - (scrollY - at.y)) : 0;
+    // A page that gets shorter for a moment is scrolled by the browser itself.
+    var by = f.getClientRects().length ? f.getBoundingClientRect().top - at.top : 0;
     if (!settled && at.top >= 0 && at.top < innerHeight && Math.abs(by) >= 1) scrollBy(0, by);
   }
   // again is what had the focus, or the one drawn in its stead.
@@ -554,6 +553,11 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
   document.addEventListener("htmx:beforeSend", function (e) { if (press(e.detail)) waiting++; });
   document.addEventListener("htmx:afterRequest", function (e) { if (press(e.detail) && waiting) waiting--; });
+  // Measured again last, right before the redraw (window hears an event after
+  // document): a person's scroll until then counts, and is not undone.
+  window.addEventListener("htmx:beforeSwap", function () {
+    if (before && before.at && before.at.el.isConnected) before.at.top = before.at.el.getBoundingClientRect().top;
+  });
   document.addEventListener("htmx:beforeSwap", function (e) {
     var d = e.detail;
     before = null;

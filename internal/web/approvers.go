@@ -140,7 +140,7 @@ func (s *Server) approversRead(ctx context.Context, owner, name string, reviewer
 	if s.approversFn != nil {
 		return s.approversFn(ctx, owner, name)
 	}
-	return s.GitHub.Approvers(ctx, owner, name, reviewers...)
+	return pullReads(s, owner+"/"+name).Approvers(ctx, owner, name, reviewers...)
 }
 
 // sameFold reports whether a and b hold the same accounts, in any order

@@ -12,7 +12,9 @@ import (
 // TestAnswersOnScreenBrowser presses buttons in a real browser
 // (e2e/answers.mjs): a question a page asks is on screen, an edit on
 // Customize neither moves the page nor drops the focus, a task card's menu
-// opens in view, hours are on the browser's clock, Turn on is asked and
+// opens in view, a pressed control (+, −, a choice) stays where it is on
+// screen even when the redraw makes the page shorter for a moment (#1140),
+// hours are on the browser's clock, Turn on is asked and
 // answered on Today. It runs only with MERGEPACE_E2E=1 (e2e/README.md).
 func TestAnswersOnScreenBrowser(t *testing.T) {
 	if os.Getenv("MERGEPACE_E2E") != "1" {

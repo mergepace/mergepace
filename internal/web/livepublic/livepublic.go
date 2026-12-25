@@ -36,6 +36,10 @@ const (
 	// confirmedFor is how long a repository counts as public after it was
 	// last confirmed: a backstop for a missed webhook.
 	confirmedFor = 24 * time.Hour
+	// unaskedFor is how long after that the page stays while the code host
+	// can't be asked: a moment's trouble doesn't take it away, and a
+	// repository turned private meanwhile isn't shown for longer.
+	unaskedFor = time.Hour
 	// keptAfterError is how long the last answer still serves while the row
 	// can't be read.
 	keptAfterError = time.Minute
@@ -46,12 +50,24 @@ const (
 	saveTime = 10 * time.Second
 )
 
+// Answer is what the code host says about a repository.
+type Answer int
+
+// The answers. The zero value hides the page.
+const (
+	NotPublic Answer = iota // private, or no longer there under its name
+	Public
+	NotAsked // the code host couldn't be asked just now
+)
+
 // Row is what is saved for a listed repository.
 type Row struct {
-	// Public: the code host said the repository is public, at At.
-	Public bool          `json:"public"`
-	At     time.Time     `json:"at"`
-	View   livepage.View `json:"view"`
+	// Public: the code host said the repository is public, last at
+	// Confirmed. At is when the read this row was made from began.
+	Public    bool          `json:"public"`
+	Confirmed time.Time     `json:"confirmed"`
+	At        time.Time     `json:"at"`
+	View      livepage.View `json:"view"`
 	// Newest is the newest merge's number and Counted when the week's merges
 	// were counted and that merge's steps read: both are kept while they
 	// can't have changed much.
@@ -125,7 +141,7 @@ func (p *Page) view(ctx context.Context, repo string) (string, livepage.View, bo
 			a.ok = false // it may have turned private meanwhile
 		}
 	}
-	if !a.ok || !a.row.Public || now.Sub(a.row.At) >= confirmedFor {
+	if !a.ok || !a.row.Public || now.Sub(a.row.Confirmed) >= confirmedFor {
 		return "", livepage.View{}, false
 	}
 	v := a.row.View
@@ -150,6 +166,9 @@ func (p *Page) load(ctx context.Context, name string) (row Row, found bool, err 
 		p.Log.Warn("live page: couldn't read its saved answer", "repo", name, "err", err)
 		return Row{}, false, err
 	}
+	if row.Confirmed.IsZero() {
+		row.Confirmed = row.At // saved before the two were kept apart (#1139)
+	}
 	return row, found, nil
 }
 
@@ -173,8 +192,8 @@ type Facts struct {
 	// Newest is the newest merge's number, 0 for none.
 	Newest int
 	// Public asks whether the repository is public; fresh means a kept
-	// answer won't do. Not known is no.
-	Public func(ctx context.Context, fresh bool) bool
+	// answer won't do.
+	Public func(ctx context.Context, fresh bool) Answer
 	// Week counts the merges of the last 7 days, and Events are the saved
 	// events of the newest merge's pull request.
 	Week   func(ctx context.Context) (int, error)
@@ -183,21 +202,31 @@ type Facts struct {
 
 // Publish saves repo's public view from the facts of a read of Today's cards.
 // It does nothing for a repository that isn't listed, and saves "not public"
-// unless the code host says it is public. at is when the read began: a row
-// saved after that (Hide) wins.
+// unless the code host says it is public. When the code host can't be asked,
+// a page confirmed less than unaskedFor ago stays, and a hidden one stays
+// hidden. at is when the read began: a row saved after that (Hide) wins.
 func (p *Page) Publish(ctx context.Context, repo string, at time.Time, f Facts) {
 	name, listed := p.Listed(repo)
 	if !listed {
 		return
 	}
 	last, found, err := p.load(ctx, name)
-	if !f.Public(ctx, err != nil || !found || !last.Public) {
+	shown := err == nil && found && last.Public
+	confirmed := at
+	answer := f.Public(ctx, !shown)
+	if answer == NotAsked {
+		if err != nil {
+			return // nor can the last answer be read: leave it as it is
+		}
+		confirmed = last.Confirmed
+	}
+	if answer == NotPublic || answer == NotAsked && (!shown || at.Sub(confirmed) >= unaskedFor) {
 		if err := p.save(ctx, name, Row{At: at}); err != nil {
 			p.Log.Error("live page: couldn't save that a repository isn't public", "repo", name, "err", err)
 		}
 		return
 	}
-	row := Row{Public: true, At: at, Newest: f.Newest, Counted: last.Counted}
+	row := Row{Public: true, Confirmed: confirmed, At: at, Newest: f.Newest, Counted: last.Counted}
 	if last.Public && last.Newest == f.Newest && at.Sub(last.Counted) < countFor {
 		f.MergesLast7, f.Followed = last.View.Main.Merges7Days, nil
 		for _, s := range last.View.Followed.Steps {

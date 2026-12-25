@@ -26,13 +26,13 @@ func TestStartEmptyRecordsTheStartsRule(t *testing.T) {
 	)
 	empty := route.Result{Status: route.Wait, Why: route.PaceReached}
 	s.noteStartEmpty(ctx, "acme/app", "octo/builder-a-s-00000000a1", empty)
-	s.noteStartEmpty(ctx, "acme/app", "octo/builder-b-s-00000000b2", route.Result{Status: route.Wait, Why: route.NoFreeTask})
+	s.noteStartEmpty(ctx, "acme/app", "octo/builder-b-s-00000000b2", route.Result{Status: route.Wait, Why: route.PaceReached, Cause: route.CauseOpenLimit})
 	var groups []stats.PreventedGroup
 	for _, e := range emptyStartEvents(s) {
 		groups = append(groups, stats.PreventedGroup{Kind: e.Kind, Detail: e.Detail, Events: 1})
 	}
 	got := stats.EmptyStartsOf(groups)
-	if got.Total != 2 || got.NewWork != 1 || got.Other != 1 || got.TopWhy != "no_free_task" {
+	if got.Total != 2 || got.NewWork != 1 || got.Other != 1 || got.TopWhy != route.CauseOpenLimit {
 		t.Fatalf("counts %+v from %+v", got, groups)
 	}
 }

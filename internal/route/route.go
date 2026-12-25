@@ -976,7 +976,11 @@ type Result struct {
 	// the usage limits' UsageCodes). It is empty when a task was
 	// assigned or renewed, and for a short wait that none of them fits (the
 	// git host couldn't be read just now): try again in a minute.
-	Why     string         `json:"why,omitempty"`
+	Why string `json:"why,omitempty"`
+	// Cause says what kept the place from the agent when Why is
+	// PaceReached ("" for the pace target itself): for Mergepace's own
+	// records, not in the answer (pacecause.go).
+	Cause   string         `json:"-"`
 	Reason  string         `json:"reason"`
 	Task    *Task          `json:"task,omitempty"`
 	Lease   *lease.Lease   `json:"lease,omitempty"`

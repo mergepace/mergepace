@@ -282,6 +282,7 @@ func TestWatchdogSaysWhyStartsWereEmpty(t *testing.T) {
 	for why, want := range map[string]string{
 		"no_free_task": "The last 3 agents started found no task: no free task",
 		"pace_reached": "",
+		"fix_place":    "",
 		"":             "The last 3 agents started found no task and Mergepace couldn't say why",
 	} {
 		h, _ := watchdogHost(t, threeEmptyStarts(), dispatchNow)

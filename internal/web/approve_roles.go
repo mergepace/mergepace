@@ -47,6 +47,9 @@ func (s *Server) hasWrite(ctx context.Context, repo, login string, id int64) (bo
 	if strings.TrimSpace(login) == "" || id == 0 {
 		return false, nil
 	}
+	if perm, elsewhere, err := roleElsewhere(ctx, s.Router, repo, id); elsewhere {
+		return err == nil && (perm == "admin" || perm == "write"), err
+	}
 	owner, name, _ := strings.Cut(repo, "/")
 	perm, got, err := s.GitHub.Permission(ctx, owner, name, login)
 	if err != nil {
