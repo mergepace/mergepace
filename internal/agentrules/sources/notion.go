@@ -37,6 +37,9 @@ const (
 const (
 	notionMaxCalls = 60
 	notionMaxDepth = 3
+	// notionMaxFolderCalls is the most calls one read of a page and its
+	// child pages (a "+" address) may make in all.
+	notionMaxFolderCalls = 600
 	// notionScopeHeader names the page a child page was found under. It is
 	// set only on calls for a child that the parent's own listing named, so
 	// a folder is read inside the scope of the page that was named. Notion
@@ -45,14 +48,18 @@ const (
 )
 
 // Notion reads a Notion page as Markdown, so an agent can be given it as a
-// reference. It reads only the pages its connection's scope names (and, as
-// a folder, their child pages), never a search of the account. Make one for
-// a connection with NewNotion; the registered one has no token and says so.
+// reference. It reads only the pages its connection's scope names (and, with
+// a "+" after the address, their child pages), never a search of the
+// account. Its calls go through integration.Client, with the connection's
+// Guard on the context when the caller sets one.
 type Notion struct {
 	// Client makes the calls; a shared default client when nil.
 	Client *integration.Client
-	// Token is the internal integration token. It is never shown or logged.
-	Token string
+	// Connection gives the connection the page is read through (its scope
+	// and its token, opened for this call). The registered source has none,
+	// so it says to connect Notion first; internal/docconnect reads through
+	// a workspace's connection with a copy that has one (Through).
+	Connection Opener
 	// Base is the API address; Notion's own when empty (tests point it at a
 	// fake).
 	Base string
@@ -75,13 +82,55 @@ func (n *Notion) client() *integration.Client {
 
 func init() { Default.Register(&Notion{}) }
 
-// Connected is true once an integration token is set.
-func (n *Notion) Connected() bool { return n != nil && n.Token != "" }
+var _ Through = (*Notion)(nil)
 
-// NewNotion makes the source for one connection: its token (opened for this
-// call) and the client its calls go through.
-func NewNotion(token string, client *integration.Client) *Notion {
-	return &Notion{Client: client, Token: token}
+// Connected is true once a connection is set; the registered source has none.
+func (n *Notion) Connected() bool { return n != nil && n.Connection != nil }
+
+// Through is a copy of n that reads through open's connection, with client
+// (nil keeps n's).
+func (n *Notion) Through(client *integration.Client, open Opener) DocSource {
+	out := &Notion{Connection: open}
+	if n != nil {
+		out.Client, out.Base = n.Client, n.Base
+	}
+	if client != nil {
+		out.Client = client
+	}
+	return out
+}
+
+// Within says, with no call, whether the page at address is one of conn's
+// pages. A "+" after the address is ignored: the child pages are read
+// inside the page they were found under.
+func (*Notion) Within(conn integration.Connection, address string) error {
+	id, _, err := notionTarget(address)
+	if err != nil {
+		return err
+	}
+	return notionPlace(conn, id)
+}
+
+// notionPlace refuses a page that isn't one of conn's pages. A page the
+// connection lists in no readable form counts as not listed (fail closed).
+func notionPlace(conn integration.Connection, id string) error {
+	for _, line := range strings.Split(conn.Scope[NotionScopePages], "\n") {
+		if p, err := notionPageID(line); err == nil && p == id {
+			return nil
+		}
+	}
+	return errors.New("That page isn't one this connection may read. An admin can add it to the connection's pages.")
+}
+
+// notionTarget reads an address: the page's ID and whether a "+" after it
+// asks for its child pages too.
+func notionTarget(address string) (id string, children bool, err error) {
+	a := strings.TrimSpace(address)
+	if strings.HasSuffix(a, "+") {
+		a, children = strings.TrimSpace(strings.TrimSuffix(a, "+")), true
+	}
+	id, err = notionPageID(a)
+	return id, children, err
 }
 
 // Name is "notion".
@@ -99,7 +148,7 @@ func (*Notion) Spec() integration.Spec {
 		Area: integration.AreaDocSource, Docs: "docs/doc-sources/notion.md",
 		Scope: []integration.Option{{
 			Key: NotionScopePages, Label: "Pages", Kind: integration.OptionList,
-			Help: "The pages Mergepace may read, one per line, each as the page's ID with dashes, like 01234567-89ab-cdef-0123-456789abcdef (the last 32 characters of its address, with dashes added). Their child pages are included.",
+			Help: "The pages Mergepace may read, one per line, each as the page's ID with dashes, like 01234567-89ab-cdef-0123-456789abcdef (the last 32 characters of its address, with dashes added). A reference reads a page's child pages too when its address ends with +.",
 			Validate: func(v string) error {
 				for _, line := range strings.Split(v, "\n") {
 					if strings.TrimSpace(line) == "" {
@@ -176,9 +225,10 @@ func notionScopeEntry(line string) error {
 	return nil
 }
 
-// Check accepts a Notion page's address or ID. It makes no call.
+// Check accepts a Notion page's address or ID, with + after it for its
+// child pages. It makes no call.
 func (*Notion) Check(address string) error {
-	_, err := notionPageID(address)
+	_, _, err := notionTarget(address)
 	return err
 }
 
@@ -211,24 +261,73 @@ func notionReaches(r integration.Request) (integration.Reach, bool) {
 	return integration.Reach{Key: NotionScopePages, Entry: id}, true
 }
 
-// Read reads the page as Markdown. Its version is the page's last edited
-// time. Images and comments are left out.
+// Read reads the page as Markdown, and with a + after the address its child
+// pages too (at most MaxFolderDocs), as one text. Its version is the page's
+// last edited time; with children it lists theirs too. Images and comments
+// are left out.
 func (n *Notion) Read(ctx context.Context, address string) (Doc, error) {
-	return n.read(ctx, address, "")
-}
-
-// read reads a page. With parent set, the page is a child found under
-// parent: every call is placed in parent's scope, and the page must say
-// parent is its parent page, or it isn't read (fail closed).
-func (n *Notion) read(ctx context.Context, address, parent string) (Doc, error) {
-	id, err := notionPageID(address)
+	id, children, err := notionTarget(address)
 	if err != nil {
 		return Doc{}, err
 	}
-	if strings.TrimSpace(n.token()) == "" {
-		return Doc{}, errors.New("Notion isn't connected. Add the integration token on the Connections page, then share the page with that integration.")
+	rd, err := n.begin(ctx, id)
+	if err != nil {
+		return Doc{}, err
 	}
-	rd := &notionRead{n: n, ctx: ctx, root: id, parent: parent}
+	doc, err := rd.page(id, "")
+	if err != nil || !children {
+		return doc, err
+	}
+	kids, note, err := rd.children(id)
+	if err != nil {
+		return Doc{}, err
+	}
+	var text strings.Builder
+	text.WriteString(doc.Text)
+	version := []string{doc.Version}
+	for _, k := range kids {
+		d, err := rd.page(k, id)
+		if err != nil {
+			return Doc{}, err
+		}
+		text.WriteString("\n\n## " + oneLine(d.Title) + "\n\n" + d.Text)
+		version = append(version, k+"="+d.Version)
+	}
+	if note != "" {
+		text.WriteString("\n\n" + note)
+	}
+	doc.Text, doc.Version = strings.TrimSpace(text.String()), strings.Join(version, ";")
+	return doc, nil
+}
+
+var errNotionNotConnected = errors.New("Notion isn't connected here. Connect it first, then add the page.")
+
+// begin opens the connection for one read of the page id: its token, and
+// the page must be one the connection lists (no call, so a page taken off
+// the list is refused before anything is sent).
+func (n *Notion) begin(ctx context.Context, id string) (*notionRead, error) {
+	if n == nil || n.Connection == nil {
+		return nil, errNotionNotConnected
+	}
+	conn, err := n.Connection(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := notionPlace(conn, id); err != nil {
+		return nil, err
+	}
+	tok := strings.TrimSpace(conn.Secrets[NotionSecretToken])
+	if tok == "" {
+		return nil, errors.New("The connection has no token. Add the integration token to the Notion connection.")
+	}
+	return &notionRead{n: n, ctx: ctx, token: tok}, nil
+}
+
+// page reads one page. With parent set, the page is a child found under
+// parent: every call is placed in parent's scope, and the page must say
+// parent is its parent page, or it isn't read (fail closed).
+func (r *notionRead) page(id, parent string) (Doc, error) {
+	r.root, r.parent, r.calls = id, parent, 0
 	var page struct {
 		LastEdited string `json:"last_edited_time"`
 		Archived   bool   `json:"archived"`
@@ -241,13 +340,12 @@ func (n *Notion) read(ctx context.Context, address, parent string) (Doc, error) 
 			Title []notionText `json:"title"`
 		} `json:"properties"`
 	}
-	if err := rd.get("/v1/pages/"+id, "", &page); err != nil {
+	if err := r.get("/v1/pages/"+id, "", &page); err != nil {
 		return Doc{}, err
 	}
 	if parent != "" {
-		// Notion's listing named the child, but the caller passed it: check
-		// with the page itself. A parent that isn't a page, or isn't this
-		// one, or that can't be read, is refused.
+		// Notion's listing named the child, but check with the page itself.
+		// A parent that isn't a page, or isn't this one, is refused.
 		got, err := notionPageID(page.Parent.PageID)
 		if page.Parent.Type != "page_id" || err != nil || got != parent {
 			return Doc{}, errNotionNotChild
@@ -264,7 +362,7 @@ func (n *Notion) read(ctx context.Context, address, parent string) (Doc, error) 
 		}
 	}
 	var out strings.Builder
-	if err := rd.blocks(id, "", 0, &out); err != nil {
+	if err := r.blocks(id, "", 0, &out); err != nil {
 		return Doc{}, err
 	}
 	text := strings.TrimSpace(out.String())
@@ -278,35 +376,24 @@ func (n *Notion) read(ctx context.Context, address, parent string) (Doc, error) 
 	return Doc{Title: title, Text: text, Version: version}, nil
 }
 
-func (n *Notion) token() string {
-	if n == nil {
-		return ""
-	}
-	return n.Token
-}
-
-// Children lists the child pages of a page, as addresses (IDs) Read takes,
-// at most MaxFolderDocs, with a plain note when some were left out. A child
-// is read with ReadChild, inside the scope of the page it was found under.
-func (n *Notion) Children(ctx context.Context, address string) ([]string, string, error) {
-	id, err := notionPageID(address)
-	if err != nil {
-		return nil, "", err
-	}
-	if strings.TrimSpace(n.token()) == "" {
-		return nil, "", errors.New("Notion isn't connected. Add the integration token on the Connections page, then share the page with that integration.")
-	}
-	rd := &notionRead{n: n, ctx: ctx, root: id}
+// children lists the IDs of the child pages of page id, at most
+// MaxFolderDocs, with a plain note when some were left out. Only blocks
+// Notion says are child pages count; each is checked again when read.
+func (r *notionRead) children(id string) ([]string, string, error) {
+	r.root, r.parent, r.calls = id, "", 0
 	var ids []string
 	cursor := ""
 	for {
 		var res notionBlocks
-		if err := rd.get("/v1/blocks/"+id+"/children", cursor, &res); err != nil {
+		if err := r.get("/v1/blocks/"+id+"/children", cursor, &res); err != nil {
 			return nil, "", err
 		}
 		for _, b := range res.Results {
-			if b.Type == "child_page" {
-				ids = append(ids, b.ID)
+			if b.Type != "child_page" {
+				continue
+			}
+			if cid, err := notionPageID(b.ID); err == nil {
+				ids = append(ids, cid)
 			}
 		}
 		if !res.HasMore || res.NextCursor == "" || len(ids) > MaxFolderDocs {
@@ -318,27 +405,19 @@ func (n *Notion) Children(ctx context.Context, address string) ([]string, string
 	return ids, note, nil
 }
 
-// ReadChild reads a child page that Children named under parent. The child
-// is read only when Notion says its parent page is parent: any other page,
-// or one whose parent can't be told, is refused.
-func (n *Notion) ReadChild(ctx context.Context, parent, child string) (Doc, error) {
-	p, err := notionPageID(parent)
-	if err != nil {
-		return Doc{}, err
-	}
-	return n.read(ctx, child, p)
-}
-
 var errNotionNotChild = errors.New("That Notion page isn't a child page of the page it was listed under, so Mergepace didn't read it. Add the page itself to the connection's pages to read it.")
 
-// notionRead is one read's state: its call budget, and the parent a child
-// page was found under (empty for a page read on its own).
+// notionRead is one read's state: the token it makes calls with, its call
+// budgets, and the parent a child page was found under (empty for a page
+// read on its own).
 type notionRead struct {
 	n      *Notion
 	ctx    context.Context
+	token  string
 	root   string
 	parent string
 	calls  int
+	total  int
 }
 
 // scopePage is the page whose scope every call of this read is placed in:
@@ -353,7 +432,8 @@ func (r *notionRead) scopePage() string {
 // get reads one Notion answer into out. Every call is a GET to a page or a
 // page's blocks, so a read can't change anything in Notion.
 func (r *notionRead) get(path, cursor string, out any) error {
-	if r.calls++; r.calls > notionMaxCalls {
+	r.calls++
+	if r.total++; r.calls > notionMaxCalls || r.total > notionMaxFolderCalls {
 		return errors.New("That Notion page is too big to read: it has too many nested blocks. Split it into smaller pages.")
 	}
 	u := strings.TrimRight(r.n.Base, "/")
@@ -370,7 +450,7 @@ func (r *notionRead) get(path, cursor string, out any) error {
 	resp, err := r.n.client().JSON(r.ctx, integration.Request{
 		URL: u,
 		Header: http.Header{
-			"Authorization":   {"Bearer " + r.n.Token},
+			"Authorization":   {"Bearer " + r.token},
 			"Notion-Version":  {notionVersion},
 			notionScopeHeader: {r.scopePage()},
 		},
@@ -389,6 +469,35 @@ func (r *notionRead) get(path, cursor string, out any) error {
 		return err
 	}
 	return nil
+}
+
+// Test reads each of the connection's pages (at most 10) and says how many
+// it could read, for the connection's own test.
+func (n *Notion) Test(ctx context.Context, conn integration.Connection) (string, error) {
+	tok := strings.TrimSpace(conn.Secrets[NotionSecretToken])
+	if tok == "" {
+		return "", errors.New("The connection has no token. Add the integration token to the Notion connection.")
+	}
+	var pages []string
+	for _, line := range strings.Split(conn.Scope[NotionScopePages], "\n") {
+		if id, err := notionPageID(line); err == nil {
+			pages = append(pages, id)
+		}
+	}
+	if len(pages) == 0 {
+		return "", errors.New("The connection lists no pages. Add the pages Mergepace may read, then share each with the integration.")
+	}
+	if len(pages) > 10 {
+		pages = pages[:10]
+	}
+	for _, id := range pages {
+		r := &notionRead{n: n, ctx: ctx, token: tok, root: id}
+		var out struct{}
+		if err := r.get("/v1/pages/"+id, "", &out); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("Read %d of the connection's pages.", len(pages)), nil
 }
 
 var notionNotShared = errors.New("Notion can't find that page. Share it with the integration (in Notion: the page's \"...\" menu, then Connections), and check its address.")
