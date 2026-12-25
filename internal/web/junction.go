@@ -30,8 +30,9 @@ const mergesKept = 30 * time.Hour
 
 // mergeSeen is a merge as the cards save it.
 type mergeSeen struct {
-	PR int
-	At time.Time
+	PR    int
+	At    time.Time
+	Title string
 }
 
 // mergesSeen is repo's merges of the last mergesKept and the newest three
@@ -65,7 +66,7 @@ func mergesSeen(ctx context.Context, log *events.Log, usage any, repo string, no
 func mergesOf(evs []events.Event) (out []todayline.Merge) {
 	for _, e := range evs {
 		if e.Kind == events.PRMerged {
-			out = append(out, todayline.Merge{PR: e.PR, At: e.At})
+			out = append(out, todayline.Merge{PR: e.PR, At: e.At, Title: e.Title})
 		}
 	}
 	return out

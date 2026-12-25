@@ -100,6 +100,9 @@ type repoAlerts struct {
 	// read at.
 	Branch, Head string
 	at           time.Time // when Head was last asked for
+	// refused is when the code host last refused to say the head (an empty
+	// repository, or one the App can't read); zero once it said it.
+	refused time.Time
 }
 
 // statusIssueSync is how the last update of a repository's issue went.
@@ -285,12 +288,28 @@ func (st *statusIssueState) keep(repos []string) {
 // statusIssuesOn says whether this server can keep status issues.
 func (s *Server) statusIssuesOn() bool { return s.RepoFiles != nil && s.StatusIssues != nil }
 
+// defaultHeadSince is rf.DefaultHead; was is the default branch at the last
+// read ("" when there was none). A code host that can (HeadSince) then reads
+// the branch's name and its head side by side: a page waits for this once a
+// minute (#997).
+func defaultHeadSince(ctx context.Context, rf route.RepoFiles, owner, name, was string) (branch, head string, err error) {
+	if h, ok := rf.(interface {
+		DefaultHeadSince(ctx context.Context, owner, name, was string) (branch, head string, err error)
+	}); ok && was != "" {
+		return h.DefaultHeadSince(ctx, owner, name, was)
+	}
+	return rf.DefaultHead(ctx, owner, name)
+}
+
 // repoAlertsFor reads what repo's own .mergepace.yml says about the
 // status issue. A read newer than fresh is used as it is; otherwise the
 // default branch's head is asked for, and the file is read again only
 // when the head moved (a push), so each repository costs one file read per
 // push. While the head or the file can't be read, the last good read is
-// kept; without one the answer is NotRead (off).
+// kept; without one the answer is NotRead (off). A refusal (cantRead: an
+// empty repository, or one the App can't read) isn't asked about again
+// within fresh, so the parts of one page don't each wait for it (#997); any
+// other failure is.
 func (s *Server) repoAlertsFor(ctx context.Context, repo string, fresh time.Duration) repoAlerts {
 	if s.RepoFiles == nil {
 		return repoAlerts{}
@@ -298,17 +317,21 @@ func (s *Server) repoAlertsFor(ctx context.Context, repo string, fresh time.Dura
 	defer s.statusIssue.lock(repo)()
 	now := s.Now()
 	last, kept := s.statusIssue.getAlerts(repo)
-	if kept && fresh > 0 && now.Sub(last.at) < fresh {
+	if kept && fresh > 0 && (now.Sub(last.at) < fresh || now.Sub(last.refused) < fresh) {
 		return last
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	branch, head, err := s.RepoFiles.DefaultHead(ctx, owner, name)
+	branch, head, err := defaultHeadSince(ctx, s.RepoFiles, owner, name, last.Branch)
 	if err != nil {
 		s.Log.Warn("repository file: couldn't read the default branch", "repo", repo, "err", err)
+		if cantRead(err) {
+			last.refused = now
+			s.statusIssue.putAlerts(repo, last)
+		}
 		return last
 	}
 	if kept && last.Head == head && last.Branch == branch {
-		last.at = now
+		last.at, last.refused = now, time.Time{}
 		s.statusIssue.putAlerts(repo, last)
 		return last
 	}

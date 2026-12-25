@@ -20,19 +20,24 @@ const MaxMainEvents = 20000
 // red is known. Oldest first; names match without case. It reads the
 // events_audit index, a short range per kind.
 func (db *DB) MainEvents(ctx context.Context, repo string, from, to time.Time) ([]events.Event, error) {
-	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, pr, detail FROM (
-		(SELECT DISTINCT ON (kind) id, at, repo, kind, agent, pr, detail FROM events
+	rows, err := db.pool.Query(ctx, `SELECT at, repo, kind, agent, pr, detail, title FROM (
+		(SELECT DISTINCT ON (kind) id, at, repo, kind, agent, pr, detail, title FROM events
 			WHERE lower(repo) = lower($1) AND kind = ANY($4) AND at < $2
 			ORDER BY kind, at DESC, id DESC)
 		UNION ALL
-		(SELECT id, at, repo, kind, agent, pr, detail FROM events
+		(SELECT id, at, repo, kind, agent, pr, detail, title FROM events
 			WHERE lower(repo) = lower($1) AND kind = ANY($5) AND at >= $2 AND at <= $3
 			ORDER BY at DESC, id DESC LIMIT $6)
 	) e ORDER BY at DESC, id DESC`, repo, from.UTC(), to.UTC(), []string{events.MainRed, events.MainGreen}, events.MainEventKinds, MaxMainEvents)
 	if err != nil {
 		return nil, err
 	}
-	list, err := shortEvents(rows)
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (events.Event, error) {
+		var e events.Event
+		err := row.Scan(&e.At, &e.Repo, &e.Kind, &e.Agent, &e.PR, &e.Detail, &e.Title)
+		e.At = e.At.UTC()
+		return e, err
+	})
 	slices.Reverse(list)
 	return list, err
 }

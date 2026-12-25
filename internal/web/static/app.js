@@ -1041,7 +1041,12 @@ document.addEventListener("change", function (e) {
   var zone = "";
   try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (err) {}
   if (!/^[\w+\/-]+$/.test(zone)) return;
+  var known = ("; " + document.cookie + ";").indexOf("; mp_zone=" + zone + ";") >= 0;
   document.cookie = "mp_zone=" + zone + "; path=/; max-age=31536000; samesite=lax" + (location.protocol === "https:" ? "; secure" : "");
+  // "Merged today" on Today and Work is this person's day.
+  if (!known) window.addEventListener("load", function () {
+    document.querySelectorAll("#junction, #work-board").forEach(function (el) { htmx.trigger(el, "mp:changed"); });
+  });
   var part = document.querySelector("[data-zone]");
   if (!part || part.getAttribute("data-zone") === zone) return;
   var id = "#" + part.id;

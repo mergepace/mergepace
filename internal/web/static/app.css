@@ -831,7 +831,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-range svg { width: 100%; height: 22px; display: block; }
 /* Bars under each other share their columns, so an hour is the same length in each. */
 .mp-hours { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: center; margin-bottom: var(--sp-2); }
-.mp-hours .mp-range { display: contents; }
+.mp-hours .mp-range { grid-column: 1 / -1; grid-template-columns: subgrid; margin: 0; }
 .mp-range .track { fill: var(--neutral-bg); }
 .mp-range .span { fill: var(--state-go); }
 .mp-range-label { color: var(--muted); font-size: var(--fs-sm); }
@@ -1132,6 +1132,8 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .mp-line-rows, .mp-main ul, .mp-waits ul { list-style: none; margin: 0; padding: 0; }
 .mp-line-row { align-items: center; border-top: 1px solid var(--rule); padding: var(--sp-2) 0; min-height: 60px; }
 .mp-line-who { min-width: 0; padding-right: var(--sp-5); line-height: 1.3; overflow-wrap: anywhere; }
+.mp-line-who a { position: relative; }
+.mp-line-who a::after { content: ""; position: absolute; inset: -12px 0; } /* 44 px to press, one line to read */
 .mp-line-who a, .mp-line-who strong { display: block; color: var(--paper); font-weight: 600; text-decoration: none; }
 .mp-line-who a:hover { text-decoration: underline; }
 .mp-line-who > span { font-size: var(--fs-sm); color: color-mix(in srgb, var(--on-pine) 70%, var(--on-pine-muted)); }
@@ -1154,7 +1156,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .mp-main p { margin: 0 0 var(--sp-4); font-weight: 500; }
 .mp-main-n strong { display: block; font-family: var(--display); font-size: var(--fs-hero); line-height: 1; }
 .mp-main li { display: flex; justify-content: space-between; gap: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--paper) 40%, transparent); font-size: var(--fs-sm); }
-.mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 36px; }
+.mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; }
 .mp-waits { display: grid; grid-template-columns: minmax(180px, 27%) minmax(0, 1fr); border-top: 1px solid var(--rule); padding: var(--sp-4) var(--sp-5) 0 0; }
 .mp-waits p { margin: 0; padding-right: var(--sp-5); }
 .mp-waits p strong { display: block; color: var(--paper); font-weight: 600; }
@@ -1177,7 +1179,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
   .mp-line-who a { display: flex; align-items: flex-end; min-height: 44px; }
   .mp-line-track > .at { flex: 0 0 auto; padding: 0 var(--sp-1); }
   .mp-main { width: auto; padding: var(--sp-5) var(--sp-4); }
-  .mp-main li a, .mp-main li span { min-height: 44px; min-width: 44px; }
+  .mp-main li a, .mp-main li span { min-width: 44px; }
 }
 
 /* Phone pass (#199, docs/design/app "Accessibility"): 44 px targets on phones.

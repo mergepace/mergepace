@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +67,10 @@ type RepoOwnerStore interface {
 	TakeOnRepoOwned(ctx context.Context, repo string, ownerID int64, now time.Time, delivered bool) (bool, error)
 	// NoteRepoOwners records ownerID for repos the app was just added to.
 	NoteRepoOwners(ctx context.Context, repos []string, ownerID int64) error
+	// FillRepoOwner records ownerID on a repository that has none, from a
+	// signed delivery that names its repository ID on host, and returns
+	// the ID recorded (store.DB.FillRepoOwner).
+	FillRepoOwner(ctx context.Context, repo, host, repoID string, ownerID int64) (int64, error)
 	// OwnerIDOf reads the owner account IDs recorded for org's
 	// repositories.
 	OwnerIDOf(ctx context.Context, org string) (store.RepoOwners, error)
@@ -116,6 +121,7 @@ const takeOnWait = 5 * time.Second
 type takenRepos struct {
 	mu     sync.Mutex
 	at     map[string]time.Time
+	owned  map[string]int64 // by the same names: the owner recorded for it (fillOwner)
 	loaded bool
 	tried  time.Time
 }
@@ -215,6 +221,46 @@ func (s *Server) takeOnRepo(ctx context.Context, repo string) (int, string) {
 	return s.orgRepoTake(ctx, repo, false, 0)
 }
 
+// fillOwner records the account ID of r's owner, from the signed delivery
+// that names r, on a repository taken on without one (#325), so its real
+// owner can use the Stop page. This copy asks the database until the
+// repository has one, then no more. A failure is logged and the delivery
+// goes on: the next one tries again, and until then the page refuses.
+func fillOwner(ctx context.Context, s *Server, r *webhookRepo) {
+	st, ownerID := s.repoOwners(), repoOwnerID(r)
+	if st == nil || ownerID <= 0 || r.ID <= 0 || s.GitHub == nil || !validRepo(r.FullName) {
+		return
+	}
+	key, t := strings.ToLower(r.FullName), &s.removedRepos().taken
+	t.mu.Lock()
+	got := t.owned[key]
+	t.mu.Unlock()
+	if got == ownerID {
+		return
+	}
+	if got == 0 {
+		ctx, cancel := context.WithTimeout(ctx, takeOnWait)
+		defer cancel()
+		var err error
+		if got, err = st.FillRepoOwner(ctx, r.FullName, s.GitHub.Host(), strconv.FormatInt(r.ID, 10), ownerID); err != nil {
+			s.Log.Warn("webhook: couldn't record the repository's owner", "repo", r.FullName, "err", err)
+			return
+		}
+	}
+	if got != ownerID {
+		s.Log.Warn("webhook: the delivery names another owner than the one recorded, or the name may be another repository's now; nothing recorded", "repo", r.FullName, "named", ownerID, "recorded", got)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, held := t.at[key]; held { // bounded with it: forgotten and evicted together
+		if t.owned == nil {
+			t.owned = map[string]int64{}
+		}
+		t.owned[key] = ownerID
+	}
+}
+
 // deliveryTakeOn is takeOnRepo for a delivery from the code host: a
 // repository "Stop using Mergepace" freed isn't taken back. While the
 // repositories can't be counted, a delivery is let through only for a
@@ -290,6 +336,7 @@ func (s *Server) noteTaken(key string, now time.Time) {
 		slices.SortFunc(all, func(a, b entry) int { return a.at.Compare(b.at) })
 		for _, e := range all[:max(1, len(all)/10)] {
 			delete(t.at, e.key)
+			delete(t.owned, e.key)
 		}
 	}
 	t.at[key] = now
@@ -302,6 +349,7 @@ func (s *Server) forgetTaken(repos ...string) {
 	defer t.mu.Unlock()
 	for _, r := range repos {
 		delete(t.at, strings.ToLower(r))
+		delete(t.owned, strings.ToLower(r))
 	}
 }
 
