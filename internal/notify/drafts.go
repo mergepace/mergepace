@@ -660,11 +660,16 @@ const KindReportAnswer = "report_answer"
 // server copy delivering it adds nothing. It opens their report. base is
 // Mergepace's address ("" for a link with no address).
 func ReportAnswerDraft(caseID, msg int64, base string) Draft {
-	return Draft{Item: Item{
-		Kind: KindReportAnswer, Text: "Mergepace's team answered your report.",
-		Link: strings.TrimSuffix(base, "/") + "/support/" + strconv.FormatInt(caseID, 10),
-		Key:  "report_answer:" + strconv.FormatInt(msg, 10),
-	}}
+	return reportDraft(KindReportAnswer, "Mergepace's team answered your report.", base, "/support/", caseID, "report_answer:", msg)
+}
+
+// reportDraft is a notification about message msg on the report on case
+// caseID: its link is base and path, then the case's ID; its key key, then
+// msg's ID.
+func reportDraft(kind, text, base, path string, caseID int64, key string, msg int64) Draft {
+	return Draft{Item: Item{Kind: kind, Text: text,
+		Link: strings.TrimSuffix(base, "/") + path + strconv.FormatInt(caseID, 10),
+		Key:  key + strconv.FormatInt(msg, 10)}}
 }
 
 // ReportMessageDraft is the operators' notification that the sender of the
@@ -672,11 +677,7 @@ func ReportAnswerDraft(caseID, msg int64, base string) Draft {
 // One per message, so each message tells them once, however many server
 // copies deliver it. It quotes nothing of the message.
 func ReportMessageDraft(caseID, msg int64, base string) Draft {
-	return Draft{Item: Item{
-		Kind: KindOperatorCase, Text: "Someone answered on their report: it needs you.",
-		Link: strings.TrimSuffix(base, "/") + "/admin/case/" + strconv.FormatInt(caseID, 10),
-		Key:  "operator_report_message:" + strconv.FormatInt(msg, 10),
-	}}
+	return reportDraft(KindOperatorCase, "Someone answered on their report: it needs you.", base, "/admin/case/", caseID, "operator_report_message:", msg)
 }
 
 // DeliverToOperators gives d to each of people (the operators who have
