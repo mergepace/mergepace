@@ -262,3 +262,45 @@ func TestBelowLockSetByWorkspace(t *testing.T) {
 		t.Fatalf("BelowLock without the workspace's lock = %v, want nil", err)
 	}
 }
+
+// A project's rules for agents and references copied onto a repository
+// (CopiedFrom, #326) are still named after the project, so their
+// principles keep their ids (project:pN) and their references are found
+// where the project's were saved; any other value it set is named after
+// the workspace, as one the workspace set itself.
+func TestCopiedFromProjectKeepsItsNames(t *testing.T) {
+	t.Parallel()
+	srv := server()
+	from := &Ref{Kind: Project, ID: projectRef.ID, Name: projectRef.Name}
+	rule := agentrules.Block{Title: "Style", Text: "Follow the style guide.", Principle: agentrules.Principle{ID: "p1", CheckedBy: "reviewer"}}
+	style := agentrules.Reference{Source: "web", Address: "https://example.com/style", Title: "Style guide"}
+	repo := &Level{Ref: repoRef, Settings: map[Setting]Entry{
+		AgentRules: {Workspace: &FromWorkspace{SetBy: SetByWorkspace, Value: []agentrules.Block{rule}, Lock: Locked, CopiedFrom: from}},
+		References: {Workspace: &FromWorkspace{SetBy: SetByWorkspace, Value: []agentrules.Reference{style}, CopiedFrom: from}},
+		Label:      {Workspace: &FromWorkspace{SetBy: SetByWorkspace, Value: "mobile", Lock: Locked, CopiedFrom: from}},
+	}}
+	eff, err := Resolve(Chain{Org: level(orgRef, nil), Repo: repo}, srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := eff.Rules() // the server's starter rules, then the project's
+	if r := rules[len(rules)-1]; r.ID != "project:p1" || r.From.Level != agentrules.LevelProject || r.From.ID != projectRef.ID {
+		t.Errorf("rule: %+v, want the project's principle project:p1", r)
+	}
+	if refs := eff.References(); len(refs) != 1 || refs[0].Level != *from {
+		t.Errorf("references: %+v, want listed at the project", refs)
+	}
+	if got := eff.Get(Label); got.Value != "mobile" || got.LockedBy == nil || got.LockedBy.Kind != Org || got.LockedBy.ID != orgRef.ID {
+		t.Errorf("label: %+v, want locked by the workspace", got)
+	}
+	// Without a project it came from, the rules are the workspace's.
+	e := repo.Settings[AgentRules]
+	e.Workspace = &FromWorkspace{SetBy: SetByWorkspace, Value: []agentrules.Block{rule}}
+	repo.Settings[AgentRules] = e
+	if eff, err = Resolve(Chain{Org: level(orgRef, nil), Repo: repo}, srv); err != nil {
+		t.Fatal(err)
+	}
+	if rules := eff.Rules(); rules[len(rules)-1].ID != "org:p1" {
+		t.Errorf("rules the workspace set itself: %+v, want org:p1", rules[len(rules)-1])
+	}
+}

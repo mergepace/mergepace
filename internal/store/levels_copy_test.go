@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"sync"
@@ -641,11 +642,12 @@ func TestSavesQueueRechecks(t *testing.T) {
 	clear()
 	kicks.take()
 
-	v, err = db.Save(ctx, p.Ref(), alice, []Change{{Setting: levels.RiskyFiles, Op: SetLock, Lock: levels.Locked, Value: []string{"**/x/**"}, Summary: "Locked."}})
-	if err != nil {
-		t.Fatal(err)
+	// A project holds no settings since projects became groups (#326):
+	// its lock is refused, and nothing is queued.
+	if _, err := db.Save(ctx, p.Ref(), alice, []Change{{Setting: levels.RiskyFiles, Op: SetLock, Lock: levels.Locked, Value: []string{"**/x/**"}, Summary: "Locked."}}); !errors.Is(err, ErrProjectNoSettings) {
+		t.Fatalf("project lock: %v, want refused", err)
 	}
-	want("project lock", 1, fmt.Sprintf("%s@%d", app, v), fmt.Sprintf("%s@%d", web, v))
+	want("project lock refused", 0)
 
 	if _, err := db.RemoveRepo(ctx, p.ID, webRepo, alice); err != nil {
 		t.Fatal(err)

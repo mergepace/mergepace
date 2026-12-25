@@ -9,6 +9,7 @@ package store
 // once the switch is on (build step 6).
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -409,8 +410,14 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT setting, value, lock, version, workspace_set_by, workspace_value, workspace_lock
-		FROM level_settings WHERE level_kind = $1 AND level_key = $2`,
+	// copied: the project a value the workspace set here was copied from
+	// (migration 0216), with its name now, or as it was deleted.
+	rows, err := tx.Query(ctx, `SELECT ls.setting, ls.value, ls.lock, ls.version, ls.workspace_set_by, ls.workspace_value, ls.workspace_lock,
+			ls.workspace_from, coalesce(p.name, d.name, '')
+		FROM level_settings ls
+		LEFT JOIN projects p ON p.id = `+copiedFromID+`
+		LEFT JOIN deleted_projects d ON d.id = `+copiedFromID+`
+		WHERE ls.level_kind = $1 AND ls.level_key = $2`,
 		string(l.Level.Ref.Kind), key)
 	if err != nil {
 		return err
@@ -419,10 +426,10 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 	l.Level.Settings = map[levels.Setting]levels.Entry{}
 	l.Versions = map[levels.Setting]int64{}
 	for rows.Next() {
-		var name, lock, wsBy, wsLock string
+		var name, lock, wsBy, wsLock, copied, copiedName string
 		var raw, wsRaw []byte
 		var version int64
-		if err := rows.Scan(&name, &raw, &lock, &version, &wsBy, &wsRaw, &wsLock); err != nil {
+		if err := rows.Scan(&name, &raw, &lock, &version, &wsBy, &wsRaw, &wsLock, &copied, &copiedName); err != nil {
 			return err
 		}
 		s := levels.Setting(name)
@@ -441,6 +448,9 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 		if e.Workspace, err = readWorkspaceValue(l.Level.Ref, d, wsBy, wsRaw, wsLock); err != nil {
 			return err
 		}
+		if e.Workspace != nil && copied != "" {
+			e.Workspace.CopiedFrom = &levels.Ref{Kind: levels.Project, ID: copied, Name: cmp.Or(copiedName, goneProjectName)}
+		}
 		l.Versions[s] = version
 		if e.IsSet() || (e.Lock != "" && e.Lock != levels.Open) || e.Workspace != nil {
 			l.Level.Settings[s] = e
@@ -448,6 +458,10 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 	}
 	return rows.Err()
 }
+
+// copiedFromID is level_settings.workspace_from (ls) as a project's ID, so
+// the join uses the projects' primary key; NULL when it names none.
+const copiedFromID = `(CASE WHEN ls.workspace_from ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ls.workspace_from::uuid END)`
 
 // decodeValue reads a stored value into the setting's Go type.
 func decodeValue(d levels.Def, raw []byte) (any, error) {
@@ -613,6 +627,12 @@ func repoRowOwner(ctx context.Context, tx pgx.Tx, level levels.Ref, repo *Reposi
 // "API and MCP").
 var ErrProjectNoBudgets = errors.New("Projects no longer hold settings: set it on the workspace or the repository.")
 
+// ErrProjectNoSettings refuses any setting at a project, in the same
+// sentence: a project's settings, rules for agents and pauses were copied
+// onto its repositories (migration 0216, #326), and a project takes no new
+// one.
+var ErrProjectNoSettings = ErrProjectNoBudgets
+
 func (db *DB) save(ctx context.Context, level levels.Ref, who Who, repo *Repository, changes []Change, rebuild *BucketRebuild) (int64, error) {
 	if err := checkLevel(level); err != nil {
 		return 0, err
@@ -622,10 +642,10 @@ func (db *DB) save(ctx context.Context, level levels.Ref, who Who, repo *Reposit
 		return 0, errors.New("Nothing to save.")
 	}
 	seen := map[levels.Setting]bool{}
+	if level.Kind == levels.Project {
+		return 0, ErrProjectNoSettings
+	}
 	for _, c := range changes {
-		if level.Kind == levels.Project && c.Setting == levels.UsageBudgets {
-			return 0, ErrProjectNoBudgets
-		}
 		if seen[c.Setting] {
 			return 0, fmt.Errorf("%s is changed twice in one save. Change it once.", c.Setting)
 		}
@@ -638,11 +658,6 @@ func (db *DB) save(ctx context.Context, level levels.Ref, who Who, repo *Reposit
 	queued := false
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		queued = false
-		if level.Kind == levels.Project {
-			if err := projectExists(ctx, tx, level.ID); err != nil {
-				return err
-			}
-		}
 		owner, err := repoRowOwner(ctx, tx, level, repo)
 		if err != nil {
 			return err
@@ -739,6 +754,9 @@ func checkLevel(level levels.Ref) error {
 // applyChange makes one change inside tx, to level's rows kept under key
 // (orgSettingsKey). It reports whether anything changed.
 func applyChange(ctx context.Context, tx pgx.Tx, level levels.Ref, key string, who Who, owner rowOwner, c Change) (bool, error) {
+	if level.Kind == levels.Project {
+		return false, ErrProjectNoSettings
+	}
 	d, ok := levels.Lookup(c.Setting)
 	if !ok {
 		// Only known settings are stored: none of them holds a secret.

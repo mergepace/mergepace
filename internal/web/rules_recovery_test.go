@@ -521,13 +521,13 @@ func TestAppErrorsTextSettingsAPI(t *testing.T) {
 	if code, out := put("repo=acme%2Fapp", "names"); code != http.StatusOK || len(fl.savesMade()) != 1 {
 		t.Fatalf("names by a repository admin: %d %v", code, out)
 	}
-	for _, q := range []string{"org=acme", "project=" + apiProjectID} {
+	for _, q := range []string{"org=acme"} {
 		if code, _ := put(q, "text"); code != http.StatusForbidden || len(fl.savesMade()) != 1 {
 			t.Fatalf("text at %s by someone who isn't the organization's admin: %d", q, code)
 		}
 	}
 	answer("octo", acmeAdmin, http.StatusOK)
-	for i, q := range []string{"repo=acme%2Fapp", "org=acme", "project=" + apiProjectID} {
+	for i, q := range []string{"repo=acme%2Fapp", "org=acme"} {
 		if code, out := put(q, "text"); code != http.StatusOK || out["value"] != "text" || len(fl.savesMade()) != 2+i {
 			t.Fatalf("text by an organization admin at %s: %d %v", q, code, out)
 		}

@@ -42,13 +42,16 @@ func shortEvents(rows pgx.Rows) ([]events.Event, error) {
 	})
 }
 
-// LevelPausePeriods returns the periods repo's organization or project had
-// "Starting agents paused" on between from and to (#5711), saved by
+// LevelPausePeriods returns the periods repo's organization had "Starting
+// agents paused" on between from and to (#5711), and those the workspace
+// set it on repo itself (a project's pause, copied onto each of its
+// repositories when projects became groups, #326), saved by
 // level_pause_periods as each pause started and ended: sorted and never
-// overlapping, a pause still on ending at to. A pause at a level stops
+// overlapping, a pause still on ending at to. A pause from above stops
 // everything below it, so merge time leaves those hours out as it does the
-// repository's own pause. The levels are found by repo's name: its project
-// (project_repos) and its owner's organization (workspace_sources, or the owner's
+// repository's own pause. The levels are found by repo's name: its saved
+// settings row or its project membership (project_repos) for repo's own
+// periods, and its owner's organization (workspace_sources, or the owner's
 // own key from before organizations). Names match without case.
 func (db *DB) LevelPausePeriods(ctx context.Context, repo string, from, to time.Time) ([]events.StopPeriod, error) {
 	rows, err := db.pool.Query(ctx, `WITH owners AS (
@@ -56,7 +59,9 @@ func (db *DB) LevelPausePeriods(ctx context.Context, repo string, from, to time.
 		)
 		SELECT from_at, coalesce(to_at, $3) FROM level_pause_periods
 		WHERE from_at <= $3 AND (to_at IS NULL OR to_at >= $2) AND (
-			(level_kind = 'project' AND level_key IN (SELECT project_id::text FROM project_repos WHERE repo_name <> '' AND lower(repo_name) = lower($1)))
+			(level_kind = 'repo' AND level_key IN (
+				SELECT level_key FROM level_settings WHERE level_kind = 'repo' AND setting = 'starts_paused' AND repo_name <> '' AND lower(repo_name) = lower($1)
+				UNION ALL SELECT host || ':' || repo_id FROM project_repos WHERE repo_name <> '' AND lower(repo_name) = lower($1)))
 			OR (level_kind = 'org' AND level_key IN (
 				SELECT l.org_id::text FROM workspace_sources l JOIN owners o ON o.host = l.host AND o.owner_id = l.owner_id
 				UNION ALL SELECT host || ':' || owner_id FROM owners)))

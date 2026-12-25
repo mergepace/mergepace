@@ -221,7 +221,7 @@ func TestProjectsAPIUndoDelete(t *testing.T) {
 	deleteForUndo(t, h, signedIn)
 	pv := undoPreviewOf(t, h, signedIn, apiProjectID)
 	lines := previewLines(pv)
-	if len(lines) < 4 || lines[0] != "Undoing the delete brings back project Mobile app with its settings and locks and its 1 repository." ||
+	if len(lines) < 4 || lines[0] != "Undoing the delete brings back project Mobile app and its 1 repository." ||
 		lines[1] != "acme/app changes:" || !strings.HasPrefix(lines[2], "Looser: ") || lines[len(lines)-1] != "Nothing changes until you undo the delete." {
 		t.Fatalf("undo preview lines: %q", lines)
 	}
@@ -267,7 +267,7 @@ func TestProjectsAPIUndoLeavesMovedRepo(t *testing.T) {
 	}
 	pv := undoPreviewOf(t, h, signedIn, apiProjectID)
 	want := []string{
-		"Undoing the delete brings back project Mobile app with its settings and locks. Its repositories are in other projects now, so they stay there.",
+		"Undoing the delete brings back project Mobile app. Its repositories are in other projects now, so they stay there.",
 		"acme/app stays in project Client X, where it is now.",
 		"Nothing changes until you undo the delete.",
 	}
