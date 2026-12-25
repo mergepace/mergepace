@@ -274,3 +274,42 @@ func TestDeliverToOperators(t *testing.T) {
 		t.Errorf("nobody: %d", n)
 	}
 }
+
+// The team's answer tells the report's sender once per message, with no
+// login and no text, and links to their report; the sender's message tells
+// the operators once per message (#862).
+func TestReportDraftsOnePerMessage(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := NewMemory()
+	a := ReportAnswerDraft(12, 40, "https://m.example.com/")
+	if a.Kind != KindReportAnswer || a.Repo != "" || a.Link != "https://m.example.com/support/12" || a.Text != "Mergepace's team answered your report." {
+		t.Errorf("answer: %+v", a)
+	}
+	for _, d := range []Draft{a, ReportAnswerDraft(12, 40, "https://m.example.com"), ReportAnswerDraft(12, 41, "")} {
+		if _, err := DeliverToOperators(ctx, st, d, []int64{3}, 1, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if items, _ := st.Items(ctx, 3, time.Time{}, 10); len(items) != 2 {
+		t.Errorf("two messages, two copies: %d notifications, want 2", len(items))
+	}
+	// Two server copies telling the operators of one message: once each.
+	for range 2 {
+		if _, err := DeliverToOperators(ctx, st, ReportMessageDraft(12, 41, ""), []int64{5, 6}, 0, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := DeliverToOperators(ctx, st, ReportMessageDraft(12, 43, ""), []int64{5, 6}, 0, t0); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []int64{5, 6} {
+		if items, _ := st.Items(ctx, p, time.Time{}, 10); len(items) != 2 {
+			t.Errorf("operator %d: %d notifications for two messages, want 2", p, len(items))
+		}
+	}
+	m := ReportMessageDraft(12, 41, "")
+	if m.Kind != KindOperatorCase || m.Link != "/admin/case/12" || m.Key == ReportMessageDraft(12, 42, "").Key || m.Key != ReportMessageDraft(12, 41, "x").Key {
+		t.Errorf("message: %+v", m)
+	}
+}

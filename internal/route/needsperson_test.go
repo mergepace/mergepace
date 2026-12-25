@@ -1050,3 +1050,105 @@ func TestInsidePaths(t *testing.T) {
 		}
 	}
 }
+
+// plannerRouter is a router whose one task, #70, counts only as one
+// Mergepace wrote for a planner start, with Paths internal/x/x.go and
+// ideas at ideas.
+func plannerRouter(t *testing.T, ideas string) (*Router, *appLabelFake) {
+	t.Helper()
+	const body = "Paths: internal/x/x.go"
+	src := newAppLabelFake(selfBot)
+	src.issues[0].User.Login = selfBot
+	src.issues[0].Body = body
+	r := newRouter(t, src.fake)
+	r.Src = src
+	r.Config.Ideas = ideas
+	r.TaskTexts = &textsFake{rows: map[string]TaskText{}}
+	r.PlannerTasks = written("#70", body)
+	r.SelfLogin = func(context.Context) string { return selfBot }
+	r.Log = slog.New(slog.DiscardHandler)
+	return r, src
+}
+
+// The merge side holds an agent's pull request where handing its task out
+// holds it (#964): a pull request of a task Mergepace wrote for a planner
+// that changes agent rules or CI (or whose list of changed files was cut)
+// needs a person whatever the ideas setting says, until a person allows
+// the task for its Paths line; when the tasks can't be read it needs a
+// person too. A person's task with ideas at ask is left to the rules.
+func TestPullNeedsPersonPlannerTask(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rules := []string{"internal/x/x.go", ".github/workflows/ci.yml"}
+	for _, ideas := range []string{config.IdeasAsk, "", config.IdeasDecide} {
+		r, _ := plannerRouter(t, ideas)
+		cfg, err := r.cfg("acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false)
+		if !h.Needs || h.NoTask || !slices.Equal(h.Files, []string{".github/workflows/ci.yml"}) {
+			t.Errorf("ideas %q, CI changed: %+v, want a person for the CI file", ideas, h)
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", []string{"internal/x/x.go"}, true); !h.Needs {
+			t.Errorf("ideas %q, a cut list: %+v, want a person", ideas, h)
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", []string{"internal/x/x.go"}, false); h.Needs {
+			t.Errorf("ideas %q, plain code: %+v, want none", ideas, h)
+		}
+		// Allowed for its Paths line as read now: the rules decide.
+		r.TaskAllows = func(context.Context, string, []string) (map[string]string, error) {
+			return map[string]string{"#70": PathsKey([]string{"internal/x/x.go"})}, nil
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false); h.Needs {
+			t.Errorf("ideas %q, allowed: %+v, want none", ideas, h)
+		}
+		// An allow that can't be read counts as none.
+		r.TaskAllows = func(context.Context, string, []string) (map[string]string, error) {
+			return nil, errors.New("database down")
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false); !h.Needs {
+			t.Errorf("ideas %q, allows unread: %+v, want a person", ideas, h)
+		}
+		// The tasks can't be read: a person.
+		down, src := plannerRouter(t, ideas)
+		src.issuesErr = errors.New("git host down")
+		if h := down.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false); !h.Needs || h.NoTask {
+			t.Errorf("ideas %q, tasks unread: %+v, want a person", ideas, h)
+		}
+	}
+	// A person's task reaching CI with ideas at ask, and a pull request of
+	// no task: the rules decide, as before.
+	r := ideasRouter(t, ideasFake(), config.IdeasAsk)
+	r.PlannerTasks = &plannerFake{}
+	r.SelfLogin = func(context.Context) string { return selfBot }
+	cfg, _ := r.cfg("acme/app")
+	for _, task := range []string{"#40", "#99", ""} {
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, task, []string{"AGENTS.md"}, false); h.Needs {
+			t.Errorf("ideas ask, task %q: %+v, want none", task, h)
+		}
+	}
+	// With no planner tasks kept, nothing can count as a planner's.
+	r.PlannerTasks = nil
+	if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#40", []string{"AGENTS.md"}, true); h.Needs {
+		t.Errorf("no planner store: %+v, want none", h)
+	}
+}
+
+// With ideas at decide, a pull request of no task, or of one Mergepace
+// can't find, needs a person with no allow to count (#4823).
+func TestPullNeedsPersonDecideNoTask(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := ideasRouter(t, ideasFake(), config.IdeasDecide)
+	r.Log = slog.New(slog.DiscardHandler)
+	cfg, _ := r.cfg("acme/app")
+	for _, task := range []string{"", "#99"} {
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, task, []string{".mergepace.yml"}, false); !h.Needs || !h.NoTask {
+			t.Errorf("task %q: %+v, want a person, no task", task, h)
+		}
+	}
+	if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#42", []string{"AGENTS.md"}, false); !h.Needs || h.NoTask {
+		t.Errorf("#42 not allowed: %+v, want a person", h)
+	}
+}

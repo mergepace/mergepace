@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/notify"
+	opcase "github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
@@ -153,6 +155,9 @@ type OperatorStore interface {
 	OperatorRepoOrder(ctx context.Context, owner string) ([]string, error)
 	OperatorOpenCount(ctx context.Context, person int64) (int, error)
 	OperatorRuns(ctx context.Context, person int64) ([]string, error)
+	ReportOfCase(ctx context.Context, caseID int64) (store.SavedReport, bool, error)
+	ReportTurns(ctx context.Context, cases []int64) (map[int64]opcase.Turn, error)
+	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
 }
 
 var _ operator.Store = OperatorStore(nil)
@@ -214,10 +219,28 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 		},
 		SignedInAt:  func(r *http.Request) time.Time { return operatorSignedIn(s, r) },
 		SignInAgain: operatorSignInAgain,
-		IsHX:        isHX,
-		Render:      func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
-		Wrap:        s.ui,
+		Answered: func(ctx context.Context, person, caseID, msg int64) error {
+			return reportAnswered(ctx, s, person, caseID, msg)
+		},
+		IsHX:   isHX,
+		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
+		Wrap:   s.ui,
 	})
+}
+
+// reportAnswered tells the sender of the report on case caseID, in the
+// app, that Mergepace's team answered it (message msg): once per message,
+// however many server copies tell it. Nothing without notifications.
+func reportAnswered(ctx context.Context, s *Server, person, caseID, msg int64) error {
+	if s.Notify == nil || person <= 0 {
+		return nil
+	}
+	base := ""
+	if s.Auth != nil {
+		base = s.Auth.PublicURL()
+	}
+	_, err := notify.DeliverToOperators(ctx, s.Notify, notify.ReportAnswerDraft(caseID, msg, base), []int64{person}, 1, s.Now())
+	return err
 }
 
 // operatorMode is repo's recovery mode from its saved settings, read fresh

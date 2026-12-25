@@ -1056,6 +1056,13 @@ func laterWrong(evs []events.Event) later {
 				l.reverted[n] = true
 				l.at[n] = append(l.at[n], e.At)
 			}
+		case events.AutoReverted, events.MergeUndone:
+			// A revert Mergepace opened as a pull request: PR is the
+			// merge it undid.
+			if e.PR > 0 {
+				l.reverted[e.PR] = true
+				l.at[e.PR] = append(l.at[e.PR], e.At)
+			}
 		case events.MainRed:
 			if e.PR != 0 {
 				l.at[e.PR] = append(l.at[e.PR], e.At)

@@ -24,6 +24,7 @@
   <ul>{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
   {{if .Places}}<ul>{{range .Places}}<li>{{.Text}}{{with .Fix}}<div><strong>Safe fix:</strong> {{.}}</div>{{end}}</li>{{end}}</ul>{{end}}
 </section>
+{{with $.Report}}{{template "operatorreport" .}}{{end}}
 <section class="card" aria-labelledby="case-happened"><h2 id="case-happened">What happened</h2>{{template "mp-timeline" $.Timeline}}</section>
 {{if .Open}}
 <form method="post" action="/admin/case/{{.ID}}/close" hx-post="/admin/case/{{.ID}}/close" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="case-close">
@@ -35,6 +36,32 @@
 </form>
 {{else}}<p role="status">{{.EndedLine}}</p>{{end}}
 {{end}}{{end}}
+
+{{/* A report's words, what they agreed to send, the messages and Send answer. Every word from the person is text only, a line at a time. Data: operator.ReportView. */}}
+{{define "operatorreport"}}
+<section class="card" aria-labelledby="report-words"><h2 id="report-words">What they sent</h2>
+  <p class="hint">{{.From}}</p>
+  <h3>What happened</h3>{{range .Happened}}<p>{{.}}</p>{{end}}
+  <h3>What they expected</h3>{{range .Expected}}<p>{{.}}</p>{{end}}
+  <h3>What Mergepace added</h3>
+  <ul><li>The page: {{if .Page}}{{.Page}}{{else}}not known{{end}}</li>
+  {{if .Names}}<li>The names they agreed to send: {{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}</li>{{else}}<li>They sent no names from the page.</li>{{end}}</ul>
+</section>
+<section class="card" aria-labelledby="report-messages"><h2 id="report-messages">Messages</h2>
+  {{if .Messages}}{{range .Messages}}<article><p><strong>{{.Who}}</strong> <span class="muted">{{.When}}</span></p>{{range .Lines}}<p>{{.}}</p>{{end}}</article>{{end}}
+  {{else}}<p class="muted">No answers yet.</p>{{end}}
+</section>
+<form method="post" action="/admin/case/{{.CaseID}}/answer" hx-post="/admin/case/{{.CaseID}}/answer" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="report-answer">
+  <h2 id="report-answer">Answer</h2>
+  {{if .SignedOut}}<p class="hint">Sending an answer needs you signed in on this page.</p>
+  {{else}}
+  <input type="hidden" name="after" value="{{.After}}">
+  <p><label for="answer-text">Your answer</label><br><textarea id="answer-text" name="text" rows="5" maxlength="4000" required>{{.Draft}}</textarea></p>
+  <p class="hint">They see it in Mergepace as from Mergepace's team, never with your login.</p>
+  <p><button type="submit" class="primary">Send answer</button></p>
+  {{end}}
+</form>
+{{end}}
 
 {{/* The accounts, newest first, a page at a time, with a search by name or login. */}}
 {{define "operatorpeople"}}{{with .People}}

@@ -649,8 +649,39 @@ func OperatorCaseDrafts(ids []int64, inMinute int, now time.Time, base string) [
 	return out
 }
 
+// KindReportAnswer: Mergepace's team answered someone's report
+// (docs/design/operator, "Report a problem"). It goes only to the report's
+// sender, names the team and never who in it wrote, quotes nothing, and
+// names no repository.
+const KindReportAnswer = "report_answer"
+
+// ReportAnswerDraft is the notification the sender of the report on case
+// caseID gets for the team's message msg: one per message, so a second
+// server copy delivering it adds nothing. It opens their report. base is
+// Mergepace's address ("" for a link with no address).
+func ReportAnswerDraft(caseID, msg int64, base string) Draft {
+	return reportDraft(KindReportAnswer, "Mergepace's team answered your report.", base, "/support/", caseID, "report_answer:", msg)
+}
+
+// reportDraft is a notification about message msg on the report on case
+// caseID: its link is base and path, then the case's ID; its key key, then
+// msg's ID.
+func reportDraft(kind, text, base, path string, caseID int64, key string, msg int64) Draft {
+	return Draft{Item: Item{Kind: kind, Text: text,
+		Link: strings.TrimSuffix(base, "/") + path + strconv.FormatInt(caseID, 10),
+		Key:  key + strconv.FormatInt(msg, 10)}}
+}
+
+// ReportMessageDraft is the operators' notification that the sender of the
+// report on case caseID wrote message msg: the case needs a person again.
+// One per message, so each message tells them once, however many server
+// copies deliver it. It quotes nothing of the message.
+func ReportMessageDraft(caseID, msg int64, base string) Draft {
+	return reportDraft(KindOperatorCase, "Someone answered on their report: it needs you.", base, "/admin/case/", caseID, "operator_report_message:", msg)
+}
+
 // DeliverToOperators gives d to each of people (the operators who have
-// signed in), dated now, at most most of them (200 when 0). A person's
+// signed in, or a report's sender for ReportAnswerDraft), dated now, at most most of them (200 when 0). A person's
 // notification is kept once per key, so a second server copy telling the
 // same case adds nothing. It says how many were new.
 func DeliverToOperators(ctx context.Context, st Store, d Draft, people []int64, most int, now time.Time) (int, error) {

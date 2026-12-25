@@ -105,15 +105,10 @@
 
 {{/* More limits inside the How much card (agentsbudget.go): closed unless the address names a row or a save was just made in it. */}}
 {{define "usagelimits"}}{{with .Usage.LimitsForm}}{{$v := .}}
-<details id="more-limits" class="usage-limits"{{if .Open}} open{{end}}>
+<details id="more-limits" class="usage-limits" data-autosave{{if .Open}} open{{end}}>
   <summary>More limits</summary>
   {{if not .Res.Hours}}{{template "limitsanswer" .}}{{end}}
-  {{if .Editing}}<form id="limits-form" method="post" action="{{.PostURL}}" hx-post="{{.PostURL}}" hx-sync="this:drop" data-save-form>
-    <input type="hidden" name="v" value="{{.Version}}">
-    <input type="hidden" name="save_all" value="1">
-  </form>{{end}}
   <ul class="ui-rows">{{range .Rows}}{{if and .Edit .Form}}{{template "row" ($v.RowUIWith . (partial "agents" "limitform" .Form))}}{{else}}{{template "row" ($v.RowUI .)}}{{end}}{{end}}</ul>
-  {{template "savebar" .SaveBarUI}}
 </details>
 {{end}}{{end}}
 
@@ -139,20 +134,19 @@
 
 {{/* The small form of Biggest task, Plan limits and Use what's left, on the repository's Agents page and in an organization's or project's How much editor (data: a limitForm; its Hidden fields say what the page saves). */}}
 {{define "limitform"}}{{$f := .}}
-{{$at := $f.Attach}}
-{{if $at}}<div class="inline usage-budget-form">{{else}}<form method="post" action="{{$f.Post}}" hx-post="{{$f.Post}}" hx-sync="this:drop" class="inline usage-budget-form">{{end}}
-  {{range $f.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}"{{if $at}} form="{{$at}}"{{end}}>{{end}}
+<form method="post" action="{{$f.Post}}" hx-post="{{$f.Post}}"{{if $f.Auto}} hx-trigger="submit, change" hx-sync="closest [data-autosave]:drop"{{else}} hx-sync="this:drop"{{end}} class="inline usage-budget-form">
+  {{range $f.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
   {{if eq $f.Kind "biggest_task"}}
   <label for="{{$f.ID}}-amount">Biggest task <span class="hint">(tokens, like 900k)</span></label>
-  <input id="{{$f.ID}}-amount" name="amount" inputmode="text" autocomplete="off" value="{{$f.Amount}}" size="10"{{if $at}} form="{{$at}}"{{end}}>
-  <label><input type="checkbox" name="hold" value="1"{{if $f.Check}} checked{{end}}{{if $at}} form="{{$at}}"{{end}}> Also hold big tasks</label>
+  <input id="{{$f.ID}}-amount" name="amount" inputmode="text" autocomplete="off" value="{{$f.Amount}}" size="10"{{if $f.Auto}} required{{end}}>
+  <label><input type="checkbox" name="hold" value="1"{{if $f.Check}} checked{{end}}> Also hold big tasks</label>
   {{else if eq $f.Kind "plan_limit"}}
   <label for="{{$f.ID}}-percent">Hold new starts when a plan is this full <span class="hint">(percent)</span></label>
-  <input id="{{$f.ID}}-percent" name="percent" type="number" min="1" max="100" inputmode="numeric" value="{{$f.Percent}}" size="4"{{if $at}} form="{{$at}}"{{end}}>
-  {{if $f.AllLabel}}<label><input type="checkbox" name="all" value="1"{{if $f.All}} checked{{end}}{{if $at}} form="{{$at}}"{{end}}> {{$f.AllLabel}}</label>{{end}}
+  <input id="{{$f.ID}}-percent" name="percent" type="number" min="1" max="100" inputmode="numeric" value="{{$f.Percent}}" size="4">
+  {{if $f.AllLabel}}<label><input type="checkbox" name="all" value="1"{{if $f.All}} checked{{end}}> {{$f.AllLabel}}</label>{{end}}
   {{else}}
-  <label><input type="checkbox" name="leftover" value="1"{{if $f.Check}} checked{{end}}{{if $at}} form="{{$at}}"{{end}}> Use what's left before the reset</label>
+  <label><input type="checkbox" name="leftover" value="1"{{if $f.Check}} checked{{end}}> Use what's left before the reset</label>
   {{end}}
-  {{if not $at}}<button type="submit" class="secondary">Save</button>{{end}}
-{{if $at}}</div>{{else}}</form>{{end}}
+  {{if $f.Auto}}<noscript><button type="submit" class="secondary">Save</button></noscript>{{else}}<button type="submit" class="secondary">Save</button>{{end}}
+</form>
 {{end}}

@@ -42,6 +42,15 @@ type JobAttemptRunner interface {
 	FailedAttempt(ctx context.Context, owner, name string, attemptID int64) (tests []events.FailedTest, runnerProblem bool, err error)
 }
 
+// JobSetupFailure is the optional part of a JobAttemptRunner code host that
+// says whether a failed attempt failed only in a setup step, before any
+// test ran (github.Client.SetupFailedAttempt, the check the queue calls
+// setupFailed; named are ci.setup_steps). NoteFlaky counts such an attempt
+// as the runner's failure, not a test's (#969). An error counts as no.
+type JobSetupFailure interface {
+	SetupFailedAttempt(ctx context.Context, owner, name string, attemptID int64, named []string) (bool, error)
+}
+
 // JobLogLines is the optional part of a JobAttempts code host that reads the
 // end of a failed job's log (GitHub: its Actions log). NoteFlaky uses it for
 // a failed attempt whose check output names no test (#6443), so the flaky
@@ -101,6 +110,9 @@ func (r *Router) NoteFlaky(ctx context.Context, repo string, run codehost.Run, p
 			var runner, fromLog bool
 			if f, ok := r.SrcOf(repo).(JobAttemptRunner); ok {
 				found, runner, err = f.FailedAttempt(ctx, owner, name, id)
+				if err == nil && !runner && r.setupFailedAttempt(ctx, owner, name, id) {
+					found, runner = nil, true // no test ran (#969)
+				}
 				if err == nil && !runner {
 					runnerOnly = false
 				}
@@ -151,6 +163,24 @@ func (r *Router) NoteFlaky(ctx context.Context, repo string, run codehost.Run, p
 	}
 	r.quarantineFlaky(ctx, repo, run, trusted)
 	return out, nil
+}
+
+// setupFailedAttempt says whether failed attempt id failed only in a setup
+// step (a built-in one or one of the repository's ci.setup_steps): no test
+// ran, so it is no flaky test. A code host that can't tell, a read that
+// fails and settings that can't be read all say no (fail closed: the
+// attempt counts as before).
+func (r *Router) setupFailedAttempt(ctx context.Context, owner, name string, id int64) bool {
+	f, ok := r.SrcOf(owner + "/" + name).(JobSetupFailure)
+	if !ok {
+		return false
+	}
+	var named []string
+	if cfg, err := r.ConfigOf(owner + "/" + name); err == nil {
+		named = cfg.CI.SetupSteps
+	}
+	yes, err := f.SetupFailedAttempt(ctx, owner, name, id, named)
+	return err == nil && yes
 }
 
 // testsFromLog is the failing tests named in failed attempt id's job log,

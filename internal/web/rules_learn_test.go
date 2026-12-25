@@ -163,3 +163,30 @@ func TestRulesApplySuggestionsTryRangeLocked(t *testing.T) {
 		t.Fatalf("%d, %d saves; want a refusal and no save", code, len(o.fl.savesMade()))
 	}
 }
+
+// A range a level above locks shows as words, with no boxes that would
+// refuse every change; the numbers it doesn't lock keep their boxes (#960).
+func TestLearnLockedRangesShowAsText(t *testing.T) {
+	t.Parallel()
+	want := config.TrialRanges{
+		ReviewParallel: config.TrialRange{Fewest: 2, Most: 4},
+		Agents:         config.TrialRange{Fewest: 1, Most: 6},
+	}
+	locked := config.TrialRanges{ReviewParallel: config.TrialRange{Fewest: 2, Most: 4}}
+	boxes := learnRangeSteppers(want, locked)
+	for _, b := range boxes {
+		if strings.Contains(b.Name, "review_parallel") {
+			t.Errorf("a box for a locked range: %s", b.Name)
+		}
+	}
+	if len(boxes) == 0 {
+		t.Error("the number that isn't locked lost its boxes")
+	}
+	text := learnLockedRanges(locked)
+	if len(text) != 1 || !strings.Contains(text[0], "Reviewers at once: 2 to 4") {
+		t.Errorf("locked text = %q", text)
+	}
+	if got := learnLockedRanges(config.TrialRanges{}); len(got) != 0 {
+		t.Errorf("nothing locked, got %q", got)
+	}
+}

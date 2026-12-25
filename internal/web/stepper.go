@@ -44,6 +44,9 @@ type stepperPost struct {
 	URL      string
 	Hidden   []stepperField
 	Down, Up int
+	// Sync is the element whose saves go one at a time ("" for this stepper
+	// alone), as hx-sync names it.
+	Sync string
 }
 
 // stepperField is one hidden field a stepper's posts send.
