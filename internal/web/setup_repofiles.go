@@ -58,7 +58,7 @@ func repoFileLabelOf(kind string) string {
 func levelWords(ref levels.Ref) string {
 	switch ref.Kind {
 	case levels.Org:
-		return "organization " + ref.Name
+		return "the workspace"
 	case levels.Group:
 		return "project " + ref.Name
 	case levels.Server:

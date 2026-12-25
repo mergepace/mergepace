@@ -413,7 +413,7 @@ func levelWhere(c *levelCall) string {
 	if c.ref.Kind == levels.Group {
 		return "project " + cmpOr(c.project.Name, c.ref.Name)
 	}
-	return "organization " + c.target.Owner
+	return "workspace " + c.target.Owner
 }
 
 // levelSkillRows are the call's level's skills waiting, as rows of its

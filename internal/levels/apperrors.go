@@ -34,11 +34,11 @@ const (
 // saveAt, which every save goes through).
 var appErrorsDefs = []Def{
 	rankedDef(AppErrorsAct, "Errors from your app", "none: new", "off, ask or fix",
-		"off, then ask, then fix: lower levels can only move towards off", config.AppErrorsActs, config.CleanAppErrorsAct),
+		"off, then ask, then fix: repositories can only move towards off", config.AppErrorsActs, config.CleanAppErrorsAct),
 	rankedDef(AppErrorsHelperSees, "What the helper may see of errors", "none: new", "names or text",
-		"names, then text: lower levels can only move towards names", config.AppErrorsSees, config.CleanAppErrorsSees),
+		"names, then text: repositories can only move towards names", config.AppErrorsSees, config.CleanAppErrorsSees),
 	rankedDef(AppErrorsTasksIn, "Where error tasks go", "none: new", "list or issues",
-		"list, then issues: lower levels can only move towards list", config.AppErrorsTasksIn, config.CleanAppErrorsTasksIn),
+		"list, then issues: repositories can only move towards list", config.AppErrorsTasksIn, config.CleanAppErrorsTasksIn),
 }
 
 // appErrorsOrder is the order of an app_errors setting's values, strictest

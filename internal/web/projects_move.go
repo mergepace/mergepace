@@ -146,7 +146,7 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 	}
 	if pc.orgHost != rc.sr.Host || pc.orgOwnerID != rc.sr.OwnerID {
 		return plan, &levelProblem{code: http.StatusConflict,
-			detail: repo + " isn't in project " + pc.ref.Name + "'s organization. A project holds its own organization's repositories only."}
+			detail: repo + " isn't in project " + pc.ref.Name + "'s workspace. A project holds its own workspace's repositories only."}
 	}
 	if to != "" {
 		if p := s.notHeld(ctx, db, pc, rc.sr); p != nil {
@@ -300,7 +300,7 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 	for _, o := range list {
 		if o.rc.sr.Host != target.orgHost || o.rc.sr.OwnerID != target.orgOwnerID {
 			return plan, &levelProblem{code: http.StatusConflict,
-				detail: o.rc.repo + " isn't in the organization " + target.chain.Org.Level.Ref.Name + ". A project holds its own organization's repositories only."}
+				detail: o.rc.repo + " isn't in this workspace. A project holds its own workspace's repositories only."}
 		}
 		if p := s.notHeld(ctx, db, target, o.rc.sr); p != nil {
 			return plan, p

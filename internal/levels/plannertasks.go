@@ -16,7 +16,7 @@ const PlannerTasks Setting = "tasks.planner_tasks"
 // plannerTasksDefs are its settings, added to defs after the others.
 var plannerTasksDefs = []Def{
 	rankedDef(PlannerTasks, "Who writes the planner's tasks", "none: new", "planner or github",
-		"planner, then github: lower levels can only move towards planner", config.PlannerTasksChoices, config.CleanPlannerTasks),
+		"planner, then github: repositories can only move towards planner", config.PlannerTasksChoices, config.CleanPlannerTasks),
 }
 
 // PlannerTasksTitle is a value of PlannerTasks as the Rules page names it:

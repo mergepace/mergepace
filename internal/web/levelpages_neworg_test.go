@@ -190,6 +190,14 @@ func (j joinLevels) ReadChain(ctx context.Context, r store.Repository) (store.St
 	return j.orgPageLevels.ReadChain(ctx, r)
 }
 
+// ReadOrgChain is the workspace of fabrikam's own page: nothing set.
+func (j joinLevels) ReadOrgChain(ctx context.Context, host, ownerID, login string) (store.StoredChain, error) {
+	if ownerID == "70" {
+		return store.StoredChain{Org: &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Org, ID: "github.com:70", Name: "fabrikam"}, Settings: map[levels.Setting]levels.Entry{}}, Versions: map[levels.Setting]int64{}}}, nil
+	}
+	return j.orgPageLevels.ReadOrgChain(ctx, host, ownerID, login)
+}
+
 // fabrikamAutoID is the workspace Mergepace made by itself for fabrikam.
 const fabrikamAutoID = "0192f0a0-0000-7000-8000-0000000000d1"
 

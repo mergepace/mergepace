@@ -353,7 +353,7 @@ func TestReferencesNextReadsSpread(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories', its own and
+// "Delete this account's data" takes its repositories', its own and
 // its projects' references and the text read for them, and leaves other organizations' and the
 // server's alone.
 func TestDeleteOrgReferences(t *testing.T) {

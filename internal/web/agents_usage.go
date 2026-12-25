@@ -113,6 +113,9 @@ type usageView struct {
 	Restore []usageRestore
 	Stale   bool
 	Problem string
+	// Differs is the line at the top of Team: the workspace defaults this
+	// repository changes (nil: none).
+	Differs *repoDiffers
 	// Pressed is the row the last press was about ("" for a size or none):
 	// its answer stands under it.
 	Pressed string
@@ -208,9 +211,6 @@ type usageLevels struct {
 	base, inForce       config.Config
 	baseRev, inForceRev int
 	from                map[string]levels.Ref
-	// baseFrom is where each value comes from without the repository's own
-	// level: what "Use the ... value" takes it back to.
-	baseFrom map[string]levels.Ref
 	// held is each row's lock from above and the repository's own value
 	// kept below it (nil while this copy doesn't read levels).
 	held map[string]usageHeld
@@ -311,7 +311,7 @@ func (s *Server) usageBaseFrom(ctx context.Context, repo string) (usageLevels, e
 		return usageLevels{}, err
 	}
 	c = levels.Above(c) // what it follows when it sets none of its own
-	if u.base, u.baseRev, u.baseFrom, _, err = read(c); err != nil {
+	if u.base, u.baseRev, _, _, err = read(c); err != nil {
 		return usageLevels{}, err
 	}
 	return u, nil
@@ -401,16 +401,6 @@ func usageKeptText(key string, v any) string {
 	return fmt.Sprint(v)
 }
 
-// usageUseText is "Use the organization fabrikam value", for taking the
-// repository's own value back to what the levels above it say.
-func usageUseText(from levels.Ref) string {
-	switch from.Kind {
-	case levels.Org:
-		return "Use the organization " + from.Name + " value"
-	}
-	return "Use the server's value"
-}
-
 // usageValues is the four numbers of cfg and rev, by row key.
 func usageValues(cfg config.Config, rev int) map[string]int {
 	return map[string]int{settings.UsageFewest: cfg.Pace.MinAgents, settings.UsageMost: cfg.Pace.MaxAgents,
@@ -438,6 +428,9 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 			Line: settings.UsageLine(p.MaxAgents, p.Reviewers, p.DailyStarts)})
 	}
 	now, base := usageValues(cfg, rev), usageValues(s.Settings.Base, settings.DefaultReviewParallel)
+	if lv.from != nil {
+		base = usageValues(lv.base, lv.baseRev) // the workspace's values: what this repository has unless it changes them
+	}
 	for _, row := range settings.UsageRows {
 		v.Rows = append(v.Rows, usageRow{Key: row.Key, Name: row.Name, Value: now[row.Key], Min: row.Min, Max: row.Max,
 			Default: base[row.Key], Down: now[row.Key] - 1, Up: now[row.Key] + 1, Marker: s.usageMarker(repo, row.Key, cfg, rev, lv)})
@@ -451,7 +444,7 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 					usageKeptText(row.Key, k.Value), markerPlace(*l))
 			}
 		} else if lv.from[row.Key].Kind == levels.Repo {
-			last.UseText = usageUseText(lv.baseFrom[row.Key])
+			last.UseText = useWorkspaceValue
 		}
 		// Fewest can't go above Most, so its + is off at Most instead of
 		// pressing it only to be refused (#3271).
@@ -476,6 +469,7 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 		}
 	}
 	if back == usageBackAgents {
+		v.Differs = s.repoDiffersOf(r.Context(), repo, teamSettings())
 		v.Team = s.teamForm(r, repo, cfg, team)
 		if laterPeople {
 			v.PeopleLater = true
@@ -653,7 +647,7 @@ func (s *Server) saveUsage(w http.ResponseWriter, r *http.Request) {
 		if !setsMost {
 			switch from.Kind {
 			case levels.Org:
-				mostCap = settings.MostInForce{Most: inForce.Pace.MaxAgents, From: "organization " + from.Name}
+				mostCap = settings.MostInForce{Most: inForce.Pace.MaxAgents, From: "the workspace"}
 			case levels.Server, "": // "": nothing sets it, so the server's own default
 				mostCap = settings.MostInForce{Most: inForce.Pace.MaxAgents, From: "this server"}
 			}

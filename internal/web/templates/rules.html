@@ -183,7 +183,7 @@
 {{define "agent-prs"}}
 <section class="card" id="agent-prs" aria-labelledby="agent-prs-title">
   <h3 id="agent-prs-title">Which pull requests come from agents</h3>
-  <p class="hint">{{if not .Own}}<strong>From server.</strong> {{end}}These pull requests follow the merge rules for agents. One entry per line.</p>
+  <p class="hint">These pull requests follow the merge rules for agents. One entry per line.</p>
   {{if not .CanEdit}}
   <p>Branch starts with: <span class="lines"><strong>{{or .Prefixes .ServerPrefixes "nothing set"}}</strong></span></p>
   <p>…or opened by the {{hostName}} account: <span class="lines"><strong>{{or .Authors .ServerAuthors "nothing set"}}</strong></span></p>
@@ -230,7 +230,7 @@
 {{define "branch-names"}}
 <section class="card" id="branch-names" aria-labelledby="branch-names-title">
   <h3 id="branch-names-title">Branch names</h3>
-  <p class="hint">{{if not .Own}}<strong>From server.</strong> {{end}}Mergepace suggests this name to the agent for each task. Change it only if your team names branches another way.</p>
+  <p class="hint">Mergepace suggests this name to the agent for each task. Change it only if your team names branches another way.</p>
   {{if not .CanEdit}}
   <p>Name: <strong>{{or .Pattern .ServerPattern}}</strong></p>
   <p>Types: <span class="lines"><strong>{{or .Types .ServerTypes "none set"}}</strong></span></p>
@@ -512,7 +512,7 @@
 {{if .Stale}}<p class="error" role="alert">These rules{{if .RefsHere}} or references{{end}} changed while you were looking. The current ones are below; make your change again.</p>{{end}}
 {{if .Saved}}<p role="status">{{.Saved}}</p>{{end}}
 {{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
-<p class="hint"><strong>{{.Warning}}</strong> Rules add up: every agent gets the server's rules first, then the organization's, the project's and the repository's. A rule can't change or hide one from above.</p>
+<p class="hint"><strong>{{.Warning}}</strong> Rules add up: every agent gets the server's rules first, then the workspace's and the repository's. A rule can't change or hide one from above.</p>
 {{if .Starter}}<p id="rules-starter">{{.Starter}}{{if and .CanEdit .RoomRule (not .LockNote)}} <a href="#new_title">Add rules here</a>{{end}}</p>{{end}}
 {{if .Suggested}}
 <h4>Suggested edits</h4>
@@ -683,6 +683,7 @@
 
 {{/* The top of Rules (rulesparts.go, rulesTopFor; docs/design/app, Screens › Rules): the one choice, the gates it sets, what agents should know and when work gets stuck. */}}
 {{define "rules-top"}}{{with .Merge}}{{with .Top}}{{$t := .}}
+{{with .Differs}}<p id="rules-differs">{{.Line}}</p>{{end}}
 <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="#rules-body:replace" id="rules-level" class="rules-level" data-autosubmit><input type="hidden" name="page" value="rules">{{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}<input type="hidden" name="v" value="{{.Version}}">
 {{template "choices" .Levels}}
 {{if .CanPick}}<noscript><button type="submit" class="secondary">Use this</button></noscript>{{end}}

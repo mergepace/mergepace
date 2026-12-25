@@ -368,7 +368,7 @@ func TestGitReferenceFirstReadOtherOrganization(t *testing.T) {
 	if err != nil || len(refs) != 1 {
 		t.Fatalf("references: %+v, %v", refs, err)
 	}
-	if r := refs[0]; r.Pin != "" || r.PinnedText != "" || r.Target.Known() || r.Target.OwnerID != "" || !strings.Contains(r.Problem, "another organization") {
+	if r := refs[0]; r.Pin != "" || r.PinnedText != "" || r.Target.Known() || r.Target.OwnerID != "" || !strings.Contains(r.Problem, "another account") {
 		t.Fatalf("transferred away: %+v; want nothing pinned, no repository saved, and the problem said", r)
 	}
 	if n := host.files.Load(); n != 0 {
@@ -379,7 +379,7 @@ func TestGitReferenceFirstReadOtherOrganization(t *testing.T) {
 // A git reference's owner is checked on every read, at each level, with no
 // event about the move: after acme/handbook moved to another organization
 // the next read reads no file, keeps nothing, drops what was held and stops
-// the reference ("Can't send …: it moved to another organization"), and it
+// the reference ("Can't send …: it moved to another account"), and it
 // is read again at its next time; one whose owner can't be read is stopped
 // the same way (fail closed); and once the owner is the one saved again,
 // the pin is served again.
@@ -423,7 +423,7 @@ func TestGitReferenceOwnerCheckedOnEveryRead(t *testing.T) {
 			files := host.files.Load()
 			r := read()
 			if r.State != agentrules.StateStopped || r.Served() != "" || r.HeldPin != "" ||
-				!strings.HasPrefix(r.Problem, "Can't send git:acme/handbook:docs/rules.md: it moved to another organization") {
+				!strings.HasPrefix(r.Problem, "Can't send git:acme/handbook:docs/rules.md: it moved to another account") {
 				t.Fatalf("moved: %+v; want it stopped, with why", r)
 			}
 			if n := host.files.Load() - files; n != 0 {
@@ -438,7 +438,7 @@ func TestGitReferenceOwnerCheckedOnEveryRead(t *testing.T) {
 
 			host.transferred.Store(false)
 			host.gone.Store(true)
-			if r := read(); r.State != agentrules.StateStopped || r.Served() != "" || !strings.Contains(r.Problem, "couldn't check which organization") {
+			if r := read(); r.State != agentrules.StateStopped || r.Served() != "" || !strings.Contains(r.Problem, "couldn't check which account") {
 				t.Fatalf("owner can't be read: %+v; want it stopped (fail closed)", r)
 			}
 

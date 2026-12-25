@@ -524,8 +524,8 @@ func TestPrinciplesStricterForOrganizationAndProject(t *testing.T) {
 
 	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
 	sec := principlesSection(t, page)
-	for _, want := range []string{"Org principle", "from organization " + levelsOrg.Name, "Project principle", "from project " + levelsProject.Name,
-		`id="stricter-org:p1"`, `id="stricter-project:p1"`, "As set by organization " + levelsOrg.Name, "As set by project " + levelsProject.Name} {
+	for _, want := range []string{"Org principle", "from the workspace", "Project principle", "from project " + levelsProject.Name,
+		`id="stricter-org:p1"`, `id="stricter-project:p1"`, "As set by the workspace", "As set by project " + levelsProject.Name} {
 		if !strings.Contains(sec, want) {
 			t.Fatalf("missing %q:\n%s", want, sec)
 		}
@@ -633,7 +633,7 @@ func TestPrinciplesFromAboveOnlyToWhoMaySeeThem(t *testing.T) {
 }
 
 // #5043: a principle from an organization or project with no name reads
-// "your organization" or "your project" on Rules, not the bare level word;
+// "the workspace" or "your project" on Rules, not the bare level word;
 // one with a name still reads the name.
 func TestRuleLevelWordsWithoutName(t *testing.T) {
 	t.Parallel()
@@ -642,8 +642,8 @@ func TestRuleLevelWordsWithoutName(t *testing.T) {
 		f    agentrules.From
 		want string
 	}{
-		{"organization without a name", agentrules.From{Level: agentrules.LevelOrganization}, "your organization"},
-		{"organization with a name", agentrules.From{Level: agentrules.LevelOrganization, Name: "acme"}, "organization acme"},
+		{"organization without a name", agentrules.From{Level: agentrules.LevelOrganization}, "the workspace"},
+		{"organization with a name", agentrules.From{Level: agentrules.LevelOrganization, Name: "acme"}, "the workspace"},
 		{"project without a name", agentrules.From{Level: agentrules.LevelProject}, "your project"},
 		{"project with a name", agentrules.From{Level: agentrules.LevelProject, Name: "Mobile app"}, "project Mobile app"},
 	} {

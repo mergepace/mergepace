@@ -119,7 +119,7 @@ func TestLevelAuditFold(t *testing.T) {
 	_, page = o.get("/w/acme/rules")
 	fold = auditFold(t, page)
 	wantIn(t, "member", fold, "Deleted project Mobile app.", "Moved acme/app.", "A repository you can't see was moved.",
-		"Merge rules: locked by organization acme.", "alice · ", "bob · ",
+		"Merge rules: locked by the workspace.", "alice · ", "bob · ",
 		"Some entries are shortened here: the admins of workspace acme see each one in full.")
 	wantNotIn(t, "member", fold, "acme/secret", "Keep it quiet", "900", "Looser:")
 }
@@ -145,7 +145,7 @@ func TestLevelAuditShowOlder(t *testing.T) {
 	w := httptest.NewRecorder()
 	o.h.ServeHTTP(w, r)
 	part := html.UnescapeString(w.Body.String())
-	if w.Code != http.StatusOK || strings.Contains(part, "<html") || strings.Contains(part, "Rules for every repository here") {
+	if w.Code != http.StatusOK || strings.Contains(part, "<html") || strings.Contains(part, "Rules for every repository") {
 		t.Fatalf("htmx page: %d, want the next page alone:\n%s", w.Code, part)
 	}
 	wantIn(t, "htmx page", part, `class="audit-page"`, "Made project P50.", "Made project P59.")
@@ -167,7 +167,7 @@ func TestLevelAuditStates(t *testing.T) {
 	a.fail = errors.New("db down")
 	_, page = o.get("/w/acme/rules")
 	wantIn(t, "failed", auditFold(t, page), "Couldn't read the changes. Reload the page in 1 minute.")
-	wantIn(t, "failed", page, "Rules for every repository here")
+	wantIn(t, "failed", page, "Rules for every repository")
 
 	// A project of repositories octo can't see: no page, so no list.
 	p, pl := newProjectPageSite(t)

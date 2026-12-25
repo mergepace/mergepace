@@ -320,7 +320,7 @@ func TestCleanDecisionsTwoCopies(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' decisions and
+// "Delete this account's data" takes its repositories' decisions and
 // leaves other organizations' alone.
 func TestDeleteOrgDecisions(t *testing.T) {
 	t.Parallel()

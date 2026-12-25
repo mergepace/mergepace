@@ -179,7 +179,7 @@ func TestHeldRulesSaveLocked(t *testing.T) {
 	v.Set("claim_minutes", "90")
 	v.Set("label", "go")
 	resp, body := sendForm(t, c, site.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Take a task back after is locked by organization acme, so this repository can&#39;t change it. An admin of acme can unlock it.") {
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Take a task back after is locked by the workspace, so this repository can&#39;t change it. Only workspace admins can change this.") {
 		t.Fatalf("locked: %d\n%s", resp.StatusCode, body)
 	}
 	if _, ok := app.Settings.Get("acme/app"); ok || len(fl.savesMade()) != 0 {
@@ -337,10 +337,10 @@ func TestHeldAllowed(t *testing.T) {
 		c    store.Change
 		want string
 	}{
-		"looser":           {store.Change{Setting: levels.Agents, Op: store.SetValue, Value: levels.AgentRange{Fewest: 1, Most: 4}}, "This repository may only make agents at the same time stricter (from organization acme)"},
+		"looser":           {store.Change{Setting: levels.Agents, Op: store.SetValue, Value: levels.AgentRange{Fewest: 1, Most: 4}}, "This repository may only make agents at the same time stricter (from the workspace)"},
 		"stricter":         {store.Change{Setting: levels.Agents, Op: store.SetValue, Value: levels.AgentRange{Fewest: 1, Most: 1}}, ""},
 		"follow the floor": {store.Change{Setting: levels.Agents, Op: store.UseParent}, ""},
-		"locked":           {store.Change{Setting: levels.Label, Op: store.SetValue, Value: "go"}, "Task label is locked by organization acme"},
+		"locked":           {store.Change{Setting: levels.Label, Op: store.SetValue, Value: "go"}, "Task label is locked by the workspace"},
 		"follow the lock":  {store.Change{Setting: levels.Label, Op: store.UseParent}, ""},
 		"open":             {store.Change{Setting: levels.ClaimMinutes, Op: store.SetValue, Value: 90}, ""},
 		"invalid":          {store.Change{Setting: levels.ClaimMinutes, Op: store.SetValue, Value: -1}, "must be a whole number of minutes from 10 to 1440"},

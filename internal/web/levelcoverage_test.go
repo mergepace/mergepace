@@ -117,7 +117,7 @@ func TestLevelCoverageNeedsWriteOrRole(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("a reader's page: %d", code)
 	}
-	wantIn(t, "reader", page, "Rules for every repository here")
+	wantIn(t, "reader", page, "Rules for every repository")
 	wantNotIn(t, "reader", page, "misses required files", "basic rules.", "Gaps in these repositories")
 	o, _ = coverageSite(t, filesRow(setupcheck.RepoFile{Kind: "agents", Status: setupcheck.FileMissing}))
 	o.role(acmeMember, http.StatusOK)

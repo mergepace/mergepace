@@ -52,7 +52,7 @@ func TestAgentRulesAddUpAcrossFourLevels(t *testing.T) {
 	}
 	wantFrom := []agentrules.From{
 		{Level: agentrules.LevelServer, Label: "Rules from this Mergepace server"},
-		{Level: agentrules.LevelOrganization, ID: orgRef.ID, Name: "fabrikam", Label: "Rules from organization fabrikam"},
+		{Level: agentrules.LevelOrganization, ID: orgRef.ID, Name: "fabrikam", Label: "Rules from the workspace"},
 		{Level: agentrules.LevelProject, ID: projectRef.ID, Name: "Mobile app", Label: "Rules from project Mobile app"},
 		{Level: agentrules.LevelRepository, ID: repoRef.ID, Name: "fabrikam/app", Label: "Rules from repository fabrikam/app"},
 		{Level: agentrules.LevelRepository, ID: repoRef.ID, Name: "fabrikam/app", Label: "Rules from repository fabrikam/app"},

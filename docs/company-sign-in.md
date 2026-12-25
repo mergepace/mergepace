@@ -6,7 +6,7 @@ other that speaks OpenID Connect), not only with their code host account.
 It follows the access design ([docs/design/access](design/access/README.md),
 "Identity providers").
 
-An owner of the organization on GitHub sets it up on the organization's
+An owner of a connected account on GitHub sets it up on the workspace's
 **People** tab, under **Members sign in with …** ([How to give people a
 role](guide/how-to/people.md#let-members-sign-in-with-your-company)). The
 link to GitHub accounts and group grants come in the next parts.
@@ -14,7 +14,7 @@ link to GitHub accounts and group grants come in the next parts.
 On a server that sells plans, setting one up for the first time needs a
 plan that includes company sign-in. Without one, **Members sign in with …**
 says so in place of the form, with **Open Settings › Plan**; an admin of
-the organization changes the plan there. A server that sells no plans,
+the workspace changes the plan there. A server that sells no plans,
 like one you run for yourself, offers it to everyone. A sign-in set up
 earlier keeps working whatever the plan: its owners can still change and
 remove it, and **Require this sign-in** stays as it was.
@@ -36,7 +36,7 @@ that.
 ## Require this sign-in
 
 With **Require this sign-in** on, a role given in Mergepace at the
-organization counts only when the person also signed in through your
+workspace counts only when the person also signed in through your
 company's sign-in in the same session. Roles from GitHub are unchanged. It
 is off unless an owner turns it on; turning it off shows a **Looser:** line
 first.
@@ -47,7 +47,7 @@ Changing the sign-in address or the allowed tenants ends every group grant
 that came through the old sign-in and the sign-ins made through it; the
 People tab lists those grants before it saves. A new client ID or secret
 keeps them. Removing the sign-in ends them too. Every change is in the
-organization's audit log.
+workspace's audit log.
 
 ## What Mergepace checks
 

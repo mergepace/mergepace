@@ -127,7 +127,7 @@ func (s *Server) isOwnerAdmin(ctx context.Context, userID int64, login string, o
 // the membership read although the installation has "Members: read"
 // accepted (single sign-on, an IP allow-list): no, never kept, and not the
 // "Members: read" hint.
-var errMembershipRefused = errors.New("the code host refused to say who administers the organization")
+var errMembershipRefused = errors.New("the code host refused to say who administers the account")
 
 // noMembersRead is the "can't tell" error for owner's organization, with
 // the installation's page on the code host where its owners accept
@@ -161,7 +161,7 @@ const msgAgentsCantChangeSettings = "Agents can't change settings. Ask an admin 
 // server without sign-in with GitHub (sign-in off, or the web password):
 // nobody can be checked as the owner's admin there, so they are read-only,
 // and the values and locks already saved there keep applying.
-const levelsNeedSignInText = "Organization and project settings can't be changed without sign-in with GitHub. Whoever runs this server turns it on (docs/github-app.md)."
+const levelsNeedSignInText = "Workspace settings can't be changed without sign-in with GitHub. Whoever runs this server turns it on (docs/github-app.md)."
 
 // Where a level's controls would be, for a person who may not change it.
 const (
@@ -1236,7 +1236,7 @@ func (s *Server) grantLockCheck(c *levelCall, d levels.Def, plan lockPlan) *leve
 	if n > grantLockNames {
 		names = append(names[:grantLockNames], fmt.Sprintf("and %d more", n-grantLockNames))
 	}
-	return grantProblem(grantLockLooserText, wording.Count(n, "lower level", "lower levels"), strings.Join(names, ", "), who)
+	return grantProblem(grantLockLooserText, wording.Count(n, "repository", "repositories"), strings.Join(names, ", "), who)
 }
 
 // grantLockRank orders locks from the loosest: open, then "only

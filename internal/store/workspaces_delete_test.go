@@ -134,7 +134,7 @@ func TestDeleteOrgWithData(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" removes the organization's own audit
+// "Delete this account's data" removes the organization's own audit
 // rows kept under its code account's key (host:ID), and no other
 // organization's (#5094).
 func TestDeleteOrgBatchOrgAudit(t *testing.T) {

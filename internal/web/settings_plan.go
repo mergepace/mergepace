@@ -58,7 +58,7 @@ type planChoiceView struct{ Key, Label, Link string }
 
 // planUnreadRow is a row's text when the plan or count can't be read: no
 // button, since it might be a paying organization.
-const planUnreadRow = "Mergepace couldn't read this organization's plan just now. Reload this page in a minute."
+const planUnreadRow = "Mergepace couldn't read this workspace's plan just now. Reload this page in a minute."
 
 // planRowsFor is the Plan section's rows for repos' organizations, or nil
 // when the server sells no plans.

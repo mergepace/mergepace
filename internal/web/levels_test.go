@@ -199,6 +199,23 @@ func (f *apiLevels) LevelsBelow(_ context.Context, ref levels.Ref, s levels.Sett
 	return out, nil
 }
 
+// ChangedBelow is store.DB.ChangedBelow on the fake: below acme, what
+// acme/app set itself.
+func (f *apiLevels) ChangedBelow(_ context.Context, ref levels.Ref) (map[levels.Setting][]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[levels.Setting][]string{}
+	if ref != apiOrg {
+		return out, nil
+	}
+	for set, e := range f.level(apiRepo).Level.Settings {
+		if e.Value != nil {
+			out[set] = []string{apiRepo.Name}
+		}
+	}
+	return out, nil
+}
+
 // History is store.DB.History on the fake.
 func (f *apiLevels) History(_ context.Context, ref levels.Ref, s levels.Setting) ([]store.HistoryEntry, error) {
 	f.mu.Lock()

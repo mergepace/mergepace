@@ -33,26 +33,21 @@ func TestOrgHowMuchRows(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET: %d\n%s", code, page)
 	}
-	wantIn(t, "how much", page, `href="/w/acme/team" aria-current="page"`, "How much agents may do, for every repository here",
-		"1 repository you can see here gets these limits, unless it sets its own. Nothing is set here yet: every limit comes from this server.",
-		"Agents at once", "Size: Normal.", "Most 8 · fewest 1", "Usage budget", "<strong>None</strong>", "More limits",
+	wantIn(t, "how much", page, `href="/w/acme/team" aria-current="page"`, "Team for every repository",
+		"1 repository you can see here gets these limits, unless it changes them.",
+		"How many agents at once?", "Size: Normal.", "Most 8 · fewest 1", "When do they work?", "How much may agents use?", "Usage budget", "<strong>None</strong>", "More limits",
 		"Merges an hour", "30 an hour", "Longest run", "180 minutes", "Review rounds", "3 rounds", "Quiet hours",
 		"How long a task is held", "120 minutes without news",
 		`href="?change=agents#row-agents"`, `href="?change=usage_budgets#row-usage_budgets"`, `href="?change=claim_minutes#row-claim_minutes"`,
 		"Recent changes here")
-	wantNotIn(t, "how much", page, "Rules for every repository here", "Coming soon")
+	wantNotIn(t, "how much", page, "Rules for every repository", "Coming soon", "Agents at once", "From this server", "Below this level")
+	inOrder(t, page, "How many agents at once?", "When do they work?", "How much may agents use?", "More limits", "How fast", "How long one task may take", "Tokens and your plan")
+	wantIn(t, "a closed fold", page, `<strong id="limits-time-title">How long one task may take</strong> <span class="hint">How long a task is held: 120 minutes`)
 	for _, id := range []string{"row-agents", "row-usage_budgets", "row-merge-max_per_hour", "row-run_minutes", "row-review_rounds", "row-quiet_hours", "row-claim_minutes"} {
-		wantIn(t, id, rowOf(t, page, id), "From this server")
-		wantNotIn(t, id, rowOf(t, page, id), "Below this level")
+		wantNotIn(t, id, rowOf(t, page, id), "ui-pill", "Changed in")
 	}
 	for _, id := range []string{"row-start_budget", "row-review_parallel"} {
-		wantIn(t, id, rowOf(t, page, id), "From this server", "?change=")
-		wantNotIn(t, id, rowOf(t, page, id), "Below this level")
-	}
-	wantNotIn(t, "none override", rowOf(t, page, "row-agents"), "override")
-	// Said once, at the top.
-	if n := strings.Count(page, "Below this level: Repositories may set anything"); n != 1 {
-		t.Errorf("Below this level said %d times, want once", n)
+		wantIn(t, id, rowOf(t, page, id), "?change=")
 	}
 	wantIn(t, "starts", rowOf(t, page, "row-start_budget"), "Agent starts a day", "24 a day", "For each repository here")
 	wantIn(t, "reviewers", rowOf(t, page, "row-review_parallel"), "Reviewers at once", "2 reviewers")
@@ -60,13 +55,13 @@ func TestOrgHowMuchRows(t *testing.T) {
 	// Change opens the sizes, the two steppers and the lock question.
 	_, page = o.get("/w/acme/team?change=agents")
 	wantIn(t, "change agents", page, `value="small"`, `value="medium" checked`, `value="large"`, "Most 20 agents at once.",
-		`name="fewest"`, `name="most"`, howMuchSizeNote, "Below this level: can repositories in acme change this?", `value="stricter"`, "Save the lock")
+		`name="fewest"`, `name="most"`, howMuchSizeNote, "Can repositories change this?", `value="stricter"`)
 	_, page = o.get("/w/acme/team?change=usage_budgets")
 	wantIn(t, "change budget", page, "Save the budget", `name="amount"`, "Each week", "Only tell me")
 	wantNotIn(t, "change budget", page, "Remove the budget")
 	// How long a task is held has no stricter direction: open or locked.
 	_, page = o.get("/w/acme/team?change=claim_minutes")
-	wantIn(t, "change claim", page, `name="value" value="120"`, "Save the lock")
+	wantIn(t, "change claim", page, `name="value" value="120"`, "Can repositories change this?", `id="limits-time" open`)
 	wantNotIn(t, "change claim", page, `value="stricter"`)
 }
 
@@ -82,8 +77,8 @@ func TestOrgHowMuchAgents(t *testing.T) {
 		t.Fatalf("lower: %d\n%s", code, page)
 	}
 	wantIn(t, "lower", page, "Saved: Agents at once: Most 8 · fewest 1 → Most 6 · fewest 1", ">Undo<",
-		"Agents at once: not set → Most 6 · fewest 1", "octo ·", "How much agents may do, for every repository here")
-	wantIn(t, "lower row", rowOf(t, page, "row-agents"), "Set here", `name="most" value="6"`)
+		"Agents at once: not set → Most 6 · fewest 1", "octo ·", "Team for every repository")
+	wantIn(t, "lower row", rowOf(t, page, "row-agents"), `name="most" value="6"`)
 	saves := o.fl.savesMade()
 	if len(saves) != 1 || saves[0].level != apiOrg || saves[0].who.Login != "octo" || saves[0].changes[0].Value != (levels.AgentRange{Fewest: 1, Most: 6}) {
 		t.Fatalf("saves: %+v", saves)
@@ -163,7 +158,7 @@ func TestOrgHowMuchBudget(t *testing.T) {
 	}
 	_, page = o.get("/w/acme/team?change=usage_budgets")
 	wantIn(t, "form", page, `value="2000000"`, "Remove the budget")
-	wantIn(t, "row", rowOf(t, page, "row-usage_budgets"), "2M tokens a week · hold new starts", "Set here")
+	wantIn(t, "row", rowOf(t, page, "row-usage_budgets"), "2M tokens a week · hold new starts")
 
 	// Only tell me is looser.
 	_, page = o.post("/w/acme/rules", form("setting", "usage_budgets", "act", "set", "amount", "2M", "each", "week", "reached", "notify", "v", "1"))
@@ -228,7 +223,7 @@ func TestOrgHowMuchLimits(t *testing.T) {
 		}
 	}
 	_, page = o.get("/w/acme/team?change=quiet_hours")
-	wantIn(t, "quiet", page, howMuchQuietNote, "Save the lock")
+	wantIn(t, "quiet", page, howMuchQuietNote, "Can repositories change this?")
 }
 
 // Markers: set here with only stricter or locked below, locked by this
@@ -241,9 +236,9 @@ func TestOrgHowMuchMarkers(t *testing.T) {
 	o.fl.put(apiOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}, Lock: levels.Stricter})
 	o.fl.put(apiOrg, levels.ClaimMinutes, levels.Entry{Value: 60, Lock: levels.Locked})
 	_, page := o.get("/w/acme/team")
-	wantIn(t, "stricter", rowOf(t, page, "row-agents"), "Set here", "Below this level: Only stricter", "Size: Custom.")
-	wantIn(t, "locked", rowOf(t, page, "row-claim_minutes"), "Set here", "Below this level: Locked")
-	wantIn(t, "answer", page, "2 limits are set here, 2 are locked or only stricter for repositories below.")
+	wantIn(t, "stricter", rowOf(t, page, "row-agents"), "Only stricter in repositories", "Size: Custom.")
+	wantIn(t, "locked", rowOf(t, page, "row-claim_minutes"), "Set by the workspace")
+	wantIn(t, "answer", page, "2 limits are set by the workspace or may only be made stricter.")
 
 	_, page = o.post("/w/acme/rules", form("setting", "merge.max_per_hour", "act", "lock", "lock", "locked", "v", "0"))
 	wantIn(t, "lock asks", page, ">Lock it<", "Keep it as it is")
@@ -259,7 +254,7 @@ func TestOrgHowMuchMarkers(t *testing.T) {
 		o.app.Config = cfg
 		_, page := o.get("/w/acme/team")
 		row := rowOf(t, page, "row-agents")
-		wantIn(t, "server", row, "🔒 Locked by this server", "(by this server)")
+		wantIn(t, "server", row, "Fixed on this server", "Whoever runs Mergepace can change it.")
 		wantNotIn(t, "server", row, "?change=")
 		if code, _ := o.post("/w/acme/rules", form("setting", "agents", "act", "set", "fewest", "1", "most", "2", "v", "0")); code != http.StatusConflict || len(o.fl.savesMade()) != 0 {
 			t.Errorf("post under the server's lock: %d, %d saves", code, len(o.fl.savesMade()))
@@ -282,8 +277,8 @@ func TestOrgHowMuchReadOnly(t *testing.T) {
 	o := newLevelPageSite(t)
 	o.role(acmeMember, http.StatusOK)
 	_, page := o.get("/w/acme/team?change=agents")
-	wantIn(t, "member", page, "Most 8 · fewest 1", "Below this level: Repositories may set anything", "Only the admins of acme on GitHub can change them.")
-	wantNotIn(t, "member", page, "?change=", "Save the lock", `name="most"`, "Save the budget")
+	wantIn(t, "member", page, "Most 8 · fewest 1", "Only the admins of acme on GitHub can change them.")
+	wantNotIn(t, "member", page, "?change=", "Can repositories change this?", `name="most"`, "Save the budget")
 	for _, f := range []map[string]string{
 		{"setting": "agents", "act": "set", "fewest": "1", "most": "2", "v": "0"},
 		{"setting": "usage_budgets", "act": "set", "amount": "2M", "v": "0"},
@@ -307,7 +302,7 @@ func TestOrgHowMuchStartsAndReviewers(t *testing.T) {
 	o := newLevelPageSite(t)
 	_, page := o.post("/w/acme/rules", form("setting", "start_budget", "act", "set", "value", "10", "v", "0"))
 	wantIn(t, "lower starts", page, "Saved: Agent starts a day: 24 a day → 10 a day", ">Undo<", "Agent starts a day:", "octo ·")
-	wantIn(t, "starts row", rowOf(t, page, "row-start_budget"), "Set here", "10 a day")
+	wantIn(t, "starts row", rowOf(t, page, "row-start_budget"), "10 a day")
 	_, page = o.post("/w/acme/rules", form("setting", "start_budget", "act", "set", "value", "50", "v", "1"))
 	wantIn(t, "raise starts", page, "Looser:", "Looser:")
 	_, page = o.post("/w/acme/rules", form("setting", "review_parallel", "act", "set", "value", "1", "v", "0"))
@@ -323,14 +318,14 @@ func TestOrgHowMuchStartsAndReviewers(t *testing.T) {
 		}
 	}
 	_, page = o.get("/w/acme/team?change=start_budget")
-	wantIn(t, "change starts", page, `name="value" value="10"`, "Save the lock", `value="stricter"`)
+	wantIn(t, "change starts", page, `name="value" value="10"`, "Can repositories change this?", `value="stricter"`)
 
 	o = newLevelPageSite(t)
 	o.fl.put(apiOrg, levels.StartBudget, levels.Entry{Value: 12, Lock: levels.Stricter})
 	o.fl.put(apiOrg, levels.ReviewParallel, levels.Entry{Value: 1, Lock: levels.Locked})
 	_, page = o.get("/w/acme/team")
-	wantIn(t, "stricter", rowOf(t, page, "row-start_budget"), "Set here", "12 a day", "Below this level: Only stricter")
-	wantIn(t, "locked", rowOf(t, page, "row-review_parallel"), "Set here", "1 reviewer", "Below this level: Locked")
+	wantIn(t, "stricter", rowOf(t, page, "row-start_budget"), "12 a day", "Only stricter in repositories")
+	wantIn(t, "locked", rowOf(t, page, "row-review_parallel"), "1 reviewer", "Set by the workspace")
 
 	// Others see sentences and can't post.
 	o = newLevelPageSite(t)
@@ -371,7 +366,7 @@ func TestOrgHowMuchFormLimits(t *testing.T) {
 	_, page := o.get("/w/acme/team")
 	wantIn(t, "rows", page, "Biggest task", "Plan limits", "95%", "Use what's left before the reset", "off")
 	_, page = o.get("/w/acme/team?change=plan_limit")
-	wantIn(t, "plan form", page, `name="percent"`, `name="all"`, "holds all of this organization", "Below this level: can repositories in acme change this?")
+	wantIn(t, "plan form", page, `name="percent"`, `name="all"`, "holds all of this workspace", "Can repositories change this?")
 	_, page = o.get("/w/acme/team?change=biggest_task")
 	wantIn(t, "biggest form", page, `name="amount"`, "Also hold big tasks")
 	_, page = o.get("/w/acme/team?change=use_leftover")
@@ -442,21 +437,17 @@ func TestStepperRowKeepsLabelWidth(t *testing.T) {
 	wantIn(t, ".ui-row-side", rule(".ui-row-side"), "flex-wrap: wrap", "max-width: 100%")
 }
 
-// An exception still shows on its row while an open row leaves it to the
-// top of the page, and the Agents row says how many repositories set
-// their own size (none, one, several).
+// A limit the workspace holds says so on its row, an open one doesn't, and
+// the size says how many repositories changed it.
 func TestOrgHowMuchBelowOnceAndSizeOverrides(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
 	o.fl.put(apiOrg, levels.ClaimMinutes, levels.Entry{Value: 60, Lock: levels.Locked})
 	o.fl.put(apiRepo, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 3}})
 	_, page := o.get("/w/acme/team")
-	wantIn(t, "one override", rowOf(t, page, "row-agents"), "1 repository overrides this.")
-	wantIn(t, "locked row", rowOf(t, page, "row-claim_minutes"), "Below this level: Locked")
-	wantNotIn(t, "open row", rowOf(t, page, "row-agents"), "Below this level")
-	if n := strings.Count(page, "Below this level: Repositories may set anything"); n != 1 {
-		t.Errorf("said %d times, want once", n)
-	}
+	wantIn(t, "one override", rowOf(t, page, "row-agents"), "Changed in 1 repository")
+	wantIn(t, "locked row", rowOf(t, page, "row-claim_minutes"), "Set by the workspace")
+	wantNotIn(t, "open row", rowOf(t, page, "row-agents"), "Set by the workspace", "stricter")
 }
 
 // How much starts with what was used: the amount, "from N of M runs" and

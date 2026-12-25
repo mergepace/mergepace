@@ -17,6 +17,8 @@ package workspaces
 //     organization's Owner when it has no repository yet;
 //   - MayLink and MayUnlink: linking needs the code account's owner and
 //     the organization's Admin; unlinking either;
+//   - MayMove: moving a code account needs Admin on both workspaces, and its
+//     owner when it makes anything looser;
 //   - Holds: a project holds only repositories of its organization's
 //     linked code accounts.
 //
@@ -164,11 +166,11 @@ func (e *NotAdminError) Error() string {
 
 // ErrTooManyRepos is MayLoosen's refusal of a level with more than
 // MaxLoosenRepos repositories to read the person's role in.
-var ErrTooManyRepos = fmt.Errorf("This change can make rules looser, and it applies to more than %d repositories whose code accounts you don't own, so Mergepace can't check that you're admin on each. Ask an owner of their code accounts.", MaxLoosenRepos)
+var ErrTooManyRepos = fmt.Errorf("This change can make rules looser, and it applies to more than %d repositories whose accounts you don't own, so Mergepace can't check that you're admin on each. Ask an owner of those accounts.", MaxLoosenRepos)
 
 // ErrEmptyNeedsOwner is MayLoosen's refusal at an organization with no
 // repository, for someone who isn't its Owner.
-var ErrEmptyNeedsOwner = errors.New("Only an owner of this organization can make this change while it has no repository.")
+var ErrEmptyNeedsOwner = errors.New("Only an owner of this workspace can make this change while it has no repository.")
 
 // MayLoosen says whether who may save a change that may make rules
 // looser ("same as looser" in the access design) at a level that applies
@@ -235,16 +237,16 @@ func notAdmin(repos []Repo) *NotAdminError {
 type NeedsAccountOwnerError struct{ Name string }
 
 func (e *NeedsAccountOwnerError) Error() string {
-	return "Only an owner of " + e.Name + " can link it. Ask an owner of " + e.Name + " to link it."
+	return "Only an owner of " + e.Name + " can connect it. Ask an owner of " + e.Name + " to connect it."
 }
 
 // ErrLinkNeedsAdmin is MayLink's refusal of someone who isn't Admin of
 // the organization.
-var ErrLinkNeedsAdmin = errors.New("Only an admin of this organization can link code to it. Ask an admin or owner of the organization.")
+var ErrLinkNeedsAdmin = errors.New("Only an admin of this workspace can connect an account to it. Ask one of its admins or owners.")
 
 // ErrUnlinkNeedsRole is MayUnlink's refusal of someone who is neither an
 // owner of the code account nor Admin of the organization.
-var ErrUnlinkNeedsRole = errors.New("Only an owner of this code account or an admin of the organization can unlink it.")
+var ErrUnlinkNeedsRole = errors.New("Only an owner of this account or an admin of the workspace can disconnect it.")
 
 // MayLink says whether who may link the code account a (named name on
 // screen) to an organization where their role is role: they must be
@@ -276,6 +278,31 @@ func MayUnlink(ctx context.Context, a Account, role access.Role, who Person, h H
 	return ErrUnlinkNeedsRole
 }
 
+// The refusals of a move of a code account to another workspace (#1199).
+var (
+	ErrMoveNeedsAdmin = errors.New("Only an admin of both workspaces can move an account from one to the other. Ask an admin of each.")
+	// ErrMoveLooserNeedsOwner: a move that loosens a rule is as any other
+	// change that does: a role given in Mergepace isn't enough.
+	ErrMoveLooserNeedsOwner = errors.New("Moving it makes rules looser, so it needs an owner of the account on its code host. Ask one of them to move it.")
+)
+
+// MayMove says whether who may move the code account a between two
+// workspaces where their roles are from and to, both read fresh: an Admin of
+// both and, when the move makes anything looser, an owner of a on its host
+// too (read fresh; a read that fails is no).
+func MayMove(ctx context.Context, a Account, from, to access.Role, looser bool, who Person, h HostRoles) error {
+	if err := a.check(); err != nil {
+		return err
+	}
+	if from < access.Admin || to < access.Admin {
+		return ErrMoveNeedsAdmin
+	}
+	if looser && !ownsAccount(ctx, a, who, h) {
+		return ErrMoveLooserNeedsOwner
+	}
+	return nil
+}
+
 func ownsAccount(ctx context.Context, a Account, who Person, h HostRoles) bool {
 	if h == nil {
 		return false
@@ -290,14 +317,14 @@ func ownsAccount(ctx context.Context, a Account, who Person, h HostRoles) bool {
 // linked elsewhere.
 func LinkedElsewhereText(other string, owner bool) string {
 	if owner && other != "" {
-		return "This code account is linked to organization " + other + ". Unlink it there first."
+		return "This account is in workspace " + other + ". An admin of both can move it here from that workspace's settings."
 	}
 	return ErrLinkedElsewhere.Error()
 }
 
 // ErrNotInWorkspace is Holds' refusal: the repository's code account isn't
 // linked to the project's organization.
-var ErrNotInWorkspace = errors.New("This repository's code account isn't linked to the project's organization, so the project can't hold it. Link its code account to the organization first.")
+var ErrNotInWorkspace = errors.New("This repository's account isn't connected to the project's workspace, so the project can't hold it. Connect the account to the workspace first.")
 
 // Holds says whether a project of the organization orgID may hold a
 // repository of the code account a: only when a is linked to that

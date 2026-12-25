@@ -479,7 +479,7 @@ const (
 	ciWhyCantRead  = "Mergepace couldn't read the repository's connections."
 	ciWhyFull      = "The repository already has the most connections it can have: remove one you no longer use on Team."
 	ciWhyCantSave  = "Mergepace couldn't save the connection."
-	ciWhyDeleting  = "This organization's data is being deleted, so no connection can be added for it now. Add it again once that has finished."
+	ciWhyDeleting  = "This account's data is being deleted, so no connection can be added for it now. Add it again once that has finished."
 )
 
 // ciChanged is the reason when the merged file isn't the one Mergepace made.

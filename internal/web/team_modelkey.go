@@ -30,11 +30,11 @@ const (
 	modelKeyMax = 1024
 	// modelKeyTestWait bounds the one test call made on save.
 	modelKeyTestWait = 30 * time.Second
-	modelKeyNoSign   = "Model keys are added by an admin of the organization, signed in with GitHub. Sign-in with GitHub is off on this server, so ask whoever runs it to turn it on."
+	modelKeyNoSign   = "Model keys are added by an admin of the workspace, signed in with GitHub. Sign-in with GitHub is off on this server, so ask whoever runs it to turn it on."
 	modelKeyNoDB     = "Model keys are kept in the database. Set DATABASE_URL and restart Mergepace."
 	modelKeyNoSealer = "Model keys are sealed with MERGEPACE_TOKEN_KEY. Set it and restart Mergepace."
 	modelKeyRefused  = "Nothing was saved. The key was refused. Copy it again from your provider's page."
-	modelKeyTaken    = "This organization already has a key for that provider. Remove it first, then add the new one."
+	modelKeyTaken    = "This workspace already has a key for that provider. Remove it first, then add the new one."
 	modelKeyCantDo   = "Nothing was saved. Try again in a minute."
 )
 

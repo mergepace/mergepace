@@ -163,7 +163,7 @@ func TestRulesQALocked(t *testing.T) {
 	v := openRules(t, c, site.URL)
 	v.Set("qa", config.QAOff)
 	resp, body := sendForm(t, c, site.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "is locked by organization acme, so this repository can&#39;t change it.") {
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "is locked by the workspace, so this repository can&#39;t change it.") {
 		t.Fatalf("locked: %d\n%s", resp.StatusCode, body)
 	}
 	if _, ok := app.Settings.Get("acme/app"); ok || len(fl.savesMade()) != 0 {
