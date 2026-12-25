@@ -233,11 +233,7 @@ func connName(l launcher.Launcher) string {
 // connRoles is every role l starts, in the words of its name ("builder,
 // reviewer"): its row on Team is named from it too (#843).
 func connRoles(l launcher.Launcher) string {
-	var roles []string
-	for _, r := range l.Serves() {
-		roles = append(roles, string(r))
-	}
-	return strings.Join(roles, ", ")
+	return strings.Join(roleNames(l), ", ")
 }
 
 // connVersion is l as the Change form shows it: what it starts, its tier,

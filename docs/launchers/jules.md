@@ -6,16 +6,19 @@ free task for you, so you paste no key and no address.
 
 ## Set it up
 
-1. **Connect Jules to this repository.** In Jules, give its GitHub app access
-   to mergepace/mergepace.
+1. **Connect Jules to your repository.** In Jules, give its GitHub app
+   access to the repository you want it to work on.
 
-2. **Let Mergepace hand it tasks.** Add the connection through the API
-   (`POST /api/v1/launchers` with `{"repo": "<owner>/<name>", "kind":
-   "issue_label", "url": "jules"}`; see [Start by a label](issue-label.md)).
-   Mergepace checks that it may manage labels first: if it can't yet, it
-   says to turn on Issues: write (Setup, Optional). Then, when a task is
+2. **Let Mergepace hand it tasks.** On the Team page, press **Add an agent**
+   and pick Jules. The label `jules` is already filled in: press **Save and
+   test**. Mergepace checks that it may manage labels first: if it can't yet,
+   it says to turn on Issues: write (Setup, Optional). Then, when a task is
    free, Mergepace adds the label `jules` to the issue and Jules starts.
    Mergepace counts Jules' pull requests as agent work.
+
+   To add it from a script, use the API instead (`POST /api/v1/launchers`
+   with `{"repo": "<owner>/<name>", "kind": "issue_label", "url": "jules"}`;
+   see [Start by a label](issue-label.md)).
 
 ## Tips
 

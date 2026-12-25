@@ -4,6 +4,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/launcher/label"
 	"github.com/mergepace/mergepace/internal/launcher/webhook"
 	"net/http"
 	"net/url"
@@ -276,4 +277,17 @@ func TestMadeSecretPageReloadsToTeam(t *testing.T) {
 	srv, _, _, c, _, _ := webhookSite(t)
 	_, _, b := postAgentsForm(t, c, srv.URL, "/r/acme/app/agents/launcher-new", "", url.Values{"kind": {"hook"}, "url": {"https://agents.example.com/start"}})
 	has(t, b, `id="made-secret"`, `data-replace-url="/r/acme/app/team"`)
+}
+
+// A kind whose one option is text (a label) has a form too.
+func TestFormKindOfTextOption(t *testing.T) {
+	t.Parallel()
+	k := &label.Kind{}
+	fk, ok := formKindOf(k)
+	if !ok {
+		t.Fatal("Jules has no form")
+	}
+	if d := fk.Spec().Options[0].Default; d != label.JulesLabel {
+		t.Errorf("label not filled in: %q", d)
+	}
 }
