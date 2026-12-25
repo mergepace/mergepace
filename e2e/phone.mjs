@@ -145,7 +145,9 @@ async function checkPage(page, p, width, scheme) {
     const out = [];
     for (const el of document.querySelectorAll("main p, main h1, main h2, main h3, main strong, main span, main a, main button, main summary")) {
       if (!visible(el) || inScroller(el) || el.closest("svg, .sr-only")) continue;
-      const box = el.parentElement.closest("section, details, li, p, div, a");
+      let box = el.parentElement.closest("section, details, li, p, div, a");
+      // A display: contents parent has no box of its own (Team's hours): the next one up holds the text.
+      while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
       if (!box) continue;
       const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
       const over = Math.max(r.right - b.right, el.scrollWidth - el.clientWidth > 1 && el.clientWidth && !el.querySelector(".sr-only") ? el.scrollWidth - el.clientWidth : 0);
