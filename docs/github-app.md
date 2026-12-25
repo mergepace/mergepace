@@ -258,7 +258,7 @@ much more than starting workflows:
 It can't change code. It applies to every repository the app is installed
 on, not only the ones that turned the start event on.
 
-What Mergepace does with it: two calls. One, `POST
+What Mergepace does with it: three calls. One, `POST
 /repos/{owner}/{repo}/actions/workflows/{file}/dispatches`, only for a
 repository whose `.mergepace.yml` has `launch.start_event: true`, and only
 on the one workflow file a launcher names. The only other Actions write
@@ -272,7 +272,13 @@ pull request's newest commit, only when `.mergepace.yml` has
 `ci.rerun_stopped_on_pulls: true`, and once per commit for the failed runs
 of an open pull request's newest commit after its builder reports a flaky
 test, only when `.mergepace.yml` has `ci.rerun_reported_flaky_on_pulls:
-true`. A test enforces that there are no others. Protect deploy workflows with environments
+true`. The third: `POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel`,
+only for a merge train that ended without landing (main moved, a pull
+request left it, or its tests failed), and only for that train's runs that
+are still queued or running on its own `mergepace/train/<n>` branch at its
+exact commit: never a run on main, a pull request's or another branch's.
+Without the permission the train's CI runs to its end, as before. A test
+enforces that there are no others. Protect deploy workflows with environments
 that need a reviewer, so a started workflow can't deploy on its own.
 
 ## Opening the workflow file as a pull request (optional)

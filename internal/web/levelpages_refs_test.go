@@ -31,7 +31,7 @@ func levelRefsSite(t *testing.T) (*levelPageSite, *refsDB) {
 	return o, db
 }
 
-// On a project's page a reference shows only to the level's admins, or to
+// On a workspace's Rules a reference shows only to the level's admins, or to
 // a viewer with live code host write on one of its repositories where it
 // is served: write on a public repository shows only the public page, a
 // reader sees none. The rest count as "N references not shown", with no
@@ -39,10 +39,9 @@ func levelRefsSite(t *testing.T) (*levelPageSite, *refsDB) {
 func TestLevelReferencesShownPerViewer(t *testing.T) {
 	t.Parallel()
 	o, _ := levelRefsSite(t)
-	_, page := o.get(projectPage + "/rules")
+	_, page := o.get("/w/acme/rules")
 	fold := agentRulesFold(t, page)
-	wantIn(t, "admin", fold, "Org handbook", "Design notes", `<span class="ui-pill">from organization acme</span>`,
-		`name="ref_title.0" value="Mobile architecture"`, `id="new_ref_address"`, "must be in workspace acme")
+	wantIn(t, "admin", fold, `name="ref_title.0" value="Org handbook"`, `name="ref_title.1" value="Design notes"`, `id="new_ref_address"`, "must be in workspace acme")
 	wantNotIn(t, "admin", fold, "not shown")
 
 	// member is the section for a member of acme with perm on acme/app,
@@ -53,20 +52,20 @@ func TestLevelReferencesShownPerViewer(t *testing.T) {
 		o.role(acmeMember, http.StatusOK)
 		o.perm(perm)
 		o.app.keepRepoFacts("acme/app", private, 50)
-		_, page := o.get(projectPage + "/rules")
+		_, page := o.get("/w/acme/rules")
 		return agentRulesFold(t, page)
 	}
-	all := []string{"Org handbook", "Design notes", "Mobile architecture", "docs.example.com/org", "acme/handbook", "acme/mobile", "pin2", "pin3", "<form"}
+	all := []string{"Org handbook", "Design notes", "docs.example.com/org", "acme/handbook", "pin2", "<form"}
 	fold = member("read", true)
-	wantIn(t, "reader", fold, "3 references not shown: only people who can push to a repository here see them.")
+	wantIn(t, "reader", fold, "2 references not shown: only people who can push to a repository here see them.")
 	wantNotIn(t, "reader", fold, all...)
 
 	fold = member("write", false)
-	wantIn(t, "writer on a public repository", fold, "Org handbook", "2 references not shown")
-	wantNotIn(t, "writer on a public repository", fold, "Design notes", "Mobile architecture", "acme/handbook", "acme/mobile", "<form")
+	wantIn(t, "writer on a public repository", fold, "Org handbook", "1 reference not shown")
+	wantNotIn(t, "writer on a public repository", fold, "Design notes", "acme/handbook", "<form")
 
 	fold = member("write", true)
-	wantIn(t, "writer on a private repository", fold, "Org handbook", "Design notes", "Mobile architecture")
+	wantIn(t, "writer on a private repository", fold, "Org handbook", "Design notes")
 	wantNotIn(t, "writer on a private repository", fold, "not shown", "<form")
 }
 

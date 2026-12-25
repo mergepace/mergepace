@@ -165,25 +165,22 @@ func TestLevelAgentRulesUseStarter(t *testing.T) {
 func TestLevelAgentRulesUseStarterNotOffered(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
-	_, page := o.get(projectPage + "/rules")
-	wantNotIn(t, "project", agentRulesFold(t, page), "Copy these rules here")
+	_, page := o.get(projectPage)
+	wantNotIn(t, "project", page, "Copy these rules here", `id="more-agent-rules"`)
 	code, _ := o.post(projectPage+"/rules", form("setting", "agent_rules", "action", "starter", "v", "0"))
 	if code != http.StatusGone || len(o.fl.savesMade()) != 0 {
 		t.Errorf("project press: %d, %d saves", code, len(o.fl.savesMade()))
 	}
 }
 
-// On a project's page the organization's rules come from above, each
-// with where it comes from; a save is refused, as a project holds no rules.
+// A project's page has no rules for agents (#656): a project holds none
+// (#326), so a save is refused with where to set them instead.
 func TestLevelAgentRulesProject(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
 	o.fl.put(apiOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: "Org rule", Text: "From acme."}}})
-	_, page := o.get(projectPage + "/rules")
-	fold := agentRulesFold(t, page)
-	wantIn(t, "project", fold, "Org rule", `<span class="ui-pill">from organization acme</span>`, `action="`+projectPage+`/rules"`, "Rules set for project Mobile app", agentRulesOrder)
-	wantNotIn(t, "project", fold, "Only the basic rules from this server apply here.", "🔒")
-	// A project takes no rules of its own any more (#326).
+	_, page := o.get(projectPage)
+	wantNotIn(t, "project", page, "Org rule", `id="more-agent-rules"`, "Rules set for project Mobile app")
 	code, page := o.post(projectPage+"/rules", levelRulesForm("0", "new_title", "Project rule", "new_text", "From the project."))
 	if code != http.StatusGone || len(o.fl.savesMade()) != 0 {
 		t.Fatalf("project add: %d, %+v\n%s", code, o.fl.savesMade(), page)
@@ -191,10 +188,10 @@ func TestLevelAgentRulesProject(t *testing.T) {
 	wantIn(t, "gone", page, "Projects no longer hold settings: set it on the workspace or the repository.")
 }
 
-// A viewer whose read-level answer doesn't carry the organization's and
-// project's rules (read access to a public repository) sees "(not
-// shown)" and no titles, and no form; live write shows them. Their post
-// is refused (fail closed), as is a token's.
+// A viewer whose read-level answer doesn't carry the organization's
+// rules (read access to a public repository) sees "(not shown)" and no
+// titles, and no form; live write shows them. A post to a project is
+// refused (fail closed), as is a token's.
 func TestLevelAgentRulesNotShown(t *testing.T) {
 	t.Parallel()
 	setup := func(perm string) *levelPageSite {
@@ -202,16 +199,13 @@ func TestLevelAgentRulesNotShown(t *testing.T) {
 		o.role(acmeMember, http.StatusOK)
 		o.perm(perm)
 		o.fl.put(apiOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: "Org secret rule", Text: "Org text."}}})
-		o.fl.put(apiProject, levels.AgentRules, levels.Entry{Value: []agentrules.Block{{Title: "Project secret rule", Text: "Project text."}}})
 		return o
 	}
 	o := setup("read")
-	_, page := o.get(projectPage + "/rules")
-	fold := agentRulesFold(t, page)
-	wantIn(t, "reader on project", fold, "From organization acme (not shown)", "From project Mobile app (not shown)", "Never push to main", agentRulesOrder)
-	wantNotIn(t, "reader on project", fold, "Org secret rule", "Org text.", "Project secret rule", "Project text.", "<form", "<input")
+	_, page := o.get(projectPage)
+	wantNotIn(t, "reader on project", page, "Org secret rule", "Org text.")
 	_, page = o.get("/w/acme/rules")
-	fold = agentRulesFold(t, page)
+	fold := agentRulesFold(t, page)
 	wantIn(t, "reader on organization", fold, "From organization acme (not shown)", "Only the admins of acme on GitHub can change them.")
 	wantNotIn(t, "reader on organization", fold, "Org secret rule", "<form")
 	// A project takes no rules any more (#326): refused before anything.
@@ -224,9 +218,9 @@ func TestLevelAgentRulesNotShown(t *testing.T) {
 	gone("reader")
 
 	o = setup("write")
-	_, page = o.get(projectPage + "/rules")
+	_, page = o.get("/w/acme/rules")
 	fold = agentRulesFold(t, page)
-	wantIn(t, "writer", fold, "Org secret rule", "Project secret rule", "Only the admins of acme on GitHub can change them.")
+	wantIn(t, "writer", fold, "Org secret rule", "Only the admins of acme on GitHub can change them.")
 	wantNotIn(t, "writer", fold, "(not shown)", "<form")
 	gone("writer")
 	o.role(acmeAdmin, http.StatusOK)

@@ -104,8 +104,9 @@ func (s *Server) trainFlaky(repo string, run mergequeue.Running, f mergequeue.Bl
 // moved run to landing: it ends only while it is still there with the
 // halves this copy read, so a pull request another copy took out of a half
 // meanwhile (trainOutOfSplit) is never written back; then the halves are
-// read again and step decides again. run.Branch is deleted, unless it is
-// "" (a landed train's: Land deleted it).
+// read again and step decides again. run.Branch is deleted and its CI
+// stopped (mergequeue.StopEndedCI), unless it is "" (a landed train's:
+// Land deleted it, and its CI is left alone).
 func (s *Server) trainNext(ctx context.Context, repo string, run mergequeue.Running, why string, step func(mergequeue.Running) mergequeue.Next) {
 	ts, ops := s.trainStore(), s.train().opsFor(s)
 	for try := 1; ; try++ {
@@ -156,6 +157,7 @@ func (s *Server) trainNext(ctx context.Context, repo string, run mergequeue.Runn
 		}
 		s.forgetTrainKnown(repo)
 		s.trainDropBranch(ctx, repo, run.Branch)
+		mergequeue.StopEndedCI(ctx, s.trainHost(), repo, run, s.goBackground, s.Log) // "" for a landed train's: left alone
 		s.trainBuildHalf(ctx, repo, runningOf(store.MergeTrain{Number: n, State: store.MergeTrainBuilding, BaseBranch: saved.BaseBranch,
 			Halves: saved.Halves, RetryCheck: saved.RetryCheck, RetryBase: saved.RetryBase, RetryHead: saved.RetryHead, Blamed: saved.Blamed, SplitOf: saved.SplitOf}))
 		return
@@ -249,6 +251,7 @@ func (s *Server) trainBuildHalf(ctx context.Context, repo string, run mergequeue
 		if err != nil {
 			s.Log.Warn("merge train: couldn't save the next half, so the split stops", "repo", repo, "train", run.Number, "err", err)
 			t.End(ctx, info.ID, built.Branch)
+			mergequeue.StopEndedCI(ctx, s.trainHost(), repo, half, s.goBackground, s.Log)
 			stop("unsaved", slices.Concat(halves...))
 			return
 		}

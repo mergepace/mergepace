@@ -3,13 +3,11 @@ package sim
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 )
 
@@ -54,13 +52,7 @@ func TestTrainSplitOnTheFakeHost(t *testing.T) {
 	}
 	breaking := prs[3]
 
-	gh := &github.Client{BaseURL: h.URL(), HTTP: &http.Client{Timeout: 30 * time.Second, Transport: h.Client().Transport}, Now: clk.now,
-		RepoToken: func(context.Context, string, string) (string, error) { return serverToken, nil }}
-	host := githubhost.NewAdapter(gh, "github", "", "")
-	repo, err := host.Repo(ctx, "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
+	host, repo := fakeHostAdapter(t, h, clk, "acme/app")
 	changes, err := host.OpenChanges(ctx, repo.ID)
 	if err != nil {
 		t.Fatal(err)
