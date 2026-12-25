@@ -227,7 +227,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 			http.Error(w, msg, code)
 			return
 		}
-		s.fillOwner(r.Context(), p.Repository)
+		fillOwner(r.Context(), s, p.Repository)
 	}
 	// Before anything is recorded for it: a server without the app gets
 	// no installation event, so a webhook may be its first sight of a

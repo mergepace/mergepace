@@ -226,7 +226,7 @@ func (s *Server) takeOnRepo(ctx context.Context, repo string) (int, string) {
 // owner can use the Stop page. This copy asks the database until the
 // repository has one, then no more. A failure is logged and the delivery
 // goes on: the next one tries again, and until then the page refuses.
-func (s *Server) fillOwner(ctx context.Context, r *webhookRepo) {
+func fillOwner(ctx context.Context, s *Server, r *webhookRepo) {
 	st, ownerID := s.repoOwners(), repoOwnerID(r)
 	if st == nil || ownerID <= 0 || r.ID <= 0 || s.GitHub == nil || !validRepo(r.FullName) {
 		return
