@@ -238,7 +238,11 @@ func lockInviteSends(ctx context.Context, tx pgx.Tx, workspace, person string) e
 // by. Past a limit it is refused with an invitemail.Refusal: more than
 // invitemail.AtOnce, more open than fit here, or more than invitemail.ADay
 // in a day.
-func (db *DB) MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, role, workspace string, sealed [][]byte, by Who, now time.Time) ([]MadeInvite, error) {
+//
+// check, when given, is run in the transaction with the level's open
+// invites, after the level is locked: two sends at once to one address
+// can't both pass it. Its error refuses the send and is returned as is.
+func (db *DB) MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, role, workspace string, sealed [][]byte, by Who, now time.Time, check func(open []Invite) error) ([]MadeInvite, error) {
 	switch {
 	case len(sealed) == 0:
 		return nil, invitemail.ErrNone
@@ -253,6 +257,30 @@ func (db *DB) MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, 
 		}
 	}
 	return db.makeInvites(ctx, level, levelID, role, by, now, sealed, func(tx pgx.Tx, now time.Time) error {
+		if check != nil {
+			rows, err := tx.Query(ctx, `SELECT `+inviteCols+` FROM invites
+				WHERE level = $1 AND level_id = $2 AND used_at IS NULL AND withdrawn_at IS NULL AND expires > $3
+				ORDER BY created, id LIMIT $4`, string(level), levelID, now.UTC(), MaxOpenInvites)
+			if err != nil {
+				return err
+			}
+			var open []Invite
+			for rows.Next() {
+				inv, err := scanInvite(rows)
+				if err != nil {
+					rows.Close()
+					return err
+				}
+				open = append(open, inv)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			if err := check(open); err != nil {
+				return err
+			}
+		}
 		if err := lockInviteSends(ctx, tx, workspace, by.ID); err != nil {
 			return err
 		}

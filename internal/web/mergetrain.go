@@ -35,7 +35,9 @@ package web
 // and pull requests with their heads), so a restart or another server copy
 // lands or ends it without building it again; only one train runs per
 // repository, and only one copy lands it (the saved state moves from
-// testing to landing once). A train's branch is deleted when it ends.
+// testing to landing once). A train's branch is deleted when it ends, and
+// the CI still running on it is stopped when it ends without landing
+// (mergequeue.StopEndedCI).
 // Pull requests in a train get no branch updates (mayCatchUp).
 
 import (
@@ -808,6 +810,7 @@ func (s *Server) trainBuild(ctx context.Context, repo, baseBranch string) bool {
 	if err := ts.SaveMergeTrain(ctx, repo, savedOf(run, store.MergeTrainTesting), s.Now()); err != nil {
 		s.Log.Warn("merge train: couldn't save the train, so it ends", "repo", repo, "train", n, "err", err)
 		t.End(ctx, info.ID, built.Branch)
+		mergequeue.StopEndedCI(ctx, s.trainHost(), repo, run, s.goBackground, s.Log)
 		return end("unsaved")
 	}
 	s.forgetTrainKnown(repo)
@@ -898,7 +901,9 @@ func (s *Server) trainOut(ctx context.Context, repo string, pr int, why string) 
 	return true
 }
 
-// trainEnd ends train run of repo (saved, why) and deletes its branch.
+// trainEnd ends train run of repo (saved, why), deletes its branch and
+// stops its CI (mergequeue.StopEndedCI; a landed train's branch is "":
+// left alone).
 func (s *Server) trainEnd(ctx context.Context, repo string, run mergequeue.Running, why string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainWorkFor)
 	defer cancel()
@@ -909,6 +914,7 @@ func (s *Server) trainEnd(ctx context.Context, repo string, run mergequeue.Runni
 	}
 	s.forgetTrainKnown(repo)
 	s.trainDropBranch(ctx, repo, run.Branch)
+	mergequeue.StopEndedCI(ctx, s.trainHost(), repo, run, s.goBackground, s.Log)
 	trainWake(s, repo, run)
 }
 

@@ -857,7 +857,7 @@ func TestEmailInvites(t *testing.T) {
 		return out
 	}
 	mk := func(level, workspace string, n int, by Who, at time.Time) ([]MadeInvite, error) {
-		return db.MakeEmailInvites(ctx, levels.Org, level, GrantViewer, workspace, sealed(n), by, at)
+		return db.MakeEmailInvites(ctx, levels.Org, level, GrantViewer, workspace, sealed(n), by, at, nil)
 	}
 	addresses := func() (n int) {
 		t.Helper()
@@ -995,7 +995,7 @@ func TestEmailInvitesAtTheSameTime(t *testing.T) {
 				}
 				wg.Go(func() {
 					got, err := db.MakeEmailInvites(ctx, levels.Org, OrgKey("github.com", strconv.Itoa(500+i)), GrantViewer, ws,
-						slices.Repeat([][]byte{[]byte("sealed")}, 15), by, now)
+						slices.Repeat([][]byte{[]byte("sealed")}, 15), by, now, nil)
 					if err != nil && err != c.want {
 						t.Error(err)
 					}
@@ -1007,5 +1007,39 @@ func TestEmailInvitesAtTheSameTime(t *testing.T) {
 				t.Errorf("%d invites made, want 45", n)
 			}
 		})
+	}
+}
+
+// Two sends at once to one address make one invite: the check runs inside
+// the level's lock, with the invites the other send has just made.
+func TestEmailInvitesSameAddressAtTheSameTime(t *testing.T) {
+	t.Parallel()
+	db := inviteDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	level, ws := OrgKey("github.com", "500"), OrgKey("github.com", "100")
+	taken := errors.New("already open")
+	var made atomic.Int64
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			got, err := db.MakeEmailInvites(ctx, levels.Org, level, GrantViewer, ws, [][]byte{[]byte("same")}, inviteOwner, now,
+				func(open []Invite) error {
+					for _, inv := range open {
+						if string(inv.SealedAddress) == "same" {
+							return taken
+						}
+					}
+					return nil
+				})
+			if err != nil && err != taken {
+				t.Error(err)
+			}
+			made.Add(int64(len(got)))
+		})
+	}
+	wg.Wait()
+	if n := made.Load(); n != 1 {
+		t.Errorf("%d invites made for one address, want 1", n)
 	}
 }

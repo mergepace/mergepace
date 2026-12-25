@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"net"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,8 @@ type Server struct {
 	Password string
 	// NoStartTLS: it doesn't offer STARTTLS.
 	NoStartTLS bool
+	// RefuseRcpt are recipient addresses it answers 550 to; set before Start.
+	RefuseRcpt []string
 
 	tls       *tls.Config
 	mu        sync.Mutex
@@ -132,6 +135,10 @@ func (s *Server) Serve(c net.Conn) {
 			s.mu.Lock()
 			s.rcpts = append(s.rcpts, strings.Trim(strings.TrimSpace(to), "<>"))
 			s.mu.Unlock()
+			if slices.Contains(s.RefuseRcpt, strings.Trim(strings.TrimSpace(to), "<>")) {
+				say("550 no such mailbox")
+				break
+			}
 			say("250 ok")
 		case strings.HasPrefix(up, "MAIL"):
 			say("250 ok")

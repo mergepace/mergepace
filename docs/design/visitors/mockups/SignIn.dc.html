@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#1F6F5C}a:hover{color:#10241E}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 900px; background: #F2F4F3; color: #10241E; font-family: 'Barlow', system-ui, sans-serif; font-size: 18px; line-height: 1.5">
+<main style="flex: 1 1 480px; box-sizing: border-box; padding: 64px 40px; display: flex; flex-direction: column; justify-content: center; align-items: center">
+<div style="width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 20px">
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; color: #10241E; text-decoration: none; font: 700 24px 'Barlow Semi Condensed', sans-serif"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1F6F5C"></rect><path d="M7 9h7M7 16h11M7 23h15" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"></path><path d="M21 9l4 0" stroke="#7FE0C0" stroke-width="3" stroke-linecap="round"></path></svg>Mergepace</a>
+<h1 style="margin: 0; font: 700 44px/1.08 'Barlow Semi Condensed', sans-serif">Sign in or sign up</h1>
+<p style="margin: 0; color: #33463F">You picked <strong>[the plan they picked]</strong>. You start on Free, and nothing is charged until you confirm it in Settings.</p>
+<a href="#github" style="display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 6px; background: #10241E; color: #FFFFFF; text-decoration: none; font-weight: 600">Continue with GitHub</a>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<a href="#gitlab" style="display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 6px; border: 1.5px solid #1F6F5C; color: #1F6F5C; text-decoration: none; font-weight: 600">Continue with GitLab</a>
+<p style="margin: 0; font-size: 16px; color: #4A5E57">Your code has to be on GitHub for now. Repositories on GitLab are coming.</p>
+</div>
+<p style="margin: 0; font-size: 16px"><a href="#company" style="display: inline-block; padding: 10px 0">Sign in with your company</a></p>
+<p style="margin: 0; font-size: 16px; color: #4A5E57"><a href="#privacy">Privacy</a> and <a href="#terms">Terms</a></p>
+</div>
+</main>
+<aside style="flex: 1 1 480px; box-sizing: border-box; padding: 64px 56px; background: #10241E; color: #E4ECE8; display: flex; flex-direction: column; justify-content: center; gap: 28px">
+<h2 style="margin: 0; font: 700 36px/1.15 'Barlow Semi Condensed', sans-serif">What happens next</h2>
+<ol style="margin: 0; padding: 0; list-style: none; max-width: 480px">
+<li style="display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 18px 0; border-top: 1px solid #2E4A40"><strong style="font: 700 26px 'Barlow Semi Condensed', sans-serif; color: #7FE0C0">1</strong><span><strong>Pick a repository.</strong> <span style="color: #C9D6D0">Mergepace reads which ones you can see, and changes nothing.</span></span></li>
+<li style="display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 18px 0; border-top: 1px solid #2E4A40"><strong style="font: 700 26px 'Barlow Semi Condensed', sans-serif; color: #7FE0C0">2</strong><span><strong>Connect an agent.</strong> <span style="color: #C9D6D0">One line to paste in Claude Code, Codex or another agent.</span></span></li>
+<li style="display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 18px 0; border-top: 1px solid #2E4A40"><strong style="font: 700 26px 'Barlow Semi Condensed', sans-serif; color: #7FE0C0">3</strong><span><strong>Choose how careful it is.</strong> <span style="color: #C9D6D0">It starts on Careful: a reviewer reads every change but docs.</span></span></li>
+<li style="display: grid; grid-template-columns: 40px minmax(0, 1fr); padding: 18px 0; border-top: 1px solid #2E4A40; border-bottom: 1px solid #2E4A40"><strong style="font: 700 26px 'Barlow Semi Condensed', sans-serif; color: #7FE0C0">4</strong><span><strong>Write a first task.</strong> <span style="color: #C9D6D0">Then watch it go to main.</span></span></li>
+</ol>
+<p style="margin: 0; color: #C9D6D0">About 30 minutes in all, most of it waiting for your tests.</p>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

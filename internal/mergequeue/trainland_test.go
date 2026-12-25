@@ -3,6 +3,8 @@ package mergequeue
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -191,5 +193,87 @@ func TestHoldsSolo(t *testing.T) {
 		if _, holds := c.r.HoldsSolo(c.now); holds {
 			t.Errorf("%s: holds", name)
 		}
+	}
+}
+
+// cancelFake is the made-up host with run cancelling: it records each ask.
+type cancelFake struct {
+	*codehosttest.Fake
+	asked []string
+}
+
+func (c *cancelFake) CancelRuns(_ context.Context, repoID, branch, sha string) (int, error) {
+	c.asked = append(c.asked, repoID+" "+branch+" "+sha)
+	return 1, nil
+}
+
+// An ended train's CI is stopped only on its own branch and exact head; a
+// train whose branch isn't its own, or whose head isn't known, stops
+// nothing, and a host without the cancel stops nothing either.
+func TestTrainCancelCI(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := &cancelFake{Fake: codehosttest.NewFake()}
+	tr := Train{Host: h}
+	run := Running{Number: 7, Branch: TrainBranch(7), Head: sha("7")}
+	if n, err := tr.CancelCI(ctx, "r1", run); n != 1 || err != nil {
+		t.Fatalf("CancelCI = %d, %v", n, err)
+	}
+	if !slices.Equal(h.asked, []string{"r1 mergepace/train/7 " + sha("7")}) {
+		t.Errorf("asked %q", h.asked)
+	}
+	for name, bad := range map[string]Running{
+		"main":          {Number: 7, Branch: "main", Head: sha("7")},
+		"another train": {Number: 7, Branch: TrainBranch(8), Head: sha("7")},
+		"no branch":     {Number: 7, Head: sha("7")},
+		"no head":       {Number: 7, Branch: TrainBranch(7)},
+		"no number":     {Branch: TrainBranch(0), Head: sha("7")},
+	} {
+		if _, err := tr.CancelCI(ctx, "r1", bad); !errors.Is(err, codehost.ErrUnsupported) {
+			t.Errorf("%s: %v, want ErrUnsupported", name, err)
+		}
+	}
+	if len(h.asked) != 1 {
+		t.Errorf("asked again: %q", h.asked)
+	}
+	if _, err := (Train{Host: codehosttest.NewFake()}).CancelCI(ctx, "r1", run); !errors.Is(err, codehost.ErrUnsupported) {
+		t.Errorf("a host without cancel: %v", err)
+	}
+}
+
+// StopEndedCI starts one background stop for an ended train on a host
+// that can stop runs, and none for a landed train (no branch), a train
+// with no head or a host without the cancel; a refusal, an error or a
+// repository it can't read ends the stop without a panic or a retry.
+func TestStopEndedCI(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := &cancelFake{Fake: codehosttest.NewFake()}
+	h.AddRepo("r1", "acme/app")
+	starts := 0
+	start := func(_ string, fn func()) { starts++; fn() }
+	run := Running{Number: 4, Branch: TrainBranch(4), Head: sha("4")}
+	StopEndedCI(ctx, h, "acme/app", run, start, log)
+	if starts != 1 || !slices.Equal(h.asked, []string{"r1 mergepace/train/4 " + sha("4")}) {
+		t.Fatalf("%d starts, asked %q", starts, h.asked)
+	}
+	for name, c := range map[string]struct {
+		h codehost.Host
+		r Running
+	}{
+		"landed":    {h, Running{Number: 4, Head: sha("4")}},
+		"no head":   {h, Running{Number: 4, Branch: TrainBranch(4)}},
+		"no cancel": {codehosttest.NewFake(), run},
+		"no host":   {nil, run},
+	} {
+		StopEndedCI(ctx, c.h, "acme/app", c.r, start, log)
+		if starts != 1 {
+			t.Errorf("%s: a stop started", name)
+		}
+	}
+	StopEndedCI(ctx, h, "acme/other", run, start, log) // not on the host: nothing asked
+	if starts != 2 || len(h.asked) != 1 {
+		t.Errorf("an unknown repository: %d starts, asked %q", starts, h.asked)
 	}
 }

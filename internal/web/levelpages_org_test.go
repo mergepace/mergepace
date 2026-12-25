@@ -286,20 +286,16 @@ func TestLevelPageTryIt(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
 	o.fl.put(apiOrg, levels.Mode, levels.Entry{Value: settings.ModeHandOut, Lock: levels.Locked})
-	o.fl.put(apiProject, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
 	o.fl.put(apiRepo, levels.Reviewers, levels.Entry{Value: []string{"rev-bot"}})
-	_, page := o.get(projectPage + "/rules")
-	wantIn(t, "question", page, "Try it: see these rules for one repository", `<option value="acme/app" selected>acme/app</option>`, `action="`+projectPage+`/rules#try-it"`)
+	_, page := o.get("/w/acme/rules")
+	wantIn(t, "question", page, "Try it: see these rules for one repository", `<option value="acme/app" selected>acme/app</option>`, `action="/w/acme/rules#try-it"`)
 	wantNotIn(t, "question", page, "these rules apply:")
 
-	_, page = o.get(projectPage + "/rules?try=ACME/app")
-	wantIn(t, "project try", page, "For acme/app, these rules apply:", "Locked by workspace acme", "From project Mobile app",
+	_, page = o.get("/w/acme/rules?try=ACME/app")
+	wantIn(t, "org try", page, "For acme/app, these rules apply:", "Locked by workspace acme",
 		"Set by the repository itself", "rev-bot", `href="/r/acme/app/rules#try-it"`)
 
-	_, page = o.get("/w/acme/rules?try=acme/app")
-	wantIn(t, "org try", page, "For acme/app, these rules apply:", "Locked by workspace acme")
-
-	for _, target := range []string{projectPage + "/rules?try=acme/other", "/w/acme/rules?try=other/app"} {
+	for _, target := range []string{"/w/acme/rules?try=other/app"} {
 		_, page := o.get(target)
 		wantIn(t, target, page, "Pick one of the repositories here.")
 		wantNotIn(t, target, page, "these rules apply:")

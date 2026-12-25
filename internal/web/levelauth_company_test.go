@@ -366,8 +366,6 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 		"/w/acme/people":            "Who has which role in workspace FABRIKAM",
 		"/w/acme/settings":          "Code and work linked to FABRIKAM",
 		project:                     "Project: Mobile app",
-		project + "/team":           "How much agents may do",
-		project + "/people":         "Who has which role in project Mobile app",
 		"/w/acme/rules?audit=1&x=1": "Rules for every repository here",
 	} {
 		code, body := getStatus(t, c, site.URL+path)
@@ -378,14 +376,20 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 		}
 		// Read-only: the way to change it, and no Change on any row. Home has
 		// nothing to change.
-		if path == "/w/acme" {
-			if strings.Contains(body, "Make a project") || strings.Contains(body, "Invite people") {
-				t.Errorf("Home offers a change")
+		if path == "/w/acme" || path == project {
+			if strings.Contains(body, "Make a project") || strings.Contains(body, "Invite people") || strings.Contains(body, "Add repositories") || strings.Contains(body, "Rename or delete") {
+				t.Errorf("GET %s offers a change", path)
 			}
 			continue
 		}
 		if !strings.Contains(body, signInToChangeText) || strings.Contains(body, "?change=") {
 			t.Errorf("GET %s: not read-only with the way to change it\n%s", path, body)
+		}
+	}
+	// A project has no tabs (#656): their addresses lead to its page.
+	for _, tail := range []string{"/rules", "/team", "/people"} {
+		if code, _ := getStatus(t, c, site.URL+project+tail); code != http.StatusMovedPermanently {
+			t.Errorf("GET %s%s: %d, want 301", project, tail, code)
 		}
 	}
 	// The old address of the settings goes to Rules, as for everyone.
