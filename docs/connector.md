@@ -397,7 +397,11 @@ the team", part 3):
   problem until CI moves or someone presses "CI is fixed".
 - **The runner wait.** Mergepace reads how long CI jobs waited for a runner
   over the last 30 minutes (from each job's queued and started times; a job
-  still queued counts at its age so far) and takes the median. With Workflow
+  still queued counts at its age so far, for up to 2 hours) and takes the
+  median. A job that was skipped, or cancelled before a runner took it,
+  doesn't count. When one kind of runner (the labels a job asks for) has 5
+  jobs or more and a longer median, that one is the number: a free kind
+  doesn't hide the line for a full one. With Workflow
   job events (see [hosting.md](hosting.md)) it is read from the jobs Mergepace
   keeps; without them GitHub is read at most every 10 minutes. While it is over 10 minutes, Mergepace starts no new
   builder for a free task (fixing, reviewing and merging go on), and `held`

@@ -54,6 +54,12 @@ answers 404 or 500, or the next refresh takes away what the press said.
 Pick a world with `-run 'TestPressEverythingBrowser/^admin$'`: each takes a
 few minutes.
 
+`workspace.mjs` (`TestWorkspaceInviteJoinBrowser`, `internal/web/workspace_browser_test.go`)
+makes a workspace on **New workspace** with an account's code, invites by link
+(a second person opens it and joins) and by email (a third joins through the
+link the email carries), as the workspace design asks. It needs a database too:
+set `MERGEPACE_TEST_DATABASE_URL`, or it skips.
+
 ## Run it
 
 Once, from the repository's root:

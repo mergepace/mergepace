@@ -64,6 +64,12 @@ type Task struct {
 	// WaitsFor is the task this one waits for, "" when it doesn't wait.
 	// A waiting task has AskBy until its wait ends.
 	WaitsFor string
+	// Kinds are the kind refs (kindRef) of the errors a task for many
+	// errors stands for; empty for a task about one error, whose ref is
+	// its kind.
+	// They are kept as one text, kind refs separated by spaces, so a Task
+	// stays comparable.
+	Kinds string
 }
 
 // Tasks puts a task in the list. It has no files: what the helper may
@@ -314,6 +320,11 @@ func togetherTask(rs []Report, by string) Task {
 		h.Write([]byte(r.Key()))
 	}
 	t := Task{Ref: RefPrefix + "many-" + hex.EncodeToString(h.Sum(nil))[:12], By: by}
+	var kinds []string
+	for _, r := range rs {
+		kinds = append(kinds, kindRef(r))
+	}
+	t.Kinds = strings.Join(bound(kinds), " ")
 	t.Title = strconv.Itoa(len(rs)) + " errors at once: they likely share a cause"
 	var b strings.Builder
 	b.WriteString("Several kinds of error from the app's error tool were seen within a minute, so they likely share a cause. Find it and fix it.\n\n")

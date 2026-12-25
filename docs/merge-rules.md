@@ -1556,6 +1556,16 @@ request merged, Mergepace stops its own merging in that repository
 (`merge.stop_after_break`). By default it merges again by itself once main
 has been green for 30 minutes; with `until_person` it waits for a person.
 
+A failure that wasn't real doesn't keep merging stopped: with the default
+(`until_green`), when the commit that failed on main passes when its tests
+are run again, and no other commit failed on main since the stop began,
+merging starts again at once, and **Today** says "Merging started again:
+main's failure passed when it was run again." Pull requests that waited are
+checked again and go into one train, as when the 30 minutes end. A pass on
+another commit (it may be a real fix), a second failing commit, or anything
+Mergepace can't read keeps the 30 minutes; `until_person` still waits for a
+person.
+
 The **Today** and the **Rules** tab then show "Mergepace stopped
 merging here", with the pull request whose merge was followed by red main. A repository admin
 presses **Resume merging** there to end the stop at once, whichever

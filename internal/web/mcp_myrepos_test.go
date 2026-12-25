@@ -12,11 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/oauth"
+	"github.com/mergepace/mergepace/internal/route"
 )
 
 // ownList is a RepoListStore holding one person's list.
@@ -143,5 +145,36 @@ func TestMyReposOldListAsksAboutAll(t *testing.T) {
 	}
 	if got := asked(); len(got) != 4 {
 		t.Errorf("asked about %v, want all four", got)
+	}
+}
+
+// roleOfConnected is a reader on another code host that gives the person a
+// role in its repository.
+type roleOfConnected struct {
+	route.Source
+	role codehost.Role
+}
+
+func (r roleOfConnected) Role(context.Context, int64) (codehost.Role, error) { return r.role, nil }
+
+// A connected repository on another code host is on the person's own list
+// though the App isn't installed there: my_repos lists it, with the role its
+// host gives them.
+func TestMyReposListsConnectedRepositories(t *testing.T) {
+	t.Parallel()
+	app, _ := myReposSite(t)
+	app.KeepRepoLists(ownList{repos: []string{"forge.example:acme/mine", "forge.example:acme/theirs"}, at: app.Now().Add(-time.Hour)})
+	app.Router = &route.Router{}
+	app.Router.SourceOf = func(repo string) route.Source {
+		switch repo {
+		case "forge.example:acme/mine":
+			return roleOfConnected{role: codehost.RoleMember}
+		case "forge.example:acme/theirs":
+			return roleOfConnected{role: codehost.RoleNone}
+		}
+		return nil
+	}
+	if got, want := myReposNames(t, app), []string{"forge.example:acme/mine"}; !slices.Equal(got, want) {
+		t.Errorf("my_repos = %v, want %v", got, want)
 	}
 }

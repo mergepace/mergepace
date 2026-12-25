@@ -2,6 +2,7 @@ package hostsource
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -89,4 +90,38 @@ func (r *Repo) Writers(ctx context.Context) ([]string, error) {
 	return read(ctx, r, func(ctx context.Context, h Reader, id string) ([]string, error) {
 		return h.Writers(ctx, id)
 	})
+}
+
+// Merge merges a change at exactly commit sha.
+func (r *Repo) Merge(ctx context.Context, number int, sha string) error {
+	ctx, h, id, err := r.open(ctx)
+	if err != nil {
+		return err
+	}
+	return h.Merge(ctx, id, number, sha)
+}
+
+// ReportCheck posts Mergepace's check on commit sha.
+func (r *Repo) ReportCheck(ctx context.Context, sha string, c codehost.Check) error {
+	ctx, h, id, err := r.open(ctx)
+	if err != nil {
+		return err
+	}
+	return h.ReportCheck(ctx, id, sha, c)
+}
+
+// OpenedBy reports whether the person who is user on the main host opened the
+// change, with the account they linked there. One from a fork, or not open any
+// more, counts as nobody's.
+func (r *Repo) OpenedBy(ctx context.Context, number int, user int64) (bool, error) {
+	c, err := r.Change(ctx, number)
+	if err != nil || user <= 0 || c.AuthorID == "" || c.FromFork || c.State != codehost.ChangeOpen {
+		return false, err
+	}
+	store := r.s.Store()
+	if store == nil {
+		return false, errNoDatabase
+	}
+	accounts, err := store.LinkedAccounts(ctx, user, r.host)
+	return err == nil && slices.Contains(accounts, c.AuthorID), err
 }

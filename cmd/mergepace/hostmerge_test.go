@@ -15,6 +15,11 @@ import (
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/codehosttest"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/ghapp"
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
@@ -108,4 +113,123 @@ type down struct{ aloneThere }
 
 func (down) ChangeDetail(context.Context, string, int) (codehost.ChangeDetail, error) {
 	return codehost.ChangeDetail{}, errors.New("away")
+}
+
+// The whole server, as it starts, checks a change of a connected repository when
+// an event of it arrives, says on its commit what it decided, and merges the
+// agents' work once a reviewer approved it, all on the repository's own host.
+func TestMergingOnAnotherHost(t *testing.T) {
+	t.Parallel()
+	const repo = "gitlab.com:acme/web"
+	clock := &fakeClock{t: time.Now().UTC()}
+	asked := make(chan string, 1000)
+	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "acme") {
+			asked <- r.URL.Path
+		}
+		if r.URL.Path == "/app" {
+			_, _ = w.Write([]byte(`{"slug":"mp"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	key, err := restartKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := hostServer(t, freshDB(t), func(in *serverInputs) {
+		in.App = ghapp.New(99, key, gh.URL)
+		in.App.HTTP, in.App.Now, in.Now = githubtest.HTTP(gh), clock.Now, clock.Now
+		in.GH = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh), Now: clock.Now}
+		env := in.Getenv
+		in.Getenv = func(k string) string {
+			if k == tickSecretEnv {
+				return reqsTick
+			}
+			return env(k)
+		}
+	})
+	head := strings.Repeat("b", 40)
+	fake := codehosttest.NewFake("79", "81")
+	fake.AddRepo("70", "acme/web")
+	fake.AddRun("70", codehost.Run{Branch: "main", SHA: strings.Repeat("a", 40), Status: codehost.RunFinished, Result: codehost.RunPassed, Created: clock.Now()})
+	repos := p.App.MoreSignIns.Repos
+	repos.Hosts["gitlab.com"] = aloneThere{otherHost{fake, repos.Token("gitlab.com")}}
+	for i := range p.App.MoreSignIns.Hooks.Hosts { // the job that looks at the webhooks must not call the real one
+		p.App.MoreSignIns.Hooks.Hosts[i].Open = func(string) (hosthooks.Hooks, error) { return nil, errors.New("not here") }
+	}
+	secret := string(hostconnect.HookSecret(connectAcme(t, p), "70"))
+	signedIn(t, p, 1, "ana", "79", "ana's")
+	signedIn(t, p, 2, "ben", "81", "ben's")
+	go p.App.StartChecks(t.Context()) // in this mode it only says the queue is on
+	p.App.WaitChecksLoop(t.Context())
+
+	post := func(path string, header map[string]string, body any) {
+		t.Helper()
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, text := p.do(t, http.MethodPost, path, header, b); code != http.StatusOK && code != http.StatusNoContent {
+			t.Fatalf("%s: %d %s", path, code, text)
+		}
+	}
+	as := func(login string, id int64) map[string]string {
+		key, c, err := p.App.Tokens.MakeFor(agenttoken.Repo{Name: repo, Host: "gitlab.com", ID: "70"}, login, id, false, clock.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.App.Issued.Add(c, clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]string{"Authorization": "Bearer " + key}
+	}
+	now := func(n int) (codehost.Change, codehost.Check) {
+		t.Helper()
+		d, err := fake.ChangeDetail(t.Context(), "70", n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := fake.Checks("70", d.HeadSHA)
+		return d.Change, c
+	}
+	event := func(n int) {
+		t.Helper()
+		post("/webhooks/host/gitlab.com", map[string]string{"X-Gitlab-Token": secret},
+			map[string]any{"object_kind": "merge_request", "project": map[string]any{"id": 70}, "object_attributes": map[string]any{"iid": n}})
+	}
+
+	builder, reviewer := as("ana", 1), as("ben", 2)
+	for _, n := range []int{5, 6} {
+		post("/api/v1/claim", builder, map[string]any{"repo": repo, "agent": fmt.Sprint("builder-", n), "task": fmt.Sprint("mp-", n), "paths": []string{fmt.Sprint("dir", n, "/a.go")}})
+	}
+	for n, by := range map[int]string{5: "79", 6: "81"} { // ana's, and someone else's
+		fake.Put("70", codehost.Change{Number: n, HeadSHA: head[n:] + strings.Repeat("c", n), Head: fmt.Sprint("mp-", n), Base: "main", State: codehost.ChangeOpen, AuthorLogin: "ana", AuthorID: by},
+			codehost.Files{Paths: []string{fmt.Sprint("dir", n, "/a.go")}})
+		fake.AddRun("70", codehost.Run{SHA: head[n:] + strings.Repeat("c", n), Status: codehost.RunFinished, Result: codehost.RunPassed})
+	}
+	event(5)
+	ticksUntil(t, p, clock, "its check says it waits", func() bool { _, c := now(5); return c.Title != "" && c.State != codehost.CheckPass })
+	if _, c := now(6); c.Title != "" {
+		t.Errorf("an event about another change checked #6 too: %+v", c)
+	}
+	for _, n := range []int{5, 6} {
+		c, _ := now(n)
+		post("/api/v1/approve", reviewer, map[string]any{"repo": repo, "agent": "reviewer-1", "pr": n, "head": c.HeadSHA})
+	}
+	ticksUntil(t, p, clock, "the agents' work is merged", func() bool { c, _ := now(5); return c.State == codehost.ChangeMerged })
+	if _, c := now(5); c.State != codehost.CheckPass {
+		t.Errorf("it merged with the check %+v", c)
+	}
+	// Someone else opened #6 than the person whose agent claimed its task.
+	ticksUntil(t, p, clock, "the other's check passes", func() bool { _, c := now(6); return c.State == codehost.CheckPass })
+	clock.Advance(time.Minute)
+	p.tick(t)
+	if c, _ := now(6); c.State != codehost.ChangeOpen {
+		t.Error("a change that isn't the agents' work was merged")
+	}
+	close(asked)
+	for path := range asked {
+		t.Errorf("GitHub was asked for %s", path)
+	}
 }

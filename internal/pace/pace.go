@@ -7,7 +7,6 @@ package pace
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 	"time"
 )
@@ -156,43 +155,13 @@ func WithoutReviewer(reason string) string {
 const (
 	// RunnerWaitWindow is how far back job waits are counted.
 	RunnerWaitWindow = 30 * time.Minute
+	// RunnerQueuedWindow is how far back a job that still waits is counted:
+	// longer, since the longest waits are the ones that say the most, but
+	// not for ever (a job no runner will ever take).
+	RunnerQueuedWindow = 2 * time.Hour
 	// RunnerWaitMax is the median wait above which no new builder starts.
 	RunnerWaitMax = 10 * time.Minute
+	// RunnerKindMin is how many jobs one kind of runner needs before its
+	// own wait counts: fewer say too little.
+	RunnerKindMin = 5
 )
-
-// JobWait is one CI job's wait for a runner: Created is when it was queued;
-// Started is when a runner took it, zero while it still waits.
-type JobWait struct {
-	Created, Started time.Time
-}
-
-// MedianWait is the median wait of jobs queued within RunnerWaitWindow of
-// now. A job still queued counts at its age so far. ok is false when no job
-// was queued in the window: the wait isn't known, and callers keep today's
-// behaviour.
-func MedianWait(jobs []JobWait, now time.Time) (wait time.Duration, ok bool) {
-	var waits []time.Duration
-	for _, j := range jobs {
-		if j.Created.IsZero() || now.Sub(j.Created) > RunnerWaitWindow {
-			continue
-		}
-		end := j.Started
-		if end.IsZero() {
-			end = now
-		}
-		w := end.Sub(j.Created)
-		if w < 0 {
-			w = 0
-		}
-		waits = append(waits, w)
-	}
-	if len(waits) == 0 {
-		return 0, false
-	}
-	sort.Slice(waits, func(a, b int) bool { return waits[a] < waits[b] })
-	n := len(waits)
-	if n%2 == 1 {
-		return waits[n/2], true
-	}
-	return (waits[n/2-1] + waits[n/2]) / 2, true
-}

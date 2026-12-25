@@ -495,12 +495,18 @@ func (s *Server) postMergeCheck(ctx context.Context, repo string, run github.Che
 // said before ("" when the host didn't say). With fresh set it is a plain
 // write: no earlier check is looked for, so none is told.
 func (s *Server) postMergeCheckPrevious(ctx context.Context, repo string, run github.CheckRun, fresh bool) (string, error) {
+	ctx = integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent)
+	c := checkOf(run, fresh)
+	if acts, elsewhere, err := actsElsewhere(s, repo); elsewhere {
+		if err == nil {
+			err = acts.ReportCheck(ctx, run.HeadSHA, c)
+		}
+		return "", err
+	}
 	rep, ok := s.checkReporter()
 	if !ok {
 		return "", codehost.ErrUnsupported
 	}
-	ctx = integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent)
-	c := checkOf(run, fresh)
 	for reread := false; ; reread = true {
 		id, err := s.checkRepoID(ctx, repo, reread)
 		if err != nil {
