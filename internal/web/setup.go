@@ -28,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // SetupSource gives the Setup page the latest check of a repository
@@ -760,17 +761,52 @@ func (d *setupData) AllDone() bool {
 }
 
 // Heading is the line over the steps: Headline, but once every needed step
-// is done and no other check has a problem, what is left is optional, and
-// says so under "Setup is done".
+// is done, what is left by its kind, under "Setup is done". HeadingOther
+// follows it.
 func (d *setupData) Heading() string {
-	problem := func(r setupRow) bool { return r.State == setupcheck.Problem }
+	optional, other := d.leftByKind()
+	steps := plainCount(optional) + " optional " + wording.Plural(optional, "step", "steps")
 	switch {
-	case !d.AllDone() || d.Left == 0 || slices.ContainsFunc(d.Todo, problem):
+	case optional == 0 && other == 0:
 		return d.Headline
-	case d.Left == 1:
-		return "One optional step left"
+	case optional == 0:
+		return ""
+	case other == 0:
+		return steps + " left"
 	}
-	return plainCount(d.Left) + " optional steps left"
+	return steps + ", and"
+}
+
+// HeadingOther is the heading's link to Other checks, with the number that
+// section shows; "" while a needed step is left, or when no other check has
+// a problem.
+func (d *setupData) HeadingOther() string {
+	optional, other := d.leftByKind()
+	if other == 0 {
+		return ""
+	}
+	text := plainCount(other) + " other " + wording.Plural(other, "check", "checks") + " to look at"
+	if optional > 0 {
+		return lowerFirst(text)
+	}
+	return text
+}
+
+// leftByKind is how many optional steps and other checks are left once
+// every needed step is done; 0 and 0 before that, and when nothing is left.
+func (d *setupData) leftByKind() (optional, other int) {
+	if !d.AllDone() || d.Left == 0 {
+		return 0, 0
+	}
+	for _, st := range d.Flow {
+		if st.Optional && !st.Done && st.Row != nil && st.Row.State == setupcheck.Problem {
+			optional++
+		}
+	}
+	if slices.ContainsFunc(d.Todo, func(r setupRow) bool { return r.State == setupcheck.Problem }) {
+		other = d.Other
+	}
+	return optional, other
 }
 
 // TodayHref is where the done card's Open Today goes.
