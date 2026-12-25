@@ -61,7 +61,7 @@ func TestOperatorPersonShowsRolesKeysAgentsAndHowFarTheyGot(t *testing.T) {
 	}
 	exec(`INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '100', 'Acme')`)
 	exec(`INSERT INTO grants (level, level_id, grantee_kind, grantee, code_host, code_host_user_id, role, by, at)
-		VALUES ('org', 'github.com:100', 'account', $1::text, 'github.com', '1', 'admin', 'x', $2)`, id, now)
+		VALUES ('org', 'github.com:100', 'account', $1::text, 'github.com', '1', 'admin', 'x', $2)`, fmt.Sprint(id), now)
 	exec(`INSERT INTO agent_tokens (nonce, repo, made_by, issued, expires, maker_id) VALUES ('n1', 'Acme/app', 'octo', $1, $1::timestamptz + interval '1 day', $2)`, now, id)
 	exec(`INSERT INTO agent_tokens (nonce, repo, made_by, issued, expires, maker_id) VALUES ('n2', 'other/app', 'octo', $1, $1::timestamptz + interval '1 day', $2)`, now, id)
 	exec(`INSERT INTO agents_seen (repo, name, login, via, first_seen, last_seen, accepted_by, accepted_at) VALUES ('acme/app', 'builder-1', 'octo', 'key', $1, $1, 'Octo', $1)`, now)
