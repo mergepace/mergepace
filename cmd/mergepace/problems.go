@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"time"
@@ -114,16 +115,39 @@ func (e errorCases) SawServerError(ctx context.Context, key, title, ver string, 
 }
 
 // keepErrorCases registers the job that closes the cases of errors that
-// stayed away (operator.CloseQuietErrors), until ctx ends. Without the
-// scheduler it does nothing.
+// stayed away (operator.CloseQuietErrors) and keeps the case about the
+// database's connections in step with their use (operator.WatchConns,
+// #1208), until ctx ends. Without the scheduler it does nothing.
 func keepErrorCases(due *duework.Scheduler, conn func() *store.DB, log *slog.Logger) func(context.Context) {
 	return keepJob(due, operator.ErrorJob, func(ctx context.Context, now time.Time) (time.Time, error) {
 		db := conn()
 		if db == nil {
 			return time.Time{}, web.ErrNoDatabase
 		}
-		return operator.CloseQuietErrors(ctx, db, version, now)
+		return serverCasesPass(ctx, db, connCases{db}, version, now)
 	}, log)
+}
+
+// serverCasesPass is one look of the server cases' job: the error cases
+// that are over close, and the connections are read. The job's own pace
+// is the sooner of the two; the connections are read on it, never on a
+// timer of their own.
+func serverCasesPass(ctx context.Context, errs operator.ErrorStore, conns operator.ConnStore, running string, now time.Time) (time.Time, error) {
+	next, err := operator.CloseQuietErrors(ctx, errs, running, now)
+	connNext, connErr := operator.WatchConns(ctx, conns, now)
+	if next.IsZero() || connNext.Before(next) {
+		next = connNext
+	}
+	return next, errors.Join(err, connErr)
+}
+
+// connCases is the database for operator.WatchConns: the case about
+// connections is a server case, saved like a server error's on the running
+// version.
+type connCases struct{ *store.DB }
+
+func (c connCases) OpenConnCase(ctx context.Context, title string, now time.Time) (int64, bool, error) {
+	return c.SawServerError(ctx, operator.ConnCause, title, version, now)
 }
 
 // keepJob registers run as the server-wide job name on due, until ctx ends.
