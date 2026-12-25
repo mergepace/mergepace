@@ -67,6 +67,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/compress"
+	"github.com/mergepace/mergepace/internal/web/livepublic"
 	"github.com/mergepace/mergepace/internal/web/offsite"
 	"github.com/mergepace/mergepace/internal/web/operator"
 )
@@ -1083,6 +1084,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"invite":          nil,
 	"levels":          {"templates/people.html", "templates/integration_fields.html"},
 	"checking":        nil,
+	"livepublic":      nil,
 	"soon":            nil}
 
 // pageTemplates returns a page's templates, parsing them the first time the page is
@@ -1239,6 +1241,9 @@ func (s *Server) Routes() (http.Handler, error) {
 			mux.HandleFunc("GET "+groupconnect.FinishPath, h.Finish)
 		}
 	}
+	// The live page: no sign-in, only for repositories the server's file
+	// lists (internal/web/livepublic, junction.go).
+	mux.Handle("GET /live/{owner}/{name}", livePage(s))
 	mux.Handle("GET /{$}", s.ui(s.home))
 	mux.Handle("GET /home/part", s.ui(s.homePart))
 	mux.Handle("GET /open", s.ui(s.open))
@@ -2589,6 +2594,7 @@ type perServer struct {
 	runsAs         lazy[runsAsMemo]
 	train          lazy[trainState]
 	limits         lazy[serverLimits]
+	livePage       lazy[livepublic.Page]
 	agentsPlans    lazy[agentsPlans]
 	setupParts     lazy[setupParts]
 	stopped        lazy[stoppedMemo]

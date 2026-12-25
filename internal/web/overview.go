@@ -752,7 +752,12 @@ var todaySnap = &snapPage[liveData]{
 		// webhook, its fresh read running behind (route.ShowLast); the
 		// streams hear when it is in (watchEvents). Decisions made on the
 		// way (merge answers) read on their own contexts and still wait.
-		return s.computeLive(route.ShowLast(ctx), repo)
+		at := s.Now()
+		d, unreadable := s.computeLive(route.ShowLast(ctx), repo)
+		if !unreadable {
+			publishLive(ctx, s, repo, at, d)
+		}
+		return d, unreadable
 	},
 	// A read that couldn't read the repository, hit the limit or failed on
 	// the way would replace good cards with an error the next copy shows

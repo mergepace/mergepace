@@ -101,7 +101,7 @@ func (k *kept) Token(_ context.Context, group, host string) (string, error) {
 
 func newForge(t *testing.T) (*Sources, *forge, *kept) {
 	t.Helper()
-	k := &kept{repos: map[string]Found{"forge.example:acme/apps/web": {RepoID: "r-1", GroupID: "5"}, "forge.example:other/web": {RepoID: "r-2", GroupID: "6"}}}
+	k := &kept{repos: map[string]Found{"forge.example:acme/apps/web": {RepoID: "r-1", GroupID: "5", OwnerID: "4"}, "forge.example:other/web": {RepoID: "r-2", GroupID: "6"}}}
 	s := New(func() Store { return k }, k)
 	s.Now = func() time.Time { return now }
 	f := &forge{Fake: codehosttest.NewFake(), token: s.Token("forge.example")}
